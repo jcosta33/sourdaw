@@ -13,7 +13,6 @@ import {
     Monitor,
 } from 'lucide-react';
 
-import { DawCompactInput } from '#/components/daw/DawCompactInput';
 import { DawEmptyState } from '#/components/daw/DawEmptyState';
 import { DawEyebrowLabel } from '#/components/daw/DawEyebrowLabel';
 import { DawInlineHint } from '#/components/daw/DawInlineHint';
@@ -21,6 +20,7 @@ import { DawMicroBadge } from '#/components/daw/DawMicroBadge';
 import { DawPickerRow } from '#/components/daw/DawPickerRow';
 import { Row, Stack } from '#/components/layout';
 import { Button } from '#/components/ui/button';
+import { Input } from '#/components/ui/input';
 import { Tooltip, TooltipContent, TooltipTrigger } from '#/components/ui/tooltip';
 import { useStore } from '#/infra/store/useStore';
 import { executeUserAppAction } from '#/modules/Command/useCases';
@@ -68,15 +68,12 @@ export const PluginBrowser = ({ selectedTrackId, searchQuery }: PluginBrowserPro
                     <TooltipTrigger asChild>
                         <DawEmptyState
                             compact
-                            className="cursor-not-allowed opacity-50"
                             icon={<Monitor className="size-5" aria-hidden="true" />}
                             title="CLAP and VST®3 plugins"
                             description="Desktop app required"
                         />
                     </TooltipTrigger>
-                    <TooltipContent side="top" className="max-w-64 text-center">
-                        {DISABLED_REASONS.nativePlugins}
-                    </TooltipContent>
+                    <TooltipContent side="top">{DISABLED_REASONS.nativePlugins}</TooltipContent>
                 </Tooltip>
             </Stack>
         );
@@ -138,7 +135,7 @@ export const PluginBrowser = ({ selectedTrackId, searchQuery }: PluginBrowserPro
                         icon={<Plug className="size-4" aria-hidden="true" />}
                         title="No external plugins found"
                         action={
-                            <Button variant="outline" size="xs" className="gap-1 text-[10px]" onClick={handleScan}>
+                            <Button variant="default" size="xs" className="gap-1" onClick={handleScan}>
                                 <RefreshCw className="size-3" aria-hidden="true" />
                                 Scan Plugins
                             </Button>
@@ -159,15 +156,14 @@ export const PluginBrowser = ({ selectedTrackId, searchQuery }: PluginBrowserPro
                     <Row gap={1} className="px-1">
                         <Row grow gap={1}>
                             <Search className="size-3 text-muted-foreground" aria-hidden="true" />
-                            <DawCompactInput
+                            <Input
                                 type="search"
                                 placeholder="Filter plugins..."
                                 value={localSearch}
                                 onChange={(event) => {
                                     setLocalSearch(event.target.value);
                                 }}
-                                size="micro"
-                                className="h-5 border-0 bg-transparent p-0 text-[10px] shadow-none focus-visible:ring-0"
+                                variant="inline"
                                 aria-label="Filter external plugins"
                             />
                         </Row>

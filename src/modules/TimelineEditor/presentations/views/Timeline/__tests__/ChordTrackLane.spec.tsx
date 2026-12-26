@@ -8,7 +8,7 @@ import { TooltipProvider } from '#/components/ui/tooltip';
 import { configureAutomergeStoragePort } from '#/infra/store/storage/createAutomergeStorage';
 import { createAppActionCommittedError } from '#/modules/Command/useCases';
 import { chordTrackStore } from '#/modules/MIDI/stores';
-import { FORCED_EDGE_CLASS_NAME } from '#/utils/UI/forcedColourEdge';
+import { FILLED_SHAPE_EDGE_CLASS_NAME } from '#/utils/UI/forcedColourEdge';
 
 import { findChordEventAtLocalX, resolveChordBlockWidth } from '../chordTrack/chordTrackModel';
 import { ChordTrackLane } from '../ChordTrackLane';
@@ -109,7 +109,7 @@ describe('ChordTrackLane', () => {
     it('keeps an edge on a chord block under forced colours', () => {
         renderChordLane();
 
-        expect(getChordBlock()).toHaveClass(...FORCED_EDGE_CLASS_NAME.split(' '));
+        expect(getChordBlock()).toHaveClass(...FILLED_SHAPE_EDGE_CLASS_NAME.split(' '));
     });
 
     it('shows a dashed box on a chord block focused by key under forced colours', () => {

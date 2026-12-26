@@ -207,7 +207,7 @@ function TimelineClipNavigatorFilters({
                     key={filter.value}
                     type="button"
                     size="sm"
-                    variant={typeFilter === filter.value ? 'secondary' : 'ghost'}
+                    variant={typeFilter === filter.value ? 'default' : 'ghost'}
                     aria-pressed={typeFilter === filter.value}
                     onClick={() => onTypeFilterChange(filter.value)}
                 >
@@ -217,7 +217,7 @@ function TimelineClipNavigatorFilters({
             <Button
                 type="button"
                 size="sm"
-                variant={currentTrackOnly ? 'secondary' : 'ghost'}
+                variant={currentTrackOnly ? 'default' : 'ghost'}
                 aria-pressed={currentTrackOnly}
                 disabled={!currentTrackAvailable}
                 onClick={() => onCurrentTrackOnlyChange(!currentTrackOnly)}

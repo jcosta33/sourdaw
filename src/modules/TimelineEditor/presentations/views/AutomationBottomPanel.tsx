@@ -5,6 +5,7 @@ import { ChevronRight, ChevronDown, Trash2 } from 'lucide-react';
 import { DawBlockedState } from '#/components/daw/DawBlockedState';
 import { DawEmptyState } from '#/components/daw/DawEmptyState';
 import { DawHeaderBand } from '#/components/daw/DawHeaderBand';
+import { DawHitArea } from '#/components/daw/DawHitArea';
 import { DawPanelSurface } from '#/components/daw/DawPanelSurface';
 import { Row, Stack } from '#/components/layout';
 import { Button } from '#/components/ui/button';
@@ -100,24 +101,25 @@ const LaneSparkline = ({
         .join(' ');
 
     return (
-        <Button
-            variant="bare"
-            size="bare"
-            type="button"
+        <DawHitArea
             aria-expanded={false}
             aria-label={`Expand ${lane.parameterName} lane`}
-            style={{ height: SPARKLINE_HEIGHT }}
-            className="relative block w-full bg-surface-base/20 border-b border-border/10 text-left font-normal"
             onClick={() => toggleLaneCollapsed(lane.id)}
         >
-            <Row as="span" gap={1} className="absolute top-0.5 left-1 z-10">
-                <ChevronRight className="size-2.5 text-muted-foreground/50" />
-                <span className="text-[8px] text-muted-foreground/60 truncate max-w-[80px]">{lane.parameterName}</span>
-            </Row>
-            <svg width={width} height={SPARKLINE_HEIGHT} className="absolute inset-0">
-                <path d={pathData} fill="none" stroke={color} strokeWidth={1} strokeOpacity={0.5} />
-            </svg>
-        </Button>
+            <span
+                style={{ height: SPARKLINE_HEIGHT }}
+                className="relative block w-full bg-surface-base/20 border-b border-border/10 text-left font-normal whitespace-nowrap"
+            >
+                {/* The name's ground is the lane's, so the curve ends at the name instead of running through it. */}
+                <Row as="span" gap={1} className="absolute top-0.5 left-1 z-10 rounded-micro bg-surface-base px-0.5">
+                    <ChevronRight className="size-2.5 text-muted-foreground" />
+                    <span className="text-[11px] text-text-secondary truncate max-w-[110px]">{lane.parameterName}</span>
+                </Row>
+                <svg width={width} height={SPARKLINE_HEIGHT} className="absolute inset-0">
+                    <path d={pathData} fill="none" stroke={color} strokeWidth={1} strokeOpacity={0.5} />
+                </svg>
+            </span>
+        </DawHitArea>
     );
 };
 
@@ -202,14 +204,15 @@ export const AutomationBottomPanel = (): ReactElement => {
     if (!selectedTrack) {
         return (
             <Row justify="center" className="h-full bg-surface-base/60">
-                <DawBlockedState
-                    compact
-                    eyebrow="Automation"
-                    className="mx-4 w-full max-w-sm"
-                    title="No track selected"
-                    description="Select a track to shape its automation curves."
-                    summary="Automation lanes attach to a track and expose its volume, pan, and device parameters."
-                />
+                <div className="mx-4 w-full max-w-sm">
+                    <DawBlockedState
+                        compact
+                        eyebrow="Automation"
+                        title="No track selected"
+                        description="Select a track to shape its automation curves."
+                        summary="Automation lanes attach to a track and expose its volume, pan, and device parameters."
+                    />
+                </div>
             </Row>
         );
     }
@@ -218,13 +221,14 @@ export const AutomationBottomPanel = (): ReactElement => {
         if (trackLanes.length === 0) {
             return (
                 <Row justify="center" className="h-full p-4">
-                    <DawEmptyState
-                        compact
-                        className="w-full max-w-sm"
-                        title="No automation lanes yet"
-                        description="Add a lane to shape volume, pan, or device parameters over time."
-                        action={<AutomationAddLaneControl params={unusedParams} onAdd={handleAddLane} />}
-                    />
+                    <div className="w-full max-w-sm">
+                        <DawEmptyState
+                            compact
+                            title="No automation lanes yet"
+                            description="Add a lane to shape volume, pan, or device parameters over time."
+                            action={<AutomationAddLaneControl params={unusedParams} onAdd={handleAddLane} />}
+                        />
+                    </div>
                 </Row>
             );
         }
@@ -336,7 +340,7 @@ export const AutomationBottomPanel = (): ReactElement => {
                                     variant="bare"
                                     size="bare"
                                     type="button"
-                                    className="size-3.5 flex items-center justify-center text-muted-foreground/30 hover:text-red-400 transition-colors opacity-0 group-hover:opacity-100 shrink-0"
+                                    className="size-3.5 flex items-center justify-center text-muted-foreground hover:text-red-400 transition-colors opacity-0 group-hover:opacity-100 focus-visible:opacity-100 shrink-0"
                                     onClick={() => handleRemoveLane(lane.id)}
                                     aria-label={`Remove ${lane.parameterName} lane`}
                                 >

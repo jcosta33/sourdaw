@@ -69,7 +69,7 @@ export const ConfirmDialog = (): ReactElement => {
                     }}
                     overlayClassName={DIALOG_SERVICE_LAYER}
                     className={cn(
-                        'gap-0 min-w-[320px] max-w-[480px] sm:max-w-[480px] rounded-lg bg-surface-raised p-4',
+                        'gap-0 min-w-[320px] max-w-[480px] sm:max-w-[480px] rounded-lg p-4',
                         DIALOG_SERVICE_LAYER,
                         isDanger
                             ? 'outline-solid outline-1 -outline-offset-1 outline-[var(--color-state-danger)]/40'

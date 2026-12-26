@@ -17,12 +17,13 @@ const sizes: [string, () => ReactElement, string[]][] = [
     ['Button icon-wide', () => <Button size="icon-wide">Key</Button>, ['h-[26px]', 'w-[34px]', 'rounded-sm', 'p-0']],
     // 28px high with 14px at each side.
     ['Button default', () => <Button>Key</Button>, ['h-7', 'px-3.5']],
-    ['outline Button default', () => <Button variant="outline">Key</Button>, ['h-7', 'px-3.5']],
+    ['destructive Button default', () => <Button variant="destructive">Key</Button>, ['h-7', 'px-3.5']],
+    ['row Button default', () => <Button variant="row">Key</Button>, ['min-h-7', 'px-3.5']],
     ['link Button default', () => <Button variant="link">Key</Button>, ['h-7', 'px-3.5']],
     ['primary Button default', () => <Button variant="primary">Key</Button>, ['h-7', 'px-3.5']],
     ['ghost Button default', () => <Button variant="ghost">Key</Button>, ['h-7', 'px-3.5']],
+    ['Button icon', () => <Button size="icon">Key</Button>, ['size-8']],
     ['Button xs', () => <Button size="xs">Key</Button>, ['h-5', 'px-[7px]']],
-    ['Button lg', () => <Button size="lg">Key</Button>, ['h-10', 'px-[25px]']],
     // Brass and ghost draw no border, so they take the pixel like a flat key.
     [
         'primary Button sm',
@@ -83,7 +84,7 @@ describe('key sizes', () => {
 });
 
 describe('a key that is one of several', () => {
-    it.each(['secondary', 'ghost'] as const)(
+    it.each(['default', 'ghost'] as const)(
         'draws a %s radio Button without a lamp, in the choice colours',
         (variant) => {
             render(

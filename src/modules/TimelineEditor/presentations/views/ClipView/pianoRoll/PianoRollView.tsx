@@ -48,7 +48,9 @@ function PianoRollKeyRail({
 }: PianoRollKeyRailProps): ReactElement {
     return (
         <DawSideRail className="sticky left-0 z-10" style={{ width: PITCH_RAIL_WIDTH, height: contentHeight }}>
-            <DawGridHeaderCell className="absolute inset-x-0 top-0 px-0" style={{ height: RULER_HEIGHT }} />
+            <div className="absolute inset-x-0 top-0" style={{ height: RULER_HEIGHT }}>
+                <DawGridHeaderCell height={RULER_HEIGHT} />
+            </div>
             {visiblePitches.map((pitch, row) => {
                 const noteIndex = pitch % 12;
                 const isBlack = [1, 3, 6, 8, 10].includes(noteIndex);

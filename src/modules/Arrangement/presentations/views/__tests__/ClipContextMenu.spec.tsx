@@ -213,7 +213,11 @@ vi.mock('#/components/daw/DawMenuParts', () => ({
     ),
     DawMenuSectionLabel: ({ children }: any) => <div>{children}</div>,
     DawMenuSeparator: () => <hr />,
-    DawMenuMutedRow: ({ children, id }: any) => <div id={id}>{children}</div>,
+    DawMenuMutedRow: ({ children, id, tone, className }: any) => (
+        <div id={id} data-tone={tone} className={className}>
+            {children}
+        </div>
+    ),
     DawMenuDisabledRow: ({ children }: any) => <div>{children}</div>,
 }));
 
@@ -225,14 +229,6 @@ vi.mock('#/components/daw/DawMenuInlineEditor', () => ({
             <button onClick={() => onSubmit()}>Submit</button>
             <button onClick={() => onCancel()}>Cancel</button>
         </div>
-    ),
-}));
-
-vi.mock('#/components/daw/DawSwatchButton', () => ({
-    DawSwatchButton: ({ color, onClick, 'aria-label': ariaLabel }: any) => (
-        <button onClick={onClick} aria-label={ariaLabel} data-color={color}>
-            swatch
-        </button>
     ),
 }));
 
@@ -355,6 +351,14 @@ describe('ClipContextMenu', () => {
     it('should render without crashing', () => {
         render(<ClipContextMenu x={100} y={100} clipId="clip1" splitBeat={4} onClose={mockOnClose} />);
         expect(screen.getByText(/Split/i)).toBeInTheDocument();
+    });
+
+    it.each(['clip1', 'midi1'])('draws the AI heading of %s in the strong menu-row tone', (clipId) => {
+        render(<ClipContextMenu x={0} y={0} clipId={clipId} splitBeat={4} onClose={mockOnClose} />);
+
+        const heading = screen.getByText('AI');
+        expect(heading).toHaveAttribute('data-tone', 'strong');
+        expect(heading).not.toHaveAttribute('class');
     });
 
     it('describes the MIDI export item with its song-position and pitch-bend disclosure', () => {
@@ -977,6 +981,14 @@ describe('ClipContextMenu', () => {
         expect(mockOnClose).toHaveBeenCalled();
     });
 
+    it('leaves 6px under the colour swatches for the chosen ring', () => {
+        render(<ClipContextMenu x={0} y={0} clipId="clip1" splitBeat={4} onClose={mockOnClose} />);
+
+        const swatchRow = screen.getByRole('button', { name: 'Default color' }).parentElement;
+
+        expect(swatchRow?.parentElement).toHaveClass('px-3', 'pt-1', 'pb-1.5');
+    });
+
     it('dispatches setClipColor through executeUserAppAction and closes menu', () => {
         render(<ClipContextMenu x={0} y={0} clipId="clip1" splitBeat={4} onClose={mockOnClose} />);
 
@@ -984,9 +996,32 @@ describe('ClipContextMenu', () => {
 
         expect(executeUserAppAction).toHaveBeenCalledWith({
             type: 'setClipColor',
-            payload: { clipId: 'clip1', color: expect.any(String) },
+            payload: { clipId: 'clip1', color: '' },
         });
         expect(mockOnClose).toHaveBeenCalled();
+    });
+
+    it.each([
+        ['', 'Default color'],
+        ['oklch(0.40 0.08 150)', 'oklch(0.40 0.08 150)'],
+    ])('presses only the chip of a clip coloured %j', async (color, label) => {
+        const { trackStore } = await import('../../../stores/trackStore');
+        const previous = trackStore.value!;
+        trackStore.set({
+            ...previous,
+            tracks: previous.tracks.map((track) => ({
+                ...track,
+                clips: track.clips.map((clip) => ({ ...clip, color })),
+            })),
+        });
+
+        try {
+            render(<ClipContextMenu x={0} y={0} clipId="clip1" splitBeat={4} onClose={mockOnClose} />);
+
+            expect(screen.getByRole('button', { pressed: true })).toHaveAccessibleName(label);
+        } finally {
+            trackStore.set(previous);
+        }
     });
 
     it('dispatches stripSilence through executeUserAppAction and closes menu', () => {

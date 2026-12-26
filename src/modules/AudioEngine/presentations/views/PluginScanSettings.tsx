@@ -32,6 +32,16 @@ import {
 } from '#/modules/PluginHost/useCases';
 import { getPlatformCapabilities, DISABLED_REASONS } from '#/utils/platformCapabilities';
 
+/** Drawn like the field headings beside it in the preferences' Audio page, with the icon in the label's ink. */
+const PluginPathsHeading = (): ReactElement => (
+    <div>
+        <DawEyebrowLabel size="sm" className="text-foreground">
+            <Plug className="mr-1 inline size-3 align-[-2px]" aria-hidden="true" />
+            Plugin Paths
+        </DawEyebrowLabel>
+    </div>
+);
+
 export const PluginScanSettings = (): ReactElement | null => {
     const state = useStore(pluginScanStore, defaultPluginScanState);
     const [isAddingFolder, setIsAddingFolder] = useState(false);
@@ -58,26 +68,21 @@ export const PluginScanSettings = (): ReactElement | null => {
 
     if (!hasPluginScanning) {
         return (
-            <section>
-                <Row gap={1} className="mb-2">
-                    <Plug className="size-3" aria-hidden="true" />
-                    <DawEyebrowLabel size="sm">Plugin Paths</DawEyebrowLabel>
-                </Row>
+            <Stack as="section" gap={1.5}>
+                <PluginPathsHeading />
                 <Tooltip>
                     <TooltipTrigger asChild>
                         <DawEmptyState
                             compact
-                            className="cursor-not-allowed opacity-50"
+                            plain
                             icon={<Monitor className="size-4" aria-hidden="true" />}
                             title="Plugin scanning unavailable"
                             description="Desktop app required"
                         />
                     </TooltipTrigger>
-                    <TooltipContent side="top" className="max-w-64 text-center">
-                        {DISABLED_REASONS.pluginScanning}
-                    </TooltipContent>
+                    <TooltipContent side="top">{DISABLED_REASONS.pluginScanning}</TooltipContent>
                 </Tooltip>
-            </section>
+            </Stack>
         );
     }
 
@@ -124,11 +129,8 @@ export const PluginScanSettings = (): ReactElement | null => {
     const lastScanLabel = state.lastScanTime ? new Date(state.lastScanTime).toLocaleString() : 'Never';
 
     return (
-        <section>
-            <Row gap={1} className="mb-2">
-                <Plug className="size-3" aria-hidden="true" />
-                <DawEyebrowLabel size="sm">Plugin Paths</DawEyebrowLabel>
-            </Row>
+        <Stack as="section" gap={1.5}>
+            <PluginPathsHeading />
             <Stack gap={2}>
                 {state.scanPaths.length > 0 ? (
                     <Stack gap={1}>
@@ -141,7 +143,7 @@ export const PluginScanSettings = (): ReactElement | null => {
                                 <Button
                                     variant="ghost"
                                     size="icon-xs"
-                                    className="opacity-0 group-hover:opacity-100 transition-opacity"
+                                    className="opacity-0 group-hover:opacity-100 focus-visible:opacity-100 transition-opacity"
                                     onClick={() => {
                                         removeScanPath(path);
                                     }}
@@ -196,7 +198,7 @@ export const PluginScanSettings = (): ReactElement | null => {
 
                 <Button
                     ref={addFolderButtonRef}
-                    variant="outline"
+                    variant="default"
                     size="xs"
                     className="w-fit gap-1 text-xs"
                     onClick={() => {
@@ -221,7 +223,7 @@ export const PluginScanSettings = (): ReactElement | null => {
 
                 <Row gap={2}>
                     <Button
-                        variant="outline"
+                        variant="default"
                         size="sm"
                         className="gap-1 text-xs"
                         onClick={handleScan}
@@ -249,7 +251,7 @@ export const PluginScanSettings = (): ReactElement | null => {
                 </Stack>
 
                 {state.errors.length > 0 ? (
-                    <Stack gap={1} className="rounded-md border border-destructive/30 bg-destructive/5 p-2">
+                    <Stack gap={1} className="rounded-md border border-edge-sheet bg-destructive/5 p-2">
                         {state.errors.map((err, index) => (
                             <Row align="start" gap={1} className="text-[10px] text-destructive" key={index}>
                                 <AlertCircle className="size-3 shrink-0 mt-px" aria-hidden="true" />
@@ -284,17 +286,14 @@ export const PluginScanSettings = (): ReactElement | null => {
                  * default scan above never clears a record on its own.
                  */}
                 {state.quarantined.length > 0 ? (
-                    <Stack
-                        gap={1}
-                        className="rounded-md border border-[var(--color-accent-peach)]/30 bg-[var(--color-accent-peach)]/5 p-2"
-                    >
+                    <Stack gap={1} className="rounded-md border border-edge-sheet bg-[var(--color-accent-peach)]/5 p-2">
                         <Row align="center" gap={1} className="justify-between">
                             <DawMicroBadge tone="peach">
                                 <ShieldAlert className="size-3" aria-hidden="true" />
                                 <span>{state.quarantined.length} quarantined</span>
                             </DawMicroBadge>
                             <Button
-                                variant="outline"
+                                variant="default"
                                 size="xs"
                                 className="gap-1 text-xs"
                                 onClick={handleRetryQuarantined}
@@ -333,6 +332,6 @@ export const PluginScanSettings = (): ReactElement | null => {
                     VST® is a registered trademark of Steinberg Media Technologies GmbH.
                 </p>
             </Stack>
-        </section>
+        </Stack>
     );
 };

@@ -727,7 +727,7 @@
             "fixtures": [
                 {
                     "path": "src/modules/WorkspaceShell/presentations/views/__tests__/AgentWorkspace.spec.tsx",
-                    "digest": "aea0b21aa465d7ac6d72e94e5421436dcbd3515dac0ccf598d43b5ad61aade87"
+                    "digest": "e378087921f58d320f798d3b2b1a806e325cdbb334e622f677bedf6c3b02bcb1"
                 },
                 {
                     "path": "tests/e2e/agentWorkspace.spec.ts",

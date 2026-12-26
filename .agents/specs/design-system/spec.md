@@ -59,8 +59,9 @@ line.
 - Raised, a header or lip pressed up out of the same sheet: the same metal, at most
   one step lighter, with a fine light top edge, and no outline all round, shadow beneath, or change
   of metal colour.
-- Inlay, a screen, field, tab list, device tile, meter, key slot, or selected row pressed in: true black to
-  `--color-bg-well`, dark along the top inside edge, with one fine light line along the bottom edge.
+- Inlay, a screen, field, main tab list, device tile, meter, or key that is on, pressed in: true black to
+  `--color-bg-well`, dark along the top inside edge, with one fine light line along the bottom edge. Every other
+  chosen item, rows included, lies flat on `--color-choice-fill` with a bright `text-choice` label.
 - Detached, knob, fader, slider, and switch caps only: their own metal, lit from above, casting a
   short dark shadow.
 

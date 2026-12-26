@@ -84,6 +84,9 @@ const rules: Record<(typeof surfaces)[number][1], Expected> = {
 // These only set a value for another rule to paint with, so they win or lose against no colour class.
 const layerDefinitions = ['daw-lamp-tone', 'daw-cap-line-lying'];
 
+// These draw only under forced colours, where no colour class of a theme applies.
+const forcedColourMarks = ['daw-forced-on'];
+
 const drawnOverAnalysisCard = [
     'daw-header-band',
     'daw-control-strip',
@@ -129,7 +132,15 @@ describe('surface utility order', () => {
     it('has a decision for every daw surface in main.css', () => {
         const declared = Array.from(mainStylesheet.matchAll(/^@utility (daw-[\w-]+)/gmu), (match) => match[1]);
 
-        expect([...surfaces.map(([name]) => name), ...layerDefinitions].toSorted()).toEqual(declared.toSorted());
+        // The forced-colors marks are among the surfaces, which hold their order too.
+        const decided = [...surfaces.map(([name]) => name), ...layerDefinitions];
+        expect(decided.toSorted()).toEqual(declared.toSorted());
+    });
+
+    it.each(forcedColourMarks)('has %s declare nothing outside its forced-colors query', (utility) => {
+        const body = new RegExp(`^@utility ${utility} \\{([\\s\\S]*?)\\n\\}`, 'mu').exec(mainStylesheet)?.[1] ?? '';
+
+        expect(body.trim()).toMatch(/^@media \(forced-colors: active\) \{[^{}]*\}$/u);
     });
 
     it.each(layerDefinitions)('has %s declare nothing but custom properties', (utility) => {

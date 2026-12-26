@@ -213,9 +213,13 @@
     /* For picking one of several (tools, tabs, segments): the label of the chosen one and of the others. */
     --color-choice: #f0ece7;
     --color-choice-idle: #88837d;
+    /* The label and icons of a key, choice or row that can't be used. Never a value. */
+    --color-label-unavailable: #88837d;
+    /* The flat line round an empty checkbox or radio, so it can be found; only those two use it. */
+    --color-choice-edge: #76716c;
     /* The ring of the chosen colour swatch: in each theme the faintest that keeps 3:1 on a menu. */
     --color-swatch-ring: #66615b;
-    /* The quiet fill under a chosen row that lies flat, and half of it under a row pointed at but not chosen. */
+    /* What lies flat under a chosen row, segment or card, and half of it under the one pointed at. */
     --color-choice-fill: rgb(255 238 214 / 0.06);
     --color-choice-fill-hover: rgb(255 238 214 / 0.03);
 
@@ -234,10 +238,9 @@
     --color-letter-solo: #ebdf66;
     /* The mute and solo line: how far above the foot it stands. */
     --lamp-line-foot: 1px;
-    /* What a lit lamp sits in: a dark socket and its lip in light, its own glow in dark. */
+    /* What a lit lamp sits in, in light: a dark socket and its lip. */
     --color-lamp-seat: transparent;
     --color-lamp-seat-lip: transparent;
-    --lamp-glow: 60%;
     /* A chip or key tone as its lamp's colour: its own lightness and colour strength here, fixed ones in
        light, where a dark accent has to read as lit. The hue is always the tone's. */
     --lamp-lightness: l;
@@ -270,8 +273,7 @@
        runs this far in from the slot's upper or left edge. */
     --slider-line-edge: 1px;
     --color-slider-slot: #030303;
-    /* Equals `--color-choice-edge`; one can point to the other once both are on main. */
-    --color-slider-line: #76716c;
+    --color-slider-line: var(--color-choice-edge);
     --color-control-fill-patina: #6bb3b4;
     --color-control-fill-peach: rgba(201, 160, 122, 0.92);
     --color-control-fill-lavender: rgba(170, 135, 200, 0.95);
@@ -581,6 +583,8 @@
 
     --color-choice: #14110f;
     --color-choice-idle: #5f5750;
+    --color-label-unavailable: #776d64;
+    --color-choice-edge: #776e66;
     --color-swatch-ring: #8a8178;
     --color-choice-fill: rgb(60 40 20 / 0.08);
     --color-choice-fill-hover: rgb(60 40 20 / 0.04);
@@ -599,7 +603,6 @@
     --lamp-line-foot: 1.5px;
     --color-lamp-seat: #2a231e;
     --color-lamp-seat-lip: rgba(255, 254, 250, 0.35);
-    --lamp-glow: 0%;
     --lamp-lightness: 0.74;
     --lamp-chroma: 0.15;
 
@@ -700,7 +703,7 @@
     --color-scrollbar-thumb: #7b7368;
     --slider-line-edge: 0px;
     --color-slider-slot: #8f877d;
-    --color-slider-line: #776e66;
+    --color-slider-line: var(--color-choice-edge);
     --color-control-fill-patina: #085457;
     --color-control-fill-peach: #642d08;
     --color-control-fill-lavender: #472d78;

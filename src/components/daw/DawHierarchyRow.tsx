@@ -1,9 +1,12 @@
-import { type CSSProperties, type HTMLAttributes, type ReactElement, type ReactNode } from 'react';
+import { type HTMLAttributes, type ReactElement, type ReactNode } from 'react';
 
+import { type ClosedProps } from '#/components/closedProps';
 import { Row } from '#/components/layout';
 import { cn } from '#/utils/Styles/cn';
 
-type DawHierarchyRowProps = HTMLAttributes<HTMLElement> & {
+import { PICK_ONE_ROW_CLASS_NAMES } from './rowState';
+
+type DawHierarchyRowProps = ClosedProps<HTMLAttributes<HTMLElement>> & {
     as?: 'button' | 'div';
     title: ReactNode;
     startSlot?: ReactNode;
@@ -11,7 +14,8 @@ type DawHierarchyRowProps = HTMLAttributes<HTMLElement> & {
     depth?: number;
     indentStep?: number;
     active?: boolean;
-    titleClassName?: string;
+    /** Height in pixels. */
+    height?: number;
 };
 
 export const DawHierarchyRow = ({
@@ -22,37 +26,36 @@ export const DawHierarchyRow = ({
     depth = 0,
     indentStep = 12,
     active = false,
-    className,
-    titleClassName,
-    style,
+    height,
     ...props
 }: DawHierarchyRowProps): ReactElement => {
     const classNames = cn(
-        'w-full rounded-sm text-left transition-colors',
+        'relative w-full shrink-0 rounded-sm border-b border-border-soft px-1 py-0 text-left transition-colors',
         active
-            ? 'bg-lit/10 text-foreground shadow-[inset_2px_0_0_var(--color-lit)]'
-            : 'text-muted-foreground hover:bg-accent hover:text-foreground',
-        className
+            ? PICK_ONE_ROW_CLASS_NAMES.selected
+            : 'bg-surface-tray text-muted-foreground hover:bg-surface-base hover:text-foreground'
     );
-    const mergedStyle: CSSProperties = { paddingLeft: `${depth * indentStep + 4}px`, ...style };
+    const style = { paddingLeft: `${depth * indentStep + 4}px`, height };
     const content = (
         <>
             {startSlot}
-            <span className={cn('min-w-0 flex-1 truncate text-caption', titleClassName)}>{title}</span>
+            <span className="min-w-0 flex-1 truncate text-caption font-semibold tracking-wider uppercase select-none">
+                {title}
+            </span>
             {endSlot}
         </>
     );
 
     if (as === 'div') {
         return (
-            <Row gap={1} className={classNames} style={mergedStyle} {...props}>
+            <Row gap={1} {...props} className={classNames} style={style}>
                 {content}
             </Row>
         );
     }
 
     return (
-        <Row as="button" type="button" gap={1} className={classNames} style={mergedStyle} {...props}>
+        <Row as="button" type="button" gap={1} {...props} className={classNames} style={style}>
             {content}
         </Row>
     );

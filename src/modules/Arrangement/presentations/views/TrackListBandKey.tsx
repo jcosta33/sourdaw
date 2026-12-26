@@ -4,14 +4,14 @@ import { Button } from '#/components/ui/button';
 import { Tooltip, TooltipContent, TooltipTrigger } from '#/components/ui/tooltip';
 import { cn } from '#/utils/Styles/cn';
 
-type TrackListBandKeyProps = ComponentProps<typeof Button> & {
+type TrackListBandKeyProps = Omit<ComponentProps<typeof Button>, 'size'> & {
     tooltip: ReactNode;
 };
 
 /** A key of the track list's band. */
 export const TrackListBandKey = ({
     tooltip,
-    variant = 'transport',
+    variant = 'default',
     className,
     ...props
 }: TrackListBandKeyProps): ReactElement => (

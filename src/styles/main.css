@@ -326,6 +326,85 @@
         var(--tw-ring-offset-shadow, 0 0 #0000), var(--tw-ring-shadow, 0 0 #0000), var(--tw-shadow);
 }
 
+/* A checkbox or radio: a small recess with a flat line round it, so that an empty one can be found. The mark is
+ * masked out of a fill so that it follows the theme token. */
+@layer components {
+    .daw-choice-box {
+        @apply daw-recess;
+        position: relative;
+        flex-shrink: 0;
+        width: 14px;
+        height: 14px;
+        appearance: none;
+        border-radius: 3px;
+        cursor: pointer;
+        --tw-inset-ring-shadow: inset 0 0 0 1px var(--color-choice-edge);
+    }
+
+    .daw-choice-box[type='radio'] {
+        border-radius: 50%;
+    }
+
+    .daw-choice-box:hover:not(:disabled) {
+        --tw-inset-ring-shadow: inset 0 0 0 1px var(--color-choice-idle);
+    }
+
+    /* A box that can't be used lies flat, as a disabled key does, and its mark goes quiet. */
+    .daw-choice-box:disabled {
+        --tw-shadow: 0 0 #0000;
+        --tw-inset-ring-shadow: inset 0 0 0 1px color-mix(in srgb, var(--color-choice-idle) 50%, transparent);
+        background-color: transparent;
+        cursor: default;
+    }
+
+    .daw-choice-box:focus-visible {
+        outline: 1px solid var(--color-ring);
+        outline-offset: 2px;
+    }
+
+    .daw-choice-box:checked::after,
+    .daw-choice-box[type='checkbox']:indeterminate::after {
+        content: '';
+        position: absolute;
+        background-color: var(--color-choice);
+    }
+
+    .daw-choice-box[type='checkbox']:checked::after {
+        inset: 0;
+        mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 14 14'%3E%3Cpath d='M3.5 7.5 6 10 10.5 5.5' fill='none' stroke='currentColor' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E")
+            center / 100% no-repeat;
+    }
+
+    .daw-choice-box[type='radio']:checked::after {
+        inset: 4px;
+        border-radius: 50%;
+    }
+
+    .daw-choice-box:disabled:checked::after,
+    .daw-choice-box:disabled:indeterminate::after {
+        background-color: var(--color-choice-idle);
+    }
+
+    /* A radio group with nothing chosen also matches `:indeterminate`, so the bar is the checkbox's alone. */
+    .daw-choice-box[type='checkbox']:indeterminate::after {
+        inset: 6px 3px;
+        mask: none;
+    }
+
+    /* Forced colours drop the recess and the line, so the system's own control takes over. */
+    @media (forced-colors: active) {
+        .daw-choice-box {
+            appearance: auto;
+            box-shadow: none;
+        }
+
+        .daw-choice-box[type]:checked::after,
+        .daw-choice-box[type]:indeterminate::after {
+            content: none;
+        }
+    }
+}
+
 /* A select's own arrow: a small solid triangle pointing down, two 4px gradient halves side by side. The
    halves sit at --select-chevron-inset from the right edge (10px by default, 6px on micro), and the
    component keeps the lane free. Forced colours keep the browser's arrow, which they can draw. */
@@ -463,8 +542,7 @@
         background-color: var(--lamp, var(--color-lamp));
         box-shadow:
             0 0 0 1px var(--color-lamp-seat),
-            0 1px 0 1px var(--color-lamp-seat-lip),
-            0 0 5px color-mix(in srgb, var(--lamp, var(--color-lamp)) var(--lamp-glow), transparent);
+            0 1px 0 1px var(--color-lamp-seat-lip);
     }
 
     /* Forced colours: a hollow ring while off and a filled dot while on, told apart by shape. */
@@ -511,8 +589,7 @@
     background-color: var(--color-lamp);
     box-shadow:
         0 0 0 1px var(--color-lamp-seat),
-        0 1px 0 1px var(--color-lamp-seat-lip),
-        0 0 5px color-mix(in srgb, var(--color-lamp) var(--lamp-glow), transparent);
+        0 1px 0 1px var(--color-lamp-seat-lip);
     @media (forced-colors: active) {
         background-color: Highlight;
     }
@@ -523,10 +600,95 @@
     background-color: var(--lamp, var(--color-lamp));
     box-shadow:
         0 0 0 1px var(--color-lamp-seat),
-        0 1px 0 1px var(--color-lamp-seat-lip),
-        0 0 4px color-mix(in srgb, var(--lamp, var(--color-lamp)) var(--lamp-glow), transparent);
+        0 1px 0 1px var(--color-lamp-seat-lip);
     @media (forced-colors: active) {
         background-color: Highlight;
+    }
+}
+
+/* A key that can't be used keeps its full strength and goes quiet: one colour for its label and icons, over
+ * any that the variant or a caller set. These rules are in no layer, so they outrank every utility. */
+button.daw-key-quiet:disabled,
+button.daw-key-quiet:disabled * {
+    color: var(--quiet-label, var(--color-label-unavailable));
+}
+
+button.daw-key-quiet:disabled {
+    text-decoration-color: currentcolor;
+}
+
+button.daw-key-quiet:disabled[data-variant='destructive'] {
+    --lamp: var(--color-lamp);
+}
+
+/* A key with a face lies flat on its sheet, and in light keeps half an outline. */
+button.daw-key-quiet:disabled:is([data-variant='default'], [data-variant='destructive']) {
+    --tw-shadow: var(--shadow-seam);
+    background-color: transparent;
+}
+
+:root.light button.daw-key-quiet:disabled:is([data-variant='default'], [data-variant='destructive']) {
+    --tw-shadow: inset 0 0 0 1px rgba(58, 46, 34, 0.17), 0 0.5px 0 rgba(255, 254, 250, 0.35);
+}
+
+/* A ghost key that is on lies flat too and gains no outline: its lamp says that it is on. */
+button.daw-key-quiet:disabled[data-variant='ghost']:is([aria-pressed], [role='switch'], [role='checkbox']) {
+    --tw-shadow: 0 0 #0000;
+    background-color: transparent;
+}
+
+/* The chosen key of a pick-one group has no lamp, so a flat fill says what is set. Segments and rows keep the
+ * chosen look they have. */
+button.daw-key-quiet:disabled:is([data-variant='default'], [data-variant='ghost']):is(
+        [role='radio'][aria-checked='true'],
+        [aria-selected='true']
+    ) {
+    --tw-shadow: 0 0 #0000;
+    background-color: var(--color-choice-fill);
+}
+
+/* What is chosen says what is set, so it is a value: it takes the idle choice colour rather than the unavailable
+ * one, stepped a little toward the chosen colour to hold 4.5:1 on the chosen fill. */
+button.daw-key-quiet:disabled[data-variant='segment']:is(
+        [aria-pressed='true'],
+        [aria-checked='true'],
+        [aria-selected='true']
+    ),
+button.daw-key-quiet:disabled[data-variant='row']:is(
+        [aria-pressed='true'],
+        [aria-checked='true'],
+        [aria-selected='true'],
+        [aria-current]:not([aria-current='false'])
+    ),
+button.daw-key-quiet:disabled:is([data-variant='default'], [data-variant='ghost']):is(
+        [role='radio'][aria-checked='true'],
+        [aria-selected='true']
+    ),
+.daw-quiet-chosen {
+    --quiet-label: color-mix(in srgb, var(--color-choice-idle) 88%, var(--color-choice));
+}
+
+@media (forced-colors: active) {
+    button.daw-key-quiet:disabled,
+    button.daw-key-quiet:disabled * {
+        color: GrayText;
+    }
+
+    button.daw-key-quiet:disabled {
+        border-color: GrayText;
+    }
+
+    button.daw-key-quiet:disabled.daw-forced-on::after,
+    button.daw-key-quiet:disabled:is(
+            [aria-pressed='true'],
+            [role='switch'][aria-checked='true'],
+            [role='checkbox'][aria-checked='true']
+        )::before {
+        background-color: GrayText;
+    }
+
+    button.daw-key-quiet:disabled::before {
+        border-color: GrayText;
     }
 }
 

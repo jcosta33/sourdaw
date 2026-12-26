@@ -192,7 +192,7 @@ function AddAssignmentRow({
                 {(amount * 100).toFixed(0)}%
             </span>
             <Button
-                variant="secondary"
+                variant="default"
                 size="xs"
                 type="button"
                 disabled={disabled}
