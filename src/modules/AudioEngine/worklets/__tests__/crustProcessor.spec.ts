@@ -10,6 +10,10 @@ type CrustProcessorLike = {
 
 const { registry } = installWorkletGlobals<CrustProcessorLike>();
 const memory: GrowableMemory = createGrowableMemory(64 * 1024);
+const rawAutomationExports: Record<string, unknown> = {
+    crustinstance_get_sat_mix_automation_ptr: () => 0,
+    crustinstance_process_with_sat_mix_automation: () => 0,
+};
 const paramCalls: Array<{ name: string; value: number }> = [];
 
 class CrustInstanceMock {
@@ -43,7 +47,7 @@ class CrustInstanceMock {
 }
 
 vi.mock('../../wasm/daw_dsp.js', () => ({
-    initSync: vi.fn(() => ({ memory })),
+    initSync: vi.fn(() => ({ memory, ...rawAutomationExports })),
     CrustInstance: CrustInstanceMock,
 }));
 
@@ -337,6 +341,27 @@ describe('Crust offline Sat Mix automation', () => {
         expect(proc.port.postMessage).toHaveBeenCalledExactlyOnceWith({ type: 'error', message });
         expect(log).toHaveBeenCalledWith('CrustProcessor error:', expect.any(TypeError));
     });
+
+    it.each(['crustinstance_get_sat_mix_automation_ptr', 'crustinstance_process_with_sat_mix_automation'])(
+        'refuses admission before rendering when raw export %s is missing',
+        async (missingExport) => {
+            vi.spyOn(console, 'error').mockImplementation(() => undefined);
+            const original = rawAutomationExports[missingExport];
+            rawAutomationExports[missingExport] = undefined;
+            try {
+                const proc = await offline();
+                const fixed = vi.spyOn(CrustInstanceMock.prototype, 'process');
+                send(proc, plan());
+                expect(proc.port.postMessage).not.toHaveBeenCalledWith({ type: 'crust-offline-automation-ready' });
+                expect(proc.port.postMessage).toHaveBeenCalledExactlyOnceWith(
+                    expect.objectContaining({ type: 'error', message: 'Crust offline automation admission refused' })
+                );
+                expect(fixed).not.toHaveBeenCalled();
+            } finally {
+                rawAutomationExports[missingExport] = original;
+            }
+        }
+    );
 
     it.each(['get_sat_mix_automation_ptr', 'process_with_sat_mix_automation'] as const)(
         'refuses admission when %s is missing',

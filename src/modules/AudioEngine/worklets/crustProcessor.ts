@@ -89,6 +89,7 @@ class CrustProcessor extends AudioWorkletProcessor {
     _automationInstance: AutomationInstance | null = null;
     _automationPtr = 0;
     _memory: WebAssembly.Memory | null = null;
+    _automationAbiAvailable = false;
     _ready = false;
     _clock = createWorkletFrameClock();
     _faulted = false;
@@ -239,6 +240,7 @@ class CrustProcessor extends AudioWorkletProcessor {
             !instance ||
             !memory ||
             horizon === null ||
+            !this._automationAbiAvailable ||
             !supportsAutomation(instance) ||
             !this._validAutomationEnvelope(message)
         ) {
@@ -390,6 +392,9 @@ class CrustProcessor extends AudioWorkletProcessor {
     _initWasm(wasmModule: WebAssembly.Module): void {
         const wasmExports = initSync({ module: wasmModule });
         this._memory = wasmExports.memory;
+        this._automationAbiAvailable =
+            typeof wasmExports.crustinstance_get_sat_mix_automation_ptr === 'function' &&
+            typeof wasmExports.crustinstance_process_with_sat_mix_automation === 'function';
         this._instance = new CrustInstance(sampleRate);
         this._ready = true;
         this.port.postMessage({ type: 'ready', latency: this._instance.get_latency_samples() });
