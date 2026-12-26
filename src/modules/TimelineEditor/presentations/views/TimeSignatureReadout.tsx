@@ -1,4 +1,4 @@
-import { type FocusEvent, type ReactElement } from 'react';
+import { type FocusEvent, type KeyboardEvent, type ReactElement, type RefObject, useRef } from 'react';
 
 import { DawCompactInput } from '#/components/daw/DawCompactInput';
 import { DawCompactSelect } from '#/components/daw/DawCompactSelect';
@@ -12,14 +12,33 @@ import { NUMBER_FIELD_CLASS_NAME } from '../helpers/numberFieldClassName';
 import { type TempoEditorState } from '../hooks/useTempoEditorState';
 
 /** Numerator and denominator. Enter commits, Escape cancels, and leaving commits. */
-const TimeSignatureFields = ({ time }: { time: TempoEditorState }): ReactElement => {
+const TimeSignatureFields = ({
+    time,
+    triggerRef,
+}: {
+    time: TempoEditorState;
+    triggerRef: RefObject<HTMLButtonElement | null>;
+}): ReactElement => {
     const commitWhenFocusLeaves = (event: FocusEvent<HTMLSelectElement>): void => {
         const next = event.relatedTarget;
-        const popover = event.currentTarget.closest('[role="dialog"]');
-        if (next instanceof Node && popover?.contains(next) === true) {
-            return;
+        if (next instanceof Node) {
+            const popover = event.currentTarget.closest('[role="dialog"]');
+            if (popover?.contains(next) === true) {
+                return;
+            }
+            // Pressing the popover's own readout closes and commits through its toggle. Committing
+            // here as well would close first, and the click would open the popover again.
+            if (triggerRef.current?.contains(next) === true) {
+                return;
+            }
         }
         time.commitTimeSig();
+    };
+
+    const commitOnEnter = (event: KeyboardEvent<HTMLInputElement | HTMLSelectElement>): void => {
+        if (!event.nativeEvent.isComposing && event.key === 'Enter') {
+            time.commitTimeSig();
+        }
     };
 
     return (
@@ -28,11 +47,7 @@ const TimeSignatureFields = ({ time }: { time: TempoEditorState }): ReactElement
                 type="number"
                 value={time.numValue}
                 onChange={(event) => time.setNumValue(event.target.value)}
-                onKeyDown={(event) => {
-                    if (!event.nativeEvent.isComposing && event.key === 'Enter') {
-                        time.commitTimeSig();
-                    }
-                }}
+                onKeyDown={commitOnEnter}
                 size="micro"
                 align="center"
                 className={cn('w-8', NUMBER_FIELD_CLASS_NAME)}
@@ -46,6 +61,7 @@ const TimeSignatureFields = ({ time }: { time: TempoEditorState }): ReactElement
                 value={time.denValue}
                 onChange={(event) => time.setDenValue(event.target.value)}
                 onBlur={commitWhenFocusLeaves}
+                onKeyDown={commitOnEnter}
                 align="center"
                 className="w-14 tabular-nums"
                 aria-label="Time signature denominator"
@@ -62,6 +78,7 @@ const TimeSignatureFields = ({ time }: { time: TempoEditorState }): ReactElement
 export const TimeSignatureReadout = ({ time }: { time: TempoEditorState }): ReactElement => {
     const { timeSignatureNumerator, timeSignatureDenominator } = time.transport;
     const signature = `${timeSignatureNumerator}/${timeSignatureDenominator}`;
+    const triggerRef = useRef<HTMLButtonElement>(null);
 
     return (
         <Popover
@@ -78,6 +95,7 @@ export const TimeSignatureReadout = ({ time }: { time: TempoEditorState }): Reac
                 <TooltipTrigger asChild>
                     <PopoverTrigger asChild>
                         <Button
+                            ref={triggerRef}
                             variant="bare"
                             size="bare"
                             aria-label={`Time signature: ${signature}. Click to edit.`}
@@ -105,7 +123,7 @@ export const TimeSignatureReadout = ({ time }: { time: TempoEditorState }): Reac
                     }
                 }}
             >
-                <TimeSignatureFields time={time} />
+                <TimeSignatureFields time={time} triggerRef={triggerRef} />
             </PopoverContent>
         </Popover>
     );

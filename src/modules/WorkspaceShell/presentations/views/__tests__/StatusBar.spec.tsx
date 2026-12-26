@@ -103,7 +103,7 @@ describe('StatusBar', () => {
         renderQueueValue.entries = [];
         toggleCollaborationPanelMock.mockClear();
         toggleUndoHistoryMock.mockClear();
-        // Below 1296 the status bar, not the transport bar, holds the master output.
+        // Too narrow for the transport bar's meter, so the status bar holds the master output.
         setViewportWidth(1280);
     });
 

@@ -197,8 +197,10 @@ export const useTempoEditorState = (): TempoEditorState => {
      */
     const tapTimesRef = useRef<number[]>([]);
     const [mapOpen, setMapOpen] = useState(false);
-    const timeSigOpenRef = useRef(false);
-    const openChangeIdRef = useRef<string | null>(null);
+    // What an open edit was seeded with. Leaving it unchanged writes nothing, so that a value someone
+    // else wrote in the meantime is not written back over.
+    const timeSigSeedRef = useRef<{ numerator: string; denominator: string } | null>(null);
+    const openChangeRef = useRef<{ id: string; tempo: string } | null>(null);
     const [newBeat, setNewBeat] = useState('0');
     const [newTempo, setNewTempo] = useState('120');
     const [newCurve, setNewCurve] = useState<TempoCurve>('instant');
@@ -206,32 +208,37 @@ export const useTempoEditorState = (): TempoEditorState => {
     const [editingChangeTempo, setEditingChangeTempo] = useState('');
 
     const startEditChange = (change: TempoChangeView): void => {
-        openChangeIdRef.current = change.id;
+        const tempo = String(change.tempo);
+        openChangeRef.current = { id: change.id, tempo };
         setEditingChangeId(change.id);
-        setEditingChangeTempo(String(change.tempo));
+        setEditingChangeTempo(tempo);
+    };
+
+    const cancelEditChange = (): void => {
+        openChangeRef.current = null;
+        setEditingChangeId(null);
     };
 
     const commitEditChange = (): void => {
         // Closing the popover and leaving the field can both report one edit, in either order, and
         // closing may remove the field before it can blur.
-        const id = openChangeIdRef.current;
-        if (id === null) {
+        const open = openChangeRef.current;
+        if (open === null) {
             return;
         }
-        openChangeIdRef.current = null;
+        if (editingChangeTempo === open.tempo) {
+            cancelEditChange();
+            return;
+        }
+        openChangeRef.current = null;
         const bpm = parseFloat(editingChangeTempo);
         if (!isNaN(bpm) && bpm >= 20 && bpm <= 999) {
             void executeUserAppAction({
                 type: 'editTempoMap',
-                payload: { edit: { type: 'update', id, tempo: bpm } },
+                payload: { edit: { type: 'update', id: open.id, tempo: bpm } },
             });
             tapTimesRef.current = [];
         }
-        setEditingChangeId(null);
-    };
-
-    const cancelEditChange = (): void => {
-        openChangeIdRef.current = null;
         setEditingChangeId(null);
     };
 
@@ -260,16 +267,28 @@ export const useTempoEditorState = (): TempoEditorState => {
     };
 
     const startTimeSigEdit = (): void => {
-        setNumValue(String(transport.timeSignatureNumerator));
-        setDenValue(String(transport.timeSignatureDenominator));
-        timeSigOpenRef.current = true;
+        const numerator = String(transport.timeSignatureNumerator);
+        const denominator = String(transport.timeSignatureDenominator);
+        setNumValue(numerator);
+        setDenValue(denominator);
+        timeSigSeedRef.current = { numerator, denominator };
         setEditingTimeSig(true);
+    };
+
+    const cancelTimeSigEdit = (): void => {
+        timeSigSeedRef.current = null;
+        setEditingTimeSig(false);
     };
 
     const commitTimeSig = (): void => {
         // Leaving the popover and leaving its last field can both report one edit, and a
         // cancelled edit still blurs as it closes.
-        if (!timeSigOpenRef.current) {
+        const seed = timeSigSeedRef.current;
+        if (seed === null) {
+            return;
+        }
+        if (numValue === seed.numerator && denValue === seed.denominator) {
+            cancelTimeSigEdit();
             return;
         }
         const num = parseInt(numValue, 10);
@@ -281,13 +300,8 @@ export const useTempoEditorState = (): TempoEditorState => {
         if (isNaN(num) || isNaN(den) || num < 1 || num > 32) {
             return;
         }
-        timeSigOpenRef.current = false;
+        timeSigSeedRef.current = null;
         void executeUserAppAction({ type: 'setTimeSignature', payload: { numerator: num, denominator: den } });
-        setEditingTimeSig(false);
-    };
-
-    const cancelTimeSigEdit = (): void => {
-        timeSigOpenRef.current = false;
         setEditingTimeSig(false);
     };
 

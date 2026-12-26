@@ -94,6 +94,10 @@ describe('TransportSegmentedReadout', () => {
         expect(button).not.toHaveClass('font-medium');
     });
 
+    it('draws the digits with tabular figures, so that a running position does not shift', () => {
+        expect(renderPosition()).toHaveClass('tabular-nums');
+    });
+
     it('attaches the provided refs to the three segment spans', () => {
         const ref1 = createRef<HTMLSpanElement>();
         const ref2 = createRef<HTMLSpanElement>();
