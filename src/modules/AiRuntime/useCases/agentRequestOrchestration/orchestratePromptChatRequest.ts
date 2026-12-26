@@ -31,24 +31,27 @@ import {
     updateChatMessage,
 } from '../../stores/chatStore';
 import { describePlanningOutcome } from '../../transformers/describePlanningOutcome';
+import { describePlanningRejection } from '../../transformers/describePlanningRejection';
 import { normalizeAgentFailure } from '../agentErrorAndSaga';
-import { unionProposalProtectionFacts } from '../agentReference/proposalGroundingBasis';
-import { preparedStemImportResources } from '../agentReference/registerPreparedStemImportResources';
 import { agentRunLifecycle } from '../agentRunLifecycle';
 import { agentRunWorkLease } from '../agentRunWorkLease';
 import { agentWorkBudget } from '../agentWorkBudget';
 import { appendUserChatMessage } from '../appendUserChatMessage';
 import { agentRunCancellation } from '../cancelAgentRun';
-import { describePendingActionConfirmation } from '../describePendingActionConfirmation';
+import { formatEmptyBatchNotice } from '../formatEmptyBatchNotice';
 import { getAgentExecutionModeFailure } from '../getAgentExecutionModeFailure';
 import { getProjectContext } from '../getProjectContext';
 import { type MeasurementUnitProgress } from '../measureProjectUnit';
 import { planPromptActions } from '../planPromptActions';
+import { unionProposalProtectionFacts } from '../proposalShape/proposalGroundingBasis';
 import { readChatThreadContext } from '../readChatThreadContext';
+import { readUnplannedChordMentionNotice } from '../readUnplannedChordMentionNotice';
 import { recordAgentProviderUsage } from '../recordAgentProviderUsage';
 import { settledProjectContentMatches } from '../settledProjectContentMatches';
+import { preparedStemImportResources } from '../stemImport/registerPreparedStemImportResources';
 
 import { appendAnswerChatMessages } from './appendAnswerChatMessages';
+import { describeChatConfirmation } from './describeChatConfirmation';
 import { describeInitialMeasurementProgress } from './describeInitialMeasurementProgress';
 import { executeImmediatePromptCommand } from './executeImmediatePromptCommand';
 import { executePromptCommandPreview } from './executePromptCommandPreview';
@@ -382,7 +385,7 @@ async function refusePlannedRequest(
     appendChatMessage({
         id: `msg-${crypto.randomUUID()}`,
         role: 'assistant',
-        content: `Command not executed: ${reason}`,
+        content: `Command not executed: ${describePlanningRejection(reason)}`,
         timestamp: Date.now(),
         error: reason,
     });
@@ -717,23 +720,12 @@ async function dispatchPromptPlan(input: {
         // and the basis it inherited carry those protections into its scope, preflight and card.
         const refinedCardProtections =
             refinement?.status === 'admitted' ? refinement.confirmation.protectedUnchanged : [];
-        const confirmationDescription = describePendingActionConfirmation({
-            actions: result.actions,
+        const confirmationDescription = describeChatConfirmation({
+            result,
             context,
             prompt: request.userText,
-            workflowCapabilityId: result.workflowCapabilityId,
-            inheritedProtectedUnchanged: [
-                refinedCardProtections,
-                result.refinementProtectedUnchanged ?? [],
-                result.groundingBasis?.protectedUnchanged ?? [],
-                result.protectionFacts?.protectedUnchanged ?? [],
-            ].flat(),
-            keptDirectionActionIndexes: result.keptDirectionActionIndexes ?? [],
+            refinedCardProtections,
         });
-        const groundingBasis =
-            result.groundingBasis === undefined
-                ? undefined
-                : { ...result.groundingBasis, protectedUnchanged: confirmationDescription.protectedUnchanged };
         const protectionFacts = unionProposalProtectionFacts(
             result.protectionFacts ?? { protectedUnchanged: [], protectedControls: [] },
             refinement?.status === 'admitted'
@@ -825,14 +817,12 @@ async function dispatchPromptPlan(input: {
                 adoptedRecipes: result.adoptedRecipes,
                 measuredPreview: result.measuredPreview,
                 batchPosition: getBatchPosition(result.batchSchedule),
-                groundingBasis,
                 protectionFacts,
                 briefReadings:
                     result.briefReadings === undefined
                         ? undefined
                         : { ...result.briefReadings, trustCeiling: request.options?.trustCeiling ?? null },
                 plannedRunLines: result.plannedRunLines,
-                keptDirectionActionIndexes: result.keptDirectionActionIndexes,
                 workflowCapabilityId: result.workflowCapabilityId,
                 executionMode: result.executionMode,
                 group: commandGroup,
@@ -852,6 +842,7 @@ async function dispatchPromptPlan(input: {
             }
             return undefined;
         }
+        const notice = readUnplannedChordMentionNotice({ prompt: request.userText, actions: result.actions, context });
         const receipt = await executeImmediatePromptCommand({
             runId: admission.runId,
             prompt: request.userText,
@@ -861,6 +852,7 @@ async function dispatchPromptPlan(input: {
             projectRevision,
             executionMode: result.executionMode,
             group: commandGroup,
+            unplannedChordNotice: notice,
             agentApproval: compiledActionExecution.allowApproval,
             commandBatch,
             parsedCommandBatch,
@@ -892,7 +884,7 @@ async function dispatchPromptPlan(input: {
         appendChatMessage({
             id: `msg-${crypto.randomUUID()}`,
             role: 'assistant',
-            content: `Command not executed: ${result.rejectionReason}`,
+            content: `Command not executed: ${describePlanningRejection(result.rejectionReason)}`,
             timestamp: Date.now(),
             error: result.rejectionReason,
         });
@@ -907,10 +899,12 @@ async function dispatchPromptPlan(input: {
         isCommandAction: true,
     });
     const declineText = describePlanningOutcome(result.planningOutcome);
+    const baseText = declineText ?? 'No actions were matched or executed for your command.';
+    const noticeArgs = { baseText, outcome: result.planningOutcome, prompt: request.userText, context };
     appendChatMessage({
         id: `msg-${crypto.randomUUID()}`,
         role: 'assistant',
-        content: declineText ?? 'No actions were matched or executed for your command.',
+        content: formatEmptyBatchNotice(noticeArgs),
         timestamp: Date.now(),
         error: declineText ?? 'No actions matched',
     });

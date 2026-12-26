@@ -12,6 +12,7 @@ sources:
     - src/modules/AudioEngine/services/deviceResolution.ts
     - src/modules/AudioEngine/repositories/devices/modulation/__tests__/createStereoWidenerMonoBass.spec.ts
     - https://github.com/jcosta33/sourdaw/issues/7727
+    - https://github.com/jcosta33/sourdaw/issues/7956
 ---
 
 # 0069 — The stereo widener's Steep Mono Bass switch crossfades two parallel filter paths
@@ -44,11 +45,13 @@ the adjustment layer's legacy filter) and both responses are unchanged.
    device never plays a block of the steep path and an offline render of a stored value prints one
    path. A write that repeats the current position does nothing, so a rebuild's parameter replay is
    silent. A write that changes it is a hand toggle.
-3. **A toggle is a 10 ms equal-gain linear crossfade, one render quantum ahead.** The two gains
-   ramp complementarily (their sum stays 1) over 10 ms, starting one render quantum after the
-   context's `currentTime`, so the render thread meets the fade from its first frame rather than
-   part-way through. 10 ms reads as instant and keeps the fade's spectral spread within about
-   100 Hz of the bass it carries.
+3. **A toggle is a 10 ms equal-gain linear crossfade, `max(one render quantum, baseLatency)` ahead.**
+   The two gains ramp complementarily (their sum stays 1) over 10 ms, starting at
+   `currentTime + max(one render quantum, baseLatency)`. On a live `AudioContext`, `baseLatency`
+   bounds how far ahead of `currentTime` the render thread can be (excluding `outputLatency`, which
+   is downstream of the render clock); on `OfflineAudioContext` and contexts without a valid positive
+   `baseLatency`, the lead stays one render quantum. 10 ms reads as instant and keeps the fade's
+   spectral spread within about 100 Hz of the bass it carries.
 4. **A toggle during a running fade turns it around where it is.** The applier tracks each fade's
    start, levels and length, works out the level the fade has reached at the new start, ends the
    running fade on its own line at that point and fades from there to the new target. It never
@@ -64,14 +67,14 @@ the adjustment layer's legacy filter) and both responses are unchanged.
 
 ## Consequences
 
-- A hand toggle of Steep Mono Bass is click-free; the change reaches the output within about 13 ms
-  (one render quantum and the 10 ms fade).
+- A hand toggle of Steep Mono Bass is click-free; the change reaches the output within about 10 ms
+  plus `max(one render quantum, baseLatency)` (about 13 ms at one quantum).
 - The paths differ in magnitude and phase near the crossover, so for those 10 ms an equal-gain fade
   does not hold the level exactly: a side tone just below the crossover dips at the fade's midpoint
   by up to about 2.7 dB below the mean of the two positions' levels (about 2.4 dB at the crossover,
   under 0.5 dB from three times the crossover up).
 - Every widener runs one biquad more than a single filter path would.
-- The one-quantum lead assumes the render thread runs at most one quantum ahead of `currentTime`.
-  On a live context with a larger output buffer it can run further ahead; the fade then starts
-  part-way through, stepping the gains by the share of the fade it missed (a tenth of the level
-  change per millisecond), which is still far smaller than the full switch it replaces.
+- The fade lead uses `max(one render quantum, baseLatency)` and excludes `outputLatency`, which sits
+  downstream of the render clock. Offline contexts have no `baseLatency` and keep the one-quantum
+  lead; live contexts with larger output buffers start the fade past the render thread's lead instead
+  of part-way through.

@@ -72,7 +72,7 @@ use std::sync::Arc;
 use timeline::{
     timeline_rt_diagnostics_channel, AutomationTarget, AutomationWrite, ChainEntry, ClipPlacement,
     ClipPlayback, DeviceParam, DeviceParamTarget, RouteTarget, SendTap, TimelineBus, TimelineClip,
-    TimelineRtDiagnosticsReader, TimelineRtDiagnosticsSnapshot, TimelineTrack,
+    TimelineRtDiagnosticsReader, TimelineRtDiagnosticsSnapshot, TimelineTrack, TimelineVca,
 };
 
 /// Run a start attempt, and on failure run it once more with the negotiated
@@ -367,7 +367,7 @@ pub struct EngineHandle {
     /// [`Self::is_rendering`] reads; a handle existing is not the same
     /// thing, because a fatal output-stream error leaves this slot filled
     /// with a handle whose callback stopped.
-    rendering: Arc<AtomicBool>,
+    liveness: audio_thread::RenderLiveness,
     /// The kind of the last non-xrun error the output stream reported, or
     /// zero for none, encoded as `kind.to_slot()`.
     ///
@@ -744,7 +744,7 @@ impl EngineHandle {
             capture_clock: spawned.capture_clock,
             input_latency_frames: spawned.input_latency_frames,
             capture_refusal: spawned.capture_refusal,
-            rendering: spawned.liveness.rendering,
+            liveness: spawned.liveness,
             output_stream_fault: spawned.output_stream_fault,
             output_buffer_frames: spawned.output_buffer_frames,
             output_path_frames: spawned.output_path_frames,
@@ -929,7 +929,23 @@ impl EngineHandle {
     /// it is a plain `load` — every read after a stall keeps seeing it,
     /// unlike `drain_engine_events`'s one-shot reports.
     pub fn is_rendering(&self) -> bool {
-        self.rendering.load(Ordering::Relaxed)
+        self.liveness.is_rendering()
+    }
+
+    /// Install a control-side callback for the next stalled-to-rendering
+    /// transition and return the current rendering verdict.
+    ///
+    /// The callback runs outside the liveness observer lock once rendering
+    /// flips from `false` to `true`, so it may acquire control-side locks
+    /// safely. If this returns `true`, the stream is already rendering.
+    pub fn observe_render_recovery(&self, on_recovered: impl Fn() + Send + Sync + 'static) -> bool {
+        self.liveness
+            .install_recovery_observer(Arc::new(on_recovered))
+    }
+
+    /// Remove any callback installed by [`Self::observe_render_recovery`].
+    pub fn clear_render_recovery_observer(&self) {
+        self.liveness.clear_recovery_observer();
     }
 
     /// The kind of the last non-xrun error the output stream reported, if
@@ -953,11 +969,18 @@ impl EngineHandle {
     /// kind the stream last reported before it stalled.
     #[cfg(any(test, feature = "command-capture-fixture"))]
     pub fn mark_render_stalled(&self, fault: Option<StreamErrorKind>) {
-        self.rendering.store(false, Ordering::Relaxed);
+        self.liveness.set_rendering(false);
         if let Some(kind) = fault {
             self.output_stream_fault
                 .store(kind.to_slot(), Ordering::Relaxed);
         }
+    }
+
+    /// Restore the render-liveness verdict without a device, firing any
+    /// installed recovery observer on the `false -> true` transition.
+    #[cfg(any(test, feature = "command-capture-fixture"))]
+    pub fn mark_render_recovered(&self) {
+        self.liveness.set_rendering(true);
     }
 
     /// Publish one validated batch with all-or-nothing visibility.
@@ -1608,6 +1631,22 @@ impl EngineHandle {
         self.push(GraphCommand::SetTrackSoloGate(id, gated))
     }
 
+    pub fn set_track_solo(&mut self, id: usize, soloed: bool) -> Result<(), CommandError> {
+        self.push(GraphCommand::SetTrackSolo(id, soloed))
+    }
+
+    pub fn set_track_solo_safe(&mut self, id: usize, solo_safe: bool) -> Result<(), CommandError> {
+        self.push(GraphCommand::SetTrackSoloSafe(id, solo_safe))
+    }
+
+    pub fn set_track_vca(
+        &mut self,
+        track_id: usize,
+        vca_id: Option<usize>,
+    ) -> Result<(), CommandError> {
+        self.push(GraphCommand::SetTrackVca(track_id, vca_id))
+    }
+
     /// Splice an already registered effect into a track's device chain.
     ///
     /// The line that holds a generator to the depth of the strip's input is
@@ -1715,6 +1754,42 @@ impl EngineHandle {
     /// [`EngineHandle::set_track_solo_gate`].
     pub fn set_bus_solo_gate(&mut self, id: usize, gated: bool) -> Result<(), CommandError> {
         self.push(GraphCommand::SetBusSoloGate(id, gated))
+    }
+
+    pub fn set_bus_solo(&mut self, id: usize, soloed: bool) -> Result<(), CommandError> {
+        self.push(GraphCommand::SetBusSolo(id, soloed))
+    }
+
+    pub fn set_bus_solo_safe(&mut self, id: usize, solo_safe: bool) -> Result<(), CommandError> {
+        self.push(GraphCommand::SetBusSoloSafe(id, solo_safe))
+    }
+
+    pub fn set_bus_vca(
+        &mut self,
+        bus_id: usize,
+        vca_id: Option<usize>,
+    ) -> Result<(), CommandError> {
+        self.push(GraphCommand::SetBusVca(bus_id, vca_id))
+    }
+
+    pub fn add_vca(&mut self, vca: TimelineVca) -> Result<(), CommandError> {
+        self.push(GraphCommand::AddVca(vca))
+    }
+
+    pub fn remove_vca(&mut self, id: usize) -> Result<(), CommandError> {
+        self.push(GraphCommand::RemoveVca(id))
+    }
+
+    pub fn set_vca_gain(&mut self, id: usize, gain: f32) -> Result<(), CommandError> {
+        self.push(GraphCommand::SetVcaGain(id, gain))
+    }
+
+    pub fn set_vca_mute(&mut self, id: usize, muted: bool) -> Result<(), CommandError> {
+        self.push(GraphCommand::SetVcaMute(id, muted))
+    }
+
+    pub fn set_vca_solo(&mut self, id: usize, soloed: bool) -> Result<(), CommandError> {
+        self.push(GraphCommand::SetVcaSolo(id, soloed))
     }
 
     /// Place a clip on a track. `right` may be empty for mono material, which
@@ -2057,7 +2132,7 @@ fn engine_handle_fixture(
     engine_events: Consumer<EngineEvent>,
     capture_events: Consumer<EngineEvent>,
     capture_refusal: Arc<AtomicU8>,
-    rendering: Arc<AtomicBool>,
+    liveness: audio_thread::RenderLiveness,
     output_stream_fault: Arc<AtomicU8>,
 ) -> Result<EngineHandle, EngineStartError> {
     Ok(EngineHandle {
@@ -2086,7 +2161,7 @@ fn engine_handle_fixture(
         capture_clock: capture_clock::CaptureClock::new(),
         input_latency_frames: audio_thread::new_input_latency_slot(),
         capture_refusal,
-        rendering,
+        liveness,
         output_stream_fault,
         output_buffer_frames: audio_thread::new_output_buffer_frames_slot(),
         output_path_frames: audio_thread::new_output_path_frames_slot(),
@@ -2136,7 +2211,7 @@ pub fn engine_handle_for_command_capture(
             engine_event_rx,
             capture_event_rx,
             audio_thread::new_capture_refusal_slot(),
-            audio_thread::new_render_liveness().rendering,
+            audio_thread::new_render_liveness(),
             audio_thread::new_output_stream_fault_slot(),
         )?,
         command_rx,
@@ -2151,6 +2226,15 @@ pub fn capture_lifecycle_fixture(
     capacity: usize,
     refuse_input: bool,
 ) -> Result<(EngineHandle, CaptureLifecycleDriver), EngineStartError> {
+    capture_lifecycle_fixture_at_rate(capacity, refuse_input, 48_000.0)
+}
+
+#[cfg(feature = "command-capture-fixture")]
+pub fn capture_lifecycle_fixture_at_rate(
+    capacity: usize,
+    refuse_input: bool,
+    sample_rate: f32,
+) -> Result<(EngineHandle, CaptureLifecycleDriver), EngineStartError> {
     let (command_tx, commands) = RingBuffer::new(capacity);
     let (retired_tx, retired_rx) = RingBuffer::new(scheduler::RETIREMENT_QUEUE_CAPACITY);
     let (retired_adoption_tx, retired_adoptions) = std::sync::mpsc::channel();
@@ -2162,7 +2246,7 @@ pub fn capture_lifecycle_fixture(
     let scheduler = scheduler::AudioScheduler::with_rt_diagnostics(
         commands,
         retired_tx,
-        48_000.0,
+        sample_rate,
         midi_tx,
         timeline_tx,
         progress_tx,
@@ -2176,6 +2260,7 @@ pub fn capture_lifecycle_fixture(
         retired_adoptions,
         refuse_input,
         capture_clock,
+        sample_rate,
     )?;
     let (_output_events, output_events) = engine_event_channel();
     let mut engine = engine_handle_fixture(
@@ -2189,9 +2274,10 @@ pub fn capture_lifecycle_fixture(
         output_events,
         parts.events,
         parts.refusal,
-        audio_thread::new_render_liveness().rendering,
+        audio_thread::new_render_liveness(),
         audio_thread::new_output_stream_fault_slot(),
     )?;
+    engine.sample_rate = sample_rate;
     engine.capture_clock = capture_clock;
     engine.audio_thread = parts.handle;
     engine.capture_period = parts.period;
@@ -3756,7 +3842,7 @@ mod tests {
                 engine_event_rx,
                 capture_event_rx,
                 crate::audio_thread::new_capture_refusal_slot(),
-                crate::audio_thread::new_render_liveness().rendering,
+                crate::audio_thread::new_render_liveness(),
                 crate::audio_thread::new_output_stream_fault_slot(),
             )
             .unwrap(),
@@ -3997,7 +4083,7 @@ mod tests {
                 engine_event_rx,
                 capture_event_rx,
                 crate::audio_thread::new_capture_refusal_slot(),
-                crate::audio_thread::new_render_liveness().rendering,
+                crate::audio_thread::new_render_liveness(),
                 crate::audio_thread::new_output_stream_fault_slot(),
             )
             .unwrap(),
@@ -4086,7 +4172,7 @@ mod tests {
             engine_event_rx,
             capture_event_rx,
             capture_refusal,
-            crate::audio_thread::new_render_liveness().rendering,
+            crate::audio_thread::new_render_liveness(),
             crate::audio_thread::new_output_stream_fault_slot(),
         )
         .unwrap();
@@ -4148,5 +4234,34 @@ mod tests {
             engine.output_stream_fault(),
             Some(StreamErrorKind::DeviceChanged)
         );
+    }
+
+    #[test]
+    fn observe_render_recovery_notifies_only_on_stall_to_rendering_transitions() {
+        let (engine, _command_rx, _retired_adoption_rx) =
+            engine_handle_for_command_capture(64).unwrap();
+        let (tx, rx) = std::sync::mpsc::channel();
+        let observer = move || {
+            let _ = tx.send(());
+        };
+
+        assert!(engine.observe_render_recovery(observer.clone()));
+        assert!(rx.try_recv().is_err());
+
+        engine.mark_render_stalled(None);
+        assert!(!engine.observe_render_recovery(observer));
+        assert!(rx.try_recv().is_err());
+
+        engine.mark_render_recovered();
+        assert!(rx.try_recv().is_ok());
+        assert!(rx.try_recv().is_err());
+
+        engine.mark_render_recovered();
+        assert!(rx.try_recv().is_err());
+
+        engine.mark_render_stalled(None);
+        engine.clear_render_recovery_observer();
+        engine.mark_render_recovered();
+        assert!(rx.try_recv().is_err());
     }
 }

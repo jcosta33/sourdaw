@@ -252,6 +252,7 @@ function routesBeforeAction(context?: HandlerValidationContext): RoutesByBusId {
 }
 
 export const handleSetClapAuxReturn = createHandler<'setClapAuxReturn'>({
+    canReportConflict: true,
     canReapplyAfterDivergence: () => true,
     validate: (action, context) =>
         hasStableRoutes(action.payload) &&

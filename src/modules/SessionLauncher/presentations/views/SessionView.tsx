@@ -55,20 +55,19 @@ export const SessionView = (): ReactElement => {
         if (tracks.length === 0) {
             return (
                 <Row justify="center" className="min-h-full p-6">
-                    <DawEmptyState
-                        title="No session tracks yet"
-                        description="Add a track to start launching clips and scenes from the grid."
-                        className="max-w-sm"
-                    />
+                    <div className="max-w-sm">
+                        <DawEmptyState
+                            title="No session tracks yet"
+                            description="Add a track to start launching clips and scenes from the grid."
+                        />
+                    </div>
                 </Row>
             );
         } else {
             return (
                 <Row align="stretch" className="min-w-max">
                     <DawSideRail className="w-10">
-                        <DawGridHeaderCell className="h-6 text-[10px] uppercase tracking-wider text-muted-foreground">
-                            Scene
-                        </DawGridHeaderCell>
+                        <DawGridHeaderCell height={24}>Scene</DawGridHeaderCell>
                         {Array.from({ length: SCENE_COUNT }, (_, index) => (
                             <Button
                                 variant="bare"
@@ -99,7 +98,7 @@ export const SessionView = (): ReactElement => {
                         return (
                             <Stack shrink={false} className="w-24 border-r border-border-hairline" key={track.id}>
                                 <DawGridHeaderCell
-                                    className="h-6 truncate px-1"
+                                    height={24}
                                     accentColor={track.color ?? undefined}
                                     title={track.name}
                                 >

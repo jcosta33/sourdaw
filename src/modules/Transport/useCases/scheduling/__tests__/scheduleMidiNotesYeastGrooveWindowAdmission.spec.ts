@@ -66,6 +66,8 @@ const shouldPlayProbability = vi.hoisted(() => vi.fn((_input: { eventId: string 
 const registerScheduledSourceMock = vi.hoisted(() => vi.fn<(node: AudioScheduledSourceNode) => void>());
 
 vi.mock('#/modules/Arrangement/stores', () => ({
+    findActiveVcaTrack: vi.fn(),
+    getHeldClips: vi.fn(() => []),
     isFrozenTrackRefusingRecording: vi.fn(() => false),
     activeRecordingRef: { current: [] },
     timelineEditingStore: { value: null },
@@ -89,7 +91,6 @@ vi.mock('#/modules/Arrangement/stores', () => ({
     getGainEnvelopeSeries: vi.fn(),
     getStoredWarpState: vi.fn(),
     getTrackEligibility: vi.fn(),
-    getVcaGroupsState: vi.fn(),
     getWarpState: vi.fn(),
     setWarpState: vi.fn(),
     shouldCreateLiveTrackStrip: vi.fn(),

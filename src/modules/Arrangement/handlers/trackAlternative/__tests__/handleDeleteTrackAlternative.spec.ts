@@ -382,6 +382,63 @@ describe('handleDeleteTrackAlternative', () => {
         expect(newState.tracks[0].activeAlternativeId).toBe('alt2');
     });
 
+    it('returns conflict without falling back when guarded deletion names a missing fallbackAlternativeId', () => {
+        mocks.getTrackStoreState.mockReturnValue({
+            tracks: [
+                {
+                    id: 't1',
+                    activeAlternativeId: 'alt1',
+                    clips: [],
+                    alternatives: [
+                        { id: 'alt1', clips: [] },
+                        { id: 'alt2', clips: [] },
+                    ],
+                },
+            ],
+        });
+
+        const result = handleDeleteTrackAlternative.execute({
+            type: 'deleteTrackAlternative',
+            payload: {
+                trackId: 't1',
+                alternativeId: 'alt1',
+                fallbackAlternativeId: 'alt-missing',
+                expectedActiveAlternativeId: 'alt1',
+            },
+        });
+
+        expect(result).toEqual({ status: 'conflict' });
+        expect(mocks.setTrackStoreState).not.toHaveBeenCalled();
+    });
+
+    it('returns conflict without writing when expectedActiveAlternativeId diverges', () => {
+        mocks.getTrackStoreState.mockReturnValue({
+            tracks: [
+                {
+                    id: 't1',
+                    activeAlternativeId: 'alt2',
+                    clips: [],
+                    alternatives: [
+                        { id: 'alt1', clips: [] },
+                        { id: 'alt2', clips: [] },
+                    ],
+                },
+            ],
+        });
+
+        const result = handleDeleteTrackAlternative.execute({
+            type: 'deleteTrackAlternative',
+            payload: {
+                trackId: 't1',
+                alternativeId: 'alt2',
+                expectedActiveAlternativeId: 'alt1',
+            },
+        });
+
+        expect(result).toEqual({ status: 'conflict' });
+        expect(mocks.setTrackStoreState).not.toHaveBeenCalled();
+    });
+
     it('falls back to the first remaining alternative when no fallback id is provided', () => {
         mocks.getTrackStoreState.mockReturnValue({
             tracks: [

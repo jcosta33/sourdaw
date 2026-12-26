@@ -34,6 +34,12 @@
  */
 
 import { projectBacteriaParameters } from '#/utils/bacteriaParameterReplay';
+import {
+    GRINDER_NEURAL_CUSTOM_PARAM_PREFIX,
+    GRINDER_NEURAL_IMPORTED_MODE_THRESHOLD,
+    GRINDER_NEURAL_MODEL_MODE_KEY,
+    GRINDER_NEURAL_MODEL_SLOT_KEY,
+} from '#/utils/grinderNeuralParameterLaw';
 
 import { getAudioDeviceRuntimeSink } from '../../engine/audioDeviceRuntimeSink';
 import { mapCrustParamToDspParam } from '../../models/CrustDspParamNames';
@@ -149,7 +155,8 @@ function shapedNumericParametersOnly(
  * a time.
  */
 function grinderNeuralPatch(patch: Readonly<Record<string, unknown>>): string | null | undefined {
-    if (patch.neuralModelMode === 'imported') {
+    const mode = patch[GRINDER_NEURAL_MODEL_MODE_KEY];
+    if (mode === 'imported') {
         if (typeof patch.modelJson === 'string') {
             return patch.modelJson;
         }
@@ -162,13 +169,13 @@ function grinderNeuralPatch(patch: Readonly<Record<string, unknown>>): string | 
         }
         return null;
     }
-    if (typeof patch.neuralModelMode === 'number' && patch.neuralModelMode > 0.5) {
+    if (typeof mode === 'number' && mode > GRINDER_NEURAL_IMPORTED_MODE_THRESHOLD) {
         return captureNativeGrinderNeuralPatch(patch)?.modelJson;
     }
     if (
-        patch.neuralModelMode === 'builtin' ||
-        typeof patch.neuralModelSlot === 'number' ||
-        (typeof patch.neuralModelMode === 'number' && patch.neuralModelMode <= 0.5)
+        mode === 'builtin' ||
+        typeof patch[GRINDER_NEURAL_MODEL_SLOT_KEY] === 'number' ||
+        (typeof mode === 'number' && mode <= GRINDER_NEURAL_IMPORTED_MODE_THRESHOLD)
     ) {
         return null;
     }
@@ -177,10 +184,12 @@ function grinderNeuralPatch(patch: Readonly<Record<string, unknown>>): string | 
 
 function grinderNeuralSourceOnly(patch: Readonly<Record<string, unknown>>): Readonly<Record<string, number>> {
     const shaped = shapedNumericParametersOnly(patch);
-    const importedIsLive = patch.neuralModelMode === 'imported' || (shaped.neuralModelMode ?? 0) > 0.5;
+    const importedIsLive =
+        patch[GRINDER_NEURAL_MODEL_MODE_KEY] === 'imported' ||
+        (shaped[GRINDER_NEURAL_MODEL_MODE_KEY] ?? 0) > GRINDER_NEURAL_IMPORTED_MODE_THRESHOLD;
     return Object.fromEntries(
         Object.entries(shaped).filter(([key]) =>
-            importedIsLive ? key !== 'neuralModelSlot' : !key.startsWith('neuralCustom')
+            importedIsLive ? key !== GRINDER_NEURAL_MODEL_SLOT_KEY : !key.startsWith(GRINDER_NEURAL_CUSTOM_PARAM_PREFIX)
         )
     );
 }

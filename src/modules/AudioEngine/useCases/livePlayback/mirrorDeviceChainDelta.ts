@@ -356,9 +356,15 @@ export function mirrorDeviceChainDelta(input: MirrorDeviceChainDeltaInput): Prom
             // the one that used to carry it, and the note re-arm is what
             // clears the store the demoted device would otherwise keep
             // replaying from.
-            await rearmNativeLiveMidiWriterInPlace({
-                positionSeconds: nativeEnginePlayheadFeed.reading?.positionSeconds,
-            });
+            const reading = nativeEnginePlayheadFeed.reading;
+            if (reading) {
+                await rearmNativeLiveMidiWriterInPlace({
+                    positionSeconds: reading.positionSeconds,
+                    loopWraps: reading.loopWraps,
+                });
+            } else {
+                await rearmNativeLiveMidiWriterInPlace({ positionSeconds: undefined });
+            }
         }
         return { outcome: 'mirrored' };
     }).finally(() => inserts?.settle());

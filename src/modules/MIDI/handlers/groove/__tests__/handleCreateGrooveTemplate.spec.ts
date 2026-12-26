@@ -1,8 +1,12 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
-vi.mock('../../../models/GrooveTemplate', () => ({
-    canonicalizeGrooveTemplateId: vi.fn((id: string) => id.trim() || null),
-}));
+vi.mock('../../../models/GrooveTemplate', async (importOriginal) => {
+    const actual = await importOriginal<typeof import('../../../models/GrooveTemplate')>();
+    return {
+        ...actual,
+        canonicalizeGrooveTemplateId: vi.fn((id: string) => id.trim() || null),
+    };
+});
 
 vi.mock('../../../useCases/grooveTemplates/createGrooveTemplate', () => ({
     createGrooveTemplate: vi.fn(),

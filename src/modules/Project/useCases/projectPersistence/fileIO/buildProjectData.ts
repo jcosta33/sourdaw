@@ -5,7 +5,6 @@ import {
     markerStore,
     takeLaneStore,
     trackStore,
-    vcaGroupStore,
     warpStateStore,
     type TrackStoreState,
 } from '#/modules/Arrangement/stores';
@@ -157,6 +156,10 @@ function snapshotUpdatedAt(preparedRevision: string | undefined, updatedAt: numb
         return Date.now();
     }
     return updatedAt;
+}
+
+function readVcaTracksMigratedFlag(arrState: { vcaTracksMigrated?: boolean }): true | undefined {
+    return arrState.vcaTracksMigrated === true ? true : undefined;
 }
 
 function serializeProjectRouting(): Pick<ProjectData, 'version' | 'sidechainRoutes' | 'clapAuxReturn'> {
@@ -339,12 +342,7 @@ export async function buildProjectData({
             master: { gain: 0.8, pan: 0 },
             buses: [],
         },
-        // A VCA master is a gain the mixer applies but no track carries: tracks
-        // persist only their `vcaGroupId`, so without the group rows themselves
-        // every member comes back at `deriveVcaMultiplier`'s unity fallback and
-        // the submix reopens louder than it was saved — in playback and in the
-        // bounce alike.
-        vcaGroups: structuredClone(vcaGroupStore.value?.groups ?? []),
+        vcaTracksMigrated: readVcaTracksMigratedFlag(arrState),
         gainEnvelopes: Object.values(gainEnvelopeStore.value?.envelopes ?? {}).map((envelope) =>
             structuredClone(envelope)
         ),

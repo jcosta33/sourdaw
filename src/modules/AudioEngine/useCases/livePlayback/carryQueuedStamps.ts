@@ -3,18 +3,12 @@
  * (#3068, #3464, #3568, D3.c.4b).
  */
 
+import { liveAutomationTargetKey } from './liveAutomationTargetKey';
 import { type LiveAutomationWriterTarget } from './nativeLiveAutomationWriterState';
 
 /** The identity the engine addresses a queue by: the whole target, spelled out. */
 function targetKey(slot: LiveAutomationWriterTarget): string {
-    const { target } = slot;
-    if (target.kind === 'track-send-level') {
-        return JSON.stringify([target.kind, target.trackId, target.busId]);
-    }
-    if (target.kind === 'device-parameter') {
-        return JSON.stringify([target.kind, target.trackId, target.deviceId, target.parameterId]);
-    }
-    return JSON.stringify([target.kind, target.trackId]);
+    return liveAutomationTargetKey(slot.target);
 }
 
 /**

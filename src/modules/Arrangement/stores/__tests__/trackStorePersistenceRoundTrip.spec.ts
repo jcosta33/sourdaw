@@ -470,6 +470,59 @@ describe('sanitizeTrackSnapshot — freeze state render settings round-trip', ()
         expect(restored?.bakeVersion).toBeUndefined();
     });
 
+    it('preserves printedLatencySeconds (including zero) and drops negative or non-finite values', () => {
+        for (const valid of [0, 0.006]) {
+            const result = sanitizeTrackSnapshot(
+                snapshotWithTrack({
+                    ...validTrackBase,
+                    freezeState: {
+                        status: 'frozen',
+                        renderSettings: {
+                            sampleRate: 48000,
+                            bitDepth: 32,
+                            channelCount: 2,
+                            tailLengthSeconds: 1,
+                            printedLatencySeconds: valid,
+                        },
+                    },
+                })
+            );
+            expect(result.tracks[0]?.freezeState?.renderSettings?.printedLatencySeconds).toBe(valid);
+        }
+
+        const absent = sanitizeTrackSnapshot(
+            snapshotWithTrack({
+                ...validTrackBase,
+                freezeState: {
+                    status: 'frozen',
+                    renderSettings: { sampleRate: 48000, bitDepth: 32, channelCount: 2, tailLengthSeconds: 1 },
+                },
+            })
+        );
+        expect(Object.hasOwn(absent.tracks[0]!.freezeState.renderSettings!, 'printedLatencySeconds')).toBe(false);
+
+        for (const invalid of [-0.006, Number.NaN, 'late']) {
+            const result = sanitizeTrackSnapshot(
+                snapshotWithTrack({
+                    ...validTrackBase,
+                    freezeState: {
+                        status: 'frozen',
+                        renderSettings: {
+                            sampleRate: 48000,
+                            bitDepth: 32,
+                            channelCount: 2,
+                            tailLengthSeconds: 1,
+                            printedLatencySeconds: invalid,
+                        },
+                    },
+                })
+            );
+            const restored = result.tracks[0]?.freezeState?.renderSettings;
+            expect(restored?.sampleRate).toBe(48000);
+            expect(Object.hasOwn(restored!, 'printedLatencySeconds')).toBe(false);
+        }
+    });
+
     /**
      * `compensationSeconds` is the plugin-delay figure the chain carried at the
      * moment the buffer was printed, and it is the only one that matches the

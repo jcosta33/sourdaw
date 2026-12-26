@@ -1,5 +1,5 @@
 import { expect, test } from './e2eTest';
-import { launch_new_project, setupWorkspace } from './e2eUtils';
+import { hover_track_row, launch_new_project, setupWorkspace } from './e2eUtils';
 
 const MOD = process.platform === 'darwin' ? 'Meta' : 'Control';
 
@@ -26,6 +26,7 @@ test.describe('Inspector — Track Properties', () => {
 
     test('Can toggle track arm from track header', async ({ page }) => {
         const track_list = page.getByRole('grid', { name: /Track list/i });
+        await hover_track_row(track_list.getByRole('button', { name: /^Arm / }));
         await track_list.getByRole('button', { name: /^Arm / }).click();
         await expect(track_list.getByRole('button', { name: /^Disarm/ })).toBeVisible({ timeout: 5000 });
     });
@@ -69,11 +70,12 @@ test.describe('Inspector — Track Properties', () => {
         await expect(notes).toHaveValue('Test notes for this track');
     });
 
-    test('Can create a VCA group', async ({ page }) => {
+    test('Can create a VCA track', async ({ page }) => {
         const inspector = page.getByRole('complementary', { name: 'Inspector panel' });
-        await inspector.getByRole('button', { name: /Create VCA group/i }).click();
-        const vca_select = inspector.getByRole('combobox', { name: 'VCA group' });
+        await inspector.getByRole('button', { name: /Create VCA track/i }).click();
+        const vca_select = inspector.getByRole('combobox', { name: 'VCA track' });
         await expect(vca_select).toBeVisible();
+        await expect(vca_select.locator('option:checked')).toHaveText('VCA 1');
     });
 
     // inspectorAndRouting owns lane creation and removal; this case checks the add menu.

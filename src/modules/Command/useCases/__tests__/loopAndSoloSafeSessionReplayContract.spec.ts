@@ -247,10 +247,67 @@ describe('loop and soloSafe session replay contracts and validation', () => {
                 { ...entry, action: { type: 'toggleLoop' } },
                 { ...entry, action: { type: 'setLoopEnabled', payload: null } },
                 { ...entry, action: { type: 'setLoopEnabled', payload: { enabled: 'true' } } },
+                { ...entry, action: { type: 'setLoopEnabled', payload: { enabled: true, extra: true } } },
+                { ...entry, action: { type: 'setLoopEnabled', payload: { enabled: true, expectedEnabled: true } } },
+                {
+                    action: { type: 'setLoopEnabled', payload: { enabled: true } },
+                    inverseAction: { type: 'setLoopEnabled', payload: { enabled: false, expectedEnabled: true } },
+                    redoAction: undefined,
+                },
+                {
+                    action: { type: 'setLoopEnabled', payload: { enabled: true } },
+                    inverseAction: { type: 'setLoopEnabled', payload: { enabled: false, expectedEnabled: true } },
+                    redoAction: { type: 'setLoopEnabled', payload: { enabled: false, expectedEnabled: true } },
+                },
+                {
+                    action: { type: 'setLoopEnabled', payload: { enabled: true } },
+                    inverseAction: { type: 'setLoopEnabled', payload: { enabled: false, expectedEnabled: true } },
+                    redoAction: { type: 'setLoopEnabled', payload: { enabled: true, expectedEnabled: true } },
+                },
+                {
+                    action: { type: 'setLoopEnabled', payload: { enabled: true, expectedEnabled: true } },
+                    inverseAction: { type: 'setLoopEnabled', payload: { enabled: false, expectedEnabled: true } },
+                    redoAction: { type: 'setLoopEnabled', payload: { enabled: true, expectedEnabled: false } },
+                },
+                {
+                    action: { type: 'setLoopEnabled', payload: { enabled: true } },
+                    inverseAction: {
+                        type: 'setLoopEnabled',
+                        payload: { enabled: false, expectedEnabled: true, extra: 1 },
+                    },
+                    redoAction: { type: 'setLoopEnabled', payload: { enabled: true, expectedEnabled: false } },
+                },
+                {
+                    action: { type: 'setLoopEnabled', payload: { enabled: true } },
+                    inverseAction: { type: 'setLoopEnabled', payload: { enabled: false, expectedEnabled: false } },
+                    redoAction: { type: 'setLoopEnabled', payload: { enabled: true, expectedEnabled: false } },
+                },
+                {
+                    ...entry,
+                    action: { type: 'setLoopEnabled', payload: { enabled: true, expectedEnabled: true } },
+                },
             ];
             for (const malformed of malformedEntries) {
                 expect(validateMalformedEntry(handlers.setLoopEnabled.validateSessionEntry, malformed)).toBe(false);
             }
+
+            // Legacy unguarded plain toggle session entry remains accepted.
+            expect(
+                validateMalformedEntry(handlers.setLoopEnabled.validateSessionEntry, {
+                    action: { type: 'setLoopEnabled', payload: { enabled: true } },
+                    inverseAction: { type: 'setLoopEnabled', payload: { enabled: false } },
+                    redoAction: undefined,
+                })
+            ).toBe(true);
+
+            // Guarded plain toggle session entry with matching action expectedEnabled is accepted.
+            expect(
+                validateMalformedEntry(handlers.setLoopEnabled.validateSessionEntry, {
+                    action: { type: 'setLoopEnabled', payload: { enabled: true, expectedEnabled: false } },
+                    inverseAction: { type: 'setLoopEnabled', payload: { enabled: false, expectedEnabled: true } },
+                    redoAction: { type: 'setLoopEnabled', payload: { enabled: true, expectedEnabled: false } },
+                })
+            ).toBe(true);
         });
 
         it('validates toggleLoop session entries and real describe outputs', () => {

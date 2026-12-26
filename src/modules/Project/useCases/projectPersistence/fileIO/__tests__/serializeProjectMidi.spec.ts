@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 
+import { startNoteExpression } from '#/modules/AudioEngine/useCases';
 import { type MidiStoreState } from '#/modules/MIDI/stores';
 import { midiStore, selectMidiNotesForRecordingPass } from '#/modules/MIDI/stores';
 import { joinNotes } from '#/modules/MIDI/useCases';
@@ -111,8 +112,6 @@ describe('serializeProjectMidi', () => {
                         duration: 1,
                         velocity: 100,
                         probability: 100,
-                        pressure: 0,
-                        pitchBend: 0,
                     },
                     {
                         id: 'note-2',
@@ -216,6 +215,88 @@ describe('serializeProjectMidi', () => {
         const reopened = hydrateProjectMidi(serializeProjectMidi(recorded));
 
         expect(reopened.notesByClipId['clip-1']).toEqual([note]);
+    });
+
+    const bendStates: MidiStoreState = {
+        probabilitySeed: 1,
+        notesByClipId: {
+            'clip-1': [
+                { id: 'absent', pitch: 60, startBeat: 1, duration: 1, velocity: 100 },
+                { id: 'zero', pitch: 62, startBeat: 1, duration: 1, velocity: 100, pressure: 0, pitchBend: 0 },
+                {
+                    id: 'bent',
+                    pitch: 64,
+                    startBeat: 1,
+                    duration: 1,
+                    velocity: 100,
+                    pressure: 80,
+                    pitchBend: -2048,
+                    pitchBendRangeSemitones: 12,
+                },
+            ],
+        },
+        ccByClipId: {},
+        pitchBendByClipId: {},
+    };
+
+    it('keeps an absent bend and pressure absent and a stored zero stored through save and reopen', () => {
+        const saved = serializeProjectMidi(bendStates);
+        const reopened = hydrateProjectMidi(saved);
+
+        for (const notes of [saved.notesByClipId['clip-1'], reopened.notesByClipId['clip-1']]) {
+            expect(notes?.[0]).not.toHaveProperty('pitchBend');
+            expect(notes?.[0]).not.toHaveProperty('pressure');
+            expect(notes?.[1]).toMatchObject({ pitchBend: 0, pressure: 0 });
+            expect(notes?.[2]).toMatchObject({ pitchBend: -2048, pressure: 80, pitchBendRangeSemitones: 12 });
+        }
+    });
+
+    it('leaves a reopened note without its own bend under the clip bend and a stored zero on its own', () => {
+        const reopened = hydrateProjectMidi(serializeProjectMidi(bendStates)).notesByClipId['clip-1'] ?? [];
+        const heldClipBend = {
+            beat: 0,
+            frame: 0,
+            recordedBeat: 0,
+            value: 4096,
+            rangeSemitones: 2,
+            channel: 0,
+            channelScoped: false,
+        };
+
+        const resolved = reopened.map((note) => {
+            const { atStart } = startNoteExpression({
+                note,
+                channelBend: [heldClipBend],
+                startBeat: note.startBeat,
+                releaseFrame: 200,
+                frameAtBeat: (beat) => beat * 100,
+            });
+            return atStart?.pitchBend ?? note.pitchBend;
+        });
+
+        expect(resolved).toEqual([4096, 0, -2048]);
+    });
+
+    it('joins two reopened plain notes without giving the result a pressure it never had', () => {
+        const plain: MidiStoreState = {
+            probabilitySeed: 1,
+            notesByClipId: {
+                'clip-1': [
+                    { id: 'first', pitch: 60, startBeat: 0, duration: 1, velocity: 100 },
+                    { id: 'second', pitch: 60, startBeat: 1, duration: 1, velocity: 100 },
+                ],
+            },
+            ccByClipId: {},
+            pitchBendByClipId: {},
+        };
+        midiStore.set(hydrateProjectMidi(serializeProjectMidi(plain)));
+
+        joinNotes('clip-1', ['first', 'second']);
+
+        const joined = midiStore.value?.notesByClipId['clip-1']?.[0];
+        expect(joined?.duration).toBe(2);
+        expect(joined).not.toHaveProperty('pressure');
+        expect(joined).not.toHaveProperty('expression');
     });
 
     it('leaves a note that never carried the fields without them', () => {

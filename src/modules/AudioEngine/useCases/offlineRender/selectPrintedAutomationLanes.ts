@@ -9,6 +9,8 @@ type SelectPrintedAutomationLanesInput = {
     lanes: readonly AutomationLane[];
     memberIds: ReadonlySet<string>;
     targetTrackId: string;
+    /** Active canonical VCA track ids controlling non-target contributors. */
+    vcaTrackIds?: ReadonlySet<string>;
     /** Receives every reference the selected lanes were read from. */
     takeRefs: (refs: readonly unknown[]) => void;
 };
@@ -52,9 +54,14 @@ export function selectPrintedAutomationLanes({
     lanes,
     memberIds,
     targetTrackId,
+    vcaTrackIds,
     takeRefs,
 }: SelectPrintedAutomationLanesInput): AutomationLane[] {
-    const starts = lanes.filter((lane) => memberIds.has(lane.trackId) && !drivesTrackMixer(lane, targetTrackId));
+    const starts = lanes.filter(
+        (lane) =>
+            (memberIds.has(lane.trackId) && !drivesTrackMixer(lane, targetTrackId)) ||
+            (lane.parameterId === 'gain' && (vcaTrackIds?.has(lane.trackId) ?? false))
+    );
     const ids = new Set(starts.map((lane) => lane.id));
     addLeaderIds(lanes, starts, ids, targetTrackId);
     const selected = lanes.filter((lane) => ids.has(lane.id));

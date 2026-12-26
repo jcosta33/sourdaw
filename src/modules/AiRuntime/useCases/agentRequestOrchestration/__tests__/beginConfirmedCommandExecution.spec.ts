@@ -954,73 +954,95 @@ describe('beginConfirmedCommandExecution', () => {
     });
 });
 
-describe('render receipt admission', () => {
-    const rejectionPrefix = `Rendered section ${RENDER_PROVENANCE.jobId} no longer admits bounceSelection`;
+describe('retired runtime action refusal', () => {
+    const retiredActions: readonly PendingAppActionConfirmation['actions'][number][] = [
+        gatedAction,
+        { type: 'consolidateAllTracks' },
+        { type: 'loadTrackTemplate', payload: { templateId: 'template-lead' } },
+        { type: 'zoomTracksVertical', payload: { delta: 10 } },
+    ];
 
-    const gatedConfirmation = {
-        ...confirmation,
-        actions: [gatedAction],
-        approvalSnapshot: { ...confirmation.approvalSnapshot, actions: [gatedAction] },
-    } satisfies PendingAppActionConfirmation;
-
-    function beginGatedExecution(priorVerifiedBatchReceipt: CommandVerifiedBatchReceipt | null = null) {
-        return beginConfirmedCommandExecution({
-            confirmation: gatedConfirmation,
-            priorVerifiedBatchReceipt,
-            recoveringPendingEffects: false,
-        });
+    function withActions(actions: readonly PendingAppActionConfirmation['actions'][number][]) {
+        return {
+            ...confirmation,
+            actions: [...actions],
+            approvalSnapshot: { ...confirmation.approvalSnapshot, actions: [...actions] },
+        } satisfies PendingAppActionConfirmation;
     }
 
-    afterEach(() => {
-        retainedRenderReceipts.releaseRun(gatedConfirmation.runId);
-    });
+    it.each(retiredActions.map((action) => [action.type, action] as const))(
+        'settles %s in proposal actions as an authorization preflight failure before parsing, budget, lease, or receipt admission',
+        async (actionType, action) => {
+            const retiredConfirmation = withActions([action]);
+            retainedRenderReceipts.retain(retiredConfirmation.runId, renderedReceipt);
+            mocks.admitReceipt.mockReturnValue({ status: 'rejected', reason: 'stale-revision' });
 
-    it('settles a retained receipt the live revision has moved past as invalidated, keeping the adapter reason as detail', async () => {
-        retainedRenderReceipts.retain(gatedConfirmation.runId, renderedReceipt);
-        mocks.admitReceipt.mockReturnValue({ status: 'rejected', reason: 'stale-revision' });
+            try {
+                await expectAuthorizationPreflightFailure(
+                    retiredConfirmation,
+                    `This proposal contains an action the AI agent can no longer propose or execute: ${actionType}.`
+                );
 
-        const result = beginGatedExecution();
+                expect(mocks.invalidate).not.toHaveBeenCalled();
+                expect(mocks.admitReceipt).not.toHaveBeenCalled();
+            } finally {
+                retainedRenderReceipts.releaseRun(retiredConfirmation.runId);
+            }
+        }
+    );
+
+    it('settles a retired operation inside the parsed command batch even when declared action arrays hold no retired actions', async () => {
+        const validActionConfirmation = withActions([protectedAction]);
+        mocks.parseBatch.mockReturnValueOnce({
+            status: 'valid',
+            envelope: {
+                batchId: 'batch-1',
+                idempotencyKey: 'idempotency-1',
+                commands: [{ operation: 'setCompRegion' }],
+            },
+        });
+
+        const result = beginConfirmedCommandExecution({
+            confirmation: validActionConfirmation,
+            priorVerifiedBatchReceipt: null,
+            recoveringPendingEffects: false,
+        });
 
         expect(result.status).toBe('settled');
         if (result.status !== 'settled') {
-            throw new Error('Expected the stale render receipt to settle.');
+            throw new Error('Expected retired parsed command operation to settle.');
         }
         await result.result;
-        expect(mocks.invalidate).toHaveBeenCalledWith(gatedConfirmation, `${rejectionPrefix} (stale-revision)`);
-        expect(mocks.failPreflight).not.toHaveBeenCalled();
+        expect(mocks.failPreflight).toHaveBeenCalledWith(
+            validActionConfirmation,
+            'This proposal contains an action the AI agent can no longer propose or execute: setCompRegion.',
+            'authorization'
+        );
         expect(mocks.reserveBudget).not.toHaveBeenCalled();
         expect(mocks.claimLease).not.toHaveBeenCalled();
+        expect(mocks.updateConfirmation).not.toHaveBeenCalled();
+        expect(mocks.transitionToExecuting).not.toHaveBeenCalled();
+        expect(mocks.updateMessage).not.toHaveBeenCalled();
     });
 
-    it('settles a retained receipt whose artifact shape differs as an authorization preflight failure', async () => {
-        retainedRenderReceipts.retain(gatedConfirmation.runId, renderedReceipt);
-        mocks.admitReceipt.mockReturnValue({ status: 'rejected', reason: 'artifact-shape-mismatch' });
-
-        await expectAuthorizationPreflightFailure(gatedConfirmation, `${rejectionPrefix} (artifact-shape-mismatch)`);
-
-        expect(mocks.invalidate).not.toHaveBeenCalled();
-    });
-
-    it('releases a retained receipt whose rendered artifact is gone and leaves the mutation ordinary', () => {
-        retainedRenderReceipts.retain(gatedConfirmation.runId, renderedReceipt);
-        mocks.getArtifacts.mockReturnValue([]);
-
-        const result = beginGatedExecution();
-
-        expect(result).toMatchObject({ status: 'ready' });
-        expect(retainedRenderReceipts.getRetained(gatedConfirmation.runId)).toEqual([]);
-        expect(mocks.admitReceipt).not.toHaveBeenCalled();
-    });
-
-    it('never consults the adapter when a prior verified batch receipt already carries this work', async () => {
-        retainedRenderReceipts.retain(gatedConfirmation.runId, renderedReceipt);
+    it('never refuses or consults the receipt adapter when a prior verified batch receipt already carries retired work', async () => {
+        const retiredConfirmation = withActions([gatedAction]);
+        retainedRenderReceipts.retain(retiredConfirmation.runId, renderedReceipt);
         mocks.admitReceipt.mockReturnValue({ status: 'rejected', reason: 'stale-revision' });
 
-        const result = beginGatedExecution(await createVerifiedRecoveryReceipt());
+        try {
+            const result = beginConfirmedCommandExecution({
+                confirmation: retiredConfirmation,
+                priorVerifiedBatchReceipt: await createVerifiedRecoveryReceipt(),
+                recoveringPendingEffects: false,
+            });
 
-        expect(result).toMatchObject({ status: 'ready' });
-        expect(mocks.admitReceipt).not.toHaveBeenCalled();
-        expect(mocks.invalidate).not.toHaveBeenCalled();
-        expect(mocks.failPreflight).not.toHaveBeenCalled();
+            expect(result).toMatchObject({ status: 'ready' });
+            expect(mocks.admitReceipt).not.toHaveBeenCalled();
+            expect(mocks.invalidate).not.toHaveBeenCalled();
+            expect(mocks.failPreflight).not.toHaveBeenCalled();
+        } finally {
+            retainedRenderReceipts.releaseRun(retiredConfirmation.runId);
+        }
     });
 });
