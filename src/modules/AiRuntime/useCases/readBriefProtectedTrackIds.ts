@@ -32,33 +32,25 @@ function collectProtectedTrackIds(
 
 /**
  * The tracks the brief protects, read through the same protected-scope source batch admission reads:
- * locks and locked decisions alike. A project-wide protection reaches every track. A range, section
- * or decision scope guards what a time-ranged or brief-naming action touches, which a device recipe
- * on a track does not.
+ * locks and locked decisions alike. A project-wide protection reaches every track unless
+ * `expandProjectWide` is false. A range, section or decision scope guards what a time-ranged or
+ * brief-naming action touches, which a device recipe on a track does not.
  */
-export function readBriefProtectedTrackIds(context: Pick<ProjectContext, 'tracks' | 'productionBrief'>): Set<string> {
-    const brief = context.productionBrief;
-    if (brief === undefined) {
-        return new Set();
-    }
-    const protections = collectProtectedScopes(brief);
-    if (protections.some(({ scope }) => isProjectWideScope(scope))) {
-        return new Set(context.tracks.map((track) => track.id));
-    }
-    return collectProtectedTrackIds(context, protections);
-}
-
-/**
- * The tracks protected by track, owned-object or locked-decision scopes, leaving project-wide
- * protections out so an explicitly named target stays published for admission to refuse.
- */
-export function readBriefScopedProtectedTrackIds(
-    context: Pick<ProjectContext, 'tracks' | 'productionBrief'>
+export function readBriefProtectedTrackIds(
+    context: Pick<ProjectContext, 'tracks' | 'productionBrief'>,
+    options: { expandProjectWide?: boolean } = {}
 ): Set<string> {
     const brief = context.productionBrief;
     if (brief === undefined) {
         return new Set();
     }
-    const protections = collectProtectedScopes(brief).filter(({ scope }) => !isProjectWideScope(scope));
-    return collectProtectedTrackIds(context, protections);
+    const expandProjectWide = options.expandProjectWide !== false;
+    const protections = collectProtectedScopes(brief);
+    if (expandProjectWide && protections.some(({ scope }) => isProjectWideScope(scope))) {
+        return new Set(context.tracks.map((track) => track.id));
+    }
+    return collectProtectedTrackIds(
+        context,
+        expandProjectWide ? protections : protections.filter(({ scope }) => !isProjectWideScope(scope))
+    );
 }

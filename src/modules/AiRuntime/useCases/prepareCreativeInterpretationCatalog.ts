@@ -16,7 +16,7 @@ import { type ProjectContext, type ProjectContextClip } from '../models/ProjectC
 import { normalizePromptText } from '../transformers/normalizePromptText';
 
 import { findPlannableTrackExclusion } from './findPlannableTrackExclusion';
-import { readBriefProtectedTrackIds, readBriefScopedProtectedTrackIds } from './readBriefProtectedTrackIds';
+import { readBriefProtectedTrackIds } from './readBriefProtectedTrackIds';
 
 const TRACK_CREATION_BUDGET = 4;
 const CLIP_CREATION_BUDGET = 8;
@@ -312,7 +312,7 @@ export function prepareCreativeInterpretationCatalog(input: {
         dimension,
     }));
     const constraints = collectConstraints(context);
-    const protectedIds = readBriefScopedProtectedTrackIds(context);
+    const protectedIds = readBriefProtectedTrackIds(context, { expandProjectWide: false });
 
     const candidates = collectRequestTargets(trimmedPrompt, context, protectedIds);
     const targets = withoutProtectedTargets(candidates, protectedIds, context);
