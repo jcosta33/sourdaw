@@ -40,11 +40,7 @@ pub fn capture_project_take_to_wav(
 ) -> Result<daw_engine::ProjectTake, String> {
     use crate::commands::filesystem::{new_recording_destination, publish_new_recording};
 
-    #[cfg(test)]
-    eprintln!("DIAG body preflight begin {path}");
     let target = new_recording_destination(&path)?;
-    #[cfg(test)]
-    eprintln!("DIAG body preflight complete {path}");
     let first_frame = request.first_frame;
     let frame_count = request.frame_count as usize;
     let channels = request
@@ -54,12 +50,8 @@ pub fn capture_project_take_to_wav(
         .and_then(|count| u16::try_from(count).ok())
         .filter(|count| *count > 0)
         .ok_or("Invalid recording channel count")?;
-    #[cfg(test)]
-    eprintln!("DIAG body engine admission begin {path}");
     let (ticket, rate) = {
         let mut engine = state.engine.lock().map_err(|_| "EngineLock")?;
-        #[cfg(test)]
-        eprintln!("DIAG body engine lock acquired {path}");
         let engine = engine.as_mut().ok_or("NoEngine")?;
         let rate = f64::from(engine.sample_rate());
         if !rate.is_finite() || rate <= 0.0 || rate.fract() != 0.0 || rate > f64::from(u32::MAX) {
@@ -74,11 +66,7 @@ pub fn capture_project_take_to_wav(
             .map_err(|error| format!("{error:?}"))?;
         (ticket, rate)
     };
-    #[cfg(test)]
-    eprintln!("DIAG body ticket wait begin {path}");
     let take = ticket.wait().map_err(|error| format!("{error:?}"))?;
-    #[cfg(test)]
-    eprintln!("DIAG body ticket complete {path}");
     let frames = take.channels.first().map_or(0, Vec::len);
     if take.first_frame != first_frame
         || frames != frame_count
@@ -90,11 +78,7 @@ pub fn capture_project_take_to_wav(
     {
         return Err("Invalid completed recording channels".into());
     }
-    #[cfg(test)]
-    eprintln!("DIAG body publication begin {path}");
     publish_new_recording(&path, &target, |file| {
-        #[cfg(test)]
-        eprintln!("DIAG body wav write begin");
         let spec = hound::WavSpec {
             channels,
             sample_rate: rate,
@@ -110,12 +94,8 @@ pub fn capture_project_take_to_wav(
                     .map_err(|error| error.to_string())?;
             }
         }
-        #[cfg(test)]
-        eprintln!("DIAG body wav finalize begin");
         writer.finalize().map_err(|error| error.to_string())
     })?;
-    #[cfg(test)]
-    eprintln!("DIAG body publication complete {path}");
     Ok(take)
 }
 
@@ -133,6 +113,25 @@ mod tests {
                 left: 0,
                 right: 1,
             }],
+        }
+    }
+
+    struct ScopedCaptureFixture<'a> {
+        state: &'a AppState,
+        driver: daw_engine::CaptureLifecycleDriver,
+    }
+
+    impl Drop for ScopedCaptureFixture<'_> {
+        fn drop(&mut self) {
+            // The renderer retires its graph only after the engine producer is dropped.
+            let engine = self
+                .state
+                .engine
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .take();
+
+            drop(engine);
         }
     }
 
@@ -161,7 +160,6 @@ mod tests {
                     ("stale", [0, 1]),
                     ("interrupt", [0, 1]),
                 ] {
-                    eprintln!("DIAG case {case} fixture begin");
                     let path = root.join(format!("{case}.wav"));
                     let (engine, driver) =
                         daw_engine::capture_lifecycle_fixture_at_rate(64, false, 44_100.0).unwrap();
@@ -184,42 +182,39 @@ mod tests {
                             },
                         ],
                     };
-                    eprintln!("DIAG case {case} fixture ready");
                     std::thread::scope(|scope| {
-                        let mut driver = driver;
+                        let mut fixture = ScopedCaptureFixture {
+                            state: &state,
+                            driver,
+                        };
                         let path_string = path.to_str().unwrap().to_owned();
                         let state_ref = &state;
                         let worker = scope.spawn(move || {
-                            eprintln!("DIAG worker begin");
-                            let result =
-                                capture_project_take_to_wav(request, path_string, state_ref);
-                            eprintln!("DIAG worker returned");
-                            result
+                            capture_project_take_to_wav(request, path_string, state_ref)
                         });
                         let deadline = Instant::now() + Duration::from_secs(5);
-                        while driver.project_stream_epoch(1).is_none()
+                        while fixture.driver.project_stream_epoch(1).is_none()
                             && !worker.is_finished()
                             && Instant::now() < deadline
                         {
-                            driver.service_owner_commands();
+                            fixture.driver.service_owner_commands();
                             std::thread::yield_now();
                         }
-                        eprintln!("DIAG case {case} owner startup poll ended");
                         assert!(
-                            driver.project_stream_epoch(1).is_some(),
+                            fixture.driver.project_stream_epoch(1).is_some(),
                             "capture did not start"
                         );
-                        assert_eq!(driver.project_stream_rate(0), Some(44_100.0));
-                        assert_eq!(driver.project_stream_rate(1), Some(44_100.0));
+                        assert_eq!(fixture.driver.project_stream_rate(0), Some(44_100.0));
+                        assert_eq!(fixture.driver.project_stream_rate(1), Some(44_100.0));
                         if case == "race" {
                             std::fs::write(&path, b"existing").unwrap();
                         }
                         if case == "interrupt" {
-                            driver.interrupt_project_take();
+                            fixture.driver.interrupt_project_take();
                         } else {
                             let streams = [
-                                driver.project_stream_epoch(0).unwrap(),
-                                driver.project_stream_epoch(1).unwrap(),
+                                fixture.driver.project_stream_epoch(0).unwrap(),
+                                fixture.driver.project_stream_epoch(1).unwrap(),
                             ];
                             let deliveries = if case == "skew" {
                                 [(0, 0), (0, 1), (1, 0), (1, 1)]
@@ -233,7 +228,8 @@ mod tests {
                                     (_, 0) => (199, &[80.0, 81.0, 82.0, 7.0, 8.0, 9.0]),
                                     (_, _) => (201, &[10.0, 11.0, 12.0, 83.0, 84.0, 85.0]),
                                 };
-                                driver
+                                fixture
+                                    .driver
                                     .deliver_project_input(
                                         route,
                                         source,
@@ -247,11 +243,9 @@ mod tests {
                                     )
                                     .unwrap();
                                 if case == "skew" && index == 1 {
-                                    eprintln!("DIAG skew intermediate poll begin");
-                                    driver.service_owner_commands();
-                                    eprintln!("DIAG skew intermediate poll complete");
+                                    fixture.driver.service_owner_commands();
                                     assert!(
-                                        driver.project_stream_epoch(1).is_some(),
+                                        fixture.driver.project_stream_epoch(1).is_some(),
                                         "second stream stopped before delivery"
                                     );
                                     assert!(!worker.is_finished(), "partial take completed");
@@ -263,18 +257,14 @@ mod tests {
                                         .contains("sourdaw-export-")));
                                 }
                             }
-                            eprintln!("DIAG case {case} final poll begin");
-                            driver.service_owner_commands();
-                            eprintln!("DIAG case {case} final poll complete");
+                            fixture.driver.service_owner_commands();
                         }
                         let deadline = Instant::now() + Duration::from_secs(5);
                         while !worker.is_finished() && Instant::now() < deadline {
                             std::thread::yield_now();
                         }
                         assert!(worker.is_finished(), "capture worker did not finish");
-                        eprintln!("DIAG case {case} join begin");
                         let result = worker.join().unwrap();
-                        eprintln!("DIAG case {case} join complete");
                         if case == "forward" || case == "reverse" || case == "skew" {
                             let take = result.unwrap();
                             assert_eq!(take.first_frame, 12);
@@ -283,9 +273,11 @@ mod tests {
                             assert_eq!(reader.spec().channels, 4);
                             assert_eq!(reader.spec().bits_per_sample, 32);
                             assert_eq!(reader.spec().sample_format, hound::SampleFormat::Float);
+                            assert_eq!(reader.len(), 8);
                             assert_eq!(
                                 reader
                                     .samples::<f32>()
+                                    .take(9)
                                     .collect::<Result<Vec<_>, _>>()
                                     .unwrap(),
                                 vec![3.0, 1.0, 8.0, 9.0, 6.0, 4.0, 11.0, 12.0]
@@ -310,9 +302,7 @@ mod tests {
                             .to_string_lossy()
                             .contains("sourdaw-export-")));
                     });
-                    eprintln!("DIAG case {case} scope complete");
                 }
-                eprintln!("DIAG preflight negatives begin");
                 let existing = root.join("existing.wav");
                 std::fs::write(&existing, b"keep").unwrap();
                 assert_eq!(
@@ -352,20 +342,22 @@ mod tests {
                 );
                 assert!(!invalid_path.exists());
 
-                eprintln!("DIAG refusal fixture begin");
                 let refused_path = root.join("refused.wav");
                 let (engine, driver) = daw_engine::capture_lifecycle_fixture(64, true).unwrap();
                 let state = AppState::default();
                 *state.engine.lock().unwrap() = Some(engine);
                 std::thread::scope(|scope| {
-                    let mut driver = driver;
+                    let mut fixture = ScopedCaptureFixture {
+                        state: &state,
+                        driver,
+                    };
                     let path = refused_path.to_str().unwrap().to_owned();
                     let state_ref = &state;
                     let worker = scope
                         .spawn(move || capture_project_take_to_wav(request(), path, state_ref));
                     let deadline = Instant::now() + Duration::from_secs(5);
                     while !worker.is_finished() && Instant::now() < deadline {
-                        driver.service_owner_commands();
+                        fixture.driver.service_owner_commands();
                         std::thread::yield_now();
                     }
                     assert!(
@@ -375,7 +367,6 @@ mod tests {
                     assert_eq!(worker.join().unwrap().unwrap_err(), "UnqualifiedClock");
                 });
                 assert!(!refused_path.exists());
-                eprintln!("DIAG refusal scope complete");
             },
         );
         with_grants_for_test(vec![], || {
@@ -389,9 +380,7 @@ mod tests {
                 "Path is outside allowed native file roots"
             );
         });
-        eprintln!("DIAG test cleanup begin");
         std::fs::remove_dir_all(root).unwrap();
-        eprintln!("DIAG test complete");
     }
 
     #[test]

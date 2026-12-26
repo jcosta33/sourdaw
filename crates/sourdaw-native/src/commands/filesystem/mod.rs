@@ -1169,8 +1169,6 @@ pub(crate) fn publish_new_recording(
     }
     let token = uuid::Uuid::new_v4().to_string();
     let temp = native_stage_path(target, &token).ok_or("Invalid recording destination name")?;
-    #[cfg(test)]
-    eprintln!("DIAG stage create begin");
     let file = std::fs::OpenOptions::new()
         .write(true)
         .create_new(true)
@@ -1185,27 +1183,19 @@ pub(crate) fn publish_new_recording(
 
     let result = (|| {
         let output = file.try_clone().map_err(|error| error.to_string())?;
-        #[cfg(test)]
-        eprintln!("DIAG stage write begin");
         write(output)?;
-        #[cfg(test)]
-        eprintln!("DIAG stage sync begin");
         file.sync_all()
             .map_err(|error| format!("Cannot sync recording stage: {error}"))?;
         if new_recording_destination(path)? != target {
             return Err("Recording destination changed".into());
         }
         let inspected = verify_recording_stage(&temp, &file, &identity)?;
-        #[cfg(test)]
-        eprintln!("DIAG stage hard link begin");
         std::fs::hard_link(&temp, target)
             .map_err(|error| format!("Cannot publish recording without replacement: {error}"))?;
         drop(inspected);
         sync_parent_directory_best_effort(target);
         Ok(())
     })();
-    #[cfg(test)]
-    eprintln!("DIAG stage cleanup begin");
     let cleanup = (|| {
         let inspected = verify_recording_stage(&temp, &file, &identity)?;
         std::fs::remove_file(&temp)
@@ -1214,8 +1204,6 @@ pub(crate) fn publish_new_recording(
         sync_parent_directory_best_effort(target);
         Ok::<(), String>(())
     })();
-    #[cfg(test)]
-    eprintln!("DIAG stage cleanup complete");
     match (result, cleanup) {
         (Ok(()), Ok(())) => Ok(()),
         (Err(error), Ok(())) => Err(error),
