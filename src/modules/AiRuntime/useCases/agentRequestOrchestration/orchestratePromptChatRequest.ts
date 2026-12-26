@@ -725,7 +725,7 @@ async function dispatchPromptPlan(input: {
             context,
             prompt: request.userText,
             workflowCapabilityId: result.workflowCapabilityId,
-            requestProtectionFacts: result.protectionFacts,
+            perceptualConstraints: readResultPerceptualConstraints(result),
             inheritedProtectedUnchanged: [
                 refinedCardProtections,
                 result.refinementProtectedUnchanged ?? [],
@@ -1019,6 +1019,14 @@ async function mapPromptFailure(input: {
         error: failureError,
         timestamp: Date.now(),
     });
+}
+
+function readResultPerceptualConstraints(result: {
+    protectionFacts?: {
+        perceptualConstraints?: Parameters<typeof describePendingActionConfirmation>[0]['perceptualConstraints'];
+    };
+}) {
+    return result.protectionFacts?.perceptualConstraints;
 }
 
 export async function orchestratePromptChatRequest(

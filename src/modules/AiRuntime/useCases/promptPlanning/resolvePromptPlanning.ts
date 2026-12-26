@@ -439,6 +439,17 @@ function resolveMetricState(
     return { authorities, admittedMetricAuthority, metricProofs, serializeMetricGoalState };
 }
 
+function attachBriefPerceptualConstraints(result: IntentResult, plan: BriefPlan): void {
+    const reading = plan.brief.constraintReading;
+    if (reading !== undefined && (reading.constraints.length > 0 || reading.unsupported.length > 0)) {
+        result.protectionFacts = {
+            protectedUnchanged: [],
+            protectedControls: [],
+            perceptualConstraints: reading,
+        };
+    }
+}
+
 function createBriefReadingsResult(input: BriefResolutionInput & { plan: BriefPlan }): IntentResult {
     const { run, plan, creativeAuthorityFields } = input;
     const { prompt, context } = run.input;
@@ -476,16 +487,7 @@ function createBriefReadingsResult(input: BriefResolutionInput & { plan: BriefPl
     if (providerProposal !== null) {
         result.providerProposal = providerProposal;
     }
-    if (
-        plan.brief.constraintReading !== undefined &&
-        (plan.brief.constraintReading.constraints.length > 0 || plan.brief.constraintReading.unsupported.length > 0)
-    ) {
-        result.protectionFacts = {
-            protectedUnchanged: [],
-            protectedControls: [],
-            perceptualConstraints: plan.brief.constraintReading,
-        };
-    }
+    attachBriefPerceptualConstraints(result, plan);
     result.plannedRunLines = describeBriefReadings(plan.readings, unmatchedQualities);
     result.briefReadings = briefReadings;
     return result;
@@ -520,16 +522,7 @@ async function createBriefVibeResult(input: BriefResolutionInput & { plan: Brief
     if (plan.providerProposal !== null) {
         result.providerProposal = plan.providerProposal;
     }
-    if (
-        plan.brief.constraintReading !== undefined &&
-        (plan.brief.constraintReading.constraints.length > 0 || plan.brief.constraintReading.unsupported.length > 0)
-    ) {
-        result.protectionFacts = {
-            protectedUnchanged: [],
-            protectedControls: [],
-            perceptualConstraints: plan.brief.constraintReading,
-        };
-    }
+    attachBriefPerceptualConstraints(result, plan);
     return { ...result, ...vibeRun };
 }
 
