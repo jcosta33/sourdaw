@@ -3981,7 +3981,10 @@ async function setupDenseLoopScenario(
             });
             trackStore.set({ tracks: [...edited, empty, master], selectedTrackId: null, ghostClips: [] });
             if (followup === 'source-replaced' && nativeLiveGraphSession.clipProgrammeSource) {
-                nativeLiveGraphSession.clipProgrammeSource = { ...nativeLiveGraphSession.clipProgrammeSource };
+                nativeLiveGraphSession.clipProgrammeSource = {
+                    ...nativeLiveGraphSession.clipProgrammeSource,
+                    flatTempoBpm: null,
+                };
             }
             if (followup === 'unknown') {
                 throw new Error('prepared IPC response lost');
@@ -4028,13 +4031,14 @@ async function setupDenseLoopScenario(
             loopStart: 0,
             loopEnd: 8,
         };
+        let preflightReceipt: { result: PromiseSettledResult<unknown>; dispatches: number } | null = null;
         if (followup === 'preflight-stale' || followup === 'preflight-read') {
             if (followup === 'preflight-read') {
                 vi.mocked(getEngineTransportPosition).mockRejectedValueOnce(
                     new Error('preflight position unavailable')
                 );
             }
-            await expect(
+            const [preflight] = await Promise.allSettled([
                 updateNativeLiveGraphSessionTransportMaps({
                     transportMaps: next,
                     preparedAdmission: () => {
@@ -4045,9 +4049,9 @@ async function setupDenseLoopScenario(
                     },
                     recordingOwner: captureOwner,
                     recordingGeometry,
-                })
-            ).rejects.toThrow('preflight');
-            expect(mocks.applyGraphCommands).toHaveBeenCalledTimes(graphBefore);
+                }),
+            ] as const);
+            preflightReceipt = { result: preflight, dispatches: mocks.applyGraphCommands.mock.calls.length };
         }
         const stale = await updateNativeLiveGraphSessionTransportMaps({
             transportMaps: next,
@@ -4082,6 +4086,7 @@ async function setupDenseLoopScenario(
         const result = await pending;
         return {
             result,
+            preflightReceipt,
             freshnessThrows,
             priorSource,
             next,
@@ -4121,8 +4126,16 @@ describe('updateNativeLiveGraphSessionTransportMaps', () => {
     it.each(['preflight-stale', 'preflight-read'] as const)(
         'preserves forward capture after %s before dispatch and a later accepted map',
         async (scenario) => {
-            const { result, captureOwner, identity, cleanup } = await setupDenseLoopScenario(scenario);
+            const { result, preflightReceipt, graphBefore, captureOwner, identity, cleanup } =
+                await setupDenseLoopScenario(scenario);
             try {
+                expect(preflightReceipt).toMatchObject({
+                    result: {
+                        status: 'rejected',
+                        reason: expect.objectContaining({ message: expect.stringContaining('preflight') }),
+                    },
+                    dispatches: graphBefore,
+                });
                 expect(result.outcome).toBe('updated');
                 const clock = createNativeRecordingCaptureClock(captureOwner);
                 nativeRecordingCaptureClockState.observe(
@@ -4151,8 +4164,9 @@ describe('updateNativeLiveGraphSessionTransportMaps', () => {
     );
 
     it('holds and invalidates a source replaced during an admitted phase batch', async () => {
-        const { result, next, graphBefore, cleanup } = await setupDenseLoopScenario('source-replaced');
+        const { result, next, graphBefore, priorSource, cleanup } = await setupDenseLoopScenario('source-replaced');
         try {
+            expect(priorSource?.flatTempoBpm).toBe(120);
             expect(result.outcome).toBe('declined');
             expect(nativeLiveGraphSession.loopFence).toBe(3);
             expect(nativeLiveGraphSession.clipProgrammeSource).toBeNull();

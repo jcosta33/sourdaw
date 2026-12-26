@@ -53,7 +53,10 @@ export function serializeSessionCommand(command: AudioGraphSessionCommand): Nati
                     endSeconds: loopRegion.endSeconds,
                 };
                 if (loopRegion.authoredBounds) {
-                    wireLoopRegion.authoredBounds = { ...loopRegion.authoredBounds };
+                    wireLoopRegion.authoredBounds = {
+                        startBeat: loopRegion.authoredBounds.startBeat,
+                        endBeat: loopRegion.authoredBounds.endBeat,
+                    };
                 }
             }
             const wire: {
