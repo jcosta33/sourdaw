@@ -543,6 +543,7 @@ describe('Fermenter offline note admission', () => {
 
     it.each([
         { mode: 'live' as const, notes: [] },
+        { mode: 'offline' as const, notes: '' },
         { mode: 'offline' as const, notes: [{ type: 'noteOff', note: 60, sampleFrame: -1 }] },
         {
             mode: 'offline' as const,
