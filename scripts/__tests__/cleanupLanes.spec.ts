@@ -2200,6 +2200,48 @@ describe('complete lane activity proof', () => {
             }
         }
     });
+    it.each(['stable same-UID inspector', 'former inspector PID reused holder'] as const)('handles %s', (scenario) => {
+        const platform = Object.getOwnPropertyDescriptor(process, 'platform');
+        Object.defineProperty(process, 'platform', { value: 'darwin', configurable: true });
+        const oldBirth = 'Sat Jan  1 00:00:00 2000';
+        const inspectorBirth = 'Sun Jan  2 00:00:00 2000';
+        const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2000-01-02T00:00:00.000Z'));
+        let reads = 0;
+        const capture: ShellRunner['capture'] = (command, args, options) => {
+            if (command === 'ps' && args[1]?.includes('lstart=')) {
+                const inspector = 900101 + reads++;
+                options?.onInspectorPid?.(inspector);
+                const rows = [
+                    `${process.pid} ${uid} S ${oldBirth}`,
+                    `900100 ${uid} Z ${oldBirth}`,
+                    `${inspector} ${uid} S ${inspectorBirth}`,
+                ];
+                if (scenario === 'former inspector PID reused holder' && reads > 1) {
+                    rows.push(`900101 ${uid} S ${inspectorBirth}`);
+                }
+                return rows.join('\n');
+            }
+            if (command === 'ps') {
+                return `${process.pid} ${uid} S\n900100 ${uid} Z`;
+            }
+            if (args.includes('-p')) {
+                const selected = args[args.indexOf('-p') + 1];
+                if (scenario !== 'former inspector PID reused holder' || selected !== '900101') {
+                    throw new Error('unexpected scoped inspection');
+                }
+                return `p900101\0\nfcwd\0tDIR\0n/repo/lane\0\n`;
+            }
+            return catalog;
+        };
+        try {
+            expect(laneIsActive('/repo/lane', { capture })).toBe(scenario === 'former inspector PID reused holder');
+        } finally {
+            clock.mockRestore();
+            if (platform !== undefined) {
+                Object.defineProperty(process, 'platform', platform);
+            }
+        }
+    });
     it('refuses a successful but incomplete catalog omitting a live process', () => {
         expect(() =>
             laneIsActive('/repo/lane', {

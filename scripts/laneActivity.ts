@@ -221,7 +221,13 @@ function inspectDirectly(target: string, pids: number[], shell: Shell, omission:
 type ProcessIdentity = { birth: number; defunct: boolean };
 
 function identitySample(shell: Shell, uid: number): Map<number, ProcessIdentity> | undefined {
-    const output = shell.capture('ps', ['-axo', 'pid=,uid=,stat=,lstart='], { processClock: 'utc' });
+    let inspectorPid: number | undefined;
+    const output = shell.capture('ps', ['-axo', 'pid=,uid=,stat=,lstart='], {
+        processClock: 'utc',
+        onInspectorPid: (pid) => {
+            inspectorPid = pid;
+        },
+    });
     const identities = new Map<number, ProcessIdentity>();
     const seen = new Set<number>();
     for (const line of output.trim().split('\n')) {
@@ -262,7 +268,9 @@ function identitySample(shell: Shell, uid: number): Map<number, ProcessIdentity>
         if (canonical.replace(/ +/g, ' ') !== start.replace(/ +/g, ' ').replace(/ (\d) /, ' 0$1 ')) {
             return undefined;
         }
-        identities.set(pid, { birth, defunct: stat.startsWith('Z') });
+        if (pid !== inspectorPid) {
+            identities.set(pid, { birth, defunct: stat.startsWith('Z') });
+        }
     }
     const self = identities.get(process.pid);
     if (self === undefined || self.defunct) {
