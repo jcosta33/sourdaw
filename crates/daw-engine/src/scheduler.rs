@@ -4590,16 +4590,18 @@ const _: () = assert!(LEVAIN_RUN_FRAMES <= LEVAIN_BLOCK_FRAMES);
 /// (`crates/daw-dsp/src/levain/engine.rs`) makes one record name overwrite
 /// another's input. Each stores, clamps or scales the field it names, or
 /// re-derives derived state from an input it holds: `humanize` writes the
-/// humanizer's `amount` and none of the `humanize_*_max` config fields it
-/// scales (`Humanizer::set_amount`, `levain/humanize.rs`); `attack` and
-/// `release` each write their own half of the envelope scaling and then push
-/// the pair recomposed from both halves rather than from the half just written
+/// humanizer's `amount` and none of the `humanize_*_max` config fields it scales
+/// (`Humanizer::set_amount`, `levain/humanize.rs`); `attack` and `release`
+/// each write their own half of the envelope scaling and then push the pair
+/// recomposed from both halves rather than from the half just written
 /// (`effective_envelope_scaling`), so neither undoes the other;
-/// `expression_dynamic_crossfade_time` rebuilds the dynamic crossfader but
-/// carries its CC1 curve across, and no other name writes that curve; and a
-/// `mic_<n>_<name>` address reaches one field of one mic position; and the
-/// `expression_vibrato_*` range names re-derive the active depth and rate from
-/// the depth control `vibrato_depth` and CC2 store
+/// `expression_dynamic_crossfade_time` updates the dynamic crossfader's time in
+/// place, preserving its CC1 position, target and curve; and a
+/// `mic_<n>_<name>` address reaches one field of one mic
+/// position.
+///
+/// The `expression_vibrato_*` range names re-derive the active depth and rate
+/// from the depth control `vibrato_depth` and CC2 store
 /// (`VibratoLfo::apply_depth_control`, `levain/expression.rs`), so a record's
 /// range and control compose in whatever order they arrive.
 ///
@@ -4876,8 +4878,8 @@ impl LevainBody {
     /// Real-time safe: the name arrives inline in the command
     /// ([`BuiltinParamName`]), the instrument resolves it by comparison, and
     /// every arm stores, clamps or recomputes over state the constructor
-    /// already sized — `expression_dynamic_crossfade_time` rebuilds the dynamic
-    /// crossfader, which is a fixed-size struct holding no buffer
+    /// already sized — `expression_dynamic_crossfade_time` updates the fixed-size
+    /// crossfader's time constant in place without allocating
     /// (`DynamicCrossfader`, `crates/daw-dsp/src/levain/expression.rs`).
     fn set_param(&mut self, name: &str, value: f32) {
         self.instance.set_param(name, value);
