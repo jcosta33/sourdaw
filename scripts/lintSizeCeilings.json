@@ -86,7 +86,7 @@
     "src/modules/AiRuntime/useCases/agentToolCatalog.ts": 600,
     "src/modules/AiRuntime/useCases/aiRuntimeQueries/runLocalModelTextCompletion.ts": 600,
     "src/modules/AiRuntime/useCases/applicationOwnedToolLoop.ts": 988,
-    "src/modules/AiRuntime/useCases/buildAgentContext.ts": 839,
+    "src/modules/AiRuntime/useCases/buildAgentContext.ts": 810,
     "src/modules/AiRuntime/useCases/cancelAgentRun.ts": 600,
     "src/modules/AiRuntime/useCases/compileArbitraryCommandList.ts": 600,
     "src/modules/AiRuntime/useCases/compilePlannedActionCommandBatch.ts": 600,

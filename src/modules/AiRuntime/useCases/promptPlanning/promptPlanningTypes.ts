@@ -128,7 +128,7 @@ export type PreparedPromptPlanning = {
     buildPlanningContext: (receiptContext: string | null) => PlanningContext;
     initialPlanningContext: PlanningContext;
     offersBrief: boolean;
-    providerToolSchemas: ToolSchema[];
+    providerToolSchemas: readonly ToolSchema[];
     terminalToolNames: ReadonlySet<string>;
     transformSnapshot: ReturnType<typeof projectDeclarativeTransformSnapshot> | null;
     transientRead: ReturnType<typeof executeTransientOnsetRead> | undefined;

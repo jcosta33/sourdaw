@@ -8,7 +8,7 @@ import { type checkMidiNoteEditAuthority } from '../checkMidiNoteEditAuthority';
 type MidiNote = MidiStoreState['notesByClipId'][string][number];
 type Authority = NonNullable<ReturnType<typeof checkMidiNoteEditAuthority>>;
 
-function readSelectedBaseMidiNotes({ clipId, proof }: Authority) {
+function readSelectedBaseMidiNotes({ clipId, proof }: Authority, clipWindows: Authority['proof']['windows']) {
     const selection = readPianoRollSelection();
     const midi = midiStore.value;
     const notes = midi?.notesByClipId[clipId];
@@ -25,7 +25,7 @@ function readSelectedBaseMidiNotes({ clipId, proof }: Authority) {
         return null;
     }
     const notesById = new Map(notes.map((note) => [note.id, note]));
-    const coveredViews = new Set(proof.windows.flatMap((window) => window.owners.map((owner) => owner.viewId)));
+    const coveredViews = new Set(clipWindows.flatMap((window) => window.owners.map((owner) => owner.viewId)));
     const selected = selection.owners.flatMap((owner) => {
         const note = notesById.get(owner.storedNoteId);
         if (
@@ -90,7 +90,8 @@ function readCoversEditWindow(windows: Authority['proof']['windows'], startBeat:
 /** The query establishes read coverage. Live project owners establish the write scope. */
 export function captureMidiNoteEditGuard(input: Authority): EditMidiNotesPayload['guard'] | null {
     const clip = findEditableBaseMidiClip(input.clipId, input.trackId);
-    const selection = readSelectedBaseMidiNotes(input);
+    const clipWindows = input.proof.windows.filter((window) => window.clipId === input.clipId);
+    const selection = readSelectedBaseMidiNotes(input, clipWindows);
     if (!clip || !selection) {
         return null;
     }
@@ -99,7 +100,7 @@ export function captureMidiNoteEditGuard(input: Authority): EditMidiNotesPayload
     if (
         !bounds ||
         !readCoversEditWindow(
-            input.proof.windows,
+            clipWindows,
             timelineOffset + bounds.editWindow.startBeat,
             timelineOffset + bounds.editWindow.endBeat
         )

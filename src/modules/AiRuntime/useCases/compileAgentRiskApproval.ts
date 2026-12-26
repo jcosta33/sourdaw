@@ -89,16 +89,25 @@ export function compileAgentRiskApproval(input: CompileAgentRiskApprovalInput) {
             reasons: [...registryPolicy.reasons, 'The planning workflow requires explicit confirmation.'],
         };
     }
-    const metricAdmission = evaluateMetricGoalAdmission({
-        state: metricGoalStateCodec(input.metricGoalState),
-        commandBatch: input.commandBatch,
-    });
-    if (metricAdmission.status === 'blocked') {
+    const decodedState = metricGoalStateCodec(input.metricGoalState);
+    if (typeof input.metricGoalState === 'string' && input.metricGoalState.length > 0 && decodedState === null) {
         policy = {
             ...policy,
             decision: 'confirm',
-            reasons: [...policy.reasons, metricAdmission.reason ?? 'Metric goal verification is required.'],
+            reasons: [...policy.reasons, 'The persisted metric goal verification record is unreadable.'],
         };
+    } else {
+        const metricAdmission = evaluateMetricGoalAdmission({
+            state: decodedState,
+            commandBatch: input.commandBatch,
+        });
+        if (metricAdmission.status === 'blocked') {
+            policy = {
+                ...policy,
+                decision: 'confirm',
+                reasons: [...policy.reasons, metricAdmission.reason ?? 'Metric goal verification is required.'],
+            };
+        }
     }
     // Optional only for decoding legacy approval snapshots; omission never authorizes a fresh write.
     const metricFields: { metricGoalState?: string | null } = { metricGoalState: input.metricGoalState ?? null };

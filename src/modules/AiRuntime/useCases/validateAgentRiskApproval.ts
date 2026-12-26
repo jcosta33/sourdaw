@@ -48,6 +48,13 @@ function readStoredMetricGoalState(
     serializedGoals: string | null
 ): LiveMetricGoalBinding {
     const state = metricGoalStateCodec(serializedGoals);
+    if (serializedGoals !== null && serializedGoals.length > 0 && state === null) {
+        return {
+            status: 'invalid',
+            reason: 'The persisted metric goal verification record is unreadable.',
+            stale: false,
+        };
+    }
     const run = agentRunStore.value?.runs.find((candidate) => candidate.runId === state?.binding?.runId);
     if (metricGoalOrProofChanged(pending, run, serializedGoals)) {
         return { status: 'invalid', reason: 'The metric goal or proof changed after approval.', stale: true };

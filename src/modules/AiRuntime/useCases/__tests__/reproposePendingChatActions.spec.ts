@@ -751,4 +751,29 @@ describe('reproposePendingChatActions', () => {
         });
         expectOnlyRefusalLine('This proposal is no longer recorded.');
     });
+
+    it('rejects re-proposal when persisted metricGoalState is corrupt while allowing absent or empty-authorities state', async () => {
+        propose('confirmation-corrupt-metric', undefined, undefined, undefined, '{corrupt');
+        await expect(reproposePendingChatActions({ confirmationId: 'confirmation-corrupt-metric' })).resolves.toEqual({
+            status: 'rejected',
+            reason: 'The persisted metric goal verification record is unreadable.',
+        });
+
+        propose('confirmation-null-metric', undefined, undefined, undefined, null);
+        await expect(
+            reproposePendingChatActions({ confirmationId: 'confirmation-null-metric' })
+        ).resolves.toMatchObject({ status: 'reproposed' });
+
+        const emptyAuthorities = JSON.stringify({
+            schemaVersion: 1,
+            authorities: [],
+            steps: [],
+            proofs: [],
+            binding: null,
+        });
+        propose('confirmation-empty-metric', undefined, undefined, undefined, emptyAuthorities);
+        await expect(
+            reproposePendingChatActions({ confirmationId: 'confirmation-empty-metric' })
+        ).resolves.toMatchObject({ status: 'reproposed' });
+    });
 });

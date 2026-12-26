@@ -346,5 +346,86 @@ describe('PR 5 simplified tool loop contract', () => {
             status: 'rejected',
             reason: 'Provider returned a tool outside the required application tool-loop set.',
         });
+
+        const overTotalCalls = await runApplicationOwnedToolLoop({
+            loopId: 'safety-max-total-calls',
+            terminalToolNames: TERMINAL_TOOLS,
+            limits: { maxTurns: 3, maxCallsPerTurn: 1, maxTotalCalls: 1 },
+            requestTurn: vi
+                .fn()
+                .mockResolvedValueOnce({
+                    status: 'complete',
+                    toolCalls: [{ id: 't1', name: 'project.query', arguments: { type: 'project-summary' } }],
+                })
+                .mockResolvedValueOnce({
+                    status: 'complete',
+                    toolCalls: [
+                        {
+                            id: 't2',
+                            name: 'command.batch.propose',
+                            arguments: {
+                                commands: [{ name: 'setTempo', arguments: { bpm: 120 } }],
+                            },
+                        },
+                    ],
+                }),
+        });
+        expect(overTotalCalls).toMatchObject({
+            status: 'rejected',
+            reason: 'Provider exceeded the total application tool-call budget.',
+        });
+
+        const staleCompilation = await runApplicationOwnedToolLoop({
+            loopId: 'safety-stale-revision',
+            terminalToolNames: TERMINAL_TOOLS,
+            measurement: {
+                toolName: 'analysis.measure',
+                revision: 'rev-1',
+                execute: async (_call, { callId, turn }) => ({
+                    receipt: {
+                        schema: 'sourdaw.application-tool-receipt',
+                        schemaVersion: 1,
+                        callId,
+                        toolName: 'analysis.measure',
+                        turn,
+                        status: 'success',
+                        revision: 'rev-old',
+                        data: { subject: 'preview' },
+                        summary: 'measured preview at older revision',
+                        warnings: [],
+                        error: null,
+                    },
+                    commands: [{ name: 'setTrackVolume', arguments: { trackId: 'track-1', volumeDb: -6 } }],
+                    measuredPreview: {
+                        subject: 'preview',
+                        baseline: { integratedLufs: -14, truePeakDbfs: -1.5 },
+                        preview: { integratedLufs: -16, truePeakDbfs: -3.5 },
+                        deltas: { integratedLufs: -2, truePeakDbfs: -2 },
+                        commandBatchContentDigest: 'digest-stale',
+                        sourceRevision: 'rev-old',
+                    },
+                }),
+            },
+            requestTurn: vi
+                .fn()
+                .mockResolvedValueOnce({
+                    status: 'complete',
+                    toolCalls: [{ id: 'm-stale', name: 'analysis.measure', arguments: { subject: 'preview' } }],
+                })
+                .mockResolvedValueOnce({
+                    status: 'complete',
+                    toolCalls: [
+                        {
+                            id: 'p-stale',
+                            name: 'command.batch.propose',
+                            arguments: { commands: [], compiledCallIds: ['m-stale'] },
+                        },
+                    ],
+                }),
+        });
+        expect(staleCompilation).toMatchObject({
+            status: 'rejected',
+            reason: 'Provider referenced a stale transform compilation or recipe expansion, or measured preview.',
+        });
     });
 });

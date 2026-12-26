@@ -243,7 +243,7 @@
             "fixtures": [
                 {
                     "path": "src/modules/AiRuntime/useCases/__tests__/agentRiskApproval.spec.ts",
-                    "digest": "1e12e3bd11568f61b13bd8e3a523fc82cf96cd2602ca194990434029c9d06dfd"
+                    "digest": "b8335f49136229c49ca40d1bf4905faecfe38061e46cf5e45081013bd05d2082"
                 }
             ]
         },

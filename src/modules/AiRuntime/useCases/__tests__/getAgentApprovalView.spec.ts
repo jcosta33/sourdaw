@@ -231,6 +231,7 @@ type ProposeOverrides = {
     actionLabels?: string[];
     adoptedRecipes?: Parameters<typeof proposePendingActionConfirmation>[0]['adoptedRecipes'];
     measuredPreview?: Parameters<typeof proposePendingActionConfirmation>[0]['measuredPreview'];
+    metricGoalState?: string;
     semanticDiff?: PendingActionSemanticDiff;
     supersedes?: string | null;
 };
@@ -251,6 +252,7 @@ function propose(id: string, overrides: ProposeOverrides = {}) {
         projectRevision: REVISION,
         adoptedRecipes: overrides.adoptedRecipes,
         measuredPreview: overrides.measuredPreview,
+        metricGoalState: overrides.metricGoalState,
         supersedes: overrides.supersedes ?? null,
     });
     if (!confirmation) {
@@ -831,5 +833,48 @@ describe('getAgentApprovalView', () => {
         const strings = collectStrings(view, []);
         expect(strings.length).toBeGreaterThan(0);
         expect(strings.some((value) => value.includes(commandBatch.serialized))).toBe(false);
+    });
+
+    it('fails closed on corrupt non-empty metricGoalState while treating absent or empty-authorities state as not-required', () => {
+        mocks.validateApproval.mockReturnValue({
+            status: 'invalid',
+            reason: 'The persisted metric goal verification record is unreadable.',
+            stale: false,
+        });
+        propose('confirmation-corrupt-metric', { metricGoalState: '{corrupt' });
+        const corruptView = getAgentApprovalView({ confirmationId: 'confirmation-corrupt-metric' });
+        expect(corruptView).toMatchObject({
+            canConfirm: false,
+            metricGoals: {
+                status: 'blocked',
+                failure: 'missing',
+                reason: 'The persisted metric goal verification record is unreadable.',
+            },
+            rePreview: {
+                available: false,
+                reason: 'The persisted metric goal verification record is unreadable.',
+            },
+        });
+
+        mocks.validateApproval.mockReturnValue({ status: 'valid' });
+        propose('confirmation-absent-metric');
+        expect(getAgentApprovalView({ confirmationId: 'confirmation-absent-metric' })).toMatchObject({
+            canConfirm: true,
+            metricGoals: { status: 'not-required' },
+        });
+
+        propose('confirmation-empty-metric', {
+            metricGoalState: JSON.stringify({
+                schemaVersion: 1,
+                authorities: [],
+                steps: [],
+                proofs: [],
+                binding: null,
+            }),
+        });
+        expect(getAgentApprovalView({ confirmationId: 'confirmation-empty-metric' })).toMatchObject({
+            canConfirm: true,
+            metricGoals: { status: 'not-required' },
+        });
     });
 });

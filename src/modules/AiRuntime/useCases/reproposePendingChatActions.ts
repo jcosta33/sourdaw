@@ -117,6 +117,14 @@ function admitReproposal(
     if (holdsPreparedStemResources(confirmation.actions)) {
         return { status: 'rejected', reason: PREPARED_STEM_RESOURCES_REASON };
     }
+    const rawMetricGoalState = confirmation.approvalSnapshot.metricGoalState;
+    if (
+        typeof rawMetricGoalState === 'string' &&
+        rawMetricGoalState.length > 0 &&
+        metricGoalStateCodec(rawMetricGoalState) === null
+    ) {
+        return { status: 'rejected', reason: 'The persisted metric goal verification record is unreadable.' };
+    }
     return null;
 }
 
