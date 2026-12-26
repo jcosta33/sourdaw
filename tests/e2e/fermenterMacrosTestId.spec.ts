@@ -471,7 +471,7 @@ test.describe('Fermenter macros and their moves', () => {
 
         // The last click above left the second row chosen.
         const chosenRow = await settledBox(rows.nth(1));
-        for (const label of ['Target 1', 'Curve']) {
+        for (const label of ['Target 2', 'Curve']) {
             const select = column.getByRole('combobox', { name: label });
             const box = await settledBox(select);
             expect(Math.round(box.height), label).toBe(29);
