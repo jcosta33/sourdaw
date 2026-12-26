@@ -65,14 +65,15 @@ test.describe('Plugin browser and scan', () => {
 // ---------------------------------------------------------------------------
 
 test.describe('Fermenter panel controls', () => {
-    test('Fermenter card opens the panel with the Macro combobox', async ({ page }) => {
+    test('Fermenter card opens the panel with a macro chosen', async ({ page }) => {
         test.setTimeout(60000);
         await setupWorkspace(page);
         await launch_from_template({ page, template_name: /EDM/i });
 
         await open_browser_instrument({ page, instrument: 'Fermenter' });
 
-        // The Macro rig combobox is always present in the mounted Fermenter panel.
-        await expect(page.getByRole('combobox', { name: 'Macro' })).toBeVisible();
+        // The macro rig is always present in the mounted Fermenter panel, with a macro chosen.
+        const rig = page.getByRole('complementary', { name: 'Macro rig', exact: true });
+        await expect(rig.getByRole('button', { name: 'Brightness', exact: true, pressed: true })).toBeVisible();
     });
 });

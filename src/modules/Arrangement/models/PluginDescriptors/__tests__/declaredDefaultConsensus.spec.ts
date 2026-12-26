@@ -590,11 +590,11 @@ const DEFAULT_SOURCES: Record<NativeDspDeviceType, DeviceDefaults> = {
                 unresolved: [],
             },
             // The 105-row parameter table, re-exported through
-            // `useCases/fermenterQueries/` and read by `MacroMatrixEditor`. A
-            // fourth declaration of every Fermenter default, invisible to this
+            // `useCases/fermenterQueries/` and read by the macro targets and
+            // the parameter writers. A fourth declaration of every Fermenter default, invisible to this
             // census until the scanner learned to read arrays.
             {
-                file: 'src/modules/Fermenter/models/FermenterPatch.ts',
+                file: 'src/modules/Fermenter/models/FermenterParams.ts',
                 exportName: 'FERMENTER_PARAMS',
                 shape: 'table',
                 resolved: 105,
@@ -961,6 +961,27 @@ const NON_DEFAULT_MODEL_DECLARATIONS: readonly {
             'strings, so it declares no default at all.',
     },
     {
+        file: 'src/modules/Fermenter/models/FermenterFilterType.ts',
+        exportName: 'FILTER_MODEL',
+        reason:
+            'The names of the filter models to the engine’s numbers for them. Its keys are model names, not ' +
+            'parameter ids, so it declares no default.',
+    },
+    {
+        file: 'src/modules/Fermenter/models/FermenterEnvelopeShape.ts',
+        exportName: 'ENVELOPE_TIME_RANGES',
+        reason:
+            'The shortest and longest time of the attack, decay and release stages, for the envelope knobs, the ' +
+            'picture and its drag. Bounds keyed by stage name, so it declares no default.',
+    },
+    {
+        file: 'src/modules/Fermenter/models/FermenterEffectChain.ts',
+        exportName: 'FERMENTER_EFFECT_NAMES',
+        reason:
+            'The display name of each effect in the chain, for its key and its picture. Keyed by effect name and ' +
+            'valued with strings, so it declares no default.',
+    },
+    {
         file: 'src/modules/Crumbs/models/CrumbsParameterMap.ts',
         exportName: 'CRUMBS_PARAM_TARGETS',
         reason:
@@ -1197,21 +1218,19 @@ const PANEL_FILES: readonly { readonly file: string; readonly declared?: number;
     { file: 'src/modules/Bacteria/presentations/views/BacteriaPanel.tsx', readable: 0 },
     { file: 'src/modules/Crumbs/presentations/components/CrumbsControls.tsx', declared: 14, readable: 10 },
     { file: 'src/modules/Crust/presentations/components/CrustControlZone.tsx', readable: 0 },
-    { file: 'src/modules/Fermenter/presentations/components/AdditiveSection.tsx', declared: 4, readable: 4 },
-    { file: 'src/modules/Fermenter/presentations/components/CrumbsSection.tsx', declared: 2, readable: 2 },
-    { file: 'src/modules/Fermenter/presentations/components/EffectsSection.tsx', declared: 22, readable: 21 },
-    { file: 'src/modules/Fermenter/presentations/components/EnvelopeSection.tsx', readable: 0 },
-    { file: 'src/modules/Fermenter/presentations/components/FilterSection.tsx', declared: 5, readable: 5 },
-    { file: 'src/modules/Fermenter/presentations/components/FmSection.tsx', declared: 4, readable: 2 },
-    { file: 'src/modules/Fermenter/presentations/components/GranularSection.tsx', declared: 7, readable: 6 },
+    { file: 'src/modules/Fermenter/presentations/components/AdditiveSection.tsx', readable: 0 },
+    { file: 'src/modules/Fermenter/presentations/components/CrumbsSection.tsx', readable: 0 },
+    { file: 'src/modules/Fermenter/presentations/components/EffectKnobs.tsx', readable: 0 },
+    { file: 'src/modules/Fermenter/presentations/components/EnvelopeKnobs.tsx', readable: 0 },
+    { file: 'src/modules/Fermenter/presentations/components/FilterControlRow.tsx', declared: 5, readable: 5 },
+    { file: 'src/modules/Fermenter/presentations/components/FmSection.tsx', readable: 0 },
+    { file: 'src/modules/Fermenter/presentations/components/GranularSection.tsx', readable: 0 },
     { file: 'src/modules/Fermenter/presentations/components/KarplusSection.tsx', readable: 0 },
-    { file: 'src/modules/Fermenter/presentations/components/LayerStack.tsx', readable: 0 },
-    { file: 'src/modules/Fermenter/presentations/components/LfoSection.tsx', declared: 3, readable: 3 },
+    { file: 'src/modules/Fermenter/presentations/components/LayerStack.tsx', declared: 2, readable: 2 },
+    { file: 'src/modules/Fermenter/presentations/components/LfoSection.tsx', readable: 0 },
     { file: 'src/modules/Fermenter/presentations/components/MacroStrip.tsx', readable: 0 },
-    { file: 'src/modules/Fermenter/presentations/components/ModulationSection.tsx', declared: 3, readable: 3 },
-    { file: 'src/modules/Fermenter/presentations/components/NoiseSection.tsx', declared: 1, readable: 1 },
-    { file: 'src/modules/Fermenter/presentations/components/OscillatorSection.tsx', declared: 4, readable: 4 },
-    { file: 'src/modules/Fermenter/presentations/components/UnisonSection.tsx', declared: 3, readable: 3 },
+    { file: 'src/modules/Fermenter/presentations/components/ModulationSection.tsx', readable: 0 },
+    { file: 'src/modules/Fermenter/presentations/components/SourceRow.tsx', declared: 8, readable: 8 },
     { file: 'src/modules/Fermenter/presentations/components/WarpSection.tsx', declared: 3, readable: 3 },
     { file: 'src/modules/Gluten/presentations/views/GlutenPanel.tsx', declared: 25, readable: 22 },
     { file: 'src/modules/GrandBoule/presentations/components/MidiCalibrationPanel.tsx', readable: 0 },

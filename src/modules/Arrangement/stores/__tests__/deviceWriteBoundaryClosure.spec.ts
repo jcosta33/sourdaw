@@ -279,6 +279,11 @@ const EXPECTED_SINK_COUNTS: Record<SinkFamily, CountByPath> = {
         // updateDeviceParam dependency and its single guarded call; this path
         // intentionally contains no persistence identifier.
         'src/modules/Fermenter/useCases/applyFermenterRuntimeParam.ts': 2,
+        // Count provenance: new file, measured 2 — the `updateDevicePatch`
+        // presence check and call, reaching only the engine. The pad sends
+        // before saving so that the drag is heard; release saves once through
+        // the normal knob write route.
+        'src/modules/Fermenter/useCases/beginFermenterMacroGesture.ts': 2,
         // Count provenance: removed handler 1 and continuous wrappers 6/4/6.
         // All now delegate to prepareFermenterPatchWrite -> Command -> the
         // guarded Arrangement atomic patch owner; none contains a direct sink.
@@ -793,6 +798,10 @@ const EXPECTED_SINK_COUNTS: Record<SinkFamily, CountByPath> = {
         // engine, which is not the worklet that renders. The commit reaches the
         // worklet, and project truth, through `setDeviceParameter`.
         'src/modules/Crumbs/useCases/setCrumbsParamWithAudio.ts': 3,
+        // Count provenance: new file, measured 3 — the loader's imported
+        // identifier, module-specifier string and single call. A released pad
+        // drag saves once through this normal knob write route.
+        'src/modules/Fermenter/useCases/beginFermenterMacroGesture.ts': 3,
         'src/modules/Fermenter/useCases/fermenterParamBridge/loadFermenterPatchWithAudio.ts': 1,
         // Count provenance: measured 3 each — loader identifier import,
         // module-specifier string and call. These adapters delegate the actual
@@ -1592,6 +1601,7 @@ const GUARDED_EXECUTABLE_PATHS = [
     'src/modules/Crust/useCases/readCrustFactoryPresetTarget.ts',
     'src/modules/Crust/useCases/crustParamBridge/setCrustParamWithAudio.ts',
     'src/modules/Fermenter/useCases/applyFermenterRuntimeParam.ts',
+    'src/modules/Fermenter/useCases/beginFermenterMacroGesture.ts',
     // Preparation guards before optimistic feedback; the Arrangement owner
     // independently guards the actual atomic project publication.
     'src/modules/Fermenter/useCases/prepareFermenterPatchWrite.ts',

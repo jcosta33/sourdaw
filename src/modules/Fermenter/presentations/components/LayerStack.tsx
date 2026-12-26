@@ -1,150 +1,217 @@
 /**
- * Layer Stack — shows active layers with selection, mute, and level controls.
- * Part of the Layers task.
+ * The Layers tab: the four layer rows, the chosen layer's picture, then its level and pan at the tab's foot.
  */
-import { type ReactElement } from 'react';
+import { type ReactElement, type ReactNode, type RefCallback, use } from 'react';
 
-import { Plus, Minus } from 'lucide-react';
-
-import { RotaryKnob } from '#/components/daw/RotaryKnob';
-import { Row, Stack } from '#/components/layout';
+import { DeviceKnob } from '#/components/daw/DeviceKnob';
+import { type RotaryKnobComponent } from '#/components/daw/RotaryKnob';
 import { Button } from '#/components/ui/button';
 
+import { getRenderedLayerCount } from '../../models/FermenterLayerCount';
 import { ENGINE_NAMES } from '../../models/FermenterPatch';
+import { type LayerAction, useKeepLayerActionFocus } from '../hooks/useKeepLayerActionFocus';
 
-const LAYER_COLORS = [
-    'var(--color-accent-cyan)',
-    'var(--color-accent-mint)',
-    'var(--color-accent-peach)',
-    'var(--color-accent-lavender)',
-];
+import { claimRepeatedEnter } from './claimRepeatedEnter';
+import { formatPercent, speakPercent } from './knobValueText';
+import { namedKnob, NamedKnobBase } from './namedKnob';
+import { PartGroup } from './PartGroup';
+import { ReachKnob } from './ReachKnob';
 
-type LayerStackProps = {
-    numLayers: number;
+const LAYER_INDEXES = [0, 1, 2, 3];
+const LEVEL_KNOBS = LAYER_INDEXES.map((index) => namedKnob(`Layer ${index + 1} level`));
+const PAN_KNOBS = LAYER_INDEXES.map((index) => namedKnob(`Layer ${index + 1} pan`));
+
+/** How far a pan stands from the centre, on the side it stands on. */
+function panText(
+    pan: number,
+    words: { left: string; right: string; centre: string },
+    share: (value: number) => string
+): string {
+    const shown = share(Math.abs(pan));
+    if (shown === '0%') {
+        return words.centre;
+    }
+    return `${pan < 0 ? words.left : words.right} ${shown}`;
+}
+
+type ActionButtonProps = {
+    action: LayerAction;
+    /** The layer the button adds or removes. */
+    number: number;
+    buttonRef: RefCallback<HTMLButtonElement>;
+    onClick: () => void;
+};
+
+const ActionButton = ({ action, number, buttonRef, onClick }: ActionButtonProps): ReactElement => (
+    <Button
+        ref={buttonRef}
+        type="button"
+        size="panel-sm"
+        className="self-center"
+        onClick={onClick}
+        onKeyDown={claimRepeatedEnter}
+    >
+        {action === 'add' ? 'Add layer' : `Remove layer ${number}`}
+    </Button>
+);
+
+type LayerRowProps = {
+    index: number;
+    inUse: boolean;
+    chosen: boolean;
+    engine: number;
+    action: LayerAction | null;
+    focus: ReturnType<typeof useKeepLayerActionFocus>;
+    onChoose: (layer: number) => void;
+    onAction: (action: LayerAction) => void;
+};
+
+const LayerRow = ({ index, inUse, chosen, engine, action, focus, onChoose, onAction }: LayerRowProps): ReactElement => {
+    const number = index + 1;
+
+    return (
+        <div data-layer-row={number} className="flex h-8 min-w-0 gap-1.5">
+            {inUse ? (
+                <Button
+                    ref={chosen ? focus.chosenKeyRef : undefined}
+                    type="button"
+                    variant="row"
+                    grow
+                    aria-pressed={chosen}
+                    onClick={() => onChoose(index)}
+                >
+                    <span>Layer {number}</span>
+                    {/* The app knows the engine of the chosen layer only. */}
+                    {chosen ? <span className="ml-auto">{ENGINE_NAMES[engine] ?? 'Wavetable'}</span> : null}
+                </Button>
+            ) : (
+                <span className="min-w-0 grow self-center px-3.5 text-xs text-text-tertiary forced-colors:text-[GrayText]">
+                    Layer {number}
+                    <span className="sr-only">, not in use</span>
+                </span>
+            )}
+            {/* Keyed, so that a row whose button changes gets a new one: a reused element would keep the focus
+                and hand the pressed key to the other action. */}
+            {action === null ? null : (
+                <ActionButton
+                    key={action}
+                    action={action}
+                    number={number}
+                    buttonRef={focus.actionRef(action)}
+                    onClick={() => onAction(action)}
+                />
+            )}
+        </div>
+    );
+};
+
+/** The one thing a row's button can do to the layer count, if it has a button. */
+function rowAction(index: number, layerCount: number): LayerAction | null {
+    if (index === layerCount) {
+        return 'add';
+    }
+    if (index === layerCount - 1 && layerCount > 1) {
+        return 'remove';
+    }
+    return null;
+}
+
+type MixGroupProps = {
     activeLayer: number;
     layerLevel: number;
     layerPan: number;
-    currentEngine: number;
-    onActiveLayerChange: (layer: number) => void;
-    onNumLayersChange: (n: number) => void;
     onLevelChange: (v: number) => void;
     onPanChange: (v: number) => void;
 };
 
-type LayerButtonProps = {
-    index: number;
-    active: boolean;
-    currentEngine: number;
-    onActiveLayerChange: (layer: number) => void;
-};
+const MixGroup = ({ activeLayer, layerLevel, layerPan, onLevelChange, onPanChange }: MixGroupProps): ReactElement => {
+    const Knob = use(NamedKnobBase);
 
-const LayerButton = ({ index, active, currentEngine, onActiveLayerChange }: LayerButtonProps): ReactElement => (
-    <Button
-        variant="bare"
-        size="bare"
-        type="button"
-        aria-pressed={active}
-        className={`flex items-center gap-2 px-2 py-1 rounded text-left transition-all ${
-            active
-                ? 'bg-surface-raised border border-border text-foreground'
-                : 'hover:bg-surface-raised/50 border border-transparent'
-        }`}
-        onClick={() => onActiveLayerChange(index)}
-    >
-        <div className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: LAYER_COLORS[index] }} />
-        <div className="flex-1 min-w-0">
-            <div className="text-[9px] font-medium text-foreground">Layer {index + 1}</div>
-            <div className="text-xs text-muted-foreground">
-                {active ? `Patch engine: ${ENGINE_NAMES[currentEngine] ?? 'Wavetable'}` : '—'}
-            </div>
-        </div>
-        {active ? (
-            <div className="w-1 h-4 rounded-full" style={{ backgroundColor: LAYER_COLORS[index], opacity: 0.5 }} />
-        ) : null}
-    </Button>
-);
-
-export const LayerStack = ({
-    numLayers,
-    activeLayer,
-    layerLevel,
-    layerPan,
-    currentEngine,
-    onActiveLayerChange,
-    onNumLayersChange,
-    onLevelChange,
-    onPanChange,
-}: LayerStackProps): ReactElement => (
-    <Stack gap={1.5}>
-        <Row justify="between" className="px-1">
-            <div className="text-[10px] font-medium text-muted-foreground uppercase tracking-wider">Layers</div>
-            <Row align="stretch" gap={0.5}>
-                <Button
-                    variant="ghost"
-                    size="icon-xs"
-                    className="h-4 w-4"
-                    disabled={numLayers <= 1}
-                    onClick={() => onNumLayersChange(numLayers - 1)}
-                    aria-label="Decrease layer count"
-                >
-                    <Minus className="size-2.5" />
-                </Button>
-                <Button
-                    variant="ghost"
-                    size="icon-xs"
-                    className="h-4 w-4"
-                    disabled={numLayers >= 4}
-                    onClick={() => onNumLayersChange(numLayers + 1)}
-                    aria-label="Increase layer count"
-                >
-                    <Plus className="size-2.5" />
-                </Button>
-            </Row>
-        </Row>
-
-        {/* Layer buttons */}
-        <Stack gap={0.5}>
-            {Array.from({ length: numLayers }, (_, index) => (
-                <LayerButton
-                    key={index}
-                    index={index}
-                    active={activeLayer === index}
-                    currentEngine={currentEngine}
-                    onActiveLayerChange={onActiveLayerChange}
-                />
-            ))}
-        </Stack>
-
-        {/* Active layer level + pan */}
-        <Row align="end" gap={2} className="px-1 pt-1 border-t border-border/20">
-            <Stack align="center" gap={0.5}>
-                <RotaryKnob
-                    aria-label={`Layer ${activeLayer + 1} level`}
+    return (
+        <PartGroup name={`Layer ${activeLayer + 1}`} className="w-[158px]">
+            <div className="grid grid-cols-2 justify-items-center">
+                <DeviceKnob
+                    size="panel-sm"
+                    tone="fermenter"
+                    rotaryKnob={LEVEL_KNOBS[activeLayer] ?? Knob}
+                    paramId="layerLevel"
+                    name="Level"
+                    valueText={formatPercent(layerLevel)}
+                    spokenText={speakPercent(layerLevel)}
                     value={layerLevel}
                     onChange={onLevelChange}
                     min={0}
                     max={1}
                     step={0.01}
                     defaultValue={1}
-                    size="sm"
-                    tone="sage"
                 />
-                <span className="text-[7px] text-muted-foreground">Level</span>
-            </Stack>
-            <Stack align="center" gap={0.5}>
-                <RotaryKnob
-                    aria-label={`Layer ${activeLayer + 1} pan`}
+                <DeviceKnob
+                    size="panel-sm"
+                    tone="fermenter"
+                    rotaryKnob={PAN_KNOBS[activeLayer] ?? Knob}
+                    paramId="layerPan"
+                    name="Pan"
+                    valueText={panText(layerPan, { left: 'L', right: 'R', centre: 'C' }, formatPercent)}
+                    spokenText={panText(layerPan, { left: 'Left', right: 'Right', centre: 'Centre' }, speakPercent)}
                     value={layerPan}
                     onChange={onPanChange}
                     min={-1}
                     max={1}
                     step={0.01}
                     defaultValue={0}
-                    size="sm"
-                    tone="sage"
                 />
-                <span className="text-[7px] text-muted-foreground">Pan</span>
-            </Stack>
-        </Row>
-    </Stack>
-);
+            </div>
+        </PartGroup>
+    );
+};
+
+type LayerStackProps = MixGroupProps & {
+    rotaryKnob?: RotaryKnobComponent;
+    numLayers: number;
+    currentEngine: number;
+    onActiveLayerChange: (layer: number) => void;
+    onNumLayersChange: (n: number) => void;
+    /** The chosen layer's picture, which takes the height between the rows and the knobs. */
+    display?: ReactNode;
+};
+
+export const LayerStack = ({
+    rotaryKnob = ReachKnob,
+    numLayers,
+    currentEngine,
+    onActiveLayerChange,
+    onNumLayersChange,
+    display,
+    ...mix
+}: LayerStackProps): ReactElement => {
+    const layerCount = getRenderedLayerCount(numLayers);
+    const focus = useKeepLayerActionFocus();
+
+    function changeCount(action: LayerAction): void {
+        onNumLayersChange(action === 'add' ? layerCount + 1 : layerCount - 1);
+    }
+
+    return (
+        <NamedKnobBase value={rotaryKnob}>
+            <div className="flex min-w-0 flex-1 flex-col gap-3.5">
+                <div role="group" aria-label="Layers" className="flex min-w-0 flex-col gap-1.5">
+                    {LAYER_INDEXES.map((index) => (
+                        <LayerRow
+                            key={index}
+                            index={index}
+                            inUse={index < layerCount}
+                            chosen={mix.activeLayer === index}
+                            engine={currentEngine}
+                            action={rowAction(index, layerCount)}
+                            focus={focus}
+                            onChoose={onActiveLayerChange}
+                            onAction={changeCount}
+                        />
+                    ))}
+                </div>
+                {display}
+                <MixGroup {...mix} />
+            </div>
+        </NamedKnobBase>
+    );
+};

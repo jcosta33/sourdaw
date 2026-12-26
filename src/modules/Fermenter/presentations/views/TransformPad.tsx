@@ -1,16 +1,64 @@
-import { type ReactElement, useEffect, useRef, useState } from 'react';
+/**
+ * The Scene Morph tab: a pad between four sounds. The pad's place is not stored in the patch, so until it is
+ * first moved, and once the sound is changed some other way, it says nothing about what is heard: the dot is a
+ * ring and no shares are shown.
+ */
+import { type ReactElement, useId, useState } from 'react';
 
-import { Row, Stack } from '#/components/layout';
+import { cn } from '#/utils/Styles/cn';
+import { FORCED_EDGE_CLASS_NAME } from '#/utils/Styles/forcedEdge';
 
 import { type FermenterPatch, DEFAULT_PATCH } from '../../models/FermenterPatch';
 import { FERMENTER_PRESETS } from '../../useCases/fermenterQueries/helpers';
-import { applyMorphedPatch } from '../../useCases/presetMorph/applyMorphedPatch';
-import { bilinearPatch } from '../../useCases/presetMorph/bilinearPatch';
+import { formatPercent } from '../components/knobValueText';
+import { PAD_SCREEN_CLASS_NAME, PadArtwork } from '../components/PadArtwork';
+import { PadAxisSlider } from '../components/PadAxisSlider';
+import { usePadDrag } from '../hooks/usePadDrag';
+import { type MorphCorners, type MorphPosition, useSceneMorph } from '../hooks/useSceneMorph';
 
-type TransformPadProps = { deviceId: string };
+type TransformPadProps = { deviceId: string; hidden?: boolean };
 
-const PAD_SIZE = 160;
-const CORNER_PRESETS = ['fermenter-init', 'fermenter-supersaw', 'fermenter-dark-drone', 'fermenter-acid-bass'];
+/**
+ * The sliders draw nothing, so the pad shows the keyboard's focus on either of them. It is an outline because a
+ * ring is a shadow, which would take the place of the screen's recess. Forced colours already outline the pad,
+ * so there the focused outline is thicker.
+ */
+const FOCUSED_SLIDER_CLASS_NAME =
+    'has-[:focus-visible]:outline-solid has-[:focus-visible]:outline-1 has-[:focus-visible]:-outline-offset-1 has-[:focus-visible]:outline-ring forced-colors:has-[:focus-visible]:outline-2 forced-colors:has-[:focus-visible]:-outline-offset-2 forced-colors:has-[:focus-visible]:outline-[CanvasText]';
+
+type MorphSlidersProps = {
+    at: MorphPosition;
+    applied: boolean;
+    onSet: (to: MorphPosition) => void;
+};
+
+const MorphSliders = ({ at, applied, onSet }: MorphSlidersProps): ReactElement => (
+    <>
+        <PadAxisSlider
+            name="Scene morph X"
+            orientation="horizontal"
+            words="Left to right"
+            value={at.x}
+            applied={applied}
+            onSet={(x) => onSet({ x, y: at.y })}
+        />
+        <PadAxisSlider
+            name="Scene morph Y"
+            orientation="vertical"
+            words="Bottom to top"
+            value={at.y}
+            applied={applied}
+            onSet={(y) => onSet({ x: at.x, y })}
+        />
+    </>
+);
+
+const CORNER_CLASS_NAMES = [
+    'top-[7px] left-2.5 items-start',
+    'top-[7px] right-2.5 items-end',
+    'bottom-[7px] left-2.5 items-start',
+    'right-2.5 bottom-[7px] items-end',
+];
 
 function presetToPatch(presetId: string): FermenterPatch {
     const preset = FERMENTER_PRESETS.find((entry) => entry.id === presetId);
@@ -38,164 +86,141 @@ function presetToPatch(presetId: string): FermenterPatch {
     return patch;
 }
 
-function getCornerWeights(x: number, y: number): [number, number, number, number] {
-    return [(1 - x) * (1 - y), x * (1 - y), (1 - x) * y, x * y];
+/** The four sounds, at the top left, top right, bottom left and bottom right. */
+function cornerPatches(): MorphCorners {
+    return [
+        presetToPatch('fermenter-init'),
+        presetToPatch('fermenter-supersaw'),
+        presetToPatch('fermenter-dark-drone'),
+        presetToPatch('fermenter-acid-bass'),
+    ];
 }
 
-export const TransformPad = ({ deviceId }: TransformPadProps): ReactElement => {
-    const canvasRef = useRef<HTMLCanvasElement>(null);
-    const [puck, setPuck] = useState({ x: 0.5, y: 0.5 });
-    const [dragging, setDragging] = useState(false);
-    const [corners] = useState(() => CORNER_PRESETS.map(presetToPatch));
+/** Each corner's share of the sound, in the corners' order. */
+function cornerWeights({ x, y }: MorphPosition): [number, number, number, number] {
+    const down = 1 - y;
+    return [(1 - x) * (1 - down), x * (1 - down), (1 - x) * down, x * down];
+}
 
-    function applyPosition(x: number, y: number): void {
-        const morphed = bilinearPatch(corners[0]!, corners[1]!, corners[2]!, corners[3]!, x, y);
-        morphed.name = 'Transform';
-        applyMorphedPatch(deviceId, morphed);
+type CornerProps = {
+    className: string;
+    name: string;
+    /** Null while the pad's place is not in the sound. */
+    share: string | null;
+    strongest: boolean;
+};
+
+const Corner = ({ className, name, share, strongest }: CornerProps): ReactElement => (
+    <span
+        data-scene-corner={name}
+        className={cn(
+            'absolute flex flex-col text-[11px] leading-[14px] tabular-nums',
+            strongest ? 'text-text-primary' : 'text-screen-label',
+            className
+        )}
+    >
+        <span>{name}</span>
+        {share === null ? null : <span>{share}</span>}
+    </span>
+);
+
+/**
+ * Says for sight what the hollow dot marks; the pad's description says it to a screen reader. It stands a line
+ * higher on a pad too narrow to hold it between the bottom corners' names.
+ */
+const NotApplied = (): ReactElement => (
+    <span
+        aria-hidden="true"
+        // The display's own ground round the text hides the middle line behind it; the negative margin leaves
+        // the text where it stands without it.
+        className="pointer-events-none absolute bottom-[21px] left-1/2 -my-0.5 -translate-x-1/2 bg-screen p-0.5 text-[11px] leading-[14px] whitespace-nowrap text-screen-label forced-colors:bg-[Canvas] @[240px]:bottom-[7px]"
+    >
+        Not applied
+    </span>
+);
+
+/** Each corner's name with its share of the sound at a place, in the corners' order. */
+function namedShares(names: readonly string[], at: MorphPosition): string {
+    const weights = cornerWeights(at);
+    return names.map((name, index) => `${name} ${formatPercent(weights[index] ?? 0)}`).join(', ');
+}
+
+/** The corners as they stand in the sound, for a screen reader that reads through the pad. */
+function describedCorners(names: readonly string[], at: MorphPosition, applied: boolean): string {
+    if (applied) {
+        return `From the top left, the corners are ${namedShares(names, at)}.`;
     }
+    return `From the top left, the corners are ${names.join(', ')}. The pad’s place is not applied to the sound.`;
+}
 
-    function updateFromPointer(event: React.PointerEvent<HTMLCanvasElement>): void {
-        const rect = event.currentTarget.getBoundingClientRect();
-        const nextX = Math.max(0, Math.min(1, (event.clientX - rect.left) / rect.width));
-        const nextY = Math.max(0, Math.min(1, (event.clientY - rect.top) / rect.height));
+/** The shares said once a drag is released; nothing before one, or after a key, which its slider says. */
+function releasedSentence(names: readonly string[], released: MorphPosition | null): string {
+    return released === null ? '' : namedShares(names, released);
+}
 
-        setPuck({ x: nextX, y: nextY });
-        applyPosition(nextX, nextY);
+export const TransformPad = ({ deviceId, hidden = false }: TransformPadProps): ReactElement => {
+    const descriptionId = useId();
+    const [corners] = useState(cornerPatches);
+    const morph = useSceneMorph(deviceId, corners);
+    const { applied, at } = morph;
+
+    const names = corners.map((patch) => patch.name.replace('Fermenter — ', ''));
+    const weights = cornerWeights(at);
+    const shares = applied ? weights.map(formatPercent) : null;
+    const strongest = Math.max(...weights);
+    const sentence = releasedSentence(names, morph.released);
+
+    const pointer = usePadDrag({
+        xValue: at.x,
+        yValue: at.y,
+        onGestureStart: morph.start,
+        onPointerChange: morph.move,
+        onGestureEnd: morph.end,
+        onGestureCancel: morph.cancel,
+    });
+
+    function setByKey(to: MorphPosition): void {
+        // A held pointer has the pad until it lets go.
+        if (!pointer.isDragging()) {
+            morph.set(to);
+        }
     }
-
-    useEffect(() => {
-        const canvas = canvasRef.current;
-        if (!canvas) {
-            return;
-        }
-
-        const context = canvas.getContext('2d');
-        if (!context) {
-            return;
-        }
-
-        const dpr = window.devicePixelRatio || 1;
-        canvas.width = PAD_SIZE * dpr;
-        canvas.height = PAD_SIZE * dpr;
-
-        context.setTransform(1, 0, 0, 1, 0, 0);
-        context.scale(dpr, dpr);
-        context.clearRect(0, 0, PAD_SIZE, PAD_SIZE);
-
-        context.fillStyle = '#101218';
-        context.fillRect(0, 0, PAD_SIZE, PAD_SIZE);
-
-        const gradient = context.createLinearGradient(0, 0, PAD_SIZE, PAD_SIZE);
-        gradient.addColorStop(0, 'rgba(127,184,196,0.22)');
-        gradient.addColorStop(0.5, 'rgba(16,18,24,0.0)');
-        gradient.addColorStop(1, 'rgba(168,155,196,0.22)');
-        context.fillStyle = gradient;
-        context.fillRect(0, 0, PAD_SIZE, PAD_SIZE);
-
-        context.strokeStyle = 'rgba(255,255,255,0.08)';
-        context.lineWidth = 1;
-        for (let index = 1; index < 4; index += 1) {
-            const offset = (index / 4) * PAD_SIZE;
-            context.beginPath();
-            context.moveTo(offset, 0);
-            context.lineTo(offset, PAD_SIZE);
-            context.moveTo(0, offset);
-            context.lineTo(PAD_SIZE, offset);
-            context.stroke();
-        }
-
-        const puckX = puck.x * PAD_SIZE;
-        const puckY = puck.y * PAD_SIZE;
-
-        const glow = context.createRadialGradient(puckX, puckY, 0, puckX, puckY, 20);
-        glow.addColorStop(0, 'rgba(127,184,196,0.36)');
-        glow.addColorStop(1, 'rgba(127,184,196,0)');
-        context.fillStyle = glow;
-        context.fillRect(puckX - 20, puckY - 20, 40, 40);
-
-        context.fillStyle = '#7fb8c4';
-        context.beginPath();
-        context.arc(puckX, puckY, 5, 0, Math.PI * 2);
-        context.fill();
-        context.strokeStyle = 'rgba(255,255,255,0.7)';
-        context.lineWidth = 1;
-        context.stroke();
-
-        const labels = corners.map((patch) => patch.name.replace('Fermenter — ', ''));
-        const pad = 5;
-        const pillHeight = 14;
-        const drawCornerLabel = (label: string, x: number, y: number, align: 'left' | 'right'): void => {
-            context.font = '500 10px system-ui';
-            const pillWidth = context.measureText(label).width + 6;
-            const pillX = align === 'left' ? x : x - pillWidth;
-            context.fillStyle = 'rgba(10, 12, 16, 0.82)';
-            context.fillRect(pillX, y, pillWidth, pillHeight);
-            context.fillStyle = '#f1f5f9';
-            context.textAlign = align;
-            context.fillText(label, align === 'left' ? pillX + 3 : pillX + pillWidth - 3, y + 10.5);
-        };
-
-        drawCornerLabel(labels[0] ?? '', pad, pad, 'left');
-        drawCornerLabel(labels[1] ?? '', PAD_SIZE - pad, pad, 'right');
-        drawCornerLabel(labels[2] ?? '', pad, PAD_SIZE - pad - pillHeight, 'left');
-        drawCornerLabel(labels[3] ?? '', PAD_SIZE - pad, PAD_SIZE - pad - pillHeight, 'right');
-    }, [corners, puck]);
-
-    const cornerLabels = corners.map((patch) => patch.name.replace('Fermenter — ', ''));
-    const weights = getCornerWeights(puck.x, puck.y);
-    const maxWeight = Math.max(...weights);
 
     return (
-        <Stack gap={1.5}>
-            <Row justify="between" className="px-1">
-                <div className="text-[10px] font-medium uppercase tracking-wider text-muted-foreground">
-                    Scene morph
-                </div>
-                <div className="text-[10px] text-muted-foreground">Four corners</div>
-            </Row>
-            <canvas
-                ref={canvasRef}
-                className="rounded-[16px] border border-border/40"
-                style={{
-                    width: PAD_SIZE,
-                    height: PAD_SIZE,
-                    cursor: dragging ? 'grabbing' : 'grab',
-                    touchAction: 'none',
-                }}
-                onPointerDown={(event) => {
-                    setDragging(true);
-                    event.currentTarget.setPointerCapture(event.pointerId);
-                    updateFromPointer(event);
-                }}
-                onPointerMove={(event) => {
-                    if (dragging) {
-                        updateFromPointer(event);
-                    }
-                }}
-                onPointerUp={() => {
-                    setDragging(false);
-                }}
-                onPointerCancel={() => {
-                    setDragging(false);
-                }}
-            />
-            <div className="grid grid-cols-2 gap-x-2 gap-y-0.5 px-1 text-[10px] tabular-nums" aria-live="polite">
-                {cornerLabels.map((label, index) => {
-                    const weight = weights[index] ?? 0;
-                    const isDominant = weight === maxWeight;
-                    return (
-                        <div
-                            key={label}
-                            className={`flex items-center justify-between gap-1 ${
-                                isDominant ? 'font-semibold text-foreground' : 'text-muted-foreground'
-                            }`}
-                        >
-                            <span className="truncate">{label}</span>
-                            <span>{Math.round(weight * 100)}%</span>
-                        </div>
-                    );
-                })}
+        <div hidden={hidden} className="flex min-w-0 flex-1 flex-col">
+            <div
+                role="group"
+                aria-label="Scene morph"
+                aria-describedby={descriptionId}
+                className={cn(
+                    PAD_SCREEN_CLASS_NAME,
+                    '@container min-h-[200px] flex-1',
+                    FORCED_EDGE_CLASS_NAME,
+                    FOCUSED_SLIDER_CLASS_NAME
+                )}
+                style={{ cursor: 'crosshair', touchAction: 'none' }}
+                {...pointer.handlers}
+            >
+                <PadArtwork x={at.x} y={at.y} hollow={!applied}>
+                    {names.map((name, index) => (
+                        <Corner
+                            key={name}
+                            className={CORNER_CLASS_NAMES[index] ?? ''}
+                            name={name}
+                            share={shares?.[index] ?? null}
+                            strongest={shares !== null && weights[index] === strongest}
+                        />
+                    ))}
+                    {applied ? null : <NotApplied />}
+                </PadArtwork>
+                <MorphSliders at={at} applied={applied} onSet={setByKey} />
+                <span id={descriptionId} className="sr-only">
+                    {describedCorners(names, at, applied)}
+                </span>
+                <span className="sr-only" aria-live="polite" aria-atomic="true">
+                    {sentence}
+                </span>
             </div>
-        </Stack>
+        </div>
     );
 };

@@ -25,6 +25,8 @@ const surfaces = [
     ['daw-readout-well', 'recoloured'],
     // The floor and the seam that other parts are built from.
     ['daw-recess', 'recolouredBorderless'],
+    // A device's screen is the recess over its own bed.
+    ['daw-screen', 'recolouredBorderless'],
     // A select's chevron draws no fill or border, so every colour class on the select still applies.
     ['daw-select-chevron', 'fullyRecoloured'],
     ['daw-flush', 'shadowOnly'],

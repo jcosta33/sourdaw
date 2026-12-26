@@ -1169,9 +1169,6 @@
         "eslint/max-lines-per-function": {
             "count": 1
         },
-        "sourdaw-craft/no-control-flow-ternary": {
-            "count": 1
-        },
         "sourdaw-craft/no-silent-catch": {
             "count": 1
         }
@@ -12501,77 +12498,10 @@
             "count": 8
         }
     },
-    "src/modules/Fermenter/presentations/components/EffectsSection.tsx": {
-        "eslint/complexity": {
-            "count": 1
-        },
-        "eslint/max-lines-per-function": {
-            "count": 2
-        }
-    },
-    "src/modules/Fermenter/presentations/components/EnvelopeSection.tsx": {
-        "eslint/max-lines-per-function": {
-            "count": 1
-        }
-    },
-    "src/modules/Fermenter/presentations/components/FilterSection.tsx": {
-        "eslint/max-lines-per-function": {
-            "count": 1
-        }
-    },
-    "src/modules/Fermenter/presentations/components/FmSection.tsx": {
-        "eslint/max-lines-per-function": {
-            "count": 1
-        }
-    },
-    "src/modules/Fermenter/presentations/components/GranularSection.tsx": {
-        "eslint/max-lines-per-function": {
-            "count": 1
-        }
-    },
-    "src/modules/Fermenter/presentations/components/LayerStack.tsx": {
-        "eslint/max-lines-per-function": {
-            "count": 1
-        }
-    },
-    "src/modules/Fermenter/presentations/components/MacroMatrixEditor.tsx": {
-        "eslint/max-lines-per-function": {
-            "count": 1
-        },
-        "sourdaw-craft/no-conditional-empty-spread": {
-            "count": 1
-        }
-    },
-    "src/modules/Fermenter/presentations/components/OscillatorSection.tsx": {
-        "eslint/max-lines-per-function": {
-            "count": 1
-        }
-    },
     "src/modules/Fermenter/presentations/components/Oscilloscope.tsx": {
         "eslint/complexity": {
             "count": 1
         },
-        "eslint/max-lines-per-function": {
-            "count": 1
-        }
-    },
-    "src/modules/Fermenter/presentations/components/PresetBrowser.tsx": {
-        "eslint/max-lines-per-function": {
-            "count": 1
-        },
-        "sourdaw-craft/no-complex-ternary-branch": {
-            "count": 1
-        },
-        "sourdaw-craft/no-control-flow-ternary": {
-            "count": 1
-        }
-    },
-    "src/modules/Fermenter/presentations/components/SpectrumAnalyzer.tsx": {
-        "typescript/no-non-null-assertion": {
-            "count": 5
-        }
-    },
-    "src/modules/Fermenter/presentations/components/XYPad.tsx": {
         "eslint/max-lines-per-function": {
             "count": 1
         }
@@ -12584,11 +12514,6 @@
     "src/modules/Fermenter/presentations/components/__tests__/FmSection.spec.tsx": {
         "sourdaw-craft/no-spread-clone-array-method": {
             "count": 1
-        }
-    },
-    "src/modules/Fermenter/presentations/components/__tests__/MacroMatrixEditor.spec.tsx": {
-        "sourdaw-craft/no-useless-clone-spread": {
-            "count": 3
         }
     },
     "src/modules/Fermenter/presentations/components/__tests__/RotaryAccessibleNames.spec.tsx": {
@@ -12605,14 +12530,8 @@
         }
     },
     "src/modules/Fermenter/presentations/views/TransformPad.tsx": {
-        "eslint/max-lines-per-function": {
-            "count": 1
-        },
         "sourdaw-craft/no-useless-clone-spread": {
             "count": 2
-        },
-        "typescript/no-non-null-assertion": {
-            "count": 4
         }
     },
     "src/modules/Fermenter/presentations/views/__tests__/FermenterPanel.spec.tsx": {

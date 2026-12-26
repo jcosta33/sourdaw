@@ -1,5 +1,8 @@
-import { render, screen, fireEvent } from '@testing-library/react';
+import { act, render, screen, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+
+import { runProjectLoadTransaction, setProjectIdentityTransitionDependencies } from '#/modules/Project/useCases';
+import { contrastRatio, readThemeToken, THEMES } from '#/styles/testing/themeTokens';
 
 import { TransformPad } from '../TransformPad';
 
@@ -39,38 +42,67 @@ vi.mock('../../../useCases/fermenterQueries/helpers', () => ({
     ],
 }));
 
-describe('TransformPad', () => {
-    const mockDeviceId = 'device-123';
-    let originalGetContext: typeof HTMLCanvasElement.prototype.getContext;
+const NAMES = ['Init', 'Supersaw', 'Dark Drone', 'Acid Bass'];
 
-    beforeEach(() => {
-        originalGetContext = HTMLCanvasElement.prototype.getContext;
+// The pad is 200 by 200 here, so its resting dot is at (100, 100).
+function renderPad(): HTMLElement {
+    render(<TransformPad deviceId="device-123" />);
+    const pad = screen.getByRole('group', { name: 'Scene morph' });
+    pad.getBoundingClientRect = () => new DOMRect(0, 0, 200, 200);
+    return pad;
+}
+
+function part(pad: HTMLElement, selector: string): HTMLElement {
+    const found = pad.querySelector<HTMLElement>(selector);
+    if (!found) {
+        throw new Error(`Expected the pad part ${selector}`);
+    }
+    return found;
+}
+
+const corner = (pad: HTMLElement, name: string) => part(pad, `[data-scene-corner="${name}"]`);
+const cornerTexts = (pad: HTMLElement) => NAMES.map((name) => corner(pad, name).textContent);
+const spoken = (pad: HTMLElement) => part(pad, '[aria-live="polite"]').textContent;
+/** The pad's description as a screen reader reading through the panel meets it. */
+const readable = (pad: HTMLElement) => part(pad, `[id="${pad.getAttribute('aria-describedby') ?? ''}"]`);
+
+const AT_REST =
+    'From the top left, the corners are Init, Supersaw, Dark Drone, Acid Bass. The pad’s place is not applied to the sound.';
+
+describe('TransformPad', () => {
+    // The pad writes only into an open project, so each case opens one.
+    beforeEach(async () => {
+        setProjectIdentityTransitionDependencies({ leaveCollaborationSession: async () => undefined });
+        const transition = runProjectLoadTransaction();
+        expect(await transition.prepare()).toBe(true);
+        expect(transition.activate()).toBe(true);
         vi.clearAllMocks();
         bilinearPatchMock.mockReturnValue({ name: 'Morphed', cutoff: 800 });
     });
 
     afterEach(() => {
-        HTMLCanvasElement.prototype.getContext = originalGetContext;
+        vi.useRealTimers();
         vi.restoreAllMocks();
     });
 
-    it('renders the scene-morph header and a 160x160 canvas', () => {
-        render(<TransformPad deviceId={mockDeviceId} />);
-        expect(screen.getByText(/Scene morph/i)).toBeInTheDocument();
-        expect(screen.getByText(/Four corners/i)).toBeInTheDocument();
-        const canvas = document.querySelector('canvas')!;
-        expect(canvas.style.width).toBe('160px');
-        expect(canvas.style.height).toBe('160px');
+    it('takes the spare height, at least 200px, and names its four corners without writing', () => {
+        const pad = renderPad();
+
+        expect(pad).toHaveClass('flex-1', 'min-h-[200px]', 'w-full', 'daw-screen');
+        expect(pad).toHaveAccessibleDescription(AT_REST);
+        expect(cornerTexts(pad)).toEqual(NAMES);
+        expect(spoken(pad)).toBe('');
+        expect(part(pad, '[data-pad-puck]')).toHaveClass('border-2');
+        expect(part(pad, '[data-pad-puck]')).not.toHaveClass('bg-accent-lavender');
+        expect(applyMorphedPatchMock).not.toHaveBeenCalled();
     });
 
     it('parses corner presets from their parameterValues: numeric patch keys and macro keys', () => {
         // presetToPatch is module-private, but bilinearPatch receives the four
         // parsed corner patches. Inspecting its call args verifies the parse.
-        render(<TransformPad deviceId={mockDeviceId} />);
-        const canvas = document.querySelector('canvas')!;
+        const pad = renderPad();
 
-        // A pointer-down triggers applyPosition → bilinearPatch with the corners.
-        fireEvent.pointerDown(canvas, { clientX: 80, clientY: 80, pointerId: 1 });
+        fireEvent.pointerDown(pad, { clientX: 40, clientY: 40, pointerId: 1 });
 
         expect(bilinearPatchMock).toHaveBeenCalledTimes(1);
         const calls = bilinearPatchMock.mock.calls[0] as unknown as Array<
@@ -95,162 +127,330 @@ describe('TransformPad', () => {
     });
 
     it('morphs the patch and applies it to the device on pointer down', () => {
-        render(<TransformPad deviceId={mockDeviceId} />);
-        const canvas = document.querySelector('canvas')!;
+        const pad = renderPad();
 
-        fireEvent.pointerDown(canvas, { clientX: 120, clientY: 40, pointerId: 1 });
+        fireEvent.pointerDown(pad, { clientX: 150, clientY: 50, pointerId: 1 });
 
-        // bilinearPatch receives (corners..., x, y) where x/y are clamped 0..1
+        // bilinearPatch receives (corners..., x, y) with y counted from the top.
         const call = bilinearPatchMock.mock.calls[0]!;
-        expect(call[4]).toBeGreaterThan(0);
-        expect(call[5]).toBeGreaterThanOrEqual(0);
-        // applyMorphedPatch receives (deviceId, morphedPatch); applyPosition
-        // overrides the morphed name to 'Transform'.
+        expect(call.slice(4)).toEqual([0.75, 0.25]);
         expect(applyMorphedPatchMock).toHaveBeenCalledWith(
-            mockDeviceId,
+            'device-123',
             expect.objectContaining({ name: 'Transform' })
         );
     });
 
-    it('continues morphing while dragging (pointerMove) and stops on pointerUp', () => {
-        render(<TransformPad deviceId={mockDeviceId} />);
-        const canvas = document.querySelector('canvas')!;
+    it('leaves the sound alone when the resting dot is only pressed', () => {
+        const pad = renderPad();
 
-        fireEvent.pointerDown(canvas, { clientX: 10, clientY: 10, pointerId: 1 });
-        const callsAfterDown = applyMorphedPatchMock.mock.calls.length;
+        fireEvent.pointerDown(pad, { clientX: 103, clientY: 98, pointerId: 1 });
+        fireEvent.pointerUp(pad, { clientX: 103, clientY: 98, pointerId: 1 });
 
-        // Move while dragging → more morphs
-        fireEvent.pointerMove(canvas, { clientX: 50, clientY: 50, pointerId: 1 });
-        fireEvent.pointerMove(canvas, { clientX: 100, clientY: 100, pointerId: 1 });
-        expect(applyMorphedPatchMock.mock.calls.length).toBeGreaterThan(callsAfterDown);
-
-        // Release → cursor returns to grab
-        fireEvent.pointerUp(canvas);
-        expect(canvas.style.cursor).toBe('grab');
-
-        // Move after release → no new morphs
-        const callsAfterUp = applyMorphedPatchMock.mock.calls.length;
-        fireEvent.pointerMove(canvas, { clientX: 20, clientY: 20, pointerId: 1 });
-        expect(applyMorphedPatchMock.mock.calls.length).toBe(callsAfterUp);
+        expect(applyMorphedPatchMock).not.toHaveBeenCalled();
+        expect(cornerTexts(pad)).toEqual(NAMES);
     });
 
-    it('clears the dragging cursor on pointerCancel', () => {
-        render(<TransformPad deviceId={mockDeviceId} />);
-        const canvas = document.querySelector('canvas')!;
+    it('continues morphing while dragging and stops on pointerUp', () => {
+        const pad = renderPad();
 
-        fireEvent.pointerDown(canvas, { clientX: 10, clientY: 10, pointerId: 1 });
-        expect(canvas.style.cursor).toBe('grabbing');
+        fireEvent.pointerDown(pad, { clientX: 10, clientY: 10, pointerId: 1 });
+        fireEvent.pointerMove(pad, { clientX: 50, clientY: 50, pointerId: 1 });
+        fireEvent.pointerUp(pad, { clientX: 50, clientY: 50, pointerId: 1 });
+        fireEvent.pointerMove(pad, { clientX: 20, clientY: 20, pointerId: 1 });
 
-        fireEvent.pointerCancel(canvas);
-        expect(canvas.style.cursor).toBe('grab');
+        expect(applyMorphedPatchMock).toHaveBeenCalledTimes(2);
+    });
+
+    it('ends the drag on pointerCancel and puts the dot back', () => {
+        const pad = renderPad();
+
+        fireEvent.pointerDown(pad, { clientX: 10, clientY: 10, pointerId: 1 });
+        fireEvent.pointerCancel(pad, { pointerId: 1 });
+        const writes = applyMorphedPatchMock.mock.calls.length;
+        fireEvent.pointerMove(pad, { clientX: 100, clientY: 100, pointerId: 1 });
+
+        expect(applyMorphedPatchMock).toHaveBeenCalledTimes(writes);
+        expect(part(pad, '[data-pad-puck]')).toHaveClass('border-2');
+        expect(cornerTexts(pad)).toEqual(NAMES);
     });
 
     it('clamps pointer coordinates to the 0..1 range', () => {
-        render(<TransformPad deviceId={mockDeviceId} />);
-        const canvas = document.querySelector('canvas')!;
+        const pad = renderPad();
 
-        // Pointer far outside the canvas (negative / over-size) clamps to 0 / 1.
-        fireEvent.pointerDown(canvas, { clientX: -500, clientY: 9999, pointerId: 1 });
-        const call = bilinearPatchMock.mock.calls[bilinearPatchMock.mock.calls.length - 1]!;
-        expect(call[4]).toBe(0); // x clamped to 0
-        expect(call[5]).toBe(1); // y clamped to 1
+        fireEvent.pointerDown(pad, { clientX: -500, clientY: 9999, pointerId: 1 });
+
+        expect(bilinearPatchMock.mock.calls[0]!.slice(4)).toEqual([0, 1]);
     });
 
-    it('renders legible corner labels over an opaque dark base and updates the blend readout', () => {
-        const ops: Array<{ op: string; args: unknown[] }> = [];
-        const grad = { addColorStop: () => {} };
-        const ctx = {
-            canvas: {},
-            setTransform: () => {},
-            scale: () => {},
-            clearRect: () => {},
-            createLinearGradient: () => grad,
-            createRadialGradient: () => grad,
-            fillRect: (...args: unknown[]) => ops.push({ op: 'fillRect', args: [ctx.fillStyle, ...args] }),
-            beginPath: () => {},
-            moveTo: () => {},
-            lineTo: () => {},
-            stroke: () => {},
-            fill: () => {},
-            arc: (...args: unknown[]) => ops.push({ op: 'arc', args }),
-            measureText: (text: string) => ({ width: text.length * 6 }),
-            fillText: (text: string, ...args: unknown[]) =>
-                ops.push({ op: 'fillText', args: [text, ctx.font, ctx.fillStyle, ...args] }),
-            save: () => {},
-            translate: () => {},
-            rotate: () => {},
-            restore: () => {},
-            fillStyle: '',
-            strokeStyle: '',
-            lineWidth: 1,
-            font: '',
-            textAlign: 'start',
-        };
-        // @ts-expect-error — jsdom stub covers only the '2d' path; overloaded return type intentionally incomplete
-        HTMLCanvasElement.prototype.getContext = function getContext(this: HTMLCanvasElement, id: string) {
-            if (id === '2d') {
-                (ctx as unknown as { canvas: HTMLCanvasElement }).canvas = this;
-                return ctx;
-            }
-            return null;
-        };
+    it('shows each share under its name, the strongest brighter, and speaks them on release', () => {
+        const pad = renderPad();
 
-        vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue({
-            width: 160,
-            height: 160,
-            left: 0,
-            top: 0,
-            right: 160,
-            bottom: 160,
-            x: 0,
-            y: 0,
-            toJSON: () => ({}),
+        fireEvent.pointerDown(pad, { clientX: 0, clientY: 0, pointerId: 1 });
+        expect(cornerTexts(pad)).toEqual(['Init100%', 'Supersaw0%', 'Dark Drone0%', 'Acid Bass0%']);
+        fireEvent.pointerMove(pad, { clientX: 200, clientY: 0, pointerId: 1 });
+        expect(cornerTexts(pad)).toEqual(['Init0%', 'Supersaw100%', 'Dark Drone0%', 'Acid Bass0%']);
+        expect(corner(pad, 'Supersaw')).toHaveClass('text-text-primary');
+        expect(corner(pad, 'Init')).toHaveClass('text-screen-label');
+        expect(spoken(pad)).toBe('');
+
+        fireEvent.pointerUp(pad, { clientX: 200, clientY: 0, pointerId: 1 });
+
+        expect(spoken(pad)).toBe('Init 0%, Supersaw 100%, Dark Drone 0%, Acid Bass 0%');
+        expect(part(pad, '[data-pad-puck]')).toHaveClass('bg-accent-lavender');
+    });
+
+    it.each(THEMES)('keeps names, shares and the hollow dot visible on the screen in the %s theme', (theme) => {
+        renderPad();
+        // The words "Not applied" are small text in the label colour, so the label ratio below holds them too.
+        expect(screen.getByText('Not applied')).toHaveClass('text-screen-label', 'text-[11px]');
+        const screenColour = readThemeToken(theme, '--color-screen');
+        const against = (token: string) => contrastRatio(readThemeToken(theme, token), screenColour);
+
+        expect(against('--color-screen-label')).toBeGreaterThanOrEqual(4.5);
+        expect(against('--color-text-primary')).toBeGreaterThanOrEqual(4.5);
+        expect(against('--color-accent-lavender')).toBeGreaterThanOrEqual(3);
+    });
+
+    describe('the words “Not applied”', () => {
+        const words = () => screen.queryByText('Not applied');
+
+        it('stand at the bottom centre with the hollow dot, for sight only, one line up on a narrow pad', () => {
+            const pad = renderPad();
+
+            const shown = words();
+            expect(shown).toHaveAttribute('aria-hidden', 'true');
+            expect(shown?.closest('[aria-live]')).toBeNull();
+            expect(shown).toHaveClass('left-1/2', '-translate-x-1/2', 'bottom-[21px]', '@[240px]:bottom-[7px]');
+            expect(shown).toHaveClass('pointer-events-none');
+            expect(pad).toHaveClass('@container');
+            expect(part(pad, '[data-pad-puck]')).toHaveClass('border-2');
+            expect(spoken(pad)).toBe('');
+            // A screen reader hears it from the description alone.
+            expect(pad).toHaveAccessibleDescription(AT_REST);
         });
 
-        const { container } = render(<TransformPad deviceId={mockDeviceId} />);
+        it('stand on the display’s own ground, over the middle line, so that the line stops at them', () => {
+            const pad = renderPad();
 
-        // Header uses readable 10px text without /55 fading
-        const header = screen.getByText('Four corners');
-        expect(header.className).toContain('text-[10px]');
-        expect(header.className).not.toContain('text-muted-foreground/55');
+            const shown = words()!;
+            expect(shown).toHaveClass('bg-screen', '-my-0.5', 'p-0.5', 'forced-colors:bg-[Canvas]');
+            const line = part(pad, '[data-pad-crosshair="x"]');
+            expect(line.compareDocumentPosition(shown) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+        });
 
-        // Opaque dark base is painted before the diagonal gradient
-        const firstFillRectIndex = ops.findIndex((entry) => entry.op === 'fillRect');
-        expect(firstFillRectIndex).toBeGreaterThanOrEqual(0);
-        expect(ops[firstFillRectIndex]!.args).toEqual(['#101218', 0, 0, 160, 160]);
+        it('go once a drag has applied the place, and come back when the drag is cancelled', () => {
+            const pad = renderPad();
 
-        const gradientFillIndex = ops.findIndex(
-            (entry, index) => index > firstFillRectIndex && entry.op === 'fillRect' && entry.args[0] === grad
-        );
-        expect(gradientFillIndex).toBeGreaterThan(firstFillRectIndex);
+            fireEvent.pointerDown(pad, { clientX: 10, clientY: 10, pointerId: 1 });
+            expect(words()).toBeNull();
+            fireEvent.pointerCancel(pad, { pointerId: 1 });
 
-        // Full stripped corner labels drawn after the puck arc with high-contrast 10px font
-        const puckArcIndex = ops.findIndex((entry) => entry.op === 'arc');
-        expect(puckArcIndex).toBeGreaterThanOrEqual(0);
+            expect(words()).not.toBeNull();
+            expect(spoken(pad)).toBe('');
+        });
 
-        for (const label of ['Init', 'Supersaw', 'Dark Drone', 'Acid Bass']) {
-            const labelIndex = ops.findIndex((entry) => entry.op === 'fillText' && entry.args[0] === label);
-            expect(labelIndex).toBeGreaterThan(puckArcIndex);
-            expect(ops[labelIndex]!.args[1]).toBe('500 10px system-ui');
-            expect(ops[labelIndex]!.args[2]).toBe('#f1f5f9');
+        it('go once a key has applied the place', () => {
+            renderPad();
+
+            fireEvent.keyDown(screen.getByRole('slider', { name: 'Scene morph X' }), { key: 'End' });
+
+            expect(words()).toBeNull();
+        });
+
+        it('start the drag when a press on them reaches the pad', () => {
+            renderPad();
+
+            fireEvent.pointerDown(screen.getByText('Not applied'), { clientX: 100, clientY: 186, pointerId: 1 });
+
+            expect(applyMorphedPatchMock).toHaveBeenCalledTimes(1);
+            expect(words()).toBeNull();
+        });
+    });
+
+    describe('keyboard', () => {
+        const slider = (axis: 'X' | 'Y') => screen.getByRole('slider', { name: `Scene morph ${axis}` });
+        const press = (axis: 'X' | 'Y', key: string, shiftKey = false) =>
+            fireEvent.keyDown(slider(axis), { key, shiftKey });
+        /** Where the last key asked the morph to go, `y` counted from the top. */
+        const morphedAt = () => bilinearPatchMock.mock.lastCall!.slice(4) as [number, number];
+
+        it('has one tab stop an axis, resting in the middle and not applied', () => {
+            const pad = renderPad();
+
+            expect(slider('X')).toHaveAttribute('tabindex', '0');
+            expect(slider('Y')).toHaveAttribute('tabindex', '0');
+            expect(slider('X')).toHaveAttribute('aria-orientation', 'horizontal');
+            expect(slider('Y')).toHaveAttribute('aria-orientation', 'vertical');
+            expect(slider('X')).toHaveAttribute('aria-valuemin', '0');
+            expect(slider('X')).toHaveAttribute('aria-valuemax', '100');
+            expect(slider('X')).toHaveAttribute('aria-valuenow', '50');
+            expect(slider('X')).toHaveAttribute('aria-valuetext', 'Left to right 50%, not applied');
+            expect(slider('Y')).toHaveAttribute('aria-valuetext', 'Bottom to top 50%, not applied');
+            expect(pad.querySelector('[data-pad-halo]')).toBeNull();
+        });
+
+        it.each([
+            ['X', 'ArrowRight', false, 0.51, 0.5, 'Left to right 51%'],
+            ['X', 'ArrowUp', false, 0.51, 0.5, 'Left to right 51%'],
+            ['X', 'ArrowLeft', false, 0.49, 0.5, 'Left to right 49%'],
+            ['X', 'ArrowDown', false, 0.49, 0.5, 'Left to right 49%'],
+            ['X', 'ArrowRight', true, 0.501, 0.5, 'Left to right 50.1%'],
+            ['X', 'Home', false, 0, 0.5, 'Left to right 0%'],
+            ['X', 'End', false, 1, 0.5, 'Left to right 100%'],
+            ['Y', 'ArrowUp', false, 0.5, 0.49, 'Bottom to top 51%'],
+            ['Y', 'ArrowRight', false, 0.5, 0.49, 'Bottom to top 51%'],
+            ['Y', 'ArrowDown', false, 0.5, 0.51, 'Bottom to top 49%'],
+            ['Y', 'ArrowLeft', false, 0.5, 0.51, 'Bottom to top 49%'],
+            ['Y', 'ArrowDown', true, 0.5, 0.501, 'Bottom to top 49.9%'],
+            ['Y', 'Home', false, 0.5, 1, 'Bottom to top 0%'],
+            ['Y', 'End', false, 0.5, 0, 'Bottom to top 100%'],
+        ] as const)('on the %s slider %s (Shift %s) morphs to %d, %d', (axis, key, shift, x, yDown, text) => {
+            const pad = renderPad();
+
+            press(axis, key, shift);
+
+            expect(applyMorphedPatchMock).toHaveBeenCalledTimes(1);
+            expect(morphedAt()[0]).toBeCloseTo(x, 6);
+            expect(morphedAt()[1]).toBeCloseTo(yDown, 6);
+            expect(slider(axis)).toHaveAttribute('aria-valuetext', text);
+            expect(part(pad, '[data-pad-puck]')).toHaveClass('bg-accent-lavender');
+            expect(pad.querySelector('[data-pad-halo]')).not.toBeNull();
+        });
+
+        it('writes nothing for an arrow at its end, and writes Home and End even there', () => {
+            renderPad();
+            press('X', 'End');
+            applyMorphedPatchMock.mockClear();
+
+            press('X', 'ArrowRight');
+            press('X', 'ArrowUp', true);
+            expect(applyMorphedPatchMock).not.toHaveBeenCalled();
+            press('X', 'End');
+            expect(applyMorphedPatchMock).toHaveBeenCalledTimes(1);
+
+            press('Y', 'Home');
+            applyMorphedPatchMock.mockClear();
+            press('Y', 'ArrowDown');
+            expect(applyMorphedPatchMock).not.toHaveBeenCalled();
+            press('Y', 'Home');
+            expect(applyMorphedPatchMock).toHaveBeenCalledTimes(1);
+        });
+
+        it('leaves other keys alone', () => {
+            renderPad();
+
+            const unhandled = press('X', 'Enter');
+
+            expect(unhandled).toBe(true);
+            expect(applyMorphedPatchMock).not.toHaveBeenCalled();
+        });
+
+        it('ignores keys while a pointer holds the pad', () => {
+            const pad = renderPad();
+            fireEvent.pointerDown(pad, { clientX: 40, clientY: 40, pointerId: 1 });
+            applyMorphedPatchMock.mockClear();
+
+            press('X', 'End');
+            expect(applyMorphedPatchMock).not.toHaveBeenCalled();
+            expect(slider('X')).toHaveAttribute('aria-valuetext', 'Left to right 20%');
+
+            fireEvent.pointerUp(pad, { clientX: 40, clientY: 40, pointerId: 1 });
+            press('X', 'End');
+            expect(applyMorphedPatchMock).toHaveBeenCalledTimes(1);
+        });
+
+        it('adds each corner’s share to the pad’s description once a key has moved it', () => {
+            const pad = renderPad();
+            expect(pad).toHaveAccessibleDescription(AT_REST);
+
+            press('X', 'End');
+
+            expect(pad).toHaveAccessibleDescription(
+                'From the top left, the corners are Init 0%, Supersaw 50%, Dark Drone 0%, Acid Bass 50%.'
+            );
+            expect(spoken(pad)).toBe('');
+        });
+
+        it('draws the corner names at 11px, over the dot’s halo and under the dot', () => {
+            const pad = renderPad();
+            press('X', 'End');
+
+            const halo = part(pad, '[data-pad-halo]');
+            const puck = part(pad, '[data-pad-puck]');
+            for (const name of NAMES) {
+                const label = corner(pad, name);
+                expect(label).toHaveClass('text-[11px]');
+                expect(halo.compareDocumentPosition(label)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+                expect(label.compareDocumentPosition(puck)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+            }
+        });
+
+        it('leaves a key’s move to its slider, without a second announcement', () => {
+            const pad = renderPad();
+            press('X', 'ArrowRight');
+            expect(spoken(pad)).toBe('');
+
+            fireEvent.pointerDown(pad, { clientX: 0, clientY: 0, pointerId: 1 });
+            fireEvent.pointerUp(pad, { clientX: 0, clientY: 0, pointerId: 1 });
+            expect(spoken(pad)).toBe('Init 100%, Supersaw 0%, Dark Drone 0%, Acid Bass 0%');
+
+            press('X', 'End');
+            expect(spoken(pad)).toBe('');
+        });
+    });
+
+    describe('what a screen reader can read and hears', () => {
+        const toTopRight = { clientX: 200, clientY: 0, pointerId: 1 };
+        const SHARES = 'Init 0%, Supersaw 100%, Dark Drone 0%, Acid Bass 0%';
+
+        function release(pad: HTMLElement): void {
+            fireEvent.pointerDown(pad, toTopRight);
+            fireEvent.pointerUp(pad, toTopRight);
         }
 
-        // Initial center position (0.5, 0.5) shows 25% for each corner
-        const readout = container.querySelector('[aria-live="polite"]');
-        expect(readout).not.toBeNull();
-        expect(readout!.textContent).toContain('Init');
-        expect(readout!.textContent).toContain('Supersaw');
-        expect(readout!.textContent).toContain('Dark Drone');
-        expect(readout!.textContent).toContain('Acid Bass');
-        expect(readout!.textContent.match(/25%/g)).toHaveLength(4);
+        it('has the corners readable before the first touch, in a text that is not live', () => {
+            const text = readable(renderPad());
 
-        const canvas = document.querySelector('canvas')!;
-        // Drag to top-left (0, 0) → Init 100%
-        fireEvent.pointerDown(canvas, { clientX: 0, clientY: 0, pointerId: 1 });
-        expect(readout!.textContent).toContain('Init100%');
+            expect(text).toHaveTextContent(AT_REST);
+            expect(text).toHaveClass('sr-only');
+            expect(text.closest('[hidden], [aria-hidden="true"], [aria-live]')).toBeNull();
+        });
 
-        // Drag to top-right (160, 0) → Supersaw 100%
-        fireEvent.pointerMove(canvas, { clientX: 160, clientY: 0, pointerId: 1 });
-        expect(readout!.textContent).toContain('Supersaw100%');
+        it('has the shares readable after a key’s step, though the live region says nothing', () => {
+            const pad = renderPad();
+
+            fireEvent.keyDown(screen.getByRole('slider', { name: 'Scene morph X' }), { key: 'End' });
+
+            expect(readable(pad)).toHaveTextContent(
+                'From the top left, the corners are Init 0%, Supersaw 50%, Dark Drone 0%, Acid Bass 50%.'
+            );
+            expect(readable(pad)).toHaveClass('sr-only');
+            expect(spoken(pad)).toBe('');
+        });
+
+        it('empties the live region a second after a release, while the readable text keeps the shares', () => {
+            vi.useFakeTimers();
+            const pad = renderPad();
+            release(pad);
+
+            act(() => vi.advanceTimersByTime(999));
+            expect(spoken(pad)).toBe(SHARES);
+            act(() => vi.advanceTimersByTime(1));
+
+            expect(spoken(pad)).toBe('');
+            expect(readable(pad)).toHaveTextContent(`From the top left, the corners are ${SHARES}.`);
+        });
+
+        it('drops the sentence and its timer at the next press', () => {
+            vi.useFakeTimers();
+            const pad = renderPad();
+            release(pad);
+            const timers = vi.getTimerCount();
+
+            fireEvent.pointerDown(pad, { ...toTopRight, pointerId: 2 });
+
+            expect(spoken(pad)).toBe('');
+            expect(vi.getTimerCount()).toBe(timers - 1);
+        });
     });
 });

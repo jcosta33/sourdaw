@@ -164,6 +164,9 @@
     --color-device-fermenter: #9dbb9d;
     --color-device-toaster: #d1a87f;
 
+    /* The reference line a reading on a device's screen is compared with. */
+    --color-screen-reference: #6b655e;
+
     /* == Layer 5: Borders, Text and Seams == */
     --color-border-hairline: rgba(255, 238, 214, 0.035);
     --color-border-soft: rgba(255, 238, 214, 0.055);
@@ -206,6 +209,8 @@
         inset 0 1.5px 0.5px #020202, inset 0 0 4px rgb(0 0 0 / 0.3), 0 -0.5px 0 rgb(0 0 0 / 0.25),
         0 0.5px 0 rgb(255 238 214 / 0.016);
     --shadow-seam: inset 0 0 0 1px #060505, 0 0.5px 0 rgb(255 238 214 / 0.016);
+    /* A device's screen: its near-black bed is told from the sheet by a dark line all round the recess. */
+    --shadow-screen: inset 0 0 0 1px var(--color-shadow-edge), var(--shadow-recess);
 
     /* For picking one of several (tools, tabs, segments): the label of the chosen one and of the others. */
     --color-choice: #f0ece7;
@@ -555,6 +560,7 @@
         inset 0 1.55px 0.5px rgba(58, 44, 30, 0.38), inset 0 1.2px 0 rgba(58, 44, 30, 0.32),
         0 -0.5px 0 rgba(58, 44, 30, 0.16), 0 0.5px 0 rgba(255, 253, 249, 0.48);
     --shadow-seam: inset 0 0 0 1px rgba(58, 46, 34, 0.34), 0 0.5px 0 rgba(255, 254, 250, 0.35);
+    --shadow-screen: var(--shadow-recess);
 
     --color-choice: #14110f;
     --color-choice-idle: #5f5750;
@@ -601,6 +607,8 @@
     --color-device-gluten: #55486e;
     --color-device-fermenter: #355436;
     --color-device-toaster: #6e4514;
+
+    --color-screen-reference: #66605a;
 
     --color-state-record: #af1d24;
     --color-state-clip: #8c2a6c;

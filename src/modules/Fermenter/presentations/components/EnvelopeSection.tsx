@@ -1,14 +1,39 @@
 /**
- * Envelope section — visualization-first.
- * Large interactive ADSR as hero (drag breakpoints). Knobs below for precision.
+ * The envelopes of the Envelopes tab: the keys that choose which one the picture lets you drag, the picture of
+ * both, then the knobs of both. The choice is view state: nothing saves it. The picture takes the height the
+ * others leave.
  */
 import { type ReactElement, useState } from 'react';
 
-import { DawPluginChip } from '#/components/daw/DawPluginChip';
-import { DawPluginSectionHeader } from '#/components/daw/DawPluginSectionHeader';
-import { RotaryKnob, type RotaryKnobComponent } from '#/components/daw/RotaryKnob';
-import { ADSREnvelope } from '#/components/daw/visualizers/ADSREnvelope';
-import { Stack, Row } from '#/components/layout';
+import { DawKeySlot } from '#/components/daw/DawKeySlot';
+import { type RotaryKnobComponent } from '#/components/daw/RotaryKnob';
+import { Button } from '#/components/ui/button';
+
+import { type EnvelopeSettings, type EnvelopeStage } from '../../models/FermenterEnvelopeShape';
+import { type ReadPatchValue } from '../hooks/readPatchValue';
+
+import { EnvelopeDisplay, type EnvelopeName } from './EnvelopeDisplay';
+import { EnvelopeKnobs } from './EnvelopeKnobs';
+import { fermenterParamDefault } from './fermenterParamDefault';
+import { NamedKnobBase } from './namedKnob';
+import { PartGroove, PartGroup } from './PartGroup';
+import { ReachKnob } from './ReachKnob';
+
+const AMP_KEYS = {
+    attack: 'ampAttack',
+    decay: 'ampDecay',
+    sustain: 'ampSustain',
+    release: 'ampRelease',
+} as const;
+
+const FILTER_KEYS = {
+    attack: 'filterAttack',
+    decay: 'filterDecay',
+    sustain: 'filterSustain',
+    release: 'filterRelease',
+} as const;
+
+const ENVELOPE_NAMES: readonly EnvelopeName[] = ['Amp', 'Filter'];
 
 type EnvelopeSectionProps = {
     rotaryKnob?: RotaryKnobComponent;
@@ -20,110 +45,86 @@ type EnvelopeSectionProps = {
     filterD: number;
     filterS: number;
     filterR: number;
-    onAmpChange: (key: 'ampAttack' | 'ampDecay' | 'ampSustain' | 'ampRelease', v: number) => void;
-    onFilterChange: (key: 'filterAttack' | 'filterDecay' | 'filterSustain' | 'filterRelease', v: number) => void;
+    onAmpChange: (key: (typeof AMP_KEYS)[EnvelopeStage], value: number) => void;
+    onFilterChange: (key: (typeof FILTER_KEYS)[EnvelopeStage], value: number) => void;
+    readPatchValue: ReadPatchValue;
+};
+
+/** A stored value that is no number is shown as the parameter's default. */
+function readableSettings(keys: typeof AMP_KEYS | typeof FILTER_KEYS, stored: EnvelopeSettings): EnvelopeSettings {
+    const read = (stage: EnvelopeStage): number =>
+        Number.isFinite(stored[stage]) ? stored[stage] : fermenterParamDefault(keys[stage]);
+
+    return { attack: read('attack'), decay: read('decay'), sustain: read('sustain'), release: read('release') };
+}
+
+// The two groups stand side by side once each of their four knobs has at least 48px.
+const LAYOUT = {
+    grid: '@min-[28rem]/inspector:grid-cols-[minmax(0,1fr)_2px_minmax(0,1fr)]',
+    groove: '@min-[28rem]/inspector:daw-groove-y @min-[28rem]/inspector:h-auto',
 };
 
 export const EnvelopeSection = ({
-    rotaryKnob: Knob = RotaryKnob,
-    ampA,
-    ampD,
-    ampS,
-    ampR,
-    filterA,
-    filterD,
-    filterS,
-    filterR,
+    rotaryKnob = ReachKnob,
     onAmpChange,
     onFilterChange,
+    readPatchValue,
+    ...values
 }: EnvelopeSectionProps): ReactElement => {
-    const [activeEnv, setActiveEnv] = useState<'amp' | 'filter'>('amp');
-    const isAmp = activeEnv === 'amp';
-    const a = isAmp ? ampA : filterA;
-    const d = isAmp ? ampD : filterD;
-    const s = isAmp ? ampS : filterS;
-    const r = isAmp ? ampR : filterR;
-
-    const handle = (paramId: string, value: number): void => {
-        const prefix = isAmp ? 'amp' : 'filter';
-        const map: Record<string, string> = {
-            attack: `${prefix}Attack`,
-            decay: `${prefix}Decay`,
-            sustain: `${prefix}Sustain`,
-            release: `${prefix}Release`,
-        };
-        const key = map[paramId];
-        if (!key) {
-            return;
-        }
-        if (isAmp) {
-            onAmpChange(key as 'ampAttack' | 'ampDecay' | 'ampSustain' | 'ampRelease', value);
-        } else {
-            onFilterChange(key as 'filterAttack' | 'filterDecay' | 'filterSustain' | 'filterRelease', value);
-        }
-    };
+    const [chosen, setChosen] = useState<EnvelopeName>('Amp');
+    const amp = readableSettings(AMP_KEYS, {
+        attack: values.ampA,
+        decay: values.ampD,
+        sustain: values.ampS,
+        release: values.ampR,
+    });
+    const filter = readableSettings(FILTER_KEYS, {
+        attack: values.filterA,
+        decay: values.filterD,
+        sustain: values.filterS,
+        release: values.filterR,
+    });
+    const changeAmp = (stage: EnvelopeStage, value: number) => onAmpChange(AMP_KEYS[stage], value);
+    const changeFilter = (stage: EnvelopeStage, value: number) => onFilterChange(FILTER_KEYS[stage], value);
 
     return (
-        <Stack gap={2} className="w-full max-w-[320px]">
-            {/* Header with AMP/FILTER toggle */}
-            <DawPluginSectionHeader
-                title="Envelope"
-                titleClassName="text-muted-foreground"
-                actions={
-                    <Row gap={0.5}>
-                        <DawPluginChip active={isAmp} tone="mint" size="xs" onClick={() => setActiveEnv('amp')}>
-                            AMP
-                        </DawPluginChip>
-                        <DawPluginChip active={!isAmp} tone="cyan" size="xs" onClick={() => setActiveEnv('filter')}>
-                            FILTER
-                        </DawPluginChip>
-                    </Row>
-                }
-            />
-
-            {/* HERO: Large interactive ADSR — drag the breakpoints */}
-            <div className="rounded-md overflow-hidden border border-border/20 bg-black/20">
-                <ADSREnvelope
-                    attack={a}
-                    decay={d}
-                    sustain={s}
-                    release={r}
-                    color={isAmp ? 'var(--color-accent-mint)' : 'var(--color-accent-cyan)'}
-                    width={310}
-                    height={100}
-                    onParamChange={handle}
-                />
+        <NamedKnobBase value={rotaryKnob}>
+            <div className="flex min-w-0 flex-1 flex-col gap-3.5">
+                <div className="flex min-w-0 flex-1 flex-col gap-2.5">
+                    <div className="w-fit max-w-full">
+                        <DawKeySlot size="panel" role="group" aria-label="Envelope to edit">
+                            {ENVELOPE_NAMES.map((name) => (
+                                <Button
+                                    key={name}
+                                    type="button"
+                                    variant="segment"
+                                    size="panel-segment"
+                                    aria-pressed={chosen === name}
+                                    onClick={() => setChosen(name)}
+                                >
+                                    {name}
+                                </Button>
+                            ))}
+                        </DawKeySlot>
+                    </div>
+                    <EnvelopeDisplay
+                        chosen={chosen}
+                        amp={amp}
+                        filter={filter}
+                        onChange={chosen === 'Amp' ? changeAmp : changeFilter}
+                        readStage={(stage) => readPatchValue((chosen === 'Amp' ? AMP_KEYS : FILTER_KEYS)[stage])}
+                    />
+                </div>
+                <div className={`grid min-w-0 grid-cols-1 gap-x-[18px] gap-y-3.5 ${LAYOUT.grid}`}>
+                    <PartGroup name="Amp envelope" className="">
+                        <EnvelopeKnobs keys={AMP_KEYS} settings={amp} onChange={changeAmp} />
+                    </PartGroup>
+                    <PartGroove className={LAYOUT.groove} />
+                    <PartGroup name="Filter envelope" className="">
+                        <EnvelopeKnobs keys={FILTER_KEYS} settings={filter} onChange={changeFilter} />
+                    </PartGroup>
+                </div>
             </div>
-
-            {/* Precision knobs */}
-            <Row align="end" gap={2}>
-                {[
-                    { label: 'A', value: a, key: 'Attack', min: 0.001, max: 5, fmt: `${(a * 1000).toFixed(0)}ms` },
-                    { label: 'D', value: d, key: 'Decay', min: 0.001, max: 5, fmt: `${(d * 1000).toFixed(0)}ms` },
-                    { label: 'S', value: s, key: 'Sustain', min: 0, max: 1, fmt: `${Math.round(s * 100)}%` },
-                    { label: 'R', value: r, key: 'Release', min: 0.001, max: 10, fmt: `${(r * 1000).toFixed(0)}ms` },
-                ].map(({ label, value, key, min, max, fmt }) => {
-                    const mappedKey = `${isAmp ? 'amp' : 'filter'}${key}` as const;
-                    return (
-                        <Stack key={key} align="center" gap={0}>
-                            <Knob
-                                paramId={mappedKey}
-                                value={value}
-                                onChange={(v) => handle(key.toLowerCase(), v)}
-                                min={min}
-                                max={max}
-                                step={key === 'Sustain' ? 0.01 : 0.005}
-                                defaultValue={key === 'Sustain' ? 0.7 : 0.2}
-                                scale={key === 'Sustain' ? 'linear' : 'log'}
-                                size="lg"
-                                tone="sage"
-                            />
-                            <span className="text-[7px] text-muted-foreground">{label}</span>
-                            <span className="text-[6px] text-muted-foreground/50 font-mono">{fmt}</span>
-                        </Stack>
-                    );
-                })}
-            </Row>
-        </Stack>
+        </NamedKnobBase>
     );
 };

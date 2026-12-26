@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDispatchRegisteredPorts';
@@ -159,6 +159,11 @@ describe('Fermenter layer count selection', () => {
         );
     }
 
+    /** A key of the row at the head of the Oscillator tab. */
+    function layerKey(number: number) {
+        return within(screen.getByRole('group', { name: 'Layer' })).getByRole('button', { name: `Layer ${number}` });
+    }
+
     function openLayersTab() {
         fireEvent.click(screen.getByRole('tab', { name: 'Layers' }));
     }
@@ -166,7 +171,7 @@ describe('Fermenter layer count selection', () => {
     it('retargets selection to Layer 1 when decreasing from 2 layers with Layer 2 selected', async () => {
         renderPanel();
         openLayersTab();
-        fireEvent.click(screen.getByRole('button', { name: 'Increase layer count' }));
+        fireEvent.click(screen.getByRole('button', { name: 'Add layer' }));
         fireEvent.click(screen.getByRole('button', { name: /Layer 2/ }));
 
         await waitFor(() => {
@@ -174,7 +179,7 @@ describe('Fermenter layer count selection', () => {
             expect(screen.getByRole('slider', { name: 'Layer 2 level' })).toBeVisible();
         });
 
-        fireEvent.click(screen.getByRole('button', { name: 'Decrease layer count' }));
+        fireEvent.click(screen.getByRole('button', { name: 'Remove layer 2' }));
 
         await waitFor(() => {
             expect(getFermenterState(DEVICE).patch.numLayers).toBe(1);
@@ -185,23 +190,25 @@ describe('Fermenter layer count selection', () => {
 
         const layer1Button = screen.getByRole('button', { name: /Layer 1/ });
         expect(layer1Button).toHaveAttribute('aria-pressed', 'true');
-        expect(layer1Button).toHaveTextContent(/Patch engine:/);
+        expect(layer1Button).toHaveTextContent('Layer 1Wavetable');
         expect(screen.getByRole('slider', { name: 'Layer 1 level' })).toBeVisible();
         expect(screen.getByRole('slider', { name: 'Layer 1 pan' })).toBeVisible();
         expect(screen.queryByRole('slider', { name: 'Layer 2 level' })).toBeNull();
         expect(screen.queryByRole('slider', { name: 'Layer 2 pan' })).toBeNull();
 
         fireEvent.click(screen.getByRole('tab', { name: 'Oscillator' }));
-        expect(screen.getByText('Layer 1 edit target')).toBeVisible();
-        expect(screen.queryByText(/Layer 2 edit target/)).toBeNull();
+        expect(layerKey(1)).toBeVisible();
+        expect(layerKey(1)).toHaveAttribute('aria-pressed', 'true');
+        expect(layerKey(1)).not.toHaveAttribute('aria-disabled');
+        expect(layerKey(2)).toHaveAttribute('aria-pressed', 'false');
     });
 
     it('preserves the retargeted Layer 1 selection when reopening the panel after commit', async () => {
         const view = renderPanel();
         openLayersTab();
-        fireEvent.click(screen.getByRole('button', { name: 'Increase layer count' }));
+        fireEvent.click(screen.getByRole('button', { name: 'Add layer' }));
         fireEvent.click(screen.getByRole('button', { name: /Layer 2/ }));
-        fireEvent.click(screen.getByRole('button', { name: 'Decrease layer count' }));
+        fireEvent.click(screen.getByRole('button', { name: 'Remove layer 2' }));
 
         await waitFor(() => {
             expect(readProjectPatch()?.numLayers).toBe(1);
@@ -223,7 +230,7 @@ describe('Fermenter layer count selection', () => {
         renderPanel();
         openLayersTab();
 
-        fireEvent.click(screen.getByRole('button', { name: 'Decrease layer count' }));
+        fireEvent.click(screen.getByRole('button', { name: 'Remove layer 3' }));
 
         await waitFor(() => {
             expect(getFermenterState(DEVICE).patch.numLayers).toBe(2);
@@ -243,7 +250,7 @@ describe('Fermenter layer count selection', () => {
         openLayersTab();
 
         for (const expectedCount of [3, 2, 1]) {
-            fireEvent.click(screen.getByRole('button', { name: 'Decrease layer count' }));
+            fireEvent.click(screen.getByRole('button', { name: `Remove layer ${expectedCount + 1}` }));
 
             await waitFor(() => {
                 expect(getFermenterState(DEVICE).patch.numLayers).toBe(expectedCount);
@@ -263,7 +270,9 @@ describe('Fermenter layer count selection', () => {
         renderPanel();
 
         fireEvent.click(screen.getByRole('tab', { name: 'Oscillator' }));
-        expect(screen.getByText('Layer 2 edit target · inactive')).toBeVisible();
+        expect(layerKey(2)).toBeVisible();
+        expect(layerKey(2)).toHaveAttribute('aria-pressed', 'true');
+        expect(layerKey(2)).toHaveAttribute('aria-disabled', 'true');
         expect(readProjectPatch()?.numLayers).toBe(1);
         expect(readProjectPatch()?.activeLayer).toBe(1);
     });
