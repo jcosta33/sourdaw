@@ -32,7 +32,11 @@ registerDeviceEnginePorts();
 
 const TRACK_ID = 'gluten-bus';
 const DEVICE_ID = 'gluten-1';
-const BASE = { amount: 25, threshold: -20, ratio: 3, autoMakeup: 0, mix: 1 };
+function baseParameters() {
+    return { amount: 25, threshold: -20, ratio: 3, autoMakeup: 0, mix: 1 };
+}
+
+const BASE = baseParameters();
 const SAMPLE_RATE = 48_000;
 const BLOCK = 128;
 const BLOCKS = 750;
@@ -94,7 +98,15 @@ function track(): Track {
     return {
         ...createTrack({ id: TRACK_ID, name: 'Bus', kind: 'bus' }),
         automationMode: 'read',
-        devices: [{ id: DEVICE_ID, name: 'Gluten', type: 'gluten', bypassed: false, parameterValues: { ...BASE } }],
+        devices: [
+            {
+                id: DEVICE_ID,
+                name: 'Gluten',
+                type: 'gluten',
+                bypassed: false,
+                parameterValues: baseParameters(),
+            },
+        ],
     };
 }
 

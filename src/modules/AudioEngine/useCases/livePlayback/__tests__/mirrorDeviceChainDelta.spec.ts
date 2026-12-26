@@ -225,30 +225,32 @@ describe('mirrorDeviceChainDelta', () => {
                         [after.id, gluten.id, 'ratio', 3],
                     ]);
                     expect(apply).toHaveBeenCalledTimes(1);
-                    reply.resolve(
-                        outcome === 'applied'
-                            ? {
-                                  ...APPLIED,
-                                  reports: [{ kind: 'track', id: after.id, deviceIds: [gluten.id] }],
-                              }
-                            : { acceptance: 'rejected', application: 'not-applied', reason: 'chain busy' }
-                    );
+                    let insertResult: AudioGraphApplyResult = {
+                        acceptance: 'rejected',
+                        application: 'not-applied',
+                        reason: 'chain busy',
+                    };
+                    if (outcome === 'applied') {
+                        insertResult = {
+                            ...APPLIED,
+                            reports: [{ kind: 'track', id: after.id, deviceIds: [gluten.id] }],
+                        };
+                    }
+                    reply.resolve(insertResult);
                     await insert;
                     await nativeLiveGraphSession.pending;
                     const writes = apply.mock.calls.flatMap(([batch]) =>
                         batch.commands.filter((command) => command.kind === 'set-device-parameters')
                     );
-                    expect(writes).toEqual(
-                        outcome === 'applied'
-                            ? [
-                                  {
-                                      kind: 'set-device-parameters',
-                                      target: { trackId: after.id, deviceId: gluten.id },
-                                      values: { amount: 25, threshold: -20, ratio: 3 },
-                                  },
-                              ]
-                            : []
-                    );
+                    const expectedWrites: AudioGraphCommand[] = [];
+                    if (outcome === 'applied') {
+                        expectedWrites.push({
+                            kind: 'set-device-parameters',
+                            target: { trackId: after.id, deviceId: gluten.id },
+                            values: { amount: 25, threshold: -20, ratio: 3 },
+                        });
+                    }
+                    expect(writes).toEqual(expectedWrites);
                 } finally {
                     reply.resolve(APPLIED);
                     await insert;

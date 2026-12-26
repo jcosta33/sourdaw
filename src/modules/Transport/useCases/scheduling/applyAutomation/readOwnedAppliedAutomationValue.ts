@@ -40,8 +40,19 @@ export function readOwnedAppliedAutomationValue(
     if (!track || track.automationMode === 'off') {
         return undefined;
     }
+    if (hasCurrentTarget(track, deviceId, paramId)) {
+        return delivered;
+    }
+    return undefined;
+}
+
+function hasCurrentTarget(
+    track: NonNullable<typeof trackStore.value>['tracks'][number],
+    deviceId: string,
+    paramId: string
+): boolean {
     for (const lane of automationStore.value?.lanes ?? []) {
-        if (!isCurrentDriver(lane, track, trackId)) {
+        if (!isCurrentDriver(lane, track, track.id)) {
             continue;
         }
         const index = resolveDeviceAutomationTargetIndex(lane.parameterId, track.devices, accepts);
@@ -50,11 +61,11 @@ export function readOwnedAppliedAutomationValue(
             continue;
         }
         const owner = resolveEligibleDeviceWriteTarget(deviceId);
-        if (owner.status === 'eligible' && owner.trackId === trackId) {
-            return delivered;
+        if (owner.status === 'eligible' && owner.trackId === track.id) {
+            return true;
         }
     }
-    return undefined;
+    return false;
 }
 
 function isCurrentDriver(
@@ -62,17 +73,7 @@ function isCurrentDriver(
     track: NonNullable<typeof trackStore.value>['tracks'][number],
     trackId: string
 ): boolean {
-    const previous = automationState.drivingLanes.get(lane.id);
-    if (
-        !previous ||
-        previous.trackId !== trackId ||
-        lane.trackId !== trackId ||
-        lane.parameterId !== previous.parameterId ||
-        lane.clipId !== previous.clipId ||
-        lane.enabled === false ||
-        (lane.points.length === 0 && !lane.linkedLaneId) ||
-        isRecordingAutomation(trackId, lane.parameterId)
-    ) {
+    if (!matchesPreviousDriver(lane, trackId) || isRecordingAutomation(trackId, lane.parameterId)) {
         return false;
     }
     if (lane.clipId) {
@@ -82,4 +83,20 @@ function isCurrentDriver(
         }
     }
     return true;
+}
+
+function matchesPreviousDriver(
+    lane: NonNullable<typeof automationStore.value>['lanes'][number],
+    trackId: string
+): boolean {
+    const previous = automationState.drivingLanes.get(lane.id);
+    return (
+        previous !== undefined &&
+        previous.trackId === trackId &&
+        lane.trackId === trackId &&
+        lane.parameterId === previous.parameterId &&
+        lane.clipId === previous.clipId &&
+        lane.enabled !== false &&
+        (lane.points.length !== 0 || Boolean(lane.linkedLaneId))
+    );
 }

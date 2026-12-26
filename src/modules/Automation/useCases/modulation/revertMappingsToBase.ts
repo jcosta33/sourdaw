@@ -87,26 +87,37 @@ function restoreDestination(mapping: ModulatorMapping, protectedTargets: Set<str
     // A later mapping starts its slew from its new effective value.
     modulationParamSlew.delete(key);
     if (linked) {
-        const port = compoundModulationRestorePort.read();
-        const derived =
-            source === undefined
-                ? undefined
-                : linkedDeviceParameterValues(binding.device.type, mapping.targetParamId, source);
-        const values: [string, number][] = [[mapping.targetParamId, source ?? binding.baseValue]];
-        for (const [paramId, entry] of Object.entries(linked)) {
-            const value =
-                readActiveModulationValue(targetOwner.trackId, targetOwner.deviceId, paramId) ??
-                port.readAutomation(targetOwner.trackId, targetOwner.deviceId, paramId) ??
-                derived?.[paramId] ??
-                entry.value;
-            if (value !== null) {
-                values.push([paramId, value]);
-            }
-        }
-        port.write(targetOwner.trackId, targetOwner.deviceId, values);
+        writeLinkedRestore({ mapping, binding, targetOwner, linked, source });
         return;
     }
     modulationDependenciesPort
         .read()
         .updateDeviceParam(targetOwner.trackId, targetOwner.deviceId, mapping.targetParamId, binding.baseValue);
+}
+
+function writeLinkedRestore(input: {
+    mapping: ModulatorMapping;
+    binding: NonNullable<ReturnType<typeof resolveModulationBinding>>;
+    targetOwner: { trackId: string; deviceId: string };
+    linked: NonNullable<ReturnType<typeof keptLinkedDeviceParameterValues>>;
+    source: number | undefined;
+}): void {
+    const { mapping, binding, targetOwner, linked, source } = input;
+    const port = compoundModulationRestorePort.read();
+    let derived: Readonly<Record<string, number>> | undefined;
+    if (source !== undefined) {
+        derived = linkedDeviceParameterValues(binding.device.type, mapping.targetParamId, source);
+    }
+    const values: [string, number][] = [[mapping.targetParamId, source ?? binding.baseValue]];
+    for (const [paramId, entry] of Object.entries(linked)) {
+        const value =
+            readActiveModulationValue(targetOwner.trackId, targetOwner.deviceId, paramId) ??
+            port.readAutomation(targetOwner.trackId, targetOwner.deviceId, paramId) ??
+            derived?.[paramId] ??
+            entry.value;
+        if (value !== null) {
+            values.push([paramId, value]);
+        }
+    }
+    port.write(targetOwner.trackId, targetOwner.deviceId, values);
 }
