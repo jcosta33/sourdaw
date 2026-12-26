@@ -27,9 +27,9 @@ import { batchValidationHelpers } from './batchBindings/batchValidationHelpers';
 import { getSpentCreationBudgetReason } from './batchBindings/creativeAuthorityReasons';
 import { getCompilerSidechainRouteDeviceAdmissions } from './batchBindings/getCompilerSidechainRouteDeviceAdmissions';
 import { timelineEditPorts } from './batchBindings/timelineEditPorts';
+import { validateBridgedAuthorityAndProtections } from './bridgeLlmCommandBatchAuthority';
 import { bridgeLlmCommandBatchValidation } from './bridgeLlmCommandBatchValidation';
 import { type ArbitraryCommandListEvidence } from './compileArbitraryCommandList';
-import { proposalProtection } from './proposalShape/proposalProtection';
 import { type CompilerResolvedTargetOverride } from './validateArbitraryCommandListEvidence';
 import {
     bridgeSpecializedWorkflowPlan,
@@ -74,52 +74,6 @@ export type BridgeLlmCommandBatchResult = LlmActionBridgeResult &
 
 function rejection(index: number, name: string, reason: string): LlmActionRejection {
     return { index, name, reason };
-}
-
-function collectAllowedAuthorityTrackIds(
-    creativeAuthority: CreativeRequestAuthority,
-    declaredBindings: ReadonlyMap<string, BatchLocalCreationBinding>
-): Set<string> {
-    const allowedTrackIds = new Set<string>();
-    for (const target of creativeAuthority.targets) {
-        for (const id of target.objectIds) {
-            allowedTrackIds.add(id);
-        }
-        if (target.parentTrackId !== null) {
-            allowedTrackIds.add(target.parentTrackId);
-        }
-    }
-    for (const binding of declaredBindings.values()) {
-        allowedTrackIds.add(binding.createdId);
-    }
-    return allowedTrackIds;
-}
-
-function validateCreativeAuthorityScope(
-    calls: readonly ToolCallResult[],
-    creativeAuthority: CreativeRequestAuthority | undefined,
-    declaredBindings: ReadonlyMap<string, BatchLocalCreationBinding>
-): LlmActionRejection[] {
-    if (creativeAuthority === undefined) {
-        return [];
-    }
-    if (creativeAuthority.mode === 'read-only') {
-        return calls.map((call, index) =>
-            rejection(index, call.name, 'Creative authority is read-only and admits no writing command')
-        );
-    }
-    if (creativeAuthority.mode !== 'edit' || creativeAuthority.targets.length === 0) {
-        return [];
-    }
-    const allowedTrackIds = collectAllowedAuthorityTrackIds(creativeAuthority, declaredBindings);
-    const rejections: LlmActionRejection[] = [];
-    for (const [index, call] of calls.entries()) {
-        const trackId = call.arguments.trackId;
-        if (typeof trackId === 'string' && !trackId.startsWith('$') && !allowedTrackIds.has(trackId)) {
-            rejections.push(rejection(index, call.name, `Creative authority does not cover the track ${trackId}`));
-        }
-    }
-    return rejections;
 }
 
 function validateCreationBudgets(
@@ -307,8 +261,9 @@ function checkBridgedGraphAndProtections(input: {
     effectiveCalls: readonly ToolCallResult[];
     bridgedActions: readonly LlmActionBridgeResult['actions'][number][];
     compilerActionCommandGraph: ActionCommandGraph | undefined;
+    batchLocalCreatedIds: readonly string[];
 }): LlmActionRejection | null {
-    const { batchInput, effectiveCalls, bridgedActions, compilerActionCommandGraph } = input;
+    const { batchInput, effectiveCalls, bridgedActions, compilerActionCommandGraph, batchLocalCreatedIds } = input;
     if (
         compilerActionCommandGraph !== undefined &&
         (bridgedActions.length !== compilerActionCommandGraph.dependenciesByActionIndex.length ||
@@ -316,17 +271,13 @@ function checkBridgedGraphAndProtections(input: {
     ) {
         return rejection(0, '<batch>', 'Compiler action graph no longer matches the bridged command batch');
     }
-    if (batchInput.protectionFacts !== undefined) {
-        const changed = proposalProtection.findChange(bridgedActions, batchInput.protectionFacts, batchInput.context);
-        if (changed !== null) {
-            return rejection(
-                0,
-                '<batch>',
-                `Proposal changes protected "${changed.name}" (${changed.id}), which must remain unchanged`
-            );
-        }
-    }
-    return null;
+    return validateBridgedAuthorityAndProtections({
+        actions: bridgedActions,
+        context: batchInput.context,
+        creativeAuthority: batchInput.creativeAuthority,
+        protectionFacts: batchInput.protectionFacts,
+        batchLocalCreatedIds,
+    });
 }
 
 function finalizeBridgedBatch(input: {
@@ -366,6 +317,7 @@ function finalizeBridgedBatch(input: {
         effectiveCalls,
         bridgedActions: bridged.actions,
         compilerActionCommandGraph,
+        batchLocalCreatedIds: Array.from(input.bindingsByName.values(), (binding) => binding.createdId),
     });
     if (postCheckRejection !== null) {
         return { actions: [], rejections: [postCheckRejection] };
@@ -391,6 +343,21 @@ function finalizeBridgedBatch(input: {
         );
     }
     return result;
+}
+
+function readBatchLocalIdentityId(identity: BatchLocalActionIdentity): string {
+    switch (identity.actionType) {
+        case 'createBus':
+            return identity.busId;
+        case 'addDevice':
+            return identity.deviceId;
+        case 'addTrack':
+            return identity.trackId;
+        case 'addClip':
+            return identity.clipId;
+        case 'addAutomationLane':
+            return identity.laneId;
+    }
 }
 
 function toExpandedWorkflowResult(
@@ -426,13 +393,13 @@ function validateEffectiveBatchAuthorities(input: {
     if (collectedBindings.status === 'rejected') {
         return { status: 'rejected', rejections: [collectedBindings.rejection] };
     }
-    const authorityRejections = validateCreativeAuthorityScope(
-        input.effectiveCalls,
-        input.creativeAuthority,
-        collectedBindings.bindingsByName
-    );
-    if (authorityRejections.length > 0) {
-        return { status: 'rejected', rejections: authorityRejections };
+    if (input.creativeAuthority?.mode === 'read-only' && input.effectiveCalls.length > 0) {
+        return {
+            status: 'rejected',
+            rejections: input.effectiveCalls.map((call, index) =>
+                rejection(index, call.name, 'Creative authority is read-only and admits no writing command')
+            ),
+        };
     }
     const budgetRejection = validateCreationBudgets(input.effectiveCalls, input.creativeAuthority);
     if (budgetRejection !== null) {
@@ -489,6 +456,16 @@ export function bridgeLlmCommandBatch(input: BridgeLlmCommandBatchInput): Bridge
         return { actions: [], rejections: [workflowResult.rejection] };
     }
     if (workflowResult.status === 'expanded') {
+        const expandedRejection = validateBridgedAuthorityAndProtections({
+            actions: workflowResult.actions,
+            context,
+            creativeAuthority,
+            protectionFacts: input.protectionFacts,
+            batchLocalCreatedIds: workflowResult.batchLocalActionIdentities.map(readBatchLocalIdentityId),
+        });
+        if (expandedRejection !== null) {
+            return { actions: [], rejections: [expandedRejection] };
+        }
         return toExpandedWorkflowResult(workflowResult);
     }
 

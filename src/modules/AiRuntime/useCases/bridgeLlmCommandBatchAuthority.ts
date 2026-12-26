@@ -1,0 +1,176 @@
+import { getExecutableAppActionEffect, getExecutableAppActionGroundingRules } from '#/modules/Command/useCases';
+import { isRecord } from '#/utils/structuralEquality';
+
+import { type CreativeRequestAuthority } from '../models/CreativeInterpretation';
+import { type ProjectContext } from '../models/ProjectContext';
+import { type ProposalProtectionFacts } from '../models/ProposalGroundingBasis';
+import { type LlmActionRejection } from '../transformers/llmActionBridge';
+
+import { proposalCommandShape } from './proposalShape/proposalCommandShape';
+import { unionProposalProtectionFacts } from './proposalShape/proposalGroundingBasis';
+import { proposalProtection } from './proposalShape/proposalProtection';
+
+function rejection(index: number, name: string, reason: string): LlmActionRejection {
+    return { index, name, reason };
+}
+
+function collectAllowedAuthorityIds(
+    creativeAuthority: CreativeRequestAuthority,
+    context: ProjectContext,
+    batchLocalCreatedIds: readonly string[]
+): Set<string> {
+    const allowedIds = new Set<string>(batchLocalCreatedIds);
+    const allowedTrackIds = new Set<string>();
+    for (const target of creativeAuthority.targets) {
+        for (const id of target.objectIds) {
+            allowedIds.add(id);
+            if (target.objectType === 'track') {
+                allowedTrackIds.add(id);
+            }
+        }
+        if (target.parentTrackId !== null) {
+            allowedIds.add(target.parentTrackId);
+        }
+    }
+    for (const track of context.tracks) {
+        if (!allowedTrackIds.has(track.id)) {
+            continue;
+        }
+        for (const clip of track.clips) {
+            allowedIds.add(clip.id);
+        }
+        for (const device of track.devices) {
+            allowedIds.add(device.id);
+        }
+    }
+    for (const lane of context.automationLanes ?? []) {
+        if (allowedTrackIds.has(lane.trackId)) {
+            allowedIds.add(lane.id);
+        }
+    }
+    return allowedIds;
+}
+
+function collectDeviceParameterArgumentValues(
+    actionType: string,
+    payload: Readonly<Record<string, unknown>>
+): Set<string> {
+    const paramIds = new Set<string>();
+    const rules = getExecutableAppActionGroundingRules(actionType);
+    for (const rule of rules?.targetRules ?? []) {
+        if (rule.capability === 'device-parameter') {
+            const value = payload[rule.argument];
+            if (typeof value === 'string') {
+                paramIds.add(value);
+            }
+        }
+    }
+    return paramIds;
+}
+
+function isTargetIdAllowed(touchedId: string, allowedIds: ReadonlySet<string>): boolean {
+    if (allowedIds.has(touchedId)) {
+        return true;
+    }
+    const separatorIndex = touchedId.indexOf(':');
+    return separatorIndex > 0 && allowedIds.has(touchedId.slice(0, separatorIndex));
+}
+
+function findDisallowedAuthorityTarget(
+    actions: readonly { type: string; payload?: unknown }[],
+    creativeAuthority: CreativeRequestAuthority,
+    context: ProjectContext,
+    batchLocalCreatedIds: readonly string[]
+): LlmActionRejection | null {
+    if (creativeAuthority.mode !== 'edit' || creativeAuthority.targets.length === 0) {
+        return null;
+    }
+    const allowedIds = collectAllowedAuthorityIds(creativeAuthority, context, batchLocalCreatedIds);
+    for (const [index, action] of actions.entries()) {
+        const payload = isRecord(action.payload) ? action.payload : {};
+        const paramIds = collectDeviceParameterArgumentValues(action.type, payload);
+        for (const touchedId of proposalCommandShape.touchedObjectIds(action.type, payload, context)) {
+            if (!paramIds.has(touchedId) && !isTargetIdAllowed(touchedId, allowedIds)) {
+                return rejection(index, action.type, `Creative authority does not cover target ${touchedId}`);
+            }
+        }
+    }
+    return null;
+}
+
+function findExcludedDimensionRejection(
+    actions: readonly { type: string; payload?: unknown }[],
+    creativeAuthority: CreativeRequestAuthority
+): LlmActionRejection | null {
+    const excluded: ReadonlySet<string> = new Set(
+        creativeAuthority.prohibitions
+            .filter((prohibition) => prohibition.kind === 'exclude-dimension')
+            .map((prohibition) => prohibition.dimension)
+    );
+    if (excluded.size === 0) {
+        return null;
+    }
+    for (const [index, action] of actions.entries()) {
+        const effect = getExecutableAppActionEffect(action.type);
+        const violated = effect?.dimensions.find((dimension) => excluded.has(dimension));
+        if (violated !== undefined) {
+            return rejection(index, action.type, `Creative authority excludes the ${violated} edit dimension`);
+        }
+    }
+    return null;
+}
+
+/**
+ * Enforces `creativeAuthority` (`read-only`, `edit` target scope, `exclude-dimension` and
+ * `protect-object` prohibitions) and structured `protectionFacts` on a bridged or expanded batch.
+ */
+export function validateBridgedAuthorityAndProtections(input: {
+    actions: readonly { type: string; payload?: unknown }[];
+    context: ProjectContext;
+    creativeAuthority: CreativeRequestAuthority | undefined;
+    protectionFacts: ProposalProtectionFacts | undefined;
+    batchLocalCreatedIds: readonly string[];
+}): LlmActionRejection | null {
+    const { actions, context, creativeAuthority, protectionFacts, batchLocalCreatedIds } = input;
+    if (creativeAuthority?.mode === 'read-only' && actions.length > 0) {
+        return rejection(
+            0,
+            actions[0]?.type ?? '<batch>',
+            'Creative authority is read-only and admits no writing command'
+        );
+    }
+    if (creativeAuthority !== undefined) {
+        const targetRejection = findDisallowedAuthorityTarget(
+            actions,
+            creativeAuthority,
+            context,
+            batchLocalCreatedIds
+        );
+        if (targetRejection !== null) {
+            return targetRejection;
+        }
+        const dimensionRejection = findExcludedDimensionRejection(actions, creativeAuthority);
+        if (dimensionRejection !== null) {
+            return dimensionRejection;
+        }
+    }
+    const authorityProtected = (creativeAuthority?.prohibitions ?? [])
+        .filter((prohibition) => prohibition.kind === 'protect-object')
+        .map((prohibition) => ({ id: prohibition.objectId, name: prohibition.objectId }));
+    if (protectionFacts === undefined && authorityProtected.length === 0) {
+        return null;
+    }
+    const combinedFacts = unionProposalProtectionFacts(
+        protectionFacts ?? { protectedUnchanged: [], protectedControls: [] },
+        { protectedUnchanged: authorityProtected, protectedControls: [] }
+    );
+    const changed = proposalProtection.findChange(actions, combinedFacts, context);
+    if (changed !== null) {
+        return rejection(
+            0,
+            '<batch>',
+            `Proposal changes protected "${changed.name}" (${changed.id}), which must remain unchanged`
+        );
+    }
+    return null;
+}

@@ -45,8 +45,9 @@ function blankDeviceParameterNamesInClause(clause: string, context: ProjectConte
  * clause), and preset names in text, preserving offsets.
  */
 export function maskProjectObjectNames(text: string, context: ProjectContext, clauseSeparator: RegExp): string {
+    const splitFlags = clauseSeparator.flags.includes('u') ? clauseSeparator.flags : `${clauseSeparator.flags}u`;
     const withParamsMasked = text
-        .split(new RegExp(`(${clauseSeparator.source})`, 'u'))
+        .split(new RegExp(`(${clauseSeparator.source})`, splitFlags))
         .map((segment, index) => (index % 2 === 0 ? blankDeviceParameterNamesInClause(segment, context) : segment))
         .join('');
     const names = [

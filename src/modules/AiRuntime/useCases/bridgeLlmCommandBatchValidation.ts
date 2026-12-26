@@ -139,7 +139,10 @@ function validateValueRules(
             }
         }
         const lane = getAutomationLaneValueRange(valueRule, call.arguments, context);
-        if (lane === null || (lane !== undefined && (asserted < lane.minValue || asserted > lane.maxValue))) {
+        if (
+            lane === null ||
+            (lane !== undefined && (!Number.isFinite(asserted) || asserted < lane.minValue || asserted > lane.maxValue))
+        ) {
             return rejection(
                 callIndex,
                 call.name,

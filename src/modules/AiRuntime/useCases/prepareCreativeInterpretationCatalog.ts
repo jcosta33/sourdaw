@@ -171,12 +171,50 @@ function collectRequestTargets(
     return collectAgentDecidedTargets(context, protectedIds);
 }
 
-function collectConstraints(): CreativeConstraintCandidate[] {
-    return PUBLISHED_EDIT_DIMENSIONS.map((dimension, index) => ({
+function resolveLockedObjectLabel(objectId: string, context: ProjectContext): string {
+    const track = context.tracks.find((candidate) => candidate.id === objectId);
+    if (track !== undefined) {
+        return track.name;
+    }
+    for (const candidateTrack of context.tracks) {
+        const clip = candidateTrack.clips.find((candidate) => candidate.id === objectId);
+        if (clip !== undefined) {
+            return clip.name;
+        }
+        const device = candidateTrack.devices.find((candidate) => candidate.id === objectId);
+        if (device !== undefined) {
+            return device.name ?? device.type;
+        }
+    }
+    return objectId;
+}
+
+function collectConstraints(context: ProjectContext): CreativeConstraintCandidate[] {
+    const constraints: CreativeConstraintCandidate[] = PUBLISHED_EDIT_DIMENSIONS.map((dimension, index) => ({
         candidateId: `constraint-${String(index + 1)}`,
         kind: 'exclude-dimension' as const,
         dimension,
     }));
+    const seenProtectedIds = new Set<string>();
+    for (const lock of context.productionBrief?.locks ?? []) {
+        let lockedObjectId: string | null = null;
+        if (lock.scope.kind === 'track') {
+            lockedObjectId = lock.scope.trackId;
+        } else if (lock.scope.kind === 'object') {
+            lockedObjectId = lock.scope.objectId;
+        }
+        if (lockedObjectId === null || seenProtectedIds.has(lockedObjectId)) {
+            continue;
+        }
+        seenProtectedIds.add(lockedObjectId);
+        constraints.push({
+            candidateId: `constraint-${String(constraints.length + 1)}`,
+            kind: 'protect-object',
+            objectId: lockedObjectId,
+            label: resolveLockedObjectLabel(lockedObjectId, context),
+        });
+    }
+    return constraints;
 }
 
 function withoutProtectedTargets(
@@ -273,7 +311,7 @@ export function prepareCreativeInterpretationCatalog(input: {
         candidateId: `dimension-${dimension}`,
         dimension,
     }));
-    const constraints = collectConstraints();
+    const constraints = collectConstraints(context);
     const protectedIds = readBriefProtectedTrackIds(context);
 
     const candidates = collectRequestTargets(trimmedPrompt, context, protectedIds);

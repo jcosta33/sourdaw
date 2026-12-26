@@ -4,7 +4,19 @@ import { escapeRegExp } from '../transformers/escapeRegExp';
 import { readProjectObjectNames } from './projectObjectNameCensus';
 
 function maskQuotedSpans(text: string): string {
-    return text.replaceAll(/"[^"]*"|'[^']*'/gu, (match) => `${match[0]}${' '.repeat(match.length - 2)}${match.at(-1)}`);
+    let result = text;
+    const doubleQuoteCount = (result.match(/"/gu) ?? []).length;
+    if (doubleQuoteCount > 0 && doubleQuoteCount % 2 === 0) {
+        result = result.replaceAll(/"[^"]*"/gu, (match) => `"${' '.repeat(match.length - 2)}"`);
+    }
+    const boundarySingleQuoteCount = (result.match(/(?<![\p{L}\p{N}])'|'(?![\p{L}\p{N}])/gu) ?? []).length;
+    if (boundarySingleQuoteCount > 0 && boundarySingleQuoteCount % 2 === 0) {
+        result = result.replaceAll(
+            /(?<![\p{L}\p{N}])'[^']*'(?![\p{L}\p{N}])/gu,
+            (match) => `'${' '.repeat(match.length - 2)}'`
+        );
+    }
+    return result;
 }
 
 function stripTrailingBoundaryPunctuation(name: string): string {

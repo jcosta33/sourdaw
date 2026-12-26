@@ -128,8 +128,7 @@ function readStructuredInputProtections(input: GroundCompiledCommandBatchInput):
     if (input.refinementProtections !== undefined) {
         groups.push(input.refinementProtections);
     }
-    const proposalProtectedIds =
-        input.compilerEvidence !== undefined ? [] : (input.providerProposal?.scope.protectedTargetIds ?? []);
+    const proposalProtectedIds = input.providerProposal?.scope.protectedTargetIds ?? [];
     if (proposalProtectedIds.length > 0) {
         groups.push({
             protectedUnchanged: resolveProtectedObjectNames(proposalProtectedIds, input.context),

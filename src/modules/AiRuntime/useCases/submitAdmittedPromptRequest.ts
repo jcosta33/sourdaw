@@ -40,7 +40,7 @@ import { notifyAiChange } from './notifyAiChange';
 import { parsePromptToActions } from './parsePromptToActions';
 import { planAndRecordPromptBarRun } from './planAndRecordPromptBarRun';
 import { type PlannedPromptActions, planPromptActions } from './planPromptActions';
-import { readUnplannedChordMentionNotice } from './readUnplannedChordMentionNotice';
+import { unionProposalProtectionFacts } from './proposalShape/proposalGroundingBasis';
 import { recordAgentProviderUsage } from './recordAgentProviderUsage';
 import { settledProjectContentMatches } from './settledProjectContentMatches';
 import { preparedStemImportResources } from './stemImport/registerPreparedStemImportResources';
@@ -512,11 +512,7 @@ export async function submitAdmittedPromptRequest(
                 executionMode: planned.result.executionMode,
                 signal,
                 runId,
-                unplannedChordNotice: readUnplannedChordMentionNotice({
-                    prompt,
-                    actions: planned.result.actions,
-                    context: planned.context,
-                }),
+                unplannedChordNotice: null,
                 // The allow path carries its compiled approval separately from
                 // the confirmation-flow approval; either one binds the batch to
                 // an observer-capable approval binding.
@@ -534,6 +530,7 @@ export async function submitAdmittedPromptRequest(
                 timestamp: Date.now(),
                 isCommandAction: true,
             });
+            const protectedUnchanged = mapProtectedTargets(authority.scope.protectedTargetIds, protections.names);
             const confirmationId = persistPromptActionConfirmation({
                 runId,
                 prompt,
@@ -544,8 +541,11 @@ export async function submitAdmittedPromptRequest(
                 commandBatch: compiled.commandBatch,
                 agentApproval: compiled.agentApproval,
                 affectedIds: [...authority.scope.targetIds],
-                protectedUnchanged: mapProtectedTargets(authority.scope.protectedTargetIds, protections.names),
-                protectionFacts: planned.result.protectionFacts,
+                protectedUnchanged,
+                protectionFacts: unionProposalProtectionFacts(
+                    planned.result.protectionFacts ?? { protectedUnchanged: [], protectedControls: [] },
+                    { protectedUnchanged, protectedControls: [] }
+                ),
                 matchSelectorPredicates: planned.result.matchSelectorPredicates,
                 adoptedRecipes: planned.result.adoptedRecipes,
                 measuredPreview: planned.result.measuredPreview,
