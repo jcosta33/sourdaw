@@ -685,6 +685,7 @@ export const executeAppActionBatch: ExecuteAppActionBatch = inject({ logger })(
                     admissionMaterializedActions.push(undefined);
                     continue;
                 }
+                const suppliedEnvelope = options?.commandEnvelopes?.[actionIndex];
                 try {
                     admissionMaterializedActions.push({
                         action: materializeCommandHandlerArguments(action, handler, {
@@ -699,6 +700,7 @@ export const executeAppActionBatch: ExecuteAppActionBatch = inject({ logger })(
                             ...(recordedRedos.get(action) !== undefined
                                 ? { recordedRedo: recordedRedos.get(action) }
                                 : {}),
+                            hasCommandEnvelope: suppliedEnvelope !== undefined,
                         }),
                         handler,
                     });
@@ -787,6 +789,7 @@ export const executeAppActionBatch: ExecuteAppActionBatch = inject({ logger })(
                             ...(recordedRedos.get(requestedAction) !== undefined
                                 ? { recordedRedo: recordedRedos.get(requestedAction) }
                                 : {}),
+                            hasCommandEnvelope: suppliedEnvelope !== undefined,
                         });
                     }
                     if (
@@ -862,7 +865,12 @@ export const executeAppActionBatch: ExecuteAppActionBatch = inject({ logger })(
                     options?.requireCompensation &&
                     handler.executionKind !== 'runtime' &&
                     !description?.inverseAction &&
-                    !handler.isNoop?.(action, recordedHistoryExecutionContext(undoEntryIds))
+                    !handler.isNoop?.(action, {
+                        ...recordedHistoryExecutionContext(undoEntryIds),
+                        actions: canonicalActions,
+                        actionIndex: index,
+                        signal,
+                    })
                 ) {
                     const refusal = handler.compensationRefusalReason?.(action, context);
                     let reason = `Action is not compensable inside an atomic batch: ${action.type}`;

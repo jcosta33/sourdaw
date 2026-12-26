@@ -1,5 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { formatContentAddressedWavPath, hashBytesSha256 } from '#/infra/archive/contentHash';
+
 type BuiltClip = {
     bufferId?: string;
 };
@@ -42,15 +44,26 @@ type BuildDawProjectZipInput = {
 };
 
 const mocks = vi.hoisted(() => ({
-    audio_buffer_to_wav: vi.fn<(buffer: AudioBuffer, bitDepth: 16 | 24 | 32) => Promise<ArrayBuffer>>(),
+    audio_buffer_to_wav:
+        vi.fn<
+            (
+                buffer: AudioBuffer,
+                bitDepth: 16 | 24 | 32,
+                onProgress?: unknown,
+                dither?: { mode: 'none' | 'tpdf' }
+            ) => Promise<ArrayBuffer>
+        >(),
     build_daw_project_zip: vi.fn<(input: BuildDawProjectZipInput) => Uint8Array>(),
     build_project_data: vi.fn<(input?: { includeAudioBuffers?: boolean }) => Promise<BuiltProjectData | null>>(),
+    capture_cached_audio_buffers_for_export:
+        vi.fn<(input: { bufferIds: string[] }) => Promise<Record<string, never>>>(),
     get_cached_audio_buffer: vi.fn<(input: GetCachedAudioBufferInput) => AudioBuffer | null>(),
     serialize_metadata_xml: vi.fn<(input: SerializeMetadataXmlInput) => string>(),
     serialize_project_xml: vi.fn<(input: SerializeProjectXmlInput) => string>(),
 }));
 
 vi.mock('#/modules/AudioEngine/useCases', () => ({
+    captureCachedAudioBuffersForExport: mocks.capture_cached_audio_buffers_for_export,
     getCachedAudioBuffer: mocks.get_cached_audio_buffer,
 }));
 
@@ -118,6 +131,7 @@ describe('exportDawProject', () => {
         vi.resetModules();
         vi.clearAllMocks();
         mocks.build_project_data.mockResolvedValue(create_built_project_data());
+        mocks.capture_cached_audio_buffers_for_export.mockResolvedValue({});
         mocks.serialize_project_xml.mockReturnValue('<project />');
         mocks.serialize_metadata_xml.mockReturnValue('<metadata />');
         mocks.build_daw_project_zip.mockReturnValue(new Uint8Array([9, 8, 7]));
@@ -132,6 +146,8 @@ describe('exportDawProject', () => {
             }
             return null;
         });
+        const wavBytes = new Uint8Array([1, 2, 3]);
+        const expectedPath = formatContentAddressedWavPath('audio', hashBytesSha256(wavBytes));
         mocks.audio_buffer_to_wav.mockResolvedValue(create_array_buffer([1, 2, 3]));
 
         const result = await exportDawProject();
@@ -140,11 +156,12 @@ describe('exportDawProject', () => {
         expect(mocks.build_project_data).toHaveBeenCalledWith({ includeAudioBuffers: false });
         expect(mocks.get_cached_audio_buffer).toHaveBeenNthCalledWith(1, { bufferId: 'drum loop/1?' });
         expect(mocks.get_cached_audio_buffer).toHaveBeenNthCalledWith(2, { bufferId: 'missing:buffer' });
+        expect(mocks.capture_cached_audio_buffers_for_export).toHaveBeenCalledWith({ bufferIds: ['missing:buffer'] });
         expect(mocks.audio_buffer_to_wav).toHaveBeenCalledTimes(1);
-        expect(mocks.audio_buffer_to_wav).toHaveBeenCalledWith(present_buffer, 24);
+        expect(mocks.audio_buffer_to_wav).toHaveBeenCalledWith(present_buffer, 24, undefined, { mode: 'none' });
         expect(mocks.serialize_project_xml).toHaveBeenCalledWith(
             expect.objectContaining({
-                audioPathByBufferId: new Map([['drum loop/1?', 'audio/drum_loop_1_.wav']]),
+                audioPathByBufferId: new Map([['drum loop/1?', expectedPath]]),
             })
         );
         expect(mocks.serialize_project_xml.mock.calls[0]?.[0].project.arrangement.tracks[0]?.clips[0]?.bufferId).toBe(
@@ -152,7 +169,7 @@ describe('exportDawProject', () => {
         );
         expect(mocks.serialize_metadata_xml).toHaveBeenCalledWith({ artist: '', comment: '', title: 'Song Name' });
         expect(mocks.build_daw_project_zip).toHaveBeenCalledWith({
-            audioFiles: new Map([['audio/drum_loop_1_.wav', new Uint8Array([1, 2, 3])]]),
+            audioFiles: new Map([[expectedPath, wavBytes]]),
             metadataXml: '<metadata />',
             projectXml: '<project />',
         });

@@ -255,6 +255,38 @@ describe('TrackInspector', () => {
         expect(screen.queryByTestId('master-visualizations-section')).not.toBeInTheDocument();
     });
 
+    it('renders only header, level, automation, vca, and notes sections for a vca track', () => {
+        const vcaTrack = { ...mockTrack, id: 'vca-1', name: 'Drums VCA', kind: 'vca' as const };
+        render(
+            <TrackInspector
+                signalFlowExpanded={false}
+                onSignalFlowExpandedChange={vi.fn()}
+                track={vcaTrack}
+                allTracks={[vcaTrack]}
+                onSelectClip={mockOnSelectClip}
+                onSelectDevice={mockOnSelectDevice}
+            />
+        );
+
+        expect(screen.getByTestId('track-header-section')).toBeInTheDocument();
+        expect(screen.getByTestId('track-level-section')).toBeInTheDocument();
+        expect(screen.getByTestId('track-automation-section')).toBeInTheDocument();
+        expect(screen.getByTestId('track-vca-section')).toBeInTheDocument();
+        expect(screen.getByTestId('track-notes-section')).toBeInTheDocument();
+
+        expect(screen.queryByRole('combobox', { name: 'Track role' })).not.toBeInTheDocument();
+        expect(screen.queryByTestId('track-alternatives-section')).not.toBeInTheDocument();
+        expect(screen.queryByTestId('track-devices-section')).not.toBeInTheDocument();
+        expect(screen.queryByTestId('sends-editor')).not.toBeInTheDocument();
+        expect(screen.queryByTestId('track-midi-output-section')).not.toBeInTheDocument();
+        expect(screen.queryByTestId('track-routing-section')).not.toBeInTheDocument();
+        expect(screen.queryByTestId('track-latency-section')).not.toBeInTheDocument();
+        expect(screen.queryByTestId('track-clips-section')).not.toBeInTheDocument();
+        expect(screen.queryByTestId('takes-section')).not.toBeInTheDocument();
+        expect(screen.queryByTestId('master-visualizations-section')).not.toBeInTheDocument();
+        expect(screen.queryByTestId('signal-flow-section')).not.toBeInTheDocument();
+    });
+
     it('isolates role request state when a replacement project reuses the selected track id', async () => {
         let rejectFirst!: (error: Error) => void;
         let resolveSecond!: () => void;

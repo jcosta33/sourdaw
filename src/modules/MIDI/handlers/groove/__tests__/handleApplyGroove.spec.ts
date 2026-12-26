@@ -12,8 +12,10 @@ vi.mock('../../../useCases/grooveTemplates/getGrooveAssignment', () => ({
     getGrooveAssignment: vi.fn(),
 }));
 
+import { defaultGrooveTemplateState, grooveTemplateStore } from '../../../stores/grooveTemplateStore';
 import { assignGrooveTemplate } from '../../../useCases/grooveTemplates/assignGrooveTemplate';
 import { canonicalizeGrooveTemplateAssignment } from '../../../useCases/grooveTemplates/canonicalizeGrooveTemplateAssignment';
+import { createGrooveTemplate } from '../../../useCases/grooveTemplates/createGrooveTemplate';
 import { getGrooveAssignment } from '../../../useCases/grooveTemplates/getGrooveAssignment';
 import { handleApplyGroove } from '../handleApplyGroove';
 
@@ -92,16 +94,36 @@ describe('handleApplyGroove — isNoop', () => {
 });
 
 describe('handleApplyGroove — describe', () => {
-    it('returns label with groove id', () => {
-        mockedCanonicalize.mockReturnValue({
-            consumerType: 'clip',
-            consumerId: 'c1',
-            templateId: 'g1',
-            amount: 0.8,
-        });
+    const pocket = {
+        id: 'g1',
+        name: 'Verse pocket',
+        subdivision: '1/16' as const,
+        slots: [{ index: 1, timingOffset: 0.1, dynamicsOffset: 0 }],
+        provenance: { type: 'user' as const, sourceId: 'verse' },
+    };
+
+    beforeEach(() => {
+        grooveTemplateStore.set(structuredClone(defaultGrooveTemplateState));
+        mockedCanonicalize.mockReturnValue({ consumerType: 'clip', consumerId: 'c1', templateId: 'g1', amount: 0.8 });
         mockedGetAssignment.mockReturnValue(undefined);
-        const result = handleApplyGroove.describe(baseAction);
-        expect(result.label).toBe('Assign groove "g1"');
+    });
+
+    it('names the groove in the label', () => {
+        createGrooveTemplate(pocket);
+
+        expect(handleApplyGroove.describe(baseAction).label).toBe('Assign groove "Verse pocket"');
+    });
+
+    it('names a groove an earlier action of the batch creates', () => {
+        const actions = [{ type: 'createGrooveTemplate' as const, payload: pocket }, baseAction];
+
+        const result = handleApplyGroove.describe(baseAction, { actions, actionIndex: 1 });
+
+        expect(result.label).toBe('Assign groove "Verse pocket"');
+    });
+
+    it('keeps the id when the pool holds no such template', () => {
+        expect(handleApplyGroove.describe(baseAction).label).toBe('Assign groove "g1"');
     });
 
     it('returns inverse restoreGrooveAssignment when canonical is valid', () => {

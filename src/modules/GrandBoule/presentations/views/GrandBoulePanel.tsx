@@ -373,6 +373,7 @@ export const GrandBoulePanel = ({ deviceId }: { deviceId: string }): ReactElemen
                         <DawPluginChip
                             key={preset.id}
                             caps={false}
+                            choice
                             active={matchingPresetId === preset.id}
                             className="min-w-0 whitespace-normal wrap-anywhere text-left"
                             title={preset.description}

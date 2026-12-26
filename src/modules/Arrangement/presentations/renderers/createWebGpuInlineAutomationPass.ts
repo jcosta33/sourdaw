@@ -1,4 +1,4 @@
-import { resolveToken } from '#/utils/UI/resolveToken';
+import { type Rgba, colorToRgba } from '#/utils/UI/signalInk';
 
 import {
     type AutomationSubLaneRenderModel,
@@ -7,25 +7,17 @@ import {
 } from '../../models/TimelineRenderModel';
 import { AUTOMATION_SUB_LANE_HEIGHT, getAutomationSubLaneTop } from '../../models/TimelineTrackExtent';
 
+import { thinMarkPixels } from './clipAppearance';
 import { forEachInlineAutomationSegment, inlineAutomationColor } from './inlineAutomationEnvelope';
-
-type Rgba = [number, number, number, number];
-type AutomationQuad = {
-    left: number;
-    top: number;
-    right: number;
-    bottom: number;
-    rightEdgeYOffset?: number;
-};
-type InlineAutomationDrawing = {
-    addRect: (rect: AutomationQuad, color: string | Rgba, alpha?: number) => void;
-    colorToRgba: (color: string, alpha?: number) => Rgba;
-};
+import { type TimelinePalette } from './timelinePalette';
+import { AUTOMATION_LINE_CSS_PX } from './timelineRows';
+import { type QuadBatch } from './webGpuQuadBatch';
 
 export function createWebGpuInlineAutomationPass(
     model: TimelineRenderModel,
     { width, height, dpr }: { width: number; height: number; dpr: number },
-    { addRect, colorToRgba }: InlineAutomationDrawing
+    batch: QuadBatch,
+    palette: TimelinePalette
 ) {
     const rows: { lane: AutomationSubLaneRenderModel; top: number }[] = [];
 
@@ -41,38 +33,27 @@ export function createWebGpuInlineAutomationPass(
         }
     }
 
-    function drawBackings(availableQuads: number): number {
-        const backingQuadsPerRow = 2;
-        const maxSegments = rows.length > 0 ? Math.floor(availableQuads / rows.length) - backingQuadsPerRow : 0;
-        if (maxSegments <= 0) {
-            return 0;
-        }
-        const backing = resolveToken('--color-bg-well', '#0e0c0b');
+    function drawBackings(): void {
         for (const { top } of rows) {
-            addRect({ left: 0, top, right: width, bottom: top + AUTOMATION_SUB_LANE_HEIGHT * dpr }, backing);
-            addRect({ left: 0, top, right: width, bottom: top + dpr }, '#ffffff', 0.08);
+            batch.ink(palette.lane.rgba);
+            batch.rect(0, top, width, top + AUTOMATION_SUB_LANE_HEIGHT * dpr);
+            batch.ink(palette.rowLine.rgba);
+            batch.rect(0, top, width, top + thinMarkPixels(dpr));
         }
-        return maxSegments;
     }
 
-    function drawEnvelopes(maxSegments: number): void {
+    /** Shares `availableQuads` between the envelopes, one quad per segment. */
+    function drawEnvelopes(availableQuads: number): void {
+        const maxSegments = rows.length > 0 ? Math.floor(availableQuads / rows.length) : 0;
         if (maxSegments <= 0) {
             return;
         }
         for (const { lane, top } of rows) {
-            const color = colorToRgba(inlineAutomationColor(lane), 1);
+            const color: Rgba = colorToRgba(inlineAutomationColor(lane, palette));
+            batch.ink(color);
+            batch.lineWidth(AUTOMATION_LINE_CSS_PX * dpr);
             forEachInlineAutomationSegment(lane, model, { width: width / dpr, maxSegments }, (from, to) => {
-                const y = top + from.y * dpr;
-                addRect(
-                    {
-                        left: from.x * dpr,
-                        top: y - dpr,
-                        right: to.x * dpr,
-                        bottom: y + dpr,
-                        rightEdgeYOffset: (to.y - from.y) * dpr,
-                    },
-                    color
-                );
+                batch.line(from.x * dpr, top + from.y * dpr, to.x * dpr, top + to.y * dpr);
             });
         }
     }

@@ -77,6 +77,7 @@
  * own graph to the rest of a runtime does so on its own type, beside this one.
  */
 
+import { type EngineTransportMaps } from './EngineTransportMaps';
 import { type RuntimeGraphCorrelation } from './RuntimeGraphDelta';
 import { type Device } from './TrackViewTypes';
 
@@ -141,6 +142,12 @@ export type AudioGraphStripState = Readonly<{
     soloGated: boolean;
     /** The track's VCA group master as a plain multiplier; `1` outside a group. */
     vcaMultiplier: number;
+    /** Whether the strip itself is soloed. */
+    soloed?: boolean;
+    /** Whether the strip is solo-safe (immune to solo-in-place gating). */
+    soloSafe?: boolean;
+    /** Controlling canonical VCA track id, when assigned to an active `kind === 'vca'` track. */
+    vcaId?: string | null;
 }>;
 
 /**
@@ -223,7 +230,9 @@ export type AudioGraphStripParameterTarget =
     /** The pre-fader gate: `0` silences, `1` opens. */
     | Readonly<{ kind: 'track-solo-gate'; trackId: AudioGraphStripId }>
     /** Stored linear send level, clamped to `[0, 1]`. */
-    | Readonly<{ kind: 'track-send-level'; trackId: AudioGraphStripId; busId: AudioGraphStripId }>;
+    | Readonly<{ kind: 'track-send-level'; trackId: AudioGraphStripId; busId: AudioGraphStripId }>
+    /** Stored linear VCA gain multiplier applied post-fader to assigned strips. */
+    | Readonly<{ kind: 'vca-fader'; vcaId: string }>;
 
 /**
  * A device's own parameter, in the device's units.
@@ -395,11 +404,11 @@ export type AudioGraphClipPlayback = Readonly<{
     passScope?: AudioGraphClipPassScope;
     /**
      * The stretch of this playback that sounds, and where. Absent means the
-     * whole playback, which is what every producer but the loop seam split
-     * sends. A windowed playback states the parent's own fields unchanged, so
-     * the engine reads its fades, source and gain at the window's position
-     * inside the parent. Only the native engine plays one; the Web Audio
-     * carrier refuses it.
+     * whole playback, which is what every producer sends but the loop seam
+     * split and the desktop export at a region end. A windowed playback states
+     * the parent's own fields unchanged, so the engine reads its fades, source
+     * and gain at the window's position inside the parent. Only the native
+     * engine plays one; the Web Audio carrier refuses it.
      */
     window?: AudioGraphClipWindow;
 }>;
@@ -415,6 +424,12 @@ export type AudioGraphClipWindow = Readonly<{
     atFrame: number;
     /** The engine rate the frames are counted at; the engine refuses any other. */
     sampleRate: number;
+    /**
+     * Frames at the window's end over which its level also ramps linearly to
+     * zero, on top of the parent's fades; held to the window's length. Absent
+     * means none, which is what a loop seam cut sends.
+     */
+    closingFadeFrames?: number;
 }>;
 
 /**
@@ -598,6 +613,56 @@ export type AudioGraphSetStripVcaMultiplierCommand = Readonly<{
     kind: 'set-strip-vca-multiplier';
     trackId: AudioGraphStripId;
     multiplier: number;
+}>;
+
+export type AudioGraphCreateVcaTrackCommand = Readonly<{
+    kind: 'create-vca-track';
+    vcaId: string;
+    name?: string;
+    gain?: number;
+    muted?: boolean;
+    soloed?: boolean;
+}>;
+
+export type AudioGraphRemoveVcaTrackCommand = Readonly<{
+    kind: 'remove-vca-track';
+    vcaId: string;
+}>;
+
+export type AudioGraphSetVcaMultiplierCommand = Readonly<{
+    kind: 'set-vca-multiplier';
+    vcaId: string;
+    multiplier: number;
+}>;
+
+export type AudioGraphSetVcaMuteCommand = Readonly<{
+    kind: 'set-vca-mute';
+    vcaId: string;
+    muted: boolean;
+}>;
+
+export type AudioGraphSetVcaSoloCommand = Readonly<{
+    kind: 'set-vca-solo';
+    vcaId: string;
+    soloed: boolean;
+}>;
+
+export type AudioGraphSetStripVcaAssignmentCommand = Readonly<{
+    kind: 'set-strip-vca-assignment';
+    trackId: AudioGraphStripId;
+    vcaId: string | null;
+}>;
+
+export type AudioGraphSetStripSoloCommand = Readonly<{
+    kind: 'set-strip-solo';
+    trackId: AudioGraphStripId;
+    soloed: boolean;
+}>;
+
+export type AudioGraphSetStripSoloSafeCommand = Readonly<{
+    kind: 'set-strip-solo-safe';
+    trackId: AudioGraphStripId;
+    soloSafe: boolean;
 }>;
 
 /**
@@ -1063,6 +1128,16 @@ export type AudioGraphSetMasterGainCommand = Readonly<{
     gain: number;
 }>;
 
+/**
+ * Replace the live engine's tempo map, time-signature map, and loop region
+ * inside the same fenced batch as clip and MIDI replacement (#7741).
+ * Live-only: offline backends refuse this command.
+ */
+export type AudioGraphSetTransportMapsCommand = Readonly<{
+    kind: 'set-transport-maps';
+    maps: EngineTransportMaps;
+}>;
+
 export type AudioGraphCommand =
     | AudioGraphCreateTrackStripCommand
     | AudioGraphCreateBusStripCommand
@@ -1077,6 +1152,14 @@ export type AudioGraphCommand =
     | AudioGraphWriteParameterCommand
     | AudioGraphWriteDeviceParameterCommand
     | AudioGraphSetStripVcaMultiplierCommand
+    | AudioGraphCreateVcaTrackCommand
+    | AudioGraphRemoveVcaTrackCommand
+    | AudioGraphSetVcaMultiplierCommand
+    | AudioGraphSetVcaMuteCommand
+    | AudioGraphSetVcaSoloCommand
+    | AudioGraphSetStripVcaAssignmentCommand
+    | AudioGraphSetStripSoloCommand
+    | AudioGraphSetStripSoloSafeCommand
     | AudioGraphSetDeviceParametersCommand
     | AudioGraphSetGrinderModelCommand
     | AudioGraphSetDeviceBypassCommand
@@ -1093,6 +1176,7 @@ export type AudioGraphCommand =
     | AudioGraphSendMidiControlCommand
     | AudioGraphClearMidiCommand
     | AudioGraphSetTransportCommand
+    | AudioGraphSetTransportMapsCommand
     | AudioGraphSetMonitorShadowCommand
     | AudioGraphSetMasterGainCommand;
 
@@ -1252,6 +1336,8 @@ export type AudioGraphApplyResult =
            * applied.
            */
           admittedBatch?: number;
+          /** Effective loop state echoed by the engine when the batch carried `set-transport-maps`. */
+          loopEnabled?: boolean;
           /** Same native handle as admittedBatch; absent on legacy or unavailable witnesses. */
           engineIncarnation?: string;
           engineId?: string;

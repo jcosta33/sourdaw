@@ -1,4 +1,4 @@
-import { activeRecordingRef, trackStore } from '#/modules/Arrangement/stores';
+import { trackStore } from '#/modules/Arrangement/stores';
 import { observeRecordingPassEntry } from '#/modules/Arrangement/useCases';
 import { stopAllScheduled } from '#/modules/AudioEngine/useCases';
 
@@ -7,7 +7,6 @@ import { playheadClockRef } from '../../stores/playheadClockRef';
 import { playheadWrapCountRef } from '../../stores/playheadWrapCountRef';
 import { tempoMapStore, type TempoChange } from '../../stores/tempoMapStore';
 import { transportStore } from '../../stores/transportStore';
-import { evaluateFollowActions } from '../evaluateFollowActions';
 import { discardStaleStoredMoves } from '../scheduling/discardStaleStoredMoves';
 import { forgetHeldNoteExpression } from '../scheduling/forgetHeldNoteExpression';
 import { resetMetronomeBeat } from '../scheduling/resetMetronomeBeat';
@@ -16,12 +15,17 @@ import { recordingLifecycle } from '../transportControls/recordingLifecycle';
 import { advancePreviewRelocationEpoch } from './advancePreviewRelocationEpoch';
 import { advanceSchedulerDiscontinuityEpoch } from './advanceSchedulerDiscontinuityEpoch';
 import { beatAtSecondsFromAnchor } from './beatAtSecondsFromAnchor';
+import { getOwnedRecordingClipIds } from './getOwnedRecordingClipIds';
 import { loopSignatureOf } from './loopSignatureOf';
+import { planFollowActionRelocation } from './schedulerFollowActionPlanning';
 import { projectLoopSeamWindow, SCHEDULE_AHEAD_SECONDS } from './projectLoopSeamWindow';
 import { readNativeEngineCursorBeats } from './readNativeEngineCursorBeats';
+import { recordSoundedMidiSeam } from './schedulerSoundedMidiSeam';
 import { schedulerLookAheadBeats } from './schedulerLookAheadBeats';
 import { schedulerSession, stopActiveSources } from './schedulerSession';
+import { stageUnstagedSeamAudioTakes } from './stageUnstagedSeamAudioTakes';
 import {
+    type SchedulerPendingSeam,
     type SchedulerRuntime,
     type SchedulerTickContext,
     type SchedulerTickPlanningState as PlanningState,
@@ -65,8 +69,6 @@ function haveSameTempoChanges(left: readonly TempoChange[], right: readonly Temp
  * there, and an extra nudge below would emit the destination twice.
  */
 const REEMIT_EPSILON_BEATS = 0.0001;
-
-type SchedulerPendingSeam = NonNullable<typeof schedulerSession.pendingSeam>;
 
 function observeSoundedSeamCapture(
     browserCapture: boolean,
@@ -127,6 +129,7 @@ function createPlanningState(runtime: SchedulerRuntime, initial: boolean): Plann
     const liveChanges = tempoMapStore.value?.changes ?? null;
     const changes = liveChanges ?? [];
     return {
+        schedulerGeneration: runtime.schedulerGeneration,
         initial,
         current,
         now,
@@ -157,6 +160,12 @@ function createPlanningState(runtime: SchedulerRuntime, initial: boolean): Plann
         rackDiscontinuity: false,
         supersededSoundedSeams: 0,
         jumpClosedRecordingPasses: 0,
+        openedRecording: false,
+        soundedMidiSeams: [],
+        completedAudioSeamsBeforeJump: [],
+        completedSeam: null,
+        completedPendingSeam: false,
+        completedPendingSeamEntry: null,
         priorTempo,
         priorChanges,
         previousTickTime,
@@ -167,7 +176,9 @@ function createPlanningState(runtime: SchedulerRuntime, initial: boolean): Plann
         baseTempoChanged: false,
         loopSignature: '',
         lateWrapReenteredRegion: false,
-        soundedTempoAdoptionBeat: null,
+        soundedSeamBeat: null,
+        loopEditRetiredSeam: false,
+        priorPendingSeam: null,
         tracks: [],
     };
 }
@@ -184,19 +195,11 @@ function classifyTickChange(state: PlanningState): void {
 }
 
 function adoptEditedTempo(state: PlanningState): void {
-    if (state.soundedSeam && state.now >= state.soundedSeam.seamAudioTime) {
-        state.soundedTempoAdoptionBeat = beatAtSecondsFromAnchor(
-            state.priorChanges,
-            state.soundedSeam.destinationBeat,
-            state.now - state.soundedSeam.seamAudioTime,
-            state.priorTempo
-        );
-    }
-    const epochBeat = state.soundedTempoAdoptionBeat ?? playheadClockRef.beat;
+    const epochBeat = state.soundedSeamBeat ?? playheadClockRef.beat;
     if (state.browserCapture) {
         recordingLifecycle.observeCaptureClock(
             epochBeat,
-            state.soundedTempoAdoptionBeat === null ? playheadClockRef.audioTimeSeconds : state.now,
+            state.soundedSeamBeat === null ? playheadClockRef.audioTimeSeconds : state.now,
             true,
             state.now,
             secondsBetweenBeats(state.changes, 0, epochBeat, state.current.tempo)
@@ -204,10 +207,30 @@ function adoptEditedTempo(state: PlanningState): void {
     }
 }
 
-function completedSeamReanchor(state: PlanningState, adoptionBeat: number): void {
+function completedSeamReanchor(state: PlanningState, completedSeam: SchedulerPendingSeam, adoptionBeat: number): void {
+    state.completedSeam = completedSeam;
     schedulerSession.pendingSeam = null;
     playheadClockRef.pendingLoopSeam = null;
     playheadWrapCountRef.current += 1;
+    recordSoundedMidiSeam(state, completedSeam, playheadWrapCountRef.current);
+    state.completedAudioSeamsBeforeJump.push(completedSeam);
+    if (
+        state.browserCapture &&
+        getOwnedRecordingClipIds().length > 0 &&
+        schedulerSession.automaticPunch?.ready() !== true
+    ) {
+        stageUnstagedSeamAudioTakes({ current: state.current, seam: completedSeam, planned: false });
+    }
+    if (state.loopChanged) {
+        state.loopEditRetiredSeam = true;
+        if (
+            state.current.isLooping &&
+            state.current.loopEnd > state.current.loopStart &&
+            adoptionBeat >= state.current.loopEnd
+        ) {
+            state.editPassEndBeat = adoptionBeat;
+        }
+    }
     schedulerSession.accumulatedPosition = beatAtSecondsFromAnchor(
         state.changes,
         adoptionBeat,
@@ -226,7 +249,10 @@ function reanchorPendingSeamToDyingPass(state: PlanningState, pending: Scheduler
         now - playheadClockRef.audioTimeSeconds,
         state.priorTempo
     );
-    if (state.browserCapture && activeRecordingRef.current.length > 0) {
+    if (state.loopChanged && current.isLooping && current.loopEnd > current.loopStart) {
+        state.loopEditRetiredSeam = true;
+    }
+    if (state.browserCapture && getOwnedRecordingClipIds().length > 0) {
         observeRecordingPassEntry(audiblePositionAtEdit, now, false, true);
         if (state.loopChanged && current.isLooping && current.loopEnd > current.loopStart) {
             state.capturedEditBoundary = {
@@ -266,8 +292,8 @@ function reanchorPendingSeamAfterEdit(state: PlanningState): void {
         schedulerSession.lastScheduledBeat = schedulerSession.accumulatedPosition - REEMIT_EPSILON_BEATS;
         return;
     }
-    if (state.soundedTempoAdoptionBeat !== null) {
-        completedSeamReanchor(state, state.soundedTempoAdoptionBeat);
+    if (state.soundedSeamBeat !== null) {
+        completedSeamReanchor(state, pending, state.soundedSeamBeat);
         return;
     }
     reanchorPendingSeamToDyingPass(state, pending);
@@ -278,6 +304,14 @@ function applyTempoOrLoopEdit(runtime: SchedulerRuntime, state: PlanningState): 
         return;
     }
     runtime.loopAudioSchedule.reset();
+    if (state.soundedSeam && state.now >= state.soundedSeam.seamAudioTime) {
+        state.soundedSeamBeat = beatAtSecondsFromAnchor(
+            state.priorChanges,
+            state.soundedSeam.destinationBeat,
+            state.now - state.soundedSeam.seamAudioTime,
+            state.priorTempo
+        );
+    }
     if (state.tempoMapChanged || state.baseTempoChanged) {
         adoptEditedTempo(state);
     }
@@ -293,8 +327,14 @@ function applyTempoOrLoopEdit(runtime: SchedulerRuntime, state: PlanningState): 
     reanchorPendingSeamAfterEdit(state);
 }
 
-function advancePositionThroughTempo(state: PlanningState): void {
-    if (state.browserCapture && state.loopChanged && activeRecordingRef.current.length > 0) {
+function advancePositionThroughTempo(runtime: SchedulerRuntime, state: PlanningState): void {
+    state.priorPendingSeam = schedulerSession.pendingSeam;
+    if (
+        state.browserCapture &&
+        state.loopChanged &&
+        (!state.initial || !runtime.preparedInitial) &&
+        getOwnedRecordingClipIds().length > 0
+    ) {
         observeRecordingPassEntry(schedulerSession.accumulatedPosition, state.now, true);
     }
     const currentTempo = getTempoAtBeat(state.changes, schedulerSession.accumulatedPosition, state.current.tempo);
@@ -304,7 +344,7 @@ function advancePositionThroughTempo(state: PlanningState): void {
         state.deltaSec,
         state.current.tempo
     );
-    if (state.browserCapture && activeRecordingRef.current.length > 0) {
+    if (state.browserCapture && (!state.initial || !runtime.preparedInitial) && getOwnedRecordingClipIds().length > 0) {
         observeRecordingPassEntry(newPosition, state.now);
     }
     state.currentTempo = currentTempo;
@@ -318,6 +358,8 @@ function supersedePendingSeam(state: PlanningState): void {
     const pending = schedulerSession.pendingSeam;
     if (pending !== null && state.now >= pending.seamAudioTime) {
         state.supersededSoundedSeams = 1;
+        state.completedAudioSeamsBeforeJump.push(pending);
+        recordSoundedMidiSeam(state, pending, playheadWrapCountRef.current + 1);
     }
 }
 
@@ -340,7 +382,7 @@ function applyLateWrap(runtime: SchedulerRuntime, state: PlanningState): void {
     state.lateWrap = true;
     const loopLength = current.loopEnd - current.loopStart;
     let seamAudioTime = now;
-    if (state.capturedEditBoundary === null) {
+    if (state.capturedEditBoundary === null && !state.loopEditRetiredSeam) {
         seamAudioTime += secondsBetweenBeats(changes, state.newPosition, current.loopEnd, current.tempo);
     }
     state.lateWrapSeamAudioTime = seamAudioTime;
@@ -386,9 +428,11 @@ function applyScheduledSeam(
     schedulerSession.pendingSeam = {
         seamAudioTime,
         destinationBeat: current.loopStart,
+        endBeat: current.loopEnd,
         destinationSongSeconds: secondsBetweenBeats(changes, 0, current.loopStart, current.tempo),
         anchorAudioTime: now,
         anchorPosition: state.newPosition,
+        stagedAudioClipIds: new Set<string>(),
     };
     schedulerSession.lastLoopSeamAudioTime = seamAudioTime;
     state.seam = {
@@ -397,7 +441,7 @@ function applyScheduledSeam(
         passHighWater: schedulerSession.lastScheduledBeat,
         passUpTo: current.loopEnd,
         wrappedUpTo: projectedSeam.wrappedUpTo,
-        afterLateWrap: false,
+        afterLateWrap: state.lateWrap,
     };
     state.newPosition = projectedSeam.wrappedPositionNow;
 }
@@ -446,106 +490,6 @@ function updateFrozenMidiMedia(runtime: SchedulerRuntime, state: PlanningState):
     state.changedMidiMediaTrackIds = changedMidiMediaTrackIds;
 }
 
-function runFollowActions(state: PlanningState): boolean {
-    const { jumpToPosition, shouldStop } = evaluateFollowActions(
-        state.tracks,
-        schedulerSession.accumulatedPosition,
-        state.seam ? state.seam.passPosition : state.newPosition
-    );
-    state.jumpToPosition = jumpToPosition;
-    if (shouldStop) {
-        schedulerSession.onStopRequested?.();
-        return false;
-    }
-    return true;
-}
-
-function captureJumpRecordingBoundary(
-    state: PlanningState,
-    pending: SchedulerPendingSeam,
-    jumpToPosition: number
-): { boundary: { endBeat: number; nextPassStartBeat: number }; closedPasses: number } {
-    let endingBeat = state.newPosition;
-    if (state.seam) {
-        endingBeat = state.seam.passPosition;
-    } else if (state.now < pending.seamAudioTime) {
-        endingBeat = beatAtSecondsFromAnchor(
-            state.changes,
-            pending.anchorPosition,
-            state.now - pending.anchorAudioTime,
-            state.current.tempo
-        );
-    }
-    if (state.browserCapture) {
-        observeRecordingPassEntry(endingBeat, state.now, false, true);
-    }
-    return {
-        boundary: { endBeat: endingBeat, nextPassStartBeat: jumpToPosition },
-        closedPasses: state.now >= pending.seamAudioTime ? 2 : 1,
-    };
-}
-
-function applyJumpRelocation(runtime: SchedulerRuntime, state: PlanningState, jumpToPosition: number): void {
-    runtime.loopAudioSchedule.reset();
-    const pending = schedulerSession.pendingSeam;
-    if (pending !== null && activeRecordingRef.current.length > 0) {
-        const capture = captureJumpRecordingBoundary(state, pending, jumpToPosition);
-        state.capturedJumpBoundary = capture.boundary;
-        state.jumpClosedRecordingPasses = capture.closedPasses;
-    }
-    state.seam = null;
-    schedulerSession.pendingSeam = null;
-    playheadClockRef.pendingLoopSeam = null;
-    schedulerSession.lastLoopSeamAudioTime = null;
-    state.newPosition = jumpToPosition;
-    if (state.browserCapture && activeRecordingRef.current.length > 0) {
-        observeRecordingPassEntry(state.newPosition, state.now, true);
-    }
-    advanceSchedulerDiscontinuityEpoch();
-    state.rackDiscontinuity = true;
-    schedulerSession.lastScheduledBeat = state.newPosition;
-    state.tickStartPosition = state.newPosition;
-    resetMetronomeBeat(state.newPosition);
-    stopAllScheduled();
-    forgetHeldNoteExpression();
-    discardStaleStoredMoves();
-    stopActiveSources(schedulerSession.activeAudioSources, runtime.ctx);
-    schedulerSession.scheduledAudioClips.clear();
-    schedulerSession.scheduledFrozenTracks.clear();
-}
-
-function planLateWrapReenteredSeam(state: PlanningState): void {
-    const nextSeam = projectLoopSeamWindow(
-        state.current,
-        state.changes,
-        state.current.loopStart,
-        state.newPosition,
-        state.lookAheadBeats,
-        state.now
-    );
-    if (!nextSeam) {
-        return;
-    }
-    const seamAudioTime = state.now + nextSeam.secondsToSeam;
-    schedulerSession.pendingSeam = {
-        seamAudioTime,
-        destinationBeat: state.current.loopStart,
-        destinationSongSeconds: secondsBetweenBeats(state.changes, 0, state.current.loopStart, state.current.tempo),
-        anchorAudioTime: state.now,
-        anchorPosition: state.newPosition,
-    };
-    schedulerSession.lastLoopSeamAudioTime = seamAudioTime;
-    state.seam = {
-        seamAudioTime,
-        passPosition: state.newPosition,
-        passHighWater: schedulerSession.lastScheduledBeat,
-        passUpTo: state.current.loopEnd,
-        wrappedUpTo: nextSeam.wrappedUpTo,
-        afterLateWrap: true,
-    };
-    state.newPosition = nextSeam.wrappedPositionNow;
-}
-
 function applyLateWindowPolicy(state: PlanningState): void {
     const windowPosition = state.seam ? state.seam.passPosition : state.newPosition;
     const skipsStalledSpan =
@@ -576,33 +520,18 @@ function beginSchedulerTickPlan(runtime: SchedulerRuntime, initial: boolean): Sc
     }
     classifyTickChange(state);
     applyTempoOrLoopEdit(runtime, state);
-    advancePositionThroughTempo(state);
+    advancePositionThroughTempo(runtime, state);
     planSeamAndLateWrap(runtime, state);
     updateFrozenMidiMedia(runtime, state);
-    if (!runFollowActions(state)) {
+    if (!planFollowActionRelocation(runtime, state)) {
         return null;
-    }
-    if (state.jumpToPosition !== null) {
-        applyJumpRelocation(runtime, state, state.jumpToPosition);
-    } else if (state.lateWrapReenteredRegion) {
-        planLateWrapReenteredSeam(state);
     }
     applyLateWindowPolicy(state);
     return state;
 }
 
 function completeSchedulerTickPlan(tick: SchedulerTickContext): void {
-    const {
-        capturedEditBoundary,
-        changes,
-        current,
-        jumpClosedRecordingPasses,
-        lateWrap,
-        newPosition,
-        now,
-        seam,
-        supersededSoundedSeams,
-    } = tick;
+    const { changes, current, jumpClosedRecordingPasses, newPosition, now, seam, supersededSoundedSeams } = tick;
     schedulerSession.accumulatedPosition = newPosition;
 
     // The audio-clock instant the published position is for — sampled at
@@ -626,10 +555,12 @@ function completeSchedulerTickPlan(tick: SchedulerTickContext): void {
     // A loop edit that cancelled the seam ends one pass too, which a late
     // wrap at the edit has already counted.
     playheadWrapCountRef.current += supersededSoundedSeams + jumpClosedRecordingPasses;
-    if (capturedEditBoundary !== null && !lateWrap) {
-        playheadWrapCountRef.current += 1;
-    }
+    let completedPendingSeam = false;
+    let completedPendingSeamEntry: SchedulerPendingSeam | null = null;
     if (schedulerSession.pendingSeam !== null && now >= schedulerSession.pendingSeam.seamAudioTime) {
+        completedPendingSeam = true;
+        const completedSeam = schedulerSession.pendingSeam;
+        completedPendingSeamEntry = completedSeam;
         schedulerSession.pendingSeam = null;
         playheadClockRef.pendingLoopSeam = null;
         // The seam instant has passed: the pass the published clock has
@@ -638,7 +569,10 @@ function completeSchedulerTickPlan(tick: SchedulerTickContext): void {
         // detection — keeps the count on the same page as the cursor a
         // reader sees beside it.
         playheadWrapCountRef.current += 1;
+        recordSoundedMidiSeam(tick, completedSeam, playheadWrapCountRef.current);
     }
+    tick.completedPendingSeam = completedPendingSeam;
+    tick.completedPendingSeamEntry = completedPendingSeamEntry;
     let publishedBeat = newPosition;
     if (seam) {
         publishedBeat = seam.passPosition;

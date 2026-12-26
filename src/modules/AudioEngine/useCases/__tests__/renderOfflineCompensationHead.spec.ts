@@ -196,6 +196,7 @@ function makeStrip(trackId: string): OfflineTrackStrip {
         inputNode: makeNode() as unknown as GainNode,
         preFaderTap: makeNode() as unknown as GainNode,
         faderNode: makeNode() as unknown as GainNode,
+        vcaGainNode: makeNode() as unknown as GainNode,
         postFaderGain: makeNode() as unknown as GainNode,
         panNode: {
             connect: vi.fn(),
@@ -261,6 +262,7 @@ function makeContext(tracks: readonly Track[]): OfflineRenderContext {
         changes: [],
         startBeat: 0,
         durationSeconds: REGION_SECONDS,
+        regionEndSeconds: REGION_SECONDS,
         tailSeconds: 0,
         projectMidiEvents: ({ events }) => events,
         selectMidiEventProbability: () => true,
@@ -559,6 +561,77 @@ describe('an export prints its latency compensation from the head', () => {
             first: (CLIP_START_SECONDS + LATENCY_SECONDS) * SAMPLE_RATE,
             last: OUTPUT_FRAMES - 1,
         });
+    });
+
+    it('warns and falls back when a saved Proof Lookahead lane cannot be carried natively', async () => {
+        const { automationStore } = await import('#/modules/Automation/stores');
+        const { restoreAutomationSnapshot } = await import('#/modules/Automation/useCases');
+        const { isDeviceParameterAutomatable, clampDeviceParameterValue, quantiseDeviceParameterValue } =
+            await import('#/modules/Arrangement/useCases');
+        const { offlineDeviceParameterLawState } =
+            await import('../../repositories/offlineScheduler/offlineDeviceParameterLawState');
+        const previousAutomation = automationStore.value;
+        const previousIsAutomatable = offlineDeviceParameterLawState.isAutomatable;
+        const previousClamp = offlineDeviceParameterLawState.clampValue;
+        const previousQuantise = offlineDeviceParameterLawState.quantiseValue;
+        const savedLane = {
+            id: 'proof-lookahead',
+            trackId: 'proof-track',
+            parameterId: 'proof-1:lim_lookahead',
+            parameterName: 'Lookahead',
+            points: [
+                { id: 'first', beat: 0, value: 1, curve: 'step' as const, tension: 0 },
+                { id: 'second', beat: 1, value: 10, curve: 'step' as const, tension: 0 },
+            ],
+            enabled: true,
+            visible: true,
+            collapsed: false,
+            objects: [],
+            minValue: 0.5,
+            maxValue: 10,
+        };
+        const proof = makeTrack({
+            id: 'proof-track',
+            devices: [
+                {
+                    id: 'proof-1',
+                    name: 'Proof',
+                    type: 'proof',
+                    bypassed: false,
+                    parameterValues: { lim_lookahead: 1, output_gain: 0 },
+                },
+            ],
+        });
+        const requests: RenderGraphOfflineInput[] = [];
+        const warnings: string[] = [];
+        try {
+            const savedProject = JSON.stringify({ lanes: [savedLane] });
+            restoreAutomationSnapshot(JSON.parse(savedProject));
+            Object.assign(offlineDeviceParameterLawState, {
+                isAutomatable: isDeviceParameterAutomatable,
+                clampValue: clampDeviceParameterValue,
+                quantiseValue: quantiseDeviceParameterValue,
+            });
+            mocks.resolveRenderContext.mockReturnValue(makeContext([...fixtureTracks(), proof]));
+            mocks.selectOfflineRenderEngine.mockResolvedValue({
+                engine: 'native/offline',
+                transport: printingNativeTransport(requests),
+            });
+            const rendered = await renderOffline({ ...exportOptions, onWarning: (message) => warnings.push(message) });
+            expect(requests).toEqual([]);
+            expect(warnings).toContain(
+                'The native engine declined this export (automation lane "Lookahead" on track "proof-track" names a device parameter the native render cannot carry); rendering through Web Audio.'
+            );
+            expect(rendered.length).toBe(OUTPUT_FRAMES);
+            expect(automationStore.value?.lanes).toEqual([savedLane]);
+            const proofStrip = mocks.createOfflineTrackStrip.mock.calls.find((call) => call[1].id === 'proof-track');
+            expect(proofStrip?.[1].devices[0]?.parameterValues).toEqual({ lim_lookahead: 1, output_gain: 0 });
+        } finally {
+            automationStore.set(previousAutomation);
+            offlineDeviceParameterLawState.isAutomatable = previousIsAutomatable;
+            offlineDeviceParameterLawState.clampValue = previousClamp;
+            offlineDeviceParameterLawState.quantiseValue = previousQuantise;
+        }
     });
 
     it('declines to Web Audio, warning, when the engine head takes the native print past its frame ceiling', async () => {

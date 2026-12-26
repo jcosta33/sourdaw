@@ -1,21 +1,17 @@
 import { type AppAction, type AppActionType } from '#/utils/handlerContract';
-import { valuesEqual } from '#/utils/structuralEquality';
 
-import { type TakeReKeyLaneTransitionSnapshot } from '../../events/arrangementClipAppActions';
 import { type RetiredTakeLaneSnapshot } from '../../events/arrangementClipStateSnapshots';
 import { type TakeLane } from '../../models/TakeLane';
 import { getHeldClips } from '../../models/TrackAlternativeClips';
 import { collectLiveClipIds } from '../../services/collectLiveClipIds';
 import { decodeExactTakeLaneSnapshots, takeLaneStore } from '../../stores/takeLaneStore';
-import { replaceBaseGapAudioSources } from '../../stores/takeLaneWriteJournal';
 import { decodeTrackSnapshot } from '../../stores/trackStore';
 import { preparedClipSplits } from '../clipEditing/preparedClipSplit';
 import { getTrackStoreState } from '../getTrackStoreState';
 
 import { mergeTakeLane } from './mergeTakeLane';
+import { projectReKeyOwners } from './projectReKeyOwners';
 import { reconcileLane } from './reconcileLane';
-import { reconcileTransitionBaseGaps } from './reconcileTakeReKeySources';
-import { reconcileTransitionRegions } from './reconcileTransitionRegions';
 
 type TakeLaneOwners = TakeLane;
 
@@ -36,55 +32,6 @@ function restoreRetiredOwners(lanes: TakeLaneOwners[], captures: readonly Retire
             lanes.push(reconciled);
         } else {
             lanes[targetIndex] = reconciled;
-        }
-    }
-}
-
-function projectReKeyOwners(
-    lanes: TakeLaneOwners[],
-    transitions: readonly TakeReKeyLaneTransitionSnapshot[],
-    direction: 'apply' | 'restore'
-): void {
-    for (const transition of transitions) {
-        const lane = lanes.find((live) => live.id === transition.laneId || live.trackId === transition.trackId);
-        if (!lane) {
-            continue;
-        }
-        const from = direction === 'apply' ? transition.takesBefore : transition.takesAfter;
-        const to = direction === 'apply' ? transition.takesAfter : transition.takesBefore;
-        const fromById = new Map(from.map((take) => [take.id, take]));
-        const toIds = new Set(to.map((take) => take.id));
-        const liveById = new Map(lane.takes.map((take) => [take.id, take]));
-        const takes: TakeLaneOwners['takes'] = [];
-        for (const target of to) {
-            const source = fromById.get(target.id);
-            const live = liveById.get(target.id);
-            // Selection belongs to the later interaction. Only the operation's
-            // other facets authorize restoring a missing take from its capture.
-            const modified = !source || !valuesEqual({ ...source, selected: false }, { ...target, selected: false });
-            if (modified) {
-                takes.push({ ...target, selected: live?.selected ?? target.selected });
-            } else if (live) {
-                takes.push(live);
-            }
-        }
-        takes.push(...lane.takes.filter((take) => !fromById.has(take.id) && !toIds.has(take.id)));
-        const removedIds = new Set(
-            lane.takes.filter((take) => !takes.some((next) => next.id === take.id)).map((take) => take.id)
-        );
-        const regionsFrom = direction === 'apply' ? transition.regionsBefore : transition.regionsAfter;
-        const regionsTo = direction === 'apply' ? transition.regionsAfter : transition.regionsBefore;
-        const regions = reconcileTransitionRegions(lane.activeCompRegions, regionsFrom, regionsTo, takes, removedIds);
-        const gaps = reconcileTransitionBaseGaps(lane, transition, direction);
-        lane.takes = takes;
-        lane.activeCompRegions = [...regions];
-        if (gaps) {
-            const replacement = replaceBaseGapAudioSources(lane, gaps);
-            if (replacement.baseGapAudioSources === undefined) {
-                delete lane.baseGapAudioSources;
-            } else {
-                lane.baseGapAudioSources = replacement.baseGapAudioSources;
-            }
         }
     }
 }
@@ -156,7 +103,7 @@ function restoreTrackOwners(lanes: TakeLaneOwners[], action: ActionOf<'restoreTr
     }
     for (const lane of takeLanes) {
         if (lane.trackId === action.payload.trackId) {
-            mergeTakeLane(lanes, lane, liveClipIds);
+            mergeTakeLane(lanes, lane, null);
         }
     }
 }
@@ -475,12 +422,9 @@ const projectTakeLaneOwnersByActionType: {
     createProjectFromTemplate: keepOwners,
     setProductionBrief: keepOwners,
     repairProjectData: keepOwners,
-    createVcaGroup: keepOwners,
-    assignToVca: keepOwners,
-    removeFromVca: keepOwners,
-    setVcaGain: keepOwners,
-    restoreLegacyVcaState: keepOwners,
+    setProjectTuning: keepOwners,
     setMidiOutput: keepOwners,
+    setTrackVca: keepOwners,
     clearMidiOutput: keepOwners,
     restoreMidiOutput: keepOwners,
     addNotes: keepOwners,

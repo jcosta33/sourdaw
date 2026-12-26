@@ -26,7 +26,7 @@ export const DetectedTailLabel = ({
 }): ReactElement => {
     if (detected.clamped) {
         return (
-            <span className="text-[10px] text-amber-400">
+            <span className="text-caption text-accent-amber">
                 capped at {detected.seconds.toFixed(2)}s — this project needs a longer tail than one export can reserve,
                 so it will be cut short
             </span>
@@ -35,13 +35,13 @@ export const DetectedTailLabel = ({
 
     if (detected.seconds < minimumSeconds) {
         return (
-            <span className="text-[10px] text-orange-400/70">
+            <span className="text-caption text-text-tertiary">
                 {minimumSeconds.toFixed(2)}s minimum ({detected.seconds.toFixed(2)}s detected)
             </span>
         );
     }
 
-    return <span className="text-[10px] text-orange-400/70">{detected.seconds.toFixed(2)}s detected</span>;
+    return <span className="text-caption text-text-tertiary">{detected.seconds.toFixed(2)}s detected</span>;
 };
 
 export const AutoDetectedTailLabel = ({

@@ -197,7 +197,17 @@ describe('groove template lifecycle', () => {
         expect(handleCreateGrooveTemplate.undoable).toBe(true);
         expect(createDescription.inverseAction).toEqual({
             type: 'deleteGrooveTemplate',
-            payload: { templateId: 'handler-groove' },
+            payload: {
+                templateId: 'handler-groove',
+                expectedTemplate: {
+                    id: 'handler-groove',
+                    name: 'Handler groove',
+                    schemaVersion: 1,
+                    subdivision: '1/16',
+                    slots: [{ index: 1, timingOffset: 0.1, dynamicsOffset: 0 }],
+                    provenance: { type: 'user', sourceId: 'handler' },
+                },
+            },
         });
         void handleCreateGrooveTemplate.execute(createAction);
 
@@ -254,9 +264,10 @@ describe('groove template lifecycle', () => {
         if (inverse?.type !== 'restoreGrooveTemplateName') {
             throw new Error('Expected guarded rename inverse');
         }
-        expect(() => handleRestoreGrooveTemplateName.execute(inverse)).toThrow(
-            'Cannot restore groove template name: current value diverged from the action result'
-        );
+        expect(handleRestoreGrooveTemplateName.execute(inverse)).toEqual({
+            status: 'conflict',
+            reason: 'Cannot restore groove template name: current value diverged from the action result',
+        });
         expect(
             grooveTemplateStore.value?.templates.find((template) => template.id === 'collaborative-rename')?.name
         ).toBe('Collaborator rename');
@@ -276,7 +287,17 @@ describe('groove template lifecycle', () => {
 
         expect(handleCreateGrooveTemplate.describe(action).inverseAction).toEqual({
             type: 'deleteGrooveTemplate',
-            payload: { templateId: 'canonical-id' },
+            payload: {
+                templateId: 'canonical-id',
+                expectedTemplate: {
+                    id: 'canonical-id',
+                    name: 'Canonical ID',
+                    schemaVersion: 1,
+                    subdivision: '1/16',
+                    slots: [],
+                    provenance: { type: 'user', sourceId: 'canonical-id' },
+                },
+            },
         });
         void handleCreateGrooveTemplate.execute(action);
         expect(grooveTemplateStore.value?.templates).toContainEqual(expect.objectContaining({ id: 'canonical-id' }));

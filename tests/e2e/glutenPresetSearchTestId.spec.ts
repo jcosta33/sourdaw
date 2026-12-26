@@ -12,7 +12,7 @@ async function openGlutenPanel(page: Page): Promise<void> {
         .getByRole('row')
         .filter({ hasText: /Drum Bus/i })
         .first();
-    await drumBus.click();
+    await drumBus.click({ position: { x: 8, y: 8 } });
 
     await page.getByText('Drum Glue', { exact: false }).first().click();
     // The panel mounts named knobs as role="slider".

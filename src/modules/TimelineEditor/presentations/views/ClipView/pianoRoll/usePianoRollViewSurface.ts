@@ -11,8 +11,8 @@ import {
 
 import { useStore } from '#/infra/store/useStore';
 import { CANVAS_EDITOR_COMMAND_EVENT, isCanvasEditorCommandRequest } from '#/modules/CommandInterface/useCases';
-import { stepRecordStore } from '#/modules/MIDI/stores';
-import { setStepRecordBeat, type setPianoRollSelection } from '#/modules/MIDI/useCases';
+import { pianoRollGridStore, stepRecordStore } from '#/modules/MIDI/stores';
+import { setPianoRollGridSnap, setStepRecordBeat, type setPianoRollSelection } from '#/modules/MIDI/useCases';
 import { projectStore } from '#/modules/Project/stores';
 
 import {
@@ -80,7 +80,7 @@ type PianoRollViewportState = {
     rowHeight: number;
     setRowHeight: Dispatch<SetStateAction<number>>;
     gridSnap: number;
-    setGridSnap: Dispatch<SetStateAction<number>>;
+    setGridSnap: (gridSnap: number) => void;
     zoomAnchorRef: RefObject<number | null>;
 };
 
@@ -95,8 +95,8 @@ function usePianoRollViewportState(scrollRef: RefObject<HTMLDivElement | null>):
             zoomAnchorRef.current = null;
         }
     }, [rowHeight, scrollRef]);
-    const [gridSnap, setGridSnap] = useState(0.25);
-    return { zoom, setZoom, rowHeight, setRowHeight, gridSnap, setGridSnap, zoomAnchorRef };
+    const { gridSnap } = useStore(pianoRollGridStore);
+    return { zoom, setZoom, rowHeight, setRowHeight, gridSnap, setGridSnap: setPianoRollGridSnap, zoomAnchorRef };
 }
 
 type PianoRollProjectInputs = {

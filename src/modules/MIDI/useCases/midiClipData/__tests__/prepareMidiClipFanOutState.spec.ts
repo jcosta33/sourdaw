@@ -3318,9 +3318,9 @@ describe('prepareMidiClipFanOutState', () => {
             })
         ).toBeNull();
 
-        // 2. Sub-SAME_BEAT_TOLERANCE trailing repeat (> LOOP_MODULO_NOISE_TOLERANCE) emitting controls:
+        // 2. Sub-SAME_BEAT_TOLERANCE trailing repeat (longer than the 4e-11 rounding limit) emitting controls:
         // [0.2, 1.1 + 5e-10) loopLength 0.3 has Repeat 3 starting at 1.1 < 1.1 + 5e-10.
-        // Because countPasses uses LOOP_MODULO_NOISE_TOLERANCE, both pre-flatten and post-flatten keep Repeat 3
+        // The shared countClipLoopPasses takes only a remainder up to 4e-11 for rounding, so pre- and post-flatten keep Repeat 3
         // and emit carried CC 64 at [0.2, 0.5, 0.8, 1.1] identically -> lossless flatten.
         const overshootEmittingSource = {
             sourceClipId: 'orig-overshoot-emit',
@@ -6923,6 +6923,7 @@ describe('prepareMidiClipFanOutState', () => {
                 passHeadBeat: 0,
                 strideBeats: 4,
                 loops: false,
+                endsFragment: true,
             },
         ];
         const baseCc = { id: 'cc-1', controller: 64, value: 127, beat: 1, channel: 0 };
@@ -7157,6 +7158,7 @@ describe('prepareMidiClipFanOutState', () => {
                 passHeadBeat: 0,
                 strideBeats: 2,
                 loops: true,
+                endsFragment: true,
             },
         ];
         const noteParitySource = {
@@ -7819,8 +7821,8 @@ describe('prepareMidiClipFanOutState', () => {
             })
         ).toBeNull();
 
-        // 3. Finding 2 (`resolvePreFlattenClosingLine`: `Math.abs(lastRepeat.endBeat - fragmentEndBeat) <= LOOP_MODULO_NOISE_TOLERANCE`):
-        // Repeat 2 [1.2, 1.2 + 5e-10) (> 1e-12, <= 1e-9) is dropped; Repeat 1 ends at 1.2 (> 1e-12 from fragmentEndBeat)
+        // 3. Finding 2 (`resolvePreFlattenClosingLine`: `lastRepeat.endsFragment`):
+        // Repeat 2 [1.2, 1.2 + 5e-10) (> 4e-11, <= 1e-9) is dropped; Repeat 1 ends at 1.2 and does not end the fragment,
         // while `lastVisibleEnd + beatOffset === 101.2 + (-100)` is within SAME_BEAT_TOLERANCE of fragmentEndBeat. Must strip lift and succeed.
         midiStore.set({ notesByClipId: { 'clip-src': [] }, ccByClipId: {}, pitchBendByClipId: {} });
         const endBeatPlan = prepareMidiClipFanOutState({
@@ -8413,5 +8415,98 @@ describe('prepareMidiClipFanOutState', () => {
             });
             expect(postFlatten.notes.map((n) => Number(n.startBeat.toFixed(12)))).toEqual([...expectedStartBeats]);
         }
+    });
+});
+
+describe('materializeFrozenMidiTakeRows on a loop whose fragment end rounds past it', () => {
+    it('flattens the take to rows', () => {
+        const materialized = materializeFrozenMidiTakeRows({
+            source: {
+                sourceClipId: 'original',
+                sourceEntryBeat: 0,
+                sourceEndBeat: 64,
+                phaseHeadBeat: 10_000,
+                passLengthBeats: 64,
+                rows: {
+                    notes: {
+                        present: true,
+                        value: [
+                            { id: 'head', pitch: 60, startBeat: 0, duration: 0.25, velocity: 100 },
+                            { id: 'next-step', pitch: 60, startBeat: 2 / 3, duration: 0.25, velocity: 100 },
+                        ],
+                    },
+                    controlChanges: { present: false, value: [] },
+                    pitchBends: { present: false, value: [] },
+                },
+            },
+            fragmentStartBeat: 10_000,
+            fragmentEndBeat: 10_000 + 4 / 3,
+            loopEnabled: true,
+            loopLength: 2 / 3,
+        });
+
+        expect(materialized).not.toBeNull();
+    });
+});
+
+describe('materializeFrozenMidiTakeRows on a last repeat that ends float steps short of its fragment', () => {
+    it('keeps the pedal lift stored on the loop end', () => {
+        const materialized = materializeFrozenMidiTakeRows({
+            source: {
+                sourceClipId: 'original',
+                sourceEntryBeat: 0,
+                sourceEndBeat: 64,
+                phaseHeadBeat: 10_000,
+                passLengthBeats: 64,
+                rows: {
+                    notes: { present: true, value: [] },
+                    controlChanges: {
+                        present: true,
+                        value: [
+                            { id: 'press', controller: 64, value: 127, channel: 0, beat: 1 / 15 },
+                            { id: 'lift', controller: 64, value: 0, channel: 0, beat: 2 / 3 },
+                        ],
+                    },
+                    pitchBends: { present: false, value: [] },
+                },
+            },
+            fragmentStartBeat: 10_000,
+            fragmentEndBeat: 10_000 + 4 / 3,
+            loopEnabled: true,
+            loopLength: 2 / 3,
+        });
+
+        expect(materialized?.controlChanges.filter((row) => row.value === 0).map((row) => row.beat)).toEqual([2 / 3]);
+    });
+});
+
+describe('materializeFrozenMidiTakeRows on a fragment whose trailing repeat is dropped', () => {
+    it('strips the pedal lift stored on the loop end', () => {
+        const materialized = materializeFrozenMidiTakeRows({
+            source: {
+                sourceClipId: 'original',
+                sourceEntryBeat: 0,
+                sourceEndBeat: 4,
+                phaseHeadBeat: 0,
+                passLengthBeats: 4,
+                rows: {
+                    notes: { present: true, value: [] },
+                    controlChanges: {
+                        present: true,
+                        value: [
+                            { id: 'press', controller: 64, value: 127, channel: 0, beat: 1 },
+                            { id: 'lift', controller: 64, value: 0, channel: 0, beat: 4 },
+                        ],
+                    },
+                    pitchBends: { present: false, value: [] },
+                },
+            },
+            fragmentStartBeat: 0,
+            fragmentEndBeat: 8 + 5e-10,
+            loopEnabled: true,
+            loopLength: 4,
+        });
+
+        expect(materialized?.controlChanges.map((row) => [row.id, row.beat])).toEqual([['press', 1]]);
     });
 });

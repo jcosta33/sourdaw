@@ -267,14 +267,15 @@ export const CCLane = ({ clipId, controller, beatWidth }: CCLaneProps): ReactEle
     if (!clipId) {
         return (
             <Row justify="center" className="h-full">
-                <DawBlockedState
-                    compact
-                    eyebrow="Clip Automation"
-                    className="max-w-xs"
-                    title="No clip selected"
-                    description="Choose a MIDI clip to edit this CC lane."
-                    summary="Controller curves are stored per clip, so this lane activates once a clip is focused."
-                />
+                <div className="max-w-xs">
+                    <DawBlockedState
+                        compact
+                        eyebrow="Clip Automation"
+                        title="No clip selected"
+                        description="Choose a MIDI clip to edit this CC lane."
+                        summary="Controller curves are stored per clip, so this lane activates once a clip is focused."
+                    />
+                </div>
             </Row>
         );
     }
@@ -286,7 +287,7 @@ export const CCLane = ({ clipId, controller, beatWidth }: CCLaneProps): ReactEle
     return (
         <div
             ref={containerRef}
-            className="relative h-full w-full cursor-crosshair overflow-hidden outline-none focus-visible:ring-1 focus-visible:ring-border-focus/70"
+            className="relative h-full w-full cursor-crosshair overflow-hidden outline-none focus-visible:ring-1 focus-visible:ring-border-focus"
             style={{ touchAction: 'none' }}
             onClick={handleContainerClick}
             onKeyDown={(event) => handleClipLaneInsertKeyDown(event, insertPointAtPlayhead)}

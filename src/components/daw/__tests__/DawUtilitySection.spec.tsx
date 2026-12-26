@@ -17,7 +17,8 @@ describe('DawUtilitySection', () => {
         const body = section.children.item(1);
 
         expect(section.tagName).toBe('SECTION');
-        expect(section).toHaveClass('rounded-md', 'border', 'border-white/8', 'bg-white/[0.03]');
+        expect(section).toHaveClass('rounded-md', 'border', 'border-transparent');
+        expect(section).not.toHaveClass('daw-recess');
         expect(section.children).toHaveLength(2);
         expect(header).toHaveClass(
             'flex',
@@ -25,7 +26,7 @@ describe('DawUtilitySection', () => {
             'justify-between',
             'gap-2',
             'border-b',
-            'border-white/6',
+            'border-border-soft',
             'px-2.5',
             'py-2'
         );
@@ -113,14 +114,11 @@ describe('DawUtilitySection', () => {
         const body = section.children.item(1);
 
         expect(section).toHaveClass('rounded-none', 'border-0', 'bg-black', 'shadow-none');
-        expect(section).not.toHaveClass(
-            'rounded-md',
-            'border',
-            'border-white/8',
-            'bg-white/[0.03]',
-            'shadow-[inset_0_1px_0_rgba(255,255,255,0.03),inset_0_-1px_0_rgba(0,0,0,0.22)]'
-        );
+        expect(section).not.toHaveClass('rounded-md');
+        expect(section).not.toHaveClass('border');
+        expect(section).not.toHaveClass('daw-recess');
         expect(body).toHaveClass('body-hook', 'px-6', 'py-5');
-        expect(body).not.toHaveClass('px-2.5', 'py-2');
+        expect(body).not.toHaveClass('px-2.5');
+        expect(body).not.toHaveClass('py-2');
     });
 });

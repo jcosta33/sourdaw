@@ -61,6 +61,7 @@ describe('XYPad', () => {
                 stroke: () => {},
                 fill: () => {},
                 arc: () => {},
+                measureText: (text: string) => ({ width: text.length * 6 }),
                 fillText: (t: string) => texts.push(t),
                 save: () => {},
                 translate: () => {},
@@ -103,6 +104,7 @@ describe('XYPad', () => {
                 stroke: () => {},
                 fill: () => {},
                 arc: () => {},
+                measureText: (text: string) => ({ width: text.length * 6 }),
                 fillText: (t: string) => texts.push(t),
                 save: () => {},
                 translate: () => {},
@@ -251,6 +253,7 @@ describe('XYPad', () => {
                 stroke: () => {},
                 fill: () => {},
                 arc: (x: number, y: number, r: number) => arcs.push([x, y, r]),
+                measureText: (text: string) => ({ width: text.length * 6 }),
                 fillText: () => {},
                 save: () => {},
                 translate: () => {},
@@ -274,6 +277,98 @@ describe('XYPad', () => {
             render(<XYPad xValue={0.4} yValue={0.3} onXChange={vi.fn()} onYChange={vi.fn()} size={100} />);
             // the puck arc (radius 4.5) is drawn at (40, 70)
             expect(arcs).toContainEqual([40, 70, 4.5]);
+        });
+    });
+
+    describe('legibility over gradient', () => {
+        it('paints an opaque dark base before the gradient and draws high-contrast pilled labels after the puck', () => {
+            const ops: Array<{ op: string; args: unknown[] }> = [];
+            const grad = { addColorStop: () => {} };
+            const ctx = {
+                canvas: {},
+                setTransform: () => {},
+                scale: () => {},
+                clearRect: () => {},
+                createLinearGradient: () => grad,
+                createRadialGradient: () => grad,
+                fillRect: (...args: unknown[]) => ops.push({ op: 'fillRect', args: [ctx.fillStyle, ...args] }),
+                beginPath: () => {},
+                moveTo: () => {},
+                lineTo: () => {},
+                stroke: () => {},
+                fill: () => {},
+                arc: (...args: unknown[]) => ops.push({ op: 'arc', args }),
+                measureText: (text: string) => ({ width: text.length * 6 }),
+                fillText: (text: string, ...args: unknown[]) =>
+                    ops.push({ op: 'fillText', args: [text, ctx.font, ctx.fillStyle, ...args] }),
+                save: () => {},
+                translate: () => {},
+                rotate: () => {},
+                restore: () => {},
+                fillStyle: '',
+                strokeStyle: '',
+                lineWidth: 1,
+                font: '',
+                textAlign: 'start',
+            };
+            // @ts-expect-error — jsdom stub covers only the '2d' path; overloaded return type intentionally incomplete (mirrors setupTests.ts)
+            HTMLCanvasElement.prototype.getContext = function getContext(this: HTMLCanvasElement, id: string) {
+                if (id === '2d') {
+                    (ctx as unknown as { canvas: HTMLCanvasElement }).canvas = this;
+                    return ctx;
+                }
+                return null;
+            };
+
+            const { container } = render(
+                <XYPad
+                    xValue={0.4}
+                    yValue={0.3}
+                    xLabel="Cutoff"
+                    yLabel="Reso"
+                    onXChange={vi.fn()}
+                    onYChange={vi.fn()}
+                    size={100}
+                />
+            );
+
+            // Opaque dark base is filled first across the full canvas before the gradient
+            const firstFillRectIndex = ops.findIndex((entry) => entry.op === 'fillRect');
+            expect(firstFillRectIndex).toBeGreaterThanOrEqual(0);
+            expect(ops[firstFillRectIndex]!.args).toEqual(['#101218', 0, 0, 100, 100]);
+
+            const gradientFillIndex = ops.findIndex(
+                (entry, index) => index > firstFillRectIndex && entry.op === 'fillRect' && entry.args[0] === grad
+            );
+            expect(gradientFillIndex).toBeGreaterThan(firstFillRectIndex);
+
+            // Labels are drawn after the puck arc so the puck never obscures them
+            const puckArcIndex = ops.findIndex((entry) => entry.op === 'arc');
+            const cutoffTextIndex = ops.findIndex((entry) => entry.op === 'fillText' && entry.args[0] === 'Cutoff');
+            const resoTextIndex = ops.findIndex((entry) => entry.op === 'fillText' && entry.args[0] === 'Reso');
+
+            expect(puckArcIndex).toBeGreaterThanOrEqual(0);
+            expect(cutoffTextIndex).toBeGreaterThan(puckArcIndex);
+            expect(resoTextIndex).toBeGreaterThan(puckArcIndex);
+
+            // High-contrast 10px font and dark backing pill drawn right before each label
+            expect(ops[cutoffTextIndex]!.args[1]).toBe('500 10px system-ui');
+            expect(ops[cutoffTextIndex]!.args[2]).toBe('#f1f5f9');
+            expect(ops[cutoffTextIndex - 1]!.op).toBe('fillRect');
+            expect(ops[cutoffTextIndex - 1]!.args[0]).toBe('rgba(10, 12, 16, 0.82)');
+
+            expect(ops[resoTextIndex]!.args[1]).toBe('500 10px system-ui');
+            expect(ops[resoTextIndex]!.args[2]).toBe('#f1f5f9');
+            expect(ops[resoTextIndex - 1]!.op).toBe('fillRect');
+            expect(ops[resoTextIndex - 1]!.args[0]).toBe('rgba(10, 12, 16, 0.82)');
+
+            // Readable destination percentage readout beneath the canvas
+            const readout = container.querySelector('[aria-live="polite"]');
+            expect(readout).not.toBeNull();
+            expect(readout!.textContent).toContain('Cutoff');
+            expect(readout!.textContent).toContain('40%');
+            expect(readout!.textContent).toContain('Reso');
+            expect(readout!.textContent).toContain('30%');
         });
     });
 });

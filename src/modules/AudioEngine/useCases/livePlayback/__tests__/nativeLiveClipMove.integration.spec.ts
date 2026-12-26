@@ -24,7 +24,6 @@ import {
 import { recordingStartStore, transportStore } from '#/modules/Transport/stores';
 
 const mocks = vi.hoisted(() => ({
-    setEngineTransportMaps: vi.fn(),
     readBuffer: vi.fn(),
     warn: vi.fn(),
     notifyUser: vi.fn(),
@@ -34,9 +33,6 @@ vi.mock('#/infra/logger/appLogger', () => ({
     logger: { error: vi.fn(), warn: mocks.warn, info: vi.fn(), debug: vi.fn() },
 }));
 vi.mock('#/utils/Notification/notifyUser', () => ({ notifyUser: mocks.notifyUser }));
-vi.mock('../../../repositories/engineTransport/setEngineTransportMaps', () => ({
-    setEngineTransportMaps: mocks.setEngineTransportMaps,
-}));
 vi.mock('../rearmNativeLiveAutomationWriterInPlace', () => ({
     rearmNativeLiveAutomationWriterInPlace: vi.fn(),
 }));
@@ -140,13 +136,6 @@ function audioClip(
 
 function mapsWith(loopRegion: EngineLoopRegion | null): EngineTransportMaps {
     return { tempo: [{ startSeconds: 0, beatsPerMinute: 120 }], timeSignature: [], loopRegion };
-}
-
-function appliedMaps(loopEnabled: boolean): unknown {
-    return {
-        outcome: 'applied',
-        applied: { sampleRate: SAMPLE_RATE, tempoSegments: 1, timeSignatureSegments: 1, loopEnabled, admittedBatch: 3 },
-    };
 }
 
 const applied: AudioGraphCommandBatch[] = [];
@@ -716,9 +705,9 @@ describe('committed audio clip moves during native play', () => {
                 { trackId: 'target', startTime: 4 },
                 { trackId: 'target', startTime: 2 },
             ]);
-            mocks.setEngineTransportMaps.mockResolvedValueOnce(appliedMaps(true));
             await updateNativeLiveGraphSessionTransportMaps({ transportMaps: mapsWith(LOOP) });
             expect(applied).toHaveLength(1);
+            expect(applied[0]!.commands[0]).toEqual({ kind: 'set-transport-maps', maps: mapsWith(LOOP) });
             expect(
                 applied[0]!.commands
                     .filter((c) => c.kind === 'schedule-clip')
@@ -820,9 +809,27 @@ describe('committed audio clip moves during native play', () => {
             expect(nativeLiveGraphSession.clipProgrammeSource).toBe(beforeTempoMove);
 
             transportStore.set({ ...currentTransport, tempo: 120 });
-            const delayedMaps = Promise.withResolvers<unknown>();
-            mocks.setEngineTransportMaps.mockReturnValueOnce(delayedMaps.promise);
-            mocks.setEngineTransportMaps.mockResolvedValueOnce({ outcome: 'declined', reason: 'test refusal' });
+            const delayedMaps = Promise.withResolvers<AudioGraphApplyResult>();
+            let mapCallCount = 0;
+            nativeLiveGraphSession.backend = {
+                backendId: 'native/live',
+                apply: (batch) => {
+                    applied.push(batch);
+                    if (batch.commands.every((command) => command.kind === 'set-transport-maps')) {
+                        mapCallCount += 1;
+                        if (mapCallCount === 1) {
+                            return delayedMaps.promise;
+                        }
+                        return Promise.resolve({
+                            acceptance: 'rejected',
+                            application: 'not-applied',
+                            reason: 'test refusal',
+                        });
+                    }
+                    return Promise.resolve(APPLIED);
+                },
+                dispose: () => undefined,
+            };
             const changedMaps = mapsWith(LOOP);
             changedMaps.tempo = [{ startSeconds: 0, beatsPerMinute: 130 }];
             const changedMapWrite = updateNativeLiveGraphSessionTransportMaps({ transportMaps: changedMaps });
@@ -834,11 +841,14 @@ describe('committed audio clip moves during native play', () => {
                 )
             ).toMatchObject({ status: 'committed' });
             const revertedMapWrite = updateNativeLiveGraphSessionTransportMaps({ transportMaps: mapsWith(LOOP) });
-            delayedMaps.resolve(appliedMaps(true));
+            delayedMaps.resolve({ ...APPLIED, loopEnabled: true, admittedBatch: 3 });
             await changedMapWrite;
             await revertedMapWrite;
             await nativeLiveGraphSession.pending;
-            expect(applied).toEqual([]);
+            expect(applied.map((batch) => batch.commands.map((command) => command.kind))).toEqual([
+                ['set-transport-maps'],
+                ['set-transport-maps'],
+            ]);
             expect(nativeLiveGraphSession.clipProgrammeSource?.flatTempoBpm).toBeNull();
             clearUndoHistory();
             const left = audioClip('source', 0, 4, 'left');
@@ -908,6 +918,9 @@ describe('committed audio clip moves during native play', () => {
                     dispose: () => undefined,
                     apply: (batch) => {
                         applied.push(batch);
+                        if (batch.commands.every((command) => command.kind === 'set-transport-maps')) {
+                            return Promise.resolve({ ...APPLIED, loopEnabled: true, admittedBatch: 3 });
+                        }
                         if (outcome === 'throw') {
                             throw new Error('ambiguous transport');
                         }
@@ -952,11 +965,11 @@ describe('committed audio clip moves during native play', () => {
                     { source: 'manual', requireCompensation: true }
                 );
                 await nativeLiveGraphSession.pending;
-                mocks.setEngineTransportMaps.mockResolvedValueOnce(appliedMaps(true));
                 await updateNativeLiveGraphSessionTransportMaps({
                     transportMaps: mapsWith({ ...LOOP, endSeconds: 5 }),
                 });
-                expect(applied).toHaveLength(1);
+                expect(applied).toHaveLength(2);
+                expect(applied[1]?.commands.map((command) => command.kind)).toEqual(['set-transport-maps']);
             }
         } finally {
             cleanup();

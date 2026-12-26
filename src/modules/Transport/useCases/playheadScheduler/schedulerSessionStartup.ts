@@ -1,5 +1,4 @@
 import { logger } from '#/infra/logger/appLogger';
-import { activeRecordingRef } from '#/modules/Arrangement/stores';
 import { observeRecordingPassEntry } from '#/modules/Arrangement/useCases';
 import { createNativeRecordingCaptureClock, getAudioContext, stopAllScheduled } from '#/modules/AudioEngine/useCases';
 import { startAutomationRecording } from '#/modules/Automation/useCases';
@@ -9,6 +8,7 @@ import { type TransportState } from '../../models/TransportState';
 import { playheadClockRef, releasePlayheadClockHold } from '../../stores/playheadClockRef';
 import { playheadPositionRef } from '../../stores/playheadPositionRef';
 import { playheadWrapCountRef } from '../../stores/playheadWrapCountRef';
+import { soundedLoopSeamRef } from '../../stores/soundedLoopSeamRef';
 import { tempoMapStore } from '../../stores/tempoMapStore';
 import { transportStore } from '../../stores/transportStore';
 import { forgetHeldNoteExpression } from '../scheduling/forgetHeldNoteExpression';
@@ -18,6 +18,7 @@ import { recordingLifecycle } from '../transportControls/recordingLifecycle';
 import { advanceSchedulerDiscontinuityEpoch } from './advanceSchedulerDiscontinuityEpoch';
 import { createLoopAudioSchedule } from './createLoopAudioSchedule';
 import { createNativeRecordingPassClock } from './createNativeRecordingPassClock';
+import { getOwnedRecordingClipIds } from './getOwnedRecordingClipIds';
 import { initialEmissionRetirements } from './initialEmissionRetirements';
 import { loopSignatureOf } from './loopSignatureOf';
 import { type PreparedInitialBrowserPlayback } from './prepareInitialBrowserPlayback';
@@ -114,16 +115,16 @@ function initializeSchedulerSessionState(
     // prerequisites. Ordinary scheduling keeps sampling the real audio clock.
     schedulerSession.lastTickTime = ctx.currentTime;
     schedulerSession.accumulatedPosition = state.playheadPosition;
+    const initialCapture = readCapture();
     if (!preparedInitial) {
         playheadClockRef.beat = state.playheadPosition;
         playheadClockRef.audioTimeSeconds = ctx.currentTime;
+        if (initialCapture.carrier === 'browser' && getOwnedRecordingClipIds().length > 0) {
+            observeRecordingPassEntry(state.playheadPosition, ctx.currentTime, true);
+        }
     }
     playheadPositionRef.current = state.playheadPosition;
-    const initialCapture = readCapture();
     captureClock.observe(state, initialCapture);
-    if (initialCapture.carrier === 'browser' && activeRecordingRef.current.length > 0) {
-        observeRecordingPassEntry(state.playheadPosition, ctx.currentTime, true);
-    }
     // A new roll begins at this store position, so its wrap history starts
     // here too: the count must describe the same epoch the store position
     // does, or a backwards capture bounds at the wrong traversal.
@@ -136,6 +137,7 @@ function initializeSchedulerSessionState(
     schedulerSession.lastLoopSignature = loopSignatureOf(state);
     schedulerSession.pendingSeam = null;
     playheadClockRef.pendingLoopSeam = null;
+    soundedLoopSeamRef.current = null;
     resetMetronomeBeat(state.playheadPosition);
 
     runtime.previousTempo = state.tempo;

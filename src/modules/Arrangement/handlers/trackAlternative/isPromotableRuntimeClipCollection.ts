@@ -1,4 +1,5 @@
 import { hasValidAudioSourceState } from '#/utils/audioSourceTime';
+import { isNormalizedFadeGain, PARTIAL_FADE_ENDPOINT_KEYS } from '#/utils/clipFadeEnvelope';
 
 import { type Clip } from '../../models/Track';
 
@@ -57,6 +58,21 @@ function isValidKneadState(value: unknown): boolean {
     });
 }
 
+function hasOptionalFiniteNumbersAndFades(value: UnknownRecord): boolean {
+    if (
+        !hasOptionalFiniteNumbers(value, [
+            'audioOffsetBeats',
+            'midiOffsetBeats',
+            'stretchRatio',
+            'loopLength',
+            'sourceKeyRoot',
+        ])
+    ) {
+        return false;
+    }
+    return PARTIAL_FADE_ENDPOINT_KEYS.every((key) => value[key] === undefined || isNormalizedFadeGain(value[key]));
+}
+
 function isCompleteRuntimeClip(value: unknown, targetTrackId: string): value is Clip {
     if (!isRecord(value) || !hasValidAudioSourceState(value)) {
         return false;
@@ -98,15 +114,7 @@ function isCompleteRuntimeClip(value: unknown, targetTrackId: string): value is 
         if (endBeat <= startBeat || fadeInBeats < 0 || fadeOutBeats < 0) {
             return false;
         }
-        if (
-            !hasOptionalFiniteNumbers(value, [
-                'audioOffsetBeats',
-                'midiOffsetBeats',
-                'stretchRatio',
-                'loopLength',
-                'sourceKeyRoot',
-            ])
-        ) {
+        if (!hasOptionalFiniteNumbersAndFades(value)) {
             return false;
         }
         if (!hasOptionalTypes(value, ['audioBufferId', 'assetHash', 'parentClipId', 'sourceScaleName'], 'string')) {
@@ -115,7 +123,15 @@ function isCompleteRuntimeClip(value: unknown, targetTrackId: string): value is 
         if (
             !hasOptionalTypes(
                 value,
-                ['loopEnabled', 'generating', 'isGhost', 'isInlineEditing', 'isLinkedInstance'],
+                [
+                    'loopEnabled',
+                    'generating',
+                    'isGhost',
+                    'isInlineEditing',
+                    'isLinkedInstance',
+                    'skipMicroFadeIn',
+                    'skipMicroFadeOut',
+                ],
                 'boolean'
             )
         ) {
@@ -161,52 +177,62 @@ function collectionContainsSelectedId(value: unknown, selectedIds: Set<string>):
     return false;
 }
 
+function isIgnoredAlternativeSnapshot(
+    track: UnknownRecord,
+    alternative: UnknownRecord,
+    source: ClipCollectionSource
+): boolean {
+    if (source.kind === 'alternative' && track.id === source.trackId && alternative.id === source.alternativeId) {
+        return true;
+    }
+    if (source.kind === 'active' && track.id === source.trackId && alternative.id === source.activeAlternativeId) {
+        return true;
+    }
+    return typeof track.activeAlternativeId === 'string' && alternative.id === track.activeAlternativeId;
+}
+
+function hasTrackClipIdCollision(track: unknown, selectedIds: Set<string>, source: ClipCollectionSource): boolean {
+    if (!isRecord(track) || typeof track.id !== 'string' || !Array.isArray(track.alternatives)) {
+        return true;
+    }
+    if (track.activeAlternativeId !== undefined && typeof track.activeAlternativeId !== 'string') {
+        return true;
+    }
+
+    const skipActiveCollection = source.kind === 'active' && track.id === source.trackId;
+    if (!skipActiveCollection) {
+        const activeCollision = collectionContainsSelectedId(track.clips, selectedIds);
+        if (activeCollision !== false) {
+            return true;
+        }
+    }
+
+    for (const alternative of track.alternatives) {
+        if (!isRecord(alternative) || typeof alternative.id !== 'string') {
+            return true;
+        }
+        if (isIgnoredAlternativeSnapshot(track, alternative, source)) {
+            continue;
+        }
+        const alternativeCollision = collectionContainsSelectedId(alternative.clips, selectedIds);
+        if (alternativeCollision !== false) {
+            return true;
+        }
+    }
+
+    return false;
+}
+
 function hasExternalClipIdCollision(tracks: unknown, selectedIds: Set<string>, source: ClipCollectionSource): boolean {
     if (!Array.isArray(tracks)) {
         return true;
     }
 
     try {
-        for (const track of tracks) {
-            if (!isRecord(track) || typeof track.id !== 'string' || !Array.isArray(track.alternatives)) {
-                return true;
-            }
-
-            const skipActiveCollection = source.kind === 'active' && track.id === source.trackId;
-            if (!skipActiveCollection) {
-                const activeCollision = collectionContainsSelectedId(track.clips, selectedIds);
-                if (activeCollision === null || activeCollision) {
-                    return true;
-                }
-            }
-
-            for (const alternative of track.alternatives) {
-                if (!isRecord(alternative) || typeof alternative.id !== 'string') {
-                    return true;
-                }
-                const isSelectedAlternative =
-                    source.kind === 'alternative' &&
-                    track.id === source.trackId &&
-                    alternative.id === source.alternativeId;
-                const isActiveSnapshot =
-                    source.kind === 'active' &&
-                    track.id === source.trackId &&
-                    alternative.id === source.activeAlternativeId;
-                if (isSelectedAlternative || isActiveSnapshot) {
-                    continue;
-                }
-
-                const alternativeCollision = collectionContainsSelectedId(alternative.clips, selectedIds);
-                if (alternativeCollision === null || alternativeCollision) {
-                    return true;
-                }
-            }
-        }
+        return tracks.some((track) => hasTrackClipIdCollision(track, selectedIds, source));
     } catch {
         return true;
     }
-
-    return false;
 }
 
 export function isPromotableRuntimeClipCollection({

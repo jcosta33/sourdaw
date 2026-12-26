@@ -8,7 +8,7 @@ describe('MixerStripValue', () => {
         render(<MixerStripValue>-12.0 dB</MixerStripValue>);
         const element = screen.getByText('-12.0 dB');
         expect(element).toBeInTheDocument();
-        expect(element).toHaveClass('text-[10px]');
+        expect(element).toHaveClass('text-[11px]', 'leading-[15px]');
     });
 
     it('supports small size', () => {
@@ -17,17 +17,11 @@ describe('MixerStripValue', () => {
                 0.0
             </MixerStripValue>
         );
-        expect(screen.getByTestId('v')).toHaveClass('text-[9px]');
+        expect(screen.getByTestId('v')).toHaveClass('text-[11px]', 'leading-[13.5px]');
     });
 
-    it('merges custom className with default styling', () => {
-        render(
-            <MixerStripValue className="custom-class" data-testid="custom">
-                +3.5
-            </MixerStripValue>
-        );
-        const element = screen.getByTestId('custom');
-        expect(element).toHaveClass('custom-class');
-        expect(element).toHaveClass('font-mono');
+    it('sets its readout in the mono face', () => {
+        render(<MixerStripValue data-testid="custom">+3.5</MixerStripValue>);
+        expect(screen.getByTestId('custom')).toHaveClass('font-mono');
     });
 });

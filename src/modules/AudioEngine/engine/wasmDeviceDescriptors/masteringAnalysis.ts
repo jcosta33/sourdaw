@@ -8,6 +8,7 @@ import {
     effectRuntime,
     type WasmDeviceCreateDeps,
     type WasmDeviceDescriptor,
+    handleDeviceLoadFailure,
     loadingBypassNode,
     waitForDeviceReady,
 } from '../wasmDeviceDescriptorSupport';
@@ -246,10 +247,7 @@ export const proofDescriptor: WasmDeviceDescriptor = {
             onProofRuntimeFailure(message, loadContext)
         )
             .then((result: ProofNodeResult) => publishProofResult(result, loadContext))
-            .catch((error) => {
-                logger.warn(`[WebAudioEngine] ${deviceType} failed: ${String(error)}`);
-                return;
-            });
+            .catch((error) => handleDeviceLoadFailure(deviceType, signal, error));
         return { placeholder, loadPromise };
     },
 };
@@ -295,10 +293,7 @@ export const scoringDescriptor: WasmDeviceDescriptor = {
                 });
                 return;
             })
-            .catch((error) => {
-                logger.warn(`[WebAudioEngine] ${deviceType} failed: ${String(error)}`);
-                return;
-            });
+            .catch((error) => handleDeviceLoadFailure(deviceType, signal, error));
         return { placeholder, loadPromise };
     },
 };

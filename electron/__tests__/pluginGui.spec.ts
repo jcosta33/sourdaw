@@ -26,6 +26,9 @@ import {
     type PreventableEditorEvent,
 } from '../pluginGui.js';
 
+/** Chromium's X11 window id is 32 bits; elsewhere the handle is a pointer. */
+const NATIVE_HANDLE_BYTES = process.platform === 'linux' ? 4 : 8;
+
 type WillResizeListener = (event: PreventableEditorEvent, bounds: EditorWindowBounds) => void;
 type CloseListener = (event: PreventableEditorEvent) => void;
 
@@ -47,6 +50,7 @@ type FakeWindow = EditorWindow & {
     readonly options: EditorWindowOptions;
     readonly setContentSize: ReturnType<typeof vi.fn<(width: number, height: number) => void>>;
     readonly setResizable: ReturnType<typeof vi.fn<(resizable: boolean) => void>>;
+    readonly setAspectRatio: ReturnType<typeof vi.fn<(aspectRatio: number) => void>>;
     readonly show: ReturnType<typeof vi.fn<() => void>>;
     readonly showInactive: ReturnType<typeof vi.fn<() => void>>;
     readonly focus: ReturnType<typeof vi.fn<() => void>>;
@@ -119,7 +123,7 @@ const createFakeWindow = (options: EditorWindowOptions): FakeWindow => {
             }
             return prevented;
         },
-        getNativeWindowHandle: () => Buffer.alloc(8, 1),
+        getNativeWindowHandle: () => Buffer.alloc(NATIVE_HANDLE_BYTES, 1),
         setContentSize: vi.fn<(width: number, height: number) => void>((width, height) => {
             content = { width, height };
         }),
@@ -127,6 +131,7 @@ const createFakeWindow = (options: EditorWindowOptions): FakeWindow => {
         getBounds: bounds,
         getContentBounds: bounds,
         setResizable: vi.fn<(resizable: boolean) => void>(),
+        setAspectRatio: vi.fn<(aspectRatio: number) => void>(),
         show: vi.fn<() => void>(),
         showInactive: vi.fn<() => void>(),
         focus: vi.fn<() => void>(),
@@ -197,6 +202,7 @@ const shellDeps = (
     getParentWindow: () => undefined,
     getScaleFactor: () => 1,
     watchDisplayChanges: () => {},
+    editorEmbeddingRefusal: () => undefined,
 });
 
 /** A complete addon surface, so a test only states the member it is about. */
@@ -295,8 +301,23 @@ describe('createPluginWindowHost', () => {
 
         expect(response.error).toBeUndefined();
         expect(response.parented).toBe(true);
-        expect(response.handle).toEqual(Buffer.alloc(8, 1));
+        expect(response.handle).toEqual(Buffer.alloc(NATIVE_HANDLE_BYTES, 1));
         expect(windows[0]?.options).toEqual({ title: 'Surge XT', parent, alwaysOnTop: false });
+    });
+
+    it('creates no window and answers with the reason when editors cannot embed', () => {
+        const createWindow = vi.fn<PluginWindowHostDeps['createWindow']>(createFakeWindow);
+        const { host } = createHarness({
+            createWindow,
+            editorEmbeddingRefusal: () => 'Plugin editors need X11.',
+        });
+
+        const response = host.create(request());
+
+        expect(createWindow).not.toHaveBeenCalled();
+        expect(response.error).toBe('Plugin editors need X11.');
+        expect(response.handle).toBeUndefined();
+        expect(host.exists('plugin-a')).toBe(false);
     });
 
     it('reports the display scale the window was created at', () => {
@@ -373,7 +394,7 @@ describe('createPluginWindowHost', () => {
 
             const response = host.create(request());
 
-            expect(response.handle).toEqual(Buffer.alloc(8, 1));
+            expect(response.handle).toEqual(Buffer.alloc(NATIVE_HANDLE_BYTES, 1));
             expect(nullFields(response)).toEqual([]);
         });
 
@@ -1201,6 +1222,25 @@ describe('createPluginWindowHost', () => {
         expect(fixed?.setResizable).toHaveBeenCalledExactlyOnceWith(false);
     });
 
+    it('forwards positive aspect ratios and normalizes zero or non-finite values to 0', () => {
+        const { host, windows } = createHarness();
+        host.create(request('plugin-a'));
+        const window = onlyWindow(windows);
+
+        host.setAspectRatio({ label: 'plugin-a', aspectRatio: 16 / 9 });
+        host.setAspectRatio({ label: 'plugin-a', aspectRatio: 0 });
+        host.setAspectRatio({ label: 'plugin-a', aspectRatio: -1.5 });
+        host.setAspectRatio({ label: 'plugin-a', aspectRatio: Number.NaN });
+        host.setAspectRatio({ label: 'plugin-a', aspectRatio: Number.POSITIVE_INFINITY });
+        host.setAspectRatio({ label: 'plugin-missing', aspectRatio: 4 / 3 });
+
+        expect(window.setAspectRatio.mock.calls).toEqual([[16 / 9], [0], [0], [0], [0]]);
+
+        host.destroy('plugin-a');
+        host.setAspectRatio({ label: 'plugin-a', aspectRatio: 4 / 3 });
+        expect(window.setAspectRatio).toHaveBeenCalledTimes(5);
+    });
+
     it('asks the plugin what it will run at when the user drags the window, and lands on that answer', async () => {
         const requestEditorSize = vi.fn(() => Promise.resolve({ width: 640, height: 480 }));
         const { host, windows } = createHarness({ requestEditorSize });
@@ -1569,7 +1609,7 @@ const registeredCallbacks = (register: ReturnType<typeof vi.fn>): PluginWindowHo
 };
 
 describe('registerPluginWindowHost', () => {
-    it('hands the addon the eight callbacks under the names it reads them by', () => {
+    it('hands the addon the nine callbacks under the names it reads them by', () => {
         // Four of the callbacks share the type `(label: string) => void`, so a
         // swapped name typechecks; each field is therefore pinned to its
         // discriminating effect on the window.
@@ -1591,6 +1631,7 @@ describe('registerPluginWindowHost', () => {
             'destroyEditorWindow',
             'editorWindowExists',
             'hideEditorWindow',
+            'setEditorWindowAspectRatio',
             'setEditorWindowResizable',
             'setEditorWindowSize',
             'showAndFocusEditorWindow',
@@ -1601,6 +1642,7 @@ describe('registerPluginWindowHost', () => {
             editorWindowExists: exists,
             setEditorWindowSize: setSize,
             setEditorWindowResizable: setResizable,
+            setEditorWindowAspectRatio: setAspectRatio,
             showAndFocusEditorWindow: showAndFocus,
             destroyEditorWindow: destroy,
             hideEditorWindow: hide,
@@ -1616,6 +1658,9 @@ describe('registerPluginWindowHost', () => {
 
         setResizable({ label: 'plugin-a', resizable: true });
         expect(window.setResizable).toHaveBeenCalledExactlyOnceWith(true);
+
+        setAspectRatio({ label: 'plugin-a', aspectRatio: 16 / 9 });
+        expect(window.setAspectRatio).toHaveBeenCalledExactlyOnceWith(16 / 9);
 
         showAndFocus('plugin-a');
         expect(window.show).toHaveBeenCalledTimes(1);

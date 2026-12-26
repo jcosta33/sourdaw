@@ -489,7 +489,7 @@ export function shellPort(
             mkdirSync(join(path, '..'), { recursive: true });
         },
         fetchMain: () => {
-            run('git', ['fetch', 'origin', 'main'], { cwd: primaryRoot });
+            run('git', ['fetch', '--no-tags', 'origin', 'main'], { cwd: primaryRoot });
         },
         worktreeAdd: (path, branch, reservedBranch = false) => {
             if (reservedBranch) {

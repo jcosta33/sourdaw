@@ -218,7 +218,12 @@ export const handleAddYeastProcessor = createHandler<'addYeastProcessor'>({
                 const processors = [...rack.state.processors];
                 const atIndex = Math.max(0, Math.min(restore.atIndex, processors.length));
                 processors.splice(atIndex, 0, restore.processor);
-                const reconciled = commitYeastDeviceRack(rack.deviceId, processors);
+                let reconciled: boolean;
+                if (context?.executionMode === 'isolated-preview') {
+                    reconciled = commitYeastDeviceRack(rack.deviceId, processors, { deferRuntime: true });
+                } else {
+                    reconciled = commitYeastDeviceRack(rack.deviceId, processors);
+                }
                 const restored = restoreYeastGrooveAssignments(restore.grooveAssignments ?? []);
                 grooveChanged = reconciled || restored;
             });
@@ -231,11 +236,20 @@ export const handleAddYeastProcessor = createHandler<'addYeastProcessor'>({
                 afterAmbiguousCommit: markGrooveTemplateProjectWrite,
             };
         }
-        const grooveChanged = addYeastProcessor(rack.deviceId, action.payload.type, {
+        const identity: {
+            processorId: string;
+            name: string;
+            recordedInitialParams?: Readonly<Record<string, number>>;
+            deferRuntime?: boolean;
+        } = {
             processorId: action.payload.processorId,
             name: action.payload.name,
             recordedInitialParams: capture?.params,
-        });
+        };
+        if (context?.executionMode === 'isolated-preview') {
+            identity.deferRuntime = true;
+        }
+        const grooveChanged = addYeastProcessor(rack.deviceId, action.payload.type, identity);
         if (!grooveChanged) {
             return { status: 'written' };
         }

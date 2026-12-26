@@ -143,6 +143,11 @@ export type LiveMidiWriterPass = {
      */
     entryLoopWraps?: number | null;
     /**
+     * The latest engine wrap count observed by `pumpNativeLiveMidiWriter`, even
+     * when the pump emits no commands because the loop is already resident.
+     */
+    observedLoopWraps?: number | null;
+    /**
      * Where the last trail clear reached, on the engine clock. A pass opens by
      * clearing every entry its targets hold, so it opens at the head.
      */
@@ -187,6 +192,8 @@ export const nativeLiveMidiWriter: {
     epoch: number;
     /** The epoch whose batch is unanswered, or `null` when none is. */
     inFlightEpoch: number | null;
+    /** Held exclusively by an in-flight loop-update batch spanning clip and MIDI updates. */
+    loopBatchInFlight: boolean;
     pass: LiveMidiWriterPass | null;
     /**
      * What the previous arm excluded. Every locate, loop edit and note edit
@@ -227,6 +234,7 @@ export const nativeLiveMidiWriter: {
 } = {
     epoch: 0,
     inFlightEpoch: null,
+    loopBatchInFlight: false,
     pass: null,
     reportedExclusions: null,
     pendingRearm: false,

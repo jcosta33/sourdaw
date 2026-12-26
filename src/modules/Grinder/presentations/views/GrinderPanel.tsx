@@ -958,6 +958,7 @@ function BrowserRail({
                     {categories.map((item) => (
                         <DawPluginChip
                             key={item}
+                            choice
                             active={category === item}
                             tone="amber"
                             size="sm"
@@ -1393,6 +1394,7 @@ function ControlDeck({
                         {[0, 1, 2].map((channel) => (
                             <DawPluginChip
                                 key={channel}
+                                choice
                                 active={patch.channel === channel}
                                 tone="amber"
                                 size="sm"
@@ -1422,6 +1424,7 @@ function ControlDeck({
                         {POWER_TUBES.map((tube) => (
                             <DawPluginChip
                                 key={tube}
+                                choice
                                 active={patch.powerTubeType === tube}
                                 tone="peach"
                                 size="sm"
@@ -1435,6 +1438,7 @@ function ControlDeck({
                         {RECTIFIERS.map((rectifier) => (
                             <DawPluginChip
                                 key={rectifier}
+                                choice
                                 active={patch.rectifierType === rectifier}
                                 tone="cyan"
                                 size="sm"
@@ -1553,6 +1557,7 @@ function ControlDeck({
                             {GRINDER_CAB_LIBRARY.map((cabinet) => (
                                 <DawPluginChip
                                     key={cabinet.id}
+                                    choice
                                     active={patch.cabIrId === cabinet.id}
                                     tone="cyan"
                                     size="sm"
@@ -1573,6 +1578,7 @@ function ControlDeck({
                             {CAB_MODES.map((mode) => (
                                 <DawPluginChip
                                     key={mode.id}
+                                    choice
                                     active={patch.cabType === mode.id}
                                     tone="amber"
                                     size="sm"
@@ -1593,6 +1599,7 @@ function ControlDeck({
                             {ROUTING_PRESETS.map((preset) => (
                                 <DawPluginChip
                                     key={preset.id}
+                                    choice
                                     active={patch.routingMode === preset.id}
                                     tone="peach"
                                     size="sm"

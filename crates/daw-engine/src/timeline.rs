@@ -10,7 +10,6 @@
 //! the callback. Removal hands ownership back over the scheduler's retirement
 //! channel (ADR 0020), so nothing is freed here either.
 
-use std::collections::VecDeque;
 use std::ops::Range;
 use std::sync::Arc;
 
@@ -27,6 +26,8 @@ use triple_buffer::{Input, Output};
 pub const MAX_TIMELINE_TRACKS: usize = 128;
 /// Buses the graph holds, on the same fixed-capacity contract as tracks.
 pub const MAX_TIMELINE_BUSES: usize = 64;
+/// VCA control tracks the graph holds, on the same fixed-capacity contract.
+pub const MAX_TIMELINE_VCAS: usize = 64;
 /// Devices one track's chain holds.
 pub const MAX_TRACK_DEVICES: usize = 32;
 /// Devices one bus's chain holds. A bus is a strip like any other — a send bus
@@ -203,6 +204,7 @@ pub enum AutomationTarget {
         source_bus_id: usize,
         bus_id: usize,
     },
+    VcaGain(usize),
     MasterGain,
 }
 
@@ -1170,20 +1172,24 @@ enum ClipMaterial {
 
 /// Which stretch of a longer parent clip this clip sounds.
 ///
-/// A producer that cuts one clip into parts at a loop seam (`src/modules/AudioEngine`,
-/// `splitPlaybackAtLoopSeam`) sends each part as a window onto the whole
-/// parent, so the fade, the source read and the gain are evaluated at the
-/// part's position inside the parent rather than as a clip of their own: a
-/// fade that spans a cut keeps its slope across it, and the parts together
-/// sound exactly the frames the parent would. The placement's
-/// `source_offset_frames` is the parent's, and its `length_frames` is the
-/// window's own.
+/// A producer that cuts a clip (`src/modules/AudioEngine`: at a loop seam,
+/// `splitPlaybackAtLoopSeam`, or at the region end of an export) sends each
+/// part as a window onto the whole parent, so the fade, the source read and the
+/// gain are evaluated at the part's position inside the parent rather than as a
+/// clip of their own: a fade that spans a cut keeps its slope across it, and
+/// the parts together sound exactly the frames the parent would. The
+/// placement's `source_offset_frames` is the parent's, and its `length_frames`
+/// is the window's own.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct ClipWindow {
     /// Frames from the parent's first frame to the window's first frame.
     pub parent_offset: u64,
     /// The parent clip's whole length, which its fades are resolved against.
     pub parent_length: u64,
+    /// Frames at the window's end over which its level also ramps linearly to
+    /// zero, on top of the parent's fades, so a cut that nothing continues does
+    /// not click. Held to the window's length; `0` for a cut that continues.
+    pub closing_fade_frames: u64,
 }
 
 impl TimelineClip {
@@ -1205,6 +1211,7 @@ impl TimelineClip {
             window: ClipWindow {
                 parent_offset: 0,
                 parent_length: placement.length_frames,
+                closing_fade_frames: 0,
             },
         })
     }
@@ -1232,6 +1239,7 @@ impl TimelineClip {
             window: ClipWindow {
                 parent_offset: 0,
                 parent_length: placement.length_frames,
+                closing_fade_frames: 0,
             },
         });
         Some((clip, reader))
@@ -1359,10 +1367,13 @@ impl TimelineClip {
         }
         let active_end = active.end;
         let parent_length = self.window.parent_length;
+        let window_length = self.placement.length_frames;
+        let closing = self.window.closing_fade_frames;
         let head = self.playback.fade.head_frames(parent_length);
         let tail = self.playback.fade.tail_frames(parent_length);
         for frame in active {
-            let offset = self.window.parent_offset + (frame - self.placement.start_frame);
+            let position = frame - self.placement.start_frame;
+            let offset = self.window.parent_offset + position;
             let source_frame = self.placement.source_offset_frames.saturating_add(offset);
             if source_frame >= source.length() {
                 source.count_gap(false);
@@ -1371,8 +1382,9 @@ impl TimelineClip {
             let sample = source.sample(source_frame);
             source.count_gap(sample.is_none());
             if let Some([sample_left, sample_right]) = sample {
-                let level =
-                    self.playback.gain * clip_fade_envelope(offset, parent_length, head, tail);
+                let level = self.playback.gain
+                    * clip_fade_envelope(offset, parent_length, head, tail)
+                    * window_closing_envelope(position, window_length, closing);
                 let out = (frame - block_start) as usize;
                 left[out] += sample_left * level;
                 right[out] += sample_right * level;
@@ -1416,7 +1428,8 @@ impl TimelineClip {
         for frame in active {
             // Fades and the source read are the parent's: a window is a stretch
             // of the parent clip, never a clip of its own.
-            let parent_offset = window.parent_offset + (frame - start);
+            let position = frame - start;
+            let parent_offset = window.parent_offset + position;
             // Unity keeps whole-sample indexing rather than interpolating a
             // fraction that is exactly zero: an unresampled clip must reach the
             // mix bit for bit, and interpolation through `f64` would not
@@ -1437,7 +1450,12 @@ impl TimelineClip {
             };
 
             let level = self.playback.gain
-                * clip_fade_envelope(parent_offset, window.parent_length, head, tail);
+                * clip_fade_envelope(parent_offset, window.parent_length, head, tail)
+                * window_closing_envelope(
+                    position,
+                    self.placement.length_frames,
+                    window.closing_fade_frames,
+                );
             let out = (frame - block_start) as usize;
             left[out] += sample_left * level;
             right[out] += sample_right * level;
@@ -1505,6 +1523,19 @@ fn clip_fade_envelope(offset: u64, length: u64, head: u64, tail: u64) -> f32 {
     envelope
 }
 
+/// The close a cut window puts on its own last frames: full until `closing`
+/// frames remain before its end, then linear towards zero there. `position` is
+/// inside the window.
+#[inline]
+fn window_closing_envelope(position: u64, window_length: u64, closing: u64) -> f32 {
+    let closing = closing.min(window_length);
+    let remaining = window_length - position;
+    if remaining >= closing {
+        return 1.0;
+    }
+    remaining as f32 / closing as f32
+}
+
 /// One send from a strip — a track or a bus — to a bus.
 ///
 /// The bus id is accepted whether or not that bus is live yet, so the order of
@@ -1531,11 +1562,364 @@ pub(crate) struct MonitorInput<'a> {
     pub(crate) right: &'a [f32],
 }
 
+/// Control-only VCA track: carries a post-fader gain multiplier and mute/solo
+/// cascade flags for assigned member strips, with no audio buffers, clips,
+/// device chain, sends, output routing, PDC delay lines, or meter feed.
+#[derive(Clone, Copy, Debug)]
+pub struct TimelineVca {
+    id: usize,
+    gain: RampedParam,
+    muted: bool,
+    soloed: bool,
+}
+
+impl TimelineVca {
+    pub const fn new(id: usize) -> Self {
+        Self::with_state(id, 1.0, false, false)
+    }
+
+    pub const fn with_state(id: usize, gain: f32, muted: bool, soloed: bool) -> Self {
+        Self {
+            id,
+            gain: RampedParam::new(gain),
+            muted,
+            soloed,
+        }
+    }
+
+    pub const fn id(&self) -> usize {
+        self.id
+    }
+
+    pub const fn gain(&self) -> &RampedParam {
+        &self.gain
+    }
+
+    pub const fn is_muted(&self) -> bool {
+        self.muted
+    }
+
+    pub const fn is_soloed(&self) -> bool {
+        self.soloed
+    }
+}
+
 /// Independent gate states of a newly constructed timeline strip.
 #[derive(Default)]
 pub struct InitialStripGates {
     pub muted: bool,
     pub solo_gated: bool,
+}
+
+const CLIP_SLOT_NONE: u16 = u16::MAX;
+const CLIP_INDEX_CAPACITY: usize = MAX_TRACK_CLIPS * 2;
+const CLIP_INDEX_MASK: usize = CLIP_INDEX_CAPACITY - 1;
+
+const _: () = {
+    assert!(MAX_TRACK_CLIPS < CLIP_SLOT_NONE as usize);
+    assert!(CLIP_INDEX_CAPACITY.is_power_of_two());
+    assert!(CLIP_INDEX_CAPACITY > MAX_TRACK_CLIPS);
+};
+
+#[inline]
+fn clip_id_bucket(clip_id: usize) -> usize {
+    let mut x = clip_id as u64;
+    x ^= x >> 30;
+    x = x.wrapping_mul(0xbf58_476d_1ce4_e5b9);
+    x ^= x >> 27;
+    x = x.wrapping_mul(0x94d0_49bb_1331_11eb);
+    x ^= x >> 31;
+    (x as usize) & CLIP_INDEX_MASK
+}
+
+struct ClipSlot {
+    clip: Option<Box<TimelineClip>>,
+    prev: u16,
+    next: u16,
+}
+
+impl ClipSlot {
+    const EMPTY: Self = Self {
+        clip: None,
+        prev: CLIP_SLOT_NONE,
+        next: CLIP_SLOT_NONE,
+    };
+}
+
+#[derive(Clone, Copy)]
+struct ClipIndexEntry {
+    clip_id: usize,
+    slot: u16,
+}
+
+impl ClipIndexEntry {
+    const EMPTY: Self = Self {
+        clip_id: 0,
+        slot: CLIP_SLOT_NONE,
+    };
+}
+
+enum InsertClipError {
+    DuplicateId,
+    Full,
+}
+
+/// Fixed-capacity, insertion-ordered clip container with O(1) lookup, insert,
+/// and tombstone-free removal for arbitrary clip IDs.
+///
+/// Storage is allocated once on the control thread: `slots` holds an intrusive
+/// doubly-linked list in insertion order plus an intrusive free list (reusing
+/// `next`), while `index` is a boxed open-addressed slice at load factor <= 0.5
+/// that cannot grow on the audio thread.
+struct TrackClips {
+    slots: Vec<ClipSlot>,
+    index: Box<[ClipIndexEntry]>,
+    head: u16,
+    tail: u16,
+    free_head: u16,
+    len: usize,
+    #[cfg(test)]
+    probe_steps: usize,
+}
+
+impl TrackClips {
+    fn new() -> Self {
+        Self {
+            slots: Vec::with_capacity(MAX_TRACK_CLIPS),
+            index: vec![ClipIndexEntry::EMPTY; CLIP_INDEX_CAPACITY].into_boxed_slice(),
+            head: CLIP_SLOT_NONE,
+            tail: CLIP_SLOT_NONE,
+            free_head: CLIP_SLOT_NONE,
+            len: 0,
+            #[cfg(test)]
+            probe_steps: 0,
+        }
+    }
+
+    #[cfg(test)]
+    fn len(&self) -> usize {
+        self.len
+    }
+
+    #[cfg(test)]
+    fn is_empty(&self) -> bool {
+        self.len == 0
+    }
+
+    #[cfg(test)]
+    fn front(&self) -> Option<&TimelineClip> {
+        if self.head == CLIP_SLOT_NONE {
+            return None;
+        }
+        self.slots[self.head as usize].clip.as_deref()
+    }
+
+    fn find_slot(&self, clip_id: usize) -> Option<u16> {
+        let mut bucket = clip_id_bucket(clip_id);
+        loop {
+            let entry = self.index[bucket];
+            if entry.slot == CLIP_SLOT_NONE {
+                return None;
+            }
+            if entry.clip_id == clip_id {
+                return Some(entry.slot);
+            }
+            bucket = (bucket + 1) & CLIP_INDEX_MASK;
+        }
+    }
+
+    fn get(&self, clip_id: usize) -> Option<&TimelineClip> {
+        let slot = self.find_slot(clip_id)?;
+        self.slots[slot as usize].clip.as_deref()
+    }
+
+    fn get_mut(&mut self, clip_id: usize) -> Option<&mut TimelineClip> {
+        let mut bucket = clip_id_bucket(clip_id);
+        let slot = loop {
+            #[cfg(test)]
+            {
+                self.probe_steps += 1;
+            }
+            let entry = self.index[bucket];
+            if entry.slot == CLIP_SLOT_NONE {
+                return None;
+            }
+            if entry.clip_id == clip_id {
+                break entry.slot;
+            }
+            bucket = (bucket + 1) & CLIP_INDEX_MASK;
+        };
+        self.slots[slot as usize].clip.as_deref_mut()
+    }
+
+    fn insert(
+        &mut self,
+        clip: Box<TimelineClip>,
+    ) -> Result<(), (InsertClipError, Box<TimelineClip>)> {
+        let clip_id = clip.clip_id;
+        let mut bucket = clip_id_bucket(clip_id);
+        loop {
+            #[cfg(test)]
+            {
+                self.probe_steps += 1;
+            }
+            let entry = self.index[bucket];
+            if entry.slot == CLIP_SLOT_NONE {
+                break;
+            }
+            if entry.clip_id == clip_id {
+                return Err((InsertClipError::DuplicateId, clip));
+            }
+            bucket = (bucket + 1) & CLIP_INDEX_MASK;
+        }
+
+        if self.len == MAX_TRACK_CLIPS {
+            return Err((InsertClipError::Full, clip));
+        }
+
+        let slot_index = if self.free_head != CLIP_SLOT_NONE {
+            let index = self.free_head;
+            let slot = &mut self.slots[index as usize];
+            debug_assert!(slot.clip.is_none());
+            self.free_head = slot.next;
+            index
+        } else {
+            debug_assert!(self.slots.len() < self.slots.capacity());
+            let index = self.slots.len() as u16;
+            self.slots.push(ClipSlot::EMPTY);
+            index
+        };
+
+        let old_tail = self.tail;
+        let slot = &mut self.slots[slot_index as usize];
+        slot.clip = Some(clip);
+        slot.prev = old_tail;
+        slot.next = CLIP_SLOT_NONE;
+        if old_tail != CLIP_SLOT_NONE {
+            self.slots[old_tail as usize].next = slot_index;
+        } else {
+            self.head = slot_index;
+        }
+        self.tail = slot_index;
+
+        self.index[bucket] = ClipIndexEntry {
+            clip_id,
+            slot: slot_index,
+        };
+        self.len += 1;
+        Ok(())
+    }
+
+    fn remove(&mut self, clip_id: usize) -> Option<Box<TimelineClip>> {
+        let mut bucket = clip_id_bucket(clip_id);
+        let slot_index = loop {
+            #[cfg(test)]
+            {
+                self.probe_steps += 1;
+            }
+            let entry = self.index[bucket];
+            if entry.slot == CLIP_SLOT_NONE {
+                return None;
+            }
+            if entry.clip_id == clip_id {
+                break entry.slot;
+            }
+            bucket = (bucket + 1) & CLIP_INDEX_MASK;
+        };
+
+        // Tombstone-free backward-shift deletion keeps probe chains short under
+        // sustained arbitrary add/remove churn.
+        let mut hole = bucket;
+        let mut scan = (hole + 1) & CLIP_INDEX_MASK;
+        loop {
+            #[cfg(test)]
+            {
+                self.probe_steps += 1;
+            }
+            let entry = self.index[scan];
+            if entry.slot == CLIP_SLOT_NONE {
+                self.index[hole] = ClipIndexEntry::EMPTY;
+                break;
+            }
+            let home = clip_id_bucket(entry.clip_id);
+            let dist_hole = hole.wrapping_sub(home) & CLIP_INDEX_MASK;
+            let dist_scan = scan.wrapping_sub(home) & CLIP_INDEX_MASK;
+            if dist_hole < dist_scan {
+                self.index[hole] = entry;
+                hole = scan;
+            }
+            scan = (scan + 1) & CLIP_INDEX_MASK;
+        }
+
+        let (clip, prev, next) = {
+            let slot = &mut self.slots[slot_index as usize];
+            (slot.clip.take(), slot.prev, slot.next)
+        };
+        if prev != CLIP_SLOT_NONE {
+            self.slots[prev as usize].next = next;
+        } else {
+            self.head = next;
+        }
+        if next != CLIP_SLOT_NONE {
+            self.slots[next as usize].prev = prev;
+        } else {
+            self.tail = prev;
+        }
+
+        let slot = &mut self.slots[slot_index as usize];
+        slot.prev = CLIP_SLOT_NONE;
+        slot.next = self.free_head;
+        self.free_head = slot_index;
+        self.len -= 1;
+        clip
+    }
+
+    fn iter(&self) -> TrackClipsIter<'_> {
+        TrackClipsIter {
+            slots: &self.slots,
+            current: self.head,
+        }
+    }
+
+    fn for_each_mut(&mut self, mut visit: impl FnMut(&mut TimelineClip)) {
+        let mut current = self.head;
+        while current != CLIP_SLOT_NONE {
+            let slot = &mut self.slots[current as usize];
+            let next = slot.next;
+            if let Some(clip) = slot.clip.as_deref_mut() {
+                visit(clip);
+            }
+            current = next;
+        }
+    }
+
+    #[cfg(test)]
+    fn reset_probe_steps(&mut self) {
+        self.probe_steps = 0;
+    }
+
+    #[cfg(test)]
+    const fn probe_steps(&self) -> usize {
+        self.probe_steps
+    }
+}
+
+struct TrackClipsIter<'a> {
+    slots: &'a [ClipSlot],
+    current: u16,
+}
+
+impl<'a> Iterator for TrackClipsIter<'a> {
+    type Item = &'a TimelineClip;
+
+    fn next(&mut self) -> Option<Self::Item> {
+        if self.current == CLIP_SLOT_NONE {
+            return None;
+        }
+        let slot = &self.slots[self.current as usize];
+        self.current = slot.next;
+        slot.clip.as_deref()
+    }
 }
 
 /// One track: an input sum, clips, a device chain, a solo gate, sends, a fader,
@@ -1569,9 +1953,7 @@ pub struct TimelineTrack {
     owns_source: bool,
     input_left: Vec<f32>,
     input_right: Vec<f32>,
-    clips: VecDeque<Box<TimelineClip>>,
-    // An upper bound, not necessarily a live ID after removals.
-    max_seen_clip_id: Option<usize>,
+    clips: TrackClips,
     /// The effects that make up this track's device chain, in order.
     chain: Vec<ChainEntry>,
     sends: Vec<StripSend>,
@@ -1579,6 +1961,9 @@ pub struct TimelineTrack {
     pan: RampedParam,
     muted: bool,
     solo_gated: bool,
+    soloed: bool,
+    solo_safe: bool,
+    vca_id: Option<usize>,
     /// The declicking glides the two flags drive, one level each so a mute
     /// and a solo closing together ramp at their own strip points
     /// independently. See [`GateRamp`].
@@ -1600,11 +1985,11 @@ pub struct TimelineTrack {
     output_delay: CompensationDelay,
     /// This strip's own peak hold, for [`TimelineGraph::publish_strip_peaks`].
     meter: PeakHold,
-    /// The loudest sample this strip has handed its route so far this
-    /// callback, across every chunk [`TimelineGraph::render`] has rendered.
-    /// Reset to zero once [`TimelineGraph::publish_strip_peaks`] has read it,
-    /// exactly as the master's own callback peak spans chunks in
-    /// `audio_thread.rs`.
+    /// The loudest sample this strip has metered after fader, mute, pan and
+    /// sends and before `output_delay` so far this callback, across every chunk
+    /// [`TimelineGraph::render`] has rendered. Reset to zero once
+    /// [`TimelineGraph::publish_strip_peaks`] has read it, exactly as the
+    /// master's own callback peak spans chunks in `audio_thread.rs`.
     callback_peak: f32,
 }
 
@@ -1625,14 +2010,16 @@ impl TimelineTrack {
             owns_source: true,
             input_left: vec![0.0; MAX_CALLBACK_FRAMES],
             input_right: vec![0.0; MAX_CALLBACK_FRAMES],
-            clips: VecDeque::with_capacity(MAX_TRACK_CLIPS),
-            max_seen_clip_id: None,
+            clips: TrackClips::new(),
             chain: Vec::with_capacity(MAX_TRACK_DEVICES),
             sends: Vec::with_capacity(MAX_TRACK_SENDS),
             gain: RampedParam::new(1.0),
             pan: RampedParam::new(0.0),
             muted,
             solo_gated,
+            soloed: false,
+            solo_safe: false,
+            vca_id: None,
             mute_gate: GateRamp::settled(muted),
             solo_gate: GateRamp::settled(solo_gated),
             output: RouteTarget::Master,
@@ -1641,6 +2028,25 @@ impl TimelineTrack {
             meter: PeakHold::default(),
             callback_peak: 0.0,
         })
+    }
+
+    /// Set the settled levels of the declicking mute and solo gates without
+    /// mutating the strip's own `muted` or `solo_gated` flags.
+    pub fn with_settled_gates(
+        mut self: Box<Self>,
+        mute_closed: bool,
+        solo_closed: bool,
+    ) -> Box<Self> {
+        self.mute_gate = GateRamp::settled(mute_closed);
+        self.solo_gate = GateRamp::settled(solo_closed);
+        self
+    }
+
+    /// Set the settled levels of the declicking mute and solo gates without
+    /// mutating the strip's own `muted`, `solo_gated`, or `soloed` flags.
+    pub fn set_settled_gates(&mut self, mute_closed: bool, solo_closed: bool) {
+        self.mute_gate = GateRamp::settled(mute_closed);
+        self.solo_gate = GateRamp::settled(solo_closed);
     }
 
     /// Frames this track's own clips are currently held back by, so that they
@@ -1680,6 +2086,18 @@ impl TimelineTrack {
     /// is one of the tracks being silenced because another one is soloed.
     pub const fn is_solo_gated(&self) -> bool {
         self.solo_gated
+    }
+
+    pub const fn is_soloed(&self) -> bool {
+        self.soloed
+    }
+
+    pub const fn is_solo_safe(&self) -> bool {
+        self.solo_safe
+    }
+
+    pub const fn vca_id(&self) -> Option<usize> {
+        self.vca_id
     }
 
     pub fn device_chain(&self) -> &[ChainEntry] {
@@ -1736,6 +2154,9 @@ pub struct TimelineBus {
     pan: RampedParam,
     muted: bool,
     solo_gated: bool,
+    soloed: bool,
+    solo_safe: bool,
+    vca_id: Option<usize>,
     /// The declicking glides the two flags drive, on the same law as a
     /// track's. See [`GateRamp`].
     mute_gate: GateRamp,
@@ -1771,11 +2192,33 @@ impl TimelineBus {
             pan: RampedParam::new(0.0),
             muted,
             solo_gated,
+            soloed: false,
+            solo_safe: false,
+            vca_id: None,
             mute_gate: GateRamp::settled(muted),
             solo_gate: GateRamp::settled(solo_gated),
             output: RouteTarget::Master,
             output_delay: CompensationDelay::new(MAX_COMPENSATION_FRAMES),
         })
+    }
+
+    /// Set the settled levels of the declicking mute and solo gates without
+    /// mutating the bus's own `muted` or `solo_gated` flags.
+    pub fn with_settled_gates(
+        mut self: Box<Self>,
+        mute_closed: bool,
+        solo_closed: bool,
+    ) -> Box<Self> {
+        self.mute_gate = GateRamp::settled(mute_closed);
+        self.solo_gate = GateRamp::settled(solo_closed);
+        self
+    }
+
+    /// Set the settled levels of the declicking mute and solo gates without
+    /// mutating the bus's own `muted`, `solo_gated`, or `soloed` flags.
+    pub fn set_settled_gates(&mut self, mute_closed: bool, solo_closed: bool) {
+        self.mute_gate = GateRamp::settled(mute_closed);
+        self.solo_gate = GateRamp::settled(solo_closed);
     }
 
     /// Frames this bus's output is currently held back by. See
@@ -1819,6 +2262,18 @@ impl TimelineBus {
 
     pub const fn is_solo_gated(&self) -> bool {
         self.solo_gated
+    }
+
+    pub const fn is_soloed(&self) -> bool {
+        self.soloed
+    }
+
+    pub const fn is_solo_safe(&self) -> bool {
+        self.solo_safe
+    }
+
+    pub const fn vca_id(&self) -> Option<usize> {
+        self.vca_id
     }
 
     fn clear_input(&mut self, frames: usize) {
@@ -2225,6 +2680,7 @@ impl MasterFader {
 pub struct TimelineGraph {
     tracks: Vec<Box<TimelineTrack>>,
     buses: Vec<Box<TimelineBus>>,
+    vcas: Vec<TimelineVca>,
     /// Strip indices in render order, sources before destinations. Rebuilt on
     /// the slow path (add/remove/rewire) into a buffer sized on the control
     /// thread, so the callback never allocates to walk the graph.
@@ -2285,6 +2741,7 @@ impl TimelineGraph {
         Self {
             tracks: Vec::with_capacity(MAX_TIMELINE_TRACKS),
             buses: Vec::with_capacity(MAX_TIMELINE_BUSES),
+            vcas: Vec::with_capacity(MAX_TIMELINE_VCAS),
             mix_order: Vec::with_capacity(MIX_NODE_CAPACITY),
             mix_in_degree: Vec::with_capacity(MIX_NODE_CAPACITY),
             mix_ready: Vec::with_capacity(MIX_NODE_CAPACITY),
@@ -2322,6 +2779,7 @@ impl TimelineGraph {
         Self {
             tracks: Vec::new(),
             buses: Vec::new(),
+            vcas: Vec::new(),
             mix_order: Vec::new(),
             mix_in_degree: Vec::new(),
             mix_ready: Vec::new(),
@@ -2396,6 +2854,10 @@ impl TimelineGraph {
         self.buses.len()
     }
 
+    pub fn vca_count(&self) -> usize {
+        self.vcas.len()
+    }
+
     pub fn track(&self, id: usize) -> Option<&TimelineTrack> {
         self.tracks
             .iter()
@@ -2407,6 +2869,70 @@ impl TimelineGraph {
         self.buses.iter().find(|bus| bus.id == id).map(|bus| &**bus)
     }
 
+    pub fn vca(&self, id: usize) -> Option<&TimelineVca> {
+        self.vcas.iter().find(|vca| vca.id == id)
+    }
+
+    fn any_solo_active(&self) -> bool {
+        any_solo_active(&self.tracks, &self.buses, &self.vcas)
+    }
+
+    pub fn track_effective_muted(&self, id: usize) -> Option<bool> {
+        let track = self.track(id)?;
+        Some(track.muted || vca_is_muted(track.vca_id, &self.vcas))
+    }
+
+    pub fn track_effective_soloed(&self, id: usize) -> Option<bool> {
+        let track = self.track(id)?;
+        Some(strip_is_effectively_soloed(
+            track.soloed,
+            track.vca_id,
+            &self.vcas,
+        ))
+    }
+
+    pub fn track_effective_solo_gated(&self, id: usize) -> Option<bool> {
+        let track = self.track(id)?;
+        Some(strip_is_solo_gated(
+            track.solo_safe,
+            track.solo_gated,
+            track.soloed,
+            track.vca_id,
+            track.output,
+            self.any_solo_active(),
+            &self.tracks,
+            &self.buses,
+            &self.vcas,
+        ))
+    }
+
+    pub fn bus_effective_muted(&self, id: usize) -> Option<bool> {
+        let bus = self.bus(id)?;
+        Some(bus.muted || vca_is_muted(bus.vca_id, &self.vcas))
+    }
+
+    pub fn bus_effective_soloed(&self, id: usize) -> Option<bool> {
+        let bus = self.bus(id)?;
+        Some(strip_is_effectively_soloed(
+            bus.soloed, bus.vca_id, &self.vcas,
+        ))
+    }
+
+    pub fn bus_effective_solo_gated(&self, id: usize) -> Option<bool> {
+        let bus = self.bus(id)?;
+        Some(strip_is_solo_gated(
+            bus.solo_safe,
+            bus.solo_gated,
+            bus.soloed,
+            bus.vca_id,
+            bus.output,
+            self.any_solo_active(),
+            &self.tracks,
+            &self.buses,
+            &self.vcas,
+        ))
+    }
+
     pub const fn master_gain(&self) -> &RampedParam {
         &self.master_gain
     }
@@ -2416,8 +2942,7 @@ impl TimelineGraph {
     pub fn clip_placement(&self, track_id: usize, clip_id: usize) -> Option<ClipPlacement> {
         self.track(track_id)?
             .clips
-            .iter()
-            .find(|clip| clip.clip_id == clip_id)
+            .get(clip_id)
             .map(|clip| clip.placement)
     }
 
@@ -2715,6 +3240,127 @@ impl TimelineGraph {
         bus.solo_gated = gated;
     }
 
+    pub(crate) fn add_vca(&mut self, vca: TimelineVca) {
+        if !vca.gain.value().is_finite() || vca.gain.value() < 0.0 {
+            return;
+        }
+        if self.vcas.iter().any(|existing| existing.id == vca.id) {
+            self.diagnostics.record_id_collision();
+            return;
+        }
+        if self.vcas.len() == self.vcas.capacity() {
+            self.diagnostics.record_capacity_refusal();
+            return;
+        }
+        self.vcas.push(vca);
+    }
+
+    pub(crate) fn remove_vca(&mut self, id: usize) {
+        let Some(index) = self.vcas.iter().position(|vca| vca.id == id) else {
+            self.diagnostics.record_unknown_target();
+            return;
+        };
+        self.vcas.remove(index);
+        for track in self.tracks.iter_mut() {
+            if track.vca_id == Some(id) {
+                track.vca_id = None;
+            }
+        }
+        for bus in self.buses.iter_mut() {
+            if bus.vca_id == Some(id) {
+                bus.vca_id = None;
+            }
+        }
+    }
+
+    /// Set immediate VCA gain and clear any active or pending `VcaGain` automation.
+    pub(crate) fn set_vca_gain(&mut self, id: usize, gain: f32) {
+        if !gain.is_finite() || gain < 0.0 {
+            return;
+        }
+        let Some(vca) = self.vca_mut(id) else {
+            self.diagnostics.record_unknown_target();
+            return;
+        };
+        vca.gain = RampedParam::new(gain);
+    }
+
+    pub(crate) fn set_vca_mute(&mut self, id: usize, muted: bool) {
+        let Some(vca) = self.vca_mut(id) else {
+            self.diagnostics.record_unknown_target();
+            return;
+        };
+        vca.muted = muted;
+    }
+
+    pub(crate) fn set_vca_solo(&mut self, id: usize, soloed: bool) {
+        let Some(vca) = self.vca_mut(id) else {
+            self.diagnostics.record_unknown_target();
+            return;
+        };
+        vca.soloed = soloed;
+    }
+
+    pub(crate) fn set_track_vca(&mut self, track_id: usize, vca_id: Option<usize>) {
+        if let Some(id) = vca_id {
+            if !self.vcas.iter().any(|vca| vca.id == id) {
+                self.diagnostics.record_unknown_target();
+                return;
+            }
+        }
+        let Some(track) = self.track_mut(track_id) else {
+            self.diagnostics.record_unknown_target();
+            return;
+        };
+        track.vca_id = vca_id;
+    }
+
+    pub(crate) fn set_bus_vca(&mut self, bus_id: usize, vca_id: Option<usize>) {
+        if let Some(id) = vca_id {
+            if !self.vcas.iter().any(|vca| vca.id == id) {
+                self.diagnostics.record_unknown_target();
+                return;
+            }
+        }
+        let Some(bus) = self.bus_mut(bus_id) else {
+            self.diagnostics.record_unknown_target();
+            return;
+        };
+        bus.vca_id = vca_id;
+    }
+
+    pub(crate) fn set_track_solo(&mut self, id: usize, soloed: bool) {
+        let Some(track) = self.track_mut(id) else {
+            self.diagnostics.record_unknown_target();
+            return;
+        };
+        track.soloed = soloed;
+    }
+
+    pub(crate) fn set_track_solo_safe(&mut self, id: usize, solo_safe: bool) {
+        let Some(track) = self.track_mut(id) else {
+            self.diagnostics.record_unknown_target();
+            return;
+        };
+        track.solo_safe = solo_safe;
+    }
+
+    pub(crate) fn set_bus_solo(&mut self, id: usize, soloed: bool) {
+        let Some(bus) = self.bus_mut(id) else {
+            self.diagnostics.record_unknown_target();
+            return;
+        };
+        bus.soloed = soloed;
+    }
+
+    pub(crate) fn set_bus_solo_safe(&mut self, id: usize, solo_safe: bool) {
+        let Some(bus) = self.bus_mut(id) else {
+            self.diagnostics.record_unknown_target();
+            return;
+        };
+        bus.solo_safe = solo_safe;
+    }
+
     /// Whether any chain in the graph — on a track or on a bus — already holds
     /// this effect.
     ///
@@ -2968,30 +3614,21 @@ impl TimelineGraph {
             self.diagnostics.record_unknown_target();
             return Some(clip);
         };
-        if track
-            .max_seen_clip_id
-            .is_some_and(|bound| clip.clip_id <= bound)
-            && track
-                .clips
-                .iter()
-                .any(|existing| existing.clip_id == clip.clip_id)
-        {
-            self.diagnostics.record_id_collision();
-            return Some(clip);
+        let is_windowed = clip.has_windowed_source();
+        match track.clips.insert(clip) {
+            Ok(()) => {
+                self.windowed_clips += usize::from(is_windowed);
+                None
+            }
+            Err((InsertClipError::DuplicateId, clip)) => {
+                self.diagnostics.record_id_collision();
+                Some(clip)
+            }
+            Err((InsertClipError::Full, clip)) => {
+                self.diagnostics.record_capacity_refusal();
+                Some(clip)
+            }
         }
-        if track.clips.len() == MAX_TRACK_CLIPS {
-            self.diagnostics.record_capacity_refusal();
-            return Some(clip);
-        }
-
-        self.windowed_clips += usize::from(clip.has_windowed_source());
-        track.max_seen_clip_id = Some(
-            track
-                .max_seen_clip_id
-                .map_or(clip.clip_id, |bound| bound.max(clip.clip_id)),
-        );
-        track.clips.push_back(clip);
-        None
     }
 
     pub(crate) fn remove_clip(
@@ -3003,22 +3640,10 @@ impl TimelineGraph {
             self.diagnostics.record_unknown_target();
             return None;
         };
-        let clip = if track
-            .clips
-            .front()
-            .is_some_and(|clip| clip.clip_id == clip_id)
-        {
-            track.clips.pop_front()
-        } else {
-            let Some(index) = track.clips.iter().position(|clip| clip.clip_id == clip_id) else {
-                self.diagnostics.record_unknown_target();
-                return None;
-            };
-            track.clips.remove(index)
-        }?;
-        if track.clips.is_empty() {
-            track.max_seen_clip_id = None;
-        }
+        let Some(clip) = track.clips.remove(clip_id) else {
+            self.diagnostics.record_unknown_target();
+            return None;
+        };
         self.windowed_clips -= usize::from(clip.has_windowed_source());
         Some(clip)
     }
@@ -3035,7 +3660,7 @@ impl TimelineGraph {
             self.diagnostics.record_unknown_target();
             return;
         };
-        let Some(clip) = track.clips.iter_mut().find(|clip| clip.clip_id == clip_id) else {
+        let Some(clip) = track.clips.get_mut(clip_id) else {
             self.diagnostics.record_unknown_target();
             return;
         };
@@ -3046,6 +3671,7 @@ impl TimelineGraph {
         clip.window = ClipWindow {
             parent_offset: 0,
             parent_length: placement.length_frames,
+            closing_fade_frames: 0,
         };
     }
 
@@ -3066,7 +3692,7 @@ impl TimelineGraph {
             self.diagnostics.record_unknown_target();
             return;
         };
-        let Some(clip) = track.clips.iter_mut().find(|clip| clip.clip_id == clip_id) else {
+        let Some(clip) = track.clips.get_mut(clip_id) else {
             self.diagnostics.record_unknown_target();
             return;
         };
@@ -3083,8 +3709,7 @@ impl TimelineGraph {
     pub fn clip_playback(&self, track_id: usize, clip_id: usize) -> Option<ClipPlayback> {
         self.track(track_id)?
             .clips
-            .iter()
-            .find(|clip| clip.clip_id == clip_id)
+            .get(clip_id)
             .map(|clip| clip.playback)
     }
 
@@ -3106,6 +3731,7 @@ impl TimelineGraph {
                 .sends_mut(SendSource::Bus(source_bus_id))
                 .and_then(|sends| sends.iter_mut().find(|send| send.bus_id == bus_id))
                 .map(|send| &mut send.level),
+            AutomationTarget::VcaGain(id) => self.vca_mut(id).map(|vca| &mut vca.gain),
         };
 
         let Some(param) = param else {
@@ -3156,6 +3782,9 @@ impl TimelineGraph {
                 visit(&mut send.level);
             }
         }
+        for vca in self.vcas.iter_mut() {
+            visit(&mut vca.gain);
+        }
     }
 
     fn track_mut(&mut self, id: usize) -> Option<&mut TimelineTrack> {
@@ -3170,6 +3799,10 @@ impl TimelineGraph {
             .iter_mut()
             .find(|bus| bus.id == id)
             .map(|bus| &mut **bus)
+    }
+
+    fn vca_mut(&mut self, id: usize) -> Option<&mut TimelineVca> {
+        self.vcas.iter_mut().find(|vca| vca.id == id)
     }
 
     /// Rebuild the shared render order. Returns `false` when the routing graph
@@ -3381,11 +4014,16 @@ impl TimelineGraph {
         let mut clamped = clamped_devices;
         for index in 0..track_count {
             let arrival = track_arrival[index];
+            let monitors_input = tracks[index].monitors_input;
             for send in tracks[index].sends.iter_mut() {
-                let hold = buses
-                    .iter()
-                    .position(|bus| bus.id == send.bus_id)
-                    .map_or(0, |bus| bus_summing_depth[bus].saturating_sub(arrival));
+                let hold = if monitors_input {
+                    0
+                } else {
+                    buses
+                        .iter()
+                        .position(|bus| bus.id == send.bus_id)
+                        .map_or(0, |bus| bus_summing_depth[bus].saturating_sub(arrival))
+                };
                 clamped += usize::from(send.delay.set_delay(hold));
             }
 
@@ -3401,15 +4039,19 @@ impl TimelineGraph {
             clamped += usize::from(input_clamped);
 
             let output = tracks[index].output;
-            let hold = hold_for(
-                output,
-                arrival,
-                tracks,
-                buses,
-                bus_summing_depth,
-                track_summing_depth,
-                master_depth,
-            );
+            let hold = if monitors_input {
+                0
+            } else {
+                hold_for(
+                    output,
+                    arrival,
+                    tracks,
+                    buses,
+                    bus_summing_depth,
+                    track_summing_depth,
+                    master_depth,
+                )
+            };
             clamped += usize::from(tracks[index].output_delay.set_delay(hold));
         }
         for index in 0..bus_count {
@@ -3521,9 +4163,9 @@ impl TimelineGraph {
     pub(crate) fn prime_windowed_clips(&mut self, block_start: u64, frames: usize, pass: LoopPass) {
         if self.windowed_clips != 0 {
             for track in self.tracks.iter_mut().filter(|track| track.owns_source) {
-                for clip in &mut track.clips {
+                track.clips.for_each_mut(|clip| {
                     clip.prime_windows(block_start, frames, pass, self.window_playback_epoch);
-                }
+                });
             }
         }
     }
@@ -3558,14 +4200,15 @@ impl TimelineGraph {
     ) {
         if clip_pass.is_none() && self.windowed_clips != 0 {
             for track in &mut self.tracks {
-                for clip in &mut track.clips {
+                track.clips.for_each_mut(|clip| {
                     clip.idle_windows(self.window_playback_epoch);
-                }
+                });
             }
         }
         let Self {
             tracks,
             buses,
+            vcas,
             mix_order,
             detector_route,
             clap_aux_returns,
@@ -3602,6 +4245,8 @@ impl TimelineGraph {
         for bus in buses.iter_mut() {
             bus.clear_input(frames);
         }
+
+        let any_solo = any_solo_active(tracks, buses, vcas);
 
         for node in mix_order.iter() {
             match *node {
@@ -3674,6 +4319,18 @@ impl TimelineGraph {
                         );
                     }
 
+                    let solo_engaged = strip_is_solo_gated(
+                        tracks[index].solo_safe,
+                        tracks[index].solo_gated,
+                        tracks[index].soloed,
+                        tracks[index].vca_id,
+                        tracks[index].output,
+                        any_solo,
+                        tracks,
+                        buses,
+                        vcas,
+                    );
+                    let vca_state = vca_render_state(tracks[index].vca_id, vcas);
                     {
                         let track = &mut tracks[index];
                         // Solo-in-place, ahead of both send taps. Placed with the mute
@@ -3682,7 +4339,6 @@ impl TimelineGraph {
                         // `TimelineTrack`. The gate declicks rather than stepping:
                         // the send sees the glide, exactly as the web engine's
                         // `preFaderTap` does.
-                        let solo_engaged = track.solo_gated;
                         track.solo_gate.run(solo_engaged, left, right);
                         run_sends(
                             &mut track.sends,
@@ -3704,8 +4360,12 @@ impl TimelineGraph {
                             right,
                             diagnostics,
                         );
-                        let muted = track.muted;
-                        track.mute_gate.run(muted, left, right);
+                        if let Some((vca_gain, _)) = vca_state {
+                            apply_vca_gain(vca_gain, block_start, frames, left, right);
+                        }
+                        let effective_muted =
+                            track.muted || vca_state.is_some_and(|(_, vca_muted)| vca_muted);
+                        track.mute_gate.run(effective_muted, left, right);
                         apply_pan(
                             &mut track.pan,
                             block_start,
@@ -3738,14 +4398,14 @@ impl TimelineGraph {
                         if let Some(route) = detector_route.filter(|route| route.source == target) {
                             route.tap(left, right, detector_scratch);
                         }
-                        track.output_delay.run(left, right, frames);
-                        // What this strip hands its route, after the fader,
-                        // pan, mute and output delay above — the same pair
-                        // `route_sum` is about to sum. Folded into this
-                        // callback's running peak rather than replacing it,
-                        // because a callback can render this track over
-                        // several chunks.
+                        // Meter the strip before its output route delay so the
+                        // track meter matches the Web Audio tap point while the
+                        // master meter continues reading after all route delays.
+                        // Folded into this callback's running peak rather than
+                        // replacing it, because a callback can render this track
+                        // over several chunks.
                         track.callback_peak = track.callback_peak.max(pair_peak(left, right));
+                        track.output_delay.run(left, right, frames);
                     }
 
                     route_sum(
@@ -3790,7 +4450,18 @@ impl TimelineGraph {
 
                     // Solo-in-place, ahead of both send taps, matching the
                     // track law. The gate declicks like a track's.
-                    let solo_engaged = buses[index].solo_gated;
+                    let solo_engaged = strip_is_solo_gated(
+                        buses[index].solo_safe,
+                        buses[index].solo_gated,
+                        buses[index].soloed,
+                        buses[index].vca_id,
+                        buses[index].output,
+                        any_solo,
+                        tracks,
+                        buses,
+                        vcas,
+                    );
+                    let vca_state = vca_render_state(buses[index].vca_id, vcas);
                     buses[index].solo_gate.run(solo_engaged, left, right);
 
                     // The sends land on other buses in this same slice, so
@@ -3814,8 +4485,12 @@ impl TimelineGraph {
                     {
                         let bus = &mut buses[index];
                         apply_gain(&mut bus.gain, block_start, frames, left, right, diagnostics);
-                        let muted = bus.muted;
-                        bus.mute_gate.run(muted, left, right);
+                        if let Some((vca_gain, _)) = vca_state {
+                            apply_vca_gain(vca_gain, block_start, frames, left, right);
+                        }
+                        let effective_muted =
+                            bus.muted || vca_state.is_some_and(|(_, vca_muted)| vca_muted);
+                        bus.mute_gate.run(effective_muted, left, right);
                         apply_pan(&mut bus.pan, block_start, frames, left, right, diagnostics);
                     }
                     run_sends(
@@ -3851,6 +4526,16 @@ impl TimelineGraph {
                         master_left,
                         master_right,
                     );
+                }
+            }
+        }
+
+        if frames > 0 {
+            for vca in vcas.iter_mut() {
+                if vca.gain.block_constant(block_start, frames).is_none() {
+                    for index in 0..frames {
+                        let _ = vca.gain.value_at(block_start + index as u64, diagnostics);
+                    }
                 }
             }
         }
@@ -4026,7 +4711,7 @@ fn render_track_source(
     source_left.fill(0.0);
     source_right.fill(0.0);
     if let Some(pass) = clip_pass {
-        for clip in &mut track.clips {
+        track.clips.for_each_mut(|clip| {
             clip.render_on_span(
                 block_start,
                 frames,
@@ -4035,7 +4720,7 @@ fn render_track_source(
                 source_left,
                 source_right,
             );
-        }
+        });
     }
     track.source_delay.run(source_left, source_right, frames);
     sum_into(left, source_left);
@@ -4409,6 +5094,124 @@ fn apply_gain(
     }
 }
 
+fn any_solo_active(
+    tracks: &[Box<TimelineTrack>],
+    buses: &[Box<TimelineBus>],
+    vcas: &[TimelineVca],
+) -> bool {
+    vcas.iter().any(|vca| vca.soloed)
+        || tracks.iter().any(|track| track.soloed)
+        || buses.iter().any(|bus| bus.soloed)
+}
+
+fn vca_render_state(vca_id: Option<usize>, vcas: &[TimelineVca]) -> Option<(&RampedParam, bool)> {
+    let id = vca_id?;
+    let vca = vcas.iter().find(|vca| vca.id == id)?;
+    Some((&vca.gain, vca.muted))
+}
+
+fn vca_is_muted(vca_id: Option<usize>, vcas: &[TimelineVca]) -> bool {
+    vca_id.is_some_and(|id| vcas.iter().any(|vca| vca.id == id && vca.muted))
+}
+
+fn strip_is_effectively_soloed(
+    strip_soloed: bool,
+    vca_id: Option<usize>,
+    vcas: &[TimelineVca],
+) -> bool {
+    strip_soloed || vca_id.is_some_and(|id| vcas.iter().any(|vca| vca.id == id && vca.soloed))
+}
+
+fn routed_to_effectively_soloed(
+    mut target: RouteTarget,
+    tracks: &[Box<TimelineTrack>],
+    buses: &[Box<TimelineBus>],
+    vcas: &[TimelineVca],
+) -> bool {
+    for _ in 0..MIX_NODE_CAPACITY {
+        match target {
+            RouteTarget::Master => return false,
+            RouteTarget::Track(id) => {
+                let Some(track) = tracks.iter().find(|track| track.id == id) else {
+                    return false;
+                };
+                if strip_is_effectively_soloed(track.soloed, track.vca_id, vcas) {
+                    return true;
+                }
+                target = track.output;
+            }
+            RouteTarget::Bus(id) => {
+                let Some(bus) = buses.iter().find(|bus| bus.id == id) else {
+                    return false;
+                };
+                if strip_is_effectively_soloed(bus.soloed, bus.vca_id, vcas) {
+                    return true;
+                }
+                target = bus.output;
+            }
+        }
+    }
+    false
+}
+
+/// Compute whether a strip's pre-fader solo gate should close.
+///
+/// `explicit_solo_gated` (`SetTrackSoloGate` / `SetBusSoloGate`) is the explicit
+/// external gate override (used for disabled strips even when `solo_safe` is true,
+/// per `applySoloLogic.ts`, and for legacy external SIP gating), while `solo_safe`
+/// protects against native/VCA solo cascades.
+#[allow(clippy::too_many_arguments)]
+fn strip_is_solo_gated(
+    solo_safe: bool,
+    explicit_solo_gated: bool,
+    strip_soloed: bool,
+    vca_id: Option<usize>,
+    output: RouteTarget,
+    any_solo: bool,
+    tracks: &[Box<TimelineTrack>],
+    buses: &[Box<TimelineBus>],
+    vcas: &[TimelineVca],
+) -> bool {
+    if explicit_solo_gated {
+        return true;
+    }
+    if solo_safe {
+        return false;
+    }
+    if !any_solo {
+        return false;
+    }
+    !strip_is_effectively_soloed(strip_soloed, vca_id, vcas)
+        && !routed_to_effectively_soloed(output, tracks, buses, vcas)
+}
+
+fn apply_vca_gain(
+    gain: &RampedParam,
+    block_start: u64,
+    frames: usize,
+    left: &mut [f32],
+    right: &mut [f32],
+) {
+    if let Some(value) = gain.block_constant(block_start, frames) {
+        if value == 1.0 {
+            return;
+        }
+        for index in 0..frames {
+            left[index] *= value;
+            right[index] *= value;
+        }
+        return;
+    }
+
+    let mut ramping = *gain;
+    let mut scratch_diagnostics = TimelineRtDiagnostics::new();
+    for index in 0..frames {
+        let value = ramping.value_at(block_start + index as u64, &mut scratch_diagnostics);
+        left[index] *= value;
+        right[index] *= value;
+    }
+}
+
 fn apply_pan(
     pan: &mut RampedParam,
     block_start: u64,
@@ -4561,6 +5364,113 @@ mod tests {
                 scratch_right[index] = self.emits;
             }
         }
+    }
+
+    const CUT_PARENT_FRAMES: u64 = 800;
+    /// Drawn fades of 400 frames at each end of an 800-frame parent.
+    const DRAWN_FADES: ClipFade = ClipFade {
+        fade_in_frames: Some(400),
+        fade_out_frames: Some(400),
+        micro_fade_frames: 0,
+    };
+
+    /// The frames a window of a constant parent prints, past its own end.
+    fn print_window(
+        fade: ClipFade,
+        parent_offset: u64,
+        window_length: u64,
+        closing_fade_frames: u64,
+    ) -> Vec<f32> {
+        let clip = TimelineClip::new(
+            9,
+            vec![0.5; CUT_PARENT_FRAMES as usize].into(),
+            [].into(),
+            placement(0, 0, window_length),
+            ClipPlayback {
+                gain: 1.0,
+                fade,
+                playback_rate: 1.0,
+            },
+        )
+        .with_window(ClipWindow {
+            parent_offset,
+            parent_length: CUT_PARENT_FRAMES,
+            closing_fade_frames,
+        })
+        .expect("the window sits inside its parent");
+        let mut left = vec![0.0; CUT_PARENT_FRAMES as usize];
+        let mut right = vec![0.0; CUT_PARENT_FRAMES as usize];
+        clip.render_into(0, CUT_PARENT_FRAMES as usize, &mut left, &mut right);
+        assert_eq!(left, right);
+        left
+    }
+
+    /// `cut` sounds `parent`'s frames until the last `closing` of its
+    /// `length`, ramps them to zero over those, and is silent after.
+    fn assert_closes(cut: &[f32], parent: &[f32], length: usize, closing: usize) {
+        let ramp_start = length - closing;
+        assert_eq!(cut[..ramp_start], parent[..ramp_start]);
+        for frame in ramp_start..length {
+            let expected = parent[frame] * (length - frame) as f32 / closing as f32;
+            assert!(
+                (cut[frame] - expected).abs() < 1e-7,
+                "frame {frame}: {} against {expected}",
+                cut[frame]
+            );
+        }
+        assert!(cut[length..].iter().all(|sample| *sample == 0.0));
+    }
+
+    #[test]
+    fn a_closing_fade_leaves_the_drawn_fades_of_the_parent_until_it_begins() {
+        let parent = print_window(DRAWN_FADES, 0, CUT_PARENT_FRAMES, 0);
+        assert_eq!((parent[200], parent[400], parent[600]), (0.25, 0.5, 0.25));
+        // Inside the drawn fade-out, inside the drawn fade-in, and late in
+        // the fade-out.
+        for length in [600, 300, 700] {
+            let cut = print_window(DRAWN_FADES, 0, length as u64, 144);
+            assert_closes(&cut, &parent, length, 144);
+            assert!(cut[length - 1] < 0.005, "{length}: {}", cut[length - 1]);
+        }
+    }
+
+    #[test]
+    fn a_closing_fade_closes_a_clip_with_no_fades_of_its_own() {
+        let parent = print_window(ClipFade::NONE, 0, CUT_PARENT_FRAMES, 0);
+
+        let cut = print_window(ClipFade::NONE, 0, 600, 144);
+
+        assert_eq!(cut[455], 0.5);
+        assert_closes(&cut, &parent, 600, 144);
+    }
+
+    #[test]
+    fn a_closing_fade_longer_than_its_window_is_held_to_the_window() {
+        let parent = print_window(ClipFade::NONE, 0, CUT_PARENT_FRAMES, 0);
+
+        let cut = print_window(ClipFade::NONE, 0, 96, 144);
+
+        assert_eq!(cut[0], 0.5);
+        assert_closes(&cut, &parent, 96, 96);
+    }
+
+    #[test]
+    fn a_closing_fade_ends_at_the_windows_end_wherever_the_window_starts_in_its_parent() {
+        let cut = print_window(ClipFade::NONE, 100, 500, 50);
+
+        assert_eq!(cut[449], 0.5);
+        assert_eq!(cut[475], 0.25);
+        assert_eq!(cut[500], 0.0);
+    }
+
+    #[test]
+    fn a_window_without_a_closing_fade_sounds_the_parents_frames_unchanged() {
+        let parent = print_window(DRAWN_FADES, 0, CUT_PARENT_FRAMES, 0);
+
+        let cut = print_window(DRAWN_FADES, 0, 600, 0);
+
+        assert_eq!(cut[..600], parent[..600]);
+        assert!(cut[600..].iter().all(|sample| *sample == 0.0));
     }
 
     fn placement(start_frame: u64, source_offset_frames: u64, length_frames: u64) -> ClipPlacement {
@@ -6192,6 +7102,7 @@ mod tests {
             .with_window(ClipWindow {
                 parent_offset: from,
                 parent_length: self.length_frames,
+                closing_fade_frames: 0,
             })
             .expect("the window lies inside its parent")
         }
@@ -6328,6 +7239,7 @@ mod tests {
             .with_window(ClipWindow {
                 parent_offset: 801,
                 parent_length: 1_000,
+                closing_fade_frames: 0,
             })
             .is_none());
     }
@@ -6654,10 +7566,8 @@ mod ordered_clip_tests {
             assert!(graph.add_clip(1, clip(id, 0.0)).is_none());
         }
         let track = graph.track(1).unwrap();
-        assert!(
-            !track.clips.as_slices().1.is_empty(),
-            "exercise wrapped storage"
-        );
+        assert_eq!(track.clips.slots.len(), MAX_TRACK_CLIPS);
+        assert_eq!(track.clips.slots.capacity(), MAX_TRACK_CLIPS);
         assert_eq!(
             track.clips.iter().map(|c| c.clip_id).collect::<Vec<_>>(),
             (MAX_TRACK_CLIPS - 2..2 * MAX_TRACK_CLIPS - 2).collect::<Vec<_>>()
@@ -6670,14 +7580,1238 @@ mod ordered_clip_tests {
         while let Some(id) = graph.track(1).unwrap().clips.front().map(|c| c.clip_id) {
             assert!(graph.remove_clip(1, id).is_some());
         }
-        assert_eq!(graph.track(1).unwrap().max_seen_clip_id, None);
+        assert!(graph.track(1).unwrap().clips.is_empty());
         assert!(graph.add_clip(1, clip(0, 1.0)).is_none());
-        assert_eq!(graph.track(1).unwrap().max_seen_clip_id, Some(0));
+        assert_eq!(
+            graph.track(1).unwrap().clip_ids().collect::<Vec<_>>(),
+            vec![0]
+        );
         assert!(graph.add_clip(999, clip(1, 0.0)).is_some());
         let mut invalid = clip(2, 0.0);
         invalid.playback.playback_rate = 0.0;
         assert!(graph.add_clip(1, invalid).is_some());
         assert_eq!(graph.diagnostics().unknown_targets, 2);
         assert_eq!(graph.diagnostics().invalid_clip_playbacks, 1);
+    }
+
+    #[test]
+    fn reverse_and_arbitrary_clip_batches_keep_linear_probes_and_exact_order() {
+        let orders: [(&str, Vec<usize>, Vec<usize>); 3] = [
+            (
+                "reverse",
+                (0..MAX_TRACK_CLIPS).rev().collect(),
+                (0..MAX_TRACK_CLIPS).rev().collect(),
+            ),
+            (
+                "middle_out",
+                (0..MAX_TRACK_CLIPS).rev().collect(),
+                (0..MAX_TRACK_CLIPS / 2)
+                    .flat_map(|offset| {
+                        let mid = MAX_TRACK_CLIPS / 2;
+                        [mid - 1 - offset, mid + offset]
+                    })
+                    .collect(),
+            ),
+            (
+                "interleaved",
+                (0..MAX_TRACK_CLIPS)
+                    .filter(|id| id % 2 == 1)
+                    .rev()
+                    .chain((0..MAX_TRACK_CLIPS).filter(|id| id % 2 == 0))
+                    .collect(),
+                (0..MAX_TRACK_CLIPS)
+                    .filter(|id| id % 2 == 0)
+                    .rev()
+                    .chain((0..MAX_TRACK_CLIPS).filter(|id| id % 2 == 1))
+                    .collect(),
+            ),
+        ];
+
+        for (name, add_order, remove_order) in orders {
+            let mut graph = TimelineGraph::new();
+            assert!(graph.add_track(TimelineTrack::new(1)).is_none());
+            graph.track_mut(1).unwrap().clips.reset_probe_steps();
+
+            for &id in &add_order {
+                assert!(graph.add_clip(1, clip(id, 0.0)).is_none());
+            }
+            let track = graph.track(1).unwrap();
+            let add_probes = track.clips.probe_steps();
+            assert!(
+                add_probes <= 8 * MAX_TRACK_CLIPS,
+                "{name} add probes exceeded linear bound: {add_probes}"
+            );
+            assert_eq!(track.clips.slots.len(), MAX_TRACK_CLIPS);
+            assert_eq!(track.clips.slots.capacity(), MAX_TRACK_CLIPS);
+            assert_eq!(track.clip_ids().collect::<Vec<_>>(), add_order);
+
+            graph.track_mut(1).unwrap().clips.reset_probe_steps();
+            for &id in &remove_order {
+                assert!(graph.remove_clip(1, id).is_some());
+            }
+            let track = graph.track(1).unwrap();
+            let remove_probes = track.clips.probe_steps();
+            assert!(
+                remove_probes <= 8 * MAX_TRACK_CLIPS,
+                "{name} remove probes exceeded linear bound: {remove_probes}"
+            );
+            assert!(track.clips.is_empty());
+            assert_eq!(track.clips.slots.len(), MAX_TRACK_CLIPS);
+            assert_eq!(track.clips.slots.capacity(), MAX_TRACK_CLIPS);
+        }
+    }
+
+    #[test]
+    fn strided_and_edge_clip_ids_stay_bounded_and_addressable() {
+        let mut graph = TimelineGraph::new();
+        assert!(graph.add_track(TimelineTrack::new(1)).is_none());
+
+        let mut ids: Vec<usize> = (0..MAX_TRACK_CLIPS - 4)
+            .map(|k| k * CLIP_INDEX_CAPACITY)
+            .collect();
+        ids.extend([1, usize::MAX, 1 << (usize::BITS - 1), usize::MAX - 1]);
+        assert_eq!(ids.len(), MAX_TRACK_CLIPS);
+
+        graph.track_mut(1).unwrap().clips.reset_probe_steps();
+        for &id in &ids {
+            assert!(graph.add_clip(1, clip(id, 0.5)).is_none());
+        }
+        let add_probes = graph.track(1).unwrap().clips.probe_steps();
+        assert!(
+            add_probes <= 8 * MAX_TRACK_CLIPS,
+            "strided/edge add probes exceeded linear bound: {add_probes}"
+        );
+
+        let moved = ClipPlacement {
+            start_frame: 128,
+            source_offset_frames: 4,
+            length_frames: 32,
+        };
+        let tuned = ClipPlayback::at_gain(0.25);
+        graph.track_mut(1).unwrap().clips.reset_probe_steps();
+        for &id in &[
+            0,
+            1,
+            usize::MAX,
+            1 << (usize::BITS - 1),
+            17 * CLIP_INDEX_CAPACITY,
+        ] {
+            graph.set_clip_placement(1, id, moved);
+            graph.set_clip_playback(1, id, tuned);
+            assert_eq!(graph.clip_placement(1, id), Some(moved));
+            assert_eq!(graph.clip_playback(1, id), Some(tuned));
+        }
+        let edit_probes = graph.track(1).unwrap().clips.probe_steps();
+        assert!(
+            edit_probes <= 8 * 10,
+            "edge edit probes exceeded bound: {edit_probes}"
+        );
+
+        graph.track_mut(1).unwrap().clips.reset_probe_steps();
+        for &id in ids.iter().rev() {
+            assert!(graph.remove_clip(1, id).is_some());
+        }
+        let remove_probes = graph.track(1).unwrap().clips.probe_steps();
+        assert!(
+            remove_probes <= 8 * MAX_TRACK_CLIPS,
+            "strided/edge remove probes exceeded linear bound: {remove_probes}"
+        );
+        assert!(graph.track(1).unwrap().clips.is_empty());
+    }
+
+    #[test]
+    fn repeated_churn_without_tombstones_stays_bounded() {
+        let mut graph = TimelineGraph::new();
+        assert!(graph.add_track(TimelineTrack::new(1)).is_none());
+
+        let mut live: Vec<usize> = (0..MAX_TRACK_CLIPS).collect();
+        for &id in &live {
+            assert!(graph.add_clip(1, clip(id, 0.0)).is_none());
+        }
+        let mut next_id = MAX_TRACK_CLIPS;
+
+        for round in 0..10usize {
+            let mut removed = Vec::with_capacity(MAX_TRACK_CLIPS / 2);
+            let mut kept = Vec::with_capacity(MAX_TRACK_CLIPS / 2);
+            for (pos, &id) in live.iter().enumerate() {
+                if pos % 2 == round % 2 {
+                    removed.push(id);
+                } else {
+                    kept.push(id);
+                }
+            }
+
+            let mut added = Vec::with_capacity(removed.len());
+            for _ in 0..removed.len() {
+                added.push(next_id);
+                next_id += 1;
+            }
+
+            graph.track_mut(1).unwrap().clips.reset_probe_steps();
+            for &id in removed.iter().rev() {
+                assert!(graph.remove_clip(1, id).is_some());
+            }
+            for &id in &added {
+                assert!(graph.add_clip(1, clip(id, 0.0)).is_none());
+            }
+
+            kept.extend_from_slice(&added);
+            live = kept;
+
+            let track = graph.track(1).unwrap();
+            let round_probes = track.clips.probe_steps();
+            assert!(
+                round_probes <= 8 * MAX_TRACK_CLIPS,
+                "round {round} probes exceeded linear bound: {round_probes}"
+            );
+            assert_eq!(track.clips.slots.len(), MAX_TRACK_CLIPS);
+            assert_eq!(track.clips.slots.capacity(), MAX_TRACK_CLIPS);
+            assert_eq!(track.clip_ids().collect::<Vec<_>>(), live);
+            for &id in &removed {
+                assert!(track.clips.get(id).is_none());
+            }
+            for &id in &live {
+                assert!(track.clips.get(id).is_some());
+            }
+        }
+    }
+
+    #[test]
+    fn backward_shift_wrap_around_preserves_cluster_lookups() {
+        fn find_ids_for_bucket(
+            target_bucket: usize,
+            count: usize,
+            start: &mut usize,
+        ) -> Vec<usize> {
+            let mut found = Vec::with_capacity(count);
+            while found.len() < count {
+                let candidate = *start;
+                *start += 1;
+                if clip_id_bucket(candidate) == target_bucket {
+                    found.push(candidate);
+                }
+            }
+            found
+        }
+
+        let mut search = 0usize;
+        let b_m2 = find_ids_for_bucket(CLIP_INDEX_CAPACITY - 2, 2, &mut search);
+        let b_m1 = find_ids_for_bucket(CLIP_INDEX_CAPACITY - 1, 2, &mut search);
+        let b_0 = find_ids_for_bucket(0, 2, &mut search);
+        let b_1 = find_ids_for_bucket(1, 1, &mut search);
+
+        // Insert order forces a contiguous cluster spanning
+        // [CAP - 2, CAP - 1, 0, 1, 2, 3, 4], with b_m2[1]/b_m1[1] displaced past
+        // the wrap boundary while b_0[0] sits at its home bucket after the wrap.
+        let ordered = [b_m2[0], b_m2[1], b_m1[0], b_m1[1], b_0[0], b_0[1], b_1[0]];
+        let deletions_to_test = [
+            // Start of wrapped cluster
+            vec![ordered[0]],
+            // Slot right before wrap boundary
+            vec![ordered[1]],
+            // Slot right after wrap boundary
+            vec![ordered[2]],
+            // Middle and end combinations
+            vec![ordered[0], ordered[3]],
+            vec![ordered[1], ordered[4], ordered[6]],
+            vec![ordered[6], ordered[2], ordered[0]],
+        ];
+
+        for remove_list in deletions_to_test {
+            let mut graph = TimelineGraph::new();
+            assert!(graph.add_track(TimelineTrack::new(1)).is_none());
+            for &id in &ordered {
+                assert!(graph.add_clip(1, clip(id, 0.0)).is_none());
+            }
+
+            let mut expected = ordered.to_vec();
+            for id in remove_list {
+                assert!(graph.remove_clip(1, id).is_some());
+                expected.retain(|&live| live != id);
+                assert!(graph.remove_clip(1, id).is_none());
+            }
+
+            assert_eq!(
+                graph.track(1).unwrap().clip_ids().collect::<Vec<_>>(),
+                expected
+            );
+            for &id in &expected {
+                assert_eq!(
+                    graph.track(1).unwrap().clips.get(id).map(|c| c.clip_id),
+                    Some(id)
+                );
+                assert!(graph.add_clip(1, clip(id, 0.0)).is_some());
+            }
+            assert_eq!(graph.diagnostics().id_collisions, expected.len() as u64);
+        }
+    }
+
+    #[cfg(debug_assertions)]
+    #[test]
+    fn fenced_large_arbitrary_clip_batch_renders_in_insertion_order_and_retires_all() {
+        use crate::plugin_slot::TransportState;
+        use crate::scheduler::{AudioScheduler, GraphCommand};
+
+        let (mut tx, rx) = rtrb::RingBuffer::new(MAX_TRACK_CLIPS + 8);
+        let (retired_tx, mut retired_rx) = rtrb::RingBuffer::new(MAX_TRACK_CLIPS + 9);
+        let mut scheduler = AudioScheduler::new(rx, retired_tx, 48_000.0);
+
+        tx.push(GraphCommand::BeginBatch { commands: 1 }).unwrap();
+        tx.push(GraphCommand::AddTrack(TimelineTrack::new(1)))
+            .unwrap();
+        assert_no_alloc::assert_no_alloc(|| scheduler.update_graph());
+
+        // Insert 1,024 clips in reverse order; the three non-zero clips sum to
+        // 1.0 ONLY in insertion order (1e20 + -1e20 + 1.0 == 1.0).
+        let id_pos_huge = 900;
+        let id_neg_huge = 500;
+        let id_unit = 123;
+        tx.push(GraphCommand::BeginBatch {
+            commands: MAX_TRACK_CLIPS + 1,
+        })
+        .unwrap();
+        for id in (0..MAX_TRACK_CLIPS).rev() {
+            let sample = if id == id_pos_huge {
+                1.0e20
+            } else if id == id_neg_huge {
+                -1.0e20
+            } else if id == id_unit {
+                1.0
+            } else {
+                0.0
+            };
+            tx.push(GraphCommand::AddClip(1, clip(id, sample))).unwrap();
+        }
+        tx.push(GraphCommand::SetTransport(TransportState {
+            is_playing: true,
+            ..TransportState::default()
+        }))
+        .unwrap();
+        assert_no_alloc::assert_no_alloc(|| scheduler.update_graph());
+
+        // Initial reverse-order insertion yields [1e20, -1e20, 1.0] -> 1.0.
+        let mut left = [0.0; 4];
+        let mut right = [0.0; 4];
+        assert_no_alloc::assert_no_alloc(|| scheduler.process_block(&mut left, &mut right, 4));
+        assert_eq!(left, [1.0; 4]);
+        assert_eq!(right, [1.0; 4]);
+
+        // Verify duplicate and over-capacity rejections both retire without
+        // audio-thread drops.
+        tx.push(GraphCommand::BeginBatch { commands: 2 }).unwrap();
+        tx.push(GraphCommand::AddClip(1, clip(id_unit, 0.0)))
+            .unwrap();
+        tx.push(GraphCommand::AddClip(1, clip(MAX_TRACK_CLIPS + 7, 0.0)))
+            .unwrap();
+        assert_no_alloc::assert_no_alloc(|| scheduler.update_graph());
+        assert_eq!(scheduler.timeline().diagnostics().id_collisions, 1);
+        assert_eq!(scheduler.timeline().diagnostics().capacity_refusals, 1);
+        for _ in 0..2 {
+            assert!(retired_rx.pop().is_ok());
+        }
+        assert!(retired_rx.pop().is_err());
+
+        // Remove and re-insert around the overlapping clips to prove slot reuse
+        // preserves exact insertion-order FP mixing, and edit an arbitrary ID.
+        let edited_placement = ClipPlacement {
+            start_frame: 64,
+            source_offset_frames: 2,
+            length_frames: 16,
+        };
+        let edited_playback = ClipPlayback::at_gain(0.25);
+        tx.push(GraphCommand::BeginBatch { commands: 5 }).unwrap();
+        tx.push(GraphCommand::RemoveClip(1, id_neg_huge)).unwrap();
+        tx.push(GraphCommand::AddClip(1, clip(id_neg_huge, -1.0e20)))
+            .unwrap();
+        tx.push(GraphCommand::SetClipPlacement(1, 0, edited_placement))
+            .unwrap();
+        tx.push(GraphCommand::SetClipPlayback(1, 0, edited_playback))
+            .unwrap();
+        tx.push(GraphCommand::SeekFrames(0)).unwrap();
+        assert_no_alloc::assert_no_alloc(|| scheduler.update_graph());
+        assert_eq!(
+            scheduler.timeline().clip_placement(1, 0),
+            Some(edited_placement)
+        );
+        assert_eq!(
+            scheduler.timeline().clip_playback(1, 0),
+            Some(edited_playback)
+        );
+        // Now order is [1e20, 1.0, -1e20] which rounds to 0.0!
+        let mut left = [0.0; 4];
+        let mut right = [0.0; 4];
+        assert_no_alloc::assert_no_alloc(|| scheduler.process_block(&mut left, &mut right, 4));
+        assert_eq!(left, [0.0; 4]);
+        assert_eq!(right, [0.0; 4]);
+        assert!(retired_rx.pop().is_ok());
+        assert!(retired_rx.pop().is_err());
+
+        // Remove id_unit and re-append at tail so order is [1e20, -1e20, 1.0] -> 1.0.
+        tx.push(GraphCommand::BeginBatch { commands: 3 }).unwrap();
+        tx.push(GraphCommand::RemoveClip(1, id_unit)).unwrap();
+        tx.push(GraphCommand::AddClip(1, clip(id_unit, 1.0)))
+            .unwrap();
+        tx.push(GraphCommand::SeekFrames(0)).unwrap();
+        assert_no_alloc::assert_no_alloc(|| scheduler.update_graph());
+        let mut left = [0.0; 4];
+        let mut right = [0.0; 4];
+        assert_no_alloc::assert_no_alloc(|| scheduler.process_block(&mut left, &mut right, 4));
+        assert_eq!(left, [1.0; 4]);
+        assert_eq!(right, [1.0; 4]);
+        assert!(retired_rx.pop().is_ok());
+        assert!(retired_rx.pop().is_err());
+
+        // Remove all 1,024 clips in arbitrary non-head order (back, middle, and
+        // front of the insertion list) and verify all retire.
+        tx.push(GraphCommand::BeginBatch {
+            commands: MAX_TRACK_CLIPS,
+        })
+        .unwrap();
+        let remove_order = (0..MAX_TRACK_CLIPS)
+            .filter(|id| id % 2 == 0)
+            .chain((0..MAX_TRACK_CLIPS).filter(|id| id % 2 == 1).rev());
+        for id in remove_order {
+            tx.push(GraphCommand::RemoveClip(1, id)).unwrap();
+        }
+        assert_no_alloc::assert_no_alloc(|| scheduler.update_graph());
+        assert!(scheduler.timeline().track(1).unwrap().clips.is_empty());
+        for _ in 0..MAX_TRACK_CLIPS {
+            assert!(retired_rx.pop().is_ok());
+        }
+        assert!(retired_rx.pop().is_err());
+    }
+
+    #[cfg(debug_assertions)]
+    #[test]
+    fn fenced_clip_removal_defers_under_retirement_backpressure() {
+        use crate::scheduler::{AudioScheduler, GraphCommand};
+
+        let (mut tx, rx) = rtrb::RingBuffer::new(16);
+        let (retired_tx, mut retired_rx) = rtrb::RingBuffer::new(17);
+        let mut scheduler = AudioScheduler::new(rx, retired_tx, 48_000.0);
+
+        tx.push(GraphCommand::BeginBatch { commands: 5 }).unwrap();
+        tx.push(GraphCommand::AddTrack(TimelineTrack::new(1)))
+            .unwrap();
+        for id in [40, 10, 30, 20] {
+            tx.push(GraphCommand::AddClip(1, clip(id, 0.5))).unwrap();
+        }
+        assert_no_alloc::assert_no_alloc(|| scheduler.update_graph());
+
+        // Fill the retirement ring so fewer than 5 slots remain free (batch of 4
+        // needs retired_tx.slots() > 4).
+        for id in 100..113 {
+            tx.push(GraphCommand::AddClip(1, clip(id, 0.0))).unwrap();
+            assert_no_alloc::assert_no_alloc(|| scheduler.update_graph());
+            tx.push(GraphCommand::RemoveClip(1, id)).unwrap();
+            assert_no_alloc::assert_no_alloc(|| scheduler.update_graph());
+        }
+        assert_eq!(retired_rx.slots(), 13);
+
+        tx.push(GraphCommand::BeginBatch { commands: 4 }).unwrap();
+        for id in [40, 20, 30, 10] {
+            tx.push(GraphCommand::RemoveClip(1, id)).unwrap();
+        }
+        assert_no_alloc::assert_no_alloc(|| scheduler.update_graph());
+        assert_eq!(
+            scheduler
+                .timeline()
+                .track(1)
+                .unwrap()
+                .clip_ids()
+                .collect::<Vec<_>>(),
+            vec![40, 10, 30, 20],
+            "entire removal batch must defer when retirement ring lacks headroom"
+        );
+
+        for _ in 0..13 {
+            assert!(retired_rx.pop().is_ok());
+        }
+        assert_no_alloc::assert_no_alloc(|| scheduler.update_graph());
+        assert!(scheduler.timeline().track(1).unwrap().clips.is_empty());
+        for _ in 0..4 {
+            assert!(retired_rx.pop().is_ok());
+        }
+        assert!(retired_rx.pop().is_err());
+    }
+
+    #[cfg(debug_assertions)]
+    #[test]
+    fn remove_track_with_windowed_clips_clears_count_and_retires_without_alloc() {
+        use crate::scheduler::{AudioScheduler, GraphCommand};
+
+        let (mut tx, rx) = rtrb::RingBuffer::new(8);
+        let (retired_tx, mut retired_rx) = rtrb::RingBuffer::new(9);
+        let mut scheduler = AudioScheduler::new(rx, retired_tx, 48_000.0);
+
+        let (windowed, _reader) = TimelineClip::new_windowed(
+            77,
+            ClipPlacement {
+                start_frame: 0,
+                source_offset_frames: 0,
+                length_frames: 64,
+            },
+            ClipPlayback::at_gain(1.0),
+            1,
+            64,
+        )
+        .unwrap();
+
+        tx.push(GraphCommand::BeginBatch { commands: 2 }).unwrap();
+        tx.push(GraphCommand::AddTrack(TimelineTrack::new(1)))
+            .unwrap();
+        tx.push(GraphCommand::AddClip(1, windowed)).unwrap();
+        assert_no_alloc::assert_no_alloc(|| scheduler.update_graph());
+        assert_eq!(scheduler.timeline().windowed_clips, 1);
+
+        tx.push(GraphCommand::BeginBatch { commands: 1 }).unwrap();
+        tx.push(GraphCommand::RemoveTrack(1)).unwrap();
+        assert_no_alloc::assert_no_alloc(|| scheduler.update_graph());
+        assert_eq!(scheduler.timeline().windowed_clips, 0);
+        assert!(retired_rx.pop().is_ok());
+        assert!(retired_rx.pop().is_err());
+    }
+}
+
+#[cfg(test)]
+mod vca_tests {
+    use super::*;
+
+    struct NoDevices;
+
+    impl DeviceChain for NoDevices {
+        fn run_device(
+            &mut self,
+            _effect_id: usize,
+            _left: &mut [f32],
+            _right: &mut [f32],
+            _frames: usize,
+            _detector: Option<DetectorInput<'_>>,
+        ) {
+        }
+
+        fn run_generator(
+            &mut self,
+            _effect_id: usize,
+            _mix: GeneratorMix<'_>,
+            _frames: usize,
+            _auxiliary: ClapAuxOutputs<'_>,
+        ) {
+        }
+    }
+
+    struct FixedLatencyDevices {
+        latency: usize,
+    }
+
+    impl CompensationDevices for FixedLatencyDevices {
+        fn device_latency(&self, _effect_id: usize) -> usize {
+            self.latency
+        }
+
+        fn aim_generator(&mut self, _effect_id: usize, _depth: usize) -> bool {
+            false
+        }
+    }
+
+    fn constant_clip(clip_id: usize, sample: f32, length_frames: u64) -> Box<TimelineClip> {
+        TimelineClip::new(
+            clip_id,
+            vec![sample; length_frames as usize].into(),
+            vec![sample; length_frames as usize].into(),
+            ClipPlacement {
+                start_frame: 0,
+                source_offset_frames: 0,
+                length_frames,
+            },
+            ClipPlayback::at_gain(1.0),
+        )
+    }
+
+    fn zero_delay() -> Box<CompensationDelay> {
+        Box::new(CompensationDelay::new(MAX_COMPENSATION_FRAMES))
+    }
+
+    fn render_block(
+        graph: &mut TimelineGraph,
+        block_start: u64,
+        frames: usize,
+    ) -> (Vec<f32>, Vec<f32>) {
+        let mut left = vec![0.0; frames];
+        let mut right = vec![0.0; frames];
+        graph.render(
+            block_start,
+            frames,
+            true,
+            &mut NoDevices,
+            &mut left,
+            &mut right,
+        );
+        (left, right)
+    }
+
+    fn render_until_gates_settle(
+        graph: &mut TimelineGraph,
+        start_frame: &mut u64,
+        frames: usize,
+    ) -> (Vec<f32>, Vec<f32>) {
+        // Gate time constant is 5 ms (~240 frames at 48 kHz); 4096 frames is
+        // well past GATE_SETTLED_EPSILON.
+        let mut last = (Vec::new(), Vec::new());
+        let mut rendered = 0usize;
+        while rendered < 4096 {
+            last = render_block(graph, *start_frame, frames);
+            *start_frame += frames as u64;
+            rendered += frames;
+        }
+        last
+    }
+
+    #[test]
+    fn vca_no_audio_path() {
+        // A VCA-only graph owns no audio path and publishes no strip meter.
+        let mut vca_only = TimelineGraph::new();
+        vca_only.add_vca(TimelineVca::new(100));
+        assert_eq!(vca_only.vca_count(), 1);
+        assert!(vca_only.is_empty());
+        let mut peaks = [StripPeak {
+            track_id: 0,
+            peak: 0.0,
+        }; MAX_TIMELINE_TRACKS];
+        assert_eq!(vca_only.publish_strip_peaks(64, 64, &mut peaks), 0);
+
+        // Baseline graph without any VCA.
+        let sample_vals: Vec<f32> = (0..64).map(|i| (i as f32 + 1.0) * 0.013_7).collect();
+        let build_base = || {
+            let mut graph = TimelineGraph::new();
+            assert!(graph.add_track(TimelineTrack::new(1)).is_none());
+            assert!(graph.add_bus(TimelineBus::new(10)).is_none());
+            assert!(graph
+                .add_clip(
+                    1,
+                    TimelineClip::new(
+                        1,
+                        sample_vals.clone().into(),
+                        sample_vals.iter().map(|s| -*s).collect::<Vec<_>>().into(),
+                        ClipPlacement {
+                            start_frame: 0,
+                            source_offset_frames: 0,
+                            length_frames: 64,
+                        },
+                        ClipPlayback::at_gain(1.0),
+                    ),
+                )
+                .is_none());
+            assert!(graph
+                .add_send(1, 10, SendTap::PostFader, 0.5, zero_delay())
+                .is_none());
+            graph.automate(
+                AutomationTarget::TrackGain(1),
+                AutomationWrite::Append(AutomationEvent {
+                    at_frame: 0,
+                    duration_frames: 0,
+                    value: 0.75,
+                    shape: RampShape::Step,
+                }),
+            );
+            graph.automate(
+                AutomationTarget::TrackPan(1),
+                AutomationWrite::Append(AutomationEvent {
+                    at_frame: 0,
+                    duration_frames: 0,
+                    value: 0.35,
+                    shape: RampShape::Step,
+                }),
+            );
+            assert!(graph.insert_track_device(
+                1,
+                ChainEntry {
+                    effect_id: 7,
+                    kind: DeviceKind::Effect,
+                },
+                0,
+            ));
+            graph.compensate(0, &mut FixedLatencyDevices { latency: 12 });
+            graph
+        };
+
+        let mut baseline = build_base();
+        let (base_l, base_r) = render_block(&mut baseline, 0, 64);
+        let base_depth = baseline.master_summing_depth();
+        let base_track_delay = baseline.track(1).unwrap().output_delay_frames();
+        let base_bus_delay = baseline.bus(10).unwrap().output_delay_frames();
+
+        // Graph with an unassigned unity VCA: bit-identical and identical PDC.
+        let mut with_unassigned = build_base();
+        with_unassigned.add_vca(TimelineVca::new(100));
+        with_unassigned.compensate(0, &mut FixedLatencyDevices { latency: 12 });
+        let (unassigned_l, unassigned_r) = render_block(&mut with_unassigned, 0, 64);
+        assert_eq!(with_unassigned.master_summing_depth(), base_depth);
+        assert_eq!(
+            with_unassigned.track(1).unwrap().output_delay_frames(),
+            base_track_delay
+        );
+        assert_eq!(
+            with_unassigned.bus(10).unwrap().output_delay_frames(),
+            base_bus_delay
+        );
+        for i in 0..64 {
+            assert_eq!(unassigned_l[i].to_bits(), base_l[i].to_bits());
+            assert_eq!(unassigned_r[i].to_bits(), base_r[i].to_bits());
+        }
+
+        // Graph with unity VCA assigned to both track and bus: still bit-identical
+        // and only track 1 appears in strip peaks (VCAs have no meter feed).
+        let mut with_assigned = build_base();
+        with_assigned.add_vca(TimelineVca::new(100));
+        with_assigned.set_track_vca(1, Some(100));
+        with_assigned.set_bus_vca(10, Some(100));
+        with_assigned.compensate(0, &mut FixedLatencyDevices { latency: 12 });
+        let (assigned_l, assigned_r) = render_block(&mut with_assigned, 0, 64);
+        assert_eq!(with_assigned.master_summing_depth(), base_depth);
+        assert_eq!(with_assigned.publish_strip_peaks(64, 64, &mut peaks), 1);
+        assert_eq!(peaks[0].track_id, 1);
+        for i in 0..64 {
+            assert_eq!(assigned_l[i].to_bits(), base_l[i].to_bits());
+            assert_eq!(assigned_r[i].to_bits(), base_r[i].to_bits());
+        }
+    }
+
+    #[test]
+    fn vca_post_fader_send_scaling() {
+        // Build an isolated probe graph where Track 1 (base fader 0.5, clip 1.0)
+        // feeds direct output (via Bus 30), a pre-fader send (Bus 10), and a
+        // post-fader send (Bus 20). Muting two of the three buses at a time
+        // measures each path independently with zero algebraic aliasing.
+        let build_track_probe = |vca_gain: f32, active_bus: usize| {
+            let mut graph = TimelineGraph::new();
+            assert!(graph.add_track(TimelineTrack::new(1)).is_none());
+            assert!(graph.add_bus(TimelineBus::new(10)).is_none()); // pre-fader
+            assert!(graph.add_bus(TimelineBus::new(20)).is_none()); // post-fader
+            assert!(graph.add_bus(TimelineBus::new(30)).is_none()); // direct output
+            assert!(graph.add_clip(1, constant_clip(1, 1.0, 256)).is_none());
+            graph.set_track_output(1, RouteTarget::Bus(30));
+            assert!(graph
+                .add_send(1, 10, SendTap::PreFader, 1.0, zero_delay())
+                .is_none());
+            assert!(graph
+                .add_send(1, 20, SendTap::PostFader, 1.0, zero_delay())
+                .is_none());
+            graph.automate(
+                AutomationTarget::TrackGain(1),
+                AutomationWrite::Append(AutomationEvent {
+                    at_frame: 0,
+                    duration_frames: 0,
+                    value: 0.5,
+                    shape: RampShape::Step,
+                }),
+            );
+            graph.add_vca(TimelineVca::with_state(100, vca_gain, false, false));
+            graph.set_track_vca(1, Some(100));
+            for bus_id in [10, 20, 30] {
+                if bus_id != active_bus {
+                    graph.set_bus_mute(bus_id, true);
+                    graph.bus_mut(bus_id).unwrap().mute_gate = GateRamp::settled(true);
+                }
+            }
+            graph
+        };
+
+        // At VCA = 0.5: pre-fader = 1.0 (untouched), post-fader = 0.25, direct = 0.25.
+        for (bus_id, expected) in [(10, 1.0), (20, 0.25), (30, 0.25)] {
+            let mut g = build_track_probe(0.5, bus_id);
+            let (left, _) = render_block(&mut g, 0, 16);
+            assert!(
+                (left[0] - expected).abs() < 1e-6,
+                "bus {bus_id} at VCA 0.5: expected {expected}, got {}",
+                left[0]
+            );
+            // Member track's own base fader must remain untouched at 0.5.
+            assert_eq!(g.track(1).unwrap().gain().value(), 0.5);
+
+            // Dynamic VCA gain update to 0.0: pre-fader stays 1.0, post-fader & direct -> 0.0.
+            g.set_vca_gain(100, 0.0);
+            let expected_zero = if bus_id == 10 { 1.0 } else { 0.0 };
+            let (left_zero, _) = render_block(&mut g, 16, 16);
+            assert!(
+                (left_zero[0] - expected_zero).abs() < 1e-6,
+                "bus {bus_id} at VCA 0.0: expected {expected_zero}, got {}",
+                left_zero[0]
+            );
+            assert_eq!(g.track(1).unwrap().gain().value(), 0.5);
+        }
+
+        // Sample-accurate VCA gain ramp across two member tracks isolated by L/R:
+        // Track 1 feeds Left only (1.0, 0.0), Track 2 feeds Right only (0.0, 0.5).
+        let mut ramp_graph = TimelineGraph::new();
+        assert!(ramp_graph.add_track(TimelineTrack::new(1)).is_none());
+        assert!(ramp_graph.add_track(TimelineTrack::new(2)).is_none());
+        assert!(ramp_graph
+            .add_clip(
+                1,
+                TimelineClip::new(
+                    1,
+                    vec![1.0; 64].into(),
+                    vec![0.0; 64].into(),
+                    ClipPlacement {
+                        start_frame: 0,
+                        source_offset_frames: 0,
+                        length_frames: 64,
+                    },
+                    ClipPlayback::at_gain(1.0),
+                ),
+            )
+            .is_none());
+        assert!(ramp_graph
+            .add_clip(
+                2,
+                TimelineClip::new(
+                    2,
+                    vec![0.0; 64].into(),
+                    vec![0.5; 64].into(),
+                    ClipPlacement {
+                        start_frame: 0,
+                        source_offset_frames: 0,
+                        length_frames: 64,
+                    },
+                    ClipPlayback::at_gain(1.0),
+                ),
+            )
+            .is_none());
+        ramp_graph.add_vca(TimelineVca::with_state(100, 0.0, false, false));
+        ramp_graph.set_track_vca(1, Some(100));
+        ramp_graph.set_track_vca(2, Some(100));
+        ramp_graph.automate(
+            AutomationTarget::VcaGain(100),
+            AutomationWrite::Append(AutomationEvent {
+                at_frame: 0,
+                duration_frames: 8,
+                value: 1.0,
+                shape: RampShape::Linear,
+            }),
+        );
+        let (left, right) = render_block(&mut ramp_graph, 0, 16);
+        for frame in 0..=8 {
+            let expected_l = frame as f32 / 8.0;
+            let expected_r = 0.5 * (frame as f32 / 8.0);
+            assert!(
+                (left[frame] - expected_l).abs() < 1e-5,
+                "L frame {frame}: expected {expected_l}, got {}",
+                left[frame]
+            );
+            assert!(
+                (right[frame] - expected_r).abs() < 1e-5,
+                "R frame {frame}: expected {expected_r}, got {}",
+                right[frame]
+            );
+        }
+        assert!((left[12] - 1.0).abs() < 1e-5);
+        assert!((right[12] - 0.5).abs() < 1e-5);
+
+        // Hold / seek cancels pending VCA automation cleanly.
+        ramp_graph.automate(
+            AutomationTarget::VcaGain(100),
+            AutomationWrite::Append(AutomationEvent {
+                at_frame: 32,
+                duration_frames: 0,
+                value: 0.25,
+                shape: RampShape::Step,
+            }),
+        );
+        ramp_graph.hold_automation(20);
+        let (left, right) = render_block(&mut ramp_graph, 32, 8);
+        assert!((left[0] - 1.0).abs() < 1e-5);
+        assert!((right[0] - 0.5).abs() < 1e-5);
+
+        // Bus VCA assignment: isolate Bus 10 direct (via Bus 40), Bus 20 pre-fader,
+        // and Bus 30 post-fader independently.
+        for (active_bus, expected) in [(20, 1.0), (30, 0.25), (40, 0.25)] {
+            let mut bus_graph = TimelineGraph::new();
+            assert!(bus_graph.add_track(TimelineTrack::new(1)).is_none());
+            assert!(bus_graph.add_bus(TimelineBus::new(10)).is_none());
+            assert!(bus_graph.add_bus(TimelineBus::new(20)).is_none()); // pre-fader from bus 10
+            assert!(bus_graph.add_bus(TimelineBus::new(30)).is_none()); // post-fader from bus 10
+            assert!(bus_graph.add_bus(TimelineBus::new(40)).is_none()); // direct output of bus 10
+            assert!(bus_graph.add_clip(1, constant_clip(1, 1.0, 64)).is_none());
+            bus_graph.set_track_output(1, RouteTarget::Bus(10));
+            bus_graph.set_bus_output(10, RouteTarget::Bus(40));
+            assert!(bus_graph
+                .add_bus_send(10, 20, SendTap::PreFader, 1.0, zero_delay())
+                .is_none());
+            assert!(bus_graph
+                .add_bus_send(10, 30, SendTap::PostFader, 1.0, zero_delay())
+                .is_none());
+            bus_graph.add_vca(TimelineVca::with_state(200, 0.25, false, false));
+            bus_graph.set_bus_vca(10, Some(200));
+            for bus_id in [20, 30, 40] {
+                if bus_id != active_bus {
+                    bus_graph.set_bus_mute(bus_id, true);
+                    bus_graph.bus_mut(bus_id).unwrap().mute_gate = GateRamp::settled(true);
+                }
+            }
+            let (left, _) = render_block(&mut bus_graph, 0, 16);
+            assert!(
+                (left[0] - expected).abs() < 1e-6,
+                "bus VCA probe {active_bus}: expected {expected}, got {}",
+                left[0]
+            );
+        }
+    }
+
+    #[test]
+    fn vca_mute_cascade_without_mutating_member_flag_and_unassign_restores_immediately() {
+        // Isolate direct, pre-fader, and post-fader during VCA mute.
+        for (active_bus, expected_muted) in [(10, 1.0), (20, 0.0), (30, 0.0)] {
+            let mut probe = TimelineGraph::new();
+            assert!(probe.add_track(TimelineTrack::new(1)).is_none());
+            assert!(probe.add_bus(TimelineBus::new(10)).is_none()); // pre-fader
+            assert!(probe.add_bus(TimelineBus::new(20)).is_none()); // post-fader
+            assert!(probe.add_bus(TimelineBus::new(30)).is_none()); // direct
+            assert!(probe.add_clip(1, constant_clip(1, 1.0, 8192)).is_none());
+            probe.set_track_output(1, RouteTarget::Bus(30));
+            assert!(probe
+                .add_send(1, 10, SendTap::PreFader, 1.0, zero_delay())
+                .is_none());
+            assert!(probe
+                .add_send(1, 20, SendTap::PostFader, 1.0, zero_delay())
+                .is_none());
+            probe.add_vca(TimelineVca::with_state(100, 1.0, true, false));
+            probe.set_track_vca(1, Some(100));
+            for bus_id in [10, 20, 30] {
+                if bus_id != active_bus {
+                    probe.set_bus_mute(bus_id, true);
+                    probe.bus_mut(bus_id).unwrap().mute_gate = GateRamp::settled(true);
+                }
+            }
+            let mut f = 0u64;
+            let (left, _) = render_until_gates_settle(&mut probe, &mut f, 128);
+            assert!(
+                (left[127] - expected_muted).abs() < 1e-6,
+                "muted VCA probe bus {active_bus}: expected {expected_muted}, got {}",
+                left[127]
+            );
+        }
+
+        // Track 1 (Left-only 1.0, unmuted) and Track 2 (Right-only 0.5, individually muted)
+        // share VCA 100 so Track 1 and Track 2 are isolated on separate channels.
+        let mut graph = TimelineGraph::new();
+        assert!(graph.add_track(TimelineTrack::new(1)).is_none());
+        assert!(graph.add_track(TimelineTrack::new(2)).is_none());
+        assert!(graph.add_bus(TimelineBus::new(10)).is_none()); // pre-fader
+        assert!(graph.add_bus(TimelineBus::new(20)).is_none()); // post-fader
+        assert!(graph
+            .add_clip(
+                1,
+                TimelineClip::new(
+                    1,
+                    vec![1.0; 32_768].into(),
+                    vec![0.0; 32_768].into(),
+                    ClipPlacement {
+                        start_frame: 0,
+                        source_offset_frames: 0,
+                        length_frames: 32_768,
+                    },
+                    ClipPlayback::at_gain(1.0),
+                ),
+            )
+            .is_none());
+        assert!(graph
+            .add_clip(
+                2,
+                TimelineClip::new(
+                    2,
+                    vec![0.0; 32_768].into(),
+                    vec![0.5; 32_768].into(),
+                    ClipPlacement {
+                        start_frame: 0,
+                        source_offset_frames: 0,
+                        length_frames: 32_768,
+                    },
+                    ClipPlayback::at_gain(1.0),
+                ),
+            )
+            .is_none());
+        assert!(graph
+            .add_send(1, 10, SendTap::PreFader, 1.0, zero_delay())
+            .is_none());
+        assert!(graph
+            .add_send(1, 20, SendTap::PostFader, 1.0, zero_delay())
+            .is_none());
+
+        graph.add_vca(TimelineVca::new(100));
+        graph.set_track_vca(1, Some(100));
+        graph.set_track_vca(2, Some(100));
+        graph.set_track_mute(2, true);
+
+        let mut frame = 0u64;
+        graph.set_vca_mute(100, true);
+        assert!(!graph.track(1).unwrap().is_muted());
+        assert_eq!(graph.track_effective_muted(1), Some(true));
+        assert!(graph.track(2).unwrap().is_muted());
+        assert_eq!(graph.track_effective_muted(2), Some(true));
+
+        let (left, right) = render_until_gates_settle(&mut graph, &mut frame, 128);
+        assert!((left[127] - 1.0).abs() < 1e-6, "got {}", left[127]);
+        assert!((right[127] - 0.0).abs() < 1e-6, "got {}", right[127]);
+
+        // Un-assigning track 1 while VCA is still muted restores effective mute
+        // immediately: sample 0 holds pre-unassign level (no click step), sample 1
+        // already rises above it, and after settling full level (3.0) is restored.
+        graph.set_track_vca(1, None);
+        assert!(!graph.track(1).unwrap().is_muted());
+        assert_eq!(graph.track_effective_muted(1), Some(false));
+        let (immediate_l, _) = render_block(&mut graph, frame, 128);
+        frame += 128;
+        assert!(
+            (immediate_l[0] - 1.0).abs() < 1e-6,
+            "sample 0 must hold pre-unassign level with no step discontinuity, got {}",
+            immediate_l[0]
+        );
+        assert!(
+            immediate_l[1] > immediate_l[0],
+            "sample 1 must begin opening immediately, got {} vs {}",
+            immediate_l[1],
+            immediate_l[0]
+        );
+        let (settled_l, _) = render_until_gates_settle(&mut graph, &mut frame, 128);
+        assert!(
+            (settled_l[127] - 3.0).abs() < 1e-6,
+            "got {}",
+            settled_l[127]
+        );
+
+        // Individual mute on track 2 is preserved in both flag AND rendered audio
+        // when VCA mute turns off.
+        graph.set_vca_mute(100, false);
+        assert!(graph.track(2).unwrap().is_muted());
+        assert_eq!(graph.track_effective_muted(2), Some(true));
+        let (_, right_after_unmute) = render_until_gates_settle(&mut graph, &mut frame, 128);
+        assert!(
+            (right_after_unmute[127] - 0.0).abs() < 1e-6,
+            "individually muted track 2 must stay silent in audio after VCA unmute, got {}",
+            right_after_unmute[127]
+        );
+
+        // Removing a muted VCA clears assignment and restores unmuted members.
+        graph.set_track_vca(1, Some(100));
+        graph.set_vca_mute(100, true);
+        let _ = render_until_gates_settle(&mut graph, &mut frame, 128);
+        graph.remove_vca(100);
+        assert_eq!(graph.track(1).unwrap().vca_id(), None);
+        assert_eq!(graph.track_effective_muted(1), Some(false));
+        let (after_remove, _) = render_until_gates_settle(&mut graph, &mut frame, 128);
+        assert!(
+            (after_remove[127] - 3.0).abs() < 1e-6,
+            "got {}",
+            after_remove[127]
+        );
+
+        // TimelineBus VCA mute cascade + unassign restore.
+        let mut bus_graph = TimelineGraph::new();
+        assert!(bus_graph.add_track(TimelineTrack::new(1)).is_none());
+        assert!(bus_graph.add_bus(TimelineBus::new(10)).is_none());
+        assert!(bus_graph
+            .add_clip(1, constant_clip(1, 0.75, 16_384))
+            .is_none());
+        bus_graph.set_track_output(1, RouteTarget::Bus(10));
+        bus_graph.add_vca(TimelineVca::with_state(200, 1.0, true, false));
+        bus_graph.set_bus_vca(10, Some(200));
+        assert!(!bus_graph.bus(10).unwrap().is_muted());
+        assert_eq!(bus_graph.bus_effective_muted(10), Some(true));
+        let mut bf = 0u64;
+        let (bus_muted, _) = render_until_gates_settle(&mut bus_graph, &mut bf, 128);
+        assert!((bus_muted[127] - 0.0).abs() < 1e-6);
+
+        bus_graph.set_bus_vca(10, None);
+        assert_eq!(bus_graph.bus_effective_muted(10), Some(false));
+        let (bus_restored, _) = render_until_gates_settle(&mut bus_graph, &mut bf, 128);
+        assert!((bus_restored[127] - 0.75).abs() < 1e-6);
+    }
+
+    #[test]
+    fn vca_solo_cascade_without_mutating_member_flag_and_respects_solo_safe() {
+        let mut graph = TimelineGraph::new();
+        assert!(graph.add_track(TimelineTrack::new(1)).is_none()); // VCA member
+        assert!(graph.add_track(TimelineTrack::new(2)).is_none()); // non-member
+        assert!(graph.add_track(TimelineTrack::new(3)).is_none()); // solo-safe non-member
+        assert!(graph.add_track(TimelineTrack::new(4)).is_none()); // individually soloed member
+        assert!(graph.add_bus(TimelineBus::new(10)).is_none()); // solo-safe return bus
+        assert!(graph.add_bus(TimelineBus::new(11)).is_none()); // non-solo-safe bus
+                                                                // Distinct powers of two so every combination has a unique sum:
+                                                                // T1 = 1.0, T1->B10 = 1.0, T2 = 0.5, T2->B10 = 0.5, T3 = 0.25, T4 = 0.125, T5->B11 = 0.0625.
+        assert!(graph.add_track(TimelineTrack::new(5)).is_none());
+        assert!(graph.add_clip(1, constant_clip(1, 1.0, 32_768)).is_none());
+        assert!(graph.add_clip(2, constant_clip(2, 0.5, 32_768)).is_none());
+        assert!(graph.add_clip(3, constant_clip(3, 0.25, 32_768)).is_none());
+        assert!(graph.add_clip(4, constant_clip(4, 0.125, 32_768)).is_none());
+        assert!(graph
+            .add_clip(5, constant_clip(5, 0.0625, 32_768))
+            .is_none());
+        graph.set_track_output(5, RouteTarget::Bus(11));
+        assert!(graph
+            .add_send(2, 10, SendTap::PreFader, 1.0, zero_delay())
+            .is_none());
+        assert!(graph
+            .add_send(1, 10, SendTap::PreFader, 1.0, zero_delay())
+            .is_none());
+
+        graph.add_vca(TimelineVca::new(100));
+        graph.set_track_vca(1, Some(100));
+        graph.set_track_vca(4, Some(100));
+        graph.set_track_solo_safe(3, true);
+        graph.set_bus_solo_safe(10, true);
+        graph.set_vca_solo(100, true);
+
+        // 1 & 2: Member flags NOT mutated; non-solo-safe Bus 11 is solo-gated.
+        assert!(!graph.track(1).unwrap().is_soloed());
+        assert_eq!(graph.track_effective_soloed(1), Some(true));
+        assert_eq!(graph.track_effective_solo_gated(1), Some(false));
+        assert_eq!(graph.track_effective_solo_gated(2), Some(true));
+        assert_eq!(graph.track_effective_solo_gated(3), Some(false));
+        assert_eq!(graph.bus_effective_solo_gated(10), Some(false));
+        assert_eq!(graph.bus_effective_solo_gated(11), Some(true));
+
+        let mut frame = 0u64;
+        let (left, _) = render_until_gates_settle(&mut graph, &mut frame, 128);
+        // T1 (1.0) + B10 from T1 (1.0) + T3 solo-safe (0.25) + T4 (0.125) = 2.375.
+        // T2 (0.5), T2->B10 (0.5), and non-solo-safe B11 (0.0625) are silenced.
+        assert!((left[127] - 2.375).abs() < 1e-5, "got {}", left[127]);
+
+        // 3: explicit_solo_gated == true overrides solo_safe == true at audio level.
+        graph.set_track_solo_gate(3, true);
+        assert_eq!(graph.track_effective_solo_gated(3), Some(true));
+        let (left_override, _) = render_until_gates_settle(&mut graph, &mut frame, 128);
+        assert!(
+            (left_override[127] - 2.125).abs() < 1e-5,
+            "explicit_solo_gated must override solo_safe, got {}",
+            left_override[127]
+        );
+        graph.set_track_solo_gate(3, false);
+
+        // 4: Pre-existing member solo survives VCA solo off at audio level.
+        graph.set_track_solo(4, true);
+        graph.set_vca_solo(100, false);
+        assert!(graph.track(4).unwrap().is_soloed());
+        assert_eq!(graph.track_effective_solo_gated(1), Some(true));
+        let (left_t4_only, _) = render_until_gates_settle(&mut graph, &mut frame, 128);
+        // T3 solo-safe (0.25) + T4 individually soloed (0.125) = 0.375.
+        assert!(
+            (left_t4_only[127] - 0.375).abs() < 1e-5,
+            "got {}",
+            left_t4_only[127]
+        );
+
+        // 5: Un-assigning a member from a soloed VCA silences it at audio level.
+        graph.set_track_solo(4, false);
+        graph.set_vca_solo(100, true);
+        let _ = render_until_gates_settle(&mut graph, &mut frame, 128);
+        graph.set_track_vca(1, None);
+        assert_eq!(graph.track_effective_solo_gated(1), Some(true));
+        let (left_unassigned, _) = render_until_gates_settle(&mut graph, &mut frame, 128);
+        // Only T3 solo-safe (0.25) + T4 (0.125) = 0.375 remain audible.
+        assert!(
+            (left_unassigned[127] - 0.375).abs() < 1e-5,
+            "got {}",
+            left_unassigned[127]
+        );
+
+        // 6: Empty soloed VCA silences non-solo-safe strips at audio level.
+        let mut empty_vca = TimelineGraph::new();
+        assert!(empty_vca.add_track(TimelineTrack::new(1)).is_none());
+        assert!(empty_vca
+            .add_clip(1, constant_clip(1, 0.75, 8192))
+            .is_none());
+        empty_vca.add_vca(TimelineVca::with_state(100, 1.0, false, true));
+        let mut ef = 0u64;
+        let (empty_l, _) = render_until_gates_settle(&mut empty_vca, &mut ef, 128);
+        assert!(
+            (empty_l[127] - 0.0).abs() < 1e-6,
+            "empty soloed VCA must silence non-solo-safe strips, got {}",
+            empty_l[127]
+        );
+
+        // 7: Soloed VCA + muted member keeps pre-fader send alive while silencing direct + post-fader.
+        let mut solo_muted = TimelineGraph::new();
+        assert!(solo_muted.add_track(TimelineTrack::new(1)).is_none());
+        assert!(solo_muted.add_bus(TimelineBus::new(10)).is_none()); // pre-fader, solo-safe
+        assert!(solo_muted.add_bus(TimelineBus::new(20)).is_none()); // post-fader, solo-safe
+        assert!(solo_muted
+            .add_clip(1, constant_clip(1, 0.5, 8192))
+            .is_none());
+        assert!(solo_muted
+            .add_send(1, 10, SendTap::PreFader, 1.0, zero_delay())
+            .is_none());
+        assert!(solo_muted
+            .add_send(1, 20, SendTap::PostFader, 1.0, zero_delay())
+            .is_none());
+        solo_muted.set_bus_solo_safe(10, true);
+        solo_muted.set_bus_solo_safe(20, true);
+        solo_muted.add_vca(TimelineVca::with_state(100, 1.0, false, true));
+        solo_muted.set_track_vca(1, Some(100));
+        solo_muted.set_track_mute(1, true);
+        let mut smf = 0u64;
+        let (sm_l, _) = render_until_gates_settle(&mut solo_muted, &mut smf, 128);
+        // Only pre-fader bus 10 (0.5) sounds; direct and post-fader bus 20 are muted.
+        assert!((sm_l[127] - 0.5).abs() < 1e-6, "got {}", sm_l[127]);
+
+        // 8: Track routed to a VCA-soloed bus stays audible at audio level.
+        let mut route_graph = TimelineGraph::new();
+        assert!(route_graph.add_track(TimelineTrack::new(1)).is_none());
+        assert!(route_graph.add_bus(TimelineBus::new(10)).is_none());
+        assert!(route_graph
+            .add_clip(1, constant_clip(1, 0.6, 8192))
+            .is_none());
+        route_graph.set_track_output(1, RouteTarget::Bus(10));
+        route_graph.add_vca(TimelineVca::with_state(100, 1.0, false, true));
+        route_graph.set_bus_vca(10, Some(100));
+        assert_eq!(route_graph.bus_effective_soloed(10), Some(true));
+        assert_eq!(route_graph.track_effective_solo_gated(1), Some(false));
+        let mut rf = 0u64;
+        let (route_l, _) = render_until_gates_settle(&mut route_graph, &mut rf, 128);
+        assert!(
+            (route_l[127] - 0.6).abs() < 1e-6,
+            "track feeding VCA-soloed bus must remain audible, got {}",
+            route_l[127]
+        );
+    }
+
+    #[test]
+    fn vca_diagnostics_and_refusals() {
+        let mut graph = TimelineGraph::new();
+        // Invalid initial gain ignored without inserting.
+        graph.add_vca(TimelineVca::with_state(999, -0.5, false, false));
+        graph.add_vca(TimelineVca::with_state(998, f32::NAN, false, false));
+        assert_eq!(graph.vca_count(), 0);
+
+        for id in 0..MAX_TIMELINE_VCAS {
+            graph.add_vca(TimelineVca::new(id));
+        }
+        assert_eq!(graph.vca_count(), MAX_TIMELINE_VCAS);
+
+        // Duplicate id and capacity overflow.
+        graph.add_vca(TimelineVca::new(0));
+        graph.add_vca(TimelineVca::new(MAX_TIMELINE_VCAS));
+        assert_eq!(graph.diagnostics().id_collisions, 1);
+        assert_eq!(graph.diagnostics().capacity_refusals, 1);
+
+        // Non-finite / negative set_vca_gain leaves state intact.
+        graph.set_vca_gain(0, 0.5);
+        graph.set_vca_gain(0, -1.0);
+        graph.set_vca_gain(0, f32::INFINITY);
+        assert_eq!(graph.vca(0).unwrap().gain().value(), 0.5);
+
+        // Unknown targets counted cleanly.
+        let missing = MAX_TIMELINE_VCAS + 10;
+        graph.remove_vca(missing);
+        graph.set_vca_gain(missing, 1.0);
+        graph.set_vca_mute(missing, true);
+        graph.set_vca_solo(missing, true);
+        graph.set_track_vca(missing, Some(0));
+        graph.set_bus_vca(missing, Some(0));
+        graph.set_track_solo(missing, true);
+        graph.set_track_solo_safe(missing, true);
+        graph.set_bus_solo(missing, true);
+        graph.set_bus_solo_safe(missing, true);
+        assert_eq!(graph.diagnostics().unknown_targets, 10);
     }
 }

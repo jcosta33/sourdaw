@@ -146,6 +146,7 @@ vi.mock('#/modules/Arrangement/useCases', () => ({
     zoomTimelineBy: arrangement.zoomTimelineBy,
 }));
 const workspace = vi.hoisted(() => ({
+    openAllProjectsDialog: vi.fn(),
     openExportDialog: vi.fn(),
     openPreferencesDialog: vi.fn(),
     toggleInspector: vi.fn(),
@@ -171,6 +172,9 @@ const workspace = vi.hoisted(() => ({
         sessionQuiesced: desktop.sessionQuiesced,
         sessionQuiesceStarted: desktop.sessionQuiesceStarted,
     })),
+}));
+vi.mock('../../../useCases/dialogs/openAllProjectsDialog', () => ({
+    openAllProjectsDialog: workspace.openAllProjectsDialog,
 }));
 vi.mock('../../../useCases/dialogs/openExportDialog', () => ({ openExportDialog: workspace.openExportDialog }));
 vi.mock('../../../useCases/dialogs/openPreferencesDialog', () => ({
@@ -1423,6 +1427,40 @@ describe('useNativeApplicationMenu', () => {
         expect(projectActions.loadRecentProject).not.toHaveBeenCalled();
     });
 
+    it('passes targetRecentKey when opening a distinct saved project that shares createdAt (#8460)', async () => {
+        projectActions.isOpenProjectKey.mockReturnValueOnce(false);
+        projectActions.saveProjectBeforeReplacement.mockResolvedValueOnce('discard');
+
+        renderHook(() =>
+            useNativeApplicationMenu({
+                projectId: 'blank-project-id',
+                name: 'Untitled',
+                createdAt: 1,
+                updatedAt: 2,
+                dirty: false,
+                loading: false,
+                keyRoot: 0,
+                scaleName: 'chromatic',
+                tuning: { name: 'Equal Temperament', frequencies: [] },
+                productionBrief: {} as never,
+                initialized: true,
+            })
+        );
+
+        desktop.listener?.({ action: 'project:open-recent', recentKey: 'sourdaw:project:1' });
+
+        await vi.waitFor(() =>
+            expect(projectActions.loadRecentProject).toHaveBeenCalledWith(
+                'sourdaw:project:1',
+                expect.objectContaining({ outgoingProject: 'discard' })
+            )
+        );
+        expect(projectActions.saveProjectBeforeReplacement).toHaveBeenCalledWith({
+            targetRecentKey: 'sourdaw:project:1',
+        });
+        expect(projectActions.pendingProjectReplacements.withdraw).not.toHaveBeenCalled();
+    });
+
     describe('when the open project is chosen while a native replacement is pending', () => {
         const openProject: Parameters<typeof useNativeApplicationMenu>[0] = {
             projectId: 'project',
@@ -1644,6 +1682,7 @@ describe('useNativeApplicationMenu', () => {
         desktop.listener?.({ action: 'project:import-audio' });
         desktop.listener?.({ action: 'project:import-midi' });
         desktop.listener?.({ action: 'project:import-project' });
+        desktop.listener?.({ action: 'project:open-all' });
         desktop.listener?.({ action: 'project:export-audio' });
         desktop.listener?.({ action: 'project:export-file' });
         desktop.listener?.({ action: 'view:preferences' });
@@ -1666,6 +1705,7 @@ describe('useNativeApplicationMenu', () => {
         expect(arrangement.clearClipSelection).toHaveBeenCalledTimes(1);
         expect(projectActions.pickAndImportProjectFile).toHaveBeenCalledTimes(1);
         expect(projectActions.exportProjectFile).toHaveBeenCalledTimes(1);
+        expect(workspace.openAllProjectsDialog).toHaveBeenCalledTimes(1);
         expect(workspace.openExportDialog).toHaveBeenCalledTimes(1);
         expect(workspace.openPreferencesDialog).toHaveBeenCalledTimes(1);
         expect(workspace.toggleSidebar).toHaveBeenCalledTimes(1);

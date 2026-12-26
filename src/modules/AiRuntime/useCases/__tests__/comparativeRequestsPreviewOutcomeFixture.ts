@@ -148,7 +148,7 @@ export async function verifyComparativePreviewOutcome(scenario: ComparativePrevi
                 metricGoalState: compiled.metricGoalState,
                 affectedIds: ['drums', 'bass'],
                 protectedUnchanged: [],
-                groundingBasis: planned.groundingBasis,
+                protectionFacts: planned.protectionFacts,
                 executionMode: 'atomic',
                 group: materialized.commandGroup,
                 projectRevision: revision,
@@ -164,7 +164,10 @@ export async function verifyComparativePreviewOutcome(scenario: ComparativePrevi
             const refused = await confirmPendingChatActions({ confirmationId: id });
             assertMatchesObject(refused, {
                 status: 'failed',
-                reason: stringContainingValue('Actual preview measurements do not satisfy'),
+                reason: stringContainingValue('This change cannot be applied because'),
+            });
+            assertMatchesObject(refused, {
+                reason: stringContainingValue('Use Re-preview to measure again'),
             });
             assertSameValue(audio.updateDeviceParam.mock.calls.length, writesBefore);
             assertSameValue(captureProjectRevision(), revision);

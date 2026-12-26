@@ -311,6 +311,7 @@ function splitWrittenStateMatches(
 }
 
 export const handleRestoreClipSplitState = createHandler<'restoreClipSplitState'>({
+    canReportConflict: true,
     validateSessionActionArguments: isRestoreClipSplitSessionPayload,
     // `expected`/`replacement` are mandatory on this payload, so every instance carries a real
     // precondition `validate` re-checks.

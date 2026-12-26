@@ -31,19 +31,6 @@ import {
 import { addClip, createTrack, setArrangementEventBus, setTrackStoreState } from '#/modules/Arrangement/useCases';
 import { getAudioContext, getTrackStrip, removeBusStrip } from '#/modules/AudioEngine/useCases';
 import { automationStore, type AutomationStoreState } from '#/modules/Automation/stores';
-import { clearHandlerRegistry, macroStore, registerHandlerMap, undoHistoryStore } from '#/modules/Command/stores';
-import {
-    clearUndoHistory,
-    executeAppActionBatch,
-    executeUserAppAction,
-    reconcileSessionUndoForProject,
-    redo,
-    registerProductionCommandHandlers,
-    resetActionReplayAuthority,
-    setActionHistoryMetadataPort,
-    stampSessionUndoWitness,
-    undo,
-} from '#/modules/Command/useCases';
 import {
     captureDurableDocumentWitness,
     createCrdtDoc,
@@ -64,7 +51,20 @@ import {
 } from '#/utils/Notification/notificationEventBus';
 
 import { type ActionUndoEntry, type UndoEntry } from '../../models/UndoEntry';
+import { clearHandlerRegistry, registerHandlerMap } from '../../stores/handlerRegistry';
+import { macroStore } from '../../stores/macroStore';
+import { undoStore as undoHistoryStore } from '../../stores/undoStore';
+import { setActionHistoryMetadataPort } from '../actionHistoryMetadataPort';
+import { clearUndoHistory } from '../clearUndoHistory';
+import { executeAppActionBatch } from '../executeAppActionBatch';
+import { executeUserAppAction } from '../executeUserAppAction';
 import { getCommandHandler } from '../getCommandHandler';
+import { reconcileSessionUndoForProject } from '../reconcileSessionUndoForProject';
+import { redo } from '../redo';
+import { registerProductionCommandHandlers } from '../registerProductionCommandHandlers';
+import { resetActionReplayAuthority } from '../resetActionReplayAuthority';
+import { stampSessionUndoWitness } from '../stampSessionUndoWitness';
+import { undo } from '../undo';
 
 beforeEach(() => {
     fillActionDispatchRegisteredPorts();
@@ -2163,15 +2163,17 @@ describe('grouped undo replay and CRDT reload for #3814 clip-gain and removeTrac
             expectRestoredWithSends();
         });
 
-        it('persists Automerge CRDT state across save/reload and drops the uncontracted removeTrack group whole without leaving an orphaned removeClip entry', async () => {
+        const removeClipAndTrackInitialSends = [
+            { busId: REMOVED_TRACK_ID, level: 0.5, preFader: false },
+            { busId: 'bus-1', level: 0.3, preFader: true },
+        ];
+
+        function seedRemoveClipAndTrackCrdtProject(): void {
             const bus1 = createTrack({ id: 'bus-1', name: 'Bus 1', kind: 'bus' });
             const sourceTrack: Track = {
                 ...createTrack({ id: SOURCE_TRACK_ID, name: 'Source', kind: 'midi' }),
                 outputId: REMOVED_TRACK_ID,
-                sends: [
-                    { busId: REMOVED_TRACK_ID, level: 0.5, preFader: false },
-                    { busId: 'bus-1', level: 0.3, preFader: true },
-                ],
+                sends: structuredClone(removeClipAndTrackInitialSends),
             };
             const targetTrack = createTrack({ id: REMOVED_TRACK_ID, name: 'Target', kind: 'midi' });
             setTrackStoreState({
@@ -2199,11 +2201,9 @@ describe('grouped undo replay and CRDT reload for #3814 clip-gain and removeTrac
             automationStore.set({ lanes: [structuredClone(CLIP_A_LANE)] });
             takeLaneStore.set({ lanes: [structuredClone(TAKE_LANE)] });
             flushAutomergeStorageWrites();
+        }
 
-            const groupId = `remove-clip-track-crdt-reload-${crypto.randomUUID()}`;
-            await dispatchRemoveClipAndTrackGroup(groupId, false);
-            saveAndReloadPersistedProject();
-
+        function expectRemoveClipAndTrackRemovedState(): void {
             const raw = rootDoc();
             expect(trackStore.value?.tracks.map((track) => track.id)).toEqual([SOURCE_TRACK_ID, 'bus-1']);
             expect(raw.tracks?.tracks.map((track) => track.id)).toEqual([SOURCE_TRACK_ID, 'bus-1']);
@@ -2223,8 +2223,149 @@ describe('grouped undo replay and CRDT reload for #3814 clip-gain and removeTrac
             expect(raw.automation?.lanes).toEqual([]);
             expect(takeLaneStore.value?.lanes).toEqual([]);
             expect(raw.takeLanes?.lanes).toEqual([]);
-            // `restoreTrack` has no session-mirror contract, so the entire group is
-            // dropped on reload rather than leaving an orphaned `removeClip` entry.
+        }
+
+        it('persists Automerge CRDT state and replays the contracted removeClip -> removeTrack group across save/reload', async () => {
+            seedRemoveClipAndTrackCrdtProject();
+
+            const groupId = `remove-clip-track-crdt-reload-${crypto.randomUUID()}`;
+            await dispatchRemoveClipAndTrackGroup(groupId, false);
+            saveAndReloadPersistedProject();
+
+            expectRemoveClipAndTrackRemovedState();
+            expect(actionTypesAndGroups(undoHistoryStore.value?.past ?? [])).toEqual([
+                ['removeClip', groupId],
+                ['removeTrack', groupId],
+            ]);
+            expect(undoHistoryStore.value?.future).toEqual([]);
+
+            await expect(undo({ stepOverConflicts: false })).resolves.toEqual({ headConsumed: true });
+            flushAutomergeStorageWrites();
+            expect(notifications).toEqual([]);
+
+            const restoredRaw = rootDoc();
+            expect(trackStore.value?.tracks.map((track) => track.id)).toEqual([
+                SOURCE_TRACK_ID,
+                REMOVED_TRACK_ID,
+                'bus-1',
+            ]);
+            expect(restoredRaw.tracks?.tracks.map((track) => track.id)).toEqual([
+                SOURCE_TRACK_ID,
+                REMOVED_TRACK_ID,
+                'bus-1',
+            ]);
+            expect(trackStore.value?.tracks.find((track) => track.id === SOURCE_TRACK_ID)?.outputId).toBe(
+                REMOVED_TRACK_ID
+            );
+            expect(restoredRaw.tracks?.tracks.find((track) => track.id === SOURCE_TRACK_ID)?.outputId).toBe(
+                REMOVED_TRACK_ID
+            );
+            expect(trackStore.value?.tracks.find((track) => track.id === SOURCE_TRACK_ID)?.sends).toEqual(
+                removeClipAndTrackInitialSends
+            );
+            expect(restoredRaw.tracks?.tracks.find((track) => track.id === SOURCE_TRACK_ID)?.sends).toEqual(
+                removeClipAndTrackInitialSends
+            );
+            expect(
+                trackStore.value?.tracks.find((track) => track.id === REMOVED_TRACK_ID)?.clips.map((clip) => clip.id)
+            ).toEqual([CLIP_A_ID, CLIP_D_ID]);
+            expect(
+                restoredRaw.tracks?.tracks.find((track) => track.id === REMOVED_TRACK_ID)?.clips.map((clip) => clip.id)
+            ).toEqual([CLIP_A_ID, CLIP_D_ID]);
+            expect(midiStore.value?.notesByClipId).toEqual({
+                [CLIP_A_ID]: CLIP_A_NOTES,
+                [CLIP_D_ID]: CLIP_D_NOTES,
+            });
+            expect(restoredRaw.midi?.notesByClipId).toEqual({
+                [CLIP_A_ID]: CLIP_A_NOTES,
+                [CLIP_D_ID]: CLIP_D_NOTES,
+            });
+            expect(gainEnvelopeStore.value?.envelopes).toEqual({ [CLIP_A_ID]: CLIP_A_ENVELOPE });
+            expect(restoredRaw.gainEnvelopes?.envelopes).toEqual({ [CLIP_A_ID]: CLIP_A_ENVELOPE });
+            expect(automationStore.value?.lanes).toEqual([CLIP_A_LANE]);
+            expect(restoredRaw.automation?.lanes).toEqual([CLIP_A_LANE]);
+            expect(takeLaneStore.value?.lanes).toEqual([TAKE_LANE]);
+            expect(restoredRaw.takeLanes?.lanes).toEqual([TAKE_LANE]);
+            expect(undoHistoryStore.value?.past).toEqual([]);
+            expect(actionTypesAndGroups(undoHistoryStore.value?.future ?? [])).toEqual([
+                ['removeClip', groupId],
+                ['removeTrack', groupId],
+            ]);
+
+            let committed = 0;
+            await redo({
+                onCommitted: () => {
+                    committed += 1;
+                },
+            });
+            flushAutomergeStorageWrites();
+            expect(committed).toBe(1);
+            expect(notifications).toEqual([]);
+            expectRemoveClipAndTrackRemovedState();
+            expect(actionTypesAndGroups(undoHistoryStore.value?.past ?? [])).toEqual([
+                ['removeClip', groupId],
+                ['removeTrack', groupId],
+            ]);
+            expect(undoHistoryStore.value?.future).toEqual([]);
+        });
+
+        it('drops a persisted removeClip -> removeTrack group whole on reload without leaving an orphaned removeTrack entry when an older sibling lacks a session-mirror contract', async () => {
+            seedRemoveClipAndTrackCrdtProject();
+
+            const groupId = `remove-clip-track-uncontracted-reload-${crypto.randomUUID()}`;
+            await dispatchRemoveClipAndTrackGroup(groupId, false);
+            saveAndReloadPersistedProject((mirror) => {
+                if (mirror.past.length !== 2) {
+                    throw new Error(`Expected 2 entries in saved mirror, got ${mirror.past.length}`);
+                }
+                const removeClipEntry = mirror.past[0];
+                if (typeof removeClipEntry !== 'object' || removeClipEntry === null) {
+                    throw new Error('Expected first saved mirror entry to be an object');
+                }
+                if (
+                    !('action' in removeClipEntry) ||
+                    typeof removeClipEntry.action !== 'object' ||
+                    removeClipEntry.action === null ||
+                    !('type' in removeClipEntry.action) ||
+                    removeClipEntry.action.type !== 'removeClip'
+                ) {
+                    throw new Error('Expected first saved mirror entry action to be removeClip');
+                }
+                if (
+                    !('inverseAction' in removeClipEntry) ||
+                    typeof removeClipEntry.inverseAction !== 'object' ||
+                    removeClipEntry.inverseAction === null ||
+                    !('type' in removeClipEntry.inverseAction) ||
+                    removeClipEntry.inverseAction.type !== 'restoreClip'
+                ) {
+                    throw new Error('Expected first saved mirror entry inverseAction to be restoreClip');
+                }
+                const removeTrackEntry = mirror.past[1];
+                if (typeof removeTrackEntry !== 'object' || removeTrackEntry === null) {
+                    throw new Error('Expected second saved mirror entry to be an object');
+                }
+                if (
+                    !('action' in removeTrackEntry) ||
+                    typeof removeTrackEntry.action !== 'object' ||
+                    removeTrackEntry.action === null ||
+                    !('type' in removeTrackEntry.action) ||
+                    removeTrackEntry.action.type !== 'removeTrack'
+                ) {
+                    throw new Error('Expected second saved mirror entry action to be removeTrack');
+                }
+                if (
+                    !('inverseAction' in removeTrackEntry) ||
+                    typeof removeTrackEntry.inverseAction !== 'object' ||
+                    removeTrackEntry.inverseAction === null ||
+                    !('type' in removeTrackEntry.inverseAction) ||
+                    removeTrackEntry.inverseAction.type !== 'restoreTrack'
+                ) {
+                    throw new Error('Expected second saved mirror entry inverseAction to be restoreTrack');
+                }
+                removeClipEntry.inverseAction.type = 'uncontractedSyntheticAction';
+            });
+
+            expectRemoveClipAndTrackRemovedState();
             expect(undoHistoryStore.value?.past).toEqual([]);
             expect(undoHistoryStore.value?.future).toEqual([]);
         });

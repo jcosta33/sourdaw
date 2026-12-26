@@ -68,3 +68,22 @@ export function moduleTiersVerdict(input: { rows: ModuleTierRow[]; manifest: Man
     stale: ModuleTierRow[];
 };
 export function refusesBaselineWrite(name: string): boolean;
+type CruiseSpawnResult = {
+    error?: Error;
+    status: number | null;
+    signal: NodeJS.Signals | null;
+    stdout?: string | null;
+    stderr?: string | null;
+};
+type CruiseSpawn = (
+    command: string,
+    args: readonly string[],
+    options: {
+        cwd: string;
+        encoding: 'utf8';
+        env: NodeJS.ProcessEnv;
+        maxBuffer: number;
+        shell: false;
+    }
+) => CruiseSpawnResult;
+export function runCruise(gate: { config?: string }, options?: { spawn?: CruiseSpawn }): Cruise;

@@ -3,10 +3,15 @@ import { createHandler } from '#/utils/createHandler';
 import { setMarkerColor } from '../../useCases/marker/markerOperations/setMarkerColor';
 import { getMarkerState } from '../../useCases/timelineQueries';
 
+import { getPlannedMarkerState } from './getPlannedMarkerState';
+
 export const handleSetMarkerColor = createHandler<'setMarkerColor'>({
+    canReportConflict: true,
     canReapplyAfterDivergence: (action) => action.payload.expectedColor !== undefined,
-    validate: (action) => {
-        const currentColor = getMarkerState()?.markers.find((marker) => marker.id === action.payload.markerId)?.color;
+    validate: (action, context) => {
+        const currentColor = getPlannedMarkerState(context)?.markers.find(
+            (marker) => marker.id === action.payload.markerId
+        )?.color;
         return action.payload.expectedColor === undefined || currentColor === action.payload.expectedColor;
     },
     execute: (action) => {
@@ -19,10 +24,10 @@ export const handleSetMarkerColor = createHandler<'setMarkerColor'>({
         }
         return undefined;
     },
-    describe: (action) => {
+    describe: (action, context) => {
         // Re-applying the current color is a forward no-op, so the inverse
         // restores the captured color instead of deriving one.
-        const prev = getMarkerState()?.markers.find((message) => message.id === action.payload.markerId);
+        const prev = getPlannedMarkerState(context)?.markers.find((message) => message.id === action.payload.markerId);
         return {
             label: prev
                 ? `Set marker "${prev.name}" at beat ${String(prev.beat)} (${prev.id}) color to ${action.payload.color}`

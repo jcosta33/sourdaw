@@ -1,7 +1,11 @@
+import { checkChange, checkStep } from './automationExpectation';
+import { beatRangeSeconds, captureTimeline } from './beatWindow';
 import { formatTimestamp, isRecord } from './dsp';
-import { describeReport } from './reportExpectation';
+import { describeBeatReport, describeReport } from './reportExpectation';
 
 import type { ListenReport } from './analyze';
+import type { AutomationResult } from './automationMetrics';
+import type { NonFiniteMetrics } from './nonFiniteMetrics';
 import type { PeriodicResult } from './periodic';
 import type { ReferenceEvents } from './reportExpectation';
 import type { AbsentEvent, Scenario, ScenarioExpectation } from './scenarioTypes';
@@ -27,6 +31,8 @@ export type CheckExtras = {
     referenceCaptureId?: string | undefined;
     /** Periodic analysis per expectation id, computed by the caller from the capture samples. */
     periodic?: Readonly<Record<string, PeriodicResult>>;
+    /** `change` and `step` measurements per expectation id, computed by the caller from the capture samples. */
+    automation?: Readonly<Record<string, AutomationResult>>;
     /** Seconds into the capture at which the runner pressed Play; `aroundSeam` windows count from it. */
     playStartSeconds?: number | undefined;
     /**
@@ -89,17 +95,25 @@ const EVENT_LABELS: Record<AbsentEvent, string> = {
  * without a scenario, because no level, null or click measure of such a capture can be trusted.
  */
 export function nonFiniteResult(report: ListenReport): ExpectationResult | null {
-    const { count, samples, events } = report.nonFinite;
+    return failNonFinite('no-non-finite-samples', report.nonFinite);
+}
+
+/** The same verdict for a `--reference` file: nothing compared with broken audio can be trusted. */
+export function nonFiniteReferenceResult(metrics: NonFiniteMetrics): ExpectationResult | null {
+    return failNonFinite('no-non-finite-reference-samples', metrics);
+}
+
+function failNonFinite(id: string, { count, samples, events }: NonFiniteMetrics): ExpectationResult | null {
     if (count === 0) {
         return null;
     }
     const listed = events.map((entry) => entry.timeSeconds);
     return {
-        id: 'no-non-finite-samples',
+        id,
         kind: 'absent',
         status: 'fail',
         passed: false,
-        message: `no-non-finite-samples: ${samples} non-finite sample(s) in ${count} run(s) at ${describeTimes(listed)}`,
+        message: `${id}: ${samples} non-finite sample(s) in ${count} run(s) at ${describeTimes(listed)}`,
         timestamps: listed,
     };
 }
@@ -327,7 +341,15 @@ function checkNull(
     };
 }
 
-function checkPeriodic(expectation: Extract<ScenarioExpectation, { kind: 'periodic' }>, extras: CheckExtras): Check {
+function checkPeriodic(
+    expectation: Extract<ScenarioExpectation, { kind: 'periodic' }>,
+    report: ListenReport,
+    extras: CheckExtras
+): Check {
+    if (report.nonFinite.samples > 0) {
+        const reason = 'the capture holds non-finite samples, so its periods cannot be compared';
+        return { passed: false, message: `${expectation.id}: ${reason}`, timestamps: [] };
+    }
     const result = extras.periodic?.[expectation.id];
     if (result === undefined) {
         return { passed: false, message: `${expectation.id}: periodic analysis was not run`, timestamps: [] };
@@ -353,7 +375,28 @@ function checkPeriodic(expectation: Extract<ScenarioExpectation, { kind: 'period
     };
 }
 
-function checkOne(expectation: ScenarioExpectation, report: ListenReport, extras: CheckExtras): Check {
+function listReport(
+    expectation: Extract<ScenarioExpectation, { kind: 'report' }>,
+    scenario: Scenario,
+    report: ListenReport,
+    extras: CheckExtras
+): Check {
+    if (expectation.withinBeats === undefined) {
+        const listed = describeReport(expectation, report, extras.playStartSeconds, extras.referenceEvents);
+        return { passed: false, informational: true, ...listed };
+    }
+    const { from, to } = expectation.withinBeats;
+    const timeline = captureTimeline(scenario.steps, expectation.capture);
+    const window = beatRangeSeconds([from, to], scenario.fixture.template, timeline);
+    return { passed: false, informational: true, ...describeBeatReport(expectation, report, window) };
+}
+
+function checkOne(
+    expectation: ScenarioExpectation,
+    scenario: Scenario,
+    report: ListenReport,
+    extras: CheckExtras
+): Check {
     if (expectation.kind === 'threshold') {
         return checkThreshold(expectation, report);
     }
@@ -361,13 +404,18 @@ function checkOne(expectation: ScenarioExpectation, report: ListenReport, extras
         return checkAbsent(expectation, report, extras);
     }
     if (expectation.kind === 'report') {
-        const listed = describeReport(expectation, report, extras.playStartSeconds, extras.referenceEvents);
-        return { passed: false, informational: true, ...listed };
+        return listReport(expectation, scenario, report, extras);
+    }
+    if (expectation.kind === 'change') {
+        return checkChange(expectation, extras.automation?.[expectation.id]);
+    }
+    if (expectation.kind === 'step') {
+        return checkStep(expectation, extras.automation?.[expectation.id]);
     }
     if (expectation.kind === 'null') {
         return checkNull(expectation, report, extras);
     }
-    return checkPeriodic(expectation, extras);
+    return checkPeriodic(expectation, report, extras);
 }
 
 function statusOf(check: Check): ExpectationStatus {
@@ -390,7 +438,7 @@ export function checkExpectations(
     return scenario.expectations
         .filter((expectation) => expectation.capture === captureId)
         .map((expectation) => {
-            const checked = checkOne(expectation, report, extras);
+            const checked = checkOne(expectation, scenario, report, extras);
             const { passed, message, timestamps } = checked;
             return {
                 id: expectation.id,

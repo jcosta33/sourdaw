@@ -1,10 +1,9 @@
 import { logger } from '#/infra/logger/appLogger';
-import { activeRecordingRef, takeLaneStore, trackStore } from '#/modules/Arrangement/stores';
+import { activeRecordingRef, trackStore } from '#/modules/Arrangement/stores';
 import {
     captureRecordingCommitRetirement,
     commitRecording,
     discardRecording,
-    stageRecordingTake,
     startRecording,
     updateClip,
 } from '#/modules/Arrangement/useCases';
@@ -12,10 +11,8 @@ import { cacheAudioBuffer, getCompensationDelay, startAudioRecording } from '#/m
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
 import { beatAtSecondsFromAnchor, secondsBetweenBeats } from '../../models/TempoMap';
-import { type TransportState } from '../../models/TransportState';
 import { updateTransportState } from '../../repositories/transport/updateTransportState';
 import { playheadClockRef } from '../../stores/playheadClockRef';
-import { playheadWrapCountRef } from '../../stores/playheadWrapCountRef';
 import { tempoMapStore } from '../../stores/tempoMapStore';
 import { transportStore } from '../../stores/transportStore';
 import { commitRecoveredAudioRecording } from '../transportControls/commitRecoveredAudioRecording';
@@ -28,7 +25,9 @@ import { closeAutomaticPunch } from './closeAutomaticPunch';
 import { initialEmissionRetirements } from './initialEmissionRetirements';
 import { nativeRecordingEntry } from './nativeRecordingEntry';
 import { opensPunchIn } from './opensPunchIn';
+import { reconcileRetiredPunchWindow } from './reconcileRetiredPunchWindow';
 import { schedulerSession } from './schedulerSession';
+import { stageLoopWrapTakes } from './stageLoopWrapTakes';
 import {
     type SchedulerRecordingOutcome,
     type SchedulerRuntime,
@@ -39,26 +38,11 @@ import {
 type RecordingClip = ReturnType<typeof startRecording>[number];
 type AudioRecordingTrack = SchedulerTrack;
 type MidiRecordingTrack = SchedulerTrack;
-type RecordingLane = NonNullable<typeof takeLaneStore.value>['lanes'][number];
 type RecordingEmission = SchedulerRecordingOutcome;
 type RecordingPhase = {
     runtime: SchedulerRuntime;
     tick: SchedulerTickContext;
     emission: RecordingEmission;
-};
-type WrapBoundary = {
-    planned?: boolean;
-    endBeat?: number;
-    nextPassStartBeat?: number;
-    deferredClock?: boolean;
-    laterClosedPasses?: number;
-};
-type WrapStagingContext = {
-    current: TransportState;
-    passEndContextSeconds: number;
-    boundary: WrapBoundary;
-    kinds: 'all' | 'audio' | 'midi';
-    recordingClipIds: Set<string>;
 };
 type PunchSetup = {
     punchAnchorBeat: number;
@@ -85,128 +69,6 @@ type AudioTrackAdmission = {
 };
 type AudioTerminalResult = Parameters<Parameters<typeof startAudioRecording>[1]>[0];
 
-/**
- * Stage the wrap take for every armed track with a clip that is actively
- * recording. Both loop-wrap paths share it — the late wrap (playhead crossed
- * loopEnd this tick) and the scheduled seam (#4656, one look-ahead earlier) —
- * because the takes are pass spans, not playhead reads.
- */
-function stageLoopWrapTakes(
-    current: TransportState,
-    passEndContextSeconds: number,
-    boundary: WrapBoundary = {},
-    kinds: 'all' | 'audio' | 'midi' = 'all'
-): Array<NonNullable<ReturnType<typeof stageRecordingTake>>> {
-    const finalizeClocks: Array<NonNullable<ReturnType<typeof stageRecordingTake>>> = [];
-    // A punch can open or close inside this tick; its entry snapshot is stale.
-    // The owner ref records exactly which clips still cross this boundary.
-    const recordingClipIds = new Set(activeRecordingRef.current);
-    if (recordingClipIds.size === 0) {
-        return finalizeClocks;
-    }
-    const armedTracks = trackStore.value?.tracks.filter((time) => time.armed) ?? [];
-    const staging: WrapStagingContext = { current, passEndContextSeconds, boundary, kinds, recordingClipIds };
-    for (const track of armedTracks) {
-        const finalizeClock = stageTrackWrapTake(staging, track);
-        if (boundary.deferredClock && finalizeClock) {
-            finalizeClocks.push(finalizeClock);
-        }
-    }
-    return finalizeClocks;
-}
-
-function shouldStageWrapKind(kinds: 'all' | 'audio' | 'midi', kind: SchedulerTrack['kind']): boolean {
-    if (kinds === 'audio') {
-        return kind === 'audio';
-    }
-    if (kinds === 'midi') {
-        return kind !== 'audio';
-    }
-    return true;
-}
-
-function wrapTakeSource(
-    current: TransportState,
-    recordingClip: { id: string; startBeat: number },
-    lane: RecordingLane | undefined,
-    recordingClipIds: ReadonlySet<string>
-): { sourceOffsetBeats: number; passIndex: number } {
-    const priorPassTakes = lane?.takes.filter((take) => recordingClipIds.has(take.clipId)).length ?? 0;
-    const passIndex = Math.max(0, priorPassTakes - 1);
-    const loopLength = current.loopEnd - current.loopStart;
-    const runUpBeats = Math.max(0, current.loopStart - recordingClip.startBeat);
-    const startedInsideLoop = recordingClip.startBeat > current.loopStart && recordingClip.startBeat < current.loopEnd;
-    const firstPassStart = runUpBeats;
-    const firstPassLength = startedInsideLoop ? current.loopEnd - recordingClip.startBeat : loopLength;
-    const sourceOffsetBeats = firstPassStart + (passIndex === 0 ? 0 : firstPassLength + (passIndex - 1) * loopLength);
-    return { sourceOffsetBeats, passIndex };
-}
-
-function assignMidiWrapTakePass(
-    stagedTake: Parameters<typeof stageRecordingTake>[0],
-    lane: RecordingLane | undefined,
-    pass: { recordingClipId: string; passIndex: number; boundary: WrapBoundary }
-): void {
-    stagedTake.recordingPassIndex = pass.passIndex;
-    // A MIDI pass has no capture clock to cancel a planned end, so the
-    // wrap count names the pass each boundary closes: the one still
-    // sounding for a planned seam, which counts its wrap when its
-    // instant arrives, else the one just counted. A seam replanned by
-    // an edit, a jump or a loop edit may close a pass whose take the
-    // look-ahead already staged; that take is retimed, never doubled.
-    const countedPasses = playheadWrapCountRef.current - activeRecordingRef.startWrapCount;
-    let closedPassIndex = countedPasses;
-    if (!pass.boundary.planned) {
-        closedPassIndex = countedPasses - 1 - (pass.boundary.laterClosedPasses ?? 0);
-    }
-    const stagedPassTake = lane?.takes.find(
-        (take) =>
-            take.clipId === pass.recordingClipId &&
-            take.sourceOffsetBeats !== undefined &&
-            take.recordingPassIndex === closedPassIndex
-    );
-    if (stagedPassTake) {
-        stagedTake.replacedTakeId = stagedPassTake.id;
-        stagedTake.recordingPassIndex = closedPassIndex;
-    }
-}
-
-function stageTrackWrapTake(context: WrapStagingContext, track: SchedulerTrack): ReturnType<typeof stageRecordingTake> {
-    if (!shouldStageWrapKind(context.kinds, track.kind)) {
-        return undefined;
-    }
-    // The take must reference the clip that is actually recording this pass.
-    const recordingClip = track.clips.find((clip) => context.recordingClipIds.has(clip.id));
-    if (!recordingClip) {
-        return undefined;
-    }
-    const lane = takeLaneStore.value?.lanes.find((length) => length.trackId === track.id);
-    const takeNum = (lane?.takes.length ?? 0) + 1;
-    const source = wrapTakeSource(context.current, recordingClip, lane, context.recordingClipIds);
-    // Every wrap take is provisional: the whole recording — audio or MIDI —
-    // commits as the one entry its terminal callback (or `stopRecording`)
-    // opens rather than one entry per pass.
-    const stagedTake: Parameters<typeof stageRecordingTake>[0] = {
-        trackId: track.id,
-        clipId: recordingClip.id,
-        name: `Take ${takeNum}`,
-        startBeat: context.current.loopStart,
-        endBeat: context.boundary.endBeat ?? context.current.loopEnd,
-        sourceOffsetBeats: source.sourceOffsetBeats,
-        plannedPassEnd: context.boundary.planned,
-        nextPassStartBeat: context.boundary.nextPassStartBeat,
-        passEndContextSeconds: context.boundary.deferredClock ? undefined : context.passEndContextSeconds,
-    };
-    if (track.kind === 'midi') {
-        assignMidiWrapTakePass(stagedTake, lane, {
-            recordingClipId: recordingClip.id,
-            passIndex: source.passIndex,
-            boundary: context.boundary,
-        });
-    }
-    return stageRecordingTake(stagedTake);
-}
-
 export const schedulerTickRecording = {
     stageLoopWrapTakes,
     emitRecordingAndPunch,
@@ -215,7 +77,7 @@ export const schedulerTickRecording = {
 function punchScanWindow(tick: SchedulerTickContext): { punchScanBeat: number; punchScanWindowStart: number } {
     const punchScanBeat = tick.seam ? tick.seam.passPosition : tick.newPosition;
     let punchScanWindowStart = tick.tickStartPosition;
-    if (tick.seam && !tick.seam.afterLateWrap) {
+    if (tick.seam && !tick.seam.afterLateWrap && tick.jumpToPosition === null) {
         punchScanWindowStart = tick.dyingTickStartPosition;
     }
     return { punchScanBeat, punchScanWindowStart };
@@ -290,6 +152,15 @@ function startPunchRecording(phase: RecordingPhase, setup: PunchSetup): ReturnTy
 function startPunchCapture(phase: RecordingPhase): PunchSession | null {
     const { runtime, tick, emission } = phase;
     const { punchScanBeat, punchScanWindowStart } = punchScanWindow(tick);
+    const retireInput = {
+        current: tick.current,
+        punchScanBeat,
+        lateWrap: tick.lateWrap,
+        jumpToPosition: tick.jumpToPosition,
+        completedSeam: tick.completedSeam,
+        completedPendingSeam: tick.completedPendingSeam,
+    };
+    reconcileRetiredPunchWindow(retireInput);
     if (!opensPunchIn(tick.current, punchScanBeat)) {
         return null;
     }

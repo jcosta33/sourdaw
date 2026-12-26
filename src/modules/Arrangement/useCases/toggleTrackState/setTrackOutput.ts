@@ -15,6 +15,8 @@ import { updateTrack } from '../../repositories/track/updateTrack';
 import { getTrackEligibility } from '../../stores/trackEligibility';
 import { runtimeGraphTopology } from '../runtimeGraphTopology';
 
+import { applySoloLogic } from './applySoloLogic';
+
 type SetTrackOutputOptions = {
     deferRuntimeEffect?: boolean;
 };
@@ -123,6 +125,7 @@ export function setTrackOutput(
         } else {
             applyTrackOutputRuntimeGraphDelta(trackId, outputId);
         }
+        applySoloLogic();
         runtimeEffectFinalized = true;
     }
     function reconcileRuntimeEffect(): void {
@@ -136,6 +139,7 @@ export function setTrackOutput(
         } else {
             applyTrackOutputRuntimeGraphDelta(trackId, committedTrack.outputId);
         }
+        applySoloLogic();
     }
     if (options.deferRuntimeEffect) {
         return {

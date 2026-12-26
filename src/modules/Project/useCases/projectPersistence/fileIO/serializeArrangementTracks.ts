@@ -1,6 +1,7 @@
 import { type Clip, type Track } from '#/modules/Arrangement/stores';
 import { type MidiStoreState } from '#/modules/MIDI/stores';
 import { captureAudioSourceState, hasValidAudioSourceState } from '#/utils/audioSourceTime';
+import { copyPartialFadeEndpoints } from '#/utils/clipFadeEnvelope';
 import { projectClipLoopExpansion } from '#/utils/clipLoopProjection';
 
 import { type ProjectClip, type ProjectTrack, type ProjectTrackAlternative } from '../../../models/ProjectData';
@@ -54,7 +55,7 @@ function serializeClip(clip: Clip, notesByClipId?: NotesByClipId): ProjectClip {
             0
         );
     }
-    return {
+    const serialized: ProjectClip = {
         id: clip.id,
         trackId: clip.trackId,
         name: clip.name,
@@ -90,6 +91,14 @@ function serializeClip(clip: Clip, notesByClipId?: NotesByClipId): ProjectClip {
         notes: notes ? notes.map(serializeProjectMidiNote) : undefined,
         kneadState: clip.kneadState,
     };
+    if (clip.skipMicroFadeIn === true) {
+        serialized.skipMicroFadeIn = true;
+    }
+    if (clip.skipMicroFadeOut === true) {
+        serialized.skipMicroFadeOut = true;
+    }
+    copyPartialFadeEndpoints(clip, serialized);
+    return serialized;
 }
 
 function serializeAlternative(
@@ -108,6 +117,27 @@ function serializeTrack(track: Track, notesByClipId?: NotesByClipId): ProjectTra
     // project settles a freezing track to unfrozen, so writing the number would only make the
     // snapshot's `arrangement` section and its active `arrangements` copy disagree after a tick.
     const { renderProgress: _renderProgress, ...freezeState } = track.freezeState;
+    if (track.kind === 'vca') {
+        return {
+            ...track,
+            armed: false,
+            pan: 0,
+            clips: [],
+            devices: [],
+            sends: [],
+            midiFx: [],
+            frozen: false,
+            frozenBufferId: undefined,
+            freezeState: { status: 'unfrozen' },
+            inputId: null,
+            outputId: '',
+            soloSafe: false,
+            vcaGroupId: null,
+            midiOutputTrackId: null,
+            followChordTrack: false,
+            alternatives: track.alternatives.map((alt) => ({ id: alt.id, name: alt.name, clips: [] })),
+        };
+    }
     return {
         ...track,
         freezeState,

@@ -6,12 +6,14 @@ import { FidelitySection } from './ExportDialogFidelitySection';
 import { type ExportDialogSessionView } from './exportDialogSessionTypes';
 import { ExportTypeSection, RenderRangeSection, TailSection, TargetTrackSection } from './ExportDialogTypeSections';
 import { type ExportDialogViewData } from './exportDialogViewData';
+import { LoweredFilesNotice } from './LoweredFilesNotice';
 import { type ExportDialogDraftModel } from './useExportDialogDraft';
 
 export type ExportDialogSectionsProps = {
     draft: ExportDialogDraftModel;
     session: ExportDialogSessionView;
     view: ExportDialogViewData;
+    loweredNotice: Parameters<typeof LoweredFilesNotice>[0];
 };
 
 const ExportDialogSetupSections = ({ draft, session, view }: ExportDialogSectionsProps): ReactElement => (
@@ -39,11 +41,17 @@ const ExportDialogDeliverySections = ({ draft, session }: ExportDialogSectionsPr
     );
 };
 
-export const ExportDialogSections = ({ draft, session, view }: ExportDialogSectionsProps): ReactElement => (
+export const ExportDialogSections = ({
+    draft,
+    session,
+    view,
+    loweredNotice,
+}: ExportDialogSectionsProps): ReactElement => (
     <>
-        <ExportDialogSetupSections draft={draft} session={session} view={view} />
-        <ExportDialogDeliverySections draft={draft} session={session} view={view} />
+        <ExportDialogSetupSections draft={draft} session={session} view={view} loweredNotice={loweredNotice} />
+        <ExportDialogDeliverySections draft={draft} session={session} view={view} loweredNotice={loweredNotice} />
         <ExportDialogStatusSection session={session} view={view} />
+        <LoweredFilesNotice {...loweredNotice} />
         {view.unbakedToasterPatterns.length > 0 ? (
             <ToasterPatternsNotice entries={view.unbakedToasterPatterns} />
         ) : null}

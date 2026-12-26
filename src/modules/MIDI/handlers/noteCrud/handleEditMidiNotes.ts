@@ -131,5 +131,6 @@ export const handleEditMidiNotes = createHandler<'editMidiNotes'>({
     },
     previewExecution: 'isolated-project',
     requiresAbortCompensation: false,
+    canReportConflict: true,
     undoable: true,
 });

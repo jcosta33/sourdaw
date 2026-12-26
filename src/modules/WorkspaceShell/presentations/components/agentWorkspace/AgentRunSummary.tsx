@@ -87,7 +87,7 @@ export const AgentRunSummary = ({ run, headingRef }: AgentRunSummaryProps): Reac
             <h3
                 ref={headingRef}
                 tabIndex={-1}
-                className="text-xs font-semibold text-foreground outline-none focus-visible:ring-1 focus-visible:ring-border-focus/70"
+                className="text-xs font-semibold text-foreground outline-none focus-visible:ring-1 focus-visible:ring-border-focus"
             >
                 Run summary
             </h3>

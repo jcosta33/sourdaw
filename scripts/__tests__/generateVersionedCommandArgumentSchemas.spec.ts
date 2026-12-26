@@ -9,6 +9,9 @@ const GENERATOR = resolve('scripts/generateVersionedCommandArgumentSchemas.mjs')
 const CONTRACT_PATH = 'src/utils/handlerContract.ts';
 const OUTPUT_PATH = 'src/modules/Command/useCases/versionedCommandArgumentKeys.ts';
 
+// Four sequential generator subprocess runs (each ~1.6s loading TypeScript) exceed Vitest's 5000 ms default under load.
+const ORDERING_CASE_TIMEOUT_MS = 30_000;
+
 type Declaration = {
     readonly type: string;
     readonly payload: readonly string[];
@@ -80,11 +83,15 @@ describe('generateVersionedCommandArgumentSchemas', () => {
         }
     });
 
-    it('emits identical output however the contract orders its actions, properties and union members', () => {
-        const declared = generateFor(DECLARATIONS);
+    it(
+        'emits identical output however the contract orders its actions, properties and union members',
+        () => {
+            const declared = generateFor(DECLARATIONS);
 
-        expect(generateFor(reverseEach(DECLARATIONS))).toBe(declared);
-        expect(generateFor(permuteUnionMembers(DECLARATIONS))).toBe(declared);
-        expect(generateFor(permuteUnionMembers(reverseEach(DECLARATIONS)))).toBe(declared);
-    });
+            expect(generateFor(reverseEach(DECLARATIONS))).toBe(declared);
+            expect(generateFor(permuteUnionMembers(DECLARATIONS))).toBe(declared);
+            expect(generateFor(permuteUnionMembers(reverseEach(DECLARATIONS)))).toBe(declared);
+        },
+        ORDERING_CASE_TIMEOUT_MS
+    );
 });

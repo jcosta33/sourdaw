@@ -1,9 +1,23 @@
-import { act, render, screen, fireEvent, waitFor, within } from '@testing-library/react';
+import { type ReactElement } from 'react';
+
+import { act, render as renderBare, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
+import { CHOICE_HOVER_CLASS_NAME, PICK_ONE_ROW_CLASS_NAMES } from '#/components/daw/rowState';
+import { TooltipProvider } from '#/components/ui/tooltip';
+import { configureAutomergeStoragePort } from '#/infra/store/storage/createAutomergeStorage';
 import { createAppActionCommittedError } from '#/modules/Command/useCases';
+import { chordTrackStore } from '#/modules/MIDI/stores';
+import { FILLED_SHAPE_EDGE_CLASS_NAME } from '#/utils/UI/forcedColourEdge';
 
+import { findChordEventAtLocalX, resolveChordBlockWidth } from '../chordTrack/chordTrackModel';
 import { ChordTrackLane } from '../ChordTrackLane';
+
+// The suite stubs tooltips out; the key's own is asserted here.
+vi.unmock('#/components/ui/tooltip');
+
+/** The options key carries a tooltip, which the app provides for at its root. */
+const render = (ui: ReactElement) => renderBare(ui, { wrapper: TooltipProvider });
 
 let mockChordState: { enabled: boolean; events: Array<Record<string, unknown>> } = { enabled: false, events: [] };
 
@@ -21,10 +35,13 @@ vi.mock('#/modules/Command/useCases', async () => ({
     executeUserAppAction: vi.fn(),
 }));
 
-const oneEvent = { id: 'c1', beat: 4, duration: 4, root: 0, quality: 'major' };
+const oneEvent = { id: 'c1', beat: 4, duration: 4, root: 0, quality: 'major' as const };
 
 function renderChordLane() {
     mockChordState = { enabled: false, events: [oneEvent] };
+    // A released drag asks the store itself where its chord stands.
+    configureAutomergeStoragePort(null);
+    chordTrackStore.set({ enabled: false, events: [oneEvent] });
     return render(<ChordTrackLane pixelsPerBeat={16} scrollX={0} viewportWidth={1000} />);
 }
 
@@ -48,6 +65,29 @@ async function runAndSettle(interaction: () => void): Promise<void> {
     });
 }
 
+const FOLLOWING_KEY_NAME = 'Chord track options: harmonic following is on';
+
+function getOptionsKey(): HTMLElement {
+    const name = mockChordState.enabled ? FOLLOWING_KEY_NAME : 'Chord track options';
+    return screen.getByRole('button', { name });
+}
+
+function openOptions(): void {
+    fireEvent.keyDown(getOptionsKey(), { key: 'Enter' });
+}
+
+function chooseOption(role: 'menuitem' | 'menuitemcheckbox', name: string): void {
+    openOptions();
+    fireEvent.click(screen.getByRole(role, { name }));
+}
+
+function openEmptySpotMenu(): HTMLElement {
+    const region = screen.getByRole('region', { name: 'Chord track' });
+    region.getBoundingClientRect = vi.fn(() => ({ left: 0, top: 0, width: 1000, height: 26 }) as DOMRect);
+    fireEvent.contextMenu(region, { clientX: 500, clientY: 10 });
+    return screen.getByRole('menu', { name: 'Add chord' });
+}
+
 describe('ChordTrackLane', () => {
     beforeEach(() => {
         vi.clearAllMocks();
@@ -59,28 +99,148 @@ describe('ChordTrackLane', () => {
         document.documentElement.removeAttribute('data-drag-gesture-active');
     });
 
-    it('shows the empty-state hint and hides the clear button when there are no chords', () => {
+    it('shows the empty-state hint and disables clearing when there are no chords', () => {
         render(<ChordTrackLane pixelsPerBeat={16} scrollX={0} viewportWidth={1000} />);
         expect(screen.getByText(/Right-click to add chords/)).toBeInTheDocument();
-        expect(screen.queryByLabelText('Clear all chords')).not.toBeInTheDocument();
+        openOptions();
+        expect(screen.getByRole('menuitem', { name: 'Clear all chords' })).toHaveAttribute('aria-disabled', 'true');
     });
 
-    it('renders a chord block with its formatted name and title, and shows the clear button', () => {
+    it('keeps an edge on a chord block under forced colours', () => {
+        renderChordLane();
+
+        expect(getChordBlock()).toHaveClass(...FILLED_SHAPE_EDGE_CLASS_NAME.split(' '));
+    });
+
+    it('shows a dashed box on a chord block focused by key under forced colours', () => {
+        renderChordLane();
+
+        expect(getChordBlock()).toHaveClass('forced-colors:focus-visible:daw-forced-focus');
+    });
+
+    it('renders a chord block with its formatted name and title, and offers clearing', () => {
         mockChordState = { enabled: false, events: [oneEvent] };
         render(<ChordTrackLane pixelsPerBeat={16} scrollX={0} viewportWidth={1000} />);
         expect(screen.getByText('C')).toBeInTheDocument();
         expect(screen.getByTitle('C — 4 beats')).toBeInTheDocument();
-        expect(screen.getByLabelText('Clear all chords')).toBeInTheDocument();
+        openOptions();
+        expect(screen.getByRole('menuitem', { name: 'Clear all chords' })).not.toHaveAttribute('aria-disabled');
+    });
+
+    it('shows no part of a name on a chip too narrow for it, and keeps the chord named', () => {
+        mockChordState = { enabled: false, events: [{ ...oneEvent, duration: 0.25 }] };
+        render(<ChordTrackLane pixelsPerBeat={16} scrollX={0} viewportWidth={1000} />);
+
+        const chip = screen.getByRole('button', { name: 'C chord at beat 4' });
+        expect(chip).toHaveTextContent(/^$/);
+        expect(chip).toHaveAttribute('title', 'C — 0.25 beats');
+    });
+
+    it('shows a minor chord in its short form, and names it and its menu the same way', () => {
+        mockChordState = { enabled: false, events: [{ ...oneEvent, root: 5, quality: 'min7' }] };
+        render(<ChordTrackLane pixelsPerBeat={16} scrollX={0} viewportWidth={1000} />);
+
+        const chip = screen.getByRole('button', { name: 'Fm7 chord at beat 4' });
+        expect(chip).toHaveTextContent('Fm7');
+        expect(chip).toHaveAttribute('title', 'Fm7 — 4 beats');
+        fireEvent.keyDown(chip, { key: 'Enter' });
+        expect(screen.getByRole('menu')).toHaveAccessibleName('Chord actions for Fm7');
+    });
+
+    it.each([
+        { key: 'ArrowRight', said: 'Moved Fm7 chord to beat 4.25.' },
+        { key: 'Delete', said: 'Removed Fm7 chord at beat 4.' },
+    ])('says the shown name after $key', async ({ key, said }) => {
+        executeAppAction.mockResolvedValue(undefined);
+        mockChordState = { enabled: false, events: [{ ...oneEvent, root: 5, quality: 'min7' }] };
+        render(<ChordTrackLane pixelsPerBeat={16} scrollX={0} viewportWidth={1000} />);
+        const chip = screen.getByRole('button', { name: /chord at beat 4/ });
+
+        await runAndSettle(() => fireEvent.keyDown(chip, { key }));
+
+        expect(screen.getByRole('status')).toHaveTextContent(said);
+    });
+
+    it('rings a focused chord inside its chip, which clips what reaches past it', () => {
+        renderChordLane();
+
+        expect(getChordBlock()).toHaveClass(
+            'outline-hidden',
+            'focus-visible:ring-1',
+            'focus-visible:ring-inset',
+            'focus-visible:ring-ring',
+            'forced-colors:-outline-offset-1'
+        );
+    });
+
+    it('gives the options key a tooltip, and keeps the open menu marked on the key', async () => {
+        renderChordLane();
+        const key = getOptionsKey();
+
+        fireEvent.focus(key);
+
+        expect(await screen.findByRole('tooltip')).toHaveTextContent('Chord track options');
+
+        openOptions();
+
+        // The lane shows the key by this state while its menu is open.
+        expect(key).toHaveAttribute('aria-expanded', 'true');
+    });
+
+    it.each([
+        [true, FOLLOWING_KEY_NAME],
+        [false, 'Chord track options'],
+    ])('names the key and its tooltip for following %s', async (enabled, name) => {
+        mockChordState = { enabled, events: [] };
+        render(<ChordTrackLane pixelsPerBeat={16} scrollX={0} viewportWidth={1000} />);
+        const key = screen.getByRole('button', { name });
+
+        fireEvent.focus(key);
+
+        expect((await screen.findByRole('tooltip')).textContent).toBe(name);
+    });
+
+    it('fits a chip again once a font has finished loading', async () => {
+        const fonts = Object.assign(new EventTarget(), { status: 'loaded', ready: Promise.resolve() });
+        Object.defineProperty(document, 'fonts', { configurable: true, value: fonts });
+        const context = document.createElement('canvas').getContext('2d')!;
+        let measuredWidth = 1000;
+        const measureSpy = vi
+            .spyOn(context, 'measureText')
+            .mockImplementation(() => ({ width: measuredWidth }) as TextMetrics);
+        try {
+            mockChordState = { enabled: false, events: [{ ...oneEvent, root: 6, quality: 'dim' }] };
+            render(<ChordTrackLane pixelsPerBeat={16} scrollX={0} viewportWidth={1000} />);
+            const chip = screen.getByRole('button', { name: 'F#dim chord at beat 4' });
+            expect(chip).toHaveTextContent(/^$/);
+
+            measuredWidth = 10;
+            await act(async () => {
+                fonts.dispatchEvent(new Event('loadingdone'));
+                await Promise.resolve();
+            });
+
+            expect(chip).toHaveTextContent('F#dim');
+        } finally {
+            measureSpy.mockRestore();
+            Reflect.deleteProperty(document, 'fonts');
+        }
     });
 
     it('culls chord blocks that scroll off-screen', () => {
         mockChordState = {
             enabled: false,
-            events: [oneEvent, { id: 'c2', beat: 1000, duration: 1, root: 2, quality: 'min7' }],
+            events: [
+                oneEvent,
+                { id: 'shown', beat: 60, duration: 4, root: 7, quality: 'major' },
+                { id: 'c2', beat: 1000, duration: 1, root: 2, quality: 'min7' },
+            ],
         };
-        render(<ChordTrackLane pixelsPerBeat={16} scrollX={0} viewportWidth={1000} />);
-        expect(screen.getByText('C')).toBeInTheDocument();
-        expect(screen.queryByText('Dmin7')).not.toBeInTheDocument();
+        // The view starts at beat 50, so `oneEvent` is past its left edge and `c2` past its right.
+        const { container } = render(<ChordTrackLane pixelsPerBeat={16} scrollX={800} viewportWidth={1000} />);
+        // By the attribute: a chip outside the view draws no name whether it is mounted or not.
+        const mounted = [...container.querySelectorAll('[data-chord-event-id]')];
+        expect(mounted.map((chip) => chip.getAttribute('data-chord-event-id'))).toEqual(['shown']);
     });
 
     it('culls against the real viewport width instead of a fixed guess', () => {
@@ -94,28 +254,91 @@ describe('ChordTrackLane', () => {
         expect(screen.getByText('C')).toBeInTheDocument();
     });
 
-    it('reflects the enabled flag on the power toggle', () => {
+    it('reflects the enabled flag on the harmonic following check item', () => {
         mockChordState = { enabled: true, events: [] };
         render(<ChordTrackLane pixelsPerBeat={16} scrollX={0} viewportWidth={1000} />);
-        const power = screen.getByLabelText('Harmonic following');
-        expect(power).toHaveAttribute('aria-pressed', 'true');
-        expect(power).not.toHaveAttribute('title');
+        expect(getOptionsKey()).not.toHaveAttribute('title');
+        openOptions();
+        const following = screen.getByRole('menuitemcheckbox', { name: 'Harmonic following' });
+        expect(following).toHaveAttribute('aria-checked', 'true');
+        expect(following).not.toHaveAttribute('title');
+    });
+
+    it.each([
+        [true, 'Harmonic following on'],
+        [false, 'Harmonic following off'],
+    ])('describes the lane when following is %s', (enabled, description) => {
+        mockChordState = { enabled, events: [] };
+        render(<ChordTrackLane pixelsPerBeat={16} scrollX={0} viewportWidth={1000} />);
+        expect(screen.getByRole('region', { name: 'Chord track' })).toHaveAccessibleDescription(description);
     });
 
     it('dispatches toggle and clear actions through Command', () => {
-        render(<ChordTrackLane pixelsPerBeat={16} scrollX={0} viewportWidth={1000} />);
-        fireEvent.click(screen.getByLabelText('Harmonic following'));
+        const empty = render(<ChordTrackLane pixelsPerBeat={16} scrollX={0} viewportWidth={1000} />);
+        chooseOption('menuitemcheckbox', 'Harmonic following');
         expect(executeAppAction).toHaveBeenCalledWith({ type: 'toggleChordTrack', payload: { enabled: true } });
+        empty.unmount();
 
         renderChordLane();
-        fireEvent.click(screen.getByLabelText('Clear all chords'));
+        chooseOption('menuitem', 'Clear all chords');
         expect(executeAppAction).toHaveBeenCalledWith({ type: 'clearChordTrack' });
+    });
+
+    it('lists following and clearing after the chord choices for an empty spot', () => {
+        renderChordLane();
+
+        const items = Array.from(openEmptySpotMenu().querySelectorAll('[role^="menuitem"]'), (item) =>
+            item.textContent.trim()
+        );
+
+        expect(items).toEqual([
+            'Add C',
+            'Add C#',
+            'Add D',
+            'Add D#',
+            'Add E',
+            'Add F',
+            'Add F#',
+            'Harmonic following',
+            'Clear all chords',
+        ]);
+    });
+
+    it('turns following off from the empty-spot menu, closes it and moves focus to nothing new', async () => {
+        executeAppAction.mockResolvedValueOnce(undefined);
+        mockChordState = { enabled: true, events: [oneEvent] };
+        render(<ChordTrackLane pixelsPerBeat={16} scrollX={0} viewportWidth={1000} />);
+        const following = within(openEmptySpotMenu()).getByRole('menuitemcheckbox', { name: 'Harmonic following' });
+        expect(following).toHaveAttribute('aria-checked', 'true');
+
+        await runAndSettle(() => fireEvent.click(following));
+
+        expectAction({ type: 'toggleChordTrack', payload: { enabled: false } });
+        expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+        expect(document.body).toHaveFocus();
+    });
+
+    it('clears the chords from the empty-spot menu, closes it and moves focus to nothing new', async () => {
+        executeAppAction.mockResolvedValueOnce(undefined);
+        renderChordLane();
+        const clear = within(openEmptySpotMenu()).getByRole('menuitem', { name: 'Clear all chords' });
+
+        await runAndSettle(() => fireEvent.click(clear));
+
+        expectAction({ type: 'clearChordTrack' });
+        expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+        expect(document.body).toHaveFocus();
+    });
+
+    it('disables clearing in the empty-spot menu when there are no chords', () => {
+        render(<ChordTrackLane pixelsPerBeat={16} scrollX={0} viewportWidth={1000} />);
+        expect(within(openEmptySpotMenu()).getByRole('menuitem', { name: 'Clear all chords' })).toBeDisabled();
     });
 
     it('opens the add-chord popover and quick-adds after the last event', () => {
         mockChordState = { enabled: false, events: [oneEvent] };
         render(<ChordTrackLane pixelsPerBeat={16} scrollX={0} viewportWidth={1000} />);
-        fireEvent.click(screen.getByLabelText('Add chord event'));
+        chooseOption('menuitem', 'Add chord');
 
         fireEvent.click(screen.getByRole('button', { name: 'C' }));
 
@@ -124,7 +347,7 @@ describe('ChordTrackLane', () => {
 
     it('quick-adds at beat 0 when there are no existing events', () => {
         render(<ChordTrackLane pixelsPerBeat={16} scrollX={0} viewportWidth={1000} />);
-        fireEvent.click(screen.getByLabelText('Add chord event'));
+        chooseOption('menuitem', 'Add chord');
         fireEvent.click(screen.getByRole('button', { name: 'C' }));
         expectAction({ type: 'addChordEvent', payload: { beat: 0, root: 0, quality: 'major', duration: 4 } });
     });
@@ -178,6 +401,25 @@ describe('ChordTrackLane', () => {
         expect(block).toHaveStyle({ left: '96px' });
         expect(block.setPointerCapture).toHaveBeenCalledWith(7);
         expect(executeAppAction).not.toHaveBeenCalled();
+    });
+
+    it('follows the pointer back to two pixels from the press once the drag has started', async () => {
+        renderChordLane();
+        const block = getChordBlock();
+
+        fireEvent.pointerDown(block, { button: 0, clientX: 64, pointerId: 8 });
+        fireEvent.pointerMove(block, { clientX: 104, pointerId: 8 });
+        fireEvent.pointerMove(block, { clientX: 66, pointerId: 8 });
+        // A quarter beat is four pixels here, and two of them round up to it.
+        expect(block).toHaveStyle({ left: '68px' });
+        fireEvent.pointerUp(block, { clientX: 66, pointerId: 8 });
+
+        await waitFor(() => {
+            expect(executeAppAction).toHaveBeenCalledExactlyOnceWith({
+                type: 'moveChordEvent',
+                payload: { eventId: 'c1', beat: 4.25 },
+            });
+        });
     });
 
     it('commits once when captured pointer-up occurs outside the lane', async () => {
@@ -258,6 +500,7 @@ describe('ChordTrackLane', () => {
         fireEvent.pointerMove(block, { clientX: 96, pointerId: 31 });
         await runAndSettle(() => fireEvent.keyDown(block, { key: 'Delete' }));
         mockChordState = { enabled: false, events: [otherEvent] };
+        chordTrackStore.set({ enabled: false, events: [{ ...otherEvent, quality: 'major' }] });
         view.rerender(<ChordTrackLane pixelsPerBeat={16} scrollX={0} viewportWidth={1000} />);
         expect(block).not.toBeInTheDocument();
         expect(document.documentElement).toHaveAttribute(mark);
@@ -290,6 +533,33 @@ describe('ChordTrackLane', () => {
 
         fireEvent.pointerUp(block, { clientX: 96, pointerId: 17 });
         expect(executeAppAction).toHaveBeenCalledTimes(1);
+    });
+
+    it('leaves a chord between two beats where it is for a pixel of jitter in a click', () => {
+        mockChordState = { enabled: false, events: [{ ...oneEvent, beat: 4.1 }] };
+        render(<ChordTrackLane pixelsPerBeat={16} scrollX={0} viewportWidth={1000} />);
+        const block = screen.getByRole('button', { name: 'C chord at beat 4.1' });
+        Object.defineProperty(block, 'setPointerCapture', { configurable: true, value: vi.fn() });
+
+        fireEvent.pointerDown(block, { button: 0, clientX: 66, pointerId: 23 });
+        fireEvent.pointerMove(block, { clientX: 67, pointerId: 23 });
+        fireEvent.pointerUp(block, { clientX: 67, pointerId: 23 });
+
+        expect(executeAppAction).not.toHaveBeenCalled();
+    });
+
+    it('drops the drag of a chord that was moved elsewhere while it was held', () => {
+        const { rerender } = renderChordLane();
+        const block = getChordBlock();
+        fireEvent.pointerDown(block, { button: 0, clientX: 64, pointerId: 24 });
+        fireEvent.pointerMove(block, { clientX: 96, pointerId: 24 });
+        mockChordState = { enabled: false, events: [{ ...oneEvent, beat: 8 }] };
+        chordTrackStore.set({ enabled: false, events: [{ ...oneEvent, beat: 8, quality: 'major' }] });
+        rerender(<ChordTrackLane pixelsPerBeat={16} scrollX={0} viewportWidth={1000} />);
+
+        fireEvent.pointerUp(block, { clientX: 96, pointerId: 24 });
+
+        expect(executeAppAction).not.toHaveBeenCalled();
     });
 
     it('converts pointer travel at the zoom in effect when the pointer moves', () => {
@@ -439,7 +709,7 @@ describe('ChordTrackLane', () => {
             createAppActionCommittedError({ actionType: 'addChordEvent', cause: new Error('history failed') })
         );
         render(<ChordTrackLane pixelsPerBeat={16} scrollX={0} viewportWidth={1000} />);
-        fireEvent.click(screen.getByLabelText('Add chord event'));
+        chooseOption('menuitem', 'Add chord');
         fireEvent.click(screen.getByRole('button', { name: 'C' }));
 
         const alert = screen.getByRole('alert');
@@ -512,7 +782,7 @@ describe('ChordTrackLane', () => {
         menu = screen.getByRole('menu');
         fireEvent.keyDown(menu, { key: 'Tab', shiftKey: true });
         expect(screen.queryByRole('menu')).not.toBeInTheDocument();
-        expect(screen.getByRole('button', { name: 'Clear all chords' })).toHaveFocus();
+        expect(getOptionsKey()).toHaveFocus();
     });
 
     it('contains chord opener and menu keys before global shortcuts observe them', () => {
@@ -539,7 +809,7 @@ describe('ChordTrackLane', () => {
         expect(globalShortcutEffect).not.toHaveBeenCalled();
     });
 
-    it('restores a nested-label pointer opener on Escape', () => {
+    it('takes no focus to a chord right-clicked on its label when Escape closes the menu', () => {
         renderChordLane();
         const block = getChordBlock();
         const label = within(block).getByText('C');
@@ -550,18 +820,19 @@ describe('ChordTrackLane', () => {
         fireEvent.keyDown(menu, { key: 'Escape' });
 
         expect(screen.queryByRole('menu')).not.toBeInTheDocument();
-        expect(block).toHaveFocus();
+        expect(document.body).toHaveFocus();
     });
 
     it('owns fallback focus for body-active empty-space Tab dismissal', () => {
         render(
             <div>
+                <button type="button">Before lane</button>
                 <ChordTrackLane pixelsPerBeat={16} scrollX={0} viewportWidth={1000} />
                 <button type="button">After lane</button>
             </div>
         );
         const region = screen.getByRole('region', { name: 'Chord track' });
-        const addButton = screen.getByLabelText('Add chord event');
+        const optionsKey = getOptionsKey();
 
         expect(document.activeElement).toBe(document.body);
         fireEvent.contextMenu(region, { clientX: 200, clientY: 10 });
@@ -572,21 +843,21 @@ describe('ChordTrackLane', () => {
         expect(document.activeElement).toBe(document.body);
         fireEvent.contextMenu(region, { clientX: 200, clientY: 10 });
         fireEvent.keyDown(screen.getByRole('menu'), { key: 'Tab', shiftKey: true });
-        expect(screen.getByLabelText('Harmonic following')).toHaveFocus();
+        expect(screen.getByRole('button', { name: 'Before lane' })).toHaveFocus();
 
-        addButton.focus();
+        optionsKey.focus();
         fireEvent.contextMenu(region, { clientX: 200, clientY: 10 });
         fireEvent.keyDown(screen.getByRole('menu'), { key: 'Escape' });
-        expect(addButton).toHaveFocus();
+        expect(optionsKey).toHaveFocus();
 
         fireEvent.contextMenu(region, { clientX: 200, clientY: 10 });
         fireEvent.keyDown(screen.getByRole('menu'), { key: 'Tab' });
         expect(screen.getByRole('button', { name: 'After lane' })).toHaveFocus();
 
-        addButton.focus();
+        optionsKey.focus();
         fireEvent.contextMenu(region, { clientX: 200, clientY: 10 });
         fireEvent.keyDown(screen.getByRole('menu'), { key: 'Tab', shiftKey: true });
-        expect(screen.getByLabelText('Harmonic following')).toHaveFocus();
+        expect(screen.getByRole('button', { name: 'Before lane' })).toHaveFocus();
     });
 
     it('labels root and quality as checked radio groups', () => {
@@ -600,6 +871,36 @@ describe('ChordTrackLane', () => {
         expect(within(root).getByRole('menuitemradio', { name: 'C' })).toHaveAttribute('aria-checked', 'true');
     });
 
+    it('lays the chosen quality and root flat and fills an idle one only under the pointer', () => {
+        renderChordLane();
+        fireEvent.contextMenu(screen.getByRole('region', { name: 'Chord track' }), { clientX: 64, clientY: 10 });
+        const quality = within(screen.getByRole('group', { name: 'Quality' }));
+        const root = within(screen.getByRole('group', { name: 'Root' }));
+        const chosenClasses = PICK_ONE_ROW_CLASS_NAMES.selected.split(' ');
+        const idleClasses = [...PICK_ONE_ROW_CLASS_NAMES.idle.split(' '), ...CHOICE_HOVER_CLASS_NAME.split(' ')];
+        const hoverClasses = CHOICE_HOVER_CLASS_NAME.split(' ');
+
+        const chosen = [
+            quality.getByRole('menuitemradio', { name: 'major' }),
+            root.getByRole('menuitemradio', { name: 'C' }),
+        ];
+        const idle = [
+            quality.getByRole('menuitemradio', { name: 'minor' }),
+            root.getByRole('menuitemradio', { name: 'D' }),
+        ];
+
+        for (const option of chosen) {
+            expect(option).toHaveClass(...chosenClasses);
+            for (const hoverClass of hoverClasses) {
+                expect(option).not.toHaveClass(hoverClass);
+            }
+        }
+        for (const option of idle) {
+            expect(option).toHaveClass(...idleClasses);
+            expect(option).not.toHaveClass('bg-choice-fill');
+        }
+    });
+
     it.each(['9', 'min9'] as const)('checks a persisted %s quality outside the quick-add shortlist', (quality) => {
         mockChordState = { enabled: false, events: [{ ...oneEvent, quality }] };
         render(<ChordTrackLane pixelsPerBeat={16} scrollX={0} viewportWidth={1000} />);
@@ -610,6 +911,255 @@ describe('ChordTrackLane', () => {
             'aria-checked',
             'true'
         );
+    });
+
+    describe('a chord name at each zoom', () => {
+        beforeEach(() => {
+            // A family of its own, so no width another case measured stands in for these.
+            document.documentElement.style.setProperty('--font-sans', 'six-px-a-character');
+            const context = document.createElement('canvas').getContext('2d')!;
+            vi.spyOn(context, 'measureText').mockImplementation(
+                (text: string) => ({ width: text.length * 6 }) as TextMetrics
+            );
+        });
+
+        afterEach(() => {
+            document.documentElement.style.removeProperty('--font-sans');
+            vi.restoreAllMocks();
+        });
+
+        it('renders contiguous chords at their beat positions without overlap at song zoom', () => {
+            mockChordState = {
+                enabled: false,
+                events: [
+                    { id: 'c1', beat: 0, duration: 4, root: 0, quality: 'major' },
+                    { id: 'c2', beat: 4, duration: 4, root: 7, quality: 'major' },
+                    { id: 'c3', beat: 8, duration: 4, root: 9, quality: 'major' },
+                ],
+            };
+            render(<ChordTrackLane pixelsPerBeat={2} scrollX={0} viewportWidth={1000} />);
+
+            const blockC = screen.getByRole('button', { name: 'C chord at beat 0' });
+            const blockG = screen.getByRole('button', { name: 'G chord at beat 4' });
+            const blockA = screen.getByRole('button', { name: 'A chord at beat 8' });
+
+            // Each chip is 8px of chord less the pixel that parts it from the next.
+            expect(blockC).toHaveStyle({ left: '0px', width: '7px' });
+            expect(blockG).toHaveStyle({ left: '8px', width: '7px' });
+            expect(blockA).toHaveStyle({ left: '16px', width: '7px' });
+
+            expect(blockC).toHaveTextContent(/^$/);
+            expect(blockG).toHaveTextContent(/^$/);
+            expect(blockA).toHaveTextContent(/^$/);
+
+            expect(blockC).toHaveAttribute('title', 'C — 4 beats');
+            expect(blockG).toHaveAttribute('title', 'G — 4 beats');
+            expect(blockA).toHaveAttribute('title', 'A — 4 beats');
+        });
+
+        it.each([
+            { pixelsPerBeat: 16, width: '63px' },
+            { pixelsPerBeat: 5, width: '19px' },
+        ])('shows a chord’s name on its chip at $pixelsPerBeat px a beat', ({ pixelsPerBeat, width }) => {
+            mockChordState = { enabled: false, events: [{ ...oneEvent, beat: 0 }] };
+            render(<ChordTrackLane pixelsPerBeat={pixelsPerBeat} scrollX={0} viewportWidth={1000} />);
+
+            const chip = screen.getByRole('button', { name: 'C chord at beat 0' });
+
+            expect(chip).toHaveStyle({ width });
+            expect(chip).toHaveTextContent(/^C$/);
+        });
+    });
+
+    it('keeps an ultra-narrow chip one pixel wide, with its focus ring inset', () => {
+        mockChordState = { enabled: false, events: [{ ...oneEvent, beat: 0, duration: 1 }] };
+        const { rerender } = render(<ChordTrackLane pixelsPerBeat={0.4} scrollX={0} viewportWidth={1000} />);
+
+        const chip = screen.getByRole('button', { name: 'C chord at beat 0' });
+        expect(chip).toHaveStyle({ width: '1px' });
+        expect(chip).toHaveClass('focus-visible:ring-inset');
+        expect(chip).toHaveTextContent(/^$/);
+
+        mockChordState = { enabled: false, events: [{ ...oneEvent, beat: 0 }] };
+        rerender(<ChordTrackLane pixelsPerBeat={2} scrollX={0} viewportWidth={1000} />);
+
+        const songZoomChip = screen.getByRole('button', { name: 'C chord at beat 0' });
+        expect(songZoomChip).toHaveStyle({ width: '7px' });
+        expect(songZoomChip).toHaveClass('focus-visible:ring-inset');
+    });
+
+    it('aligns scrolled chord chips with the ruler at song zoom', () => {
+        mockChordState = { enabled: false, events: [{ ...oneEvent, root: 7 }] };
+        render(<ChordTrackLane pixelsPerBeat={2} scrollX={8} viewportWidth={1000} />);
+
+        expect(screen.getByRole('button', { name: 'G chord at beat 4' })).toHaveStyle({ left: '0px', width: '7px' });
+    });
+
+    it('draws no width for a non-positive or non-finite duration, and at least a pixel for any other', () => {
+        expect(resolveChordBlockWidth(0, 16)).toBe(0);
+        expect(resolveChordBlockWidth(-4, 16)).toBe(0);
+        expect(resolveChordBlockWidth(Number.NaN, 16)).toBe(0);
+        expect(resolveChordBlockWidth(Number.POSITIVE_INFINITY, 16)).toBe(0);
+        expect(resolveChordBlockWidth(1, 0.4)).toBe(1);
+        expect(resolveChordBlockWidth(4, 2)).toBe(7);
+        expect(resolveChordBlockWidth(4, 16)).toBe(63);
+    });
+
+    it('takes a chord only on the pixels its chip is drawn on', () => {
+        const narrow = [{ ...oneEvent, beat: 0, duration: 1 }];
+        expect(findChordEventAtLocalX(narrow, 0.8, 0.4, 0)?.id).toBe('c1');
+        expect(findChordEventAtLocalX(narrow, 1, 0.4, 0)).toBeUndefined();
+        expect(findChordEventAtLocalX(narrow, 1.2, 0.4, 0)).toBeUndefined();
+
+        // At 16px a beat the chips are drawn from 0 to 63 and from 64 to 127.
+        const contiguous = [
+            { ...oneEvent, beat: 0 },
+            { ...oneEvent, id: 'c2', beat: 4 },
+        ];
+        expect(findChordEventAtLocalX(contiguous, 62.5, 16, 0)?.id).toBe('c1');
+        expect(findChordEventAtLocalX(contiguous, 63.5, 16, 0)).toBeUndefined();
+        expect(findChordEventAtLocalX(contiguous, 64, 16, 0)?.id).toBe('c2');
+
+        expect(findChordEventAtLocalX([{ ...oneEvent, duration: 0 }], 64, 16, 0)).toBeUndefined();
+    });
+
+    it('opens no chord menu for a right-click on the options key', () => {
+        renderChordLane();
+
+        fireEvent.contextMenu(getOptionsKey(), { clientX: 100, clientY: 10 });
+
+        expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+    });
+
+    describe('the picker from the options key', () => {
+        /** The closing menu gives its focus back on a later task, which must not win. */
+        const openPicker = async (): Promise<HTMLElement> => {
+            renderChordLane();
+            openOptions();
+            const menuGivesFocusBack = new Promise((resolve) => {
+                // The menu's focus scope says so itself, on the menu that is closing.
+                screen.getByRole('menu').addEventListener('focusScope.autoFocusOnUnmount', resolve, { once: true });
+            });
+            fireEvent.click(screen.getByRole('menuitem', { name: 'Add chord' }));
+            await act(async () => {
+                await menuGivesFocusBack;
+            });
+            return screen.getByRole('button', { name: 'C' });
+        };
+
+        it('takes the focus to its first chord', async () => {
+            const firstChord = await openPicker();
+
+            expect(firstChord).toHaveFocus();
+        });
+
+        it('closes on Escape without adding, and hands the focus back to the options key', async () => {
+            const firstChord = await openPicker();
+
+            fireEvent.keyDown(firstChord, { key: 'Escape' });
+
+            expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+            expect(executeAppAction).not.toHaveBeenCalled();
+            expect(getOptionsKey()).toHaveFocus();
+        });
+
+        it('hands the focus back to the options key after a choice', async () => {
+            executeAppAction.mockResolvedValue(undefined);
+            const firstChord = await openPicker();
+
+            await runAndSettle(() => fireEvent.click(firstChord));
+
+            expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+            expect(getOptionsKey()).toHaveFocus();
+        });
+
+        /** A mouse press: unless the target refuses it, the focus leaves whatever held it. */
+        const pressOn = (target: Element): void => {
+            fireEvent.pointerDown(target, { pointerType: 'mouse', pointerId: 1, button: 0 });
+            const isAllowed = fireEvent.mouseDown(target, { button: 0 });
+            const focused = document.activeElement;
+            if (isAllowed && focused instanceof HTMLElement) {
+                act(() => focused.blur());
+            }
+            fireEvent.pointerUp(target, { pointerType: 'mouse', pointerId: 1, button: 0 });
+            fireEvent.mouseUp(target, { button: 0 });
+        };
+
+        it.each([
+            ['a chord', getChordBlock],
+            ['the empty lane', () => screen.getByRole('region', { name: 'Chord track' })],
+        ])('leaves the focus to an outside press on %s, so Space is the transport again', async (_name, target) => {
+            await openPicker();
+
+            pressOn(target());
+
+            expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+            expect(document.body).toHaveFocus();
+        });
+
+        it('leaves the focus to an outside press after a choice the project refused', async () => {
+            executeAppAction.mockRejectedValue(new Error('refused'));
+            const firstChord = await openPicker();
+            await runAndSettle(() => fireEvent.click(firstChord));
+
+            pressOn(getChordBlock());
+
+            expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+            expect(document.body).toHaveFocus();
+        });
+
+        it.each(['Enter', ' '])('keeps "%s" on a chord from the shortcuts', async (key) => {
+            const firstChord = await openPicker();
+            const shortcut = vi.fn();
+            window.addEventListener('keydown', shortcut);
+
+            fireEvent.keyDown(firstChord, { key });
+
+            expect(shortcut).not.toHaveBeenCalled();
+            window.removeEventListener('keydown', shortcut);
+        });
+    });
+
+    it('opens the menu of the chord drawn on top where two overlap', () => {
+        mockChordState = {
+            enabled: false,
+            events: [oneEvent, { id: 'c2', beat: 6, duration: 4, root: 2, quality: 'major' }],
+        };
+        render(<ChordTrackLane pixelsPerBeat={16} scrollX={0} viewportWidth={1000} />);
+        const region = screen.getByRole('region', { name: 'Chord track' });
+        region.getBoundingClientRect = vi.fn(() => ({ left: 0, top: 0, width: 1000, height: 26 }) as DOMRect);
+
+        // Beat 7, which both cover.
+        fireEvent.contextMenu(region, { clientX: 112, clientY: 10 });
+
+        expect(screen.getByRole('menu', { name: 'Chord actions for D' })).toBeInTheDocument();
+        // The later chip in the document is the one painted over the other.
+        const chips = screen.getAllByRole('button', { name: /chord at beat/ });
+        expect(chips.map((chip) => chip.getAttribute('aria-label'))).toEqual([
+            'C chord at beat 4',
+            'D chord at beat 6',
+        ]);
+    });
+
+    it('moves and announces nothing for ArrowLeft on a chord at beat 0', async () => {
+        executeAppAction.mockResolvedValue(undefined);
+        mockChordState = { enabled: false, events: [{ ...oneEvent, beat: 0 }] };
+        render(<ChordTrackLane pixelsPerBeat={16} scrollX={0} viewportWidth={1000} />);
+
+        await runAndSettle(() =>
+            fireEvent.keyDown(screen.getByRole('button', { name: 'C chord at beat 0' }), { key: 'ArrowLeft' })
+        );
+
+        expect(executeAppAction).not.toHaveBeenCalled();
+        expect(screen.getByRole('status')).toBeEmptyDOMElement();
+    });
+
+    it('clips the lane without making it a scroll container, so that focus cannot slide its chords', () => {
+        renderChordLane();
+
+        const lane = screen.getByRole('region', { name: 'Chord track' });
+        expect(lane).toHaveClass('overflow-clip');
+        expect(lane).not.toHaveClass('overflow-hidden');
     });
 
     it('announces the destination beat after a successful keyboard move', async () => {
@@ -660,7 +1210,7 @@ describe('ChordTrackLane', () => {
 
         await waitFor(() => expect(alert).toHaveTextContent(/applied/i));
         expect(status).toBeEmptyDOMElement();
-        expect(screen.getByLabelText('Add chord event')).toHaveFocus();
+        expect(getOptionsKey()).toHaveFocus();
     });
 
     it('restores focus and announces a keyboard deletion after rerender', async () => {
@@ -673,7 +1223,7 @@ describe('ChordTrackLane', () => {
         mockChordState = { enabled: false, events: [] };
         view.rerender(<ChordTrackLane pixelsPerBeat={16} scrollX={0} viewportWidth={1000} />);
 
-        expect(screen.getByLabelText('Add chord event')).toHaveFocus();
+        expect(getOptionsKey()).toHaveFocus();
         expect(screen.getByRole('status')).toHaveTextContent('Removed C chord at beat 4');
     });
 
@@ -692,7 +1242,7 @@ describe('ChordTrackLane', () => {
 
     it('closes the add-chord popover on an outside click', () => {
         render(<ChordTrackLane pixelsPerBeat={16} scrollX={0} viewportWidth={1000} />);
-        fireEvent.click(screen.getByLabelText('Add chord event'));
+        chooseOption('menuitem', 'Add chord');
         expect(screen.getByRole('button', { name: 'C' })).toBeInTheDocument();
 
         fireEvent.mouseDown(document.body);
@@ -704,8 +1254,257 @@ describe('ChordTrackLane', () => {
     // from inside the open popover deletes the arrangement clips behind it.
     it('chord picker options sit inside a [role="menu"] surface', () => {
         render(<ChordTrackLane pixelsPerBeat={16} scrollX={0} viewportWidth={1000} />);
-        fireEvent.click(screen.getByLabelText('Add chord event'));
+        chooseOption('menuitem', 'Add chord');
 
         expect(screen.getByRole('button', { name: 'C' }).closest('[role="menu"]')).not.toBeNull();
+    });
+
+    it('opens the chord’s menu for a Ctrl-press on macOS without starting a drag', () => {
+        vi.spyOn(window.navigator, 'platform', 'get').mockReturnValue('MacIntel');
+        renderChordLane();
+        const block = getChordBlock();
+
+        fireEvent.pointerDown(block, { button: 0, ctrlKey: true, clientX: 64, pointerId: 7 });
+        fireEvent.contextMenu(block, { button: 0, ctrlKey: true, clientX: 70, clientY: 10 });
+        fireEvent.pointerMove(block, { clientX: 96, pointerId: 7 });
+        fireEvent.pointerUp(block, { clientX: 96, pointerId: 7 });
+
+        expect(screen.getByRole('menu')).toHaveTextContent('Delete');
+        expect(block).toHaveStyle({ left: '64px' });
+        expect(block.setPointerCapture).not.toHaveBeenCalled();
+        expect(executeAppAction).not.toHaveBeenCalled();
+        vi.restoreAllMocks();
+    });
+
+    describe('long press for touch and pen', () => {
+        beforeEach(() => {
+            vi.useFakeTimers();
+        });
+
+        afterEach(() => {
+            vi.useRealTimers();
+        });
+
+        const touch = { pointerType: 'touch', pointerId: 7, button: 0 };
+
+        const holdFor = (ms: number): void => {
+            act(() => {
+                vi.advanceTimersByTime(ms);
+            });
+        };
+
+        const pressChord = (): HTMLElement => {
+            renderChordLane();
+            const block = getChordBlock();
+            fireEvent.pointerDown(block, { ...touch, clientX: 70, clientY: 10 });
+            return block;
+        };
+
+        it('opens the chord’s menu after a held press that jitters 8px, without moving the chord', () => {
+            const block = pressChord();
+
+            fireEvent.pointerMove(block, { ...touch, clientX: 78, clientY: 10 });
+            expect(block).toHaveStyle({ left: '72px' });
+            holdFor(500);
+
+            expect(screen.getByRole('menu')).toHaveTextContent('Delete');
+            expect(block).toHaveAttribute('aria-expanded', 'true');
+            expect(block).toHaveStyle({ left: '64px' });
+            fireEvent.pointerMove(block, { ...touch, clientX: 140, clientY: 10 });
+            fireEvent.pointerUp(block, { ...touch, clientX: 140, clientY: 10 });
+            expect(block).toHaveStyle({ left: '64px' });
+            expect(executeAppAction).not.toHaveBeenCalled();
+        });
+
+        it('is cancelled by a drag, which moves the chord as before', () => {
+            const block = pressChord();
+
+            fireEvent.pointerMove(block, { ...touch, clientX: 102, clientY: 10 });
+            holdFor(500);
+            fireEvent.pointerUp(block, { ...touch, clientX: 102, clientY: 10 });
+
+            expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+            expectAction({ type: 'moveChordEvent', payload: { eventId: 'c1', beat: 6 } });
+        });
+
+        it('keeps the menu open and alone through the events the browser emulates afterwards', () => {
+            const block = pressChord();
+            holdFor(500);
+            fireEvent.pointerUp(block, { ...touch, clientX: 70, clientY: 10 });
+            const menu = screen.getByRole('menu');
+
+            fireEvent.mouseDown(block, { button: 0, clientX: 70 });
+            fireEvent.mouseUp(block, { button: 0, clientX: 70 });
+            fireEvent.contextMenu(block, { clientX: 90, clientY: 12 });
+
+            expect(screen.getAllByRole('menu')).toEqual([menu]);
+            expect(menu).toHaveStyle({ left: '70px' });
+        });
+
+        const renderTwoChords = (): { first: HTMLElement; second: HTMLElement } => {
+            const events = [oneEvent, { id: 'c2', beat: 12, duration: 4, root: 7, quality: 'major' as const }];
+            mockChordState = { enabled: false, events };
+            configureAutomergeStoragePort(null);
+            chordTrackStore.set({ enabled: false, events });
+            render(<ChordTrackLane pixelsPerBeat={16} scrollX={0} viewportWidth={1000} />);
+            const second = screen.getByRole('button', { name: 'G chord at beat 12' });
+            return { first: getChordBlock(), second };
+        };
+
+        it('leaves the menu of the chord it opened after a held press inside that menu, over another chord', () => {
+            const { first } = renderTwoChords();
+            fireEvent.contextMenu(first, { clientX: 70, clientY: 10 });
+            const item = screen.getByRole('menuitem', { name: 'Delete Chord' });
+
+            fireEvent.pointerDown(item, { ...touch, clientX: 200, clientY: 10 });
+            holdFor(500);
+
+            expect(screen.getByRole('menu')).toHaveAccessibleName('Chord actions for C');
+        });
+
+        it.each([
+            { where: 'another chord', secondTarget: (second: HTMLElement) => second },
+            { where: 'the empty lane', secondTarget: () => screen.getByRole('region', { name: 'Chord track' }) },
+        ])('leaves a drag running under a second finger held on $where', ({ secondTarget }) => {
+            const { first, second } = renderTwoChords();
+            fireEvent.pointerDown(first, { ...touch, clientX: 70, clientY: 10 });
+            fireEvent.pointerMove(first, { ...touch, clientX: 102, clientY: 10 });
+
+            fireEvent.pointerDown(secondTarget(second), { ...touch, pointerId: 8, clientX: 200, clientY: 10 });
+            holdFor(500);
+
+            expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+            fireEvent.pointerUp(first, { ...touch, clientX: 102, clientY: 10 });
+            expectAction({ type: 'moveChordEvent', payload: { eventId: 'c1', beat: 6 } });
+        });
+
+        it('opens one menu and drops the drag when the platform asks before the timer does', () => {
+            const block = pressChord();
+            fireEvent.pointerMove(block, { ...touch, clientX: 78, clientY: 10 });
+
+            fireEvent.contextMenu(block, { clientX: 70, clientY: 10 });
+            holdFor(500);
+            fireEvent.pointerUp(block, { ...touch, clientX: 78, clientY: 10 });
+
+            expect(screen.getAllByRole('menu')).toHaveLength(1);
+            expect(block).toHaveStyle({ left: '64px' });
+            expect(executeAppAction).not.toHaveBeenCalled();
+        });
+
+        it('takes no focus to the chord when the menu closes, as after a right-click', () => {
+            const block = pressChord();
+            holdFor(500);
+
+            fireEvent.keyDown(screen.getByRole('menu'), { key: 'Escape' });
+
+            expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+            expect(block).not.toHaveFocus();
+            expect(document.body).toHaveFocus();
+        });
+
+        it('opens the add menu at the pressed beat on the empty lane', () => {
+            mockChordState = { enabled: false, events: [] };
+            render(<ChordTrackLane pixelsPerBeat={16} scrollX={0} viewportWidth={1000} />);
+            const lane = screen.getByRole('region', { name: 'Chord track' });
+
+            fireEvent.pointerDown(lane, { ...touch, clientX: 160, clientY: 10 });
+            holdFor(500);
+            fireEvent.click(
+                within(screen.getByRole('menu', { name: 'Add chord' })).getByRole('menuitem', { name: 'Add C' })
+            );
+
+            expect(executeAppAction).toHaveBeenCalledWith({
+                type: 'addChordEvent',
+                payload: { beat: 10, root: 0, quality: 'major', duration: 4 },
+            });
+        });
+    });
+
+    describe('a chord name at the lane’s edges', () => {
+        // A#maj7 is 36px and its short symbol A#M7 24px; at 16px a beat a 4-beat chip is 63px wide.
+        const renderAt = (beat: number, { scrollX = 0, viewportWidth = 1000, duration = 4 } = {}) => {
+            mockChordState = { enabled: false, events: [{ ...oneEvent, beat, duration, root: 10, quality: 'maj7' }] };
+            render(<ChordTrackLane pixelsPerBeat={16} scrollX={scrollX} viewportWidth={viewportWidth} />);
+            return screen.getByRole('button', { name: `A#maj7 chord at beat ${String(beat)}` });
+        };
+
+        const nameOf = (chip: HTMLElement): HTMLElement => {
+            const name = chip.querySelector('span');
+            if (!name) {
+                throw new Error('Missing chord name');
+            }
+            return name;
+        };
+
+        beforeEach(() => {
+            const context = document.createElement('canvas').getContext('2d')!;
+            vi.spyOn(context, 'measureText').mockImplementation(
+                (text: string) => ({ width: text.length * 6 }) as TextMetrics
+            );
+        });
+
+        afterEach(() => {
+            vi.restoreAllMocks();
+        });
+
+        // The next chord's chip is drawn over the first from its start on.
+        it.each([
+            { nextBeat: 6, shown: 'A#M7', left: '-16px' },
+            { nextBeat: 4.5, shown: '', left: '' },
+        ])('fits a name before a chord that starts at beat $nextBeat', ({ nextBeat, shown, left }) => {
+            const first = { ...oneEvent, root: 10, quality: 'maj7' as const };
+            mockChordState = { enabled: false, events: [first, { ...first, id: 'c2', root: 0, beat: nextBeat }] };
+            render(<ChordTrackLane pixelsPerBeat={16} scrollX={0} viewportWidth={1000} />);
+
+            const chip = screen.getByRole('button', { name: 'A#maj7 chord at beat 4' });
+
+            expect(nameOf(chip).textContent).toBe(shown);
+            expect(nameOf(chip).style.left).toBe(left);
+            expect(chip).toHaveStyle({ width: '63px' });
+        });
+
+        it('leaves a name that is clear of the options key in the middle of its chip', () => {
+            const chip = renderAt(4);
+
+            expect(nameOf(chip)).toHaveTextContent('A#maj7');
+            expect(nameOf(chip).style.left).toBe('');
+        });
+
+        it('moves a name out from under the options key', () => {
+            // The chip runs from 928px; its centred name would end at 977.5px, past the 976px limit.
+            const chip = renderAt(58);
+
+            expect(nameOf(chip)).toHaveTextContent('A#maj7');
+            expect(nameOf(chip).style.left).toBe('-3.5px');
+            expect(chip).toHaveStyle({ left: '928px', width: '63px' });
+        });
+
+        it('shortens a name where only the short symbol is clear of the key', () => {
+            const chip = renderAt(59);
+
+            expect(nameOf(chip)).toHaveTextContent('A#M7');
+            expect(nameOf(chip).style.left).toBe('-13.5px');
+        });
+
+        it('draws no name where no form has room', () => {
+            const chip = renderAt(60);
+
+            expect(nameOf(chip)).toHaveTextContent(/^$/);
+        });
+
+        it('moves a name into view on a chip scrolled past the left end', () => {
+            // The chip runs from -60px to 67px; its centred name would start at -14.5px.
+            const chip = renderAt(0, { scrollX: 60, duration: 8 });
+
+            expect(nameOf(chip)).toHaveTextContent('A#maj7');
+            expect(nameOf(chip).style.left).toBe('16.5px');
+        });
+
+        it('leaves the name centred while the lane is not measured', () => {
+            const chip = renderAt(0, { scrollX: 60, duration: 8, viewportWidth: 0 });
+
+            expect(nameOf(chip)).toHaveTextContent('A#maj7');
+            expect(nameOf(chip).style.left).toBe('');
+        });
     });
 });

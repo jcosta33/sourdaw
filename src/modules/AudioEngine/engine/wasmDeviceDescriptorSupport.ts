@@ -80,6 +80,23 @@ export function loadingBypassNode(context: AudioContext, deviceId: string, devic
     return { deviceId, type: deviceType, nodes: [node], inputNode: node, outputNode: node };
 }
 
+export function isAbortedLoadError(signal: AbortSignal | undefined, error: unknown): boolean {
+    if (!signal?.aborted) {
+        return false;
+    }
+    if (error === signal.reason) {
+        return true;
+    }
+    return (error instanceof Error || error instanceof DOMException) && error.name === 'AbortError';
+}
+
+export function handleDeviceLoadFailure(deviceType: string, signal: AbortSignal | undefined, error: unknown): void {
+    if (isAbortedLoadError(signal, error)) {
+        return;
+    }
+    logger.warn(`[WebAudioEngine] ${deviceType} failed: ${String(error)}`);
+}
+
 type WaitForDeviceReadyInput = {
     deviceType: string;
     result: { destroy: () => void; ready: Promise<Record<string, unknown>> };

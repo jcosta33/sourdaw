@@ -6,14 +6,20 @@ import { runAllEffects } from '#/utils/runEffects';
 import { SIDECHAIN_COMPRESSOR_WORKLET_OPTIONS } from '../models/BuiltinDeviceRuntime';
 import { projectPersistentRuntimeDevices } from '../services/matchesRuntimeDeviceChainTopology';
 
+import { channelPeak, createAnalyserFallbackMeter, type AnalyserFallbackMeter } from './analyserFallbackMeter';
 import { getAudioDeviceRuntimeSink } from './audioDeviceRuntimeSink';
 import { createHostedPluginControls, type HostedPluginControls } from './hostedPluginControls';
+import { rampAudioGate, transitionSoloCarrierGate } from './rampAudioGate';
+import { RouteDelayDestinationError, RouteDelaySlot } from './routeDelaySlot';
 import {
-    captureGrinderPresetReceipts,
-    discardPendingParameterWrites,
-    replayPendingParameterWrite,
-    type PendingParameterWrite,
-} from './trackPendingParameterWrites';
+    createPlaceholderController,
+    drainPendingPromotionReceipts,
+    drainPendingPromotionWrites,
+    managesPlaceholderController,
+    rollbackFailedPromotion,
+    type PendingDeviceLoad,
+} from './trackPendingDevicePromotion';
+import { captureGrinderPresetReceipts, discardPendingParameterWrites } from './trackPendingParameterWrites';
 import { findReleasedWasmDescriptor } from './wasmDeviceRegistry';
 
 import type { TrackChannelStrip, BuiltinDeviceNode, DeviceController, SendNode } from '../models/AudioEngineState';
@@ -43,15 +49,6 @@ const AUTOMATION_RAMP_MIN_SEC = 0.01;
  */
 const MAX_NATIVE_PLUGIN_PARAMETER_ID = 0xffff_ffff;
 
-/** Time constant of the carrier gate's glide — short enough to be a gate, long enough not to click. */
-const CARRIER_GATE_RAMP_SEC = 0.005;
-
-/** Ten time constants, where an exponential approach is closer than any sample can represent. */
-const CARRIER_GATE_LANDING_SEC = 0.05;
-
-/** Window of the no-SAB fallback meter, in samples (~5.3 ms at 48 kHz), matching the strip analyser. */
-const FALLBACK_METER_FFT_SIZE = 256;
-
 /**
  * The native parameter a device-parameter name addresses, or `null` when it
  * addresses none.
@@ -79,46 +76,6 @@ function toNativePluginParameterId(name: string): number | null {
     }
     const parameterId = Number(name);
     return parameterId <= MAX_NATIVE_PLUGIN_PARAMETER_ID ? parameterId : null;
-}
-
-/**
- * Per-channel fallback meter for a strip without SharedArrayBuffer: a stereo
- * splitter taps the pan output the meter worklet would scan, and each channel
- * feeds its own analyser, so each analyser's time-domain data is exactly that
- * channel's samples. An AnalyserNode fed the stereo bus directly down-mixes its
- * input to mono before analysis — its peak would be peak((L+R)/2), reading any
- * panned signal low against the worklet meter and the native engine's
- * `pair_peak` (#5035).
- */
-type AnalyserFallbackMeter = {
-    splitter: ChannelSplitterNode;
-    analysers: readonly [AnalyserNode, AnalyserNode];
-    buffers: readonly [Float32Array<ArrayBuffer>, Float32Array<ArrayBuffer>];
-};
-
-function createAnalyserFallbackMeter(context: AudioContext, panNode: StereoPannerNode): AnalyserFallbackMeter {
-    const splitter = context.createChannelSplitter(2);
-    const leftAnalyser = context.createAnalyser();
-    const rightAnalyser = context.createAnalyser();
-    leftAnalyser.fftSize = FALLBACK_METER_FFT_SIZE;
-    rightAnalyser.fftSize = FALLBACK_METER_FFT_SIZE;
-    panNode.connect(splitter);
-    splitter.connect(leftAnalyser, 0, 0);
-    splitter.connect(rightAnalyser, 1, 0);
-    return {
-        splitter,
-        analysers: [leftAnalyser, rightAnalyser],
-        buffers: [new Float32Array(FALLBACK_METER_FFT_SIZE), new Float32Array(FALLBACK_METER_FFT_SIZE)],
-    };
-}
-
-/** Loudest absolute sample one channel's time-domain data holds. */
-function channelPeak(buffer: Float32Array): number {
-    let peak = 0;
-    for (let i = 0; i < buffer.length; i++) {
-        peak = Math.max(peak, Math.abs(buffer[i]!));
-    }
-    return peak;
 }
 
 export type TrackNodeDeps = {
@@ -182,18 +139,6 @@ export class RuntimeGraphMutationRejected extends Error {
     }
 }
 
-type PendingDeviceLoad = {
-    abortController: AbortController;
-    bypassed?: boolean;
-    parameterIds: readonly string[];
-    parameterWrites: PendingParameterWrite[];
-    parameterReceipts: Map<string, DeviceParameterWriteReceipt>;
-    loadPromise?: Promise<unknown>;
-    placeholder?: BuiltinDeviceNode;
-    readinessToken: DeviceReadinessToken;
-    resolved: boolean;
-};
-
 type InvalidatePendingDeviceLoadInput = {
     deviceId: string;
     expectedPendingLoad?: PendingDeviceLoad;
@@ -218,6 +163,7 @@ export class TrackNode {
     private readonly _pendingGraphReadinessTokens = new Set<DeviceReadinessToken>();
     private _disposed = false;
     private _outputDestination: AudioNode | null = null;
+    private readonly _outputDelaySlot: RouteDelaySlot;
     private readonly _failedDeviceLoads = new Set<string>();
     private readonly _pendingDeviceLoads = new Map<string, PendingDeviceLoad>();
     private readonly _runtimeRecoveryAttempts = new Set<string>();
@@ -236,6 +182,9 @@ export class TrackNode {
         const faderNode = context.createGain();
         faderNode.gain.value = 0.8;
 
+        const vcaGainNode = context.createGain();
+        vcaGainNode.gain.value = 1;
+
         const postFaderGain = context.createGain();
         postFaderGain.gain.value = 1;
         configureDualMonoPannerInput(postFaderGain);
@@ -249,6 +198,9 @@ export class TrackNode {
 
         const carrierGate = context.createGain();
         carrierGate.gain.value = 1;
+
+        const postFaderSendGate = context.createGain();
+        postFaderSendGate.gain.value = 1;
 
         const preFaderSendGate = context.createGain();
         preFaderSendGate.gain.value = 1;
@@ -273,7 +225,8 @@ export class TrackNode {
         gainNode.connect(preFaderTap);
         preFaderTap.connect(faderNode);
         preFaderTap.connect(preFaderSendGate);
-        faderNode.connect(postFaderGain);
+        faderNode.connect(vcaGainNode);
+        vcaGainNode.connect(postFaderGain);
         postFaderGain.connect(panNode);
         if (meterNode) {
             panNode.connect(meterNode);
@@ -282,20 +235,24 @@ export class TrackNode {
             panNode.connect(analyserNode);
         }
         analyserNode.connect(carrierGate);
+        analyserNode.connect(postFaderSendGate);
 
         this.strip = {
             trackId,
             preFaderTap,
             gainNode,
             faderNode,
+            vcaGainNode,
             postFaderGain,
             panNode,
             meterNode,
             analyserNode,
             carrierGate,
+            postFaderSendGate,
             preFaderSendGate,
             muted: false,
             nativeCarried: false,
+            directOutputMuted: false,
             soloGated: false,
             soloed: false,
             deviceNodes: [],
@@ -303,6 +260,7 @@ export class TrackNode {
             meterBuffer,
         };
 
+        this._outputDelaySlot = new RouteDelaySlot({ context, source: carrierGate });
         this.routeOutput();
     }
 
@@ -343,6 +301,11 @@ export class TrackNode {
         this.strip.faderNode.gain.setTargetAtTime(clampFaderGain(gain), this.deps.context.currentTime, 0.01);
     }
 
+    public setVcaMultiplier(multiplier: number): void {
+        const clamped = Number.isFinite(multiplier) && multiplier >= 0 ? multiplier : 1;
+        this.strip.vcaGainNode.gain.setTargetAtTime(clamped, this.deps.context.currentTime, 0.01);
+    }
+
     public setPan(pan: number): void {
         this.strip.panNode.pan.setTargetAtTime(toStereoPan(pan), this.deps.context.currentTime, 0.01);
     }
@@ -363,6 +326,11 @@ export class TrackNode {
         this.rampAutomationParam(this.strip.faderNode.gain, clampFaderGain(gain), time);
     }
 
+    public scheduleVcaMultiplierAutomation(multiplier: number, time: number): void {
+        const clamped = Number.isFinite(multiplier) && multiplier >= 0 ? multiplier : 1;
+        this.rampAutomationParam(this.strip.vcaGainNode.gain, clamped, time);
+    }
+
     /** RT-5 companion to {@link scheduleGainAutomation} for the panner. `pan` is
      *  the canonical −50..50 range `setPan` accepts; it is scaled to −1..1. */
     public schedulePanAutomation(pan: number, time: number): void {
@@ -375,7 +343,11 @@ export class TrackNode {
         if (!send) {
             return;
         }
-        this.rampAutomationParam(send.gainNode.gain, Math.max(0, Math.min(1, level)), time);
+        const clamped = Math.max(0, Math.min(1, level));
+        send.level = clamped;
+        if (!send.soloGated) {
+            this.rampAutomationParam(send.gainNode.gain, clamped, time);
+        }
     }
 
     private rampAutomationParam(param: AudioParam, value: number, time: number): void {
@@ -402,10 +374,15 @@ export class TrackNode {
      */
     public cancelAutomationRamps(): void {
         const now = this.deps.context.currentTime;
-        const sendParams = this.deps.getSendsForTrack(this.trackId).map((send) => send.gainNode.gain);
-        for (const param of [this.strip.faderNode.gain, this.strip.panNode.pan, ...sendParams]) {
+        const trackParams = [this.strip.faderNode.gain, this.strip.vcaGainNode.gain, this.strip.panNode.pan];
+        for (const param of trackParams) {
             param.cancelScheduledValues(now);
             param.setValueAtTime(param.value, now);
+        }
+        for (const send of this.deps.getSendsForTrack(this.trackId)) {
+            const param = send.gainNode.gain;
+            param.cancelScheduledValues(now);
+            param.setValueAtTime(send.soloGated ? 0 : param.value, now);
         }
     }
 
@@ -435,9 +412,25 @@ export class TrackNode {
      * releasing solo restores the tap without touching a mute the user actually
      * pressed.
      */
-    public setSoloGate(gated: boolean): void {
+    public setSoloGate(gated: boolean, options?: { directOutputMuted?: boolean }): void {
+        const wasSoloGated = this.strip.soloGated;
+        const directOutputMuted = options?.directOutputMuted ?? false;
         this.strip.soloGated = gated;
         this.strip.preFaderTap.gain.setTargetAtTime(gated ? 0 : 1, this.deps.context.currentTime, 0.005);
+        if (this.strip.directOutputMuted === directOutputMuted) {
+            return;
+        }
+        const wasDirectOutputMuted = this.strip.directOutputMuted;
+        this.strip.directOutputMuted = directOutputMuted;
+        transitionSoloCarrierGate({
+            gate: this.strip.carrierGate.gain,
+            now: this.deps.context.currentTime,
+            wasSoloGated,
+            gated,
+            wasDirectOutputMuted,
+            directOutputMuted,
+            nativeCarried: this.strip.nativeCarried,
+        });
     }
 
     /**
@@ -476,13 +469,11 @@ export class TrackNode {
     public setNativeCarried(carried: boolean): void {
         this.strip.nativeCarried = carried;
         const now = this.deps.context.currentTime;
-        const target = carried ? 0 : 1;
-        for (const gate of [this.strip.carrierGate.gain, this.strip.preFaderSendGate.gain]) {
-            gate.cancelScheduledValues(now);
-            gate.setValueAtTime(gate.value, now);
-            gate.setTargetAtTime(target, now, CARRIER_GATE_RAMP_SEC);
-            gate.setValueAtTime(target, now + CARRIER_GATE_LANDING_SEC);
-        }
+        const carrierTarget = carried || this.strip.directOutputMuted ? 0 : 1;
+        const sendTarget = carried ? 0 : 1;
+        rampAudioGate(this.strip.carrierGate.gain, carrierTarget, now);
+        rampAudioGate(this.strip.preFaderSendGate.gain, sendTarget, now);
+        rampAudioGate(this.strip.postFaderSendGate.gain, sendTarget, now);
     }
 
     public getPeakLevel(): number {
@@ -504,6 +495,14 @@ export class TrackNode {
         return peak;
     }
 
+    public setOutputRouteDelay(delaySeconds: number, options: { crossfade: boolean }): void {
+        this._outputDelaySlot.setDelay(delaySeconds, options);
+    }
+
+    public getOutputRouteDelay(): number {
+        return this._outputDelaySlot.getDelaySeconds();
+    }
+
     public setOutput(outputId: string): boolean {
         if (this.strip.outputId === outputId) {
             return false;
@@ -519,45 +518,35 @@ export class TrackNode {
                 error
             );
         }
-        const previousDestination = this._outputDestination;
-        if (previousDestination === nextDestination) {
+        if (this._outputDestination === nextDestination) {
             this.strip.outputId = outputId;
             return true;
         }
 
-        let previousDestinationDisconnected = false;
         try {
-            if (previousDestination) {
-                this.strip.carrierGate.disconnect(previousDestination);
-                previousDestinationDisconnected = true;
-            }
-            this.strip.carrierGate.connect(nextDestination);
+            this._outputDelaySlot.setDestination(nextDestination);
         } catch (error) {
-            if (!previousDestinationDisconnected) {
-                throw new RuntimeGraphMutationRejected(
-                    `Track ${this.trackId} output ${outputId} failed before changing its live route`,
-                    error
-                );
-            }
-            try {
-                this.strip.carrierGate.disconnect(nextDestination);
-                if (previousDestination) {
-                    this.strip.carrierGate.connect(previousDestination);
+            if (error instanceof RouteDelayDestinationError) {
+                if (error.phase === 'rollback-failed') {
+                    throw new RuntimeGraphMutationFailure(
+                        Object.freeze({
+                            application: 'needs-reconcile',
+                            reason: `Track ${this.trackId} output ${outputId} changed before route restoration failed`,
+                        }),
+                        error.cause,
+                        error.rollbackError
+                    );
                 }
-            } catch (rollbackError) {
-                throw new RuntimeGraphMutationFailure(
-                    Object.freeze({
-                        application: 'needs-reconcile',
-                        reason: `Track ${this.trackId} output ${outputId} changed before route restoration failed`,
-                    }),
-                    error,
-                    rollbackError
+                const detail =
+                    error.phase === 'before-change'
+                        ? 'failed before changing its live route'
+                        : 'was restored after a live route failure';
+                throw new RuntimeGraphMutationRejected(
+                    `Track ${this.trackId} output ${outputId} ${detail}`,
+                    error.cause
                 );
             }
-            throw new RuntimeGraphMutationRejected(
-                `Track ${this.trackId} output ${outputId} was restored after a live route failure`,
-                error
-            );
+            throw error;
         }
 
         this.strip.outputId = outputId;
@@ -579,29 +568,18 @@ export class TrackNode {
     }
 
     public routeOutput(): void {
-        const { carrierGate } = this.strip;
-        const { getAdjustmentBusForTrack } = this.deps;
-        const adjustmentBus = getAdjustmentBusForTrack?.(this.trackId) ?? null;
-        const nextDestination = adjustmentBus ?? this.getDefaultDestination();
+        const nextDestination = this.deps.getAdjustmentBusForTrack?.(this.trackId) ?? this.getDefaultDestination();
         if (this._outputDestination === nextDestination) {
             return;
         }
-        if (this._outputDestination) {
-            try {
-                carrierGate.disconnect(this._outputDestination);
-            } catch {
-                // The owned output edge was already detached during a wider graph
-                // teardown. Other carrier-gate edges still must remain untouched.
-            }
-        }
-        carrierGate.connect(nextDestination);
+        this._outputDelaySlot.setDestination(nextDestination, { tolerateDisconnectError: true });
         this._outputDestination = nextDestination;
     }
 
     private reconnectSends(): void {
         const sends = this.deps.getSendsForTrack(this.trackId);
         for (const send of sends) {
-            const tap = send.preFader ? this.strip.preFaderSendGate : this.strip.carrierGate;
+            const tap = send.preFader ? this.strip.preFaderSendGate : this.strip.postFaderSendGate;
             try {
                 send.sourceNode.disconnect(send.gainNode);
             } catch {
@@ -714,6 +692,7 @@ export class TrackNode {
         s.preFaderTap.disconnect();
         s.gainNode.disconnect();
         s.faderNode.disconnect();
+        s.vcaGainNode.disconnect();
         s.postFaderGain.disconnect();
         s.panNode.disconnect();
         s.meterNode?.disconnect();
@@ -751,7 +730,8 @@ export class TrackNode {
         // The teardown above cleared every preFaderTap edge, and the pre-fader
         // send gate hangs off it rather than off a node the rebuild rewires.
         s.preFaderTap.connect(s.preFaderSendGate);
-        s.faderNode.connect(s.postFaderGain);
+        s.faderNode.connect(s.vcaGainNode);
+        s.vcaGainNode.connect(s.postFaderGain);
         s.postFaderGain.connect(s.panNode);
         if (s.meterNode) {
             s.panNode.connect(s.meterNode);
@@ -773,51 +753,6 @@ export class TrackNode {
         } else {
             this.reconnectSends();
         }
-    }
-
-    private managesPlaceholderController(deviceType: string, controller: DeviceController | undefined): boolean {
-        // Grinder's scalar, patch and grouped writes must share the same promotion queue.
-        return deviceType === 'grinder' || controller === undefined;
-    }
-
-    private createPlaceholderController(
-        deviceId: string,
-        pendingLoad: PendingDeviceLoad,
-        controller?: DeviceController
-    ): DeviceController {
-        return {
-            ...controller,
-            ready: false,
-            setParam: (name, value, sampleFrame) => {
-                if (this._disposed || pendingLoad.resolved || this._pendingDeviceLoads.get(deviceId) !== pendingLoad) {
-                    return;
-                }
-                if (sampleFrame !== undefined && Number.isSafeInteger(sampleFrame) && sampleFrame >= 0) {
-                    pendingLoad.parameterWrites.push(Object.freeze({ kind: 'scheduled', name, value, sampleFrame }));
-                    return;
-                }
-                const receipt = this.deps.collaborators.captureParameterWriteReceipt(this.trackId, deviceId, name);
-                receipt.pending();
-                const previous = pendingLoad.parameterWrites.at(-1);
-                if (previous?.kind === 'immediate' && previous.name === name) {
-                    pendingLoad.parameterWrites[pendingLoad.parameterWrites.length - 1] = Object.freeze({
-                        kind: 'immediate',
-                        name,
-                        value,
-                        receipt,
-                    });
-                    return;
-                }
-                pendingLoad.parameterWrites.push(
-                    Object.freeze({
-                        kind: 'immediate',
-                        name,
-                        value,
-                        receipt,
-                    })
-                );
-            },
-        };
     }
 
     private registerPendingDeviceLoad(
@@ -867,12 +802,35 @@ export class TrackNode {
             this.deps.readinessDiagnostics.cancel(pendingLoad.readinessToken);
         }
         discardPendingParameterWrites(pendingLoad.parameterWrites);
+        pendingLoad.parameterReceipts.clear();
         if (!pendingLoad.resolved || abortPublished) {
             pendingLoad.abortController.abort();
         }
         if (pendingLoad.loadPromise) {
             this.deps.pendingDevicePromises.delete(pendingLoad.loadPromise);
         }
+    }
+
+    private createPendingPromotionOptions(
+        deviceId: string,
+        pendingLoad: PendingDeviceLoad,
+        finalDn: BuiltinDeviceNode
+    ) {
+        return {
+            deviceId,
+            pendingLoad,
+            finalDn,
+            state: { passes: 0 },
+            isDisposed: () => this._disposed,
+            getPendingDeviceLoad: (id: string) => this._pendingDeviceLoads.get(id),
+            deviceNodes: () => this.strip.deviceNodes,
+            writeGrinderPreset: (
+                id: string,
+                controller: DeviceController | undefined,
+                input: RuntimeGrinderPresetInput,
+                receipts: readonly DeviceParameterWriteReceipt[]
+            ) => this.writeGrinderPreset(id, controller, input, receipts),
+        };
     }
 
     private completePendingDeviceLoad(
@@ -890,22 +848,19 @@ export class TrackNode {
             return false;
         }
 
+        const promotionOptions = this.createPendingPromotionOptions(deviceId, pendingLoad, finalDn);
         let deviceLoadNotificationStarted = false;
         let promotionPublished = false;
         try {
             finalDn.parameterIds = pendingLoad.parameterIds;
-            for (const pending of pendingLoad.parameterWrites) {
-                replayPendingParameterWrite(finalDn.controller, pending, (input, receipts) =>
-                    this.writeGrinderPreset(deviceId, finalDn.controller, input, receipts)
-                );
-            }
             // Descriptors with their own placeholder controller replay before onLoaded.
-            for (const receipt of pendingLoad.parameterReceipts.values()) {
-                receipt.begin()();
+            if (!drainPendingPromotionReceipts(promotionOptions)) {
+                this.destroyRejectedDeviceNode(finalDn);
+                return false;
             }
-            if (pendingLoad.bypassed !== undefined) {
-                finalDn.controller?.setBypass?.(pendingLoad.bypassed);
-                finalDn.bypassed = pendingLoad.bypassed;
+            if (!drainPendingPromotionWrites(promotionOptions)) {
+                this.destroyRejectedDeviceNode(finalDn);
+                return false;
             }
             // This owner callback reserves the next runtime graph generation
             // before the placeholder reference changes, so no caller can apply
@@ -914,37 +869,42 @@ export class TrackNode {
                 'applied',
                 `Async device ${deviceId} promoted from its placeholder into the live graph`
             );
-            this.strip.deviceNodes[index] = finalDn;
+            if (!drainPendingPromotionWrites(promotionOptions)) {
+                this.destroyRejectedDeviceNode(finalDn);
+                return false;
+            }
+            const currentIndex = this.strip.deviceNodes.findIndex((device) => device === pendingLoad.placeholder);
+            if (currentIndex === -1) {
+                this.destroyRejectedDeviceNode(finalDn);
+                return false;
+            }
+            this.strip.deviceNodes[currentIndex] = finalDn;
             promotionPublished = true;
             if (this.deps.onDeviceLoaded) {
                 deviceLoadNotificationStarted = true;
                 this.deps.onDeviceLoaded(this.trackId, finalDn);
             }
         } catch (error) {
-            if (promotionPublished) {
-                this.reportAsyncRuntimeGraphMutation(
-                    'needs-reconcile',
-                    `Async device ${deviceId} promotion failed after a live graph mutation`
-                );
-            }
-            if (pendingLoad.placeholder) {
-                this.strip.deviceNodes[index] = pendingLoad.placeholder;
-            }
-            if (deviceLoadNotificationStarted) {
-                try {
-                    this.deps.onDeviceRemoved?.(this.trackId, finalDn);
-                } catch (rollbackError) {
-                    logger.warn(`[WebAudioEngine] Device promotion rollback failed: ${String(rollbackError)}`);
-                }
-            }
-            this.invalidatePendingDeviceLoad({ deviceId, failureStage: 'node' });
-            this.destroyRejectedDeviceNode(finalDn);
+            rollbackFailedPromotion({
+                deviceId,
+                pendingLoad,
+                finalDn,
+                promotionPublished,
+                deviceLoadNotificationStarted,
+                deviceNodes: () => this.strip.deviceNodes,
+                reportAsyncRuntimeGraphMutation: (application, reason) =>
+                    this.reportAsyncRuntimeGraphMutation(application, reason),
+                invalidatePendingDeviceLoad: (input) => this.invalidatePendingDeviceLoad(input),
+                notifyDeviceRemoved: (device) => this.deps.onDeviceRemoved?.(this.trackId, device),
+                destroyRejectedDeviceNode: (device) => this.destroyRejectedDeviceNode(device),
+            });
             throw error;
         }
 
         pendingLoad.resolved = true;
         this._failedDeviceLoads.delete(deviceId);
-        pendingLoad.parameterWrites.length = 0;
+        discardPendingParameterWrites(pendingLoad.parameterWrites);
+        pendingLoad.parameterReceipts.clear();
         this.deps.readinessDiagnostics.markNodeReady({ token: pendingLoad.readinessToken });
         this._pendingGraphReadinessTokens.add(pendingLoad.readinessToken);
         this.scheduleRebuildChain();
@@ -1252,6 +1212,7 @@ export class TrackNode {
                     parameterIds: Object.freeze([...parameterIds]),
                     parameterWrites: [],
                     parameterReceipts: new Map(),
+                    receiptsDrained: false,
                     readinessToken,
                     resolved: false,
                 };
@@ -1301,12 +1262,19 @@ export class TrackNode {
                     this.failDeviceConstruction(readinessToken, error);
                 }
                 const { placeholder, loadPromise } = created;
-                if (this.managesPlaceholderController(deviceType, placeholder.controller)) {
-                    placeholder.controller = this.createPlaceholderController(
+                if (managesPlaceholderController(deviceType, placeholder.controller)) {
+                    placeholder.controller = createPlaceholderController({
+                        trackId: this.trackId,
                         deviceId,
                         pendingLoad,
-                        placeholder.controller
-                    );
+                        controller: placeholder.controller,
+                        isLoadCurrent: () =>
+                            !this._disposed &&
+                            !pendingLoad.resolved &&
+                            this._pendingDeviceLoads.get(deviceId) === pendingLoad,
+                        captureParameterWriteReceipt: (trackId, id, name) =>
+                            this.deps.collaborators.captureParameterWriteReceipt(trackId, id, name),
+                    });
                 }
                 dn = placeholder;
                 pendingLoad.placeholder = placeholder;
@@ -1530,9 +1498,10 @@ export class TrackNode {
         const complete = receipt.begin();
         dn.controller.setParam(paramId, value);
         const pendingLoad = this._pendingDeviceLoads.get(deviceId);
-        if (pendingLoad && !pendingLoad.resolved) {
+        if (pendingLoad && !pendingLoad.resolved && dn === pendingLoad.placeholder) {
             // The generic placeholder already retains one receipt per actual queued write.
             if (
+                !pendingLoad.receiptsDrained &&
                 !pendingLoad.parameterWrites.some((write) => 'name' in write && write.name === paramId) &&
                 receipt.pending()
             ) {
@@ -1553,7 +1522,7 @@ export class TrackNode {
             return;
         }
         const load = this._pendingDeviceLoads.get(deviceId);
-        if (dn.type.toLowerCase() === 'grinder' && load && !load.resolved) {
+        if (dn.type.toLowerCase() === 'grinder' && load && !load.resolved && dn === load.placeholder) {
             load.parameterWrites.push({ kind: 'grinder-patch', patch });
             return;
         }
@@ -1587,7 +1556,7 @@ export class TrackNode {
         }
         const receipts = captureGrinderPresetReceipts(this.deps.collaborators, this.trackId, deviceId, input);
         const load = this._pendingDeviceLoads.get(deviceId);
-        if (load && !load.resolved) {
+        if (load && !load.resolved && node === load.placeholder) {
             return new Promise<void>((resolve, reject) => {
                 load.parameterWrites.push({ kind: 'grinder-preset', input, receipts, resolve, reject });
             });
@@ -1629,7 +1598,7 @@ export class TrackNode {
         }
         const changed = dn.bypassed !== bypassed;
         const pendingLoad = this._pendingDeviceLoads.get(deviceId);
-        if (pendingLoad && !pendingLoad.resolved) {
+        if (pendingLoad && !pendingLoad.resolved && dn === pendingLoad.placeholder) {
             pendingLoad.bypassed = bypassed;
         }
         dn.controller?.setBypass?.(bypassed);
@@ -1675,6 +1644,7 @@ export class TrackNode {
         this._analyserFallbackMeter = null;
         for (const pendingLoad of pendingLoads) {
             discardPendingParameterWrites(pendingLoad.parameterWrites);
+            pendingLoad.parameterReceipts.clear();
             if (pendingLoad.loadPromise) {
                 this.deps.pendingDevicePromises.delete(pendingLoad.loadPromise);
             }
@@ -1694,10 +1664,13 @@ export class TrackNode {
             () => this.strip.preFaderTap.disconnect(),
             () => this.strip.gainNode.disconnect(),
             () => this.strip.faderNode.disconnect(),
+            () => this.strip.vcaGainNode.disconnect(),
             () => this.strip.postFaderGain.disconnect(),
             () => this.strip.panNode.disconnect(),
             () => this.strip.analyserNode.disconnect(),
+            () => this._outputDelaySlot.dispose({ keepSourceEdge: true }),
             () => this.strip.carrierGate.disconnect(),
+            () => this.strip.postFaderSendGate.disconnect(),
             () => this.strip.preFaderSendGate.disconnect(),
         ];
         if (meter) {

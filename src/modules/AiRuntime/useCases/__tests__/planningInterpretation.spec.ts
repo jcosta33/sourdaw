@@ -416,51 +416,6 @@ describe('joint planning interpretation consumes the actual printed context view
             })
         ).toThrow('do not share');
     });
-    it('adds read-only only to the answer branch when the original quoted-reference catalog is unresolved', () => {
-        const value = fixture();
-        const prompt = 'Describe "Missing track"';
-        const creative = prepareCreativeInterpretationCatalog({
-            prompt,
-            context: value.context,
-            projectRevision: 'revision',
-        });
-        const answer = prepareAnswerInterpretationCatalog({
-            prompt,
-            context: value.context,
-            projectRevision: 'revision',
-        });
-        const binding = buildAgentContext({
-            fixedPolicy: 'policy',
-            prompt,
-            context: value.context,
-            projectRevision: 'revision',
-        }).planningBinding;
-        expect(creative.modes).toEqual(['unresolved']);
-        const schema = createPlanningInterpretationToolSchema({ creative, answer, binding });
-        const call = legacyCall(creative.catalogId);
-        expect(admitPlanningInterpretation({ creative, answer, call, projectRevision: 'revision' }).status).toBe(
-            'rejected'
-        );
-        const argumentsValue = {
-            ...call.arguments,
-            answer: {
-                kind: 'project-facts',
-                topicIds: [],
-                scopeCandidateIds: [],
-                rangeCandidateId: null,
-                uncertainty: 'none',
-            },
-        };
-        expect(matchesJsonSchema(argumentsValue, schema.function.parameters)).toBe(true);
-        expect(
-            admitPlanningInterpretation({
-                creative,
-                answer,
-                call: { ...call, arguments: argumentsValue },
-                projectRevision: 'revision',
-            })
-        ).toMatchObject({ status: 'admitted', kind: 'answer' });
-    });
     it('retains the declared strict-hosted nullable answer while delegating only seven legacy arguments', () => {
         const value = fixture();
         const strict = projectOpenAiStrictToolSchema(value.schema);

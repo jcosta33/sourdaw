@@ -3,6 +3,7 @@ import { type ChangeEvent, type ReactElement, useId } from 'react';
 import { Settings } from 'lucide-react';
 
 import { DawCompactSelect } from '#/components/daw/DawCompactSelect';
+import { DawKeySlot } from '#/components/daw/DawKeySlot';
 import { Row, Stack } from '#/components/layout';
 import { Button } from '#/components/ui/button';
 import { Separator } from '#/components/ui/separator';
@@ -15,7 +16,8 @@ import {
     type Preferences,
     type SoloModePreference,
 } from '../../../models/Preferences';
-import { SectionTitle, FieldGroup, ToggleRow, VoiceKeyEditor, GridSubdivisionSection } from '../preferencesShared';
+import { PreferencesPage } from '../PreferencesPage';
+import { FieldGroup, ToggleRow, VoiceKeyEditor, GridSubdivisionSection } from '../preferencesShared';
 
 type SectionProps = {
     prefs: Preferences;
@@ -36,22 +38,22 @@ export const GeneralSection = ({ prefs, update }: SectionProps): ReactElement =>
     };
 
     return (
-        <>
-            <SectionTitle icon={<Settings className="size-4" />} title="General" />
+        <PreferencesPage icon={<Settings className="size-4" />} title="General">
             <FieldGroup label="Track Height">
-                <Row align="stretch" gap={2}>
+                <DawKeySlot>
                     {trackHeights.map((h) => (
                         <Button
                             key={h}
-                            variant={prefs.trackHeight === h ? 'secondary' : 'outline'}
+                            variant="segment"
                             size="sm"
+                            aria-pressed={prefs.trackHeight === h}
                             onClick={() => update({ trackHeight: h })}
                             className="capitalize"
                         >
                             {h}
                         </Button>
                     ))}
-                </Row>
+                </DawKeySlot>
             </FieldGroup>
             <GridSubdivisionSection
                 value={prefs.gridSubdivision}
@@ -79,6 +81,7 @@ export const GeneralSection = ({ prefs, update }: SectionProps): ReactElement =>
                     <DawCompactSelect
                         value={prefs.autoSaveIntervalMs}
                         onChange={handleAutoSaveIntervalChange}
+                        size="md"
                         className="w-full"
                         aria-label="Auto-save interval"
                         aria-describedby={AUTO_SAVE_DESCRIPTION_ID}
@@ -89,7 +92,7 @@ export const GeneralSection = ({ prefs, update }: SectionProps): ReactElement =>
                             </option>
                         ))}
                     </DawCompactSelect>
-                    <p id={AUTO_SAVE_DESCRIPTION_ID} className="text-[10px] leading-relaxed text-muted-foreground">
+                    <p id={AUTO_SAVE_DESCRIPTION_ID} className="text-caption leading-relaxed text-text-tertiary">
                         Auto Save creates a reopenable local project snapshot while playback is stopped. Turning it off
                         stops scheduled snapshots; crash-recovery data still updates in the background.
                     </p>
@@ -110,7 +113,7 @@ export const GeneralSection = ({ prefs, update }: SectionProps): ReactElement =>
                     />
                     {prefs.metronomeEnabled ? (
                         <Stack gap={1}>
-                            <span className="text-[10px] text-muted-foreground block">Volume</span>
+                            <span className="text-caption text-muted-foreground block">Volume</span>
                             <Slider
                                 value={[prefs.metronomeVolume * 100]}
                                 onValueChange={([value]) => {
@@ -131,28 +134,32 @@ export const GeneralSection = ({ prefs, update }: SectionProps): ReactElement =>
             <FieldGroup label="Recording">
                 <Stack gap={3}>
                     <Stack gap={1}>
-                        <span id={`${groupId}-count-in`} className="text-[10px] text-muted-foreground block">
+                        <span id={`${groupId}-count-in`} className="text-caption text-muted-foreground block">
                             Count-In (bars)
                         </span>
-                        <Row role="group" aria-labelledby={`${groupId}-count-in`} align="stretch" gap={1}>
+                        <DawKeySlot role="group" aria-labelledby={`${groupId}-count-in`}>
                             {([0, 1, 2, 4] as const).map((bars) => (
                                 <Button
                                     key={bars}
-                                    variant={prefs.recordCountIn === bars ? 'secondary' : 'ghost'}
-                                    size="xs"
+                                    variant="segment"
+                                    size="sm"
                                     aria-pressed={prefs.recordCountIn === bars}
                                     onClick={() => update({ recordCountIn: bars })}
                                 >
                                     {bars === 0 ? 'Off' : `${bars}`}
                                 </Button>
                             ))}
-                        </Row>
+                        </DawKeySlot>
                     </Stack>
                     <Stack gap={1}>
                         <Row justify="between">
-                            <span className="text-xs text-foreground">Pre-roll</span>
+                            <span id={`${groupId}-pre-roll-switch`} className="text-xs text-foreground">
+                                Pre-roll
+                            </span>
                             <Button
-                                variant={prefs.preRollEnabled ? 'secondary' : 'ghost'}
+                                variant={prefs.preRollEnabled ? 'default' : 'ghost'}
+                                aria-labelledby={`${groupId}-pre-roll-switch`}
+                                aria-pressed={prefs.preRollEnabled}
                                 size="xs"
                                 onClick={() => update({ preRollEnabled: !prefs.preRollEnabled })}
                             >
@@ -161,22 +168,22 @@ export const GeneralSection = ({ prefs, update }: SectionProps): ReactElement =>
                         </Row>
                         {prefs.preRollEnabled ? (
                             <Stack gap={1}>
-                                <span id={`${groupId}-pre-roll`} className="text-[10px] text-muted-foreground block">
+                                <span id={`${groupId}-pre-roll`} className="text-caption text-muted-foreground block">
                                     Pre-roll bars
                                 </span>
-                                <Row role="group" aria-labelledby={`${groupId}-pre-roll`} align="stretch" gap={1}>
+                                <DawKeySlot role="group" aria-labelledby={`${groupId}-pre-roll`}>
                                     {([1, 2, 4] as const).map((bars) => (
                                         <Button
                                             key={bars}
-                                            variant={prefs.preRollBars === bars ? 'secondary' : 'ghost'}
-                                            size="xs"
+                                            variant="segment"
+                                            size="sm"
                                             aria-pressed={prefs.preRollBars === bars}
                                             onClick={() => update({ preRollBars: bars })}
                                         >
                                             {bars}
                                         </Button>
                                     ))}
-                                </Row>
+                                </DawKeySlot>
                             </Stack>
                         ) : null}
                     </Stack>
@@ -185,13 +192,13 @@ export const GeneralSection = ({ prefs, update }: SectionProps): ReactElement =>
             <Separator />
             <FieldGroup label="Mixer">
                 <Stack gap={1}>
-                    <span id={`${groupId}-solo-mode`} className="text-[10px] text-muted-foreground block">
+                    <span id={`${groupId}-solo-mode`} className="text-caption text-muted-foreground block">
                         Solo Mode
                     </span>
-                    <p className="text-[10px] text-muted-foreground leading-relaxed mb-2">
+                    <p className="text-caption text-text-tertiary leading-relaxed mb-2">
                         Determines how soloed tracks affect others. SIP (Solo In Place) is standard.
                     </p>
-                    <Row role="group" aria-labelledby={`${groupId}-solo-mode`} align="stretch" gap={1}>
+                    <DawKeySlot role="group" aria-labelledby={`${groupId}-solo-mode`}>
                         {[
                             {
                                 value: 'sip' as SoloModePreference,
@@ -207,8 +214,8 @@ export const GeneralSection = ({ prefs, update }: SectionProps): ReactElement =>
                             <Tooltip key={mode.value}>
                                 <TooltipTrigger asChild>
                                     <Button
-                                        variant={prefs.soloMode === mode.value ? 'secondary' : 'ghost'}
-                                        size="xs"
+                                        variant="segment"
+                                        size="sm"
                                         aria-pressed={prefs.soloMode === mode.value}
                                         onClick={() => update({ soloMode: mode.value })}
                                     >
@@ -218,10 +225,10 @@ export const GeneralSection = ({ prefs, update }: SectionProps): ReactElement =>
                                 <TooltipContent>{mode.desc}</TooltipContent>
                             </Tooltip>
                         ))}
-                    </Row>
+                    </DawKeySlot>
                 </Stack>
             </FieldGroup>
             <VoiceKeyEditor currentKey={prefs.voiceCommandKey} onChange={(key) => update({ voiceCommandKey: key })} />
-        </>
+        </PreferencesPage>
     );
 };

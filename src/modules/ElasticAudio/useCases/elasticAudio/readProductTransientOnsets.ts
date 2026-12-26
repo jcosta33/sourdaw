@@ -1,8 +1,9 @@
 import { readTransientOnsetSource } from './readTransientOnsetSource';
+import { PRODUCT_MAX_CHANNEL_SAMPLES } from './transientSourceLimits';
 
-/** Product detection admits two minutes of stereo 48 kHz independently of analysis queries. */
+/** Product detection keeps its own channel-sample limit, independently of analysis queries. */
 export function readProductTransientOnsets(
     input: Parameters<typeof readTransientOnsetSource>[0]
 ): ReturnType<typeof readTransientOnsetSource> {
-    return readTransientOnsetSource(input, 12_000_000);
+    return readTransientOnsetSource(input, PRODUCT_MAX_CHANNEL_SAMPLES);
 }

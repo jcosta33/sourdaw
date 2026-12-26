@@ -3,12 +3,8 @@ import { isNativeProjectRuntimeAvailable } from '#/modules/Project/useCases';
 import { type ExportDither, type ExportFormat, type Mp3BitRate } from '../../models/ExportSettings';
 import { isBrowserExportAvailable } from '../../useCases/audioExport/isBrowserExportAvailable';
 
+import { BROWSER_EXPORT_UNAVAILABLE_ID } from './BrowserExportUnavailableNotice';
 import { type ExportMode } from './exportDialogDraft';
-
-export const BROWSER_EXPORT_UNAVAILABLE_ID = 'export-browser-unavailable';
-export const BROWSER_EXPORT_UNAVAILABLE_DESCRIPTION =
-    'Audio export needs a browser with the Save File picker and writable file storage. Open Sourdaw in Chrome with file saving enabled. Export Project File still works in this browser.';
-export const BROWSER_EXPORT_UNAVAILABLE_HEADING = 'Audio export unavailable in this browser';
 
 export const FORMAT_OPTIONS: { value: ExportFormat; label: string; desc: string }[] = [
     { value: 'wav', label: 'WAV', desc: 'Crisp, lossless' },

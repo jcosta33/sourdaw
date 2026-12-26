@@ -2,11 +2,20 @@ import { createAutomergeStorage } from '#/infra/store/storage/createAutomergeSto
 import { type StorageAdapter } from '#/infra/store/storage/types';
 import { valuesEqual } from '#/utils/structuralEquality';
 
-import { PROCESSOR_TYPES } from '../models/ProcessorCatalog';
 import { type YeastProcessorInfo, type YeastState } from '../models/YeastState';
 
 import { rebasePendingYeastState } from './rebasePendingYeastState';
 import { syncProcessorEntities } from './yeastProcessorEntitySync';
+import {
+    desiredProcessors,
+    encodeRack,
+    isRecord,
+    normalizeProcessors,
+    YEAST_RACK_SCHEMA_VERSION,
+    type MutableRecord,
+    type RackCrdtState,
+    type YeastProcessorEntity,
+} from './yeastRackCodec';
 import {
     applyRackWriteIntents,
     lastDeviceRackWrite,
@@ -14,6 +23,7 @@ import {
     type RackWriteIntent,
     writtenRackDeviceIds,
 } from './yeastRackWriteIntents';
+import { inspectRawYeastSlot, reconcileYeastSlotConflicts, resolveYeastSlotForWrite } from './yeastSlotConflicts';
 
 // ── Wire format ───────────────────────────────────────────────────────────────
 //
@@ -39,8 +49,6 @@ import {
 // and parks its single rack for the first device to adopt — see
 // {@link LEGACY_SHARED_RACK_DEVICE_ID}.
 const YEAST_SLOT_SCHEMA_VERSION = 2;
-/** Per-rack shape — unchanged from the slot this module shipped as v1. */
-const YEAST_RACK_SCHEMA_VERSION = 1;
 /** The root-document key every Yeast rack is stored under. */
 const YEAST_SLOT_KEY = 'yeast';
 
@@ -59,23 +67,10 @@ export const defaultYeastState: YeastState = {
     uiLevel: 1,
 };
 
-type MutableRecord = Record<string, unknown>;
-// `order` is optional on the type because a v1 entity read from an existing
-// document has none; every entity this module WRITES sets it.
-type YeastProcessorEntity = { deleted: boolean; value: YeastProcessorInfo; order?: number };
-/** One device's rack — the exact shape the slot carried at slot schema v1. */
-type RackCrdtState = {
-    schemaVersion: typeof YEAST_RACK_SCHEMA_VERSION;
-    processors: Record<string, YeastProcessorEntity>;
-};
 type YeastSlotCrdtState = {
     schemaVersion: typeof YEAST_SLOT_SCHEMA_VERSION;
     racks: Record<string, RackCrdtState>;
 };
-
-function isRecord(value: unknown): value is MutableRecord {
-    return value !== null && typeof value === 'object' && !Array.isArray(value);
-}
 
 function compareEntityKeys(left: string, right: string): number {
     if (left < right) {
@@ -85,83 +80,6 @@ function compareEntityKeys(left: string, right: string): number {
         return 1;
     }
     return 0;
-}
-
-function normalizeProcessor(value: unknown): YeastProcessorInfo | null {
-    if (
-        !isRecord(value) ||
-        typeof value.id !== 'string' ||
-        typeof value.type !== 'string' ||
-        typeof value.name !== 'string' ||
-        typeof value.bypassed !== 'boolean'
-    ) {
-        return null;
-    }
-    const id = value.id.normalize('NFKC').trim();
-    const type = PROCESSOR_TYPES.find((candidate) => candidate.type === value.type)?.type;
-    if (!id || !type || value.name.trim().length === 0) {
-        return null;
-    }
-    const processor: YeastProcessorInfo = {
-        id,
-        type,
-        name: value.name,
-        bypassed: value.bypassed,
-    };
-    if (isRecord(value.params)) {
-        const params = Object.fromEntries(
-            Object.entries(value.params).filter(
-                (entry): entry is [string, number] => typeof entry[1] === 'number' && Number.isFinite(entry[1])
-            )
-        );
-        if (Object.keys(params).length > 0) {
-            processor.params = params;
-        }
-    }
-    return processor;
-}
-
-/**
- * Validate and de-duplicate, keeping each id's LAST occurrence but its FIRST
- * position — a `Map` never moves an existing key on re-`set`. Order here is
- * "whatever order the caller supplied it in", not a canonical one: callers
- * that need a specific order (a fresh encode, a decode from stored `order`
- * fields) impose it themselves. Resorting here unconditionally is what
- * silently discarded every reorder before this module tracked `order`.
- */
-function normalizeProcessors(values: unknown): YeastProcessorInfo[] {
-    if (!Array.isArray(values)) {
-        return [];
-    }
-    const processorsById = new Map<string, YeastProcessorInfo>();
-    for (const value of values) {
-        const processor = normalizeProcessor(value);
-        if (processor) {
-            processorsById.set(processor.id, processor);
-        }
-    }
-    return [...processorsById.values()];
-}
-
-function encodeRack(processors: readonly YeastProcessorInfo[]): RackCrdtState {
-    return {
-        schemaVersion: YEAST_RACK_SCHEMA_VERSION,
-        processors: Object.fromEntries(
-            normalizeProcessors(processors).map((processor, index) => {
-                const cloned = structuredClone(processor);
-                return [
-                    processor.id,
-                    {
-                        deleted: false,
-                        order: index,
-                        // Empty `params` is CRDT presence, not a musician-facing value:
-                        // later peers must insert into this map, not assign the field.
-                        value: { ...cloned, params: { ...cloned.params } },
-                    },
-                ];
-            })
-        ),
-    };
 }
 
 function isRackCrdtState(value: unknown): value is RackCrdtState {
@@ -305,35 +223,11 @@ function legacySlotToRack(value: unknown): RackCrdtState {
     return encodeRack(decodeProcessors(value));
 }
 
-function mergeEntityRecords(
-    target: Record<string, YeastProcessorEntity>,
-    source: Record<string, YeastProcessorEntity>
-): void {
-    for (const key of Object.keys(source).sort(compareEntityKeys)) {
-        const incoming = source[key]!;
-        const existing = target[key];
-        if (existing?.deleted === true) {
-            continue;
-        }
-        if (!existing || incoming.deleted === true) {
-            target[key] = structuredClone(incoming);
-        }
-    }
-}
-
-/**
- * The processors a rack is brought to: normalized and deduplicated by id. Their iteration order IS the
- * target order — `normalizeProcessors` imposes none of its own.
- */
-function desiredProcessors(processors: readonly YeastProcessorInfo[]): YeastProcessorInfo[] {
-    return [...new Map(normalizeProcessors(processors).map((processor) => [processor.id, processor])).values()];
-}
-
 /** The adapter's closure state a command-preview scope must swap out, never share with the live document. */
 type YeastDecoderState = {
     readonly decodedRacks: Map<string, RackCrdtState>;
     readonly reconciledSlotState: YeastSlotCrdtState | null;
-    readonly projectedDeviceId: string | null | undefined;
+    readonly projectedView: { readonly deviceId: string | null } | undefined;
 };
 
 export type YeastAutomergeStorageInput = {
@@ -395,7 +289,7 @@ export function createYeastAutomergeStorage(input: YeastAutomergeStorageInput): 
     const { getLocalState, getActiveDeviceId, isActiveDeviceChangeDeferred, resolveFirstYeastDeviceId } = input;
     /** The device the view reflects: the one a write authored now is for. */
     function authoringDeviceId(): string | null {
-        return projectedDeviceId === undefined ? getActiveDeviceId() : projectedDeviceId;
+        return projectedView === undefined ? getActiveDeviceId() : projectedView.deviceId;
     }
 
     /** The device-addressed rack write being authored, read by the write-metadata capture. */
@@ -455,13 +349,22 @@ export function createYeastAutomergeStorage(input: YeastAutomergeStorageInput): 
     // Device the view last projected (`undefined` = never). A decode keeps it inside a store batch, where the deferred
     // notification will call `setActiveDevice` and moving early lays the old device's pending value over the new rack;
     // outside one the view follows the active device live, and a preview, whose writes never notify, must follow it too.
-    let projectedDeviceId: string | null | undefined;
+    // Returning to a device after another view is a new activation.
+    let projectedView: { readonly deviceId: string | null } | undefined;
+
+    function rememberProjectedDevice(deviceId: string | null): boolean {
+        if (projectedView !== undefined && projectedView.deviceId === deviceId) {
+            return false;
+        }
+        projectedView = { deviceId };
+        return true;
+    }
 
     function projectionForDecode(): string | null {
-        if (projectedDeviceId === undefined || !isActiveDeviceChangeDeferred()) {
-            projectedDeviceId = getActiveDeviceId();
+        if (projectedView === undefined || !isActiveDeviceChangeDeferred()) {
+            rememberProjectedDevice(getActiveDeviceId());
         }
-        return projectedDeviceId;
+        return authoringDeviceId();
     }
 
     /** Parse a slot value into per-device rack states, parking any legacy single rack. */
@@ -491,21 +394,21 @@ export function createYeastAutomergeStorage(input: YeastAutomergeStorageInput): 
      * adopts it after the conflict resolves).
      */
     function reconcileSlotConflicts(values: readonly unknown[]): YeastSlotCrdtState {
-        const merged = new Map<string, RackCrdtState>();
-        for (const value of values) {
-            for (const [deviceId, rack] of parseSlot(value)) {
-                const existing = merged.get(deviceId);
-                if (!existing) {
-                    merged.set(deviceId, structuredClone(rack));
-                    continue;
-                }
-                const combined: RackCrdtState = { schemaVersion: YEAST_RACK_SCHEMA_VERSION, processors: {} };
-                mergeEntityRecords(combined.processors, existing.processors);
-                mergeEntityRecords(combined.processors, rack.processors);
-                merged.set(deviceId, combined);
-            }
+        return reconcileYeastSlotConflicts(values, {
+            parseSlot,
+            legacyDeviceId: LEGACY_SHARED_RACK_DEVICE_ID,
+            resolveFirstDeviceId: resolveFirstYeastDeviceId,
+            slotSchemaVersion: YEAST_SLOT_SCHEMA_VERSION,
+            rackSchemaVersion: YEAST_RACK_SCHEMA_VERSION,
+        });
+    }
+
+    function resolveDocSlot(doc: MutableRecord, key: string): YeastSlotCrdtState | null {
+        const inspection = inspectRawYeastSlot(doc, key, YEAST_SLOT_SCHEMA_VERSION, isSlotCrdtState);
+        if (inspection && (inspection.hasTopLevelConflict || inspection.conflictedRackDeviceIds.length > 0)) {
+            return reconcileSlotConflicts(inspection.values);
         }
-        return { schemaVersion: YEAST_SLOT_SCHEMA_VERSION, racks: Object.fromEntries(merged) };
+        return isSlotCrdtState(doc[key]) ? null : reconciledSlotState;
     }
 
     /**
@@ -513,7 +416,7 @@ export function createYeastAutomergeStorage(input: YeastAutomergeStorageInput): 
      * else the document's own slot, resolved to a device the way `mutateRackSlot` adopts a parked rack.
      */
     function hydratedProcessorsFromDoc(doc: MutableRecord, key: string, deviceId: string): YeastProcessorInfo[] {
-        const rack = resolveRackFor(deviceId, parseSlot(reconciledSlotState ?? doc[key]));
+        const rack = resolveRackFor(deviceId, parseSlot(resolveDocSlot(doc, key) ?? doc[key]));
         return rack ? decodeProcessors(rack) : [];
     }
 
@@ -541,58 +444,67 @@ export function createYeastAutomergeStorage(input: YeastAutomergeStorageInput): 
         const current = doc[key];
         assertSupportedSlotSchema(current);
 
-        let slot: YeastSlotCrdtState;
-        let isMutableInPlace = false;
-        if (reconciledSlotState) {
-            slot = structuredClone(reconciledSlotState);
-            reconciledSlotState = null;
-        } else if (isSlotCrdtState(current)) {
-            slot = current;
-            isMutableInPlace = true;
-        } else {
-            slot = { schemaVersion: YEAST_SLOT_SCHEMA_VERSION, racks: {} };
-            if (isRecord(current) && (isRecord(current.processors) || Array.isArray(current.processors))) {
-                slot.racks[LEGACY_SHARED_RACK_DEVICE_ID] = legacySlotToRack(current);
-            }
-        }
+        const {
+            slot,
+            isMutableInPlace,
+            settledRacks,
+            resolvedDeviceInPlace,
+            adoptedParkedRack: settledParked,
+        } = resolveYeastSlotForWrite({
+            doc,
+            key,
+            current,
+            reconciledSlotState,
+            deviceId,
+            firstDeviceId: resolveFirstYeastDeviceId(),
+            slotSchemaVersion: YEAST_SLOT_SCHEMA_VERSION,
+            legacyDeviceId: LEGACY_SHARED_RACK_DEVICE_ID,
+            isSlotState: isSlotCrdtState,
+            reconcile: reconcileSlotConflicts,
+            legacySlotToRack,
+            syncTargetRack: (target) => syncProcessorEntities(target, desiredProcessors(processors)),
+        });
+        reconciledSlotState = null;
+        let adoptedParkedRack = settledParked;
 
         // An Automerge draft clones a value AT ASSIGNMENT TIME. A rack that
         // already lives in the draft is read back as the draft's own object,
         // so syncing entities through it mutates document state; a rack built
         // locally must instead be completed BEFORE it is attached — mutating
         // it afterwards would write nothing to the document.
-        let adoptedParkedRack = false;
-        const existingRack = isRackCrdtState(slot.racks[deviceId]) ? slot.racks[deviceId] : undefined;
-        if (existingRack) {
-            if (!isRecord(existingRack.processors)) {
-                existingRack.processors = {};
-            }
-            // Backfills `order` onto every entity, including one that never
-            // had it, the first time it is locally mutated — no rack schema
-            // bump needed, `order` is additive and every read path tolerates
-            // its absence.
-            syncProcessorEntities(existingRack.processors, desiredProcessors(processors));
-        } else {
-            const parked = slot.racks[LEGACY_SHARED_RACK_DEVICE_ID];
-            if (isRackCrdtState(parked) && deviceId === resolveFirstYeastDeviceId()) {
-                // Adopt the legacy shared rack: it becomes this (first)
-                // device's rack and the parked copy is removed, so no second
-                // device can ever read it. The parked value is re-encoded to
-                // PLAIN data before attaching — an Automerge draft cannot
-                // reference an object that already lives in the document, and
-                // re-encoding is also what keeps the attachment
-                // completed-before-attach (see the comment above).
-                slot.racks[deviceId] = legacySlotToRack(parked);
-                delete slot.racks[LEGACY_SHARED_RACK_DEVICE_ID];
-                const adopted = slot.racks[deviceId];
-                if (isRackCrdtState(adopted)) {
-                    syncProcessorEntities(adopted.processors, desiredProcessors(processors));
+        if (!resolvedDeviceInPlace) {
+            const existingRack = isRackCrdtState(slot.racks[deviceId]) ? slot.racks[deviceId] : undefined;
+            if (existingRack) {
+                if (!isRecord(existingRack.processors)) {
+                    existingRack.processors = {};
                 }
-                adoptedParkedRack = true;
+                // Backfills `order` onto every entity, including one that never
+                // had it, the first time it is locally mutated — no rack schema
+                // bump needed, `order` is additive and every read path tolerates
+                // its absence.
+                syncProcessorEntities(existingRack.processors, desiredProcessors(processors));
             } else {
-                const fresh: RackCrdtState = { schemaVersion: YEAST_RACK_SCHEMA_VERSION, processors: {} };
-                syncProcessorEntities(fresh.processors, desiredProcessors(processors));
-                slot.racks[deviceId] = fresh;
+                const parked = slot.racks[LEGACY_SHARED_RACK_DEVICE_ID];
+                if (isRackCrdtState(parked) && deviceId === resolveFirstYeastDeviceId()) {
+                    // Adopt the legacy shared rack: it becomes this (first)
+                    // device's rack and the parked copy is removed, so no second
+                    // device can ever read it. The parked value is re-encoded to
+                    // PLAIN data before attaching — an Automerge draft cannot
+                    // reference an object that already lives in the document, and
+                    // re-encoding is also what keeps the attachment
+                    // completed-before-attach (see the comment above).
+                    slot.racks[deviceId] = legacySlotToRack(parked);
+                    delete slot.racks[LEGACY_SHARED_RACK_DEVICE_ID];
+                    const adopted = slot.racks[deviceId];
+                    if (isRackCrdtState(adopted)) {
+                        syncProcessorEntities(adopted.processors, desiredProcessors(processors));
+                    }
+                    adoptedParkedRack = true;
+                } else {
+                    const fresh: RackCrdtState = { schemaVersion: YEAST_RACK_SCHEMA_VERSION, processors: {} };
+                    syncProcessorEntities(fresh.processors, desiredProcessors(processors));
+                    slot.racks[deviceId] = fresh;
+                }
             }
         }
         if (!isMutableInPlace) {
@@ -606,7 +518,11 @@ export function createYeastAutomergeStorage(input: YeastAutomergeStorageInput): 
         // hydrate, dropping every edit since. Other devices' racks cannot
         // have changed under this write (it touches only the active key), so
         // keeping their mirror entries is exact.
-        decodedRacks = new Map(decodedRacks);
+        if (settledRacks) {
+            decodedRacks = new Map(Object.entries(settledRacks.racks).map(([id, rack]) => [id, structuredClone(rack)]));
+        } else {
+            decodedRacks = new Map(decodedRacks);
+        }
         decodedRacks.set(deviceId, encodeRack(processors));
         if (adoptedParkedRack) {
             decodedRacks.delete(LEGACY_SHARED_RACK_DEVICE_ID);
@@ -615,14 +531,14 @@ export function createYeastAutomergeStorage(input: YeastAutomergeStorageInput): 
 
     // The slot stays a literal: the projection-completeness guard finds CRDT root slots by scanning
     // for literal keys, and it must equal `YEAST_SLOT_KEY`.
-    const storage = createAutomergeStorage<YeastState, readonly RackWriteIntent[]>('root', 'yeast', {
+    const rawStorage = createAutomergeStorage<YeastState, readonly RackWriteIntent[]>('root', 'yeast', {
         // All three are replaced, never mutated, so a captured snapshot stays valid.
         decoderState: {
-            capture: () => ({ decodedRacks, reconciledSlotState, projectedDeviceId }),
+            capture: () => ({ decodedRacks, reconciledSlotState, projectedView }),
             restore: (state: YeastDecoderState) => {
                 decodedRacks = state.decodedRacks;
                 reconciledSlotState = state.reconciledSlotState;
-                projectedDeviceId = state.projectedDeviceId;
+                projectedView = state.projectedView;
             },
         },
         fromCrdt: (value) => {
@@ -644,6 +560,8 @@ export function createYeastAutomergeStorage(input: YeastAutomergeStorageInput): 
             reconciledSlotState = merged;
             return buildViewState(resolveRackFor(projectionForDecode()));
         },
+        readRawCrdtValues: (document, slotKey) =>
+            inspectRawYeastSlot(document, slotKey, YEAST_SLOT_SCHEMA_VERSION, isSlotCrdtState)?.values,
         // Every write records the device it is for AND its own rack when it is authored, so the commit
         // reads neither which device is projected by then nor the pending value: a device switch inside
         // the open transaction replaces that value with another device's rack (`setProjected`), and a
@@ -709,8 +627,60 @@ export function createYeastAutomergeStorage(input: YeastAutomergeStorageInput): 
                 mutateRackSlot({ doc, key, deviceId, processors });
             });
         },
+        pendingView: {
+            readActivation: () => projectedView,
+            project: (groups) => {
+                const deviceId = authoringDeviceId();
+                const baseline = resolveRackFor(deviceId);
+                if (deviceId === null) {
+                    return buildViewState(baseline);
+                }
+                const authored = pendingRackWrites(groups).filter((intent) => intent.deviceId === deviceId);
+                const intents = rebaseRackWriteIntents(authored, () => decodeProcessors(baseline));
+                const processors = lastDeviceRackWrite(intents, deviceId);
+                const view = buildViewState(processors ? encodeRack(processors) : baseline);
+                const local = getLocalState();
+                return local && valuesEqual(local, view) ? local : view;
+            },
+        },
         rebasePending: rebasePendingYeastState,
     });
+
+    let syncingPreviewDevice = false;
+
+    function syncPreviewActiveDevice(): void {
+        if (syncingPreviewDevice || !rawStorage.isIsolated?.() || isActiveDeviceChangeDeferred()) {
+            return;
+        }
+        syncingPreviewDevice = true;
+        try {
+            // Decode the preview's own document slot before comparing or projecting.
+            rawStorage.get();
+            const activeDeviceId = getActiveDeviceId();
+            if (!rememberProjectedDevice(activeDeviceId)) {
+                return;
+            }
+            rawStorage.setProjected?.(buildStoredViewState(activeDeviceId));
+        } finally {
+            syncingPreviewDevice = false;
+        }
+    }
+
+    const storage: StorageAdapter<YeastState> = {
+        ...rawStorage,
+        get: () => {
+            syncPreviewActiveDevice();
+            return rawStorage.get();
+        },
+        set: (value) => {
+            syncPreviewActiveDevice();
+            rawStorage.set(value);
+        },
+        clear: () => {
+            syncPreviewActiveDevice();
+            rawStorage.clear();
+        },
+    };
 
     /**
      * A device's rack as the view reads it now. The viewed device's live view — including any write still
@@ -718,6 +688,7 @@ export function createYeastAutomergeStorage(input: YeastAutomergeStorageInput): 
      * the last hydrate (audit CC-1 skips this slot's projection on local writes).
      */
     function readCurrentRack(deviceId: string): YeastState {
+        syncPreviewActiveDevice();
         if (deviceId === authoringDeviceId()) {
             return getLocalState() ?? buildViewState(resolveRackFor(deviceId));
         }
@@ -733,13 +704,10 @@ export function createYeastAutomergeStorage(input: YeastAutomergeStorageInput): 
      * action's `await`) they are every owner's, which also survives a later write that journals nothing
      * becoming the visible one.
      */
-    function pendingRackWrites(): readonly RackWriteIntent[] {
+    function pendingRackWrites(groups = rawStorage.readPendingWriteMetadata()): readonly RackWriteIntent[] {
         // The storage orders journals by each owner's latest revision, so one owner's older write can sort
         // after another's newer one; the authoring sequence restores the order the writes happened in.
-        return storage
-            .readPendingWriteMetadata()
-            .flat()
-            .toSorted((left, right) => left.sequence - right.sequence);
+        return groups.flat().toSorted((left, right) => left.sequence - right.sequence);
     }
 
     /** The rack the newest pending write put under `deviceId`, if one is still pending. */
@@ -756,26 +724,31 @@ export function createYeastAutomergeStorage(input: YeastAutomergeStorageInput): 
     return {
         storage,
         flushPendingRackWrite: () => {
-            storage.flushPendingUnscopedWrite();
+            rawStorage.flushPendingUnscopedWrite();
         },
         setActiveDevice: (deviceId) => {
+            if (rawStorage.isIsolated?.()) {
+                rawStorage.get();
+            }
             // No-op unless the resolved device changed: this fires on every
             // track-store notification, and re-projecting an unchanged device
             // would overwrite a still-pending rack edit with the (older)
             // decoded rack — the storage layer's `setProjected` replaces the
             // visible pending's value (its sanitizer contract), silently
             // reverting the edit.
-            if (deviceId === projectedDeviceId) {
+            if (!rememberProjectedDevice(deviceId)) {
                 return;
             }
-            projectedDeviceId = deviceId;
             // `setProjected` replaces the visible value without authoring a
             // write and notifies the store's subscribers when it changed.
             // The view moves to the device's rack as it stands with its pending writes, so a later `set`
             // is authored against the rack the musician sees rather than the older committed one.
-            storage.setProjected?.(buildStoredViewState(deviceId));
+            rawStorage.setProjected?.(buildStoredViewState(deviceId));
         },
-        viewedDeviceId: authoringDeviceId,
+        viewedDeviceId: () => {
+            syncPreviewActiveDevice();
+            return authoringDeviceId();
+        },
         readRack: readCurrentRack,
         withRackWrittenForDevice: (deviceId, processors, write) => {
             deviceRackWriteInProgress = {

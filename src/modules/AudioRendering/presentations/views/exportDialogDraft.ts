@@ -39,6 +39,7 @@ export type ExportRangeContext = {
 };
 
 export const DEFAULT_EXPORT_TAIL_SECONDS = 2;
+export const EMPTY_PROJECT_EXPORT_BEATS = 16;
 
 /** The engine context can still be absent before the first gesture despite its declared type. */
 export const readExportAudioContext = (): AudioContext | null => getAudioContext();
@@ -114,7 +115,8 @@ export const withChannelsSetting = (settings: DeliverySettings, channels: string
 export const resolveExportRange = (
     input: ExportRangeContext & { tracks: readonly Track[] }
 ): { startBeat: number; durationBeats: number } => {
-    const projectMaxBeat = Math.max(16, ...input.tracks.flatMap((track) => track.clips.map((clip) => clip.endBeat)));
+    const clipEndBeats = input.tracks.flatMap((track) => track.clips.map((clip) => clip.endBeat));
+    const projectBeats = clipEndBeats.length > 0 ? Math.max(...clipEndBeats) : EMPTY_PROJECT_EXPORT_BEATS;
     if (input.range === 'loop' && input.loopAvailable) {
         return {
             startBeat: input.loopStart,
@@ -128,7 +130,7 @@ export const resolveExportRange = (
             durationBeats: Math.max(0.0001, selection.endBeat - selection.startBeat),
         };
     }
-    return { startBeat: 0, durationBeats: projectMaxBeat };
+    return { startBeat: 0, durationBeats: projectBeats };
 };
 
 export const resolveEffectiveTailSeconds = (input: {

@@ -7,7 +7,12 @@ import { attachFaustMeterBridge, detachFaustMeterBridge } from '../faustMeterRea
 import { isFermenterDevice, createFermenterNode, type FermenterNodeResult } from '../FermenterNode';
 import { isGrandBouleDevice, createGrandBouleNode, type GrandBouleNodeResult } from '../GrandBouleNode';
 import { isToasterDevice, createToasterNode, type ToasterNodeResult } from '../ToasterNode';
-import { type WasmDeviceDescriptor, loadingBypassNode, noteSourceRuntime } from '../wasmDeviceDescriptorSupport';
+import {
+    type WasmDeviceDescriptor,
+    handleDeviceLoadFailure,
+    loadingBypassNode,
+    noteSourceRuntime,
+} from '../wasmDeviceDescriptorSupport';
 
 import {
     type FermenterLoadState,
@@ -127,10 +132,7 @@ export const faustDescriptor: WasmDeviceDescriptor = {
                 getAudioDeviceRuntimeSink().emitDeviceLoaded({ deviceId, deviceType });
                 return;
             })
-            .catch((error) => {
-                logger.warn(`[WebAudioEngine] ${deviceType} failed: ${String(error)}`);
-                return;
-            });
+            .catch((error) => handleDeviceLoadFailure(deviceType, signal, error));
         return { placeholder, loadPromise };
     },
 };
@@ -223,10 +225,7 @@ export const fermenterDescriptor: WasmDeviceDescriptor = {
         };
         const loadPromise = createFermenterNode(context, undefined, onRuntimeFailure, signal)
             .then((result: FermenterNodeResult) => publishFermenterResult(result, publishContext))
-            .catch((error) => {
-                logger.warn(`[WebAudioEngine] ${deviceType} failed: ${String(error)}`);
-                return;
-            });
+            .catch((error) => handleDeviceLoadFailure(deviceType, signal, error));
         return { placeholder, loadPromise };
     },
 };
@@ -322,10 +321,7 @@ export const toasterDescriptor: WasmDeviceDescriptor = {
         };
         const loadPromise = createToasterNode(context, undefined, onRuntimeFailure, signal)
             .then((result: ToasterNodeResult) => publishToasterResult(result, publishContext))
-            .catch((error) => {
-                logger.warn(`[WebAudioEngine] ${deviceType} failed: ${String(error)}`);
-                return;
-            });
+            .catch((error) => handleDeviceLoadFailure(deviceType, signal, error));
         return { placeholder, loadPromise };
     },
 };
@@ -407,10 +403,7 @@ export const grandBouleDescriptor: WasmDeviceDescriptor = {
         };
         const loadPromise = createGrandBouleNode(context, undefined, onRuntimeFailure, signal)
             .then((result: GrandBouleNodeResult) => publishGrandBouleResult(result, publishContext))
-            .catch((error) => {
-                logger.warn(`[WebAudioEngine] ${deviceType} failed: ${String(error)}`);
-                return;
-            });
+            .catch((error) => handleDeviceLoadFailure(deviceType, signal, error));
         return { placeholder, loadPromise };
     },
 };

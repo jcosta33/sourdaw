@@ -12,7 +12,13 @@ import {
     captureProjectRevision,
 } from '#/modules/CrdtDocument/useCases';
 import { readTempoAtBeat, readTempoMapEditTargets } from '#/modules/Transport/stores';
-import { isTransportIdle, stopPlayback, waitUntilRecordingClosed } from '#/modules/Transport/useCases';
+import {
+    hasActiveRecording,
+    isTransportIdle,
+    stopActiveRecording,
+    stopPlayback,
+    waitUntilRecordingClosed,
+} from '#/modules/Transport/useCases';
 
 type KernelPorts = {
     legacyInverseReplayAdmission: Parameters<typeof legacyInverseReplayAdmission.configure>[0];
@@ -31,7 +37,12 @@ function buildProductionPorts(): KernelPorts {
             readTempoMapEditTargets,
             readAutomationLanes: () => automationStore.value?.lanes,
         },
-        branchSwitchTransport: { isIdle: isTransportIdle, stop: stopPlayback },
+        branchSwitchTransport: {
+            isIdle: isTransportIdle,
+            stop: stopPlayback,
+            hasActiveRecording,
+            stopRecording: stopActiveRecording,
+        },
         commandProjectMutationAuthority: {
             revisionProvider: captureProjectRevision,
             captureMutationAuthorization: captureProjectMutationAuthorization,

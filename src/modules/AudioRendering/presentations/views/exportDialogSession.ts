@@ -97,6 +97,7 @@ const runExportDialogSession = async (
     }
     refs.cancelledRef.current = false;
     refs.commitStartedRef.current = false;
+    const loweredRun = input.lowered.startExport({ mode: exportMode, targets: plan.targetPlan });
     const cancellation = new AbortController();
     const activeExport = { session, cancellation };
     refs.activeExportRef.current = activeExport;
@@ -109,6 +110,7 @@ const runExportDialogSession = async (
         targetPlan: plan.targetPlan,
         exportMode,
         audioContextSnapshot,
+        loweredRun,
     });
     if (input.draft.mode !== 'render-to-clip' && !(await prepareExportDestination(run))) {
         return;

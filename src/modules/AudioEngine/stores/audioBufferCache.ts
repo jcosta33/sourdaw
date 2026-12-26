@@ -52,6 +52,7 @@ import {
     isValidExportedAudioBuffer,
     type ExportedAudioBuffer,
 } from './audioBufferCacheArchive';
+import { captureAudioBuffersForExport, type ExportableAudioBuffer } from './audioBufferCacheBinaryExport';
 import {
     commitOrdinaryImportedPcmRows,
     enqueueImportedPcmRows,
@@ -2815,10 +2816,22 @@ export const audioBufferCache = {
      * caller already decoded (the DAWproject importer decodes its assets with
      * `decodeAudioData`), so nothing on that path is encoded just to be decoded
      * again a few frames later. */
+    captureBuffersForExport(ids: string[]): Promise<Record<string, ExportableAudioBuffer>> {
+        return captureAudioBuffersForExport({
+            ids,
+            cache,
+            residentFreezeProjectIdById,
+            openDb,
+            refreshAccessTime,
+            preparedAudioBufferLifecycle,
+        });
+    },
+
     importBuffers({
         buffers,
         decodedBuffers,
         decodedDurabilitySources,
+        decodedFreezeProjectIds,
         persistFolderPcm,
         cacheIds,
         signal,
@@ -2828,6 +2841,7 @@ export const audioBufferCache = {
         buffers: Record<string, ExportedAudioBuffer>;
         decodedBuffers?: Record<string, AudioBuffer>;
         decodedDurabilitySources?: Record<string, FolderDurabilitySource>;
+        decodedFreezeProjectIds?: Record<string, number>;
         persistFolderPcm?: PersistFolderPcm;
         cacheIds?: string[];
         signal?: AbortSignal;
@@ -2876,10 +2890,18 @@ export const audioBufferCache = {
                 decodedDurabilitySources && Object.hasOwn(decodedDurabilitySources, id)
                     ? decodedDurabilitySources[id]
                     : undefined;
+            const freezeProjectId =
+                decodedFreezeProjectIds && Object.hasOwn(decodedFreezeProjectIds, id)
+                    ? decodedFreezeProjectIds[id]
+                    : undefined;
+            if (freezeProjectId !== undefined && (!Number.isSafeInteger(freezeProjectId) || freezeProjectId < 0)) {
+                return null;
+            }
             const entry: ImportedAudioBufferEntry = {
                 id,
                 sampleRate: buffer.sampleRate,
                 numberOfChannels: buffer.numberOfChannels,
+                freezeProjectId,
                 resident: buffer,
             };
             if (authenticatedSource && persistFolderPcm) {

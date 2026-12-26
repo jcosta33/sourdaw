@@ -19,7 +19,11 @@ import {
     type Track,
     type VcaGroupState,
 } from '#/modules/Arrangement/stores';
-import { getFactoryDrumKitByIndex, resolveDrumKitBy } from '#/modules/AudioEngine/useCases';
+import {
+    getFactoryDrumKitByIndex,
+    projectNoteExpressionCurves,
+    resolveDrumKitBy,
+} from '#/modules/AudioEngine/useCases';
 import { automationStore, type AutomationLane } from '#/modules/Automation/stores';
 import { registerHandlerMap, undoStore } from '#/modules/Command/stores';
 import { executeAppAction, getUndoRedoHandlers } from '#/modules/Command/useCases';
@@ -42,7 +46,7 @@ import {
     type GrooveTemplateState,
     type MidiStoreState,
 } from '#/modules/MIDI/stores';
-import { getMidiNoteTransformHandlers } from '#/modules/MIDI/useCases';
+import { getMidiNoteTransformHandlers, projectChannelBend } from '#/modules/MIDI/useCases';
 import { getDrumKitDefByIndex } from '#/modules/Synth/useCases';
 import {
     defaultTransportState,
@@ -334,7 +338,7 @@ function expectColdReopenPreservesDurableState(): void {
     for (const key of Object.keys(originalProjection) as Array<keyof typeof originalProjection>) {
         expect(originalRaw[key], `initial raw CRDT ${key} matches its projection`).toEqual(originalProjection[key]);
     }
-    expect(originalRaw.tracks).toHaveLength(45);
+    expect(originalRaw.tracks).toHaveLength(51);
     expect(originalRaw.tracks.filter((track) => track.kind === 'midi')).toHaveLength(30);
     expect(
         originalRaw.tracks.flatMap((track) => track.devices).filter((device) => device.type === 'levain')
@@ -441,6 +445,12 @@ it('loads Glass Canopy as a complete editable orchestral performance with ten Le
         'Glockenspiel & Triangle',
         'Atmosphere',
         'Forest Air',
+        'Strings VCA',
+        'Winds VCA',
+        'Brass VCA',
+        'Colors VCA',
+        'Percussion VCA',
+        'Atmosphere VCA',
     ]);
 
     const playableTracks = tracks.filter((track) => track.kind === 'midi');
@@ -897,7 +907,8 @@ it('loads Glass Canopy as a complete editable orchestral performance with ten Le
         expect(unsupportedPitches, `${trackName}: every note has a drum voice`).toEqual([]);
     }
 
-    expect(vcaGroupStore.value?.groups.map((group) => group.name)).toEqual([
+    const vcaTracks = tracks.filter((track) => track.kind === 'vca');
+    expect(vcaTracks.map((track) => track.name)).toEqual([
         'Strings VCA',
         'Winds VCA',
         'Brass VCA',
@@ -905,7 +916,10 @@ it('loads Glass Canopy as a complete editable orchestral performance with ten Le
         'Percussion VCA',
         'Atmosphere VCA',
     ]);
-    const vcaMembership = vcaGroupStore.value?.groups.flatMap((group) => group.trackIds) ?? [];
+    const vcaIds = new Set(vcaTracks.map((track) => track.id));
+    const vcaMembership = tracks
+        .filter((track) => track.vcaGroupId !== null && vcaIds.has(track.vcaGroupId))
+        .map((track) => track.id);
     expect(new Set(vcaMembership).size).toBe(30);
     expect([...vcaMembership].sort()).toEqual(playableTracks.map((track) => track.id).sort());
 
@@ -917,12 +931,7 @@ it('loads Glass Canopy as a complete editable orchestral performance with ten Le
         ['Afterglow', 272, 336],
     ]);
     expect(markerStore.value?.markers.map((marker) => [marker.name, marker.beat])).toEqual([
-        ['First Light', 0],
-        ['Woven Branches', 32],
-        ['Open Sky', 96],
-        ['Sunlit Canopy', 160],
         ['Full Orchestra', 224],
-        ['Afterglow', 272],
         ['Final Theme', 320],
     ]);
     const expectedChordCycle = [
@@ -959,6 +968,36 @@ it('loads Glass Canopy as a complete editable orchestral performance with ten Le
         [0, 226.5],
         [0, 332],
     ]);
+    for (const track of playableTracks) {
+        for (const note of absoluteNotes(track)) {
+            expect(Object.hasOwn(note, 'pitchBend')).toBe(false);
+        }
+    }
+    const themeFrameAtBeat = (beat: number) => Math.round(beat * (60 / 74) * 48_000);
+    const themeChannelBend = projectChannelBend({
+        clips: [
+            {
+                clip: themeClip,
+                controlChanges: themeControllers,
+                pitchBends: midiStore.value?.pitchBendByClipId[themeClip.id] ?? [],
+            },
+        ],
+        frameAtBeat: themeFrameAtBeat,
+    });
+    const themeBendNotes = themeNotes.filter((note) => [98.5, 225.5].includes(note.absoluteStart));
+    expect(themeBendNotes).toHaveLength(2);
+    expect(
+        themeBendNotes.map(
+            (note) =>
+                projectNoteExpressionCurves({
+                    note,
+                    channelBend: themeChannelBend,
+                    startBeat: note.absoluteStart,
+                    releaseFrame: themeFrameAtBeat(note.absoluteStart + note.duration),
+                    frameAtBeat: themeFrameAtBeat,
+                }).atStart?.pitchBend
+        )
+    ).toEqual([350, -250]);
 
     expect(trackByName.get('Canopy Hall')?.devices[0]?.type).toBe('builtin-reverb');
     expect(trackByName.get('Cathedral Air')?.devices[0]?.type).toBe('dutch-oven');

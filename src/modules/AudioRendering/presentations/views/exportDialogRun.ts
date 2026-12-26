@@ -13,6 +13,7 @@ import { refreshExternalPluginTails } from '#/modules/PluginHost/useCases';
 import { isNativeProjectRuntimeAvailable } from '#/modules/Project/useCases';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
+import { type ExportAudioSource } from '../../models/ExportAudioSource';
 import { selectNativeAudioExportDirectory } from '../../useCases/audioExport/selectNativeAudioExportDirectory';
 import { selectNativeAudioExportFile } from '../../useCases/audioExport/selectNativeAudioExportFile';
 import { streamExport } from '../../useCases/audioExport/streamExport';
@@ -24,10 +25,10 @@ import { describeLoudnessReports, resolveExportMime } from './exportDialogText';
 
 import type {
     ActiveExport,
-    AudioBufferSource,
     ExportDialogSessionControl,
     ExportDialogSessionInput,
     ExportRunContext,
+    LoweredFilesRun,
     TargetPlan,
 } from './exportDialogSessionTypes';
 
@@ -260,14 +261,14 @@ const reportRenderWarnings = (warnings: ReadonlySet<string>, label: 'Export' | '
 
 const serializeExportAudio = async (
     run: ExportRunContext,
-    input: { buffer: AudioBufferSource; name: string; index: number; total: number; stemId?: string }
+    input: { buffer: ExportAudioSource; name: string; index: number; total: number; stemId?: string }
 ): Promise<void> => {
     const output = run.output;
     if (!output) {
         throw new Error('Export storage is unavailable.');
     }
     const passes = run.targetPlan.flatMap((target) => target.formats.map((format) => ({ id: target.id, format })));
-    await output.writeAudio({
+    const written = await output.writeAudio({
         source: input.buffer,
         name: input.name,
         stemId: input.stemId,
@@ -278,7 +279,8 @@ const serializeExportAudio = async (
                 throw new Error('Delivery target settings are unavailable.');
             }
             run.input.setters.setStatusText(`Encoding ${input.name} — ${target.name} (${format.toUpperCase()})…`);
-            run.input.setters.setProgress(((input.index + (pass + fraction) / passes.length) / input.total) * 100);
+            const encoded = (input.index + (pass + fraction) / passes.length) / input.total;
+            run.input.setters.setProgress(run.encodingStartsAt + encoded * (100 - run.encodingStartsAt));
         }),
         onLimited: (target) =>
             notifyUser(
@@ -287,6 +289,7 @@ const serializeExportAudio = async (
                 'warning'
             ),
     });
+    run.loweredRun.add(written.lowered, passes.length);
 };
 
 const runRenderToClipExport = async (run: ExportRunContext): Promise<void> => {
@@ -336,34 +339,48 @@ const runRenderToClipExport = async (run: ExportRunContext): Promise<void> => {
 const runStemsExport = async (run: ExportRunContext): Promise<void> => {
     const { setters } = run.input;
     setters.setStatusText('Rendering stems…');
+    // Accumulate warnings and emit a single summary toast to avoid notification spam
     const stemWarnings = new Set<string>();
     let stemBaseNames = new Map<string, string>();
+    const stemSet = run.output?.holdStems((source, stem) =>
+        serializeExportAudio(run, {
+            buffer: source,
+            name: stem.name,
+            index: stem.index,
+            total: stem.total,
+            stemId: stem.stemId,
+        })
+    );
+    if (!stemSet) {
+        throw new Error('Export storage is unavailable.');
+    }
+    const renderShare = stemSet.holds ? 50 : 100;
+    run.encodingStartsAt = 100 - renderShare;
     await exportStems({
         durationBeats: run.durationBeats,
         startBeat: run.startBeat,
         tailSeconds: run.tail,
         sampleRate: run.canonicalSampleRate,
-        onStemPlan: (ids) => {
+        onStemPlan: async (ids, shape) => {
             stemBaseNames = deriveStemFileBaseNames({ stemTrackIds: ids, orderedTracks: run.tracks });
+            await stemSet.plan({ stemCount: ids.length, ...shape });
         },
         onStem: async (trackId, buffer, index, total) => {
-            await serializeExportAudio(run, {
-                buffer,
-                name: stemBaseNames.get(trackId) ?? trackId,
-                index,
-                total,
-                stemId: trackId,
-            });
+            const name = stemBaseNames.get(trackId) ?? trackId;
+            await stemSet.add(buffer, { name, index, total, stemId: trackId });
         },
-        onProgress: whileNotCancelled(run, (fraction: number) => setters.setProgress(fraction * 100)),
+        onProgress: whileNotCancelled(run, (fraction: number) => setters.setProgress(fraction * renderShare)),
         onWarning: whileNotCancelled(run, (message: string) => {
             logger.warn(message);
             stemWarnings.add(message);
         }),
     });
-    reportRenderWarnings(stemWarnings, 'Export');
     if (endedCancelled(run)) {
         return;
+    }
+    await stemSet.writeHeld();
+    if (!endedCancelled(run)) {
+        reportRenderWarnings(stemWarnings, 'Export');
     }
 };
 
@@ -419,7 +436,8 @@ const finishExportSuccess = (run: ExportRunContext): void => {
         setters.setStatusText('Export complete.');
         notifyUser('Audio exported', 'success');
     }
-    run.control.scheduleForSession(run.session, 2500, run.input.onClose);
+    // Auto-close after 2.5s unless a lowered file is left to read, and only if this session still owns the dialog
+    run.loweredRun.publish(() => run.control.scheduleForSession(run.session, 2500, run.input.onClose));
 };
 
 export const executeExportRun = async (run: ExportRunContext): Promise<void> => {
@@ -494,6 +512,7 @@ export const createExportRun = (input: {
     targetPlan: TargetPlan;
     exportMode: 'mixdown' | 'stems';
     audioContextSnapshot: AudioContext | null;
+    loweredRun: LoweredFilesRun;
 }): ExportRunContext => {
     const ts = Date.now();
     let canonicalSampleRate = input.input.draft.sampleRate;
@@ -509,6 +528,7 @@ export const createExportRun = (input: {
         targetPlan: input.targetPlan,
         exportMode: input.exportMode,
         audioContextSnapshot: input.audioContextSnapshot,
+        loweredRun: input.loweredRun,
         canonicalSampleRate,
         ts,
         baseName: `Sourdaw_${input.input.draft.mode === 'stems' ? 'Stems' : 'Mixdown'}_${ts}`,
@@ -520,5 +540,6 @@ export const createExportRun = (input: {
         startBeat: 0,
         durationBeats: 0,
         tail: 0,
+        encodingStartsAt: 0,
     };
 };

@@ -34,7 +34,7 @@ type HarnessNode = {
     __gain?: { value: number };
     __pan?: { value: number };
     connect: (destination: unknown) => unknown;
-    disconnect: () => void;
+    disconnect: (destination?: unknown) => void;
     numberOfInputs: number;
 };
 
@@ -142,7 +142,17 @@ function createHarnessNode(): HarnessNode {
             }
             return destination;
         },
-        disconnect: () => {},
+        disconnect: (destination?: unknown) => {
+            if (destination === undefined) {
+                node.__outputs.length = 0;
+                return;
+            }
+            for (let index = node.__outputs.length - 1; index >= 0; index -= 1) {
+                if (node.__outputs[index] === destination) {
+                    node.__outputs.splice(index, 1);
+                }
+            }
+        },
         numberOfInputs: 1,
     };
     return node;
@@ -306,12 +316,20 @@ type RenderedStrip = StripNodes & {
 type RunRenderInput = {
     track: Track;
     targetMixer?: 'bake' | 'keepLive';
+    includeSends?: boolean;
+    printTrackIds?: string[];
     /** Further tracks of the same subgraph, rendered after the target. */
     extraTracks?: Track[];
 };
 
 /** Render one track and hand back the strip and destination the render used. */
-async function runRender({ track, targetMixer, extraTracks = [] }: RunRenderInput): Promise<RenderedStrip> {
+async function runRender({
+    track,
+    targetMixer,
+    includeSends,
+    printTrackIds,
+    extraTracks = [],
+}: RunRenderInput): Promise<RenderedStrip> {
     const renderTracks = [track, ...extraTracks];
     mocks.builtStrips.length = 0;
     contexts.length = 0;
@@ -319,9 +337,11 @@ async function runRender({ track, targetMixer, extraTracks = [] }: RunRenderInpu
     await renderTrackSubgraphOffline({
         targetTrackId: track.id,
         renderTracks,
+        printTrackIds,
         startBeat: 0,
         endBeat: 4,
         targetMixer,
+        includeSends,
     });
     const strip = mocks.builtStrips[0] as StripNodes | undefined;
     const context = contexts[0];
@@ -471,4 +491,92 @@ describe('frozen print / replay mixer parity', () => {
         expect(toBus.left).toBeCloseTo(1, 4);
         expect(toBus.right).toBeCloseTo(1, 4);
     });
+
+    it.each([
+        { label: 'pre-fader', preFader: true, expectedLiveLevel: 1.0 },
+        { label: 'post-fader', preFader: false, expectedLiveLevel: 0.75 },
+    ])(
+        'keeps a $label send live across freeze print and replay so it is not doubled',
+        async ({ preFader, expectedLiveLevel }) => {
+            const bus = makeTrack({ id: 'bus-1', kind: 'bus', gain: 1 });
+            const track = makeTrack({
+                gain: 0.5,
+                pan: 0,
+                sends: [{ busId: bus.id, level: 0.5, preFader }],
+            });
+
+            // Freeze omits the target's sends and excludes return buses from printTrackIds/renderTracks.
+            const print = await runRender({
+                track,
+                targetMixer: 'keepLive',
+                includeSends: false,
+                printTrackIds: [],
+            });
+            const printed = measureLevel({ from: print.preFaderTap, destination: print.destination });
+
+            // Even if a caller leaves the return bus in renderTracks/printTrackIds,
+            // includeSends: false must keep the target from feeding it during the freeze print.
+            const printWithBus = await runRender({
+                track,
+                targetMixer: 'keepLive',
+                includeSends: false,
+                printTrackIds: [bus.id],
+                extraTracks: [bus],
+            });
+            expect(() =>
+                measureLevel({ from: printWithBus.preFaderTap, destination: printWithBus.strips[1]!.inputNode })
+            ).toThrow('No path from the measured node reached the destination');
+            const printedWithBus = measureLevel({
+                from: printWithBus.preFaderTap,
+                destination: printWithBus.destination,
+            });
+            expect(gainToDb(printedWithBus.left)).toBeCloseTo(gainToDb(printed.left), 4);
+
+            // Replay attaches the stereo frozen buffer at preFaderTap, feeding both the track fader and the live send.
+            const { audioBufferCache } = await import('../../../stores/audioBufferCache');
+            const frozenBuffer = {
+                duration: 2,
+                length: 2 * SAMPLE_RATE,
+                numberOfChannels: 2,
+                sampleRate: SAMPLE_RATE,
+                getChannelData: () => new Float32Array(2 * SAMPLE_RATE),
+            } as unknown as AudioBuffer;
+            audioBufferCache.set('freeze-1', frozenBuffer);
+
+            const replay = await runRender({
+                track: {
+                    ...track,
+                    frozen: true,
+                    frozenBufferId: 'freeze-1',
+                    freezeState: { status: 'frozen', frozenBufferId: 'freeze-1' },
+                },
+                printTrackIds: [bus.id],
+                extraTracks: [bus],
+            });
+            const source = replay.bufferSources.find((candidate) => candidate.buffer);
+            if (!source) {
+                throw new Error('The render scheduled no frozen buffer source');
+            }
+            const entry = source.__outputs[0]!;
+            const replayed = measureLevel({
+                from: entry,
+                destination: replay.destination,
+                mono: false,
+            });
+            expect(replayed.left).toBeCloseTo(expectedLiveLevel, 4);
+            expect(replayed.right).toBeCloseTo(expectedLiveLevel, 4);
+
+            const unfrozen = await runRender({
+                track,
+                printTrackIds: [bus.id],
+                extraTracks: [bus],
+            });
+            const reference = measureLevel({ from: unfrozen.preFaderTap, destination: unfrozen.destination });
+
+            expect(gainToDb(printed.left * replayed.left)).toBeCloseTo(gainToDb(reference.left), 4);
+            expect(gainToDb(printed.right * replayed.right)).toBeCloseTo(gainToDb(reference.right), 4);
+            expect(gainToDb(printedWithBus.left * replayed.left)).toBeCloseTo(gainToDb(reference.left), 4);
+            expect(gainToDb(printedWithBus.right * replayed.right)).toBeCloseTo(gainToDb(reference.right), 4);
+        }
+    );
 });

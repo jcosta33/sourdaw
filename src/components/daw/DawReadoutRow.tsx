@@ -19,7 +19,7 @@ export const DawReadoutRow = ({
     ...props
 }: DawReadoutRowProps): ReactElement => (
     <Row justify="between" gap={3} className={className} {...props}>
-        <span className={cn('text-[10px] text-muted-foreground', labelClassName)}>{label}</span>
-        <span className={cn('text-[10px] font-mono text-muted-foreground', valueClassName)}>{value}</span>
+        <span className={cn('text-caption text-muted-foreground', labelClassName)}>{label}</span>
+        <span className={cn('text-caption font-mono text-muted-foreground', valueClassName)}>{value}</span>
     </Row>
 );

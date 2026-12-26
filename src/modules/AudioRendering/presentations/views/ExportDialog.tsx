@@ -16,6 +16,7 @@ import {
 } from './exportDialogSession';
 import { type ExportDialogSessionInput } from './exportDialogSessionTypes';
 import { useExportDialogDraft } from './useExportDialogDraft';
+import { useLoweredFilesNotice } from './useLoweredFilesNotice';
 
 type ExportDialogProps = {
     open: boolean;
@@ -30,6 +31,7 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
     const [progress, setProgress] = useState(0);
     const [statusText, setStatusText] = useState('');
     const [errorText, setErrorText] = useState('');
+    const lowered = useLoweredFilesNotice(open);
     const openSessionRef = useRef(0);
     const openRef = useRef(open);
     const sessionTimersRef = useRef(new Set<ReturnType<typeof setTimeout>>());
@@ -62,6 +64,7 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
         refs: { openSessionRef, openRef, sessionTimersRef, cancelledRef, commitStartedRef, activeExportRef },
         setters,
         browserExportUnavailable: view.browserExportUnavailable,
+        lowered,
         onClose,
     });
     const handleCancel = (): void => cancelExportDialogSession(createSessionInput());
@@ -82,7 +85,7 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
             onClose={handleClose}
             onExport={handleExport}
         >
-            <ExportDialogSections draft={draft} session={session} view={view} />
+            <ExportDialogSections draft={draft} session={session} view={view} loweredNotice={lowered.notice} />
         </ExportDialogLayout>
     );
 };

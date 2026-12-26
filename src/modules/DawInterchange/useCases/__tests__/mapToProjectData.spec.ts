@@ -1,5 +1,8 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 
+import { createMockAudioContext } from '#/helpers/__tests__/audioContext.mock';
+import { applyNoteExpression, createAudioEngine, registerAudioEngine } from '#/modules/AudioEngine/useCases';
+import { createMidiNote } from '#/modules/MIDI/useCases';
 import { FADER_MAX_GAIN } from '#/utils/audioLevelLaw';
 
 import { type DawProjectImportWarning, type DawProjectParseResult } from '../dawProjectTypes';
@@ -71,6 +74,37 @@ describe('mapToProjectData — top-level structure', () => {
         // These pin the /12 semitone slope, not just the fixed point.
         expect(data.meta.tuning.frequencies[57]).toBeCloseTo(220, 1);
         expect(data.meta.tuning.frequencies[81]).toBeCloseTo(880, 1);
+    });
+});
+
+describe('mapToProjectData — imported row height', () => {
+    it('gives an imported track and the synthesized master the new-track height', () => {
+        const data = mapToProjectData({
+            parsed: minimalParsed({
+                tracks: [
+                    {
+                        id: 't1',
+                        name: 'T1',
+                        kind: 'audio',
+                        color: '',
+                        parentId: null,
+                        volume: 0.8,
+                        pan: 0,
+                        mute: false,
+                        solo: false,
+                        clips: [],
+                        deviceTypes: [],
+                    },
+                ],
+            }),
+            bufferIdsByPath: new Map(),
+            fileName: 'test.dawproject',
+        });
+
+        expect(data.arrangement.tracks.map((track) => [track.id, track.height])).toEqual([
+            ['master', 40],
+            ['t1', 40],
+        ]);
     });
 });
 
@@ -209,7 +243,7 @@ describe('mapToProjectData — clip mapping', () => {
         ]);
     });
 
-    it('maps a MIDI clip and populates notesByClipId with default probability/pressure', () => {
+    it('maps a MIDI clip and populates notesByClipId with default probability', () => {
         const data = mapToProjectData({
             parsed: minimalParsed({
                 tracks: [
@@ -244,9 +278,64 @@ describe('mapToProjectData — clip mapping', () => {
         expect(notes).toHaveLength(1);
         expect(notes[0]!.pitch).toBe(60);
         expect(notes[0]!.velocity).toBe(90);
-        // Default MPE fields.
         expect(notes[0]!.probability).toBe(100);
-        expect(notes[0]!.pressure).toBe(0);
+        expect(notes[0]).not.toHaveProperty('pressure');
+        expect(notes[0]).not.toHaveProperty('slide');
+        expect(notes[0]).not.toHaveProperty('pitchBend');
+    });
+
+    it('sends an instrument the same expression for an imported plain note as for a drawn one', () => {
+        const drawn = createMidiNote(60, 0, 1, 90);
+        const data = mapToProjectData({
+            parsed: minimalParsed({
+                tracks: [
+                    {
+                        id: 't1',
+                        name: 'T1',
+                        kind: 'midi',
+                        color: '',
+                        parentId: null,
+                        volume: 0.8,
+                        pan: 0,
+                        mute: false,
+                        solo: false,
+                        clips: [{ id: 'c1', name: 'MIDI', startBeat: 0, endBeat: 4, type: 'midi', notes: [drawn] }],
+                        deviceTypes: [],
+                    },
+                ],
+            }),
+            bufferIdsByPath: new Map(),
+            fileName: 'test.dawproject',
+        });
+        const engine = createAudioEngine();
+        Object.defineProperties(engine.context, Object.getOwnPropertyDescriptors(createMockAudioContext()));
+        registerAudioEngine(engine);
+        const strip = engine.ensureTrackStrip('t1');
+        const noteExpression = vi.fn();
+        strip.deviceNodes.push({
+            deviceId: 'synth',
+            type: 'fermenter',
+            nodes: [],
+            inputNode: strip.gainNode,
+            outputNode: strip.gainNode,
+            fermenterControls: {
+                ready: true,
+                noteOn: vi.fn(),
+                noteOff: vi.fn(),
+                noteExpression,
+                allNotesOff: vi.fn(),
+                setParam: vi.fn(),
+                setBypass: vi.fn(),
+                destroy: vi.fn(),
+            },
+        });
+
+        applyNoteExpression({ trackId: 't1', note: drawn.pitch, expression: drawn });
+        const drawnUpdates = [...noteExpression.mock.calls];
+        noteExpression.mockClear();
+        applyNoteExpression({ trackId: 't1', note: drawn.pitch, expression: data.midi.notesByClipId.c1![0]! });
+
+        expect(noteExpression.mock.calls).toEqual(drawnUpdates);
     });
 });
 
@@ -671,5 +760,142 @@ describe('mapToProjectData — gain/pan clamping', () => {
         const track = data.arrangement.tracks.find((track) => track.id === 't2')!;
         expect(track.gain).toBe(0);
         expect(track.pan).toBe(1);
+    });
+});
+
+describe('mapToProjectData — duplicate track ids', () => {
+    it('deduplicates duplicate parsed track ids and keeps synthesized master as id "master"', () => {
+        const data = mapToProjectData({
+            parsed: minimalParsed({
+                tracks: [
+                    {
+                        id: 'master',
+                        name: 'Imported Non-Master',
+                        kind: 'audio',
+                        color: '',
+                        parentId: null,
+                        volume: 0.8,
+                        pan: 0,
+                        mute: false,
+                        solo: false,
+                        clips: [
+                            {
+                                id: 'clip-m',
+                                name: 'M Clip',
+                                startBeat: 0,
+                                endBeat: 4,
+                                type: 'midi',
+                                notes: [],
+                            },
+                        ],
+                        deviceTypes: [],
+                    },
+                    {
+                        id: 'dup',
+                        name: 'Dup 1',
+                        kind: 'audio',
+                        color: '',
+                        parentId: null,
+                        volume: 0.8,
+                        pan: 0,
+                        mute: false,
+                        solo: false,
+                        clips: [],
+                        deviceTypes: [],
+                    },
+                    {
+                        id: 'dup',
+                        name: 'Dup 2',
+                        kind: 'audio',
+                        color: '',
+                        parentId: null,
+                        volume: 0.8,
+                        pan: 0,
+                        mute: false,
+                        solo: false,
+                        clips: [
+                            {
+                                id: 'clip-d2',
+                                name: 'D2 Clip',
+                                startBeat: 0,
+                                endBeat: 4,
+                                type: 'midi',
+                                notes: [],
+                            },
+                        ],
+                        deviceTypes: [],
+                    },
+                ],
+            }),
+            bufferIdsByPath: new Map(),
+            fileName: 'test.dawproject',
+        });
+
+        const ids = data.arrangement.tracks.map((track) => track.id);
+        expect(data.arrangement.tracks).toHaveLength(4);
+        expect(new Set(ids).size).toBe(4);
+        expect(new Set(data.arrangement.tracks.map((track) => track.activeAlternativeId)).size).toBe(
+            data.arrangement.tracks.length
+        );
+
+        const synthesizedMaster = data.arrangement.tracks.find((track) => track.kind === 'master');
+        expect(synthesizedMaster?.id).toBe('master');
+
+        const importedMasterId = data.arrangement.tracks.find((track) => track.name === 'Imported Non-Master');
+        expect(importedMasterId?.id).not.toBe('master');
+        expect(importedMasterId?.outputId).toBe('master');
+        expect(importedMasterId?.clips[0]?.trackId).toBe(importedMasterId?.id);
+
+        const dup2 = data.arrangement.tracks.find((track) => track.name === 'Dup 2');
+        expect(dup2?.id).not.toBe('dup');
+        expect(dup2?.clips[0]?.trackId).toBe(dup2?.id);
+    });
+
+    it('re-routes non-master outputId to the renamed master when a non-master precedes a master sharing the same id', () => {
+        const data = mapToProjectData({
+            parsed: minimalParsed({
+                tracks: [
+                    {
+                        id: 'm',
+                        name: 'Audio Before Master',
+                        kind: 'audio',
+                        color: '',
+                        parentId: null,
+                        volume: 0.8,
+                        pan: 0,
+                        mute: false,
+                        solo: false,
+                        clips: [],
+                        deviceTypes: [],
+                    },
+                    {
+                        id: 'm',
+                        name: 'Master',
+                        kind: 'master',
+                        color: '',
+                        parentId: null,
+                        volume: 0.8,
+                        pan: 0,
+                        mute: false,
+                        solo: false,
+                        clips: [],
+                        deviceTypes: [],
+                    },
+                ],
+            }),
+            bufferIdsByPath: new Map(),
+            fileName: 'test.dawproject',
+        });
+
+        const audio = data.arrangement.tracks.find((track) => track.name === 'Audio Before Master');
+        const master = data.arrangement.tracks.find((track) => track.kind === 'master');
+        expect(data.arrangement.tracks).toHaveLength(2);
+        expect(audio?.id).toBe('m');
+        expect(master?.id).toBe('m-dup-2');
+        expect(audio?.outputId).toBe(master?.id);
+        expect(master?.outputId).toBe('hw_out');
+        expect(new Set(data.arrangement.tracks.map((track) => track.activeAlternativeId)).size).toBe(
+            data.arrangement.tracks.length
+        );
     });
 });

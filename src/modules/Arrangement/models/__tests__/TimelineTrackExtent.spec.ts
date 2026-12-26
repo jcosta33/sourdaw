@@ -39,7 +39,7 @@ describe('getTimelineTrackHeight', () => {
         expect(getTimelineTrackHeight(audio, 1.5)).toBe(108);
         expect(getTimelineTrackHeight(audio, 1.5, preview)).toBe(120);
         expect(getTimelineTrackHeight(audio, 1.5, { ...preview, trackId: folder.id })).toBe(108);
-        expect(getTimelineTrackHeight(folder, 1.5, { ...preview, trackId: folder.id })).toBe(26);
+        expect(getTimelineTrackHeight(folder, 1.5, { ...preview, trackId: folder.id })).toBe(27);
     });
 });
 

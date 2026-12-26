@@ -83,6 +83,7 @@ vi.mock('../../engine/TrackNode', () => {
             preFaderTap: ReturnType<typeof makeStripNode>;
             analyserNode: ReturnType<typeof makeStripNode>;
             carrierGate: ReturnType<typeof makeStripNode>;
+            postFaderSendGate: ReturnType<typeof makeStripNode>;
             preFaderSendGate: ReturnType<typeof makeStripNode>;
             meterNode: ReturnType<typeof makeStripNode> | null;
             deviceNodes: unknown[];
@@ -127,7 +128,7 @@ vi.mock('../../engine/TrackNode', () => {
                 precedingDeviceIds?: readonly string[],
                 parameterIds: readonly string[] = []
             ) => {
-                if (type === 'grand-boule' || injectedWithheldDeviceTypes.has(type)) {
+                if (injectedWithheldDeviceTypes.has(type)) {
                     return false;
                 }
                 if (
@@ -305,6 +306,7 @@ vi.mock('../../engine/TrackNode', () => {
                 preFaderTap: makeStripNode(),
                 analyserNode: makeStripNode(),
                 carrierGate: makeStripNode(),
+                postFaderSendGate: makeStripNode(),
                 preFaderSendGate: makeStripNode(),
                 meterNode: makeStripNode(),
                 deviceNodes: [],
@@ -375,6 +377,7 @@ function getPendingSidechainRoutes(engine: AudioEngineTopologyTestHarness): Map<
 
 type MockTrackNode = {
     dispose: Mock;
+    disposeLeavingProject: Mock;
     notifyDeviceLoaded(device: unknown): void;
     rebuildChain(): void;
     completeAsyncDevicePromotion(application?: 'applied' | 'needs-reconcile'): void;
@@ -793,7 +796,7 @@ describe('AudioEngine', () => {
         engine.setSend('source', 'ordinary-bus', 0.4, false);
         const ordinarySendGain = mockCtx.createGain.mock.results.at(-1)!.value as { connect: Mock };
 
-        expect(source.carrierGate.connect).toHaveBeenCalledWith(deviceSendGain);
+        expect(source.postFaderSendGate.connect).toHaveBeenCalledWith(deviceSendGain);
         expect(deviceSendGain.connect).toHaveBeenCalledWith(deviceBus.gainNode);
         expect(ordinarySendGain.connect).toHaveBeenCalledWith(ordinaryBus.gainNode);
     });
@@ -1519,7 +1522,7 @@ describe('AudioEngine', () => {
             firstControls.setPadDryRouted.mock.invocationCallOrder[0]!
         );
         expect(child.preFaderSendGate.connect).toHaveBeenCalledWith(preSendGain);
-        expect(child.carrierGate.connect).toHaveBeenCalledWith(postSendGain);
+        expect(child.postFaderSendGate.connect).toHaveBeenCalledWith(postSendGain);
         expect(child.analyserNode.connect).toHaveBeenCalledWith(sidechainKeyDelay);
         expect(sidechainKeyDelay.connect).toHaveBeenCalledWith(sidechainGain);
 
@@ -1529,11 +1532,11 @@ describe('AudioEngine', () => {
         expect(child.outputId).toBe('post-bus');
 
         vi.mocked(child.preFaderSendGate.connect).mockClear();
-        vi.mocked(child.carrierGate.connect).mockClear();
+        vi.mocked(child.postFaderSendGate.connect).mockClear();
         vi.mocked(child.analyserNode.connect).mockClear();
         getMockTrackNode(engine, 'pad-track').rebuildChain();
         expect(child.preFaderSendGate.connect).toHaveBeenCalledWith(preSendGain);
-        expect(child.carrierGate.connect).toHaveBeenCalledWith(postSendGain);
+        expect(child.postFaderSendGate.connect).toHaveBeenCalledWith(postSendGain);
         expect(child.analyserNode.connect).toHaveBeenCalledWith(sidechainKeyDelay);
 
         const replacementControls = {
@@ -2058,6 +2061,7 @@ describe('AudioEngine', () => {
                 masterStereoSplitter: engine.internals.masterStereoSplitter,
                 masterAnalyserLeft: engine.masterAnalyserLeft,
                 masterAnalyserRight: engine.masterAnalyserRight,
+                masterSpectrumAnalyser: engine.masterSpectrumAnalyser,
                 masterStereoTapSink: engine.internals.masterStereoTapSink,
             } as unknown as {
                 masterGainNode: { disconnect: Mock };
@@ -2068,6 +2072,7 @@ describe('AudioEngine', () => {
                 masterStereoSplitter: { disconnect: Mock };
                 masterAnalyserLeft: { disconnect: Mock };
                 masterAnalyserRight: { disconnect: Mock };
+                masterSpectrumAnalyser: { disconnect: Mock };
                 masterStereoTapSink: { disconnect: Mock };
             };
             const masterNodes = Object.values({
@@ -2079,6 +2084,7 @@ describe('AudioEngine', () => {
                 splitter: master.masterStereoSplitter,
                 left: master.masterAnalyserLeft,
                 right: master.masterAnalyserRight,
+                spectrum: master.masterSpectrumAnalyser,
                 sink: master.masterStereoTapSink,
             });
             for (const node of masterNodes) {
@@ -3680,5 +3686,232 @@ describe('AudioEngine', () => {
         expect(getMockTrackNode(engine, 'aba-track').strip.deviceNodes).toEqual([
             expect.objectContaining({ deviceId: 'device-1', type: 'eq' }),
         ]);
+    });
+
+    function createSurvivorOutputDelta(appRevision: number): RuntimeGraphOutputDelta {
+        return {
+            schemaVersion: 1,
+            command: 'set-track-output',
+            correlation: { appRevision, projectRevision: 'project-revision-1' },
+            nodes: [
+                { id: 'survivorA', kind: 'audio', devices: [] },
+                { id: 'survivorB', kind: 'audio', devices: [] },
+            ],
+            edges: [{ kind: 'output', sourceId: 'survivorA', targetId: 'survivorB' }],
+            parameters: [] as const,
+        };
+    }
+
+    it('retires owner, sweeps dependent routes, advances revision once, and stales an unaffected delta when removeTrackStrip throws in disposeLeavingProject', () => {
+        engine.ensureTrackStrip('survivorA');
+        engine.ensureTrackStrip('survivorB');
+        engine.ensureTrackStrip('victim');
+        const target = engine.ensureTrackStrip('sidechain-target');
+        target.deviceNodes.push({
+            deviceId: 'sc-comp',
+            type: 'builtin-sidechain-compressor',
+            inputNode: makeStripNode() as unknown as AudioNode,
+        } as unknown as BuiltinDeviceNode);
+        engine.ensureBusStrip('send-bus');
+        engine.setSend('victim', 'send-bus', 0.5, false);
+        const victimSendGain = mockCtx.createGain.mock.results.at(-1)!.value as { disconnect: Mock };
+        engine.setSend('survivorA', 'send-bus', 0.4, false);
+        const survivorSendGain = mockCtx.createGain.mock.results.at(-1)!.value as { disconnect: Mock };
+        engine.wireSidechainRoute('victim', 'sidechain-target', 'sc-comp');
+        const victimSidechainGain = mockCtx.createGain.mock.results.at(-1)!.value as { disconnect: Mock };
+        engine.wireSidechainRoute('survivorA', 'sidechain-target', 'sc-comp');
+        const survivorSidechainGain = mockCtx.createGain.mock.results.at(-1)!.value as { disconnect: Mock };
+        const victimNode = getMockTrackNode(engine, 'victim');
+        const revisionBefore = engine.getRuntimeGraphRevision();
+        const survivorDelta = createSurvivorOutputDelta(revisionBefore);
+        const disposalError = new Error('victim disposeLeavingProject failed');
+        victimNode.disposeLeavingProject.mockImplementationOnce(() => {
+            throw disposalError;
+        });
+
+        expect(() => engine.removeTrackStrip('victim')).toThrow(disposalError);
+        expect(engine.getTrackStrip('victim')).toBeUndefined();
+        expect(engine.internals.trackNodes.has('victim')).toBe(false);
+        expect(victimSendGain.disconnect).toHaveBeenCalled();
+        expect(survivorSendGain.disconnect).not.toHaveBeenCalled();
+        expect(victimSidechainGain.disconnect).toHaveBeenCalled();
+        expect(survivorSidechainGain.disconnect).not.toHaveBeenCalled();
+        expect(engine.internals.sendNodes.has('victim→send-bus')).toBe(false);
+        expect(engine.internals.sendNodes.has('survivorA→send-bus')).toBe(true);
+        expect(engine.getRuntimeGraphRevision()).toBe(revisionBefore + 1);
+        expect(engine.applyRuntimeGraphDelta(survivorDelta)).toMatchObject({
+            acceptance: 'rejected',
+            application: 'not-applied',
+            reason: expect.stringContaining('stale'),
+        });
+
+        engine.removeTrackStrip('victim');
+        expect(victimNode.disposeLeavingProject).toHaveBeenCalledOnce();
+        expect(engine.getRuntimeGraphRevision()).toBe(revisionBefore + 1);
+    });
+
+    it('retires owner, advances revision once, and stales an unaffected delta when deactivateTrackStrip throws in dispose', () => {
+        engine.ensureTrackStrip('survivorA');
+        engine.ensureTrackStrip('survivorB');
+        engine.ensureTrackStrip('folder');
+        const target = engine.ensureTrackStrip('sidechain-target');
+        target.deviceNodes.push({
+            deviceId: 'sc-comp',
+            type: 'builtin-sidechain-compressor',
+            inputNode: makeStripNode() as unknown as AudioNode,
+        } as unknown as BuiltinDeviceNode);
+        engine.ensureBusStrip('send-bus');
+        engine.setSend('folder', 'send-bus', 0.5, false);
+        const folderSendGain = mockCtx.createGain.mock.results.at(-1)!.value as { disconnect: Mock };
+        engine.setSend('survivorA', 'send-bus', 0.4, false);
+        const survivorSendGain = mockCtx.createGain.mock.results.at(-1)!.value as { disconnect: Mock };
+        engine.wireSidechainRoute('folder', 'sidechain-target', 'sc-comp');
+        const folderSidechainGain = mockCtx.createGain.mock.results.at(-1)!.value as { disconnect: Mock };
+        const folderNode = getMockTrackNode(engine, 'folder');
+        const revisionBefore = engine.getRuntimeGraphRevision();
+        const survivorDelta = createSurvivorOutputDelta(revisionBefore);
+        const disposalError = new Error('folder dispose failed');
+        folderNode.dispose.mockImplementationOnce(() => {
+            throw disposalError;
+        });
+
+        expect(() => engine.deactivateTrackStrip('folder')).toThrow(disposalError);
+        expect(folderNode.dispose).toHaveBeenCalledOnce();
+        expect(folderNode.disposeLeavingProject).not.toHaveBeenCalled();
+        expect(engine.getTrackStrip('folder')).toBeUndefined();
+        expect(engine.internals.trackNodes.has('folder')).toBe(false);
+        expect(folderSendGain.disconnect).toHaveBeenCalled();
+        expect(survivorSendGain.disconnect).not.toHaveBeenCalled();
+        expect(folderSidechainGain.disconnect).toHaveBeenCalled();
+        expect(engine.internals.sendNodes.has('folder→send-bus')).toBe(false);
+        expect(engine.internals.sendNodes.has('survivorA→send-bus')).toBe(true);
+        expect(engine.getRuntimeGraphRevision()).toBe(revisionBefore + 1);
+        expect(engine.applyRuntimeGraphDelta(survivorDelta)).toMatchObject({
+            acceptance: 'rejected',
+            application: 'not-applied',
+            reason: expect.stringContaining('stale'),
+        });
+
+        engine.deactivateTrackStrip('folder');
+        expect(folderNode.dispose).toHaveBeenCalledOnce();
+        expect(engine.getRuntimeGraphRevision()).toBe(revisionBefore + 1);
+    });
+
+    it('retires both owners, sweeps incoming sends, advances revision once, and stales an unaffected delta when removeBusStrip throws in disposeLeavingProject', () => {
+        engine.ensureTrackStrip('survivorA');
+        engine.ensureTrackStrip('survivorB');
+        engine.ensureBusStrip('bus-victim');
+        engine.ensureBusStrip('surviving-bus');
+        engine.setSend('survivorA', 'bus-victim', 0.5, false);
+        const incomingSendGain = mockCtx.createGain.mock.results.at(-1)!.value as { disconnect: Mock };
+        engine.setSend('survivorA', 'surviving-bus', 0.4, false);
+        const survivingSendGain = mockCtx.createGain.mock.results.at(-1)!.value as { disconnect: Mock };
+        const trackNode = getMockTrackNode(engine, 'bus-victim');
+        const busNode = engine.internals.busNodes.get('bus-victim');
+        if (!busNode) {
+            throw new Error('expected bus facade for bus-victim');
+        }
+        const busDispose = vi.spyOn(busNode, 'dispose');
+        const revisionBefore = engine.getRuntimeGraphRevision();
+        const survivorDelta = createSurvivorOutputDelta(revisionBefore);
+        const disposalError = new Error('bus disposeLeavingProject failed');
+        trackNode.disposeLeavingProject.mockImplementationOnce(() => {
+            throw disposalError;
+        });
+
+        expect(() => engine.removeBusStrip('bus-victim')).toThrow(disposalError);
+        expect(busDispose).toHaveBeenCalledOnce();
+        expect(engine.internals.trackNodes.has('bus-victim')).toBe(false);
+        expect(engine.internals.busNodes.has('bus-victim')).toBe(false);
+        expect(incomingSendGain.disconnect).toHaveBeenCalled();
+        expect(survivingSendGain.disconnect).not.toHaveBeenCalled();
+        expect(engine.internals.sendNodes.has('survivorA→bus-victim')).toBe(false);
+        expect(engine.internals.sendNodes.has('survivorA→surviving-bus')).toBe(true);
+        expect(engine.getRuntimeGraphRevision()).toBe(revisionBefore + 1);
+        expect(engine.applyRuntimeGraphDelta(survivorDelta)).toMatchObject({
+            acceptance: 'rejected',
+            application: 'not-applied',
+            reason: expect.stringContaining('stale'),
+        });
+
+        engine.removeBusStrip('bus-victim');
+        expect(trackNode.disposeLeavingProject).toHaveBeenCalledOnce();
+        expect(busDispose).toHaveBeenCalledOnce();
+        expect(engine.getRuntimeGraphRevision()).toBe(revisionBefore + 1);
+    });
+});
+
+describe('track spectrum tap cleanup hooks', () => {
+    function setupEngineWithTrack(trackId: string) {
+        const ctx = createMockAudioContext();
+        const engine = createAudioEngine(asAudioContext(ctx));
+        const strip = engine.ensureTrackStrip(trackId);
+        (strip.analyserNode as unknown as { context: AudioContext }).context = engine.context;
+        (engine.internals.masterStereoTapSink as unknown as { context: AudioContext }).context = engine.context;
+        return { ctx, engine, strip };
+    }
+
+    it('disconnects and clears a track spectrum tap on removeTrackStrip and deactivateTrackStrip', () => {
+        const { engine, strip } = setupEngineWithTrack('t-remove');
+        const tap1 = engine.getTrackSpectrumAnalyser('t-remove');
+        expect(tap1).not.toBeNull();
+        const source1Disconnect = strip.analyserNode.disconnect as unknown as Mock;
+        const tap1Disconnect = tap1!.disconnect as unknown as Mock;
+        source1Disconnect.mockClear();
+        tap1Disconnect.mockClear();
+
+        engine.removeTrackStrip('t-remove');
+
+        expect(source1Disconnect).toHaveBeenCalledExactlyOnceWith(tap1);
+        expect(tap1Disconnect).toHaveBeenCalledExactlyOnceWith();
+        expect(engine.getTrackSpectrumAnalyser('t-remove')).toBeNull();
+
+        const strip2 = engine.ensureTrackStrip('t-deactivate');
+        (strip2.analyserNode as unknown as { context: AudioContext }).context = engine.context;
+        const tap2 = engine.getTrackSpectrumAnalyser('t-deactivate');
+        expect(tap2).not.toBeNull();
+        const source2Disconnect = strip2.analyserNode.disconnect as unknown as Mock;
+        const tap2Disconnect = tap2!.disconnect as unknown as Mock;
+        source2Disconnect.mockClear();
+        tap2Disconnect.mockClear();
+
+        engine.deactivateTrackStrip('t-deactivate');
+
+        expect(source2Disconnect).toHaveBeenCalledExactlyOnceWith(tap2);
+        expect(tap2Disconnect).toHaveBeenCalledExactlyOnceWith();
+        expect(engine.getTrackSpectrumAnalyser('t-deactivate')).toBeNull();
+    });
+
+    it('disconnects and clears a track spectrum tap on resetGraph', () => {
+        const { engine, strip } = setupEngineWithTrack('t-reset');
+        const tap = engine.getTrackSpectrumAnalyser('t-reset');
+        expect(tap).not.toBeNull();
+        const sourceDisconnect = strip.analyserNode.disconnect as unknown as Mock;
+        const tapDisconnect = tap!.disconnect as unknown as Mock;
+        sourceDisconnect.mockClear();
+        tapDisconnect.mockClear();
+
+        engine.resetGraph();
+
+        expect(sourceDisconnect).toHaveBeenCalledExactlyOnceWith(tap);
+        expect(tapDisconnect).toHaveBeenCalledExactlyOnceWith();
+        expect(engine.getTrackSpectrumAnalyser('t-reset')).toBeNull();
+    });
+
+    it('clears the old tap when engine.context is replaced and returns null without throwing', () => {
+        const { engine, strip } = setupEngineWithTrack('t-ctx');
+        const tap = engine.getTrackSpectrumAnalyser('t-ctx');
+        expect(tap).not.toBeNull();
+        const sourceDisconnect = strip.analyserNode.disconnect as unknown as Mock;
+        const tapDisconnect = tap!.disconnect as unknown as Mock;
+        sourceDisconnect.mockClear();
+        tapDisconnect.mockClear();
+
+        const nextCtx = createMockAudioContext();
+        (engine as unknown as { context: AudioContext }).context = asAudioContext(nextCtx);
+
+        expect(sourceDisconnect).toHaveBeenCalledExactlyOnceWith(tap);
+        expect(tapDisconnect).toHaveBeenCalledExactlyOnceWith();
+        expect(engine.getTrackSpectrumAnalyser('t-ctx')).toBeNull();
     });
 });

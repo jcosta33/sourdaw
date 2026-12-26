@@ -14,7 +14,7 @@ import {
     getGrooveSourceClipName,
     getGrooveTemplate,
     getGrooveExtractionActionErrorCode,
-    getStraightGrooveTemplateId,
+    prepareGrooveExtraction,
     resolveGrooveExtractionTemplateId,
     type projectPianoRollTakeNotes,
 } from '#/modules/MIDI/useCases';
@@ -42,11 +42,9 @@ export type PianoRollContextMenuModel = {
     selectedNoteIds: Set<string>;
     takeProjection?: PianoRollTakeNotes;
     usesFrozenRows: boolean;
-    grooveTemplateId: string | null;
     onClose: () => void;
     onSelectAll: () => void;
     onClearSelection: () => void;
-    setGrooveTemplateId: (templateId: string | null) => void;
 };
 
 export type PianoRollContextMenuHandlers = {
@@ -67,7 +65,7 @@ export type PianoRollContextMenuHandlers = {
     strum: (direction: 'up' | 'down') => void;
     aiComplete: () => void;
     extractGroove: () => void;
-    applyGroove: () => void;
+    applyGroove: (grooveId: string) => void;
     deleteSelected: () => void;
 };
 
@@ -344,16 +342,13 @@ function strumSelection(model: PianoRollContextMenuModel, direction: 'up' | 'dow
         return;
     }
     const ids = [...model.selectedNoteIds];
-    // Redo replays the transform by re-invoking it, so the seed is captured
-    // once here and handed to both calls. Without it a randomised strum would
-    // redo onto different offsets than the ones it undid.
-    const seed = generateSeed();
-    const originals = strumNotes(model.clipId, ids, 0.04, direction, seed);
+    const coveredWindows = model.takeProjection?.coveredWindows;
+    const originals = strumNotes(model.clipId, ids, 0.04, direction, coveredWindows);
     if (originals) {
         pushUndoEntry(
             `Strum ${direction}`,
             () => restoreStrumOriginals(model.clipId, originals),
-            () => strumNotes(model.clipId, ids, 0.04, direction, seed)
+            () => strumNotes(model.clipId, ids, 0.04, direction, coveredWindows)
         );
     }
 }
@@ -395,7 +390,7 @@ async function generateAiCompletion(clipId: string): Promise<void> {
     }
 }
 
-async function requestGrooveExtraction(clipId: string): Promise<string | null> {
+async function requestGrooveExtraction(clipId: string): Promise<void> {
     const sourceName = getGrooveSourceClipName(clipId) ?? clipId;
     try {
         await executeUserAppAction({ type: 'extractGroove', payload: { clipId, sourceName } });
@@ -404,21 +399,29 @@ async function requestGrooveExtraction(clipId: string): Promise<string | null> {
             throw error;
         }
         notifyUser('This clip has no notes to extract a groove from.', 'warning');
-        return null;
+        return;
     }
-    const resolved = resolveGrooveExtractionTemplateId({ clipId, sourceName, subdivision: '1/16' });
-    const extractedTemplate = resolved.status === 'extracted' ? getGrooveTemplate(resolved.templateId) : undefined;
-    return extractedTemplate?.id ?? getStraightGrooveTemplateId();
+    const source = { clipId, sourceName, subdivision: '1/16' };
+    if (prepareGrooveExtraction(source).status === 'straight') {
+        notifyUser('This clip is already straight, so there is no groove to extract.', 'info');
+        return;
+    }
+    // A refused dispatch also resolves, so only a template the project holds is reported as ready.
+    const resolved = resolveGrooveExtractionTemplateId(source);
+    const template = resolved.status === 'extracted' ? getGrooveTemplate(resolved.templateId) : undefined;
+    if (template) {
+        notifyUser(`Groove “${template.name}” is ready to apply.`, 'success');
+    }
 }
 
-async function applyGroove(clipId: string, grooveTemplateId: string | null): Promise<void> {
+async function applyGroove(clipId: string, grooveId: string): Promise<void> {
     // A groove assignment is part of the clip's content, locked with its notes.
-    if (!grooveTemplateId || refuseNoteEditOnFrozenTrack([clipId])) {
+    if (refuseNoteEditOnFrozenTrack([clipId])) {
         return;
     }
     await executeUserAppAction({
         type: 'applyGroove',
-        payload: { clipId, grooveId: grooveTemplateId, amount: 0.5 },
+        payload: { clipId, grooveId, amount: 0.5 },
     });
 }
 
@@ -470,17 +473,10 @@ function createGrooveHandlers(
             model.onClose();
         },
         extractGroove: () => {
-            void requestGrooveExtraction(model.clipId)
-                .then((templateId) => {
-                    if (templateId !== null) {
-                        model.setGrooveTemplateId(templateId);
-                    }
-                    return templateId;
-                })
-                .catch(() => logger.warn('Could not extract groove'));
+            void requestGrooveExtraction(model.clipId).catch(() => logger.warn('Could not extract groove'));
         },
-        applyGroove: () => {
-            void applyGroove(model.clipId, model.grooveTemplateId).catch(() => logger.warn('Could not assign groove'));
+        applyGroove: (grooveId) => {
+            void applyGroove(model.clipId, grooveId).catch(() => logger.warn('Could not assign groove'));
             model.onClose();
         },
         deleteSelected: () => runGuardedAction(model, () => deleteSelection(model)),

@@ -227,6 +227,11 @@ const LICENSE_SIGNATURES: Readonly<Record<string, readonly RegExp[]>> = {
         /the software is provided ["'“]as is["'”]/iu,
     ],
     'MPL-2.0': [/Mozilla Public License Version 2\.0/iu, /Source Code Form/iu, /Covered Software/iu],
+    'OFL-1.1': [
+        /SIL OPEN FONT LICENSE\s+Version 1\.1/iu,
+        /Permission is hereby granted,\s+free of charge,\s+to any person obtaining\s+a copy of the Font Software/iu,
+        /THE FONT SOFTWARE IS PROVIDED ["'“]AS IS["'”]/iu,
+    ],
     'Unicode-3.0': [
         /UNICODE LICENSE V3/iu,
         /COPYRIGHT AND PERMISSION NOTICE/iu,

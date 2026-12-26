@@ -1,21 +1,15 @@
-import { readLastObservationSequence } from '#/infra/ordering/observationSequence';
-import { readAudioEngine, scheduleAdjustmentLayers, refreshSidechainAlignment } from '#/modules/AudioEngine/useCases';
-import { applyModulation, applyModulationToEngine } from '#/modules/Automation/useCases';
+import { observeRecordingPassEntry } from '#/modules/Arrangement/useCases';
+import { readAudioEngine } from '#/modules/AudioEngine/useCases';
 
 import { secondsBetweenBeats } from '../../models/TempoMap';
 import { playheadClockRef, releasePlayheadClockHold } from '../../stores/playheadClockRef';
 import { playheadPositionRef } from '../../stores/playheadPositionRef';
 import { playheadWrapCountRef } from '../../stores/playheadWrapCountRef';
 import { transportStore } from '../../stores/transportStore';
-import {
-    appliedAutomationBases,
-    appliedAutomationWriteSequences,
-} from '../scheduling/applyAutomation/appliedAutomationBases';
-import { applyAutomation } from '../scheduling/applyAutomation/applyAutomation';
-import { applyVcaGains } from '../scheduling/applyAutomation/applyVcaGains';
-import { deviceReadBeatByTrack } from '../scheduling/applyAutomation/deviceReadBeatByTrack';
 import { recordingLifecycle } from '../transportControls/recordingLifecycle';
 
+import { applyTickAutomationAndModulation } from './applyTickAutomationAndModulation';
+import { getOwnedRecordingClipIds } from './getOwnedRecordingClipIds';
 import { type PreparedInitialBrowserPlayback } from './prepareInitialBrowserPlayback';
 import { SCHEDULE_AHEAD_SECONDS } from './projectLoopSeamWindow';
 import { schedulerSession } from './schedulerSession';
@@ -155,26 +149,6 @@ function publishSchedulerClock(runtime: SchedulerRuntime, tick: SchedulerTickCon
     return true;
 }
 
-function applySchedulerAutomation(tick: SchedulerTickContext): void {
-    const { publishedBeat } = tick;
-    const beforeAutomation = readLastObservationSequence();
-    const gainAutomatedTrackIds = applyAutomation(publishedBeat);
-    applyVcaGains(gainAutomatedTrackIds);
-    // FX-5 — same per-tick recompute discipline applyAutomation uses for its
-    // compensation: a latency change anywhere moves the sidechain key alignment
-    // within one grain instead of holding a stale value for the rest of the session.
-    refreshSidechainAlignment();
-    applyModulation(publishedBeat);
-    // Hand modulation the values applyAutomation just applied, so a param both
-    // automated and modulated combines onto the value the engine actually holds.
-    applyModulationToEngine(publishedBeat, schedulerSession.discontinuityEpoch, appliedAutomationBases, {
-        deviceReadBeats: deviceReadBeatByTrack,
-        didWriteAutomation: (deviceId, parameterId) =>
-            (appliedAutomationWriteSequences.get(deviceId)?.get(parameterId) ?? 0) > beforeAutomation,
-    });
-    scheduleAdjustmentLayers(publishedBeat);
-}
-
 function applyInitialRecordingAnchors(
     tick: SchedulerTickContext,
     anchors: SchedulerRecordingOutcome['initialRecordingAnchors']
@@ -185,7 +159,11 @@ function applyInitialRecordingAnchors(
     }
 }
 
-function applyInitialSeamAnchor(tick: SchedulerTickContext, preparedInitial: PreparedInitialBrowserPlayback): void {
+function applyInitialSeamAnchor(
+    tick: SchedulerTickContext,
+    preparedInitial: PreparedInitialBrowserPlayback,
+    stagedAudioClipIds: Set<string>
+): void {
     if (!tick.seam || !preparedInitial.seam) {
         return;
     }
@@ -195,7 +173,9 @@ function applyInitialSeamAnchor(tick: SchedulerTickContext, preparedInitial: Pre
         anchorAudioTime: tick.now,
         anchorPosition: tick.seam.passPosition,
         destinationBeat: tick.current.loopStart,
+        endBeat: tick.current.loopEnd,
         destinationSongSeconds: secondsBetweenBeats(tick.changes, 0, tick.current.loopStart, tick.current.tempo),
+        stagedAudioClipIds,
     };
     schedulerSession.lastLoopSeamAudioTime = tick.seam.seamAudioTime;
 }
@@ -218,6 +198,9 @@ function finishInitialEmission(
     if (!runtime.cancellation.isCurrent()) {
         return false;
     }
+    if (tick.browserCapture && getOwnedRecordingClipIds().length > 0) {
+        observeRecordingPassEntry(tick.publishedBeat, tick.now, true);
+    }
     if (tick.seam) {
         const seamAudioTime = tick.seam.seamAudioTime;
         if (finalizePassClocks.some((finalize) => !finalize(seamAudioTime))) {
@@ -231,22 +214,22 @@ type InitialEmissionInput = {
     runtime: SchedulerRuntime;
     tick: SchedulerTickContext;
     recordingOutcome: SchedulerRecordingOutcome;
-    browserCaptureKinds: 'all' | 'audio' | 'midi';
     preparedInitial: PreparedInitialBrowserPlayback;
 };
 
 async function prepareInitialEmission(input: InitialEmissionInput): Promise<boolean> {
-    const { runtime, tick, recordingOutcome, browserCaptureKinds, preparedInitial } = input;
+    const { runtime, tick, recordingOutcome, preparedInitial } = input;
     if (!recordingOutcome.openedRecording && !runtime.cancellation.isCurrent()) {
         return false;
     }
+    const initialStagedAudioClipIds = new Set<string>();
     let finalizePassClocks: ReturnType<typeof schedulerTickRecording.stageLoopWrapTakes> = [];
-    if (tick.seam) {
+    if (tick.seam && tick.browserCapture) {
         finalizePassClocks = schedulerTickRecording.stageLoopWrapTakes(
             tick.current,
             tick.seam.seamAudioTime,
-            { planned: true, deferredClock: true },
-            browserCaptureKinds
+            { planned: true, deferredClock: true, recordStagedAudioClipIds: initialStagedAudioClipIds },
+            'audio'
         );
     }
     const midiPreparation = preparedInitial.prepareMidiWindows();
@@ -259,7 +242,7 @@ async function prepareInitialEmission(input: InitialEmissionInput): Promise<bool
     runtime.initialSchedulingAnchor = tick.now;
     schedulerSession.lastTickTime = tick.now;
     applyInitialRecordingAnchors(tick, recordingOutcome.initialRecordingAnchors);
-    applyInitialSeamAnchor(tick, preparedInitial);
+    applyInitialSeamAnchor(tick, preparedInitial, initialStagedAudioClipIds);
     return finishInitialEmission(runtime, tick, finalizePassClocks);
 }
 
@@ -274,13 +257,13 @@ export async function emitSchedulerTick(runtime: SchedulerRuntime, tick: Schedul
         return;
     }
 
+    tick.openedRecording = recordingOutcome.openedRecording;
     const browserCaptureKinds = tick.browserCapture ? 'all' : 'midi';
     if (tick.initial && runtime.preparedInitial) {
         const prepared = await prepareInitialEmission({
             runtime,
             tick,
             recordingOutcome,
-            browserCaptureKinds,
             preparedInitial: runtime.preparedInitial,
         });
         if (!prepared) {
@@ -295,5 +278,5 @@ export async function emitSchedulerTick(runtime: SchedulerRuntime, tick: Schedul
     if (!runtime.cancellation.isCurrent()) {
         return;
     }
-    applySchedulerAutomation(tick);
+    applyTickAutomationAndModulation(tick.publishedBeat, schedulerSession.discontinuityEpoch);
 }

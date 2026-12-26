@@ -7,7 +7,7 @@ import {
     endRecordedControllerTake,
     sealHeldRecordedMidiNotes,
 } from '#/modules/MIDI/useCases';
-import { transportStore } from '#/modules/Transport/stores';
+import { playheadClockRef, soundedLoopSeamRef, transportStore } from '#/modules/Transport/stores';
 import { CLIP_LOOP_WINDOW_BEAT_TOLERANCE } from '#/utils/clipLoopOrigin';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
@@ -22,6 +22,7 @@ import {
 import { takeLaneStore } from '../../stores/takeLaneStore';
 import { type Clip } from '../../stores/trackStore';
 
+import { commitMidiRecordingWithOverdub } from './commitMidiRecordingWithOverdub';
 import { commitRecording } from './commitRecording';
 import { discardRecording } from './discardRecording';
 import { passDepthAt } from './passDepthAt';
@@ -36,6 +37,7 @@ import { recordingMidiPlacementBeatsFor } from './recordingMidiPlacementBeatsFor
 import { recordingMidiSourceBeatAt } from './recordingMidiSourceBeatAt';
 import { recordingPassOrigin } from './recordingPassOrigin';
 import { recordingPassTiming } from './recordingPassTiming';
+import { stageRecordingTake } from './stageRecordingTake';
 
 /**
  * A take staged at a loop wrap names its pass's media depth; the take opened
@@ -153,14 +155,6 @@ function finalMidiPassOffsetsAtStop(
  * events only, so mid-playback it still holds the beat playback started at.
  * Omitting it keeps the stationary behaviour — close at the store playhead.
  */
-/**
- * Why a dispatched commit refused to resume: the root was replaced while the
- * dispatch was parked on the snapshot-transaction queue (#5517). Thrown from
- * the `shouldExecute` hook so the refusal rejects into `executeAppAction`'s
- * catch — a silent `false` return cannot be told apart from a
- * commit that landed just before the root moved.
- */
-
 /** What a stop did: `refused` closed nothing (the root moved), `closed` finished normally. */
 export type StopRecordingOutcome = 'refused' | 'closed';
 
@@ -213,6 +207,129 @@ type RecordingEnd = {
     beatAtContextSeconds: (seconds: number) => number;
     midiPosition?: { beat: number; passIndex: number };
 };
+
+function matchesSoundedPass(
+    seam: { generation: number; passIndex: number } | null,
+    expectedPassIndex: number
+): boolean {
+    return (
+        seam !== null &&
+        seam.generation === playheadClockRef.generation &&
+        seam.passIndex - activeRecordingRef.startWrapCount === expectedPassIndex
+    );
+}
+
+function stageMissedMidiPass(input: {
+    trackId: string;
+    clip: Clip;
+    transportState: NonNullable<typeof transportStore.value>;
+    pass: number;
+}): boolean {
+    const expectedPassIndex = input.pass + 1;
+    const pending = playheadClockRef.pendingLoopSeam;
+    const sounded = soundedLoopSeamRef.current;
+    let matchedSeam: { loopStart: number; loopEnd: number } | null = null;
+    if (matchesSoundedPass(pending, expectedPassIndex)) {
+        matchedSeam = pending;
+    } else if (matchesSoundedPass(sounded, expectedPassIndex)) {
+        matchedSeam = sounded;
+    }
+    const startBeat = matchedSeam ? matchedSeam.loopStart : input.transportState.loopStart;
+    const endBeat = matchedSeam ? matchedSeam.loopEnd : input.transportState.loopEnd;
+    if (endBeat <= startBeat) {
+        return false;
+    }
+    const takeNum =
+        (takeLaneStore.value?.lanes.find((candidate) => candidate.trackId === input.trackId)?.takes.length ?? 0) + 1;
+    stageRecordingTake({
+        trackId: input.trackId,
+        clipId: input.clip.id,
+        name: `Take ${takeNum}`,
+        startBeat,
+        endBeat,
+        sourceOffsetBeats: 0,
+        recordingPassIndex: input.pass,
+    });
+    return true;
+}
+
+function catchUpMidiClipPasses(input: {
+    trackId: string;
+    clip: Clip;
+    lane: TakeLane;
+    transportState: NonNullable<typeof transportStore.value>;
+    relativePassIndex: number;
+}): void {
+    const openTakes = input.lane.takes.filter(
+        (take) => take.clipId === input.clip.id && take.sourceOffsetBeats === undefined
+    );
+    const [openTake] = openTakes;
+    if (
+        openTakes.length !== 1 ||
+        openTake?.recordingPassIndex === undefined ||
+        openTake.recordingPassIndex >= input.relativePassIndex
+    ) {
+        return;
+    }
+    for (let pass = openTake.recordingPassIndex; pass < input.relativePassIndex; pass++) {
+        if (
+            !stageMissedMidiPass({
+                trackId: input.trackId,
+                clip: input.clip,
+                transportState: input.transportState,
+                pass,
+            })
+        ) {
+            break;
+        }
+    }
+}
+
+function isCatchUpMidiClip(clip: Clip, clipIds: readonly string[]): boolean {
+    return clip.type === 'midi' && clipIds.includes(clip.id) && recordingPassTiming.isCurrent(clip.id, clip.type);
+}
+
+function findMidiTrackLane(trackId: string, kind: string): TakeLane | undefined {
+    if (kind !== 'midi') {
+        return undefined;
+    }
+    return takeLaneStore.value?.lanes.find((candidate) => candidate.trackId === trackId);
+}
+
+function catchUpSoundedMidiPasses(input: {
+    clipIds: readonly string[];
+    tracks: NonNullable<ReturnType<typeof getTrackState>>['tracks'];
+    transportState: typeof transportStore.value;
+    stopPosition: { beat: number; passIndex: number };
+    ownsCaptureRoot: boolean;
+}): void {
+    const relativePassIndex = input.stopPosition.passIndex - activeRecordingRef.startWrapCount;
+    if (
+        !input.ownsCaptureRoot ||
+        !input.transportState ||
+        !activeRecordingRef.startedLooping ||
+        relativePassIndex <= 0
+    ) {
+        return;
+    }
+    for (const track of input.tracks) {
+        const lane = findMidiTrackLane(track.id, track.kind);
+        if (!lane) {
+            continue;
+        }
+        for (const clip of track.clips) {
+            if (isCatchUpMidiClip(clip, input.clipIds)) {
+                catchUpMidiClipPasses({
+                    trackId: track.id,
+                    clip,
+                    lane,
+                    transportState: input.transportState,
+                    relativePassIndex,
+                });
+            }
+        }
+    }
+}
 
 function captureMidiStopState(
     clipIds: readonly string[],
@@ -378,6 +495,7 @@ function landHeldOverdubPasses(input: {
     ending: RecordingEnd | undefined;
     automaticOwned: boolean;
     clipIds: readonly string[];
+    hasLiveMidiClips: boolean;
 }): void {
     const liveTargets = input.overdubTargets.filter((target) => {
         const owner = readRecordingClipOwner(target.clipId);
@@ -405,10 +523,8 @@ function landHeldOverdubPasses(input: {
             landing: 'overdub-pass',
         });
     }
-    // An overdub-only stop has no recording clip commit to keep in order, so settle
-    // its pass here. A later recording falling edge (clearRecordingStatus, after
-    // this finalizer) finds the buffer gone.
-    if (liveTargets.length > 0 && (transportStore.value?.isRecording !== true || input.clipIds.length === 0)) {
+    const immediateFlush = transportStore.value?.isRecording !== true || input.clipIds.length === 0;
+    if (liveTargets.length > 0 && !input.hasLiveMidiClips && immediateFlush) {
         void endRecordedControllerTake();
     }
 }
@@ -487,16 +603,6 @@ function resolveStopPosition(ending: RecordingEnd | undefined): { beat: number; 
     return ending?.midiPosition ?? captureEventPositionAt({ audioTime: ending?.contextSeconds ?? 0 });
 }
 
-async function settleFinalizedMidiClips(
-    finalizedMidiClips: readonly Clip[],
-    stillOwnsCaptureRoot: () => boolean
-): Promise<StopRecordingOutcome> {
-    const outcomes = await Promise.all(
-        finalizedMidiClips.map((clip) => commitFinalizedMidiClip(clip, stillOwnsCaptureRoot))
-    );
-    return outcomes.length > 0 && outcomes.every((outcome) => outcome === 'refused') ? 'refused' : 'closed';
-}
-
 export async function stopRecording(
     atBeat?: number,
     ending?: RecordingEnd,
@@ -511,11 +617,17 @@ export async function stopRecording(
     ({ ending, manualAudioEnd } = bounded);
     const stopPosition = resolveStopPosition(ending);
     const trackState = getTrackState();
-    const { midiSourceEndBeats, finalMidiPassOffsets } = captureMidiStopState(
+    const tracks = trackState?.tracks ?? [];
+    const transportState = transportStore.value;
+    const stillOwnsCaptureRoot = (): boolean => captureRootStillOwned(captureRootIdentity);
+    catchUpSoundedMidiPasses({
         clipIds,
-        trackState?.tracks ?? [],
-        stopPosition
-    );
+        tracks,
+        transportState,
+        stopPosition,
+        ownsCaptureRoot: stillOwnsCaptureRoot(),
+    });
+    const { midiSourceEndBeats, finalMidiPassOffsets } = captureMidiStopState(clipIds, tracks, stopPosition);
     activeRecordingRef.current = [];
     activeRecordingRef.capturedRootIdentity = null;
     activeRecordingRef.midiAdmissions = [];
@@ -533,14 +645,12 @@ export async function stopRecording(
     // branch keeps its staged take, the same refusal shape the capture
     // terminal's guards settled on (#5289). A null witness is a legacy
     // in-flight take and always reads as owning.
-    const stillOwnsCaptureRoot = (): boolean => captureRootStillOwned(captureRootIdentity);
     if (!stillOwnsCaptureRoot()) {
         recordingCommitGroups.refuse(clipIds, captureRootIdentity);
         notifyUser('Recording stopped — the project switched branches while recording, so it was not kept.', 'warning');
         return 'refused';
     }
 
-    const transportState = transportStore.value;
     if (!trackState || !transportState) {
         return 'closed';
     }
@@ -552,6 +662,7 @@ export async function stopRecording(
         ending,
         automaticOwned: bounded.automaticOwned,
         clipIds,
+        hasLiveMidiClips: midiSourceEndBeats.size > 0,
     });
     const clipIdSet = currentRecordingClipIds(trackState.tracks, clipIds);
     if (clipIdSet.size === 0) {
@@ -571,5 +682,9 @@ export async function stopRecording(
     closeRecordedTakes({ clipIds: clipIdSet, endBeat, pendingEnds, finalMidiPassOffsets, finalizedMidiClips });
     // A landed or retired sibling still settles this gesture even when another
     // clip refuses. With no MIDI commits, the audio finalizer also closes normally.
-    return settleFinalizedMidiClips(finalizedMidiClips, stillOwnsCaptureRoot);
+    return commitMidiRecordingWithOverdub({
+        clips: finalizedMidiClips,
+        stillOwnsCaptureRoot,
+        commitClip: (clip) => commitFinalizedMidiClip(clip, stillOwnsCaptureRoot),
+    });
 }

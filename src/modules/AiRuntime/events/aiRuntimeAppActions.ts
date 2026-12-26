@@ -1,3 +1,25 @@
+export type AutoOrganizeTrackStateSnapshot = {
+    trackId: string;
+    name: string;
+    color: string;
+    parentId: string | null;
+};
+
+export type AutoOrganizeFolderGuardSnapshot = {
+    folderId: string;
+    name: string;
+    color: string;
+    parentId: string | null;
+    childIds: string[];
+    trackJson: string;
+};
+
+export type AutoOrganizeFolderRestoreSnapshot = {
+    folderId: string;
+    index: number;
+    trackJson: string;
+};
+
 export type AiRuntimeAppAction =
     | {
           type: 'autoOrganizeProject';
@@ -8,6 +30,13 @@ export type AiRuntimeAppAction =
                   color?: string;
                   folderName?: string;
               }>;
+              expectedTracks?: AutoOrganizeTrackStateSnapshot[];
+              replacementTracks?: AutoOrganizeTrackStateSnapshot[];
+              expectedFolders?: AutoOrganizeFolderGuardSnapshot[];
+              removeFolderIds?: string[];
+              restoreFolders?: AutoOrganizeFolderRestoreSnapshot[];
+              expectedTrackOrder?: string[];
+              replacementTrackOrder?: string[];
           };
       }
     | { type: 'getMentorTips'; payload?: undefined };

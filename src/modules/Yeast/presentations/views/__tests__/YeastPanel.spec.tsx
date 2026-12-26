@@ -644,24 +644,34 @@ describe('YeastPanel', () => {
             ['Build', 3 as const],
             ['Lab', 5 as const],
         ])('sends a step edit made on the %s deck to the runtime projection', async (_deck, uiLevel) => {
-            storeMock.yeastState = patternState(uiLevel);
-            render(<YeastPanel />);
+            const rect = vi
+                .spyOn(HTMLElement.prototype, 'getBoundingClientRect')
+                .mockReturnValue(new DOMRect(0, 0, 20, 40));
+            try {
+                storeMock.yeastState = patternState(uiLevel);
+                render(<YeastPanel />);
 
-            fireEvent.contextMenu(screen.getByRole('button', { name: 'Step 1' }));
+                const step1 = screen.getByRole('button', { name: 'Step 1' });
+                fireEvent.pointerDown(step1, { button: 2, clientY: 38 });
+                fireEvent.contextMenu(step1, { button: 2 });
+                fireEvent.pointerUp(step1, { button: 2 });
 
-            await waitFor(() => {
-                expect(runtimeMocks.applyProjection).toHaveBeenCalled();
-            });
-            const applied = runtimeMocks.applyProjection.mock.calls
-                .at(-1)?.[0]
-                .find((processor) => processor.id === 'arp-1');
-            // The edit is the whole point: step 1 is now inactive in the
-            // projection the Worker receives, and step 3's velocity survived.
-            expect(decodeArpPatternParams(applied?.params)).toEqual([
-                { ...defaultStep(), active: false },
-                { ...defaultStep(), active: false },
-                { ...defaultStep(), velocity: 40, velocityOverride: true },
-            ]);
+                await waitFor(() => {
+                    const applied = runtimeMocks.applyProjection.mock.calls
+                        .at(-1)?.[0]
+                        .find((processor) => processor.id === 'arp-1');
+                    expect(decodeArpPatternParams(applied?.params)).toEqual([
+                        { ...defaultStep(), active: false },
+                        { ...defaultStep(), active: false },
+                        { ...defaultStep(), velocity: 40, velocityOverride: true },
+                    ]);
+                });
+                // FIFO dispatches mean any spurious pointerDown velocity paint
+                // has already landed before the active: false toggle above.
+                expect(runtimeMocks.applyProjection).toHaveBeenCalledTimes(1);
+            } finally {
+                rect.mockRestore();
+            }
         });
 
         it('grows the stored pattern when a length preset is chosen', async () => {

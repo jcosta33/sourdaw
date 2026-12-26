@@ -17,6 +17,16 @@ export type SchedulerLoopAudioSchedule = ReturnType<typeof createLoopAudioSchedu
 
 export type SchedulerRecordingCaptureClock = ReturnType<typeof createNativeRecordingPassClock>;
 
+export type SchedulerPendingSeam = NonNullable<typeof import('./schedulerSession').schedulerSession.pendingSeam>;
+
+export type SchedulerSoundedMidiSeam = {
+    seamAudioTime: number;
+    startBeat: number;
+    endBeat: number;
+    nextPassStartBeat: number;
+    passIndex: number;
+};
+
 export type SchedulerRecordingBoundary = {
     endBeat: number;
     nextPassStartBeat: number;
@@ -76,6 +86,7 @@ export type SchedulerRuntime = {
  * the initial emission anchors after microphone admission.
  */
 export type SchedulerTickContext = {
+    schedulerGeneration: number;
     initial: boolean;
     current: TransportState;
     now: number;
@@ -106,6 +117,12 @@ export type SchedulerTickContext = {
     rackDiscontinuity: boolean;
     supersededSoundedSeams: number;
     jumpClosedRecordingPasses: number;
+    openedRecording: boolean;
+    soundedMidiSeams: SchedulerSoundedMidiSeam[];
+    completedAudioSeamsBeforeJump: SchedulerPendingSeam[];
+    completedSeam: SchedulerPendingSeam | null;
+    completedPendingSeam: boolean;
+    completedPendingSeamEntry: SchedulerPendingSeam | null;
 };
 
 export type SchedulerTickPlanningState = SchedulerTickContext & {
@@ -113,13 +130,15 @@ export type SchedulerTickPlanningState = SchedulerTickContext & {
     priorChanges: readonly TempoChange[];
     previousTickTime: number;
     deltaSec: number;
-    soundedSeam: NonNullable<typeof import('./schedulerSession').schedulerSession.pendingSeam> | null;
+    soundedSeam: SchedulerPendingSeam | null;
     tempoMapChanged: boolean;
     loopChanged: boolean;
     baseTempoChanged: boolean;
     loopSignature: string;
     lateWrapReenteredRegion: boolean;
-    soundedTempoAdoptionBeat: number | null;
+    soundedSeamBeat: number | null;
+    loopEditRetiredSeam: boolean;
+    priorPendingSeam: SchedulerPendingSeam | null;
     tracks: SchedulerTrack[];
 };
 

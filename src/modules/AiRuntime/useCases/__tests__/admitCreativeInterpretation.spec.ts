@@ -275,6 +275,31 @@ describe('admitCreativeInterpretation', () => {
         expect(admission.authority.uncertainty).toBe('none');
     });
 
+    it.each(['targetCandidateIds', 'editDimensionCandidateIds', 'constraintCandidateIds', 'creationSlotIds'])(
+        'admits an empty %s and refuses a null or made-up item when the catalog has no candidate for it',
+        (family) => {
+            const bare: CreativeInterpretationCatalog = {
+                ...catalog,
+                targets: [],
+                dimensions: [],
+                constraints: [],
+                creationSlots: [],
+            };
+            const readOnly = { modeId: 'read-only', targetCandidateIds: [], editDimensionCandidateIds: [] };
+
+            expect(admit(createCall(readOnly), { catalog: bare }).status).toBe('admitted');
+            expect(admit(createCall({ ...readOnly, [family]: [null] }), { catalog: bare })).toEqual({
+                status: 'rejected',
+                reason: 'Creative interpretation arguments do not match the published schema.',
+            });
+            // A string has the published shape, so the candidate lookup is what refuses it.
+            expect(admit(createCall({ ...readOnly, [family]: ['made-up-id'] }), { catalog: bare })).toEqual({
+                status: 'rejected',
+                reason: 'Creative interpretation selected an unknown or duplicate candidate.',
+            });
+        }
+    );
+
     it('asks rather than records when the interpretation doubts its own authority', () => {
         expect(admit(createCall({ uncertainty: 'authority' }))).toEqual({
             status: 'clarify',

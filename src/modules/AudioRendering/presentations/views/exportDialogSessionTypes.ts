@@ -1,10 +1,10 @@
 import { type Track } from '#/modules/Arrangement/stores';
-import { type renderOffline } from '#/modules/AudioEngine/useCases';
 
 import { type streamExport } from '../../useCases/audioExport/streamExport';
 
 import { type DeliveryDraft, type PodcastMetadata } from './exportDialogDraft';
 import { type resolveExportDialogTargetPlan } from './exportDialogTargets';
+import { type useLoweredFilesNotice } from './useLoweredFilesNotice';
 
 export type ActiveExport = { session: number; cancellation: AbortController };
 export type CurrentRef<TValue> = { current: TValue };
@@ -52,6 +52,7 @@ export type ExportDialogSessionInput = {
     refs: ExportDialogSessionRefs;
     setters: ExportDialogSetters;
     browserExportUnavailable: boolean;
+    lowered: ReturnType<typeof useLoweredFilesNotice>;
     onClose: () => void;
 };
 
@@ -72,7 +73,7 @@ export type ExportDialogSessionControl = {
 
 export type TargetPlan = ReturnType<typeof resolveExportDialogTargetPlan>;
 export type StreamExportOutput = Awaited<ReturnType<typeof streamExport>>;
-export type AudioBufferSource = Parameters<NonNullable<Parameters<typeof renderOffline>[0]['onRendered']>>[0];
+export type LoweredFilesRun = ReturnType<ReturnType<typeof useLoweredFilesNotice>['startExport']>;
 
 export type ExportRunContext = {
     input: ExportDialogSessionInput;
@@ -83,6 +84,7 @@ export type ExportRunContext = {
     targetPlan: TargetPlan;
     exportMode: 'mixdown' | 'stems';
     audioContextSnapshot: AudioContext | null;
+    loweredRun: LoweredFilesRun;
     canonicalSampleRate: number | undefined;
     ts: number;
     baseName: string;
@@ -94,4 +96,5 @@ export type ExportRunContext = {
     startBeat: number;
     durationBeats: number;
     tail: number;
+    encodingStartsAt: number;
 };

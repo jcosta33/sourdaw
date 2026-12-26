@@ -20,7 +20,7 @@
  * not wrap an unlooped clip's read at a boundary nothing loops on.
  */
 
-import { projectClipLoopExpansion } from './clipLoopProjection';
+import { countClipLoopPasses, projectClipLoopExpansion } from './clipLoopProjection';
 
 export type ClipLoopOriginInput = Readonly<{
     startBeat: number;
@@ -467,7 +467,7 @@ export function resolveClipLoopPassGrid({
     }
     return {
         firstPassStartBeat: startBeat - headPastSeamBeats,
-        passCount: Math.ceil((endBeat - startBeat + headPastSeamBeats) / loopLengthBeats),
+        passCount: countClipLoopPasses(endBeat - startBeat + headPastSeamBeats, loopLengthBeats),
         passesAheadOfAnchor,
     };
 }

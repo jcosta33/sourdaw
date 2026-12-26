@@ -37,6 +37,7 @@ export type ExecutableAppActionTargetRule = {
     distinctFrom?: string;
     promptRole?: 'source' | 'destination' | 'container' | 'members';
     optional?: boolean;
+    nullable?: boolean;
 };
 
 export type ExecutableAppActionParentTrackTargetCapability =
@@ -96,13 +97,17 @@ export type ExecutableAppActionValueRule =
           levelForm?: 'linear' | 'absolute-decibel' | 'relative-decibel';
           direction?: 'pan';
           qualitativeDirection?: 'track-gain' | 'track-pan' | 'device-parameter';
-          unit?: 'beat-duration' | 'stretch-ratio' | 'bar-count';
+          unit?: 'beat-duration' | 'stretch-ratio' | 'bar-count' | 'beat-or-bar-position' | 'beat-or-bar-delta';
           descriptorUnitSource?: {
               deviceIdArgument: string;
               paramIdArgument: string;
           };
       }
     | { argument: string; kind: 'string-literal' }
+    | { argument: string; kind: 'pitch-class'; names: readonly (readonly string[])[] }
+    | { argument: string; kind: 'chord-quality'; phrases: Readonly<Record<string, readonly string[]>> }
+    | { argument: string; kind: 'chord-beat' }
+    | { argument: string; kind: 'chord-length' }
     | { argument: string; kind: 'marker-name' }
     | { argument: string; kind: 'marker-reference' }
     | { argument: string; kind: 'marker-beat' }

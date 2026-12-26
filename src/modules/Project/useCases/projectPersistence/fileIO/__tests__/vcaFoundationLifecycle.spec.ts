@@ -180,7 +180,7 @@ describe('VCA clip-foundation lifecycle preservation', () => {
         expect(input).toEqual(original);
     });
 
-    it('rejects otherwise-valid active and saved canonical VCA track payloads at hydration validation', async () => {
+    it('accepts valid active and saved canonical VCA track payloads at hydration validation', async () => {
         const activeTrack = vcaMemberTrack('active-member', 'legacy-vca-active');
         const savedTrack = vcaMemberTrack('saved-member', 'legacy-vca-saved');
         trackStore.set({ tracks: [activeTrack], selectedTrackId: activeTrack.id });
@@ -231,7 +231,7 @@ describe('VCA clip-foundation lifecycle preservation', () => {
             }),
         };
 
-        expect(isHydratableProjectData(activeVcaPayload)).toBe(false);
-        expect(isHydratableProjectData(savedVcaPayload)).toBe(false);
+        expect(isHydratableProjectData(activeVcaPayload)).toBe(true);
+        expect(isHydratableProjectData(savedVcaPayload)).toBe(true);
     });
 });

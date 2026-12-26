@@ -10,6 +10,7 @@ import {
     effectRuntime,
     type WasmDeviceCreateDeps,
     type WasmDeviceDescriptor,
+    handleDeviceLoadFailure,
     loadingBypassNode,
     waitForDeviceReady,
 } from '../wasmDeviceDescriptorSupport';
@@ -99,9 +100,7 @@ export const transientShaperDescriptor: WasmDeviceDescriptor = {
                 getAudioDeviceRuntimeSink().emitDeviceLoaded({ deviceId, deviceType });
                 return;
             })
-            .catch((error) => {
-                logger.warn(`[WebAudioEngine] ${deviceType} failed: ${String(error)}`);
-            });
+            .catch((error) => handleDeviceLoadFailure(deviceType, signal, error));
         return { placeholder, loadPromise };
     },
 };
@@ -193,10 +192,7 @@ export const glutenDescriptor: WasmDeviceDescriptor = {
         };
         const loadPromise = createGlutenNode(context, undefined, signal, controlTarget, onRuntimeFailure)
             .then((result: GlutenNodeResult) => publishGlutenResult(result, publishContext))
-            .catch((error) => {
-                logger.warn(`[WebAudioEngine] ${deviceType} failed: ${String(error)}`);
-                return;
-            });
+            .catch((error) => handleDeviceLoadFailure(deviceType, signal, error));
         return { placeholder, loadPromise };
     },
 };
@@ -279,10 +275,7 @@ export const crustDescriptor: WasmDeviceDescriptor = {
         };
         const loadPromise = createCrustNode(context, undefined, signal, controlTarget, onRuntimeFailure)
             .then((result: CrustNodeResult) => publishCrustResult(result, publishContext))
-            .catch((error) => {
-                logger.warn(`[WebAudioEngine] ${deviceType} failed: ${String(error)}`);
-                return;
-            });
+            .catch((error) => handleDeviceLoadFailure(deviceType, signal, error));
         return { placeholder, loadPromise };
     },
 };
@@ -516,10 +509,7 @@ export const grinderDescriptor: WasmDeviceDescriptor = {
         };
         const loadPromise = createGrinderNode(context, undefined, signal, controlTarget, onRuntimeFailure)
             .then((result: GrinderNodeResult) => publishGrinderResult(result, publishContext))
-            .catch((error) => {
-                logger.warn(`[WebAudioEngine] ${deviceType} failed: ${String(error)}`);
-                return;
-            });
+            .catch((error) => handleDeviceLoadFailure(deviceType, signal, error));
         return { placeholder, loadPromise };
     },
 };

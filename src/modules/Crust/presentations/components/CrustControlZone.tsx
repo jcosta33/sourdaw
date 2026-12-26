@@ -11,7 +11,13 @@ import { Slider } from '#/components/ui/slider';
 import { cn } from '#/utils/Styles/cn';
 
 import { CRUST_PARAM_IDS } from '../../models/CrustParamIds';
-import { CRUST_OVERSAMPLE_FACTORS, type CrustDither, type CrustPatch } from '../../models/CrustPatch';
+import {
+    CRUST_OVERSAMPLE_FACTORS,
+    type CrustDither,
+    type CrustPatch,
+    effectiveCrustOutputBitDepth,
+    impliedCrustDitherBitDepth,
+} from '../../models/CrustPatch';
 
 import { CrustSatCurve } from './CrustSatCurve';
 
@@ -349,6 +355,7 @@ const LimiterControls = ({ patch, setParam, gestureAuthority, onCancel }: Sectio
                     {CRUST_OVERSAMPLE_FACTORS.map((option) => (
                         <DawPluginChip
                             key={option}
+                            choice
                             active={patch.oversampling === option}
                             tone="copper"
                             size="xs"
@@ -387,6 +394,7 @@ const SaturationControls = ({ patch, setParam, gestureAuthority, onCancel }: Sec
                 {SAT_ALGORITHMS.map((a) => (
                     <DawPluginChip
                         key={a}
+                        choice
                         active={patch.satAlgorithm === a}
                         tone="amber"
                         size="xs"
@@ -453,6 +461,7 @@ const RoutingControls = ({ patch, setParam, gestureAuthority, onCancel }: Sectio
                     {(['wideband', '3band', '5band'] as const).map((mb) => (
                         <DawPluginChip
                             key={mb}
+                            choice
                             active={patch.multiBand === mb}
                             tone="steel"
                             size="xs"
@@ -471,6 +480,7 @@ const RoutingControls = ({ patch, setParam, gestureAuthority, onCancel }: Sectio
                     {(['stereo', 'ms'] as const).map((sm) => (
                         <DawPluginChip
                             key={sm}
+                            choice
                             active={patch.stereoMode === sm}
                             tone="steel"
                             size="xs"
@@ -535,44 +545,75 @@ const RoutingControls = ({ patch, setParam, gestureAuthority, onCancel }: Sectio
     </Stack>
 );
 
-const DitherControls = ({ patch, setParam }: SectionProps): ReactElement => (
-    <div>
-        <SectionLabel>Dithering</SectionLabel>
-        <DawCompactSelect
-            value={patch.dither}
-            onChange={(e) => {
-                if (isCrustDither(e.target.value)) {
-                    setParam(CRUST_PARAM_IDS.dither, e.target.value);
-                }
-            }}
-            size="micro"
-            tone="inset"
-            className="min-w-[7rem]"
-            aria-label="Dither mode"
-        >
-            {DITHER_OPTIONS.map((d) => (
-                <option key={d.id} value={d.id}>
-                    {d.label}
-                </option>
-            ))}
-        </DawCompactSelect>
-        {patch.dither !== 'off' ? (
-            <Row align="stretch" gap={1} className="mt-1">
-                {([16, 24, 32] as const).map((bd) => (
-                    <DawPluginChip
-                        key={bd}
-                        active={patch.outputBitDepth === bd}
-                        tone="steel"
-                        size="xs"
-                        onClick={() => setParam(CRUST_PARAM_IDS.outputBitDepth, bd)}
-                    >
-                        {bd}-bit
-                    </DawPluginChip>
+const DitherControls = ({ patch, setParam }: SectionProps): ReactElement => {
+    const depthNoteId = useId();
+    const impliedBitDepth = impliedCrustDitherBitDepth(patch.dither);
+    const effectiveBitDepth = effectiveCrustOutputBitDepth(patch.dither, patch.outputBitDepth);
+    const depthLocked = impliedBitDepth !== null;
+    const selectedDitherLabel = DITHER_OPTIONS.find((option) => option.id === patch.dither)?.label ?? patch.dither;
+    const fixedDepthNote =
+        impliedBitDepth !== null ? `Fixed at ${impliedBitDepth}-bit by ${selectedDitherLabel}.` : null;
+
+    return (
+        <div>
+            <SectionLabel>Dithering</SectionLabel>
+            <DawCompactSelect
+                value={patch.dither}
+                onChange={(e) => {
+                    if (isCrustDither(e.target.value)) {
+                        setParam(CRUST_PARAM_IDS.dither, e.target.value);
+                    }
+                }}
+                size="micro"
+                tone="inset"
+                className="min-w-[7rem]"
+                aria-label="Dither mode"
+            >
+                {DITHER_OPTIONS.map((d) => (
+                    <option key={d.id} value={d.id}>
+                        {d.label}
+                    </option>
                 ))}
-            </Row>
-        ) : null}
-    </div>
-);
+            </DawCompactSelect>
+            {patch.dither !== 'off' ? (
+                <>
+                    <Row
+                        align="stretch"
+                        gap={1}
+                        className="mt-1"
+                        role="group"
+                        aria-label="Output bit depth"
+                        aria-describedby={fixedDepthNote ? depthNoteId : undefined}
+                    >
+                        {([16, 24, 32] as const).map((bd) => (
+                            <DawPluginChip
+                                key={bd}
+                                choice
+                                active={effectiveBitDepth === bd}
+                                aria-disabled={depthLocked || undefined}
+                                title={fixedDepthNote ?? undefined}
+                                tone="steel"
+                                size="xs"
+                                onClick={() => {
+                                    if (!depthLocked) {
+                                        setParam(CRUST_PARAM_IDS.outputBitDepth, bd);
+                                    }
+                                }}
+                            >
+                                {bd}-bit
+                            </DawPluginChip>
+                        ))}
+                    </Row>
+                    {fixedDepthNote ? (
+                        <p id={depthNoteId} className="mt-1 text-micro text-muted-foreground">
+                            {fixedDepthNote}
+                        </p>
+                    ) : null}
+                </>
+            ) : null}
+        </div>
+    );
+};
 
 const LoudnessStatistics = ({
     lufsIntegrated,

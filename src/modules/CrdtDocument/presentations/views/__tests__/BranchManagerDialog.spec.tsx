@@ -1,4 +1,4 @@
-import { render, screen, fireEvent } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 import { BranchManagerDialog } from '../BranchManagerDialog';
@@ -141,6 +141,21 @@ describe('BranchManagerDialog', () => {
             fireEvent.click(screen.getByRole('button', { name: /Fork/ }));
 
             expect((await screen.findByRole('alert')).textContent).toContain('Could not create branch "next"');
+        });
+
+        it('ignores Enter while a fork is already in progress', async () => {
+            const held = Promise.withResolvers<void>();
+            mocks.forkProjectBranch.mockReturnValueOnce(held.promise);
+            render(<BranchManagerDialog onClose={vi.fn()} />);
+
+            const input = screen.getByRole('textbox', { name: 'New branch name' });
+            fireEvent.change(input, { target: { value: 'next' } });
+            fireEvent.keyDown(input, { key: 'Enter' });
+            fireEvent.keyDown(input, { key: 'Enter' });
+
+            expect(mocks.forkProjectBranch).toHaveBeenCalledTimes(1);
+            held.resolve();
+            await waitFor(() => expect(input).toHaveValue(''));
         });
 
         it('re-announces on a repeat failure of the same operation', async () => {

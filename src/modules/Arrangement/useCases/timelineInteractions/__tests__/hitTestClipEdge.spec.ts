@@ -125,4 +125,71 @@ describe('hitTestClipEdge', () => {
         // scrollY undefined -> contentY clamps from canvasY 10 with no offset.
         expect(hitTestClipEdge(40, 10)).toEqual({ clipId: 'c1', trackId: 't1', edge: 'body' });
     });
+
+    describe('overlapping clips', () => {
+        function setupOverlap(): void {
+            const model: TimelineRenderModel = {
+                ...baseModel,
+                tracks: [
+                    {
+                        ...baseModel.tracks[0]!,
+                        clips: [
+                            {
+                                id: 'c1',
+                                startBeat: 0,
+                                endBeat: 8,
+                                name: 'Bottom',
+                                color: '#000',
+                                type: 'midi',
+                                muted: false,
+                                midiNotes: [],
+                                fadeInBeats: 0,
+                                fadeOutBeats: 0,
+                            },
+                            {
+                                id: 'c2',
+                                startBeat: 4,
+                                endBeat: 12,
+                                name: 'Top',
+                                color: '#000',
+                                type: 'midi',
+                                muted: false,
+                                midiNotes: [],
+                                fadeInBeats: 0,
+                                fadeOutBeats: 0,
+                            },
+                        ],
+                    },
+                ],
+            };
+            mockTimelineViewValue.value = { pixelsPerBeat: 10, scrollX: 0, scrollY: 0 };
+            mockBuildTimelineRenderModel.mockReturnValue(model);
+            mockGetTrackAtY.mockReturnValue({ index: 0, id: 't1' });
+        }
+
+        it('hits the top clip left edge inside the overlap', () => {
+            setupOverlap();
+            expect(hitTestClipEdge(45, 10)).toEqual({ clipId: 'c2', trackId: 't1', edge: 'left' });
+        });
+
+        it('hits the top clip body inside the overlap', () => {
+            setupOverlap();
+            expect(hitTestClipEdge(60, 10)).toEqual({ clipId: 'c2', trackId: 't1', edge: 'body' });
+        });
+
+        it('hits the top clip body near the covered bottom clip right edge', () => {
+            setupOverlap();
+            expect(hitTestClipEdge(75, 10)).toEqual({ clipId: 'c2', trackId: 't1', edge: 'body' });
+        });
+
+        it('hits the uncovered portion of the bottom clip', () => {
+            setupOverlap();
+            expect(hitTestClipEdge(35, 10)).toEqual({ clipId: 'c1', trackId: 't1', edge: 'body' });
+        });
+
+        it('hits the uncovered left edge of the bottom clip', () => {
+            setupOverlap();
+            expect(hitTestClipEdge(5, 10)).toEqual({ clipId: 'c1', trackId: 't1', edge: 'left' });
+        });
+    });
 });

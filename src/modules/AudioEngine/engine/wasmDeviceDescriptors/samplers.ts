@@ -8,6 +8,7 @@ import { isLevainDevice, createLevainNode, type LevainNodeResult } from '../Leva
 import {
     type WasmDeviceCreateDeps,
     type WasmDeviceDescriptor,
+    handleDeviceLoadFailure,
     loadingBypassNode,
     noteSourceRuntime,
     waitForDeviceReady,
@@ -219,10 +220,7 @@ export const levainDescriptor: WasmDeviceDescriptor = {
         };
         const loadPromise = createLevainNode(context, undefined, onRuntimeFailure, signal)
             .then((result: LevainNodeResult) => publishLevainResult(result, publishContext))
-            .catch((error) => {
-                logger.warn(`[WebAudioEngine] ${deviceType} failed: ${String(error)}`);
-                return;
-            });
+            .catch((error) => handleDeviceLoadFailure(deviceType, signal, error));
         return { placeholder, loadPromise };
     },
 };
@@ -385,10 +383,7 @@ export const crumbsDescriptor: WasmDeviceDescriptor = {
         };
         const loadPromise = createCrumbsNode(context, undefined, onRuntimeFailure, signal)
             .then((result: CrumbsNodeResult) => publishCrumbsResult(result, publishContext))
-            .catch((error) => {
-                logger.warn(`[WebAudioEngine] ${deviceType} failed: ${String(error)}`);
-                return;
-            });
+            .catch((error) => handleDeviceLoadFailure(deviceType, signal, error));
         return { placeholder, loadPromise };
     },
 };

@@ -15,6 +15,7 @@ import {
     effectRuntime,
     type WasmDeviceCreateDeps,
     type WasmDeviceDescriptor,
+    handleDeviceLoadFailure,
     loadingBypassNode,
     waitForDeviceReady,
 } from '../wasmDeviceDescriptorSupport';
@@ -64,10 +65,7 @@ export const proofChamberDescriptor: WasmDeviceDescriptor = {
                 }
                 return;
             })
-            .catch((error) => {
-                logger.warn(`[WebAudioEngine] ${deviceType} failed: ${String(error)}`);
-                return;
-            });
+            .catch((error) => handleDeviceLoadFailure(deviceType, signal, error));
         return { placeholder, loadPromise };
     },
 };
@@ -297,10 +295,7 @@ export const bacteriaDescriptor: WasmDeviceDescriptor = {
         };
         const loadPromise = createBacteriaNode(context, undefined, signal, controlTarget, onRuntimeFailure)
             .then((result: BacteriaNodeResult) => publishBacteriaResult(result, publishContext))
-            .catch((error) => {
-                logger.warn(`[WebAudioEngine] ${deviceType} failed: ${String(error)}`);
-                return;
-            });
+            .catch((error) => handleDeviceLoadFailure(deviceType, signal, error));
         return { placeholder, loadPromise };
     },
 };
@@ -412,8 +407,7 @@ export const kneadDescriptor: WasmDeviceDescriptor = {
             })
             .catch((error) => {
                 abandonPendingState();
-                logger.warn(`[WebAudioEngine] ${deviceType} failed: ${String(error)}`);
-                return;
+                handleDeviceLoadFailure(deviceType, signal, error);
             });
         return { placeholder, loadPromise };
     },

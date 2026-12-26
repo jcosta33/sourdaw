@@ -424,7 +424,8 @@ test('drives a whole-project vibe run through brief, per-batch audition, skip an
             timeout: 120_000,
         });
         await expect(page.getByText(/^Batch 3 \(warm vocal\): skipped, not applied\.$/)).toBeVisible();
-        await expect(page.getByText(/^Batch 5 \(warm master\): skipped, not applied\.$/)).toBeVisible();
+        await expect(page.getByText(/^Batch 5 \(warm master\): skipped, not applied\./)).toBeVisible();
+        await expect(page.getByText('No recipe for "open": nothing was planned for it.')).toBeVisible();
         await expect(page.getByRole('button', { name: 'Revert run' })).toBeVisible();
         expect(await deviceTypes(page, 'Vocal')).toEqual([]);
         expect(await deviceTypes(page, 'Master')).toEqual([]);

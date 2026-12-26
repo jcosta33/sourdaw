@@ -1,11 +1,13 @@
-import { activeRecordingRef, trackStore } from '#/modules/Arrangement/stores';
+import { trackStore } from '#/modules/Arrangement/stores';
 
 import { BEAT_EPSILON } from '../../models/TempoMap';
+import { soundedLoopSeamRef } from '../../stores/soundedLoopSeamRef';
 import { resetMetronomeBeat } from '../scheduling/resetMetronomeBeat';
 import { scheduleAudioClips } from '../scheduling/scheduleAudioClips';
 import { scheduleMetronome } from '../scheduling/scheduleMetronome';
 import { scheduleMidiNotes } from '../scheduling/scheduleMidiNotes';
 
+import { getOwnedRecordingClipIds } from './getOwnedRecordingClipIds';
 import { retireSupersededMidiMedia } from './retireSupersededMidiMedia';
 import { schedulerSession, stopActiveSources } from './schedulerSession';
 import {
@@ -15,6 +17,7 @@ import {
     type SchedulerTickContext,
 } from './schedulerSessionContext';
 import { schedulerTickRecording } from './schedulerTickRecording';
+import { stageUnstagedSeamAudioTakes } from './stageUnstagedSeamAudioTakes';
 
 type LoopAudioPool = ReturnType<SchedulerRuntime['loopAudioSchedule']['poolAt']>;
 type LoopAudioBufferInput = Parameters<SchedulerRuntime['loopAudioSchedule']['refill']>[0];
@@ -149,18 +152,39 @@ function reconcileCompletedMidiWindow(
 
 function stageWindowBoundaryTakes(context: WindowEmissionContext): void {
     const { runtime, tick } = context;
-    const previouslyNative = runtime.captureClock.isNative;
     runtime.captureClock.observe(tick.current, runtime.readCapture());
-    // A cutover can leave an already scheduled browser seam with no new
-    // emission this tick. Give its audio pass the browser owner exactly once.
-    if (previouslyNative && tick.browserCapture && !tick.seam && schedulerSession.pendingSeam) {
-        schedulerTickRecording.stageLoopWrapTakes(
-            tick.current,
-            schedulerSession.pendingSeam.seamAudioTime,
-            { planned: true },
-            'audio'
-        );
+    if (tick.browserCapture && !tick.openedRecording) {
+        for (const entry of tick.completedAudioSeamsBeforeJump) {
+            stageUnstagedSeamAudioTakes({ current: tick.current, seam: entry, planned: false });
+        }
     }
+    // A cutover or mid-window recording start can leave an already scheduled
+    // browser seam with no audio pass take yet. Give each unstaged recording
+    // clip its planned audio pass exactly once.
+    if (tick.browserCapture && !tick.seam && schedulerSession.pendingSeam) {
+        stageUnstagedSeamAudioTakes({ current: tick.current, seam: schedulerSession.pendingSeam, planned: true });
+    }
+    if (!tick.openedRecording && getOwnedRecordingClipIds().length > 0 && tick.soundedMidiSeams.length > 0) {
+        const laterClosedAfterSounded =
+            (tick.capturedJumpBoundary !== null ? 1 : 0) +
+            (tick.lateWrap && tick.lateWrapSeamAudioTime !== null && tick.capturedJumpBoundary === null
+                ? tick.lateWrapSeams
+                : 0);
+        for (const [index, entry] of tick.soundedMidiSeams.entries()) {
+            schedulerTickRecording.stageLoopWrapTakes(
+                tick.current,
+                entry.seamAudioTime,
+                {
+                    startBeat: entry.startBeat,
+                    endBeat: entry.endBeat,
+                    nextPassStartBeat: entry.nextPassStartBeat,
+                    laterClosedPasses: laterClosedAfterSounded + (tick.soundedMidiSeams.length - 1 - index),
+                },
+                'midi'
+            );
+        }
+    }
+    soundedLoopSeamRef.current = null;
     if (tick.capturedJumpBoundary !== null) {
         schedulerTickRecording.stageLoopWrapTakes(
             tick.current,
@@ -169,13 +193,11 @@ function stageWindowBoundaryTakes(context: WindowEmissionContext): void {
             context.browserCaptureKinds
         );
     }
+    if (tick.browserCapture && !tick.openedRecording && tick.completedPendingSeamEntry) {
+        stageUnstagedSeamAudioTakes({ current: tick.current, seam: tick.completedPendingSeamEntry, planned: false });
+    }
     if (tick.capturedEditBoundary !== null) {
-        schedulerTickRecording.stageLoopWrapTakes(
-            tick.current,
-            tick.now,
-            tick.capturedEditBoundary,
-            context.browserCaptureKinds
-        );
+        schedulerTickRecording.stageLoopWrapTakes(tick.current, tick.now, tick.capturedEditBoundary, 'audio');
     }
 }
 
@@ -184,9 +206,8 @@ function stageLateWrapPassTakes(context: WindowEmissionContext, wrappedPassStart
     if (
         !tick.lateWrap ||
         tick.lateWrapSeamAudioTime === null ||
-        activeRecordingRef.current.length === 0 ||
-        tick.capturedJumpBoundary !== null ||
-        tick.capturedEditBoundary !== null
+        getOwnedRecordingClipIds().length === 0 ||
+        tick.capturedJumpBoundary !== null
     ) {
         return;
     }
@@ -201,7 +222,7 @@ function stageLateWrapPassTakes(context: WindowEmissionContext, wrappedPassStart
                 nextPassStartBeat: tick.editPassEndBeat === undefined ? undefined : wrappedPassStartBeat,
                 laterClosedPasses: tick.lateWrapSeams - 1 - seamIndex,
             },
-            context.browserCaptureKinds
+            tick.capturedEditBoundary !== null ? 'midi' : context.browserCaptureKinds
         );
     }
 }
@@ -274,7 +295,11 @@ function seamDyingWindows(context: WindowEmissionContext, seam: LoopSeamEmission
         toBeat: seam.passUpTo,
         position: seam.passPosition,
         reconcileToBeat: seam.passUpTo - BEAT_EPSILON,
-        opensAtRelocation: context.tick.reemitAfterEdit || context.tick.skipsStalledSpan || seam.afterLateWrap,
+        opensAtRelocation:
+            context.tick.reemitAfterEdit ||
+            context.tick.skipsStalledSpan ||
+            seam.afterLateWrap ||
+            context.tick.jumpToPosition !== null,
     };
     const audioWindow: AudioWindowEmission = {
         pool: context.dyingBufferPool,
@@ -349,15 +374,15 @@ async function emitIncomingSeamWindow(context: WindowEmissionContext, seam: Loop
 }
 
 async function emitSeamWindow(context: WindowEmissionContext, seam: LoopSeamEmission): Promise<boolean> {
-    if (seam.afterLateWrap) {
+    if (context.tick.lateWrap) {
         stageLateWrapPassTakes(context, seam.passPosition);
     }
-    if (!context.tick.initial) {
+    if (!context.tick.initial && context.tick.browserCapture && schedulerSession.pendingSeam !== null) {
         schedulerTickRecording.stageLoopWrapTakes(
             context.tick.current,
             seam.seamAudioTime,
-            { planned: true },
-            context.browserCaptureKinds
+            { planned: true, recordStagedAudioClipIds: schedulerSession.pendingSeam.stagedAudioClipIds },
+            'audio'
         );
     }
     if (!(await emitDyingSeamWindow(context, seam))) {

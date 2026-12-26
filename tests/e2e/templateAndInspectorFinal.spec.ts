@@ -140,18 +140,18 @@ test.describe('Inspector — MIDI FX Slots', () => {
     });
 });
 
-test.describe('Inspector — VCA Group', () => {
-    test('VCA group creation adds selector', async ({ page }) => {
+test.describe('Inspector — VCA Track', () => {
+    test('VCA track creation selects the new track', async ({ page }) => {
         await setupWorkspace(page);
         await launch_new_project(page);
         await add_track(page, 'MIDI');
 
         const inspector = page.getByRole('complementary', { name: 'Inspector panel' });
-        await inspector.getByRole('button', { name: /Create VCA group/i }).click();
-        await page.waitForTimeout(500);
+        await inspector.getByRole('button', { name: /Create VCA track/i }).click();
 
-        const vca_select = inspector.getByRole('combobox', { name: 'VCA group' });
+        const vca_select = inspector.getByRole('combobox', { name: 'VCA track' });
         await expect(vca_select).toBeVisible();
+        await expect(vca_select.locator('option:checked')).toHaveText('VCA 1');
     });
 });
 

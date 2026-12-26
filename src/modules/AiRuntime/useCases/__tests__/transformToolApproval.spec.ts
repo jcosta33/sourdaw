@@ -28,7 +28,7 @@ import {
 } from '#/modules/CrdtDocument/useCases';
 import { setNotificationEventBus } from '#/utils/Notification/notificationEventBus';
 
-import { tryCompoundFastPath, tryParameterizedPath, tryPresetMatch } from '../../transformers/promptParser/parsing';
+import { tryPresetMatch } from '../../transformers/promptParser/parsing';
 import { compilePlannedActionCommandBatch } from '../compilePlannedActionCommandBatch';
 import { getProjectContext } from '../getProjectContext';
 import { generateToolPlanningOutcome } from '../llmOrchestration/inference';
@@ -67,8 +67,6 @@ vi.mock('../llmOrchestration/inference', async (importOriginal) => ({
 vi.mock('../../transformers/promptParser/parsing', async (importOriginal) => ({
     ...(await importOriginal<typeof import('../../transformers/promptParser/parsing')>()),
     tryPresetMatch: vi.fn(),
-    tryParameterizedPath: vi.fn(),
-    tryCompoundFastPath: vi.fn(),
 }));
 
 const prompt = 'mute Keys MIDI track, then mute Drums MIDI track';
@@ -135,8 +133,6 @@ describe('transform.compile Command approval', () => {
         flushAutomergeStorageWrites();
         clearUndoHistory();
         vi.mocked(tryPresetMatch).mockReturnValue([]);
-        vi.mocked(tryParameterizedPath).mockReturnValue([]);
-        vi.mocked(tryCompoundFastPath).mockReturnValue(null);
     });
 
     afterEach(() => {

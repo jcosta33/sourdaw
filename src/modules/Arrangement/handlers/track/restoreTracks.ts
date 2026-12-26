@@ -1,9 +1,10 @@
 import { createHandler } from '#/utils/createHandler';
-import { type HandlerAfterCommit } from '#/utils/handlerContract';
+import { type AppAction, type HandlerAfterCommit } from '#/utils/handlerContract';
 import { runAllAsyncEffects } from '#/utils/runEffects';
 
 import { getTrackStoreState } from '../../useCases/getTrackStoreState';
 import { handleRestoreTrack } from '../restore/handleRestoreTrack';
+import { isRestoreTracksSessionPayload } from '../restore/isRestoreTrackSessionPayload';
 
 import { forgetDiscardedPluginStates, overlayDiscardedPluginStates } from './discardedPluginStateCarry';
 
@@ -15,6 +16,44 @@ import { forgetDiscardedPluginStates, overlayDiscardedPluginStates } from './dis
  * `undoable: false` — invoked only by undo machinery; must not create new undo entries.
  */
 export const handleRestoreTracks = createHandler<'restoreTracks'>({
+    canReportConflict: true,
+    canReapplyAfterDivergence: () => true,
+    validateSessionActionArguments: isRestoreTracksSessionPayload,
+    validate: (action, context) => {
+        const { restores } = action.payload;
+        if (restores.length === 0) {
+            return true;
+        }
+        const state = getTrackStoreState();
+        if (!state || new Set(restores.map((restore) => restore.trackId)).size !== restores.length) {
+            return false;
+        }
+        const ordered = [...restores].sort((first, second) => first.trackIndex - second.trackIndex);
+        if (!handleRestoreTrack.validate) {
+            return !ordered.some((restore) => state.tracks.some((track) => track.id === restore.trackId));
+        }
+        const batchRestoreTracks = ordered.map((restore) => ({
+            trackId: restore.trackId,
+            trackIndex: restore.trackIndex,
+        }));
+        const prefix = context.actions.slice(0, context.actionIndex);
+        const orderedActions: Extract<AppAction, { type: 'restoreTrack' }>[] = ordered.map((restore) => ({
+            type: 'restoreTrack',
+            payload: { ...restore, batchRestoreTracks },
+        }));
+        for (const [index, currentRestore] of orderedActions.entries()) {
+            const priorRestores = orderedActions.slice(0, index);
+            const valid = handleRestoreTrack.validate(currentRestore, {
+                ...context,
+                actions: [...prefix, ...priorRestores, currentRestore],
+                actionIndex: context.actionIndex + index,
+            });
+            if (!valid) {
+                return false;
+            }
+        }
+        return true;
+    },
     // A redo of a created track: the discard that undid it recorded the plugin state a
     // save captured after the snapshot was taken.
     materializeCommandArguments: (action, context) => {

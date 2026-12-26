@@ -141,6 +141,7 @@ export { selectAllClips } from './clipSelection/selectAllClips';
 export { clearClipSelection } from './clipSelection/clearClipSelection';
 export { setMarqueeSelection } from './clipSelection/setMarqueeSelection';
 export { revealClip } from './revealClip';
+export { revealTimelineSpan } from './revealTimelineSpan';
 
 // ── Device Selection ──────────────────────────────────────────────────────────
 
@@ -182,6 +183,7 @@ export { getLayerCount } from './adjustmentLayer/getLayerCount';
 
 export { executeAddDeviceAction } from './device/executeAddDeviceAction';
 export { isExternalPluginDeviceType } from './device/externalPluginDeviceType';
+export { reconcileExternalPluginStatesFromProject } from './device/reconcileExternalPluginStatesFromProject';
 export { getAddedDeviceParameterValues } from './device/getAddedDeviceParameterValues';
 export { executeRemoveDeviceAction } from './device/executeRemoveDeviceAction';
 export { addMidiFx } from './device/addMidiFx';
@@ -198,6 +200,7 @@ export { commitSendLevel } from './device/sendManagement/commitSendLevel';
 export { ensureSendTargetLiveStrip } from './device/sendManagement/ensureSendTargetLiveStrip';
 export { createDeviceParameterControl } from './device/setDeviceParameter/createDeviceParameterControl';
 export { setDeviceParameter } from './device/setDeviceParameter/setDeviceParameter';
+export { planStoredLinkedParameterWrites } from './device/setDeviceParameter/planStoredLinkedParameterWrites';
 export { persistBridgedDeviceParameter } from './device/setDeviceParameter/persistBridgedDeviceParameter';
 export { persistDevicePatch } from './device/setDeviceParameter/persistDevicePatch';
 
@@ -289,6 +292,7 @@ export { toggleRippleEditing } from './timelineEditing/toggleRippleEditing';
 export { setSnapValue } from './timelineEditing/setSnapValue';
 export { setAutomationSubLanes } from './timelineEditing/setAutomationSubLanes';
 export { setShowHiddenTracks } from './timelineEditing/setShowHiddenTracks';
+export { getInlineAutomationLaneIds } from './getInlineAutomationLaneIds';
 export { getTracksShownInViews } from './getTracksShownInViews';
 export { getHiddenTrackIds } from './getHiddenTrackIds';
 export { selectTrackRevealingHidden } from './toggleTrackState/selectTrackRevealingHidden';
@@ -313,15 +317,8 @@ export { zoomTimelineBy } from './zoomTimelineBy';
 
 // ── VCA ───────────────────────────────────────────────────────────────────────
 
-export { assignToVca } from './vca/assignToVca';
-export { createAndAssignVcaGroup } from './vca/createAndAssignVcaGroup';
-export { createVcaGroup } from './vca/createVcaGroup';
-export { commitLegacyVcaTemplateState } from './vca/commitLegacyVcaTemplateState';
 export { getEffectiveGain } from './vca/getEffectiveGain';
-export { getVcaGroups } from './vca/getVcaGroups';
-export { hydrateVcaGroups } from './vca/hydrateVcaGroups';
-export { removeFromVca } from './vca/removeFromVca';
-export { toggleVcaMembership } from './vca/toggleVcaMembership';
+export { setTrackVca } from './vca/setTrackVca';
 
 export { enableWarp } from './warp/enableWarp';
 export { disableWarp } from './warp/disableWarp';
@@ -349,6 +346,9 @@ export { getPluginById } from './getPluginById';
 export { isReverbDeviceType } from './isReverbDeviceType';
 export { clampDeviceParameterValue } from './clampDeviceParameterValue';
 export { quantiseDeviceParameterValue } from './quantiseDeviceParameterValue';
+export { derivedDeviceParameterValue } from './derivedDeviceParameterValue';
+export { linkedDeviceParameterValues } from './linkedDeviceParameterValues';
+export { keptLinkedDeviceParameterValues } from './keptLinkedDeviceParameterValues';
 export { isDeviceParameterAutomatable } from './isDeviceParameterAutomatable';
 export { getAgentBuiltinDeviceFactoryManifest } from './getAgentBuiltinDeviceFactoryManifest';
 export { getMixRecipeCatalog } from './getMixRecipeCatalog';

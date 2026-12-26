@@ -7,6 +7,8 @@ const mocks = vi.hoisted(() => ({
     startNativeGrandBoulePreviewNote: vi.fn(),
     sendNativeLiveMidiControl: vi.fn(async () => true),
     writeNativeBuiltinParameters: vi.fn(),
+    stripAvailable: true,
+    otherSetParam: vi.fn(),
     controls: {
         ready: true,
         noteOn: vi.fn(),
@@ -23,13 +25,21 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock('#/modules/Arrangement/useCases', () => ({
-    getAllTracks: () => [{ id: 'track-1', devices: [{ id: 'grand-1' }] }],
+    getAllTracks: () => [{ id: 'track-1', devices: [{ id: 'grand-1' }, { id: 'grand-2' }] }],
 }));
 vi.mock('#/modules/AudioEngine/useCases', () => {
-    const getStrip = () => ({
-        deviceNodes: [{ deviceId: 'grand-1', grandBouleControls: mocks.controls }],
-        analyserNode: null,
-    });
+    const getStrip = () => {
+        if (!mocks.stripAvailable) {
+            return undefined;
+        }
+        return {
+            deviceNodes: [
+                { deviceId: 'grand-2', grandBouleControls: { ...mocks.controls, setParam: mocks.otherSetParam } },
+                { deviceId: 'grand-1', grandBouleControls: mocks.controls },
+            ],
+            analyserNode: null,
+        };
+    };
     return {
         ensureTrackStrip: getStrip,
         getTrackStrip: getStrip,
@@ -42,6 +52,7 @@ vi.mock('#/modules/AudioEngine/useCases', () => {
 });
 import { createDefaultMidiCalibration } from '../../models/GrandBouleMidiCalibration';
 import { createDefaultGrandBouleState, createGrandBouleStore } from '../../stores/grandBouleStore';
+import { applyGrandBouleMorphState } from '../applyGrandBouleMorphState';
 import { resolveGrandBouleEngine } from '../resolveGrandBouleEngine';
 import { startGrandBoulePreviewNote } from '../startGrandBoulePreviewNote';
 
@@ -50,6 +61,8 @@ describe('resolveGrandBouleEngine', () => {
         mocks.isDeviceCarriedByNativeSession.mockReset().mockReturnValue(false);
         mocks.startNativeGrandBoulePreviewNote.mockReset();
         mocks.controls.ready = true;
+        mocks.stripAvailable = true;
+        mocks.otherSetParam.mockClear();
         mocks.controls.noteOn.mockClear();
         mocks.controls.startPreviewNote.mockReset();
         mocks.sendNativeLiveMidiControl.mockClear();
@@ -65,6 +78,71 @@ describe('resolveGrandBouleEngine', () => {
 
         engine.setParam({ name: 'tone_color', value: 0.2 });
         expect(mocks.controls.setParam).toHaveBeenCalledWith('tone_color', 0.2);
+    });
+
+    it('projects a morph onto the addressed web and native piano', () => {
+        const engine = resolveGrandBouleEngine({ deviceId: 'grand-1' });
+        const morph = {
+            modelA: 'balanced-grand',
+            modelB: 'clear-grand',
+            morphPosition: 1,
+            layerBalance: 0,
+            enabled: true,
+        };
+        const expected = {
+            hammer_hardness_scale: 1.34,
+            hammer_mass_scale: 0.82,
+            soundboard_brightness: 0.78,
+            sympathetic_level: 0.36,
+            body_resonance: 0.42,
+            tone_color: 0.56,
+        };
+
+        expect(applyGrandBouleMorphState(engine, morph)).toBe(true);
+
+        expect(mocks.controls.setParam.mock.calls).toEqual(Object.entries(expected));
+        expect(mocks.otherSetParam).not.toHaveBeenCalled();
+        expect(mocks.writeNativeBuiltinParameters).toHaveBeenCalledExactlyOnceWith('track-1', 'grand-1', expected);
+    });
+
+    it.each(['absent strip', 'unready controls'])('projects a morph to native with %s', (condition) => {
+        mocks.stripAvailable = condition !== 'absent strip';
+        mocks.controls.ready = false;
+        const engine = resolveGrandBouleEngine({ deviceId: 'grand-1' });
+
+        expect(
+            applyGrandBouleMorphState(engine, {
+                modelA: 'balanced-grand',
+                modelB: 'clear-grand',
+                morphPosition: 1,
+                layerBalance: 0,
+                enabled: true,
+            })
+        ).toBe(true);
+
+        expect(mocks.controls.setParam).not.toHaveBeenCalled();
+        expect(mocks.writeNativeBuiltinParameters).toHaveBeenCalledExactlyOnceWith('track-1', 'grand-1', {
+            hammer_hardness_scale: 1.34,
+            hammer_mass_scale: 0.82,
+            soundboard_brightness: 0.78,
+            sympathetic_level: 0.36,
+            body_resonance: 0.42,
+            tone_color: 0.56,
+        });
+    });
+
+    it('does not send nonfinite morph values to either carrier', () => {
+        const engine = resolveGrandBouleEngine({ deviceId: 'grand-1' });
+        applyGrandBouleMorphState(engine, {
+            modelA: 'balanced-grand',
+            modelB: 'clear-grand',
+            morphPosition: NaN,
+            layerBalance: 0,
+            enabled: true,
+        });
+
+        expect(mocks.controls.setParam).not.toHaveBeenCalled();
+        expect(mocks.writeNativeBuiltinParameters).not.toHaveBeenCalled();
     });
 
     it('returns the preview release from the addressed controls', () => {
