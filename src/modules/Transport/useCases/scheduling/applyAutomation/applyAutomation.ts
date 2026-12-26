@@ -43,7 +43,6 @@ import { schedulerSession } from '../../playheadScheduler/schedulerSession';
 
 import { appliedAutomationBases, clearAppliedAutomationBases } from './appliedAutomationBases';
 import { automationState } from './automationState';
-import { readOwnedAppliedAutomationValueFromState } from './readOwnedAppliedAutomationValue';
 import { clipContainsAutomationBeat } from './clipContainsAutomationBeat';
 import { clearDeviceReadBeatByTrack, deviceReadBeatByTrack } from './deviceReadBeatByTrack';
 import { deviceRuntimeParameterWriters } from './deviceRuntimeParameterWriters';
@@ -258,14 +257,6 @@ function resolveZeroSpanDuplicateTrackLanes(lanes: readonly SchedulerAutomationL
         }
     }
     return suppressed;
-}
-
-export function readOwnedAppliedAutomationValue(
-    trackId: string,
-    deviceId: string,
-    paramId: string
-): number | undefined {
-    return readOwnedAppliedAutomationValueFromState(trackId, deviceId, paramId, deviceAcceptsAutomationParameter);
 }
 
 /**

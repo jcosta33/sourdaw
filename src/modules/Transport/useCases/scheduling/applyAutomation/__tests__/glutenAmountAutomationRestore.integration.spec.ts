@@ -4,6 +4,7 @@ import { resolve } from 'node:path';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
+import { registerCompoundModulationRestore } from '#/app/registerCompoundModulationRestore';
 import { registerDeviceEnginePorts } from '#/app/registerDeviceEnginePorts';
 import { createMockAudioContext } from '#/helpers/__tests__/audioContext.mock';
 import { defaultTrackState, trackStore, type Track } from '#/modules/Arrangement/stores';
@@ -13,23 +14,20 @@ import {
     quantiseDeviceParameterValue,
     setTrackStoreState,
 } from '#/modules/Arrangement/useCases';
-import { initEngineDeviceCollaborators, readAudioEngine, updateDeviceParameters } from '#/modules/AudioEngine/useCases';
+import { initEngineDeviceCollaborators, readAudioEngine } from '#/modules/AudioEngine/useCases';
 import { automationStore, modulationStore } from '#/modules/Automation/stores';
-import {
-    applyModulationToEngine,
-    configureCompoundModulationRestore,
-    setModulationDependencies,
-    updateModulator,
-} from '#/modules/Automation/useCases';
+import { applyModulationToEngine, setModulationDependencies, updateModulator } from '#/modules/Automation/useCases';
 
 import { GlutenInstance, initSync } from '../../../../../../../public/wasm/daw-dsp/daw_dsp.js';
 import { setGestureClockSource } from '../../../../stores/gestureClockSource';
 import { tempoMapStore } from '../../../../stores/tempoMapStore';
+import { defaultTransportState, transportStore } from '../../../../stores/transportStore';
 import { schedulerSession } from '../../../playheadScheduler/schedulerSession';
 import { stopPlayheadScheduler } from '../../../playheadScheduler/stopPlayheadScheduler';
-import { defaultTransportState, transportStore } from '../../../../stores/transportStore';
-import { applyAutomation, readOwnedAppliedAutomationValue } from '../applyAutomation';
+
 import { appliedAutomationBases, clearAppliedAutomationBases } from '../appliedAutomationBases';
+import { applyAutomation } from '../applyAutomation';
+import { readOwnedAppliedAutomationValue } from '../readOwnedAppliedAutomationValue';
 
 registerDeviceEnginePorts();
 
@@ -109,10 +107,7 @@ describe('Gluten Amount automation release', () => {
         epoch++;
         schedulerSession.generation++;
         setGestureClockSource({ getAudioTimeSeconds: () => 0, readNativeCursorBeats: () => null });
-        configureCompoundModulationRestore({
-            readAutomation: readOwnedAppliedAutomationValue,
-            write: updateDeviceParameters,
-        });
+        registerCompoundModulationRestore();
         fillAudioEngineToken();
         Object.assign(readAudioEngine().context, createMockAudioContext());
         initEngineDeviceCollaborators();

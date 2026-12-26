@@ -611,7 +611,6 @@ vi.mock('#/modules/Automation/useCases', () => ({
     setAutomationRecordingDependencies: noop,
     setAutomationParameterRangeResolver: setAutomationParameterRangeResolverMock,
     setModulationDependencies: callbackWiring.setModulationDependencies,
-    configureCompoundModulationRestore: callbackWiring.configureCompoundModulationRestore,
 }));
 
 vi.mock('#/modules/Bacteria/stores', () => ({ updateBacteriaMeters: callbackWiring.updateBacteriaMeters }));
@@ -1016,6 +1015,10 @@ vi.mock('../registerProjectSlotProjections', () => ({
 
 vi.mock('../registerProjectLifecycle', () => ({
     registerProjectLifecycle: registerProjectLifecycleMock,
+}));
+
+vi.mock('#/modules/Automation/ports', () => ({
+    compoundModulationRestorePort: { configure: callbackWiring.configureCompoundModulationRestore },
 }));
 
 vi.mock('../registerDeviceEnginePorts', () => ({

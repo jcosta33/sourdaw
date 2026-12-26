@@ -103,4 +103,4 @@ export { formatMusicalLength } from './transportQueries/formatMusicalLength';
 export { formatMusicalLengthParts } from './transportQueries/formatMusicalLengthParts';
 export { measureMusicalLength } from './transportQueries/measureMusicalLength';
 
-export { readOwnedAppliedAutomationValue } from './scheduling/applyAutomation/applyAutomation';
+export { readOwnedAppliedAutomationValue } from './scheduling/applyAutomation/readOwnedAppliedAutomationValue';

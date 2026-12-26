@@ -41,7 +41,6 @@ import { setMixAnalysisDisplayLifecycle } from '#/modules/AudioAnalysis/useCases
 import {
     buildLevainZoneTables,
     updateDeviceParam,
-    updateDeviceParameters,
     updateDevicePatch,
     getAudioContext,
     getCompensationDelay,
@@ -58,7 +57,6 @@ import {
     setAutomationRecordingDependencies,
     setAutomationParameterRangeResolver,
     setModulationDependencies,
-    configureCompoundModulationRestore,
 } from '#/modules/Automation/useCases';
 import { initBacteriaModAssignmentsPersistence, initBacteriaSubscribers } from '#/modules/Bacteria/useCases';
 import { initBrowserAi, initRaveModels } from '#/modules/BrowserAi/useCases';
@@ -131,7 +129,6 @@ import {
 } from '#/modules/Toaster/useCases';
 import {
     getTransportState,
-    readOwnedAppliedAutomationValue,
     prepareTimelineMapTimeOperation,
     prepareTimelineMapStateRestore,
     isValidTimelineMapStateRestorePlan,
@@ -160,6 +157,7 @@ import { initDeviceStateReconciliation } from './initDeviceStateReconciliation';
 import { initInputMonitoringProjectAccess } from './initInputMonitoringProjectAccess';
 import { initLevainDeviceStateProjectAccess } from './initLevainDeviceStateProjectAccess';
 import { registerCommandPorts } from './registerCommandPorts';
+import { registerCompoundModulationRestore } from './registerCompoundModulationRestore';
 import { eventBus, logger } from './registerDependencies';
 import { registerDeviceEnginePorts } from './registerDeviceEnginePorts';
 import { registerDeviceStatePorts } from './registerDeviceStatePorts';
@@ -389,10 +387,7 @@ function configureDeviceControlDependencies(): void {
         getCompensationDelay,
     });
 
-    configureCompoundModulationRestore({
-        readAutomation: readOwnedAppliedAutomationValue,
-        write: updateDeviceParameters,
-    });
+    registerCompoundModulationRestore();
 
     setModulationDependencies({
         updateDeviceParam,

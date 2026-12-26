@@ -85,5 +85,4 @@ export { isRecordingAutomation } from './automationRecording/isRecordingAutomati
 
 export { createOfflineAutomationEvaluator } from './automation/createOfflineAutomationEvaluator';
 
-export { configureCompoundModulationRestore } from './modulation/compoundModulationRestore';
-export { readActiveModulationValue } from './modulation/readAppliedModulationValue';
+export { readActiveModulationValue } from './modulation/readActiveModulationValue';

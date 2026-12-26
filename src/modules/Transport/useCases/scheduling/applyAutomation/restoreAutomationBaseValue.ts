@@ -1,10 +1,5 @@
 import { resolveEligibleDeviceWriteTarget, trackStore } from '#/modules/Arrangement/stores';
-import {
-    getAutomationDeviceDescriptor,
-    isDeviceParameterAutomatable,
-    keptLinkedDeviceParameterValues,
-    quantiseDeviceParameterValue,
-} from '#/modules/Arrangement/useCases';
+import { keptLinkedDeviceParameterValues, quantiseDeviceParameterValue } from '#/modules/Arrangement/useCases';
 import {
     scheduleSendAutomation,
     scheduleTrackGain,
@@ -20,6 +15,7 @@ import {
     UNRESOLVED_DEVICE_AUTOMATION_TARGET,
 } from '#/utils/automationDeviceTarget';
 
+import { acceptsBuiltinAutomationParameter } from './acceptsBuiltinAutomationParameter';
 import { deviceRuntimeParameterWriters } from './deviceRuntimeParameterWriters';
 
 type RestoreTargetDevice = {
@@ -77,22 +73,7 @@ function deviceAcceptsAutomationParameter(
     device: { type: string; parameterValues: Record<string, number>; externalInstanceId?: string },
     id: string
 ): boolean {
-    if (device.externalInstanceId !== undefined) {
-        return false;
-    }
-
-    if (device.parameterValues[id] === undefined) {
-        return false;
-    }
-
-    if (!isDeviceParameterAutomatable({ deviceType: device.type, paramId: id })) {
-        return false;
-    }
-    const descriptor = getAutomationDeviceDescriptor(device.type);
-    return (
-        descriptor === undefined ||
-        descriptor.parameters.some((parameter) => parameter.id === id && parameter.automatable)
-    );
+    return device.externalInstanceId === undefined && acceptsBuiltinAutomationParameter(device, id);
 }
 
 /**

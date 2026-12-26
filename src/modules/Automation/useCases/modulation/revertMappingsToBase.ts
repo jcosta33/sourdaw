@@ -1,13 +1,12 @@
 import { resolveEligibleDeviceWriteTarget, trackStore } from '#/modules/Arrangement/stores';
-
 import { keptLinkedDeviceParameterValues, linkedDeviceParameterValues } from '#/modules/Arrangement/useCases';
 
 import { type ModulatorMapping } from '../../models/Modulator';
+import { compoundModulationRestorePort } from '../../ports/compoundModulationRestore';
 
-import { readCompoundModulationRestore } from './compoundModulationRestore';
-import { readActiveModulationValue } from './readAppliedModulationValue';
 import { modulationDependenciesPort } from './modulationDependencies';
 import { appliedModulationValues, modulationParamSlew } from './modulationSlewState';
+import { readActiveModulationValue } from './readActiveModulationValue';
 import { resolveModulationBinding } from './resolveModulationBinding';
 
 /**
@@ -22,7 +21,15 @@ import { resolveModulationBinding } from './resolveModulationBinding';
  * several removed mappings target it.
  */
 export function revertMappingsToBase(mappings: readonly ModulatorMapping[]): void {
+    const protectedTargets = collectProtectedTargets(mappings);
+    retireDestinations(mappings, protectedTargets);
     const reverted = new Set<string>();
+    for (const mapping of mappings) {
+        restoreDestination(mapping, protectedTargets, reverted);
+    }
+}
+
+function collectProtectedTargets(mappings: readonly ModulatorMapping[]): Set<string> {
     const protectedTargets = new Set<string>();
     for (const mapping of mappings) {
         const device = trackStore.value?.tracks
@@ -36,6 +43,10 @@ export function revertMappingsToBase(mappings: readonly ModulatorMapping[]): voi
             protectedTargets.add(`${mapping.targetTrackId} ${mapping.targetDeviceId} ${paramId}`);
         }
     }
+    return protectedTargets;
+}
+
+function retireDestinations(mappings: readonly ModulatorMapping[], protectedTargets: Set<string>): void {
     for (const mapping of mappings) {
         const key = `${mapping.targetTrackId} ${mapping.targetDeviceId} ${mapping.targetParamId}`;
         if (
@@ -46,61 +57,56 @@ export function revertMappingsToBase(mappings: readonly ModulatorMapping[]): voi
             appliedModulationValues.delete(key);
         }
     }
-    for (const mapping of mappings) {
-        const key = `${mapping.targetTrackId} ${mapping.targetDeviceId} ${mapping.targetParamId}`;
-        if (reverted.has(key)) {
-            continue;
-        }
-        const binding = resolveModulationBinding(mapping);
-        if (!binding) {
-            continue;
-        }
-        const targetOwner = resolveEligibleDeviceWriteTarget(mapping.targetDeviceId);
-        if (targetOwner.status !== 'eligible' || targetOwner.trackId !== mapping.targetTrackId) {
-            continue;
-        }
-        reverted.add(key);
-        const linked = keptLinkedDeviceParameterValues(binding.device, mapping.targetParamId);
-        let source: number | undefined;
-        if (protectedTargets.has(key)) {
-            const modulation = readActiveModulationValue(
-                targetOwner.trackId,
-                targetOwner.deviceId,
-                mapping.targetParamId
-            );
-            source = readCompoundModulationRestore().readAutomation(
-                targetOwner.trackId,
-                targetOwner.deviceId,
-                mapping.targetParamId
-            );
-            if (modulation !== undefined || (!linked && source !== undefined)) {
-                continue;
-            }
-        }
-        // A later mapping starts its slew from its new effective value.
-        modulationParamSlew.delete(key);
-        if (linked) {
-            const port = readCompoundModulationRestore();
-            const derived =
-                source === undefined
-                    ? undefined
-                    : linkedDeviceParameterValues(binding.device.type, mapping.targetParamId, source);
-            const values: [string, number][] = [[mapping.targetParamId, source ?? binding.baseValue]];
-            for (const [paramId, entry] of Object.entries(linked)) {
-                const value =
-                    readActiveModulationValue(targetOwner.trackId, targetOwner.deviceId, paramId) ??
-                    port.readAutomation(targetOwner.trackId, targetOwner.deviceId, paramId) ??
-                    derived?.[paramId] ??
-                    entry.value;
-                if (value !== null) {
-                    values.push([paramId, value]);
-                }
-            }
-            port.write(targetOwner.trackId, targetOwner.deviceId, values);
-            continue;
-        }
-        modulationDependenciesPort
-            .read()
-            .updateDeviceParam(targetOwner.trackId, targetOwner.deviceId, mapping.targetParamId, binding.baseValue);
+}
+
+function restoreDestination(mapping: ModulatorMapping, protectedTargets: Set<string>, reverted: Set<string>): void {
+    const key = `${mapping.targetTrackId} ${mapping.targetDeviceId} ${mapping.targetParamId}`;
+    if (reverted.has(key)) {
+        return;
     }
+    const binding = resolveModulationBinding(mapping);
+    if (!binding) {
+        return;
+    }
+    const targetOwner = resolveEligibleDeviceWriteTarget(mapping.targetDeviceId);
+    if (targetOwner.status !== 'eligible' || targetOwner.trackId !== mapping.targetTrackId) {
+        return;
+    }
+    reverted.add(key);
+    const linked = keptLinkedDeviceParameterValues(binding.device, mapping.targetParamId);
+    let source: number | undefined;
+    if (protectedTargets.has(key)) {
+        const modulation = readActiveModulationValue(targetOwner.trackId, targetOwner.deviceId, mapping.targetParamId);
+        source = compoundModulationRestorePort
+            .read()
+            .readAutomation(targetOwner.trackId, targetOwner.deviceId, mapping.targetParamId);
+        if (modulation !== undefined || (!linked && source !== undefined)) {
+            return;
+        }
+    }
+    // A later mapping starts its slew from its new effective value.
+    modulationParamSlew.delete(key);
+    if (linked) {
+        const port = compoundModulationRestorePort.read();
+        const derived =
+            source === undefined
+                ? undefined
+                : linkedDeviceParameterValues(binding.device.type, mapping.targetParamId, source);
+        const values: [string, number][] = [[mapping.targetParamId, source ?? binding.baseValue]];
+        for (const [paramId, entry] of Object.entries(linked)) {
+            const value =
+                readActiveModulationValue(targetOwner.trackId, targetOwner.deviceId, paramId) ??
+                port.readAutomation(targetOwner.trackId, targetOwner.deviceId, paramId) ??
+                derived?.[paramId] ??
+                entry.value;
+            if (value !== null) {
+                values.push([paramId, value]);
+            }
+        }
+        port.write(targetOwner.trackId, targetOwner.deviceId, values);
+        return;
+    }
+    modulationDependenciesPort
+        .read()
+        .updateDeviceParam(targetOwner.trackId, targetOwner.deviceId, mapping.targetParamId, binding.baseValue);
 }
