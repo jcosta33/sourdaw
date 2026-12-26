@@ -156,7 +156,7 @@ impl OverdriveCurve {
         if x < 0.0 && x > -OVERDRIVE_JOIN_WIDTH {
             let t = -x / OVERDRIVE_JOIN_WIDTH;
             ((self.join_cubic * t + self.join_quadratic) * t + self.join_linear) * t
-        } else if x >= 0.0 && x < OVERDRIVE_JOIN_WIDTH {
+        } else if (0.0..OVERDRIVE_JOIN_WIDTH).contains(&x) {
             let delta = (x * self.positive_rate).tanh();
             self.scale * delta * (1.0 - self.positive_tanh * self.positive_tanh)
                 / (1.0 + self.positive_tanh * delta)
