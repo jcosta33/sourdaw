@@ -122,7 +122,6 @@ vi.mock('#/modules/Arrangement/presentations/views', () => ({
             </button>
         </div>
     ),
-    BEAT_RULER_HEIGHT: 22,
     TIMELINE_HORIZONTAL_SCROLLBAR_HEIGHT: 10,
 }));
 

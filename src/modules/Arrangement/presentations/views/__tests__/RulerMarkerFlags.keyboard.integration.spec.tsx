@@ -9,8 +9,6 @@ import {
     configureAutomergeStoragePort,
     flushAutomergeStorageWrites,
 } from '#/infra/store/storage/createAutomergeStorage';
-import { clipSelectionStore, defaultTrackState, markerStore, trackStore } from '#/modules/Arrangement/stores';
-import { setArrangementEventBus, setTrackStoreState } from '#/modules/Arrangement/useCases';
 import { clearHandlerRegistry, getHandlerMap, undoHistoryStore } from '#/modules/Command/stores';
 import {
     clearUndoHistory,
@@ -30,13 +28,29 @@ import {
 } from '#/modules/CrdtDocument/useCases';
 import { defaultProjectStoreState, projectStore } from '#/modules/Project/stores';
 import { timeSignatureMapStore } from '#/modules/Transport/stores';
-import { setNotificationEventBus } from '#/utils/Notification/notificationEventBus';
+import {
+    type ConfirmPayload,
+    type NotifyPayload,
+    type PromptPayload,
+    setNotificationEventBus,
+} from '#/utils/Notification/notificationEventBus';
 import { pressOutside, pressWithMouse } from '#/utils/UI/__tests__/pressWithMouse';
 
 import { ClipDummy } from '../../../__tests__/ClipDummy';
 import { TrackDummy } from '../../../__tests__/TrackDummy';
+import { clipSelectionStore } from '../../../stores/clipSelectionStore';
+import { markerStore } from '../../../stores/markerStore';
 import { timelineViewStore } from '../../../stores/timelineViewStore';
+import { defaultTrackState, trackStore } from '../../../stores/trackStore';
+import { setArrangementEventBus } from '../../../useCases/arrangementEventBus';
+import { setTrackStoreState } from '../../../useCases/setTrackStoreState';
 import { BeatRulerBar } from '../BeatRulerBar';
+
+type NotificationEvents = {
+    'ui.notify': NotifyPayload;
+    'ui.confirm': ConfirmPayload;
+    'ui.prompt': PromptPayload;
+};
 
 beforeEach(() => {
     fillCommandRegisteredPorts();
@@ -74,7 +88,7 @@ function focusFlag(name: string): HTMLElement {
 describe('marker flags against the real shortcut listener and action path', () => {
     beforeEach(() => {
         Container.clear();
-        setNotificationEventBus(createEventBus());
+        setNotificationEventBus(createEventBus<NotificationEvents>());
         setArrangementEventBus(createEventBus<Record<string, never>>());
         configureAutomergeStoragePort(null);
         resetCrdtProjectAuthority('marker flag keyboard integration');
@@ -88,7 +102,7 @@ describe('marker flags against the real shortcut listener and action path', () =
         setActionHistoryMetadataPort(noActionHistoryMetadataPort);
         projectStore.set({ ...structuredClone(defaultProjectStoreState), loading: false, initialized: true });
         timelineViewStore.set({ scrollX: 0, scrollY: 0, pixelsPerBeat: 10, autoScrollEnabled: true });
-        timeSignatureMapStore.set({ changes: [{ beat: 0, numerator: 3, denominator: 4 }] });
+        timeSignatureMapStore.set({ changes: [{ id: 'ts-1', beat: 0, numerator: 3, denominator: 4 }] });
         markerStore.set({
             markers: [
                 { id: 'mk-1', beat: 4, name: 'Intro', color: '#aa0000' },
