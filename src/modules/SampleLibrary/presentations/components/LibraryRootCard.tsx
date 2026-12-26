@@ -105,7 +105,7 @@ export const LibraryRootCard = ({
 
             <span
                 aria-hidden="true"
-                className="pointer-events-none absolute right-0.5 top-1 flex size-6 items-center justify-center text-muted-foreground/40 transition-opacity group-hover/root:opacity-0 group-focus-within/root:opacity-0 group-has-[[aria-expanded=true]]/root:opacity-0"
+                className="pointer-events-none absolute right-1.5 top-1 flex size-6 items-center justify-center text-muted-foreground/40 transition-opacity group-hover/root:opacity-0 group-focus-within/root:opacity-0 group-has-[[aria-expanded=true]]/root:opacity-0"
             >
                 <ChevronRight className="size-3" aria-hidden="true" />
             </span>
@@ -117,7 +117,7 @@ export const LibraryRootCard = ({
                         size="bare"
                         type="button"
                         aria-label={`Options for ${root.name}`}
-                        className={`absolute right-0.5 top-1 size-6 rounded flex items-center justify-center text-muted-foreground/60 pointer-events-none opacity-0 transition-opacity hover:bg-white/10 hover:text-foreground group-hover/root:pointer-events-auto group-hover/root:opacity-100 group-focus-within/root:pointer-events-auto group-focus-within/root:opacity-100 aria-expanded:pointer-events-auto aria-expanded:opacity-100 [@media(hover:none)]:pointer-events-auto [@media(hover:none)]:opacity-100 ${FOCUS_ROW_CLASS_NAME}`}
+                        className={`absolute right-1.5 top-1 size-6 rounded flex items-center justify-center text-muted-foreground/60 pointer-events-none opacity-0 transition-opacity hover:bg-white/10 hover:text-foreground group-hover/root:pointer-events-auto group-hover/root:opacity-100 group-focus-within/root:pointer-events-auto group-focus-within/root:opacity-100 aria-expanded:pointer-events-auto aria-expanded:opacity-100 [@media(hover:none)]:pointer-events-auto [@media(hover:none)]:opacity-100 ${FOCUS_ROW_CLASS_NAME}`}
                     >
                         <Ellipsis className="size-3.5" aria-hidden="true" />
                     </Button>
