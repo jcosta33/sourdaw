@@ -821,6 +821,18 @@ export type ArrangementClipAppAction =
       }
     | { type: 'enableWarping'; payload: { clipId: string } }
     | {
+          type: 'setClipDenoiseAudio';
+          payload: {
+              clipId: string;
+              audioBufferId: string;
+              originalAudioBufferId?: string;
+              denoisedAudioBufferId?: string;
+              expectedAudioBufferId?: string;
+              expectedOriginalAudioBufferId?: string;
+              expectedDenoisedAudioBufferId?: string;
+          };
+      }
+    | {
           type: 'setClipWarpState';
           payload: {
               clipId: string;

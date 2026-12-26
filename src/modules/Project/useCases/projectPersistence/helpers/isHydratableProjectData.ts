@@ -411,7 +411,15 @@ function hasValidOptionalClipStringsAndFades(value: UnknownRecord): boolean {
     return (
         hasOptionalType({
             record: value,
-            keys: ['bufferId', 'audioBufferId', 'assetHash', 'parentClipId', 'sourceScaleName'],
+            keys: [
+                'bufferId',
+                'audioBufferId',
+                'originalAudioBufferId',
+                'denoisedAudioBufferId',
+                'assetHash',
+                'parentClipId',
+                'sourceScaleName',
+            ],
             type: 'string',
         }) && PARTIAL_FADE_ENDPOINT_KEYS.every((key) => value[key] === undefined || isNormalizedFadeGain(value[key]))
     );

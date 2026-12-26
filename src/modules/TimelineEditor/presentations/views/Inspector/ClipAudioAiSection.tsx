@@ -17,7 +17,7 @@ import {
     summarizeFeatures,
     audioToMidi,
 } from '#/modules/AudioAnalysis/useCases';
-import { getCachedAudioBuffer } from '#/modules/AudioEngine/useCases';
+import { executeUserAppAction } from '#/modules/Command/useCases';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
 import { type Clip } from '../../../models/TrackViewTypes';
@@ -44,29 +44,43 @@ function formatClipAnalysisSummary(summary: NonNullable<ReturnType<typeof summar
 export const ClipAudioAiSection = ({ clip, trackId }: ClipAudioAiSectionProps): ReactElement => {
     const [denoiseStrength, setDenoiseStrength] = useState(70);
     const [isDenoising, setIsDenoising] = useState(false);
-    const [abMode, setAbMode] = useState<'original' | 'processed'>('original');
     const [isAnalyzing, setIsAnalyzing] = useState(false);
     const [isConvertingPoly, setIsConvertingPoly] = useState(false);
     const [analysisResult, setAnalysisResult] = useState<string | null>(null);
     const [pitchResult, setPitchResult] = useState<string | null>(null);
 
-    const hasDenoised = clip.audioBufferId
-        ? Boolean(getCachedAudioBuffer({ bufferId: `${clip.audioBufferId}-denoised` }))
-        : false;
+    const hasDenoised = Boolean(
+        clip.originalAudioBufferId &&
+        clip.denoisedAudioBufferId &&
+        (clip.audioBufferId === clip.originalAudioBufferId || clip.audioBufferId === clip.denoisedAudioBufferId)
+    );
+    const abMode: 'original' | 'processed' =
+        hasDenoised && clip.audioBufferId === clip.denoisedAudioBufferId ? 'processed' : 'original';
+
+    const switchDenoiseMode = (target: 'original' | 'processed'): void => {
+        if (!hasDenoised || !clip.originalAudioBufferId || !clip.denoisedAudioBufferId) {
+            return;
+        }
+        const targetBufferId = target === 'processed' ? clip.denoisedAudioBufferId : clip.originalAudioBufferId;
+        void executeUserAppAction({
+            type: 'setClipDenoiseAudio',
+            payload: {
+                clipId: clip.id,
+                audioBufferId: targetBufferId,
+                originalAudioBufferId: clip.originalAudioBufferId,
+                denoisedAudioBufferId: clip.denoisedAudioBufferId,
+            },
+        });
+    };
 
     const handleDenoise = async (): Promise<void> => {
-        // Key the denoise on the clip's audioBufferId: the handler treats its
-        // argument as a cache bufferId (source lookup + `${id}-denoised` write),
-        // and the `hasDenoised` A/B check above reads `${clip.audioBufferId}-denoised`.
-        // Passing clip.id would orphan the result in the cache.
         if (!clip.audioBufferId) {
             notifyUser('Denoise failed', 'error');
             return;
         }
         setIsDenoising(true);
         try {
-            await handleAiDenoiseClip(clip.audioBufferId, denoiseStrength / 100);
-            setAbMode('processed');
+            await handleAiDenoiseClip(clip.id, denoiseStrength / 100);
             notifyAiChange('Denoise complete', [
                 `Applied ${denoiseStrength}% noise reduction`,
                 'Toggle A/B to compare original and processed',
@@ -139,7 +153,7 @@ export const ClipAudioAiSection = ({ clip, trackId }: ClipAudioAiSectionProps): 
                                             variant="segment"
                                             size="icon-sm"
                                             aria-pressed={abMode === 'original'}
-                                            onClick={() => setAbMode('original')}
+                                            onClick={() => switchDenoiseMode('original')}
                                             aria-label="Listen to original audio"
                                         >
                                             <Volume2 className="size-3" />
@@ -153,7 +167,7 @@ export const ClipAudioAiSection = ({ clip, trackId }: ClipAudioAiSectionProps): 
                                             variant="segment"
                                             size="icon-sm"
                                             aria-pressed={abMode === 'processed'}
-                                            onClick={() => setAbMode('processed')}
+                                            onClick={() => switchDenoiseMode('processed')}
                                             aria-label="Listen to denoised audio"
                                         >
                                             <VolumeX className="size-3" />

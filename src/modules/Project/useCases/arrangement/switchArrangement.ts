@@ -25,6 +25,12 @@ function collectArrangementBufferIds(snapshot: ArrangementSnapshot): string[] {
             if (clip.audioBufferId) {
                 ids.add(clip.audioBufferId);
             }
+            if (clip.originalAudioBufferId) {
+                ids.add(clip.originalAudioBufferId);
+            }
+            if (clip.denoisedAudioBufferId) {
+                ids.add(clip.denoisedAudioBufferId);
+            }
         }
     }
     return [...ids];

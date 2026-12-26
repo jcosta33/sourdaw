@@ -38,6 +38,12 @@ function classifyBufferOwnership(data: HydratableProjectData): {
                 if (bufferId) {
                     ordinaryBufferIds.add(bufferId);
                 }
+                if (clip.originalAudioBufferId) {
+                    ordinaryBufferIds.add(clip.originalAudioBufferId);
+                }
+                if (clip.denoisedAudioBufferId) {
+                    ordinaryBufferIds.add(clip.denoisedAudioBufferId);
+                }
             }
         }
     }

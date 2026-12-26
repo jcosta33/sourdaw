@@ -168,6 +168,7 @@ export const undoEntryStoresCommandIdByActionType: { readonly [Type in AppAction
     importMidiFile: false,
     normalizeClip: false,
     relinkClipAudioSources: false,
+    setClipDenoiseAudio: false,
     reverseClip: false,
     restoreReversedClip: false,
     glueClips: false,

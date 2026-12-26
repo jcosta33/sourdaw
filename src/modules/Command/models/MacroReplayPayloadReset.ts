@@ -259,6 +259,7 @@ export const macroReplayPayloadResetByActionType: {
     importMidiFile: keepRecordedPayload,
     normalizeClip: keepRecordedPayload,
     relinkClipAudioSources: keepRecordedPayload,
+    setClipDenoiseAudio: keepRecordedPayload,
     reverseClip: dropRecordedReversedBufferId,
     restoreReversedClip: keepRecordedPayload,
     glueClips: dropGluePlan,

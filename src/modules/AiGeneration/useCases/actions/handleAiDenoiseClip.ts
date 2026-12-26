@@ -1,5 +1,8 @@
 import { isAppError } from '#/infra/errors/isAppError';
+import { trackStore, type Clip, type Track } from '#/modules/Arrangement/stores';
 import { cacheAudioBuffer, getCachedAudioBuffer } from '#/modules/AudioEngine/useCases';
+import { executeAppAction } from '#/modules/Command/useCases';
+import { captureProjectIdentity } from '#/modules/CrdtDocument/useCases';
 import { isDesktopRuntime } from '#/utils/desktopRuntime';
 
 import { createAiGenerationError } from '../../errors/AiGenerationError';
@@ -76,54 +79,116 @@ function expandChannel(samples: Float32Array, threshold: number, strength: numbe
     return output;
 }
 
+function findClipAndTrack(clipId: string): { clip: Clip; track: Track } | null {
+    for (const track of trackStore.value?.tracks ?? []) {
+        const clip = track.clips.find((candidate) => candidate.id === clipId);
+        if (clip) {
+            return { clip, track };
+        }
+    }
+    return null;
+}
+
+function resolveDenoiseSourceBufferId(clip: Clip): string | undefined {
+    const hasDenoisePair =
+        typeof clip.originalAudioBufferId === 'string' &&
+        clip.originalAudioBufferId.length > 0 &&
+        typeof clip.denoisedAudioBufferId === 'string' &&
+        clip.denoisedAudioBufferId.length > 0 &&
+        (clip.audioBufferId === clip.originalAudioBufferId || clip.audioBufferId === clip.denoisedAudioBufferId);
+    return hasDenoisePair ? clip.originalAudioBufferId : clip.audioBufferId;
+}
+
+async function renderDenoisedBuffer(
+    buffer: AudioBuffer,
+    strength: number
+): Promise<{ outBuffer: AudioBuffer; outNoiseFloor: number }> {
+    if (isDesktopRuntime()) {
+        const samples = concatenateChannels(buffer);
+        const res = await denoiseAudio(samples, buffer.sampleRate, buffer.numberOfChannels, strength);
+        return {
+            outNoiseFloor: res.noise_floor_db,
+            outBuffer: createPlanarAudioBuffer(res.samples, buffer.numberOfChannels, buffer.length, buffer.sampleRate),
+        };
+    }
+
+    const noisePower = estimateNoisePower(buffer);
+    const outNoiseFloor = 10 * Math.log10(Math.max(noisePower, 1e-12));
+    const clampedStrength = Math.min(Math.max(strength, 0), 1);
+    const threshold = Math.sqrt(noisePower * (1 + clampedStrength * 3));
+    const output = new Float32Array(buffer.length * buffer.numberOfChannels);
+    for (let channel = 0; channel < buffer.numberOfChannels; channel++) {
+        const expanded = expandChannel(buffer.getChannelData(channel), threshold, clampedStrength, buffer.sampleRate);
+        output.set(expanded, channel * buffer.length);
+    }
+
+    return {
+        outNoiseFloor,
+        outBuffer: createPlanarAudioBuffer(output, buffer.numberOfChannels, buffer.length, buffer.sampleRate),
+    };
+}
+
+function readErrorMessage(error: unknown): string {
+    if (isAppError(error) || error instanceof Error) {
+        return error.message;
+    }
+    return 'Denoise failed';
+}
+
 export async function handleAiDenoiseClip(clipId: string, strength: number = 0.7) {
     const taskId = addTask({ type: 'denoise', status: 'processing' });
     try {
         const start = performance.now();
-        const buffer = getCachedAudioBuffer({ bufferId: clipId });
+        const found = findClipAndTrack(clipId);
+        if (!found) {
+            throw createAiGenerationError(`Clip "${clipId}" not found`);
+        }
+        const { clip, track } = found;
+        if (clip.type !== 'audio' || !clip.audioBufferId) {
+            throw createAiGenerationError('Audio buffer not found for clip');
+        }
+        if (clip.locked) {
+            throw createAiGenerationError(`Clip "${clip.name}" is locked`);
+        }
+        if (track.frozen) {
+            throw createAiGenerationError(`Track "${track.name}" is frozen`);
+        }
+
+        const capturedProjectIdentity = captureProjectIdentity();
+        const captured = {
+            audioBufferId: clip.audioBufferId,
+            originalAudioBufferId: clip.originalAudioBufferId,
+            denoisedAudioBufferId: clip.denoisedAudioBufferId,
+        };
+        const sourceBufferId = resolveDenoiseSourceBufferId(clip);
+        if (!sourceBufferId) {
+            throw createAiGenerationError('Audio buffer not found for clip');
+        }
+
+        const buffer = getCachedAudioBuffer({ bufferId: sourceBufferId });
         if (!buffer) {
             throw createAiGenerationError('Audio buffer not found for clip');
         }
-        const denoisedBufferId = `${clipId}-denoised`;
+        const denoisedBufferId = `${sourceBufferId}-denoised-${crypto.randomUUID()}`;
+        const { outBuffer, outNoiseFloor } = await renderDenoisedBuffer(buffer, strength);
+        cacheAudioBuffer({ buffer: outBuffer, bufferId: denoisedBufferId });
 
-        let outNoiseFloor = -60;
-
-        if (isDesktopRuntime()) {
-            const samples = concatenateChannels(buffer);
-            const res = await denoiseAudio(samples, buffer.sampleRate, buffer.numberOfChannels, strength);
-            outNoiseFloor = res.noise_floor_db;
-            const outBuffer = createPlanarAudioBuffer(
-                res.samples,
-                buffer.numberOfChannels,
-                buffer.length,
-                buffer.sampleRate
-            );
-            cacheAudioBuffer({ buffer: outBuffer, bufferId: denoisedBufferId });
-        } else {
-            const noisePower = estimateNoisePower(buffer);
-            outNoiseFloor = 10 * Math.log10(Math.max(noisePower, 1e-12));
-
-            const clampedStrength = Math.min(Math.max(strength, 0), 1);
-            const threshold = Math.sqrt(noisePower * (1 + clampedStrength * 3));
-            const output = new Float32Array(buffer.length * buffer.numberOfChannels);
-            for (let channel = 0; channel < buffer.numberOfChannels; channel++) {
-                const expanded = expandChannel(
-                    buffer.getChannelData(channel),
-                    threshold,
-                    clampedStrength,
-                    buffer.sampleRate
-                );
-                output.set(expanded, channel * buffer.length);
-            }
-
-            const outBuffer = createPlanarAudioBuffer(
-                output,
-                buffer.numberOfChannels,
-                buffer.length,
-                buffer.sampleRate
-            );
-            cacheAudioBuffer({ buffer: outBuffer, bufferId: denoisedBufferId });
+        if (captureProjectIdentity() !== capturedProjectIdentity) {
+            throw createAiGenerationError('Project changed while denoising clip');
         }
+
+        await executeAppAction({
+            type: 'setClipDenoiseAudio',
+            payload: {
+                clipId: clip.id,
+                audioBufferId: denoisedBufferId,
+                originalAudioBufferId: sourceBufferId,
+                denoisedAudioBufferId: denoisedBufferId,
+                expectedAudioBufferId: captured.audioBufferId,
+                expectedOriginalAudioBufferId: captured.originalAudioBufferId,
+                expectedDenoisedAudioBufferId: captured.denoisedAudioBufferId,
+            },
+        });
 
         updateTask(taskId, {
             status: 'success',
@@ -134,15 +199,8 @@ export async function handleAiDenoiseClip(clipId: string, strength: number = 0.7
         updateTask(taskId, {
             status: 'error',
             data: { clipId, strength },
-            error: (() => {
-                if (isAppError(error)) {
-                    return error.message;
-                }
-                if (error instanceof Error) {
-                    return error.message;
-                }
-                return 'Denoise failed';
-            })(),
+            error: readErrorMessage(error),
         });
+        throw error;
     }
 }
