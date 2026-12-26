@@ -52,6 +52,7 @@ import { restoreGrinderNeuralLibrary } from '../../useCases/restoreGrinderNeural
 import { selectRectifierHeavyPreset } from '../../useCases/selectRectifierHeavyPreset';
 import { ImportedNeuralLibraryCard } from '../components/ImportedNeuralLibraryCard';
 
+import { getGrinderNeuralCostFeedback } from './neuralCostFeedback';
 import { SpeakerField } from './SpeakerField';
 import { useGrinderGainControl } from './useGrinderGainControl';
 
@@ -795,7 +796,7 @@ function NeuralStage({ deviceId, patch }: { deviceId: string; patch: GrinderPatc
                     <Grid gap={2} className="grid-cols-[repeat(auto-fit,minmax(min(100%,4.5rem),1fr))] mt-4">
                         <GrinderTelemetryMeter
                             deviceId={deviceId}
-                            label="CPU"
+                            label="Est. cost"
                             telemetryKey="neuralCpuPercent"
                             accent="var(--color-accent-lavender)"
                             transform={(value) => value / 100}
@@ -850,12 +851,19 @@ function TelemetryReadout({ deviceId }: { deviceId: string }): ReactElement {
     );
 }
 
-function NeuralTelemetryReadout({ deviceId }: { deviceId: string }): ReactElement {
+function NeuralTelemetryReadout({
+    deviceId,
+    engineMode,
+}: {
+    deviceId: string;
+    engineMode: GrinderEngineMode;
+}): ReactElement {
     const allTelemetry = useStore(grinderTelemetryStore, {});
     const telemetry = allTelemetry?.[deviceId] ?? getGrinderTelemetry(deviceId);
+    const feedback = getGrinderNeuralCostFeedback(engineMode, telemetry.neuralCpuPercent);
     return (
         <>
-            Warmup {Math.round(telemetry.neuralWarmupProgress * 100)}% · CPU {Math.round(telemetry.neuralCpuPercent)}%
+            Warmup {Math.round(telemetry.neuralWarmupProgress * 100)}% · {feedback}
         </>
     );
 }
@@ -1704,7 +1712,7 @@ function ControlDeck({
                             ))}
                         </div>
                         <div className="text-xs text-text-primary">
-                            <NeuralTelemetryReadout deviceId={deviceId} />
+                            <NeuralTelemetryReadout deviceId={deviceId} engineMode={patch.engineMode} />
                         </div>
                     </Stack>
                 </Row>
@@ -2012,7 +2020,7 @@ function StatusStrip({ deviceId }: { deviceId: string }): ReactElement {
             />
             <GrinderTelemetryMeter
                 deviceId={deviceId}
-                label="CPU"
+                label="Est. cost"
                 telemetryKey="neuralCpuPercent"
                 accent="var(--color-accent-lavender)"
                 transform={(value) => value / 100}
