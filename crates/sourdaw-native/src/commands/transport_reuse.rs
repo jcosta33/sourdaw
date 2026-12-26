@@ -296,7 +296,40 @@ mod tests {
         driver.render(128).unwrap();
         assert!(!playing());
 
+        let structural = token(&claim());
+        driver.render(128).unwrap();
+        let changed = apply(json!({
+            "schemaVersion": 1, "timelineLease": lease,
+            "commands": [{
+                "kind": "create-bus-strip", "busId": "return", "name": "Return",
+                "state": { "gain": 1, "pan": 0, "muted": false, "soloGated": false, "vcaMultiplier": 1 },
+                "devices": [], "honorMuted": true, "contributesAudio": false
+            }]
+        }));
+        assert_eq!(changed["application"], "applied", "{changed}");
+        let before_structural = state.graph.lock().unwrap().fenced_batches();
+        assert_stale(roll(structural), before_structural);
+        driver.render(128).unwrap();
+        assert!(!playing());
+
         let second = token(&claim());
+        let before_mixed = state.graph.lock().unwrap().fenced_batches();
+        let mixed = apply(json!({
+            "schemaVersion": 1, "timelineLease": lease,
+            "warmTransport": { "kind": "consume", "receipt": second },
+            "commands": [
+                { "kind": "set-transport", "playing": true, "positionSeconds": 4, "locate": false },
+                { "kind": "set-monitor-shadow", "shadowed": true }
+            ]
+        }));
+        assert_stale(mixed, before_mixed);
+        assert!(!playing());
+        let scalar = apply(json!({
+            "schemaVersion": 1, "timelineLease": lease,
+            "commands": [{ "kind": "set-master-gain", "gain": 1.0 }]
+        }));
+        assert_eq!(scalar["application"], "applied", "{scalar}");
+        driver.render(128).unwrap();
         let before_roll = state.graph.lock().unwrap().fenced_batches();
         assert_eq!(roll(second.clone())["application"], "applied");
         let before_duplicate = state.graph.lock().unwrap().fenced_batches();

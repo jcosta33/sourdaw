@@ -1,8 +1,10 @@
+import { IDBKeyRange, indexedDB } from 'fake-indexeddb';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 import { registerDeviceEnginePorts } from '#/app/registerDeviceEnginePorts';
 import { createNoopAudioDeviceRuntimeSink } from '#/helpers/__tests__/audioDeviceRuntimeSink.mock';
+import { audioBufferCache } from '#/modules/AudioEngine/stores';
 
 import { defaultTransportState } from '../../../models/TransportState';
 import { setGestureClockSource } from '../../../stores/gestureClockSource';
@@ -285,6 +287,9 @@ type SourceStart = {
     start: ReturnType<typeof vi.fn<(when: number, offset: number, duration: number) => void>>;
 };
 const sources: SourceStart[] = [];
+const carrierClaims: string[][] = [];
+let useRealStopActiveRecording = false;
+let seededClickBuffer = false;
 let onFirstSource: (() => void) | null = null;
 const notes: { pitch: number; time: number; emittedAt: number }[] = [];
 const clickEvents: { time: number; isAccent: boolean; volume: number; emittedAt: number }[] = [];
@@ -497,7 +502,13 @@ vi.mock('#/modules/Yeast/stores', async (importOriginal) => ({
 vi.mock('../../ensureTrackStrips', () => ({
     ensureTrackStrips: vi.fn(() => ({ status: 'ready', externalPluginActivations: [], hostedEffectActivations: [] })),
 }));
-vi.mock('../../transportControls/stopActiveRecording', () => ({ stopActiveRecording: () => Promise.resolve() }));
+vi.mock('../../transportControls/stopActiveRecording', async (importOriginal) => {
+    const actual = await importOriginal<typeof import('../../transportControls/stopActiveRecording')>();
+    return {
+        stopActiveRecording: (...args: Parameters<typeof actual.stopActiveRecording>) =>
+            useRealStopActiveRecording ? actual.stopActiveRecording(...args) : Promise.resolve(),
+    };
+});
 vi.mock('../../scheduling/applyAutomation/applyAutomation', () => ({
     applyAutomation: vi.fn(() => new Set<string>()),
 }));
@@ -741,13 +752,17 @@ describe('desktop start first window synchronization (#9048)', () => {
                 release: vi.fn(),
             }),
             setTransportInfo: (...args: unknown[]) => transportPublications.push(args),
-            setNativeCarriedTracks: vi.fn(),
+            setNativeCarriedTracks: vi.fn((ids: ReadonlySet<string>) => carrierClaims.push([...ids])),
             setCueNativeOwned: vi.fn(),
             updateDeviceParam: vi.fn(),
             updateDevicePatch: vi.fn(),
             updateDeviceBypass: vi.fn(),
         } as unknown as Parameters<typeof fillAudioEngineToken>[0]);
         await audioEngine.stopNativeLiveGraphSession({ positionSeconds: 0 });
+        if (seededClickBuffer) {
+            audioBufferCache.remove('pcm-click');
+            seededClickBuffer = false;
+        }
         disposePlayheadScheduler();
         sources.length = 0;
         onFirstSource = null;
@@ -802,6 +817,10 @@ describe('desktop start first window synchronization (#9048)', () => {
         await recordingLifecycle.waitUntilRecordingClosed();
         const audioEngine = await import('#/modules/AudioEngine/useCases');
         await audioEngine.stopNativeLiveGraphSession({ positionSeconds: 0 });
+        if (seededClickBuffer) {
+            audioBufferCache.remove('pcm-click');
+            seededClickBuffer = false;
+        }
         disposePlayheadScheduler();
         restoreSourdawBridge();
         vi.unstubAllGlobals();
@@ -897,10 +916,15 @@ describe('desktop start first window synchronization (#9048)', () => {
         expect(clickEvents.filter((event) => event.time === expectedAnchor)).toHaveLength(1);
     });
 
-    it.each(['none', 'count-in', 'topology'] as const)(
+    it.each(['none', 'count-in', 'topology', 'record-off'] as const)(
         'checks warm stopped count-in maps with tempo edit=%s (#9506)',
         async (editWhen) => {
-            const editTempo = editWhen !== 'none';
+            vi.stubGlobal('indexedDB', indexedDB);
+            vi.stubGlobal('IDBKeyRange', IDBKeyRange);
+            const { cacheAudioBuffer } = await import('#/modules/AudioEngine/useCases');
+            cacheAudioBuffer({ buffer: clickBuffer, bufferId: 'pcm-click' });
+            seededClickBuffer = true;
+            const editTempo = editWhen === 'count-in' || editWhen === 'topology';
             const editMap = () => {
                 tempoMapStoreState.value = {
                     changes: [{ id: 'count-in-tempo', beat: 0, tempo: 100, curve: 'instant' }],
@@ -966,6 +990,8 @@ describe('desktop start first window synchronization (#9048)', () => {
             notes.length = 0;
             clickEvents.length = 0;
             desktop.rollCalls.length = 0;
+            carrierClaims.length = 0;
+            const firstWireCommand = desktop.wireCommands.length;
             const maps: unknown[] = [];
             const deferred = Promise.withResolvers<void>();
             const firstSource = Promise.withResolvers<void>();
@@ -1021,8 +1047,52 @@ describe('desktop start first window synchronization (#9048)', () => {
                 expect(clickEvents.some((event) => event.time === anchor && event.isAccent)).toBe(true);
                 expect(desktop.rollCalls).toHaveLength(0);
 
+                const { stopAudioRecording } = await import('#/modules/AudioEngine/useCases');
+                expect(carrierClaims.filter((ids) => ids.length > 0)).toHaveLength(0);
+                if (editWhen === 'record-off') {
+                    // Record-off during the shared anchor must leave this Play's
+                    // already admitted programme and transport lease intact.
+                    useRealStopActiveRecording = true;
+                    toggleRecording();
+                    await vi.advanceTimersByTimeAsync(0);
+                    expect(stopAudioRecording).toHaveBeenCalledOnce();
+                    expect(transportStoreState.value?.isPlaying).toBe(true);
+                    expect(transportStoreState.value?.isRecording).toBe(false);
+                }
                 ctxTime.now = anchor;
                 await vi.advanceTimersByTimeAsync(101);
+                const programmedClips = desktop.wireCommands
+                    .slice(firstWireCommand)
+                    .filter(
+                        ({ command }) =>
+                            command.kind === 'schedule-clip' &&
+                            typeof command.playback === 'object' &&
+                            command.playback !== null &&
+                            'source' in command.playback &&
+                            typeof command.playback.source === 'object' &&
+                            command.playback.source !== null &&
+                            'sourceId' in command.playback.source &&
+                            command.playback.source.sourceId === 'pcm-click'
+                    );
+                // The native topology is parked in every case, including the
+                // browser fallback. Its clip must be backed by real cached PCM.
+                expect(programmedClips).toHaveLength(1);
+                if (editWhen === 'topology') {
+                    // The changed projection stays on the browser carrier.
+                    // Its recording admission and first programme are not repeated.
+                    expect(desktop.rollCalls).toHaveLength(0);
+                    expect(maps).toHaveLength(0);
+                    expect(desktop.warmRequests).toHaveLength(1);
+                    expect(desktop.warmRequests[0]).toMatchObject({ kind: 'claim' });
+                    expect(startAudioRecording).toHaveBeenCalledOnce();
+                    expect(stopAudioRecording).not.toHaveBeenCalled();
+                    expect(carrierClaims.filter((ids) => ids.length > 0)).toHaveLength(0);
+                    expect(transportStoreState.value?.isPlaying).toBe(true);
+                    expect(transportStoreState.value?.isRecording).toBe(true);
+                    expect(sources).toHaveLength(1);
+                    expect(notes).toHaveLength(1);
+                    return;
+                }
                 await rollSent.promise;
                 expect(desktop.rollCalls).toHaveLength(1);
                 const roll = desktop.rollCalls[0]!;
@@ -1033,6 +1103,15 @@ describe('desktop start first window synchronization (#9048)', () => {
                     locate: false,
                 });
                 expect(startAudioRecording).toHaveBeenCalledOnce();
+                if (editWhen === 'none' || editWhen === 'record-off') {
+                    expect(carrierClaims.filter((ids) => ids.length > 0)).toHaveLength(1);
+                }
+                if (editWhen === 'record-off') {
+                    expect(stopAudioRecording).toHaveBeenCalledOnce();
+                    expect(transportStoreState.value?.isPlaying).toBe(true);
+                    expect(sources).toHaveLength(1);
+                    expect(notes).toHaveLength(1);
+                }
                 const injectedDelaySeconds = 0.08;
                 const expectedDelay = editTempo ? injectedDelaySeconds : 0;
                 const expectedFrame = Math.round((boundary + SCHEDULE_AHEAD_SECONDS + expectedDelay) * SAMPLE_RATE);
@@ -1060,6 +1139,7 @@ describe('desktop start first window synchronization (#9048)', () => {
                     expect(maps).toHaveLength(0);
                 }
             } finally {
+                useRealStopActiveRecording = false;
                 deferred.resolve();
                 desktop.onApply = null;
                 tempoMapStoreState.value = { changes: [] };

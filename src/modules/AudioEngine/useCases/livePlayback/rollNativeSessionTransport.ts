@@ -231,6 +231,7 @@ export async function rollNativeSessionTransport(input: {
     modelRollAdmission?: Readonly<{ validate: () => void; claim: () => void }>;
     opensInputMonitor?: boolean;
     warmTransportReceipt?: WarmTransportReceipt;
+    deferCountInCarrier?: boolean;
 }): Promise<NativeTransportRollOutcome> {
     // After the topology, never with it: the maps have their own owner and
     // their own command (the transport ownership law in `graph.rs`). Before
@@ -240,12 +241,17 @@ export async function rollNativeSessionTransport(input: {
     // default tempo rather than the arrangement's.
     const countIn = input.transport.kind === 'held' ? input.transport.countIn : undefined;
     const ownsRequest = () => !countIn || countIn.stillOwnsRequest();
-    const proofCurrent = () => !countIn || (countIn.mapsCurrent() && countIn.stillRecording());
+    const projectionCurrent = () => !countIn || countIn.mapsCurrent();
+    const warmAttempt = input.deferCountInCarrier === true;
     if (!ownsRequest()) {
         return { kind: 'cancelled' };
     }
     const capture = nativeRecordingCaptureClockState.beginStart(input.recordingGeometry, input.recordingOwner);
-    let receipt = proofCurrent() ? input.warmTransportReceipt : undefined;
+    if (warmAttempt && !projectionCurrent()) {
+        capture.mapsFailed('rejected');
+        return { kind: 'cancelled' };
+    }
+    const receipt = input.warmTransportReceipt;
     const transportMaps = input.transportMaps;
     type MapResult = Awaited<ReturnType<typeof setEngineTransportMaps>>;
     type MapFloor = Pick<Extract<MapResult, { outcome: 'applied' }>['applied'], 'loopEnabled' | 'admittedBatch'>;
@@ -276,6 +282,10 @@ export async function rollNativeSessionTransport(input: {
         nativeLiveGraphSession.loopRegion = null;
         nativeLiveGraphSession.loopEnabled = false;
         return { kind: 'declined', reason: maps.reason };
+    }
+    if (warmAttempt && !projectionCurrent()) {
+        capture.mapsFailed('rejected');
+        return { kind: 'cancelled' };
     }
     // The requested region beside the engine's own answer about it: a region
     // too short for the engine's floor is held and not wrapped, and only the
@@ -323,23 +333,7 @@ export async function rollNativeSessionTransport(input: {
         capture.mapsFailed('rejected');
         return { kind: 'cancelled' };
     }
-    if (receipt && !proofCurrent()) {
-        disarmNativeLiveMidiWriter();
-        receipt = undefined;
-        try {
-            maps = await setEngineTransportMaps(transportMaps);
-        } catch (error) {
-            capture.mapsFailed('unknown');
-            throw error;
-        }
-        if (!ownsRequest() || maps.outcome === 'declined') {
-            capture.mapsFailed('rejected');
-            return maps.outcome === 'declined' ? { kind: 'declined', reason: maps.reason } : { kind: 'cancelled' };
-        }
-        recordMaps(maps.applied);
-        await armMidi();
-    }
-    if (!ownsRequest()) {
+    if (warmAttempt && !projectionCurrent()) {
         disarmNativeLiveMidiWriter();
         capture.mapsFailed('rejected');
         return { kind: 'cancelled' };
@@ -358,7 +352,7 @@ export async function rollNativeSessionTransport(input: {
         input.backend,
         input.positionSeconds,
         () => {
-            if (!ownsRequest() || (receipt && !proofCurrent())) {
+            if (!ownsRequest()) {
                 throw new Error('Count-in transport request was superseded');
             }
             modelRollAdmission?.validate();

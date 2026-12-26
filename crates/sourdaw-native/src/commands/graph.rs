@@ -7866,6 +7866,27 @@ pub(super) async fn apply_live_batch(
         Err(reason) => return result_json(&GraphApplyResultPayload::rejected(reason.to_string())),
     };
 
+    // Validate the immutable shape before booting or mapping any command.
+    // A receipt never authorizes an additional graph writer.
+    if matches!(
+        batch.warm_transport,
+        Some(WarmTransportRequest::Consume { .. })
+    ) && (batch.replace_topology
+        || !matches!(
+            batch.commands.first(),
+            Some(GraphCommandPayload::SetTransport { playing: true, .. })
+        )
+        || !batch
+            .commands
+            .iter()
+            .skip(1)
+            .all(|command| matches!(command, GraphCommandPayload::ChaseMidiChannel { .. })))
+    {
+        return result_json(&GraphApplyResultPayload::rejected(
+            "Warm transport receipt is stale".into(),
+        ));
+    }
+
     let has_aux_edit = batch.commands.iter().any(is_clap_aux_return_edit);
     if has_aux_edit && (batch.commands.len() != 1 || batch.replace_topology) {
         return result_json(&GraphApplyResultPayload::rejected(
@@ -8382,31 +8403,13 @@ pub(super) async fn apply_live_batch(
     // not invalidate a claim, but any transport, map or topology writer does.
     let incarnation = registry_guard.engine_incarnation();
     if let Some(WarmTransportRequest::Consume { receipt }) = &batch.warm_transport {
-        let is_roll = !batch.replace_topology
-            && batch
-                .commands
-                .iter()
-                .filter(|command| matches!(command, GraphCommandPayload::SetTransport { .. }))
-                .count()
-                == 1
-            && batch.commands.iter().any(|command| {
-                matches!(
-                    command,
-                    GraphCommandPayload::SetTransport { playing: true, .. }
-                )
-            })
-            && !batch
-                .commands
-                .iter()
-                .any(|command| matches!(command, GraphCommandPayload::SetTransportMaps { .. }));
         let stream_epoch = engine
             .transport_position_snapshot()
             .capture_clock
             .map(|clock| clock.stream_epoch);
-        if !is_roll
-            || !registry_guard
-                .transport_reuse
-                .accepts(receipt, incarnation.as_deref())
+        if !registry_guard
+            .transport_reuse
+            .accepts(receipt, incarnation.as_deref())
             || !registry_guard.transport_reuse.accepts_clock(stream_epoch)
         {
             return result_json(
@@ -8481,15 +8484,22 @@ pub(super) async fn apply_live_batch(
     working.transport_reuse = registry_guard.transport_reuse.clone();
     if batch.replace_topology
         || batch.commands.iter().any(|command| {
-            matches!(
+            // Only note-store and scalar writes can leave the parked topology
+            // and transport authority intact. All structural writers, including
+            // additions and removals, supersede it.
+            !matches!(
                 command,
-                GraphCommandPayload::SetTransport { .. }
-                    | GraphCommandPayload::SetTransportMaps { .. }
-                    | GraphCommandPayload::SetTrackInputMonitoring { .. }
-                    | GraphCommandPayload::ReleaseTrackInputCarrier { .. }
-                    | GraphCommandPayload::StartGrandBoulePreview { .. }
-                    | GraphCommandPayload::ReleaseGrandBoulePreview { .. }
-                    | GraphCommandPayload::SetMonitorShadow { .. }
+                GraphCommandPayload::ScheduleMidi { .. }
+                    | GraphCommandPayload::SendMidiNote { .. }
+                    | GraphCommandPayload::SendMidiChannel { .. }
+                    | GraphCommandPayload::ChaseMidiChannel { .. }
+                    | GraphCommandPayload::ReleaseLiveHolds(_)
+                    | GraphCommandPayload::SendMidiControl { .. }
+                    | GraphCommandPayload::ClearMidi { .. }
+                    | GraphCommandPayload::WriteParameter { .. }
+                    | GraphCommandPayload::WriteDeviceParameter { .. }
+                    | GraphCommandPayload::SetDeviceParameters { .. }
+                    | GraphCommandPayload::SetMasterGain { .. }
             )
         })
     {

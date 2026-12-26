@@ -547,9 +547,10 @@ function reasonOf(error: unknown): string {
 function finalRollAdmission(
     validateModel: (() => void) | undefined,
     validateInput: (() => void) | undefined,
-    claim: () => void
+    claim: () => void,
+    deferCountInCarrier = false
 ): Readonly<{ validate: () => void; claim: () => void }> | undefined {
-    if (!validateModel && !validateInput) {
+    if (!validateModel && !validateInput && !deferCountInCarrier) {
         return undefined;
     }
     return {
@@ -721,8 +722,12 @@ async function bindAttachedPlugins(input: {
 function reconcileStartedCarriers(
     prepared: PreparedSession,
     commands: readonly AudioGraphCommand[],
-    installed: InstalledProjection
+    installed: InstalledProjection,
+    deferCountInCarrier: boolean
 ): void {
+    if (deferCountInCarrier) {
+        return;
+    }
     // Plugin attachment can move a strip from Web Audio to native after the
     // initial claim. Use whichever batch the engine actually installed.
     if (
@@ -800,6 +805,7 @@ async function installRolledSession(input: {
     monitor: LiveGraphMonitorMode;
     validateModelRoll?: () => void;
     validateInputMonitor?: () => void;
+    deferCountInCarrier: boolean;
 }): Promise<string | null> {
     const { session, backend, topology, installed, rebound, monitor } = input;
     // Its admission already preempted older gestures. Installing that request
@@ -826,7 +832,8 @@ async function installRolledSession(input: {
     const reboundStripIds = carriedStripIds(rebound.commands);
     const monitorTrackIds = nativeInputMonitorTrackIds(rebound.commands);
     nativeLiveGraphSession.inputMonitorTrackIds = monitorTrackIds;
-    const defersClaim = input.validateModelRoll !== undefined || input.validateInputMonitor !== undefined;
+    const defersClaim =
+        input.validateModelRoll !== undefined || input.validateInputMonitor !== undefined || input.deferCountInCarrier;
     // A model roll defers the programme claim to its admitted roll below.
     nativeLiveGraphSession.compensationDelaysByStripId = installed.programme.compensationDelaysByStripId;
     nativeLiveGraphSession.clipProgrammeSource = clipProgrammeSource({
@@ -856,23 +863,29 @@ async function installRolledSession(input: {
         sampleRate: session.sampleRate,
         programmeEndSeconds: programmeEndSeconds(installed.programme),
         opensInputMonitor: monitorTrackIds.length > 0,
+        deferCountInCarrier: input.deferCountInCarrier,
         warmTransportReceipt:
             rebound.result.warmTransportReceipt?.sampleRate === session.sampleRate
                 ? rebound.result.warmTransportReceipt
                 : undefined,
-        modelRollAdmission: finalRollAdmission(input.validateModelRoll, input.validateInputMonitor, () => {
-            if (!shadowed) {
-                claimCarriersOf({
-                    ...topology,
-                    commands: rebound.commands,
-                    attachedInstanceIds: installed.attachedInstanceIds,
-                    programme: installed.programme,
-                });
-            }
-            nativeLiveGraphSession.programmeCarrier = reboundStripIds.size > 0 && !shadowed;
-            nativeLiveGraphSession.audibleCarrier =
-                nativeLiveGraphSession.programmeCarrier && !nativeLiveGraphSession.auditionOutputSuppressed;
-        }),
+        modelRollAdmission: finalRollAdmission(
+            input.validateModelRoll,
+            input.validateInputMonitor,
+            () => {
+                if (!shadowed) {
+                    claimCarriersOf({
+                        ...topology,
+                        commands: rebound.commands,
+                        attachedInstanceIds: installed.attachedInstanceIds,
+                        programme: installed.programme,
+                    });
+                }
+                nativeLiveGraphSession.programmeCarrier = reboundStripIds.size > 0 && !shadowed;
+                nativeLiveGraphSession.audibleCarrier =
+                    nativeLiveGraphSession.programmeCarrier && !nativeLiveGraphSession.auditionOutputSuppressed;
+            },
+            input.deferCountInCarrier
+        ),
     });
     return settleRollOutcome(rollOutcome, backend, monitorTrackIds, monitor);
 }
@@ -926,6 +939,7 @@ async function settleInputMonitorStart(input: {
     rebound: Extract<TopologyBatchOutcome, { outcome: 'applied' }>;
     session: StartNativeLiveGraphSessionInput;
     transport: NativeGraphTransport;
+    deferCountInCarrier: boolean;
 }): Promise<NativeLiveGraphSessionResult> {
     const { prepared, session, transport } = input;
     let { rebound, installed } = input;
@@ -965,7 +979,7 @@ async function settleInputMonitorStart(input: {
         }
     }
     await admitNativeClapAuxReturn(prepared.backend, rebound.result);
-    reconcileStartedCarriers(prepared, rebound.commands, installed);
+    reconcileStartedCarriers(prepared, rebound.commands, installed, input.deferCountInCarrier);
     const abandonedReason = await installRolledSession({
         session,
         backend: prepared.backend,
@@ -975,6 +989,7 @@ async function settleInputMonitorStart(input: {
         monitor: prepared.monitor,
         validateInputMonitor,
         validateModelRoll: prepared.validateModelRoll,
+        deferCountInCarrier: input.deferCountInCarrier,
     });
     if (abandonedReason !== null) {
         return { outcome: 'declined', reason: abandonedReason };
@@ -991,6 +1006,8 @@ function countInWarmTopology(prepared: PreparedSession, session: StartNativeLive
     if (
         transport.kind !== 'held' ||
         !transport.countIn ||
+        nativeLiveGraphSession.backend === null ||
+        nativeLiveGraphSession.rolling ||
         prepared.waitsForModels ||
         prepared.monitor !== 'audible' ||
         session.transportMaps.loopRegion?.enabled ||
@@ -1080,12 +1097,16 @@ export function startNativeLiveGraphSession(
                 // record — dropping it, restoring it, or replacing it with the
                 // applied batch's reports.
                 const chainsTheStartFound = captureNativeChains();
-                claimInitialNativeCarriers(prepared);
+                const warmTopology = countInWarmTopology(prepared, input);
+                const deferCountInCarrier = 'warmTransport' in warmTopology;
+                if (!deferCountInCarrier) {
+                    claimInitialNativeCarriers(prepared);
+                }
                 const started = await applyTopologyBatch({
                     transport: availability.transport,
                     backend,
                     commands: firstCommands,
-                    ...countInWarmTopology(prepared, input),
+                    ...warmTopology,
                 });
                 if (started.outcome !== 'applied') {
                     return await declineFirstTopology(backend, stagedMonitors, started, chainsTheStartFound);
@@ -1121,6 +1142,7 @@ export function startNativeLiveGraphSession(
                     installed,
                     rebound,
                     transport: availability.transport,
+                    deferCountInCarrier,
                 });
             } catch (error) {
                 await cleanUpFailedStart(backend, stagedMonitors);
