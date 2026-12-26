@@ -3,7 +3,7 @@ import { type MidiClipNoteSnapshot } from '#/modules/MIDI/events';
 import { getNotesForClip } from '#/modules/MIDI/useCases';
 
 import { type DrumPreviewBranchesCapability } from '../../models/DrumPreviewBranchesCapability';
-import { type ProjectContext, type ProjectContextTrack } from '../../models/ProjectContext';
+import { type ProjectContext, type ProjectContextSection, type ProjectContextTrack } from '../../models/ProjectContext';
 
 type DrumPreviewRoleEntry = {
     trackId: string;

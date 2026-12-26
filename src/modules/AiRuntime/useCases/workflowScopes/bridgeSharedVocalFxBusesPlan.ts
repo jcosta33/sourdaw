@@ -1,5 +1,6 @@
 import { getPluginById } from '#/modules/Arrangement/useCases';
 
+import { type ProjectContext } from '../../models/ProjectContext';
 import { type RuntimeAction } from '../../models/RuntimeAction';
 import { type ToolCallResult } from '../../transformers/toolCallParser';
 import { type BatchLocalActionIdentity } from '../batchBindings/BatchLocalActionIdentity';
