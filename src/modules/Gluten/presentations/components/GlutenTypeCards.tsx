@@ -47,7 +47,7 @@ export const GlutenTypeCards = ({
                         )}
                     >
                         {/* Hover brightens the name alone, so a description never outshines the chosen card's. */}
-                        <span className="text-sm leading-[18px] font-[450] group-hover:text-choice">{meta.label}</span>
+                        <span className="text-sm leading-[18px] group-hover:text-choice">{meta.label}</span>
                         <span
                             id={descriptionId}
                             className={cn('text-[11px] leading-[14px]', active && 'text-text-secondary')}
