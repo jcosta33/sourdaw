@@ -13,7 +13,9 @@ describe('BrowserRouteBody', () => {
 
         const body = screen.getByTestId('browser-route-body');
         expect(body).toContainElement(screen.getByText('Card'));
-        expect(body).toHaveClass('gap-1.5', 'px-1.5');
+        expect(body).toHaveClass('gap-1.5');
+        expect(body).not.toHaveClass('pb-4');
+        expect(body).not.toHaveClass('px-1.5');
     });
 
     it('adds no route animation', () => {
@@ -43,7 +45,7 @@ describe('BrowserRouteSection', () => {
         const label = screen.getByText('Play Dough');
         const card = screen.getByText('Card');
         expect(label.compareDocumentPosition(card) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-        expect(card.parentElement).toHaveClass('gap-1.5');
+        expect(card.parentElement).toHaveClass('gap-[5px]');
     });
 });
 

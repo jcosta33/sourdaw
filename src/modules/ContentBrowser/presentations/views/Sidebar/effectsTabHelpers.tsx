@@ -3,14 +3,13 @@
  *
  * Extracted to keep EffectsTab focused on routing/view logic.
  */
-import { type ReactElement } from 'react';
+import { type ReactElement, useId } from 'react';
 
 import {
     Waves,
     Plus,
     Sliders,
     Music2,
-    ChevronRight,
     Activity,
     Zap,
     BarChart3,
@@ -19,14 +18,16 @@ import {
     TriangleRight,
     GitBranch,
     AlertCircle,
+    type LucideIcon,
 } from 'lucide-react';
-import { type LucideIcon } from 'lucide-react';
 
-import { DawChooserCard } from '#/components/daw/DawChooserCard';
 import { DawMicroBadge } from '#/components/daw/DawMicroBadge';
+import { FOCUS_ROW_CLASS_NAME } from '#/components/daw/rowState';
 import { Row, Stack } from '#/components/layout';
 import { executeAddDeviceAction } from '#/modules/Arrangement/useCases';
 import { PLUGIN_DRAG_MIME_TYPE } from '#/utils/dragMimeTypes';
+import { cn } from '#/utils/Styles/cn';
+import { FORCED_EDGE_CLASS_NAME } from '#/utils/Styles/forcedEdge';
 
 import { type PluginDescriptorView as PluginDescriptor } from '../../../models/PluginDescriptorViewTypes';
 
@@ -58,7 +59,6 @@ export type EffectGroup = {
     label: string;
     description: string;
     icon: LucideIcon;
-    color: string;
     categories: string[];
 };
 
@@ -68,51 +68,48 @@ export const EFFECT_GROUPS: EffectGroup[] = [
     {
         id: 'eq-filter',
         label: 'EQ & Filter',
-        description: 'Frequency shaping, cuts & boosts',
+        description: 'Cuts, boosts & sweeps',
         icon: BarChart3,
-        color: 'bg-[var(--color-accent-cyan)]/20 text-[var(--color-accent-cyan)]',
         categories: ['eq', 'filter', 'proof'],
     },
     {
         id: 'dynamics',
         label: 'Dynamics',
-        description: 'Compression, limiting & gating',
+        description: 'Compress, limit, gate',
         icon: Activity,
-        color: 'bg-[var(--color-accent-peach)]/20 text-[var(--color-accent-peach)]',
         categories: [
             'compressor',
             'sidechain-compressor',
             'limiter',
             'gate',
             'expander',
+            'deesser',
             'de-esser',
             'gluten',
             'crust',
+            'transient-shaper',
         ],
     },
     {
         id: 'time-space',
         label: 'Time & Space',
-        description: 'Reverb, delay & modulation FX',
+        description: 'Reverb, delay, chorus',
         icon: Waves,
-        color: 'bg-[var(--color-accent-lavender)]/20 text-[var(--color-accent-lavender)]',
         categories: ['reverb', 'delay', 'chorus', 'flanger', 'phaser', 'tremolo', 'echo', 'dutch-oven'],
     },
     {
         id: 'distortion',
         label: 'Saturation & Drive',
-        description: 'Overdrive, saturation & waveshaping',
+        description: 'Overdrive & bitcrush',
         icon: Zap,
-        color: 'bg-[var(--color-state-danger)]/20 text-[var(--color-state-danger)]',
         categories: ['distortion', 'bitcrusher', 'saturation', 'overdrive', 'grinder', 'bacteria'],
     },
     {
         id: 'utility',
         label: 'Utility',
-        description: 'Gain, panning & routing tools',
+        description: 'Gain, pan & width',
         icon: Settings2,
-        color: 'bg-gray-500/20 text-gray-400',
-        categories: ['gain', 'autopan', 'auto-pan', 'meter', 'dc', 'widener', 'native-scoring'],
+        categories: ['gain', 'autopan', 'auto-pan', 'meter', 'dc', 'widener', 'native-scoring', 'knead'],
     },
 ];
 
@@ -148,50 +145,70 @@ export const MODULATOR_SOURCE_META: Record<string, { icon: LucideIcon; color: st
 
 // ── NavCard ──────────────────────────────────────────────────────────────────
 
+/**
+ * A category row: a recessed 42px button with the category glyph, its name and
+ * count on the first line, and its description on the second. The full
+ * description stays in the button's text; the line truncates only visually.
+ */
 export const NavCard = ({
     icon: Icon,
     label,
     description,
     count,
-    color,
-    dimmed = false,
-    badge,
+    routeId,
     onClick,
 }: {
     icon: LucideIcon;
     label: string;
     description: string;
-    count: number;
-    color: string;
-    dimmed?: boolean;
-    badge?: ReactElement;
+    count?: number;
+    /** The route this row opens; focus returns here when Back pops to the list. */
+    routeId?: string;
     onClick: () => void;
-}): ReactElement => (
-    <DawChooserCard
-        compact
-        dimmed={dimmed}
-        className="group relative overflow-hidden bg-gradient-to-br from-surface-raised to-surface-base border border-border/20 hover:border-border/40 hover:from-surface-overlay hover:to-surface-raised px-3 py-3 rounded-lg shadow-sm"
-        title={label}
-        description={description}
-        badge={badge}
-        startSlot={
-            <div
-                className={`flex h-8 w-8 items-center justify-center rounded-md ${color} ${dimmed ? 'opacity-60' : ''}`}
-            >
-                <Icon className="size-4" aria-hidden="true" />
-            </div>
-        }
-        endSlot={
-            <Row gap={1} shrink={false}>
-                <span className="text-[10px] text-muted-foreground group-hover:text-foreground/70 transition-colors tabular-nums">
-                    {count}
+}): ReactElement => {
+    const labelId = useId();
+    const countId = useId();
+    const descriptionId = useId();
+    const labelledBy = count === undefined ? labelId : `${labelId} ${countId}`;
+
+    return (
+        <button
+            type="button"
+            title={description}
+            data-route-id={routeId}
+            aria-labelledby={labelledBy}
+            aria-describedby={descriptionId}
+            className={cn(
+                'group flex h-[42px] w-full min-w-0 items-center gap-2.5 rounded-[4px] py-0 pr-2.5 pl-2 text-left daw-recess hover:bg-[var(--color-browser-row-hover)] transition-colors',
+                FOCUS_ROW_CLASS_NAME,
+                FORCED_EDGE_CLASS_NAME
+            )}
+            onClick={onClick}
+        >
+            <span className="flex size-7 shrink-0 items-center justify-center text-[var(--color-browser-row-glyph)] group-hover:text-[var(--color-browser-row-glyph-hover)]">
+                <Icon className="size-4" strokeWidth={1.2} aria-hidden="true" />
+            </span>
+            <span className="grid min-w-0 flex-1 gap-0.5 leading-[1.3]">
+                <span className="flex min-w-0 items-baseline justify-between gap-2">
+                    <span id={labelId} className="truncate text-[13px] text-foreground">
+                        {label}
+                    </span>
+                    {count === undefined ? null : (
+                        <span
+                            id={countId}
+                            className="shrink-0 text-[11px] text-[var(--color-browser-row-meta)] tabular-nums"
+                        >
+                            {count}
+                        </span>
+                    )}
                 </span>
-                <ChevronRight className="size-3.5 text-muted-foreground opacity-40 group-hover:opacity-100 group-hover:translate-x-0.5 transition-all" />
-            </Row>
-        }
-        onClick={onClick}
-    />
-);
+                <span id={descriptionId} className="truncate text-[11px] text-[var(--color-browser-row-meta)]">
+                    {description}
+                </span>
+            </span>
+        </button>
+    );
+};
 
 // ── EffectItem ───────────────────────────────────────────────────────────────
 

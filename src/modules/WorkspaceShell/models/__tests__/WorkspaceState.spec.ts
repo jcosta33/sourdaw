@@ -18,7 +18,7 @@ describe('defaultWorkspaceState', () => {
 
     it('should expose default panel dimensions', () => {
         expect(defaultWorkspaceState.trackListWidth).toBe(246);
-        expect(defaultWorkspaceState.sidebarWidth).toBe(224);
+        expect(defaultWorkspaceState.sidebarWidth).toBe(222);
         expect(defaultWorkspaceState.inspectorWidth).toBe(256);
         expect(defaultWorkspaceState.virtualKeyboardOctave).toBe(4);
         expect(defaultWorkspaceState.virtualKeyboardVelocity).toBe(100);

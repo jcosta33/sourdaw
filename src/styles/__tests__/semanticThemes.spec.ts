@@ -454,23 +454,19 @@ describe('semantic light theme', () => {
         expect(contrast(placeholderColor(placeholderClass, background), background)).toBeGreaterThanOrEqual(4.5);
     });
 
-    it('keeps the Browser ghost search placeholder opaque and readable on its base surface', () => {
+    it('keeps the Browser search placeholder opaque and readable on its recess floor', () => {
         const browserSource = readFileSync(
             resolve(process.cwd(), 'src/modules/ContentBrowser/presentations/views/Sidebar.tsx'),
             'utf8'
         );
-        const [, headerClass = '', searchRoute = ''] =
-            /<Row\b[^>]*className="([^"]*)"[^>]*>\s*(<DawSearchInput\b[^>]*placeholder="Search library\.\.\."[^>]*\/>)/u.exec(
-                browserSource
-            ) ?? [];
-        expect(headerClass).toContain('bg-surface-base');
-        expect(headerClass).not.toContain('bg-surface-base/');
-        expect(searchRoute).toContain('variant="ghost"');
+        const searchRoute = /<DawSearchInput\b[^>]*placeholder="Search"[^>]*\/>/u.exec(browserSource)?.[0] ?? '';
+        expect(searchRoute).toContain('placeholder="Search"');
+        expect(searchRoute).not.toContain('variant="ghost"');
         const routeInputClass = /\binputClassName="([^"]*)"/u.exec(searchRoute)?.[1];
-        const placeholderClass = renderedPlaceholderClass({ variant: 'ghost', inputClassName: routeInputClass });
+        const placeholderClass = renderedPlaceholderClass({ inputClassName: routeInputClass });
         expect(placeholderClass).toBe('placeholder:text-text-tertiary');
 
-        const background = readLightColor('--surface-base');
+        const background = readLightColor('--color-recess-floor');
         expect(contrast(placeholderColor(placeholderClass, background), background)).toBeGreaterThanOrEqual(4.5);
     });
 

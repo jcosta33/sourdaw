@@ -1,7 +1,9 @@
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
+import { FOCUS_ROW_CLASS_NAME } from '#/components/daw/rowState';
 import { TooltipProvider } from '#/components/ui/tooltip';
+import { FORCED_EDGE_CLASS_NAME } from '#/utils/Styles/forcedEdge';
 
 import { type PreviewHandle } from '../../../hooks/usePreviewAudio';
 import { InstrumentsTab } from '../InstrumentsTab';
@@ -113,6 +115,14 @@ const makePanelActions = (overrides: Partial<SidebarPanelActions> = {}): Sidebar
     ...overrides,
 });
 
+const PLAY_DOUGH_LABELS = ['Fermenter', 'Toaster', 'Levain', 'Crumbs', 'Grand Boule'];
+
+/** The label of each card in the Play Dough group, in DOM order; a slot with no premium card reads as undefined. */
+const playDoughCardLabels = (): Array<string | undefined> => {
+    const cards = screen.getByText('Play Dough').nextElementSibling?.children ?? [];
+    return Array.from(cards, (card) => PLAY_DOUGH_LABELS.find((label) => card.textContent.startsWith(label)));
+};
+
 describe('InstrumentsTab', () => {
     const mockTrack = {
         id: 'track-1',
@@ -197,13 +207,77 @@ describe('InstrumentsTab', () => {
                 pushRoute={vi.fn()}
             />
         );
-        fireEvent.click(screen.getByText('+ Add blank MIDI track'));
+        fireEvent.click(screen.getByText('Add Blank MIDI Track'));
         // The registered creation action, not the bare addTrack use case, so
         // the track enters undo history (#4618).
         expect(commandMocks.executeUserAppAction).toHaveBeenCalledWith({
             type: 'addTrack',
             payload: { kind: 'midi' },
         });
+    });
+
+    it('draws the shared keyboard focus ring on the quiet action rows', () => {
+        renderWithTooltip(
+            <InstrumentsTab
+                selectedTrackId={mockTrack.id}
+                searchQuery=""
+                selectedTrack={mockTrack}
+                favorites={new Set()}
+                onToggleFavorite={vi.fn()}
+                preview={mockPreview}
+                currentRoute={mockRoute}
+                pushRoute={vi.fn()}
+            />
+        );
+        expect(screen.getByRole('button', { name: 'Add Blank MIDI Track' }).className).toContain(FOCUS_ROW_CLASS_NAME);
+    });
+
+    it('keeps a visible edge in forced colours on the quiet action rows', () => {
+        renderWithTooltip(
+            <InstrumentsTab
+                selectedTrackId={mockTrack.id}
+                searchQuery=""
+                selectedTrack={mockTrack}
+                favorites={new Set()}
+                onToggleFavorite={vi.fn()}
+                preview={mockPreview}
+                currentRoute={mockRoute}
+                pushRoute={vi.fn()}
+            />
+        );
+        expect(screen.getByRole('button', { name: 'Add Blank MIDI Track' }).className).toContain(
+            FORCED_EDGE_CLASS_NAME
+        );
+    });
+
+    it('returns keyboard focus to the My Presets row that opened the route', () => {
+        const pushRoute = vi.fn();
+        const myPresetsRoute = { id: 'instruments-user', title: 'My Presets' };
+        const renderAt = (currentRoute: { id: string; title: string }) => (
+            <TooltipProvider>
+                <InstrumentsTab
+                    selectedTrackId={mockTrack.id}
+                    searchQuery=""
+                    selectedTrack={mockTrack}
+                    favorites={new Set()}
+                    onToggleFavorite={vi.fn()}
+                    preview={mockPreview}
+                    currentRoute={currentRoute}
+                    pushRoute={pushRoute}
+                />
+            </TooltipProvider>
+        );
+        const { rerender } = render(renderAt(mockRoute));
+
+        const row = screen.getByRole('button', { name: /^My Presets/ });
+        row.focus();
+        fireEvent.click(row);
+        expect(pushRoute).toHaveBeenCalledWith(myPresetsRoute);
+
+        rerender(renderAt(myPresetsRoute));
+        rerender(renderAt(mockRoute));
+
+        expect(screen.getByRole('button', { name: /^My Presets/ })).toHaveFocus();
     });
 
     it('should render with useCase bindings', () => {
@@ -501,6 +575,56 @@ describe('InstrumentsTab', () => {
         expect(screen.queryByRole('button', { name: /^Crumbs/ })).not.toBeInTheDocument();
     });
 
+    it('lists the five Play Dough cards in order, Crumbs included, on a supported platform', () => {
+        arrangementMocks.getFactoryPresets.mockReturnValue([
+            {
+                id: 'sampler-default',
+                name: 'Sampler',
+                category: 'keys',
+                description: 'Unified Sampler Suite',
+                trackKind: 'midi',
+                devices: [{ type: 'builtin-crumbs', name: 'Sampler', parameterValues: {} }],
+                tags: ['sampler', 'sample', 'playback'],
+                author: 'Sourdaw',
+                isFactory: true,
+            },
+        ]);
+
+        renderWithTooltip(
+            <InstrumentsTab
+                selectedTrackId={mockTrack.id}
+                searchQuery=""
+                selectedTrack={mockTrack}
+                favorites={new Set()}
+                onToggleFavorite={vi.fn()}
+                preview={mockPreview}
+                currentRoute={mockRoute}
+                pushRoute={vi.fn()}
+                panelActions={makePanelActions()}
+            />
+        );
+
+        expect(playDoughCardLabels()).toEqual(['Fermenter', 'Toaster', 'Levain', 'Crumbs', 'Grand Boule']);
+    });
+
+    it('lists the four Play Dough cards in order, with no empty slot, when Crumbs is withheld', () => {
+        renderWithTooltip(
+            <InstrumentsTab
+                selectedTrackId={mockTrack.id}
+                searchQuery=""
+                selectedTrack={mockTrack}
+                favorites={new Set()}
+                onToggleFavorite={vi.fn()}
+                preview={mockPreview}
+                currentRoute={mockRoute}
+                pushRoute={vi.fn()}
+                panelActions={makePanelActions()}
+            />
+        );
+
+        expect(playDoughCardLabels()).toEqual(['Fermenter', 'Toaster', 'Levain', 'Grand Boule']);
+    });
+
     it('explains why a preserved preset with a withheld device cannot load', () => {
         injectedWithheldDeviceTypes.add('test-withheld-device');
         const preset = {
@@ -552,7 +676,7 @@ describe('InstrumentsTab', () => {
             />
         );
 
-        fireEvent.click(screen.getByRole('button', { name: 'Save "Track 1" as preset' }));
+        fireEvent.click(screen.getByRole('button', { name: 'Save as Preset: "Track 1"' }));
         const input = screen.getByPlaceholderText('Preset name…');
         fireEvent.change(input, { target: { value: 'New preset' } });
         fireEvent.keyDown(input, { key: 'Enter', isComposing: true });
@@ -585,7 +709,7 @@ describe('InstrumentsTab', () => {
             />
         );
 
-        fireEvent.click(screen.getByRole('button', { name: 'Save "Track 1" as preset' }));
+        fireEvent.click(screen.getByRole('button', { name: 'Save as Preset: "Track 1"' }));
         fireEvent.change(screen.getByPlaceholderText('Preset name…'), { target: { value: 'Withheld preset' } });
         fireEvent.click(screen.getByRole('button', { name: 'Save' }));
 
@@ -627,7 +751,7 @@ describe('InstrumentsTab', () => {
         );
         expect(screen.getByText('0 saved')).toBeInTheDocument();
 
-        fireEvent.click(screen.getByRole('button', { name: 'Save "Track 1" as preset' }));
+        fireEvent.click(screen.getByRole('button', { name: 'Save as Preset: "Track 1"' }));
         fireEvent.change(screen.getByPlaceholderText('Preset name…'), { target: { value: 'Saved Synth' } });
         fireEvent.click(screen.getByRole('button', { name: 'Save' }));
 
@@ -690,6 +814,76 @@ describe('InstrumentsTab', () => {
         expect(arrangementMocks.deleteUserPreset).toHaveBeenCalledWith('stored-preset');
         expect(screen.queryByText('Stored Preset')).not.toBeInTheDocument();
         expect(screen.getByText('No presets in this category.')).toBeInTheDocument();
+    });
+
+    describe('root layout', () => {
+        const presetIn = (category: string) => ({
+            id: `${category}-preset`,
+            name: `${category} preset`,
+            category,
+            description: '',
+            trackKind: 'midi',
+            devices: [{ type: 'builtin-synth', name: 'Synth', parameterValues: {} }],
+            tags: [],
+            author: 'test',
+            isFactory: true,
+        });
+
+        it('lists the Standard Grain categories in browser order, then My Presets', () => {
+            arrangementMocks.getFactoryPresets.mockReturnValue(
+                ['guitar', 'drums', 'strings', 'keys', 'pad', 'lead', 'bass', 'synth'].map(presetIn)
+            );
+
+            renderWithTooltip(
+                <InstrumentsTab
+                    selectedTrackId={mockTrack.id}
+                    searchQuery=""
+                    selectedTrack={mockTrack}
+                    favorites={new Set()}
+                    onToggleFavorite={vi.fn()}
+                    preview={mockPreview}
+                    currentRoute={{ id: 'instruments', title: 'Instruments' }}
+                    pushRoute={vi.fn()}
+                    panelActions={makePanelActions()}
+                />
+            );
+
+            const rowLabels = screen
+                .getAllByRole('button', { name: /^(Synth|Bass|Lead|Pad|Keys|Strings|Drums|Guitar|My Presets)/ })
+                .map((row) => row.textContent.match(/^[A-Za-z ]+/)?.[0]);
+            expect(rowLabels).toEqual([
+                'Synth',
+                'Bass',
+                'Lead',
+                'Pad',
+                'Keys',
+                'Strings',
+                'Drums',
+                'Guitar',
+                'My Presets',
+            ]);
+        });
+
+        it('titles the groups Play Dough and Standard Grain, with no User Library heading or divider', () => {
+            renderWithTooltip(
+                <InstrumentsTab
+                    selectedTrackId={mockTrack.id}
+                    searchQuery=""
+                    selectedTrack={mockTrack}
+                    favorites={new Set()}
+                    onToggleFavorite={vi.fn()}
+                    preview={mockPreview}
+                    currentRoute={{ id: 'instruments', title: 'Instruments' }}
+                    pushRoute={vi.fn()}
+                    panelActions={makePanelActions()}
+                />
+            );
+
+            expect(screen.getByText('Play Dough')).toBeInTheDocument();
+            expect(screen.getByText('Standard Grain')).toBeInTheDocument();
+            expect(screen.queryByText('User Library')).not.toBeInTheDocument();
+            expect(screen.getByRole('button', { name: 'Add Blank MIDI Track' })).toBeInTheDocument();
+        });
     });
 
     describe('route spacing', () => {

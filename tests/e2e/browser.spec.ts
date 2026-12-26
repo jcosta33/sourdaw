@@ -29,10 +29,8 @@ test.describe('Browser Panel', () => {
         await searchInput.fill('Synth');
         await expect(searchInput).toHaveValue('Synth');
 
-        // Test closing the browser panel
-        const closeButton = browserPanel.getByRole('button', { name: /Close browser/i });
-        await expect(closeButton).toBeVisible();
-        await closeButton.click();
+        // Test closing the browser panel from the top bar toggle
+        await toggleButton.click();
 
         await expect(browserPanel).not.toBeVisible();
     });

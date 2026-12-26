@@ -12,7 +12,6 @@ import {
 import { INSPECTOR_WIDTH_BOUNDS, SIDEBAR_WIDTH_BOUNDS } from '#/utils/Layout/panelDimensionBounds';
 import { clamp } from '#/utils/Math/clamp';
 
-import { toggleSidebar } from '../../../useCases/togglePanel/panelToggles/toggleSidebar';
 import { updateWorkspaceState } from '../../../useCases/workspaceState';
 import { ConnectedLlmStatusBadge } from '../Prompt/ConnectedLlmStatusBadge';
 
@@ -178,7 +177,6 @@ const SidebarSlot = ({ side, workspaceState, placements, widths }: ShellPanelSlo
     >
         <Sidebar
             style={shellSlotStyle(widths.sidebar, workspaceState.sidebarWidth, SIDEBAR_WIDTH_BOUNDS.min)}
-            onClose={toggleSidebar}
             panelActions={SIDEBAR_PANEL_ACTIONS}
         />
     </SidePanelSlot>

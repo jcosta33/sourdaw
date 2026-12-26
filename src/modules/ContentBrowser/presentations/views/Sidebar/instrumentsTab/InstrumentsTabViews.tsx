@@ -1,22 +1,18 @@
-import { Fragment, type ReactElement } from 'react';
+import { type ReactElement } from 'react';
 
-import { DawPickerRow } from '#/components/daw/DawPickerRow';
+import { Plus, Star } from 'lucide-react';
 
-import { type SoundPresetView as SoundPreset, type SoundPresetCategory } from '../../../../models/SoundPresetViewTypes';
-import {
-    BrowserRouteBody,
-    BrowserRouteFooter,
-    BrowserRouteSection,
-} from '../../../components/Sidebar/BrowserRouteBody';
+import { type SoundPresetCategory } from '../../../../models/SoundPresetViewTypes';
+import { BrowserRouteBody } from '../../../components/Sidebar/BrowserRouteBody';
 import { EmptyState } from '../../../components/Sidebar/EmptyState';
 import { PresetItem } from '../../../components/Sidebar/PresetItem';
+import { RouteGroup } from '../../../components/Sidebar/RouteGroup';
 import { SearchSummary } from '../../../components/Sidebar/SearchSummary';
 import { type PreviewHandle } from '../../../hooks/usePreviewAudio';
 import { NavCard } from '../effectsTabHelpers';
 import { type SidebarRoute } from '../SidebarTypes';
 
 import {
-    INSTRUMENT_GROUPS,
     buildInstrumentCategoryRoute,
     countCategoryPresets,
     getCategoriesWithPresets,
@@ -24,9 +20,9 @@ import {
     getPremiumMatches,
     selectCategoryPresets,
     type InstrumentCatalog,
-    type InstrumentGroup,
 } from './catalog';
 import { PremiumInstrumentCards } from './premiumInstrumentCards';
+import { QuietActionRow } from './QuietActionRow';
 import { SavePresetForm } from './SavePresetForm';
 import { type InstrumentPresetActions, type SelectedInstrumentTrack } from './useInstrumentPresetActions';
 
@@ -105,16 +101,6 @@ export function InstrumentsCategoryView({ view, slug }: { view: InstrumentsViewP
     );
 }
 
-type StandardGrainSectionProps = {
-    soundPresets: SoundPreset[];
-    pushRoute: (route: SidebarRoute) => void;
-};
-
-type StandardGrainGroupProps = StandardGrainSectionProps & {
-    group: InstrumentGroup;
-    categoriesWithPresets: SoundPresetCategory[];
-};
-
 function GrainCategoryCard({
     category,
     count,
@@ -125,92 +111,71 @@ function GrainCategoryCard({
     pushRoute: (route: SidebarRoute) => void;
 }): ReactElement {
     const meta = getInstrumentCategoryMeta(category);
+    const route = buildInstrumentCategoryRoute(category);
     return (
         <NavCard
             icon={meta.icon}
             label={meta.label}
             description={meta.subtitle}
             count={count}
-            color={meta.color}
-            onClick={() => pushRoute(buildInstrumentCategoryRoute(category))}
+            routeId={route.id}
+            onClick={() => pushRoute(route)}
         />
     );
 }
 
-function StandardGrainGroup({
-    group,
-    soundPresets,
-    categoriesWithPresets,
-    pushRoute,
-}: StandardGrainGroupProps): ReactElement | null {
-    const groupCategories = group.categories.filter((category) => categoriesWithPresets.includes(category));
-    if (groupCategories.length === 0) {
-        return null;
-    }
+function MyPresetsRow({ count, pushRoute }: { count: number; pushRoute: (route: SidebarRoute) => void }): ReactElement {
     return (
-        <Fragment>
-            {groupCategories.map((category) => (
-                <GrainCategoryCard
-                    key={category}
-                    category={category}
-                    count={countCategoryPresets(soundPresets, category)}
-                    pushRoute={pushRoute}
-                />
-            ))}
-        </Fragment>
-    );
-}
-
-function StandardGrainSection({ soundPresets, pushRoute }: StandardGrainSectionProps): ReactElement {
-    const categoriesWithPresets = getCategoriesWithPresets(soundPresets);
-    return (
-        <BrowserRouteSection
-            label="Standard grain"
-            labelClassName="font-bold text-[var(--color-accent-cyan)]"
-            lineClassName="bg-[var(--color-accent-cyan)]/15"
-        >
-            {INSTRUMENT_GROUPS.map((group) => (
-                <StandardGrainGroup
-                    key={group.label}
-                    group={group}
-                    soundPresets={soundPresets}
-                    categoriesWithPresets={categoriesWithPresets}
-                    pushRoute={pushRoute}
-                />
-            ))}
-        </BrowserRouteSection>
+        <NavCard
+            icon={Star}
+            label="My Presets"
+            description={`${count} saved`}
+            count={count}
+            routeId="instruments-user"
+            onClick={() => pushRoute({ id: 'instruments-user', title: 'My Presets' })}
+        />
     );
 }
 
 export function InstrumentsRootView({ view }: { view: InstrumentsViewProps }): ReactElement {
     const { catalog, selectedTrack, pushRoute, actions } = view;
     const rootPremiumIds = getPremiumMatches('', catalog.crumbsSupported);
+    const categoriesWithPresets = getCategoriesWithPresets(catalog.soundPresets);
     return (
         <BrowserRouteBody>
-            <BrowserRouteSection
-                label="Play Dough"
-                labelClassName="font-bold text-[var(--color-accent-orange)]"
-                lineClassName="bg-[var(--color-accent-orange)]/15"
-            >
-                <PremiumInstrumentCards ids={rootPremiumIds} actions={actions.addPremiumInstrument} />
-            </BrowserRouteSection>
-            <StandardGrainSection soundPresets={catalog.soundPresets} pushRoute={pushRoute} />
-            <SavePresetForm
-                userPresetsCount={catalog.filteredUser.length}
-                selectedTrack={selectedTrack}
-                saveForm={actions.saveForm}
-                pushRoute={pushRoute}
-            />
-            <BrowserRouteFooter>
-                <DawPickerRow
-                    compact
-                    className="px-2 py-1.5"
-                    heading="+ Add blank MIDI track"
-                    description="Create a plain track with the default synth"
-                    onClick={actions.addBlankMidiTrack}
-                    title="Add a blank MIDI track with a default synthesizer"
-                />
-            </BrowserRouteFooter>
+            <div className="flex flex-col gap-[7px]">
+                <RouteGroup
+                    heading="Play Dough"
+                    headingClassName="text-[var(--color-browser-heading-play-dough)]"
+                    cardGapClassName="gap-[7px]"
+                >
+                    <PremiumInstrumentCards ids={rootPremiumIds} actions={actions.addPremiumInstrument} />
+                </RouteGroup>
+                <RouteGroup
+                    heading="Standard Grain"
+                    headingClassName="pt-[13px] text-[var(--color-browser-row-meta)]"
+                    cardGapClassName="gap-[5px]"
+                >
+                    {categoriesWithPresets.map((category) => (
+                        <GrainCategoryCard
+                            key={category}
+                            category={category}
+                            count={countCategoryPresets(catalog.soundPresets, category)}
+                            pushRoute={pushRoute}
+                        />
+                    ))}
+                    <MyPresetsRow count={catalog.filteredUser.length} pushRoute={pushRoute} />
+                </RouteGroup>
+                <div className="flex flex-col gap-[5px]">
+                    <SavePresetForm selectedTrack={selectedTrack} saveForm={actions.saveForm} />
+                    <QuietActionRow
+                        icon={Plus}
+                        label="Add Blank MIDI Track"
+                        title="Add a blank MIDI track with a default synthesizer"
+                        onClick={actions.addBlankMidiTrack}
+                    />
+                </div>
+            </div>
         </BrowserRouteBody>
     );
 }
