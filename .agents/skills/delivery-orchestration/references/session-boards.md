@@ -19,10 +19,17 @@ task cards for work already underway; do not create issues only to represent cur
 The native GitHub Issue.status is canonical for real issues. The project `Status` is a view of it:
 when the project's issue-status sync is on, GitHub keeps the two aligned and a change to a
 well-named built-in `Status` option updates the native status per GitHub's documentation because the
-option names match — that is a native issue change, not a board-only edit. `issue:claim`,
-`issue:release` and `issue:handback` apply only to real issues. A draft has no native status, so its
-Project `Status` is its only state. No session-board command writes native or Project status, labels
-or claims.
+option names match — that is a native issue change, not a board-only edit. `Done` and `Not planned`
+can close or reopen an issue. `issue:claim`, `issue:release` and `issue:handback` apply only to real
+issues. A draft has no native status, so its Project `Status` is its only state.
+
+Session-board commands send no issue or status-field mutation of their own, but adding an issue is
+not inert. GitHub's `Item added to project` workflow sets the item's Project Status; with sync on,
+it uses the option matching the issue's native status, or the configured fallback (`Todo`) when no
+option matches, and adding an issue with a Status counts as a move that can write the native
+status. That is why `open` and `add-issues` refuse an issue whose native status is unset or has no
+matching board Status option, and why they require the board's options to cover every live
+repository planning status before any write.
 
 ## Template
 
@@ -32,14 +39,15 @@ or node ids in code, tests or docs.
 
 Template contents:
 
-- Fields: built-in `Status` with options `Backlog`, `Todo`, `In progress`, `In review`, `Done`,
-  `Not planned`, and a `Workstream` TEXT field. There is no `Priority`, `Kind` or `Area` field.
+- Fields: built-in `Status` with options `Draft`, `Backlog`, `Todo`, `In progress`, `In review`, `Done`,
+  `Not planned`, `Duplicate`, and a `Workstream` TEXT field. There is no `Priority`, `Kind` or `Area`
+  field.
 - Views: `All work` (table, no filter, visible Title/Status/Workstream), `Work board` (board, no
   filter), `Drafts` (table, filter `is:draft`), `Issues` (table, filter `is:issue`), `Pull requests`
   (table, filter `is:pr`).
-- Six enabled built-in workflows: Auto-add sub-issues to project, Auto-close issue, Item added to
-  project, Item closed, Pull request linked to issue and Pull request merged. No filter-based
-  `Auto-add to project` workflow exists.
+- Five enabled built-in workflows: Auto-close issue, Item added to project, Item closed, Pull request
+  linked to issue and Pull request merged. `Auto-add sub-issues to project` was deleted. No
+  filter-based `Auto-add to project` workflow exists.
 - The template short description begins `Template:`. Its README has no mutable counts.
 
 `pnpm session-board open` copies the template with `copyProjectV2`, then sets the new board's short
@@ -47,10 +55,11 @@ description to the session-board marker, links it back to `jcosta33/sourdaw` and
 items. The copy stays a private user-level project; no command makes a board public.
 
 Copies keep all fields (including select option identity), views, filters, visible-field
-configuration and the six enabled built-in workflows. They do not keep the repository link, short
+configuration and the five enabled built-in workflows. They do not keep the repository link, short
 description, README or public visibility, which is why `open` re-links and marks the board.
 `copyProjectV2` does not copy the automatic repository-filter `Auto-add to project` workflow, so a
-copy has no automatic intake. Nothing selects issues, creates issues or adds an auto-add workflow.
+copy has no automatic intake. Membership is explicit. Nothing selects issues, creates issues or adds
+an auto-add workflow.
 
 ### Operator-only issue-status sync
 
@@ -64,7 +73,8 @@ template's workflow settings.
 
 Run these from the protected primary checkout. `session-board` is a trusted operator-credential
 command: it authenticates as the verified `jcosta33` User, refuses to run outside the protected
-primary and does not change issue state.
+primary, and sends no issue or status-field mutation. GitHub's workflows and issue-status sync can
+still move native status when an item is added or its Status is changed (see above).
 
 ```sh
 pnpm session-board open <title> [--issue <number>]... [--draft <title>]...
@@ -77,8 +87,9 @@ pnpm session-board retire <board>
 
 `<board>` is either the decimal user-project number or the exact URL
 `https://github.com/users/jcosta33/projects/<number>` (a trailing slash is allowed). Other URL
-shapes are refused. `--help` at any position prints the usage without the launcher environment or
-credentials; syntax errors fail before authentication.
+shapes are refused. `pnpm session-board --help` or `pnpm session-board <command> --help` prints the
+usage without the launcher environment or credentials; `--help` after an option value is that
+value, not a help request. Syntax errors fail before authentication.
 
 `open` trims the title, rejects an empty, overlong or control-character title, and refuses a title
 that matches any project of the owner case-insensitively — open or closed, including the template.
@@ -86,6 +97,13 @@ It accepts any mix of optional `--issue` numbers and `--draft` titles; both list
 within the invocation. Each issue number must name a real issue in `jcosta33/sourdaw`, open or
 closed. With no `--issue` or `--draft`, `open` creates an empty board. Validation runs before the
 copy. The created board is printed as its number and URL.
+
+Before the copy, `open` also reads the repository's live planning statuses and the template
+`Status` options. Every live planning status must have a matching option, or it refuses. Each
+`--issue` must then have a non-null native status that matches a template option; an unset or
+unmatched native status is refused before the copy because, with issue-status sync on, GitHub's
+`Item added to project` workflow could otherwise write a native status. Option and native-status
+names match ignoring case, extra whitespace and emoji.
 
 A fully draft-only session:
 
@@ -105,15 +123,22 @@ pnpm session-board add-pr <board> 5001
 
 `add-issues` and `add-pr` verify each number exists (`repository.issue(number)` or
 `repository.pullRequest(number)`), then add its node id with `addProjectV2ItemById`. Adding an item
-that is already on the board returns success; the add is idempotent. `add-pr` only accepts a pull
-request, not an issue number. `add-draft` creates a project-only draft, with an optional body.
-`list` is read-only and prints number, state (open or closed), title and URL for every project whose
-short description starts with `Sourdaw session board`; it shows open and closed session boards and
-never lists the template or legacy boards.
+that is already on the board returns success; the add is idempotent. Repeated numbers within one
+invocation are refused. `add-issues` applies the same preflight as `open` against the board's own
+`Status` options: every live planning status must be covered and every issue must have a non-null
+native status matching an option before any item is added. `add-pr` only accepts a pull request, not
+an issue number. `add-draft` creates a project-only draft, with an optional body. `list` is
+read-only and prints number, state (open or closed), title and URL for every project whose short
+description starts with `Sourdaw session board`; it shows open and closed session boards and never
+lists the template or legacy boards.
 
 `open` is not atomic. If a step after the copy fails, its error names the new board's number and
-URL and the steps that already completed, and the board is not rolled back. Set the marker if it is
-missing, then resume with `add-issues` or `add-draft` for the remainder.
+URL and the steps that already completed, and the board is not rolled back. No CLI command repairs
+an existing board's description or repository link. If the session-board description marker was
+not set, set the short description in the GitHub Project's settings UI to exactly
+`Sourdaw session board: one orchestrator session's view of its work.`; if the repository link
+failed, link the Project to `jcosta33/sourdaw` there. Then resume with `add-issues` or `add-draft`
+for the remainder.
 
 ### Guards and retirement
 
@@ -137,4 +162,6 @@ a mutation. Never mass-retire boards without explicit operator go-ahead.
 - `issue:file` stays project-free. If the session needs a new real issue, use the `issue:file`
   backlog path and then `issue:claim`; do not create issues through the board.
 - Session-board commands never choose issues, never create issues and never claim or release one.
-  They write no native or Project status fields.
+  Their own GraphQL sends no status-field or issue mutation; GitHub's workflows and sync can still
+  write a Project or native status when an item is added or its Status is moved (see above), which
+  the coverage and native-status checks bound.

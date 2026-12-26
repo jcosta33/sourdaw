@@ -25,10 +25,12 @@ import {
     copyProject,
     isSessionBoard,
     linkRepository,
+    readLivePlanningStatusNames,
     readOwnerProjects,
     readProjectRepositories,
+    readProjectStatusOptions,
     readRepositoryId,
-    requireIssueNodeId,
+    requireIssue,
     requireOpenSessionBoard,
     requirePullRequestNodeId,
     requireSessionBoard,
@@ -167,11 +169,15 @@ function parseBoardAndNumbers(rest: readonly string[], label: string): { board: 
     }
     const board = parseBoardReference(rawBoard);
     const numbers = rawNumbers.map((raw) => positiveInteger(raw, label));
+    const repeated = duplicateValue(numbers);
+    if (repeated !== undefined) {
+        fail(`${label} ${repeated} is listed more than once`);
+    }
     return { board, numbers };
 }
 
 export function parseSessionBoardArgs(args: readonly string[]): SessionBoardArgs {
-    if (args.includes('--help')) {
+    if (args[0] === '--help' || args[1] === '--help') {
         return { command: 'help' };
     }
     try {
@@ -236,6 +242,51 @@ function errorMessage(error: unknown): string {
     return error instanceof Error ? error.message : String(error);
 }
 
+function statusMatchKey(name: string): string {
+    return name
+        .normalize('NFKC')
+        .toLowerCase()
+        .replace(/[^\p{L}\p{N}]+/gu, '');
+}
+
+function assertStatusOptionCoverage(
+    optionNames: readonly string[],
+    liveStatusNames: readonly string[],
+    boardLabel: string
+): void {
+    const optionKeys = new Set(optionNames.map(statusMatchKey));
+    const missing = liveStatusNames.filter((name) => !optionKeys.has(statusMatchKey(name)));
+    if (missing.length > 0) {
+        fail(
+            `${boardLabel} Status options are missing live issue statuses ` +
+                `${missing.map((name) => `"${name}"`).join(', ')}; refusing: with issue-status sync on, the ` +
+                'Item added to project workflow uses the matching option or the configured fallback, so an unmatched ' +
+                'status can write an unintended native status when an issue is added'
+        );
+    }
+}
+
+function assertIssueStatusMatched(
+    issue: { number: number; statusName: string | null },
+    optionNames: readonly string[]
+): void {
+    const statusName = issue.statusName;
+    if (statusName === null) {
+        fail(
+            `refusing to add issue #${issue.number}: its native status is unset. With issue-status sync on, the ` +
+                'Item added to project workflow can set its native status from a board Status option or the ' +
+                'configured fallback. Set a native status that matches a board Status option first'
+        );
+    }
+    if (!optionNames.some((option) => statusMatchKey(option) === statusMatchKey(statusName))) {
+        fail(
+            `refusing to add issue #${issue.number}: native status "${statusName}" matches no board Status option. ` +
+                'With issue-status sync on, the Item added to project workflow could write an unintended native ' +
+                'status. Align the option or the issue status first'
+        );
+    }
+}
+
 export function openSessionBoard(
     input: { title: string; issues: number[]; drafts: string[] },
     gh: Gh,
@@ -258,8 +309,14 @@ export function openSessionBoard(
                 'refusing to copy an unlinked template'
         );
     }
+    const liveStatusNames = readLivePlanningStatusNames(gh);
+    const templateStatusOptions = readProjectStatusOptions(gh, template.number);
+    assertStatusOptionCoverage(templateStatusOptions, liveStatusNames, `template project #${template.number}`);
+    const issueContents = input.issues.map((number) => ({ number, ...requireIssue(gh, number) }));
+    for (const issue of issueContents) {
+        assertIssueStatusMatched(issue, templateStatusOptions);
+    }
     const repositoryId = readRepositoryId(gh);
-    const issueContents = input.issues.map((number) => ({ number, id: requireIssueNodeId(gh, number) }));
 
     const created = copyProject(gh, template.id, ownerId, input.title);
     const completed: string[] = [];
@@ -295,7 +352,13 @@ export function addSessionBoardIssues(
     log: (message: string) => void
 ): void {
     const board = requireOpenSessionBoard(gh, boardNumber);
-    const contents = issueNumbers.map((number) => ({ number, id: requireIssueNodeId(gh, number) }));
+    const liveStatusNames = readLivePlanningStatusNames(gh);
+    const boardStatusOptions = readProjectStatusOptions(gh, board.number);
+    assertStatusOptionCoverage(boardStatusOptions, liveStatusNames, `session board #${board.number}`);
+    const contents = issueNumbers.map((number) => ({ number, ...requireIssue(gh, number) }));
+    for (const issue of contents) {
+        assertIssueStatusMatched(issue, boardStatusOptions);
+    }
     for (const issue of contents) {
         addItem(gh, board.id, issue.id, `issue #${issue.number}`);
     }
@@ -411,8 +474,8 @@ export function trustedSessionBoardRuntime(env: NodeJS.ProcessEnv = process.env)
 /**
  * The runner-side half of the launcher trust boundary, matching issue:claim: the working directory
  * must be the protected primary root itself, and when origin/main carries this script the executing
- * source must be that blob, so a mutated copy never reaches the operator credential. A script
- * origin/main does not carry yet skips the blob comparison exactly as the siblings do.
+ * source must equal that blob, so a mutated copy never reaches the operator credential.
+ * assertTrustedExecutingBlob fails closed when origin/main does not carry the script.
  */
 export function assertTrustedSessionBoardLauncherBinding(input: {
     resolvedCwd: string;

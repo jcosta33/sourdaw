@@ -16,8 +16,19 @@ import {
 const OWNER_ID = 'U_owner';
 const REPOSITORY_ID = 'R_repo';
 const REPOSITORY = 'jcosta33/sourdaw';
+const DEFAULT_STATUS_OPTIONS = [
+    'Draft',
+    'Backlog',
+    'Todo',
+    'In progress',
+    'In review',
+    'Done',
+    'Not planned',
+    'Duplicate',
+];
+const DEFAULT_LIVE_STATUSES = [...DEFAULT_STATUS_OPTIONS];
 
-type FakeIssue = { id: string; number: number; status?: string };
+type FakeIssue = { id: string; number: number; status?: string | null };
 type FakePullRequest = { id: string; number: number };
 type FakeItem = {
     id: string;
@@ -36,6 +47,7 @@ type FakeProject = {
     closed: boolean;
     repositories: string[];
     items: FakeItem[];
+    statusOptions: string[] | null;
 };
 
 function projectUrl(number: number): string {
@@ -52,6 +64,7 @@ function templateProject(overrides: Partial<FakeProject> = {}): FakeProject {
         closed: false,
         repositories: [REPOSITORY],
         items: [],
+        statusOptions: DEFAULT_STATUS_OPTIONS,
         ...overrides,
     };
 }
@@ -66,6 +79,7 @@ function boardProject(number: number, overrides: Partial<FakeProject> = {}): Fak
         closed: false,
         repositories: [REPOSITORY],
         items: [],
+        statusOptions: DEFAULT_STATUS_OPTIONS,
         ...overrides,
     };
 }
@@ -75,6 +89,8 @@ type FakeOptions = {
     issues?: FakeIssue[];
     pullRequests?: FakePullRequest[];
     pageSize?: number;
+    planningStatusPageSize?: number;
+    liveStatuses?: string[] | null;
     failOn?: (input: { query: string; variables: Record<string, string> }) => string | undefined;
 };
 
@@ -83,8 +99,9 @@ type CopyRequest = { templateId: string; ownerId: string; title: string; include
 function fakeGithub(options: FakeOptions = {}) {
     const state = {
         projects: options.projects ?? [templateProject()],
-        issues: options.issues ?? [],
+        issues: (options.issues ?? []).map((issue) => ({ status: 'Todo', ...issue })),
         pullRequests: options.pullRequests ?? [],
+        liveStatuses: options.liveStatuses === undefined ? DEFAULT_LIVE_STATUSES : options.liveStatuses,
         ownerId: OWNER_ID,
         repositoryId: REPOSITORY_ID,
         nextProjectNumber: 1 + Math.max(0, ...(options.projects ?? []).map((project) => project.number)),
@@ -120,6 +137,7 @@ function fakeGithub(options: FakeOptions = {}) {
             });
             const number = state.nextProjectNumber;
             state.nextProjectNumber += 1;
+            const template = projectById(variables.templateId);
             const project: FakeProject = {
                 id: `PVT_new_${number}`,
                 number,
@@ -129,6 +147,7 @@ function fakeGithub(options: FakeOptions = {}) {
                 closed: false,
                 repositories: [],
                 items: [],
+                statusOptions: template.statusOptions === null ? null : [...template.statusOptions],
             };
             state.projects.push(project);
             return {
@@ -212,6 +231,49 @@ function fakeGithub(options: FakeOptions = {}) {
     };
 
     const queryResult = (query: string, variables: Record<string, string>): unknown => {
+        if (query.includes('planningStatuses')) {
+            if (state.liveStatuses === null) {
+                return { repository: { planningStatuses: null } };
+            }
+            const pageSize = options.planningStatusPageSize ?? state.liveStatuses.length;
+            const offset = variables.cursor === undefined ? 0 : Number(variables.cursor);
+            const page = state.liveStatuses.slice(offset, offset + pageSize);
+            const next = offset + page.length;
+            const hasNextPage = next < state.liveStatuses.length;
+            return {
+                repository: {
+                    planningStatuses: {
+                        nodes: page.map((name) => ({ name })),
+                        pageInfo: { hasNextPage, endCursor: hasNextPage ? String(next) : null },
+                    },
+                },
+            };
+        }
+        if (query.includes('fields(first:60')) {
+            const project = state.projects.find((candidate) => candidate.number === Number(variables.number));
+            if (project === undefined) {
+                throw new Error(`unknown project number ${String(variables.number)}`);
+            }
+            const nodes =
+                project.statusOptions === null
+                    ? []
+                    : [
+                          {
+                              name: 'Status',
+                              options: project.statusOptions.map((name) => ({ name })),
+                          },
+                      ];
+            return {
+                user: {
+                    projectV2: {
+                        fields: {
+                            nodes,
+                            pageInfo: { hasNextPage: false, endCursor: null },
+                        },
+                    },
+                },
+            };
+        }
         if (query.includes('projectsV2(first:100')) {
             const pageSize = options.pageSize ?? 100;
             const offset = variables.cursor === undefined ? 0 : Number(variables.cursor);
@@ -250,7 +312,14 @@ function fakeGithub(options: FakeOptions = {}) {
         }
         if (query.includes('issue(number:$number)')) {
             const issue = state.issues.find((candidate) => candidate.number === Number(variables.number));
-            return { repository: { issue: issue === undefined ? null : { id: issue.id } } };
+            return {
+                repository: {
+                    issue:
+                        issue === undefined
+                            ? null
+                            : { id: issue.id, status: issue.status == null ? null : { name: issue.status } },
+                },
+            };
         }
         if (query.includes('pullRequest(number:$number)')) {
             const pullRequest = state.pullRequests.find((candidate) => candidate.number === Number(variables.number));
@@ -349,10 +418,23 @@ afterEach(() => {
 });
 
 describe('session-board argument parsing', () => {
-    it('accepts help at any position', () => {
+    it('recognises help only as a standalone request or immediately after the subcommand', () => {
         expect(parseSessionBoardArgs(['--help'])).toEqual({ command: 'help' });
-        expect(parseSessionBoardArgs(['open', 'A board', '--help'])).toEqual({ command: 'help' });
+        expect(parseSessionBoardArgs(['open', '--help'])).toEqual({ command: 'help' });
         expect(parseSessionBoardArgs(['retire', '--help'])).toEqual({ command: 'help' });
+        expect(parseSessionBoardArgs(['add-draft', '10', 'Title', '--body', '--help'])).toEqual({
+            command: 'add-draft',
+            board: 10,
+            title: 'Title',
+            body: '--help',
+        });
+        expect(parseSessionBoardArgs(['open', 'Title', '--draft', '--help'])).toEqual({
+            command: 'open',
+            title: 'Title',
+            issues: [],
+            drafts: ['--help'],
+        });
+        expect(() => parseSessionBoardArgs(['open', 'Title', '--help'])).toThrow(/usage: pnpm session-board/);
     });
 
     it('parses open with repeated issue and draft options', () => {
@@ -412,7 +494,9 @@ describe('session-board argument parsing', () => {
             ['open', 'Title', '--draft', 'One', '--draft', 'One'],
             ['add-issues', '10'],
             ['add-issues', '10', '0'],
+            ['add-issues', '10', '7', '7'],
             ['add-pr', '10', 'not-a-number'],
+            ['add-pr', '10', '20', '20'],
             ['add-draft', '10'],
             ['add-draft', '10', 'Title', '--body'],
             ['add-draft', '10', 'Title', 'extra'],
@@ -979,5 +1063,185 @@ describe('session-board list', () => {
         const logs: string[] = [];
         await expect(runSessionBoardCli(['list'], depsFor(backend.gh, logs, []))).resolves.toBe(0);
         expect(logs).toEqual([]);
+    });
+});
+
+describe('session-board status validation', () => {
+    it('refuses open before copy when template Status options do not cover the live planning statuses', async () => {
+        const template = templateProject({
+            statusOptions: ['Backlog', 'Todo', 'In progress', 'In review', 'Done', 'Not planned'],
+        });
+        const backend = fakeGithub({ projects: [template] });
+        await expect(runSessionBoardCli(['open', 'Coverage'], depsFor(backend.gh, [], []))).rejects.toThrow(
+            /Status options are missing live issue statuses "Draft", "Duplicate"/
+        );
+        expect(copyQueries(backend.calls)).toEqual([]);
+        expect(mutationQueries(backend.calls)).toEqual([]);
+    });
+
+    it('refuses add-issues on coverage failure before reading or adding any issue', async () => {
+        const board = boardProject(10, { statusOptions: ['Todo', 'Done'] });
+        const backend = fakeGithub({ projects: [board], issues: [{ id: 'I_issue_7', number: 7 }] });
+        await expect(runSessionBoardCli(['add-issues', '10', '7'], depsFor(backend.gh, [], []))).rejects.toThrow(
+            /session board #10 Status options are missing live issue statuses/
+        );
+        expect(backend.calls.some((args) => parseGraphqlArgs(args).query.includes('issue(number:$number)'))).toBe(
+            false
+        );
+        expect(mutationQueries(backend.calls)).toEqual([]);
+    });
+
+    it('matches Status options and native status names ignoring case, spacing and emoji', async () => {
+        const template = templateProject({
+            statusOptions: [
+                'draft',
+                'Backlog',
+                'To do',
+                'IN  PROGRESS',
+                'in review',
+                'Done',
+                'Not planned',
+                '🚀 Duplicate',
+            ],
+        });
+        const backend = fakeGithub({
+            projects: [template],
+            issues: [{ id: 'I_issue_7', number: 7, status: '🚧 In progress' }],
+        });
+        await expect(
+            runSessionBoardCli(['open', 'Normalized', '--issue', '7'], depsFor(backend.gh, [], []))
+        ).resolves.toBe(0);
+        expect(createdBoard(backend, 'Normalized').items).toEqual([
+            expect.objectContaining({ kind: 'issue', contentId: 'I_issue_7', number: 7 }),
+        ]);
+    });
+
+    it('refuses open before copy for an issue whose native status is unset', async () => {
+        const backend = fakeGithub({
+            projects: [templateProject()],
+            issues: [{ id: 'I_issue_7', number: 7, status: null }],
+        });
+        await expect(
+            runSessionBoardCli(['open', 'Unset status', '--issue', '7'], depsFor(backend.gh, [], []))
+        ).rejects.toThrow(/refusing to add issue #7: its native status is unset/);
+        expect(copyQueries(backend.calls)).toEqual([]);
+        expect(mutationQueries(backend.calls)).toEqual([]);
+    });
+
+    it('refuses open before copy for an issue native status with no matching Status option', async () => {
+        const backend = fakeGithub({
+            projects: [templateProject()],
+            issues: [{ id: 'I_issue_7', number: 7, status: 'Blocked' }],
+        });
+        await expect(
+            runSessionBoardCli(['open', 'Unmatched status', '--issue', '7'], depsFor(backend.gh, [], []))
+        ).rejects.toThrow(/refusing to add issue #7: native status "Blocked" matches no board Status option/);
+        expect(copyQueries(backend.calls)).toEqual([]);
+        expect(mutationQueries(backend.calls)).toEqual([]);
+    });
+
+    it('refuses add-issues before adding anything when any issue native status is unset or unmatched', async () => {
+        for (const [status, pattern] of [
+            [null, /refusing to add issue #8: its native status is unset/],
+            ['Blocked', /refusing to add issue #8: native status "Blocked" matches no board Status option/],
+        ] as const) {
+            const board = boardProject(10);
+            const backend = fakeGithub({
+                projects: [board],
+                issues: [
+                    { id: 'I_issue_7', number: 7 },
+                    { id: 'I_issue_8', number: 8, status },
+                ],
+            });
+            await expect(
+                runSessionBoardCli(['add-issues', '10', '7', '8'], depsFor(backend.gh, [], []))
+            ).rejects.toThrow(pattern);
+            expect(board.items).toEqual([]);
+            expect(mutationQueries(backend.calls)).toEqual([]);
+        }
+    });
+
+    it('allows add-issues whose native statuses match the Draft and Duplicate options', async () => {
+        const board = boardProject(10);
+        const issues = [
+            { id: 'I_issue_7', number: 7, status: 'Draft' },
+            { id: 'I_issue_8', number: 8, status: 'Duplicate' },
+        ];
+        const backend = fakeGithub({ projects: [board], issues });
+        await expect(runSessionBoardCli(['add-issues', '10', '7', '8'], depsFor(backend.gh, [], []))).resolves.toBe(0);
+        expect(board.items).toEqual([
+            expect.objectContaining({ kind: 'issue', contentId: 'I_issue_7', number: 7 }),
+            expect.objectContaining({ kind: 'issue', contentId: 'I_issue_8', number: 8 }),
+        ]);
+    });
+
+    it('fails closed before copy when the template has no single-select Status field', async () => {
+        const backend = fakeGithub({ projects: [templateProject({ statusOptions: null })] });
+        await expect(runSessionBoardCli(['open', 'No Status field'], depsFor(backend.gh, [], []))).rejects.toThrow(
+            /project #42 has no single-select Status field/
+        );
+        expect(copyQueries(backend.calls)).toEqual([]);
+        expect(mutationQueries(backend.calls)).toEqual([]);
+    });
+
+    it('fails closed before copy when live planning statuses are unavailable', async () => {
+        const backend = fakeGithub({ projects: [templateProject()], liveStatuses: null });
+        await expect(runSessionBoardCli(['open', 'No live statuses'], depsFor(backend.gh, [], []))).rejects.toThrow(
+            /live issue planning statuses are unavailable for jcosta33\/sourdaw/
+        );
+        expect(copyQueries(backend.calls)).toEqual([]);
+    });
+
+    it('pages through live planning statuses for the coverage check', async () => {
+        const backend = fakeGithub({ projects: [templateProject()], planningStatusPageSize: 2 });
+        await expect(runSessionBoardCli(['open', 'Paged statuses'], depsFor(backend.gh, [], []))).resolves.toBe(0);
+        expect(createdBoard(backend, 'Paged statuses').shortDescription).toBe(SESSION_BOARD_MARKER);
+        const statusQueries = backend.calls
+            .map((args) => parseGraphqlArgs(args).query)
+            .filter((query) => query.includes('planningStatuses'));
+        expect(statusQueries).toHaveLength(4);
+    });
+
+    it('maps gh NOT_FOUND errors to the friendly missing-issue message', async () => {
+        const backend = fakeGithub({
+            projects: [templateProject()],
+            failOn: ({ query, variables }) =>
+                query.includes('issue(number:$number)') && variables.number === '999'
+                    ? 'GraphQL: Could not resolve to an Issue with the number 999. (repository.issue)'
+                    : undefined,
+        });
+        await expect(
+            runSessionBoardCli(['open', 'Missing issue', '--issue', '999'], depsFor(backend.gh, [], []))
+        ).rejects.toThrow(/issue #999 does not exist in jcosta33\/sourdaw/);
+        expect(copyQueries(backend.calls)).toEqual([]);
+    });
+
+    it('maps gh NOT_FOUND errors to the friendly missing-project message', async () => {
+        const backend = fakeGithub({
+            projects: [boardProject(10)],
+            failOn: ({ query, variables }) =>
+                query.includes('projectV2(number:$number)') && variables.number === '99'
+                    ? 'GraphQL: Could not resolve to a ProjectV2 with the number 99. (user.projectV2)'
+                    : undefined,
+        });
+        await expect(runSessionBoardCli(['retire', '99'], depsFor(backend.gh, [], []))).rejects.toThrow(
+            /project #99 was not found among jcosta33's projects/
+        );
+        expect(mutationQueries(backend.calls)).toEqual([]);
+    });
+
+    it('maps gh NOT_FOUND errors to the friendly missing-pull-request message', async () => {
+        const board = boardProject(10);
+        const backend = fakeGithub({
+            projects: [board],
+            failOn: ({ query, variables }) =>
+                query.includes('pullRequest(number:$number)') && variables.number === '9'
+                    ? 'GraphQL: Could not resolve to a PullRequest with the number 9. (repository.pullRequest)'
+                    : undefined,
+        });
+        await expect(runSessionBoardCli(['add-pr', '10', '9'], depsFor(backend.gh, [], []))).rejects.toThrow(
+            /pull request #9 does not exist in jcosta33\/sourdaw/
+        );
+        expect(board.items).toEqual([]);
     });
 });
