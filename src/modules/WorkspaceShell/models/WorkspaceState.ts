@@ -65,7 +65,7 @@ export const defaultWorkspaceState: WorkspaceState = {
     activeTool: 'select',
     commandPaletteOpen: false,
     sidebarWidth: 222,
-    inspectorWidth: 256,
+    inspectorWidth: 252,
     mixerHeight: 297,
     editorHeight: 360,
     channelStripWidth: 'normal',

@@ -25,6 +25,15 @@ describe('InspectorDetailHeader — title and back label', () => {
     });
 });
 
+describe('InspectorDetailHeader — back line with its parent', () => {
+    it('shows the parent name on the back button and keeps the back label as its name', () => {
+        render(<InspectorDetailHeader title="X" onBack={vi.fn()} backLabel="Back to track" parentName="Lead Vocal" />);
+        const back = screen.getByRole('button');
+        expect(back).toHaveTextContent('Lead Vocal');
+        expect(back).toHaveAccessibleName('Back to track');
+    });
+});
+
 describe('InspectorDetailHeader — actions slot', () => {
     it('renders the actions slot when provided', () => {
         render(
