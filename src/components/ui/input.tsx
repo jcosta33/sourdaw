@@ -9,14 +9,14 @@ const inputVariants = cva('', {
     variants: {
         variant: {
             default: [
-                'daw-recess h-8 w-full min-w-0 rounded-sm px-[13px] py-[5px] text-sm text-text-primary transition-[color,box-shadow,border-color,filter] outline-none selection:bg-lit/30 selection:text-text-primary file:inline-flex file:h-6 file:border-0 file:bg-transparent file:text-sm file:font-medium file:text-foreground placeholder:text-text-tertiary disabled:pointer-events-none disabled:cursor-not-allowed disabled:opacity-50',
+                'daw-recess h-8 w-full min-w-0 rounded-sm px-[13px] py-[5px] text-sm text-text-primary transition-[color,box-shadow,border-color,filter] outline-none selection:bg-lit/30 selection:text-text-primary file:inline-flex file:h-6 file:border-0 file:bg-transparent file:text-sm file:font-medium file:text-foreground placeholder:text-text-tertiary disabled:pointer-events-none disabled:cursor-not-allowed disabled:text-text-secondary',
                 FORCED_EDGE_CLASS_NAME,
                 'focus-visible:ring-1 focus-visible:ring-ring',
                 'aria-invalid:ring-1 aria-invalid:ring-destructive/70',
             ],
             /** Text edited in place: the parent supplies the surface, so only focus and invalid draw a line. */
             inline: [
-                'h-full min-h-5 w-full min-w-0 border-b border-transparent bg-transparent p-0 text-[11px] text-inherit outline-none selection:bg-lit/30 selection:text-text-primary placeholder:text-text-tertiary disabled:pointer-events-none disabled:cursor-not-allowed disabled:opacity-50',
+                'h-full min-h-5 w-full min-w-0 border-b border-transparent bg-transparent p-0 text-[11px] text-inherit outline-none selection:bg-lit/30 selection:text-text-primary placeholder:text-text-tertiary disabled:pointer-events-none disabled:cursor-not-allowed disabled:text-text-secondary',
                 'focus-visible:not-aria-invalid:border-ring',
                 // Forced colours paint the transparent border at rest too, so focus needs a mark of its own.
                 'focus-visible:daw-forced-focus',

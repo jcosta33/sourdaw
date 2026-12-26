@@ -41,6 +41,7 @@ import {
 import { showDevicePanelForType } from '#/modules/WorkspaceShell/useCases';
 import { getPlatformCapabilities, DISABLED_REASONS } from '#/utils/platformCapabilities';
 import { cn } from '#/utils/Styles/cn';
+import { MENU_PANEL_CLASS_NAME } from '#/utils/Styles/menuShape';
 import { menuBtnClass } from '#/utils/UI/contextMenuStyles';
 
 import { type Track } from '../../../models/TrackViewTypes';
@@ -228,7 +229,7 @@ export const TrackDevicesSection = ({ track, onSelectDevice }: TrackDevicesSecti
                             sideOffset={4}
                             role="menu"
                             aria-label="Add device"
-                            className="daw-floating-surface w-48 p-0 py-1"
+                            className={cn('daw-floating-surface w-48 p-0', MENU_PANEL_CLASS_NAME)}
                         >
                             <DawMenuSectionLabel>Effects</DawMenuSectionLabel>
                             {effectPlugins.map((plugin) => (
@@ -331,7 +332,7 @@ export const TrackDevicesSection = ({ track, onSelectDevice }: TrackDevicesSecti
                                         <DawMenuDisabledRow
                                             icon={
                                                 <Monitor
-                                                    className="size-3 shrink-0 text-muted-foreground"
+                                                    className="size-3 shrink-0 text-label-unavailable"
                                                     aria-hidden="true"
                                                 />
                                             }

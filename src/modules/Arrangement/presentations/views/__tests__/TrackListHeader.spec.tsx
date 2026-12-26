@@ -82,7 +82,7 @@ describe('TrackListHeader', () => {
         }
     });
 
-    it('insets the plain options to the left edge of the check item', () => {
+    it('starts the plain option labels at the same x as the check item label', () => {
         renderHeader();
 
         openMenu('Track options');
@@ -90,7 +90,7 @@ describe('TrackListHeader', () => {
         const items = [screen.getByRole('menuitemcheckbox'), ...screen.getAllByRole('menuitem')];
         expect(items).toHaveLength(5);
         for (const item of items) {
-            expect(item).toHaveClass('pl-8');
+            expect(item).toHaveClass('pl-[26px]');
         }
     });
 

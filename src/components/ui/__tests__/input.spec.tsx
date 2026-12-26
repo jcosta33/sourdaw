@@ -19,6 +19,13 @@ describe('Input', () => {
         expect(onChange).toHaveBeenCalled();
     });
 
+    it('keeps a disabled input value at secondary text colour, not opacity', () => {
+        render(<Input disabled aria-label="Locked" />);
+        const input = screen.getByRole('textbox', { name: 'Locked' });
+        expect(input).toHaveClass('disabled:text-text-secondary');
+        expect(input.className).not.toMatch(/opacity-/u);
+    });
+
     it('should pass type through to the native input', () => {
         render(<Input type="number" aria-label="Num" />);
         expect(screen.getByRole('spinbutton', { name: 'Num' })).toHaveAttribute('type', 'number');
