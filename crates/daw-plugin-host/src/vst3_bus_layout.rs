@@ -36,6 +36,7 @@ pub const HOST_CHANNELS: usize = 2;
 /// and an untrusted allocation size. Real plugins declare a handful; the bound
 /// is the scanner's, for the same reason.
 const MAX_AUDIO_BUSES: int32 = 64;
+const MAX_AUDIO_BUS_CHANNELS: usize = SpeakerArrangement::BITS as usize;
 
 /// One declared audio bus, in the terms a block needs.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -120,11 +121,7 @@ pub fn main_bus_candidates(declared_channels: usize) -> Vec<usize> {
     vec![preferred, alternative]
 }
 
-/// The silence flags for a bus the host declares but hands no buffers.
-///
-/// One bit per channel. A bus passed with a null `channelBuffers32` and no
-/// silence flags claims the plugin may read it, which is exactly the read this
-/// host has no memory for.
+/// One silence bit per declared channel of a bus that has no signal.
 pub fn silent_channel_flags(channels: usize) -> u64 {
     if channels >= u64::BITS as usize {
         return u64::MAX;
@@ -160,6 +157,25 @@ pub enum BusLayoutError {
         direction: BusDirection,
         channels: usize,
     },
+    /// The component reported a row count outside the host's supported range.
+    InvalidAudioBusCount {
+        name: String,
+        direction: BusDirection,
+        count: int32,
+    },
+    /// Neither metadata API supplied a usable channel count for this row.
+    UnknownAudioBusWidth {
+        name: String,
+        direction: BusDirection,
+        bus_index: usize,
+    },
+    /// A bus width that cannot fit a VST3 speaker arrangement or silence mask.
+    UnrepresentableAudioBusWidth {
+        name: String,
+        direction: BusDirection,
+        bus_index: usize,
+        channels: usize,
+    },
     /// A secondary audio bus that starts active by default refused
     /// deactivation, so leaving it unmapped would risk a null-buffer access on
     /// the audio thread.
@@ -182,6 +198,34 @@ impl std::fmt::Display for BusLayoutError {
                 f,
                 "[VST3] '{name}' refused every main audio bus arrangement this host can feed: \
                  its main {} bus runs {channels} channels, and the host carries mono or stereo",
+                direction.label()
+            ),
+            Self::InvalidAudioBusCount {
+                name,
+                direction,
+                count,
+            } => write!(
+                f,
+                "[VST3] '{name}' reported {count} {} audio buses; the host supports 0 to {MAX_AUDIO_BUSES}",
+                direction.label()
+            ),
+            Self::UnknownAudioBusWidth {
+                name,
+                direction,
+                bus_index,
+            } => write!(
+                f,
+                "[VST3] '{name}' did not report a channel count for {} audio bus #{bus_index}",
+                direction.label()
+            ),
+            Self::UnrepresentableAudioBusWidth {
+                name,
+                direction,
+                bus_index,
+                channels,
+            } => write!(
+                f,
+                "[VST3] '{name}' reported {channels} channels for {} audio bus #{bus_index}; a VST3 arrangement supports up to {MAX_AUDIO_BUS_CHANNELS}",
                 direction.label()
             ),
             Self::UnstoppableSecondaryBus {
@@ -284,11 +328,22 @@ pub(crate) unsafe fn negotiate_bus_layout(
     active_outputs: &mut u64,
     name: &str,
 ) -> Result<NegotiatedBusLayout, BusLayoutError> {
-    // SAFETY: this fn's own contract makes `component` initialised, which is
-    // all `declared_buses` requires.
-    let (inputs, inputs_readable) = unsafe { declared_buses(component, BusDirection::Input) };
-    // SAFETY: as above; `component` is initialised by this fn's contract.
-    let (outputs, outputs_readable) = unsafe { declared_buses(component, BusDirection::Output) };
+    let read_count = |direction| {
+        // SAFETY: this function's contract makes the component initialised.
+        unsafe { checked_audio_bus_count(component, direction) }.map_err(|count| {
+            BusLayoutError::InvalidAudioBusCount {
+                name: name.to_string(),
+                direction,
+                count,
+            }
+        })
+    };
+    let input_count = read_count(BusDirection::Input)?;
+    let output_count = read_count(BusDirection::Output)?;
+    // SAFETY: these counts just came from the initialised component.
+    let inputs = unsafe { declared_buses(component, BusDirection::Input, input_count) };
+    // SAFETY: likewise for the output count.
+    let outputs = unsafe { declared_buses(component, BusDirection::Output, output_count) };
 
     // SAFETY: this fn's contract makes `processor` the audio processor of an
     // initialised, inactive component, the state `setBusArrangements` needs.
@@ -315,19 +370,18 @@ pub(crate) unsafe fn negotiate_bus_layout(
         input_channels: input_row.map_or(0, |(_, channels)| channels),
         output_channels: output_row.map_or(0, |(_, channels)| channels),
     };
-    let layout = if !inputs_readable || !outputs_readable {
-        Err(AudioPortLayoutUnavailable::UnreadableMetadata { legacy_programme })
+    let settled_input_count = read_count(BusDirection::Input)?;
+    let settled_output_count = read_count(BusDirection::Output)?;
+    // SAFETY: the component is still initialised and inactive, and the counts
+    // were just read from it.
+    let layout = if settled_input_count == input_count
+        && settled_output_count == output_count
+        && unsafe { descriptions_match(component, BusDirection::Input, &inputs) }
+        && unsafe { descriptions_match(component, BusDirection::Output, &outputs) }
+    {
+        Ok(())
     } else {
-        // SAFETY: the component is still initialised and inactive by this fn's contract.
-        let inputs_match = unsafe { descriptions_match(component, BusDirection::Input, &inputs) };
-        // SAFETY: the component remains initialised and inactive for the output check.
-        let layout_matches = inputs_match
-            && unsafe { descriptions_match(component, BusDirection::Output, &outputs) };
-        if layout_matches {
-            Ok(())
-        } else {
-            Err(AudioPortLayoutUnavailable::ChangedDuringNegotiation { legacy_programme })
-        }
+        Err(AudioPortLayoutUnavailable::ChangedDuringNegotiation { legacy_programme })
     };
     let (input_programme, output_programme, ports) = match layout {
         Ok(()) => {
@@ -367,9 +421,9 @@ pub(crate) fn permitted_programme_row(buses: &[BusGeometry]) -> Option<(usize, u
 /// VST3 marks `kMain` and `kDefaultActive` buses active by default, and
 /// `setActive(0)` does not reset per-bus activation state from earlier
 /// `activateBus(..., 1)` calls. Leaving any default-active or previously
-/// host-activated secondary bus active while handing it a null
-/// `channelBuffers32` allows a compliant output plugin to dereference null (on
-/// outputs `silenceFlags` is plugin-written), so a non-`kResultOk` deactivation
+/// host-activated secondary bus active would let the plugin dereference one
+/// of its null channel pointers (on outputs `silenceFlags` is plugin-written),
+/// so a non-`kResultOk` deactivation
 /// on such a bus whose width is non-zero or unknown refuses activation.
 /// Non-`kResultOk` answers on the main bus or on already-inactive `kAux` buses
 /// remain tolerated so plugins whose `activateBus` returns `kNotImplemented`
@@ -436,20 +490,33 @@ pub(crate) unsafe fn activate_audio_buses(
     Ok(())
 }
 
+/// Refuse invalid counts before walking or allocating any bus arrays.
+///
+/// # Safety
+/// The component must be initialised.
+unsafe fn checked_audio_bus_count(
+    component: &ComPtr<IComponent>,
+    direction: BusDirection,
+) -> Result<int32, int32> {
+    // SAFETY: the component is initialised by this function's contract.
+    let count =
+        unsafe { component.getBusCount(MediaTypes_::kAudio as int32, direction.vst3_code()) };
+    if !(0..=MAX_AUDIO_BUSES).contains(&count) {
+        return Err(count);
+    }
+    Ok(count)
+}
+
 /// Read every audio bus the component declares in one direction.
 ///
 /// # Safety
-/// `component` must be initialised.
+/// The component must be initialised and `count` must have been read from it.
 unsafe fn declared_buses(
     component: &ComPtr<IComponent>,
     direction: BusDirection,
-) -> (Vec<DeclaredBus>, bool) {
+    count: int32,
+) -> Vec<DeclaredBus> {
     let direction = direction.vst3_code();
-    // SAFETY: the `ComPtr` holds a reference on a live component, initialised
-    // by this fn's contract.
-    let reported_count = unsafe { component.getBusCount(MediaTypes_::kAudio as int32, direction) };
-    let count = reported_count.clamp(0, MAX_AUDIO_BUSES);
-
     let mut buses: Vec<DeclaredBus> = (0..count)
         .map(|index| {
             // SAFETY: live initialised component and `index < count` from that component.
@@ -485,7 +552,7 @@ unsafe fn declared_buses(
         .collect();
 
     normalize_main_bus(&mut buses);
-    (buses, reported_count == count)
+    buses
 }
 
 /// Read one descriptor without changing the processing layout.
@@ -523,10 +590,14 @@ pub(crate) unsafe fn readback_matches(
         (BusDirection::Output, &layout.outputs),
     ] {
         // SAFETY: the component and processor are initialised and exclusive.
-        let (declared, readable) = unsafe { declared_buses(component, direction) };
-        if !readable || declared.len() != expected.len() {
+        let Ok(count) = (unsafe { checked_audio_bus_count(component, direction) }) else {
+            return false;
+        };
+        if count as usize != expected.len() {
             return false;
         }
+        // SAFETY: the count just came from the initialised component.
+        let declared = unsafe { declared_buses(component, direction, count) };
         // SAFETY: the declarations just came from this processor's component.
         let (geometry, readback) = unsafe { accepted_geometry(processor, &declared, direction) };
         let expected_ports = &ports[offset..offset + expected.len()];
@@ -550,18 +621,13 @@ pub(crate) unsafe fn readback_matches(
 /// still describes the same port. This check never drives activation.
 ///
 /// # Safety
-/// The component must be initialised.
+/// The component must be initialised and have the same bus count as `declared`.
 unsafe fn descriptions_match(
     component: &ComPtr<IComponent>,
     direction: BusDirection,
     declared: &[DeclaredBus],
 ) -> bool {
     let direction = direction.vst3_code();
-    // SAFETY: the caller supplies an initialised component.
-    let count = unsafe { component.getBusCount(MediaTypes_::kAudio as int32, direction) };
-    if usize::try_from(count) != Ok(declared.len()) {
-        return false;
-    }
     declared.iter().enumerate().all(|(index, old)| {
         // SAFETY: this function's contract makes the component initialised,
         // and the current count equals `declared.len()`.
@@ -764,6 +830,37 @@ fn describe_audio_port(
         availability,
         connection: AudioPortConnection::Disconnected,
     }
+}
+
+/// Validate widths after deactivation so the unsafe-deactivation error keeps
+/// precedence for an unknown bus the component might still try to process.
+pub(crate) fn validate_process_bus_widths(
+    layout: &BusLayout,
+    name: &str,
+) -> Result<(), BusLayoutError> {
+    for (direction, buses) in [
+        (BusDirection::Input, &layout.inputs),
+        (BusDirection::Output, &layout.outputs),
+    ] {
+        for (bus_index, bus) in buses.iter().enumerate() {
+            if !bus.channels_known {
+                return Err(BusLayoutError::UnknownAudioBusWidth {
+                    name: name.to_string(),
+                    direction,
+                    bus_index,
+                });
+            }
+            if bus.channels > MAX_AUDIO_BUS_CHANNELS {
+                return Err(BusLayoutError::UnrepresentableAudioBusWidth {
+                    name: name.to_string(),
+                    direction,
+                    bus_index,
+                    channels: bus.channels,
+                });
+            }
+        }
+    }
+    Ok(())
 }
 
 fn refuse_unfeedable_main_bus(layout: &BusLayout, name: &str) -> Result<(), BusLayoutError> {
