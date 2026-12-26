@@ -1415,7 +1415,7 @@
                 "scoring sha256:8a0377c1c47be63323aa168e18543de279e3b575032381e59bc9a917b21d440d"
             ],
             "digests": [
-                "sha256:c7b705344439996a4ce10c7d658afbcc4ad7f96c6e65a24bfa84e05b309e1be6:public/wasm/manifest.json"
+                "sha256:6ade1f5de569b5626851232620038b975d0dc33ceda96ad2017f9428bee3071c:public/wasm/manifest.json"
             ],
             "licenses": [
                 "Apache-2.0",
@@ -1971,7 +1971,7 @@
         },
         {
             "path": "public/wasm/manifest.json",
-            "sha256": "c7b705344439996a4ce10c7d658afbcc4ad7f96c6e65a24bfa84e05b309e1be6"
+            "sha256": "6ade1f5de569b5626851232620038b975d0dc33ceda96ad2017f9428bee3071c"
         }
     ],
     "externalReferences": [
