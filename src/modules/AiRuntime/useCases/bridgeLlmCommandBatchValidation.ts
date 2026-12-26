@@ -344,18 +344,15 @@ type BatchProofInput = {
     creativeAuthority?: CreativeRequestAuthority;
 };
 
+function normalizeCallSequence(calls: readonly ToolCallResult[]): Array<{ name: string; arguments: unknown }> {
+    return calls.map(({ name, arguments: args }) => ({ name, arguments: args }));
+}
+
 function hasExactCanonicalToolCallOrder(
     expected: readonly ToolCallResult[],
     actual: readonly ToolCallResult[]
 ): boolean {
-    return (
-        expected.length === actual.length &&
-        expected.every(
-            (call, index) =>
-                call.name === actual[index].name &&
-                canonicalJson(call.arguments) === canonicalJson(actual[index].arguments)
-        )
-    );
+    return canonicalJson(normalizeCallSequence(expected)) === canonicalJson(normalizeCallSequence(actual));
 }
 
 function validateTransformProof(
