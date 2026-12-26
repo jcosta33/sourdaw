@@ -725,7 +725,10 @@ mod tests {
             assert!(!engine.active);
             assert_eq!(engine.frequency, 0.0);
             assert!(engine.poly.results.iter().all(|result| {
-                !result.active && result.confidence == 0.0 && result.freq == 0.0 && result.cents == 0.0
+                !result.active
+                    && result.confidence == 0.0
+                    && result.freq == 0.0
+                    && result.cents == 0.0
             }));
             let mut silence = [0.0; 128];
             let mut right = [0.0; 128];

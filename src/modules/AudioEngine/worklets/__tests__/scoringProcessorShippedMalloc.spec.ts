@@ -206,7 +206,13 @@ describe('shipped ScoringProcessor short reconnect', () => {
             expect(silentOutput.every((channel) => channel.every((sample) => sample === 0))).toBe(true);
             expect(Atomics.load(seq, 31) % 2).toBe(0);
             expect(view[0]).toBe(0);
-            expect(view[7] > 0 && view[8] === 1).toBe(false);
+            const polyCount = view[7];
+            if (polyCount === undefined) {
+                throw new Error('Missing Poly count telemetry slot');
+            }
+            if (polyCount > 0) {
+                expect(view[8]).toBe(0);
+            }
         }
         expect(Atomics.load(seq, 31)).toBeGreaterThan(before + 2);
         const frequency = quanta === 1125 ? 82.41 : 110;
@@ -263,7 +269,13 @@ describe('shipped ScoringProcessor immediate alternate note', () => {
         expect(output[1]).toEqual(input[1]);
         expect(Atomics.load(seq, 31)).toBeGreaterThan(generation);
         expect(view[0]).toBe(0);
-        expect(view[7] > 0 && view[8] === 1).toBe(false);
+        const polyCount = view[7];
+        if (polyCount === undefined) {
+            throw new Error('Missing Poly count telemetry slot');
+        }
+        if (polyCount > 0) {
+            expect(view[8]).toBe(0);
+        }
         feedTone(110);
         expect(view[0]).toBe(1);
         expect(view[6]).toBe(45);
