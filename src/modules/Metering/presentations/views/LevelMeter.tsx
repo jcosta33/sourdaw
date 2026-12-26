@@ -1,4 +1,4 @@
-import { type ReactElement, useEffect, useRef, useState } from 'react';
+import { type CSSProperties, type ReactElement, useEffect, useRef, useState } from 'react';
 
 import { getTrackPeakLevel, getMasterPeakLevel } from '#/modules/AudioEngine/useCases';
 import { METER_CLIP_DB, METER_FLOOR_DB, METER_HOT_DB } from '#/utils/audioLevelLaw';
@@ -22,7 +22,7 @@ const linearToDb = (linear: number): number => {
 /** Where a level in dB sits on the scale, from the floor (0) to 0 dB (1). */
 const toScaleShare = (db: number): number => Math.min(1, Math.max(0, (db - MIN_DB) / -MIN_DB));
 
-const COLOUR_STEPS = {
+const COLOUR_STEPS: CSSProperties & { '--meter-hot-from': string; '--meter-clip-from': string } = {
     '--meter-hot-from': `${toScaleShare(METER_HOT_DB) * 100}%`,
     '--meter-clip-from': `${toScaleShare(METER_CLIP_DB) * 100}%`,
 };
