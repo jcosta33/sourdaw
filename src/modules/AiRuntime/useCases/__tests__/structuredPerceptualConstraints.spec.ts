@@ -70,6 +70,7 @@ function makeContext(): ProjectContext {
                         type: 'audio',
                         startBeat: 0,
                         endBeat: 16,
+                        noteCount: 0,
                         muted: false,
                         locked: false,
                     },
