@@ -42,6 +42,7 @@ async function captureMix(page: Page, info: TestInfo, label: string): Promise<Fl
         const bytes = await readFile(capture.path);
         expect(bytes.toString('ascii', 0, 4)).toBe('RIFF');
         expect(bytes.toString('ascii', 8, 12)).toBe('WAVE');
+        expect(bytes.readUInt16LE(22)).toBe(2);
         expect(bytes.readUInt32LE(24)).toBe(44_100);
         expect(bytes.readUInt16LE(34)).toBe(24);
         const decoded = await page.evaluate(async (base64) => {
@@ -51,7 +52,7 @@ async function captureMix(page: Page, info: TestInfo, label: string): Promise<Fl
             return { sampleRate: buffer.sampleRate, samples: Array.from(buffer.getChannelData(0)) };
         }, bytes.toString('base64'));
         expect(decoded.sampleRate).toBe(44_100);
-        expect(decoded.samples).toHaveLength(352_800);
+        expect(decoded.samples).toHaveLength(88_200);
         await expect(dialog).toBeHidden({ timeout: 10_000 });
         return Float32Array.from(decoded.samples);
     } finally {
