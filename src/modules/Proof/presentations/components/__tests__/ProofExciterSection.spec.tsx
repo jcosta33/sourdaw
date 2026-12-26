@@ -183,7 +183,7 @@ it('names each saturation selector and retains its band value', () => {
         ['Low-Mid', '1'],
         ['Hi-Mid', '2'],
         ['High', '3'],
-    ]) {
+    ] as const) {
         expect(screen.getByRole('combobox', { name: `Exciter ${label} saturation type` })).toHaveValue(value);
     }
 });
