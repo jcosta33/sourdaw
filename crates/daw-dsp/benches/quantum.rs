@@ -64,8 +64,8 @@
 //! the workspace release profile sets `lto = true`, which conflicts with the
 //! `-C embed-bitcode=no` criterion's build passes, and `cargo bench` fails
 //! without it. Do not fix that by editing `[profile.release]` — that profile is
-//! part of all four WASM input closures, so editing it puts every committed wasm
-//! artifact in scope for the required rebuild-and-compare gate.
+//! hashed into all four wasm crate-source fingerprints and editing it
+//! invalidates every committed wasm artifact.
 //!
 //! # Which devices are here, and which are not
 //!
@@ -83,8 +83,8 @@
 //! by `crates/proof-chamber/tests/quantum_cost.rs` and
 //! `crates/scoring/tests/quantum_cost.rs` rather than here.** They live in
 //! sibling crates, and adding them as dev-dependencies of `daw-dsp` would pull
-//! their sources into `daw-dsp`'s WASM input closure, so that editing a reverb
-//! would require rebuilding the DSP crate's committed artifacts. A coupled gate
+//! their sources into `daw-dsp`'s wasm crate-source hash, so that editing a
+//! reverb would invalidate the DSP crate's committed artifacts. A coupled gate
 //! is worse than a bench split across three files.
 //!
 //! **Yeast and CvGate are absent because they have no Rust engine at all.**

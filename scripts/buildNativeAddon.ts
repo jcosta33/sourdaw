@@ -179,7 +179,7 @@ function buildNativeAddon(repoRoot: string, env: NodeJS.ProcessEnv, runCargo: Ca
     // profile-key override, and building it under its own `--target-dir`
     // keeps this LTO setting from invalidating the addon's `release` cache
     // (or vice versa) — without editing the workspace `Cargo.toml`,
-    // `Cargo.lock`, or the wasm packages' input closures over it.
+    // `Cargo.lock`, or the wasm packages' source-hash closure over it.
     const helperTargetDir = join(targetDir, 'scan-helper');
     const helperFailure = cargoBuild(
         [
