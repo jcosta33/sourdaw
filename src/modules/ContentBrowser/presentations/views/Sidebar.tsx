@@ -1,11 +1,8 @@
 import { type CSSProperties, type ReactElement, useState, useRef } from 'react';
 
-import { Upload } from 'lucide-react';
-
 import { DawSearchInput } from '#/components/daw/DawSearchInput';
 import { DawTabStrip, getDawTabId } from '#/components/daw/DawTabStrip';
-import { Row, Stack } from '#/components/layout';
-import { Button } from '#/components/ui/button';
+import { Stack } from '#/components/layout';
 import { ScrollArea } from '#/components/ui/scroll-area';
 import { useStore } from '#/infra/store/useStore';
 import { getPlatformPlugins } from '#/modules/Arrangement/useCases';
@@ -200,33 +197,22 @@ const SidebarContent = ({ style, panelActions }: SidebarProps): ReactElement => 
         if (libSubTab === 'mine') {
             return (
                 <div className="px-2">
-                    <Row justify="between" className="pb-1">
-                        <span className="text-[9px] text-muted-foreground">{filteredSamples.length} samples</span>
-                        <Button
-                            variant="ghost"
-                            size="xs"
-                            className="h-5 gap-1 text-[10px]"
-                            onClick={() => fileInputRef.current?.click()}
-                        >
-                            <Upload className="size-3" aria-hidden="true" />
-                            Import
-                        </Button>
-                        <input
-                            ref={fileInputRef}
-                            type="file"
-                            accept={AUDIO_ACCEPT_ATTRIBUTE}
-                            multiple
-                            className="hidden"
-                            onChange={(event) => {
-                                void handleFileImport(event.target.files);
-                                event.target.value = '';
-                            }}
-                        />
-                    </Row>
+                    <input
+                        ref={fileInputRef}
+                        type="file"
+                        accept={AUDIO_ACCEPT_ATTRIBUTE}
+                        multiple
+                        className="hidden"
+                        onChange={(event) => {
+                            void handleFileImport(event.target.files);
+                            event.target.value = '';
+                        }}
+                    />
                     <SamplesTab
                         samples={filteredSamples}
                         favorites={favorites}
                         onToggleFavorite={toggleFavorite}
+                        onImport={() => fileInputRef.current?.click()}
                         preview={preview}
                     />
                 </div>

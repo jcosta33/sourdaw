@@ -3,6 +3,7 @@ import { type ReactElement } from 'react';
 import { Folder, Star, Upload } from 'lucide-react';
 
 import { DawEmptyState } from '#/components/daw/DawEmptyState';
+import { LatchButton } from '#/components/daw/LatchButton';
 import { FOCUS_ROW_CLASS_NAME } from '#/components/daw/rowState';
 import { Row, Stack } from '#/components/layout';
 import { Button } from '#/components/ui/button';
@@ -20,18 +21,29 @@ type SamplesTabProps = {
     samples: SampleItem[];
     favorites: Set<string>;
     onToggleFavorite: (id: string) => void;
+    onImport: () => void;
     preview: PreviewHandle;
 };
 
-export const SamplesTab = ({ samples, favorites, onToggleFavorite, preview }: SamplesTabProps): ReactElement => {
+export const SamplesTab = ({
+    samples,
+    favorites,
+    onToggleFavorite,
+    onImport,
+    preview,
+}: SamplesTabProps): ReactElement => {
     const categories = [...new Set(samples.map((state) => state.category))];
 
     return (
         <Stack gap={2}>
-            <Row className="h-6 px-1">
+            <Row justify="between" className="h-6 px-1">
                 <span className="text-[11px] text-muted-foreground">
                     {samples.length} {samples.length === 1 ? 'sample' : 'samples'}
                 </span>
+                <LatchButton size="sm" className="h-5 gap-1 text-[10px]" onClick={onImport}>
+                    <Upload className="size-3" aria-hidden="true" />
+                    Import
+                </LatchButton>
             </Row>
             {samples.length === 0 ? (
                 <div className="px-3 py-4">

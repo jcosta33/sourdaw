@@ -91,7 +91,7 @@ vi.mock('../Sidebar/EffectsTab', () => ({
 }));
 
 vi.mock('../Sidebar/SamplesTab', () => ({
-    SamplesTab: () => <div data-testid="samples-tab">Samples</div>,
+    SamplesTab: ({ samples }: { samples: unknown[] }) => <div data-testid="samples-tab">{samples.length} samples</div>,
 }));
 
 vi.mock('../Sidebar/MacrosPanel', () => ({
