@@ -150,7 +150,7 @@ export const MacroMoves = ({ macroName, targets, chosenRow, onChooseRow, onChang
                             ))}
                         </ul>
                         {/* The space between the last row and the fields is part of the display. */}
-                        <div className="flex-1" />
+                        <div className="min-h-2 flex-1" />
                         <MacroTargetFields
                             key={`${macroName}-${row}-${String(chosen.target)}`}
                             target={chosen}
