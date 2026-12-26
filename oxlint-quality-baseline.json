@@ -16097,7 +16097,7 @@
             "count": 2
         },
         "eslint/max-lines-per-function": {
-            "count": 6
+            "count": 4
         },
         "sourdaw-craft/no-complex-ternary-branch": {
             "count": 1
