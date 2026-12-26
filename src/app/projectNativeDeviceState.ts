@@ -1,5 +1,9 @@
 import { type DeviceStateChunk } from '#/modules/Arrangement/stores';
-import { captureOfflineGrandBoule, projectGrandBouleCalibrationToNativePatch } from '#/modules/GrandBoule/useCases';
+import {
+    captureOfflineGrandBoule,
+    projectGrandBouleCalibrationToNativePatch,
+    projectGrandBouleMorphToNativePatch,
+} from '#/modules/GrandBoule/useCases';
 import { projectLevainDeviceStateToNativePatch } from '#/modules/Levain/useCases';
 import { projectToasterKitToNativePatch } from '#/modules/Toaster/useCases';
 import { type NativeDspDeviceType, resolveNativeDspDeviceType } from '#/utils/nativeDspDeviceTypes';
@@ -69,10 +73,8 @@ const NATIVE_DEVICE_STATE_PROJECTIONS: Record<NativeDspDeviceType, ProjectDevice
     // Its knobs are a `parameterValues` table (`GrandBouleDspParamNames.ts`).
     // Its own `deviceState` also carries a piano-morph state
     // (`GrandBouleDeviceState.ts`) whose derived overrides
-    // (`projectGrandBouleMorphState`) reach the web offline worklet the same
-    // way Toaster's kit does — a parallel gap this projection does not close.
-    // A native Grand Boule strip with morph enabled renders the unmorphed base
-    // model until that gap has its own lane.
+    // (`projectGrandBouleMorphState`) reach both the web offline worklet and
+    // the rebuilt native body after the parameter table.
     //
     // What this arm does project is the state `parameterValues` cannot carry:
     // the temperament and preset voicing folded from the chunk (#4727) and the
@@ -108,8 +110,9 @@ const NATIVE_DEVICE_STATE_PROJECTIONS: Record<NativeDspDeviceType, ProjectDevice
         if (deviceState === undefined) {
             return projectGrandBouleCalibrationToNativePatch({ deviceId, projectOnly });
         }
-        const { calibration, voicing } = captureOfflineGrandBoule({ deviceId, deviceState, projectOnly });
+        const { morph, calibration, voicing } = captureOfflineGrandBoule({ deviceId, deviceState, projectOnly });
         const patch: Record<string, number> = {
+            ...projectGrandBouleMorphToNativePatch(morph),
             temperament: voicing.temperament,
             hammer_hardness: voicing.parameters.hammerHardness,
             tone_tilt: voicing.parameters.toneTilt,

@@ -596,6 +596,58 @@ describe('renderAgentPreviewMeasurementScope — per-device state', () => {
         installAppDeviceSink();
     });
 
+    it('restores the preview piano blend in native and web setup without taking the live device model', async () => {
+        const liveChunk = grandBouleChunk(2, -0.5);
+        const liveDevice = grandBoule(GRAND_BOULE_ID, liveChunk);
+        setTracks([...currentTracks(), pianoTrack(liveDevice)]);
+        flushAutomergeStorageWrites();
+        const liveState = createDefaultGrandBouleState();
+        createGrandBouleStore(GRAND_BOULE_ID).set({
+            ...liveState,
+            morph: { ...liveState.morph, modelA: 'clear-grand' },
+        });
+        const previewBase = grandBouleChunk(3, 0.5);
+        const previewChunk = {
+            ...previewBase,
+            data: {
+                ...previewBase.data,
+                modelA: 'mellow-grand',
+                modelB: 'singing-grand',
+                morphPosition: 0.4,
+                layerBalance: -0.2,
+                enabled: true,
+            },
+        };
+        const previewDevice = {
+            ...grandBoule(GRAND_BOULE_ID, previewChunk),
+            parameterValues: { masterGain: 0.7, toneColor: -0.9 },
+        };
+        const preview = openPreview(() =>
+            setTracks(currentTracks().map((track) => (track.id === 'piano' ? pianoTrack(previewDevice) : track)))
+        );
+
+        const result = await measure(MASTER, preview);
+
+        expect(result.status).toBe('rendered');
+        const captured = capturedMixdown();
+        const webParams = lastParams(await postedSetup(captured, GRAND_BOULE_ID));
+        const nativeParams = captured.nativeDevices.get(GRAND_BOULE_ID)?.parameterValues;
+        const blend = [
+            ['hammer_hardness_scale', 0.848],
+            ['hammer_mass_scale', 1.1508],
+            ['soundboard_brightness', 0.4352],
+            ['sympathetic_level', 0.7144],
+            ['body_resonance', 0.74],
+            ['tone_color', -0.3048],
+        ] as const;
+        for (const [name, value] of blend) {
+            expect(webParams.get(name)).toBeCloseTo(value, 6);
+            expect(nativeParams?.[name]).toBeCloseTo(value, 6);
+        }
+        expect(nativeParams?.master_gain).toBe(0.7);
+        expect(currentTracks().find((track) => track.id === 'piano')?.devices[0]?.deviceState).toEqual(liveChunk);
+    });
+
     it('sets up a Grand Boule the preview rewrites under its live id with the preview voicing, never the live one', async () => {
         setTracks([...currentTracks(), pianoTrack(grandBoule(GRAND_BOULE_ID, grandBouleChunk(2, -0.5)))]);
         flushAutomergeStorageWrites();

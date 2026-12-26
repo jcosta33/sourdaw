@@ -749,6 +749,9 @@ vi.mock('#/modules/GrandBoule/useCases', () => ({
         throw new Error('bootstrap wiring fixture does not capture Grand Boule state');
     }),
     projectGrandBouleCalibrationToNativePatch: () => null,
+    projectGrandBouleMorphToNativePatch: () => {
+        throw new Error('bootstrap wiring fixture does not project Grand Boule morph state');
+    },
 }));
 
 vi.mock('#/modules/Grinder/stores', () => ({ updateGrinderTelemetry: noop }));
