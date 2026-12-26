@@ -1,10 +1,13 @@
 import { describe, expect, it } from 'vitest';
 
-import { registerDeviceEnginePorts } from '#/app/registerDeviceEnginePorts';
+import { bootstrapApplication } from '#/app/bootstrap';
+import { executeAppAction } from '#/modules/Command/useCases';
+import { projectStore } from '#/modules/Project/stores';
 import { type AppAction } from '#/utils/handlerContract';
 
-registerDeviceEnginePorts();
+bootstrapApplication();
 
+import { type MeasuredPreview } from '../../models/MeasuredPreview';
 import { type PerceptualConstraintReading } from '../../models/PerceptualConstraint';
 import { type ProjectContext } from '../../models/ProjectContext';
 import { projectAnthropicStrictToolSchema } from '../../repositories/cloudLlm/cloudInference/projectAnthropicStrictToolSchema';
@@ -18,7 +21,13 @@ import {
     COMMAND_BATCH_PROPOSAL_TOOL_NAME,
     getAgentToolCatalogSchemas,
 } from '../agentToolCatalog';
+import { bindMetricGoalsToBatch } from '../bindMetricGoalsToBatch';
+import { compileAgentActionExecution } from '../compileAgentActionExecution';
 import { describePendingActionConfirmation } from '../describePendingActionConfirmation';
+import { evaluateMetricGoalAdmission } from '../evaluateMetricGoalAdmission';
+import { executeBriefCompile } from '../executeBriefCompile';
+import { getBriefMixIntentCatalog } from '../getBriefMixIntentCatalog';
+import { metricGoalStateCodec } from '../metricGoalStateCodec';
 import { findExcludedDimensionEdit } from '../perceptualConstraints/findExcludedDimensionEdit';
 import { readPerceptualConstraintGoals } from '../perceptualConstraints/readPerceptualConstraintGoals';
 import { validateCommandBatchProposal } from '../validateCommandBatchProposal';
@@ -52,9 +61,19 @@ function makeContext(): ProjectContext {
                 pan: 0,
                 automationMode: 'read',
                 outputId: 'master',
-                clipCount: 0,
+                clipCount: 1,
                 deviceCount: 2,
-                clips: [],
+                clips: [
+                    {
+                        id: 'clip-vocal-1',
+                        name: 'Vocal 1',
+                        type: 'audio',
+                        startBeat: 0,
+                        endBeat: 16,
+                        muted: false,
+                        locked: false,
+                    },
+                ],
                 devices: [
                     { id: 'dev-eq', name: 'EQ', type: 'builtin-eq', bypassed: false },
                     { id: 'dev-filter', name: 'Filter', type: 'builtin-filter', bypassed: false },
@@ -342,5 +361,180 @@ describe('structured perceptual constraint enforcement and confirmation renderin
         });
         expect(card.content).toContain('Not measured: “keep the vocal feeling natural”');
         expect(card.content).toContain('Not measured: “keep the groove swinging”');
+    });
+
+    it('accepts valid structured constraints in executeBriefCompile and rejects malformed ones', async () => {
+        await executeAppAction({ type: 'newProject', payload: undefined });
+        const baseBrief = projectStore.value?.productionBrief;
+        expect(baseBrief).toBeDefined();
+        const context: ProjectContext = { ...makeContext(), productionBrief: baseBrief };
+        const mixIntent = {
+            catalogId: getBriefMixIntentCatalog().catalogId,
+            requestedDescriptors: [],
+        };
+        const validConstraints: PerceptualConstraintReading = {
+            constraints: [
+                {
+                    constraintId: 'loudness-not-raised-v1',
+                    clause: "don't make the Vocal louder",
+                    scope: { kind: 'tracks', trackIds: ['track-vocal'] },
+                    protection: { kind: 'measured' },
+                },
+            ],
+            unsupported: [],
+        };
+
+        const valid = executeBriefCompile({
+            call: {
+                id: 'brief-1',
+                name: BRIEF_COMPILE_TOOL_NAME,
+                arguments: { vision: 'Warm vocal', mixIntent, constraints: validConstraints },
+            },
+            callId: 'brief-1',
+            turn: 1,
+            revision: 'rev-1',
+            prompt: "Warm vocal, don't make the Vocal louder",
+            context,
+            sourceRunId: null,
+            isBriefOffered: true,
+            isBriefRequested: () => true,
+        });
+        expect(valid.receipt.status).toBe('success');
+        expect(valid.constraintReading).toEqual(validConstraints);
+        expect(valid.composedBrief?.hardConstraints).toEqual([
+            expect.objectContaining({
+                scope: { kind: 'track', trackId: 'track-vocal' },
+                statement: "don't make the Vocal louder",
+            }),
+        ]);
+
+        const invalid = executeBriefCompile({
+            call: {
+                id: 'brief-2',
+                name: BRIEF_COMPILE_TOOL_NAME,
+                arguments: {
+                    vision: 'Warm vocal',
+                    mixIntent,
+                    constraints: { constraints: [{ bad: true }], unsupported: [] },
+                },
+            },
+            callId: 'brief-2',
+            turn: 1,
+            revision: 'rev-1',
+            prompt: 'Warm vocal',
+            context,
+            sourceRunId: null,
+            isBriefOffered: true,
+            isBriefRequested: () => true,
+        });
+        expect(invalid.receipt.status).toBe('failure');
+        expect(invalid.receipt.error?.code).toBe('invalid-tool-arguments');
+    });
+
+    it('compiles recordedConstraints onto metricGoalState and admits/refuses preview audio measurements', () => {
+        const context = makeContext();
+        const reading: PerceptualConstraintReading = {
+            constraints: [
+                {
+                    constraintId: 'loudness-not-raised-v1',
+                    clause: "don't make the mix louder",
+                    scope: { kind: 'mix' },
+                    protection: { kind: 'measured' },
+                },
+            ],
+            unsupported: [],
+        };
+        const action: AppAction = {
+            type: 'setTempo',
+            payload: { bpm: 124 },
+        };
+        const compiled = compileAgentActionExecution({
+            actions: [action],
+            actionLabels: ['Set tempo to 124 BPM'],
+            context,
+            group: { groupId: 'grp-1', groupLabel: 'Set tempo' },
+            intent: "Change the tempo, don't make the mix louder",
+            projectRevision: 'rev-1',
+            runId: 'run-1',
+            requiresConfirmation: true,
+            recordedConstraints: reading,
+        });
+        const state = metricGoalStateCodec(compiled.metricGoalState);
+        expect(state).not.toBeNull();
+        expect(state?.authorities.some((authority) => authority.origin === 'perceptual-constraint-reader')).toBe(true);
+
+        const batchHash = state!.binding!.contentHash;
+        const goalRange = state!.authorities[0]!.goals[0]!.range!;
+        const buildPreview = (previewLufs: number): MeasuredPreview => ({
+            provenance: {
+                origin: 'planner',
+                callId: 'measure-1',
+                turn: 1,
+                runId: 'run-1',
+                targets: [
+                    {
+                        targetId: 'master',
+                        baseline: { route: 'mixdown', artifact: { contentAddress: 'base-1' } },
+                        preview: { route: 'mixdown', artifact: { contentAddress: 'prev-1' } },
+                    },
+                ],
+            },
+            revision: 'rev-1',
+            batchContentHash: batchHash,
+            scope: { kind: 'master' },
+            range: goalRange,
+            targets: [
+                {
+                    targetId: 'master',
+                    targetKind: 'master',
+                    baseline: {
+                        integratedLoudness: {
+                            status: 'measured',
+                            metricVersion: 1,
+                            value: -14,
+                            unit: 'LUFS',
+                            confidence: 'exact',
+                        },
+                    },
+                    preview: {
+                        integratedLoudness: {
+                            status: 'measured',
+                            metricVersion: 1,
+                            value: previewLufs,
+                            unit: 'LUFS',
+                            confidence: 'exact',
+                        },
+                    },
+                    deltas: {
+                        integratedLoudness: {
+                            status: 'compared',
+                            delta: previewLufs - -14,
+                            unit: 'LUFS',
+                        },
+                    },
+                },
+            ],
+        });
+
+        const passed = evaluateMetricGoalAdmission({
+            state: bindMetricGoalsToBatch({
+                state: { ...state!, proofs: [{ preview: buildPreview(-14.2), receiptDigest: 'digest-pass' }] },
+                commandBatch: compiled.commandBatch,
+            }),
+            commandBatch: compiled.commandBatch,
+            currentRevision: 'rev-1',
+        });
+        expect(passed).toMatchObject({ status: 'verified', failure: null });
+
+        const failed = evaluateMetricGoalAdmission({
+            state: bindMetricGoalsToBatch({
+                state: { ...state!, proofs: [{ preview: buildPreview(-11.0), receiptDigest: 'digest-fail' }] },
+                commandBatch: compiled.commandBatch,
+            }),
+            commandBatch: compiled.commandBatch,
+            currentRevision: 'rev-1',
+        });
+        expect(failed.status).toBe('blocked');
+        expect(failed.failure).toBe('out-of-tolerance');
     });
 });

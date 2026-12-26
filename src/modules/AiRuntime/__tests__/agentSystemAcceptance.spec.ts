@@ -74,6 +74,7 @@ import {
 } from '../models/AgentRun';
 import { type ApplicationToolReceipt } from '../models/ApplicationOwnedTool';
 import { type PlanningOutcome } from '../models/PlanningOutcome';
+import { type PerceptualConstraintReading } from '../models/PerceptualConstraint';
 import { type ProjectContext } from '../models/ProjectContext';
 import { THREAD_CONTEXT_MAX_TURNS } from '../models/ThreadContext';
 import {
@@ -434,8 +435,13 @@ type ProposeCompiledTurn = { kind: 'propose-compiled'; compiledCallIds: string[]
 /** A whole-project vibe request's intake: the brief branch, recording project intent with no acoustic objective. */
 type BriefIntakeTurn = { kind: 'intake'; intent: 'brief' };
 
-/** One `brief.compile` call: the vision and the mix-intent descriptors the request names, from the published catalogue. */
-type BriefCompileTurn = { kind: 'brief-compile'; vision: string; descriptors: string[] };
+/** One `brief.compile` call: the vision, mix-intent descriptors, and optional structured constraints. */
+type BriefCompileTurn = {
+    kind: 'brief-compile';
+    vision: string;
+    descriptors: string[];
+    constraints?: PerceptualConstraintReading;
+};
 
 /**
  * The proposal adopting the compiled brief. It targets nothing and protects exactly the fixture
@@ -992,6 +998,7 @@ function briefCompileCall(turn: BriefCompileTurn): ProviderCall & { id: string }
                 catalogId: getBriefMixIntentCatalog().catalogId,
                 requestedDescriptors: turn.descriptors,
             },
+            ...(turn.constraints === undefined ? {} : { constraints: turn.constraints }),
         },
     };
 }
