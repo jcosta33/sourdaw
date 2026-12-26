@@ -103,4 +103,20 @@ describe('DawChooserCard', () => {
         expect(card).not.toHaveClass('text-choice-idle');
         expect(card).not.toHaveClass('text-text-tertiary');
     });
+
+    it('announces pressed state on pick-one cards only, true on the chosen one', () => {
+        render(
+            <>
+                <DawChooserCard title="Chosen" selection="pick-one" active />
+                <DawChooserCard title="Other" selection="pick-one" />
+                <DawChooserCard title="Many" selection="multi-select" active />
+                <DawChooserCard title="Action" active />
+            </>
+        );
+
+        expect(screen.getByRole('button', { name: 'Chosen' })).toHaveAttribute('aria-pressed', 'true');
+        expect(screen.getByRole('button', { name: 'Other' })).toHaveAttribute('aria-pressed', 'false');
+        expect(screen.getByRole('button', { name: 'Many' })).not.toHaveAttribute('aria-pressed');
+        expect(screen.getByRole('button', { name: 'Action' })).not.toHaveAttribute('aria-pressed');
+    });
 });
