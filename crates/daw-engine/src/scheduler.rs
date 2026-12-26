@@ -26021,34 +26021,39 @@ mod timeline_tests {
             if target != Target::Silent {
                 harness.send(GraphCommand::SendMidiNote(TARGET, note_on(TARGET_NOTE)));
             }
-            render_master_at_callback_heads(&mut harness, CALLBACK, CALLBACKS, |callback, harness| {
-                if target != Target::Silent && callback == 1 {
-                    harness.send(GraphCommand::SendMidiControl(
-                        TARGET,
-                        MidiControlEvent {
-                            controller: CC_SUSTAIN,
-                            value: 127,
-                            channel: 0,
-                        },
-                    ));
-                }
-                if target != Target::Silent && released && callback == 2 {
-                    harness.send(GraphCommand::SendMidiNote(
-                        TARGET,
-                        grand_boule_release(TARGET_NOTE),
-                    ));
-                }
-                if target == Target::Panicked && callback == PANIC_CALLBACK {
-                    harness.send(GraphCommand::SendMidiControl(
-                        TARGET,
-                        MidiControlEvent {
-                            controller: CC_PANIC_ALL_SOUND_OFF,
-                            value: 0,
-                            channel: 0,
-                        },
-                    ));
-                }
-            })
+            render_master_at_callback_heads(
+                &mut harness,
+                CALLBACK,
+                CALLBACKS,
+                |callback, harness| {
+                    if target != Target::Silent && callback == 1 {
+                        harness.send(GraphCommand::SendMidiControl(
+                            TARGET,
+                            MidiControlEvent {
+                                controller: CC_SUSTAIN,
+                                value: 127,
+                                channel: 0,
+                            },
+                        ));
+                    }
+                    if target != Target::Silent && released && callback == 2 {
+                        harness.send(GraphCommand::SendMidiNote(
+                            TARGET,
+                            grand_boule_release(TARGET_NOTE),
+                        ));
+                    }
+                    if target == Target::Panicked && callback == PANIC_CALLBACK {
+                        harness.send(GraphCommand::SendMidiControl(
+                            TARGET,
+                            MidiControlEvent {
+                                controller: CC_PANIC_ALL_SOUND_OFF,
+                                value: 0,
+                                channel: 0,
+                            },
+                        ));
+                    }
+                },
+            )
         };
 
         for released in [false, true] {
