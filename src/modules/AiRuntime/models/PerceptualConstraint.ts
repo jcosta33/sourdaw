@@ -84,3 +84,68 @@ export type PerceptualConstraintReading = {
     constraints: PerceptualConstraint[];
     unsupported: UnsupportedPerceptualConstraint[];
 };
+
+const PERCEPTUAL_CONSTRAINT_MAX_ITEMS = 32;
+const PERCEPTUAL_CONSTRAINT_MAX_TRACK_IDS = 64;
+const PERCEPTUAL_CONSTRAINT_MAX_TEXT_LENGTH = 512;
+
+export const PERCEPTUAL_CONSTRAINT_READING_JSON_SCHEMA = {
+    type: 'object',
+    properties: {
+        constraints: {
+            type: 'array',
+            maxItems: PERCEPTUAL_CONSTRAINT_MAX_ITEMS,
+            items: {
+                type: 'object',
+                properties: {
+                    constraintId: {
+                        type: 'string',
+                        enum: [...EXCLUDING_PERCEPTUAL_CONSTRAINT_IDS, ...MEASURED_PERCEPTUAL_CONSTRAINT_IDS],
+                    },
+                    clause: { type: 'string', minLength: 1, maxLength: PERCEPTUAL_CONSTRAINT_MAX_TEXT_LENGTH },
+                    scope: {
+                        type: 'object',
+                        properties: {
+                            kind: { type: 'string', enum: ['mix', 'tracks'] },
+                            trackIds: {
+                                type: 'array',
+                                minItems: 1,
+                                maxItems: PERCEPTUAL_CONSTRAINT_MAX_TRACK_IDS,
+                                items: { type: 'string', minLength: 1, maxLength: 256 },
+                            },
+                        },
+                        required: ['kind'],
+                        additionalProperties: false,
+                    },
+                    protection: {
+                        type: 'object',
+                        properties: {
+                            kind: { type: 'string', enum: ['measured', 'exclude-dimension'] },
+                            dimension: { type: 'string', enum: ['low-frequency-band', 'ambience'] },
+                        },
+                        required: ['kind'],
+                        additionalProperties: false,
+                    },
+                },
+                required: ['constraintId', 'clause', 'scope', 'protection'],
+                additionalProperties: false,
+            },
+        },
+        unsupported: {
+            type: 'array',
+            maxItems: PERCEPTUAL_CONSTRAINT_MAX_ITEMS,
+            items: {
+                type: 'object',
+                properties: {
+                    constraintId: { type: 'string', enum: ['unsupported'] },
+                    clause: { type: 'string', minLength: 1, maxLength: PERCEPTUAL_CONSTRAINT_MAX_TEXT_LENGTH },
+                    reason: { type: 'string', minLength: 1, maxLength: PERCEPTUAL_CONSTRAINT_MAX_TEXT_LENGTH },
+                },
+                required: ['constraintId', 'clause', 'reason'],
+                additionalProperties: false,
+            },
+        },
+    },
+    required: ['constraints', 'unsupported'],
+    additionalProperties: false,
+} as const;

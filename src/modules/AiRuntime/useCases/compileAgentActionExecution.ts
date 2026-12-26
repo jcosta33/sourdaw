@@ -10,7 +10,6 @@ import { compilePlannedActionCommandBatch } from './compilePlannedActionCommandB
 import { getAgentExecutionModeFailure } from './getAgentExecutionModeFailure';
 import { metricGoalStateCodec } from './metricGoalStateCodec';
 import { findExcludedDimensionEdit } from './perceptualConstraints/findExcludedDimensionEdit';
-import { readRequestPerceptualConstraints } from './perceptualConstraints/readRequestPerceptualConstraints';
 import { withPerceptualConstraintAuthority } from './perceptualConstraints/withPerceptualConstraintAuthority';
 import { validateAgentRiskApproval } from './validateAgentRiskApproval';
 
@@ -92,11 +91,7 @@ export function compileAgentActionExecution(input: CompileAgentActionExecutionIn
     }
     // Every proposal route compiles here, so a batch editing a dimension the request excludes is
     // refused before it is previewed, persisted or shown for approval.
-    const constraints = readRequestPerceptualConstraints({
-        prompt: commandInput.intent,
-        context: commandInput.context,
-        recorded: recordedConstraints,
-    });
+    const constraints = recordedConstraints ?? { constraints: [], unsupported: [] };
     const excludedEdit = findExcludedDimensionEdit({
         constraints: constraints.constraints,
         actions: commandInput.actions,

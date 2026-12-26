@@ -13,6 +13,7 @@ import { WORKFLOW_CAPABILITY_TOOL_NAME } from '../../models/WorkflowCapability';
 import { getPendingActionConfirmation } from '../../stores/pendingActionConfirmationStore';
 import { extractAgentPlanProposal } from '../../transformers/normalizeAgentPlanProposal';
 import { admitProposalRefinement } from '../../validators/admitProposalRefinement';
+import { readToolPerceptualConstraintReading } from '../../validators/readToolPerceptualConstraintReading';
 import { admitBriefProposal } from '../admitBriefProposal';
 import { getApplicationProtectedObjects } from '../agentReference/getApplicationProtectedObjects';
 import { AGENT_COMMAND_INDEX_SEARCH_TOOL_NAME, COMMAND_BATCH_PROPOSAL_TOOL_NAME } from '../agentToolCatalog';
@@ -121,6 +122,7 @@ type EarlyResolution =
 type ResolvedRefinement = {
     providerProposal: PromptPlanningProposal['providerProposal'];
     proposedBatch: PromptPlanningProposal['proposedBatch'];
+    proposedConstraints: PromptPlanningProposal['proposedConstraints'];
     refinement: PromptPlanningProposal['refinement'];
     refinementFields: PromptPlanningProposal['refinementFields'];
     refinedCard: PromptPlanningProposal['refinedCard'];
@@ -380,9 +382,14 @@ function resolveRefinement(
             reason: UNREADABLE_VERIFICATION_RECORD,
         });
     }
+    const proposedConstraints = readToolPerceptualConstraintReading(proposedBatch?.arguments.constraints) ?? {
+        constraints: [],
+        unsupported: [],
+    };
     return {
         providerProposal,
         proposedBatch,
+        proposedConstraints,
         refinement,
         refinementFields,
         refinedCard,
@@ -436,7 +443,12 @@ function createBriefReadingsResult(input: BriefResolutionInput & { plan: BriefPl
     const { run, plan, creativeAuthorityFields } = input;
     const { prompt, context } = run.input;
     const { providerProposal } = plan;
-    const unmatchedQualities = readUnmatchedMixQualities({ prompt, context, brief: plan.brief.brief });
+    const unmatchedQualities = readUnmatchedMixQualities({
+        prompt,
+        context,
+        brief: plan.brief.brief,
+        perceptualConstraints: plan.brief.constraintReading,
+    });
     const briefReadings: BriefReadingOffer = {
         catalogId: plan.mixIntent.catalogId,
         metricGoalState: plan.metricGoalState,
@@ -464,6 +476,16 @@ function createBriefReadingsResult(input: BriefResolutionInput & { plan: BriefPl
     if (providerProposal !== null) {
         result.providerProposal = providerProposal;
     }
+    if (
+        plan.brief.constraintReading !== undefined &&
+        (plan.brief.constraintReading.constraints.length > 0 || plan.brief.constraintReading.unsupported.length > 0)
+    ) {
+        result.protectionFacts = {
+            protectedUnchanged: [],
+            protectedControls: [],
+            perceptualConstraints: plan.brief.constraintReading,
+        };
+    }
     result.plannedRunLines = describeBriefReadings(plan.readings, unmatchedQualities);
     result.briefReadings = briefReadings;
     return result;
@@ -483,6 +505,7 @@ async function createBriefVibeResult(input: BriefResolutionInput & { plan: Brief
         signal,
         admit: onMeasurementAttempt,
         priorReceipts: input.outcome.receipts,
+        reading: plan.brief.constraintReading,
         onProgress: onVibeRunProgress,
     });
     const result: IntentResult = {
@@ -496,6 +519,16 @@ async function createBriefVibeResult(input: BriefResolutionInput & { plan: Brief
     };
     if (plan.providerProposal !== null) {
         result.providerProposal = plan.providerProposal;
+    }
+    if (
+        plan.brief.constraintReading !== undefined &&
+        (plan.brief.constraintReading.constraints.length > 0 || plan.brief.constraintReading.unsupported.length > 0)
+    ) {
+        result.protectionFacts = {
+            protectedUnchanged: [],
+            protectedControls: [],
+            perceptualConstraints: plan.brief.constraintReading,
+        };
     }
     return { ...result, ...vibeRun };
 }

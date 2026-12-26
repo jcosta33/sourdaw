@@ -51,6 +51,7 @@ import {
 } from '../models/HostedTurnHistory';
 import { type MeasuredPreview } from '../models/MeasuredPreview';
 import { type MetricRecipeSource } from '../models/MetricGoalAdmission';
+import { type PerceptualConstraintReading } from '../models/PerceptualConstraint';
 import { type ProjectContextProductionBrief } from '../models/ProjectContext';
 import {
     type AdoptedRecipe,
@@ -1487,11 +1488,11 @@ type ExecutedRead = {
     /** Set only by a preview measurement; it is what makes the entry the loop retains a measured preview. */
     measuredPreview?: MeasuredPreview | null;
     cumulative?: CumulativePreview;
-    /** Set only by the brief compiler; it is what makes the entry the loop retains a brief. */
     briefChangeLines?: readonly string[] | null;
     composedBrief?: ProjectContextProductionBrief | null;
     mixIntent?: BriefMixIntent | null;
     mixAlternatives?: readonly BriefMixAlternative[];
+    constraintReading?: PerceptualConstraintReading;
 };
 
 type PreviewCompilation = Extract<RetainedCompilation, { kind: 'preview' }>;
@@ -1515,6 +1516,7 @@ function retainedCompilationOf(executed: ExecutedRead, retainable: RetainedComma
             brief: executed.composedBrief,
             mixIntent: executed.mixIntent,
             ...(executed.mixAlternatives === undefined ? {} : { mixAlternatives: executed.mixAlternatives }),
+            ...(executed.constraintReading === undefined ? {} : { constraintReading: executed.constraintReading }),
         };
     }
     if (executed.measuredPreview !== undefined && executed.measuredPreview !== null) {

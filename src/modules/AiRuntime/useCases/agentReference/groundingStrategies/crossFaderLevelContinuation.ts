@@ -1,7 +1,6 @@
 import { type getExecutableAppActionGroundingCatalog } from '#/modules/Command/useCases';
 
 import { type ProjectContext } from '../../../models/ProjectContext';
-import { words } from '../../perceptualConstraints/words';
 import { LEVEL_CONTROL_WORDS } from '../protectionObjectForms';
 import { retainsCourtesyLevelContinuation } from '../retainsCourtesyLevelContinuation';
 
@@ -20,6 +19,7 @@ import { type ActionPromptScope, type PromptClause } from './promptScope';
 import { readsAsLevelClause } from './readsAsLevelClause';
 import { resolveClauseActionIntent } from './resolveClauseActionIntent';
 import { statesLevelQualifier } from './statesLevelQualifier';
+import { words } from './words';
 
 type GroundingCatalog = ReturnType<typeof getExecutableAppActionGroundingCatalog>;
 

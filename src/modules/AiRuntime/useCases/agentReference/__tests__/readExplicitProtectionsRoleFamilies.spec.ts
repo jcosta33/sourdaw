@@ -4,7 +4,6 @@ import { registerDeviceEnginePorts } from '#/app/registerDeviceEnginePorts';
 import { getCanonicalTrackRole } from '#/modules/Project/useCases';
 
 import { type ProjectContext, type ProjectContextTrack } from '../../../models/ProjectContext';
-import { compilePerceptualConstraints } from '../../perceptualConstraints/compilePerceptualConstraints';
 import { readExplicitProtections } from '../readExplicitProtections';
 
 // The measured-hold reader reads the recipe catalog, whose factory presets the app registers at boot.
@@ -180,16 +179,10 @@ describe('readExplicitProtections over a role family', () => {
         expect(readExplicitProtections(prompt, context)).toEqual({ ...NOTHING, protectedTrackIds: VOCAL_IDS });
     });
 
-    it('keeps "don\'t make the drums louder" a per-dimension hold on each drum track and no protection', () => {
+    it('reads no explicit track protection from "don\'t make the drums louder"', () => {
         const prompt = "make the mix warmer, but don't make the drums louder";
 
         expect(readExplicitProtections(prompt, context)).toEqual(NOTHING);
-        expect(compilePerceptualConstraints(prompt, context).constraints).toEqual([
-            expect.objectContaining({
-                constraintId: 'loudness-not-raised-v1',
-                scope: { kind: 'tracks', trackIds: DRUM_IDS },
-            }),
-        ]);
     });
 
     it('protects only the Drum Bus track when the request names it', () => {

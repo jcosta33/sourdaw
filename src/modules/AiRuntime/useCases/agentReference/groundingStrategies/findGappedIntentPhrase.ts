@@ -1,11 +1,11 @@
 import { escapeRegExp } from '../../../transformers/escapeRegExp';
-import { DETERMINER, POSSESSIVE_DETERMINER } from '../../perceptualConstraints/constraintClauseWords';
-import { words } from '../../perceptualConstraints/words';
 import { LEVEL_CONTROL_WORDS, TRACK_KIND_NOUNS } from '../protectionObjectForms';
 
 import { ARTICLES } from './classifyPromptDecibelFigures';
+import { DETERMINER, POSSESSIVE_DETERMINER } from './groundingClauseWords';
 import { LEVEL_NOUN_PREPOSITIONS } from './levelClauseWords';
 import { normalizePromptText } from './normalizePromptText';
+import { words } from './words';
 
 export type GappedIntentPhraseMatch = {
     /** Where the phrase's first word starts in the clause's normalized text. */

@@ -725,6 +725,7 @@ async function dispatchPromptPlan(input: {
             context,
             prompt: request.userText,
             workflowCapabilityId: result.workflowCapabilityId,
+            perceptualConstraints: result.protectionFacts?.perceptualConstraints,
             inheritedProtectedUnchanged: [
                 refinedCardProtections,
                 result.refinementProtectedUnchanged ?? [],

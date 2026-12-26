@@ -2,8 +2,8 @@ import { type getExecutableAppActionGroundingCatalog } from '#/modules/Command/u
 
 import { type ProjectContext } from '../../../models/ProjectContext';
 import { OBJECTIVE_METRIC_LABELS } from '../../objectiveMetricProjection';
-import { KEEP_VERBS, MASK_GLYPH, SUBORDINATOR, THE } from '../../perceptualConstraints/constraintClauseWords';
-import { words } from '../../perceptualConstraints/words';
+import { KEEP_VERBS, MASK_GLYPH, SUBORDINATOR, THE } from './groundingClauseWords';
+import { words } from './words';
 import { METRIC_COMPARATORS, readRequestMetricNumbers } from '../../readRequestMetricNumbers';
 import { CONTROL_WORDS, KIND_NOUNS, LEVEL_CONTROL_WORDS } from '../protectionObjectForms';
 import { protectionSlots } from '../readProtectionSlots';

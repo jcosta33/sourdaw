@@ -316,6 +316,7 @@ async function planAfterRetire(input: {
         signal: input.signal,
         admit: agentWorkBudget.admitMeasurement(run.runId),
         priorReceipts,
+        reading: reading.plan.constraintReading,
         expectedPlanDigest: reading.plan.planDigest,
         onProgress: (progress) =>
             updateChatMessage(assistantMessageId, { content: describeInitialMeasurementProgress(context, progress) }),
@@ -372,6 +373,7 @@ async function persistReadingCard(input: {
         actions: result.actions,
         context,
         prompt: run.request,
+        perceptualConstraints: reading.plan.constraintReading,
     });
     const materialized = materializePromptCommandPlan({
         userText: run.request,
