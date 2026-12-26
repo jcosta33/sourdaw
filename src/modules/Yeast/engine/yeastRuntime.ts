@@ -306,6 +306,8 @@ async function trySendAllNotesOff(node: YeastWorkerResult, nowSamples: number, g
         if (!isLiveRuntime(node, generation)) {
             return false;
         }
+
+        emitNotesOff(session, collectActiveOutputNotes(session, generation, nowSamples));
         return true;
     } catch (error: unknown) {
         if (isLiveRuntime(node, generation)) {

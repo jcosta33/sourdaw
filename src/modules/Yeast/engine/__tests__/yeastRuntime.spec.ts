@@ -735,6 +735,112 @@ describe('yeastRuntime', () => {
         ]);
     });
 
+    it('settles the remaining accepted identity at the worker panic ACK frame after a non-FIFO off', async () => {
+        const runtime = await loadRuntime();
+        const context = {} as BaseAudioContext;
+        const node = makeNode(context);
+        const releases = vi.fn();
+        const panic = vi.fn();
+        createNode.mockResolvedValueOnce(node);
+        await runtime.ensureYeastRuntime({ context, projection: projectionA });
+        runtime.setYeastRuntimeNotesOffHandler(releases);
+        runtime.setYeastRuntimeOutputPanicHandler(panic);
+
+        const attack = (id: string): MidiEvent => ({
+            timeSamples: 1,
+            trackId: 'track-a',
+            noteInstanceId: id,
+            kind: { type: 'noteOn', channel: 0, note: 60, velocity: 100 },
+        });
+        node.processBlock.mockResolvedValueOnce([attack('a'), attack('b')]);
+        await runtime.processYeastRuntimeTransaction(makeRuntimeBlockInput(context));
+        node.processBlock.mockResolvedValueOnce([
+            {
+                timeSamples: 128,
+                trackId: 'track-a',
+                noteInstanceId: 'b',
+                kind: { type: 'noteOff', channel: 0, note: 60 },
+            },
+        ]);
+        await runtime.processYeastRuntimeTransaction(makeRuntimeBlockInput(context));
+
+        node.allNotesOff.mockImplementationOnce(async () => {
+            node.emitNotesOff([
+                { trackId: 'track-a', noteOffs: [{ channel: 0, note: 60, noteInstanceId: 'b', sampleFrame: 256 }] },
+            ]);
+        });
+        await runtime.sendYeastRuntimeAllNotesOff(256);
+        expect(releases).toHaveBeenCalledWith([
+            { trackId: 'track-a', noteOffs: [{ channel: 0, note: 60, noteInstanceId: 'a', sampleFrame: 256 }] },
+        ]);
+        runtime.destroyYeastRuntime();
+        expect(panic).not.toHaveBeenCalled();
+        expect(releases).toHaveBeenCalledTimes(2);
+    });
+
+    it('defers residual release until the panic ACK and flushes it once when the sink is installed', async () => {
+        const runtime = await loadRuntime();
+        const context = {} as BaseAudioContext;
+        const node = makeNode(context);
+        const releases = vi.fn();
+        const ack = deferred<void>();
+        const started = deferred<void>();
+        createNode.mockResolvedValueOnce(node);
+        await runtime.ensureYeastRuntime({ context, projection: projectionA });
+        node.processBlock.mockResolvedValueOnce([
+            {
+                timeSamples: 1,
+                trackId: 'track-a',
+                noteInstanceId: 'held',
+                kind: { type: 'noteOn', channel: 0, note: 60, velocity: 100 },
+            },
+        ]);
+        await runtime.processYeastRuntimeTransaction(makeRuntimeBlockInput(context));
+
+        node.allNotesOff.mockImplementationOnce(() => {
+            started.resolve();
+            return ack.promise;
+        });
+        const panic = runtime.sendYeastRuntimeAllNotesOff(256);
+        await started.promise;
+        expect(releases).not.toHaveBeenCalled();
+        ack.resolve();
+        await panic;
+        runtime.setYeastRuntimeNotesOffHandler(releases);
+        runtime.setYeastRuntimeNotesOffHandler(releases);
+        expect(releases).toHaveBeenCalledExactlyOnceWith([
+            { trackId: 'track-a', noteOffs: [{ channel: 0, note: 60, noteInstanceId: 'held', sampleFrame: 256 }] },
+        ]);
+    });
+
+    it('does not retain duplicate attacks with the same identified voice key', async () => {
+        const runtime = await loadRuntime();
+        const context = {} as BaseAudioContext;
+        const node = makeNode(context);
+        const releases = vi.fn();
+        const panic = vi.fn();
+        createNode.mockResolvedValueOnce(node);
+        await runtime.ensureYeastRuntime({ context, projection: projectionA });
+        runtime.setYeastRuntimeNotesOffHandler(releases);
+        runtime.setYeastRuntimeOutputPanicHandler(panic);
+
+        const attack: MidiEvent = {
+            timeSamples: 1,
+            trackId: 'track-a',
+            noteInstanceId: 'a',
+            kind: { type: 'noteOn', channel: 0, note: 60, velocity: 100 },
+        };
+        node.processBlock.mockResolvedValueOnce([
+            attack,
+            attack,
+            { ...attack, timeSamples: 2, kind: { type: 'noteOff', channel: 0, note: 60 } },
+        ]);
+        await runtime.processYeastRuntimeTransaction(makeRuntimeBlockInput(context));
+        runtime.destroyYeastRuntime();
+        expect(releases).not.toHaveBeenCalled();
+        expect(panic).not.toHaveBeenCalled();
+    });
+
     it('retires a prepared worker whose projection completes after same-context cancellation', async () => {
         const runtime = await loadRuntime();
         const context = {} as BaseAudioContext;
@@ -1712,15 +1818,33 @@ describe('yeastRuntime', () => {
 
         await runtime.ensureYeastRuntime({ context: contextA, projection: projectionA });
         runtime.setYeastRuntimeNotesOffHandler(onNotesOff);
-        nodeA.allNotesOff.mockReturnValueOnce(pendingAck.promise);
+        const started = deferred<void>();
+        nodeA.allNotesOff.mockImplementationOnce(() => {
+            started.resolve();
+            return pendingAck.promise;
+        });
         const panic = runtime.sendYeastRuntimeAllNotesOff(512);
+        await started.promise;
 
         await expect(runtime.ensureYeastRuntime({ context: contextB, projection: projectionB })).resolves.toBe(nodeB);
+        nodeB.processBlock.mockResolvedValueOnce([
+            {
+                timeSamples: 2,
+                trackId: 'track-a',
+                noteInstanceId: 'successor',
+                kind: { type: 'noteOn', channel: 0, note: 60, velocity: 100 },
+            },
+        ]);
+        await runtime.processYeastRuntimeTransaction({ ...makeRuntimeBlockInput(contextB), projection: projectionB });
         pendingAck.resolve();
         await expect(panic).resolves.toBeUndefined();
 
         expect(onNotesOff).not.toHaveBeenCalled();
         expect(nodeB.destroy).not.toHaveBeenCalled();
+        runtime.destroyYeastRuntime();
+        expect(onNotesOff).toHaveBeenCalledExactlyOnceWith([
+            { trackId: 'track-a', noteOffs: [{ channel: 0, note: 60, noteInstanceId: 'successor' }] },
+        ]);
     });
 
     it('settles lazy initialization without replaying an uncertain queued panic', async () => {

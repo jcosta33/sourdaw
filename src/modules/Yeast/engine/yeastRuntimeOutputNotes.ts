@@ -62,7 +62,11 @@ function resolveActiveOutputVoiceCount(voiceCount: number): number {
     return Math.min(voiceCount, MAX_ACTIVE_OUTPUT_VOICES);
 }
 
-export function collectActiveOutputNotes(session: OutputNoteState, generation: number): YeastNotesOffPayload[] {
+export function collectActiveOutputNotes(
+    session: OutputNoteState,
+    generation: number,
+    sampleFrame?: number
+): YeastNotesOffPayload[] {
     const activeOutputNotes = session.activeOutputNotes;
     if (!(activeOutputNotes instanceof Map) || activeOutputNotes.size === 0) {
         session.activeOutputNotes = new Map();
@@ -84,6 +88,9 @@ export function collectActiveOutputNotes(session: OutputNoteState, generation: n
             };
             if (activeNote.noteInstanceId !== undefined) {
                 identity.noteInstanceId = activeNote.noteInstanceId;
+            }
+            if (sampleFrame !== undefined && Number.isFinite(sampleFrame)) {
+                identity.sampleFrame = sampleFrame;
             }
             notes.push(identity);
         }
@@ -136,17 +143,15 @@ function releaseOutputVoice(session: OutputNoteState, key: string, generation: n
     }
 }
 
-function releaseMatchingOutputVoice(session: OutputNoteState, identity: Omit<ActiveOutputNote, 'voiceCount'>): void {
-    const { trackId, channel, note, generation, noteInstanceId } = identity;
-    const exact = activeOutputNoteKey(trackId, channel, note, noteInstanceId);
-    releaseOutputVoice(session, exact, generation);
-}
-
 function attackOutputVoice(session: OutputNoteState, key: string, note: Omit<ActiveOutputNote, 'voiceCount'>): void {
+    const activeNote = session.activeOutputNotes.get(key);
+    if (note.noteInstanceId !== undefined && activeNote?.generation === note.generation) {
+        return;
+    }
+
     if (session.activeOutputVoiceCount >= MAX_ACTIVE_OUTPUT_VOICES) {
         throw new Error(`Yeast active output voice capacity exceeded (${MAX_ACTIVE_OUTPUT_VOICES})`);
     }
-    const activeNote = session.activeOutputNotes.get(key);
     if (activeNote?.generation === note.generation) {
         activeNote.voiceCount += 1;
     } else {
@@ -175,13 +180,7 @@ export function recordAcceptedOutputNotes(
             const identity = { generation, trackId, channel, note, noteInstanceId: event.noteInstanceId };
             attackOutputVoice(session, key, identity);
         } else {
-            releaseMatchingOutputVoice(session, {
-                trackId,
-                channel,
-                note,
-                generation,
-                noteInstanceId: event.noteInstanceId,
-            });
+            releaseOutputVoice(session, key, generation);
         }
     }
 }
@@ -196,13 +195,8 @@ export function recordWorkerNotesOff(
     }
     for (const payload of notesOff) {
         for (const noteOff of payload.noteOffs) {
-            releaseMatchingOutputVoice(session, {
-                trackId: payload.trackId,
-                channel: noteOff.channel,
-                note: noteOff.note,
-                generation,
-                noteInstanceId: noteOff.noteInstanceId,
-            });
+            const key = activeOutputNoteKey(payload.trackId, noteOff.channel, noteOff.note, noteOff.noteInstanceId);
+            releaseOutputVoice(session, key, generation);
         }
     }
 }
