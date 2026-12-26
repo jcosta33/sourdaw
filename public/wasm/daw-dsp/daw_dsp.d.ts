@@ -1,4 +1,4 @@
-// @wasm-bindgen-dts crate-source: sha256:b8d7a6d92a63a7036d5f1bfa109dad6b03f957afa8ee20096deb1562b9218d54
+// @wasm-bindgen-dts crate-source: sha256:ddab6146f0d03dd4c10175643e8bc866e218d030a249fe020a68d748f1f55a27
 /* tslint:disable */
 /* eslint-disable */
 
@@ -87,6 +87,7 @@ export class BacteriaInstance {
      * Set a parameter by name.
      */
     set_param(name: string, value: number): void;
+    static with_corrected_linear_crossover(sample_rate: number): BacteriaInstance;
 }
 
 /**
@@ -1203,6 +1204,7 @@ export interface InitOutput {
     readonly bacteriainstance_process: (a: number, b: number) => number;
     readonly bacteriainstance_reset: (a: number) => void;
     readonly bacteriainstance_set_param: (a: number, b: number, c: number, d: number) => void;
+    readonly bacteriainstance_with_corrected_linear_crossover: (a: number) => number;
     readonly commit_pitch_edit_wasm: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number) => [number, number];
     readonly crumbsinstance_active_voices: (a: number) => number;
     readonly crumbsinstance_add_sample: (a: number, b: number, c: number, d: number, e: number) => number;
