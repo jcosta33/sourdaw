@@ -1,5 +1,5 @@
 import { getSingularForm } from './getSingularForm';
-import { escapeRegExp } from './groundingStrategies/escapeRegExp';
+import { escapeRegExp } from '../../transformers/escapeRegExp';
 import { normalizeAgentReferenceText } from './normalizeAgentReferenceText';
 import { CARDINAL_WORDS, FIGURE_WORD, NUMBER_SIGN_WORDS, ORDINAL_WORDS } from './positionWords';
 import { readUnitWord } from './unitWords';

@@ -9,7 +9,7 @@ import { WORKFLOW_ACTION_TOOL_NAMES } from '../../models/WorkflowCapability';
 import { buildPlanningSystemPrompt } from '../../transformers/buildPlanningSystemPrompt';
 import { tryCompoundFastPath, tryParameterizedPath, tryPresetMatch } from '../../transformers/promptParser/parsing';
 import { matchesJsonSchema } from '../../validators/matchesJsonSchema';
-import * as preparation from '../agentReference/prepareStemImport';
+import * as preparation from '../stemImport/prepareStemImport';
 import { agentRunLifecycle } from '../agentRunLifecycle';
 import { getPlanningProviderToolSchemas } from '../getPlanningProviderToolSchemas';
 import { getProjectContext } from '../getProjectContext';

@@ -16,8 +16,8 @@ import { readApprovedProtectionFailure } from '../../agentRequestOrchestration/r
 import { compileArbitraryCommandList } from '../../compileArbitraryCommandList';
 import { groundCompiledCommandBatch } from '../../groundCompiledCommandBatch';
 import { bridgeGroundedLlmToolCalls } from '../bridgeGroundedLlmToolCalls';
-import { proposalCommandShape } from '../proposalCommandShape';
-import { proposalProtection } from '../proposalProtection';
+import { proposalCommandShape } from '../../proposalShape/proposalCommandShape';
+import { proposalProtection } from '../../proposalShape/proposalProtection';
 
 type Track = ProjectContext['tracks'][number];
 type Call = Parameters<typeof bridgeGroundedLlmToolCalls>[0]['calls'][number];

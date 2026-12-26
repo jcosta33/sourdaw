@@ -7,7 +7,7 @@ import {
 import { type ProjectContext, type ProjectContextTrack } from '../../models/ProjectContext';
 
 import { getDrumRoutingRole } from './getDrumRoutingRole';
-import { resolveWorkflowTrackIds } from './resolveWorkflowTrackIds';
+import { resolveWorkflowTrackIds } from '../resolveWorkflowTrackIds';
 
 type DrumRoutingPromptScope =
     | { status: 'invalid'; reason: string }

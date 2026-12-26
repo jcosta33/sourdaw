@@ -3,7 +3,7 @@ import { getPluginById } from '#/modules/Arrangement/useCases';
 import { type RuntimeAction } from '../../models/RuntimeAction';
 import { type ToolCallResult } from '../../transformers/toolCallParser';
 
-import { type BatchLocalActionIdentity } from './BatchLocalActionIdentity';
+import { type BatchLocalActionIdentity } from '../batchBindings/BatchLocalActionIdentity';
 import { getDrumRenderComparisonPromptScope } from './getDrumRenderComparisonPromptScope';
 
 type BridgeDrumRenderComparisonPlanInput = {

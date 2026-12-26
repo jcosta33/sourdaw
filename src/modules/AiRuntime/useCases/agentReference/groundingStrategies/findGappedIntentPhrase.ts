@@ -3,7 +3,7 @@ import { words } from '../../perceptualConstraints/words';
 import { LEVEL_CONTROL_WORDS, TRACK_KIND_NOUNS } from '../protectionObjectForms';
 
 import { ARTICLES } from './classifyPromptDecibelFigures';
-import { escapeRegExp } from './escapeRegExp';
+import { escapeRegExp } from '../../../transformers/escapeRegExp';
 import { LEVEL_NOUN_PREPOSITIONS } from './levelClauseWords';
 import { normalizePromptText } from './normalizePromptText';
 

@@ -16,7 +16,7 @@ import {
 } from '../stores/pendingActionConfirmationStore';
 
 import { normalizeAgentFailure } from './agentErrorAndSaga';
-import { unionProposalProtectionFacts } from './agentReference/proposalGroundingBasis';
+import { unionProposalProtectionFacts } from './proposalShape/proposalGroundingBasis';
 import { createPromptConfirmationId } from './agentRequestOrchestration/createPromptConfirmationId';
 import { describeInitialMeasurementProgress } from './agentRequestOrchestration/describeInitialMeasurementProgress';
 import { materializePromptCommandPlan } from './agentRequestOrchestration/materializePromptCommandPlan';

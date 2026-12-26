@@ -27,7 +27,7 @@ import { readTrackPosition } from './readTrackPosition';
 import { unreadHeldClauses } from './readUnreadHeldClauses';
 import { refinementRequestReading } from './refinementRequestReading';
 import { resolveCompletedTrackClauseRange } from './resolveCompletedTrackClauseRange';
-import { resolveWorkflowTrackIds } from './resolveWorkflowTrackIds';
+import { resolveWorkflowTrackIds } from '../resolveWorkflowTrackIds';
 import { type BoundMember, type SelectionMember, type SlotReading } from './SlotReading';
 
 /**

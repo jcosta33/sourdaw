@@ -3,7 +3,7 @@ import { executeVersionedCommandBatchEnvelope } from '#/modules/Command/useCases
 
 import { type ExecutableRuntimeAction } from '../../models/ExecutableRuntimeAction';
 import { updateChatMessage } from '../../stores/chatStore';
-import { createStemImportConfirmationResourceLease } from '../agentReference/createStemImportConfirmationResourceLease';
+import { createStemImportConfirmationResourceLease } from '../stemImport/createStemImportConfirmationResourceLease';
 import { agentRunLifecycle } from '../agentRunLifecycle';
 import { agentRunWorkLease } from '../agentRunWorkLease';
 import { agentRunCancellation } from '../cancelAgentRun';

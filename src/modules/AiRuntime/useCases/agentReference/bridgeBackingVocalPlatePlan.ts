@@ -4,7 +4,7 @@ import { type WorkflowNativeLiteralUse } from '../../models/MetricGoalAdmission'
 import { type RuntimeAction } from '../../models/RuntimeAction';
 import { type ToolCallResult } from '../../transformers/toolCallParser';
 
-import { type BatchLocalActionIdentity } from './BatchLocalActionIdentity';
+import { type BatchLocalActionIdentity } from '../batchBindings/BatchLocalActionIdentity';
 import { getBackingVocalPlatePromptScope } from './getBackingVocalPlatePromptScope';
 
 type BridgeBackingVocalPlatePlanInput = {

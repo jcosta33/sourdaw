@@ -4,7 +4,7 @@ import { CONTROL_WORDS, KIND_NOUNS, LEVEL_CONTROL_WORDS, TRACK_KIND_NOUNS } from
 import { protectionSlots, type Range } from '../readProtectionSlots';
 
 import { DECIBEL_UNIT_PATTERN } from './classifyPromptDecibelFigures';
-import { escapeRegExp } from './escapeRegExp';
+import { escapeRegExp } from '../../../transformers/escapeRegExp';
 import { findPromptNumbers } from './findPromptNumbers';
 import { getNamedReferenceSpans } from './getNamedReferenceSpans';
 import { DEVICE_CONTROL_WORDS, EFFECT_LEVEL_QUALIFIER_WORDS } from './levelClauseWords';

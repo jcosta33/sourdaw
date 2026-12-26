@@ -76,8 +76,8 @@ import {
     settlePendingActionResourceLease,
 } from '../../stores/pendingActionConfirmationStore';
 import { selectAgentRunPendingEffectRecoveries } from '../../stores/selectAgentRunPendingEffectRecoveries';
-import { createStemImportConfirmationResourceLease } from '../agentReference/createStemImportConfirmationResourceLease';
-import { preparedStemImportResources } from '../agentReference/registerPreparedStemImportResources';
+import { createStemImportConfirmationResourceLease } from '../stemImport/createStemImportConfirmationResourceLease';
+import { preparedStemImportResources } from '../stemImport/registerPreparedStemImportResources';
 import { AGENT_RUN_STALE_COMPLETION_WARNING } from '../agentRequestOrchestration/settleAgentRunWorkLeaseSafely';
 import { agentRunLifecycle } from '../agentRunLifecycle';
 import { recoverInterruptedAgentRuns } from '../agentRunRecovery';

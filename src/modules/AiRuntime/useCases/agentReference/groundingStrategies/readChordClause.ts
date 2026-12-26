@@ -13,7 +13,7 @@ import {
     STRAY_QUANTITY,
 } from './chordReaderParts';
 import { CHORD_WITHDRAWN_REASON } from './chordResidue';
-import { escapeRegExp } from './escapeRegExp';
+import { escapeRegExp } from '../../../transformers/escapeRegExp';
 import { getChordVocabularyPatterns } from './getChordVocabularyPatterns';
 import { hasUnreadWords } from './hasUnreadWords';
 import { isNegatedBefore } from './isNegatedBefore';

@@ -54,7 +54,7 @@ import {
     advertisedAnswerCandidateId,
     structuralAnswerArguments,
 } from '../../__tests__/answerWireFixture';
-import * as preparation from '../../agentReference/prepareStemImport';
+import * as preparation from '../../stemImport/prepareStemImport';
 import { agentRunLifecycle } from '../../agentRunLifecycle';
 import { agentRunWorkLease } from '../../agentRunWorkLease';
 import * as commandPlanning from '../../compileArbitraryCommandList';

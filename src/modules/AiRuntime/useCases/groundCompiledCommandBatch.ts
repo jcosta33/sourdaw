@@ -26,9 +26,9 @@ import { type MaterializeActionStateGuardsOptions } from './actionStateGuards/Ma
 import { bridgeGroundedLlmToolCalls } from './agentReference/bridgeGroundedLlmToolCalls';
 import { composeVerifiedProviderProposalScope } from './agentReference/composeVerifiedProviderProposalScope';
 import { getApplicationProtectedObjects } from './agentReference/getApplicationProtectedObjects';
-import { materializeBatchLocalActionIdentities } from './agentReference/materializeBatchLocalActionIdentities';
-import { proposalCommandShape } from './agentReference/proposalCommandShape';
-import { proposalGroundingBasis, unionProposalProtectionFacts } from './agentReference/proposalGroundingBasis';
+import { materializeBatchLocalActionIdentities } from './batchBindings/materializeBatchLocalActionIdentities';
+import { proposalCommandShape } from './proposalShape/proposalCommandShape';
+import { proposalGroundingBasis, unionProposalProtectionFacts } from './proposalShape/proposalGroundingBasis';
 import { readExplicitProtections } from './agentReference/readExplicitProtections';
 import { readMidiToneProtectionPrompt } from './agentReference/readMidiToneProtectionPrompt';
 import { checkMidiNoteEditAuthority } from './checkMidiNoteEditAuthority';

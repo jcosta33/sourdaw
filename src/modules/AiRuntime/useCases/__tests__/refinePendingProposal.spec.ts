@@ -37,7 +37,7 @@ import {
     updatePendingActionConfirmationStatus,
 } from '../../stores/pendingActionConfirmationStore';
 import { validateRefinedProposalActions } from '../../validators/admitProposalRefinement';
-import { proposalCommandShape } from '../agentReference/proposalCommandShape';
+import { proposalCommandShape } from '../proposalShape/proposalCommandShape';
 import { readStoredCardRemoval } from '../agentReference/readStoredCardRemoval';
 import { pendingActionResourceSettlement } from '../agentRequestOrchestration/pendingActionResourceSettlement';
 import { agentRunLifecycle } from '../agentRunLifecycle';

@@ -5,7 +5,7 @@ import { roundToThousandths } from '#/utils/Math/roundToThousandths';
 
 import { type MetricGoalEvaluation, type MetricNativeLiteralUse } from '../models/MetricGoalAdmission';
 
-import { escapeRegExp } from './agentReference/groundingStrategies/escapeRegExp';
+import { escapeRegExp } from '../transformers/escapeRegExp';
 import { getPromptClauses } from './agentReference/groundingStrategies/getPromptClauses';
 import { normalizeAgentReferenceText } from './agentReference/normalizeAgentReferenceText';
 import { type MetricGoal, type MetricGoalState, type MetricRequestAuthority } from './metricGoalContractTypes';

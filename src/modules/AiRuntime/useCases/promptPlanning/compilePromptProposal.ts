@@ -12,8 +12,8 @@ import {
 import { getPendingActionConfirmation } from '../../stores/pendingActionConfirmationStore';
 import { type ToolCallResult } from '../../transformers/toolCallParser';
 import { validateRefinedProposalActions } from '../../validators/admitProposalRefinement';
-import { bridgeStemImportPlan } from '../agentReference/bridgeStemImportPlan';
-import { proposalCommandShape } from '../agentReference/proposalCommandShape';
+import { bridgeStemImportPlan } from '../stemImport/bridgeStemImportPlan';
+import { proposalCommandShape } from '../proposalShape/proposalCommandShape';
 import { readStoredCardRemoval } from '../agentReference/readStoredCardRemoval';
 import { COMMAND_BATCH_PROPOSAL_TOOL_NAME } from '../agentToolCatalog';
 import { type ArbitraryCommandListCompilation, compileArbitraryCommandList } from '../compileArbitraryCommandList';

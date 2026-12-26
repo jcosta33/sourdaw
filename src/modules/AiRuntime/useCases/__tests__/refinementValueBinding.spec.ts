@@ -37,7 +37,7 @@ import {
 } from '../../stores/pendingActionConfirmationStore';
 import { validateRefinedProposalActions } from '../../validators/admitProposalRefinement';
 import { bridgeGroundedLlmToolCalls } from '../agentReference/bridgeGroundedLlmToolCalls';
-import { proposalCommandShape } from '../agentReference/proposalCommandShape';
+import { proposalCommandShape } from '../proposalShape/proposalCommandShape';
 import { readStoredCardRemoval } from '../agentReference/readStoredCardRemoval';
 import { agentRunLifecycle } from '../agentRunLifecycle';
 import { compileArbitraryCommandList } from '../compileArbitraryCommandList';

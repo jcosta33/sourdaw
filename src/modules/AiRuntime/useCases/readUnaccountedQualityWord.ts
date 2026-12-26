@@ -4,7 +4,7 @@ import { getExecutableAppActionGroundingCatalog } from '#/modules/Command/useCas
 import { type ProjectContext } from '../models/ProjectContext';
 import { scanPromptQuotedText } from '../transformers/promptParser/promptQuotedText';
 
-import { escapeRegExp } from './agentReference/groundingStrategies/escapeRegExp';
+import { escapeRegExp } from '../transformers/escapeRegExp';
 import { maskProjectObjectNames } from './maskProjectObjectNames';
 import { maskTrackReferences } from './maskTrackReferences';
 import { compilePerceptualConstraints } from './perceptualConstraints/compilePerceptualConstraints';

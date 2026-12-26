@@ -22,7 +22,7 @@ import {
     BATCH_LOCAL_BINDING_PRODUCER_NAMES,
     PROJECT_OBJECT_CREATING_COMMANDS,
     resolveBatchLocalBindingProducer,
-} from './agentReference/batchLocalBindingProducers';
+} from './batchBindings/batchLocalBindingProducers';
 import { arbitraryCommandListRules } from './arbitraryCommandList/arbitraryCommandListRules';
 import {
     type ArbitraryCommandListCompilation,

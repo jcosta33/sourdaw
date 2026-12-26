@@ -1,6 +1,6 @@
 import { type getExecutableAppActionGroundingCatalog } from '#/modules/Command/useCases';
 
-import { escapeRegExp } from './escapeRegExp';
+import { escapeRegExp } from '../../../transformers/escapeRegExp';
 import { normalizePromptText } from './normalizePromptText';
 import { type PromptClause, type PromptRoleTexts } from './promptScope';
 import { resolveClauseActionIntent } from './resolveClauseActionIntent';

@@ -10,7 +10,7 @@ import { getCanonicalTrackRole } from '#/modules/Project/useCases';
 import { type CreativeInterpretationCatalog, type CreativeTargetCandidate } from '../../models/CreativeInterpretation';
 import { type ProjectContext, type ProjectContextProductionBrief } from '../../models/ProjectContext';
 import { admitPlanningInterpretation } from '../admitPlanningInterpretation';
-import { resolveWorkflowTrackIds } from '../agentReference/resolveWorkflowTrackIds';
+import { resolveWorkflowTrackIds } from '../resolveWorkflowTrackIds';
 import { metricGoalStateCodec } from '../metricGoalStateCodec';
 import { prepareAnswerInterpretationCatalog } from '../prepareAnswerInterpretationCatalog';
 import { prepareCreativeInterpretationCatalog } from '../prepareCreativeInterpretationCatalog';

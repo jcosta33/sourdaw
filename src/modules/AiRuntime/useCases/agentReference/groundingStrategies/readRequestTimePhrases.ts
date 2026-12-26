@@ -1,7 +1,7 @@
 import { type ProjectContext } from '../../../models/ProjectContext';
 import { blankRanges } from '../blankRanges';
 
-import { escapeRegExp } from './escapeRegExp';
+import { escapeRegExp } from '../../../transformers/escapeRegExp';
 import { maskObjectNames } from './maskObjectNames';
 import { maskQuotedLabels } from './maskQuotedLabels';
 import { readCompatibilityForm, type CompatibilityForm } from './readCompatibilityForm';

@@ -10,7 +10,7 @@ import {
 } from '../stores/pendingActionConfirmationStore';
 import { diffProposalCommands } from '../transformers/diffProposalCommands';
 
-import { proposalCommandShape } from './agentReference/proposalCommandShape';
+import { proposalCommandShape } from './proposalShape/proposalCommandShape';
 import { approvedProjectRevision } from './approvedProjectRevision';
 import { evaluateMetricGoalAdmission } from './evaluateMetricGoalAdmission';
 import { getProviderRouteView } from './getProviderRouteView';

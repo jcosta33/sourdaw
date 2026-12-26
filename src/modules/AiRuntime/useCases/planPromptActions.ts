@@ -20,10 +20,10 @@ import { type ThreadContext } from '../models/ThreadContext';
 
 import { admitBoundedAgentCorrection } from './admitBoundedAgentCorrection';
 import { normalizeAgentFailure } from './agentErrorAndSaga';
-import { createStemImportPromptScope } from './agentReference/createStemImportPromptScope';
-import { preparedStemImportCleanup } from './agentReference/discardPreparedStemImportResources';
-import { prepareStemImport } from './agentReference/prepareStemImport';
-import { preparedStemImportResources } from './agentReference/registerPreparedStemImportResources';
+import { createStemImportPromptScope } from './stemImport/createStemImportPromptScope';
+import { preparedStemImportCleanup } from './stemImport/discardPreparedStemImportResources';
+import { prepareStemImport } from './stemImport/prepareStemImport';
+import { preparedStemImportResources } from './stemImport/registerPreparedStemImportResources';
 import { agentRunLifecycle } from './agentRunLifecycle';
 import { agentWorkBudget } from './agentWorkBudget';
 import { agentRunCancellation } from './cancelAgentRun';

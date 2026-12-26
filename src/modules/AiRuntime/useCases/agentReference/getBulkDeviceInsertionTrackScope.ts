@@ -2,7 +2,7 @@ import { type ProjectContext, type ProjectContextTrack } from '../../models/Proj
 
 import { PROMPT_CLAUSE_SEPARATOR } from './groundingStrategies/getPromptClauses';
 import { normalizePromptText } from './groundingStrategies/normalizePromptText';
-import { resolveWorkflowTrackIds } from './resolveWorkflowTrackIds';
+import { resolveWorkflowTrackIds } from '../resolveWorkflowTrackIds';
 
 type BulkDeviceInsertionTrackScope = {
     targetIds: string[];

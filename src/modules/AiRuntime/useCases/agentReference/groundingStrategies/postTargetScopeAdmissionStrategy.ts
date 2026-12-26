@@ -15,7 +15,7 @@ import {
     type PostTargetScopeAdmissionStrategy,
     type PostTargetScopeAdmissionStrategyDefinition,
 } from './createPostTargetScopeAdmissionStrategyRegistry';
-import { escapeRegExp } from './escapeRegExp';
+import { escapeRegExp } from '../../../transformers/escapeRegExp';
 import { getPoliteCommandPrefixLength } from './getPoliteCommandPrefixLength';
 import { PROMPT_CLAUSE_SEPARATOR } from './getPromptClauses';
 import { hasReferenceOutsideMatchedIntent } from './hasReferenceOutsideMatchedIntent';

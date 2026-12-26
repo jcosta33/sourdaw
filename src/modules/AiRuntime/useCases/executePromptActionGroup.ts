@@ -9,8 +9,8 @@ import { type AppAction } from '#/utils/handlerContract';
 import { type AgentRunPhase, type AgentRunWorkTerminalState } from '../models/AgentRun';
 
 import { normalizeAgentFailure } from './agentErrorAndSaga';
-import { createStemImportConfirmationResourceLease } from './agentReference/createStemImportConfirmationResourceLease';
-import { preparedStemImportResources } from './agentReference/registerPreparedStemImportResources';
+import { createStemImportConfirmationResourceLease } from './stemImport/createStemImportConfirmationResourceLease';
+import { preparedStemImportResources } from './stemImport/registerPreparedStemImportResources';
 import { settleAgentRunWorkLeaseSafely } from './agentRequestOrchestration/settleAgentRunWorkLeaseSafely';
 import { agentRunLifecycle } from './agentRunLifecycle';
 import { agentRunWorkLease } from './agentRunWorkLease';

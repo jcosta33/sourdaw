@@ -3,7 +3,7 @@ import { type ProjectContext } from '../../models/ProjectContext';
 import { blankRanges } from './blankRanges';
 import { type AgentReferenceTextRange, findAgentReferenceNameSpans } from './findAgentReferenceNameSpans';
 import { getProjectObjectNames } from './getProjectObjectNames';
-import { escapeRegExp } from './groundingStrategies/escapeRegExp';
+import { escapeRegExp } from '../../transformers/escapeRegExp';
 import { STATED_NAME_FORMS } from './readStatedNaming';
 
 function findLiteralObjectSpans(text: string, objectName: string): AgentReferenceTextRange[] {

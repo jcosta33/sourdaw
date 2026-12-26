@@ -5,7 +5,7 @@ import { type AgentRunBatchSchedule, type AgentRunDecisionResume, type AgentRunS
 import { type ExecutableRuntimeAction } from '../../models/ExecutableRuntimeAction';
 import { updateChatMessage } from '../../stores/chatStore';
 import { getAgentPlanProposalIdentity } from '../../transformers/normalizeAgentPlanProposal';
-import { createStemImportConfirmationResourceLease } from '../agentReference/createStemImportConfirmationResourceLease';
+import { createStemImportConfirmationResourceLease } from '../stemImport/createStemImportConfirmationResourceLease';
 import { agentRunLifecycle } from '../agentRunLifecycle';
 import { compileAgentActionExecution } from '../compileAgentActionExecution';
 import { describeAgentRunPlanBoundRefusal } from '../describeAgentRunPlanBoundRefusal';

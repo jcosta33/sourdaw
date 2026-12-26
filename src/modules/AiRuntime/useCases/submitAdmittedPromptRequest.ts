@@ -20,7 +20,7 @@ import { buildPresetContext } from '../transformers/promptParser/parsing';
 import { unionProtectedObjects } from '../transformers/unionProtectedObjects';
 
 import { getApplicationProtectedObjects } from './agentReference/getApplicationProtectedObjects';
-import { preparedStemImportResources } from './agentReference/registerPreparedStemImportResources';
+import { preparedStemImportResources } from './stemImport/registerPreparedStemImportResources';
 import { persistPromptActionConfirmation } from './agentRequestOrchestration/persistPromptActionConfirmation';
 import {
     AGENT_RUN_CANCELLATION_PERSISTENCE_WARNING,

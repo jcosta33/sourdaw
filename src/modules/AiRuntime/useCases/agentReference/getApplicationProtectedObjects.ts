@@ -18,7 +18,7 @@ import { getSharedVocalFxBusesPromptScope } from './getSharedVocalFxBusesPromptS
 import { getSidechainRoutingPromptScope } from './getSidechainRoutingPromptScope';
 import { getSyncopatedArpeggioPromptScope } from './getSyncopatedArpeggioPromptScope';
 import { readExplicitProtections } from './readExplicitProtections';
-import { withBatchBriefRoles } from './withBatchBriefRoles';
+import { withBatchBriefRoles } from '../withBatchBriefRoles';
 
 export type ApplicationProtectedObject = { id: string; name: string };
 

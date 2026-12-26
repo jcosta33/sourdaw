@@ -46,7 +46,7 @@ import {
     clearPendingActionConfirmations,
     pendingActionConfirmationStore,
 } from '../../stores/pendingActionConfirmationStore';
-import { preparedStemImportResources } from '../agentReference/registerPreparedStemImportResources';
+import { preparedStemImportResources } from '../stemImport/registerPreparedStemImportResources';
 import { agentRunLifecycle } from '../agentRunLifecycle';
 import { type AiChangeNotification } from '../aiChangeNotificationState';
 import { agentRunControls } from '../getAgentRunControlProjection';

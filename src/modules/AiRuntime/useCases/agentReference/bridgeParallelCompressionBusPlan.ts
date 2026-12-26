@@ -5,8 +5,8 @@ import { type RuntimeAction } from '../../models/RuntimeAction';
 import { hasExactKeys } from '../../transformers/llmActionStrategies/bridgeArgumentGuards';
 import { type ToolCallResult } from '../../transformers/toolCallParser';
 
-import { type BatchLocalActionIdentity } from './BatchLocalActionIdentity';
-import { BATCH_LOCAL_BINDING_PATTERN, GENERATED_BATCH_LOCAL_ID_PREFIXES } from './batchLocalBindingProducers';
+import { type BatchLocalActionIdentity } from '../batchBindings/BatchLocalActionIdentity';
+import { BATCH_LOCAL_BINDING_PATTERN, GENERATED_BATCH_LOCAL_ID_PREFIXES } from '../batchBindings/batchLocalBindingProducers';
 import { getBestAgentReferenceNameRanges } from './getBestAgentReferenceNameRanges';
 import { normalizePromptText } from './groundingStrategies/normalizePromptText';
 

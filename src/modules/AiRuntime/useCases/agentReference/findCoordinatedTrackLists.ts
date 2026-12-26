@@ -4,7 +4,7 @@ import { type ProjectContext } from '../../models/ProjectContext';
 
 import { MASKED_REFERENCE_PATTERN } from './groundingStrategies/maskProjectReferences';
 import { type PromptClauseSpan } from './groundingStrategies/splitAttachedSourceClauses';
-import { type AgentReferenceCapability } from './isAgentReferenceCapabilityCandidate';
+import { type AgentReferenceCapability } from '../batchBindings/isAgentReferenceCapabilityCandidate';
 import { resolveAgentReference } from './resolveAgentReference';
 import { resolveWholeMember } from './resolveWholeMember';
 

@@ -14,7 +14,7 @@ import { getTransportHandlers } from '#/modules/Transport/useCases';
 import { type AppAction } from '#/utils/handlerContract';
 
 import { readAgentRunState } from '../../stores/agentRunStore';
-import * as stemImportConfirmation from '../agentReference/createStemImportConfirmationResourceLease';
+import * as stemImportConfirmation from '../stemImport/createStemImportConfirmationResourceLease';
 import {
     AGENT_RUN_COMPLETION_PERSISTENCE_WARNING,
     AGENT_RUN_FAILURE_PERSISTENCE_WARNING,
@@ -104,7 +104,7 @@ vi.mock('../notifyAiChange', () => ({ notifyAiChange: mocks.notifyAiChange }));
 vi.mock('../issueAgentCommandApprovalBinding', () => ({
     issueAgentCommandApprovalBinding: mocks.issueApprovalBinding,
 }));
-vi.mock('../agentReference/registerPreparedStemImportResources', () => ({
+vi.mock('../stemImport/registerPreparedStemImportResources', () => ({
     preparedStemImportResources: {
         protect: mocks.protectPreparedStemImportResources,
         retainForRecovery: mocks.retainPreparedStemImportResources,

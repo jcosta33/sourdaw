@@ -4,7 +4,7 @@ import {
     parseVersionedCommandBatchEnvelope,
 } from '#/modules/Command/useCases';
 
-import { preparedStemImportResources } from './agentReference/registerPreparedStemImportResources';
+import { preparedStemImportResources } from './stemImport/registerPreparedStemImportResources';
 import { agentRunLifecycle } from './agentRunLifecycle';
 
 export function reconcilePreparedStemImportRecovery(input: { runId: string; batchId: string }) {

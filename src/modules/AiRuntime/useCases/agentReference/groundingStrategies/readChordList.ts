@@ -9,7 +9,7 @@ import {
     CLAUSE_COORDINATOR,
     readChordTalkOutside,
 } from './chordResidue';
-import { escapeRegExp } from './escapeRegExp';
+import { escapeRegExp } from '../../../transformers/escapeRegExp';
 import { findCommandBoundary } from './findCommandBoundary';
 import { hasUnreadWords } from './hasUnreadWords';
 import { isNegatedBefore } from './isNegatedBefore';

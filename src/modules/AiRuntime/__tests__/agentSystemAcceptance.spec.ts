@@ -122,7 +122,7 @@ import {
     provideMetricGoalWindowBuffers,
     readMetricPublication,
 } from '../useCases/__tests__/metricGoalWorkflowFixture';
-import { GENERATED_BATCH_LOCAL_ID_PREFIXES } from '../useCases/agentReference/batchLocalBindingProducers';
+import { GENERATED_BATCH_LOCAL_ID_PREFIXES } from '../useCases/batchBindings/batchLocalBindingProducers';
 import { materializePromptCommandPlan } from '../useCases/agentRequestOrchestration/materializePromptCommandPlan';
 import { agentRunLifecycle } from '../useCases/agentRunLifecycle';
 import { agentWorkBudget } from '../useCases/agentWorkBudget';

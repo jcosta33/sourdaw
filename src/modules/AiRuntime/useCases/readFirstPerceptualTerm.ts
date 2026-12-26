@@ -2,7 +2,7 @@ import { type getMixRecipeCatalog } from '#/modules/Arrangement/useCases';
 
 import { type ProjectContext } from '../models/ProjectContext';
 
-import { escapeRegExp } from './agentReference/groundingStrategies/escapeRegExp';
+import { escapeRegExp } from '../transformers/escapeRegExp';
 import { normalizeAgentReferenceText } from './agentReference/normalizeAgentReferenceText';
 import { maskTrackReferences } from './maskTrackReferences';
 

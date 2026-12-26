@@ -10,7 +10,7 @@ import { type AppAction } from '#/utils/handlerContract';
 
 import { type ProjectContext } from '../../models/ProjectContext';
 import { getApplicationProtectedObjects } from '../agentReference/getApplicationProtectedObjects';
-import { proposalProtection } from '../agentReference/proposalProtection';
+import { proposalProtection } from '../proposalShape/proposalProtection';
 import { compilePlannedActionCommandBatch } from '../compilePlannedActionCommandBatch';
 import { groundCompiledCommandBatch } from '../groundCompiledCommandBatch';
 

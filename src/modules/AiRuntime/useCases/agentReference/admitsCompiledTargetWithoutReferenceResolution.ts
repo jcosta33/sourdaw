@@ -6,7 +6,7 @@ import {
 import { type ProjectContext } from '../../models/ProjectContext';
 
 import { type CompiledSelectorTerms } from './admitCompiledTargets';
-import { getAgentReferenceCapabilityKind } from './agentReferenceCapabilityKinds';
+import { getAgentReferenceCapabilityKind } from '../batchBindings/agentReferenceCapabilityKinds';
 import { getUniversalTrackControlIntentPhrases } from './groundingStrategies/getUniversalTrackControlIntentPhrases';
 import { readNumericTrackPositionIds } from './readNumericTrackPositionIds';
 import { readScopedNumericInstructionPrompt } from './readScopedNumericInstructionPrompt';

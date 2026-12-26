@@ -15,7 +15,7 @@ import { type ToolCallResult } from '../transformers/toolCallParser';
 
 import { normalizePromptText } from './agentReference/groundingStrategies/normalizePromptText';
 import { resolveClauseActionIntent } from './agentReference/groundingStrategies/resolveClauseActionIntent';
-import { isAgentReferenceCapabilityCandidate } from './agentReference/isAgentReferenceCapabilityCandidate';
+import { isAgentReferenceCapabilityCandidate } from './batchBindings/isAgentReferenceCapabilityCandidate';
 import { readConfirmationBatchId } from './agentRequestOrchestration/readConfirmationBatchId';
 import { continueCommittedChange } from './lastCommitContinuation/continueCommittedChange';
 import { createsObjects } from './lastCommitContinuation/createsObjects';

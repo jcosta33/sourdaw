@@ -7,7 +7,7 @@ import {
     type GroundingAdmissionResult,
     type GroundingAdmissionStrategyDefinition,
 } from './createGroundingAdmissionStrategyRegistry';
-import { escapeRegExp } from './escapeRegExp';
+import { escapeRegExp } from '../../../transformers/escapeRegExp';
 import { getAddClipPromptEvidence } from './getAddClipPromptEvidence';
 import { getMoveBeatAssertions } from './getMoveBeatAssertions';
 import { getTargetPromptScope } from './getTargetPromptScope';

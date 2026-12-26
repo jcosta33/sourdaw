@@ -1,7 +1,7 @@
 import { agentProjectRepairStateStore } from '#/modules/CrdtDocument/stores';
 
 import { type PendingAppActionConfirmation } from '../../stores/pendingActionConfirmationStore';
-import { proposalProtection } from '../agentReference/proposalProtection';
+import { proposalProtection } from '../proposalShape/proposalProtection';
 import { getProjectContext } from '../getProjectContext';
 
 /** Captured identities and facets remain authoritative when live dependencies change a batch's effects. */

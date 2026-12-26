@@ -1,5 +1,5 @@
 import { type CompiledTargetCallTerms } from './admitCompiledTargets';
-import { getAgentReferenceCapabilityKind } from './agentReferenceCapabilityKinds';
+import { getAgentReferenceCapabilityKind } from '../batchBindings/agentReferenceCapabilityKinds';
 import { type CompiledNumericPromptScope } from './buildCompiledNumericPromptScope';
 import { hasNumericTrackPositionSyntax } from './hasNumericTrackPositionSyntax';
 import { readScopedNumericInstructionPrompt } from './readScopedNumericInstructionPrompt';
