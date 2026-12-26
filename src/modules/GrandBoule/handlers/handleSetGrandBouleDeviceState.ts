@@ -6,7 +6,7 @@ import { DEVICE_TYPE_IDS } from '#/utils/nativeDspDeviceTypes';
 import { isRecord, valuesEqual } from '#/utils/structuralEquality';
 
 import { type GrandBouleAppAction } from '../events/grandBouleAppActions';
-import { fromGrandBouleDeviceState } from '../models/GrandBouleDeviceState';
+import { fromGrandBouleDeviceState, readGrandBouleDeviceState } from '../models/GrandBouleDeviceState';
 import { reconcileGrandBouleDeviceStateFromProject } from '../useCases/reconcileGrandBouleDeviceStateFromProject';
 
 type Admission = NonNullable<ReturnType<typeof captureDevicePatchCommitValidation>>;
@@ -90,7 +90,9 @@ export const handleSetGrandBouleDeviceState = createHandler<'setGrandBouleDevice
             const transition = projectTransitionEpoch.captureEditAuthority();
             const reconcile = (): void => {
                 if (transition.isCurrent()) {
-                    reconcileGrandBouleDeviceStateFromProject(deviceId);
+                    reconcileGrandBouleDeviceStateFromProject(deviceId, {
+                        previous: readGrandBouleDeviceState(before).parameters,
+                    });
                 }
             };
             validationTransferred = true;

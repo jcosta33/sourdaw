@@ -51,6 +51,7 @@ import {
 import { createDefaultGrandBoulePersistedState, toGrandBouleDeviceState } from '../../models/GrandBouleDeviceState';
 import { createDisconnectedGrandBouleEngineHandle } from '../../repositories/grandBouleEngineHandle';
 import { createGrandBouleStore, resetGrandBouleStores } from '../../stores/grandBouleStore';
+import { initGrandBouleDocumentReconciliation } from '../initGrandBouleDocumentReconciliation';
 import { loadGrandBoulePreset } from '../loadGrandBoulePreset';
 
 const engineBoundary = vi.hoisted(() => ({
@@ -299,6 +300,76 @@ describe('Grand Boule preset history through production Command and document sto
         await redo();
         expectChunk(WARM);
         await expectVoicing(WARM_ENGINE);
+    });
+
+    it('does not reapply saved native voicing after an unrelated track rename', async () => {
+        seed(WARM);
+        const stop = initGrandBouleDocumentReconciliation();
+        try {
+            engineBoundary.writeNative.mockClear();
+
+            await executeAppAction({ type: 'renameTrack', payload: { trackId: 'other', name: 'Renamed' } });
+            await vi.waitFor(() => {
+                expect(engineBoundary.writeNative).toHaveBeenCalledWith(
+                    TRACK_ID,
+                    DEVICE.id,
+                    expect.objectContaining({ hammer_hardness_scale: 0.92 })
+                );
+            });
+            expect(engineBoundary.writeNative).not.toHaveBeenCalledWith(TRACK_ID, DEVICE.id, WARM_ENGINE);
+        } finally {
+            stop();
+        }
+    });
+
+    it('applies changed committed voicing from a document notification', async () => {
+        seed(WARM);
+        const stop = initGrandBouleDocumentReconciliation();
+        const changed = toGrandBouleDeviceState({
+            ...DEFAULT,
+            parameters: { ...WARM_VOICING, velocityCurve: 0.85 },
+        });
+        try {
+            engineBoundary.writeNative.mockClear();
+            mutateCrdtDoc<Root>({
+                id: 'root',
+                changeFn: (document) => {
+                    const device = document.tracks.tracks[0]?.devices[0];
+                    if (!device) {
+                        throw new Error('Missing Grand Boule device');
+                    }
+                    device.deviceState = changed;
+                },
+            });
+            projectCrdtToStores();
+            await vi.waitFor(() => {
+                expect(engineBoundary.writeNative).toHaveBeenCalledWith(TRACK_ID, DEVICE.id, {
+                    ...WARM_ENGINE,
+                    velocity_curve: 0.85,
+                });
+            });
+        } finally {
+            stop();
+        }
+    });
+
+    it('does not reapply native preset voicing for a direct morph-only action', async () => {
+        seed(WARM);
+        const after = { ...WARM, data: { ...WARM.data, morphPosition: 0.75 } };
+        engineBoundary.writeNative.mockClear();
+
+        await executeAppAction({
+            type: 'setGrandBouleDeviceState',
+            payload: { trackId: TRACK_ID, deviceId: DEVICE.id, before: WARM, after },
+        });
+
+        expect(track().devices[0]?.deviceState).toEqual(after);
+        expect(engineBoundary.writeNative).not.toHaveBeenCalledWith(TRACK_ID, DEVICE.id, WARM_ENGINE);
+        expect(engineBoundary.writeNative).toHaveBeenCalledWith(
+            TRACK_ID,
+            DEVICE.id,
+            expect.objectContaining({ hammer_hardness_scale: expect.any(Number) })
+        );
     });
 
     it('keeps Classic a no-op and restores the absent chunk before the previous rename', async () => {

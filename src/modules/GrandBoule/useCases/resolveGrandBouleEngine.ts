@@ -56,7 +56,7 @@ type ResolveGrandBouleEngineInput = {
 };
 
 export type ResolvedGrandBouleEngine = GrandBouleEngineHandle & {
-    setPresetVoicing: (parameters: GrandBoulePresetParameters) => void;
+    setPresetVoicing: (parameters: GrandBoulePresetParameters, sendNative: boolean) => void;
 };
 
 export function resolveGrandBouleEngine(input: ResolveGrandBouleEngineInput): ResolvedGrandBouleEngine {
@@ -158,7 +158,7 @@ export function resolveGrandBouleEngine(input: ResolveGrandBouleEngineInput): Re
 }
 
 function createGrandBoulePresetWriter(trackId: string, deviceId: string, controls?: GrandBouleRuntimeControls) {
-    return function setPresetVoicing(parameters: GrandBoulePresetParameters): void {
+    return function setPresetVoicing(parameters: GrandBoulePresetParameters, sendNative: boolean): void {
         const values = {
             hammer_hardness: parameters.hammerHardness,
             tone_tilt: parameters.toneTilt,
@@ -168,7 +168,9 @@ function createGrandBoulePresetWriter(trackId: string, deviceId: string, control
         for (const [name, value] of Object.entries(values)) {
             controls?.setParam(name, value);
         }
-        writeNativeBuiltinParameters(trackId, deviceId, values);
+        if (sendNative) {
+            writeNativeBuiltinParameters(trackId, deviceId, values);
+        }
     };
 }
 

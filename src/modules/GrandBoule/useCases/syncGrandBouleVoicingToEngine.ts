@@ -6,6 +6,7 @@ import { type ResolvedGrandBouleEngine } from './resolveGrandBouleEngine';
 type SyncGrandBouleVoicingToEngineInput = {
     engine: ResolvedGrandBouleEngine;
     store: Store<GrandBouleState>;
+    sendNative: boolean;
 };
 
 /**
@@ -19,5 +20,5 @@ export function syncGrandBouleVoicingToEngine(input: SyncGrandBouleVoicingToEngi
     if (input.engine.isReady()) {
         input.engine.setTemperament({ index: state.temperament });
     }
-    input.engine.setPresetVoicing(state.parameters);
+    input.engine.setPresetVoicing(state.parameters, input.sendNative);
 }

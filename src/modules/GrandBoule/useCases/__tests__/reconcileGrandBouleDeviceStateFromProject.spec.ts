@@ -42,7 +42,7 @@ describe('reconcileGrandBouleDeviceStateFromProject', () => {
         expect(mocks.apply).toHaveBeenCalledWith(mocks.engine, morph);
         expect(mocks.createGrandBouleStore).toHaveBeenCalledWith('grand-1');
         expect(mocks.syncVoicing).toHaveBeenCalledTimes(1);
-        expect(mocks.syncVoicing).toHaveBeenCalledWith({ engine: mocks.engine, store });
+        expect(mocks.syncVoicing).toHaveBeenCalledWith({ engine: mocks.engine, store, sendNative: true });
         expect(mocks.syncMidiCalibrationToEngine).toHaveBeenCalledTimes(1);
         expect(mocks.syncMidiCalibrationToEngine).toHaveBeenCalledWith({ engine: mocks.engine, store });
     });
@@ -55,7 +55,7 @@ describe('reconcileGrandBouleDeviceStateFromProject', () => {
 
         reconcileGrandBouleDeviceStateFromProject('grand-2');
 
-        expect(mocks.syncVoicing).toHaveBeenCalledWith({ engine: mocks.engine, store });
+        expect(mocks.syncVoicing).toHaveBeenCalledWith({ engine: mocks.engine, store, sendNative: true });
         expect(mocks.syncMidiCalibrationToEngine).toHaveBeenCalledWith({ engine: mocks.engine, store });
     });
 
@@ -68,7 +68,7 @@ describe('reconcileGrandBouleDeviceStateFromProject', () => {
         reconcileGrandBouleDeviceStateFromProject('grand-3');
 
         expect(mocks.apply).toHaveBeenCalledWith(mocks.engine, morph);
-        expect(mocks.syncVoicing).toHaveBeenCalledWith({ engine: mocks.engine, store });
+        expect(mocks.syncVoicing).toHaveBeenCalledWith({ engine: mocks.engine, store, sendNative: true });
         expect(mocks.syncMidiCalibrationToEngine).not.toHaveBeenCalled();
     });
 

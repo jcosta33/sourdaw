@@ -135,7 +135,7 @@ describe('resolveGrandBouleEngine', () => {
         mocks.stripAvailable = false;
         const engine = resolveGrandBouleEngine({ deviceId: 'grand-1' });
 
-        engine.setPresetVoicing({ hammerHardness: -0.35, toneTilt: -0.3, stereoWidth: 0.45, velocityCurve: 1.2 });
+        engine.setPresetVoicing({ hammerHardness: -0.35, toneTilt: -0.3, stereoWidth: 0.45, velocityCurve: 1.2 }, true);
 
         expect(mocks.writeNativeBuiltinParameters).toHaveBeenCalledExactlyOnceWith('track-1', 'grand-1', {
             hammer_hardness: -0.35,
@@ -149,7 +149,7 @@ describe('resolveGrandBouleEngine', () => {
     it('does not write saved preset voicing for an unknown device', () => {
         const engine = resolveGrandBouleEngine({ deviceId: 'no-such-device' });
 
-        engine.setPresetVoicing({ hammerHardness: -0.35, toneTilt: -0.3, stereoWidth: 0.45, velocityCurve: 1.2 });
+        engine.setPresetVoicing({ hammerHardness: -0.35, toneTilt: -0.3, stereoWidth: 0.45, velocityCurve: 1.2 }, true);
 
         expect(mocks.writeNativeBuiltinParameters).not.toHaveBeenCalled();
     });
