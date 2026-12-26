@@ -1,13 +1,13 @@
 import { getMixRecipeCatalog } from '#/modules/Arrangement/useCases';
 import { getExecutableAppActionGroundingCatalog } from '#/modules/Command/useCases';
 
+import { type PerceptualConstraintReading } from '../models/PerceptualConstraint';
 import { type ProjectContext } from '../models/ProjectContext';
 import { escapeRegExp } from '../transformers/escapeRegExp';
 import { scanPromptQuotedText } from '../transformers/promptParser/promptQuotedText';
 
 import { maskProjectObjectNames } from './maskProjectObjectNames';
 import { maskTrackReferences } from './maskTrackReferences';
-import { compilePerceptualConstraints } from './perceptualConstraints/compilePerceptualConstraints';
 import { readComparedQualityWords } from './readComparedQualityWords';
 import { readFirstPerceptualTerm } from './readFirstPerceptualTerm';
 
@@ -64,10 +64,16 @@ function blankLoudnessNounOfDecibelFigure(clause: string, stated: string): strin
     return DECIBEL_FIGURE.test(clause) ? stated.replaceAll(LOUDNESS_NOUN, (span) => ' '.repeat(span.length)) : stated;
 }
 
-/** A clause the perceptual-constraint reader consumed becomes a constraint goal, so it states no literal claim. */
-function blankConstraintClauses(masked: string, prompt: string, context: ProjectContext): string {
-    const reading = compilePerceptualConstraints(prompt, context);
-    return [...reading.constraints, ...reading.unsupported].reduce((text, { clause }) => {
+/** A clause already captured as a structured perceptual constraint becomes a constraint goal, not a literal claim. */
+function blankConstraintClauses(
+    masked: string,
+    prompt: string,
+    perceptualConstraints: PerceptualConstraintReading | undefined
+): string {
+    if (perceptualConstraints === undefined) {
+        return masked;
+    }
+    return [...perceptualConstraints.constraints, ...perceptualConstraints.unsupported].reduce((text, { clause }) => {
         const start = prompt.indexOf(clause);
         return start < 0 ? text : blank(text, start, start + clause.length);
     }, masked);
@@ -174,7 +180,11 @@ function blankSuppliedName(clause: string): string {
  * stated amount, not a perceptual claim. A figure accounts only for the word it qualifies, never a
  * neighbouring clause's quality.
  */
-export function readUnaccountedQualityWord(prompt: string, context: ProjectContext): string | null {
+export function readUnaccountedQualityWord(
+    prompt: string,
+    context: ProjectContext,
+    perceptualConstraints?: PerceptualConstraintReading
+): string | null {
     const catalog = getMixRecipeCatalog();
     const phrases = getExecutableAppActionGroundingCatalog()
         .flatMap((entry) => entry.intentPhrases)
@@ -183,7 +193,7 @@ export function readUnaccountedQualityWord(prompt: string, context: ProjectConte
     const tracked = scanPromptQuotedText(prompt).complete ? maskTrackReferences(prompt, context, ' ') : prompt;
     const named = maskProjectObjectNames(tracked, context, CLAUSE_SEPARATOR);
     const masked = blankRecipeReferences(
-        blankConstraintClauses(named, prompt, context),
+        blankConstraintClauses(named, prompt, perceptualConstraints),
         buildRecipeNamePattern(catalog.recipes, catalog.descriptorTerms)
     );
     for (const clause of new Set(masked.split(CLAUSE_SEPARATOR))) {

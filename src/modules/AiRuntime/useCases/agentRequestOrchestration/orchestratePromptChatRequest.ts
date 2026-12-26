@@ -38,7 +38,6 @@ import { agentRunWorkLease } from '../agentRunWorkLease';
 import { agentWorkBudget } from '../agentWorkBudget';
 import { appendUserChatMessage } from '../appendUserChatMessage';
 import { agentRunCancellation } from '../cancelAgentRun';
-import { describePendingActionConfirmation } from '../describePendingActionConfirmation';
 import { formatEmptyBatchNotice } from '../formatEmptyBatchNotice';
 import { getAgentExecutionModeFailure } from '../getAgentExecutionModeFailure';
 import { getProjectContext } from '../getProjectContext';
@@ -52,6 +51,7 @@ import { settledProjectContentMatches } from '../settledProjectContentMatches';
 import { preparedStemImportResources } from '../stemImport/registerPreparedStemImportResources';
 
 import { appendAnswerChatMessages } from './appendAnswerChatMessages';
+import { describeChatConfirmation } from './describeChatConfirmation';
 import { describeInitialMeasurementProgress } from './describeInitialMeasurementProgress';
 import { executeImmediatePromptCommand } from './executeImmediatePromptCommand';
 import { executePromptCommandPreview } from './executePromptCommandPreview';
@@ -720,18 +720,11 @@ async function dispatchPromptPlan(input: {
         // and the basis it inherited carry those protections into its scope, preflight and card.
         const refinedCardProtections =
             refinement?.status === 'admitted' ? refinement.confirmation.protectedUnchanged : [];
-        const confirmationDescription = describePendingActionConfirmation({
-            actions: result.actions,
+        const confirmationDescription = describeChatConfirmation({
+            result,
             context,
             prompt: request.userText,
-            workflowCapabilityId: result.workflowCapabilityId,
-            inheritedProtectedUnchanged: [
-                refinedCardProtections,
-                result.refinementProtectedUnchanged ?? [],
-                result.groundingBasis?.protectedUnchanged ?? [],
-                result.protectionFacts?.protectedUnchanged ?? [],
-            ].flat(),
-            keptDirectionActionIndexes: result.keptDirectionActionIndexes ?? [],
+            refinedCardProtections,
         });
         const groundingBasis =
             result.groundingBasis === undefined

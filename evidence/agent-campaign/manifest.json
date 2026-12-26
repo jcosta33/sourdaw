@@ -779,7 +779,7 @@
             "fixtures": [
                 {
                     "path": "evidence/agent-campaign/corpora/development.json",
-                    "digest": "ad98f1ec6c1b0ba3ae11be5bff52c41bb4df224023fddde01de812971434b352"
+                    "digest": "aafc3130e5f68c9f0252bc91ed7c7d35aa1b266c32d30ab6b788afac8d2d6272"
                 },
                 {
                     "path": "evidence/agent-campaign/corpora/fixture-project.json",
@@ -795,7 +795,7 @@
                 },
                 {
                     "path": "src/modules/AiRuntime/__tests__/agentSystemAcceptance.spec.ts",
-                    "digest": "17a98ec529b3f3597899c8897e3d9f77b849e96b3918ba5b2bf87e3a9454eee5"
+                    "digest": "665e0b50ec25fd76707bd395c3953cf15499e1716950c1dfa72add2ec0e2f91d"
                 }
             ]
         },

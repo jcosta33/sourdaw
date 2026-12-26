@@ -49,7 +49,6 @@ import { executeBriefCompile } from '../executeBriefCompile';
 import { getAgentApprovalView } from '../getAgentApprovalView';
 import { getBriefMixIntentCatalog } from '../getBriefMixIntentCatalog';
 import { getProjectContext } from '../getProjectContext';
-import { compilePerceptualConstraints } from '../perceptualConstraints/compilePerceptualConstraints';
 import { BRIEF_ALTERNATIVE_NAME_MAX_LENGTH } from '../readBriefMixAlternatives';
 import { readBriefMixIntent } from '../readBriefMixIntent';
 import { reproposePendingChatActions } from '../reproposePendingChatActions';
@@ -165,12 +164,16 @@ function mixIntentWith(alternatives: unknown, requestedDescriptors: readonly str
     return { catalogId: getBriefMixIntentCatalog().catalogId, requestedDescriptors, alternatives };
 }
 
-function compileTurn(mixIntent: unknown): ScriptedPlanningTurn {
+function compileTurn(mixIntent: unknown, constraints?: unknown): ScriptedPlanningTurn {
+    const args: Record<string, unknown> = { vision: 'A warmer mix', mixIntent };
+    if (constraints !== undefined) {
+        args.constraints = constraints;
+    }
     return () => [
         {
             id: 'brief-compile',
             name: 'brief.compile',
-            arguments: { vision: 'A warmer mix', mixIntent },
+            arguments: args,
         },
     ];
 }
@@ -178,9 +181,10 @@ function compileTurn(mixIntent: unknown): ScriptedPlanningTurn {
 /** Sends the request through the scripted brief route and returns the one card it proposes. */
 async function ask(
     mixIntent: unknown,
-    prompt = AMBIGUOUS_PROMPT
+    prompt = AMBIGUOUS_PROMPT,
+    constraints?: unknown
 ): Promise<{ card: Confirmation; providerTurns: () => number }> {
-    const requests = scriptPlanningTurns([briefIntake, compileTurn(mixIntent), proposeBrief]);
+    const requests = scriptPlanningTurns([briefIntake, compileTurn(mixIntent, constraints), proposeBrief]);
     await sendChatMessage(prompt);
     return { card: requireOnlyProposedCard(), providerTurns: () => requests.length };
 }
@@ -232,7 +236,7 @@ function preparedFor(runId: string, brief: ProjectContextProductionBrief, descri
     const prepared = prepareVibeRunSchedule({
         prompt: AMBIGUOUS_PROMPT,
         context,
-        reading: compilePerceptualConstraints(AMBIGUOUS_PROMPT, context),
+        reading: { constraints: [], unsupported: [] },
         brief,
         mixIntent,
         runId,
@@ -409,12 +413,19 @@ describe('a single selection whose characters oppose', () => {
     const OPPOSING_CHARACTERS = ['warm', 'tight'];
     const OPPOSING_SELECTION = mixIntentWith(undefined, OPPOSING_CHARACTERS);
 
-    function compileOpposing(characters: readonly string[], prompt: string, runId: string) {
+    function compileOpposing(characters: readonly string[], prompt: string, runId: string, constraints?: unknown) {
+        const args: Record<string, unknown> = {
+            vision: 'A tight, warm vocal',
+            mixIntent: mixIntentWith(undefined, characters),
+        };
+        if (constraints !== undefined) {
+            args.constraints = constraints;
+        }
         return executeBriefCompile({
             call: {
                 id: 'brief-compile',
                 name: 'brief.compile',
-                arguments: { vision: 'A tight, warm vocal', mixIntent: mixIntentWith(undefined, characters) },
+                arguments: args,
             },
             callId: 'brief-compile',
             turn: 2,
@@ -445,7 +456,7 @@ describe('a single selection whose characters oppose', () => {
         const prepared = prepareVibeRunSchedule({
             prompt,
             context: getProjectContext(),
-            reading: compilePerceptualConstraints(prompt, getProjectContext()),
+            reading: result.constraintReading ?? { constraints: [], unsupported: [] },
             brief,
             mixIntent,
             runId,
@@ -496,7 +507,17 @@ describe('a single selection whose characters oppose', () => {
     it('states a contradiction with a hold the request keeps without naming a pair, since no two characters pull', () => {
         const prompt = 'keep the vocal intimate and make it punchier';
         const runId = createLiveRun();
-        const result = compileOpposing(['punchy'], prompt, runId);
+        const result = compileOpposing(['punchy'], prompt, runId, {
+            constraints: [
+                {
+                    constraintId: 'vocal-intimacy-v1',
+                    clause: 'keep the vocal intimate',
+                    scope: { kind: 'tracks', trackIds: [VOCAL_ID] },
+                    protection: { kind: 'exclude-dimension', dimension: 'ambience' },
+                },
+            ],
+            unsupported: [],
+        });
 
         expect(result.mixAlternatives).toBeUndefined();
         expect(refusalOfPooledRun(result, ['punchy'], prompt, runId)).toContain(
@@ -673,9 +694,22 @@ describe('an unambiguous brief request', () => {
 });
 
 describe('the rules a reading list must meet', () => {
-    function compileWith(mixIntent: unknown, prompt = AMBIGUOUS_PROMPT, sourceRunId: string | null = createLiveRun()) {
+    function compileWith(
+        mixIntent: unknown,
+        prompt = AMBIGUOUS_PROMPT,
+        sourceRunId: string | null = createLiveRun(),
+        constraints?: unknown
+    ) {
+        const args: Record<string, unknown> = { vision: 'A warmer mix', mixIntent };
+        if (constraints !== undefined) {
+            args.constraints = constraints;
+        }
         return executeBriefCompile({
-            call: { id: 'brief-compile', name: 'brief.compile', arguments: { vision: 'A warmer mix', mixIntent } },
+            call: {
+                id: 'brief-compile',
+                name: 'brief.compile',
+                arguments: args,
+            },
             callId: 'brief-compile',
             turn: 2,
             revision: captureProjectRevision(),
@@ -703,20 +737,26 @@ describe('the rules a reading list must meet', () => {
         for (const alternative of result.mixAlternatives ?? []) {
             const expected = preparedFor(runId, brief, alternative.requestedDescriptors);
             expect(alternative.plan.planDigest).toBe(expected.planDigest);
-            expect(alternative.plan.constraintReading).toEqual(
-                compilePerceptualConstraints(AMBIGUOUS_PROMPT, getProjectContext())
-            );
+            expect(alternative.plan.constraintReading).toEqual({ constraints: [], unsupported: [] });
             expect(planShape(alternative.plan.batches)).toEqual(planShape(expected.batches));
         }
     });
 
-    it('retains on each reading the perceptual constraints its request states, not an empty reading', () => {
+    it('retains on each reading the structured perceptual constraints submitted with brief.compile', () => {
         const prompt = "make this mix warmer but don't make it louder";
-        const expected = compilePerceptualConstraints(prompt, getProjectContext());
-        // Without a stated constraint both sides would be empty readings and any stored value would match.
-        expect(expected.constraints.length).toBeGreaterThan(0);
+        const expected = {
+            constraints: [
+                {
+                    constraintId: 'loudness-not-raised-v1' as const,
+                    clause: "don't make it louder",
+                    scope: { kind: 'mix' as const },
+                    protection: { kind: 'measured' as const },
+                },
+            ],
+            unsupported: [],
+        };
 
-        const result = compileWith(mixIntentWith(THREE_READINGS.slice(0, 2)), prompt);
+        const result = compileWith(mixIntentWith(THREE_READINGS.slice(0, 2)), prompt, createLiveRun(), expected);
 
         expect(result.receipt.status).toBe('success');
         expect(result.mixAlternatives).toHaveLength(2);
@@ -1112,7 +1152,16 @@ describe('choosing one reading of the brief card', () => {
     });
 
     it('still quotes a protective clause nothing measures on the replacement card', async () => {
-        const { card } = await ask(mixIntentWith(THREE_READINGS), `make this mix more open but ${PROTECTIVE_CLAUSE}`);
+        const { card } = await ask(mixIntentWith(THREE_READINGS), `make this mix more open but ${PROTECTIVE_CLAUSE}`, {
+            constraints: [],
+            unsupported: [
+                {
+                    constraintId: 'unsupported',
+                    clause: PROTECTIVE_CLAUSE,
+                    reason: 'No metric measures warmth.',
+                },
+            ],
+        });
         const notMeasured = (confirmation: Confirmation) =>
             cardContent(confirmation)
                 .split('\n')

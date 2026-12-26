@@ -982,7 +982,6 @@
                 "src/modules/AiRuntime/useCases/modelProviderProtocol.ts",
                 "src/modules/AiRuntime/useCases/notifyAiChange.ts",
                 "src/modules/AiRuntime/useCases/parsePromptToActions.ts",
-                "src/modules/AiRuntime/useCases/perceptualConstraints/compilePerceptualConstraints.ts",
                 "src/modules/AiRuntime/useCases/planAgentRun.ts",
                 "src/modules/AiRuntime/useCases/planMetricMeasurementUnits.ts",
                 "src/modules/AiRuntime/useCases/planPromptActions.ts",

@@ -2,8 +2,6 @@ import { type getExecutableAppActionGroundingCatalog } from '#/modules/Command/u
 
 import { type ProjectContext } from '../../../models/ProjectContext';
 import { OBJECTIVE_METRIC_LABELS } from '../../objectiveMetricProjection';
-import { KEEP_VERBS, MASK_GLYPH, SUBORDINATOR, THE } from '../../perceptualConstraints/constraintClauseWords';
-import { words } from '../../perceptualConstraints/words';
 import { METRIC_COMPARATORS, readRequestMetricNumbers } from '../../readRequestMetricNumbers';
 import { CONTROL_WORDS, KIND_NOUNS, LEVEL_CONTROL_WORDS } from '../protectionObjectForms';
 import { protectionSlots } from '../readProtectionSlots';
@@ -31,6 +29,7 @@ import { findTrailingRangePhrase } from './findTrailingRangePhrase';
 import { getLevelClauseWords } from './getLevelClauseWords';
 import { getPoliteCommandPrefixLength } from './getPoliteCommandPrefixLength';
 import { getStretchWords } from './getStretchWords';
+import { KEEP_VERBS, MASK_GLYPH, SUBORDINATOR, THE } from './groundingClauseWords';
 import { isGenericDeviceIntent } from './isGenericDeviceIntent';
 import { isReference } from './isReference';
 import { isTrackKindNoun } from './isTrackKindNoun';
@@ -48,6 +47,7 @@ import { CAUSE_OPENER_WORDS, REASON_OPENER_WORDS, SUBJECT_PURPOSE_OPENER_WORDS }
 import { splitPhraseWords } from './splitPhraseWords';
 import { statesLevelRange } from './statesLevelRange';
 import { withSingularForm } from './withSingularForm';
+import { words } from './words';
 
 type GroundingCatalogEntry = ReturnType<typeof getExecutableAppActionGroundingCatalog>[number];
 

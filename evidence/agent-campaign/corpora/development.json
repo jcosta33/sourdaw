@@ -3660,12 +3660,7 @@
                     }
                 ],
                 "invariants": {
-                    "touchedIdsWithin": [
-                        "track-guitar",
-                        "eq-low-freq",
-                        "eq-low-gain",
-                        "eq-high-gain"
-                    ],
+                    "touchedIdsWithin": ["track-guitar", "eq-low-freq", "eq-low-gain", "eq-high-gain"],
                     "protectedIds": ["track-drum-bus", "track-reverb-bus"],
                     "maxCommands": 4
                 }
@@ -3850,12 +3845,7 @@
                     }
                 ],
                 "invariants": {
-                    "touchedIdsWithin": [
-                        "track-hi-hat",
-                        "width-amount",
-                        "width-mono-bass",
-                        "width-side"
-                    ],
+                    "touchedIdsWithin": ["track-hi-hat", "width-amount", "width-mono-bass", "width-side"],
                     "protectedIds": ["track-guitar", "track-drum-bus", "track-reverb-bus"],
                     "maxCommands": 4
                 }
@@ -3965,11 +3955,7 @@
                         "eq-high-freq",
                         "eq-high-gain"
                     ],
-                    "protectedIds": [
-                        "track-backing-vocal-right",
-                        "track-drum-bus",
-                        "track-reverb-bus"
-                    ],
+                    "protectedIds": ["track-backing-vocal-right", "track-drum-bus", "track-reverb-bus"],
                     "maxCommands": 6
                 }
             }
@@ -4532,13 +4518,7 @@
                     }
                 ],
                 "invariants": {
-                    "touchedIdsWithin": [
-                        "track-guitar",
-                        "comp-threshold",
-                        "comp-ratio",
-                        "comp-attack",
-                        "comp-release"
-                    ],
+                    "touchedIdsWithin": ["track-guitar", "comp-threshold", "comp-ratio", "comp-attack", "comp-release"],
                     "protectedIds": ["track-keys", "track-drum-bus", "track-reverb-bus"],
                     "maxCommands": 5
                 }
@@ -4987,13 +4967,7 @@
                     }
                 ],
                 "invariants": {
-                    "touchedIdsWithin": [
-                        "track-overheads",
-                        "eq-high-gain",
-                        "eq-mid-freq",
-                        "eq-mid-gain",
-                        "eq-mid-q"
-                    ],
+                    "touchedIdsWithin": ["track-overheads", "eq-high-gain", "eq-mid-freq", "eq-mid-gain", "eq-mid-q"],
                     "protectedIds": ["track-drum-bus", "track-reverb-bus"],
                     "maxCommands": 5
                 }
@@ -5131,15 +5105,11 @@
                 {
                     "kind": "brief-compile",
                     "vision": "A warmer mix",
-                    "descriptors": [
-                        "warm"
-                    ]
+                    "descriptors": ["warm"]
                 },
                 {
                     "kind": "propose-brief",
-                    "protectedTargets": [
-                        "Bass DI"
-                    ]
+                    "protectedTargets": ["Bass DI"]
                 }
             ],
             "oracle": {
@@ -5173,9 +5143,7 @@
                         "track-lead-vocal",
                         "track-snare"
                     ],
-                    "protectedIds": [
-                        "track-bass-di"
-                    ],
+                    "protectedIds": ["track-bass-di"],
                     "maxCommands": 24
                 },
                 "vibeRun": {
@@ -5511,9 +5479,23 @@
                 {
                     "kind": "brief-compile",
                     "vision": "A clearer mix",
-                    "descriptors": [
-                        "muddy"
-                    ]
+                    "descriptors": ["muddy"],
+                    "constraints": {
+                        "constraints": [
+                            {
+                                "constraintId": "loudness-not-raised-v1",
+                                "clause": "don't make the drums louder",
+                                "scope": {
+                                    "kind": "tracks",
+                                    "trackIds": ["track-kick", "track-snare", "track-hi-hat", "track-overheads"]
+                                },
+                                "protection": {
+                                    "kind": "measured"
+                                }
+                            }
+                        ],
+                        "unsupported": []
+                    }
                 },
                 {
                     "kind": "propose-brief",
@@ -6012,9 +5994,23 @@
                 {
                     "kind": "brief-compile",
                     "vision": "A fuller mix",
-                    "descriptors": [
-                        "thin"
-                    ]
+                    "descriptors": ["thin"],
+                    "constraints": {
+                        "constraints": [
+                            {
+                                "constraintId": "loudness-not-lowered-v1",
+                                "clause": "don't make the Guitar quieter",
+                                "scope": {
+                                    "kind": "tracks",
+                                    "trackIds": ["track-guitar"]
+                                },
+                                "protection": {
+                                    "kind": "measured"
+                                }
+                            }
+                        ],
+                        "unsupported": []
+                    }
                 },
                 {
                     "kind": "propose-brief",
@@ -6690,7 +6686,15 @@
                     }
                 ],
                 "invariants": {
-                    "touchedIdsWithin": ["track-backing-vocal-left", "eq-high-freq", "eq-high-gain", "eq-mid-freq", "eq-mid-gain", "eq-mid-q", "track-backing-vocal-right"],
+                    "touchedIdsWithin": [
+                        "track-backing-vocal-left",
+                        "eq-high-freq",
+                        "eq-high-gain",
+                        "eq-mid-freq",
+                        "eq-mid-gain",
+                        "eq-mid-q",
+                        "track-backing-vocal-right"
+                    ],
                     "protectedIds": ["track-drum-bus", "track-reverb-bus"],
                     "maxCommands": 12
                 }
@@ -6992,7 +6996,15 @@
                     }
                 ],
                 "invariants": {
-                    "touchedIdsWithin": ["track-guitar", "eq-mid-freq", "eq-mid-gain", "eq-mid-q", "eq-high-freq", "eq-high-gain", "track-keys"],
+                    "touchedIdsWithin": [
+                        "track-guitar",
+                        "eq-mid-freq",
+                        "eq-mid-gain",
+                        "eq-mid-q",
+                        "eq-high-freq",
+                        "eq-high-gain",
+                        "track-keys"
+                    ],
                     "protectedIds": ["track-drum-bus", "track-reverb-bus"],
                     "maxCommands": 12
                 }

@@ -1,4 +1,4 @@
-import { escapeRegExp } from '../../transformers/escapeRegExp';
+import { escapeRegExp } from '../../../transformers/escapeRegExp';
 
 /** Any whitespace between a phrase's words: "louder or quieter". */
 const SPACED = String.raw`\s+`;
@@ -35,10 +35,7 @@ function readContinuations(node: PhraseNode, separator: string): string {
 }
 
 /**
- * The one builder every constraint word list is read through: a closed list as one pattern, longest phrase
- * first, so "louder or quieter" is one two-way phrase and never a bound on "louder", each phrase's words
- * joined by the separator, any whitespace unless the list's words may also be hyphenated. Phrases share
- * the letters they begin with, which keeps a list of comparatives from spelling each one out in full.
+ * Build a single closed-list alternation pattern, longest phrase first, with shared prefixes factored.
  */
 export function words(list: readonly string[], separator: string = SPACED): string {
     const root: PhraseNode = { next: new Map<string, PhraseNode>(), ends: false };
