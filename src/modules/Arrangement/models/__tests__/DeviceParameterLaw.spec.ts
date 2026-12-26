@@ -22,6 +22,25 @@ describe('clampDeviceParameterValue', () => {
         expect(isDeviceParameterAutomatable({ deviceType: 'bacteria', paramId: 'mix' })).toBe(true);
     });
 
+    it('keeps Proof Lookahead manually writable while refusing automation', () => {
+        const reason =
+            'Changing Proof Lookahead changes its processing latency, and Sourdaw cannot align this automation yet.';
+        expect(isDeviceParameterAutomatable({ deviceType: 'proof', paramId: 'lim_lookahead' })).toBe(false);
+        expect(clampDeviceParameterValue({ deviceType: 'proof', paramId: 'lim_lookahead', value: 0.5 })).toBe(0.5);
+        expect(clampDeviceParameterValue({ deviceType: 'proof', paramId: 'lim_lookahead', value: 10 })).toBe(10);
+        expect(
+            BUILTIN_PLUGINS.find((plugin) => plugin.id === 'proof')?.parameters.find((p) => p.id === 'lim_lookahead')
+        ).toMatchObject({
+            type: 'float',
+            defaultValue: 5,
+            minValue: 0.5,
+            maxValue: 10,
+            automatable: false,
+            automationUnavailableReason: reason,
+        });
+        expect(isDeviceParameterAutomatable({ deviceType: 'proof', paramId: 'output_gain' })).toBe(true);
+    });
+
     it('keeps Crust True Peak manually writable while refusing automation', () => {
         const reason =
             'Changing Crust True Peak can change its processing latency, and Sourdaw cannot align this automation yet.';

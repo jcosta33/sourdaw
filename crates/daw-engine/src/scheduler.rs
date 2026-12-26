@@ -26070,6 +26070,87 @@ mod timeline_tests {
         );
     }
 
+    #[test]
+    fn a_grand_boule_panel_panic_silences_only_the_addressed_piano() {
+        const CALLBACK: usize = 256;
+        const CALLBACKS: usize = 12;
+        const TARGET: usize = GRAND_BOULE_ID;
+        const PEER: usize = 8;
+        const TARGET_NOTE: u8 = 60;
+        const PEER_NOTE: u8 = 67;
+        const PANIC_CALLBACK: usize = 8;
+        const AFTER: std::ops::Range<usize> = PANIC_CALLBACK * CALLBACK..CALLBACKS * CALLBACK;
+
+        #[derive(Clone, Copy, PartialEq)]
+        enum Target {
+            Silent,
+            Sounding,
+            Panicked,
+        }
+
+        let render = |target: Target, released: bool| {
+            let mut harness = Harness::new(32);
+            track_with_grand_boule(&mut harness, GRAND_BOULE_TRACK, TARGET);
+            track_with_grand_boule(&mut harness, 2, PEER);
+            harness.playing();
+            harness.send(GraphCommand::SendMidiNote(PEER, note_on(PEER_NOTE)));
+            if target != Target::Silent {
+                harness.send(GraphCommand::SendMidiNote(TARGET, note_on(TARGET_NOTE)));
+            }
+            render_master_at_callback_heads(
+                &mut harness,
+                CALLBACK,
+                CALLBACKS,
+                |callback, harness| {
+                    if target != Target::Silent && callback == 1 {
+                        harness.send(GraphCommand::SendMidiControl(
+                            TARGET,
+                            MidiControlEvent {
+                                controller: CC_SUSTAIN,
+                                value: 127,
+                                channel: 0,
+                            },
+                        ));
+                    }
+                    if target != Target::Silent && released && callback == 2 {
+                        harness.send(GraphCommand::SendMidiNote(
+                            TARGET,
+                            grand_boule_release(TARGET_NOTE),
+                        ));
+                    }
+                    if target == Target::Panicked && callback == PANIC_CALLBACK {
+                        harness.send(GraphCommand::SendMidiControl(
+                            TARGET,
+                            MidiControlEvent {
+                                controller: CC_PANIC_ALL_SOUND_OFF,
+                                value: 0,
+                                channel: 0,
+                            },
+                        ));
+                    }
+                },
+            )
+        };
+
+        for released in [false, true] {
+            let peer = render(Target::Silent, released);
+            let sounding = render(Target::Sounding, released);
+            let panicked = render(Target::Panicked, released);
+
+            assert!(rms(&peer.0[AFTER]) > 0.0, "the peer must remain audible");
+            assert_ne!(
+                sounding.0[AFTER], peer.0[AFTER],
+                "the target must still sound without Panic"
+            );
+            let panicked_stereo = (&panicked.0[AFTER.clone()], &panicked.1[AFTER.clone()]);
+            let peer_stereo = (&peer.0[AFTER.clone()], &peer.1[AFTER.clone()]);
+            assert_eq!(
+                panicked_stereo, peer_stereo,
+                "Panic must silence only the target (released={released})"
+            );
+        }
+    }
+
     /// Sostenuto on its own captures the key that is sounding, and it is CC66
     /// that carries it.
     ///
