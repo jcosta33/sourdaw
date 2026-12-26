@@ -20,14 +20,18 @@ vi.mock('#/modules/Command/useCases', async (importOriginal) => ({
 const ROW = '140 BPM at beat 4. Click to edit.';
 const EDIT = 'Edit tempo at beat 4';
 
-function openTempo(): HTMLElement {
+/** A browser counts no presses on the click a key makes, and at least one on a pointer's. */
+const BY_KEYBOARD = { detail: 0 };
+const BY_MOUSE = { detail: 1 };
+
+function openTempo(by = BY_KEYBOARD): HTMLElement {
     render(
         <TooltipProvider>
             <TempoEditor />
         </TooltipProvider>
     );
     const trigger = screen.getByTestId('transport-tempo');
-    fireEvent.click(trigger);
+    fireEvent.click(trigger, by);
     return trigger;
 }
 
@@ -54,6 +58,23 @@ async function pressOutsideUntilClosed(): Promise<void> {
         press(document.body);
         expect(popover()).not.toBeInTheDocument();
     });
+}
+
+async function reopenAfterOutsidePress(trigger: HTMLElement): Promise<void> {
+    await pressOutsideUntilClosed();
+    fireEvent.click(trigger);
+}
+
+async function reopenAfterReadoutClose(trigger: HTMLElement): Promise<void> {
+    fireEvent.click(trigger);
+    await waitFor(() => {
+        expect(popover()).not.toBeInTheDocument();
+    });
+    fireEvent.click(trigger);
+}
+
+function pressEnter(_trigger: HTMLElement, edit: HTMLElement): void {
+    fireEvent.keyDown(edit, { key: 'Enter' });
 }
 
 function expectOneUpdate(tempo: number): void {
@@ -205,6 +226,19 @@ describe('Tempo popover dismissal', () => {
         });
     });
 
+    it('leaves focus off the readout after a mouse open, so that Space reaches the transport', async () => {
+        const trigger = openTempo(BY_MOUSE);
+
+        fireEvent.keyDown(screen.getByRole('spinbutton', { name: 'Tempo BPM' }), { key: 'ArrowUp' });
+        fireEvent.keyDown(popover() ?? document.body, { key: 'Escape' });
+
+        await waitFor(() => {
+            expect(popover()).not.toBeInTheDocument();
+        });
+        expect(trigger).not.toHaveFocus();
+        expect(executeUserAppAction).toHaveBeenCalledTimes(1);
+    });
+
     it('writes an open edit once when a press outside closes over the field', async () => {
         const trigger = openTempo();
         openEdit('150');
@@ -225,6 +259,7 @@ describe('Tempo popover dismissal', () => {
 
         expectOneUpdate(150);
         expectNoOpenEditAfterReopening(trigger);
+        expect(executeUserAppAction).toHaveBeenCalledTimes(1);
     });
 
     it('writes an open edit once when the BPM readout closes the popover', async () => {
@@ -253,9 +288,13 @@ describe('Tempo popover dismissal', () => {
         expectNoOpenEditAfterReopening(trigger);
     });
 
-    it.each(['outside press', 'Enter', 'readout'])(
-        'writes nothing when the change is edited elsewhere and the untouched row is left by %s',
-        async (way) => {
+    it.each([
+        { way: 'outside press', leave: reopenAfterOutsidePress },
+        { way: 'Enter', leave: pressEnter },
+        { way: 'readout', leave: reopenAfterReadoutClose },
+    ])(
+        'writes nothing when the change is edited elsewhere and the untouched row is left by $way',
+        async ({ leave }) => {
             const trigger = openTempo();
             fireEvent.click(screen.getByRole('button', { name: ROW }));
             const edit = screen.getByRole('spinbutton', { name: EDIT });
@@ -263,20 +302,7 @@ describe('Tempo popover dismissal', () => {
                 tempoMapStore.set({ changes: [{ id: 'c1', beat: 4, tempo: 160, curve: 'instant' }] });
             });
 
-            if (way === 'outside press') {
-                await pressOutsideUntilClosed();
-                fireEvent.click(trigger);
-            }
-            if (way === 'Enter') {
-                fireEvent.keyDown(edit, { key: 'Enter' });
-            }
-            if (way === 'readout') {
-                fireEvent.click(trigger);
-                await waitFor(() => {
-                    expect(popover()).not.toBeInTheDocument();
-                });
-                fireEvent.click(trigger);
-            }
+            await leave(trigger, edit);
 
             expect(screen.queryByRole('spinbutton', { name: EDIT })).not.toBeInTheDocument();
             expect(screen.getByRole('button', { name: '160 BPM at beat 4. Click to edit.' })).toBeInTheDocument();

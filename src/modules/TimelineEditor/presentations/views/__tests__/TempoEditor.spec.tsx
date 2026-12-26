@@ -50,7 +50,7 @@ const mockState = {
 // Mock hooks
 vi.mock('../../hooks/useTempoEditorState', () => ({
     // A new object each render, as the hook returns; the popover rows re-render only for one.
-    useTempoEditorState: vi.fn(() => ({ ...mockState })),
+    useTempoEditorState: vi.fn(() => ({ ...mockState, tempoField: mockState.tempoField })),
 }));
 
 // Mock child components
@@ -526,7 +526,7 @@ describe('TempoEditor', () => {
         expect(twoDigitBeat).toHaveClass('min-w-16', 'whitespace-nowrap');
     });
 
-    it('should reserve non-wrapping width and fixed row height across integer and fractional tempos', () => {
+    it('should reserve non-wrapping width across integer and fractional tempos', () => {
         for (const tempo of [120, 98.09, 300.99, 999.99]) {
             mockState.transport.tempo = tempo;
             mockState.tempoField = {

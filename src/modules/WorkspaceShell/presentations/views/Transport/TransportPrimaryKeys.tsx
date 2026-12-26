@@ -14,7 +14,9 @@ type TransportPrimaryKeysProps = {
     anyTrackArmed: boolean;
 };
 
-const getRecordKeyHint = (isRecording: boolean, anyTrackArmed: boolean): string => {
+type RecordKeyState = Pick<TransportPrimaryKeysProps, 'isRecording' | 'anyTrackArmed'>;
+
+const getRecordKeyHint = ({ isRecording, anyTrackArmed }: RecordKeyState): string => {
     if (isRecording) {
         return 'Stop Recording';
     }
@@ -72,7 +74,7 @@ export const TransportPrimaryKeys = ({
                     <RecordGlyph recording={isRecording || isAudioRecording} />
                 </LatchButton>
             </TooltipTrigger>
-            <TooltipContent>{getRecordKeyHint(isRecording, anyTrackArmed)} (R)</TooltipContent>
+            <TooltipContent>{getRecordKeyHint({ isRecording, anyTrackArmed })} (R)</TooltipContent>
         </Tooltip>
     </Row>
 );
