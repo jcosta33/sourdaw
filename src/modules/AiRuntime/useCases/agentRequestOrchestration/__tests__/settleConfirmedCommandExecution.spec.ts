@@ -796,9 +796,14 @@ describe('settleConfirmedCommandExecution', () => {
     it('formats internal conflict reasons for user-facing pending-effect recovery messages while returning raw reason', async () => {
         const priorVerifiedBatchReceipt = createCommittedBatchResult().receipt;
         const rawReason = 'Action conflicts with current project state: detectTransients: Clip is locked.';
+        const batchResult = {
+            status: 'failed',
+            reason: rawReason,
+            actions: createEmptyActions(),
+        } satisfies Parameters<typeof createReceipt>[0];
 
         const result = await settleConfirmedCommandExecution(
-            createInput(createCompletedFlight({ status: 'failed', reason: rawReason }), {
+            createInput(createCompletedFlight({ ...batchResult, receipt: createReceipt(batchResult) }), {
                 recoveringPendingEffects: true,
                 priorVerifiedBatchReceipt,
             })
