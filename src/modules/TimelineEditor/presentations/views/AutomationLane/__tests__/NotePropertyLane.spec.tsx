@@ -424,6 +424,51 @@ describe('NotePropertyLane', () => {
             expect(multi.container.querySelector('svg line')).not.toBeNull();
         });
 
+        it('uses percentage y coordinates inside a 2px-inset wrapper for the ramp guide and handles', () => {
+            seedNotes([makeNote('n1', 0, 68), makeNote('n3', 4, 25)]);
+            const { container, rerender } = render(
+                <NotePropertyLane {...defaultProps} setValue={liveSetValue} selectedNoteIds={new Set(['n1', 'n3'])} />
+            );
+
+            const line = container.querySelector('svg line');
+            const handles = container.querySelectorAll<HTMLDivElement>('div.cursor-ns-resize');
+            expect(line).not.toBeNull();
+            expect(handles).toHaveLength(2);
+
+            const initialLeftPct = (1 - 68 / 127) * 100;
+            const rightPct = (1 - 25 / 127) * 100;
+            expect(line?.getAttribute('y1')).toBe(`${initialLeftPct}%`);
+            expect(line?.getAttribute('y2')).toBe(`${rightPct}%`);
+            expect(line?.getAttribute('y1')).not.toContain('calc(');
+            expect(line?.getAttribute('y2')).not.toContain('calc(');
+
+            expect(handles[0]?.style.top).toMatch(/%$/);
+            expect(handles[1]?.style.top).toMatch(/%$/);
+            expect(Number.parseFloat(handles[0]?.style.top ?? '')).toBeCloseTo(initialLeftPct, 3);
+            expect(Number.parseFloat(handles[1]?.style.top ?? '')).toBeCloseTo(rightPct, 3);
+
+            const wrapper = handles[0]?.parentElement;
+            expect(wrapper).toBe(handles[1]?.parentElement);
+            expect(wrapper?.classList.contains('top-[2px]')).toBe(true);
+            expect(wrapper?.classList.contains('bottom-[2px]')).toBe(true);
+            expect(wrapper?.classList.contains('pointer-events-none')).toBe(true);
+            expect(handles[0]?.classList.contains('pointer-events-auto')).toBe(true);
+            expect(handles[1]?.classList.contains('pointer-events-auto')).toBe(true);
+
+            seedNotes([makeNote('n1', 0, 30), makeNote('n3', 4, 25)]);
+            rerender(
+                <NotePropertyLane {...defaultProps} setValue={liveSetValue} selectedNoteIds={new Set(['n1', 'n3'])} />
+            );
+
+            const updatedLeftPct = (1 - 30 / 127) * 100;
+            const updatedLine = container.querySelector('svg line');
+            const updatedHandles = container.querySelectorAll<HTMLDivElement>('div.cursor-ns-resize');
+            expect(updatedLine?.getAttribute('y1')).toBe(`${updatedLeftPct}%`);
+            expect(updatedLine?.getAttribute('y1')).not.toContain('calc(');
+            expect(updatedHandles[0]?.style.top).toMatch(/%$/);
+            expect(Number.parseFloat(updatedHandles[0]?.style.top ?? '')).toBeCloseTo(updatedLeftPct, 3);
+        });
+
         it('dragging the right ramp handle rewrites the ramp and undoes through setValues', () => {
             seedNotes([makeNote('n1', 0, 100), makeNote('n3', 4, 100)]);
             const setValues = vi.fn();
