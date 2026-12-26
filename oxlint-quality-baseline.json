@@ -8572,7 +8572,7 @@
     },
     "src/modules/AudioEngine/worklets/proofChamberProcessor.ts": {
         "eslint/complexity": {
-            "count": 2
+            "count": 1
         },
         "eslint/max-params": {
             "count": 1
