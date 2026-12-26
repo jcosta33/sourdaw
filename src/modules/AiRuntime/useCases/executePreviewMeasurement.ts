@@ -16,7 +16,6 @@ import {
     type MeasurementAdmitter,
     type MeasurementRun,
 } from '../models/MeasurementBudget';
-import { type PerceptualConstraintReading } from '../models/PerceptualConstraint';
 import { type ProjectContext, type ProjectContextSection } from '../models/ProjectContext';
 import { type AdoptedRecipe, type RetainedCommand, type RetainedCompilation } from '../models/RetainedCompilation';
 import { type ToolCallResult } from '../models/ToolCallResult';
@@ -63,8 +62,6 @@ export type ExecutePreviewMeasurementInput = {
         runId: string;
         /** The creative authority admitted so far in the run; read when the call executes. */
         readCreativeAuthority: () => CreativeRequestAuthority | undefined;
-        /** Recorded perceptual constraints inherited from a pending confirmation card, when any. */
-        recordedConstraints?: PerceptualConstraintReading;
     };
 };
 
@@ -216,7 +213,6 @@ function compileSource(input: ExecutePreviewMeasurementInput, source: Compilatio
             revision: input.projectRevision,
             runId: input.preview.runId,
             creativeAuthority: input.preview.readCreativeAuthority(),
-            recordedConstraints: input.preview.recordedConstraints,
         });
     } catch (error) {
         return { status: 'rejected', reason: error instanceof Error ? error.message : String(error) };

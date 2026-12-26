@@ -6,6 +6,7 @@ import { type AppAction } from '#/utils/handlerContract';
 import { type PerceptualConstraint, type PerceptualConstraintReading } from '../../models/PerceptualConstraint';
 import { type ProjectContext, type ProjectContextTrack } from '../../models/ProjectContext';
 import { compileAgentActionExecution } from '../compileAgentActionExecution';
+import { compilePreviewMeasurementProposal } from '../compilePreviewMeasurementProposal';
 import { describePendingActionConfirmation } from '../describePendingActionConfirmation';
 import { evaluateMetricGoalAdmission } from '../evaluateMetricGoalAdmission';
 import { metricGoalStateCodec } from '../metricGoalStateCodec';
@@ -273,5 +274,53 @@ describe('withPerceptualConstraintAuthority, stored bound goals, and confirmatio
 
         const tampered = compiled.metricGoalState?.replace('"no-increase"', '"no-change"');
         expect(metricGoalStateCodec(tampered)).toBeNull();
+    });
+
+    it('only enforces excluded dimensions in compilePreviewMeasurementProposal when recordedConstraints are supplied', () => {
+        const context = makeContext([makeTrack({ id: 'track-vocal', name: 'Vocal' })]);
+        const retained = [
+            {
+                callId: 'recipe-1',
+                revision: 'rev-1',
+                commands: [
+                    {
+                        key: '0',
+                        stepId: 'step-0',
+                        operation: 'addDevice',
+                        arguments: { trackId: 'track-vocal', deviceType: 'builtin-reverb' },
+                        reason: 'Add reverb',
+                        expectedEffect: 'Adds reverb to Vocal',
+                        binding: null,
+                        dependencyKeys: [],
+                    },
+                ],
+            },
+        ];
+
+        const unconstrained = compilePreviewMeasurementProposal({
+            callId: 'preview-1',
+            source: { retained },
+            context,
+            prompt: 'Add reverb to Vocal',
+            revision: 'rev-1',
+            runId: 'run-1',
+            creativeAuthority: undefined,
+        });
+        expect(unconstrained.status).toBe('compiled');
+
+        const constrained = compilePreviewMeasurementProposal({
+            callId: 'preview-2',
+            source: { retained },
+            context,
+            prompt: 'Add reverb to Vocal',
+            revision: 'rev-1',
+            runId: 'run-1',
+            creativeAuthority: undefined,
+            recordedConstraints: { constraints: [VOCAL_INTIMACY], unsupported: [] },
+        });
+        expect(constrained.status).toBe('rejected');
+        if (constrained.status === 'rejected') {
+            expect(constrained.reason).toContain('keep the vocal intimate');
+        }
     });
 });

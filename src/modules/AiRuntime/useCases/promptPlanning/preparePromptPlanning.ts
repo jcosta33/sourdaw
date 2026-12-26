@@ -6,7 +6,6 @@ import { createCreativeInterpretationToolSchema } from '../../models/CreativeInt
 import { type IntentResult } from '../../models/IntentResult';
 import { READONLY_ANSWER_TERMINAL_NAMES } from '../../models/PlanningProfile';
 import { WORKFLOW_ACTION_TOOL_NAMES, WORKFLOW_CAPABILITY_TOOL_NAME } from '../../models/WorkflowCapability';
-import { getPendingActionConfirmation } from '../../stores/pendingActionConfirmationStore';
 import { buildPlanningSystemPrompt } from '../../transformers/buildPlanningSystemPrompt';
 import { getArticulationTransferPromptScope } from '../agentReference/getArticulationTransferPromptScope';
 import { getBackingVocalPlatePromptScope } from '../agentReference/getBackingVocalPlatePromptScope';
@@ -350,15 +349,6 @@ function measurementCallForFrozenRange(
     return call;
 }
 
-function readInheritedPreviewConstraints(planningInput: PromptPlanningInput) {
-    const pendingId = planningInput.thread?.pendingProposal?.confirmationId;
-    const pendingConfirmation = pendingId === undefined ? null : getPendingActionConfirmation(pendingId);
-    if (pendingConfirmation?.status !== 'proposed') {
-        return undefined;
-    }
-    return pendingConfirmation.approvalSnapshot.protectionFacts?.perceptualConstraints;
-}
-
 async function executePromptMeasurement(input: {
     planningInput: PromptPlanningInput;
     projectRevision: string;
@@ -402,7 +392,6 @@ async function executePromptMeasurement(input: {
             admit: planningInput.onMeasurementAttempt,
         });
     }
-    const recordedConstraints = readInheritedPreviewConstraints(planningInput);
     return executeAnalysisMeasure({
         call: measurementCall,
         callId: callContext.callId,
@@ -417,7 +406,6 @@ async function executePromptMeasurement(input: {
             prompt: planningInput.prompt,
             runId: planningInput.streamIdentity?.runId ?? 'preview-measurement',
             readCreativeAuthority: () => authorities.creativeAuthority,
-            recordedConstraints,
         },
     });
 }
