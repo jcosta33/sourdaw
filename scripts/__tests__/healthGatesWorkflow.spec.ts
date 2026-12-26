@@ -102,6 +102,38 @@ function toArray(value: unknown, label: string): unknown[] {
     return value;
 }
 
+function exerciseCheckoutFixture(directory: string, report: () => void, exercise: () => void): void {
+    const observer = join(directory, 'lint-checkout-observation');
+    const failures: unknown[] = [];
+    try {
+        exercise();
+    } catch (error) {
+        failures.push(error);
+    } finally {
+        try {
+            if (existsSync(observer)) {
+                writeFileSync(join(observer, 'stop'), '');
+                report();
+                if (!existsSync(join(observer, 'done'))) {
+                    failures.push(new Error('observer did not stop; fixture retained'));
+                } else {
+                    rmSync(directory, { recursive: true, force: true });
+                }
+            } else {
+                rmSync(directory, { recursive: true, force: true });
+            }
+        } catch (error) {
+            failures.push(error);
+        }
+    }
+    if (failures.length === 1) {
+        throw failures[0];
+    }
+    if (failures.length > 1) {
+        throw new AggregateError(failures, 'observer fixture and cleanup failed');
+    }
+}
+
 function cloneWorkflows(workflows: WorkflowSnapshot): WorkflowSnapshot {
     return toObject(structuredClone(workflows), 'cloned workflows');
 }
@@ -619,9 +651,13 @@ describe('health-gate workflow contracts', () => {
         const directory = mkdtempSync(join(tmpdir(), 'checkout-observer-'));
         const observer = join(directory, 'lint-checkout-observation');
         const environment = { ...process.env, RUNNER_TEMP: directory, GITHUB_WORKSPACE: directory };
-        const failures: unknown[] = [];
-        try {
-            const harness = String.raw`
+        exerciseCheckoutFixture(
+            directory,
+            () => {
+                spawnSync('bash', ['-c', reportRun], { encoding: 'utf8', env: environment, timeout: SPAWN_CEILING_MS });
+            },
+            () => {
+                const harness = String.raw`
 import json, os, pathlib, sys
 source = sys.stdin.read().split("<<'PYOBSERVER'\n", 1)[1].split("\nPYOBSERVER", 1)[0]
 source = source.split('if os.fork():', 1)[0]
@@ -680,78 +716,82 @@ row = namespace['sample'](360)
 assert row['sockets'] == 'unavailable' and row['roles']['remote'] == 1 and row['pack_bytes'] == 5, row
 print('fixture passed')
 `;
-            const fixture = spawnSync('python3', ['-c', harness, directory], {
-                input: startRun,
-                encoding: 'utf8',
-                env: environment,
-                timeout: SPAWN_CEILING_MS,
-            });
-            expect(fixture.status, fixture.stderr).toBe(0);
-            expect(fixture.stdout).toContain('fixture passed');
-            const started = spawnSync('bash', ['-c', startRun], {
-                encoding: 'utf8',
-                env: environment,
-                timeout: SPAWN_CEILING_MS,
-            });
-            expect(started.status, started.stderr).toBe(0);
-            const stopped = spawnSync('bash', ['-c', reportRun], {
-                encoding: 'utf8',
-                env: environment,
-                timeout: SPAWN_CEILING_MS,
-            });
-            expect(stopped.status, stopped.stderr).toBe(0);
-            expect(stopped.stdout.trim()).toBe('checkout observation stopped before first sample');
-            const row = {
-                elapsed_seconds: 90,
-                roles: { git: 1, remote: 1, index: 0 },
-                sockets: [{ state: 'established', send_queue_bytes: 3, receive_queue_bytes: 4 }],
-                pack_bytes: 5,
-            };
-            const samples = join(observer, 'samples.jsonl');
-            writeFileSync(samples, `${JSON.stringify(row)}\n`);
-            const valid = spawnSync('bash', ['-c', reportRun], {
-                encoding: 'utf8',
-                env: environment,
-                timeout: SPAWN_CEILING_MS,
-            });
-            expect(valid.status, valid.stderr).toBe(0);
-            expect(JSON.parse(valid.stdout)).toEqual(row);
-            writeFileSync(samples, `${JSON.stringify({ ...row, forbidden: 'private fixture' })}\n`);
-            const invalid = spawnSync('bash', ['-c', reportRun], {
-                encoding: 'utf8',
-                env: environment,
-                timeout: SPAWN_CEILING_MS,
-            });
-            expect(invalid.status, invalid.stderr).toBe(0);
-            expect(invalid.stdout.trim()).toBe('checkout observation unavailable');
-        } catch (error) {
-            failures.push(error);
-        } finally {
-            try {
-                if (existsSync(observer)) {
-                    writeFileSync(join(observer, 'stop'), '');
-                    spawnSync('bash', ['-c', reportRun], {
-                        encoding: 'utf8',
-                        env: environment,
-                        timeout: SPAWN_CEILING_MS,
-                    });
-                    if (!existsSync(join(observer, 'done'))) {
-                        failures.push(new Error('observer did not stop; fixture retained'));
-                    } else {
-                        rmSync(directory, { recursive: true, force: true });
-                    }
-                } else {
-                    rmSync(directory, { recursive: true, force: true });
-                }
-            } catch (error) {
-                failures.push(error);
+                const fixture = spawnSync('python3', ['-c', harness, directory], {
+                    input: startRun,
+                    encoding: 'utf8',
+                    env: environment,
+                    timeout: SPAWN_CEILING_MS,
+                });
+                expect(fixture.status, fixture.stderr).toBe(0);
+                expect(fixture.stdout).toContain('fixture passed');
+                const started = spawnSync('bash', ['-c', startRun], {
+                    encoding: 'utf8',
+                    env: environment,
+                    timeout: SPAWN_CEILING_MS,
+                });
+                expect(started.status, started.stderr).toBe(0);
+                const stopped = spawnSync('bash', ['-c', reportRun], {
+                    encoding: 'utf8',
+                    env: environment,
+                    timeout: SPAWN_CEILING_MS,
+                });
+                expect(stopped.status, stopped.stderr).toBe(0);
+                expect(stopped.stdout.trim()).toBe('checkout observation stopped before first sample');
+                const row = {
+                    elapsed_seconds: 90,
+                    roles: { git: 1, remote: 1, index: 0 },
+                    sockets: [{ state: 'established', send_queue_bytes: 3, receive_queue_bytes: 4 }],
+                    pack_bytes: 5,
+                };
+                const samples = join(observer, 'samples.jsonl');
+                writeFileSync(samples, `${JSON.stringify(row)}\n`);
+                const valid = spawnSync('bash', ['-c', reportRun], {
+                    encoding: 'utf8',
+                    env: environment,
+                    timeout: SPAWN_CEILING_MS,
+                });
+                expect(valid.status, valid.stderr).toBe(0);
+                expect(JSON.parse(valid.stdout)).toEqual(row);
+                writeFileSync(samples, `${JSON.stringify({ ...row, forbidden: 'private fixture' })}\n`);
+                const invalid = spawnSync('bash', ['-c', reportRun], {
+                    encoding: 'utf8',
+                    env: environment,
+                    timeout: SPAWN_CEILING_MS,
+                });
+                expect(invalid.status, invalid.stderr).toBe(0);
+                expect(invalid.stdout.trim()).toBe('checkout observation unavailable');
             }
+        );
+    });
+
+    it('retains scratch and both errors when the observer does not stop', () => {
+        const directory = mkdtempSync(join(tmpdir(), 'checkout-observer-negative-'));
+        const observer = join(directory, 'lint-checkout-observation');
+        mkdirSync(observer);
+        const original = new Error('sentinel fixture failure');
+        let caught: unknown;
+        try {
+            exerciseCheckoutFixture(
+                directory,
+                () => {},
+                () => {
+                    throw original;
+                }
+            );
+        } catch (error) {
+            caught = error;
         }
-        if (failures.length === 1) {
-            throw failures[0];
-        }
-        if (failures.length > 1) {
-            throw new AggregateError(failures, 'observer fixture and cleanup failed');
+        try {
+            expect(existsSync(join(observer, 'stop'))).toBe(true);
+            expect(existsSync(directory)).toBe(true);
+            if (!(caught instanceof AggregateError)) {
+                throw new Error('expected aggregate failure');
+            }
+            expect(caught.errors[0]).toBe(original);
+            expect(caught.errors[1]).toEqual(new Error('observer did not stop; fixture retained'));
+            expect(caught.errors).toHaveLength(2);
+        } finally {
+            rmSync(directory, { recursive: true, force: true });
         }
     });
 
