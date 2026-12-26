@@ -318,9 +318,9 @@ describe('withPerceptualConstraintAuthority, stored bound goals, and confirmatio
             creativeAuthority: undefined,
             recordedConstraints: { constraints: [VOCAL_INTIMACY], unsupported: [] },
         });
-        expect(constrained.status).toBe('rejected');
-        if (constrained.status === 'rejected') {
-            expect(constrained.reason).toContain('keep the vocal intimate');
-        }
+        expect(constrained).toEqual({
+            status: 'rejected',
+            reason: expect.stringContaining('keep the vocal intimate'),
+        });
     });
 });
