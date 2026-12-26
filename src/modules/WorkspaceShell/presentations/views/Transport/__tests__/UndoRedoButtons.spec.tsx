@@ -20,8 +20,10 @@ vi.mock('../../../../useCases/togglePanel/panelToggles/openUndoHistory', () => (
     openUndoHistory: vi.fn(),
 }));
 
+const history = vi.hoisted((): { lastAction: { label: string } | undefined } => ({ lastAction: undefined }));
+
 vi.mock('../../../hooks/useUndoState', () => ({
-    useUndoState: () => ({ lastAction: { label: 'Move clip' } }),
+    useUndoState: () => history,
 }));
 
 const renderWithTooltip = (ui: React.ReactElement) => {
@@ -40,6 +42,7 @@ const press = (key: HTMLElement, milliseconds: number): void => {
 describe('UndoRedoButtons', () => {
     beforeEach(() => {
         vi.clearAllMocks();
+        history.lastAction = { label: 'Move clip' };
     });
 
     afterEach(() => {
@@ -130,5 +133,16 @@ describe('UndoRedoButtons', () => {
         fireEvent.pointerMove(screen.getByRole('button', { name: 'Undo' }), { pointerType: 'mouse' });
 
         expect(await screen.findByRole('tooltip')).toHaveTextContent('Last: Move clip');
+    });
+
+    it('leaves the Last line out of the Undo tooltip without a step', async () => {
+        history.lastAction = undefined;
+        renderKeys();
+
+        fireEvent.pointerMove(screen.getByRole('button', { name: 'Undo' }), { pointerType: 'mouse' });
+
+        const tooltip = await screen.findByRole('tooltip');
+        expect(tooltip).toHaveTextContent('Undo');
+        expect(tooltip).not.toHaveTextContent('Last:');
     });
 });

@@ -17897,7 +17897,7 @@
     },
     "tests/e2e/panelTogglesTestId.spec.ts": {
         "sourdaw-craft/no-fixed-test-sleep": {
-            "count": 9
+            "count": 5
         }
     },
     "tests/e2e/pianoRollDockAcceptance.spec.ts": {

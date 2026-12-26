@@ -71,6 +71,21 @@ const LIBRARY_SUB_TAB_ITEMS = [
     { id: 'find', label: 'Find' },
 ] as const;
 
+/** Switches to a newly asked-for tab during render, so the tab asked from is never painted again. */
+const useRequestedTab = (
+    requestedTab: SidebarProps['requestedTab'],
+    showTab: (tab: 'project' | 'macros') => void
+): void => {
+    const [seenRequest, setSeenRequest] = useState<SidebarProps['requestedTab']>(null);
+    if (requestedTab === seenRequest) {
+        return;
+    }
+    setSeenRequest(requestedTab);
+    if (requestedTab) {
+        showTab(requestedTab);
+    }
+};
+
 const SidebarContent = ({
     style,
     onClose,
@@ -119,12 +134,13 @@ const SidebarContent = ({
     const preview = usePreviewAudio();
     const importedSampleHold = useImportedSampleResidency();
 
+    useRequestedTab(requestedTab, setActiveTab);
+
     useEffect(() => {
         if (!requestedTab) {
             return;
         }
         preview.stop();
-        setActiveTab(requestedTab);
         onRequestedTabShown?.();
     }, [requestedTab, preview, onRequestedTabShown]);
 

@@ -794,13 +794,13 @@ describe('RecentProjectsMenu', () => {
         fireEvent.click(within(submenu).getByRole('menuitem', { name: /^Rename / }));
         const field = within(submenu).getByRole('textbox', { name: 'Arrangement name' });
         fireEvent.change(field, { target: { value: 'Outro' } });
-        // The menu starts listening for outside presses on the tick after it opens.
-        await act(() => new Promise<void>((resolve) => setTimeout(resolve, 0)));
-
+        // The menu starts listening for outside presses a tick after it opens, so press until it hears one.
         // jsdom runs no close animation, so the field leaves with the menu at once.
-        fireEvent.pointerDown(document.body, { button: 0 });
+        await waitFor(() => {
+            fireEvent.pointerDown(document.body, { button: 0 });
+            expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+        });
 
-        await waitFor(() => expect(screen.queryByRole('menu')).not.toBeInTheDocument());
         expect(renameArrangement).toHaveBeenCalledExactlyOnceWith(expect.any(String), 'Outro');
     });
 

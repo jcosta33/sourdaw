@@ -206,6 +206,17 @@ describe('PanelToggles', () => {
         expect(ticks[1]).toHaveAttribute('aria-checked', 'true');
     });
 
+    it.each(PANEL_KEYS)('ticks only $label in the View menu while its panel alone is open', ({ label, open }) => {
+        renderToggles({ keysInMenu: true, ...open });
+
+        const menu = openViewMenu();
+
+        for (const panel of PANEL_KEYS) {
+            const tick = menu.getByRole('menuitemcheckbox', { name: new RegExp(`^${panel.label}`, 'u') });
+            expect(tick).toHaveAttribute('aria-checked', String(panel.label === label));
+        }
+    });
+
     it.each(PANEL_KEYS)('reaches the use case behind $label from the View menu', ({ label, useCase }) => {
         renderToggles({ keysInMenu: true });
 
