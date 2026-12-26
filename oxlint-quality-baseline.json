@@ -7391,11 +7391,8 @@
         }
     },
     "src/modules/AudioAnalysis/useCases/referenceMixComparison/analyzeMix/measureProgramAudio.ts": {
-        "eslint/complexity": {
-            "count": 1
-        },
         "typescript/no-non-null-assertion": {
-            "count": 7
+            "count": 3
         }
     },
     "src/modules/AudioAnalysis/useCases/referenceMixComparison/compareMixes.ts": {

@@ -25,6 +25,7 @@ import { artifactOf } from './artifactOf';
 import { beginMeasurementRun } from './beginMeasurementRun';
 import { compilePreviewMeasurementProposal } from './compilePreviewMeasurementProposal';
 import { digestCommandBatchContent } from './digestCommandBatchContent';
+import { keepsPerformance } from './keepsPerformance';
 import { measuredPreviewRead } from './measuredPreviewRead';
 import { measurePreviewTarget, type RenderedPreviewTarget } from './measurePreviewTarget';
 import { type parseAnalysisMeasureArguments } from './parseAnalysisMeasureArguments';
@@ -315,10 +316,12 @@ async function renderAndReduce(
             },
         };
     }
+    const samePerformance = keepsPerformance(batch.envelope.commands.map((command) => command.operation));
     const reduction = await reduceMeasuredTargets({
         targets: pairs,
         run,
-        reduce: ([baseline, previewTarget]) => measurePreviewTarget(baseline, previewTarget, input.parsed.metrics),
+        reduce: ([baseline, previewTarget]) =>
+            measurePreviewTarget(baseline, previewTarget, input.parsed.metrics, { samePerformance }),
     });
     if (reduction.status === 'stopped') {
         return { status: 'failed', failure: describeMeasurementStop(reduction.reason) };

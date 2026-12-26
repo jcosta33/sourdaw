@@ -181,16 +181,18 @@ const briefIntake: ScriptedPlanningTurn = ({ userMessage, schemas }) => {
     ];
 };
 
-const compileBrief: ScriptedPlanningTurn = () => [
-    {
-        id: 'brief-compile',
-        name: 'brief.compile',
-        arguments: {
-            vision: 'A warmer, more open mix',
-            mixIntent: { catalogId: getBriefMixIntentCatalog().catalogId, requestedDescriptors: ['warm'] },
+function compileBrief(descriptor: string): ScriptedPlanningTurn {
+    return () => [
+        {
+            id: 'brief-compile',
+            name: 'brief.compile',
+            arguments: {
+                vision: 'A warmer, more open mix',
+                mixIntent: { catalogId: getBriefMixIntentCatalog().catalogId, requestedDescriptors: [descriptor] },
+            },
         },
-    },
-];
+    ];
+}
 
 const proposeBrief: ScriptedPlanningTurn = () => [
     {
@@ -214,8 +216,8 @@ const proposeBrief: ScriptedPlanningTurn = () => [
     },
 ];
 
-function scriptBriefRoute(): void {
-    const turns = [briefIntake, compileBrief, proposeBrief];
+function scriptBriefRoute(descriptor = 'warm'): void {
+    const turns = [briefIntake, compileBrief(descriptor), proposeBrief];
     let calls = 0;
     vi.mocked(generateToolPlanningOutcome).mockImplementation(async (_system, userMessage, schemas) => {
         const turn = turns[calls];
@@ -545,6 +547,29 @@ describe('a vibe run around silent verification ranges', () => {
         },
         COMPLETE_RUN_TIMEOUT_MS
     );
+
+    it('schedules a track that is only faint over one section, with a dynamic range figure there', async () => {
+        // Drums fall to a -80 dBFS tone through the chorus: under the -70 dBFS frame floor, yet not silent.
+        audio.renderTrackSubgraphOffline.mockImplementation(async (input: RenderInput) => {
+            if (input.targetTrackId !== DRUMS_ID) {
+                return renderWithSilences(input);
+            }
+            const sounding = soundingSample(input);
+            return renderSong(input, (song) =>
+                song >= CHORUS_START / 2 ? 1e-4 * Math.sin(2 * Math.PI * 100 * song) : sounding(song)
+            );
+        });
+        // Every glued recipe expects only the dynamic range estimate to move.
+        scriptBriefRoute('glued');
+        await sendChatMessage(PROMPT);
+        const brief = requireOnlyProposedCard();
+
+        expect(cardContent(brief)).not.toContain('No batches were scheduled');
+        const plan = measuredPlan(brief);
+        expect(plan.batches.flatMap((batch) => batch.targetIds)).toContain(DRUMS_ID);
+        const chorusWitnesses = plan.initial.witnesses.filter(isDrumsOverChorus);
+        expect(chorusWitnesses.map((witness) => witness.metric)).toEqual(['dynamicRangeEstimate']);
+    });
 
     it('does not schedule a run whose every planned track is silent in every range', async () => {
         audio.renderTrackSubgraphOffline.mockImplementation(async (input: RenderInput) => silence(input));

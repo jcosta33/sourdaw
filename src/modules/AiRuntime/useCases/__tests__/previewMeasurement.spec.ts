@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { registerDeviceEnginePorts } from '#/app/registerDeviceEnginePorts';
 import { registerSupportingServicePorts } from '#/app/registerSupportingServicePorts';
+import { fadingPhraseInNoise, PHRASE_SAMPLE_RATE } from '#/helpers/__tests__/phraseSignals';
 import {
     configureAutomergeStoragePort,
     flushAutomergeStorageWrites,
@@ -34,6 +35,7 @@ import {
 } from '#/modules/CrdtDocument/useCases';
 import { defaultProjectStoreState, projectStore } from '#/modules/Project/stores';
 import { defaultTransportState, transportStore } from '#/modules/Transport/stores';
+import { type AppAction } from '#/utils/handlerContract';
 
 import { type AnalysisMeasureRead } from '../../models/AnalysisMeasureRead';
 import { type CreativeRequestAuthority } from '../../models/CreativeInterpretation';
@@ -79,7 +81,7 @@ import {
 } from './aiWorkflowCommandPreflightFixture';
 import { advertisedAnswerCandidateId, advertisedAnswerSchema } from './answerWireFixture';
 import { readCreativeInterpretationCatalog } from './highLevelIntentWorkflowFixture';
-import { readMetricPublication } from './metricGoalWorkflowFixture';
+import { metricGoalAudioBuffer, readMetricPublication } from './metricGoalWorkflowFixture';
 import { moveTrackFader, seedSavableProject, writeProjectSave } from './projectSaveFixture';
 
 registerDeviceEnginePorts();
@@ -985,6 +987,99 @@ describe('analysis.measure of a proposal preview', () => {
         expect(drumsLevel()).toBe(0);
         expect(engine.updateDeviceParam).not.toHaveBeenCalled();
     });
+
+    // The take fades over steady room noise, so reading a moved take where it used to be sung would read the noise.
+    it.each([
+        {
+            edit: 'a level cut on the frames that count in the baseline',
+            action: {
+                type: 'setDeviceParameter',
+                payload: { deviceId: DRUMS_GAIN_ID, paramId: 'gain-level', value: -3 },
+            },
+            observed: 41.18,
+        },
+        {
+            edit: 'a moved clip on its own frames',
+            action: { type: 'moveClip', payload: { clipId: 'drums-clip', trackId: 'drums', startBeat: 1 } },
+            observed: 40.62,
+        },
+    ] satisfies { edit: string; action: AppAction; observed: number }[])(
+        'reads the dynamic range of $edit',
+        async ({ action, observed }) => {
+            const clip = {
+                id: 'drums-clip',
+                trackId: 'drums',
+                name: 'Take',
+                type: 'audio' as const,
+                audioBufferId: 'drums-buffer',
+                startBeat: 0,
+                endBeat: 4,
+                fadeInBeats: 0,
+                fadeOutBeats: 0,
+                gain: 1,
+                color: '#ffffff',
+                locked: false,
+                muted: false,
+            };
+            trackStore.set({
+                ...trackStore.value!,
+                tracks: (trackStore.value?.tracks ?? []).map((track) =>
+                    track.id === 'drums' ? { ...track, clips: [clip] } : track
+                ),
+            });
+            flushAutomergeStorageWrites();
+            const sungAtStart = fadingPhraseInNoise(0, -75);
+            const sungLater = fadingPhraseInNoise(0.5, -75);
+            engine.renderTrackSubgraphOffline.mockImplementation((request: SubgraphRequest) => {
+                const drums = request.renderTracks.find((track) => track.id === 'drums');
+                const sung = drums?.clips[0]?.startBeat === 0 ? sungAtStart : sungLater;
+                const levelDb = drums?.devices[0]?.parameterValues['gain-level'] ?? 0;
+                return Promise.resolve(
+                    metricGoalAudioBuffer(
+                        (time) => (sung[Math.round(time * PHRASE_SAMPLE_RATE)] ?? 0) * 10 ** (levelDb / 20),
+                        sung.length / PHRASE_SAMPLE_RATE
+                    )
+                );
+            });
+            const revision = captureProjectRevision();
+            const compiled = compileAgentActionExecution({
+                actions: [action],
+                actionLabels: [action.type],
+                context: getProjectContext(),
+                intent: PROMPT,
+                projectRevision: revision,
+                runId: RUN_ID,
+                group: { groupId: 'group-preview', groupLabel: PROMPT },
+                requiresConfirmation: true,
+            });
+            const parsed = parseVersionedCommandBatchEnvelope(
+                compiled.commandBatch.serialized,
+                compiled.commandBatch.authority
+            );
+            if (parsed.status === 'invalid') {
+                throw new Error(parsed.reason);
+            }
+            const context = getProjectContext();
+
+            const read = await executeAnalysisMeasure({
+                call: {
+                    name: 'analysis.measure',
+                    arguments: previewArgs(proposalOf(lowerGain(DRUMS_GAIN_ID, -6)), ['dynamicRangeEstimate']),
+                },
+                callId: 'measure-1',
+                turn: 1,
+                projectRevision: revision,
+                sections: context.sections ?? [],
+                preview: { ...previewDependencies(revision), preparedBatch: parsed.envelope },
+            });
+
+            expect(read.receipt.error).toBeNull();
+            expect(read.measuredPreview?.targets[0]).toMatchObject({
+                baseline: { dynamicRangeEstimate: { value: expect.closeTo(41.18, 1) } },
+                preview: { dynamicRangeEstimate: { value: expect.closeTo(observed, 1) } },
+            });
+        }
+    );
 
     it('retains the exact differing render pair and private match figures without widening requested metrics', async () => {
         const revision = captureProjectRevision();
