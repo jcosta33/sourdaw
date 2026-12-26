@@ -1,10 +1,29 @@
 import { createHandler } from '#/utils/createHandler';
 
+import { type Clip } from '../../models/Track';
 import { takeLaneStore } from '../../stores/takeLaneStore';
 import { audioClipStartTrimState } from '../../useCases/clipEditing/audioClipStartTrimState';
 import { audioClipTrimOwner } from '../../useCases/clipEditing/audioClipTrimOwner';
 import { audioClipTrimTakeSources } from '../../useCases/clipEditing/audioClipTrimTakeSources';
 import { updateClip } from '../../useCases/updateClip';
+
+function applyStartTrimFields(clip: Clip, replacement: Clip): Clip {
+    const updated = { ...clip, startBeat: replacement.startBeat };
+    for (const field of audioClipStartTrimState.optionalFields) {
+        if (field === 'skipMicroFadeIn') {
+            if (replacement.skipMicroFadeIn === true) {
+                updated.skipMicroFadeIn = true;
+            } else {
+                delete updated.skipMicroFadeIn;
+            }
+        } else if (Object.hasOwn(replacement, field)) {
+            updated[field] = replacement[field];
+        } else {
+            delete updated[field];
+        }
+    }
+    return updated;
+}
 
 export const handleRestoreAudioClipStartTrim = createHandler<'restoreAudioClipStartTrim'>({
     batchExecution: 'singleton',
@@ -56,17 +75,7 @@ export const handleRestoreAudioClipStartTrim = createHandler<'restoreAudioClipSt
         if (capture.takeSourceTransitions.length > 0) {
             takeLaneStore.set({ lanes });
         }
-        const written = updateClip(capture.clipId, (clip) => {
-            const updated = { ...clip, startBeat: replacement.startBeat };
-            for (const field of audioClipStartTrimState.optionalFields) {
-                if (Object.hasOwn(replacement, field)) {
-                    updated[field] = replacement[field];
-                } else {
-                    delete updated[field];
-                }
-            }
-            return updated;
-        });
+        const written = updateClip(capture.clipId, (clip) => applyStartTrimFields(clip, replacement));
         if (!written) {
             proof.release();
             return { status: 'conflict' };

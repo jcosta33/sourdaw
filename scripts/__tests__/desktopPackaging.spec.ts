@@ -17,13 +17,10 @@ import {
     resolvePackagedResourcesPath,
     type AfterPackContext,
 } from '../flipElectronFuses';
-import { capturePackagedAppOutput } from '../packagedAppSession';
-import {
-    directAppImageReceipt,
-    packageReceipt,
-    readPackagedRuntimeProvenance,
-    verifyAppImageMount,
-} from '../smokeDesktopPackage';
+import { verifyAppImageMount } from '../linuxAppImageSmoke';
+import { capturePackagedAppOutput, packagedLaunchCommand, verifyLaunchReachedBrowser } from '../packagedAppSession';
+import { confirmsHarnessEmbedding, runThenCleanUp } from '../packagedHarnessPlugin';
+import { directAppImageReceipt, packageReceipt, readPackagedRuntimeProvenance } from '../smokeDesktopPackage';
 
 vi.mock('@electron/fuses', async (importOriginal) => ({
     ...(await importOriginal<typeof import('@electron/fuses')>()),
@@ -340,6 +337,7 @@ describe('AppImage mount and package smoke evidence', () => {
     const artifact = { name: 'Sourdaw.AppImage', sha256: digest(appImage) };
     const runner = { os: 'Ubuntu 22.04.5 LTS', kernel: '6.8.0-1045-azure' };
     const provenance = { electronRevision: 'electron', ffmpegRevision: 'ffmpeg', files: [] };
+    const spawnToFirstPageMs = { automatic: 2100, fallback: 1800 };
 
     it('attributes the live FUSE mount to the selected AppImage', () => {
         expect(verifyAppImageMount(appImage, observed)).toBe('fuse.Sourdaw');
@@ -420,6 +418,7 @@ describe('AppImage mount and package smoke evidence', () => {
             directAppImageReceipt(head, artifact, runner, {
                 filesystem: 'fuse.Sourdaw',
                 runtimeProvenance: provenance,
+                spawnToFirstPageMs,
                 output,
             })
         ).toMatchObject({
@@ -463,7 +462,11 @@ describe('AppImage mount and package smoke evidence', () => {
             launchMethod: 'AppImage --appimage-extract, then AppRun under Xvfb in CI',
         });
         expect(
-            directAppImageReceipt(head, artifact, runner, { filesystem: 'fuse.Sourdaw', runtimeProvenance: provenance })
+            directAppImageReceipt(head, artifact, runner, {
+                filesystem: 'fuse.Sourdaw',
+                runtimeProvenance: provenance,
+                spawnToFirstPageMs,
+            })
         ).toMatchObject({
             artifact,
             format: 'appimage',
@@ -472,6 +475,11 @@ describe('AppImage mount and package smoke evidence', () => {
             runner,
             status: 'passed',
             filesystem: 'fuse.Sourdaw',
+            editorSession:
+                'XDG_SESSION_TYPE=wayland with Weston nested in Xvfb, not a real Wayland desktop: no platform flag passed, the app restarted itself on X11 and the editor embedded',
+            fallbackSession:
+                'XDG_SESSION_TYPE=wayland with Weston nested in Xvfb, not a real Wayland desktop: DISPLAY named no X server, the app stayed on Wayland and refused the editor',
+            spawnToFirstPageMs: { automatic: 2100, fallback: 1800 },
             runtimeProvenance: provenance,
             renderer: 'launch-screen',
             rendererUrlPrefix: 'app://sourdaw/',
@@ -490,5 +498,105 @@ describe('AppImage mount and package smoke evidence', () => {
             artifact,
             runner,
         });
+    });
+});
+
+describe('packagedLaunchCommand', () => {
+    const shared = ['--remote-debugging-port=9222', '--user-data-dir=/tmp/profile'];
+
+    it('spawns with the shared arguments and the inherited environment when nothing is added', () => {
+        const command = packagedLaunchCommand(9222, '/tmp/profile', { PATH: '/usr/bin' });
+
+        expect(command).toEqual({ args: shared, env: { PATH: '/usr/bin' }, dropped: [] });
+    });
+
+    it('adds the launch arguments and environment, stripping payload overrides from the result', () => {
+        const command = packagedLaunchCommand(
+            9222,
+            '/tmp/profile',
+            { PATH: '/usr/bin', XDG_SESSION_TYPE: 'x11' },
+            {
+                args: ['--ozone-platform=x11'],
+                env: { XDG_SESSION_TYPE: 'wayland', SOURDAW_NATIVE_ADDON: '/tmp/other.node' },
+            }
+        );
+
+        expect(command).toEqual({
+            args: [...shared, '--ozone-platform=x11'],
+            env: { PATH: '/usr/bin', XDG_SESSION_TYPE: 'wayland' },
+            dropped: ['SOURDAW_NATIVE_ADDON'],
+        });
+    });
+});
+
+describe('harness editor embedding report', () => {
+    it('is confirmed by the success line among other output', () => {
+        const output = 'booting\npartial\n[harness-tone] editor embedded in parent 0x2e00004\nshutting down\n';
+
+        expect(confirmsHarnessEmbedding(output)).toBe(true);
+    });
+
+    it('is not confirmed by the failure line', () => {
+        const output =
+            '[harness-tone] set_parent failed for parent 0x2e00004: the X server refused to map the window\n';
+
+        expect(confirmsHarnessEmbedding(output)).toBe(false);
+    });
+});
+
+describe('verifyLaunchReachedBrowser', () => {
+    const launch = { args: ['--ozone-platform=x11'], env: { XDG_SESSION_TYPE: 'wayland' } };
+    const commandLine = '/tmp/.mount/sourdaw\0--user-data-dir=/tmp/profile\0--ozone-platform=x11\0';
+    const environment = 'APPDIR=/tmp/.mount\0XDG_SESSION_TYPE=wayland\0';
+
+    it.each([
+        ['NUL-separated arguments', commandLine],
+        ['a rewritten process title', commandLine.replaceAll('\0', ' ')],
+    ])('accepts the added argument and environment, with %s', (_name, observed) => {
+        expect(() => verifyLaunchReachedBrowser(launch, { commandLine: observed, environment })).not.toThrow();
+    });
+
+    it('rejects a browser process that lost the platform flag', () => {
+        expect(() =>
+            verifyLaunchReachedBrowser(launch, {
+                commandLine: '/tmp/.mount/sourdaw\0',
+                environment,
+            })
+        ).toThrow('--ozone-platform=x11');
+    });
+
+    it('rejects a browser process that lost the Wayland session type', () => {
+        expect(() =>
+            verifyLaunchReachedBrowser(launch, {
+                commandLine,
+                environment: 'XDG_SESSION_TYPE=x11\0',
+            })
+        ).toThrow('XDG_SESSION_TYPE=wayland');
+    });
+});
+
+describe('runThenCleanUp', () => {
+    it('throws the failure of the work when the cleanup fails too, and logs the other', async () => {
+        const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+        const cleanUpError = new Error('unload failed');
+
+        await expect(
+            runThenCleanUp(
+                () => Promise.reject(new Error('close failed')),
+                () => Promise.reject(cleanUpError)
+            )
+        ).rejects.toThrow('close failed');
+
+        expect(logged).toHaveBeenCalledWith(expect.any(String), cleanUpError);
+        logged.mockRestore();
+    });
+
+    it('throws the cleanup failure when the work succeeded', async () => {
+        await expect(
+            runThenCleanUp(
+                () => Promise.resolve(),
+                () => Promise.reject(new Error('unload failed'))
+            )
+        ).rejects.toThrow('unload failed');
     });
 });

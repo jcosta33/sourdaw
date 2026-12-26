@@ -1,16 +1,8 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 import { type Track } from '../../../models/Track';
-import { getVcaGroupsState } from '../../../stores/vcaGroupStore';
+import { defaultTrackState, trackStore } from '../../../stores/trackStore';
 import { getEffectiveGain } from '../getEffectiveGain';
-
-// Only the store read is faked. `deriveVcaMultiplier` stays real: it is the
-// shared derivation the offline render also evaluates, so stubbing it here
-// would stop these cases proving anything about the multiplier itself.
-vi.mock('../../../stores/vcaGroupStore', async (importOriginal) => ({
-    ...(await importOriginal<typeof import('../../../stores/vcaGroupStore')>()),
-    getVcaGroupsState: vi.fn(() => []),
-}));
 
 const mockGetTrackById = vi.fn();
 vi.mock('../../../repositories/track/getTrackById', () => ({
@@ -19,13 +11,12 @@ vi.mock('../../../repositories/track/getTrackById', () => ({
 
 describe('getEffectiveGain', () => {
     beforeEach(() => {
-        vi.mocked(getVcaGroupsState).mockReset();
-        vi.mocked(getVcaGroupsState).mockReturnValue([]);
+        trackStore.set(defaultTrackState);
         mockGetTrackById.mockReset();
     });
 
     it('should return raw gain when track has no VCA group', () => {
-        const track = { vcaGroupId: null } as unknown as Track;
+        const track = { id: 't1', kind: 'audio', vcaGroupId: null } as unknown as Track;
         mockGetTrackById.mockReturnValue(track);
 
         expect(getEffectiveGain('t1', 0.75)).toBe(0.75);
@@ -37,24 +28,20 @@ describe('getEffectiveGain', () => {
         expect(getEffectiveGain('t1', 0.75)).toBe(0.75);
     });
 
-    it('should multiply by VCA group gain when group exists', () => {
-        const track = { vcaGroupId: 'g1' } as unknown as Track;
+    it('should multiply by canonical VCA track gain when active VCA track exists', () => {
+        const track = { id: 't1', kind: 'audio', vcaGroupId: 'vca-1' } as unknown as Track;
+        const vcaTrack = { id: 'vca-1', kind: 'vca', disabled: false, gain: 0.5 } as unknown as Track;
+        trackStore.set({ tracks: [track, vcaTrack], selectedTrackId: null });
         mockGetTrackById.mockReturnValue(track);
-
-        vi.mocked(getVcaGroupsState).mockReturnValue([
-            { id: 'g1', name: 'VCA', gain: 0.5, muted: false, trackIds: [] },
-        ]);
 
         expect(getEffectiveGain('t1', 2)).toBe(1);
     });
 
-    it('should return raw gain when VCA group id is missing from store', () => {
-        const track = { vcaGroupId: 'g1' } as unknown as Track;
+    it('should return raw gain when VCA track id is missing from trackStore', () => {
+        const track = { id: 't1', kind: 'audio', vcaGroupId: 'vca-1' } as unknown as Track;
+        const otherVca = { id: 'other', kind: 'vca', disabled: false, gain: 0.25 } as unknown as Track;
+        trackStore.set({ tracks: [track, otherVca], selectedTrackId: null });
         mockGetTrackById.mockReturnValue(track);
-
-        vi.mocked(getVcaGroupsState).mockReturnValue([
-            { id: 'other', name: 'VCA', gain: 0.25, muted: false, trackIds: [] },
-        ]);
 
         expect(getEffectiveGain('t1', 2)).toBe(2);
     });

@@ -130,6 +130,16 @@ describe('audioBufferDurabilityWorker', () => {
         await expect(databaseFactory.databases()).resolves.toEqual([]);
     });
 
+    it('reports a synchronous database open refusal', async () => {
+        const open = vi.spyOn(databaseFactory, 'open').mockImplementationOnce(() => {
+            throw new DOMException('denied', 'SecurityError');
+        });
+
+        await expect(send({ ids: ['a-ordinary'] })).resolves.toEqual({ status: 'failed' });
+        expect(open).toHaveBeenCalledExactlyOnceWith(AUDIO_BUFFER_DATABASE_NAME);
+        await expect(databaseFactory.databases()).resolves.toEqual([]);
+    });
+
     it('refuses an interrupted audio transaction even when the rows are valid', async () => {
         await seedDatabase();
         const original = IDBDatabase.prototype.transaction;

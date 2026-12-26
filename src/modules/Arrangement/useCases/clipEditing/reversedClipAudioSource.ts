@@ -10,8 +10,8 @@ import { type Clip } from '../../models/Track';
 
 import { consumedStretchFactor } from './consumedStretchFactor';
 
-/** Two loop bodies span the same source seconds within floating-point noise. */
-const SAME_LOOP_BODY_SOURCE_SPAN_SECONDS = 1e-9;
+/** Two computed source times or spans are the same when they differ only by floating-point noise. */
+const SAME_SOURCE_SECONDS_TOLERANCE = 1e-9;
 
 type ReversibleAudioSource = Pick<
     Clip,
@@ -60,15 +60,14 @@ function isLinearReversedLoopPeriod(period: ReversedLoopPeriod, startBeat: numbe
     });
     return (
         segments.length > 0 &&
-        segments.every(
-            (segment) =>
-                segment.sourceStartSeconds ===
-                getAudioSourcePositionSeconds(
-                    period.sourceEntry,
-                    period.secondsAtBeat(startBeat + segment.startOffsetBeats) - period.secondsAtBeat(startBeat),
-                    period.stretchRatio
-                )
-        )
+        segments.every((segment) => {
+            const linearSourceSeconds = getAudioSourcePositionSeconds(
+                period.sourceEntry,
+                period.secondsAtBeat(startBeat + segment.startOffsetBeats) - period.secondsAtBeat(startBeat),
+                period.stretchRatio
+            );
+            return Math.abs(segment.sourceStartSeconds - linearSourceSeconds) <= SAME_SOURCE_SECONDS_TOLERANCE;
+        })
     );
 }
 
@@ -122,7 +121,7 @@ function resolveReversedLoopExitSeconds(
         }
         if (loopBodySpanSeconds === undefined) {
             loopBodySpanSeconds = spanSeconds;
-        } else if (Math.abs(spanSeconds - loopBodySpanSeconds) > SAME_LOOP_BODY_SOURCE_SPAN_SECONDS) {
+        } else if (Math.abs(spanSeconds - loopBodySpanSeconds) > SAME_SOURCE_SECONDS_TOLERANCE) {
             return null;
         }
     }

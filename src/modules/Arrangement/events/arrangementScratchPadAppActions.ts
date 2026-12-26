@@ -13,12 +13,37 @@ export type ArrangementScratchPadAppAction =
               replacementMarkerSections: readonly MarkerSectionSnapshot[];
           };
       }
-    | { type: 'commitScratchPad'; payload?: undefined }
-    | { type: 'clearScratchPad'; payload?: undefined }
-    | { type: 'removeScratchPadSection'; payload: { sectionId: string } }
-    | { type: 'renameScratchPadSection'; payload: { sectionId: string; name: string } }
-    | { type: 'reorderScratchPadSection'; payload: { sectionId: string; direction: 'left' | 'right' } }
-    | { type: 'setScratchPadSectionColor'; payload: { sectionId: string; color: string } };
+    | {
+          type: 'commitScratchPad';
+          payload?: {
+              expectedSections?: readonly ScratchPadSectionSnapshot[];
+              expectedMarkerSections?: readonly MarkerSectionSnapshot[];
+          };
+      }
+    | {
+          type: 'clearScratchPad';
+          payload?: { expectedSections?: readonly ScratchPadSectionSnapshot[] };
+      }
+    | {
+          type: 'removeScratchPadSection';
+          payload: { sectionId: string; expectedSections?: readonly ScratchPadSectionSnapshot[] };
+      }
+    | {
+          type: 'renameScratchPadSection';
+          payload: { sectionId: string; name: string; expectedSections?: readonly ScratchPadSectionSnapshot[] };
+      }
+    | {
+          type: 'reorderScratchPadSection';
+          payload: {
+              sectionId: string;
+              direction: 'left' | 'right';
+              expectedSections?: readonly ScratchPadSectionSnapshot[];
+          };
+      }
+    | {
+          type: 'setScratchPadSectionColor';
+          payload: { sectionId: string; color: string; expectedSections?: readonly ScratchPadSectionSnapshot[] };
+      };
 
 declare module '#/utils/handlerContract' {
     // eslint-disable-next-line @typescript-eslint/consistent-type-definitions -- declaration-merging target: a type alias cannot merge

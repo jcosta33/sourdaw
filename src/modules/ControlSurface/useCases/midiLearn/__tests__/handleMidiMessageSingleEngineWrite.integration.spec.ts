@@ -114,6 +114,8 @@ describe('handleMidiMessage single engine write', () => {
             getTransportIsPlaying: () => false,
             getTransportPlayheadPosition: () => 0,
             getAllTracks,
+            resolveDeviceParameterRange: () => null,
+            resolveFermenterParameterRange: () => null,
         });
     });
 

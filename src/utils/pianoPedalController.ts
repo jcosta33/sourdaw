@@ -11,6 +11,13 @@ export const CC_SUSTAIN_PEDAL = 64;
 export const CC_SOSTENUTO_PEDAL = 66;
 export const CC_UNA_CORDA_PEDAL = 67;
 
+/**
+ * The pedals whose held position is state rather than an event: a pedal pressed
+ * before a take begins, a locate or a loop wrap is still down there, and nothing
+ * else will say so.
+ */
+export const HELD_PEDAL_CONTROLLERS: readonly number[] = [CC_SUSTAIN_PEDAL, CC_SOSTENUTO_PEDAL, CC_UNA_CORDA_PEDAL];
+
 /** The wire value at and above which a switch pedal (sostenuto, una corda) is engaged. */
 const PEDAL_LATCH_THRESHOLD = 64;
 

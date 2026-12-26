@@ -686,6 +686,7 @@ const DEFAULT_SOURCES: Record<NativeDspDeviceType, DeviceDefaults> = {
                 shape: 'object',
                 resolved: 26,
                 unresolved: [
+                    'globalRouting',
                     'crossoverMode',
                     'distortionMode',
                     'drive',
@@ -734,6 +735,7 @@ const DEFAULT_SOURCES: Record<NativeDspDeviceType, DeviceDefaults> = {
                     'mix',
                     'inputGain',
                     'outputGain',
+                    'globalRouting',
                     'bandCount',
                     'crossoverFreq1',
                     'crossoverFreq2',
@@ -1087,7 +1089,7 @@ const LABEL_UNION_PARAMS: readonly { readonly deviceId: NativeDspDeviceType; rea
     [
         { deviceId: 'grinder', paramIds: ['engineMode'] },
         { deviceId: 'gluten', paramIds: ['topology', 'style', 'detection', 'stereoMode', 'blendTopology'] },
-        { deviceId: 'bacteria', paramIds: ['crossoverMode', 'distortionMode', 'filterMode'] },
+        { deviceId: 'bacteria', paramIds: ['crossoverMode', 'distortionMode', 'filterMode', 'globalRouting'] },
         { deviceId: 'dutch-oven', paramIds: ['algorithm'] },
     ];
 
@@ -1194,6 +1196,7 @@ const KNOWN_DEFAULT_DIVERGENCES: readonly DefaultDivergence[] = [];
 const PANEL_FILES: readonly { readonly file: string; readonly declared?: number; readonly readable: number }[] = [
     { file: 'src/modules/Bacteria/presentations/components/BandStrip.tsx', declared: 1, readable: 1 },
     { file: 'src/modules/Bacteria/presentations/views/BacteriaInputGainKnob.tsx', declared: 1, readable: 1 },
+    { file: 'src/modules/Bacteria/presentations/views/BacteriaMixKnob.tsx', declared: 1, readable: 1 },
     { file: 'src/modules/Bacteria/presentations/views/BacteriaPanel.tsx', readable: 0 },
     { file: 'src/modules/Crumbs/presentations/components/CrumbsControls.tsx', declared: 14, readable: 10 },
     { file: 'src/modules/Crust/presentations/components/CrustControlZone.tsx', readable: 0 },
@@ -1209,7 +1212,8 @@ const PANEL_FILES: readonly { readonly file: string; readonly declared?: number;
     { file: 'src/modules/Fermenter/presentations/components/LfoSection.tsx', declared: 3, readable: 3 },
     { file: 'src/modules/Fermenter/presentations/components/MacroStrip.tsx', readable: 0 },
     { file: 'src/modules/Fermenter/presentations/components/ModulationSection.tsx', declared: 3, readable: 3 },
-    { file: 'src/modules/Fermenter/presentations/components/OscillatorSection.tsx', declared: 5, readable: 5 },
+    { file: 'src/modules/Fermenter/presentations/components/NoiseSection.tsx', declared: 1, readable: 1 },
+    { file: 'src/modules/Fermenter/presentations/components/OscillatorSection.tsx', declared: 4, readable: 4 },
     { file: 'src/modules/Fermenter/presentations/components/UnisonSection.tsx', declared: 3, readable: 3 },
     { file: 'src/modules/Fermenter/presentations/components/WarpSection.tsx', declared: 3, readable: 3 },
     { file: 'src/modules/Gluten/presentations/views/GlutenPanel.tsx', declared: 25, readable: 22 },
@@ -1232,7 +1236,8 @@ const PANEL_FILES: readonly { readonly file: string; readonly declared?: number;
     { file: 'src/modules/Proof/presentations/views/ProofPanel.tsx', readable: 0 },
     { file: 'src/modules/ProofChamber/presentations/views/ProofChamberPanel.tsx', declared: 18, readable: 17 },
     { file: 'src/modules/Toaster/presentations/views/MasterKnob.tsx', declared: 1, readable: 1 },
-    { file: 'src/modules/Toaster/presentations/views/ToasterPanel.tsx', readable: 0 },
+    { file: 'src/modules/Toaster/presentations/views/toaster/panelControls.tsx', readable: 0 },
+    { file: 'src/modules/Toaster/presentations/views/toaster/performanceSection.tsx', readable: 0 },
     { file: 'src/modules/Tuner/presentations/views/TunerPanel.tsx', readable: 0 },
 ];
 

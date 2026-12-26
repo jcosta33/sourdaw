@@ -5,8 +5,6 @@ import {
     METRONOME_LEVEL_LAW,
     SEND_LEVEL_LAW,
     TRACK_FADER_LAW,
-    VCA_LEVEL_LAW,
-    VCA_MAX_GAIN,
     type LevelLaw,
 } from '#/utils/audioLevelLaw';
 
@@ -37,7 +35,6 @@ export const LEVEL_PAYLOAD_FIELDS = {
     },
     setSend: { linearKey: 'level', linearMax: 1, absoluteKey: 'levelDb', law: SEND_LEVEL_LAW },
     addSend: { linearKey: 'level', linearMax: 1, absoluteKey: 'levelDb', law: SEND_LEVEL_LAW },
-    setVcaGain: { linearKey: 'gain', linearMax: VCA_MAX_GAIN, absoluteKey: 'gainDb', law: VCA_LEVEL_LAW },
 } as const satisfies Partial<Record<RuntimeActionType, LevelPayloadFields>>;
 
 export type LevelPayloadActionType = keyof typeof LEVEL_PAYLOAD_FIELDS;

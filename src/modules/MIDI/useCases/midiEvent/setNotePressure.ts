@@ -2,7 +2,8 @@ import { clampMidiData7 } from '#/utils/midiData';
 
 import { midiStore } from '../../stores/midiStore';
 
-export function setNotePressure(clipId: string, noteId: string, pressure: number): void {
+/** `undefined` removes the stored value. */
+export function setNotePressure(clipId: string, noteId: string, pressure: number | undefined): void {
     const state = midiStore.value;
     if (!state) {
         return;
@@ -17,9 +18,16 @@ export function setNotePressure(clipId: string, noteId: string, pressure: number
         ...state,
         notesByClipId: {
             ...state.notesByClipId,
-            [clipId]: existing.map((node) =>
-                node.id === noteId ? { ...node, pressure: clampMidiData7(pressure) } : node
-            ),
+            [clipId]: existing.map((node) => {
+                if (node.id !== noteId) {
+                    return node;
+                }
+                if (pressure === undefined) {
+                    const { pressure: _removed, ...rest } = node;
+                    return rest;
+                }
+                return { ...node, pressure: clampMidiData7(pressure) };
+            }),
         },
     });
 }

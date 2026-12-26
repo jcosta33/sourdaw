@@ -13,6 +13,7 @@ export { readMusicalRangeInputs } from './readMusicalRangeInputs';
 export { scratchPadStore } from './scratchPadStore';
 export type { ScratchPadStoreState } from './scratchPadStore';
 
+export { getHeldClips } from './getHeldClips';
 export { isValidTakePlacement } from './isValidTakePlacement';
 export { isValidTakeRange } from './isValidTakeRange';
 export { takeLaneStore } from './takeLaneStore';
@@ -77,7 +78,7 @@ export type {
     AdjustmentRegion,
 } from './adjustmentLayer';
 
-export { vcaGroupStore, defaultVcaGroupState, deriveVcaMultiplier, getVcaGroupsState } from './vcaGroupStore';
+export { vcaGroupStore, defaultVcaGroupState, deriveVcaMultiplier, findActiveVcaTrack } from './vcaGroupStore';
 export type { VcaGroupState } from './vcaGroupStore';
 
 export { grooveStore } from './grooveStore';

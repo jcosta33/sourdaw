@@ -20,7 +20,8 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { readCleanupFile } from './cleanupLaneBookkeeping.ts';
 import { cleanupDirectory } from './cleanupLanes.ts';
 import { githubAuthorizationGitEnv, resolvePrimaryRoot } from './githubAppIdentity.ts';
-import { BOOTSTRAP_PATH, snapshotImportSpecifiers, trustedLocalImportClosure } from './trustedGithubWriteBootstrap.ts';
+import { BOOTSTRAP_PATH, snapshotImportSpecifiers } from './trustedGithubWriteBootstrap.ts';
+import { trustedLocalImportClosure } from './trustedLocalImportClosure.ts';
 
 export const CLEANUP_LABEL = 'com.sourdaw.lane-cleanup';
 const WORKER = 'scripts/cleanupLanes.ts';

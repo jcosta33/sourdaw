@@ -125,11 +125,15 @@ function takePendingRearm(writerEpoch: number, positionSeconds: number): number 
  * pump behind it stands down on the claim the arm is holding rather than
  * stacking a second batch on the same notes.
  */
-function takePendingMidiRearm(writerEpoch: number, positionSeconds: number): number {
-    if (!nativeLiveMidiWriter.pendingRearm || nativeLiveMidiWriter.epoch !== writerEpoch) {
+function takePendingMidiRearm(writerEpoch: number, positionSeconds: number, loopWraps: number): number {
+    if (
+        !nativeLiveMidiWriter.pendingRearm ||
+        nativeLiveMidiWriter.epoch !== writerEpoch ||
+        nativeLiveMidiWriter.loopBatchInFlight
+    ) {
         return writerEpoch;
     }
-    void rearmNativeLiveMidiWriterInPlace({ positionSeconds });
+    void rearmNativeLiveMidiWriterInPlace({ positionSeconds, loopWraps });
     return nativeLiveMidiWriter.epoch;
 }
 
@@ -229,7 +233,7 @@ export function pollNativeEnginePlayheadOnce(): void {
             void pumpNativeLiveMidiWriter({
                 positionSeconds: reading.positionSeconds,
                 loopWraps: reading.loopWraps,
-                writerEpoch: takePendingMidiRearm(midiWriterEpoch, reading.positionSeconds),
+                writerEpoch: takePendingMidiRearm(midiWriterEpoch, reading.positionSeconds, reading.loopWraps),
             });
         })
         .catch((error: unknown) => {

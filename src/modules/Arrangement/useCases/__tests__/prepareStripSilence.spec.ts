@@ -259,6 +259,69 @@ describe('prepareStripSilence', () => {
         ]);
     });
 
+    describe('fades of the segments', () => {
+        function segmentFades(clipFields: Partial<Clip>, soundSamples: readonly [number, number][]) {
+            const clip = ClipDummy.create({
+                id: 'clip-1',
+                audioBufferId: 'buf-1',
+                startBeat: 0,
+                endBeat: 10,
+                fadeInBeats: 1.5,
+                fadeOutBeats: 2.5,
+                ...clipFields,
+            });
+            const channelData = new Float32Array(700);
+            for (const [start, end] of soundSamples) {
+                channelData.fill(0.5, start, end);
+            }
+            mocks.getTrackState.mockReturnValue(createTrackState(createTrackWithClips([clip])));
+            mocks.getCachedAudioBuffer.mockReturnValue(createTestAudioBuffer(channelData));
+            const plan = prepareStripSilence({ clipId: 'clip-1' });
+            return plan!.next.clips.map(({ fadeInBeats, fadeOutBeats }) => [fadeInBeats, fadeOutBeats]);
+        }
+
+        it('keeps each outer fade on the segment that reaches that clip edge and none on a cut edge', () => {
+            const fades = segmentFades({}, [
+                [0, 20],
+                [40, 60],
+                [80, 100],
+            ]);
+
+            expect(fades).toEqual([
+                [1.5, 0],
+                [0, 0],
+                [0, 2.5],
+            ]);
+        });
+
+        it('leaves no fade at a clip edge whose silence is stripped', () => {
+            const fades = segmentFades({}, [
+                [10, 30],
+                [60, 80],
+            ]);
+
+            expect(fades).toEqual([
+                [0, 0],
+                [0, 0],
+            ]);
+        });
+
+        // At 88 BPM the last segment's end comes back from seconds as 10.999999999999998 for a clip ending at 11.
+        it('keeps the outer fade-out when the clip edge survives the tempo round trip only within tolerance', () => {
+            transportStore.set({ ...defaultTransportState, tempo: 88 });
+
+            const fades = segmentFades({ startBeat: 1, endBeat: 11 }, [
+                [0, 100],
+                [500, 700],
+            ]);
+
+            expect(fades).toEqual([
+                [1.5, 0],
+                [0, 2.5],
+            ]);
+        });
+    });
+
     it('merges adjacent regions whose silence gap is below minSilenceBeats', () => {
         // clipDurationBeats = 10 over 100 samples -> 0.1 beats/sample.
         // Regions: loud 0-19, 22-41 (gap of 2 samples = 0.2 beats < 0.5 merges),
@@ -336,7 +399,7 @@ describe('prepareStripSilence', () => {
                 expect(clip.startBeat).toBeCloseTo(expected[index]![0]!, 10);
                 expect(clip.endBeat).toBeCloseTo(expected[index]![1]!, 10);
                 expect(clip.audioOffsetSeconds).toBe(expected[index]![2]!);
-                expect(clip.audioUnwrappedOffsetSeconds).toBeCloseTo((expected[index]![2]! - 0.25) / 2 + 0.25, 10);
+                expect(clip.audioUnwrappedOffsetSeconds).toBeCloseTo(expected[index]![2]!, 10);
             }
             expect(plan!.previous.clips[0]).toMatchObject({ audioOffsetSeconds: 0.25, audioOffsetBeats: 99 });
         });

@@ -75,9 +75,14 @@ function report(output: ReturnType<typeof destination>): WavLoudnessReport {
 function decode(bytes: Uint8Array, bitDepth: 16 | 24 | 32, frames: number) {
     const samples = new Float32Array(frames);
     const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-    const headerLength = bitDepth === 32 ? 46 : 44;
+    let dataOffset = 12;
+    while (new TextDecoder().decode(bytes.subarray(dataOffset, dataOffset + 4)) !== 'data') {
+        const size = view.getUint32(dataOffset + 4, true);
+        dataOffset += 8 + size + (size % 2);
+    }
+    dataOffset += 8;
     for (let frame = 0; frame < frames; frame++) {
-        const offset = headerLength + (frame * bitDepth) / 8;
+        const offset = dataOffset + (frame * bitDepth) / 8;
         if (bitDepth === 16) {
             samples[frame] = view.getInt16(offset, true) / 32768;
         } else if (bitDepth === 24) {

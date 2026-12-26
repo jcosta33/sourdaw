@@ -138,7 +138,7 @@ export type AudioEngineDiagnostics = {
         latencyProfile: 'lowLatency' | 'highCapacity' | null;
         latencyHint: 'interactive' | 'playback' | null;
     };
-    /** Null only when the engine has no live AudioContext and is running its fallback shim. */
+    /** Null when the engine runs its fallback shim or the live context lacks playback statistics. */
     playback: AudioEnginePlaybackStats | null;
     graph: {
         trackStrips: number;
@@ -436,23 +436,33 @@ export type TrackChannelStrip = {
     gainNode: GainNode;
     /** The actual track volume fader (post-inserts). */
     faderNode: GainNode;
+    /** Dedicated post-fader VCA gain stage; sits after `faderNode` and before `postFaderGain` so pre-fader sends stay invariant. */
+    vcaGainNode: GainNode;
     /** Post-device mute node — sits after all devices, before pan. The track's
      *  own mute targets this; solo-in-place targets `preFaderTap` instead. */
     postFaderGain: GainNode;
     panNode: StereoPannerNode;
     meterNode: AudioWorkletNode | null;
     analyserNode: AnalyserNode;
-    /** Native-carrier gate on the strip's destination edge and its post-fader
-     *  send tap. Open (1) unless the native engine carries this track audibly. */
+    /** Output gate on the strip's destination edge. Open (1) unless the native
+     *  engine carries this track audibly or a send-fed return solo mutes its
+     *  direct output so only its send feeds remain audible. */
     carrierGate: GainNode;
+    /** Native-carrier gate on the post-fader send tap, kept separate from
+     *  `carrierGate` so send-fed return solo can mute direct output without
+     *  silencing post-fader sends. */
+    postFaderSendGate: GainNode;
     /** Native-carrier gate on the pre-fader send tap, closed alongside
-     *  `carrierGate` so a carried track stops feeding cue and return buses too. */
+     *  `postFaderSendGate` so a carried track stops feeding cue and return buses too. */
     preFaderSendGate: GainNode;
     muted: boolean;
     /** The native engine sounds this track, so Web Audio must render it without
      *  letting it out. Held apart from `muted` and `soloGated`: it is neither a
      *  user mute nor a solo decision, and releasing it must not clear either. */
     nativeCarried: boolean;
+    /** True while send-fed return solo mutes this feeder's direct output edge
+     *  (`carrierGate`) without gating its upstream send taps. */
+    directOutputMuted: boolean;
     /** FX-8: silenced because solo is engaged elsewhere, not because the user
      *  muted this track. Tracked apart from `muted` so releasing solo cannot
      *  clear a real mute. */
@@ -477,7 +487,16 @@ export type SendNode = {
     gainNode: GainNode;
     sourceNode: AudioNode;
     preFader: boolean;
+    /** Clamped logical send level (0..1), retained while `soloGated` holds gain at 0. */
+    level: number;
+    /** True while send-audition solo holds this send silent outside the feeder subgraph. */
+    soloGated: boolean;
 };
+
+export type TrackSoloGateOptions = Readonly<{
+    directOutputMuted?: boolean;
+    allowedSendBusIds?: ReadonlySet<string> | null;
+}>;
 
 /**
  * Control-room monitoring state as the listening path consumes it: the two
@@ -506,6 +525,8 @@ export type AudioEngine = {
      */
     readonly masterAnalyserLeft: AnalyserNode;
     readonly masterAnalyserRight: AnalyserNode;
+    /** Dedicated high-resolution FFT tap for spectral displays (4096-point / 2048 bins). */
+    readonly masterSpectrumAnalyser: AnalyserNode;
     initialize(): Promise<void>;
     resume(): Promise<void>;
     suspend(): Promise<void>;
@@ -524,7 +545,7 @@ export type AudioEngine = {
      * a live one and reports silence as a measurement.
      */
     isAudioAvailable(): boolean;
-    /** Start a new Chrome latency min/average/max measurement window. */
+    /** Start a new latency min/average/max measurement window when playback statistics are available. */
     resetPlaybackLatencyStats(): void;
     dispose(): Promise<void>;
     resetGraph(): void;
@@ -569,6 +590,8 @@ export type AudioEngine = {
     /** Tears down a strip whose track stays in the project without one; its devices stay too. */
     deactivateTrackStrip(trackId: string): void;
     getTrackStrip(trackId: string): TrackChannelStrip | undefined;
+    /** Lazily attached high-resolution FFT tap for one track, or `null` when the strip is absent. */
+    getTrackSpectrumAnalyser(trackId: string): AnalyserNode | null;
     findToasterControls(deviceId: string): ToasterDeviceControls | undefined;
     /** Live reading of the builtin LUFS meter with this device id, or null while it has no loaded node. */
     findLufsMeterReading(deviceId: string): BuiltinLufsMeterReading | null;
@@ -580,10 +603,13 @@ export type AudioEngine = {
      */
     findDeviceOutputNode(deviceId: string): AudioNode | null;
     setTrackGain(trackId: string, gain: number): void;
+    setTrackVcaMultiplier(trackId: string, multiplier: number): void;
     setTrackPan(trackId: string, pan: number): void;
     /** RT-5: PDC-aligned, a-rate automation write to the fader gain AudioParam.
      *  `time` is the absolute context time (compensation already folded in). */
     scheduleTrackGain(trackId: string, gain: number, time: number): void;
+    /** PDC-aligned, a-rate automation write to the post-fader VCA gain AudioParam. */
+    scheduleTrackVcaMultiplier(trackId: string, multiplier: number, time: number): void;
     /** RT-5 companion for the panner. `pan` is the canonical −50..50 range. */
     scheduleTrackPan(trackId: string, pan: number, time: number): void;
     /** RT-5: on transport stop, hold every track's fader gain/pan and drop any
@@ -599,8 +625,11 @@ export type AudioEngine = {
      */
     setNativeCarriedTracks(trackIds: ReadonlySet<string>): void;
     /** FX-8: solo-in-place gating, applied at the pre-fader tap so a non-soloed
-     *  track stops feeding return buses too. Separate from `setTrackMute`. */
-    setTrackSoloGate(trackId: string, gated: boolean): void;
+     *  track stops feeding return buses too. Separate from `setTrackMute`.
+     *  Optional `options` allow auditioning a send-fed return without silencing
+     *  its upstream feeder sends while muting its direct output and sends
+     *  outside the feeder subgraph. */
+    setTrackSoloGate(trackId: string, gated: boolean, options?: TrackSoloGateOptions): void;
     getTrackPeakLevel(trackId: string): number;
     /** Linear master peak, or `null` when no meter tap is wired — see the
      *  implementation for why "unavailable" must not collapse into `0`. */
@@ -641,6 +670,14 @@ export type AudioEngine = {
      *  is supplied by the caller so the engine never reads project state. */
     refreshSidechainAlignment(
         keyDelayFor: (route: { sourceTrackId: string; targetTrackId: string; targetDeviceId: string }) => number
+    ): void;
+    /** Re-resolve and apply PDC route delays on every live strip output and send edge. */
+    refreshRouteDelays?(
+        resolve: (params: { sampleRate: number }) => {
+            outputDelaySeconds: (trackId: string, nativeCarried: boolean) => number;
+            sendDelaySeconds: (sourceTrackId: string, busId: string, nativeCarried: boolean) => number;
+            crossfade: boolean;
+        }
     ): void;
     waitForDevices(): Promise<AudioDeviceWaitResult>;
     /**

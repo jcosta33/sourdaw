@@ -20,6 +20,8 @@ const BACTERIA_PARAMS: readonly PluginParamDef[] = [
     { id: 'inputGain', label: 'Input', min: -24, max: 24, default: 0, unit: 'dB', step: 0.5 },
     { id: 'outputGain', label: 'Output', min: -24, max: 24, default: 0, unit: 'dB', step: 0.5 },
 
+    { id: 'globalRouting', label: 'Routing', min: 0, max: 2, default: 0, unit: '', step: 1 },
+
     // Crossover
     { id: 'bandCount', label: 'Bands', min: 1, max: 6, default: 1, unit: '', step: 1 },
     // The crossover corners carry no `step`. `step: 1` here used to read as a
@@ -137,7 +139,7 @@ const BACTERIA_DESCRIPTOR_DATA: PluginDescriptor = {
     category: 'effect',
     hasCustomUI: true,
     parameters: BACTERIA_PARAMS.map((param) => {
-        const changesLatency = param.id === 'crossoverMode' || param.id === 'bandCount';
+        const changesLatency = param.id === 'crossoverMode' || param.id === 'bandCount' || param.id === 'globalRouting';
         const parameter: DeviceParameter = {
             id: param.id,
             deviceId: 'bacteria',
@@ -154,7 +156,9 @@ const BACTERIA_DESCRIPTOR_DATA: PluginDescriptor = {
         };
         if (changesLatency) {
             parameter.automationUnavailableReason =
-                'Changing Bacteria crossover mode or band count can change its processing latency, and Sourdaw cannot align this automation yet.';
+                param.id === 'globalRouting'
+                    ? 'Changing Bacteria routing can change its processing latency, and Sourdaw cannot align this automation yet.'
+                    : 'Changing Bacteria crossover mode or band count can change its processing latency, and Sourdaw cannot align this automation yet.';
         }
         return parameter;
     }),
