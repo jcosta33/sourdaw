@@ -687,7 +687,9 @@ describe('LibraryBrowser', () => {
         expect(back).toHaveAttribute('title', 'Samples/Drums/Kits');
         fireEvent.click(back);
         const afterBack = libraryStore.value;
-        if (!afterBack) throw new Error('library store is empty after back navigation');
+        if (!afterBack) {
+            throw new Error('library store is empty after back navigation');
+        }
         expect(afterBack.currentFolder).toBe('Drums');
         unmount();
 
@@ -699,7 +701,9 @@ describe('LibraryBrowser', () => {
         expect(rootBack).toHaveTextContent('Drums');
         fireEvent.click(rootBack);
         const afterRootBack = libraryStore.value;
-        if (!afterRootBack) throw new Error('library store is empty after root back navigation');
+        if (!afterRootBack) {
+            throw new Error('library store is empty after root back navigation');
+        }
         expect(afterRootBack.currentFolder).toBeNull();
         topFolder.unmount();
 
@@ -711,7 +715,9 @@ describe('LibraryBrowser', () => {
         expect(folderListBack).toHaveTextContent('Samples');
         fireEvent.click(folderListBack);
         const afterFolderListBack = libraryStore.value;
-        if (!afterFolderListBack) throw new Error('library store is empty after folder list back navigation');
+        if (!afterFolderListBack) {
+            throw new Error('library store is empty after folder list back navigation');
+        }
         expect(afterFolderListBack.activeRootId).toBeNull();
     });
 
@@ -1020,11 +1026,9 @@ describe('LibraryBrowser', () => {
 
         render(<LibraryBrowser preview={mocks.preview} />);
 
-        // The breadcrumb draws the open folder as chosen, and the root above it as not.
-        expect(screen.getByRole('button', { name: 'Drums' })).toHaveClass('bg-choice-fill', 'daw-forced-on');
-        for (const rootButton of screen.getAllByRole('button', { name: 'Factory Samples' })) {
-            expect(rootButton).not.toHaveClass('daw-forced-on');
-        }
+        // Inside a root, the crumb names the open folder as a back control to the root, and the root list is hidden.
+        expect(screen.getByRole('button', { name: 'Back to Factory Samples' })).toHaveTextContent('Drums');
+        expect(screen.queryByRole('button', { name: /^Library folder Factory Samples,/ })).toBeNull();
 
         fireEvent.click(screen.getByRole('button', { name: 'Play Kick' }));
 
