@@ -936,9 +936,10 @@ describe('runCli', () => {
         for (const [stem, status] of Object.entries(expected)) {
             const gh = fakeFilingGh();
             const template = templateArgument(stem);
-            const extraLabels = ['task', 'spec', 'audit', 'research', 'inventory'].includes(stem)
-                ? ['--label', 'maintenance']
-                : [];
+            const extraLabels: string[] = [];
+            if (['task', 'spec', 'audit', 'research', 'inventory'].includes(stem)) {
+                extraLabels.push('--label', 'maintenance');
+            }
             const code = runCli(
                 [
                     template,
