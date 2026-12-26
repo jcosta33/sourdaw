@@ -640,9 +640,9 @@ describe('Toaster sections keep the real performance connected', () => {
     });
 
     function effectiveEngine(kit: ReturnType<typeof createDefaultKit>): number | undefined {
-        return projectToasterKitToEngineMessages({ kit })
-            .filter((message) => message.type === 'padParam' && message.pad === 0 && message.name === 'engine_type')
-            .at(-1)?.value;
+        return projectToasterKitToEngineMessages({ kit }).findLast(
+            (message) => message.type === 'padParam' && message.pad === 0 && message.name === 'engine_type'
+        )?.value;
     }
 
     it('drops a held decay lock after a committed factory kit replacement', async () => {
