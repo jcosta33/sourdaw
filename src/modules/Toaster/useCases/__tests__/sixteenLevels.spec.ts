@@ -30,6 +30,7 @@ vi.mock('#/modules/Arrangement/useCases', () => ({
 }));
 
 vi.mock('#/modules/AudioEngine/useCases', () => ({
+    getAudioTime: vi.fn(() => 0),
     getTrackStrip: vi.fn(),
     writeNativeBuiltinParameters: vi.fn(),
 }));
