@@ -16900,9 +16900,6 @@
         }
     },
     "src/modules/WorkspaceShell/presentations/views/TransportBar.tsx": {
-        "eslint/complexity": {
-            "count": 1
-        },
         "eslint/max-lines-per-function": {
             "count": 1
         }
