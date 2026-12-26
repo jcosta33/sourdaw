@@ -3,7 +3,6 @@ import { describe, it, expect, vi, beforeEach, afterEach, type MockInstance } fr
 import { logger } from '#/infra/logger/appLogger';
 
 import { DEFAULT_PATCH } from '../../../models/BacteriaPatch';
-
 import { encodePatchValue } from '../helpers';
 
 describe('encodePatchValue', () => {
