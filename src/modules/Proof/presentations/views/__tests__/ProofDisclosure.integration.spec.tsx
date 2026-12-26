@@ -679,7 +679,7 @@ describe('Proof cumulative disclosure in project truth', () => {
             );
             expect(within(group).getByRole('slider', { name: slider })).toBeVisible();
         }
-        expect(screen.getByText('Output true peak')).toBeVisible();
+        expect(screen.getByText('Maximum true peak since reset')).toBeVisible();
         expect(screen.getByRole('slider', { name: 'Master limiter ceiling' })).toBeVisible();
     });
 
@@ -803,6 +803,72 @@ describe('Proof cumulative disclosure in project truth', () => {
             selectSection(section);
             expect(screen.getByRole('alert')).toHaveTextContent(/LUFS/);
         }
+    });
+
+    it('groups comparison controls with timed readings and resets the shared meter scope', () => {
+        const resetIntegrated = vi.fn();
+        registerProofDevice({ deviceId: 'a', bridge: { reorderModules: vi.fn(), resetIntegrated } });
+        updateProofMeters('a', {
+            ...getProofState('a'),
+            inputLufs: -18,
+            outputLufs: -14,
+            integratedLufs: -15,
+            truePeakDb: -2,
+            lra: 4,
+        });
+        const history = captureUndoHistory();
+        render(<ProofPanel deviceId="a" />);
+        const desk = within(screen.getByRole('region', { name: 'Listening comparison' }));
+        expect(desk.getByRole('button', { name: 'A/B compare' })).toBeVisible();
+        expect(desk.getByRole('slider', { name: 'Master limiter ceiling' })).toBeVisible();
+        expect(desk.getByText('Ceiling -1.0 dBTP')).toBeVisible();
+        expect(desk.getByText('With Proof enabled: A dry after input trim, last gain match · B wet')).toBeVisible();
+        expect(desk.getByText('400 ms · after input trim')).toBeVisible();
+        expect(desk.getByText('400 ms output')).toBeVisible();
+        expect(desk.getByText('Since reset · held in A')).toBeVisible();
+        expect(desk.getByText('Maximum true peak since reset')).toBeVisible();
+        expect(desk.getByText('In', { exact: true }).parentElement).toHaveTextContent('-18.0 LUFS');
+        expect(desk.getByText('Out', { exact: true }).parentElement).toHaveTextContent('-14.0 LUFS');
+        expect(desk.getByText('Integrated', { exact: true }).parentElement).toHaveTextContent('-15.0 LUFS');
+        expect(desk.getByText('Peak', { exact: true }).parentElement).toHaveTextContent('-2.0 dBTP');
+        expect(desk.getByText('LRA · since reset', { exact: true }).parentElement).toHaveTextContent('4.0 LU');
+        act(() =>
+            updateProofMeters('a', {
+                ...getProofState('a'),
+                inputLufs: -20,
+                outputLufs: -16,
+                integratedLufs: -17,
+                truePeakDb: -3,
+                lra: 5,
+            })
+        );
+        expect(desk.getByText('In', { exact: true }).parentElement).toHaveTextContent('-20.0 LUFS');
+        expect(desk.getByText('Out', { exact: true }).parentElement).toHaveTextContent('-16.0 LUFS');
+        expect(desk.getByText('Integrated', { exact: true }).parentElement).toHaveTextContent('-17.0 LUFS');
+        expect(desk.getByText('Peak', { exact: true }).parentElement).toHaveTextContent('-3.0 dBTP');
+        expect(desk.getByText('LRA · since reset', { exact: true }).parentElement).toHaveTextContent('5.0 LU');
+        const compare = desk.getByRole('button', { name: 'A/B compare' });
+        fireEvent.click(compare);
+        expect(compare).toHaveAttribute('aria-pressed', 'true');
+        expect(compare).toHaveTextContent('A / dry');
+        expect(audioEngine.updateDeviceParam.mock.calls.map((args) => args.slice(0, 4))).toContainEqual([
+            'track',
+            'a',
+            'ab_bypass',
+            1,
+        ]);
+        fireEvent.click(desk.getByRole('button', { name: 'Reset meters (Integrated, Peak and LRA)' }));
+        expect(resetIntegrated).toHaveBeenCalledOnce();
+        selectSection('Metering');
+        fireEvent.click(
+            within(screen.getByRole('region', { name: 'Metering controls' })).getByRole('button', {
+                name: 'Reset Integrated, Peak & LRA',
+            })
+        );
+        expect(resetIntegrated).toHaveBeenCalledTimes(2);
+        expect(captureUndoHistory()).toEqual(history);
+        expect(projectParameter('a', 'ab_bypass')).toBeUndefined();
+        expect(documentParameter('a', 'ab_bypass')).toBeUndefined();
     });
 
     it('keeps A/B compare runtime-only through the rendered wet/dry round-trip', async () => {
