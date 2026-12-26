@@ -49,7 +49,7 @@ function GainControl({ track, actions, menu }: ValueControlProps & { menu: Chann
                 <div
                     ref={controlRef}
                     role="presentation"
-                    className="shrink-0"
+                    className="flex flex-1 flex-col"
                     data-testid={`channel-gain-${track.id}`}
                     onPointerUp={actions.releaseGainAutomation}
                     onKeyUp={actions.releaseGainAutomation}
@@ -76,7 +76,7 @@ function GainControl({ track, actions, menu }: ValueControlProps & { menu: Chann
                         step={0.01}
                         fineStep={0.001}
                         defaultValue={1}
-                        height={100}
+                        height="fill"
                         aria-label={`${track.name} gain`}
                     />
                 </div>

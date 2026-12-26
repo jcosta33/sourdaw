@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 import { MixerLevelReadout } from '../MixerLevelReadout';
@@ -40,7 +40,12 @@ vi.mock('#/utils/DOM/AnimationScheduler', () => ({
     },
 }));
 
-const getPeakReadout = () => screen.getByTitle('Click to reset peak');
+const getPeakColumn = () => screen.getByTitle(/^Peak /);
+const queryClearMark = () => screen.queryByRole('button', { name: 'Clear clipping' });
+const tick = (time = 0): void => {
+    act(() => mocks.scheduledTick!(time, 16));
+};
+const gainSlider = <div role="slider" aria-label="Gain" aria-valuenow={0} tabIndex={0} />;
 
 describe('MixerLevelReadout', () => {
     beforeEach(() => {
@@ -56,7 +61,6 @@ describe('MixerLevelReadout', () => {
         expect(screen.getByRole('button', { name: 'Gain' })).toBeInTheDocument();
         expect(screen.getByText('0.0 dB')).toBeInTheDocument();
         expect(screen.getByTestId('level-meter')).toHaveAttribute('data-track-id', 'track-1');
-        expect(getPeakReadout()).toHaveTextContent('n/a');
     });
 
     it('registers a peak tick on mount and unregisters the same id on unmount', () => {
@@ -74,33 +78,31 @@ describe('MixerLevelReadout', () => {
         expect(mocks.unregister).toHaveBeenCalledWith(id);
     });
 
-    it('reads the bound track peak and shows the loudest level observed, in dB', () => {
-        mocks.getTrackPeakLevel.mockReturnValue(1);
+    it('reads the bound track peak and keeps the loudest level observed, in dB', () => {
+        mocks.getTrackPeakLevel.mockReturnValue(0.5);
         render(<MixerLevelReadout trackId="track-1" control={null} value={null} />);
 
-        mocks.scheduledTick?.(0, 16);
+        tick();
         expect(mocks.getTrackPeakLevel).toHaveBeenCalledWith('track-1', 0);
         expect(mocks.getMasterPeakLevel).not.toHaveBeenCalled();
-        expect(getPeakReadout()).toHaveTextContent('0.0');
+        expect(getPeakColumn()).toHaveAttribute('title', 'Peak -6.0 dB. Click to reset');
 
         // A quieter follow-up sample must not pull a held peak back down.
         mocks.getTrackPeakLevel.mockReturnValue(0.1);
-        mocks.scheduledTick?.(0, 16);
-        expect(getPeakReadout()).toHaveTextContent('0.0');
+        tick();
+        expect(getPeakColumn()).toHaveAttribute('title', 'Peak -6.0 dB. Click to reset');
     });
 
     it('falls back to the master peak level when no track is bound', () => {
         mocks.getMasterPeakLevel.mockReturnValue(1);
         render(<MixerLevelReadout trackId={null} control={null} value={null} />);
 
-        mocks.scheduledTick?.(0, 16);
+        tick();
         expect(mocks.getMasterPeakLevel).toHaveBeenCalledExactlyOnceWith(0);
         expect(mocks.getTrackPeakLevel).not.toHaveBeenCalled();
-        expect(getPeakReadout()).toHaveTextContent('0.0');
+        expect(getPeakColumn()).toHaveAttribute('title', 'Peak 0.0 dB. Click to reset');
     });
 
-    // ── "no meter tap" is not "-∞" ─────────────────────────────────────────────
-    //
     // getMasterPeakLevel() returns null when the engine has no metering tap in the
     // master chain. "-∞" is the readout for a bus that was measured and found
     // silent, so printing it here claims a measurement nobody took (ADR 0012).
@@ -108,99 +110,103 @@ describe('MixerLevelReadout', () => {
         mocks.getMasterPeakLevel.mockReturnValue(null);
         render(<MixerLevelReadout trackId={null} control={null} value={null} />);
 
-        mocks.scheduledTick?.(0, 16);
+        tick();
 
-        expect(getPeakReadout()).toHaveTextContent('n/a');
+        expect(getPeakColumn()).toHaveAttribute('title', 'Peak n/a');
     });
 
-    it('drops a previously held peak once the master meter tap goes away', () => {
-        mocks.getMasterPeakLevel.mockReturnValue(1);
-        render(<MixerLevelReadout trackId={null} control={null} value={null} />);
-        mocks.scheduledTick?.(0, 16);
-        expect(getPeakReadout()).toHaveTextContent('0.0');
+    it('drops a previously held peak and its clip mark once the master meter tap goes away', () => {
+        mocks.getMasterPeakLevel.mockReturnValue(1.5);
+        render(<MixerLevelReadout trackId={null} control={null} value="0.0 dB" />);
+        tick();
+        expect(queryClearMark()).toBeInTheDocument();
 
-        // The tap is torn down (engine disposed / re-initializing). The held
-        // 0.0 dB describes a bus nobody is measuring any more.
         mocks.getMasterPeakLevel.mockReturnValue(null);
-        mocks.scheduledTick?.(16, 16);
+        tick(16);
 
-        expect(getPeakReadout()).toHaveTextContent('n/a');
+        expect(getPeakColumn()).toHaveAttribute('title', 'Peak n/a');
+        expect(queryClearMark()).not.toBeInTheDocument();
+        expect(screen.getByText('0.0 dB')).toBeInTheDocument();
 
-        // The hold is dropped with it. Recovery is driven at genuine silence
-        // because that is the case the -60 dB floor hides: `linearToDb(0)` is
-        // MIN_DB, so a hold parked at MIN_DB never loses the `db > max`
-        // comparison and the readout would stay stuck on "n/a" over a live,
-        // correctly-measuring, idle master bus.
+        // Recovery is driven at genuine silence because that is the case the -60 dB
+        // floor hides: a hold parked at MIN_DB never loses the `db > max` comparison.
         mocks.getMasterPeakLevel.mockReturnValue(0);
-        mocks.scheduledTick?.(32, 16);
+        tick(32);
 
-        expect(getPeakReadout()).toHaveTextContent('-∞');
-        expect(getPeakReadout()).not.toHaveTextContent('n/a');
-    });
-
-    it('leaves "n/a" behind on the first measured frame, even when that frame is silent', () => {
-        // The every-session path: StatusBar and the mixer tick from mount, while
-        // initializeAudioEngine() is still awaiting its worklet modules. At least
-        // one null tick always lands before the tap exists, so recovery from
-        // "n/a" at digital silence is the common case, not an edge case.
-        mocks.getMasterPeakLevel.mockReturnValue(null);
-        render(<MixerLevelReadout trackId={null} control={null} value={null} />);
-        mocks.scheduledTick?.(0, 16);
-        expect(getPeakReadout()).toHaveTextContent('n/a');
-
-        mocks.getMasterPeakLevel.mockReturnValue(0);
-        mocks.scheduledTick?.(16, 16);
-
-        expect(getPeakReadout()).toHaveTextContent('-∞');
+        expect(getPeakColumn()).toHaveAttribute('title', 'Peak -∞ dB. Click to reset');
     });
 
     it('reads "n/a" before the first tick, not a dB value', () => {
-        // Pre-tick markup, same defect as the StatusBar placeholder: nothing has
-        // measured anything yet, so "-∞" would claim a silent bus.
         render(<MixerLevelReadout trackId="track-1" control={null} value={null} />);
 
-        expect(getPeakReadout()).toHaveTextContent('n/a');
+        expect(getPeakColumn()).toHaveAttribute('title', 'Peak n/a');
     });
 
     it('writes a real reading on the first tick even when the track is silent', () => {
-        // Guards the mount-time latch: the hold must start below MIN_DB or the
-        // first silent frame never overwrites the "n/a" placeholder.
-        mocks.getTrackPeakLevel.mockReturnValue(0);
+        // Guards the mount-time latch: the hold must start below MIN_DB.
         render(<MixerLevelReadout trackId="track-1" control={null} value={null} />);
 
-        mocks.scheduledTick?.(0, 16);
+        tick();
 
-        expect(getPeakReadout()).toHaveTextContent('-∞');
+        expect(getPeakColumn()).toHaveAttribute('title', 'Peak -∞ dB. Click to reset');
     });
 
-    it('flags a peak above 0 dB as an over, and clicking resets it', () => {
+    it.each([
+        ['exactly 0.0 dB', 1],
+        ['an over that rounds to 0.0 dB', 1.004],
+    ])('shows no clip mark at %s', (_name, level) => {
+        mocks.getTrackPeakLevel.mockReturnValue(level);
+        render(<MixerLevelReadout trackId="track-1" control={null} value="0.0 dB" />);
+
+        tick();
+
+        expect(queryClearMark()).not.toBeInTheDocument();
+        expect(screen.getByText('0.0 dB')).toBeInTheDocument();
+        expect(screen.getByRole('status')).toBeEmptyDOMElement();
+    });
+
+    it('replaces the value with the over, in the error colour, and clears both on a meter click', () => {
         mocks.getTrackPeakLevel.mockReturnValue(1.5);
-        render(<MixerLevelReadout trackId="track-1" control={null} value={null} />);
+        render(<MixerLevelReadout trackId="track-1" control={null} value="0.0 dB" />);
 
-        mocks.scheduledTick?.(0, 16);
-        const readout = getPeakReadout();
-        expect(readout).toHaveClass('text-state-error');
-        expect(readout).not.toHaveClass('text-muted-foreground/80');
+        tick();
+        expect(screen.getByText('+3.5 over')).toHaveClass('text-state-danger');
+        expect(screen.queryByText('0.0 dB')).not.toBeInTheDocument();
+        expect(screen.getByRole('status')).toHaveTextContent('Clipped');
 
-        fireEvent.click(readout);
-        expect(readout).toHaveTextContent('-∞');
-        expect(readout).not.toHaveClass('text-state-error');
-        expect(readout).toHaveClass('text-muted-foreground/80');
+        fireEvent.click(getPeakColumn());
+
+        expect(queryClearMark()).not.toBeInTheDocument();
+        expect(screen.getByText('0.0 dB')).toBeInTheDocument();
+        expect(getPeakColumn()).toHaveAttribute('title', 'Peak -∞ dB. Click to reset');
     });
 
-    it('reads an infinite peak as "+∞", flags it as an over, and clicking resets it', () => {
-        mocks.getTrackPeakLevel.mockReturnValue(Number.POSITIVE_INFINITY);
-        render(<MixerLevelReadout trackId="track-1" control={null} value={null} />);
+    it('clears from the clip mark and moves focus to the gain slider', () => {
+        mocks.getTrackPeakLevel.mockReturnValue(1.5);
+        render(<MixerLevelReadout trackId="track-1" control={gainSlider} value="0.0 dB" />);
+        tick();
+        const mark = screen.getByRole('button', { name: 'Clear clipping' });
+        mark.focus();
 
-        mocks.scheduledTick?.(0, 16);
-        const readout = getPeakReadout();
-        expect(readout).toHaveTextContent('+∞');
-        expect(readout).toHaveClass('text-state-error');
+        fireEvent.click(mark);
+
+        expect(mark).not.toBeInTheDocument();
+        expect(screen.getByRole('slider', { name: 'Gain' })).toHaveFocus();
+        expect(getPeakColumn()).toHaveAttribute('title', 'Peak -∞ dB. Click to reset');
+    });
+
+    it('reads an infinite peak as "+∞ over", and clearing it lets the next level through', () => {
+        mocks.getTrackPeakLevel.mockReturnValue(Number.POSITIVE_INFINITY);
+        render(<MixerLevelReadout trackId="track-1" control={null} value="0.0 dB" />);
+
+        tick();
+        expect(screen.getByText('+∞ over')).toBeInTheDocument();
+        expect(getPeakColumn()).toHaveAttribute('title', 'Peak +∞ dB. Click to reset');
 
         mocks.getTrackPeakLevel.mockReturnValue(0.5);
-        fireEvent.click(readout);
-        mocks.scheduledTick?.(16, 16);
-        expect(readout).toHaveTextContent('-6.0');
+        fireEvent.click(getPeakColumn());
+        tick(16);
+        expect(getPeakColumn()).toHaveAttribute('title', 'Peak -6.0 dB. Click to reset');
     });
 
     it('applies clusterClassName to the cluster and valueSize to the value text', () => {
@@ -214,7 +220,7 @@ describe('MixerLevelReadout', () => {
             />
         );
 
-        expect(getPeakReadout().parentElement).toHaveClass('my-cluster');
+        expect(getPeakColumn().parentElement).toHaveClass('my-cluster');
         // Both sizes are 11px text; the small one has the tighter line.
         expect(screen.getByText('1.0 dB')).toHaveClass('text-[11px]', 'leading-[13.5px]');
     });

@@ -171,6 +171,52 @@ describe('Fader', () => {
         expect(onChange.mock.calls[1]).toEqual([fineValue, false]);
     });
 
+    const trackHeight = (height: number): void => {
+        getBoundingClientRectSpy.mockReturnValue(new DOMRect(0, 0, 40, height));
+    };
+    const dragCapUp = (onChange: (value: number) => void, distance: number): void => {
+        const { container, unmount } = render(
+            <Fader value={0} onChange={onChange} min={0} max={100} step={1} height="fill" />
+        );
+        const slider = container.firstChild as HTMLElement;
+        const cap = slider.querySelector('[data-role="fader-cap"]') as HTMLElement;
+        fireEvent.pointerDown(cap, { button: 0, pointerId: 30, clientY: 300 });
+        fireEvent.pointerMove(slider, { pointerId: 30, clientY: 300 - distance });
+        unmount();
+    };
+
+    it.each([100, 200])('moves half the range for a drag of half a filled track %ipx high', (height) => {
+        trackHeight(height);
+        const onChange = vi.fn();
+
+        dragCapUp(onChange, height / 2);
+
+        expect(onChange).toHaveBeenNthCalledWith(1, 50, true);
+    });
+
+    it('reads a filled track again at each move, so a resize during a drag counts', () => {
+        trackHeight(100);
+        const onChange = vi.fn();
+        const { container } = render(<Fader value={0} onChange={onChange} min={0} max={100} step={1} height="fill" />);
+        const slider = screen.getByRole('slider');
+        const cap = container.querySelector('[data-role="fader-cap"]') as HTMLElement;
+        fireEvent.pointerDown(cap, { button: 0, pointerId: 31, clientY: 300 });
+
+        trackHeight(200);
+        fireEvent.pointerMove(slider, { pointerId: 31, clientY: 250 });
+
+        expect(onChange).toHaveBeenLastCalledWith(25, true);
+    });
+
+    it('writes nothing while a filled track has no height', () => {
+        trackHeight(0);
+        const onChange = vi.fn();
+
+        dragCapUp(onChange, 50);
+
+        expect(onChange).not.toHaveBeenCalled();
+    });
+
     it('should ignore non-left pointer down', () => {
         const onChange = vi.fn();
         const { container } = render(<Fader value={0} onChange={onChange} min={-70} max={6} />);

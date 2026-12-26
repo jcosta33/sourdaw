@@ -69,7 +69,7 @@ export type RotaryKnobProps = {
     defaultValue?: number;
     bipolar?: boolean;
     scale?: 'linear' | 'log';
-    size?: 'sm' | 'md' | 'lg' | 'xl';
+    size?: 'strip' | 'sm' | 'md' | 'lg' | 'xl';
     className?: string;
     /** Label rendered below the knob. When set, the component expands its min-width to prevent label overlap. */
     label?: string;
@@ -103,6 +103,8 @@ export type RotaryKnobProps = {
     paramId?: string;
     /** Color tone for the value arc */
     tone?: Tone;
+    /** Any CSS colour for the value arc; wins over `tone`. */
+    arcColor?: string;
     /** Stable semantic owner token; changing it cancels an active drag without committing it. */
     gestureOwner?: string | number;
     /** Optional synchronous authority for controls that serialize competing gestures. */
@@ -118,9 +120,16 @@ export type RotaryKnobProps = {
 
 export type RotaryKnobComponent = (props: RotaryKnobProps) => ReactElement;
 
-const SIZES = { sm: 24, md: 32, lg: 40, xl: 72 } as const;
-/** The width of the ring each size's cap leaves uncovered, where the value arc shows. */
-const RING_WIDTHS = { sm: 2, md: 3, lg: 3, xl: 3 } as const;
+// The browser rounds a fraction of a pixel up or down with the knob's position, so 1.5 would show unequal pointers.
+const FINE_POINTER = { width: 2, length: '34%' } as const;
+/** Each size's width, the ring its cap leaves uncovered for the value arc, and its pointer. */
+const SIZES = {
+    strip: { px: 25, ring: 3, pointer: FINE_POINTER },
+    sm: { px: 24, ring: 2, pointer: FINE_POINTER },
+    md: { px: 32, ring: 3, pointer: FINE_POINTER },
+    lg: { px: 40, ring: 3, pointer: FINE_POINTER },
+    xl: { px: 72, ring: 3, pointer: { width: 3, length: '25%' } },
+} as const;
 /** How far inside the cap the pointer starts, clear of the copper rim. */
 const POINTER_INSET = 2;
 
@@ -149,6 +158,7 @@ export const RotaryKnob = ({
     onContextMenu,
     paramId,
     tone = 'cyan',
+    arcColor,
     modulations,
     scale = 'linear',
     gestureOwner,
@@ -168,7 +178,7 @@ export const RotaryKnob = ({
     const currentValueRef = useRef(value);
     const hasEmittedTransientRef = useRef(false);
     const rootRef = useRef<HTMLDivElement>(null);
-    const px = SIZES[size];
+    const { px, ring: ringPx, pointer } = SIZES[size];
     const onChangeRef = useRef(onChange);
     const onGestureCancelRef = useRef(onGestureCancel);
     const gestureOwnerAtStartRef = useRef<string | number | undefined>(gestureOwner);
@@ -467,13 +477,8 @@ export const RotaryKnob = ({
 
     const rotation = -135 + normalized * 270;
 
-    // Conic arc gradient for the value ring
     const arcAngleDeg = normalized * 270;
-    const arcColor = TONE_COLORS[tone];
-    const arcBg = bipolar
-        ? buildBipolarArc(normalized, arcColor)
-        : `conic-gradient(from 225deg, ${arcColor} 0deg, ${arcColor} ${arcAngleDeg}deg, ${UNLIT_ARC} ${arcAngleDeg}deg, ${UNLIT_ARC} 270deg, transparent 270deg)`;
-    const ringPx = RING_WIDTHS[size];
+    const arcBg = buildValueArc({ normalized, bipolar, tone, arcColor });
     const accessibleName = ariaLabel ?? label ?? paramId ?? 'Parameter control';
     const ariaValue = Math.max(min, Math.min(max, value));
     const handleFocusLoss = (): void => {
@@ -549,11 +554,7 @@ export const RotaryKnob = ({
                 >
                     <div
                         className="absolute top-0 left-1/2 -translate-x-1/2 bg-cap-pointer forced-colors:bg-[CanvasText]"
-                        style={{
-                            // The browser rounds a fraction of a pixel up or down with the knob's position, so 1.5 would show unequal pointers.
-                            width: px >= 72 ? 3 : 2,
-                            height: px >= 72 ? '25%' : '34%',
-                        }}
+                        style={{ width: pointer.width, height: pointer.length }}
                     />
                 </div>
             </div>
@@ -565,10 +566,24 @@ export const RotaryKnob = ({
     );
 };
 
-/** Build a bipolar conic arc that fills outward from center (50% = 135deg from start) */
-function buildBipolarArc(normalized: number, color: string): string {
-    const centerDeg = 135; // 50% of 270° sweep
+/** The conic value ring. A bipolar arc fills outward from the center (50% = 135deg from start). */
+function buildValueArc({
+    normalized,
+    bipolar,
+    tone,
+    arcColor,
+}: {
+    normalized: number;
+    bipolar: boolean;
+    tone: Tone;
+    arcColor: string | undefined;
+}): string {
+    const color = arcColor ?? TONE_COLORS[tone];
     const valueDeg = normalized * 270;
+    if (!bipolar) {
+        return `conic-gradient(from 225deg, ${color} 0deg, ${color} ${valueDeg}deg, ${UNLIT_ARC} ${valueDeg}deg, ${UNLIT_ARC} 270deg, transparent 270deg)`;
+    }
+    const centerDeg = 135; // 50% of 270° sweep
     // Lit between the center and the value, whichever side of the center the value is on.
     const litFrom = Math.min(centerDeg, valueDeg);
     const litTo = Math.max(centerDeg, valueDeg);

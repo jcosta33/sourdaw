@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
@@ -47,27 +47,6 @@ vi.mock('#/utils/DOM/AnimationScheduler', () => ({
     },
 }));
 
-class MeterResizeObserver {
-    constructor(private readonly callback: ResizeObserverCallback) {}
-    observe(target: Element): void {
-        const size = { inlineSize: 8, blockSize: 100 };
-        this.callback(
-            [
-                {
-                    target,
-                    contentRect: new DOMRectReadOnly(0, 0, 8, 100),
-                    borderBoxSize: [size],
-                    contentBoxSize: [size],
-                    devicePixelContentBoxSize: [size],
-                },
-            ],
-            this
-        );
-    }
-    unobserve(): void {}
-    disconnect(): void {}
-}
-
 function masterAccumulator(): Float32Array {
     for (const meter of hardware.meters) {
         for (const [message] of meter.port.postMessage.mock.calls) {
@@ -86,7 +65,6 @@ function masterAccumulator(): Float32Array {
 
 describe('real master peak fanout into mixer displays', () => {
     beforeAll(async () => {
-        vi.stubGlobal('ResizeObserver', MeterResizeObserver);
         fillAudioEngineToken();
         await initializeAudioEngine();
     });
@@ -108,30 +86,31 @@ describe('real master peak fanout into mixer displays', () => {
         expect(firstReader).toBe(0.5);
         expect(accumulator[0]).toBe(0);
         expect(scheduler.size).toBe(2);
+        const hold = screen.getByTitle('Peak n/a');
         for (const tick of scheduler.values()) {
-            tick(1234, 16);
+            act(() => tick(1234, 16));
         }
-        expect(screen.getByTitle('Click to reset peak')).toHaveTextContent('-6.0');
+        expect(hold).toHaveAttribute('title', 'Peak -6.0 dB. Click to reset');
         expect(screen.getByRole('meter')).toHaveAttribute('aria-valuetext', '-6.0 dB');
         accumulator[0] = 0.25;
         for (const tick of scheduler.values()) {
-            tick(1235, 16);
+            act(() => tick(1235, 16));
         }
         expect(accumulator[0]).toBe(0);
-        expect(screen.getByTitle('Click to reset peak')).toHaveTextContent('-6.0');
+        expect(hold).toHaveAttribute('title', 'Peak -6.0 dB. Click to reset');
         expect(screen.getByRole('meter')).toHaveAttribute('aria-valuetext', '-12.0 dB');
         for (const tick of scheduler.values()) {
-            tick(1236, 16);
+            act(() => tick(1236, 16));
         }
         expect(screen.getByRole('meter')).toHaveAttribute('aria-valuetext', '-60.0 dB');
-        expect(screen.getByTitle('Click to reset peak')).toHaveTextContent('-6.0');
-        fireEvent.click(screen.getByTitle('Click to reset peak'));
-        expect(screen.getByTitle('Click to reset peak')).toHaveTextContent('-∞');
+        expect(hold).toHaveAttribute('title', 'Peak -6.0 dB. Click to reset');
+        fireEvent.click(hold);
+        expect(hold).toHaveAttribute('title', 'Peak -∞ dB. Click to reset');
         accumulator[0] = 1;
         for (const tick of scheduler.values()) {
-            tick(1237, 16);
+            act(() => tick(1237, 16));
         }
         expect(screen.getByRole('meter')).toHaveAttribute('aria-valuetext', '0.0 dB');
-        expect(screen.getByTitle('Click to reset peak')).toHaveTextContent('0.0');
+        expect(hold).toHaveAttribute('title', 'Peak 0.0 dB. Click to reset');
     });
 });

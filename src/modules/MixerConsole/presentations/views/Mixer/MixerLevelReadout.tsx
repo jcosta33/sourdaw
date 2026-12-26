@@ -1,10 +1,10 @@
-import { type ReactElement, type ReactNode, useEffect, useId, useRef } from 'react';
+import { type ReactElement, type ReactNode, useEffect, useId, useRef, useState } from 'react';
 
 import { MixerStripValue } from '#/components/daw/MixerStripValue';
-import { Row } from '#/components/layout';
+import { Row, Stack } from '#/components/layout';
 import { getTrackPeakLevel, getMasterPeakLevel } from '#/modules/AudioEngine/useCases';
 import { LevelMeter } from '#/modules/Metering/presentations/views';
-import { METER_FLOOR_DB } from '#/utils/audioLevelLaw';
+import { formatDecibels, METER_FLOOR_DB } from '#/utils/audioLevelLaw';
 import { animationScheduler } from '#/utils/DOM/AnimationScheduler';
 import { cn } from '#/utils/Styles/cn';
 
@@ -17,6 +17,7 @@ type MixerLevelReadoutProps = {
 };
 
 const MIN_DB = METER_FLOOR_DB;
+const UNMEASURED_TITLE = 'Peak n/a';
 
 const linearToDb = (linear: number): number => {
     if (linear <= 0) {
@@ -29,8 +30,25 @@ const formatPeakDb = (db: number): string => {
     if (db === Number.POSITIVE_INFINITY) {
         return '+∞';
     }
-    return db <= MIN_DB ? '-∞' : db.toFixed(1);
+    return formatDecibels(db <= MIN_DB ? Number.NEGATIVE_INFINITY : db);
 };
+
+const formatOver = (db: number): string =>
+    db === Number.POSITIVE_INFINITY ? '+∞ over' : `+${formatDecibels(db)} over`;
+
+/** The over to show, to 0.1 dB, or `null` when the peak does not read above 0.0. */
+const toClipDb = (db: number): number | null => {
+    const rounded = Math.round(db * 10) / 10;
+    return rounded > 0 ? rounded : null;
+};
+
+const writePeakTitle = (column: HTMLElement | null, title: string): void => {
+    if (column && column.title !== title) {
+        column.title = title;
+    }
+};
+
+const peakTitle = (db: number): string => `Peak ${formatPeakDb(db)} dB. Click to reset`;
 
 export const MixerLevelReadout = ({
     trackId,
@@ -40,9 +58,11 @@ export const MixerLevelReadout = ({
     valueSize = 'md',
 }: MixerLevelReadoutProps): ReactElement => {
     const id = useId();
-    const peakTextRef = useRef<HTMLDivElement>(null);
+    const rowRef = useRef<HTMLDivElement>(null);
+    const columnRef = useRef<HTMLDivElement>(null);
+    const [clipDb, setClipDb] = useState<number | null>(null);
     /**
-     * Peak-hold latch. The readout is only written when a sample beats it, so the
+     * Peak-hold latch. The hold is only written when a sample beats it, so the
      * floor must sit *below* every value `linearToDb` can return — including
      * `MIN_DB` itself, which is what silence maps to. Parking it at `MIN_DB`
      * makes `-60 > -60` false and freezes whatever text was there through every
@@ -64,25 +84,16 @@ export const MixerLevelReadout = ({
                 // frame of an idle bus and leaves "n/a" on screen over a meter
                 // that is up and measuring correctly.
                 maxPeakRef.current = Number.NEGATIVE_INFINITY;
-                if (peakTextRef.current && peakTextRef.current.textContent !== 'n/a') {
-                    peakTextRef.current.textContent = 'n/a';
-                }
+                writePeakTitle(columnRef.current, UNMEASURED_TITLE);
+                setClipDb(null);
                 return;
             }
             const db = linearToDb(rawPeak);
 
             if (db > maxPeakRef.current) {
                 maxPeakRef.current = db;
-                if (peakTextRef.current) {
-                    peakTextRef.current.textContent = formatPeakDb(db);
-                    if (db > 0) {
-                        peakTextRef.current.classList.add('text-state-error');
-                        peakTextRef.current.classList.remove('text-muted-foreground/80');
-                    } else {
-                        peakTextRef.current.classList.remove('text-state-error');
-                        peakTextRef.current.classList.add('text-muted-foreground/80');
-                    }
-                }
+                writePeakTitle(columnRef.current, peakTitle(db));
+                setClipDb(toClipDb(db));
             }
         };
 
@@ -99,33 +110,54 @@ export const MixerLevelReadout = ({
         // it with a louder reading or with "n/a". The MIN_DB latch is consistent
         // with the text it just wrote — a silent bus should keep showing "-∞".
         maxPeakRef.current = MIN_DB;
-        if (peakTextRef.current) {
-            peakTextRef.current.textContent = '-∞';
-            peakTextRef.current.classList.remove('text-state-error');
-            peakTextRef.current.classList.add('text-muted-foreground/80');
-        }
+        writePeakTitle(columnRef.current, peakTitle(MIN_DB));
+        setClipDb(null);
+    };
+
+    // The reset itself is the column's click, which this button's click bubbles into.
+    const focusGainSlider = () => {
+        rowRef.current?.querySelector<HTMLElement>('[role="slider"]')?.focus();
     };
 
     return (
         <>
-            <div className={cn('mt-1 flex shrink-0 flex-col items-center gap-1', clusterClassName)}>
-                <Row
-                    ref={peakTextRef}
+            <Row
+                ref={rowRef}
+                align="stretch"
+                justify="center"
+                className={cn('mt-1 h-32 shrink-0 gap-[5px]', clusterClassName)}
+            >
+                <Stack className="w-[34px]">{control}</Stack>
+                {/* The pseudo-element widens the 5px column to a 24px click area, away from the fader. */}
+                <Stack
+                    ref={columnRef}
                     onClick={handleReset}
-                    justify="center"
-                    className="h-3 cursor-pointer font-mono text-[9px] text-muted-foreground/80 transition-colors hover:text-text-primary"
-                    title="Click to reset peak"
+                    title={UNMEASURED_TITLE}
+                    className="relative w-[5px] cursor-pointer after:absolute after:inset-y-0 after:-left-px after:w-6"
                 >
-                    {/* Pre-tick placeholder. Nothing has been measured yet, so "-∞"
-                        would claim a silent bus. The first tick overwrites this. */}
-                    n/a
-                </Row>
-                <Row align="end" justify="center" className="h-full">
-                    <LevelMeter trackId={trackId} width="w-1.5" />
-                </Row>
-                {control}
-            </div>
-            <MixerStripValue size={valueSize}>{value}</MixerStripValue>
+                    <LevelMeter trackId={trackId} />
+                    {clipDb === null ? null : (
+                        <button
+                            type="button"
+                            aria-label="Clear clipping"
+                            onClick={focusGainSlider}
+                            className="group absolute top-0 -left-px z-10 size-6 cursor-pointer outline-none"
+                        >
+                            <span
+                                aria-hidden="true"
+                                className="absolute top-0 left-0 size-[7px] bg-(--color-meter-clip) group-focus-visible:outline-1 group-focus-visible:outline-offset-1 group-focus-visible:outline-ring forced-colors:bg-[CanvasText] forced-colors:forced-color-adjust-none"
+                            />
+                        </button>
+                    )}
+                    {/* The text stays the same while the over climbs, so it is announced once. */}
+                    <span role="status" className="sr-only">
+                        {clipDb === null ? '' : 'Clipped'}
+                    </span>
+                </Stack>
+            </Row>
+            <MixerStripValue size={valueSize}>
+                {clipDb === null ? value : <span className="text-state-danger">{formatOver(clipDb)}</span>}
+            </MixerStripValue>
         </>
     );
 };

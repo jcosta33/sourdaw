@@ -72,7 +72,8 @@ type FaderProps = ClosedProps<{
     fineStep?: number;
     defaultValue?: number;
     bipolar?: boolean;
-    height?: number;
+    /** Travel in px, or `'fill'` to stretch with a flex parent. */
+    height?: number | 'fill';
     showScale?: boolean;
     /** Color tone for the active cap indicator */
     tone?: Tone;
@@ -114,6 +115,20 @@ function snapToStep(value: number, stepSize: number): number {
         return value;
     }
     return Number((Math.round(value / stepSize) * stepSize).toPrecision(12));
+}
+
+/** The cap's travel in px, or `null` when there is none to divide by. A filled fader reads its track as it is now. */
+function readTravelPx(height: number | 'fill', track: HTMLDivElement | null): number | null {
+    const travel = height === 'fill' ? (track?.getBoundingClientRect().height ?? 0) : height;
+    return travel > 0 ? travel : null;
+}
+
+function rootSizing(height: number | 'fill'): { className?: string; style?: { height: number } } {
+    if (height === 'fill') {
+        // 70px with the two 14px margins.
+        return { className: 'min-h-[42px] flex-1 self-stretch' };
+    }
+    return { style: { height } };
 }
 
 /**
@@ -273,8 +288,8 @@ export const Fader = ({
         const capEl = event.currentTarget.querySelector('[data-role="fader-cap"]');
         const isCapClick = capEl?.contains(event.target as Node);
 
-        if (!isCapClick) {
-            const rect = trackRef.current.getBoundingClientRect();
+        const rect = trackRef.current.getBoundingClientRect();
+        if (!isCapClick && rect.height > 0) {
             const percent = 1 - (event.clientY - rect.top) / rect.height;
             const newValue = clampAndSnap(faderPositionToValue(percent, min, max, valueScale));
             onChange(newValue, true);
@@ -299,9 +314,13 @@ export const Fader = ({
         if (!draggingRef.current || event.pointerId !== activePointerIdRef.current) {
             return;
         }
+        const travel = readTravelPx(height, trackRef.current);
+        if (travel === null) {
+            return;
+        }
         const deltaY = startYRef.current - event.clientY;
         const currentStep = event.shiftKey ? fineStep : step;
-        const travelDelta = (deltaY / height) * (event.shiftKey ? 0.1 : 1);
+        const travelDelta = (deltaY / travel) * (event.shiftKey ? 0.1 : 1);
         let newValue: number;
         if (valueScale === 'linear') {
             newValue = startValueRef.current + travelDelta * (max - min);
@@ -427,6 +446,8 @@ export const Fader = ({
     // Unity draws its own longer marks.
     const slotMarks = DB_MARKS.filter(isScaleMarkVisible).filter((db) => scalePosition(db) !== unityPct);
 
+    const sizing = rootSizing(height);
+
     return (
         <div
             ref={rootRef}
@@ -450,9 +471,10 @@ export const Fader = ({
                 // The cap draws the focus ring: the root is only as wide as a caller makes it.
                 'outline-none',
                 // Half the cap's height, which is how far it stands past each end of the travel.
-                'my-[14px]'
+                'my-[14px]',
+                sizing.className
             )}
-            style={{ height }}
+            style={sizing.style}
             onPointerDown={handlePointerDown}
             onPointerMove={handlePointerMove}
             onPointerUp={handlePointerInterrupt}

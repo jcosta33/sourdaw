@@ -57,7 +57,7 @@ async function observePlayback(page: Page, endBeat: number) {
             const analyser = audio.getMasterAnalyser();
             const data = new Float32Array(analyser.fftSize);
             const master = document.querySelector('[data-testid="channel-master"]');
-            const hold = master?.querySelector('[title="Click to reset peak"]');
+            const hold = master?.querySelector('[title^="Peak "]');
             const meter = master?.querySelector('[role="meter"][aria-label="Level meter"]');
             const playhead = document.querySelector('[data-testid="transport-playhead"]');
             const play = document.querySelector('[data-testid="transport-play"]');
@@ -101,7 +101,9 @@ async function observePlayback(page: Page, endBeat: number) {
                         beat,
                         playing: play.getAttribute('aria-label') === 'Pause',
                         analyser: peak,
-                        hold: hold.textContent.trim(),
+                        hold:
+                            /^Peak ([+-]?\d+\.\d+) dB\. Click to reset$/.exec(hold.getAttribute('title') ?? '')?.[1] ??
+                            '',
                         meter: Number(meterValue),
                         out: out.textContent.trim(),
                     });
@@ -225,7 +227,7 @@ test('Mixer Master and Out show real in-clip C4 playback without consuming each 
     const mixer = page.getByRole('region', { name: 'Mixer panel', exact: true });
     await expect(mixer).toBeVisible();
     const master = mixer.getByTestId('channel-master');
-    const hold = master.getByTitle('Click to reset peak');
+    const hold = master.getByTitle(/^Peak /);
     const meter = master.getByRole('meter', { name: 'Level meter', exact: true });
     await expect(hold).toBeVisible();
     await expect(meter).toBeAttached();
@@ -240,9 +242,9 @@ test('Mixer Master and Out show real in-clip C4 playback without consuming each 
     await page.getByTestId('transport-stop').click();
     await expect(page.getByTestId('transport-playhead')).toHaveText(/^1\.1\.000$/);
     await expect(meter).toHaveAttribute('aria-valuenow', '-60.0');
-    await expect(hold).toHaveText(/^[+-]?\d+\.\d+$/);
+    await expect(hold).toHaveAttribute('title', /^Peak [+-]?\d+\.\d+ dB\. Click to reset$/);
     await hold.click();
-    await expect(hold).toHaveText('-∞');
+    await expect(hold).toHaveAttribute('title', 'Peak -∞ dB. Click to reset');
     await page.getByTestId('transport-play').click();
     const replay = await observePlayback(page, music.clip.endBeat);
     assertLiveReadings(

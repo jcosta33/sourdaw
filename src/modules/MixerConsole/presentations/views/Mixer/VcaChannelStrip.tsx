@@ -95,7 +95,7 @@ function VcaFaderSection({
             <div
                 ref={controlRef}
                 role="presentation"
-                className="shrink-0"
+                className="flex h-32 w-[34px] shrink-0 flex-col"
                 data-testid={`channel-gain-${track.id}`}
                 onPointerUp={actions.releaseGainAutomation}
                 onKeyUp={actions.releaseGainAutomation}
@@ -115,7 +115,7 @@ function VcaFaderSection({
                     step={0.01}
                     fineStep={0.001}
                     defaultValue={1}
-                    height={100}
+                    height="fill"
                     aria-label={`${track.name} gain`}
                 />
             </div>
