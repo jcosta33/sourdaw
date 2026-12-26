@@ -686,6 +686,7 @@ const DEFAULT_SOURCES: Record<NativeDspDeviceType, DeviceDefaults> = {
                 shape: 'object',
                 resolved: 26,
                 unresolved: [
+                    'globalRouting',
                     'crossoverMode',
                     'distortionMode',
                     'drive',
@@ -734,6 +735,7 @@ const DEFAULT_SOURCES: Record<NativeDspDeviceType, DeviceDefaults> = {
                     'mix',
                     'inputGain',
                     'outputGain',
+                    'globalRouting',
                     'bandCount',
                     'crossoverFreq1',
                     'crossoverFreq2',
@@ -1087,7 +1089,7 @@ const LABEL_UNION_PARAMS: readonly { readonly deviceId: NativeDspDeviceType; rea
     [
         { deviceId: 'grinder', paramIds: ['engineMode'] },
         { deviceId: 'gluten', paramIds: ['topology', 'style', 'detection', 'stereoMode', 'blendTopology'] },
-        { deviceId: 'bacteria', paramIds: ['crossoverMode', 'distortionMode', 'filterMode'] },
+        { deviceId: 'bacteria', paramIds: ['crossoverMode', 'distortionMode', 'filterMode', 'globalRouting'] },
         { deviceId: 'dutch-oven', paramIds: ['algorithm'] },
     ];
 
@@ -1194,6 +1196,7 @@ const KNOWN_DEFAULT_DIVERGENCES: readonly DefaultDivergence[] = [];
 const PANEL_FILES: readonly { readonly file: string; readonly declared?: number; readonly readable: number }[] = [
     { file: 'src/modules/Bacteria/presentations/components/BandStrip.tsx', declared: 1, readable: 1 },
     { file: 'src/modules/Bacteria/presentations/views/BacteriaInputGainKnob.tsx', declared: 1, readable: 1 },
+    { file: 'src/modules/Bacteria/presentations/views/BacteriaMixKnob.tsx', declared: 1, readable: 1 },
     { file: 'src/modules/Bacteria/presentations/views/BacteriaPanel.tsx', readable: 0 },
     { file: 'src/modules/Crumbs/presentations/components/CrumbsControls.tsx', declared: 14, readable: 10 },
     { file: 'src/modules/Crust/presentations/components/CrustControlZone.tsx', readable: 0 },
