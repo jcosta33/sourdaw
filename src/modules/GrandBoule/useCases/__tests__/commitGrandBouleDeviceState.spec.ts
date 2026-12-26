@@ -118,7 +118,7 @@ describe('commitGrandBouleDeviceState', () => {
         commitGrandBouleDeviceState('grand-1', edited);
         await afterMicrotasks();
 
-        expect(mocks.reconcile).toHaveBeenCalledExactlyOnceWith('grand-1', 'web-only');
+        expect(mocks.reconcile).toHaveBeenCalledExactlyOnceWith('grand-1');
         expect(mocks.notifyUser).toHaveBeenCalledExactlyOnceWith(
             "setGrandBouleDeviceState was refused because the project can't be changed",
             'warning'
@@ -131,7 +131,7 @@ describe('commitGrandBouleDeviceState', () => {
         commitGrandBouleDeviceState('grand-1', edited);
         await afterMicrotasks();
 
-        expect(mocks.reconcile).toHaveBeenCalledExactlyOnceWith('grand-1', 'web-only');
+        expect(mocks.reconcile).toHaveBeenCalledExactlyOnceWith('grand-1');
         expect(mocks.notifyUser).not.toHaveBeenCalled();
         expect(mocks.logError).not.toHaveBeenCalled();
     });
@@ -142,7 +142,7 @@ describe('commitGrandBouleDeviceState', () => {
         commitGrandBouleDeviceState('grand-1', edited);
         await afterMicrotasks();
 
-        expect(mocks.reconcile).toHaveBeenCalledExactlyOnceWith('grand-1', 'web-only');
+        expect(mocks.reconcile).toHaveBeenCalledExactlyOnceWith('grand-1');
         expect(mocks.notifyUser).not.toHaveBeenCalled();
         expect(mocks.logError).toHaveBeenCalledOnce();
         expect(mocks.logError.mock.calls[0]?.[0]).toMatchObject({ cause: failure });

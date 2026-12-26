@@ -32,7 +32,7 @@ export function commitGrandBouleDeviceState(deviceId: string, state: GrandBouleP
     }
     const before = target.device.deviceState ?? null;
     if (valuesEqual(readGrandBouleDeviceState(before), state)) {
-        reconcileGrandBouleDeviceStateFromProject(deviceId, 'web-only');
+        reconcileGrandBouleDeviceStateFromProject(deviceId);
         return;
     }
     // A peer can replace the device during Command's snapshot wait while reusing its ID and state.
@@ -53,7 +53,7 @@ export function commitGrandBouleDeviceState(deviceId: string, state: GrandBouleP
             authorizeFirstHandler: () => (authority?.isCurrent() ? null : 'Grand Boule changed before the edit began'),
         }
     ).catch((error: unknown) => {
-        reconcileGrandBouleDeviceStateFromProject(deviceId, 'web-only');
+        reconcileGrandBouleDeviceStateFromProject(deviceId);
         if (isAppActionAdmissionRefusal(error)) {
             notifyUser(describeAppActionRefusal('setGrandBouleDeviceState'), 'warning');
             return;

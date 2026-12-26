@@ -77,9 +77,7 @@ describe('handleSetGrandBouleDeviceState', () => {
         expect(result?.status).toBe('written');
         expect(mocks.reconcile).not.toHaveBeenCalled();
         await result?.afterCommit?.();
-        expect(mocks.reconcile).toHaveBeenCalledWith(DEVICE_ID, {
-            previous: createDefaultGrandBoulePersistedState().parameters,
-        });
+        expect(mocks.reconcile).toHaveBeenCalledWith(DEVICE_ID);
     });
 
     it('refuses a changed raw source after admission even when the decoded voicing is still neutral', async () => {

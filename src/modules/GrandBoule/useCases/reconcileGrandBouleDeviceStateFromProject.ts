@@ -31,7 +31,7 @@ type NativePresetPolicy = 'restore' | 'web-only' | { previous: GrandBoulePresetP
  */
 export function reconcileGrandBouleDeviceStateFromProject(
     deviceId: string,
-    nativePreset: NativePresetPolicy = 'restore'
+    nativePreset: NativePresetPolicy = 'web-only'
 ): void {
     const morph = hydrateGrandBouleMorphStateFromProject(deviceId);
     if (morph === null) {

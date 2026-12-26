@@ -264,42 +264,64 @@ describe('Grand Boule preset history through production Command and document sto
     it.each([true, false])('reconciles saved preset voicing through history with Worker ready=%s', async (ready) => {
         engineBoundary.ready = ready;
         seed();
-        engineBoundary.writeNative.mockClear();
-        engineBoundary.targetSetParam.mockClear();
-        engineBoundary.neighborSetParam.mockClear();
-
-        async function expectVoicing(expected: typeof WARM_ENGINE): Promise<void> {
-            await vi.waitFor(() => {
-                expect(engineBoundary.writeNative).toHaveBeenCalledWith(TRACK_ID, DEVICE.id, expected);
-            });
-            expect(engineBoundary.writeNative).not.toHaveBeenCalledWith(TRACK_ID, NEIGHBOR.id, WARM_ENGINE);
-            for (const [key, value] of Object.entries(expected)) {
-                if (ready) {
-                    expect(engineBoundary.targetSetParam).toHaveBeenCalledWith(key, value);
-                } else {
-                    expect(engineBoundary.targetSetParam).not.toHaveBeenCalledWith(key, value);
-                }
-            }
-            for (const [key, value] of Object.entries(WARM_ENGINE)) {
-                expect(engineBoundary.neighborSetParam).not.toHaveBeenCalledWith(key, value);
-            }
+        const stop = initGrandBouleDocumentReconciliation();
+        try {
             engineBoundary.writeNative.mockClear();
             engineBoundary.targetSetParam.mockClear();
             engineBoundary.neighborSetParam.mockClear();
+
+            async function expectVoicing(expected: typeof WARM_ENGINE): Promise<void> {
+                await vi.waitFor(() => {
+                    expect(
+                        engineBoundary.writeNative.mock.calls.filter(
+                            ([trackId, deviceId, packet]) =>
+                                trackId === TRACK_ID &&
+                                deviceId === DEVICE.id &&
+                                Object.hasOwn(packet, 'hammer_hardness_scale')
+                        )
+                    ).toHaveLength(2);
+                });
+                expect(
+                    engineBoundary.writeNative.mock.calls.filter(
+                        ([trackId, deviceId, packet]) =>
+                            trackId === TRACK_ID && deviceId === DEVICE.id && Object.hasOwn(packet, 'velocity_curve')
+                    )
+                ).toEqual([[TRACK_ID, DEVICE.id, expected]]);
+                expect(engineBoundary.writeNative).not.toHaveBeenCalledWith(TRACK_ID, NEIGHBOR.id, WARM_ENGINE);
+                for (const [key, value] of Object.entries(expected)) {
+                    if (ready) {
+                        expect(engineBoundary.targetSetParam).toHaveBeenCalledWith(key, value);
+                    } else {
+                        expect(engineBoundary.targetSetParam).not.toHaveBeenCalledWith(key, value);
+                    }
+                }
+                for (const [key, value] of Object.entries(WARM_ENGINE)) {
+                    expect(engineBoundary.neighborSetParam).not.toHaveBeenCalledWith(key, value);
+                }
+                engineBoundary.writeNative.mockClear();
+                engineBoundary.targetSetParam.mockClear();
+                engineBoundary.neighborSetParam.mockClear();
+            }
+
+            const execute = vi.spyOn(command, 'executeAppAction');
+            pickPreset('grand-boule-warm');
+            const dispatch = execute.mock.results[0]?.value;
+            execute.mockRestore();
+            expect(dispatch).toBeInstanceOf(Promise);
+            await dispatch;
+            expectChunk(WARM);
+            await expectVoicing(WARM_ENGINE);
+
+            await undo();
+            expectChunk(null);
+            await expectVoicing(NEUTRAL_ENGINE);
+
+            await redo();
+            expectChunk(WARM);
+            await expectVoicing(WARM_ENGINE);
+        } finally {
+            stop();
         }
-
-        pickPreset('grand-boule-warm');
-        await expect.poll(() => undoStore.value?.past.length).toBe(1);
-        expectChunk(WARM);
-        await expectVoicing(WARM_ENGINE);
-
-        await undo();
-        expectChunk(null);
-        await expectVoicing(NEUTRAL_ENGINE);
-
-        await redo();
-        expectChunk(WARM);
-        await expectVoicing(WARM_ENGINE);
     });
 
     it('does not reapply saved native voicing after an unrelated track rename', async () => {

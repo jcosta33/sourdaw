@@ -1,6 +1,7 @@
 import { type Store } from '#/infra/store/types';
 
 import { type GrandBouleState } from '../stores/grandBouleStore';
+
 import { type ResolvedGrandBouleEngine } from './resolveGrandBouleEngine';
 
 type SyncGrandBouleVoicingToEngineInput = {
