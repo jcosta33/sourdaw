@@ -475,6 +475,39 @@ function toExpandedWorkflowResult(
     };
 }
 
+function validateBatchProofs(input: BridgeLlmCommandBatchInput):
+    | { status: 'rejected'; rejection: LlmActionRejection }
+    | {
+          status: 'ok';
+          actionCommandGraph?: ActionCommandGraph;
+          targetOverridesByCallIndex?: ReadonlyMap<number, readonly CompilerResolvedTargetOverride[]>;
+      } {
+    const transformCheck = validateTransformProof(input);
+    if (transformCheck.status === 'rejected') {
+        return transformCheck;
+    }
+    const transformCallCount = transformCheck.transformCalls.length;
+    const compilerCheck = validateCompilerEvidence(input, transformCallCount);
+    if (compilerCheck.status === 'rejected') {
+        return compilerCheck;
+    }
+    if (
+        (compilerCheck.actionCommandGraph !== undefined || transformCallCount > 0) &&
+        input.workflowCapabilityId !== undefined &&
+        EXPANDED_WORKFLOW_IDS.has(input.workflowCapabilityId)
+    ) {
+        return {
+            status: 'rejected',
+            rejection: rejection(
+                0,
+                '<batch>',
+                'Compiler command graphs cannot enter application-expanded specialized workflows'
+            ),
+        };
+    }
+    return compilerCheck;
+}
+
 /**
  * Deterministic execution-side command-batch bridge (ADR 0076 Option 1).
  * Validates batch/creation budgets, transform proofs, compiler evidence, `$binding` creation
@@ -493,30 +526,9 @@ export function bridgeLlmCommandBatch(input: BridgeLlmCommandBatchInput): Bridge
         midiNoteEditClipId,
     } = input;
 
-    const transformCheck = validateTransformProof(input);
-    if (transformCheck.status === 'rejected') {
-        return { actions: [], rejections: [transformCheck.rejection] };
-    }
-    const transformCallCount = transformCheck.transformCalls.length;
-    const compilerCheck = validateCompilerEvidence(input, transformCallCount);
-    if (compilerCheck.status === 'rejected') {
-        return { actions: [], rejections: [compilerCheck.rejection] };
-    }
-    if (
-        (compilerCheck.actionCommandGraph !== undefined || transformCallCount > 0) &&
-        workflowCapabilityId !== undefined &&
-        EXPANDED_WORKFLOW_IDS.has(workflowCapabilityId)
-    ) {
-        return {
-            actions: [],
-            rejections: [
-                rejection(
-                    0,
-                    '<batch>',
-                    'Compiler command graphs cannot enter application-expanded specialized workflows'
-                ),
-            ],
-        };
+    const proofCheck = validateBatchProofs(input);
+    if (proofCheck.status === 'rejected') {
+        return { actions: [], rejections: [proofCheck.rejection] };
     }
     if (calls.length > MAX_LLM_ACTIONS_PER_BATCH) {
         return bridgeLlmToolCalls({
@@ -583,8 +595,8 @@ export function bridgeLlmCommandBatch(input: BridgeLlmCommandBatchInput): Bridge
         dependenciesByActionIndex: validated.dependenciesByActionIndex,
         bindingsByName: collectedBindings.bindingsByName,
         bindingsByCallIndex: collectedBindings.bindingsByCallIndex,
-        compilerActionCommandGraph: compilerCheck.actionCommandGraph,
-        compilerTargetOverridesByCallIndex: compilerCheck.targetOverridesByCallIndex,
+        compilerActionCommandGraph: proofCheck.actionCommandGraph,
+        compilerTargetOverridesByCallIndex: proofCheck.targetOverridesByCallIndex,
         transformDependencyMap,
         workflowScopes: workflowResult.scopes,
         workflowSidechainAdmissions: workflowResult.sidechainRouteDeviceAdmissions,
