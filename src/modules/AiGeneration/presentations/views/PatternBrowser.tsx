@@ -210,7 +210,7 @@ const TemplateCard = ({
                 <Button
                     variant="ghost"
                     size="icon-xs"
-                    className="h-5 w-5 shrink-0 opacity-0 transition-opacity group-hover:opacity-100 hover:bg-[var(--color-accent-lavender)]/20 hover:text-[var(--color-accent-lavender)]"
+                    className="h-5 w-5 shrink-0 opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100 hover:bg-[var(--color-accent-lavender)]/20 hover:text-[var(--color-accent-lavender)]"
                     onClick={() => onInsert(template, notes)}
                     title="Insert at playhead"
                     aria-label={`Insert ${template.name} at playhead`}

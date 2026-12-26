@@ -340,7 +340,7 @@ export const AutomationBottomPanel = (): ReactElement => {
                                     variant="bare"
                                     size="bare"
                                     type="button"
-                                    className="size-3.5 flex items-center justify-center text-muted-foreground/30 hover:text-red-400 transition-colors opacity-0 group-hover:opacity-100 shrink-0"
+                                    className="size-3.5 flex items-center justify-center text-muted-foreground hover:text-red-400 transition-colors opacity-0 group-hover:opacity-100 focus-visible:opacity-100 shrink-0"
                                     onClick={() => handleRemoveLane(lane.id)}
                                     aria-label={`Remove ${lane.parameterName} lane`}
                                 >
