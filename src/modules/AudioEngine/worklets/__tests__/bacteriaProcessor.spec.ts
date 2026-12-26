@@ -41,14 +41,14 @@ let latencyFollowsParams = false;
 let inputDb = -12;
 let outputDb = -6;
 let processShouldThrow = false;
-const constructorChoices: string[] = [];
+const constructorChoices: Array<{ choice: string; sampleRate: number }> = [];
 
 class BacteriaInstanceMock {
-    constructor(choice = 'legacy') {
-        constructorChoices.push(choice);
+    constructor(sampleRate: number, choice = 'legacy') {
+        constructorChoices.push({ choice, sampleRate });
     }
-    static with_corrected_linear_crossover(): BacteriaInstanceMock {
-        return new BacteriaInstanceMock('corrected');
+    static with_corrected_linear_crossover(sampleRate: number): BacteriaInstanceMock {
+        return new BacteriaInstanceMock(sampleRate, 'corrected');
     }
     set_param(name: string, value: number): void {
         paramCalls.push({ name, value });
@@ -184,7 +184,12 @@ describe('BacteriaProcessor message handling', () => {
             send(proc, { type: 'init' });
             send(proc, { type: 'init' });
         }
-        expect(constructorChoices).toEqual(['corrected', 'legacy', 'legacy', 'legacy']);
+        expect(constructorChoices).toEqual([
+            { choice: 'corrected', sampleRate: 48000 },
+            { choice: 'legacy', sampleRate: 48000 },
+            { choice: 'legacy', sampleRate: 48000 },
+            { choice: 'legacy', sampleRate: 48000 },
+        ]);
     });
 
     it('posts ready with the initial latency on init and ignores a second init', async () => {

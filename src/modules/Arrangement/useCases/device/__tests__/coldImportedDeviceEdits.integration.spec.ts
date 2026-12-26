@@ -15,8 +15,19 @@ import {
     initEngineDeviceCollaborators,
     readAudioEngine,
 } from '#/modules/AudioEngine/useCases';
-import { clearHandlerRegistry, registerHandlerMap, undoHistoryStore } from '#/modules/Command/stores';
-import { clearUndoHistory, executeAppAction, executeAppActionBatch, redo, undo } from '#/modules/Command/useCases';
+import { clearHandlerRegistry, macroStore, registerHandlerMap, undoHistoryStore } from '#/modules/Command/stores';
+import {
+    clearUndoHistory,
+    commandDeviceVersionsPort,
+    executeAppAction,
+    executeAppActionBatch,
+    executeVersionedCommandEnvelope,
+    getMacroHandlers,
+    migrateLegacyAppActionToVersionedCommandEnvelope,
+    redo,
+    serializeVersionedCommandEnvelope,
+    undo,
+} from '#/modules/Command/useCases';
 import {
     captureProjectRevision,
     createCrdtDoc,
@@ -33,6 +44,7 @@ import { notifyUser } from '#/utils/Notification/notifyUser';
 import { trackStore } from '../../../stores/trackStore';
 import { compileTrackStripInitializationSnapshot } from '../../compileTrackStripInitializationSnapshot';
 import { getArrangementHandlers } from '../../getArrangementHandlers';
+import { getDeviceContractVersionForCommand } from '../../getDeviceContractVersionForCommand';
 import { importMidiFile } from '../../importMidiFile';
 import { runtimeGraphTopology } from '../../runtimeGraphTopology';
 
@@ -102,6 +114,8 @@ beforeEach(async () => {
     flushAutomergeStorageWrites();
     clearHandlerRegistry();
     registerHandlerMap(getArrangementHandlers());
+    registerHandlerMap(getMacroHandlers());
+    macroStore.set({ macros: [], recording: false, currentRecording: [] });
     clearUndoHistory();
     audioEngine.resetGraph();
     configureRuntimeGraphProjectRevisionValidator((revision) => revision === captureProjectRevision());
@@ -119,6 +133,7 @@ afterEach(() => {
     audioEngine.setUseCaseDeviceCollaborators(null);
     clearUndoHistory();
     clearHandlerRegistry();
+    macroStore.set({ macros: [], recording: false, currentRecording: [] });
     stopProjection?.();
     stopProjection = undefined;
     configureAutomergeStoragePort(null);
@@ -127,6 +142,123 @@ afterEach(() => {
 });
 
 describe('device edits on an imported track before first Play', () => {
+    it('authenticates exact old and current Bacteria Add envelopes and refuses a stale descriptor', async () => {
+        await importMidiFile(new File([], 'small.mid'), { shouldContinue: () => true });
+        const trackId = importedTrack().id;
+        commandDeviceVersionsPort.setDeviceTypeResolver(() => ({}));
+        commandDeviceVersionsPort.setResolver(getDeviceContractVersionForCommand);
+        const oldAction = {
+            type: 'addDevice',
+            payload: { trackId, deviceType: 'bacteria', deviceId: 'envelope-old' },
+        } as const;
+        const newAction = {
+            type: 'addDevice',
+            payload: {
+                trackId,
+                deviceType: 'bacteria',
+                deviceId: 'envelope-new',
+            },
+        } as const;
+        const stale = migrateLegacyAppActionToVersionedCommandEnvelope({
+            action: oldAction,
+            expectedEffect: 'Add Bacteria',
+            materializationContext: { actions: [oldAction], actionIndex: 0, replaysRecordedAction: true },
+        });
+        expect(stale.availableDeviceVersions.bacteria).toBe(getDeviceContractVersionForCommand('bacteria'));
+        expect(stale.availableDeviceVersions.bacteria).toMatch(/^descriptor-v1:/);
+        const staleVersions = Object.fromEntries(
+            Object.keys(stale.availableDeviceVersions).map((key) => [key, 'stale-descriptor'])
+        );
+        await expect(
+            executeVersionedCommandEnvelope(
+                serializeVersionedCommandEnvelope({
+                    ...stale,
+                    availableDeviceVersions: staleVersions,
+                })
+            )
+        ).rejects.toMatchObject({ name: 'AppActionConflictError' });
+        expect(
+            trackStore.value?.tracks
+                .find((track) => track.id === trackId)
+                ?.devices.some((device) => device.id === 'envelope-old')
+        ).toBe(false);
+
+        for (const action of [oldAction, newAction]) {
+            const envelope = migrateLegacyAppActionToVersionedCommandEnvelope({
+                action,
+                expectedEffect: 'Add Bacteria',
+                materializationContext: {
+                    actions: [action],
+                    actionIndex: 0,
+                    ...(action === oldAction ? { replaysRecordedAction: true } : {}),
+                },
+            });
+            if (action === newAction) {
+                expect(envelope.arguments).toHaveProperty('initialBacteriaLinearCrossoverRevision', 2);
+            } else {
+                expect(envelope.arguments).not.toHaveProperty('initialBacteriaLinearCrossoverRevision');
+            }
+            const before = structuredClone(envelope.arguments);
+            await executeVersionedCommandEnvelope(serializeVersionedCommandEnvelope(envelope));
+            expect(envelope.arguments).toEqual(before);
+        }
+        const devices = trackStore.value?.tracks.find((track) => track.id === trackId)?.devices ?? [];
+        expect(devices.find((device) => device.id === 'envelope-old')).toBeDefined();
+        expect(devices.find((device) => device.id === 'envelope-old')?.parameterValues).not.toHaveProperty(
+            'linearCrossoverRevision'
+        );
+        expect(devices.find((device) => device.id === 'envelope-new')?.parameterValues.linearCrossoverRevision).toBe(2);
+    });
+
+    it('plays old and current recorded Bacteria additions without changing their revisions', async () => {
+        await importMidiFile(new File([], 'small.mid'), { shouldContinue: () => true });
+        const trackId = importedTrack().id;
+        macroStore.set({
+            macros: [
+                {
+                    id: 'old-bacteria',
+                    name: 'Old Bacteria',
+                    createdAt: 0,
+                    actions: [
+                        {
+                            type: 'addDevice',
+                            payload: { trackId, deviceType: 'bacteria', deviceId: 'old-bacteria-device' },
+                        },
+                    ],
+                },
+                {
+                    id: 'new-bacteria',
+                    name: 'New Bacteria',
+                    createdAt: 0,
+                    actions: [
+                        {
+                            type: 'addDevice',
+                            payload: {
+                                trackId,
+                                deviceType: 'bacteria',
+                                deviceId: 'new-bacteria-device',
+                                initialBacteriaLinearCrossoverRevision: 2,
+                            },
+                        },
+                    ],
+                },
+            ],
+            recording: false,
+            currentRecording: [],
+        });
+
+        await executeAppAction({ type: 'playMacro', payload: { macroId: 'old-bacteria' } });
+        await executeAppAction({ type: 'playMacro', payload: { macroId: 'new-bacteria' } });
+        const devices = trackStore.value?.tracks.find((track) => track.id === trackId)?.devices ?? [];
+        expect(devices.find((device) => device.id === 'old-bacteria-device')).toBeDefined();
+        expect(devices.find((device) => device.id === 'old-bacteria-device')?.parameterValues).not.toHaveProperty(
+            'linearCrossoverRevision'
+        );
+        expect(
+            devices.find((device) => device.id === 'new-bacteria-device')?.parameterValues.linearCrossoverRevision
+        ).toBe(2);
+    });
+
     it('keeps a fresh Bacteria revision through recorded undo and redo', async () => {
         await importMidiFile(new File([], 'small.mid'), { shouldContinue: () => true });
         const track = importedTrack();

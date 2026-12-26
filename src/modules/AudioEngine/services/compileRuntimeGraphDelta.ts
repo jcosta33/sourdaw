@@ -1,6 +1,6 @@
 import { DEVICE_TYPE_IDS } from '#/utils/nativeDspDeviceTypes';
 
-import { isWithinBacteriaRuntimeParameterNamespace } from '../models/BacteriaRuntimeControl';
+import { isWithinBacteriaTopologyParameterNamespace } from '../models/BacteriaRuntimeControl';
 import {
     type RuntimeGraphDelta,
     type RuntimeGraphDeviceChainDelta,
@@ -59,7 +59,7 @@ function compileDeviceParameterIds(value: unknown, deviceType: string): readonly
     if (
         !isUnknownArray(value) ||
         (value.length > MAX_PARAMETER_ID_COUNT &&
-            (deviceType !== DEVICE_TYPE_IDS.bacteria || !isWithinBacteriaRuntimeParameterNamespace(value)))
+            (deviceType !== DEVICE_TYPE_IDS.bacteria || !isWithinBacteriaTopologyParameterNamespace(value)))
     ) {
         return 'Runtime graph device parameter ids exceed the bounded contract';
     }

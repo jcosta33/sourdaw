@@ -70,12 +70,12 @@ mode or a morph corner.
 
 ## Alternatives considered
 
-| Alternative | Why rejected |
-| --- | --- |
-| Replace the Linear filter for every device | Changes already voiced and soloed projects and their later exports. |
-| Upgrade when Linear mode is selected | Makes an old device change sound on a mode gesture and loses its creation identity. |
+| Alternative                                            | Why rejected                                                                                          |
+| ------------------------------------------------------ | ----------------------------------------------------------------------------------------------------- |
+| Replace the Linear filter for every device             | Changes already voiced and soloed projects and their later exports.                                   |
+| Upgrade when Linear mode is selected                   | Makes an old device change sound on a mode gesture and loses its creation identity.                   |
 | Expose a live revision switch or automatable parameter | Lets a saved sound change during playback or morphing and adds a control unrelated to musical intent. |
-| Keep only neutral-sum tests | Complementary bands can sum correctly while routing a tone or DC to the wrong band. |
+| Keep only neutral-sum tests                            | Complementary bands can sum correctly while routing a tone or DC to the wrong band.                   |
 
 ## Consequences
 

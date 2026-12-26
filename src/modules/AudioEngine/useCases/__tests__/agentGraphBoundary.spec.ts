@@ -323,6 +323,27 @@ describe('agent runtime graph boundary', () => {
         });
     });
 
+    it('compiles an expanded saved Bacteria topology with its construction revision', () => {
+        const parameterIds = [...SAVED_BACTERIA_PRESET_PARAMETER_IDS, 'linearCrossoverRevision'].sort((left, right) =>
+            left.localeCompare(right)
+        );
+
+        expect(compileRuntimeGraphDelta(createSavedBacteriaInitialization(parameterIds))).toMatchObject({
+            status: 'compiled',
+            delta: {
+                command: 'initialize-track-strip',
+                nodes: [
+                    {
+                        devices: [
+                            { id: 'bacteria-preset', parameterIds },
+                            { id: 'bacteria-sentinel', parameterIds: SAVED_BACTERIA_BASE_PARAMETER_IDS },
+                        ],
+                    },
+                ],
+            },
+        });
+    });
+
     it('rejects unknown identifiers and other devices above the generic cap', () => {
         const withUnknownId = [...SAVED_BACTERIA_PRESET_PARAMETER_IDS, 'band2_unknown'].sort((left, right) =>
             left.localeCompare(right)

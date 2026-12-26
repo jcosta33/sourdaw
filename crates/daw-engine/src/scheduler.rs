@@ -14520,6 +14520,62 @@ mod tests {
             );
         }
 
+        #[test]
+        fn corrected_bacteria_linear_reconfiguration_and_render_do_not_allocate() {
+            let patch = bacteria_guard_writes(&[("globalRouting", 1.0), ("bandCount", 1.0)]);
+            let writes = bacteria_guard_writes(&[
+                ("crossoverMode", 1.0),
+                ("bandCount", 2.0),
+                ("bandCount", 3.0),
+            ]);
+            let mut effect = ActiveEffect::detached(
+                9,
+                PluginCore::bacteria_with_patch_and_linear_revision(
+                    BACTERIA_GUARD_RATE,
+                    &patch,
+                    &[],
+                    LinearCrossoverRevision::Corrected,
+                ),
+            );
+            assert_eq!(effect.instance.declared_latency_frames(), Some(0));
+            let mut left = [0.25_f32; 512];
+            let mut right = [-0.125_f32; 512];
+            let mut latencies = [0; 2];
+            let mut first_output = [0.25_f32, -0.125_f32];
+            let mut applied = true;
+            let mut rendered_bacteria = true;
+            assert_no_alloc(|| {
+                applied &= apply_builtin_param(
+                    &mut effect.instance,
+                    DeviceParam::BuiltinNamed(writes[0].0),
+                    writes[0].1,
+                );
+                for (index, (name, value)) in writes[1..].iter().enumerate() {
+                    applied &= apply_builtin_param(
+                        &mut effect.instance,
+                        DeviceParam::BuiltinNamed(*name),
+                        *value,
+                    );
+                    effect.refresh_declared_latency();
+                    latencies[index] = effect.latency_frames;
+                    match &mut effect.instance {
+                        PluginCore::Bacteria(body) => body.process(&mut left, &mut right),
+                        _ => rendered_bacteria = false,
+                    }
+                    if index == 0 {
+                        first_output = [left[0], right[0]];
+                    }
+                }
+            });
+            assert!(applied);
+            assert!(rendered_bacteria);
+            assert_eq!(latencies, [63, 126]);
+            assert_ne!(first_output[0], 0.25);
+            assert_ne!(first_output[1], -0.125);
+            assert!(left.iter().chain(&right).all(|sample| sample.is_finite()));
+            assert!(left.iter().chain(&right).any(|sample| *sample != 0.0));
+        }
+
         /// The whole of what a `SetParam` drain does to a self-reporting body:
         /// the write, and the latency refresh that follows it. Both run on the
         /// callback, so neither may allocate.

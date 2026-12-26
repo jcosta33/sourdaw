@@ -118,7 +118,7 @@ operation command thinAutomation 1 available
 operation command transposeNotes 1 available
 operation command trimClipEnd 1 available
 operation command trimClipStart 1 available
-operation device-manifest bacteria descriptor-v1:68a92455 available
+operation device-manifest bacteria descriptor-v1:1e89c7af available
 operation device-manifest builtin-autopan descriptor-v1:f01a4a0f available
 operation device-manifest builtin-bitcrusher descriptor-v1:462ac96a available
 operation device-manifest builtin-chorus descriptor-v1:36195797 available
