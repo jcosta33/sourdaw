@@ -20,8 +20,7 @@ async function exercise(scenario: Scenario): Promise<void> {
     mkdirSync(admissionRoot);
     const errors: string[] = [];
     let storagePath: string | undefined;
-    let treeStopped = false;
-    let releaseCalled = false;
+    const evidence: { treeStopped: boolean; releaseCalled: boolean } = { treeStopped: false, releaseCalled: false };
 
     try {
         const code = await main(
@@ -73,8 +72,8 @@ async function exercise(scenario: Scenario): Promise<void> {
                                     storage.recordProcesses(child, tracked);
                                 },
                                 release: (stopped) => {
-                                    releaseCalled = true;
-                                    treeStopped = stopped;
+                                    evidence.releaseCalled = true;
+                                    evidence.treeStopped = stopped;
                                     return storage.release(stopped);
                                 },
                             };
@@ -83,8 +82,8 @@ async function exercise(scenario: Scenario): Promise<void> {
             }
         );
 
-        expect(releaseCalled, `CLI exit ${code}; error count ${errors.length}`).toBe(true);
-        expect(treeStopped).toBe(true);
+        expect(evidence.releaseCalled, `CLI exit ${code}; error count ${errors.length}`).toBe(true);
+        expect(evidence.treeStopped).toBe(true);
         if (storagePath === undefined) {
             throw new Error('storage was not created');
         }
@@ -112,7 +111,7 @@ async function exercise(scenario: Scenario): Promise<void> {
         expect(errors.join('\n')).not.toContain(secretToken);
         expect(errors.join('\n')).not.toContain('PRIVATE_TOKEN');
     } finally {
-        if (releaseCalled && treeStopped) {
+        if (evidence.releaseCalled && evidence.treeStopped) {
             rmSync(root, { recursive: true, force: true });
         }
     }
