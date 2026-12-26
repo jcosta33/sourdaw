@@ -13705,7 +13705,7 @@
     },
     "src/modules/Project/presentations/views/__tests__/RecentProjectsMenu.spec.tsx": {
         "sourdaw-craft/no-fixed-test-sleep": {
-            "count": 4
+            "count": 3
         }
     },
     "src/modules/Project/presentations/views/__tests__/TemplateChooser.spec.tsx": {

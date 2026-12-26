@@ -57,6 +57,7 @@ vi.mock('#/modules/CrdtDocument/useCases', () => ({
 vi.mock('#/modules/Routing/useCases', () => ({ getAllSidechainRoutes: () => [] }));
 vi.mock('#/modules/AudioEngine/useCases', () => ({
     captureCachedAudioBuffersForExport: vi.fn().mockResolvedValue({}),
+    exportCachedAudioBuffers: vi.fn().mockResolvedValue({}),
     isMidiTransformDevice: (deviceType: string) => deviceType === 'yeast',
 }));
 
