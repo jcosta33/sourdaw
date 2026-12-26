@@ -1007,11 +1007,6 @@
             "count": 1
         }
     },
-    "scripts/uiRestatementCensus.ts": {
-        "sourdaw-craft/no-silent-catch": {
-            "count": 1
-        }
-    },
     "scripts/unitCoverageGate.ts": {
         "sourdaw-craft/no-complex-ternary-branch": {
             "count": 1
