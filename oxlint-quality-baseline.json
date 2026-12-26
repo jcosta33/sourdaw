@@ -5479,13 +5479,10 @@
     },
     "src/modules/Arrangement/useCases/clipEditing/executeSelectedTimeRangeDeletion.ts": {
         "eslint/complexity": {
-            "count": 6
+            "count": 1
         },
         "eslint/max-lines-per-function": {
-            "count": 3
-        },
-        "eslint/max-params": {
-            "count": 3
+            "count": 1
         },
         "sourdaw-craft/no-control-flow-ternary": {
             "count": 1
@@ -6417,16 +6414,10 @@
     },
     "src/modules/Arrangement/useCases/timeOperations/executeGlobalTimeOperation.ts": {
         "eslint/complexity": {
-            "count": 10
-        },
-        "eslint/max-depth": {
             "count": 1
         },
         "eslint/max-lines-per-function": {
-            "count": 3
-        },
-        "eslint/max-params": {
-            "count": 2
+            "count": 1
         }
     },
     "src/modules/Arrangement/useCases/timeOperations/isReKeyLaneTransition.ts": {
