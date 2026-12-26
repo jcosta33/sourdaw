@@ -226,7 +226,7 @@ describe('prepareCreativeInterpretationCatalog', () => {
     });
 
     it('keeps an explicitly named target under a project-wide lock so admission can refuse it', () => {
-        const projectWideLockContext = createContext({
+        const ProjectWideLockContext = createContext({
             tracks: [
                 {
                     ...track('track-keys', 'Keys', 'midi'),
@@ -263,12 +263,12 @@ describe('prepareCreativeInterpretationCatalog', () => {
 
         const explicit = prepareCreativeInterpretationCatalog({
             prompt: 'warm up Keys',
-            context: projectWideLockContext,
+            context: ProjectWideLockContext,
             projectRevision: REVISION,
         });
         const agentDecided = prepareCreativeInterpretationCatalog({
             prompt: 'warm up the mix',
-            context: projectWideLockContext,
+            context: ProjectWideLockContext,
             projectRevision: REVISION,
         });
 
@@ -312,7 +312,7 @@ describe('prepareCreativeInterpretationCatalog', () => {
             createdAt: 1,
             updatedAt: 1,
         };
-        const objectLockedContext = createContext({
+        const ObjectLockedContext = createContext({
             tracks,
             productionBrief: {
                 ...baseBrief,
@@ -326,7 +326,7 @@ describe('prepareCreativeInterpretationCatalog', () => {
                 ],
             },
         });
-        const decisionLockedContext = createContext({
+        const DecisionLockedContext = createContext({
             tracks,
             productionBrief: {
                 ...baseBrief,
@@ -346,7 +346,7 @@ describe('prepareCreativeInterpretationCatalog', () => {
             },
         });
 
-        for (const lockedContext of [objectLockedContext, decisionLockedContext]) {
+        for (const lockedContext of [ObjectLockedContext, DecisionLockedContext]) {
             const catalog = prepareCreativeInterpretationCatalog({
                 prompt: 'warm up Keys',
                 context: lockedContext,
