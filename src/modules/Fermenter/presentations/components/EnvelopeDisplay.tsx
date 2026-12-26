@@ -49,7 +49,7 @@ const StageNames = ({ settings }: { settings: EnvelopeSettings }): ReactElement 
     return (
         <div className="pointer-events-none absolute inset-x-3 bottom-[3px] flex text-[11px] leading-[14px] whitespace-nowrap text-screen-label">
             {stages.map(([name, share]) => (
-                <span key={name} className="text-center" style={{ width: widthOf(share) }}>
+                <span key={name} className="min-w-max text-center" style={{ width: widthOf(share) }}>
                     {name}
                 </span>
             ))}
