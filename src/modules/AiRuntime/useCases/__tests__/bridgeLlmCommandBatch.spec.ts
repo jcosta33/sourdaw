@@ -544,10 +544,12 @@ describe('bridgeLlmCommandBatch', () => {
                 projectRevision: 'rev-1',
                 providerProposal: allowedPlan,
             });
-            expect(admitted.status).toBe('grounded');
-            if (admitted.status === 'grounded') {
-                expect(admitted.protectionFacts?.protectedUnchanged).toEqual([{ id: 'track-drums', name: 'Drums' }]);
-            }
+            expect(admitted).toMatchObject({
+                status: 'grounded',
+                protectionFacts: {
+                    protectedUnchanged: [{ id: 'track-drums', name: 'Drums' }],
+                },
+            });
         });
 
         it('emits protect-object constraints for ProductionBrief.locks and rejects locked-track batches', () => {

@@ -361,8 +361,19 @@ function readBatchLocalIdentityId(identity: BatchLocalActionIdentity): string {
 }
 
 function toExpandedWorkflowResult(
-    workflowResult: Extract<ReturnType<typeof bridgeSpecializedWorkflowPlan>, { status: 'expanded' }>
+    workflowResult: Extract<ReturnType<typeof bridgeSpecializedWorkflowPlan>, { status: 'expanded' }>,
+    input: BridgeLlmCommandBatchInput
 ): BridgeLlmCommandBatchResult {
+    const expandedRejection = validateBridgedAuthorityAndProtections({
+        actions: workflowResult.actions,
+        context: input.context,
+        creativeAuthority: input.creativeAuthority,
+        protectionFacts: input.protectionFacts,
+        batchLocalCreatedIds: workflowResult.batchLocalActionIdentities.map(readBatchLocalIdentityId),
+    });
+    if (expandedRejection !== null) {
+        return { actions: [], rejections: [expandedRejection] };
+    }
     const result: BridgeLlmCommandBatchResult = {
         actions: workflowResult.actions,
         batchLocalActionIdentities: workflowResult.batchLocalActionIdentities,
@@ -456,17 +467,7 @@ export function bridgeLlmCommandBatch(input: BridgeLlmCommandBatchInput): Bridge
         return { actions: [], rejections: [workflowResult.rejection] };
     }
     if (workflowResult.status === 'expanded') {
-        const expandedRejection = validateBridgedAuthorityAndProtections({
-            actions: workflowResult.actions,
-            context,
-            creativeAuthority,
-            protectionFacts: input.protectionFacts,
-            batchLocalCreatedIds: workflowResult.batchLocalActionIdentities.map(readBatchLocalIdentityId),
-        });
-        if (expandedRejection !== null) {
-            return { actions: [], rejections: [expandedRejection] };
-        }
-        return toExpandedWorkflowResult(workflowResult);
+        return toExpandedWorkflowResult(workflowResult, input);
     }
 
     const effectiveCalls = workflowResult.effectiveCalls;

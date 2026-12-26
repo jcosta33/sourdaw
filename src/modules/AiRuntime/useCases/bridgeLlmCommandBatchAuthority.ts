@@ -120,6 +120,33 @@ function findExcludedDimensionRejection(
     return null;
 }
 
+function findProtectionFactsRejection(input: {
+    actions: readonly { type: string; payload?: unknown }[];
+    context: ProjectContext;
+    creativeAuthority: CreativeRequestAuthority | undefined;
+    protectionFacts: ProposalProtectionFacts | undefined;
+}): LlmActionRejection | null {
+    const authorityProtected = (input.creativeAuthority?.prohibitions ?? [])
+        .filter((prohibition) => prohibition.kind === 'protect-object')
+        .map((prohibition) => ({ id: prohibition.objectId, name: prohibition.objectId }));
+    if (input.protectionFacts === undefined && authorityProtected.length === 0) {
+        return null;
+    }
+    const combinedFacts = unionProposalProtectionFacts(
+        input.protectionFacts ?? { protectedUnchanged: [], protectedControls: [] },
+        { protectedUnchanged: authorityProtected, protectedControls: [] }
+    );
+    const changed = proposalProtection.findChange(input.actions, combinedFacts, input.context);
+    if (changed !== null) {
+        return rejection(
+            0,
+            '<batch>',
+            `Proposal changes protected "${changed.name}" (${changed.id}), which must remain unchanged`
+        );
+    }
+    return null;
+}
+
 /**
  * Enforces `creativeAuthority` (`read-only`, `edit` target scope, `exclude-dimension` and
  * `protect-object` prohibitions) and structured `protectionFacts` on a bridged or expanded batch.
@@ -154,23 +181,5 @@ export function validateBridgedAuthorityAndProtections(input: {
             return dimensionRejection;
         }
     }
-    const authorityProtected = (creativeAuthority?.prohibitions ?? [])
-        .filter((prohibition) => prohibition.kind === 'protect-object')
-        .map((prohibition) => ({ id: prohibition.objectId, name: prohibition.objectId }));
-    if (protectionFacts === undefined && authorityProtected.length === 0) {
-        return null;
-    }
-    const combinedFacts = unionProposalProtectionFacts(
-        protectionFacts ?? { protectedUnchanged: [], protectedControls: [] },
-        { protectedUnchanged: authorityProtected, protectedControls: [] }
-    );
-    const changed = proposalProtection.findChange(actions, combinedFacts, context);
-    if (changed !== null) {
-        return rejection(
-            0,
-            '<batch>',
-            `Proposal changes protected "${changed.name}" (${changed.id}), which must remain unchanged`
-        );
-    }
-    return null;
+    return findProtectionFactsRejection({ actions, context, creativeAuthority, protectionFacts });
 }
