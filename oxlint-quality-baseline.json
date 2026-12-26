@@ -226,17 +226,6 @@
             "count": 1
         }
     },
-    "scripts/__tests__/healthGatesWorkflow.spec.ts": {
-        "sourdaw-craft/no-control-flow-ternary": {
-            "count": 3
-        },
-        "sourdaw-craft/no-external-data-assertion": {
-            "count": 1
-        },
-        "sourdaw-craft/no-useless-clone-spread": {
-            "count": 3
-        }
-    },
     "scripts/__tests__/historicalStackAdmission.spec.ts": {
         "sourdaw-craft/no-complex-ternary-branch": {
             "count": 1
