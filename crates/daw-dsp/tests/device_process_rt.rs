@@ -1684,6 +1684,10 @@ fn grinder_process_and_automated_process_do_not_allocate() {
     instance.set_param("treble", 0.7);
     instance.set_param("masterVolume", 0.8);
     instance.set_param("fat", 1.0);
+    instance.set_param("preOverdriveEnabled", 1.0);
+    instance.set_param("preOverdriveDrive", 2.2);
+    instance.set_param("preOverdriveTone", 4.6);
+    instance.set_param("preOverdriveLevel", 5.6);
 
     // SAFETY: both pointers are `GrinderInstance`'s input buffers, which
     // `GrinderInstance::new` allocates at `MAX_GRINDER_BLOCK_SIZE` (2048)
