@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { formatCommandConflictForUser } from '../describeCommandConflict';
+import { formatCommandConflictForUser } from '../formatCommandConflictForUser';
 
 describe('formatCommandConflictForUser', () => {
     it('returns plain refusal detail without the internal prefix or action name', () => {
