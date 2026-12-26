@@ -41,6 +41,10 @@ export function beginCrumbsSampleLoad(instanceId: string): number {
     return sequence;
 }
 
+export function readLatestCrumbsSampleLoadSequence(instanceId: string): number | undefined {
+    return latestSampleLoadSequences.get(instanceId);
+}
+
 /** Whether this sequence is still the device's most-recently-started load. */
 export function isLatestCrumbsSampleLoad(instanceId: string, sequence: number): boolean {
     return latestSampleLoadSequences.get(instanceId) === sequence;
