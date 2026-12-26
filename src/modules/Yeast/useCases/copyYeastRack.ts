@@ -1,5 +1,7 @@
 import { readYeastRack, writeYeastRackForDevice } from '../stores/yeastStore';
 
+import { cloneYeastProcessors } from './cloneYeastProcessors';
+
 /**
  * Gives `targetDeviceId` its own copy of the rack `sourceDeviceId` holds: every processor with its
  * parameters, bypass and name, under a fresh processor id so the two racks never share an entity.
@@ -7,10 +9,7 @@ import { readYeastRack, writeYeastRackForDevice } from '../stores/yeastStore';
  * with none. Runs inside the copying action's transaction. Returns the rollback that empties the copy.
  */
 export function copyYeastRack(sourceDeviceId: string, targetDeviceId: string): () => void {
-    const processors = readYeastRack(sourceDeviceId).processors.map((processor) => ({
-        ...structuredClone(processor),
-        id: `${processor.type}-${crypto.randomUUID()}`,
-    }));
+    const processors = cloneYeastProcessors(readYeastRack(sourceDeviceId).processors);
     if (processors.length === 0) {
         return () => undefined;
     }

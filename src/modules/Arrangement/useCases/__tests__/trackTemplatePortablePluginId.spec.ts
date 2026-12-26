@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { TrackDummy } from '../../__tests__/TrackDummy';
+import { setDeviceTemplateStateAdapters } from '../../ports/deviceTemplateStateAdapters';
 import { getTrackById } from '../../repositories/track/getTrackById';
 import { getTrackState } from '../../repositories/track/getTrackState';
 import { setTrackState } from '../../repositories/track/setTrackState';
@@ -14,6 +15,7 @@ vi.mock('../../repositories/track/setTrackState', () => ({ setTrackState: vi.fn(
 
 describe('a track template of a hosted plugin', () => {
     beforeEach(() => {
+        setDeviceTemplateStateAdapters({});
         vi.clearAllMocks();
         localStorage.clear();
         trackTemplateCache.templates = null;

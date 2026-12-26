@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 import { TrackDummy } from '../../../__tests__/TrackDummy';
+import { setDeviceTemplateStateAdapters } from '../../../ports/deviceTemplateStateAdapters';
 import { type Track } from '../../../stores/trackStore';
 import { handleLoadTrackTemplate } from '../handleLoadTrackTemplate';
 
@@ -24,6 +25,7 @@ vi.mock('../../../useCases/captureTrackRemovalSnapshot', () => ({
 
 describe('handleLoadTrackTemplate', () => {
     beforeEach(() => {
+        setDeviceTemplateStateAdapters({});
         vi.clearAllMocks();
         mocks.getTrackStoreState.mockReturnValue({ tracks: [] });
         mocks.captureTrackRemovalSnapshot.mockImplementation((trackId: string) => ({ trackId }));

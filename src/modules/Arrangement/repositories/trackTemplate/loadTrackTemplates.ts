@@ -16,6 +16,41 @@ function isRecord(value: unknown): value is UnknownRecord {
     return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
+function isDictionary(value: unknown): value is UnknownRecord {
+    if (!isRecord(value)) {
+        return false;
+    }
+    const prototype = Object.getPrototypeOf(value);
+    return prototype === Object.prototype || prototype === null;
+}
+
+function readSidecars(value: unknown, devices: Device[]): TrackTemplate['deviceSidecarStates'] | null {
+    if (value === undefined) {
+        return undefined;
+    }
+    if (!Array.isArray(value)) {
+        return null;
+    }
+
+    const sidecars: NonNullable<TrackTemplate['deviceSidecarStates']> = [];
+    const seen = new Set<string>();
+    for (const entry of value) {
+        if (!isDictionary(entry) || typeof entry.deviceId !== 'string' || seen.has(entry.deviceId)) {
+            return null;
+        }
+        if (devices.filter((device) => device.id === entry.deviceId).length !== 1 || !isDictionary(entry.state)) {
+            return null;
+        }
+        const { version, data } = entry.state;
+        if (typeof version !== 'number' || !Number.isFinite(version) || !isDictionary(data)) {
+            return null;
+        }
+        seen.add(entry.deviceId);
+        sidecars.push({ deviceId: entry.deviceId, state: { version, data } });
+    }
+    return sidecars;
+}
+
 function isTrackKind(value: unknown): value is TrackKind {
     return typeof value === 'string' && TRACK_KINDS.has(value);
 }
@@ -194,7 +229,12 @@ function validateStoredTrackTemplate(value: unknown): TrackTemplate | null {
         return null;
     }
 
-    return {
+    const deviceSidecarStates = readSidecars(value.deviceSidecarStates, devices);
+    if (deviceSidecarStates === null) {
+        return null;
+    }
+
+    const template: TrackTemplate = {
         id: value.id,
         name: value.name,
         category: value.category,
@@ -206,6 +246,10 @@ function validateStoredTrackTemplate(value: unknown): TrackTemplate | null {
         color: value.color,
         createdAt: value.createdAt,
     };
+    if (deviceSidecarStates !== undefined) {
+        template.deviceSidecarStates = deviceSidecarStates;
+    }
+    return template;
 }
 
 function validateStoredTrackTemplates(value: unknown): TrackTemplate[] {

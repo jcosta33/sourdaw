@@ -978,7 +978,9 @@ vi.mock('#/modules/Yeast/stores', () => ({
 
 vi.mock('#/modules/Yeast/useCases', () => ({
     configureYeastRuntime: noop,
+    captureYeastTemplateState: noop,
     copyYeastRack: callbackWiring.copyYeastRack,
+    prepareYeastTemplateRestore: noop,
     createOfflineYeastMidiProcessor: noop,
     getYeastCommandDeviceTypes: () => ({}),
     getYeastHandlers: sentinelHandlers('Yeast'),
