@@ -14,7 +14,8 @@ vi.mock('#/modules/Arrangement/useCases', () => ({
     placeRecordingClipStart: mocks.placeRecordingClipStart,
 }));
 
-vi.mock('#/modules/AudioEngine/useCases', () => ({
+vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('#/modules/AudioEngine/useCases')>()),
     createNativeRecordingCaptureClock: vi.fn(() => ({
         admission: null,
         last: null,
