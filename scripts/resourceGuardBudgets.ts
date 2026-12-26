@@ -230,15 +230,81 @@ export function pnpmScriptName(command: string, args: readonly string[]): string
     return pnpmScriptCommand(command, args)?.script;
 }
 
+function isAllowedVitestFlagAssignment(token: string): boolean {
+    const eqIndex = token.indexOf('=');
+    if (!token.startsWith('--') || eqIndex < 0) {
+        return false;
+    }
+    const flagName = token.slice(0, eqIndex);
+    const flagValue = token.slice(eqIndex + 1);
+    if ((vitestValueFlags.has(flagName) || vitestOptionalValueFlags.has(flagName)) && flagValue.length > 0) {
+        return true;
+    }
+    if (vitestBooleanFlags.has(flagName) && (flagValue === 'true' || flagValue === 'false')) {
+        return true;
+    }
+    return heavyVitestLongFlags.has(flagName) && flagValue === 'false';
+}
+
+function consumeVitestFlagToken(vitestArgs: readonly string[], index: number): number | undefined {
+    const token = vitestArgs[index];
+    if (token === undefined) {
+        return undefined;
+    }
+    if (vitestValueFlags.has(token)) {
+        const nextToken = vitestArgs[index + 1];
+        if (nextToken === undefined || nextToken.startsWith('-')) {
+            return undefined;
+        }
+        return index + 2;
+    }
+    if (vitestOptionalValueFlags.has(token)) {
+        const nextToken = vitestArgs[index + 1];
+        if (nextToken !== undefined && !nextToken.startsWith('-')) {
+            return index + 2;
+        }
+        return index + 1;
+    }
+    if (vitestBooleanFlags.has(token) || isAllowedVitestFlagAssignment(token)) {
+        return index + 1;
+    }
+    return undefined;
+}
+
+function normalizeAnchoredSpecPath(target: string): string | undefined {
+    if (vitestGlobMetacharacters.test(target)) {
+        return undefined;
+    }
+    const slashTarget = target.replaceAll('\\', '/');
+    if (windowsDrivePrefix.test(slashTarget)) {
+        const normalizedRest = posix.normalize(slashTarget.slice(2));
+        if (!normalizedRest.startsWith('/')) {
+            return undefined;
+        }
+        return `${slashTarget.slice(0, 2)}${normalizedRest}`;
+    }
+    const normalizedPath = posix.normalize(slashTarget);
+    if (!anchoredPathPrefixes.some((prefix) => normalizedPath.startsWith(prefix))) {
+        return undefined;
+    }
+    return normalizedPath;
+}
+
+function isFocusedOrdinarySpecTarget(target: string): boolean {
+    const normalizedPath = normalizeAnchoredSpecPath(target);
+    if (normalizedPath === undefined) {
+        return false;
+    }
+    const basename = normalizedPath.slice(normalizedPath.lastIndexOf('/') + 1);
+    return vitestSpecBasename.test(basename) && !heavyVitestSpecBasenamesLower.has(basename.toLowerCase());
+}
+
 export function resolveVitestBudgetBytes(
     vitestArgs: readonly string[],
     options?: { allowSubcommand?: boolean }
 ): number {
     const heavyDefaultBudgetBytes = measuredScriptBudgets.get('test:run') ?? 7680 * 1024 ** 2;
-    let index = 0;
-    if (options?.allowSubcommand === true && vitestArgs[index] === 'run') {
-        index += 1;
-    }
+    let index = options?.allowSubcommand === true && vitestArgs[0] === 'run' ? 1 : 0;
 
     const targets: string[] = [];
     while (index < vitestArgs.length) {
@@ -246,71 +312,20 @@ export function resolveVitestBudgetBytes(
         if (token === undefined || token === '--') {
             break;
         }
-        if (vitestValueFlags.has(token)) {
-            const nextToken = vitestArgs[index + 1];
-            if (nextToken === undefined || nextToken.startsWith('-')) {
-                return heavyDefaultBudgetBytes;
-            }
-            index += 2;
-            continue;
-        }
-        if (vitestOptionalValueFlags.has(token)) {
-            const nextToken = vitestArgs[index + 1];
-            if (nextToken !== undefined && !nextToken.startsWith('-')) {
-                index += 2;
-            } else {
-                index += 1;
-            }
-            continue;
-        }
-        if (vitestBooleanFlags.has(token)) {
-            index += 1;
-            continue;
-        }
-        if (token.startsWith('--') && token.includes('=')) {
-            const eqIndex = token.indexOf('=');
-            const flagName = token.slice(0, eqIndex);
-            const flagValue = token.slice(eqIndex + 1);
-            const allowedAssignment =
-                ((vitestValueFlags.has(flagName) || vitestOptionalValueFlags.has(flagName)) && flagValue.length > 0) ||
-                (vitestBooleanFlags.has(flagName) && (flagValue === 'true' || flagValue === 'false')) ||
-                (heavyVitestLongFlags.has(flagName) && flagValue === 'false');
-            if (!allowedAssignment) {
-                return heavyDefaultBudgetBytes;
-            }
-            index += 1;
-            continue;
-        }
         if (token.startsWith('-')) {
-            return heavyDefaultBudgetBytes;
+            const nextIndex = consumeVitestFlagToken(vitestArgs, index);
+            if (nextIndex === undefined) {
+                return heavyDefaultBudgetBytes;
+            }
+            index = nextIndex;
+            continue;
         }
         targets.push(token);
         index += 1;
     }
 
-    if (targets.length !== 1) {
-        return heavyDefaultBudgetBytes;
-    }
-    const target = targets[0];
-    if (target === undefined || vitestGlobMetacharacters.test(target)) {
-        return heavyDefaultBudgetBytes;
-    }
-    const slashTarget = target.replaceAll('\\', '/');
-    let normalizedPath: string;
-    if (windowsDrivePrefix.test(slashTarget)) {
-        const normalizedRest = posix.normalize(slashTarget.slice(2));
-        if (!normalizedRest.startsWith('/')) {
-            return heavyDefaultBudgetBytes;
-        }
-        normalizedPath = `${slashTarget.slice(0, 2)}${normalizedRest}`;
-    } else {
-        normalizedPath = posix.normalize(slashTarget);
-        if (!anchoredPathPrefixes.some((prefix) => normalizedPath.startsWith(prefix))) {
-            return heavyDefaultBudgetBytes;
-        }
-    }
-    const basename = normalizedPath.slice(normalizedPath.lastIndexOf('/') + 1);
-    if (!vitestSpecBasename.test(basename) || heavyVitestSpecBasenamesLower.has(basename.toLowerCase())) {
+    const target = targets.length === 1 ? targets[0] : undefined;
+    if (target === undefined || !isFocusedOrdinarySpecTarget(target)) {
         return heavyDefaultBudgetBytes;
     }
     return focusedSingleSpecBudgetBytes;
