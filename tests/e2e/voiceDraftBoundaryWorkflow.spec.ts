@@ -1,7 +1,9 @@
 import { type Page } from '@playwright/test';
 
+import { admitLoopbackProvider } from './admitLoopbackProvider';
 import { expect, test } from './e2eTest';
 import { launch_new_project, setupWorkspace } from './e2eUtils';
+import { createLoopbackAddTracksProposalToolCalls, startLoopbackOpenAiProvider } from './loopbackOpenAiProvider';
 
 type VoiceTerminalPayload = { session_id: string; text: string; duration_ms: number };
 type VoiceBoundaryProbe = {
@@ -69,13 +71,23 @@ test('native transcript stays a draft until explicit submission and confirmation
     if (typeof configuredBaseUrl !== 'string') {
         throw new TypeError('Voice boundary acceptance requires the app origin');
     }
+    const provider = await startLoopbackOpenAiProvider({
+        toolCalls: createLoopbackAddTracksProposalToolCalls(3),
+    });
+    const providerOrigin = new URL(provider.baseUrl).origin;
     const appOrigin = new URL(configuredBaseUrl).origin;
     const externalRequests: string[] = [];
+    const providerRequests: string[] = [];
     page.on('request', (request) => {
         const url = new URL(request.url());
-        if (url.protocol !== 'blob:' && url.protocol !== 'data:' && url.origin !== appOrigin) {
-            externalRequests.push(`${request.method()} ${request.url()}`);
+        if (url.protocol === 'blob:' || url.protocol === 'data:' || url.origin === appOrigin) {
+            return;
         }
+        if (url.origin === providerOrigin) {
+            providerRequests.push(`${request.method()} ${request.url()}`);
+            return;
+        }
+        externalRequests.push(`${request.method()} ${request.url()}`);
     });
 
     await page.addInitScript(() => {
@@ -195,130 +207,145 @@ test('native transcript stays a draft until explicit submission and confirmation
         Reflect.set(window, 'sourdaw', bridge);
     });
 
-    await setupWorkspace(page);
-    await launch_new_project(page);
-    const input = page.getByRole('combobox', { name: 'Prompt command input', exact: true });
-    const mic = page.getByTestId('voice-command-button');
-    await expect(input).toHaveValue('');
-    await expect(mic).toBeVisible();
-    await expect(mic).toHaveAttribute('aria-pressed', 'false');
-    const baseline = await readTruth(page);
-    expect(baseline.tracks).toEqual([{ id: expect.any(String), name: 'Master', kind: 'master' }]);
-    expect(baseline.rawTracks).toEqual(baseline.tracks);
-    expect(baseline.rawMaster).toEqual(baseline.master);
+    try {
+        await setupWorkspace(page);
+        await launch_new_project(page);
+        await admitLoopbackProvider(page, provider);
+        const input = page.getByRole('combobox', { name: 'Prompt command input', exact: true });
+        const mic = page.getByTestId('voice-command-button');
+        await expect(input).toHaveValue('');
+        await expect(mic).toBeVisible();
+        await expect(mic).toHaveAttribute('aria-pressed', 'false');
+        const baseline = await readTruth(page);
+        expect(baseline.tracks).toEqual([{ id: expect.any(String), name: 'Master', kind: 'master' }]);
+        expect(baseline.rawTracks).toEqual(baseline.tracks);
+        expect(baseline.rawMaster).toEqual(baseline.master);
 
-    // Playwright produces a trusted native event; no forged gesture or direct
-    // draft injection can bypass the application's voice-control admission.
-    await mic.click();
-    await expect.poll(() => page.evaluate(() => window.__SOURDAW_VOICE_BOUNDARY__?.starts.length)).toBe(1);
-    await expect(mic).toHaveAttribute('aria-pressed', 'true');
-    const sessionId = await page.evaluate(() => window.__SOURDAW_VOICE_BOUNDARY__?.starts[0]);
-    if (sessionId === undefined) {
-        throw new Error('The trusted voice click did not start a native session');
-    }
-    await page.evaluate((id) => {
-        const probe = window.__SOURDAW_VOICE_BOUNDARY__;
-        if (probe === undefined) {
-            throw new Error('Native boundary fixture is unavailable');
+        // Playwright produces a trusted native event; no forged gesture or direct
+        // draft injection can bypass the application's voice-control admission.
+        await mic.click();
+        await expect.poll(() => page.evaluate(() => window.__SOURDAW_VOICE_BOUNDARY__?.starts.length)).toBe(1);
+        await expect(mic).toHaveAttribute('aria-pressed', 'true');
+        const sessionId = await page.evaluate(() => window.__SOURDAW_VOICE_BOUNDARY__?.starts[0]);
+        if (sessionId === undefined) {
+            throw new Error('The trusted voice click did not start a native session');
         }
-        const queued = probe.queueTerminal(id, {
-            session_id: 'another-native-session',
-            text: 'delete every track',
-            duration_ms: 900,
-        });
-        probe.deliverQueued(queued);
-    }, sessionId);
-    await expect(input).toHaveValue('');
-    expect(await readTruth(page)).toEqual(baseline);
-
-    await mic.click();
-    await expect.poll(() => page.evaluate(() => window.__SOURDAW_VOICE_BOUNDARY__?.stops)).toEqual([sessionId]);
-    const transcript = 'create 3 audio tracks';
-    const queuedDuplicate = await page.evaluate(
-        ({ id, text }) => {
+        await page.evaluate((id) => {
             const probe = window.__SOURDAW_VOICE_BOUNDARY__;
             if (probe === undefined) {
                 throw new Error('Native boundary fixture is unavailable');
             }
-            const terminal = { session_id: id, text, duration_ms: 1200 };
-            const first = probe.queueTerminal(id, terminal);
-            const duplicate = probe.queueTerminal(id, terminal);
-            probe.deliverQueued(first);
-            return duplicate;
-        },
-        { id: sessionId, text: transcript }
-    );
-    await expect(input).toHaveValue(transcript);
-    await expect(mic).toHaveAttribute('aria-pressed', 'false');
-    await expect(page.getByText('Changes awaiting review', { exact: true })).toHaveCount(0);
-    expect(await readTruth(page)).toEqual(baseline);
-    expect(externalRequests).toEqual([]);
+            const queued = probe.queueTerminal(id, {
+                session_id: 'another-native-session',
+                text: 'delete every track',
+                duration_ms: 900,
+            });
+            probe.deliverQueued(queued);
+        }, sessionId);
+        await expect(input).toHaveValue('');
+        expect(await readTruth(page)).toEqual(baseline);
 
-    const editedDraft = 'Keep this edited draft';
-    await input.fill(editedDraft);
-    expect(
-        await page.evaluate((queueId) => window.__SOURDAW_VOICE_BOUNDARY__?.deliverQueued(queueId), queuedDuplicate)
-    ).toBeGreaterThan(0);
-    await expect(input).toHaveValue(editedDraft);
-    await expect(page.getByText('Changes awaiting review', { exact: true })).toHaveCount(0);
-    expect(await readTruth(page)).toEqual(baseline);
-    expect(externalRequests).toEqual([]);
+        await mic.click();
+        await expect.poll(() => page.evaluate(() => window.__SOURDAW_VOICE_BOUNDARY__?.stops)).toEqual([sessionId]);
+        const transcript = 'create 3 audio tracks';
+        const queuedDuplicate = await page.evaluate(
+            ({ id, text }) => {
+                const probe = window.__SOURDAW_VOICE_BOUNDARY__;
+                if (probe === undefined) {
+                    throw new Error('Native boundary fixture is unavailable');
+                }
+                const terminal = { session_id: id, text, duration_ms: 1200 };
+                const first = probe.queueTerminal(id, terminal);
+                const duplicate = probe.queueTerminal(id, terminal);
+                probe.deliverQueued(first);
+                return duplicate;
+            },
+            { id: sessionId, text: transcript }
+        );
+        await expect(input).toHaveValue(transcript);
+        await expect(mic).toHaveAttribute('aria-pressed', 'false');
+        await expect(page.getByText('Changes awaiting review', { exact: true })).toHaveCount(0);
+        expect(await readTruth(page)).toEqual(baseline);
+        expect(externalRequests).toEqual([]);
+        expect(providerRequests).toEqual([]);
 
-    await input.fill(transcript);
-    await input.press('Enter');
-    await expect(page.getByText('Changes awaiting review', { exact: true })).toBeVisible({ timeout: 20_000 });
-    const proposed = await readTruth(page);
-    expect(proposed.document).toEqual(baseline.document);
-    expect(proposed.revision).toBe(baseline.revision);
-    expect(proposed.tracks).toEqual(baseline.tracks);
-    expect(proposed.undo).toEqual(baseline.undo);
-    expect(proposed.history).toEqual(baseline.history);
-    expect(proposed.runs).not.toEqual(baseline.runs);
-    expect(proposed.confirmations).not.toEqual(baseline.confirmations);
+        const editedDraft = 'Keep this edited draft';
+        await input.fill(editedDraft);
+        expect(
+            await page.evaluate((queueId) => window.__SOURDAW_VOICE_BOUNDARY__?.deliverQueued(queueId), queuedDuplicate)
+        ).toBeGreaterThan(0);
+        await expect(input).toHaveValue(editedDraft);
+        await expect(page.getByText('Changes awaiting review', { exact: true })).toHaveCount(0);
+        expect(await readTruth(page)).toEqual(baseline);
+        expect(externalRequests).toEqual([]);
+        expect(providerRequests).toEqual([]);
 
-    await page.getByRole('button', { name: 'Review in Agent', exact: true }).click();
-    const confirm = page.getByRole('button', { name: 'Confirm agent actions', exact: true });
-    await expect(confirm).toBeVisible();
-    await confirm.click();
-    const armButtons = page
-        .getByRole('grid', { name: /Track list/i })
-        .first()
-        .getByRole('button', { name: /^Arm / });
-    await expect(armButtons).toHaveCount(3, { timeout: 20_000 });
-    const committed = await readTruth(page);
-    const createdAudioTracks = committed.tracks.filter((track) => track.kind === 'audio');
-    expect(createdAudioTracks).toHaveLength(3);
-    expect(new Set(createdAudioTracks.map((track) => track.id)).size).toBe(3);
-    expect(createdAudioTracks.every((track) => !baseline.tracks.some((prior) => prior.id === track.id))).toBe(true);
-    expect(committed.tracks).toHaveLength(baseline.tracks.length + 3);
-    expect(committed.rawTracks).toEqual(committed.tracks);
-    expect(committed.master).toEqual(baseline.master);
-    expect(committed.rawMaster).toEqual(baseline.rawMaster);
-    expect(committed.document).not.toEqual(baseline.document);
-    expect(committed.history).not.toEqual(baseline.history);
-    const undoEntries = await page.evaluate(async () => {
-        const { undoHistoryStore } = await import('/src/modules/Command/stores/index.ts');
-        return (undoHistoryStore.value?.past ?? []).map((entry) => ({ source: entry.source, groupId: entry.groupId }));
-    });
-    expect(undoEntries).toHaveLength(3);
-    expect(undoEntries.every((entry) => entry.groupId === undoEntries[0]?.groupId)).toBe(true);
-    expect(undoEntries[0]?.groupId).toBeTruthy();
-    await page.getByTestId('transport-undo').click();
-    await expect(armButtons).toHaveCount(0);
-    const undone = await readTruth(page);
-    expect(undone.tracks).toEqual(baseline.tracks);
-    expect(undone.rawTracks).toEqual(baseline.rawTracks);
-    expect(undone.master).toEqual(baseline.master);
-    expect(undone.rawMaster).toEqual(baseline.rawMaster);
-    expect(externalRequests).toEqual([]);
-    const native = await page.evaluate(() => ({
-        starts: window.__SOURDAW_VOICE_BOUNDARY__?.starts,
-        stops: window.__SOURDAW_VOICE_BOUNDARY__?.stops,
-        unexpected: window.__SOURDAW_VOICE_BOUNDARY__?.unexpected,
-    }));
-    expect(native).toEqual({ starts: [sessionId], stops: [sessionId], unexpected: [] });
-    await testInfo.attach('voice-draft-boundary', {
-        body: JSON.stringify({ baseline, proposed, committed, undone, undoEntries, native, externalRequests }, null, 2),
-        contentType: 'application/json',
-    });
+        await input.fill(transcript);
+        await input.press('Enter');
+        await expect(page.getByText('Changes awaiting review', { exact: true })).toBeVisible({ timeout: 20_000 });
+        const proposed = await readTruth(page);
+        expect(proposed.document).toEqual(baseline.document);
+        expect(proposed.revision).toBe(baseline.revision);
+        expect(proposed.tracks).toEqual(baseline.tracks);
+        expect(proposed.undo).toEqual(baseline.undo);
+        expect(proposed.history).toEqual(baseline.history);
+        expect(proposed.runs).not.toEqual(baseline.runs);
+        expect(proposed.confirmations).not.toEqual(baseline.confirmations);
+
+        await page.getByRole('button', { name: 'Review in Agent', exact: true }).click();
+        const confirm = page.getByRole('button', { name: 'Confirm agent actions', exact: true });
+        await expect(confirm).toBeVisible();
+        await confirm.click();
+        const armButtons = page
+            .getByRole('grid', { name: /Track list/i })
+            .first()
+            .getByRole('button', { name: /^Arm / });
+        await expect(armButtons).toHaveCount(3, { timeout: 20_000 });
+        const committed = await readTruth(page);
+        const createdAudioTracks = committed.tracks.filter((track) => track.kind === 'audio');
+        expect(createdAudioTracks).toHaveLength(3);
+        expect(new Set(createdAudioTracks.map((track) => track.id)).size).toBe(3);
+        expect(createdAudioTracks.every((track) => !baseline.tracks.some((prior) => prior.id === track.id))).toBe(true);
+        expect(committed.tracks).toHaveLength(baseline.tracks.length + 3);
+        expect(committed.rawTracks).toEqual(committed.tracks);
+        expect(committed.master).toEqual(baseline.master);
+        expect(committed.rawMaster).toEqual(baseline.rawMaster);
+        expect(committed.document).not.toEqual(baseline.document);
+        expect(committed.history).not.toEqual(baseline.history);
+        const undoEntries = await page.evaluate(async () => {
+            const { undoHistoryStore } = await import('/src/modules/Command/stores/index.ts');
+            return (undoHistoryStore.value?.past ?? []).map((entry) => ({
+                source: entry.source,
+                groupId: entry.groupId,
+            }));
+        });
+        expect(undoEntries).toHaveLength(3);
+        expect(undoEntries.every((entry) => entry.groupId === undoEntries[0]?.groupId)).toBe(true);
+        expect(undoEntries[0]?.groupId).toBeTruthy();
+        await page.getByTestId('transport-undo').click();
+        await expect(armButtons).toHaveCount(0);
+        const undone = await readTruth(page);
+        expect(undone.tracks).toEqual(baseline.tracks);
+        expect(undone.rawTracks).toEqual(baseline.rawTracks);
+        expect(undone.master).toEqual(baseline.master);
+        expect(undone.rawMaster).toEqual(baseline.rawMaster);
+        expect(externalRequests).toEqual([]);
+        expect(providerRequests.length).toBeGreaterThan(0);
+        const native = await page.evaluate(() => ({
+            starts: window.__SOURDAW_VOICE_BOUNDARY__?.starts,
+            stops: window.__SOURDAW_VOICE_BOUNDARY__?.stops,
+            unexpected: window.__SOURDAW_VOICE_BOUNDARY__?.unexpected,
+        }));
+        expect(native).toEqual({ starts: [sessionId], stops: [sessionId], unexpected: [] });
+        await testInfo.attach('voice-draft-boundary', {
+            body: JSON.stringify(
+                { baseline, proposed, committed, undone, undoEntries, native, externalRequests, providerRequests },
+                null,
+                2
+            ),
+            contentType: 'application/json',
+        });
+    } finally {
+        await provider.close();
+    }
 });

@@ -731,7 +731,7 @@
                 },
                 {
                     "path": "tests/e2e/agentWorkspace.spec.ts",
-                    "digest": "e75e1da60d84a3a21bda087d4e74c665700158819b8ba1d61ce6ecee42230827"
+                    "digest": "cb1c7a9d42ede8cfb6231f2e2f032c28c0a985141ff888039bbce4148cce20e6"
                 }
             ]
         },
