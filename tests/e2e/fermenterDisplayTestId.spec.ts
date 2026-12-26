@@ -224,7 +224,8 @@ test.describe('Fermenter oscillator picture', () => {
 
     test('never stands lower than 150px in a low window, which scrolls', async ({ page }) => {
         await openFermenter(page);
-        await openAt(page, 1200, 320);
+        // One column wide: beside the macro rig the picture takes up whatever height the rig has over the tab.
+        await openAt(page, 800, 320);
 
         expect((await box(picture(page).locator('..'))).height).toBe(150);
     });
