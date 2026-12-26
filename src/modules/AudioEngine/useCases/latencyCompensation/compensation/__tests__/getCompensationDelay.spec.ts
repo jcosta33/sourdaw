@@ -14,13 +14,16 @@ vi.mock('../../../engineAccess/getAudioContext', () => ({
 }));
 
 import { trackStore } from '#/modules/Arrangement/stores';
+import { sidechainStore } from '#/modules/Routing/stores';
 
 import { clearAllReportedLatency } from '../externalLatencyRegistry';
 import { getCompensationDelay } from '../getCompensationDelay';
+import * as maximum from '../getMaxTrackLatency';
 import { reportLatency } from '../reportLatency';
 
 type MutableTrackStore = { value: { tracks: unknown[] } | null };
 const mockTrackStore = trackStore as unknown as MutableTrackStore;
+const mockSidechainStore = sidechainStore as unknown as { value: { routes: unknown[] } | null };
 
 /**
  * A WASM built-in's lookahead, reported by the device itself: 1500 samples
@@ -61,6 +64,86 @@ describe('getCompensationDelay with withheld device types (freeze print fidelity
     beforeEach(() => {
         mockTrackStore.value = null;
         clearAllReportedLatency();
+    });
+
+    it('computes the session maximum once for multiple live reads in a pass', () => {
+        setUpProcessedTrackProject();
+        const spy = vi.spyOn(maximum, 'getMaxTrackLatency');
+        try {
+            const pass = { livePass: true } as const;
+            expect(getCompensationDelay('guitar', undefined, undefined, pass)).toBe(0);
+            expect(getCompensationDelay('drums', undefined, undefined, pass)).toBeCloseTo(DEVICE_MS / 1000, 10);
+            expect(spy).toHaveBeenCalledTimes(1);
+        } finally {
+            spy.mockRestore();
+        }
+    });
+
+    it('refreshes the maximum on a new pass and caches zero', () => {
+        mockTrackStore.value = { tracks: [makeTrack({ id: 'guitar' }), makeTrack({ id: 'drums' })] };
+        const spy = vi.spyOn(maximum, 'getMaxTrackLatency');
+        try {
+            const first = { livePass: true } as const;
+            expect(getCompensationDelay('guitar', undefined, undefined, first)).toBe(0);
+            expect(getCompensationDelay('drums', undefined, undefined, first)).toBe(0);
+            expect(spy).toHaveBeenCalledTimes(1);
+            setUpProcessedTrackProject();
+            const second = { livePass: true } as const;
+            expect(getCompensationDelay('drums', undefined, undefined, second)).toBeCloseTo(DEVICE_MS / 1000, 10);
+            expect(spy).toHaveBeenCalledTimes(2);
+        } finally {
+            spy.mockRestore();
+        }
+    });
+
+    it('does not reuse a live pass for omitted or hosted reads', () => {
+        setUpProcessedTrackProject();
+        const pass = { livePass: true } as const;
+        const spy = vi.spyOn(maximum, 'getMaxTrackLatency');
+        try {
+            getCompensationDelay('drums', undefined, undefined, pass);
+            expect(getCompensationDelay('guitar', [WITHHELD_TYPE], undefined, pass)).toBeCloseTo(DEVICE_MS / 1000, 10);
+            expect(getCompensationDelay('drums', undefined, new Set(), pass)).toBeCloseTo(DEVICE_MS / 1000, 10);
+            expect(spy).toHaveBeenCalledTimes(3);
+        } finally {
+            spy.mockRestore();
+        }
+    });
+
+    it('matches one-off reads through output, send and sidechain routes after latency changes', () => {
+        const sent = { ...makeTrack({ id: 'sent' }), sends: [{ busId: 'bus' }] };
+        mockTrackStore.value = {
+            tracks: [
+                makeTrack({ id: 'routed', outputId: 'bus' }),
+                sent,
+                makeTrack({ id: 'key' }),
+                makeTrack({ id: 'target', devices: [{ id: 'target-device' }] }),
+                makeTrack({ id: 'bus', devices: [{ id: 'bus-device' }] }),
+                makeTrack({ id: 'dry' }),
+            ],
+        };
+        mockSidechainStore.value = { routes: [{ sourceTrackId: 'key', targetTrackId: 'target' }] };
+        try {
+            reportLatency('bus-device', 10);
+            reportLatency('target-device', 20);
+            const ids = ['routed', 'sent', 'key', 'target', 'bus', 'dry'];
+            const expected = ids.map((id) => getCompensationDelay(id));
+            const first = { livePass: true } as const;
+            expect(ids.map((id) => getCompensationDelay(id, undefined, undefined, first))).toEqual(expected);
+            expect(expected).toEqual([0.01, 0.01, 0, 0, 0.01, 0.02]);
+            reportLatency('bus-device', 30);
+            const refreshed = ids.map((id) => getCompensationDelay(id));
+            const second = { livePass: true } as const;
+            expect(ids.map((id) => getCompensationDelay(id, undefined, undefined, second))).toEqual(refreshed);
+            expect(refreshed).toEqual([0, 0, 0.01, 0.01, 0, 0.03]);
+            mockSidechainStore.value = { routes: [{ sourceTrackId: 'bus', targetTrackId: 'target' }] };
+            const rerouted = ids.map((id) => getCompensationDelay(id));
+            const third = { livePass: true } as const;
+            expect(ids.map((id) => getCompensationDelay(id, undefined, undefined, third))).toEqual(rerouted);
+            expect(rerouted).toEqual([0, 0, 0.05, 0.03, 0, 0.05]);
+        } finally {
+            mockSidechainStore.value = null;
+        }
     });
 
     it('keeps live compensation at 0 when the queried track is the session max', () => {
@@ -155,6 +238,10 @@ describe('getCompensationDelay with engine-hosted strips', () => {
         mockTrackStore.value = { tracks: [makeTrack({ id: 'unrelated' })] };
         reportLatency('native', 900);
         reportLatency('effect', 800);
+        const pass = { livePass: true } as const;
+        getCompensationDelay('unrelated', undefined, undefined, pass);
+        const capturedWithExtras = { ...pass, ...input };
+        expect(getCompensationDelay('drums', undefined, undefined, capturedWithExtras)).toBe(0.05);
         expect(getCompensationDelay('drums', undefined, undefined, input)).toBe(0.05);
         expect(getCompensationDelay('drums', undefined, new Set(['guitar']), input)).toBe(0.01);
         expect(getCompensationDelay('guitar', undefined, new Set(['guitar']), input)).toBe(0);
