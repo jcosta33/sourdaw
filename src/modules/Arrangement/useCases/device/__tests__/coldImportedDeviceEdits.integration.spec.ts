@@ -166,9 +166,7 @@ describe('device edits on an imported track before first Play', () => {
         });
         expect(stale.availableDeviceVersions.bacteria).toBe(getDeviceContractVersionForCommand('bacteria'));
         expect(stale.availableDeviceVersions.bacteria).toMatch(/^descriptor-v1:/);
-        const staleVersions = Object.fromEntries(
-            Object.keys(stale.availableDeviceVersions).map((key) => [key, 'stale-descriptor'])
-        );
+        const staleVersions = { ...stale.availableDeviceVersions, bacteria: 'descriptor-v1:68a92455' };
         await expect(
             executeVersionedCommandEnvelope(
                 serializeVersionedCommandEnvelope({
@@ -193,6 +191,7 @@ describe('device edits on an imported track before first Play', () => {
                     ...(action === oldAction ? { replaysRecordedAction: true } : {}),
                 },
             });
+            expect(envelope.availableDeviceVersions.bacteria).toBe(getDeviceContractVersionForCommand('bacteria'));
             if (action === newAction) {
                 expect(envelope.arguments).toHaveProperty('initialBacteriaLinearCrossoverRevision', 2);
             } else {
@@ -257,6 +256,76 @@ describe('device edits on an imported track before first Play', () => {
         expect(
             devices.find((device) => device.id === 'new-bacteria-device')?.parameterValues.linearCrossoverRevision
         ).toBe(2);
+    });
+
+    it('keeps fresh Bacteria revisions through grouped batch undo and redo', async () => {
+        await importMidiFile(new File([], 'small.mid'), { shouldContinue: () => true });
+        const track = importedTrack();
+        const neighbors = structuredClone(track.devices);
+        const ids = ['batch-bacteria-one', 'batch-bacteria-two'];
+        const groupId = 'add-bacteria-pair';
+        clearUndoHistory();
+
+        const result = await executeAppActionBatch(
+            ids.map((deviceId) => ({
+                type: 'addDevice' as const,
+                payload: { trackId: track.id, deviceType: 'bacteria', deviceId },
+            })),
+            { groupId }
+        );
+        expect(result.status).toBe('committed');
+        const entries = (undoHistoryStore.value?.past ?? []).filter(
+            (entry) => entry.kind === 'action' && entry.groupId === groupId
+        );
+        expect(entries).toHaveLength(2);
+        for (const [index, deviceId] of ids.entries()) {
+            expect(entries[index]).toMatchObject({
+                action: { type: 'addDevice', payload: { deviceId, initialBacteriaLinearCrossoverRevision: 2 } },
+            });
+        }
+        const assertPresent = () => {
+            expect(importedTrack().devices).toEqual(
+                expect.arrayContaining([
+                    ...neighbors,
+                    ...ids.map((id) =>
+                        expect.objectContaining({
+                            id,
+                            parameterValues: expect.objectContaining({ linearCrossoverRevision: 2 }),
+                        })
+                    ),
+                ])
+            );
+            expect(getCrdtDoc('root')?.tracks).toMatchObject({
+                tracks: [
+                    expect.objectContaining({
+                        id: track.id,
+                        devices: expect.arrayContaining(
+                            ids.map((id) =>
+                                expect.objectContaining({
+                                    id,
+                                    parameterValues: expect.objectContaining({ linearCrossoverRevision: 2 }),
+                                })
+                            )
+                        ),
+                    }),
+                ],
+            });
+        };
+        assertPresent();
+        await undo();
+        expect(importedTrack().devices).toEqual(neighbors);
+        expect(getCrdtDoc('root')?.tracks).toMatchObject({
+            tracks: [
+                expect.objectContaining({
+                    id: track.id,
+                    devices: expect.not.arrayContaining(ids.map((id) => expect.objectContaining({ id }))),
+                }),
+            ],
+        });
+        await redo();
+        assertPresent();
+        projectCrdtToStores();
+        assertPresent();
     });
 
     it('keeps a fresh Bacteria revision through recorded undo and redo', async () => {
