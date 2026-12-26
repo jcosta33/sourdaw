@@ -4,6 +4,7 @@ import { DawInlineHint } from '#/components/daw/DawInlineHint';
 import { SIGNAL_TINT_CLASS, SIGNAL_TOP_LINE_CLASS, signalColorStyle } from '#/components/daw/signalTintStyle';
 import { Row } from '#/components/layout';
 import { Button } from '#/components/ui/button';
+import { useFontRevision } from '#/components/useFontRevision';
 import { formatChordName } from '#/modules/MIDI/useCases';
 import { cn } from '#/utils/Styles/cn';
 import { FORCED_EDGE_CLASS_NAME } from '#/utils/UI/forcedColourEdge';
@@ -60,6 +61,7 @@ const ChordTrackBlock = ({
     onKeyDown,
     onPointerDown,
 }: ChordTrackBlockProps): ReactElement => {
+    const fontRevision = useFontRevision();
     const showLabel = width >= CHORD_BLOCK_LABEL_MIN_WIDTH;
     let surfaceClass = 'rounded-micro';
     let labelClass = 'text-[11px] leading-[17px] font-medium whitespace-nowrap overflow-hidden text-clip px-0.5';
@@ -75,7 +77,7 @@ const ChordTrackBlock = ({
             },
             // The block's width less the label's 2px of padding on each side.
             width - 4,
-            measureChordLabel
+            (text) => measureChordLabel(text, fontRevision)
         );
     } else {
         // Too narrow for text: the name stays for assistive technology, and a divider parts the neighbours.

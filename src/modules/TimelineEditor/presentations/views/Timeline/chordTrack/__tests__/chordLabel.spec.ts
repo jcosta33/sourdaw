@@ -1,6 +1,8 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
-import { fitChordLabel } from '../chordLabel';
+import { resetResolvedTokenCache } from '#/utils/UI/resolveToken';
+
+import { fitChordLabel, measureChordLabel } from '../chordLabel';
 import { type ChordQuality } from '../chordTrackModel';
 
 const sixPxEach = (text: string): number => text.length * 6;
@@ -28,6 +30,34 @@ const SHORT_SUFFIX_BY_QUALITY: Record<ChordQuality, string | null> = {
 };
 
 const fMinor = { fullName: 'Fminor', rootName: 'F', quality: 'minor' } as const;
+
+describe('measureChordLabel', () => {
+    it('measures in the app font, and again once a new font revision arrives', () => {
+        let advance = 6;
+        const context = {
+            font: '',
+            measureText: (text: string) => ({ width: text.length * advance }),
+        };
+        const getContext = vi
+            .spyOn(HTMLCanvasElement.prototype, 'getContext')
+            .mockReturnValue(context as unknown as CanvasRenderingContext2D);
+        document.documentElement.style.setProperty('--font-sans', 'Barlow, sans-serif');
+        resetResolvedTokenCache();
+
+        try {
+            expect(measureChordLabel('Fm', 0)).toBe(12);
+            expect(context.font).toBe('500 11px Barlow, sans-serif');
+
+            advance = 7;
+            expect(measureChordLabel('Fm', 0)).toBe(12);
+            expect(measureChordLabel('Fm', 1)).toBe(14);
+        } finally {
+            getContext.mockRestore();
+            document.documentElement.style.removeProperty('--font-sans');
+            resetResolvedTokenCache();
+        }
+    });
+});
 
 describe('fitChordLabel', () => {
     it('never shows a bare root for a chord that is not major, nor a form wider than its block', () => {

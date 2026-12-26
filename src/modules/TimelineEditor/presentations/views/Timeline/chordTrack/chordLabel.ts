@@ -1,9 +1,11 @@
 /** Which form of a chord name a block shows, so a name is never cut mid-word. */
 
+import { canvasFont } from '#/utils/UI/canvasFont';
+
 import { type ChordQuality } from './chordTrackModel';
 
-/** The block label's own type: 11px at the medium weight in the app font. */
-const LABEL_FONT = '450 11px -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif';
+/** The block label's on-screen size, as its `text-[11px]` class draws it. */
+const LABEL_SIZE_PX = 11;
 /** A character's rough advance at that size, for where there is no canvas to measure with. */
 const ESTIMATED_CHARACTER_WIDTH = 6.5;
 
@@ -46,10 +48,16 @@ export function fitChordLabel(
 
 /** Undefined until first use; null where the platform has no 2d canvas. */
 let measuringContext: CanvasRenderingContext2D | null | undefined;
-/** A name is measured once, however often its block redraws. */
+/** A name is measured once per font revision, however often its block redraws. */
 const measuredWidths = new Map<string, number>();
+let measuredRevision = 0;
 
-export function measureChordLabel(text: string): number {
+/** `fontRevision` is `useFontRevision`'s count: a width taken before a font arrived is not the label's. */
+export function measureChordLabel(text: string, fontRevision: number): number {
+    if (fontRevision !== measuredRevision) {
+        measuredWidths.clear();
+        measuredRevision = fontRevision;
+    }
     const known = measuredWidths.get(text);
     if (known !== undefined) {
         return known;
@@ -60,7 +68,7 @@ export function measureChordLabel(text: string): number {
     if (!measuringContext) {
         return text.length * ESTIMATED_CHARACTER_WIDTH;
     }
-    measuringContext.font = LABEL_FONT;
+    measuringContext.font = canvasFont({ family: 'sans', sizePx: LABEL_SIZE_PX });
     const { width } = measuringContext.measureText(text);
     measuredWidths.set(text, width);
     return width;
