@@ -371,8 +371,8 @@ describe('tool catalog schemas and proposal validation with structured constrain
 
         const compactedPropose = compactWebLlmToolSchema(propose!);
         const compactedBrief = compactWebLlmToolSchema(brief!);
-        expect(compactedPropose.function.parameters.properties.constraints).toBeDefined();
-        expect(compactedBrief.function.parameters.properties.constraints).toBeDefined();
+        expect(compactedPropose.function.parameters?.properties).toHaveProperty('constraints');
+        expect(compactedBrief.function.parameters?.properties).toHaveProperty('constraints');
     });
 
     it('rejects malformed constraints on command.batch.propose', () => {
