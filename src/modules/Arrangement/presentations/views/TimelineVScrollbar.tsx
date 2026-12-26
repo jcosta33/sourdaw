@@ -75,7 +75,10 @@ const TimelineVScrollbarThumb = ({
             aria-valuemin={0}
             aria-valuemax={Math.round(maxScrollY)}
             aria-valuenow={Math.round(shownScrollY)}
-            className="daw-scrollbar-thumb pointer-events-auto absolute inset-x-0.5 cursor-grab touch-none rounded-full outline-none focus-visible:ring-1 focus-visible:ring-border-focus"
+            // The colours `main.css` gives a native bar, in each contrast mode, with an edge in the lanes' ground
+            // that keeps the thumb apart from a clip under it. Forced colours drop the ring, so an outline
+            // stands for it there.
+            className="pointer-events-auto absolute inset-x-0.5 cursor-grab touch-none rounded-full border border-bg-well bg-scrollbar-thumb outline-none focus-visible:ring-1 focus-visible:ring-border-focus contrast-more:bg-(--color-foreground) forced-colors:border-[Canvas] forced-colors:bg-[ButtonText] forced-colors:focus-visible:[outline:2px_solid_Highlight]"
             style={{ top: (shownScrollY / maxScrollY) * travel, height: thumbHeight }}
             onMouseDown={keepFocusOnPress}
             onPointerDown={(event) => {

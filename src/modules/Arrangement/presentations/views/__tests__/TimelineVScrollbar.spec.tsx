@@ -117,6 +117,14 @@ describe('TimelineVScrollbar', () => {
         );
     });
 
+    it('fills its thumb with the shared scrollbar colour', () => {
+        showContent(20);
+        renderBar();
+
+        expect(readThumb()).toHaveClass('bg-scrollbar-thumb');
+        expect(readThumb()).not.toHaveClass('daw-scrollbar-thumb');
+    });
+
     it('keeps its thumb at least 40px high', () => {
         showContent(100);
         renderBar();
