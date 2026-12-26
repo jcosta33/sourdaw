@@ -1194,12 +1194,10 @@ impl LevainEngine {
         self.legato.all_notes_off();
         self.auto_divisi.clear();
         self.release_tracker.clear_all();
-        // Drop any note-offs queued behind a still-held sustain pedal.
-        // Their voices are being released above anyway, so firing the
-        // callbacks later would be no-ops at best; at worst, stale
-        // entries would pile up at MAX_DEFERRED and drop real deferred
-        // note-offs on the next pedal-up.
+        // Drop old pedal callbacks before a new note can reuse its pitch.
         self.pedal_deferred.clear();
+        self.pending_staggered_count = 0;
+        self.render_quantum.pending_pedal_releases = false;
     }
 
     /// Apply MPE per-note expression to the voices held on `channel` at
@@ -5748,6 +5746,100 @@ mod tests {
             engine.voice_pool.voices[3].note, 67,
             "voice 3 was stolen and must now hold note 67"
         );
+    }
+
+    #[test]
+    fn stop_cancels_staggered_pedal_release_before_retrigger() {
+        let mut engine = engine_with_sawtooth_zone();
+        engine.set_param("legato_enabled", 0.0);
+        engine.handle_cc(64, 127);
+        engine.note_on(60, 100);
+        engine.note_on(62, 100);
+        engine.note_off(60);
+        engine.note_off(62);
+        engine.handle_cc(64, 0);
+        assert_eq!(engine.pending_staggered_count, 1);
+        assert_eq!(engine.pending_staggered_releases[0].0, 62);
+        let stagger_frames = engine.pending_staggered_releases[0].4 as usize;
+        assert!(stagger_frames > 0);
+
+        engine.all_notes_off();
+        engine.note_on(62, 100);
+        let fresh = engine
+            .voice_pool
+            .voices
+            .iter()
+            .position(|voice| voice.active && voice.note == 62 && !voice.amp_env.is_releasing())
+            .expect("fresh note must be held");
+        render(&mut engine, stagger_frames.div_ceil(128) + 1);
+        let voice = &engine.voice_pool.voices[fresh];
+        assert!(
+            voice.active && !voice.amp_env.is_releasing(),
+            "a release queued before Stop must not release the retriggered note"
+        );
+    }
+
+    #[test]
+    fn stop_retrigger_keeps_two_layer_note_audible_through_cc1_changes() {
+        let mut engine = two_velocity_layer_engine();
+        engine.set_param("legato_enabled", 0.0);
+        engine.handle_cc(64, 127);
+        engine.note_on(58, 58);
+        engine.note_on(60, 58);
+        engine.note_off(58);
+        engine.note_off(60);
+        engine.handle_cc(64, 0);
+        assert_eq!(engine.pending_staggered_count, 1);
+        assert_eq!(engine.pending_staggered_releases[0].0, 60);
+        let stagger = engine.pending_staggered_releases[0].4 as usize;
+        assert!(stagger > 0);
+
+        engine.all_notes_off();
+        engine.note_on(60, 58);
+        let fresh = engine
+            .voice_pool
+            .voices
+            .iter()
+            .position(|voice| voice.active && voice.note == 60 && !voice.amp_env.is_releasing())
+            .expect("retrigger must create a held voice");
+        assert!(engine.voice_pool.voices[fresh].playback[0].active);
+        assert!(engine.voice_pool.voices[fresh].layer_secondary[0].active);
+        render(&mut engine, stagger.div_ceil(128) + 100);
+        assert!(engine
+            .voice_pool
+            .voices
+            .iter()
+            .enumerate()
+            .all(|(index, voice)| index == fresh || !voice.active));
+
+        for cc1 in [0, 28, 52, 72, 94, 82, 38, 20, 127] {
+            engine.handle_cc(1, cc1);
+            let output = render(&mut engine, 24);
+            for samples in output.as_chunks::<480>().0 {
+                assert!(rms(samples) > 1e-3, "held note fell silent at CC1 {cc1}");
+            }
+            let voice = &engine.voice_pool.voices[fresh];
+            assert!(voice.active && !voice.amp_env.is_releasing());
+        }
+        settled_cc1(&mut engine, 0);
+        let low = render(&mut engine, 50);
+        settled_cc1(&mut engine, 127);
+        let high = render(&mut engine, 50);
+        let low_tone = tone_amplitude(&low[1600..], 110.0);
+        let low_opposite = tone_amplitude(&low[1600..], 440.0);
+        let high_tone = tone_amplitude(&high[1600..], 440.0);
+        let high_opposite = tone_amplitude(&high[1600..], 110.0);
+        assert!(low_tone > 0.02 && low_tone > low_opposite);
+        assert!(high_tone > 0.02 && high_tone > high_opposite);
+
+        engine.handle_cc(64, 127);
+        engine.note_off(60);
+        assert!(engine.voice_pool.voices[fresh].active);
+        assert!(!engine.voice_pool.voices[fresh].amp_env.is_releasing());
+        engine.handle_cc(64, 0);
+        render(&mut engine, 100);
+        assert!(!engine.voice_pool.voices[fresh].active);
+        assert_eq!(engine.active_voice_count(), 0);
     }
 
     #[test]
