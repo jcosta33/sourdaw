@@ -338,16 +338,15 @@ export const useTimelineInteractions = (canvasRef: React.RefObject<HTMLCanvasEle
     };
 
     const handleMouseDown = (event: MouseEvent<HTMLCanvasElement>) => {
+        if (event.button !== 0) {
+            return;
+        }
         // The ref only ever describes the press currently in flight. Clear
         // it unconditionally before anything below can re-arm it — a press
         // whose drag never started (e.g. beginClipDrag rejects a hit that
         // hitTestClip returned but trackStore no longer holds) otherwise
         // leaves it armed for a later, unrelated press to consume.
         pendingCollapseClipIdRef.current = null;
-
-        if (event.button !== 0) {
-            return;
-        }
         const { x, y } = getCanvasCoords(event);
         const beat = getBeatFromX(x);
         const tool = getActiveTool();

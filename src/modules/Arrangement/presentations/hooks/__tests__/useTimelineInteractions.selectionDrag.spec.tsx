@@ -1884,7 +1884,14 @@ describe('useTimelineInteractions — selection/drag commit core (real stores)',
             });
 
         const buttonEvent = (button: number, x: number, y: number) =>
-            ({ button, clientX: x, clientY: y, preventDefault: vi.fn() }) as any;
+            ({
+                button,
+                clientX: x,
+                clientY: y,
+                preventDefault: vi.fn(),
+            }) as unknown as Parameters<
+                ReturnType<typeof renderInteractions>['result']['current']['handleContextMenu']
+            >[0];
 
         const range = () => clipSelectionStore.value?.marqueeSelection;
 
@@ -2157,7 +2164,14 @@ describe('useTimelineInteractions — selection/drag commit core (real stores)',
 
     describe('a non-primary button during any active gesture', () => {
         const buttonEvent = (button: number, x: number, y: number) =>
-            ({ button, clientX: x, clientY: y, preventDefault: vi.fn() }) as any;
+            ({
+                button,
+                clientX: x,
+                clientY: y,
+                preventDefault: vi.fn(),
+            }) as unknown as Parameters<
+                ReturnType<typeof renderInteractions>['result']['current']['handleContextMenu']
+            >[0];
 
         const rightClickAndContextMenu = (
             result: ReturnType<typeof renderInteractions>['result'],
@@ -2384,6 +2398,22 @@ describe('useTimelineInteractions — selection/drag commit core (real stores)',
 
             expect(contextEvent.preventDefault).toHaveBeenCalled();
             expect(result.current.contextMenu).toMatchObject({ kind: 'clip', clipId: 'c1', trackId: 't1' });
+        });
+
+        it('still collapses a multi-selection press to the clicked clip after a right-click press and release', () => {
+            setupTwoSelectedClips();
+            const { result } = renderInteractions();
+            mouseDown(result, 10, 20);
+
+            const contextEvent = rightClickAndContextMenu(result, 10, 20);
+
+            expect(contextEvent.preventDefault).toHaveBeenCalled();
+            expect(result.current.contextMenu).toBeNull();
+            expect(clipSelectionStore.value?.selectedClipIds).toEqual(['c1', 'c2']);
+
+            mouseUp(result, 10, 20);
+
+            expect(clipSelectionStore.value?.selectedClipIds).toEqual(['c1']);
         });
     });
 });
