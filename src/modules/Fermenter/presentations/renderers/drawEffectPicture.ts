@@ -197,7 +197,7 @@ export function drawEffectPicture(
     context.restore();
 
     if (shapes.dot) {
-        drawDot(context, placed(shapes.dot, surface), effectColor);
+        drawDot(context, handlePlace(shapes.dot, width, plot), effectColor);
     }
     for (const handle of shapes.handles ?? []) {
         drawDot(context, handlePlace(handle, width, plot), effectColor);
