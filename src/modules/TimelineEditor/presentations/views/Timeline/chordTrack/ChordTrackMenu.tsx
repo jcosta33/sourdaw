@@ -247,7 +247,10 @@ export const ChordTrackMenu = ({
     return createPortal(
         <div
             ref={menuRef}
-            className={cn('daw-floating-surface fixed z-50 min-w-[140px]', MENU_PANEL_CLASS_NAME)}
+            className={cn(
+                'daw-floating-surface fixed z-50 w-max min-w-[140px] select-none [-webkit-touch-callout:none]',
+                MENU_PANEL_CLASS_NAME
+            )}
             style={{ left: placement.x, top: placement.y }}
             aria-label={
                 contextMenu.kind === 'chord' ? `Chord actions for ${getChordEventName(contextMenu.event)}` : 'Add chord'
