@@ -1,4 +1,4 @@
-import { type ReactElement, type DragEvent, useEffect, useRef, useState } from 'react';
+import { type ReactElement, type DragEvent, type KeyboardEvent, useEffect, useRef, useState } from 'react';
 
 import {
     Plus,
@@ -25,8 +25,10 @@ import { handleRovingRowKeyDown } from '#/utils/UI/rovingRowKeyboard';
 
 import { setlistStore, type SetlistState } from '../../stores/setlistStore';
 import { addSetlistItem } from '../../useCases/setlist/addSetlistItem';
+import { formatSetlistDuration } from '../../useCases/setlist/formatSetlistDuration';
 import { goToItem } from '../../useCases/setlist/goToItem';
 import { nextItem } from '../../useCases/setlist/nextItem';
+import { parseSetlistDuration } from '../../useCases/setlist/parseSetlistDuration';
 import { previousItem } from '../../useCases/setlist/previousItem';
 import { removeSetlistItem } from '../../useCases/setlist/removeSetlistItem';
 import { renameSetlist } from '../../useCases/setlist/renameSetlist';
@@ -41,13 +43,6 @@ const DEFAULT_STATE: SetlistState = {
     currentIndex: 0,
     autoAdvance: false,
     countInBars: 1,
-};
-
-const formatDuration = (seconds: number): string => {
-    const whole = Math.max(0, Math.floor(seconds));
-    const minutes = Math.floor(whole / 60);
-    const secs = whole % 60;
-    return `${minutes}:${secs.toString().padStart(2, '0')}`;
 };
 
 type SetlistProgressDisplay = {
@@ -69,7 +64,7 @@ const buildProgressDisplay = (state: SetlistState): SetlistProgressDisplay => {
         .reduce((sum, item) => sum + item.estimatedDuration + item.gapSeconds, 0);
     return {
         currentLabel: `${current} of ${total}`,
-        remainingLabel: `${formatDuration(remaining)} remaining`,
+        remainingLabel: `${formatSetlistDuration(remaining)} remaining`,
     };
 };
 
@@ -78,6 +73,10 @@ export const SetlistPanel = (): ReactElement => {
     const [dragOverIndex, setDragOverIndex] = useState<number | null>(null);
     const dragFromIndexRef = useRef<number | null>(null);
     const [editingNameItemId, setEditingNameItemId] = useState<string | null>(null);
+    const [editingDurationItemId, setEditingDurationItemId] = useState<string | null>(null);
+    const [durationDraft, setDurationDraft] = useState('');
+    const [durationInvalid, setDurationInvalid] = useState(false);
+    const durationEditSettledRef = useRef(false);
     const [editingSetlistName, setEditingSetlistName] = useState(false);
     const [countInText, setCountInText] = useState<string>(String(state.countInBars));
 
@@ -114,6 +113,60 @@ export const SetlistPanel = (): ReactElement => {
             updateSetlistItem(id, { name: trimmed });
         }
         setEditingNameItemId(null);
+    };
+
+    const startEditingDuration = (itemId: string, durationSeconds: number): void => {
+        durationEditSettledRef.current = false;
+        setEditingDurationItemId(itemId);
+        setDurationDraft(formatSetlistDuration(durationSeconds));
+        setDurationInvalid(false);
+    };
+
+    const closeDurationEditor = (itemId: string): void => {
+        setEditingDurationItemId((current) => (current === itemId ? null : current));
+        setDurationInvalid(false);
+    };
+
+    const commitDuration = (itemId: string, duration: number, raw: string, keepOpen: boolean): void => {
+        const parsed = parseSetlistDuration(raw);
+        if (parsed === null && keepOpen) {
+            setDurationInvalid(true);
+            return;
+        }
+        durationEditSettledRef.current = true;
+        if (parsed !== null && parsed !== duration) {
+            updateSetlistItem(itemId, { estimatedDuration: parsed });
+        }
+        closeDurationEditor(itemId);
+    };
+
+    const handleDurationChange = (value: string): void => {
+        setDurationDraft(value);
+        if (durationInvalid) {
+            setDurationInvalid(false);
+        }
+    };
+
+    const handleDurationBlur = (itemId: string, duration: number, value: string): void => {
+        if (durationEditSettledRef.current) {
+            return;
+        }
+        commitDuration(itemId, duration, value, false);
+    };
+
+    const handleDurationKeyDown = (event: KeyboardEvent<HTMLInputElement>, itemId: string, duration: number): void => {
+        event.stopPropagation();
+        if (event.nativeEvent.isComposing) {
+            return;
+        }
+        if (event.key === 'Enter') {
+            event.preventDefault();
+            commitDuration(itemId, duration, event.currentTarget.value, true);
+        } else if (event.key === 'Escape') {
+            event.preventDefault();
+            durationEditSettledRef.current = true;
+            closeDurationEditor(itemId);
+        }
     };
 
     const handleCommitSetlistName = (next: string): void => {
@@ -385,9 +438,51 @@ export const SetlistPanel = (): ReactElement => {
                                         )}
                                     </Row>
 
-                                    <span className="w-12 shrink-0 text-right font-mono text-[10px] text-muted-foreground">
-                                        {formatDuration(item.estimatedDuration)}
-                                    </span>
+                                    {editingDurationItemId === item.id ? (
+                                        <DawCompactInput
+                                            size="micro"
+                                            align="right"
+                                            monospace
+                                            className="w-14 shrink-0"
+                                            autoFocus
+                                            aria-label={`Duration for ${item.name}`}
+                                            aria-invalid={durationInvalid || undefined}
+                                            placeholder="m:ss"
+                                            value={durationDraft}
+                                            onClick={(event) => event.stopPropagation()}
+                                            onDoubleClick={(event) => event.stopPropagation()}
+                                            onFocus={(event) => event.currentTarget.select()}
+                                            onChange={(event) => handleDurationChange(event.target.value)}
+                                            onBlur={(event) =>
+                                                handleDurationBlur(item.id, item.estimatedDuration, event.target.value)
+                                            }
+                                            onKeyDown={(event) =>
+                                                handleDurationKeyDown(event, item.id, item.estimatedDuration)
+                                            }
+                                        />
+                                    ) : (
+                                        <Tooltip>
+                                            <TooltipTrigger asChild>
+                                                <Button
+                                                    variant="bare"
+                                                    size="bare"
+                                                    type="button"
+                                                    className="w-14 shrink-0 text-right font-mono text-[10px] text-muted-foreground hover:text-accent-cyan tabular-nums"
+                                                    aria-label={`Duration for ${item.name}: ${formatSetlistDuration(item.estimatedDuration)}`}
+                                                    onClick={(event) => {
+                                                        event.stopPropagation();
+                                                        startEditingDuration(item.id, item.estimatedDuration);
+                                                    }}
+                                                    onDoubleClick={(event) => event.stopPropagation()}
+                                                >
+                                                    {formatSetlistDuration(item.estimatedDuration)}
+                                                </Button>
+                                            </TooltipTrigger>
+                                            <TooltipContent>
+                                                Edit song duration (m:ss or seconds; 0:00 disables auto-end)
+                                            </TooltipContent>
+                                        </Tooltip>
+                                    )}
 
                                     <Tooltip>
                                         <TooltipTrigger asChild>
