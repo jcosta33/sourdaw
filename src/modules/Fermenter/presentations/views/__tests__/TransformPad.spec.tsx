@@ -229,6 +229,15 @@ describe('TransformPad', () => {
             expect(pad).toHaveAccessibleDescription(AT_REST);
         });
 
+        it('stand on the display’s own ground, over the middle line, so that the line stops at them', () => {
+            const pad = renderPad();
+
+            const shown = words()!;
+            expect(shown).toHaveClass('bg-screen', '-my-0.5', 'p-0.5', 'forced-colors:bg-[Canvas]');
+            const line = part(pad, '[data-pad-crosshair="x"]');
+            expect(line.compareDocumentPosition(shown) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+        });
+
         it('go once a drag has applied the place, and come back when the drag is cancelled', () => {
             const pad = renderPad();
 
@@ -248,7 +257,7 @@ describe('TransformPad', () => {
             expect(words()).toBeNull();
         });
 
-        it('let a drag start through them', () => {
+        it('start the drag when a press on them reaches the pad', () => {
             renderPad();
 
             fireEvent.pointerDown(screen.getByText('Not applied'), { clientX: 100, clientY: 186, pointerId: 1 });

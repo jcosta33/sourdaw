@@ -85,7 +85,7 @@ const LayerRow = ({ index, inUse, chosen, engine, action, focus, onChoose, onAct
                     {chosen ? <span className="ml-auto">{ENGINE_NAMES[engine] ?? 'Wavetable'}</span> : null}
                 </Button>
             ) : (
-                <span className="min-w-0 grow self-center px-3.5 text-xs text-text-disabled forced-colors:text-[GrayText]">
+                <span className="min-w-0 grow self-center px-3.5 text-xs text-text-tertiary forced-colors:text-[GrayText]">
                     Layer {number}
                     <span className="sr-only">, not in use</span>
                 </span>

@@ -44,6 +44,7 @@ import { fermenterDependenciesHolder, setFermenterDependencies } from '../../../
 import { fermenterPatchBatcher } from '../../../useCases/fermenterParamBridge/fermenterParamBatcher';
 import { loadFermenterPatchWithAudio } from '../../../useCases/fermenterParamBridge/loadFermenterPatchWithAudio';
 import { setFermenterParamWithAudio } from '../../../useCases/fermenterParamBridge/setFermenterParamWithAudio';
+import { mapFermenterPatchToDspPatch } from '../../../useCases/fermenterParamBridge/mapFermenterPatchToDspPatch';
 import { getFermenterHandlers } from '../../../useCases/getFermenterHandlers';
 import { FermenterPanel } from '../FermenterPanel';
 
@@ -59,6 +60,7 @@ function projectPatch() {
 
 describe('Fermenter scene morph drag', () => {
     let originalScrollIntoView: PropertyDescriptor | undefined;
+    const sendToEngine = vi.fn<(trackId: string, deviceId: string, patch: Record<string, unknown>) => void>();
 
     beforeEach(async () => {
         originalScrollIntoView = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'scrollIntoView');
@@ -102,11 +104,13 @@ describe('Fermenter scene morph drag', () => {
             ghostClips: [],
         });
         fermenterStore.set({});
+        sendToEngine.mockClear();
         setFermenterDependencies({
             clampDeviceParameterValue,
             persistDevicePatch,
             resolveEligibleDeviceWriteTarget,
             updateDeviceParam: vi.fn(),
+            updateDevicePatch: sendToEngine,
             getAllTracks: () => trackStore.value?.tracks ?? [],
         });
         flushAutomergeStorageWrites();
@@ -494,6 +498,119 @@ describe('Fermenter scene morph drag', () => {
 
         fireEvent.keyDown(screen.getByRole('slider', { name: 'Scene morph X' }), { key: 'ArrowLeft' });
         expect(claim()).toEqual(APPLIED);
+    });
+
+    /** Puts a second track after the Fermenter's, then gives a move of the device's row behind it. */
+    function addSecondTrack(): () => void {
+        const tracks = trackStore.value;
+        if (!tracks) {
+            throw new Error('Expected tracks');
+        }
+        trackStore.set({ ...tracks, tracks: [...tracks.tracks, createTrack({ id: 'b', name: 'B', kind: 'midi' })] });
+        flushAutomergeStorageWrites();
+
+        return () => {
+            mutateCrdtDoc<{ tracks: { tracks: Track[] } }>({
+                id: 'root',
+                changeFn: (doc) => {
+                    // A row already in a document cannot be inserted again, so the move inserts a copy.
+                    const row = JSON.parse(JSON.stringify(doc.tracks.tracks[0])) as Track;
+                    doc.tracks.tracks.splice(0, 1);
+                    doc.tracks.tracks.push(row);
+                },
+            });
+            trackStore.hydrate();
+        };
+    }
+
+    const movedPatch = () => {
+        const device = trackStore.value?.tracks.flatMap((track) => track.devices).find((each) => each.id === DEVICE);
+        if (!device) {
+            throw new Error('Expected the moved device');
+        }
+        return readFermenterPatchFromProjectDevice(device);
+    };
+
+    /** Lets the frames that carry queued writes run. */
+    const passFrames = () =>
+        act(async () => {
+            await new Promise(requestAnimationFrame);
+            await new Promise(requestAnimationFrame);
+        });
+
+    it('ends a drag whose track is moved before its sample lands, at the values of the press', async () => {
+        const moveRow = addSecondTrack();
+        const pad = openPad();
+        const held = cloneFermenterPatch(getFermenterState(DEVICE).patch);
+        fireEvent.pointerDown(pad, { clientX: 500, clientY: 0, pointerId: 1 });
+        expect(getFermenterState(DEVICE).patch.name).toBe('Transform');
+
+        act(moveRow);
+        expect(isDragGestureActive()).toBe(false);
+        fireEvent.pointerMove(pad, { clientX: 0, clientY: 200, pointerId: 1 });
+        await passFrames();
+
+        expect(fermenterPatchesEqual(movedPatch(), held)).toBe(true);
+        expect(fermenterPatchesEqual(getFermenterState(DEVICE).patch, held)).toBe(true);
+        expect(sendToEngine.mock.lastCall?.[2]).toEqual(mapFermenterPatchToDspPatch({ patch: movedPatch() }));
+    });
+
+    it.each([
+        [
+            'its track is moved and frozen',
+            async () => {
+                addSecondTrack()();
+                const tracks = trackStore.value!;
+                trackStore.set({ ...tracks, tracks: tracks.tracks.map((track) => ({ ...track, frozen: true })) });
+                flushAutomergeStorageWrites();
+            },
+        ],
+        [
+            'a project is being loaded',
+            async () => {
+                const transition = runProjectLoadTransaction();
+                expect(await transition.prepare()).toBe(true);
+                expect(transition.activate()).toBe(true);
+            },
+        ],
+        [
+            'the document takes another project’s id',
+            async () => {
+                mutateCrdtDoc<{ projectMeta?: Record<string, unknown> }>({
+                    id: 'root',
+                    changeFn: (doc) => {
+                        doc.projectMeta = { projectId: crypto.randomUUID() };
+                    },
+                });
+            },
+        ],
+    ])('sends nothing when a drag is called off after %s', async (_when, change) => {
+        openPad();
+        const morph = beginFermenterMorphGesture(DEVICE);
+        morph.apply({ ...cloneFermenterPatch(getFermenterState(DEVICE).patch), filterCutoff: 4321 });
+        await act(change);
+        sendToEngine.mockClear();
+
+        morph.revert();
+
+        expect(sendToEngine).not.toHaveBeenCalled();
+    });
+
+    it('ends a drag whose track is moved after its sample lands, with the engine at the project’s patch', async () => {
+        const moveRow = addSecondTrack();
+        const { pad } = await dragToCorner();
+        const reached = cloneFermenterPatch(getFermenterState(DEVICE).patch);
+
+        act(moveRow);
+        expect(isDragGestureActive()).toBe(false);
+        fireEvent.pointerMove(pad, { clientX: 0, clientY: 200, pointerId: 1 });
+        fireEvent.keyDown(window, { key: 'Escape' });
+        await passFrames();
+
+        // What had landed stays: the drag belongs to the row it was pressed on.
+        expect(fermenterPatchesEqual(movedPatch(), reached)).toBe(true);
+        expect(fermenterPatchesEqual(getFermenterState(DEVICE).patch, reached)).toBe(true);
+        expect(sendToEngine.mock.lastCall?.[2]).toEqual(mapFermenterPatchToDspPatch({ patch: movedPatch() }));
     });
 
     it('writes nothing into a device that took the dragged one’s id', async () => {

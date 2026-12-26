@@ -4,6 +4,7 @@ import { render, screen, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi } from 'vitest';
 
 import { RotaryKnob, type RotaryKnobComponent } from '#/components/daw/RotaryKnob';
+import { contrastRatio, readThemeToken, THEMES } from '#/styles/testing/themeTokens';
 
 import { LayerStack } from '../LayerStack';
 
@@ -159,6 +160,19 @@ describe('LayerStack', () => {
             render(<LayerStack {...defaultProps({ numLayers: 3 })} />);
             expect(layerKeys()).toHaveLength(3);
             expect(screen.getByText('Layer 4')).toHaveTextContent('Layer 4, not in use');
+        });
+
+        it.each(THEMES)('keeps the name of a layer not in use at 4.5:1 on the plate in the %s theme', (theme) => {
+            render(<LayerStack {...defaultProps({ numLayers: 3 })} />);
+            const name = screen.getByText('Layer 4');
+
+            const colors = Array.from(name.classList).filter((value) => value.startsWith('text-text-'));
+            expect(colors).toHaveLength(1);
+            const ink = readThemeToken(theme, `--color-${colors[0]!.slice('text-'.length)}`);
+            for (const plate of ['--surface-plate-top', '--surface-base']) {
+                expect(contrastRatio(ink, readThemeToken(theme, plate)), plate).toBeGreaterThanOrEqual(4.5);
+            }
+            expect(name).toHaveClass('forced-colors:text-[GrayText]');
         });
 
         it('routes a layer-button click to onActiveLayerChange with the index', () => {
