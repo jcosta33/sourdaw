@@ -62,13 +62,13 @@ export const LibraryRootCard = ({
     const { statusText, isOffline } = describeRootStatus(root);
     const nameClass = isActive ? 'text-choice' : isOffline ? 'text-muted-foreground' : 'text-foreground';
 
-    // Disconnecting deletes the folder's favourites, tags and analysis; the files on disk stay.
+    // Disconnecting deletes the folder's favorites, tags and analysis; the files on disk stay.
     const handleDisconnect = (): void => {
         void (async () => {
             const confirmed = await confirmUser({
                 title: `Disconnect "${root.name}"?`,
                 message:
-                    "The folder's samples leave the library, and their favourites, tags and analysis (BPM and key) are deleted. Reconnecting the folder does not bring them back. Files on disk are not touched.",
+                    "Its favorites, tags and analysis are deleted, and reconnecting doesn't bring them back. The files stay on your disk.",
                 confirmLabel: 'Disconnect',
                 cancelLabel: 'Cancel',
                 variant: 'danger',
@@ -101,11 +101,14 @@ export const LibraryRootCard = ({
                     <span className={`truncate text-xs font-medium ${nameClass}`}>{root.name}</span>
                     <span className="truncate text-[11px] text-text-tertiary">{statusText}</span>
                 </span>
-                <ChevronRight
-                    className="mt-1 size-3 shrink-0 text-muted-foreground/40 transition-opacity group-hover/root:opacity-0 group-focus-within/root:opacity-0 group-has-[[aria-expanded=true]]/root:opacity-0"
-                    aria-hidden="true"
-                />
             </button>
+
+            <span
+                aria-hidden="true"
+                className="pointer-events-none absolute right-0.5 top-1 flex size-6 items-center justify-center text-muted-foreground/40 transition-opacity group-hover/root:opacity-0 group-focus-within/root:opacity-0 group-has-[[aria-expanded=true]]/root:opacity-0"
+            >
+                <ChevronRight className="size-3" aria-hidden="true" />
+            </span>
 
             <DropdownMenu>
                 <DropdownMenuTrigger asChild>

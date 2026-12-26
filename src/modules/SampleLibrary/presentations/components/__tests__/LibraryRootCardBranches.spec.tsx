@@ -161,7 +161,7 @@ describe('LibraryRootCard — options menu', () => {
                 confirmLabel: 'Disconnect',
                 cancelLabel: 'Cancel',
                 variant: 'danger',
-                message: expect.stringContaining('Files on disk are not touched'),
+                message: expect.stringContaining('The files stay on your disk.'),
             })
         );
         expect(onRemove).not.toHaveBeenCalled();
