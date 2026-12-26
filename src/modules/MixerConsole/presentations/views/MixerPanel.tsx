@@ -5,6 +5,7 @@ import { Columns3, Save, RotateCcw, Sparkles, Pencil, Plus } from 'lucide-react'
 import { DawBlockedState } from '#/components/daw/DawBlockedState';
 import { DawCompactInput } from '#/components/daw/DawCompactInput';
 import { DawHeaderBand } from '#/components/daw/DawHeaderBand';
+import { DawMenuButton } from '#/components/daw/DawMenuParts';
 import { DawPanelSurface } from '#/components/daw/DawPanelSurface';
 import { Row } from '#/components/layout';
 import { Button } from '#/components/ui/button';
@@ -22,6 +23,8 @@ import {
 } from '#/modules/Arrangement/useCases';
 import { executeUserAppAction, pushUndoEntry } from '#/modules/Command/useCases';
 import { cycleChannelStripWidth } from '#/modules/WorkspaceShell/useCases';
+import { cn } from '#/utils/Styles/cn';
+import { MENU_PANEL_CLASS_NAME } from '#/utils/Styles/menuShape';
 import { useContextMenuDismiss } from '#/utils/UI/useContextMenuDismiss';
 
 import { type Track } from '../../models/TrackViewTypes';
@@ -195,7 +198,10 @@ export const MixerPanel = ({ style }: MixerPanelProps): ReactElement => {
                             {isSnapshotListOpen ? (
                                 <div
                                     ref={snapshotsRef}
-                                    className="daw-floating-surface absolute top-full right-0 z-50 mt-1 min-w-[140px] rounded-lg p-1"
+                                    className={cn(
+                                        'daw-floating-surface absolute top-full right-0 z-50 mt-1 min-w-[140px]',
+                                        MENU_PANEL_CLASS_NAME
+                                    )}
                                     role="menu"
                                 >
                                     {snapshots.map((snap) => (
@@ -222,15 +228,12 @@ export const MixerPanel = ({ style }: MixerPanelProps): ReactElement => {
                                                     }}
                                                 />
                                             ) : (
-                                                <Button
-                                                    variant="row"
-                                                    size="sm"
-                                                    type="button"
-                                                    grow
+                                                <DawMenuButton
+                                                    className="w-auto min-w-0 flex-1"
                                                     onClick={() => handleRecallSnapshot(snap.id)}
                                                 >
                                                     {snap.name}
-                                                </Button>
+                                                </DawMenuButton>
                                             )}
                                             <Button
                                                 variant="bare"

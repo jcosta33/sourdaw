@@ -30,7 +30,7 @@ Pressing in is for few things. `daw-recess` is kept for holes (fields, dropdowns
 
 Picking one of several in a slot (the `segment` button) has no lamp and no tray. The chosen one lies flat, as above; the others draw no face and take `text-choice-idle`. `DawKeySlot` only groups them.
 
-A key, choice or row that can't be used gives its label and icons `text-label-unavailable`, at least 3:1 on every ground a key lies on. What is set in a control that can't be used, the chosen option included, is a value: it stays at 4.5:1.
+An entry that can't be used (a key, choice, row, menu item or menu row) turns quiet by colour only, never by opacity. Its label and icons take `text-label-unavailable`, at least 3:1 on every ground a key lies on. What is set in a control that can't be used, the chosen option included, is a value: it stays at 4.5:1 and takes no label colour (a disabled input or select takes `text-text-secondary`; a chosen option takes `daw-quiet-chosen`).
 
 A checkbox or radio (`DawCompactCheckbox`, drawn by `daw-choice-box`) is a 14px `daw-recess` with a flat line all round in `--color-choice-edge`, which holds 3:1 against its sheet so an empty one can be found; only these two parts use that colour. The tick, dot and mixed bar are `--color-choice`. Under the pointer the line takes `--color-choice-idle`, and under forced colours the system's own control takes over.
 
@@ -40,8 +40,9 @@ Warmth comes from brass, lamps, readouts, cap metal and text. No warmth is added
 
 These rules bind shared tokens and new work. Older shared styles do not all follow them yet, and being absent from the list below is no proof that a style follows them. The main groups that differ are:
 
-- Menus, popovers and tooltips (`daw-floating-surface`): the same plate gradient as a sheet, with one hairline border in `--color-edge-sheet` and the sheet shadow (`--shadow-sheet-menu`, `--shadow-sheet-tooltip`).
-- Dialogs: `daw-floating-surface` with `--shadow-sheet-dialog`, the sheet's own edge and shadow. The workspace size does not use `--surface-raised`.
+- Menus (`daw-floating-surface` with the shared menu shape in `src/utils/Styles/menuShape.ts`): the same plate gradient as a sheet, with a hairline border in `--color-edge-menu` (the sheet edge in dark, transparent in light) and a flat ring and offset shadow (`--shadow-sheet-menu`).
+- Popovers (`daw-floating-surface`) take the menu edge and shadow. Tooltips keep the sheet edge (`--sheet-edge: var(--color-edge-sheet)`) with `--shadow-sheet-tooltip`.
+- Dialogs: `daw-floating-surface` with `--shadow-sheet-dialog`, the sheet's own edge (`--sheet-edge: var(--color-edge-sheet)`) and shadow. The workspace size does not use `--surface-raised`.
 - Inlays: `daw-inset-surface` lays the inset tint (`--inset-tint-top`, `--inset-tint-bottom`) over the well tone. That tint is set in light only; `daw-control-strip` keeps its own faint tint. `daw-empty-state-surface` is filled a step lighter.
 - Device faceplates and windows in `main.css`: faceplates are filled a step lighter than a sheet with an outline all round, windows are lit along the top, and many carry coloured tints and glows.
 

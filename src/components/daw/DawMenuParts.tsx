@@ -1,13 +1,19 @@
-import { type ButtonHTMLAttributes, type HTMLAttributes, type ReactElement, type ReactNode } from 'react';
+import { type ComponentPropsWithRef, type HTMLAttributes, type ReactElement, type ReactNode } from 'react';
 
 import { type ClosedProps } from '#/components/closedProps';
 import { Row } from '#/components/layout';
 import { cn } from '#/utils/Styles/cn';
+import {
+    MENU_CONTROL_ROW_CLASS_NAME,
+    MENU_ENTRY_CLASS_NAME,
+    MENU_MARGIN_SLOT_CLASS_NAME,
+    MENU_SEPARATOR_CLASS_NAME,
+} from '#/utils/Styles/menuShape';
 
 type DawMenuSectionLabelProps = HTMLAttributes<HTMLParagraphElement>;
 
 export const DawMenuSectionLabel = ({ className, children, ...props }: DawMenuSectionLabelProps): ReactElement => (
-    <p className={cn('px-3 py-1 text-caption font-medium text-text-tertiary', className)} {...props}>
+    <p className={cn('py-1 pl-[26px] pr-2 text-caption font-medium text-text-tertiary', className)} {...props}>
         {children}
     </p>
 );
@@ -15,10 +21,7 @@ export const DawMenuSectionLabel = ({ className, children, ...props }: DawMenuSe
 type DawMenuSeparatorProps = HTMLAttributes<HTMLDivElement>;
 
 export const DawMenuSeparator = ({ className, ...props }: DawMenuSeparatorProps): ReactElement => (
-    <div
-        className={cn('mx-1 my-0.5 border-t border-shadow-edge shadow-[0_1px_0_var(--color-light-edge)]', className)}
-        {...props}
-    />
+    <div className={cn(MENU_SEPARATOR_CLASS_NAME, className)} {...props} />
 );
 
 type DawMenuMutedRowProps = HTMLAttributes<HTMLDivElement> & {
@@ -36,7 +39,10 @@ export const DawMenuMutedRow = ({
     children,
     ...props
 }: DawMenuMutedRowProps): ReactElement => (
-    <div className={cn('px-2 py-1 text-caption', MUTED_ROW_TONE_CLASS_NAMES[tone], className)} {...props}>
+    <div
+        className={cn('relative py-1 pl-[26px] pr-2 text-caption', MUTED_ROW_TONE_CLASS_NAMES[tone], className)}
+        {...props}
+    >
         {children}
     </div>
 );
@@ -46,13 +52,18 @@ type DawMenuDisabledRowProps = ClosedProps<HTMLAttributes<HTMLDivElement>> & {
 };
 
 export const DawMenuDisabledRow = ({ icon, children, ...props }: DawMenuDisabledRowProps): ReactElement => (
-    <Row gap={2} aria-disabled="true" {...props} className="cursor-not-allowed px-3 py-2 opacity-50">
-        {icon}
-        <span className="text-caption text-text-tertiary">{children}</span>
+    <Row
+        gap={2}
+        aria-disabled="true"
+        {...props}
+        className="relative min-h-[26px] cursor-not-allowed py-[5px] pl-[26px] pr-2 text-label-unavailable"
+    >
+        {icon ? <span className={MENU_MARGIN_SLOT_CLASS_NAME}>{icon}</span> : null}
+        <span className="text-caption leading-[16px]">{children}</span>
     </Row>
 );
 
-type DawMenuButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & {
+type DawMenuButtonProps = ComponentPropsWithRef<'button'> & {
     tone?: 'default' | 'danger';
     active?: boolean;
     leadingContent?: ReactNode;
@@ -76,7 +87,8 @@ export const DawMenuButton = ({
         type={type}
         gap={2}
         className={cn(
-            'w-full rounded-sm px-2 py-1.5 text-left text-xs transition-colors disabled:pointer-events-none disabled:opacity-30',
+            'w-full text-left transition-colors disabled:pointer-events-none',
+            MENU_ENTRY_CLASS_NAME,
             tone === 'danger'
                 ? 'text-destructive hover:bg-destructive/10'
                 : 'text-popover-foreground hover:bg-accent hover:text-accent-foreground',
@@ -85,12 +97,24 @@ export const DawMenuButton = ({
         )}
         {...props}
     >
+        {leadingContent ? <span className={MENU_MARGIN_SLOT_CLASS_NAME}>{leadingContent}</span> : null}
         <Row grow gap={2} className="min-w-0">
-            {leadingContent}
             <span className="truncate">{children}</span>
         </Row>
         {(trailingContent ?? shortcut) ? (
             <span className="pl-4 text-caption text-text-tertiary">{trailingContent ?? shortcut}</span>
         ) : null}
     </Row>
+);
+
+type DawMenuControlRowProps = {
+    label: string;
+    children: ReactNode;
+};
+
+export const DawMenuControlRow = ({ label, children }: DawMenuControlRowProps): ReactElement => (
+    <div className={MENU_CONTROL_ROW_CLASS_NAME}>
+        <span className="shrink-0 text-caption text-text-tertiary">{label}</span>
+        <div className="min-w-0 grow">{children}</div>
+    </div>
 );

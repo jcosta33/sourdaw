@@ -108,7 +108,7 @@ export function LatchButton({
                 'group/latch relative inline-flex items-center justify-center font-medium select-none overflow-hidden cursor-pointer',
                 'transition-[color,background-color,border-color,box-shadow] duration-fast easing-press',
                 'focus:outline-none focus-visible:outline-hidden focus-visible:ring-1 focus-visible:ring-ring',
-                'disabled:opacity-50 disabled:pointer-events-none',
+                'disabled:pointer-events-none disabled:text-label-unavailable disabled:unavailable-lamp',
 
                 // Hardware layout size
                 sizeStyles[size],
@@ -119,7 +119,15 @@ export function LatchButton({
             )}
             {...props}
         >
-            <span className={cn('flex items-center gap-1.5', labelClassName)}>{children}</span>
+            <span
+                className={cn(
+                    'flex items-center gap-1.5',
+                    labelClassName,
+                    'group-disabled/latch:text-label-unavailable'
+                )}
+            >
+                {children}
+            </span>
         </button>
     );
 }

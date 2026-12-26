@@ -50,7 +50,7 @@ export const DawCompactSelect = ({
         className={cn(
             'cursor-pointer text-foreground outline-none transition-[background-color,border-color,box-shadow,color]',
             FORCED_EDGE_CLASS_NAME,
-            'focus-visible:ring-1 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50',
+            'focus-visible:ring-1 focus-visible:ring-ring disabled:pointer-events-none disabled:text-text-secondary',
             SIZE_CLASS_NAMES[size],
             TONE_CLASS_NAMES[tone],
             ALIGN_CLASS_NAMES[align],

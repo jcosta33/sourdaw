@@ -771,6 +771,81 @@ describe('WaveformEditor', () => {
         expect(screen.queryByRole('menuitem', { name: 'Normalize' })).not.toBeInTheDocument();
     });
 
+    describe('context menu placement', () => {
+        const setWindowSize = (width: number, height: number): void => {
+            Object.defineProperty(window, 'innerWidth', { configurable: true, value: width });
+            Object.defineProperty(window, 'innerHeight', { configurable: true, value: height });
+        };
+
+        afterEach(() => {
+            setWindowSize(1024, 768);
+        });
+
+        it('draws the menu outside a contained ancestor so it opens at the pointer', () => {
+            // The arrangement dock is `contain: strict`, which would make it the containing block of a fixed menu.
+            render(
+                <div className="contain-strict">
+                    <WaveformEditor {...defaultProps} />
+                </div>
+            );
+
+            fireEvent.contextMenu(screen.getByLabelText('Waveform editor'), { clientX: 32, clientY: 48 });
+
+            expect(screen.getByRole('menu').closest('.contain-strict')).toBeNull();
+        });
+
+        it('keeps the menu inside the right edge of the window', () => {
+            setWindowSize(400, 768);
+            render(<WaveformEditor {...defaultProps} />);
+
+            fireEvent.contextMenu(screen.getByLabelText('Waveform editor'), { clientX: 380, clientY: 48 });
+
+            expect(screen.getByRole('menu')).toHaveStyle({ left: '200px' });
+        });
+
+        it('keeps the menu inside the lower edge of the window by anchoring it upward', () => {
+            setWindowSize(1024, 300);
+            render(<WaveformEditor {...defaultProps} />);
+
+            fireEvent.contextMenu(screen.getByLabelText('Waveform editor'), { clientX: 32, clientY: 280 });
+
+            expect(screen.getByRole('menu')).toHaveStyle({ bottom: '20px' });
+        });
+
+        it('moves focus into the menu and returns it to the previous element on Escape', () => {
+            render(
+                <>
+                    <button type="button">Clip trigger</button>
+                    <WaveformEditor {...defaultProps} />
+                </>
+            );
+            const trigger = screen.getByRole('button', { name: 'Clip trigger' });
+            trigger.focus();
+
+            fireEvent.contextMenu(screen.getByLabelText('Waveform editor'), { clientX: 32, clientY: 48 });
+            expect(screen.getByRole('menu')).toHaveFocus();
+
+            fireEvent.keyDown(document, { key: 'Escape' });
+
+            expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+            expect(trigger).toHaveFocus();
+        });
+
+        it('closes on an outside mousedown once the menu sits outside its editor', () => {
+            render(
+                <>
+                    <button type="button">Clip trigger</button>
+                    <WaveformEditor {...defaultProps} />
+                </>
+            );
+            fireEvent.contextMenu(screen.getByLabelText('Waveform editor'), { clientX: 32, clientY: 48 });
+
+            fireEvent.mouseDown(screen.getByRole('button', { name: 'Clip trigger' }));
+
+            expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+        });
+    });
+
     it('should commit the marker drag once, on pointer up', () => {
         vi.mocked(getWarpState).mockReturnValue({
             enabled: true,

@@ -67,9 +67,7 @@ const formatRelativeTime = (timestamp: number): string => {
     return new Date(timestamp).toLocaleDateString();
 };
 
-const ITEM_CLASS =
-    'w-full justify-start gap-2 rounded-none px-3 py-1.5 text-xs text-foreground hover:bg-accent/50 focus:bg-accent/50 transition-colors';
-const SEPARATOR_CLASS = 'mx-2 my-1 bg-border';
+const ITEM_CLASS = 'w-full justify-start text-foreground hover:bg-accent/50 focus:bg-accent/50 transition-colors';
 
 export const RecentProjectsMenu = (): ReactElement => {
     const [entries, setEntries] = useState<RecentProjectEntry[]>([]);
@@ -182,7 +180,7 @@ export const RecentProjectsMenu = (): ReactElement => {
                     loop
                     sideOffset={4}
                     aria-label="Project menu"
-                    className="w-64 max-h-[calc(100vh-3rem)] overflow-y-auto overscroll-contain p-0 py-1"
+                    className="w-[236px] max-h-[calc(100vh-3rem)] overflow-y-auto overscroll-contain"
                 >
                     {/* ── Create ── */}
                     <DropdownMenuItem className={ITEM_CLASS} data-testid="menu-new-project" onSelect={handleNewProject}>
@@ -200,7 +198,7 @@ export const RecentProjectsMenu = (): ReactElement => {
                         Load Demo Project…
                     </DropdownMenuItem>
 
-                    <DropdownMenuSeparator className={SEPARATOR_CLASS} />
+                    <DropdownMenuSeparator />
 
                     {/* ── Save & Export ── */}
                     <DropdownMenuItem className={ITEM_CLASS} onSelect={handleSave}>
@@ -219,7 +217,7 @@ export const RecentProjectsMenu = (): ReactElement => {
                         </DawKeycap>
                     </DropdownMenuItem>
 
-                    <DropdownMenuSeparator className={SEPARATOR_CLASS} />
+                    <DropdownMenuSeparator />
 
                     {/* ── Project File I/O ── */}
                     {!isDesktopRuntime() && typeof window.showDirectoryPicker === 'function' && (
@@ -248,10 +246,10 @@ export const RecentProjectsMenu = (): ReactElement => {
                     </DropdownMenuItem>
 
                     {/* ── Recent Projects ── */}
-                    {entries.length > 0 ? <DropdownMenuSeparator className={SEPARATOR_CLASS} /> : null}
+                    {entries.length > 0 ? <DropdownMenuSeparator /> : null}
 
                     {entries.length > 0 ? (
-                        <DropdownMenuLabel className="px-3 py-1 text-[9px] font-semibold text-muted-foreground/60 uppercase tracking-wider">
+                        <DropdownMenuLabel className="font-semibold text-muted-foreground/60 uppercase tracking-wider">
                             Recent
                         </DropdownMenuLabel>
                     ) : null}

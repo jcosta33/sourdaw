@@ -7,6 +7,7 @@ import { CHOICE_HOVER_CLASS_NAME, PICK_ONE_ROW_CLASS_NAMES } from '#/components/
 import { Row } from '#/components/layout';
 import { Button } from '#/components/ui/button';
 import { cn } from '#/utils/Styles/cn';
+import { MENU_ENTRY_CLASS_NAME, MENU_MARGIN_SLOT_CLASS_NAME, MENU_PANEL_CLASS_NAME } from '#/utils/Styles/menuShape';
 
 import { getChordDisplayName, getChordEventName } from './chordLabel';
 import {
@@ -36,7 +37,7 @@ type ChordQualityOptionsProps = {
 };
 
 const ChordQualityOptions = ({ event, pending, onPickQuality }: ChordQualityOptionsProps): ReactElement => (
-    <Row align="stretch" wrap gap={0.5} className="px-2 pb-1" aria-label="Quality" role="group">
+    <Row align="stretch" wrap gap={0.5} className="pl-[26px] pr-2 pb-1" aria-label="Quality" role="group">
         {getContextMenuQualities(event.quality).map((query) => (
             <Button
                 variant="bare"
@@ -63,7 +64,7 @@ type ChordRootOptionsProps = {
 };
 
 const ChordRootOptions = ({ event, pending, onPickRoot }: ChordRootOptionsProps): ReactElement => (
-    <Row align="stretch" wrap gap={0.5} className="px-2 pb-1" aria-label="Root" role="group">
+    <Row align="stretch" wrap gap={0.5} className="pl-[26px] pr-2 pb-1" aria-label="Root" role="group">
         {ROOT_NAMES.map((name, idx) => (
             <Button
                 variant="bare"
@@ -99,17 +100,17 @@ const ChordEventMenu = ({
     onDeleteChord,
 }: ChordEventMenuProps): ReactElement => (
     <>
-        <DawMenuMutedRow className="px-2">{getChordEventName(contextMenu.event)}</DawMenuMutedRow>
-        <DawMenuMutedRow className="px-2">Quality</DawMenuMutedRow>
+        <DawMenuMutedRow>{getChordEventName(contextMenu.event)}</DawMenuMutedRow>
+        <DawMenuMutedRow>Quality</DawMenuMutedRow>
         <ChordQualityOptions event={contextMenu.event} pending={pending} onPickQuality={onPickQuality} />
-        <DawMenuMutedRow className="px-2">Root</DawMenuMutedRow>
+        <DawMenuMutedRow>Root</DawMenuMutedRow>
         <ChordRootOptions event={contextMenu.event} pending={pending} onPickRoot={onPickRoot} />
-        <DawMenuSeparator className="my-0.5 border-border/50" />
+        <DawMenuSeparator />
         <Button
             variant="bare"
             size="bare"
             type="button"
-            className="flex w-full items-center rounded-sm px-2 py-1.5 text-xs text-destructive hover:bg-destructive/10"
+            className={`${MENU_ENTRY_CLASS_NAME} flex w-full items-center text-destructive hover:bg-destructive/10`}
             disabled={pending}
             onClick={onDeleteChord}
             role="menuitem"
@@ -120,8 +121,7 @@ const ChordEventMenu = ({
     </>
 );
 
-const TRACK_ACTION_CLASS =
-    'flex w-full items-center rounded-sm px-2 py-1 text-xs text-popover-foreground hover:bg-accent hover:text-accent-foreground';
+const TRACK_ACTION_CLASS = `${MENU_ENTRY_CLASS_NAME} flex w-full items-center text-popover-foreground hover:bg-accent hover:text-accent-foreground`;
 
 type ChordEmptyMenuProps = {
     contextMenu: Extract<ChordContextMenu, { kind: 'empty' }>;
@@ -143,14 +143,14 @@ const ChordEmptyMenu = ({
     onClear,
 }: ChordEmptyMenuProps): ReactElement => (
     <>
-        <DawMenuMutedRow className="px-2">Beat {Math.floor(contextMenu.beat)}</DawMenuMutedRow>
+        <DawMenuMutedRow>Beat {Math.floor(contextMenu.beat)}</DawMenuMutedRow>
         {ROOT_NAMES.slice(0, 7).map((name, rootIdx) => (
             <Button
                 variant="bare"
                 size="bare"
                 type="button"
                 key={name}
-                className="flex w-full items-center rounded-sm px-2 py-1 text-xs text-popover-foreground hover:bg-accent hover:text-accent-foreground"
+                className={TRACK_ACTION_CLASS}
                 disabled={pending}
                 onClick={() => onAddAtBeat(contextMenu.beat, rootIdx, 'major')}
                 role="menuitem"
@@ -159,7 +159,7 @@ const ChordEmptyMenu = ({
                 Add {name}
             </Button>
         ))}
-        <DawMenuSeparator className="my-0.5 border-border/50" />
+        <DawMenuSeparator />
         <Button
             variant="bare"
             size="bare"
@@ -171,7 +171,7 @@ const ChordEmptyMenu = ({
             aria-checked={enabled}
             tabIndex={-1}
         >
-            <Check className={cn('mr-1 size-3', !enabled && 'invisible')} aria-hidden="true" />
+            <Check className={cn(MENU_MARGIN_SLOT_CLASS_NAME, !enabled && 'invisible')} aria-hidden="true" />
             Harmonic following
         </Button>
         <Button
@@ -225,7 +225,7 @@ export const ChordTrackMenu = ({
     return (
         <div
             ref={menuRef}
-            className="daw-floating-surface fixed z-50 min-w-[140px] rounded-lg p-1"
+            className={cn('daw-floating-surface fixed z-50 min-w-[140px]', MENU_PANEL_CLASS_NAME)}
             style={{ left: contextMenu.x, top: contextMenu.y }}
             aria-label={
                 contextMenu.kind === 'chord' ? `Chord actions for ${getChordEventName(contextMenu.event)}` : 'Add chord'
@@ -270,7 +270,8 @@ export const ChordPickerPopover = ({
 }): ReactElement => (
     <div
         className={cn(
-            'daw-floating-surface absolute left-0 top-full z-50 mt-1 max-h-56 w-48 overflow-y-auto rounded-lg p-1.5',
+            'daw-floating-surface absolute left-0 top-full z-50 mt-1 max-h-56 w-48 overflow-y-auto',
+            MENU_PANEL_CLASS_NAME,
             className
         )}
         role="menu"
