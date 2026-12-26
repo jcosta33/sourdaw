@@ -131,7 +131,9 @@ const Corner = ({ className, name, share, strongest }: CornerProps): ReactElemen
 const NotApplied = (): ReactElement => (
     <span
         aria-hidden="true"
-        className="pointer-events-none absolute bottom-[21px] left-1/2 -translate-x-1/2 text-[11px] leading-[14px] whitespace-nowrap text-screen-label @[240px]:bottom-[7px]"
+        // The display's own ground round the text hides the middle line behind it; the negative margin leaves
+        // the text where it stands without it.
+        className="pointer-events-none absolute bottom-[21px] left-1/2 -my-0.5 -translate-x-1/2 bg-screen p-0.5 text-[11px] leading-[14px] whitespace-nowrap text-screen-label forced-colors:bg-[Canvas] @[240px]:bottom-[7px]"
     >
         Not applied
     </span>
