@@ -548,121 +548,137 @@ describe('resource admission', () => {
         }
     });
 
-    it('a run re-queued after a failed recheck keeps its queue place ahead of runs that queued after it', async () => {
-        const root = fixtureRoot('requeue-keeps-place');
-        const queueRoot = join(root, 'sourdaw-validation.queue');
-        const firstAskedAt = Date.parse('2026-12-26T10:00:00Z');
-        const aCommand = [process.execPath, '-e', 'process.exit(0)'].join(' ');
-        const bCommand = 'competing-run';
-        type WaiterFile = { command: string; sequence: number; enqueuedAt: number };
-        const waiterRecords = (): WaiterFile[] =>
-            existsSync(queueRoot)
-                ? readdirSync(queueRoot)
-                      .filter((name) => name.endsWith('.json'))
-                      .map((name) => JSON.parse(readFileSync(join(queueRoot, name), 'utf8')) as WaiterFile)
-                : [];
-        const waiterFor = (command: string): WaiterFile => {
-            const record = waiterRecords().find((entry) => entry.command === command);
-            if (record === undefined) {
-                throw new Error(`no waiter record for ${command}`);
-            }
-            return record;
-        };
-        const admissionOrder: string[] = [];
-        // A's memory plan: 'queued' reports no memory, 'admit-then-fail' admits A once, 'fail-recheck' fails
-        // its recheck and returns to 'queued', and 'admit' lets A through.
-        let aPlan: 'queued' | 'admit-then-fail' | 'fail-recheck' | 'admit' = 'queued';
-        let aSamplesAfterFlip = 0;
-        let bMemoryBytes = 0;
-        let bSamples = 0;
-        let commandRun: ReturnType<typeof runGuardedCommand> | undefined;
-        let promiseB: ReturnType<typeof enterResourceSession> | undefined;
-        try {
-            vi.useFakeTimers({ toFake: ['Date'] });
-            vi.setSystemTime(firstAskedAt);
-            commandRun = runGuardedCommand({
-                storageRoot: join(root, 'storage'),
-                admissionRoot: root,
-                command: process.execPath,
-                args: ['-e', 'process.exit(0)'],
-                profile: 'focused',
-                admissionWaitIntervalMs: 10,
-                memorySampler: () => {
-                    if (aPlan === 'admit-then-fail') {
-                        aPlan = 'fail-recheck';
-                        return abundantMemoryBytes;
-                    }
-                    if (aPlan === 'fail-recheck') {
-                        // Ten minutes pass between the failed recheck and the re-queue.
-                        aPlan = 'queued';
-                        vi.setSystemTime(firstAskedAt + passWindowMs);
-                        return 0;
-                    }
-                    if (aPlan === 'admit') {
-                        // The admission sample is followed by the recheck, which marks A as admitted.
-                        aSamplesAfterFlip += 1;
-                        if (aSamplesAfterFlip === 2) {
-                            admissionOrder.push('A');
+    it(
+        'a run whose recheck fails keeps its queue place while a fitting run waits behind it',
+        { timeout: GUARDED_CASE_TIMEOUT_MS },
+        async () => {
+            const root = fixtureRoot('recheck-keeps-queue-place');
+            const queueRoot = join(root, 'sourdaw-validation.queue');
+            const reservationsRoot = join(root, 'sourdaw-validation.reservations');
+            const queuedAt = Date.parse('2026-12-26T10:00:00Z');
+            const aCommand = [process.execPath, '-e', 'process.exit(0)'].join(' ');
+            const bCommand = 'competing-run';
+            type WaiterFile = { command: string; sequence: number; enqueuedAt: number };
+            const waiterRecords = (): WaiterFile[] =>
+                existsSync(queueRoot)
+                    ? readdirSync(queueRoot)
+                          .filter((name) => name.endsWith('.json'))
+                          .map((name) => JSON.parse(readFileSync(join(queueRoot, name), 'utf8')) as WaiterFile)
+                    : [];
+            const waiterFor = (command: string): WaiterFile => {
+                const record = waiterRecords().find((entry) => entry.command === command);
+                if (record === undefined) {
+                    throw new Error(`no waiter record for ${command}`);
+                }
+                return record;
+            };
+            const reservationsFor = (command: string): { command: string }[] =>
+                existsSync(reservationsRoot)
+                    ? readdirSync(reservationsRoot)
+                          .map(
+                              (name) =>
+                                  JSON.parse(readFileSync(join(reservationsRoot, name), 'utf8')) as { command: string }
+                          )
+                          .filter((owner) => owner.command === command)
+                    : [];
+            const admissionOrder: string[] = [];
+            // A's memory plan: 'queued' reports no memory, 'admit-then-fail' admits A once, 'fail-recheck' fails
+            // its recheck and returns to 'queued', and 'admit' lets A through.
+            let aPlan: 'queued' | 'admit-then-fail' | 'fail-recheck' | 'admit' = 'queued';
+            let aSamplesAfterFlip = 0;
+            let bMemoryBytes = 0;
+            let bSamples = 0;
+            let commandRun: ReturnType<typeof runGuardedCommand> | undefined;
+            let promiseB: ReturnType<typeof enterResourceSession> | undefined;
+            try {
+                vi.useFakeTimers({ toFake: ['Date'] });
+                vi.setSystemTime(queuedAt);
+                commandRun = runGuardedCommand({
+                    storageRoot: join(root, 'storage'),
+                    admissionRoot: root,
+                    command: process.execPath,
+                    args: ['-e', 'process.exit(0)'],
+                    profile: 'focused',
+                    admissionWaitIntervalMs: 10,
+                    memorySampler: () => {
+                        if (aPlan === 'admit-then-fail') {
+                            aPlan = 'fail-recheck';
+                            return abundantMemoryBytes;
                         }
-                        return abundantMemoryBytes;
-                    }
-                    return 0;
-                },
-            });
-            const firstA = await vi.waitFor(() => waiterFor(aCommand), { timeout: 10_000 });
+                        if (aPlan === 'fail-recheck') {
+                            // Ten minutes pass between the failed recheck and the next attempt.
+                            aPlan = 'queued';
+                            vi.setSystemTime(queuedAt + passWindowMs);
+                            return 0;
+                        }
+                        if (aPlan === 'admit') {
+                            // The admission sample is followed by the recheck, which marks A as admitted.
+                            aSamplesAfterFlip += 1;
+                            if (aSamplesAfterFlip === 2) {
+                                admissionOrder.push('A');
+                            }
+                            return abundantMemoryBytes;
+                        }
+                        return 0;
+                    },
+                });
+                const firstA = await vi.waitFor(() => waiterFor(aCommand), { timeout: 10_000 });
 
-            promiseB = enterResourceSession({
-                root,
-                command: bCommand,
-                requiredRssBytes: 2 * 1024 ** 3,
-                memoryReserveBytes: 2 * 1024 ** 3,
-                totalMemoryBytes: 24 * 1024 ** 3,
-                memorySampler: () => {
-                    bSamples += 1;
-                    return bMemoryBytes;
-                },
-                waitIntervalMs: 10,
-            }).then((session) => {
-                admissionOrder.push('B');
-                return session;
-            });
-            const firstB = await vi.waitFor(() => waiterFor(bCommand), { timeout: 10_000 });
-            expect(firstB.sequence).toBeGreaterThan(firstA.sequence);
+                promiseB = enterResourceSession({
+                    root,
+                    command: bCommand,
+                    requiredRssBytes: 2 * 1024 ** 3,
+                    memoryReserveBytes: 2 * 1024 ** 3,
+                    totalMemoryBytes: 24 * 1024 ** 3,
+                    memorySampler: () => {
+                        bSamples += 1;
+                        return bMemoryBytes;
+                    },
+                    waitIntervalMs: 10,
+                }).then((session) => {
+                    admissionOrder.push('B');
+                    return session;
+                });
+                const firstB = await vi.waitFor(() => waiterFor(bCommand), { timeout: 10_000 });
+                expect(firstB.sequence).toBeGreaterThan(firstA.sequence);
 
-            aPlan = 'admit-then-fail';
-            const requeuedA = await vi.waitFor(
-                () => {
-                    expect(aPlan).toBe('queued');
-                    return waiterFor(aCommand);
-                },
-                { timeout: 10_000 }
-            );
-            expect(requeuedA.enqueuedAt).toBe(firstAskedAt);
-            expect(requeuedA.sequence).toBe(firstA.sequence);
+                // B has ample memory from here on, while A is admitted once and its recheck fails.
+                bMemoryBytes = abundantMemoryBytes;
+                aPlan = 'admit-then-fail';
+                await vi.waitFor(
+                    () => {
+                        expect(aPlan).toBe('queued');
+                    },
+                    { timeout: 10_000 }
+                );
 
-            // B fits, but A is still ahead of it in the queue; B is admitted only after A.
-            const samplesBeforeMemory = bSamples;
-            bMemoryBytes = abundantMemoryBytes;
-            await vi.waitFor(
-                () => expect(admissionOrder.includes('B') || bSamples >= samplesBeforeMemory + 3).toBe(true),
-                { timeout: 10_000 }
-            );
-            expect(admissionOrder).toEqual([]);
-            aPlan = 'admit';
+                // A has no memory now and holds its queue place, so B must stay held behind it.
+                const samplesAtFailure = bSamples;
+                await vi.waitFor(
+                    () => expect(admissionOrder.includes('B') || bSamples >= samplesAtFailure + 3).toBe(true),
+                    { timeout: 10_000 }
+                );
+                expect(admissionOrder).toEqual([]);
+                expect(reservationsFor(aCommand)).toEqual([]);
+                const heldA = waiterFor(aCommand);
+                expect(heldA.sequence).toBe(firstA.sequence);
+                expect(heldA.enqueuedAt).toBe(queuedAt);
 
-            const [resultA, sessionB] = await Promise.all([commandRun, promiseB]);
-            expect(resultA.code).toBe(0);
-            expect(admissionOrder).toEqual(['A', 'B']);
-            sessionB.release();
-            expect(waiterRecords()).toEqual([]);
-        } finally {
-            vi.useRealTimers();
-            aPlan = 'admit';
-            bMemoryBytes = abundantMemoryBytes;
-            await Promise.allSettled([commandRun, promiseB?.then((session) => session.release())]);
-            rmSync(root, { recursive: true, force: true });
+                aPlan = 'admit';
+                const [resultA, sessionB] = await Promise.all([commandRun, promiseB]);
+                expect(resultA.code).toBe(0);
+                expect(admissionOrder).toEqual(['A', 'B']);
+                sessionB.release();
+                expect(waiterRecords()).toEqual([]);
+            } finally {
+                vi.useRealTimers();
+                aPlan = 'admit';
+                bMemoryBytes = abundantMemoryBytes;
+                await Promise.allSettled([commandRun, promiseB?.then((session) => session.release())]);
+                rmSync(root, { recursive: true, force: true });
+            }
         }
-    });
+    );
 
     it('reaps a dead waiter so it does not block subsequent admissions', async () => {
         const root = fixtureRoot('dead-waiter');
