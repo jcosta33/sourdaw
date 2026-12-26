@@ -183,7 +183,7 @@ async function statusGeometry(frame: Frame): Promise<StatusGeometry> {
                 collaborationEnd: collaboration.getBoundingClientRect().right - pixels(collaboration, 'padding-right'),
                 spacerBeyondGap: spacer ? pixels(spacer, 'margin-left') + pixels(row, 'column-gap') : null,
             },
-            footer: footer ? copy(footer.getBoundingClientRect()) : null,
+            footer: copy(footer.getBoundingClientRect()),
             windowWidth: window.innerWidth,
             transportLevel:
                 transportLevel !== null &&

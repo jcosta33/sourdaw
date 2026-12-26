@@ -1,4 +1,4 @@
-import { PROJECT_LINKS } from '../../models/projectLinks';
+import { PROJECT_LINKS } from '../../models/ProjectLinks';
 
 const RESOURCE_URLS = {
     licenses: '/legal/THIRD-PARTY-NOTICES.md',

@@ -5,12 +5,12 @@ import { createTrack } from '#/modules/Arrangement/useCases';
 
 import { type ProjectContext } from '../../../models/ProjectContext';
 import { configureMetricGoalProject, resetMetricGoalProject } from '../../__tests__/metricGoalWorkflowFixture';
+import { materializeBatchLocalActionIdentities } from '../../batchBindings/materializeBatchLocalActionIdentities';
+import { freezeWorkflowNativeLiteralUses } from '../../freezeWorkflowNativeLiteralUses';
 import { getProjectContext } from '../../getProjectContext';
 import { materializeActionStateGuards } from '../../materializeActionStateGuards';
 import { bridgeBackingVocalPlatePlan } from '../bridgeBackingVocalPlatePlan';
-import { freezeWorkflowNativeLiteralUses } from '../freezeWorkflowNativeLiteralUses';
 import { getBackingVocalPlatePromptScope } from '../getBackingVocalPlatePromptScope';
-import { materializeBatchLocalActionIdentities } from '../materializeBatchLocalActionIdentities';
 
 registerDeviceEnginePorts();
 
