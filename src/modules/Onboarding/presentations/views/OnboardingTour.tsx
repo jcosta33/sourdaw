@@ -50,7 +50,7 @@ const TOUR_STEPS: OnboardingStep[] = [
         anchor: 'mixer-button',
         title: 'Mixer',
         description:
-            'The mixer shows every track strip with faders and meters; the Inserts, Sends and I/O keys show devices, sends and routing beside them. Use VCA groups to control related tracks together.',
+            'The mixer shows every track strip with faders and meters; the ⋯ menu beside the dock tabs shows their inserts, sends, inputs and outputs. Use VCA groups to control related tracks together.',
     },
     {
         // A project with no layers has no strip to point at; the "Add track" menu makes the first one.

@@ -53,7 +53,7 @@ test.describe('Bottom Dock — Routing & Analysis', () => {
 
     test('Can close the bottom dock from any tab', async ({ page }) => {
         await page.locator('#bottom-dock-tab-routing').click();
-        await page.getByRole('button', { name: 'Close bottom dock' }).click();
+        await page.getByRole('button', { name: 'Toggle bottom dock' }).click();
         await expect(page.locator('#bottom-dock-tabpanel')).toBeHidden();
     });
 });

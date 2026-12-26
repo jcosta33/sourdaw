@@ -28,7 +28,7 @@ const mergeClasses = extendTailwindMerge<'token-font-size'>({
                 'slider-cap',
                 'knob-cap',
             ],
-            spacing: ['track-height', 'transport-height', 'sidebar-width', 'inspector-width'],
+            spacing: ['track-height', 'transport-height', 'dock-tab-row', 'sidebar-width', 'inspector-width'],
         },
         classGroups: {
             'token-font-size': [

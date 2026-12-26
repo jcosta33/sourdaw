@@ -22,7 +22,7 @@ Sourdaw is a browser-based and desktop DAW with these key areas:
 - **Tracks**: Audio, MIDI, Bus, Master. Each has a device chain (effects/instruments)
 - **Clips**: Audio clips (waveform) and MIDI clips (notes). Drag to timeline, split, move, duplicate
 - **Devices**: Built-in instruments (Fermenter synth, Toaster drum machine, Levain sampler) and effects (Gluten compressor, Bacteria multi-FX, Grinder amp sim, Proof mastering suite, Yeast MIDI FX)
-- **Mixer**: Channel strips with volume and pan; the Inserts, Sends and I/O keys show devices, sends and routing beside them. Access via bottom panel
+- **Mixer**: Channel strips with volume and pan; Inserts, Sends, and Inputs and Outputs in the ⋯ menu beside the dock tabs show devices, sends and routing with each strip. Access via bottom panel
 - **Piano Roll**: Double-click a MIDI clip to edit notes. Quantize, transpose, humanize available
 - **Automation**: Click the automation icon on a track header to add automation lanes for any parameter
 - **Sample Library**: Connect folders from your computer via the Library > Folders tab. Browse, search, preview, drag to timeline

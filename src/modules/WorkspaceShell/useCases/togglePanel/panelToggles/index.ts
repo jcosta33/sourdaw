@@ -15,8 +15,7 @@
  *   2. **boolean toggles** — read current state, write the negation of
  *      a boolean field. (`toggleMixer`, `toggleSidebar`, …)
  *   3. **stateful transitions** — read current state and apply a
- *      non-trivial transform (`cycleChannelStripWidth`,
- *      `toggleTimeDisplayMode`, `toggleWorkspaceMode`,
+ *      non-trivial transform (`toggleTimeDisplayMode`, `toggleWorkspaceMode`,
  *      `toggleClipInSelection`).
  */
 
@@ -29,6 +28,7 @@ export { closeUndoHistory } from './closeUndoHistory';
 export { openInspector } from './openInspector';
 export { openMixer } from './openMixer';
 export { openVirtualKeyboard } from './openVirtualKeyboard';
+export { setChannelStripWidth } from './setChannelStripWidth';
 export { setSnapValue } from './setSnapValue';
 export { setTrackListWidth } from './setTrackListWidth';
 export { setVirtualKeyboardOctave } from './setVirtualKeyboardOctave';
@@ -50,7 +50,6 @@ export { toggleVirtualKeyboard } from './toggleVirtualKeyboard';
 export { toggleDualView } from './toggleDualView';
 
 // ── Group 3: stateful transitions ───────────────────────────────────────
-export { cycleChannelStripWidth } from './cycleChannelStripWidth';
 export { toggleMixerSection } from './toggleMixerSection';
 export { toggleTimeDisplayMode } from './toggleTimeDisplayMode';
 export { toggleWorkspaceMode } from './toggleWorkspaceMode';

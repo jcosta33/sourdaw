@@ -44,13 +44,15 @@ test.describe('Mixer mute, pan, snapshot, and master', () => {
     });
 
     test('saving a mixer snapshot enables recall', async ({ page }) => {
-        const save = page.getByRole('button', { name: 'Save mixer snapshot', exact: true });
-        const recall = page.getByRole('button', { name: 'Recall mixer snapshot', exact: true });
+        const options = page.getByRole('button', { name: 'Mixer options', exact: true });
+        const recall = page.getByRole('menuitem', { name: 'Recall Snapshot', exact: true });
+        await options.click();
         await expect(recall).toBeDisabled();
-        await save.click();
+        await page.getByRole('menuitem', { name: 'Save Snapshot', exact: true }).click();
+        await options.click();
         await expect(recall).toBeEnabled();
         await recall.click();
-        await expect(page.getByRole('button', { name: 'Snapshot 1', exact: true })).toBeVisible();
+        await expect(page.getByRole('menuitem', { name: 'Snapshot 1', exact: true })).toBeVisible();
     });
 
     test('master gain starts at 0.8 and steps up', async ({ page }) => {

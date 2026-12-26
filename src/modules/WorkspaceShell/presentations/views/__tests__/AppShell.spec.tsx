@@ -927,17 +927,14 @@ describe('AppShell', () => {
             render(<AppShell>Content</AppShell>);
             const tablist = screen.getByRole('tablist', { name: 'Bottom dock' });
             expect(tablist).toBeInTheDocument();
-            // The Close-dock icon button must NOT be inside the tablist.
             const tabs = screen.getAllByRole('tab');
             expect(tabs.length).toBeGreaterThanOrEqual(9);
             expect(tabs.map((t) => t.textContent)).toContain('Mixer');
-            const dockHeader = screen.getByRole('button', { name: 'Close bottom dock' }).parentElement;
+            const dockHeader = tablist.closest('[data-slot="header-band"]');
             expect(dockHeader).toHaveClass('border-b', 'border-shadow-edge');
             expect(dockHeader).not.toHaveClass('bg-surface-panel');
             expect(dockHeader).not.toHaveAttribute('style');
-            expect(dockHeader).toHaveAttribute('data-slot', 'header-band');
-            expect(dockHeader).toContainElement(tablist);
-            expect(screen.getByRole('tabpanel').parentElement).toHaveClass('bg-surface-base', 'border-t');
+            expect(screen.getByRole('tabpanel').parentElement).toHaveClass('daw-panel-surface', 'rounded-lg');
         });
 
         it('marks the active tab aria-selected and the rest unselected', () => {

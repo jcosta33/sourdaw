@@ -13945,11 +13945,6 @@
             "count": 1
         }
     },
-    "src/modules/MixerConsole/presentations/views/MixerPanel.tsx": {
-        "eslint/max-lines-per-function": {
-            "count": 1
-        }
-    },
     "src/modules/Onboarding/presentations/views/OnboardingTour.tsx": {
         "eslint/complexity": {
             "count": 1
@@ -17856,11 +17851,6 @@
             "count": 2
         }
     },
-    "tests/e2e/mixerAdvanced.spec.ts": {
-        "sourdaw-craft/no-fixed-test-sleep": {
-            "count": 2
-        }
-    },
     "tests/e2e/mixerAiHealthTestId.spec.ts": {
         "sourdaw-craft/no-fixed-test-sleep": {
             "count": 1
@@ -17878,7 +17868,7 @@
     },
     "tests/e2e/mixerSnapshotTestId.spec.ts": {
         "sourdaw-craft/no-fixed-test-sleep": {
-            "count": 3
+            "count": 1
         }
     },
     "tests/e2e/modulationTargetSelectsTestId.spec.ts": {

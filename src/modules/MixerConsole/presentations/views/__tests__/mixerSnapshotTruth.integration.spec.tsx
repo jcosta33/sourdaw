@@ -15,6 +15,7 @@ import * as history from '#/modules/Command/stores';
 import * as command from '#/modules/Command/useCases';
 import * as crdt from '#/modules/CrdtDocument/useCases';
 
+import { MixerDockActions } from '../MixerDockActions';
 import { MixerPanel } from '../MixerPanel';
 
 const runtime = { arrangement, stores, crdt, command, history };
@@ -108,11 +109,16 @@ describe('mounted mixer snapshot project truth and history', () => {
     it('recalls saved mix through actual callback Undo and Redo while retaining unmatched tracks and later clip edits', async () => {
         render(
             <TooltipProvider>
+                <MixerDockActions />
                 <MixerPanel />
             </TooltipProvider>
         );
+        const openMenu = (): void => {
+            fireEvent.pointerDown(screen.getByRole('button', { name: 'Mixer options' }), { pointerId: 1 });
+        };
         const saved = mix();
-        fireEvent.click(screen.getByRole('button', { name: 'Save mixer snapshot' }));
+        openMenu();
+        fireEvent.click(screen.getByRole('menuitem', { name: 'Save Snapshot' }));
         expect(runtime.arrangement.getMixerSnapshots()).toHaveLength(1);
 
         await act(async () => {
@@ -145,9 +151,10 @@ describe('mounted mixer snapshot project truth and history', () => {
         });
         const beforeRecall = mix();
         expectAuthority();
-        fireEvent.click(screen.getByRole('button', { name: 'Recall mixer snapshot' }));
-        fireEvent.click(screen.getByRole('button', { name: 'Snapshot 1' }));
-        expect(screen.queryByRole('button', { name: 'Snapshot 1' })).not.toBeInTheDocument();
+        openMenu();
+        fireEvent.click(screen.getByRole('menuitem', { name: 'Recall Snapshot' }));
+        fireEvent.click(screen.getByRole('menuitem', { name: 'Snapshot 1' }));
+        expect(screen.queryByRole('menuitem', { name: 'Snapshot 1' })).not.toBeInTheDocument();
         expect(mix()).toEqual([...saved, beforeRecall[2]]);
         expect(runtime.history.undoHistoryStore.value?.past).toEqual([
             expect.objectContaining({ kind: 'callback', label: 'Recall mixer snapshot' }),

@@ -83,8 +83,8 @@ async function boot(page: Page, scale: number): Promise<FrameLocator> {
 
     const shell = app.getByTestId('app-shell');
     await expect.poll(() => shell.evaluate(() => innerWidth)).toBe(160000 / scale);
-    const dock = app.getByRole('button', { name: 'Close bottom dock' });
-    if (await dock.isVisible()) {
+    const dock = app.getByRole('button', { name: 'Toggle bottom dock' });
+    if ((await dock.getAttribute('aria-pressed')) === 'true') {
         await dock.click();
     }
     return app;
@@ -907,7 +907,7 @@ for (const scale of [100, 125]) {
         // A wide row then draws their key too, which makes every key a row can hold.
         await show_variation_lanes(app, audio);
         // Showing lanes opens the Takes dock, which in this short window would cover the rows.
-        await app.getByRole('button', { name: 'Close bottom dock' }).click();
+        await app.getByRole('button', { name: 'Toggle bottom dock' }).click();
         await failFreeze(app, AUDIO_NAME, true);
         await failFreeze(app, 'Overdubs', true);
 
