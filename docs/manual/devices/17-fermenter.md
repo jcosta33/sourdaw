@@ -39,7 +39,8 @@ The **Presets** button shows the list. **Close presets**, Escape, or choosing a 
 **Search presets** filters by name or tag. Category keys are **All**, **My Patches**, **Synth**,
 **Bass**, **Lead**, **Pad**, **Keys**, **Strings**, **Drums**, and **FX**. Tag keys narrow a category
 further (there are none on **My Patches**). The list shows how many presets match (`N presets`).
-Under **All**, and while you search, it groups them by category. The loaded preset is marked.
+Under **All**, and while you search, it groups them by category, except under **My Patches**. The
+loaded preset is marked.
 
 <!-- ac: SPEC-fermenter-presets/AC-003 -->
 
@@ -285,13 +286,14 @@ selected.
 
 ## Scene Morph
 
-Tab **Scene Morph**. A pad between four factory sounds: **Init** (top left), **Supersaw** (top
-right), **Dark Drone** (bottom left), and **Acid Bass** (bottom right). Moving the dot blends them,
-writes the patch, and names it **Transform**. The corners show each sound's share.
+Tab **Scene Morph**. A pad between four factory sounds: **Blank Dough** (top left), **Superloaf**
+(top right), **Rye Darkness** (bottom left), and **Acid Leaven** (bottom right). Moving the dot blends
+them, writes the patch, and names it **Transform**. The corners show each sound's share.
 
 **Not applied** means the dot's place is not in the sound: before you first move it, or after you
-change the patch another way. You hear a drag while you make it. It is written when you release, and
-it ends if the track is moved meanwhile.
+change the patch another way. The patch changes as you drag, and releasing keeps it, without an undo
+step. Escape puts back what you had. If tracks are moved meanwhile, the drag can end, and what had
+reached the project stays.
 
 ## Spectrum
 
@@ -309,7 +311,7 @@ do not show in these pictures, the voice count, or the output meter; notes from 
 Eight macros: **Brightness**, **Motion**, **Width**, **Dirt**, **Space**, **Punch**, **Texture**,
 **Character**. Each 0 to 100%, Init 50%. On the **Motion and Bright** pad, left to right is
 **Brightness** and bottom to top is **Motion**. You hear a drag while you make it. It is written when
-you release, and it ends if the track is moved meanwhile.
+you release, and it can end if tracks are moved meanwhile.
 
 Until you move a macro, the knobs keep their Init values. Moving a macro writes its targets. On
 **Init**:
