@@ -224,6 +224,7 @@ describe('handleCreateBus', () => {
         };
 
         expect(handleCreateBus.isNoop?.(action)).toBe(true);
+        expect(handleCreateBus.isNoop?.(action, { replaysRecordedHistory: true })).toBe(false);
         const delegatedAction = mocks.isNoop.mock.calls[0]?.[0];
         expect(delegatedAction).toEqual({
             type: 'addTrack',
@@ -233,6 +234,20 @@ describe('handleCreateBus', () => {
                 kind: 'bus',
             },
         });
+    });
+
+    it('does not treat a diverged scope guard as a no-op', () => {
+        mocks.isNoop.mockReturnValue(true);
+        mocks.getTrackStoreState.mockReturnValue({
+            tracks: [{ id: 'bus-live', name: 'Drum Bus', outputId: 'master' }],
+        });
+
+        expect(
+            handleCreateBus.isNoop?.({
+                type: 'createBus',
+                payload: { name: 'Drum Bus', busId: 'bus-new', expectedAbsentTrackNames: ['Drum Bus'] },
+            })
+        ).toBe(false);
     });
 
     it('is undoable without pre-commit abort compensation', () => {

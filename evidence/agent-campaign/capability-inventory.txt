@@ -10,6 +10,7 @@ contract transform 2a699f256dc4a65c3fa328012aea8e18a0a347389d4690b229c7c3950a52d
 operation command addAdjustmentRegion 1 available
 operation command addAutomationLane 1 available
 operation command addAutomationPoint 1 available
+operation command addChordEvent 1 available
 operation command addClip 1 available
 operation command addDevice 1 available
 operation command addMarker 1 available
@@ -22,14 +23,12 @@ operation command addTrack 1 available
 operation command applyGroove 1 available
 operation command armTrack 1 available
 operation command arpeggiate 1 available
-operation command assignToVca 1 available
 operation command automateParameterRange 1 available
 operation command bypassDevice 1 available
 operation command clearSolos 1 available
 operation command copyMidiArticulations 1 available
 operation command createBus 1 available
 operation command createDrumPreviewBranches 1 available
-operation command createVcaGroup 1 available
 operation command crossfadeClips 1 available
 operation command disableTrack 1 available
 operation command drawClip 1 available
@@ -59,7 +58,6 @@ operation command quantizeNotes 1 available
 operation command quantizeTransients 1 available
 operation command removeClip 1 available
 operation command removeDevice 1 available
-operation command removeFromVca 1 available
 operation command removeMarker 1 available
 operation command removeSection 1 available
 operation command removeSend 1 available
@@ -109,7 +107,7 @@ operation command setTrackHeight 1 available
 operation command setTrackNotes 1 available
 operation command setTrackOutput 1 available
 operation command setTrackPan 1 available
-operation command setVcaGain 1 available
+operation command setTrackVca 1 available
 operation command slipClipContent 1 available
 operation command soloTrack 1 available
 operation command splitClip 1 available
@@ -120,7 +118,7 @@ operation command thinAutomation 1 available
 operation command transposeNotes 1 available
 operation command trimClipEnd 1 available
 operation command trimClipStart 1 available
-operation device-manifest bacteria descriptor-v1:9d783f8c available
+operation device-manifest bacteria descriptor-v1:68a92455 available
 operation device-manifest builtin-autopan descriptor-v1:f01a4a0f available
 operation device-manifest builtin-bitcrusher descriptor-v1:462ac96a available
 operation device-manifest builtin-chorus descriptor-v1:36195797 available
@@ -164,7 +162,7 @@ operation device-manifest faust-noise-gate descriptor-v1:bbab4ffb available
 operation device-manifest faust-pro-parametric-eq descriptor-v1:660c3122 available
 operation device-manifest faust-rhodes descriptor-v1:0a8866b4 available
 operation device-manifest faust-spring-reverb descriptor-v1:c22c48df available
-operation device-manifest faust-stereo-widener descriptor-v1:1af04a73 available
+operation device-manifest faust-stereo-widener descriptor-v1:a10cc8ca available
 operation device-manifest faust-supersaw-unison descriptor-v1:521524c5 available
 operation device-manifest faust-tape-delay descriptor-v1:8a578bc0 available
 operation device-manifest faust-zita-rev1-reverb descriptor-v1:8fe5016c available
@@ -174,7 +172,7 @@ operation device-manifest grand-boule descriptor-v1:893a5e52 available
 operation device-manifest grinder descriptor-v1:2772d80e available
 operation device-manifest knead descriptor-v1:f8e350da available
 operation device-manifest levain descriptor-v1:4cd5b078 available
-operation device-manifest native-scoring descriptor-v1:6236c1eb available
+operation device-manifest native-scoring descriptor-v1:52d4d0f1 available
 operation device-manifest proof descriptor-v1:0f484ceb available
 operation device-manifest toaster descriptor-v1:4badfeb2 available
 operation device-manifest transient-shaper descriptor-v1:f506c7b5 available

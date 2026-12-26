@@ -42,6 +42,39 @@ describe('CrustControlZone', () => {
         expect(screen.getByText('0.1 ms')).toBeInTheDocument();
     });
 
+    it('shows manual timing values and preserves Auto labels', () => {
+        const props = {
+            setParam: vi.fn(),
+            lufsIntegrated: -14,
+            lufsShortTerm: -14,
+            lufsMomentary: -14,
+            lra: 4,
+            truepeakMax: -1,
+            grDb: 0,
+        };
+        const patch = { ...DEFAULT_CRUST_PATCH, attack: 0.5, attackAuto: false, release: 100, releaseAuto: false };
+        const { rerender } = render(<CrustControlZone {...props} patch={patch} />);
+        const attack = screen.getByRole('slider', { name: 'Attack' });
+        const release = screen.getByRole('slider', { name: 'Release' });
+        const attackControl = attack.parentElement;
+        const releaseControl = release.parentElement;
+        if (!attackControl || !releaseControl) {
+            throw new Error('Timing control container missing');
+        }
+
+        expect(attack).toHaveAttribute('aria-valuenow', '0.5');
+        expect(within(attackControl).getByText('0.5 ms')).toBeVisible();
+        expect(within(releaseControl).getByText('100 ms')).toBeVisible();
+
+        rerender(<CrustControlZone {...props} patch={{ ...patch, attack: 0 }} />);
+        expect(within(attackControl).getByText('0 ms')).toBeVisible();
+        rerender(<CrustControlZone {...props} patch={{ ...patch, attack: 10 }} />);
+        expect(within(attackControl).getByText('10 ms')).toBeVisible();
+        rerender(<CrustControlZone {...props} patch={{ ...patch, attackAuto: true, releaseAuto: true }} />);
+        expect(within(attackControl).getByText('Auto', { exact: true })).toBeVisible();
+        expect(within(releaseControl).getByText('Auto', { exact: true })).toBeVisible();
+    });
+
     // NOTE on the `setParam` per-key type-safety fix (widened Setter -> generic
     // `<K extends keyof CrustPatch>(key: K, value: CrustPatch[K])`):
     // the defect is purely compile-time and has NO runtime manifestation. Its

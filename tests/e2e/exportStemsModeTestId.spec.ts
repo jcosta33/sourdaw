@@ -83,7 +83,7 @@ test.describe('Export stems mode', () => {
             const dialog = page.getByRole('dialog').filter({ hasText: /Export audio/i });
 
             await dialog.getByTestId('export-mode-stems').click();
-            await expect(dialog.getByTestId('export-mode-stems')).not.toHaveAttribute('data-variant', 'outline');
+            await expect(dialog.getByTestId('export-mode-stems')).toHaveAttribute('aria-pressed', 'true');
 
             const pickerFilename = capture.pickerFilename;
             await dialog.getByRole('button', { name: 'Export stems' }).click();
@@ -115,7 +115,9 @@ test.describe('Export stems mode', () => {
         }
     });
 
-    test('explains that browser file storage is unavailable when the picker is missing', async ({ page }) => {
+    test('explains before submission that browser audio export is unavailable when the picker is missing', async ({
+        page,
+    }) => {
         await page.addInitScript(() => {
             let owner: object | null = window;
             while (owner !== null && !Object.prototype.hasOwnProperty.call(owner, 'showSaveFilePicker')) {
@@ -133,10 +135,40 @@ test.describe('Export stems mode', () => {
         await openBakery(page);
 
         const dialog = page.getByRole('dialog').filter({ hasText: /Export audio/i });
-        await dialog.getByRole('button', { name: 'Export mixdown' }).click();
-        await expect(
-            dialog.getByText(/Streaming export needs a browser with the Save File picker and writable file storage\./i)
-        ).toBeVisible();
-        await expect(dialog.getByRole('button', { name: 'Close' })).toHaveCount(1);
+        const unavailable = dialog.getByRole('status').filter({ hasText: 'Save File picker' });
+        const exportMixdown = dialog.getByRole('button', { name: 'Export mixdown', exact: true });
+        // toBeInViewport accepts a zero-height element; assert its rendered box as well.
+        const expectNoticeVisible = async (): Promise<void> => {
+            await expect(unavailable).toBeVisible();
+            const box = await unavailable.boundingBox();
+            expect(box?.height ?? 0).toBeGreaterThan(0);
+        };
+        await expect(unavailable).toContainText('Save File picker');
+        await expect(unavailable).toContainText('Export Project File still works in this browser.');
+        await expectNoticeVisible();
+        await expect(unavailable).toBeInViewport();
+        await expect(unavailable).toHaveAttribute('aria-atomic', 'true');
+        await expect(dialog).toHaveAccessibleDescription(/Save File picker/);
+        await expect(exportMixdown).toBeDisabled();
+        await expect(exportMixdown).toHaveAccessibleName('Export mixdown');
+        expect(await exportMixdown.getAttribute('aria-describedby')).toBe(await unavailable.getAttribute('id'));
+        await expect(dialog.getByText('Ready in browser', { exact: true })).toHaveCount(0);
+        await expect(dialog.getByText('Ready to export in browser', { exact: true })).toHaveCount(0);
+
+        await dialog.getByRole('button', { name: 'Stems (Slices)' }).click();
+        await expect(dialog.getByRole('button', { name: 'Export stems', exact: true })).toBeDisabled();
+        await dialog.getByRole('button', { name: 'Render to clip (Inline)' }).click();
+        await expect(dialog.getByRole('button', { name: 'Render to clip', exact: true })).toBeEnabled();
+        await expect(dialog).not.toHaveAccessibleDescription(/Save File picker/);
+        await dialog.getByRole('button', { name: 'Mixdown (Whole loaf)' }).click();
+        await expect(exportMixdown).toBeDisabled();
+        await expect(dialog).toHaveAccessibleDescription(/Save File picker/);
+        await expectNoticeVisible();
+        await expect(unavailable).toBeInViewport();
+
+        await dialog.getByTestId('export-cancel').click();
+        await expect(dialog).toHaveCount(0);
+        await page.getByRole('button', { name: 'Project menu' }).click();
+        await expect(page.getByRole('menuitem', { name: 'Export Project File…' })).toBeEnabled();
     });
 });

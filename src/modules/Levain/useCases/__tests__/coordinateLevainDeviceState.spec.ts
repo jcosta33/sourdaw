@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
-import { configureLevainDeviceStateProjectAccess } from '../configureLevainDeviceStateProjectAccess';
+import { configureLevainDeviceStateProjectAccess } from '../../ports/configureLevainDeviceStateProjectAccess';
 import { coordinateLevainDeviceState } from '../coordinateLevainDeviceState';
 
 import type { executeUserAppAction } from '#/modules/Command/useCases';

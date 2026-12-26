@@ -18,6 +18,7 @@ const mocks = vi.hoisted(() => ({
     warn: vi.fn(),
 }));
 
+vi.mock('#/utils/Notification/notifyUser', () => ({ notifyUser: vi.fn() }));
 vi.mock('../../../repositories/pluginBridge/openPluginGui', () => ({ openPluginGui: mocks.openGuiRepo }));
 vi.mock('../../../repositories/pluginBridge/closePluginGui', () => ({ closePluginGui: mocks.closeGuiRepo }));
 vi.mock('../../../repositories/pluginBridge/onPluginGuiClosed', () => ({

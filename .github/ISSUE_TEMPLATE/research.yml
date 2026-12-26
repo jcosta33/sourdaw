@@ -1,7 +1,7 @@
 name: Research
 description: Evidence for a decision. No requirements.
 title: "research(scope): "
-labels: ["status:tracking"]
+labels: ["tracking"]
 body:
   - type: markdown
     attributes:

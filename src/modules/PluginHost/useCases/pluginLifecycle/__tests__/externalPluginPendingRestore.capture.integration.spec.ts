@@ -6,12 +6,15 @@ import {
     installNativePreparationWorker,
     settleNativePreparationWorkers,
 } from '#/helpers/__tests__/nativePreparationWorker';
+import { blobToRandomAccessZipSource, readRandomAccessZip } from '#/infra/archive/readRandomAccessZip';
 import { createControlledLockManager } from '#/infra/testing/createControlledLockManager';
 import {
     installTransactionalIndexedDb,
     type TransactionalIndexedDbInstallation,
 } from '#/infra/testing/installTransactionalIndexedDb';
 import { getWorkspaceHandlers } from '#/modules/WorkspaceShell/useCases';
+
+import { ScannedPluginDummy } from '../../../__tests__/ScannedPluginDummy';
 
 beforeEach(() => {
     fillCommandRegisteredPorts();
@@ -35,10 +38,9 @@ vi.mock('../../../repositories/pluginBridge/setPluginState', () => ({ setPluginS
 vi.mock('../../../repositories/pluginBridge/getPluginState', () => ({ getPluginState: mocks.getPluginStateRepo }));
 vi.mock('../../../repositories/pluginBridge/unloadPlugin', () => ({ unloadPlugin: mocks.unloadPluginRepo }));
 
-vi.mock('#/modules/PluginHost/useCases', async (importOriginal) => {
-    const actual = await importOriginal<typeof import('#/modules/PluginHost/useCases')>();
+vi.mock('../readExternalPluginStateForCapture', async (importOriginal) => {
+    const actual = await importOriginal<typeof import('../readExternalPluginStateForCapture')>();
     return {
-        ...actual,
         readExternalPluginStateForCapture: (
             instanceId: string
         ): ReturnType<typeof actual.readExternalPluginStateForCapture> => {
@@ -79,7 +81,7 @@ const DEVICE_ID = 'device-pending-restore';
 const SAVE_INSTANCE_ID = 'instance-pending-restore-save';
 const EXPORT_INSTANCE_ID = 'instance-pending-restore-export';
 const REVOKED_INSTANCE_ID = 'instance-final-native-revocation';
-const RESTORE_ERROR = 'Error: state chunk rejected during retry';
+const RESTORE_ERROR = 'state chunk rejected during retry';
 
 const bytesOf = (value: string): Uint8Array => new TextEncoder().encode(value);
 
@@ -138,7 +140,8 @@ async function loadContracts() {
         projectStores,
         projectUseCases,
         transportStores,
-        pluginHostStores,
+        externalPluginActivationStore,
+        pluginScanStore,
         base64,
         activation,
         lifecycleReset,
@@ -156,7 +159,8 @@ async function loadContracts() {
         import('#/modules/Project/stores'),
         import('#/modules/Project/useCases'),
         import('#/modules/Transport/stores'),
-        import('#/modules/PluginHost/stores'),
+        import('../../../stores/externalPluginActivationStore'),
+        import('../../../stores/pluginScanStore'),
         import('#/utils/base64'),
         import('../activateExternalPlugin'),
         import('../clearLoadedExternalPlugins'),
@@ -175,7 +179,8 @@ async function loadContracts() {
         ...projectStores,
         ...projectUseCases,
         ...transportStores,
-        ...pluginHostStores,
+        ...externalPluginActivationStore,
+        ...pluginScanStore,
         ...base64,
         ...activation,
         ...lifecycleReset,
@@ -249,7 +254,7 @@ async function beginPendingRetry(
     await expect(activateInstance(instanceId, originalChunk)).resolves.toEqual({
         status: 'failed',
         stage: 'load',
-        reason: 'Error: transient load failure',
+        reason: 'transient load failure',
     });
     expect(contracts.hasUnresolvedExternalPluginRestoreFailure(instanceId)).toBe(false);
 
@@ -323,6 +328,11 @@ describe('external plugin capture while saved-state restore is pending (issue 36
         contracts.transportStore.set({ ...contracts.defaultTransportState });
         contracts.arrangementStore.set(structuredClone(initialArrangementState));
         contracts.projectLoadFailureStore.set(null);
+        // Scanned, so a refused load reports the native reason alone.
+        contracts.pluginScanStore.set({
+            ...contracts.defaultPluginScanState,
+            scannedPlugins: [ScannedPluginDummy.create({ id: 'serum' })],
+        });
         mocks.loadPluginRepo.mockImplementation((_pluginId, instanceId) =>
             Promise.resolve({
                 instance_id: instanceId,
@@ -412,8 +422,23 @@ describe('external plugin capture while saved-state restore is pending (issue 36
         if (!(blob instanceof Blob)) {
             throw new TypeError('Expected the real browser export serializer to produce a Blob');
         }
-        const exported = JSON.parse(await blob.text()) as PersistedSnapshot;
-        const chunk = serializedDeviceChunk(exported);
+        const zip = await readRandomAccessZip(blobToRandomAccessZipSource(blob));
+        const decoder = new TextDecoder('utf-8', { fatal: true });
+        const manifestRaw: unknown = JSON.parse(decoder.decode(await zip.readEntryBytes('manifest.json')));
+        if (
+            typeof manifestRaw !== 'object' ||
+            manifestRaw === null ||
+            !('snapshot' in manifestRaw) ||
+            typeof manifestRaw.snapshot !== 'object' ||
+            manifestRaw.snapshot === null ||
+            !('path' in manifestRaw.snapshot) ||
+            typeof manifestRaw.snapshot.path !== 'string'
+        ) {
+            throw new Error('Expected valid portable manifest snapshot path');
+        }
+        const snapshotRaw: unknown = JSON.parse(decoder.decode(await zip.readEntryBytes(manifestRaw.snapshot.path)));
+        const snapshot = snapshotRaw as PersistedSnapshot;
+        const chunk = serializedDeviceChunk(snapshot);
         expect(chunk).toBe(originalChunk);
         expectNoAutomaticReplacement(EXPORT_INSTANCE_ID);
     }, 20_000);

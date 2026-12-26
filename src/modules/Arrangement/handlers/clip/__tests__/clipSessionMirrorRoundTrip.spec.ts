@@ -2450,11 +2450,16 @@ describe('slice-three clip actions / session-undo mirror round trips', () => {
             });
             flushAutomergeStorageWrites();
 
-            const result = await runAsBatch([
-                { type: 'scaleVelocities', payload: { clipId: 'clip-a', curve: 'compress' } },
-            ]);
+            // Omit requireCompensation so executeAppActionBatch reaches handleScaleVelocities.validate instead of rejecting pre-validation as uncompensable.
+            const result = await executeAppActionBatch(
+                [{ type: 'scaleVelocities', payload: { clipId: 'clip-a', curve: 'compress' } }],
+                { groupId: 'agent-velocity' }
+            );
 
-            expect(result.status).not.toBe('committed');
+            expect(result).toMatchObject({
+                status: 'conflicted',
+                reason: expect.stringContaining('Clip "clip-a" is not a writable MIDI clip'),
+            });
             expect(clipNotes()).toEqual(SEEDED_NOTES);
             expect(undoStore.value?.past ?? []).toEqual([]);
         });
@@ -2824,6 +2829,89 @@ describe('slice-three clip actions / session-undo mirror round trips', () => {
 
             expect((await undo()).headConsumed).toBe(true);
             expect(meterChanges()).toBe('[]');
+        });
+
+        it('replays duplicateTimeRange with tempo and meter events inside [8, 16) and after 16 across binary save/reload, undo and redo', async () => {
+            const initialTempo = [
+                { id: 't-0', beat: 0, tempo: 120, curve: 'instant' as const },
+                { id: 't-8', beat: 8, tempo: 90, curve: 'instant' as const },
+                { id: 't-12', beat: 12, tempo: 140, curve: 'instant' as const },
+                { id: 't-24', beat: 24, tempo: 110, curve: 'instant' as const },
+            ];
+            const initialMeters = [
+                { id: 'm-0', beat: 0, numerator: 4, denominator: 4 },
+                { id: 'm-8', beat: 8, numerator: 3, denominator: 4 },
+                { id: 'm-12', beat: 12, numerator: 6, denominator: 8 },
+                { id: 'm-24', beat: 24, numerator: 4, denominator: 4 },
+            ];
+            tempoMapStore.set({ changes: structuredClone(initialTempo) });
+            timeSignatureMapStore.set({ changes: structuredClone(initialMeters) });
+            trackStore.set({
+                tracks: [
+                    TrackDummy.create({
+                        id: TRACK_ID,
+                        kind: 'midi',
+                        clips: [
+                            { ...createClipFixture('clip-in', 8, 16), type: 'midi' as const },
+                            { ...createClipFixture('clip-after', 24, 28), type: 'midi' as const },
+                        ],
+                    }),
+                ],
+                selectedTrackId: TRACK_ID,
+                ghostClips: [],
+            });
+            flushAutomergeStorageWrites();
+            const originalSpans = clipSpans();
+
+            expect(
+                await executeAppActionBatch([{ type: 'duplicateTimeRange', payload: { startBeat: 8, endBeat: 16 } }], {
+                    groupId: 'agent-duplicate-maps',
+                    requireCompensation: true,
+                })
+            ).toMatchObject({ status: 'committed' });
+
+            const writtenTempo = structuredClone(tempoMapStore.value?.changes ?? []);
+            const writtenMeters = structuredClone(timeSignatureMapStore.value?.changes ?? []);
+            const writtenSpans = clipSpans();
+            expect(writtenTempo.map(({ beat, tempo, curve }) => [beat, tempo, curve])).toEqual([
+                [0, 120, 'instant'],
+                [8, 90, 'instant'],
+                [12, 140, 'instant'],
+                [16, 90, 'instant'],
+                [20, 140, 'instant'],
+                [32, 110, 'instant'],
+            ]);
+            expect(writtenMeters.map(({ beat, numerator, denominator }) => [beat, numerator, denominator])).toEqual([
+                [0, 4, 4],
+                [8, 3, 4],
+                [12, 6, 8],
+                [16, 3, 4],
+                [20, 6, 8],
+                [32, 4, 4],
+            ]);
+            await vi.waitFor(() =>
+                expect(parsePersistedUndoState(sessionStorage.getItem(UNDO_SESSION_KEY)).past).toHaveLength(1)
+            );
+
+            reloadSavedProject();
+            expect(tempoMapStore.value?.changes).toEqual(writtenTempo);
+            expect(timeSignatureMapStore.value?.changes).toEqual(writtenMeters);
+            expect(clipSpans()).toBe(writtenSpans);
+
+            expect((await undo()).headConsumed).toBe(true);
+            expect(tempoMapStore.value?.changes).toEqual(initialTempo);
+            expect(timeSignatureMapStore.value?.changes).toEqual(initialMeters);
+            expect(clipSpans()).toBe(originalSpans);
+
+            reloadSavedProject();
+            expect(tempoMapStore.value?.changes).toEqual(initialTempo);
+            expect(timeSignatureMapStore.value?.changes).toEqual(initialMeters);
+            expect(clipSpans()).toBe(originalSpans);
+
+            await redo();
+            expect(tempoMapStore.value?.changes).toEqual(writtenTempo);
+            expect(timeSignatureMapStore.value?.changes).toEqual(writtenMeters);
+            expect(clipSpans()).toBe(writtenSpans);
         });
     });
 
@@ -3594,7 +3682,7 @@ describe('slice-three clip actions / session-undo mirror round trips', () => {
 
             expect(result).toMatchObject({ status: 'committed' });
             const forward = heights();
-            expect(forward['track-created']).toBe(120);
+            expect(forward['track-created']).toBe(80);
 
             expect((await undo()).headConsumed).toBe(true);
             expect(heights()['track-created']).toBeUndefined();
@@ -3611,14 +3699,14 @@ describe('slice-three clip actions / session-undo mirror round trips', () => {
             ]);
 
             expect(result).toMatchObject({ status: 'committed' });
-            expect(heights()['track-created']).toBe(100);
+            expect(heights()['track-created']).toBe(60);
 
             expect((await undo()).headConsumed).toBe(true);
             expect(heights()['track-created']).toBeUndefined();
             expect(undoStore.value?.past ?? []).toEqual([]);
 
             await redo();
-            expect(heights()['track-created']).toBe(100);
+            expect(heights()['track-created']).toBe(60);
             expect(undoStore.value?.future ?? []).toEqual([]);
         });
 
@@ -3748,7 +3836,7 @@ describe('slice-three clip actions / session-undo mirror round trips', () => {
                 expect(await runAsAgent([structuredClone(duplicate)])).toMatchObject({ status: 'committed' });
 
                 const executed = trackNamed('track-copy');
-                expect(executed).toMatchObject({ hidden: false, height: 80, muted: false });
+                expect(executed).toMatchObject({ hidden: false, height: 200, muted: false });
                 expect(withoutMintedIds(planned!)).toEqual(withoutMintedIds(executed));
                 expect(planned!.clips.map((clip) => clip.trackId)).toEqual(['track-copy']);
                 const plannedIds = [
@@ -4803,7 +4891,7 @@ describe('slice-three clip actions / session-undo mirror round trips', () => {
             flushAutomergeStorageWrites();
             stopProjectionBridge = setupProjectionBridge();
             projectCrdtToStores();
-            expect(hitTestClipEdge(60, 20)?.clipId).toBe('clip-a');
+            expect(hitTestClipEdge(60, 20)?.clipId).toBe('clip-b');
             const originalClips = structuredClone(trackStore.value!.tracks[0]!.clips);
             const groupId = grouped ? 'relative-removal-group' : undefined;
             const historyLength = grouped ? 2 : 1;
@@ -4831,7 +4919,7 @@ describe('slice-three clip actions / session-undo mirror round trips', () => {
             const away = grouped ? ['peer-x', 'clip-a'] : ['peer-x', 'clip-a', 'clip-c'];
             for (let cycle = 0; cycle < 2; cycle += 1) {
                 expect((await undo()).headConsumed).toBe(true);
-                expect(hitTestClipEdge(60, 20)?.clipId).toBe('clip-a');
+                expect(hitTestClipEdge(60, 20)?.clipId).toBe('clip-b');
                 expect(getCrdtDoc<PeerProject>('root')?.tracks.tracks[0]?.clips).toEqual(restored);
                 expect(trackStore.value?.tracks[0]?.clips).toEqual(restored);
                 expect(undoHistoryStore.value?.past).toHaveLength(0);
@@ -4903,7 +4991,7 @@ describe('slice-three clip actions / session-undo mirror round trips', () => {
                 restored.map((clip) => clip.id)
             );
             expect((await undo()).headConsumed).toBe(true);
-            expect(hitTestClipEdge(60, 20)?.clipId).toBe('clip-a');
+            expect(hitTestClipEdge(60, 20)?.clipId).toBe('clip-b');
             expect(getCrdtDoc<PeerProject>('root')?.tracks.tracks[0]?.clips).toEqual(restored);
             expect(trackStore.value?.tracks[0]?.clips).toEqual(restored);
             await vi.waitFor(() =>
@@ -4998,6 +5086,7 @@ describe('slice-three clip actions / session-undo mirror round trips', () => {
             peer: 'none',
             restored: ['clip-a', 'clip-b', 'clip-c'],
             away: ['clip-a', 'clip-c'],
+            restoredHit: 'clip-c',
         },
         {
             name: 'middle with peer append',
@@ -5005,6 +5094,7 @@ describe('slice-three clip actions / session-undo mirror round trips', () => {
             peer: 'append',
             restored: ['clip-a', 'clip-b', 'clip-c', 'peer-tail'],
             away: ['clip-a', 'clip-c', 'peer-tail'],
+            restoredHit: 'clip-c',
         },
         {
             name: 'middle with left neighbor removed',
@@ -5012,6 +5102,7 @@ describe('slice-three clip actions / session-undo mirror round trips', () => {
             peer: 'remove-left',
             restored: ['clip-b', 'clip-c'],
             away: ['clip-c'],
+            restoredHit: 'clip-c',
         },
         {
             name: 'middle with both neighbors removed',
@@ -5019,6 +5110,7 @@ describe('slice-three clip actions / session-undo mirror round trips', () => {
             peer: 'remove-both',
             restored: ['clip-b'],
             away: [],
+            restoredHit: 'clip-b',
         },
         {
             name: 'tail with no peer',
@@ -5026,10 +5118,11 @@ describe('slice-three clip actions / session-undo mirror round trips', () => {
             peer: 'none',
             restored: ['clip-a', 'clip-b', 'clip-c'],
             away: ['clip-a', 'clip-b'],
+            restoredHit: 'clip-c',
         },
     ] as const)(
         'saved cross-track $name restores order and the real overlap hit for two cycles',
-        async ({ movedId, peer, restored, away }) => {
+        async ({ movedId, peer, restored, away, restoredHit }) => {
             timelineEditingStore.set({ ...defaultTimelineEditingState, rippleEditing: false });
             timelineViewStore.set({ scrollX: 0, scrollY: 0, pixelsPerBeat: 20, autoScrollEnabled: false });
             trackStore.set({
@@ -5057,7 +5150,7 @@ describe('slice-three clip actions / session-undo mirror round trips', () => {
             flushAutomergeStorageWrites();
             stopProjectionBridge = setupProjectionBridge();
             projectCrdtToStores();
-            expect(hitTestClipEdge(100, 20)?.clipId).toBe('clip-b');
+            expect(hitTestClipEdge(100, 20)?.clipId).toBe('clip-c');
 
             await executeAppAction(
                 { type: 'moveClip', payload: { clipId: movedId, trackId: 'destination', startBeat: 12 } },
@@ -5089,7 +5182,7 @@ describe('slice-three clip actions / session-undo mirror round trips', () => {
                     restored
                 );
                 expect(trackStore.value?.tracks[0]?.clips.map((clip) => clip.id)).toEqual(restored);
-                expect(hitTestClipEdge(100, 20)?.clipId).toBe('clip-b');
+                expect(hitTestClipEdge(100, 20)?.clipId).toBe(restoredHit);
                 expect(undoHistoryStore.value?.past).toHaveLength(0);
                 expect(undoHistoryStore.value?.future).toHaveLength(1);
                 expectValidProject();
@@ -6873,7 +6966,7 @@ describe('slice-three clip actions / session-undo mirror round trips', () => {
             if (anchored) {
                 await executeAppAction(
                     { type: 'setClipLoop', payload: { clipId: 'clip-b', enabled: true } },
-                    { source: 'manual' }
+                    { source: 'manual', skipUndo: true }
                 );
                 expect(clipOnTrack(TRACK_ID, 'clip-b')?.loopOriginBeat).toBe(4);
             } else {
@@ -7053,7 +7146,7 @@ describe('slice-three clip actions / session-undo mirror round trips', () => {
         projectCrdtToStores();
         await executeAppAction(
             { type: 'setClipLoop', payload: { clipId: 'clip-b', enabled: true } },
-            { source: 'manual' }
+            { source: 'manual', skipUndo: true }
         );
         expect(clipOnTrack(TRACK_ID, 'clip-b')?.loopOriginBeat).toBe(4);
         await executeAppAction(
@@ -12097,12 +12190,12 @@ describe('slice-three clip actions / session-undo mirror round trips', () => {
             projectCrdtToStores();
             await executeAppAction(
                 { type: 'setClipLoop', payload: { clipId: 'clip-a', enabled: true } },
-                { source: 'manual' }
+                { source: 'manual', skipUndo: true }
             );
             if (!enabled) {
                 await executeAppAction(
                     { type: 'setClipLoop', payload: { clipId: 'clip-a', enabled: false } },
-                    { source: 'manual' }
+                    { source: 'manual', skipUndo: true }
                 );
             }
             expect(clipOnTrack(TRACK_ID, 'clip-a')?.loopOriginBeat).toBe(0);

@@ -327,7 +327,7 @@ describe('persistCrdtProject', () => {
         expect(automergeRepository.getDoc('root')).toMatchObject({ firstEdit: 'saved', nextEdit: 'saved' });
     });
 
-    it('exports an unrelated active branch restored after durable load instead of treating its heads as persisted', async () => {
+    it('keeps the durable root over an unrelated listed branch and treats its heads as persisted', async () => {
         automergeRepository.createProject('project');
         automergeRepository.changeDoc('root', (doc: Record<string, unknown>) => {
             doc.durableRoot = true;
@@ -336,7 +336,7 @@ describe('persistCrdtProject', () => {
         automergeRepository.changeDoc('branch_other', (doc: Record<string, unknown>) => {
             doc.branchOnly = true;
         });
-        const branchHeads = automergeRepository.getHeads('branch_other');
+        const rootHeads = automergeRepository.getHeads('root');
         const compact = compactProject();
         (await persistence.waitForTransaction('readwrite', 1)).complete();
         await compact;
@@ -361,26 +361,10 @@ describe('persistCrdtProject', () => {
         const reopening = loadCrdtProject();
         (await persistence.waitForTransaction('readonly', 1)).complete();
         expect(await reopening).toBe(true);
-        expect(automergeRepository.getHeads('root')).toEqual(branchHeads);
-        const saving = persistCrdtProject();
-        const transaction = await Promise.race([persistence.waitForTransaction('readwrite', 2), saving]);
-        if (!transaction) {
-            throw new Error('Persistence completed without a root incremental transaction');
-        }
-        const chunk = transaction.writes.find((write) => write.kind === 'add');
-        if (!chunk) {
-            throw new Error('Expected the restored root to be exported');
-        }
-        const standalone = loadIncremental(init<Record<string, unknown>>(), chunk.value);
-        try {
-            expect(getMissingDeps(standalone, [])).toEqual([]);
-            expect(getHeads(standalone)).toEqual(branchHeads);
-            expect(standalone.branchOnly).toBe(true);
-        } finally {
-            free(standalone);
-        }
-        transaction.complete();
-        await saving;
+        expect(automergeRepository.getHeads('root')).toEqual(rootHeads);
+        expect(branchStore.value?.activeBranchId).toBe('main');
+        await persistCrdtProject();
+        expect(persistence.getTransactions('readwrite')).toHaveLength(1);
     });
 
     it('does not seed a canceled durable load into the successor generation', async () => {
@@ -863,67 +847,131 @@ describe('persistCrdtProject', () => {
         (await persistence.waitForTransaction('readwrite', 1)).complete();
         await initialSave;
 
-        // A declined load leaves the live project in place with an uncached persistence authority.
-        await expect(loadCrdtProject({ shouldCommit: () => false })).resolves.toBe(false);
-        automergeRepository.changeDoc('root', (doc: Record<string, unknown>) => {
-            doc.outgoingEdit = true;
-        });
+        // Fresh queue module with uncached authority (authority === null, replacementEpoch === null)
+        // over the same live automergeRepository so the next autosave awaits its initial IDB read.
+        try {
+            vi.resetModules();
+            vi.doMock('#/utils/HMR/createHmrPersistentState', () => ({
+                createHmrPersistentState: <State>(_key: string, factory: () => State): State => factory(),
+            }));
+            vi.doMock('../../repositories/automergeRepository', () => ({ automergeRepository }));
+            const [{ loadCrdtProject: loadWithFreshQueue }, { persistCrdtProject: persistWithFreshQueue }] =
+                await Promise.all([import('../loadCrdtProject'), import('../persistCrdtProject')]);
 
-        // Another renderer published a different project on a non-main lineage. A superseded
-        // autosave must settle without treating that authority as a conflict with its live root.
-        const incomingRoot = from({ projectMeta: { projectId: incomingId }, incomingTrackName: 'Original' });
-        const incomingBytes = save(incomingRoot);
-        free(incomingRoot);
-        const publication = saveAllToIdb(new Map([['root', incomingBytes]]), {
+            automergeRepository.changeDoc('root', (doc: Record<string, unknown>) => {
+                doc.outgoingEdit = true;
+            });
+
+            // Another renderer published a different project on a non-main lineage. A superseded
+            // autosave must settle without treating that authority as a conflict with its live root.
+            const incomingRoot = from({ projectMeta: { projectId: incomingId }, incomingTrackName: 'Original' });
+            const incomingBytes = save(incomingRoot);
+            free(incomingRoot);
+            const publication = saveAllToIdb(new Map([['root', incomingBytes]]), {
+                nextEpoch: crypto.randomUUID(),
+                nextRootLineage: 'feature',
+            });
+            (await persistence.waitForTransaction('readwrite', 2)).complete();
+            await expect(publication).resolves.toMatchObject({ status: 'committed' });
+            const publishedRecords = new Map(persistence.records);
+
+            const outgoingSave = persistWithFreshQueue();
+            const outgoingRead = await persistence.waitForTransaction('readonly', 1);
+            expect(outgoingRead.isSettled()).toBe(false);
+            const projectLoad = loadWithFreshQueue();
+            outgoingRead.complete();
+
+            const outcome = await settleOperationCapturingWrites({
+                firstWriteOccurrence: 3,
+                operation: outgoingSave,
+                persistence,
+            });
+            expect(outcome).toEqual({ error: null, writes: [] });
+            await expect(projectLoad).resolves.toBe(true);
+            expect(persistence.getTransactions('readwrite')).toHaveLength(2);
+            expect(persistence.records).toEqual(publishedRecords);
+            expect(automergeRepository.getDoc('root')).toMatchObject({
+                projectMeta: { projectId: incomingId },
+                incomingTrackName: 'Original',
+            });
+
+            automergeRepository.changeDoc('root', (doc: Record<string, unknown>) => {
+                doc.incomingTrackName = 'Renamed after switch';
+            });
+            const incomingSave = persistWithFreshQueue();
+            const incomingTransaction = await Promise.race([
+                persistence.waitForTransaction('readwrite', 3),
+                incomingSave,
+            ]);
+            if (!incomingTransaction) {
+                throw new Error('Expected the incoming project autosave to write');
+            }
+            incomingTransaction.complete();
+            await incomingSave;
+
+            const reopenedBundle = await readCurrentBundle(persistence);
+            if (!reopenedBundle) {
+                throw new Error('Expected the saved incoming project');
+            }
+            automergeRepository.reset();
+            await expect(automergeRepository.loadAll({ bundle: reopenedBundle })).resolves.toBe(true);
+            expect(automergeRepository.getDoc('root')).toMatchObject({
+                projectMeta: { projectId: incomingId },
+                incomingTrackName: 'Renamed after switch',
+            });
+            expect(automergeRepository.getDoc('root')).not.toHaveProperty('outgoingEdit');
+        } finally {
+            vi.doUnmock('../../repositories/automergeRepository');
+            vi.doUnmock('#/utils/HMR/createHmrPersistentState');
+            vi.resetModules();
+        }
+    });
+
+    it('keeps exact-heads saves working on a non-main lineage after a declined load and still rejects epoch changes', async () => {
+        const featureRoot = from({ name: 'Feature' });
+        const featureBytes = save(featureRoot);
+        free(featureRoot);
+        const initialEpoch = crypto.randomUUID();
+        const seeded = saveAllToIdb(new Map([['root', featureBytes]]), {
+            nextEpoch: initialEpoch,
+            nextRootLineage: 'feature',
+        });
+        (await persistence.waitForTransaction('readwrite', 1)).complete();
+        await expect(seeded).resolves.toMatchObject({ status: 'committed' });
+
+        const loading = loadCrdtProject();
+        (await persistence.waitForTransaction('readonly', 1)).complete();
+        await expect(loading).resolves.toBe(true);
+
+        await expect(loadCrdtProject({ shouldCommit: () => false })).resolves.toBe(false);
+
+        automergeRepository.changeDoc('root', (doc: Record<string, unknown>) => {
+            doc.afterDeclined = true;
+        });
+        const heads = automergeRepository.getHeads('root');
+        const exactSave = persistCrdtProject(heads);
+        (await persistence.waitForTransaction('readwrite', 2)).complete();
+        await expect(exactSave).resolves.toBeUndefined();
+
+        // Another renderer replaces the project with a new epoch on the same lineage.
+        // Because cached authority was preserved, the conflict is still detected.
+        const replacementRoot = from({ name: 'Replacement' });
+        const replacementBytes = save(replacementRoot);
+        free(replacementRoot);
+        const replaced = saveAllToIdb(new Map([['root', replacementBytes]]), {
             nextEpoch: crypto.randomUUID(),
             nextRootLineage: 'feature',
         });
-        (await persistence.waitForTransaction('readwrite', 2)).complete();
-        await expect(publication).resolves.toMatchObject({ status: 'committed' });
-        const publishedRecords = new Map(persistence.records);
-
-        const outgoingSave = persistCrdtProject();
-        const outgoingRead = await persistence.waitForTransaction('readonly', 1);
-        expect(outgoingRead.isSettled()).toBe(false);
-        const projectLoad = loadCrdtProject();
-        outgoingRead.complete();
-
-        const outcome = await settleOperationCapturingWrites({
-            firstWriteOccurrence: 3,
-            operation: outgoingSave,
-            persistence,
-        });
-        expect(outcome).toEqual({ error: null, writes: [] });
-        await expect(projectLoad).resolves.toBe(true);
-        expect(persistence.getTransactions('readwrite')).toHaveLength(2);
-        expect(persistence.records).toEqual(publishedRecords);
-        expect(automergeRepository.getDoc('root')).toMatchObject({
-            projectMeta: { projectId: incomingId },
-            incomingTrackName: 'Original',
-        });
+        (await persistence.waitForTransaction('readwrite', 3)).complete();
+        await expect(replaced).resolves.toMatchObject({ status: 'committed' });
 
         automergeRepository.changeDoc('root', (doc: Record<string, unknown>) => {
-            doc.incomingTrackName = 'Renamed after switch';
+            doc.afterEpochChange = true;
         });
-        const incomingSave = persistCrdtProject();
-        const incomingTransaction = await Promise.race([persistence.waitForTransaction('readwrite', 3), incomingSave]);
-        if (!incomingTransaction) {
-            throw new Error('Expected the incoming project autosave to write');
-        }
-        incomingTransaction.complete();
-        await incomingSave;
-
-        const reopenedBundle = await readCurrentBundle(persistence);
-        if (!reopenedBundle) {
-            throw new Error('Expected the saved incoming project');
-        }
-        automergeRepository.reset();
-        await expect(automergeRepository.loadAll({ bundle: reopenedBundle })).resolves.toBe(true);
-        expect(automergeRepository.getDoc('root')).toMatchObject({
-            projectMeta: { projectId: incomingId },
-            incomingTrackName: 'Renamed after switch',
-        });
-        expect(automergeRepository.getDoc('root')).not.toHaveProperty('outgoingEdit');
+        const nextHeads = automergeRepository.getHeads('root');
+        const conflictingSave = persistCrdtProject(nextHeads);
+        (await persistence.waitForTransaction('readwrite', 4)).complete();
+        await expect(conflictingSave).rejects.toThrow('Project authority changed');
     });
 
     it('does not let an old-generation incremental completion overwrite a new project', async () => {

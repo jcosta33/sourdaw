@@ -1,3 +1,7 @@
+import { type CrustPresetMetadataSnapshot } from '../models/CrustPatch';
+
+export type CrustFactoryPresetMetadata = CrustPresetMetadataSnapshot;
+
 export type CrustFactoryPresetAction = {
     type: 'setCrustFactoryPreset';
     payload: {
@@ -9,6 +13,8 @@ export type CrustFactoryPresetAction = {
         presetId: string;
         before: Readonly<Record<string, number | null>>;
         after: Readonly<Record<string, number | null>>;
+        beforeMetadata?: CrustFactoryPresetMetadata;
+        afterMetadata?: CrustFactoryPresetMetadata;
     };
 };
 

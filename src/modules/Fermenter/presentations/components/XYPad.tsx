@@ -50,14 +50,17 @@ export const XYPad = ({
         context.scale(dpr, dpr);
         context.clearRect(0, 0, size, size);
 
+        context.fillStyle = '#101218';
+        context.fillRect(0, 0, size, size);
+
         const background = context.createLinearGradient(0, 0, size, size);
-        background.addColorStop(0, 'rgba(127,184,196,0.12)');
-        background.addColorStop(0.5, 'rgba(10,10,14,0.94)');
-        background.addColorStop(1, 'rgba(196,170,95,0.12)');
+        background.addColorStop(0, 'rgba(127,184,196,0.22)');
+        background.addColorStop(0.5, 'rgba(16,18,24,0.0)');
+        background.addColorStop(1, 'rgba(196,170,95,0.22)');
         context.fillStyle = background;
         context.fillRect(0, 0, size, size);
 
-        context.strokeStyle = 'rgba(255,255,255,0.05)';
+        context.strokeStyle = 'rgba(255,255,255,0.08)';
         context.lineWidth = 1;
         for (let index = 1; index < 4; index += 1) {
             const offset = (index / 4) * size;
@@ -72,7 +75,7 @@ export const XYPad = ({
         const puckX = xValue * size;
         const puckY = (1 - yValue) * size;
 
-        context.strokeStyle = 'rgba(127,184,196,0.2)';
+        context.strokeStyle = 'rgba(127,184,196,0.32)';
         context.beginPath();
         context.moveTo(puckX, 0);
         context.lineTo(puckX, size);
@@ -91,44 +94,65 @@ export const XYPad = ({
         context.arc(puckX, puckY, 4.5, 0, Math.PI * 2);
         context.fill();
 
-        context.font = '8px system-ui';
-        context.fillStyle = 'rgba(255,255,255,0.25)';
+        context.font = '500 10px system-ui';
         context.textAlign = 'center';
-        context.fillText(xLabel, size / 2, size - 4);
+
+        const xPillWidth = context.measureText(xLabel).width + 8;
+        context.fillStyle = 'rgba(10, 12, 16, 0.82)';
+        context.fillRect(size / 2 - xPillWidth / 2, size - 16, xPillWidth, 13);
+        context.fillStyle = '#f1f5f9';
+        context.fillText(xLabel, size / 2, size - 6);
 
         context.save();
-        context.translate(10, size / 2);
+        context.translate(11, size / 2);
         context.rotate(-Math.PI / 2);
+        const yPillWidth = context.measureText(yLabel).width + 8;
+        context.fillStyle = 'rgba(10, 12, 16, 0.82)';
+        context.fillRect(-yPillWidth / 2, -10, yPillWidth, 13);
+        context.fillStyle = '#f1f5f9';
         context.fillText(yLabel, 0, 0);
         context.restore();
     }, [size, xLabel, xValue, yLabel, yValue]);
 
     return (
-        <canvas
-            ref={canvasRef}
-            className="rounded-[16px] border border-white/8"
-            style={{
-                width: size,
-                height: size,
-                cursor: draggingRef.current ? 'grabbing' : 'grab',
-                touchAction: 'none',
-            }}
-            onPointerDown={(event) => {
-                draggingRef.current = true;
-                event.currentTarget.setPointerCapture(event.pointerId);
-                updateFromPointer(event);
-            }}
-            onPointerMove={(event) => {
-                if (draggingRef.current) {
+        <div className="flex flex-col items-center gap-1.5">
+            <canvas
+                ref={canvasRef}
+                className="rounded-[16px] border border-border/40"
+                style={{
+                    width: size,
+                    height: size,
+                    cursor: draggingRef.current ? 'grabbing' : 'grab',
+                    touchAction: 'none',
+                }}
+                onPointerDown={(event) => {
+                    draggingRef.current = true;
+                    event.currentTarget.setPointerCapture(event.pointerId);
                     updateFromPointer(event);
-                }
-            }}
-            onPointerUp={() => {
-                draggingRef.current = false;
-            }}
-            onPointerCancel={() => {
-                draggingRef.current = false;
-            }}
-        />
+                }}
+                onPointerMove={(event) => {
+                    if (draggingRef.current) {
+                        updateFromPointer(event);
+                    }
+                }}
+                onPointerUp={() => {
+                    draggingRef.current = false;
+                }}
+                onPointerCancel={() => {
+                    draggingRef.current = false;
+                }}
+            />
+            <div
+                className="flex w-full items-center justify-between px-1 text-[10px] tabular-nums text-muted-foreground"
+                aria-live="polite"
+            >
+                <span>
+                    {xLabel} <span className="font-medium text-foreground">{Math.round(xValue * 100)}%</span>
+                </span>
+                <span>
+                    {yLabel} <span className="font-medium text-foreground">{Math.round(yValue * 100)}%</span>
+                </span>
+            </div>
+        </div>
     );
 };

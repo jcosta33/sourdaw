@@ -14,18 +14,26 @@ import { dropExternalPluginParameterSnapshot } from '../../stores/externalPlugin
 import { dropExternalPluginTail } from '../../stores/externalPluginTailStore';
 import { defaultPluginGuiState, pluginGuiStore } from '../../stores/pluginGuiStore';
 
+import { clearExternalPluginSyncTracking } from './clearExternalPluginSyncTracking';
 import { externalLatencyReporters } from './externalLatencyReporters';
 import { externalPluginActivationOutcomes, externalPluginActivationTasks } from './externalPluginActivationTasks';
 import { externalPluginRestoreFailures, warnedExternalPluginRestoreFailures } from './externalPluginRestoreFailures';
 import { externalPluginServiceMessages } from './externalPluginServiceMessages';
 import { externalPluginStateCaptureAuthority } from './externalPluginStateCaptureAuthority';
-import { loadedExternalInstancePluginIds, loadedExternalInstances } from './loadedExternalInstances';
+import {
+    loadedExternalInstancePluginIds,
+    loadedExternalInstancePluginNames,
+    loadedExternalInstancePortableIds,
+    loadedExternalInstances,
+} from './loadedExternalInstances';
 import { tailRevisionsDuringLoad } from './tailRevisionsDuringLoad';
 
 export function forgetPluginInstance(instanceId: string): void {
     externalPluginStateCaptureAuthority.invalidate(instanceId);
     loadedExternalInstances.delete(instanceId);
     loadedExternalInstancePluginIds.delete(instanceId);
+    loadedExternalInstancePluginNames.delete(instanceId);
+    loadedExternalInstancePortableIds.delete(instanceId);
     externalLatencyReporters.delete(instanceId);
     externalPluginActivationTasks.delete(instanceId);
     externalPluginActivationOutcomes.delete(instanceId);
@@ -40,6 +48,7 @@ export function forgetPluginInstance(instanceId: string): void {
     dropExternalPluginTail(instanceId);
     tailRevisionsDuringLoad.delete(instanceId);
     externalPluginServiceMessages.delete(instanceId);
+    clearExternalPluginSyncTracking(instanceId);
     externalPluginActivationStore.update((state) => {
         const byInstanceId = { ...(state ?? defaultExternalPluginActivationState).byInstanceId };
         delete byInstanceId[instanceId];

@@ -55,17 +55,33 @@ const MIDI_STORE_STATE_KEYS = ['probabilitySeed', 'notesByClipId', 'ccByClipId',
 const MIDI_STORE_STATE_OPTIONAL_KEYS = ['migratedAbsoluteNoteClipIds', 'noteCoordinateFormat'] as const;
 const MIDI_CC_KEYS = ['id', 'controller', 'value', 'beat', 'channel'] as const;
 
+const MIDI_STORE_STATE_ALLOWED_KEYS = new Set<string>([...MIDI_STORE_STATE_KEYS, ...MIDI_STORE_STATE_OPTIONAL_KEYS]);
+const MIDI_NOTE_ALLOWED_KEYS = new Set<string>([...MIDI_NOTE_REQUIRED_KEYS, ...MIDI_NOTE_OPTIONAL_KEYS]);
+const MIDI_CC_ALLOWED_KEYS = new Set<string>(MIDI_CC_KEYS);
+const MIDI_PITCH_BEND_ALLOWED_KEYS = new Set<string>([
+    ...MIDI_PITCH_BEND_REQUIRED_KEYS,
+    ...MIDI_PITCH_BEND_OPTIONAL_KEYS,
+]);
+
 type HasExactKeysInput = {
     value: object;
     requiredKeys: readonly string[];
-    optionalKeys?: readonly string[];
+    allowedKeys: ReadonlySet<string>;
 };
 
-function hasExactKeys({ value, requiredKeys, optionalKeys = [] }: HasExactKeysInput): boolean {
-    const valueKeys = Object.keys(value);
-    const allowedKeys = new Set([...requiredKeys, ...optionalKeys]);
-
-    return requiredKeys.every((key) => Object.hasOwn(value, key)) && valueKeys.every((key) => allowedKeys.has(key));
+function hasExactKeys({ value, requiredKeys, allowedKeys }: HasExactKeysInput): boolean {
+    for (let index = 0; index < requiredKeys.length; index += 1) {
+        const key = requiredKeys[index];
+        if (key === undefined || !Object.hasOwn(value, key)) {
+            return false;
+        }
+    }
+    for (const key in value) {
+        if (Object.hasOwn(value, key) && !allowedKeys.has(key)) {
+            return false;
+        }
+    }
+    return true;
 }
 
 function isPlainObject(value: unknown): value is { [key: string]: unknown } {
@@ -126,7 +142,7 @@ function isExactMidiNote(value: unknown): value is MidiNote {
         hasExactKeys({
             value,
             requiredKeys: MIDI_NOTE_REQUIRED_KEYS,
-            optionalKeys: MIDI_NOTE_OPTIONAL_KEYS,
+            allowedKeys: MIDI_NOTE_ALLOWED_KEYS,
         })
     );
 }
@@ -216,7 +232,9 @@ function isValidMidiCc(value: unknown): value is MidiCC {
 }
 
 function isExactMidiCc(value: unknown): value is MidiCC {
-    return isValidMidiCc(value) && hasExactKeys({ value, requiredKeys: MIDI_CC_KEYS });
+    return (
+        isValidMidiCc(value) && hasExactKeys({ value, requiredKeys: MIDI_CC_KEYS, allowedKeys: MIDI_CC_ALLOWED_KEYS })
+    );
 }
 
 function normalizeMidiCc(event: MidiCC): MidiCC {
@@ -227,6 +245,13 @@ function normalizeMidiCc(event: MidiCC): MidiCC {
         beat: event.beat,
         channel: event.channel,
     };
+}
+
+function hasValidPitchBendOptionalFlags(value: { [key: string]: unknown }): boolean {
+    return (
+        (!('channelScoped' in value) || typeof value.channelScoped === 'boolean') &&
+        (!('noteStartOnly' in value) || typeof value.noteStartOnly === 'boolean')
+    );
 }
 
 function isValidMidiPitchBend(value: unknown): value is MidiPitchBend {
@@ -243,7 +268,7 @@ function isValidMidiPitchBend(value: unknown): value is MidiPitchBend {
         isFiniteNumber(value.beat) &&
         'channel' in value &&
         isFiniteNumber(value.channel) &&
-        (!('channelScoped' in value) || typeof value.channelScoped === 'boolean')
+        hasValidPitchBendOptionalFlags(value)
     );
 }
 
@@ -253,7 +278,7 @@ function isExactMidiPitchBend(value: unknown): value is MidiPitchBend {
         hasExactKeys({
             value,
             requiredKeys: MIDI_PITCH_BEND_REQUIRED_KEYS,
-            optionalKeys: MIDI_PITCH_BEND_OPTIONAL_KEYS,
+            allowedKeys: MIDI_PITCH_BEND_ALLOWED_KEYS,
         })
     );
 }
@@ -267,6 +292,9 @@ function normalizeMidiPitchBend(event: MidiPitchBend): MidiPitchBend {
     };
     if (event.channelScoped !== undefined) {
         normalized.channelScoped = event.channelScoped;
+    }
+    if (event.noteStartOnly !== undefined) {
+        normalized.noteStartOnly = event.noteStartOnly;
     }
     return normalized;
 }
@@ -332,7 +360,7 @@ function isExactMidiStoreState(value: unknown): value is MidiStoreState {
         hasExactKeys({
             value,
             requiredKeys: MIDI_STORE_STATE_KEYS,
-            optionalKeys: MIDI_STORE_STATE_OPTIONAL_KEYS,
+            allowedKeys: MIDI_STORE_STATE_ALLOWED_KEYS,
         }) &&
         isValidMidiProbabilitySeed(value.probabilitySeed) &&
         isExactNoteClipMap(value.notesByClipId) &&

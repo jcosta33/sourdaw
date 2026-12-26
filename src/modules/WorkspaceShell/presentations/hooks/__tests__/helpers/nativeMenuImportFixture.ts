@@ -1,5 +1,13 @@
-export const ordinaryProject = projectFile('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 'Ordinary mix', 1_700_000_000_000);
-export const predecessorProject = projectFile(
+import { extractSha256Hex, hashBytesSha256 } from '#/infra/archive/contentHash';
+import { createCrc32 } from '#/infra/archive/crc32';
+import { createStreamingStoreZipWriter } from '#/infra/archive/createStreamingStoreZipWriter';
+
+export const ordinaryProject = await projectFile(
+    'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+    'Ordinary mix',
+    1_700_000_000_000
+);
+export const predecessorProject = await projectFile(
     'cccccccc-cccc-4ccc-8ccc-cccccccccccc',
     'Ready predecessor',
     1_699_999_999_999
@@ -8,10 +16,10 @@ export const predecessorProject = projectFile(
 const retainedName = `${'A'.repeat(254)}😀Ω`;
 const hostileName = `${String.fromCharCode(1)}${'A'.repeat(127)}${String.fromCharCode(159)}${'A'.repeat(127)}😀\nΩ${'tail'.repeat(2500)}`;
 
-export const hostileProject = projectFile('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', hostileName, 1_700_000_000_001);
+export const hostileProject = await projectFile('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', hostileName, 1_700_000_000_001);
 export const expectedHostileShellName = retainedName;
 
-function projectFile(projectId: string, name: string, createdAt: number) {
+async function projectFile(projectId: string, name: string, createdAt: number) {
     const data = {
         version: 2,
         meta: {
@@ -28,5 +36,41 @@ function projectFile(projectId: string, name: string, createdAt: number) {
         },
         arrangement: { tracks: [], selectedTrackId: null },
     };
-    return { data, bytes: new TextEncoder().encode(JSON.stringify(data)) };
+    const encoder = new TextEncoder();
+    const snapshotBytes = encoder.encode(JSON.stringify(data));
+    const contentHash = hashBytesSha256(snapshotBytes);
+    const snapshotPath = `snapshot.${extractSha256Hex(contentHash)}.json`;
+    const manifest = {
+        format: 'sourdaw-portable-v1',
+        version: 1,
+        projectId,
+        snapshot: { path: snapshotPath, contentHash, byteLength: snapshotBytes.byteLength },
+        assets: [],
+        missingBufferIds: [],
+        originalMedia: [],
+        unavailableOriginals: [],
+    };
+    const chunks: Uint8Array<ArrayBuffer>[] = [];
+    const zip = createStreamingStoreZipWriter({
+        sink: (chunk) => {
+            chunks.push(chunk);
+        },
+    });
+    const writeEntry = async (path: string, bytes: Uint8Array<ArrayBuffer>) => {
+        const crc = createCrc32();
+        crc.update(bytes);
+        await zip.beginEntry({ path, byteLength: bytes.byteLength, crc32: crc.digest() });
+        await zip.write(bytes);
+        await zip.endEntry();
+    };
+    await writeEntry(snapshotPath, snapshotBytes);
+    await writeEntry('manifest.json', encoder.encode(JSON.stringify(manifest)));
+    await zip.finish();
+    const bytes = new Uint8Array(chunks.reduce((total, chunk) => total + chunk.byteLength, 0));
+    let offset = 0;
+    for (const chunk of chunks) {
+        bytes.set(chunk, offset);
+        offset += chunk.byteLength;
+    }
+    return { data, bytes };
 }

@@ -46,6 +46,8 @@ export type NativeDspNode = {
     ready: Promise<Record<string, unknown>>;
     runtimeFailure?: Promise<never>;
     runtimeHealthCheck?: () => Promise<void>;
+    /** Posts an offline neural patch through the node's own target and sequence before setup completes. */
+    applyOfflineNeuralPatch?: (patch: Record<string, unknown>) => void;
     /** Consumes captured setup before the constructed strategy can admit rendering. */
     completeOfflineSetup?: () => Promise<void>;
     /** Set by every latent device: its engine's latency in frames after every parameter already posted. */
@@ -198,7 +200,28 @@ function offlineEffectFactory(
 async function createFermenterOfflineNode(ctx: BaseAudioContext): Promise<NativeDspNode> {
     const runtimeFailure = createRuntimeFailureChannel();
     const node = await createFermenterNode(ctx, undefined, runtimeFailure.report);
-    return { ...bindChannelReleaseMelodicNotes(node), runtimeFailure: runtimeFailure.promise };
+    try {
+        await node.ready;
+    } catch (error) {
+        node.destroy();
+        throw error;
+    }
+    let unregister: (() => void) | undefined;
+    if (isOfflineAudioContext(ctx)) {
+        if (!node.admitOfflineNotes) {
+            node.destroy();
+            throw new Error('Fermenter offline note admission is unavailable');
+        }
+        unregister = registerOfflineWorkletPlan(ctx, node.workletNode, node.admitOfflineNotes);
+    }
+    return {
+        ...bindChannelReleaseMelodicNotes(node),
+        runtimeFailure: runtimeFailure.promise,
+        destroy() {
+            unregister?.();
+            node.destroy();
+        },
+    };
 }
 
 async function createToasterOfflineNode(ctx: BaseAudioContext): Promise<NativeDspNode> {

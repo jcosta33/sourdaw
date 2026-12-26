@@ -4,7 +4,6 @@ import {
 } from '#/infra/store/storage/createAutomergeStorage';
 import { type TempoAudioSourcePromotionSnapshot } from '#/modules/Transport/events';
 import {
-    captureTempoSourceOwnerValues,
     normalizeTempoSourceClockContext,
     normalizeTempoSourceOwnerContext,
     readTempoSourceClockValue,
@@ -330,12 +329,7 @@ export function tempoAudioSourceTrackIntentMatches(
 ): boolean {
     // The track slot has not reconciled any of this transaction's clips yet.
     // Cross-slot READ/final states cannot authorize a peer replacing raw FROM.
-    const clipRows = intent.ownerWitness?.rows.filter((row) => row.owner.kind === 'clip') ?? [];
-    const rawValues = captureTempoSourceOwnerValues(context, clipRows);
-    if (clipRows.some((row, index) => !valuesEqual(rawValues[index], row.before))) {
-        return false;
-    }
-    const normalized = normalizeTempoSourceOwnerContext(context, intent.ownerWitness);
+    const normalized = normalizeTempoSourceOwnerContext(context, intent.ownerWitness, 'clip');
     if (!normalized) {
         return false;
     }

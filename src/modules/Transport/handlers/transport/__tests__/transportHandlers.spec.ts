@@ -191,6 +191,38 @@ describe('Transport Handlers', () => {
         expect(mocks.restorePunchRegion).toHaveBeenCalledWith(payload);
     });
 
+    it('handleRestorePunchRegion validates against projected punch state and already-achieved replacement', () => {
+        transportStore.set({ ...defaultTransportState, punchInBeat: 4, punchOutBeat: 12 });
+        const restore = {
+            type: 'restorePunchRegion' as const,
+            payload: {
+                expected: { punchInBeat: 6, punchOutBeat: 12 },
+                replacement: { punchInBeat: 4, punchOutBeat: 12 },
+            },
+        };
+
+        expect(handleRestorePunchRegion.canReportConflict).toBe(true);
+        expect(handleRestorePunchRegion.canReapplyAfterDivergence?.(restore)).toBe(true);
+        expect(handleRestorePunchRegion.batchRestriction).not.toBe('missing-validation');
+        // Already at replacement (no-write) is admitted.
+        expect(handleRestorePunchRegion.validate?.(restore, { actions: [restore], actionIndex: 0 })).toBe(true);
+        // Preceding setPunchIn(6) reaches expected and is admitted.
+        const withPrefix = [{ type: 'setPunchIn' as const, payload: { beat: 6 } }, restore];
+        expect(handleRestorePunchRegion.validate?.(restore, { actions: withPrefix, actionIndex: 1 })).toBe(true);
+        // Diverged live region refuses.
+        transportStore.set({ ...defaultTransportState, punchInBeat: 2, punchOutBeat: 10 });
+        expect(handleRestorePunchRegion.validate?.(restore, { actions: [restore], actionIndex: 0 })).toBe(false);
+        // Invalid region refuses.
+        const invalid = {
+            type: 'restorePunchRegion' as const,
+            payload: {
+                expected: { punchInBeat: 12, punchOutBeat: 4 },
+                replacement: { punchInBeat: 4, punchOutBeat: 12 },
+            },
+        };
+        expect(handleRestorePunchRegion.validate?.(invalid, { actions: [invalid], actionIndex: 0 })).toBe(false);
+    });
+
     it('handleToggleCountIn delegates to use case', () => {
         transportStore.set({ ...defaultTransportState, countInEnabled: false });
 
@@ -201,9 +233,19 @@ describe('Transport Handlers', () => {
         expect(mocks.setCountInEnabled).toHaveBeenNthCalledWith(2, { enabled: false, expectedEnabled: true });
     });
 
-    it('handleToggleMetronome delegates to use case', () => {
-        void handleToggleMetronome.execute({ type: 'toggleMetronome', payload: undefined });
+    it('handleToggleMetronome delegates to use case and describes guarded setMetronomeEnabled inverse and redo', () => {
+        transportStore.set({ ...defaultTransportState, metronomeEnabled: false });
+
+        expect(handleToggleMetronome.execute({ type: 'toggleMetronome', payload: undefined })).toEqual({
+            status: 'written',
+        });
         expect(mocks.toggleMetronome).toHaveBeenCalled();
+        expect(handleToggleMetronome.describe({ type: 'toggleMetronome', payload: undefined })).toEqual({
+            label: 'Enable metronome',
+            inverseAction: { type: 'setMetronomeEnabled', payload: { enabled: false, expectedEnabled: true } },
+            redoAction: { type: 'setMetronomeEnabled', payload: { enabled: true, expectedEnabled: false } },
+        });
+        expect(handleToggleMetronome.canReportConflict).not.toBe(true);
     });
 
     it('handleTogglePreRoll delegates to use case', () => {
