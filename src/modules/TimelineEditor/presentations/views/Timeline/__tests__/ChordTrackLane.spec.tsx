@@ -386,14 +386,14 @@ describe('ChordTrackLane', () => {
         const windowWidth = 800;
         const windowHeight = 600;
         const originalRect = HTMLElement.prototype.getBoundingClientRect;
-        const rectSpy = vi
-            .spyOn(HTMLElement.prototype, 'getBoundingClientRect')
-            .mockImplementation(function (this: HTMLElement) {
-                if (this.getAttribute('role') === 'menu') {
-                    return { left: 0, top: 0, width: menuWidth, height: menuHeight } as DOMRect;
-                }
-                return originalRect.call(this);
-            });
+        const rectSpy = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (
+            this: HTMLElement
+        ) {
+            if (this.getAttribute('role') === 'menu') {
+                return { left: 0, top: 0, width: menuWidth, height: menuHeight } as DOMRect;
+            }
+            return originalRect.call(this);
+        });
         const originalWidth = window.innerWidth;
         const originalHeight = window.innerHeight;
         window.innerWidth = windowWidth;
