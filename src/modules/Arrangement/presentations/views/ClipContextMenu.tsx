@@ -1,4 +1,4 @@
-import { type ReactElement, useRef, useState } from 'react';
+import { type ReactElement, useId, useRef, useState } from 'react';
 
 import { DawContextMenuSurface } from '#/components/daw/DawContextMenuSurface';
 import { DawMenuInlineEditor } from '#/components/daw/DawMenuInlineEditor';
@@ -61,6 +61,8 @@ export const ClipContextMenu = ({ x, y, clipId, splitBeat, onClose }: ClipContex
     const clip = trackState.tracks.flatMap((track) => track.clips).find((candidate) => candidate.id === clipId);
     const [isRenaming, setIsRenaming] = useState(false);
     const [newName, setNewName] = useState(clip?.name ?? '');
+    const [isMidiExportTooltipOpen, setIsMidiExportTooltipOpen] = useState(false);
+    const midiExportDisclosureId = useId();
     const isMidi = clip?.type === 'midi';
     const isAudio = clip?.type === 'audio';
     const isLocked = clip?.locked ?? false;
@@ -291,18 +293,18 @@ export const ClipContextMenu = ({ x, y, clipId, splitBeat, onClose }: ClipContex
             >
                 Reverse (Retrograde)
             </DawMenuButton>
-            <Tooltip>
-                <TooltipTrigger asChild>
-                    <DawMenuButton
-                        role="menuitem"
-                        aria-description={MIDI_EXPORT_DISCLOSURE}
-                        onClick={act(() => exportMidiClip(clipId))}
-                    >
+            <Tooltip open={isMidiExportTooltipOpen} onOpenChange={setIsMidiExportTooltipOpen}>
+                {/* Radix appends the open tooltip's id, so the hidden copy is referenced only while closed. */}
+                <TooltipTrigger asChild aria-describedby={isMidiExportTooltipOpen ? undefined : midiExportDisclosureId}>
+                    <DawMenuButton role="menuitem" onClick={act(() => exportMidiClip(clipId))}>
                         Export as MIDI…
                     </DawMenuButton>
                 </TooltipTrigger>
                 <TooltipContent side="right">{MIDI_EXPORT_DISCLOSURE}</TooltipContent>
             </Tooltip>
+            <span id={midiExportDisclosureId} hidden>
+                {MIDI_EXPORT_DISCLOSURE}
+            </span>
             <DawMenuSeparator />
             <DawMenuMutedRow tone="strong">
                 <span className={MENU_MARGIN_SLOT_CLASS_NAME}>

@@ -1,8 +1,7 @@
 import { type KeyboardEvent, type ReactElement, type RefObject, useLayoutEffect, useState } from 'react';
 
-import { createPortal } from 'react-dom';
-
 import { Check } from 'lucide-react';
+import { createPortal } from 'react-dom';
 
 import { DawMenuMutedRow, DawMenuSeparator } from '#/components/daw/DawMenuParts';
 import { CHOICE_HOVER_CLASS_NAME, PICK_ONE_ROW_CLASS_NAMES } from '#/components/daw/rowState';
