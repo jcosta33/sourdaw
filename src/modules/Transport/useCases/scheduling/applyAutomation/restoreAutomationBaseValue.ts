@@ -201,18 +201,23 @@ export function restoreAutomationBaseValue(input: RestoreAutomationBaseValueInpu
         const delivered = quantiseDeviceParameterValue({ deviceType: device.type, paramId, value: baseValue });
         const linked = keptLinkedDeviceParameterValues(device, paramId);
         if (linked) {
+            const sourceParamId = paramId;
+            const linkedValues = linked;
+            const sourceDeviceId = device.id;
+            const { trackId, deviceId } = targetOwner;
+
             function restore(): void {
-                if (input.linkedRelease?.readValue(device.id, paramId) !== undefined) {
+                if (input.linkedRelease?.readValue(sourceDeviceId, sourceParamId) !== undefined) {
                     return;
                 }
-                const values: [string, number][] = [[paramId, delivered]];
-                for (const [linkedId, entry] of Object.entries(linked)) {
-                    const value = input.linkedRelease?.readValue(device.id, linkedId) ?? entry.value;
+                const values: [string, number][] = [[sourceParamId, delivered]];
+                for (const [linkedId, entry] of Object.entries(linkedValues)) {
+                    const value = input.linkedRelease?.readValue(sourceDeviceId, linkedId) ?? entry.value;
                     if (value !== null) {
                         values.push([linkedId, value]);
                     }
                 }
-                updateDeviceParameters(targetOwner.trackId, targetOwner.deviceId, values);
+                updateDeviceParameters(trackId, deviceId, values);
             }
             if (input.linkedRelease) {
                 input.linkedRelease.defer(restore);
