@@ -81,10 +81,9 @@ export type CreativeTargetProvenance =
     'explicit-reference' | 'contextual-selection' | 'new-object-slot' | 'role-reference' | 'agent-decided';
 
 /**
- * The edit dimensions a delegated request may hand over. These are Command effect dimensions rather
- * than a parallel vocabulary, so an admitted authority names the same thing the handlers say they
- * mutate. Models sit below use cases and cannot import that vocabulary here, so
- * `prepareCreativeInterpretationCatalog` binds this union to it and fails to compile if it drifts.
+ * The edit dimensions a persisted creative authority may name. These mirror Command effect
+ * dimensions rather than a parallel vocabulary, kept for backward compatibility with persisted
+ * runs and codecs.
  */
 export type CreativeEditDimension = 'processing' | 'midi-content' | 'arrangement';
 
