@@ -7,8 +7,8 @@
  * incremental persistence and periodic compaction.
  *
  * Port protocol (self.onmessage):
- *   ← { id, type: 'loadBundle',  bundle:  [string, Uint8Array][], retainShadow?: boolean }
- *   → { id, type: 'loaded',      compacted: [string, Uint8Array][], rootId: string }
+ *   ← { id, type: 'loadBundle',  bundle:  [string, Uint8Array][], retainShadow?: boolean, allowUnreadableNonRoot?: boolean }
+ *   → { id, type: 'loaded',      compacted: [string, Uint8Array][], rootId: string, unreadableDocIds: string[] }
  *
  *   ← { id, type: 'mergeBundle', current: [string, Uint8Array][], incoming: [string, Uint8Array][] }
  *   → { id, type: 'merged',      compacted: [string, Uint8Array][], mergedDocIds: string[], newDocIds: string[] }
@@ -78,63 +78,129 @@ function haveSameHeads(left: Heads, right: Heads): boolean {
 
 // ── loadBundle ────────────────────────────────────────────────────────────────
 
-export function processLoad(bundle: Map<string, Uint8Array>): {
+function concatBytes(base: Uint8Array, chunks: readonly Uint8Array[]): Uint8Array {
+    if (chunks.length === 0) {
+        return base;
+    }
+    let totalLength = base.length;
+    for (const chunk of chunks) {
+        totalLength += chunk.length;
+    }
+    const combined = new Uint8Array(totalLength);
+    combined.set(base, 0);
+    let offset = base.length;
+    for (const chunk of chunks) {
+        combined.set(chunk, offset);
+        offset += chunk.length;
+    }
+    return combined;
+}
+
+type WorkerIncrementalEntry = { key: string; bytes: Uint8Array };
+
+// Order by the full `${millis}-${seqBase36}` token, not just `parseInt` of
+// its millis prefix — same-millisecond chunks must replay in `seq` order.
+// Inlined (not imported) to keep this worker's bundle free of main-thread
+// deps; mirrors `compareIncrementalKeys` in repositories/crdtPersistence.
+function compareWorkerIncremental(alpha: { key: string }, b: { key: string }): number {
+    const tokenA = alpha.key.split(':').pop() ?? '';
+    const tokenB = b.key.split(':').pop() ?? '';
+    const dashA = tokenA.indexOf('-');
+    const dashB = tokenB.indexOf('-');
+    const millisA = parseInt(dashA === -1 ? tokenA : tokenA.slice(0, dashA), 10) || 0;
+    const millisB = parseInt(dashB === -1 ? tokenB : tokenB.slice(0, dashB), 10) || 0;
+    if (millisA !== millisB) {
+        return millisA - millisB;
+    }
+    const seqA = dashA === -1 ? 0 : parseInt(tokenA.slice(dashA + 1), 36) || 0;
+    const seqB = dashB === -1 ? 0 : parseInt(tokenB.slice(dashB + 1), 36) || 0;
+    return seqA - seqB;
+}
+
+function groupWorkerLoadBundle(bundle: Map<string, Uint8Array>): {
+    baseDocs: Map<string, Uint8Array>;
+    incrementalsByDoc: Map<string, WorkerIncrementalEntry[]>;
+} {
+    const baseDocs = new Map<string, Uint8Array>();
+    const incrementalsByDoc = new Map<string, WorkerIncrementalEntry[]>();
+    for (const [key, bytes] of bundle) {
+        const sep = key.indexOf(':incremental:');
+        if (sep === -1) {
+            baseDocs.set(key, bytes);
+            continue;
+        }
+        const docId = key.slice(0, sep);
+        const list = incrementalsByDoc.get(docId);
+        if (list) {
+            list.push({ key, bytes });
+        } else {
+            incrementalsByDoc.set(docId, [{ key, bytes }]);
+        }
+    }
+    return { baseDocs, incrementalsByDoc };
+}
+
+function collectWorkerOrphans(
+    baseDocs: ReadonlyMap<string, Uint8Array>,
+    incrementalsByDoc: ReadonlyMap<string, WorkerIncrementalEntry[]>,
+    allowUnreadableNonRoot: boolean,
+    unreadableSet: Set<string>
+): void {
+    for (const [docId, entries] of incrementalsByDoc) {
+        if (baseDocs.has(docId)) {
+            continue;
+        }
+        entries.sort(compareWorkerIncremental);
+        if (!allowUnreadableNonRoot || docId === DOC_PREFIX_ROOT) {
+            const firstKey = entries[0]?.key ?? docId;
+            throw new Error(`[CrdtWorker] Incremental chunk ${firstKey} references missing base document ${docId}`);
+        }
+        unreadableSet.add(docId);
+    }
+}
+
+function combineWorkerDocBytes(base: Uint8Array, entries: WorkerIncrementalEntry[] | undefined): Uint8Array {
+    if (!entries) {
+        return base;
+    }
+    entries.sort(compareWorkerIncremental);
+    return concatBytes(
+        base,
+        entries.map((entry) => entry.bytes)
+    );
+}
+
+export function processLoad(
+    bundle: Map<string, Uint8Array>,
+    options: { allowUnreadableNonRoot?: boolean } = {}
+): {
     compacted: [string, Uint8Array][];
     rootId: string;
     documents: Map<string, Doc<AnyShadowDoc>>;
+    unreadableDocIds: string[];
 } {
-    type AnyDoc = AnyShadowDoc;
+    const allowUnreadableNonRoot = options.allowUnreadableNonRoot === true;
+    const { baseDocs, incrementalsByDoc } = groupWorkerLoadBundle(bundle);
+    const unreadableSet = new Set<string>();
+    collectWorkerOrphans(baseDocs, incrementalsByDoc, allowUnreadableNonRoot, unreadableSet);
 
-    const baseDocs = new Map<string, Uint8Array>();
-    const incrementals: Array<{ key: string; bytes: Uint8Array }> = [];
-
-    for (const [key, bytes] of bundle) {
-        if (key.includes(':incremental:')) {
-            incrementals.push({ key, bytes });
-        } else {
-            baseDocs.set(key, bytes);
-        }
-    }
-
-    const docs = new Map<string, Doc<AnyDoc>>();
+    const docs = new Map<string, Doc<AnyShadowDoc>>();
     let rootId = DOC_PREFIX_ROOT;
 
     for (const [id, bytes] of baseDocs) {
-        docs.set(id, load<AnyDoc>(bytes));
-        // Match the root id exactly. `startsWith` also matched sibling ids like
-        // `root-2`/`rootBackup`, so with several matches the last-iterated one
-        // won and root assignment depended on Map iteration order.
-        if (id === DOC_PREFIX_ROOT) {
-            rootId = id;
+        const combined = combineWorkerDocBytes(bytes, incrementalsByDoc.get(id));
+        try {
+            docs.set(id, load<AnyShadowDoc>(combined));
+            if (id === DOC_PREFIX_ROOT) {
+                rootId = id;
+            }
+        } catch (error) {
+            if (!allowUnreadableNonRoot || id === DOC_PREFIX_ROOT) {
+                throw error;
+            }
+            docs.delete(id);
+            unreadableSet.add(id);
         }
-    }
-
-    // Order by the full `${millis}-${seqBase36}` token, not just `parseInt` of
-    // its millis prefix — same-millisecond chunks must replay in `seq` order.
-    // Inlined (not imported) to keep this worker's bundle free of main-thread
-    // deps; mirrors `compareIncrementalKeys` in repositories/crdtPersistence.
-    incrementals.sort((alpha, b) => {
-        const tokenA = alpha.key.split(':').pop() ?? '';
-        const tokenB = b.key.split(':').pop() ?? '';
-        const dashA = tokenA.indexOf('-');
-        const dashB = tokenB.indexOf('-');
-        const millisA = parseInt(dashA === -1 ? tokenA : tokenA.slice(0, dashA), 10) || 0;
-        const millisB = parseInt(dashB === -1 ? tokenB : tokenB.slice(0, dashB), 10) || 0;
-        if (millisA !== millisB) {
-            return millisA - millisB;
-        }
-        const seqA = dashA === -1 ? 0 : parseInt(tokenA.slice(dashA + 1), 36) || 0;
-        const seqB = dashB === -1 ? 0 : parseInt(tokenB.slice(dashB + 1), 36) || 0;
-        return seqA - seqB;
-    });
-
-    for (const { key, bytes } of incrementals) {
-        const docId = key.substring(0, key.indexOf(':incremental:'));
-        const doc = docs.get(docId);
-        if (!doc) {
-            throw new Error(`[CrdtWorker] Incremental chunk ${key} references missing base document ${docId}`);
-        }
-        docs.set(docId, loadIncremental(doc, bytes));
     }
 
     const compacted: [string, Uint8Array][] = [];
@@ -142,7 +208,17 @@ export function processLoad(bundle: Map<string, Uint8Array>): {
         compacted.push([id, save(doc)]);
     }
 
-    return { compacted, rootId, documents: docs };
+    const unreadableDocIds = [...unreadableSet].sort((left, right) => {
+        if (left < right) {
+            return -1;
+        }
+        if (left > right) {
+            return 1;
+        }
+        return 0;
+    });
+
+    return { compacted, rootId, documents: docs, unreadableDocIds };
 }
 
 // ── mergeBundle ───────────────────────────────────────────────────────────────
@@ -273,7 +349,13 @@ function processIncrementalEncoding(documents: readonly IncrementalEncodingInput
 // ── Message dispatcher ────────────────────────────────────────────────────────
 
 type WorkerInMsg =
-    | { id: number; type: 'loadBundle'; bundle: [string, Uint8Array][]; retainShadow?: boolean }
+    | {
+          id: number;
+          type: 'loadBundle';
+          bundle: [string, Uint8Array][];
+          retainShadow?: boolean;
+          allowUnreadableNonRoot?: boolean;
+      }
     | { id: number; type: 'mergeBundle'; current: [string, Uint8Array][]; incoming: [string, Uint8Array][] }
     | {
           id: number;
@@ -291,11 +373,17 @@ self.onmessage = ({ data }: MessageEvent<WorkerInMsg>): void => {
     try {
         if (data.type === 'loadBundle') {
             const bundle = new Map<string, Uint8Array>(data.bundle);
-            const result = processLoad(bundle);
+            const result = processLoad(bundle, { allowUnreadableNonRoot: data.allowUnreadableNonRoot });
             if (data.retainShadow === true) {
                 replaceShadowDocs(result.documents);
             }
-            self.postMessage({ id, type: 'loaded', compacted: result.compacted, rootId: result.rootId });
+            self.postMessage({
+                id,
+                type: 'loaded',
+                compacted: result.compacted,
+                rootId: result.rootId,
+                unreadableDocIds: result.unreadableDocIds,
+            });
         } else if (data.type === 'compactShadow') {
             const result = processCompactShadow({
                 seeds: new Map<string, Uint8Array>(data.seeds),

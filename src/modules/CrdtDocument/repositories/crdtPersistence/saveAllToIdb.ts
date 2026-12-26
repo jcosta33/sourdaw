@@ -1,18 +1,21 @@
-import { type DocumentBundle } from '../../models/CrdtDocumentTypes';
+import { DOC_PREFIX_ROOT, type DocumentBundle } from '../../models/CrdtDocumentTypes';
+import { getPersistedBaseDocId, type UnreadableStoredDocument } from '../../models/UnreadableStoredDocument';
 
 import { advancePersistenceAuthority } from './advancePersistenceAuthority';
 import { arePersistenceAuthoritiesEqual } from './arePersistenceAuthoritiesEqual';
 import { bindTransactionAbortSignal } from './bindTransactionAbortSignal';
 import { decodePersistenceAuthority } from './decodePersistenceAuthority';
-import { decodePersistenceBundle } from './decodePersistenceBundle';
+import { decodePersistenceRecords } from './decodePersistenceRecords';
 import { encodePersistenceAuthority } from './encodePersistenceAuthority';
 import { STORE_NAME, openDatabase } from './helpers';
 import { PERSISTENCE_AUTHORITY_KEY, type CrdtPersistenceAuthority } from './persistenceAuthorityModel';
+import { toPersistenceBytes } from './toPersistenceBytes';
 
 export type SaveAllToIdbOptions = {
     expectedAuthority?: CrdtPersistenceAuthority;
     nextEpoch?: string;
     nextRootLineage?: string;
+    preservedRecords?: ReadonlyMap<string, unknown>;
     signal?: AbortSignal;
 };
 
@@ -25,7 +28,71 @@ export type SaveAllToIdbResult =
           status: 'conflict';
           authority: CrdtPersistenceAuthority;
           bundle: DocumentBundle;
+          unreadableRecords?: ReadonlyMap<string, unknown>;
+          unreadableDocuments?: readonly UnreadableStoredDocument[];
       };
+
+function writePreservedRecords(
+    store: IDBObjectStore,
+    preservedRecords: ReadonlyMap<string, unknown> | undefined,
+    writtenBaseDocIds: ReadonlySet<string>
+): void {
+    if (!preservedRecords) {
+        return;
+    }
+    for (const [key, value] of preservedRecords) {
+        if (key === PERSISTENCE_AUTHORITY_KEY) {
+            continue;
+        }
+        const baseDocId = getPersistedBaseDocId(key);
+        if (baseDocId === DOC_PREFIX_ROOT || writtenBaseDocIds.has(baseDocId)) {
+            continue;
+        }
+        store.put(toPersistenceBytes(value) ?? value, key);
+    }
+}
+
+function decodeConflictResult(
+    result: Extract<SaveAllToIdbResult, { status: 'conflict' }>,
+    keys: readonly IDBValidKey[],
+    values: readonly unknown[]
+): SaveAllToIdbResult {
+    const decoded = decodePersistenceRecords(keys, values);
+    if (decoded.unreadableRecords.size > 0) {
+        return {
+            ...result,
+            bundle: decoded.bundle,
+            unreadableRecords: decoded.unreadableRecords,
+            unreadableDocuments: decoded.unreadableDocuments,
+        };
+    }
+    return { ...result, bundle: decoded.bundle };
+}
+
+function commitBundleToStore(
+    store: IDBObjectStore,
+    bundle: DocumentBundle,
+    current: CrdtPersistenceAuthority,
+    options: SaveAllToIdbOptions
+): SaveAllToIdbResult {
+    const nextEpoch = options.nextEpoch ?? current.epoch;
+    const nextAuthority = advancePersistenceAuthority(
+        current,
+        nextEpoch,
+        options.nextRootLineage ?? current.rootLineage
+    );
+    store.clear();
+    const writtenBaseDocIds = new Set<string>();
+    for (const [id, bytes] of bundle) {
+        store.put(new Uint8Array(bytes), id);
+        writtenBaseDocIds.add(getPersistedBaseDocId(id));
+    }
+    if (nextEpoch === current.epoch) {
+        writePreservedRecords(store, options.preservedRecords, writtenBaseDocIds);
+    }
+    store.put(encodePersistenceAuthority(nextAuthority), PERSISTENCE_AUTHORITY_KEY);
+    return { status: 'committed', authority: nextAuthority };
+}
 
 /**
  * Replace all persisted documents with a compare-and-swap guarded snapshot.
@@ -53,42 +120,24 @@ export async function saveAllToIdb(
         authorityRequest.onsuccess = () => {
             const current = decodePersistenceAuthority(authorityRequest.result);
             const expected = options.expectedAuthority;
-
             if (expected && !arePersistenceAuthoritiesEqual(expected, current)) {
                 conflictKeysRequest = store.getAllKeys();
                 conflictValuesRequest = store.getAll();
-                transactionResult = {
-                    status: 'conflict',
-                    authority: current,
-                    bundle: new Map(),
-                };
+                transactionResult = { status: 'conflict', authority: current, bundle: new Map() };
                 return;
             }
-
-            const nextAuthority = advancePersistenceAuthority(
-                current,
-                options.nextEpoch ?? current.epoch,
-                options.nextRootLineage ?? current.rootLineage
-            );
-            store.clear();
-            for (const [id, bytes] of bundle) {
-                store.put(new Uint8Array(bytes), id);
-            }
-            store.put(encodePersistenceAuthority(nextAuthority), PERSISTENCE_AUTHORITY_KEY);
-            transactionResult = {
-                status: 'committed',
-                authority: nextAuthority,
-            };
+            transactionResult = commitBundleToStore(store, bundle, current, options);
         };
 
         tx.oncomplete = () => {
             detachAbortSignal?.();
             try {
                 if (transactionResult?.status === 'conflict' && conflictKeysRequest && conflictValuesRequest) {
-                    transactionResult = {
-                        ...transactionResult,
-                        bundle: decodePersistenceBundle(conflictKeysRequest.result, conflictValuesRequest.result),
-                    };
+                    transactionResult = decodeConflictResult(
+                        transactionResult,
+                        conflictKeysRequest.result,
+                        conflictValuesRequest.result
+                    );
                 }
                 if (!transactionResult) {
                     reject(new Error('IDB transaction completed without a persistence result'));

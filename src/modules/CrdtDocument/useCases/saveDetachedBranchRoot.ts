@@ -1,17 +1,9 @@
-import {
-    clone as cloneDoc,
-    getHeads,
-    load as loadDoc,
-    loadIncremental,
-    merge as mergeDocs,
-    save as saveDoc,
-    type Doc,
-} from '@automerge/automerge';
+import { save as saveDoc, type Doc } from '@automerge/automerge';
 
 import { createBranchError } from '../errors/BranchError';
 import { type DocId, type DocumentBundle } from '../models/CrdtDocumentTypes';
+import { getPersistedBaseDocId, type UnreadableStoredDocument } from '../models/UnreadableStoredDocument';
 import { branchStateAuthority } from '../repositories/branchStateAuthority';
-import { compareIncrementalKeys } from '../repositories/crdtPersistence/compareIncrementalKeys';
 import {
     loadPersistenceSnapshotFromIdb,
     type CrdtPersistenceSnapshot,
@@ -21,7 +13,8 @@ import { saveAllToIdb } from '../repositories/crdtPersistence/saveAllToIdb';
 import { branchStore } from '../stores/branchStore';
 
 import { DOC_PREFIX_ROOT } from './crdtDocumentTypes';
-import { haveSameHeads } from './haveSameHeads';
+import { durableBranchDoc } from './loadDurableDocWithIncrementals';
+import { storedProjectSnapshot } from './storedProjectSnapshot';
 
 export type DetachedRootTarget = {
     branchId: string;
@@ -50,6 +43,8 @@ export type SaveDetachedBranchRootResult =
           wrote: boolean;
           authority: CrdtPersistenceAuthority;
           bundle: DocumentBundle;
+          unreadableRecords?: ReadonlyMap<string, unknown>;
+          unreadableDocuments?: readonly UnreadableStoredDocument[];
           mergedHeads: string[];
           remoteBytesToMerge?: Uint8Array;
       }
@@ -58,6 +53,8 @@ export type SaveDetachedBranchRootResult =
           wrote: boolean;
           authority: CrdtPersistenceAuthority;
           bundle: DocumentBundle;
+          unreadableRecords?: ReadonlyMap<string, unknown>;
+          unreadableDocuments?: readonly UnreadableStoredDocument[];
           target: DetachedRootTarget;
           mergedHeads: string[];
           remoteBytesToMerge?: Uint8Array;
@@ -70,70 +67,6 @@ export type SaveDetachedBranchRootResult =
     | {
           status: 'superseded';
       };
-
-const INCREMENTAL_KEY_MARKER = ':incremental:';
-
-function loadDurableDocWithIncrementals(
-    bundle: DocumentBundle,
-    docId: DocId
-): { doc: Doc<unknown>; bytes: Uint8Array; incrementalKeys: string[] } | null {
-    const baseBytes = bundle.get(docId);
-    if (!baseBytes) {
-        return null;
-    }
-    const prefix = `${docId}${INCREMENTAL_KEY_MARKER}`;
-    const incrementalKeys = Array.from(bundle.keys())
-        .filter((key) => key.startsWith(prefix))
-        .toSorted(compareIncrementalKeys);
-    if (incrementalKeys.length === 0) {
-        return { doc: loadDoc(baseBytes), bytes: baseBytes, incrementalKeys: [] };
-    }
-    let doc = loadDoc(baseBytes);
-    for (const key of incrementalKeys) {
-        const chunk = bundle.get(key);
-        if (chunk) {
-            doc = loadIncremental(doc, chunk);
-        }
-    }
-    const compactedBytes = saveDoc(doc);
-    return { doc: loadDoc(compactedBytes), bytes: compactedBytes, incrementalKeys };
-}
-
-function mergeWithDurableDoc(
-    localRoot: Doc<unknown>,
-    durable: { doc: Doc<unknown>; bytes: Uint8Array; incrementalKeys: string[] } | null
-): {
-    mergedDoc: Doc<unknown>;
-    mergedHeads: string[];
-    durableUnchanged: boolean;
-    localChanged: boolean;
-    durableBytes: Uint8Array | undefined;
-    incrementalKeys: string[];
-} {
-    const localHeads = getHeads(localRoot).map(String);
-    if (!durable) {
-        return {
-            mergedDoc: cloneDoc(localRoot),
-            mergedHeads: localHeads,
-            durableUnchanged: false,
-            localChanged: false,
-            durableBytes: undefined,
-            incrementalKeys: [],
-        };
-    }
-
-    const durableHeads = getHeads(durable.doc).map(String);
-    const mergedDoc = mergeDocs(cloneDoc(durable.doc), cloneDoc(localRoot));
-    const mergedHeads = getHeads(mergedDoc).map(String);
-    return {
-        mergedDoc,
-        mergedHeads,
-        durableUnchanged: haveSameHeads(durableHeads, mergedHeads),
-        localChanged: !haveSameHeads(localHeads, mergedHeads),
-        durableBytes: durable.bytes,
-        incrementalKeys: durable.incrementalKeys,
-    };
-}
 
 function createRecoveryBranchTarget({
     localBranchId,
@@ -263,6 +196,73 @@ function replaceDocInBundle(
     return nextBundle;
 }
 
+function hasUnreadableRecordForDoc(snapshot: CrdtPersistenceSnapshot, docId: DocId): boolean {
+    if (!snapshot.unreadableRecords) {
+        return false;
+    }
+    for (const key of snapshot.unreadableRecords.keys()) {
+        if (getPersistedBaseDocId(key) === docId) {
+            return true;
+        }
+    }
+    return false;
+}
+
+function conflictRetrySnapshot(
+    conflict: Extract<Awaited<ReturnType<typeof saveAllToIdb>>, { status: 'conflict' }>
+): CrdtPersistenceSnapshot {
+    return storedProjectSnapshot.buildSnapshot(conflict);
+}
+
+function unreadableResultFields(snapshot: CrdtPersistenceSnapshot): {
+    unreadableRecords?: ReadonlyMap<string, unknown>;
+    unreadableDocuments?: readonly UnreadableStoredDocument[];
+} {
+    if (!snapshot.unreadableRecords || snapshot.unreadableRecords.size === 0) {
+        return {};
+    }
+    const docs = snapshot.unreadableDocuments ? [...snapshot.unreadableDocuments] : [];
+    return {
+        unreadableRecords: new Map(snapshot.unreadableRecords),
+        unreadableDocuments: docs,
+    };
+}
+
+function resolveReadableDetachedTarget({
+    snapshot,
+    currentBundle,
+    target,
+    localBranchId,
+    fallbackBranchName,
+}: {
+    snapshot: CrdtPersistenceSnapshot;
+    currentBundle: DocumentBundle;
+    target: DetachedRootTarget;
+    localBranchId: string;
+    fallbackBranchName?: string;
+}): { activeTarget: DetachedRootTarget; durableTarget: ReturnType<typeof durableBranchDoc.load> } {
+    let durableTarget: ReturnType<typeof durableBranchDoc.load> = null;
+    let targetUnreadable = hasUnreadableRecordForDoc(snapshot, target.docId);
+    if (!targetUnreadable) {
+        try {
+            durableTarget = durableBranchDoc.load(currentBundle, target.docId);
+        } catch {
+            targetUnreadable = true;
+        }
+    }
+    if (!targetUnreadable) {
+        return { activeTarget: target, durableTarget };
+    }
+    return {
+        activeTarget: createRecoveryBranchTarget({
+            localBranchId,
+            fallbackBranchName,
+            notifiedDurableLineage: snapshot.authority.rootLineage,
+        }),
+        durableTarget: null,
+    };
+}
+
 async function saveReunitedRootStep({
     snapshot,
     currentBundle,
@@ -276,9 +276,9 @@ async function saveReunitedRootStep({
     signal?: AbortSignal;
     shouldCommit: () => boolean;
 }): Promise<StepOutcome> {
-    const durableRoot = loadDurableDocWithIncrementals(currentBundle, DOC_PREFIX_ROOT);
+    const durableRoot = durableBranchDoc.load(currentBundle, DOC_PREFIX_ROOT);
     const { mergedDoc, mergedHeads, durableUnchanged, localChanged, durableBytes, incrementalKeys } =
-        mergeWithDurableDoc(localRoot, durableRoot);
+        durableBranchDoc.merge(localRoot, durableRoot);
     const remoteBytesToMerge = localChanged ? durableBytes : undefined;
     if (durableUnchanged) {
         return {
@@ -288,6 +288,7 @@ async function saveReunitedRootStep({
                 wrote: false,
                 authority: snapshot.authority,
                 bundle: currentBundle,
+                ...unreadableResultFields(snapshot),
                 mergedHeads,
                 remoteBytesToMerge,
             },
@@ -298,13 +299,14 @@ async function saveReunitedRootStep({
     const saved = await saveAllToIdb(nextBundle, {
         expectedAuthority: snapshot.authority,
         nextRootLineage: snapshot.authority.rootLineage,
+        ...storedProjectSnapshot.preservedRecordsOption(snapshot.unreadableRecords),
         signal,
     });
     if (!shouldCommit()) {
         return { kind: 'done', result: { status: 'superseded' } };
     }
     if (saved.status === 'conflict') {
-        return { kind: 'retry', snapshot: { authority: saved.authority, bundle: saved.bundle } };
+        return { kind: 'retry', snapshot: conflictRetrySnapshot(saved) };
     }
     return {
         kind: 'done',
@@ -313,6 +315,7 @@ async function saveReunitedRootStep({
             wrote: true,
             authority: saved.authority,
             bundle: nextBundle,
+            ...unreadableResultFields(snapshot),
             mergedHeads,
             remoteBytesToMerge,
         },
@@ -362,6 +365,8 @@ async function saveDetachedTargetStep({
     currentBundle,
     target,
     localRoot,
+    localBranchId,
+    fallbackBranchName,
     signal,
     shouldCommit,
     onTargetResolved,
@@ -370,13 +375,22 @@ async function saveDetachedTargetStep({
     currentBundle: DocumentBundle;
     target: DetachedRootTarget;
     localRoot: Doc<unknown>;
+    localBranchId: string;
+    fallbackBranchName?: string;
     signal?: AbortSignal;
     shouldCommit: () => boolean;
     onTargetResolved?: (target: DetachedRootTarget) => void;
 }): Promise<StepOutcome> {
-    const durableTarget = loadDurableDocWithIncrementals(currentBundle, target.docId);
+    const { activeTarget, durableTarget } = resolveReadableDetachedTarget({
+        snapshot,
+        currentBundle,
+        target,
+        localBranchId,
+        fallbackBranchName,
+    });
+
     const { mergedDoc, mergedHeads, durableUnchanged, localChanged, durableBytes, incrementalKeys } =
-        mergeWithDurableDoc(localRoot, durableTarget);
+        durableBranchDoc.merge(localRoot, durableTarget);
     const remoteBytesToMerge = localChanged ? durableBytes : undefined;
 
     let committedAuthority = snapshot.authority;
@@ -384,24 +398,29 @@ async function saveDetachedTargetStep({
     let wrote = false;
 
     if (!durableUnchanged) {
-        const nextBundle = replaceDocInBundle(currentBundle, target.docId, incrementalKeys, mergedDoc);
+        const nextBundle = replaceDocInBundle(currentBundle, activeTarget.docId, incrementalKeys, mergedDoc);
         const saved = await saveAllToIdb(nextBundle, {
             expectedAuthority: snapshot.authority,
             nextRootLineage: snapshot.authority.rootLineage,
+            ...storedProjectSnapshot.preservedRecordsOption(snapshot.unreadableRecords),
             signal,
         });
         if (!shouldCommit()) {
             return { kind: 'done', result: { status: 'superseded' } };
         }
         if (saved.status === 'conflict') {
-            return { kind: 'retry', snapshot: { authority: saved.authority, bundle: saved.bundle } };
+            return { kind: 'retry', snapshot: conflictRetrySnapshot(saved) };
         }
         committedAuthority = saved.authority;
         committedBundle = nextBundle;
         wrote = true;
     }
 
-    const finalTarget = await registerDetachedBranchIfNeeded({ target, shouldCommit, onTargetResolved });
+    const finalTarget = await registerDetachedBranchIfNeeded({
+        target: activeTarget,
+        shouldCommit,
+        onTargetResolved,
+    });
     if (!finalTarget) {
         return { kind: 'done', result: { status: 'superseded' } };
     }
@@ -412,6 +431,7 @@ async function saveDetachedTargetStep({
             wrote,
             authority: committedAuthority,
             bundle: committedBundle,
+            ...unreadableResultFields(snapshot),
             target: finalTarget,
             mergedHeads,
             remoteBytesToMerge,
@@ -513,6 +533,8 @@ export async function saveDetachedBranchRoot({
             currentBundle,
             target,
             localRoot,
+            localBranchId,
+            fallbackBranchName,
             signal,
             shouldCommit,
             onTargetResolved,

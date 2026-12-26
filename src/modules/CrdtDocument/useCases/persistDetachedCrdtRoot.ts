@@ -12,6 +12,7 @@ import {
     type PersistStepOptions,
 } from './crdtPersistenceQueueTypes';
 import { saveDetachedBranchRoot, type DetachedRootTarget } from './saveDetachedBranchRoot';
+import { unreadableQueueState } from './unreadableQueueState';
 
 type DetachedSaveOutcome = Extract<
     Awaited<ReturnType<typeof saveDetachedBranchRoot>>,
@@ -95,6 +96,7 @@ async function applyDetachedSaveOutcome({
     state.pendingChunks = [];
     state.pendingFullSnapshot = null;
     state.exportFrontiers.set(DOC_PREFIX_ROOT, result.mergedHeads);
+    unreadableQueueState.syncExcludingPendingDeletes(state, result.unreadableRecords, result.unreadableDocuments);
     if (result.wrote) {
         callbacks.recordPersistenceCommit(options.attempt, result.authority, options.generation);
     } else {

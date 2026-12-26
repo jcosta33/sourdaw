@@ -6,6 +6,7 @@ import { createBranchError } from '../../errors/BranchError';
 import { DOC_PREFIX_ROOT } from '../../models/CrdtDocumentTypes';
 import { automergeRepository } from '../../repositories/automergeRepository';
 import { branchStore } from '../../stores/branchStore';
+import { isUnreadableStoredDocument } from '../isUnreadableStoredDocument';
 
 import { runBranchLineageTransition } from './runBranchLineageTransition';
 
@@ -35,6 +36,9 @@ export async function mergeBranch(sourceBranchId: string): Promise<void> {
 
     if (sourceBranchId === state.activeBranchId) {
         throw createBranchError('Cannot merge a branch into itself');
+    }
+    if (isUnreadableStoredDocument(sourceBranch.rootDocId)) {
+        throw createBranchError(`Branch "${sourceBranch.name}" could not be read from storage and cannot be merged.`);
     }
 
     flushAutomergeStorageWrites();

@@ -322,6 +322,108 @@ describe('crdtPersistence repository', () => {
             await expect(staleSave).resolves.toMatchObject({ status: 'conflict' });
             expect(mockStore.clear).toHaveBeenCalledOnce();
         });
+
+        it('preserves non-root unreadable records across same-epoch saves unless that base docId is freshly written', async () => {
+            vi.mocked(openDatabase).mockResolvedValue(mockDb);
+            const authority = { epoch: 'epoch-1', revision: 1, rootLineage: 'main' };
+            mockStore.get.mockImplementation(() => {
+                const request = {
+                    result: encodePersistenceAuthority(authority),
+                    onsuccess: null as (() => void) | null,
+                    onerror: null as (() => void) | null,
+                    error: null as Error | null,
+                };
+                queueMicrotask(() => request.onsuccess?.());
+                return request;
+            });
+            const badObj = { bad: true };
+            const preservedRecords = new Map<string, unknown>([
+                ['branch_damaged', new Uint8Array([9, 8])],
+                ['branch_obj', badObj],
+                ['branch_replaced:incremental:1-0', new Uint8Array([7])],
+                ['root:incremental:1-0', new Uint8Array([6])],
+            ]);
+            const bundle = new Map([
+                ['root', new Uint8Array([1])],
+                ['branch_replaced', new Uint8Array([2])],
+            ]);
+
+            const promise = saveAllToIdb(bundle, { expectedAuthority: authority, preservedRecords });
+            await Promise.resolve();
+            await Promise.resolve();
+            mockTx.oncomplete();
+            await expect(promise).resolves.toMatchObject({ status: 'committed' });
+
+            expect(mockStore.put).toHaveBeenCalledWith(new Uint8Array([9, 8]), 'branch_damaged');
+            expect(mockStore.put).toHaveBeenCalledWith(badObj, 'branch_obj');
+            expect(mockStore.put.mock.calls.some(([, key]) => key === 'branch_replaced:incremental:1-0')).toBe(false);
+            expect(mockStore.put.mock.calls.some(([, key]) => key === 'root:incremental:1-0')).toBe(false);
+        });
+
+        it('drops preserved unreadable records when a new project epoch replaces the project', async () => {
+            vi.mocked(openDatabase).mockResolvedValue(mockDb);
+            const authority = { epoch: 'epoch-1', revision: 1, rootLineage: 'main' };
+            mockStore.get.mockImplementation(() => {
+                const request = {
+                    result: encodePersistenceAuthority(authority),
+                    onsuccess: null as (() => void) | null,
+                    onerror: null as (() => void) | null,
+                    error: null as Error | null,
+                };
+                queueMicrotask(() => request.onsuccess?.());
+                return request;
+            });
+            const preservedRecords = new Map<string, unknown>([['branch_damaged', new Uint8Array([9, 8])]]);
+
+            const promise = saveAllToIdb(new Map([['root', new Uint8Array([1])]]), {
+                expectedAuthority: authority,
+                nextEpoch: 'epoch-2',
+                preservedRecords,
+            });
+            await Promise.resolve();
+            await Promise.resolve();
+            mockTx.oncomplete();
+            await expect(promise).resolves.toMatchObject({ status: 'committed' });
+
+            expect(mockStore.put.mock.calls.some(([, key]) => key === 'branch_damaged')).toBe(false);
+        });
+
+        it('returns unreadable records on conflict snapshots instead of throwing on non-root bad values', async () => {
+            vi.mocked(openDatabase).mockResolvedValue(mockDb);
+            const staleAuthority = { epoch: 'epoch-1', revision: 1, rootLineage: 'main' };
+            const currentAuthority = { epoch: 'epoch-1', revision: 2, rootLineage: 'main' };
+            mockStore.get.mockImplementation(() => {
+                const request = {
+                    result: encodePersistenceAuthority(currentAuthority),
+                    onsuccess: null as (() => void) | null,
+                    onerror: null as (() => void) | null,
+                    error: null as Error | null,
+                };
+                queueMicrotask(() => request.onsuccess?.());
+                return request;
+            });
+            const invalidRecord = { broken: true };
+            mockStore.getAllKeys.mockReturnValue({ result: ['root', 'branch_bad'] });
+            mockStore.getAll.mockReturnValue({ result: [new Uint8Array([1]), invalidRecord] });
+
+            const promise = saveAllToIdb(new Map([['root', new Uint8Array([2])]]), {
+                expectedAuthority: staleAuthority,
+            });
+            await Promise.resolve();
+            await Promise.resolve();
+            mockTx.oncomplete();
+            const result = await promise;
+
+            expect(result.status).toBe('conflict');
+            if (result.status !== 'conflict') {
+                throw new Error('Expected conflict');
+            }
+            expect(result.bundle).toEqual(new Map([['root', new Uint8Array([1])]]));
+            expect(result.unreadableRecords).toEqual(new Map([['branch_bad', invalidRecord]]));
+            expect(result.unreadableDocuments).toEqual([
+                { docId: 'branch_bad', keys: ['branch_bad'], reason: 'invalid-record-value' },
+            ]);
+        });
     });
 
     describe('saveIncrementalToIdb', () => {
