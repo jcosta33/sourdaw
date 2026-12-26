@@ -1,5 +1,5 @@
 import { executeUserAppAction } from '#/modules/Command/useCases';
-import { createMusicalPositionProjector } from '#/modules/Transport/useCases';
+import type { createMusicalPositionProjector } from '#/modules/Transport/useCases';
 
 import { markerStore } from '../../stores/markerStore';
 
