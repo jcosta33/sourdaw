@@ -60,6 +60,34 @@ function getIdentityKey(identity: BatchLocalActionIdentity): string {
     return `${identity.actionType}:${String(identity.actionOrdinal)}`;
 }
 
+function isValidBatchLocalIdentity(
+    identity: BatchLocalActionIdentity,
+    identityId: string,
+    identitiesByKey: ReadonlyMap<string, BatchLocalActionIdentity>,
+    assignedIds: ReadonlySet<string>
+): boolean {
+    if (!Number.isSafeInteger(identity.actionOrdinal) || identity.actionOrdinal < 0) {
+        return false;
+    }
+    if (!GENERATED_ID_PATTERNS[identity.actionType].test(identityId)) {
+        return false;
+    }
+    if (!hasValidInitialGain(identity) || !hasValidInitialTrackDeviceId(identity)) {
+        return false;
+    }
+    if (identitiesByKey.has(getIdentityKey(identity)) || assignedIds.has(identityId)) {
+        return false;
+    }
+    if (
+        identity.actionType === 'addTrack' &&
+        identity.initialDeviceId !== undefined &&
+        assignedIds.has(identity.initialDeviceId)
+    ) {
+        return false;
+    }
+    return true;
+}
+
 function indexBatchLocalActionIdentities(
     identities: readonly BatchLocalActionIdentity[]
 ): ReadonlyMap<string, BatchLocalActionIdentity> | null {
@@ -67,22 +95,10 @@ function indexBatchLocalActionIdentities(
     const assignedIds = new Set<string>();
     for (const identity of identities) {
         const identityId = getIdentityId(identity);
-        const identityKey = getIdentityKey(identity);
-        if (
-            !Number.isSafeInteger(identity.actionOrdinal) ||
-            identity.actionOrdinal < 0 ||
-            !GENERATED_ID_PATTERNS[identity.actionType].test(identityId) ||
-            !hasValidInitialGain(identity) ||
-            !hasValidInitialTrackDeviceId(identity) ||
-            identitiesByKey.has(identityKey) ||
-            assignedIds.has(identityId) ||
-            (identity.actionType === 'addTrack' &&
-                identity.initialDeviceId !== undefined &&
-                assignedIds.has(identity.initialDeviceId))
-        ) {
+        if (!isValidBatchLocalIdentity(identity, identityId, identitiesByKey, assignedIds)) {
             return null;
         }
-        identitiesByKey.set(identityKey, identity);
+        identitiesByKey.set(getIdentityKey(identity), identity);
         assignedIds.add(identityId);
         if (identity.actionType === 'addTrack' && identity.initialDeviceId !== undefined) {
             assignedIds.add(identity.initialDeviceId);
@@ -95,20 +111,20 @@ function applyCreateBusIdentity(
     action: Extract<RuntimeAction, { type: 'createBus' }>,
     identity: Extract<BatchLocalActionIdentity, { actionType: 'createBus' }>
 ): MaterializableRuntimeAction {
-    return {
-        type: 'createBus',
-        payload: {
-            ...action.payload,
-            busId: identity.busId,
-            ...(identity.initialGain === undefined ? {} : { initialGain: identity.initialGain }),
-            ...(identity.expectedAbsentTrackNames === undefined
-                ? {}
-                : { expectedAbsentTrackNames: identity.expectedAbsentTrackNames }),
-            ...(identity.expectedTrackOutputs === undefined
-                ? {}
-                : { expectedTrackOutputs: identity.expectedTrackOutputs }),
-        },
+    const payload: Extract<MaterializableRuntimeAction, { type: 'createBus' }>['payload'] = {
+        ...action.payload,
+        busId: identity.busId,
     };
+    if (identity.initialGain !== undefined) {
+        payload.initialGain = identity.initialGain;
+    }
+    if (identity.expectedAbsentTrackNames !== undefined) {
+        payload.expectedAbsentTrackNames = identity.expectedAbsentTrackNames;
+    }
+    if (identity.expectedTrackOutputs !== undefined) {
+        payload.expectedTrackOutputs = identity.expectedTrackOutputs;
+    }
+    return { type: 'createBus', payload };
 }
 
 type ApplyIdentity = {
@@ -119,28 +135,43 @@ type ApplyIdentity = {
 };
 
 const applyIdentityByActionType: ApplyIdentity = {
-    createBus: (action, identity) => (action.type === 'createBus' ? applyCreateBusIdentity(action, identity) : null),
-    addDevice: (action, identity) =>
-        action.type === 'addDevice'
-            ? { type: 'addDevice', payload: { ...action.payload, deviceId: identity.deviceId } }
-            : null,
-    addTrack: (action, identity) =>
-        action.type === 'addTrack'
-            ? {
-                  type: 'addTrack',
-                  payload: {
-                      ...action.payload,
-                      id: identity.trackId,
-                      ...(identity.initialDeviceId === undefined ? {} : { initialDeviceId: identity.initialDeviceId }),
-                  },
-              }
-            : null,
-    addClip: (action, identity) =>
-        action.type === 'addClip' ? { type: 'addClip', payload: { ...action.payload, id: identity.clipId } } : null,
-    addAutomationLane: (action, identity) =>
-        action.type === 'addAutomationLane'
-            ? { type: 'addAutomationLane', payload: { ...action.payload, laneId: identity.laneId } }
-            : null,
+    createBus: (action, identity) => {
+        if (action.type !== 'createBus') {
+            return null;
+        }
+        return applyCreateBusIdentity(action, identity);
+    },
+    addDevice: (action, identity) => {
+        if (action.type !== 'addDevice') {
+            return null;
+        }
+        return { type: 'addDevice', payload: { ...action.payload, deviceId: identity.deviceId } };
+    },
+    addTrack: (action, identity) => {
+        if (action.type !== 'addTrack') {
+            return null;
+        }
+        const payload: Extract<MaterializableRuntimeAction, { type: 'addTrack' }>['payload'] = {
+            ...action.payload,
+            id: identity.trackId,
+        };
+        if (identity.initialDeviceId !== undefined) {
+            payload.initialDeviceId = identity.initialDeviceId;
+        }
+        return { type: 'addTrack', payload };
+    },
+    addClip: (action, identity) => {
+        if (action.type !== 'addClip') {
+            return null;
+        }
+        return { type: 'addClip', payload: { ...action.payload, id: identity.clipId } };
+    },
+    addAutomationLane: (action, identity) => {
+        if (action.type !== 'addAutomationLane') {
+            return null;
+        }
+        return { type: 'addAutomationLane', payload: { ...action.payload, laneId: identity.laneId } };
+    },
 };
 
 function lookupApplyIdentity<Type extends IdentityType>(

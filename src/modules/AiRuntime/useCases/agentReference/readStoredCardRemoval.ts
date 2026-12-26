@@ -1,9 +1,10 @@
 import { getExecutableAppActionGroundingCatalog } from '#/modules/Command/useCases';
 
 import { type ProjectContext } from '../../models/ProjectContext';
+import { escapeRegExp } from '../../transformers/escapeRegExp';
 import { readStoredCommandObjects, type ReadCommandRemoval } from '../../validators/admitProposalRefinement';
+import { proposalCommandShape } from '../proposalShape/proposalCommandShape';
 
-import { escapeRegExp } from './groundingStrategies/escapeRegExp';
 import { getRetractionCues } from './groundingStrategies/getRetractionCues';
 import { PROJECT_REFERENCE_MASK_GLYPH } from './groundingStrategies/maskProjectReferences';
 import { maskStatedNames } from './groundingStrategies/maskStatedNames';
@@ -11,7 +12,6 @@ import { normalizePromptText } from './groundingStrategies/normalizePromptText';
 import { resolveClauseActionIntent } from './groundingStrategies/resolveClauseActionIntent';
 import { restoreStandaloneRetractionCues } from './groundingStrategies/restoreStandaloneRetractionCues';
 import { withoutEnclosedNames } from './groundingStrategies/withoutEnclosedNames';
-import { proposalCommandShape } from './proposalCommandShape';
 import { readStatedName } from './readStatedName';
 import { refinementCourtesy } from './refinementCourtesy';
 import { refinementProtectionForms } from './refinementProtectionForms';

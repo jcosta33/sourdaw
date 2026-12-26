@@ -1,6 +1,5 @@
 import { type ProjectContext } from '../../../models/ProjectContext';
-
-import { escapeRegExp } from './escapeRegExp';
+import { escapeRegExp } from '../../../transformers/escapeRegExp';
 
 /**
  * A grounded source set in the order the request names its members, never the order the provider
