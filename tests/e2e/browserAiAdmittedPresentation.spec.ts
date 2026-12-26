@@ -44,6 +44,8 @@ test('offers browser model onboarding once a WebGPU device is admitted', async (
         return;
     }
 
+    // The AI status is in the command field's opened window.
+    await page.getByTestId('prompt-input').click();
     await expect(page.getByText('AI unavailable', { exact: true })).toHaveCount(0);
     await page.getByRole('button', { name: 'Load AI', exact: true }).click();
 

@@ -674,9 +674,6 @@
   "src/modules/WorkspaceShell/presentations/views/PromptBar.tsx": {
     "no-void": {
       "count": 1
-    },
-    "react-hooks/refs": {
-      "count": 11
     }
   },
   "src/modules/WorkspaceShell/presentations/views/Transport/PanelToggles.tsx": {

@@ -43,6 +43,17 @@ const formatRelativeTime = (timestamp: number): string => {
     return new Date(timestamp).toLocaleDateString();
 };
 
+/**
+ * Moves focus off a row that is about to be removed: to the next row, else the one before it. All projects
+ * leads the list, so it takes the focus when the row was the only one.
+ */
+const focusNeighbour = (row: Element): void => {
+    const items = [...(row.closest('[role="menu"]')?.querySelectorAll<HTMLElement>('[role="menuitem"]') ?? [])];
+    const index = items.findIndex((item) => item === row);
+    const neighbour = items[index + 1] ?? items[index - 1];
+    neighbour?.focus();
+};
+
 const RecentProjectEntries = (): ReactElement => {
     // The submenu mounts each time it opens, so the list is read fresh each time.
     const [entries, setEntries] = useState<RecentProjectEntry[]>(getRecentProjects);
@@ -70,6 +81,7 @@ const RecentProjectEntries = (): ReactElement => {
     const handleEntryKeyDown = (entry: RecentProjectEntry, event: KeyboardEvent) => {
         if (event.key === 'Delete' || event.key === 'Backspace') {
             event.preventDefault();
+            focusNeighbour(event.currentTarget);
             handleRemove(entry);
         }
     };

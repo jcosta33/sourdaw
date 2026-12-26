@@ -181,6 +181,7 @@ export const LlmStatusBadge = ({ status, onLoad }: LlmStatusBadgeProps): ReactEl
                     align="end"
                     sideOffset={8}
                     aria-label="AI Model Setup"
+                    data-command-field-popup
                     className="daw-floating-surface w-[260px] p-0 overflow-y-auto"
                 >
                     <ModelSetupPanel
@@ -245,6 +246,7 @@ export const LlmStatusBadge = ({ status, onLoad }: LlmStatusBadgeProps): ReactEl
                     align="end"
                     sideOffset={8}
                     aria-label="AI Model Status"
+                    data-command-field-popup
                     className="daw-floating-surface w-[260px] p-0 overflow-y-auto"
                 >
                     <div className="px-3 pt-3 pb-2 border-b border-border/50 bg-surface-raised/50">
@@ -310,6 +312,7 @@ export const LlmStatusBadge = ({ status, onLoad }: LlmStatusBadgeProps): ReactEl
                     align="end"
                     sideOffset={8}
                     aria-label="AI Model Refused"
+                    data-command-field-popup
                     className="daw-floating-surface w-[260px] p-0 overflow-y-auto"
                 >
                     <ModelSetupPanel
@@ -365,6 +368,7 @@ export const LlmStatusBadge = ({ status, onLoad }: LlmStatusBadgeProps): ReactEl
                     align="end"
                     sideOffset={8}
                     aria-label="AI Model Retry"
+                    data-command-field-popup
                     className="daw-floating-surface w-[260px] p-0 overflow-y-auto"
                 >
                     <ModelSetupPanel

@@ -156,6 +156,24 @@
     min-width: 0;
 }
 
+/* Where the field is too narrow to centre its opened window on, the window spans the project plate instead. */
+@container (max-width: 727px) {
+    .transport-bar__project-plate {
+        position: relative;
+    }
+
+    .transport-bar__prompt-field {
+        position: static;
+    }
+
+    .transport-bar__prompt-window {
+        left: 0.5rem;
+        right: 0.5rem;
+        width: auto;
+        translate: none;
+    }
+}
+
 .transport-bar__action-row {
     flex: none;
     height: 58px;

@@ -32,7 +32,7 @@ import {
     removeCrdtDoc,
     transactSnapshot,
 } from '#/modules/CrdtDocument/useCases';
-import { ArrangementSelector } from '#/modules/Project/presentations/views';
+import { RecentProjectsMenu } from '#/modules/Project/presentations/views';
 import { arrangementStore } from '#/modules/Project/stores';
 import { captureProjectTransitionAuthority } from '#/modules/Project/useCases';
 import { workspaceStore } from '#/modules/WorkspaceShell/stores';
@@ -1877,11 +1877,17 @@ describe('TrackContextMenu Flatten failure with canonical project truth', () => 
         });
         renderWithTooltip(
             <>
-                <ArrangementSelector />
+                <RecentProjectsMenu name="Song" shortcuts={{ save: '', exportAudio: '' }} onRename={() => undefined} />
                 <CommandPalette />
             </>
         );
-        fireEvent.click(screen.getByRole('button', { name: 'Arrangement selector' }));
+        const openArrangementMenu = (): void => {
+            fireEvent.pointerDown(screen.getByTestId('project-name'), { pointerId: 1, button: 0 });
+            const arrangementEntry = screen.getByRole('menuitem', { name: /^Arrangement: / });
+            act(() => arrangementEntry.focus());
+            fireEvent.keyDown(arrangementEntry, { key: 'ArrowRight' });
+        };
+        openArrangementMenu();
         fireEvent.click(screen.getByRole('menuitem', { name: 'Duplicate Current' }));
         const successorId = arrangementStore.value!.activeArrangementId;
         trackStore.set({
@@ -1891,7 +1897,9 @@ describe('TrackContextMenu Flatten failure with canonical project truth', () => 
             ),
         });
         flushAutomergeStorageWrites();
-        fireEvent.click(screen.getByRole('button', { name: 'Arrangement selector' }));
+        // The menu closed by Duplicate hands focus back a tick later, which would dismiss a menu opened before it.
+        await vi.waitFor(() => expect(screen.getByTestId('project-name')).toHaveFocus());
+        openArrangementMenu();
         fireEvent.click(screen.getByTitle('Arrangement A'));
         await vi.waitFor(() => expect(arrangementStore.value?.activeArrangementId).toBe(source.id));
         const entered = Promise.withResolvers<void>();
@@ -1903,6 +1911,8 @@ describe('TrackContextMenu Flatten failure with canonical project truth', () => 
         });
         fireEvent.click(screen.getByTitle('Arrangement A (Copy)'));
         await entered.promise;
+        // Escape closes both menus, leaving the palette reachable.
+        fireEvent.keyDown(screen.getByRole('menu', { name: 'Arrangement menu' }), { key: 'Escape' });
         const decision = Promise.withResolvers<boolean>();
         vi.mocked(confirmUser).mockReturnValue(decision.promise);
         await act(async () => {

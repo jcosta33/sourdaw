@@ -1,5 +1,6 @@
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { useRef, useState } from 'react';
+import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 import { toggleAiHistoryPanel } from '#/modules/AiRuntime/useCases';
 
@@ -33,8 +34,12 @@ vi.mock('../../hooks/usePromptExecution', () => ({
 }));
 
 vi.mock('../Prompt/LlmStatusBadge', () => ({
-    LlmStatusBadge: ({ status }: { status: { state: string } }) => (
-        <div data-testid="llm-status-badge" data-state={status.state} />
+    LlmStatusBadge: ({ status, onLoad }: { status: { state: string }; onLoad: (modelId: string) => void }) => (
+        <div data-testid="llm-status-badge" data-state={status.state}>
+            <button type="button" onClick={() => onLoad('local-model')}>
+                Load test model
+            </button>
+        </div>
     ),
 }));
 
@@ -46,7 +51,8 @@ const basePromptState: PromptExecutionState = {
     selectionTags: [],
     fuzzyResults: [],
     selectedIndex: -1,
-    isFocused: false,
+    // Focus is in the field, so the opened window is drawn.
+    isFocused: true,
     setIsFocused: module_mocks.set_is_focused,
     willUseLlm: false,
     inputRef: { current: null },
@@ -70,10 +76,6 @@ describe('PromptBar', () => {
         setPromptState({});
     });
 
-    afterEach(() => {
-        vi.useRealTimers();
-    });
-
     describe('idle input state', () => {
         it('shows the idle placeholder and the palette shortcut when the AI will not be used', () => {
             render(<PromptBar onReviewRun={module_mocks.review_run} />);
@@ -92,14 +94,14 @@ describe('PromptBar', () => {
             expect(input).not.toBeDisabled();
         });
 
-        it('shows the selection-tag placeholder when selection tags are present', () => {
+        it('keeps the one placeholder when selection tags are present', () => {
             setPromptState({
                 selectionTags: [{ id: 'track:1', label: 'Kick', kind: 'track', icon: 'track' }],
             });
 
             render(<PromptBar onReviewRun={module_mocks.review_run} />);
 
-            expect(screen.getByPlaceholderText('What do you want to do with this?')).toBeInTheDocument();
+            expect(screen.getByPlaceholderText('Type a command')).toBeInTheDocument();
         });
     });
 
@@ -162,6 +164,29 @@ describe('PromptBar', () => {
         expect(screen.getByRole('button', { name: 'Microphone' })).toBeInTheDocument();
     });
 
+    it('keeps the same focused microphone while the field turns into the review line and back', () => {
+        const bar = () => (
+            <PromptBar onReviewRun={module_mocks.review_run} voiceControl={<button type="button">Microphone</button>} />
+        );
+        const view = render(bar());
+        const microphone = screen.getByRole('button', { name: 'Microphone' });
+        act(() => microphone.focus());
+
+        setPromptState({ approval: { runId: 'run-approval', confirmationId: 'confirmation-approval' } });
+        view.rerender(bar());
+
+        expect(screen.getByRole('status')).toHaveTextContent('Changes awaiting review');
+        expect(screen.getByRole('button', { name: 'Microphone' })).toBe(microphone);
+        expect(microphone).toHaveFocus();
+
+        setPromptState({});
+        view.rerender(bar());
+
+        expect(screen.getByLabelText('Prompt command input')).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Microphone' })).toBe(microphone);
+        expect(microphone).toHaveFocus();
+    });
+
     describe('input wiring', () => {
         it('calls setValue as the user types', () => {
             render(<PromptBar onReviewRun={module_mocks.review_run} />);
@@ -187,22 +212,12 @@ describe('PromptBar', () => {
             expect(module_mocks.set_is_focused).toHaveBeenCalledWith(true);
         });
 
-        it('debounces setIsFocused(false) by 200ms on blur', () => {
-            vi.useFakeTimers();
+        it('calls setIsFocused(false) at once when focus leaves the field', () => {
             render(<PromptBar onReviewRun={module_mocks.review_run} />);
 
             fireEvent.blur(screen.getByLabelText('Prompt command input'));
-            expect(module_mocks.set_is_focused).not.toHaveBeenCalled();
 
-            act(() => {
-                vi.advanceTimersByTime(199);
-            });
-            expect(module_mocks.set_is_focused).not.toHaveBeenCalled();
-
-            act(() => {
-                vi.advanceTimersByTime(1);
-            });
-            expect(module_mocks.set_is_focused).toHaveBeenCalledWith(false);
+            expect(module_mocks.set_is_focused).toHaveBeenCalledExactlyOnceWith(false);
         });
 
         it('calls handleSubmit when the form is submitted', () => {
@@ -231,6 +246,167 @@ describe('PromptBar', () => {
             fireEvent.click(screen.getByLabelText('Remove Kick from context'));
 
             expect(module_mocks.dismiss_tag).toHaveBeenCalledWith('track:1');
+        });
+    });
+
+    describe('the opened window', () => {
+        const tags: PromptExecutionState['selectionTags'] = [
+            { id: 'track:1', label: 'Kick', kind: 'track', icon: 'track' },
+            { id: 'clips:3', label: '3 clips', kind: 'clips', icon: 'clips' },
+        ];
+
+        /** Gives the mocked hook a focus state of its own, so that the field opens and closes as it does live. */
+        const renderLiveField = (overrides: Partial<PromptExecutionState> = {}): void => {
+            module_mocks.use_prompt_execution.mockImplementation(() => {
+                const [isFocused, setIsFocused] = useState(false);
+                const inputRef = useRef<HTMLInputElement>(null);
+                return { ...basePromptState, ...overrides, inputRef, isFocused, setIsFocused };
+            });
+            render(
+                <>
+                    <PromptBar
+                        onReviewRun={module_mocks.review_run}
+                        voiceControl={<button type="button">Microphone</button>}
+                    />
+                    <button type="button">Elsewhere</button>
+                    <div data-command-field-popup>
+                        <button type="button">In a popup</button>
+                    </div>
+                </>
+            );
+        };
+
+        const input = (): HTMLElement => screen.getByRole('combobox', { name: 'Prompt command input' });
+        const button = (name: string): HTMLElement => screen.getByRole('button', { name });
+        const historyKey = (): HTMLElement | null => screen.queryByRole('button', { name: 'Toggle AI action history' });
+        const focus = (element: HTMLElement): void => {
+            act(() => element.focus());
+        };
+
+        it('holds the chips, history and AI status only while focus is in the field', () => {
+            renderLiveField({ selectionTags: tags });
+            expect(historyKey()).not.toBeInTheDocument();
+            expect(screen.queryByText('Kick')).not.toBeInTheDocument();
+            expect(screen.queryByTestId('llm-status-badge')).not.toBeInTheDocument();
+
+            focus(input());
+
+            expect(screen.getByText('Kick')).toBeInTheDocument();
+            expect(screen.getByTestId('llm-status-badge')).toBeInTheDocument();
+            expect(historyKey()).toBeInTheDocument();
+
+            focus(button('Microphone'));
+            focus(button('Toggle AI action history'));
+            focus(button('In a popup'));
+            expect(historyKey()).toBeInTheDocument();
+
+            focus(input());
+            focus(button('Elsewhere'));
+            expect(historyKey()).not.toBeInTheDocument();
+        });
+
+        it.each([
+            { gesture: 'a click', reopen: () => fireEvent.click(input()) },
+            { gesture: 'typing', reopen: () => fireEvent.change(input(), { target: { value: 'p' } }) },
+            { gesture: 'Arrow down', reopen: () => fireEvent.keyDown(input(), { key: 'ArrowDown' }) },
+        ])('closes on Escape in the input until $gesture', ({ reopen }) => {
+            renderLiveField();
+            focus(input());
+
+            fireEvent.keyDown(input(), { key: 'Escape' });
+
+            expect(historyKey()).not.toBeInTheDocument();
+            expect(input()).toHaveFocus();
+            focus(button('Microphone'));
+            focus(input());
+            expect(historyKey()).not.toBeInTheDocument();
+
+            reopen();
+
+            expect(historyKey()).toBeInTheDocument();
+        });
+
+        it('returns to the input on Escape in the row', () => {
+            renderLiveField();
+            focus(input());
+            focus(button('Toggle AI action history'));
+
+            fireEvent.keyDown(button('Toggle AI action history'), { key: 'Escape' });
+
+            expect(input()).toHaveFocus();
+            expect(historyKey()).toBeInTheDocument();
+        });
+
+        it.each([
+            { removed: 'Kick', heir: 'the next chip', target: () => button('Remove 3 clips from context') },
+            { removed: '3 clips', heir: 'the input', target: input },
+        ])('moves focus to $heir when the $removed chip is removed', ({ removed, target }) => {
+            renderLiveField({ selectionTags: tags });
+            focus(input());
+            focus(button(`Remove ${removed} from context`));
+
+            fireEvent.click(button(`Remove ${removed} from context`));
+
+            expect(target()).toHaveFocus();
+            expect(module_mocks.dismiss_tag).toHaveBeenCalledOnce();
+        });
+
+        it('opens the history panel, closes and leaves focus on the input', () => {
+            renderLiveField();
+            focus(input());
+            focus(button('Toggle AI action history'));
+
+            fireEvent.click(button('Toggle AI action history'));
+
+            expect(module_mocks.toggle_ai_history_panel).toHaveBeenCalledOnce();
+            expect(input()).toHaveFocus();
+            expect(historyKey()).not.toBeInTheDocument();
+        });
+
+        it('gives the input its focus before a model load takes the row control away', () => {
+            renderLiveField();
+            focus(input());
+            focus(button('Load test model'));
+
+            fireEvent.click(button('Load test model'));
+
+            expect(input()).toHaveFocus();
+            expect(module_mocks.handle_load_model).toHaveBeenCalledExactlyOnceWith('local-model');
+        });
+
+        it('keeps focus in the input on a press in the window', () => {
+            renderLiveField({ selectionTags: tags });
+            focus(input());
+
+            const pressGoesThrough = fireEvent.mouseDown(screen.getByText('Kick'));
+
+            expect(pressGoesThrough).toBe(false);
+        });
+
+        it('closes on a press outside when a removed control left focus on the page', () => {
+            renderLiveField();
+            focus(input());
+            // A removed control reports no blur to React: stop the event before it gets there.
+            const swallow = (event: Event): void => event.stopImmediatePropagation();
+            window.addEventListener('focusout', swallow, true);
+            act(() => input().blur());
+            window.removeEventListener('focusout', swallow, true);
+            expect(historyKey()).toBeInTheDocument();
+
+            fireEvent.pointerDown(document.body);
+
+            expect(historyKey()).not.toBeInTheDocument();
+        });
+
+        it('shows a loading model in the field without being opened', () => {
+            renderLiveField({ llmStatus: { state: 'loading', progress: 0.4, text: 'Downloading...' } });
+
+            expect(screen.getByTestId('llm-status-badge')).toBeInTheDocument();
+            expect(historyKey()).not.toBeInTheDocument();
+
+            focus(input());
+
+            expect(screen.getAllByTestId('llm-status-badge')).toHaveLength(1);
         });
     });
 

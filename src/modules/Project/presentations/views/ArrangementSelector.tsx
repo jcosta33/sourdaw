@@ -279,7 +279,7 @@ const useArrangementList = (
     };
 
     return {
-        ...rows,
+        rows,
         open,
         changeOpen,
         renderedEditingId,
@@ -292,21 +292,34 @@ const useArrangementList = (
     };
 };
 
-type ArrangementListProps = {
-    list: ReturnType<typeof useArrangementList>;
+type ArrangementRowsProps = {
     state: ArrangementStoreState;
+    editingId: string | null;
+    inputRef: Ref<HTMLInputElement>;
+    onSubmitRename: (id: string, name: string) => void;
+    onSetRowElement: (id: string, element: HTMLDivElement | null) => void;
+    onRememberRow: (id: string) => void;
+    onStartRename: (id: string) => void;
 };
 
-const ArrangementRows = ({ list, state }: ArrangementListProps): ReactElement => (
+const ArrangementRows = ({
+    state,
+    editingId,
+    inputRef,
+    onSubmitRename,
+    onSetRowElement,
+    onRememberRow,
+    onStartRename,
+}: ArrangementRowsProps): ReactElement => (
     <DropdownMenuRadioGroup value={state.activeArrangementId} className="max-h-[300px] overflow-y-auto">
         {state.arrangements.map((arr) => {
-            if (list.renderedEditingId === arr.id) {
+            if (editingId === arr.id) {
                 return (
                     <div key={arr.id} className="flex items-center">
                         <ArrangementNameField
-                            ref={list.inputRef}
+                            ref={inputRef}
                             name={arr.name}
-                            onSubmit={(name) => list.submitRename(arr.id, name)}
+                            onSubmit={(name) => onSubmitRename(arr.id, name)}
                         />
                     </div>
                 );
@@ -317,9 +330,9 @@ const ArrangementRows = ({ list, state }: ArrangementListProps): ReactElement =>
                     id={arr.id}
                     name={arr.name}
                     isActive={arr.id === state.activeArrangementId}
-                    radioRef={(element) => list.setRowElement(arr.id, element)}
-                    onFocusRow={() => list.rememberRow(arr.id)}
-                    onStartRename={() => list.startRename(arr.id)}
+                    radioRef={(element) => onSetRowElement(arr.id, element)}
+                    onFocusRow={() => onRememberRow(arr.id)}
+                    onStartRename={() => onStartRename(arr.id)}
                 />
             );
         })}
@@ -330,16 +343,30 @@ const ArrangementRows = ({ list, state }: ArrangementListProps): ReactElement =>
 export const ArrangementSelector = ({ onRenamingChange }: ArrangementSelectorProps): ReactElement | null => {
     // §212.1 — Typed default instead of non-null assertion on live value.
     const state = useStore(arrangementStore, defaultArrangementStoreState);
-    const list = useArrangementList(state, onRenamingChange);
+    // Destructured: the result holds refs, and reading a property off it in render counts as a ref read.
+    const {
+        rows,
+        open,
+        changeOpen,
+        renderedEditingId,
+        enterOnActiveRow,
+        movePointer,
+        holdFocus,
+        cancelRename,
+        startRename,
+        submitRename,
+    } = useArrangementList(state, onRenamingChange);
+    const { inputRef, newArrangementRef, duplicateArrangementRef, currentArrangement, setRowElement, rememberRow } =
+        rows;
 
     if (!state) {
         return null;
     }
 
-    const currentName = list.currentArrangement?.name ?? 'None';
+    const currentName = currentArrangement?.name ?? 'None';
 
     return (
-        <DropdownMenuSub open={list.open} onOpenChange={list.changeOpen}>
+        <DropdownMenuSub open={open} onOpenChange={changeOpen}>
             <DropdownMenuSubTrigger>
                 <span className="min-w-0 truncate" title={currentName}>
                     Arrangement: {currentName}
@@ -351,26 +378,34 @@ export const ArrangementSelector = ({ onRenamingChange }: ArrangementSelectorPro
                     aria-label="Arrangement menu"
                     aria-labelledby={undefined}
                     className="w-56 select-none"
-                    onPointerMoveCapture={list.movePointer}
-                    onPointerOutCapture={list.holdFocus}
-                    onFocus={list.enterOnActiveRow}
-                    onEscapeKeyDown={list.cancelRename}
+                    onPointerMoveCapture={movePointer}
+                    onPointerOutCapture={holdFocus}
+                    onFocus={enterOnActiveRow}
+                    onEscapeKeyDown={cancelRename}
                 >
                     <DropdownMenuLabel>Arrangements</DropdownMenuLabel>
 
-                    <ArrangementRows list={list} state={state} />
+                    <ArrangementRows
+                        state={state}
+                        editingId={renderedEditingId}
+                        inputRef={inputRef}
+                        onSubmitRename={submitRename}
+                        onSetRowElement={setRowElement}
+                        onRememberRow={rememberRow}
+                        onStartRename={startRename}
+                    />
 
                     <DropdownMenuSeparator />
 
                     <DropdownMenuItem
-                        ref={list.newArrangementRef}
+                        ref={newArrangementRef}
                         onSelect={() => createArrangement(`Arrangement ${state.arrangements.length + 1}`)}
                     >
                         New Arrangement
                     </DropdownMenuItem>
                     <DropdownMenuItem
-                        ref={list.duplicateArrangementRef}
-                        disabled={!list.currentArrangement}
+                        ref={duplicateArrangementRef}
+                        disabled={!currentArrangement}
                         onSelect={() => duplicateArrangement(state.activeArrangementId)}
                     >
                         Duplicate Current

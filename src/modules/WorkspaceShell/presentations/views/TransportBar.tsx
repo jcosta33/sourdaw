@@ -45,14 +45,18 @@ const findOpenNestedTrigger = (surface: HTMLElement): HTMLElement | null => {
     return trigger instanceof HTMLElement ? trigger : null;
 };
 
-/** Focus that fell with a control of the old layout stays in open playback options; otherwise Stop takes it. */
-const restoreTransportFocus = (bar: HTMLElement | null): void => {
+/** The key that takes over focus which fell with a control of the old layout: View holds the panel keys. */
+const readFocusHeir = (focused: Element): string =>
+    focused.closest('[aria-label="Panel toggles"]') === null ? '[aria-label="Stop"]' : '[aria-label="View"]';
+
+/** Focus that fell with a control of the old layout stays in open playback options; otherwise its heir takes it. */
+const restoreTransportFocus = (bar: HTMLElement | null, heir: string): void => {
     const options = document.querySelector('[role="dialog"][aria-label="Playback options"]');
     if (options !== null) {
         options.querySelector<HTMLElement>('button:not(:disabled)')?.focus();
         return;
     }
-    bar?.querySelector<HTMLElement>('[aria-label="Stop"]')?.focus();
+    bar?.querySelector<HTMLElement>(heir)?.focus();
 };
 
 export const TransportBar = ({ onReviewRun }: { onReviewRun: (runId: string) => void }): ReactElement => {
@@ -60,7 +64,8 @@ export const TransportBar = ({ onReviewRun }: { onReviewRun: (runId: string) => 
     const moreTriggerRef = useRef<HTMLButtonElement>(null);
     const moreSurfaceRef = useRef<HTMLDivElement>(null);
     const moreOpenRef = useRef(false);
-    const restoreFocusAfterModeChangeRef = useRef(false);
+    /** Set by a layout change that found focus in the bar: the selector of the key to hand it to. */
+    const focusHeirRef = useRef<string | null>(null);
     const [moreOpen, setMoreOpen] = useState(false);
     const [layout, setLayout] = useState(readTransportLayout);
     const layoutRef = useRef(layout);
@@ -138,7 +143,8 @@ export const TransportBar = ({ onReviewRun }: { onReviewRun: (runId: string) => 
                 moreOpenRef.current = false;
                 setMoreOpen(false);
             }
-            restoreFocusAfterModeChangeRef.current = transportOwnsFocus;
+            focusHeirRef.current =
+                transportOwnsFocus && activeElement instanceof Element ? readFocusHeir(activeElement) : null;
             setLayout(nextLayout);
         };
         window.addEventListener('resize', syncLayout);
@@ -149,14 +155,15 @@ export const TransportBar = ({ onReviewRun }: { onReviewRun: (runId: string) => 
     }, []);
 
     useEffect(() => {
-        if (!restoreFocusAfterModeChangeRef.current) {
+        const heir = focusHeirRef.current;
+        if (heir === null) {
             return;
         }
-        restoreFocusAfterModeChangeRef.current = false;
+        focusHeirRef.current = null;
         if (document.activeElement !== document.body) {
             return;
         }
-        restoreTransportFocus(moreContainerRef.current);
+        restoreTransportFocus(moreContainerRef.current, heir);
     }, [layout]);
 
     const setMorePopoverOpen = (open: boolean): void => {

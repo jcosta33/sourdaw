@@ -78,6 +78,9 @@ test.describe('AI availability', () => {
             contentType: 'application/json',
         });
 
+        // The AI status is in the command field's opened window.
+        await page.getByTestId('prompt-input').click();
+
         if (hardware.status === 'unavailable') {
             await expect(page.getByText('AI unavailable', { exact: true })).toBeVisible();
             await expect(page.getByRole('button', { name: 'Load AI' })).toHaveCount(0);
@@ -103,6 +106,7 @@ test.describe('AI Action History', () => {
         await setupWorkspace(page);
         await launch_new_project(page);
 
+        await page.getByTestId('prompt-input').click();
         const history = page.getByRole('button', { name: /Toggle AI action history/i });
         await expect(history).toBeVisible();
     });

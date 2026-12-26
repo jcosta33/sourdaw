@@ -23,6 +23,9 @@ test.describe('LlmStatusBadge — model download affordances', () => {
             contentType: 'application/json',
         });
 
+        // The AI status is in the command field's opened window.
+        await page.getByTestId('prompt-input').click();
+
         if (hardware.status === 'unavailable') {
             const unavailable = page.getByText('AI unavailable', { exact: true });
             await expect(unavailable).toBeVisible();

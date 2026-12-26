@@ -21,6 +21,7 @@
  */
 
 // ── Group 1: unconditional setters ──────────────────────────────────────
+export { clearUndoHistoryFocusRequest } from './clearUndoHistoryFocusRequest';
 export { closeBranchManager } from './closeBranchManager';
 export { closeCollaborationPanel } from './closeCollaborationPanel';
 export { closeCommandPalette } from './closeCommandPalette';

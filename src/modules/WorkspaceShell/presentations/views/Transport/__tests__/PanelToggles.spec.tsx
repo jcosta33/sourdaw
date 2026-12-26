@@ -225,4 +225,17 @@ describe('PanelToggles', () => {
 
         expect(item).toHaveTextContent('⌘ ⇧ L');
     });
+
+    it('writes no brackets on a key with no shortcut bound', () => {
+        const state = shortcutStore.value;
+        if (state !== null) {
+            shortcutStore.set({ ...state, customMappings: { 'workspace.toggleSidebar': [] } });
+        }
+
+        renderToggles();
+
+        const keys = screen.getByRole('group', { name: 'Panel toggles' });
+        expect(keys).toHaveTextContent('Toggle Browser');
+        expect(keys).not.toHaveTextContent('()');
+    });
 });

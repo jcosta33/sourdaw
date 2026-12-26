@@ -103,6 +103,7 @@ vi.mock('../Transport/PanelToggles', () => ({
                 Toggle
             </button>
             {keysInMenu ? null : <button type="button">Panel key</button>}
+            <button type="button" aria-label="View" />
         </div>
     ),
 }));
@@ -1057,7 +1058,7 @@ describe('TransportBar', () => {
         });
 
         expect(screen.queryByRole('button', { name: 'Panel key' })).not.toBeInTheDocument();
-        expect(screen.getByRole('button', { name: 'Stop' })).toHaveFocus();
+        expect(screen.getByRole('button', { name: 'View' })).toHaveFocus();
     });
 
     it('restores focus when a toggle unmounts between the two compact widths', () => {

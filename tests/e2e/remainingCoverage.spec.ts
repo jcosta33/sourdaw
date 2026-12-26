@@ -68,6 +68,7 @@ test.describe('Panel toggles — aria-pressed state', () => {
         const close = page.getByRole('button', { name: 'Close action history' });
 
         await expect(close).toHaveCount(0);
+        await page.getByTestId('prompt-input').click();
         await toggle.click();
         await expect(close).toBeVisible();
     });

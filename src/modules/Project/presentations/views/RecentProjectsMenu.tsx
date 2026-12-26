@@ -48,6 +48,16 @@ const keepFocus = (event: PointerEvent): void => {
     event.preventDefault();
 };
 
+/**
+ * A press outside the menu removes the name field with it, at once where no close animation holds it, and a
+ * removed field reports no blur. Blurring it first saves the typed name as leaving the field does.
+ */
+const leaveNameField = (): void => {
+    if (document.activeElement instanceof HTMLInputElement) {
+        document.activeElement.blur();
+    }
+};
+
 type ProjectMenuShortcuts = {
     save: string | undefined;
     exportAudio: string | undefined;
@@ -151,6 +161,7 @@ export const RecentProjectsMenu = ({
                     className="w-[236px] max-h-[calc(100vh-3rem)] overflow-y-auto overscroll-contain"
                     onPointerMoveCapture={renamingArrangement ? keepFocus : undefined}
                     onPointerOutCapture={renamingArrangement ? keepFocus : undefined}
+                    onPointerDownOutside={renamingArrangement ? leaveNameField : undefined}
                     onCloseAutoFocus={(event) => {
                         if (!renameChosenRef.current) {
                             return;

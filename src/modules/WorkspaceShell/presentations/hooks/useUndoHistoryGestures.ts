@@ -5,6 +5,14 @@ import { openUndoHistory } from '../../useCases/togglePanel/panelToggles/openUnd
 /** How long a press has to be held before it opens the history instead of stepping it. */
 const HOLD_MS = 500;
 
+/** Which of the two keys an event came from, by the mark the key carries. */
+const readHistoryKey = (target: EventTarget): 'undo' | 'redo' => {
+    if (target instanceof Element && target.closest('[data-history-key="redo"]') !== null) {
+        return 'redo';
+    }
+    return 'undo';
+};
+
 /**
  * The ways into the undo history from the undo and redo keys: right-click, the menu key, Shift+F10 and a held
  * press. `consumeHold` says whether a click is the release of a hold, which must not step the history too.
@@ -39,7 +47,7 @@ export const useUndoHistoryGestures = () => {
             onKeyDown: (event: KeyboardEvent): void => {
                 if (event.key === 'ContextMenu' || (event.key === 'F10' && event.shiftKey)) {
                     event.preventDefault();
-                    openUndoHistory();
+                    openUndoHistory({ openedFrom: readHistoryKey(event.target) });
                 }
             },
             onPointerDown: (event: PointerEvent): void => {

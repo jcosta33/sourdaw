@@ -5,6 +5,7 @@ import { openAllProjectsDialog } from '#/modules/WorkspaceShell/useCases';
 import { confirmUser } from '#/utils/Notification/confirmUser';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
+import { renameArrangement } from '../../../useCases/arrangement/renameArrangement';
 import { pickFiles } from '../../../useCases/fileDialog';
 import { applyImportedProjectData } from '../../../useCases/projectPersistence/fileIO/applyImportedProjectData';
 import { newProject } from '../../../useCases/projectPersistence/newProject';
@@ -41,6 +42,10 @@ vi.mock('#/utils/Notification/notifyUser', () => ({
 // The Don't Save dialog's answer; Cancel unless a case chooses otherwise.
 vi.mock('#/utils/Notification/confirmUser', () => ({
     confirmUser: vi.fn(),
+}));
+
+vi.mock('../../../useCases/arrangement/renameArrangement', () => ({
+    renameArrangement: vi.fn(),
 }));
 
 vi.mock('../../../useCases/recentProjects/loadRecentProject', () => ({
@@ -723,7 +728,32 @@ describe('RecentProjectsMenu', () => {
             return within(submenu).getAllByRole('menuitem');
         };
 
+        /** Makes the removal take the entry off the list, so its row leaves the submenu. */
+        const dropRemovedEntry = (): void => {
+            vi.mocked(removeFromRecentProjects).mockImplementationOnce((key) => {
+                mocks.recentEntries = mocks.recentEntries.filter((entry) => entry.key !== key);
+            });
+        };
+
+        it.each([
+            { only: 'last', row: 3, next: 2, expected: 'the previous row' },
+            { only: 'only', row: 1, next: 0, expected: 'All projects' },
+        ])('moves focus to $expected when the $only entry is removed', async ({ only, row, next }) => {
+            if (only === 'only') {
+                mocks.recentEntries = mocks.recentEntries.slice(0, 1);
+            }
+            dropRemovedEntry();
+            const items = await openRecentWithKeyboard();
+            items[row]?.focus();
+
+            fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Delete' });
+
+            expect(items[row]).not.toBeInTheDocument();
+            expect(items[next]).toHaveFocus();
+        });
+
         it('removes a recent project with Backspace without opening it', async () => {
+            dropRemovedEntry();
             const items = await openRecentWithKeyboard();
             const recent = items.find((item) => item.textContent?.includes('Project Two'));
             recent?.focus();
@@ -732,9 +762,11 @@ describe('RecentProjectsMenu', () => {
 
             expect(removeFromRecentProjects).toHaveBeenCalledWith('proj-2');
             expect(loadRecentProject).not.toHaveBeenCalled();
+            expect(items[3]).toHaveFocus();
         });
 
         it('removes a recent project with Delete without opening it', async () => {
+            dropRemovedEntry();
             const items = await openRecentWithKeyboard();
             const recent = items.find((item) => item.textContent?.includes('Project One'));
             expect(recent).toBeDefined();
@@ -748,7 +780,28 @@ describe('RecentProjectsMenu', () => {
                 'info'
             );
             expect(loadRecentProject).not.toHaveBeenCalled();
+            expect(items[2]).toHaveFocus();
         });
+    });
+
+    it('saves the arrangement name being typed when a press outside closes the menu', async () => {
+        render(projectMenu);
+        openProjectMenu();
+        const row = screen.getByRole('menuitem', { name: /^Arrangement: / });
+        act(() => row.focus());
+        fireEvent.keyDown(row, { key: 'ArrowRight' });
+        const submenu = await screen.findByRole('menu', { name: 'Arrangement menu' });
+        fireEvent.click(within(submenu).getByRole('menuitem', { name: /^Rename / }));
+        const field = within(submenu).getByRole('textbox', { name: 'Arrangement name' });
+        fireEvent.change(field, { target: { value: 'Outro' } });
+        // The menu starts listening for outside presses on the tick after it opens.
+        await act(() => new Promise<void>((resolve) => setTimeout(resolve, 0)));
+
+        // jsdom runs no close animation, so the field leaves with the menu at once.
+        fireEvent.pointerDown(document.body, { button: 0 });
+
+        await waitFor(() => expect(screen.queryByRole('menu')).not.toBeInTheDocument());
+        expect(renameArrangement).toHaveBeenCalledExactlyOnceWith(expect.any(String), 'Outro');
     });
 
     it('lists the entries in the drawn order', () => {

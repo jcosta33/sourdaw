@@ -7,6 +7,8 @@ export { toolSwapStore } from './toolSwapStore';
 
 export { browserTabRequestStore } from './browserTabRequestStore';
 
+export { undoHistoryFocusRequestStore } from './undoHistoryFocusRequestStore';
+
 export { alphaNoticeStore } from './alphaNoticeStore';
 
 export { engineFallbackNoticeStore } from './engineFallbackNoticeStore';

@@ -220,7 +220,8 @@ describe('workspace chrome around one committed action', () => {
             pushUndo('Detect transients');
         });
 
-        expect(screen.getByText('Detect transients')).toBeTruthy();
+        // The transport bar draws the panel beside its undo keys; the second one is counted on its own.
+        expect(screen.getAllByText('Detect transients')).toHaveLength(2);
         expect(counts.undoHistoryPanel).toBeGreaterThan(0);
     });
 

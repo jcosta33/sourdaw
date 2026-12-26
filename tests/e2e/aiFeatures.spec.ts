@@ -31,6 +31,7 @@ test.describe('AI Features', () => {
     });
 
     test('AI action history toggle opens panel with content', async ({ page }) => {
+        await page.getByTestId('prompt-input').click();
         const history = page.getByRole('button', { name: /Toggle AI action history/i });
         await history.click();
         await page.waitForTimeout(500);

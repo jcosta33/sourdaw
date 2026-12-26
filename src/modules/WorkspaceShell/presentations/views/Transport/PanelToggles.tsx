@@ -43,7 +43,8 @@ const PanelKey = ({ entry }: { entry: PanelKeyEntry }): ReactElement => {
                 </Button>
             </TooltipTrigger>
             <TooltipContent>
-                {entry.tooltip} ({shortcut})
+                {entry.tooltip}
+                {shortcut === undefined ? null : ` (${shortcut})`}
             </TooltipContent>
         </Tooltip>
     );
