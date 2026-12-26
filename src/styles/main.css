@@ -97,7 +97,9 @@
 
 /* The transport header owns its fit modes. These are container, not viewport,
  * queries because browser display scale and docked desktop sessions change the
- * renderer width without changing the outer window. */
+ * renderer width without changing the outer window. The header is the window less
+ * its 6px margin on each side, so each threshold below is 12px under the window
+ * width it switches at. */
 .transport-bar {
     container-type: inline-size;
 }
@@ -246,7 +248,7 @@
 }
 
 /* Where the names would give up too much, the missing-media key keeps its icon and count only. */
-@container (max-width: 1599px) {
+@container (max-width: 1587px) {
     .transport-bar__title-project [data-missing-media='words'] {
         display: none;
     }
@@ -257,13 +259,13 @@
     }
 }
 
-@container (max-width: 1279px) {
+@container (max-width: 1267px) {
     .transport-bar__title-project:has([data-missing-media='key']) > .daw-seam {
         display: none;
     }
 }
 
-@container (max-width: 1199px) {
+@container (max-width: 1187px) {
     .transport-bar__title-row {
         grid-template-columns: minmax(0, 1fr) minmax(0, 2fr) auto;
     }
@@ -287,13 +289,13 @@
     }
 }
 
-@container (max-width: 739px) {
+@container (max-width: 727px) {
     .transport-bar__project-menu-control {
         max-width: 7.5rem;
     }
 }
 
-@container (max-width: 479px) {
+@container (max-width: 467px) {
     .transport-bar__playhead {
         display: none;
     }
@@ -303,7 +305,7 @@
     }
 }
 
-@container (max-width: 319px) {
+@container (max-width: 307px) {
     .transport-bar__title-row {
         grid-template-columns: minmax(0, 1fr) auto;
     }
@@ -331,7 +333,7 @@
 }
 
 /* Where the drawn transport sizes do not fit: smaller gaps, then padding, then narrower keys. */
-@container (max-width: 519px) {
+@container (max-width: 507px) {
     .transport-bar__action-row,
     .transport-bar__keys {
         column-gap: 6px;
@@ -344,13 +346,13 @@
     }
 }
 
-@container (max-width: 299px) {
+@container (max-width: 287px) {
     .transport-bar__action-row {
         padding-inline: 3px;
     }
 }
 
-@container (max-width: 279px) {
+@container (max-width: 267px) {
     .transport-bar__primary > button {
         width: 30px;
     }

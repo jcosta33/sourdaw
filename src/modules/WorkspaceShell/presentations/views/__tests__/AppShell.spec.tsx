@@ -844,6 +844,23 @@ describe('AppShell', () => {
         expect(plates).not.toContainElement(screen.getByTestId('preferences-dialog'));
     });
 
+    it('lays the collaboration panel over the middle row, below the header, taking no place in it', async () => {
+        workspaceState = createWorkspaceState({ collaborationPanelOpen: true });
+        vi.mocked(useWorkspaceState).mockImplementation(() => workspaceState);
+        render(<AppShell>Content</AppShell>);
+
+        const panel = await screen.findByTestId('collab-panel');
+        const middleRow = Array.from(screen.getByTestId('app-shell-plates').children).find((plate) =>
+            plate.contains(document.getElementById('main-content'))
+        );
+        const layer = screen.getByTestId('shell-collaboration-layer');
+        expect(layer.parentElement).toBe(middleRow);
+        expect(layer).toContainElement(panel);
+        expect(layer).toHaveClass('absolute', 'inset-0', 'pointer-events-none', '*:pointer-events-auto');
+        // A panel taller than the row scrolls inside it.
+        expect(layer).toHaveClass('[&>[role=dialog]]:max-h-[calc(100%-3rem)]', '[&>[role=dialog]]:overflow-y-auto');
+    });
+
     it('shrinks default sidebar and inspector so the arrange column stays at least MIN_ARRANGE_COLUMN_WIDTH at 640px', () => {
         const originalInnerWidth = window.innerWidth;
         Object.defineProperty(window, 'innerWidth', { configurable: true, writable: true, value: 640 });

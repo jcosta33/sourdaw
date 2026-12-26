@@ -1,7 +1,7 @@
 import { expect, test } from './e2eTest';
 import { hover_track_row, launch_new_project, setupWorkspace } from './e2eUtils';
 
-const effectiveWidths = [1440, 1200, 1024, 819, 683, 640, 512, 410, 341, 320, 256];
+const effectiveWidths = [1440, 1200, 1024, 819, 683, 640, 512, 480, 410, 341, 320, 256];
 const modifier = process.platform === 'darwin' ? 'Meta' : 'Control';
 const longProjectName = 'A maximum length dirty project name that must never cover the command prompt';
 
@@ -49,6 +49,13 @@ test.describe('Responsive transport bar', () => {
                 await expect(page.getByTestId('transport-metronome')).toBeVisible();
                 await expect(page.getByTestId('transport-punch')).toBeVisible();
                 await expect(page.getByTestId('transport-countin')).toBeVisible();
+            }
+            // The narrowest windows that still draw each: the header's container queries must not fire early.
+            if (width === 320) {
+                await expect(page.getByTestId('prompt-input')).toBeVisible();
+            }
+            if (width === 480) {
+                await expect(page.locator('.transport-bar__playhead')).toBeVisible();
             }
 
             const geometry = await page.evaluate(() => {

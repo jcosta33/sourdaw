@@ -33,6 +33,7 @@ import { useWorkspaceState } from '../hooks/useWorkspaceState';
 import {
     AppShellDialogs,
     AppShellGlobalChannels,
+    ShellCollaborationPanel,
     useOnboardingStart,
     useShellDialogs,
 } from './appShell/AppShellDialogs';
@@ -222,6 +223,7 @@ const ShellPlates = ({
                 <ShellSidePanels side="right" {...sidePanels} />
                 <ActiveDeviceEditor panel={shell.activePanel} onClose={shell.closeActivePanel} />
                 <UndoHistoryPanel />
+                <ShellCollaborationPanel open={shell.workspaceState.collaborationPanelOpen} />
             </Row>
 
             <StatusBar />
@@ -253,7 +255,6 @@ const AppShellFrame = (props: AppShellFrameProps): ReactElement => {
                     isProjectLoading={shell.project.loading}
                     showLaunch={shell.launch.showLaunch}
                     launchExiting={shell.launch.launchExiting}
-                    collaborationPanelOpen={shell.workspaceState.collaborationPanelOpen}
                     branchManagerOpen={shell.workspaceState.branchManagerOpen}
                 />
             </Stack>

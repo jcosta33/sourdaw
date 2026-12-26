@@ -615,6 +615,23 @@ describe('TransportBar', () => {
         expect(windowChromeMocks.toggleMaximize).not.toHaveBeenCalled();
     });
 
+    it('lays the drag strip in the 6px margin above the header', () => {
+        windowChromeMocks.frameless = true;
+        renderTransportBar();
+        const strip = screen.getByTestId('window-titlebar-strip');
+
+        const rules = stylesheetRules().filter(
+            ({ selector, declarations }) =>
+                declarations.some(({ property, value }) => property === 'bottom' && value === '100%') &&
+                strip.matches(selector)
+        );
+
+        expect(rules).toHaveLength(1);
+        expect(rules[0]?.declarations).toContainEqual({ property: 'position', value: 'absolute' });
+        expect(rules[0]?.declarations).toContainEqual({ property: 'height', value: '6px' });
+        expect(rules[0]?.conditional).toEqual([]);
+    });
+
     it('leaves a double-click on the overlaid titlebar row to the operating system', () => {
         windowChromeMocks.windowControlsOverlay = true;
         renderTransportBar();

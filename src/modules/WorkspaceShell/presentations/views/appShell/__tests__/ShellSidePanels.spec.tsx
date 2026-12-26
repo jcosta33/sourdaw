@@ -89,6 +89,7 @@ describe('ShellSidePanels', () => {
             expect(handle).toHaveClass('w-[6px]', 'bg-transparent', 'border-transparent', 'after:bg-transparent');
             expect(handle).toHaveClass('hover:bg-surface-raised', 'hover:after:bg-border-soft');
             expect(handle).toHaveClass('focus-visible:ring-1', 'focus-visible:after:bg-border-soft');
+            expect(handle).toHaveClass('hover:border-border-hairline', 'focus-visible:border-border-hairline');
             expect(handle).not.toHaveClass('w-[5px]', 'bg-surface-tray', 'border-border-hairline');
         }
     });
