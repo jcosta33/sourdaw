@@ -1,3 +1,4 @@
+import { clampMarkerBeat } from '../../../models/MarkerSectionBeats';
 import { markerStore } from '../../../stores/markerStore';
 
 export function moveMarker(markerId: string, newBeat: number): void {
@@ -5,7 +6,7 @@ export function moveMarker(markerId: string, newBeat: number): void {
     if (!state) {
         return;
     }
-    const beat = Math.max(0, Math.round(newBeat));
+    const beat = clampMarkerBeat(newBeat);
     markerStore.set({
         ...state,
         markers: state.markers.map((message) => (message.id === markerId ? { ...message, beat } : message)),

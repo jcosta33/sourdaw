@@ -1,15 +1,56 @@
 import { createHandler } from '#/utils/createHandler';
+import { isRecord } from '#/utils/structuralEquality';
 
 import { modulationStore } from '../../stores/modulationStore';
 import { removeModulator } from '../../useCases/modulation/removeModulator';
 
+import {
+    cloneModulatorData,
+    cloneModulatorSnapshot,
+    modulatorsMatch,
+    projectModulatorState,
+} from './modulationConflictGuards';
+
 export const handleRemoveModulator = createHandler<'removeModulator'>({
-    execute: (action) => {
-        removeModulator(action.payload.modulatorId);
-        return undefined;
+    canReportConflict: true,
+    canReapplyAfterDivergence: (action) => isRecord(action.payload.expectedModulator),
+    validate: (action, context) => {
+        if (action.payload.expectedModulator === undefined) {
+            return true;
+        }
+        const projected = projectModulatorState(action.payload.modulatorId, context);
+        return projected !== undefined && modulatorsMatch(projected, action.payload.expectedModulator);
     },
-    describe: (action) => {
-        const prev = modulationStore.value?.modulators.find((modulator) => modulator.id === action.payload.modulatorId);
+    isNoop: (action) => {
+        const modulator = modulationStore.value?.modulators.find(
+            (candidate) => candidate.id === action.payload.modulatorId
+        );
+        if (
+            action.payload.expectedModulator !== undefined &&
+            (!modulator || !modulatorsMatch(modulator, action.payload.expectedModulator))
+        ) {
+            return false;
+        }
+        return !modulator;
+    },
+    execute: (action) => {
+        const modulator = modulationStore.value?.modulators.find(
+            (candidate) => candidate.id === action.payload.modulatorId
+        );
+        if (
+            action.payload.expectedModulator !== undefined &&
+            (!modulator || !modulatorsMatch(modulator, action.payload.expectedModulator))
+        ) {
+            return { status: 'conflict' };
+        }
+        if (!modulator) {
+            return { status: 'no-write' };
+        }
+        removeModulator(action.payload.modulatorId);
+        return { status: 'written' };
+    },
+    describe: (action, context) => {
+        const prev = projectModulatorState(action.payload.modulatorId, context);
         if (!prev) {
             return { label: 'Remove modulator' };
         }
@@ -20,15 +61,15 @@ export const handleRemoveModulator = createHandler<'removeModulator'>({
             inverseAction: {
                 type: 'addModulator',
                 payload: {
-                    modulator: {
-                        name: prev.name,
-                        trackId: prev.trackId,
-                        kind: prev.kind,
-                        config: prev.config,
-                        mappings: Array.from(prev.mappings),
-                        enabled: prev.enabled,
-                    },
+                    modulator: cloneModulatorData(prev),
                     modulatorId: prev.id,
+                },
+            },
+            redoAction: {
+                type: 'removeModulator',
+                payload: {
+                    modulatorId: prev.id,
+                    expectedModulator: cloneModulatorSnapshot(prev.id, prev),
                 },
             },
         };

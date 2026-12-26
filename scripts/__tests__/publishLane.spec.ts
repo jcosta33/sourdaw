@@ -1,4 +1,4 @@
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { generateKeyPairSync } from 'node:crypto';
 import {
     chmodSync,
@@ -20,6 +20,7 @@ import { registerCustomLane } from '../customLanePath.ts';
 import {
     AUTHOR_BOT_COMMIT_EMAIL,
     AUTHOR_BOT_COMMIT_NAME,
+    AUTHOR_BOT_NODE_ID,
     AUTHOR_LOCK_REASON,
     GITHUB_HTTPS_REMOTE,
     createGhSession,
@@ -74,6 +75,7 @@ import {
     PUBLISH_LANE_USAGE,
     fetchPublishBaseSha,
     publishLane,
+    readyLanePullRequest,
     resolveAuthorLane,
     shellPort,
     localAdoptionPort,
@@ -87,10 +89,14 @@ import {
     type PublishWorktree,
     type RemoteBranchRead,
 } from '../publishLane.ts';
+import {
+    MARK_PULL_REQUEST_READY_MUTATION,
+    type BranchPullRequestReadiness,
+    type MarkedPullRequestReady,
+} from '../pullRequestReadiness.ts';
 import { detectAuthorLane, writeGuardFailureReceipt } from '../resourceGuard.ts';
 import { changedReviewPaths, type ReviewChangedPath } from '../reviewDiffSummary.ts';
 import { runSharedConfigWrite } from '../sharedGitConfig.ts';
-import { CHECK_NARRATION_TEST_INSTRUCTIONS_REFUSAL } from '../testInstructions.ts';
 import { trustedDependencyPaths } from '../trustedGithubWriteBootstrap.ts';
 
 import { launcherFixtureOrigin, publishLauncherOrigin, writeLocalLauncher } from './fixtures/trustedLauncherOrigin.ts';
@@ -642,58 +648,6 @@ describe('stack publication fencing', () => {
             /base changed/
         );
         expect(retarget.calls.some((call) => call.startsWith('push:'))).toBe(false);
-    });
-
-    it('classifies the how-to-test gate from the stack parent head, not origin/main', () => {
-        // Product scope shows up only in the parent-head..head range; a gate that read base..head
-        // (origin/main) instead would see no paths at all and never refuse. Only a gate reading the
-        // resolved comparisonHead (the parent head here) can tell the two ranges apart.
-        const { port, calls } = fakePort({ existing: 41 });
-        port.stackBase = () => ({
-            branch: 'agent/parent',
-            head: 'parent-head',
-            parentNumber: 11,
-            parentState: 'OPEN',
-            parentHead: 'parent-head',
-        });
-        port.changedPaths = (lane, base, head) => {
-            calls.push(`changedPaths:${lane}:${base}:${head}`);
-            return base === 'parent-head' ? [PRODUCT_SCOPE_PATH] : [];
-        };
-
-        expect(() => publishLane(12, port, undefined, COMMAND_ONLY_TEST)).toThrow(
-            CHECK_NARRATION_TEST_INSTRUCTIONS_REFUSAL
-        );
-
-        expect(calls).toContain(`changedPaths:${ISSUE_LANE}:parent-head:abc`);
-        expect(calls.some((call) => call.startsWith('push:'))).toBe(false);
-    });
-
-    it('classifies the how-to-test gate from the landed stack head (main), never the recorded parent head', () => {
-        // After the parent pull request lands, stackPublicationBase resolves stack.head to
-        // origin/main while stack.parentHead keeps the parent's recorded pre-land sha — the one
-        // stack state where the two differ. Only the main..head range carries product scope here,
-        // so a gate reading the recorded parent head instead of the resolved comparison head would
-        // classify an empty range and publish the command-only --test this refusal stops.
-        const { port, calls } = fakePort({ existing: 41 });
-        port.stackBase = () => ({
-            branch: 'main',
-            head: 'base',
-            parentNumber: 11,
-            parentState: 'MERGED',
-            parentHead: 'landed-parent-head',
-        });
-        port.changedPaths = (lane, base, head) => {
-            calls.push(`changedPaths:${lane}:${base}:${head}`);
-            return base === 'base' ? [PRODUCT_SCOPE_PATH] : [];
-        };
-
-        expect(() => publishLane(12, port, undefined, COMMAND_ONLY_TEST)).toThrow(
-            CHECK_NARRATION_TEST_INSTRUCTIONS_REFUSAL
-        );
-
-        expect(calls).toContain(`changedPaths:${ISSUE_LANE}:base:abc`);
-        expect(calls.some((call) => call.startsWith('push:'))).toBe(false);
     });
 });
 
@@ -1595,6 +1549,168 @@ describe('lane publish', () => {
         expect(relatedSection).toBe('Closes #12');
     });
 
+    it('preserves existing additional prose notes on flagless and --relates updates', () => {
+        const notes = [
+            'Evidence summary:',
+            '  - Observed sample peak stayed below -1.2 dBFS.',
+            '    - Nested detail stays indented.',
+            '',
+            '<!-- review-anchor:evidence -->',
+        ].join('\n');
+        const existingBody =
+            `### 🎯 What does this PR do?\n${DEFAULT_SUMMARY}\n\n` +
+            `### 🧪 How to test\n${TEST_INSTRUCTIONS}\n\n` +
+            `### 📌 Related issues & additional notes\nCloses #12\n\n${notes}\n`;
+
+        const flagless = fakePort({ existing: 41, existingBody });
+        publishLane(12, flagless.port);
+        const firstComposed = flagless.bodies.at(-1);
+        expect(firstComposed).toBe(existingBody);
+
+        const repeat = fakePort({ existing: 41, existingBody: firstComposed });
+        publishLane(12, repeat.port);
+        expect(repeat.bodies.at(-1)).toBe(firstComposed);
+
+        const relates = fakePort({ existing: 41, existingBody });
+        publishLane(12, relates.port, 'relates');
+        expect(relates.bodies.at(-1)).toBe(existingBody.replace('Closes #12', 'Related #12'));
+
+        const updatedSummary = 'Preserve evidence notes across every body recomposition.';
+        const updatedTest = 'Re-publish an existing pull request and verify its notes stay intact.';
+        const replaced = fakePort({ existing: 41, existingBody });
+        publishLane(12, replaced.port, 'relates', updatedTest, updatedSummary);
+        expect(replaced.bodies.at(-1)).toBe(
+            `### 🎯 What does this PR do?\n${updatedSummary}\n\n` +
+                `### 🧪 How to test\n${updatedTest}\n\n` +
+                `### 📌 Related issues & additional notes\nRelated #12\n\n${notes}\n`
+        );
+    });
+
+    it('preserves additional notes on issueless updates and legacy Related tickets headings', () => {
+        const notes = 'Audit note:\n  - Retained across update.';
+        const issuelessBody =
+            `### 🎯 What does this PR do?\n${DEFAULT_SUMMARY}\n\n` +
+            `### 🧪 How to test\n${TEST_INSTRUCTIONS}\n\n` +
+            `### 📌 Related issues & additional notes\nNone.\n\n${notes}\n`;
+        const issueless = fakePort({
+            trees: [...otherAuthorLanes(), worktree({ path: CLEANUP_LANE, branch: 'agent/cleanup' })],
+            cwd: CLEANUP_LANE,
+            existing: 41,
+            existingBody: issuelessBody,
+        });
+        publishLane(undefined, issueless.port);
+        expect(issueless.bodies.at(-1)).toBe(issuelessBody);
+
+        const legacyBody =
+            `### 🎯 What does this PR do?\n${DEFAULT_SUMMARY}\n\n` +
+            `### 🧪 How to test\n${TEST_INSTRUCTIONS}\n\n` +
+            `### 📌 Related tickets & additional notes\nCloses #12\n\n${notes}\n`;
+        const legacy = fakePort({ existing: 41, existingBody: legacyBody });
+        publishLane(12, legacy.port);
+        expect(legacy.bodies.at(-1)).toBe(
+            legacyBody.replace('### 📌 Related tickets & additional notes', '### 📌 Related issues & additional notes')
+        );
+    });
+
+    it('refuses an oversized existing PR body with additional notes before any remote mutation', () => {
+        const longSummary = `Summary detail: ${'Keep complete evidence context. '.repeat(16)}`.trim();
+        const longTest =
+            `Verification steps: ${'Inspect the published pull-request body carefully. '.repeat(14)}`.trim();
+        const noteBody = `Evidence log:\n${'Measured steady output across repeated passes.\n'.repeat(75)}`.trimEnd();
+        const existingBody =
+            `### 🎯 What does this PR do?\n${longSummary}\n\n` +
+            `### 🧪 How to test\n${longTest}\n\n` +
+            `### 📌 Related tickets & additional notes\nCloses #12\n\n${noteBody}\n`;
+        const originalBytes = Buffer.byteLength(existingBody, 'utf8');
+        expect(originalBytes).toBeGreaterThan(4000);
+        expect(originalBytes).toBeLessThan(5200);
+
+        for (const relationship of [undefined, 'relates'] as const) {
+            const { port, calls } = fakePort({ existing: 41, existingBody });
+            expect(() => publishLane(12, port, relationship)).toThrow(/4000 bytes.*PR comment/s);
+            expect(calls.some((call) => /^(?:push:|create:|edit:|label:|metaEdit:|projectEdit:)/.test(call))).toBe(
+                false
+            );
+        }
+
+        const shortened = fakePort({ existing: 41, existingBody });
+        const shortSummary = 'Compact summary preserving notes.';
+        const shortTest = 'Inspect the PR body and confirm all notes remain.';
+        publishLane(12, shortened.port, 'relates', shortTest, shortSummary);
+        const written = shortened.bodies.at(-1) ?? '';
+        expect(Buffer.byteLength(written, 'utf8')).toBeLessThanOrEqual(4000);
+        expect(written).toContain(`Related #12\n\n${noteBody}\n`);
+    });
+
+    it.each([
+        [
+            'preamble before What',
+            `Stray preamble\n\n### 🎯 What does this PR do?\n${DEFAULT_SUMMARY}\n\n` +
+                `### 🧪 How to test\n${TEST_INSTRUCTIONS}\n\n### 📌 Related issues & additional notes\nCloses #12\n`,
+            undefined,
+            undefined,
+            undefined,
+            /unsupported preamble/,
+        ],
+        [
+            'non-None retired Screenshots content',
+            `### 🎯 What does this PR do?\n${DEFAULT_SUMMARY}\n\n` +
+                `### 🧪 How to test\n${TEST_INSTRUCTIONS}\n\n` +
+                `### 🖼️ Screenshots\nKeep this caption.\n\n### 📌 Related issues & additional notes\nCloses #12\n`,
+            undefined,
+            undefined,
+            undefined,
+            /content under retired/,
+        ],
+        [
+            'missing Related section with explicit flags',
+            `### 🎯 What does this PR do?\n${DEFAULT_SUMMARY}\n\n### 🧪 How to test\n${TEST_INSTRUCTIONS}\n`,
+            'relates',
+            TEST_INSTRUCTIONS,
+            DEFAULT_SUMMARY,
+            /exactly one Related issues section/,
+        ],
+        [
+            'foreign closing keyword inside notes on --relates',
+            `### 🎯 What does this PR do?\n${DEFAULT_SUMMARY}\n\n` +
+                `### 🧪 How to test\n${TEST_INSTRUCTIONS}\n\n` +
+                `### 📌 Related issues & additional notes\nRelated #12\nCloses #99\n`,
+            'relates',
+            undefined,
+            undefined,
+            /unexpected issue-closing references/,
+        ],
+        [
+            'inline template heading inside Related notes',
+            `### 🎯 What does this PR do?\n${DEFAULT_SUMMARY}\n\n` +
+                `### 🧪 How to test\n${TEST_INSTRUCTIONS}\n\n` +
+                `### 📌 Related issues & additional notes\nCloses #12\n\nMention \`### 🎯 What does this PR do?\` here.\n`,
+            undefined,
+            undefined,
+            undefined,
+            /unsupported content after Related issues section/,
+        ],
+        [
+            'fenced Related line inside Related notes',
+            `### 🎯 What does this PR do?\n${DEFAULT_SUMMARY}\n\n` +
+                `### 🧪 How to test\n${TEST_INSTRUCTIONS}\n\n` +
+                `### 📌 Related issues & additional notes\nCloses #12\n\n\`\`\`text\nRelated #7\n\`\`\`\n`,
+            undefined,
+            undefined,
+            undefined,
+            /canonical issue relationship/,
+        ],
+    ] as const)(
+        'refuses unsupported existing body (%s) before any remote mutation',
+        (_label, existingBody, relationship, testInstructions, summary, pattern) => {
+            const { port, calls } = fakePort({ existing: 41, existingBody });
+            expect(() => publishLane(12, port, relationship, testInstructions, summary)).toThrow(pattern);
+            expect(calls.some((call) => /^(?:push:|create:|edit:|label:|metaEdit:|projectEdit:)/.test(call))).toBe(
+                false
+            );
+        }
+    );
+
     it('skips recovering a relationship from a body naming a different issue when --relates is explicit', () => {
         const { port, bodies } = fakePort({
             existing: 41,
@@ -1656,26 +1772,13 @@ describe('lane publish', () => {
         expect(bodies.at(-1)).not.toContain(TEST_INSTRUCTIONS);
     });
 
-    it('refuses a product-scope publish whose --test only narrates commands, before any remote write', () => {
-        const { port, calls } = fakePort({ changedPaths: [PRODUCT_SCOPE_PATH] });
+    it('publishes a product-scope change when --test contains command-like prose', () => {
+        const { port, calls, bodies } = fakePort({ changedPaths: [PRODUCT_SCOPE_PATH] });
 
-        expect(() => publishLane(12, port, undefined, COMMAND_ONLY_TEST, DEFAULT_SUMMARY)).toThrow(
-            CHECK_NARRATION_TEST_INSTRUCTIONS_REFUSAL
-        );
-        // The gate read the lane's own diff over the exact base and head the port carries before
-        // refusing, so the classification is the lane's, not a guess — and it read after the
-        // object-store verification, so no rewrite can split what the gate reads from what the
-        // push packs. Requiring the store read itself in the ledger is what pins the order: a
-        // read that ran before the store verification would refuse without the store read ever
-        // landing in the ledger.
-        expect(calls).toContain('objectStoreRewrites');
-        expect(calls.indexOf(`changedPaths:${ISSUE_LANE}:base:abc`)).toBeGreaterThan(
-            calls.indexOf('objectStoreRewrites')
-        );
-        expect(calls.some((call) => call.startsWith('push:'))).toBe(false);
-        expect(calls.some((call) => call.startsWith('create:'))).toBe(false);
-        expect(calls.some((call) => call.startsWith('edit:'))).toBe(false);
-        expect(calls.some((call) => call.startsWith('label:'))).toBe(false);
+        expect(publishLane(12, port, undefined, COMMAND_ONLY_TEST, DEFAULT_SUMMARY)).toBe(88);
+
+        expect(calls).toContain('push:agent/12/work');
+        expect(bodies.at(-1)).toContain(`### 🧪 How to test\n${COMMAND_ONLY_TEST}`);
     });
 
     it('publishes a product-scope change whose --test teaches an observable step', () => {
@@ -1747,13 +1850,12 @@ describe('lane publish', () => {
             expect(bodies.at(-1)).toContain(steps);
         });
 
-        it('still refuses a check command on the same line as a screenshot', () => {
-            const { port, calls } = fakePort({ changedPaths: [PRODUCT_SCOPE_PATH] });
+        it('accepts a valid screenshot alongside written steps that mention a command', () => {
+            const { port, bodies } = fakePort({ changedPaths: [PRODUCT_SCOPE_PATH] });
+            const steps = `\`pnpm typecheck\` ${screenshot}`;
 
-            expect(() => publishLane(12, port, undefined, `\`pnpm typecheck\` ${screenshot}`, DEFAULT_SUMMARY)).toThrow(
-                CHECK_NARRATION_TEST_INSTRUCTIONS_REFUSAL
-            );
-            expect(calls.some((call) => call.startsWith('push:'))).toBe(false);
+            expect(publishLane(12, port, undefined, steps, DEFAULT_SUMMARY)).toBe(88);
+            expect(bodies.at(-1)).toContain(steps);
         });
 
         it.each([
@@ -1776,14 +1878,13 @@ describe('lane publish', () => {
         });
     });
 
-    it('refuses an explicit command-only --test on a product-scope update of an existing pull request', () => {
-        const { port, calls } = fakePort({ existing: 41, changedPaths: [PRODUCT_SCOPE_PATH] });
+    it('accepts an explicit command-like --test on a product-scope update of an existing pull request', () => {
+        const { port, calls, bodies } = fakePort({ existing: 41, changedPaths: [PRODUCT_SCOPE_PATH] });
 
-        expect(() => publishLane(12, port, undefined, COMMAND_ONLY_TEST)).toThrow(
-            CHECK_NARRATION_TEST_INSTRUCTIONS_REFUSAL
-        );
-        expect(calls.some((call) => call.startsWith('push:'))).toBe(false);
-        expect(calls.some((call) => call.startsWith('edit:'))).toBe(false);
+        expect(publishLane(12, port, undefined, COMMAND_ONLY_TEST)).toBe(41);
+
+        expect(calls).toContain('edit:41');
+        expect(bodies.at(-1)).toContain(`### 🧪 How to test\n${COMMAND_ONLY_TEST}`);
     });
 
     it('preserves a body verbatim through a product-scope update without re-judging it', () => {
@@ -1823,22 +1924,6 @@ describe('lane publish', () => {
         expect([...PRODUCT_SCOPE_PREFIXES]).toEqual(PRODUCT_SCOPE_PREFIXES_UNDER_TEST);
     });
 
-    // One iteration per product prefix, so trimming PRODUCT_SCOPE_PREFIXES to any proper subset
-    // reddens the iterations whose prefixes it dropped.
-    it.each(PRODUCT_SCOPE_PREFIXES_UNDER_TEST)(
-        'refuses a command-only --test under the product prefix %s',
-        (prefix) => {
-            const { port, calls } = fakePort({
-                changedPaths: [{ path: `${prefix}x.ts`, group: 'handwritten', added: 1, deleted: 0, binary: false }],
-            });
-
-            expect(() => publishLane(12, port, undefined, COMMAND_ONLY_TEST, DEFAULT_SUMMARY)).toThrow(
-                CHECK_NARRATION_TEST_INSTRUCTIONS_REFUSAL
-            );
-            expect(calls.some((call) => call.startsWith('push:'))).toBe(false);
-        }
-    );
-
     it('skips the gate for test files under a product tree', () => {
         const { port, calls } = fakePort({
             changedPaths: [
@@ -1857,30 +1942,6 @@ describe('lane publish', () => {
 
         expect(publishLane(12, port, undefined, COMMAND_ONLY_TEST, DEFAULT_SUMMARY)).toBe(88);
         expect(calls).toContain('push:agent/12/work');
-    });
-
-    it('refuses a command-only --test when the only product change is a rename out of a product tree', () => {
-        // A numstat rename record names the source beside the destination; the record below carries
-        // no product-tree destination, so only the source can fire the gate — the same refusal a
-        // straight deletion of src/components/Meter.tsx would raise (#4743).
-        const { port, calls } = fakePort({
-            changedPaths: [
-                {
-                    path: 'src/app/Meter.tsx',
-                    group: 'handwritten',
-                    added: 2,
-                    deleted: 1,
-                    binary: false,
-                    previous: { path: 'src/components/Meter.tsx', group: 'handwritten' },
-                },
-            ],
-        });
-
-        expect(() => publishLane(12, port, undefined, COMMAND_ONLY_TEST, DEFAULT_SUMMARY)).toThrow(
-            CHECK_NARRATION_TEST_INSTRUCTIONS_REFUSAL
-        );
-        expect(calls.some((call) => call.startsWith('push:'))).toBe(false);
-        expect(calls.some((call) => call.startsWith('create:'))).toBe(false);
     });
 
     it('publishes a command-only --test when a rename touches no product tree on either side', () => {
@@ -6169,6 +6230,55 @@ describe('isolated baseSha fetch under concurrent tracking-ref writers', { timeo
         }
     });
 
+    it('fetches baseSha via fetchPublishBaseSha without auto-following an annotated tag into the shared object store', () => {
+        const fixtureRoot = mkdtempSync(join(tmpdir(), 'sourdaw-publish-base-no-tags-'));
+        const primary = join(fixtureRoot, 'primary');
+        const writer = join(fixtureRoot, 'writer');
+        const remote = join(fixtureRoot, 'remote.git');
+        const systemGit = execFileSync('which', ['git'], { encoding: 'utf8' }).trim();
+
+        try {
+            execFileSync(systemGit, ['init', '--bare', remote], {
+                cwd: fixtureRoot,
+                env: fixtureGitEnv(),
+                encoding: 'utf8',
+            });
+            fixtureGit(fixtureRoot, ['clone', remote, writer]);
+            fixtureGit(writer, ['config', 'user.name', 'Fixture']);
+            fixtureGit(writer, ['config', 'user.email', 'fixture@example.com']);
+            fixtureGit(writer, ['checkout', '-b', 'main']);
+            writeFileSync(join(writer, 'base.txt'), 'base\n');
+            fixtureGit(writer, ['add', 'base.txt']);
+            fixtureGit(writer, ['commit', '--no-gpg-sign', '-m', 'chore: base']);
+            fixtureGit(writer, ['push', '-u', 'origin', 'main']);
+            fixtureGit(fixtureRoot, ['clone', remote, primary]);
+
+            writeFileSync(join(writer, 'm2.txt'), 'm2\n');
+            fixtureGit(writer, ['add', 'm2.txt']);
+            fixtureGit(writer, ['commit', '--no-gpg-sign', '-m', 'chore: m2']);
+            const m2 = fixtureGit(writer, ['rev-parse', 'HEAD']);
+            fixtureGit(writer, ['tag', '-a', 'v-m2', '-m', 'annotated m2']);
+            const tagSha = fixtureGit(writer, ['rev-parse', 'refs/tags/v-m2']);
+            fixtureGit(writer, ['push', 'origin', 'main', 'refs/tags/v-m2']);
+
+            expect(
+                spawnSync(systemGit, ['cat-file', '-e', m2], { cwd: primary, env: fixtureGitEnv() }).status
+            ).not.toBe(0);
+            expect(
+                spawnSync(systemGit, ['cat-file', '-e', tagSha], { cwd: primary, env: fixtureGitEnv() }).status
+            ).not.toBe(0);
+
+            const hook = fetchHookGit(fixtureRoot, remote);
+            expect(fetchPublishBaseSha(hook.wrapper, primary, fixtureGitEnv())).toBe(m2);
+            expect(fixtureGit(primary, ['for-each-ref', 'refs/tags'])).toBe('');
+            expect(
+                spawnSync(systemGit, ['cat-file', '-e', tagSha], { cwd: primary, env: fixtureGitEnv() }).status
+            ).not.toBe(0);
+        } finally {
+            rmSync(fixtureRoot, { recursive: true, force: true, maxRetries: 3, retryDelay: 20 });
+        }
+    });
+
     it('changed-ref refusal when remote refs/heads/main advances after mint while primary refs/remotes/origin/main stays pinned', () => {
         const fixtureRoot = mkdtempSync(join(tmpdir(), 'sourdaw-concurrent-3-'));
         const primary = join(fixtureRoot, 'primary');
@@ -6242,4 +6352,450 @@ describe('isolated baseSha fetch under concurrent tracking-ref writers', { timeo
             rmSync(fixtureRoot, { recursive: true, force: true, maxRetries: 3, retryDelay: 20 });
         }
     });
+});
+
+describe('draft-to-ready transition (--ready)', () => {
+    const READY_HEAD = 'a'.repeat(40);
+    const READY_OTHER = 'b'.repeat(40);
+    const READY_BASE = 'c'.repeat(40);
+    const READY_PR_ID = 'PR_kwDO5491Draft';
+
+    function readinessRow(overrides: Partial<BranchPullRequestReadiness> = {}): BranchPullRequestReadiness {
+        return {
+            number: 77,
+            id: READY_PR_ID,
+            state: 'open',
+            merged: false,
+            isDraft: true,
+            authorNodeId: AUTHOR_BOT_NODE_ID,
+            authorType: 'Bot',
+            authorLogin: 'hplovecraft208[bot]',
+            headRefName: 'agent/12/work',
+            headSha: READY_HEAD,
+            baseRefName: 'main',
+            ...overrides,
+        };
+    }
+
+    function readyPort(
+        input: FakeInput & {
+            rows?: BranchPullRequestReadiness[];
+            marked?: MarkedPullRequestReady;
+        } = {}
+    ) {
+        const base = fakePort({
+            headSha: READY_HEAD,
+            baseSha: READY_BASE,
+            remoteRead: { kind: 'present', sha: READY_HEAD },
+            authorModel: null,
+            ...input,
+        });
+        base.port.readBranchPullRequests = (branch) => {
+            base.calls.push(`readBranchPrs:${branch}`);
+            return input.rows ?? [readinessRow()];
+        };
+        base.port.markPullRequestReady = (pullRequestId, number) => {
+            base.calls.push(`markReady:${pullRequestId}:${number}`);
+            return (
+                input.marked ?? {
+                    id: pullRequestId,
+                    number,
+                    state: 'OPEN',
+                    isDraft: false,
+                    headRefName: 'agent/12/work',
+                    headRefOid: READY_HEAD,
+                    baseRefName: 'main',
+                }
+            );
+        };
+        return base;
+    }
+
+    it('parses --ready exclusively and documents it in --help', async () => {
+        expect(parsePublishLaneArgs(['12', '--ready'])).toEqual({ issue: 12, ready: true, help: false });
+        expect(parsePublishLaneArgs(['--lane', CLEANUP_LANE, '--ready'])).toEqual({
+            lanePath: CLEANUP_LANE,
+            ready: true,
+            help: false,
+        });
+        expect(() => parsePublishLaneArgs(['12', '--ready', '--ready'])).toThrow(/usage/);
+        for (const forbidden of [
+            ['--relates'],
+            ['--title', 'fix(a): b'],
+            ['--summary', 'text'],
+            ['--test', 'steps'],
+            ['--model', 'glm-5.3'],
+            ['--milestone', 'v1.0'],
+            ['--project', 'Roadmap'],
+            ['--label', 'bug'],
+        ]) {
+            expect(() => parsePublishLaneArgs(['12', '--ready', ...forbidden])).toThrow(
+                /--ready cannot be combined with body, title, or metadata flags/
+            );
+        }
+        expect(() => parsePublishLaneArgs(['--adopt-pr', '12', '--ready'])).toThrow(/usage/);
+
+        const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
+        try {
+            await expect(runPublishLaneCli(['--help'])).resolves.toBe(0);
+            expect(log.mock.calls.flat().join('\n')).toContain(
+                'pnpm lane:publish <issue-number | --lane <absolute-path>> --ready'
+            );
+        } finally {
+            log.mockRestore();
+        }
+    });
+
+    it('marks an owned draft PR ready with zero push or metadata writes even without an author model', () => {
+        const f = readyPort({ behind: 5, ahead: 1 });
+        expect(readyLanePullRequest(12, f.port)).toBe(77);
+        expect(f.calls.filter((call) => call.startsWith('markReady:'))).toEqual([`markReady:${READY_PR_ID}:77`]);
+        for (const forbiddenPrefix of [
+            'push:',
+            'create:',
+            'edit:',
+            'label:',
+            'metaEdit:',
+            'projectEdit:',
+            'saveModel:',
+            'issueView:',
+            'projectList',
+            'prProjects:',
+        ]) {
+            expect(f.calls.some((call) => call.startsWith(forbiddenPrefix))).toBe(false);
+        }
+    });
+
+    it('replays idempotently with zero mutations when the PR is already ready', () => {
+        const f = readyPort({ rows: [readinessRow({ isDraft: false })] });
+        expect(readyLanePullRequest(12, f.port)).toBe(77);
+        expect(f.calls.some((call) => call.startsWith('markReady:'))).toBe(false);
+        expect(f.calls.some((call) => call.startsWith('push:'))).toBe(false);
+        expect(f.calls.some((call) => call.startsWith('edit:'))).toBe(false);
+        expect(f.logs).toContain(`pull request #77 is already ready for review at ${READY_HEAD}`);
+    });
+
+    it('verifies stacked draft parent base and legacy lane ownership', () => {
+        const stacked = readyPort({
+            rows: [readinessRow({ baseRefName: 'feat/parent' })],
+            marked: {
+                id: READY_PR_ID,
+                number: 77,
+                state: 'OPEN',
+                isDraft: false,
+                headRefName: 'agent/12/work',
+                headRefOid: READY_HEAD,
+                baseRefName: 'feat/parent',
+            },
+        });
+        stacked.port.stackBase = () => ({
+            branch: 'feat/parent',
+            head: READY_BASE,
+            parentNumber: 11,
+            parentState: 'OPEN',
+            parentHead: READY_BASE,
+        });
+        expect(readyLanePullRequest(12, stacked.port)).toBe(77);
+
+        const legacyTree = worktree({ path: LEGACY_LANE, branch: LEGACY_BRANCH });
+        const legacy = readyPort({
+            trees: [worktree({ path: PRIMARY_ROOT, branch: 'main', locked: false }), legacyTree],
+            cwd: LEGACY_LANE,
+            existing: 77,
+            rows: [readinessRow({ headRefName: LEGACY_BRANCH })],
+            marked: {
+                id: READY_PR_ID,
+                number: 77,
+                state: 'OPEN',
+                isDraft: false,
+                headRefName: LEGACY_BRANCH,
+                headRefOid: READY_HEAD,
+                baseRefName: 'main',
+            },
+        });
+        legacy.port.adoptionRecord = () => {
+            throw new Error('invalid adopted branch');
+        };
+        expect(readyLanePullRequest(undefined, legacy.port)).toBe(77);
+
+        const foreignLegacy = readyPort({
+            trees: [worktree({ path: PRIMARY_ROOT, branch: 'main', locked: false }), legacyTree],
+            cwd: LEGACY_LANE,
+            existing: 77,
+            rows: [readinessRow({ headRefName: LEGACY_BRANCH, authorNodeId: 'BOT_foreign', authorLogin: 'other' })],
+        });
+        foreignLegacy.port.adoptionRecord = () => {
+            throw new Error('invalid adopted branch');
+        };
+        expect(() => readyLanePullRequest(undefined, foreignLegacy.port)).toThrow(/other \(Bot:BOT_foreign\)/);
+    });
+
+    it('refuses authorization drift, missing ports, and unsafe lane states', () => {
+        const missing = fakePort({ headSha: READY_HEAD, baseSha: READY_BASE });
+        expect(() => readyLanePullRequest(12, missing.port)).toThrow(/requires branch pull-request read/);
+
+        const mismatchedLane = readyPort();
+        expect(() =>
+            readyLanePullRequest(12, mismatchedLane.port, {
+                lanePath: CLEANUP_LANE,
+                branch: 'agent/12/work',
+                legacy: false,
+                permissionClass: 'ordinary',
+                headSha: READY_HEAD,
+                baseSha: READY_BASE,
+            })
+        ).toThrow(/publishing lane changed/);
+
+        const mismatchedHead = readyPort();
+        expect(() =>
+            readyLanePullRequest(12, mismatchedHead.port, {
+                lanePath: ISSUE_LANE,
+                branch: 'agent/12/work',
+                legacy: false,
+                permissionClass: 'ordinary',
+                headSha: READY_OTHER,
+                baseSha: READY_BASE,
+            })
+        ).toThrow(/HEAD changed/);
+
+        const mismatchedBase = readyPort();
+        expect(() =>
+            readyLanePullRequest(12, mismatchedBase.port, {
+                lanePath: ISSUE_LANE,
+                branch: 'agent/12/work',
+                legacy: false,
+                permissionClass: 'ordinary',
+                headSha: READY_HEAD,
+                baseSha: READY_OTHER,
+            })
+        ).toThrow(/origin\/main changed/);
+    });
+
+    it('wires shellPort REST and GraphQL readiness commands through the author GH_TOKEN', () => {
+        const root = mkdtempSync(join(tmpdir(), 'sourdaw-shell-ready-'));
+        const ghLog = join(root, 'gh-calls.jsonl');
+        const graphqlErrorFile = join(root, 'graphql-error');
+        const fakeGh = join(root, 'gh');
+        const session = createGhSession('ghs_author_token', { PATH: process.env.PATH });
+        try {
+            writeFileSync(
+                fakeGh,
+                [
+                    '#!/usr/bin/env node',
+                    "import { appendFileSync, existsSync } from 'node:fs';",
+                    'const args = process.argv.slice(2);',
+                    `appendFileSync(${JSON.stringify(ghLog)}, JSON.stringify({ token: process.env.GH_TOKEN, args }) + '\\n');`,
+                    "if (args[0] === 'api' && args[1] === '--paginate') {",
+                    `    console.log(JSON.stringify([[{ number: 77, node_id: ${JSON.stringify(READY_PR_ID)}, state: 'open', draft: true, merged_at: null, user: { node_id: ${JSON.stringify(AUTHOR_BOT_NODE_ID)}, type: 'Bot', login: 'hplovecraft208[bot]' }, head: { ref: 'agent/12/work', sha: ${JSON.stringify(READY_HEAD)}, repo: { full_name: 'jcosta33/sourdaw' } }, base: { ref: 'main', repo: { full_name: 'jcosta33/sourdaw' } } }]]));`,
+                    "} else if (args[0] === 'api' && args[1] === 'graphql') {",
+                    `    const payload = { data: { markPullRequestReadyForReview: { pullRequest: { id: ${JSON.stringify(READY_PR_ID)}, number: 77, state: 'OPEN', isDraft: false, headRefName: 'agent/12/work', headRefOid: ${JSON.stringify(READY_HEAD)}, baseRefName: 'main' } } } };`,
+                    `    if (existsSync(${JSON.stringify(graphqlErrorFile)})) { payload.errors = [{ message: 'boom' }]; }`,
+                    '    console.log(JSON.stringify(payload));',
+                    '} else { process.exit(1); }',
+                    '',
+                ].join('\n')
+            );
+            chmodSync(fakeGh, 0o700);
+            const port = shellPort(session, root, root, { git: 'git', gh: fakeGh });
+            expect(port.readBranchPullRequests?.('agent/12/work')).toEqual([readinessRow()]);
+            expect(port.markPullRequestReady?.(READY_PR_ID, 77)).toEqual({
+                id: READY_PR_ID,
+                number: 77,
+                state: 'OPEN',
+                isDraft: false,
+                headRefName: 'agent/12/work',
+                headRefOid: READY_HEAD,
+                baseRefName: 'main',
+            });
+            const calls: unknown[] = readFileSync(ghLog, 'utf8')
+                .trim()
+                .split('\n')
+                .map((line) => JSON.parse(line));
+            expect(calls[0]).toEqual({
+                token: 'ghs_author_token',
+                args: [
+                    'api',
+                    '--paginate',
+                    '--slurp',
+                    `repos/jcosta33/sourdaw/pulls?state=all&head=${encodeURIComponent('jcosta33:agent/12/work')}&per_page=100`,
+                ],
+            });
+            expect(calls[1]).toEqual({
+                token: 'ghs_author_token',
+                args: [
+                    'api',
+                    'graphql',
+                    '-f',
+                    `query=${MARK_PULL_REQUEST_READY_MUTATION}`,
+                    '-f',
+                    `pullRequestId=${READY_PR_ID}`,
+                ],
+            });
+            writeFileSync(graphqlErrorFile, '1');
+            expect(() => port.markPullRequestReady?.(READY_PR_ID, 77)).toThrow(/invalid GraphQL envelope/);
+        } finally {
+            session.dispose();
+            rmSync(root, { recursive: true, force: true });
+        }
+    });
+
+    it('runs end-to-end through the trusted launcher and replays idempotently without pushing', () => {
+        const fixtureRoot = mkdtempSync(join(tmpdir(), 'sourdaw-ready-launcher-'));
+        const primary = join(fixtureRoot, 'primary');
+        const authorizedLane = join(fixtureRoot, 'authorized-lane');
+        const bin = join(fixtureRoot, 'bin');
+        const pushLog = join(fixtureRoot, 'push.log');
+        const prWriteLog = join(fixtureRoot, 'pr-write.log');
+        const readyLog = join(fixtureRoot, 'ready.log');
+        const ghCallsLog = join(fixtureRoot, 'gh-calls.jsonl');
+        const stateFile = join(fixtureRoot, 'draft-state.json');
+        try {
+            initializeRepository(primary);
+            mkdirSync(join(primary, 'scripts'), { recursive: true });
+            for (const path of trustedDependencyPaths('lane:publish')) {
+                const fixtureSource = readFileSync(join(import.meta.dirname, '../..', path), 'utf8');
+                let fetchFixture = '';
+                if (path === 'scripts/githubAppIdentity.ts') {
+                    fetchFixture =
+                        '\nglobalThis.fetch = async (url, init = {}) => {\n' +
+                        "  if (String(url).endsWith('/access_tokens')) { const body = JSON.parse(String(init.body)); return new Response(JSON.stringify({ token: 'ghs_minted', permissions: body.permissions }), { status: 201 }); }\n" +
+                        "  if (String(url).endsWith('/app')) return new Response(JSON.stringify({ slug: 'renamed-author' }), { status: 200 });\n" +
+                        "  if (String(url).includes('/users/')) return new Response(JSON.stringify({ login: 'renamed-author[bot]', node_id: 'BOT_kgDOEv71mA', type: 'Bot' }), { status: 200 });\n" +
+                        "  return new Response('{}', { status: 404 });\n" +
+                        '};\n';
+                }
+                writeFileSync(join(primary, path), fixtureSource + fetchFixture);
+            }
+            writeLocalLauncher(
+                join(primary, 'scripts', 'trustedGithubWriteBootstrap.ts'),
+                launcherFixtureOrigin(primary)
+            );
+            writeFileSync(
+                join(primary, 'package.json'),
+                JSON.stringify({
+                    type: 'module',
+                    private: true,
+                    scripts: { 'lane:publish': 'node scripts/trustedGithubWriteBootstrap.ts lane:publish' },
+                })
+            );
+            fixtureGit(primary, ['add', '.']);
+            fixtureGit(primary, ['commit', '--no-gpg-sign', '-m', 'test: trusted ready']);
+            fixtureGit(primary, ['update-ref', 'refs/remotes/origin/main', 'HEAD']);
+            publishLauncherOrigin((args) => fixtureGit(primary, args), launcherFixtureOrigin(primary));
+            const fixtureBase = fixtureGit(primary, ['rev-parse', 'HEAD']);
+            const authorizedHead = addLockedLane(primary, authorizedLane, 'fix/12/ready-lane', 'ready.txt');
+            const { privateKey } = generateKeyPairSync('rsa', {
+                modulusLength: 2048,
+                privateKeyEncoding: { type: 'pkcs8', format: 'pem' },
+                publicKeyEncoding: { type: 'spki', format: 'pem' },
+            });
+            writeFileSync(
+                join(primary, '.env.sourdaw-author'),
+                'SOURDAW_GITHUB_APP_ID=1\n' +
+                    'SOURDAW_GITHUB_APP_INSTALLATION_ID=1\n' +
+                    `SOURDAW_GITHUB_APP_PRIVATE_KEY="${privateKey.replaceAll('\n', '\\n')}"\n`
+            );
+            writeFileSync(stateFile, JSON.stringify({ draft: true }));
+
+            mkdirSync(bin);
+            const systemGit = execFileSync('which', ['git'], { encoding: 'utf8' }).trim();
+            const gitWrapper = join(bin, 'git');
+            writeFileSync(
+                gitWrapper,
+                [
+                    '#!/usr/bin/env node',
+                    "import { appendFileSync, writeFileSync } from 'node:fs';",
+                    "import { join } from 'node:path';",
+                    "import { spawnSync } from 'node:child_process';",
+                    'const args = process.argv.slice(2);',
+                    `const launcherOrigin = args.includes(${JSON.stringify(pathToFileURL(launcherFixtureOrigin(primary)).href)});`,
+                    "if (args.includes('fetch') && !launcherOrigin) {",
+                    "    const gitDirArg = args.find((arg) => arg.startsWith('--git-dir='));",
+                    `    if (gitDirArg) writeFileSync(join(gitDirArg.slice('--git-dir='.length), 'FETCH_HEAD'), ${JSON.stringify(`${fixtureBase}\t\tbranch 'main' of https://github.com/jcosta33/sourdaw.git\n`)});`,
+                    '    process.exit(0);',
+                    '}',
+                    "if (args.includes('ls-remote') && !launcherOrigin) {",
+                    `    console.log(${JSON.stringify(`${authorizedHead}\trefs/heads/fix/12/ready-lane`)});`,
+                    '    process.exit(0);',
+                    '}',
+                    "if (args.includes('push')) {",
+                    `    appendFileSync(${JSON.stringify(pushLog)}, args.join(' ') + '\\n');`,
+                    '    process.exit(1);',
+                    '}',
+                    `const result = spawnSync(${JSON.stringify(systemGit)}, args, { stdio: ['inherit', 'inherit', 'pipe'], env: process.env });`,
+                    'if (result.stderr) process.stderr.write(result.stderr);',
+                    'process.exit(result.status ?? 1);',
+                    '',
+                ].join('\n')
+            );
+            chmodSync(gitWrapper, 0o700);
+            const ghWrapper = join(bin, 'gh');
+            writeFileSync(
+                ghWrapper,
+                [
+                    '#!/usr/bin/env node',
+                    "import { appendFileSync, readFileSync, writeFileSync } from 'node:fs';",
+                    'const args = process.argv.slice(2);',
+                    "if (args[0] === 'repo') console.log('jcosta33/sourdaw');",
+                    "else if (args[0] === 'api' && args[1] === '--paginate') {",
+                    `    appendFileSync(${JSON.stringify(ghCallsLog)}, JSON.stringify({ token: process.env.GH_TOKEN, args }) + '\\n');`,
+                    `    const state = JSON.parse(readFileSync(${JSON.stringify(stateFile)}, 'utf8'));`,
+                    `    console.log(JSON.stringify([[{ number: 91, node_id: ${JSON.stringify(READY_PR_ID)}, state: 'open', draft: state.draft, merged_at: null, user: { node_id: ${JSON.stringify(AUTHOR_BOT_NODE_ID)}, type: 'Bot', login: 'hplovecraft208[bot]' }, head: { ref: 'fix/12/ready-lane', sha: ${JSON.stringify(authorizedHead)}, repo: { full_name: 'jcosta33/sourdaw' } }, base: { ref: 'main', repo: { full_name: 'jcosta33/sourdaw' } } }]]));`,
+                    "} else if (args[0] === 'api' && args[1] === 'graphql') {",
+                    `    appendFileSync(${JSON.stringify(ghCallsLog)}, JSON.stringify({ token: process.env.GH_TOKEN, args }) + '\\n');`,
+                    `    appendFileSync(${JSON.stringify(readyLog)}, JSON.stringify(args) + '\\n');`,
+                    `    writeFileSync(${JSON.stringify(stateFile)}, JSON.stringify({ draft: false }));`,
+                    `    console.log(JSON.stringify({ data: { markPullRequestReadyForReview: { pullRequest: { id: ${JSON.stringify(READY_PR_ID)}, number: 91, state: 'OPEN', isDraft: false, headRefName: 'fix/12/ready-lane', headRefOid: ${JSON.stringify(authorizedHead)}, baseRefName: 'main' } } } }));`,
+                    "} else if (args[0] === 'pr' && (args[1] === 'create' || args[1] === 'edit')) {",
+                    `    appendFileSync(${JSON.stringify(prWriteLog)}, args.join(' ') + '\\n');`,
+                    '    process.exit(1);',
+                    '} else { process.exit(1); }',
+                    '',
+                ].join('\n')
+            );
+            chmodSync(ghWrapper, 0o700);
+            const launcherEnv = { ...process.env, PATH: `${bin}:${process.env.PATH ?? ''}` };
+
+            const first = runTrustedLanePublish(primary, ['12', '--ready'], launcherEnv);
+            expect(first).toContain('pull request #91 marked ready for review');
+            expect(first.trim().split('\n').at(-1)).toBe('91');
+            expect(existsSync(pushLog)).toBe(false);
+            expect(existsSync(prWriteLog)).toBe(false);
+            expect(readFileSync(readyLog, 'utf8').trim().split('\n')).toHaveLength(1);
+
+            const replay = runTrustedLanePublish(primary, ['12', '--ready'], launcherEnv);
+            expect(replay).toContain('pull request #91 is already ready for review');
+            expect(replay.trim().split('\n').at(-1)).toBe('91');
+            expect(existsSync(pushLog)).toBe(false);
+            expect(existsSync(prWriteLog)).toBe(false);
+            expect(readFileSync(readyLog, 'utf8').trim().split('\n')).toHaveLength(1);
+            const ghCalls: unknown[] = readFileSync(ghCallsLog, 'utf8')
+                .trim()
+                .split('\n')
+                .map((line) => JSON.parse(line));
+            const restArgs = [
+                'api',
+                '--paginate',
+                '--slurp',
+                'repos/jcosta33/sourdaw/pulls?state=all&head=jcosta33%3Afix%2F12%2Fready-lane&per_page=100',
+            ];
+            expect(ghCalls).toEqual([
+                { token: 'ghs_minted', args: restArgs },
+                {
+                    token: 'ghs_minted',
+                    args: [
+                        'api',
+                        'graphql',
+                        '-f',
+                        `query=${MARK_PULL_REQUEST_READY_MUTATION}`,
+                        '-f',
+                        `pullRequestId=${READY_PR_ID}`,
+                    ],
+                },
+                { token: 'ghs_minted', args: restArgs },
+            ]);
+        } finally {
+            rmSync(fixtureRoot, { recursive: true, force: true });
+        }
+    }, 60_000);
 });

@@ -95,6 +95,12 @@ pub struct EditorWindowResizableRequest {
     pub resizable: bool,
 }
 
+#[napi(object)]
+pub struct EditorWindowAspectRatioRequest {
+    pub label: String,
+    pub aspect_ratio: f64,
+}
+
 // Weak (the last parameter) for the same reason as the event sink: the window
 // host lives for the process, and a referenced threadsafe function would pin
 // the Node event loop so `app.quit()` could never drain.
@@ -116,6 +122,14 @@ pub type EditorWindowResizableFn = ThreadsafeFunction<
     false,
     true,
 >;
+pub type EditorWindowAspectRatioFn = ThreadsafeFunction<
+    EditorWindowAspectRatioRequest,
+    (),
+    EditorWindowAspectRatioRequest,
+    Status,
+    false,
+    true,
+>;
 
 /// The shell's window callbacks, by name, as `registerPluginWindowHost` takes
 /// them.
@@ -132,6 +146,7 @@ pub struct PluginWindowHostCallbacks<'env> {
     /// [`EditorWindowSizeCallback`] gives.
     pub set_editor_window_size: Function<'env, EditorWindowSizeRequest, ()>,
     pub set_editor_window_resizable: EditorWindowResizableFn,
+    pub set_editor_window_aspect_ratio: EditorWindowAspectRatioFn,
     pub show_and_focus_editor_window: EditorWindowLabelFn,
     pub destroy_editor_window: EditorWindowLabelFn,
     pub hide_editor_window: EditorWindowLabelFn,
@@ -259,6 +274,7 @@ pub struct JsWindowCallbacks {
     pub exists: EditorWindowExistsFn,
     pub set_size: EditorWindowSizeCallback,
     pub set_resizable: EditorWindowResizableFn,
+    pub set_aspect_ratio: EditorWindowAspectRatioFn,
     pub show_and_focus: EditorWindowLabelFn,
     pub destroy: EditorWindowLabelFn,
     pub hide: EditorWindowLabelFn,
@@ -551,6 +567,20 @@ impl PluginEditorWindow for JsEditorWindow {
             EditorWindowResizableRequest {
                 label: self.label.clone(),
                 resizable,
+            },
+            ThreadsafeFunctionCallMode::NonBlocking,
+        );
+    }
+
+    fn set_aspect_ratio(&self, aspect_ratio: Option<f64>) {
+        let aspect_ratio = match aspect_ratio {
+            Some(ratio) if ratio.is_finite() && ratio > 0.0 => ratio,
+            _ => 0.0,
+        };
+        let _ = self.callbacks.set_aspect_ratio.call(
+            EditorWindowAspectRatioRequest {
+                label: self.label.clone(),
+                aspect_ratio,
             },
             ThreadsafeFunctionCallMode::NonBlocking,
         );

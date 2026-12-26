@@ -3,6 +3,7 @@ import { clearAppliedModulationValues } from '#/modules/Automation/useCases';
 
 import { forgetStoredControllerEngagements } from '../../services/storedControllerEngagement';
 import { playheadClockRef, releasePlayheadClockHold } from '../../stores/playheadClockRef';
+import { soundedLoopSeamRef } from '../../stores/soundedLoopSeamRef';
 import { clearAppliedAutomationBases } from '../scheduling/applyAutomation/appliedAutomationBases';
 import { disposeAudioClipScheduling } from '../scheduling/disposeAudioClipScheduling';
 import { forgetHeldNoteExpression } from '../scheduling/forgetHeldNoteExpression';
@@ -54,6 +55,7 @@ export function disposePlayheadScheduler(): void {
     playheadClockRef.audioTimeSeconds = 0;
     schedulerSession.browserPreviewClock = null;
     playheadClockRef.pendingLoopSeam = null;
+    soundedLoopSeamRef.current = null;
     schedulerSession.lastScheduledBeat = -1;
     schedulerSession.punchRecordingActive = false;
     schedulerSession.tickInFlight = false;

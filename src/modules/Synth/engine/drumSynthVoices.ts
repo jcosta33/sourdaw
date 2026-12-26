@@ -82,8 +82,9 @@ function schedule808Kick(
 
     const shaper = ctx.createWaveShaper();
     const curve = new Float32Array(256);
-    for (let i = 0; i < 256; i++) {
-        const x = i / 128 - 1;
+    const lastIndex = curve.length - 1;
+    for (let i = 0; i < curve.length; i++) {
+        const x = (2 * i - lastIndex) / lastIndex;
         curve[i] = ((Math.PI + 3) * x) / (Math.PI + 3 * Math.abs(x));
     }
     shaper.curve = curve;

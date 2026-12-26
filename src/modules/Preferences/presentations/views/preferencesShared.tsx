@@ -3,8 +3,11 @@
  */
 import { type ReactElement, useState, useEffect, useRef } from 'react';
 
+import { DawEyebrowLabel } from '#/components/daw/DawEyebrowLabel';
+import { DawKeySlot } from '#/components/daw/DawKeySlot';
 import { Row, Stack } from '#/components/layout';
 import { Button } from '#/components/ui/button';
+import { Switch } from '#/components/ui/switch';
 
 import { GRID_SNAP_OPTIONS, type GridSnapOption } from '../../models/Preferences';
 import { CaptureKeyButton } from '../components/CaptureKeyButton';
@@ -12,10 +15,9 @@ import { CaptureKeyButton } from '../components/CaptureKeyButton';
 // ── SectionTitle ──────────────────────────────────────────────────────
 
 export const SectionTitle = ({ icon, title }: { icon: ReactElement; title: string }): ReactElement => (
-    <Row gap={2} className="pb-2 mb-1">
-        <span className="text-muted-foreground">{icon}</span>
-        <h2 className="text-sm font-semibold text-foreground">{title}</h2>
-        <div className="daw-seam ml-2 h-px flex-1" />
+    <Row gap={2}>
+        <span className="shrink-0 text-muted-foreground">{icon}</span>
+        <h2 className="truncate text-sm font-semibold text-foreground">{title}</h2>
     </Row>
 );
 
@@ -23,7 +25,11 @@ export const SectionTitle = ({ icon, title }: { icon: ReactElement; title: strin
 
 export const FieldGroup = ({ label, children }: { label: string; children: React.ReactNode }): ReactElement => (
     <Stack as="section" gap={1.5}>
-        <label className="text-xs font-medium text-muted-foreground uppercase tracking-wider block">{label}</label>
+        <label className="block">
+            <DawEyebrowLabel size="sm" className="text-foreground">
+                {label}
+            </DawEyebrowLabel>
+        </label>
         {children}
     </Stack>
 );
@@ -43,21 +49,7 @@ export const ToggleRow = ({
 }): ReactElement => (
     <Row justify="between">
         <span className="text-xs text-foreground">{label}</span>
-        <Button
-            variant="bare"
-            size="bare"
-            type="button"
-            role="switch"
-            aria-checked={value}
-            aria-label={label}
-            aria-describedby={descriptionId}
-            className={`relative h-5 w-9 rounded-full transition-colors ${value ? 'bg-primary' : 'bg-muted/50'}`}
-            onClick={() => onChange(!value)}
-        >
-            <span
-                className={`absolute top-0.5 left-0.5 size-4 rounded-full bg-white transition-transform ${value ? 'translate-x-4' : ''}`}
-            />
-        </Button>
+        <Switch checked={value} onCheckedChange={onChange} aria-label={label} aria-describedby={descriptionId} />
     </Row>
 );
 
@@ -108,7 +100,7 @@ export const VoiceKeyEditor = ({
                 >
                     {listening ? 'Press a key...' : currentKey.toUpperCase()}
                 </CaptureKeyButton>
-                <span className="text-[10px] text-muted-foreground">
+                <span className="text-caption text-text-tertiary">
                     {listening ? 'Listening for keypress' : VOICE_KEY_IDLE_HINT}
                 </span>
             </Row>
@@ -125,6 +117,9 @@ const GRID_GROUPS: { label: string; options: GridSnapOption[] }[] = [
     { label: '', options: ['off'] },
 ];
 
+const gridSnapLabel = (option: GridSnapOption): string =>
+    GRID_SNAP_OPTIONS.find((entry) => entry.value === option)?.label ?? option;
+
 export const GridSubdivisionSection = ({
     value,
     onChange,
@@ -135,25 +130,21 @@ export const GridSubdivisionSection = ({
     <FieldGroup label="Grid Snap">
         <Stack gap={1.5}>
             {GRID_GROUPS.map((group) => (
-                <Row wrap gap={1} key={group.label || 'misc'}>
-                    {group.label ? (
-                        <span className="text-[9px] text-muted-foreground w-12 shrink-0">{group.label}</span>
-                    ) : null}
-                    {group.options.map((opt) => {
-                        const entry = GRID_SNAP_OPTIONS.find(
-                            (output: { value: GridSnapOption; label: string }) => output.value === opt
-                        );
-                        return (
+                <Row gap={1} key={group.label}>
+                    <span className="text-[11px] text-muted-foreground w-12 shrink-0">{group.label}</span>
+                    <DawKeySlot outlined={false}>
+                        {group.options.map((opt) => (
                             <Button
                                 key={opt}
-                                variant={value === opt ? 'secondary' : 'ghost'}
-                                size="xs"
+                                variant="segment"
+                                size="sm"
+                                aria-pressed={value === opt}
                                 onClick={() => onChange(opt)}
                             >
-                                {entry?.label ?? opt}
+                                {gridSnapLabel(opt)}
                             </Button>
-                        );
-                    })}
+                        ))}
+                    </DawKeySlot>
                 </Row>
             ))}
         </Stack>

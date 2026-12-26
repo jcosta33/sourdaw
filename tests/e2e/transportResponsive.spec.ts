@@ -1,7 +1,7 @@
 import { expect, test } from './e2eTest';
-import { launch_new_project, setupWorkspace } from './e2eUtils';
+import { hover_track_row, launch_new_project, setupWorkspace } from './e2eUtils';
 
-const effectiveWidths = [1440, 1200, 1024, 819, 683, 640, 512, 410, 341, 320, 256];
+const effectiveWidths = [1440, 1320, 1319, 1200, 1024, 819, 683, 640, 512, 410, 341, 320, 256];
 const modifier = process.platform === 'darwin' ? 'Meta' : 'Control';
 const longProjectName = 'A maximum length dirty project name that must never cover the command prompt';
 
@@ -14,6 +14,12 @@ test.describe('Responsive transport bar', () => {
         await page.keyboard.press(`${modifier}+k`);
         await page.getByPlaceholder('Type a command...', { exact: true }).fill('Add MIDI Track');
         await page.getByRole('option', { name: 'Add MIDI Track' }).click();
+        await hover_track_row(
+            page
+                .getByRole('grid', { name: /Track list/i })
+                .getByRole('button', { name: /^Arm / })
+                .first()
+        );
         await page
             .getByRole('grid', { name: /Track list/i })
             .getByRole('button', { name: /^Arm / })

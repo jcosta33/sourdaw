@@ -52,6 +52,7 @@ import { restoreGrinderNeuralLibrary } from '../../useCases/restoreGrinderNeural
 import { selectRectifierHeavyPreset } from '../../useCases/selectRectifierHeavyPreset';
 import { ImportedNeuralLibraryCard } from '../components/ImportedNeuralLibraryCard';
 
+import { getGrinderNeuralCostFeedback } from './neuralCostFeedback';
 import { SpeakerField } from './SpeakerField';
 import { useGrinderGainControl } from './useGrinderGainControl';
 
@@ -795,7 +796,7 @@ function NeuralStage({ deviceId, patch }: { deviceId: string; patch: GrinderPatc
                     <Grid gap={2} className="grid-cols-[repeat(auto-fit,minmax(min(100%,4.5rem),1fr))] mt-4">
                         <GrinderTelemetryMeter
                             deviceId={deviceId}
-                            label="CPU"
+                            label="Est. cost"
                             telemetryKey="neuralCpuPercent"
                             accent="var(--color-accent-lavender)"
                             transform={(value) => value / 100}
@@ -850,12 +851,19 @@ function TelemetryReadout({ deviceId }: { deviceId: string }): ReactElement {
     );
 }
 
-function NeuralTelemetryReadout({ deviceId }: { deviceId: string }): ReactElement {
+function NeuralTelemetryReadout({
+    deviceId,
+    engineMode,
+}: {
+    deviceId: string;
+    engineMode: GrinderEngineMode;
+}): ReactElement {
     const allTelemetry = useStore(grinderTelemetryStore, {});
     const telemetry = allTelemetry?.[deviceId] ?? getGrinderTelemetry(deviceId);
+    const feedback = getGrinderNeuralCostFeedback(engineMode, telemetry.neuralCpuPercent);
     return (
         <>
-            Warmup {Math.round(telemetry.neuralWarmupProgress * 100)}% · CPU {Math.round(telemetry.neuralCpuPercent)}%
+            Warmup {Math.round(telemetry.neuralWarmupProgress * 100)}% · {feedback}
         </>
     );
 }
@@ -958,6 +966,7 @@ function BrowserRail({
                     {categories.map((item) => (
                         <DawPluginChip
                             key={item}
+                            choice
                             active={category === item}
                             tone="amber"
                             size="sm"
@@ -1393,6 +1402,7 @@ function ControlDeck({
                         {[0, 1, 2].map((channel) => (
                             <DawPluginChip
                                 key={channel}
+                                choice
                                 active={patch.channel === channel}
                                 tone="amber"
                                 size="sm"
@@ -1422,6 +1432,7 @@ function ControlDeck({
                         {POWER_TUBES.map((tube) => (
                             <DawPluginChip
                                 key={tube}
+                                choice
                                 active={patch.powerTubeType === tube}
                                 tone="peach"
                                 size="sm"
@@ -1435,6 +1446,7 @@ function ControlDeck({
                         {RECTIFIERS.map((rectifier) => (
                             <DawPluginChip
                                 key={rectifier}
+                                choice
                                 active={patch.rectifierType === rectifier}
                                 tone="cyan"
                                 size="sm"
@@ -1553,6 +1565,7 @@ function ControlDeck({
                             {GRINDER_CAB_LIBRARY.map((cabinet) => (
                                 <DawPluginChip
                                     key={cabinet.id}
+                                    choice
                                     active={patch.cabIrId === cabinet.id}
                                     tone="cyan"
                                     size="sm"
@@ -1573,6 +1586,7 @@ function ControlDeck({
                             {CAB_MODES.map((mode) => (
                                 <DawPluginChip
                                     key={mode.id}
+                                    choice
                                     active={patch.cabType === mode.id}
                                     tone="amber"
                                     size="sm"
@@ -1593,6 +1607,7 @@ function ControlDeck({
                             {ROUTING_PRESETS.map((preset) => (
                                 <DawPluginChip
                                     key={preset.id}
+                                    choice
                                     active={patch.routingMode === preset.id}
                                     tone="peach"
                                     size="sm"
@@ -1697,7 +1712,7 @@ function ControlDeck({
                             ))}
                         </div>
                         <div className="text-xs text-text-primary">
-                            <NeuralTelemetryReadout deviceId={deviceId} />
+                            <NeuralTelemetryReadout deviceId={deviceId} engineMode={patch.engineMode} />
                         </div>
                     </Stack>
                 </Row>
@@ -2005,7 +2020,7 @@ function StatusStrip({ deviceId }: { deviceId: string }): ReactElement {
             />
             <GrinderTelemetryMeter
                 deviceId={deviceId}
-                label="CPU"
+                label="Est. cost"
                 telemetryKey="neuralCpuPercent"
                 accent="var(--color-accent-lavender)"
                 transform={(value) => value / 100}

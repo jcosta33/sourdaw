@@ -72,7 +72,7 @@ use std::sync::Arc;
 use timeline::{
     timeline_rt_diagnostics_channel, AutomationTarget, AutomationWrite, ChainEntry, ClipPlacement,
     ClipPlayback, DeviceParam, DeviceParamTarget, RouteTarget, SendTap, TimelineBus, TimelineClip,
-    TimelineRtDiagnosticsReader, TimelineRtDiagnosticsSnapshot, TimelineTrack,
+    TimelineRtDiagnosticsReader, TimelineRtDiagnosticsSnapshot, TimelineTrack, TimelineVca,
 };
 
 /// Run a start attempt, and on failure run it once more with the negotiated
@@ -367,7 +367,7 @@ pub struct EngineHandle {
     /// [`Self::is_rendering`] reads; a handle existing is not the same
     /// thing, because a fatal output-stream error leaves this slot filled
     /// with a handle whose callback stopped.
-    rendering: Arc<AtomicBool>,
+    liveness: audio_thread::RenderLiveness,
     /// The kind of the last non-xrun error the output stream reported, or
     /// zero for none, encoded as `kind.to_slot()`.
     ///
@@ -414,6 +414,66 @@ pub struct ProjectTake {
     pub channels: Vec<Vec<f32>>,
 }
 
+/// A bounded set of track selections sharing qualified endpoint streams.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GroupedProjectTakeRequest {
+    pub first_frame: u64,
+    pub frame_count: u32,
+    pub routes: Vec<GroupedProjectTakeRoute>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GroupedProjectTakeRoute {
+    pub track_id: String,
+    pub endpoint: String,
+    pub selection: ProjectTakeSelection,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ProjectTakeSelection {
+    Mono(u32),
+    Stereo(u32, u32),
+}
+
+#[derive(Debug, PartialEq)]
+pub struct GroupedProjectTake {
+    pub first_frame: u64,
+    pub tracks: Vec<GroupedProjectTakeTrack>,
+}
+
+#[derive(Debug, PartialEq)]
+pub struct GroupedProjectTakeTrack {
+    pub track_id: String,
+    pub channels: Vec<Vec<f32>>,
+}
+
+pub struct GroupedProjectTakeTicket {
+    ticket: ProjectTakeTicket,
+    tracks: Vec<(String, usize)>,
+}
+
+impl GroupedProjectTakeTicket {
+    pub fn wait(self) -> Result<GroupedProjectTake, ProjectTakeError> {
+        let take = self.ticket.wait()?;
+        if take.channels.len() != self.tracks.iter().map(|(_, count)| count).sum::<usize>() {
+            return Err(ProjectTakeError::InputFailed);
+        }
+        let mut channels = take.channels.into_iter();
+        let tracks = self
+            .tracks
+            .into_iter()
+            .map(|(track_id, count)| GroupedProjectTakeTrack {
+                track_id,
+                channels: channels.by_ref().take(count).collect(),
+            })
+            .collect();
+        Ok(GroupedProjectTake {
+            first_frame: take.first_frame,
+            tracks,
+        })
+    }
+}
+
 /// Why a project take could not be captured.
 #[derive(Debug, PartialEq, Eq)]
 pub enum ProjectTakeError {
@@ -445,20 +505,29 @@ impl Drop for ProjectTakeTicket {
     }
 }
 
-const PROJECT_TAKE_MAX_ROUTES: usize = 2;
+const PROJECT_TAKE_MAX_ENDPOINTS: usize = 2;
+const GROUPED_TAKE_MAX_CHANNELS: usize = 32;
 const PROJECT_TAKE_MAX_FRAMES: u32 = 65_536;
 const MAX_SAFE_JS_INTEGER: u64 = 9_007_199_254_740_991;
 
-fn validate_project_take(request: &ProjectTakeRequest) -> Result<(), ProjectTakeError> {
-    if request.frame_count == 0
-        || request.frame_count > PROJECT_TAKE_MAX_FRAMES
-        || request.endpoints.is_empty()
-        || request.endpoints.len() > PROJECT_TAKE_MAX_ROUTES
-        || request
-            .first_frame
-            .checked_add(u64::from(request.frame_count))
+fn validate_project_take_window(
+    first_frame: u64,
+    frame_count: u32,
+) -> Result<(), ProjectTakeError> {
+    if frame_count == 0
+        || frame_count > PROJECT_TAKE_MAX_FRAMES
+        || first_frame
+            .checked_add(u64::from(frame_count))
             .is_none_or(|end| end > MAX_SAFE_JS_INTEGER)
     {
+        return Err(ProjectTakeError::InvalidRequest);
+    }
+    Ok(())
+}
+
+fn validate_project_take(request: &ProjectTakeRequest) -> Result<(), ProjectTakeError> {
+    validate_project_take_window(request.first_frame, request.frame_count)?;
+    if request.endpoints.is_empty() || request.endpoints.len() > PROJECT_TAKE_MAX_ENDPOINTS {
         return Err(ProjectTakeError::InvalidRequest);
     }
     for (index, endpoint) in request.endpoints.iter().enumerate() {
@@ -481,19 +550,83 @@ impl EngineHandle {
         request: ProjectTakeRequest,
     ) -> Result<ProjectTakeTicket, ProjectTakeError> {
         validate_project_take(&request)?;
+        self.enqueue_project_take(project_take::PendingRequest::Legacy(request))
+    }
+
+    fn enqueue_project_take(
+        &mut self,
+        request: project_take::PendingRequest,
+    ) -> Result<ProjectTakeTicket, ProjectTakeError> {
         let (sender, receiver) = std::sync::mpsc::channel();
         let cancel = Arc::new(AtomicBool::new(false));
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
         let pending = project_take::PendingProjectTake {
             request,
             engine_epoch: self.instance_id,
             result: sender,
             cancel: Arc::clone(&cancel),
             active: Arc::new(AtomicBool::new(true)),
-            deadline,
+            deadline: std::time::Instant::now() + std::time::Duration::from_secs(10),
         };
         self.audio_thread.request_project_take(pending)?;
         Ok(ProjectTakeTicket { receiver, cancel })
+    }
+
+    pub fn request_grouped_project_take(
+        &mut self,
+        request: GroupedProjectTakeRequest,
+    ) -> Result<GroupedProjectTakeTicket, ProjectTakeError> {
+        validate_project_take_window(request.first_frame, request.frame_count)?;
+        if request.routes.is_empty() || request.routes.len() > GROUPED_TAKE_MAX_CHANNELS {
+            return Err(ProjectTakeError::InvalidRequest);
+        }
+        let mut plan: Vec<project_take::EndpointPlan> = Vec::new();
+        let mut tracks = Vec::new();
+        let mut count = 0;
+        for route in request.routes {
+            if route.track_id.is_empty()
+                || route.endpoint.is_empty()
+                || tracks.iter().any(|(id, _)| id == &route.track_id)
+            {
+                return Err(ProjectTakeError::InvalidRequest);
+            }
+            let selection = match route.selection {
+                ProjectTakeSelection::Mono(channel) => vec![channel],
+                ProjectTakeSelection::Stereo(left, right) if left != right => vec![left, right],
+                ProjectTakeSelection::Stereo(_, _) => return Err(ProjectTakeError::InvalidRequest),
+            };
+            let width = selection.len();
+            if count + width > GROUPED_TAKE_MAX_CHANNELS {
+                return Err(ProjectTakeError::InvalidRequest);
+            }
+            let index = match plan.iter().position(|p| p.endpoint == route.endpoint) {
+                Some(index) => index,
+                None => {
+                    if plan.len() == PROJECT_TAKE_MAX_ENDPOINTS {
+                        return Err(ProjectTakeError::InvalidRequest);
+                    }
+                    plan.push(project_take::EndpointPlan {
+                        endpoint: route.endpoint,
+                        selections: Vec::new(),
+                    });
+                    plan.len() - 1
+                }
+            };
+            for channel in selection {
+                plan[index].selections.push(project_take::ChannelSelection {
+                    source: channel as usize,
+                    destination: count,
+                });
+                count += 1;
+            }
+            tracks.push((route.track_id, width));
+        }
+        let pending = project_take::PendingRequest::Grouped {
+            first_frame: request.first_frame,
+            frame_count: request.frame_count,
+            groups: plan,
+        };
+        let ticket = self.enqueue_project_take(pending)?;
+        Ok(GroupedProjectTakeTicket { ticket, tracks })
     }
 
     pub fn instance_id(&self) -> u64 {
@@ -611,7 +744,7 @@ impl EngineHandle {
             capture_clock: spawned.capture_clock,
             input_latency_frames: spawned.input_latency_frames,
             capture_refusal: spawned.capture_refusal,
-            rendering: spawned.liveness.rendering,
+            liveness: spawned.liveness,
             output_stream_fault: spawned.output_stream_fault,
             output_buffer_frames: spawned.output_buffer_frames,
             output_path_frames: spawned.output_path_frames,
@@ -796,7 +929,23 @@ impl EngineHandle {
     /// it is a plain `load` — every read after a stall keeps seeing it,
     /// unlike `drain_engine_events`'s one-shot reports.
     pub fn is_rendering(&self) -> bool {
-        self.rendering.load(Ordering::Relaxed)
+        self.liveness.is_rendering()
+    }
+
+    /// Install a control-side callback for the next stalled-to-rendering
+    /// transition and return the current rendering verdict.
+    ///
+    /// The callback runs outside the liveness observer lock once rendering
+    /// flips from `false` to `true`, so it may acquire control-side locks
+    /// safely. If this returns `true`, the stream is already rendering.
+    pub fn observe_render_recovery(&self, on_recovered: impl Fn() + Send + Sync + 'static) -> bool {
+        self.liveness
+            .install_recovery_observer(Arc::new(on_recovered))
+    }
+
+    /// Remove any callback installed by [`Self::observe_render_recovery`].
+    pub fn clear_render_recovery_observer(&self) {
+        self.liveness.clear_recovery_observer();
     }
 
     /// The kind of the last non-xrun error the output stream reported, if
@@ -820,11 +969,18 @@ impl EngineHandle {
     /// kind the stream last reported before it stalled.
     #[cfg(any(test, feature = "command-capture-fixture"))]
     pub fn mark_render_stalled(&self, fault: Option<StreamErrorKind>) {
-        self.rendering.store(false, Ordering::Relaxed);
+        self.liveness.set_rendering(false);
         if let Some(kind) = fault {
             self.output_stream_fault
                 .store(kind.to_slot(), Ordering::Relaxed);
         }
+    }
+
+    /// Restore the render-liveness verdict without a device, firing any
+    /// installed recovery observer on the `false -> true` transition.
+    #[cfg(any(test, feature = "command-capture-fixture"))]
+    pub fn mark_render_recovered(&self) {
+        self.liveness.set_rendering(true);
     }
 
     /// Publish one validated batch with all-or-nothing visibility.
@@ -1475,6 +1631,22 @@ impl EngineHandle {
         self.push(GraphCommand::SetTrackSoloGate(id, gated))
     }
 
+    pub fn set_track_solo(&mut self, id: usize, soloed: bool) -> Result<(), CommandError> {
+        self.push(GraphCommand::SetTrackSolo(id, soloed))
+    }
+
+    pub fn set_track_solo_safe(&mut self, id: usize, solo_safe: bool) -> Result<(), CommandError> {
+        self.push(GraphCommand::SetTrackSoloSafe(id, solo_safe))
+    }
+
+    pub fn set_track_vca(
+        &mut self,
+        track_id: usize,
+        vca_id: Option<usize>,
+    ) -> Result<(), CommandError> {
+        self.push(GraphCommand::SetTrackVca(track_id, vca_id))
+    }
+
     /// Splice an already registered effect into a track's device chain.
     ///
     /// The line that holds a generator to the depth of the strip's input is
@@ -1582,6 +1754,42 @@ impl EngineHandle {
     /// [`EngineHandle::set_track_solo_gate`].
     pub fn set_bus_solo_gate(&mut self, id: usize, gated: bool) -> Result<(), CommandError> {
         self.push(GraphCommand::SetBusSoloGate(id, gated))
+    }
+
+    pub fn set_bus_solo(&mut self, id: usize, soloed: bool) -> Result<(), CommandError> {
+        self.push(GraphCommand::SetBusSolo(id, soloed))
+    }
+
+    pub fn set_bus_solo_safe(&mut self, id: usize, solo_safe: bool) -> Result<(), CommandError> {
+        self.push(GraphCommand::SetBusSoloSafe(id, solo_safe))
+    }
+
+    pub fn set_bus_vca(
+        &mut self,
+        bus_id: usize,
+        vca_id: Option<usize>,
+    ) -> Result<(), CommandError> {
+        self.push(GraphCommand::SetBusVca(bus_id, vca_id))
+    }
+
+    pub fn add_vca(&mut self, vca: TimelineVca) -> Result<(), CommandError> {
+        self.push(GraphCommand::AddVca(vca))
+    }
+
+    pub fn remove_vca(&mut self, id: usize) -> Result<(), CommandError> {
+        self.push(GraphCommand::RemoveVca(id))
+    }
+
+    pub fn set_vca_gain(&mut self, id: usize, gain: f32) -> Result<(), CommandError> {
+        self.push(GraphCommand::SetVcaGain(id, gain))
+    }
+
+    pub fn set_vca_mute(&mut self, id: usize, muted: bool) -> Result<(), CommandError> {
+        self.push(GraphCommand::SetVcaMute(id, muted))
+    }
+
+    pub fn set_vca_solo(&mut self, id: usize, soloed: bool) -> Result<(), CommandError> {
+        self.push(GraphCommand::SetVcaSolo(id, soloed))
     }
 
     /// Place a clip on a track. `right` may be empty for mono material, which
@@ -1924,7 +2132,7 @@ fn engine_handle_fixture(
     engine_events: Consumer<EngineEvent>,
     capture_events: Consumer<EngineEvent>,
     capture_refusal: Arc<AtomicU8>,
-    rendering: Arc<AtomicBool>,
+    liveness: audio_thread::RenderLiveness,
     output_stream_fault: Arc<AtomicU8>,
 ) -> Result<EngineHandle, EngineStartError> {
     Ok(EngineHandle {
@@ -1953,7 +2161,7 @@ fn engine_handle_fixture(
         capture_clock: capture_clock::CaptureClock::new(),
         input_latency_frames: audio_thread::new_input_latency_slot(),
         capture_refusal,
-        rendering,
+        liveness,
         output_stream_fault,
         output_buffer_frames: audio_thread::new_output_buffer_frames_slot(),
         output_path_frames: audio_thread::new_output_path_frames_slot(),
@@ -2003,7 +2211,7 @@ pub fn engine_handle_for_command_capture(
             engine_event_rx,
             capture_event_rx,
             audio_thread::new_capture_refusal_slot(),
-            audio_thread::new_render_liveness().rendering,
+            audio_thread::new_render_liveness(),
             audio_thread::new_output_stream_fault_slot(),
         )?,
         command_rx,
@@ -2018,6 +2226,15 @@ pub fn capture_lifecycle_fixture(
     capacity: usize,
     refuse_input: bool,
 ) -> Result<(EngineHandle, CaptureLifecycleDriver), EngineStartError> {
+    capture_lifecycle_fixture_at_rate(capacity, refuse_input, 48_000.0)
+}
+
+#[cfg(feature = "command-capture-fixture")]
+pub fn capture_lifecycle_fixture_at_rate(
+    capacity: usize,
+    refuse_input: bool,
+    sample_rate: f32,
+) -> Result<(EngineHandle, CaptureLifecycleDriver), EngineStartError> {
     let (command_tx, commands) = RingBuffer::new(capacity);
     let (retired_tx, retired_rx) = RingBuffer::new(scheduler::RETIREMENT_QUEUE_CAPACITY);
     let (retired_adoption_tx, retired_adoptions) = std::sync::mpsc::channel();
@@ -2029,7 +2246,7 @@ pub fn capture_lifecycle_fixture(
     let scheduler = scheduler::AudioScheduler::with_rt_diagnostics(
         commands,
         retired_tx,
-        48_000.0,
+        sample_rate,
         midi_tx,
         timeline_tx,
         progress_tx,
@@ -2043,6 +2260,7 @@ pub fn capture_lifecycle_fixture(
         retired_adoptions,
         refuse_input,
         capture_clock,
+        sample_rate,
     )?;
     let (_output_events, output_events) = engine_event_channel();
     let mut engine = engine_handle_fixture(
@@ -2056,9 +2274,10 @@ pub fn capture_lifecycle_fixture(
         output_events,
         parts.events,
         parts.refusal,
-        audio_thread::new_render_liveness().rendering,
+        audio_thread::new_render_liveness(),
         audio_thread::new_output_stream_fault_slot(),
     )?;
+    engine.sample_rate = sample_rate;
     engine.capture_clock = capture_clock;
     engine.audio_thread = parts.handle;
     engine.capture_period = parts.period;
@@ -3623,7 +3842,7 @@ mod tests {
                 engine_event_rx,
                 capture_event_rx,
                 crate::audio_thread::new_capture_refusal_slot(),
-                crate::audio_thread::new_render_liveness().rendering,
+                crate::audio_thread::new_render_liveness(),
                 crate::audio_thread::new_output_stream_fault_slot(),
             )
             .unwrap(),
@@ -3864,7 +4083,7 @@ mod tests {
                 engine_event_rx,
                 capture_event_rx,
                 crate::audio_thread::new_capture_refusal_slot(),
-                crate::audio_thread::new_render_liveness().rendering,
+                crate::audio_thread::new_render_liveness(),
                 crate::audio_thread::new_output_stream_fault_slot(),
             )
             .unwrap(),
@@ -3953,7 +4172,7 @@ mod tests {
             engine_event_rx,
             capture_event_rx,
             capture_refusal,
-            crate::audio_thread::new_render_liveness().rendering,
+            crate::audio_thread::new_render_liveness(),
             crate::audio_thread::new_output_stream_fault_slot(),
         )
         .unwrap();
@@ -4015,5 +4234,34 @@ mod tests {
             engine.output_stream_fault(),
             Some(StreamErrorKind::DeviceChanged)
         );
+    }
+
+    #[test]
+    fn observe_render_recovery_notifies_only_on_stall_to_rendering_transitions() {
+        let (engine, _command_rx, _retired_adoption_rx) =
+            engine_handle_for_command_capture(64).unwrap();
+        let (tx, rx) = std::sync::mpsc::channel();
+        let observer = move || {
+            let _ = tx.send(());
+        };
+
+        assert!(engine.observe_render_recovery(observer.clone()));
+        assert!(rx.try_recv().is_err());
+
+        engine.mark_render_stalled(None);
+        assert!(!engine.observe_render_recovery(observer));
+        assert!(rx.try_recv().is_err());
+
+        engine.mark_render_recovered();
+        assert!(rx.try_recv().is_ok());
+        assert!(rx.try_recv().is_err());
+
+        engine.mark_render_recovered();
+        assert!(rx.try_recv().is_err());
+
+        engine.mark_render_stalled(None);
+        engine.clear_render_recovery_observer();
+        engine.mark_render_recovered();
+        assert!(rx.try_recv().is_err());
     }
 }

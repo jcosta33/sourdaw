@@ -318,7 +318,7 @@ describe('external plugin state survives a failed restore (issue 3693)', () => {
         await expect(activateInstance(instanceId, ORIGINAL_CHUNK)).resolves.toEqual({
             status: 'failed',
             stage: 'restore',
-            reason: 'Error: state chunk rejected',
+            reason: 'state chunk rejected',
         });
         expect(hasUnresolvedExternalPluginRestoreFailure(instanceId)).toBe(true);
 
@@ -406,7 +406,7 @@ describe('external plugin state survives a failed restore (issue 3693)', () => {
         await expect(activateInstance(instanceId, ORIGINAL_CHUNK)).resolves.toEqual({
             status: 'failed',
             stage: 'restore',
-            reason: 'Error: state chunk rejected again',
+            reason: 'state chunk rejected again',
         });
         expect(hasUnresolvedExternalPluginRestoreFailure(instanceId)).toBe(true);
 
@@ -451,7 +451,7 @@ describe('external plugin state survives a failed restore (issue 3693)', () => {
         await expect(activateInstance(instanceId, ORIGINAL_CHUNK)).resolves.toEqual({
             status: 'failed',
             stage: 'restore',
-            reason: 'Error: state chunk rejected again',
+            reason: 'state chunk rejected again',
         });
         expect(hasUnresolvedExternalPluginRestoreFailure(instanceId)).toBe(true);
 
@@ -482,7 +482,7 @@ describe('external plugin state survives a failed restore (issue 3693)', () => {
         await expect(activateInstance(instanceId, ORIGINAL_CHUNK)).resolves.toEqual({
             status: 'failed',
             stage: 'restore',
-            reason: 'Error: state chunk rejected',
+            reason: 'state chunk rejected',
         });
 
         await exportProjectFile();

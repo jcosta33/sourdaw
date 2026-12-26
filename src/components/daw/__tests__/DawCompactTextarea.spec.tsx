@@ -13,7 +13,7 @@ describe('DawCompactTextarea', () => {
         render(<DawCompactTextarea aria-label="Notes" />);
         expect(screen.getByRole('textbox', { name: 'Notes' })).toHaveClass(
             'focus-visible:ring-1',
-            'focus-visible:ring-border-focus/70'
+            'focus-visible:ring-ring'
         );
     });
 });

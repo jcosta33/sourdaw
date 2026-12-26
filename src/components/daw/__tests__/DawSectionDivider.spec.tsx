@@ -17,7 +17,7 @@ describe('DawSectionDivider', () => {
 
     it('should apply labelClassName to the label span', () => {
         render(<DawSectionDivider label="L" labelClassName="lbl-extra" />);
-        expect(screen.getByText('L')).toHaveClass('lbl-extra', 'uppercase');
+        expect(screen.getByText('L')).toHaveClass('lbl-extra', 'text-text-tertiary');
     });
 
     it('should apply lineClassName to the trailing line', () => {

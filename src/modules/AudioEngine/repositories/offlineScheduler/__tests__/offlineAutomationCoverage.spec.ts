@@ -427,7 +427,7 @@ describe('offline device-param automation capability coverage', () => {
     });
     it('excludes Bacteria latency controls while retaining slope', () => {
         const bacteria = getBuiltinPlugins().find((plugin) => plugin.id === 'bacteria');
-        for (const id of ['crossoverMode', 'bandCount']) {
+        for (const id of ['crossoverMode', 'bandCount', 'globalRouting']) {
             expect(bacteria?.parameters.find((parameter) => parameter.id === id)?.automatable).toBe(false);
         }
         expect(bacteria?.parameters.find((parameter) => parameter.id === 'crossoverSlope')?.automatable).toBe(true);

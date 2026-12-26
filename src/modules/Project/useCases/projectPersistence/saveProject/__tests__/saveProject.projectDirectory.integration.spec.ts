@@ -20,6 +20,7 @@ import { notifyUser } from '#/utils/Notification/notifyUser';
 
 import { projectOriginalMediaPort } from '../../../../ports/projectOriginalMediaPort';
 import { duplicateArrangement } from '../../../arrangement/duplicateArrangement';
+import { recentProjectsStorage } from '../../../recentProjects/helpers';
 import { isHydratableProjectData } from '../../helpers/isHydratableProjectData';
 
 import type { ProjectDirectoryHandle } from '../../../../repositories/project/projectDirectory';
@@ -322,12 +323,15 @@ const folder = vi.hoisted(() => ({
     selectionCalls: 0,
     beginSelection: (): Promise<MemoryDirectory | null> => Promise.resolve(folder.root),
     beforeBindingRead: null as (() => Promise<void>) | null,
+    /** Run the real binding repository over the fake IndexedDB in place of the in-memory one. */
+    realBindings: false,
 }));
 
 let stopHistoryMirror: (() => void) | undefined;
 
-vi.mock('../../../../repositories/project/projectDirectoryBinding', () => ({
-    projectDirectoryBinding: {
+vi.mock('../../../../repositories/project/projectDirectoryBinding', async (importOriginal) => {
+    const real = await importOriginal<typeof import('../../../../repositories/project/projectDirectoryBinding')>();
+    const inMemory = {
         beginProjectDirectorySelection: () => {
             folder.selectionCalls += 1;
             return folder.beginSelection();
@@ -370,8 +374,21 @@ vi.mock('../../../../repositories/project/projectDirectoryBinding', () => ({
             const projects = await root.getDirectoryHandle('projects', { create });
             return projects.getDirectoryHandle(projectId, { create });
         },
-    },
-}));
+    };
+    return {
+        projectDirectoryBinding: Object.fromEntries(
+            Object.entries(inMemory).map(([name, fake]) => [
+                name,
+                (...args: unknown[]): unknown =>
+                    Reflect.apply(
+                        folder.realBindings ? Reflect.get(real.projectDirectoryBinding, name) : fake,
+                        undefined,
+                        args
+                    ),
+            ])
+        ),
+    };
+});
 
 function makePcm(
     samples: Float32Array<ArrayBuffer>,
@@ -442,8 +459,48 @@ async function createSavedDirectoryProject(files = [makeWave(new Float32Array([0
     ] = await Promise.all([
         import('#/modules/AudioEngine/useCases'),
         import('#/modules/Arrangement/useCases'),
-        import('#/modules/Project/useCases'),
-        import('#/modules/Project/stores'),
+        Promise.all([
+            import('../../durableOwnership/collectDurableOwnedAudioBufferIds'),
+            import('../../fileIO/exportProjectFile'),
+            import('../../../getDurableProjectOwnerId'),
+            import('../../getProjectSnapshotKey'),
+            import('../../loadProject'),
+            import('../../../recentProjects/loadRecentProject'),
+            import('../markDirty'),
+            import('../../newProject'),
+            import('../saveProject'),
+            import('../../projectIdentityTransitionDependencies'),
+        ]).then(
+            ([
+                { collectDurableOwnedAudioBufferIds },
+                { exportProjectFile },
+                { getDurableProjectOwnerId },
+                { getProjectSnapshotKey },
+                { loadProject },
+                { loadRecentProject },
+                { markDirty },
+                { newProject },
+                { saveProject },
+                { setProjectIdentityTransitionDependencies },
+            ]) => ({
+                collectDurableOwnedAudioBufferIds,
+                exportProjectFile,
+                getDurableProjectOwnerId,
+                getProjectSnapshotKey,
+                loadProject,
+                loadRecentProject,
+                markDirty,
+                newProject,
+                saveProject,
+                setProjectIdentityTransitionDependencies,
+            })
+        ),
+        Promise.all([import('../../../../stores/arrangementStore'), import('../../../../stores/projectStore')]).then(
+            ([arrangementStoreModule, projectStoreModule]) => ({
+                ...arrangementStoreModule,
+                ...projectStoreModule,
+            })
+        ),
         import('#/modules/Arrangement/stores'),
         import('#/modules/CrdtDocument/useCases'),
         import('../../helpers/resetModuleStoresToDefault'),
@@ -612,8 +669,20 @@ function persistenceFailureMessages(warn: {
         .map(([, error]) => (error instanceof Error ? error.message : String(error)));
 }
 
+/** Every file under a folder, by path, so a single changed byte shows. */
+function readFolderFiles(directory: MemoryDirectory, prefix = ''): Record<string, number[]> {
+    const files: Record<string, number[]> = {};
+    for (const [name, bytes] of directory.files) {
+        files[`${prefix}${name}`] = Array.from(bytes);
+    }
+    for (const [name, child] of directory.directories) {
+        Object.assign(files, readFolderFiles(child, `${prefix}${name}/`));
+    }
+    return files;
+}
+
 describe('project directory save and cold Recent open', () => {
-    beforeEach(() => {
+    beforeEach(async () => {
         folder.root = new MemoryDirectory('selected-root');
         folder.bound.clear();
         folder.cached.clear();
@@ -622,6 +691,7 @@ describe('project directory save and cold Recent open', () => {
         folder.permission = true;
         folder.bindFail = false;
         folder.beforeBindingRead = null;
+        folder.realBindings = false;
         vi.stubGlobal('indexedDB', new IDBFactory());
         vi.stubGlobal('IDBKeyRange', IDBKeyRange);
         installNativePreparationWorker();
@@ -634,6 +704,18 @@ describe('project directory save and cold Recent open', () => {
         });
         const nativeClone = structuredClone;
         vi.stubGlobal('structuredClone', (value: unknown) => {
+            // A native folder handle survives IndexedDB's clone; this one cannot be cloned.
+            if (value instanceof MemoryDirectory) {
+                return value;
+            }
+            if (
+                typeof value === 'object' &&
+                value !== null &&
+                'root' in value &&
+                value.root instanceof MemoryDirectory
+            ) {
+                return { ...value, root: value.root };
+            }
             if (value instanceof Blob) {
                 return value.slice(0, value.size, value.type);
             }
@@ -687,7 +769,16 @@ describe('project directory save and cold Recent open', () => {
         });
         clearHandlerRegistry();
         localStorage.clear();
+        recentProjectsStorage.clear();
         sessionStorage.clear();
+        const { storageSupport } = await import('../../../../repositories/project/storageSupport');
+        for (const record of await storageSupport.listIndexedDbRecords()) {
+            if (typeof record.key !== 'string') {
+                throw new TypeError('Expected a string key in the project IndexedDB store');
+            }
+            await storageSupport.deleteIndexedDb(record.key);
+        }
+        storageSupport.setCachedJson(null);
         return () => {
             if (blobArrayBuffer) {
                 Object.defineProperty(Blob.prototype, 'arrayBuffer', blobArrayBuffer);
@@ -1483,8 +1574,49 @@ describe('project directory save and cold Recent open', () => {
         ] = await Promise.all([
             import('#/modules/AudioEngine/useCases'),
             import('#/modules/Arrangement/useCases'),
-            import('#/modules/Project/useCases'),
-            import('#/modules/Project/stores'),
+            Promise.all([
+                import('../../durableOwnership/collectDurableOwnedAudioBufferIds'),
+                import('../../fileIO/exportProjectFile'),
+                import('../../../getDurableProjectOwnerId'),
+                import('../../getProjectSnapshotKey'),
+                import('../../loadProject'),
+                import('../../../recentProjects/loadRecentProject'),
+                import('../markDirty'),
+                import('../../newProject'),
+                import('../saveProject'),
+                import('../../projectIdentityTransitionDependencies'),
+            ]).then(
+                ([
+                    { collectDurableOwnedAudioBufferIds },
+                    { exportProjectFile },
+                    { getDurableProjectOwnerId },
+                    { getProjectSnapshotKey },
+                    { loadProject },
+                    { loadRecentProject },
+                    { markDirty },
+                    { newProject },
+                    { saveProject },
+                    { setProjectIdentityTransitionDependencies },
+                ]) => ({
+                    collectDurableOwnedAudioBufferIds,
+                    exportProjectFile,
+                    getDurableProjectOwnerId,
+                    getProjectSnapshotKey,
+                    loadProject,
+                    loadRecentProject,
+                    markDirty,
+                    newProject,
+                    saveProject,
+                    setProjectIdentityTransitionDependencies,
+                })
+            ),
+            Promise.all([
+                import('../../../../stores/arrangementStore'),
+                import('../../../../stores/projectStore'),
+            ]).then(([arrangementStoreModule, projectStoreModule]) => ({
+                ...arrangementStoreModule,
+                ...projectStoreModule,
+            })),
             import('#/modules/Arrangement/stores'),
             import('#/modules/CrdtDocument/useCases'),
             import('../../helpers/resetModuleStoresToDefault'),
@@ -1653,13 +1785,13 @@ describe('project directory save and cold Recent open', () => {
             });
         };
 
-        const archiveCapture: { value: Blob | null } = { value: null };
+        const archiveChunks: BlobPart[] = [];
         Object.defineProperty(window, 'showSaveFilePicker', {
             configurable: true,
             value: async () => ({
                 createWritable: async () => ({
-                    write: async (value: Blob) => {
-                        archiveCapture.value = value;
+                    write: async (value: BlobPart) => {
+                        archiveChunks.push(value);
                     },
                     close: async () => undefined,
                     abort: async () => undefined,
@@ -1667,25 +1799,16 @@ describe('project directory save and cold Recent open', () => {
             }),
         });
         await project.exportProjectFile();
-        const archiveBlob = archiveCapture.value;
-        if (!archiveBlob) {
+        if (archiveChunks.length === 0) {
             throw new Error('Expected an archive to be exported');
         }
-        const archiveText = await new Promise<string>((resolve, reject) => {
-            const reader = new FileReader();
-            reader.onload = () => {
-                if (typeof reader.result !== 'string') {
-                    reject(new Error('Expected a text project archive'));
-                    return;
-                }
-                resolve(reader.result);
-            };
-            reader.onerror = () => reject(reader.error);
-            reader.readAsText(archiveBlob);
-        });
-        const { readProjectOriginalMediaArchive } = await import('../../fileIO/readProjectOriginalMediaArchive');
-        const archived = readProjectOriginalMediaArchive(JSON.parse(archiveText));
-        expect(Array.from(archived?.media.get(clip.assetHash) ?? [])).toEqual(Array.from(originalBytes));
+        const archiveBlob = new Blob(archiveChunks, { type: 'application/octet-stream' });
+        const { readPortableBundleBlob } = await import('../../../../__tests__/portableBundleTestHelper');
+        const bundle = await readPortableBundleBlob(archiveBlob);
+        const originalAsset = bundle.manifest.originalMedia.find((item) => item.assetHash === clip.assetHash);
+        expect(originalAsset).toBeDefined();
+        const archivedOriginal = await bundle.zip.readEntryBytes(originalAsset!.path);
+        expect(Array.from(archivedOriginal)).toEqual(Array.from(originalBytes));
 
         // Save re-retains the original from the resident Blob. Drop that durable owner record before
         // the session reset so the cold reopen below can only rebuild it from the folder's media file.
@@ -1719,7 +1842,11 @@ describe('project directory save and cold Recent open', () => {
             timestamp: Date.now(),
             reverted: false,
         });
-        projectStores.projectStore.set({ ...projectStores.projectStore.value!, dirty: false });
+        const currentProject = projectStores.projectStore.value;
+        if (!currentProject) {
+            throw new Error('Expected projectStore state to be initialized');
+        }
+        projectStores.projectStore.set({ ...currentProject, dirty: false });
         const blankProjectId = projectStores.projectStore.value?.projectId;
         const blankRootIdentity = crdt.captureProjectRootIdentity();
         const { actionHistoryStore } = await import('#/modules/CrdtDocument/stores');
@@ -1844,7 +1971,11 @@ describe('project directory save and cold Recent open', () => {
         folder.bindFail = false;
 
         folder.permission = false;
-        projectStores.projectStore.set({ ...projectStores.projectStore.value!, dirty: true });
+        const reopenedProject = projectStores.projectStore.value;
+        if (!reopenedProject) {
+            throw new Error('Expected projectStore state to be initialized');
+        }
+        projectStores.projectStore.set({ ...reopenedProject, dirty: true });
         expect(await project.saveProject({ requestFolderSelection: true })).toBe(false);
         expect(projectStores.projectStore.value?.dirty).toBe(true);
     }, 70_000);
@@ -2426,5 +2557,69 @@ describe('project directory save and cold Recent open', () => {
         const savedTracks =
             snapshot.arrangements?.find((entry) => entry.id === activeArrangementId)?.tracks?.tracks ?? [];
         expect(savedTracks.map((savedTrack) => savedTrack.name)).toContain('Edited during the directory write');
+    }, 70_000);
+
+    it('starts in a template project created over a folder project, which stays untouched', async () => {
+        folder.realBindings = true;
+        const runtime = await createSavedDirectoryProject();
+        const { projectDirectoryBinding } = await import('../../../../repositories/project/projectDirectoryBinding');
+        const { createFromTemplate } = await import('../../../projectTemplates/templateDefinitions/createFromTemplate');
+        const { stopActiveAutoSave } = await import('../../helpers/stopActiveAutoSave');
+        const folderBinding = await projectDirectoryBinding.loadProjectDirectoryBinding('last');
+        if (!folderBinding || !folder.root) {
+            throw new Error('Expected the saved project to be bound to its folder');
+        }
+        const recentKey = folderBinding.recentKey;
+        const folderFiles = readFolderFiles(folder.root);
+
+        expect(await createFromTemplate('pop-song')).toBe(true);
+        const templateProjectId = runtime.projectStores.projectStore.value?.projectId;
+        expect(templateProjectId).not.toBe(runtime.projectId);
+
+        const startupBinding = await projectDirectoryBinding.loadProjectDirectoryBinding('last');
+        for (const key of [runtime.projectId, `recent:${recentKey}`]) {
+            const database = await new Promise<IDBDatabase>((resolve, reject) => {
+                const request = indexedDB.open('sourdaw-project-directory-bindings');
+                request.onsuccess = () => resolve(request.result);
+                request.onerror = () => reject(request.error);
+            });
+            const entry = await new Promise<unknown>((resolve, reject) => {
+                const request = database.transaction('directories').objectStore('directories').get(key);
+                request.onsuccess = () => resolve(request.result);
+                request.onerror = () => reject(request.error);
+            });
+            database.close();
+            expect(entry, key).toBeDefined();
+        }
+
+        await runtime.command.executeAppAction({
+            type: 'addTrack',
+            payload: { name: 'Added after the template', kind: 'audio' },
+        });
+        expect(await runtime.project.saveProject()).toBe(true);
+        expect(readFolderFiles(folder.root)).toEqual(folderFiles);
+
+        stopActiveAutoSave();
+        await runtime.audio.clearRuntimeCachedAudioBuffers();
+        runtime.crdt.resetCrdtProjectAuthority('Boot blank');
+        runtime.helpers.resetModuleStoresToDefault();
+        runtime.projectStores.projectStore.set({
+            ...runtime.metadata.createFreshProjectMetadata({ name: 'Boot blank', loading: false, initialized: true }),
+            createdAt: 1_700_000_000_002,
+            updatedAt: 1_700_000_000_002,
+            dirty: false,
+        });
+        expect(await runtime.project.loadProject({ transaction: runtime.runProjectLoadTransaction() })).toBe(true);
+
+        expect(runtime.projectStores.projectStore.value?.projectId).toBe(templateProjectId);
+        expect(runtime.arrangementStores.trackStore.value?.tracks.map((track) => track.name)).toContain(
+            'Added after the template'
+        );
+        expect(readFolderFiles(folder.root)).toEqual(folderFiles);
+        expect(startupBinding).toBeNull();
+
+        await expect(runtime.project.loadRecentProject(recentKey)).resolves.toBe('committed');
+        expect(runtime.projectStores.projectStore.value?.projectId).toBe(runtime.projectId);
+        expect((await projectDirectoryBinding.loadProjectDirectoryBinding('last'))?.projectId).toBe(runtime.projectId);
     }, 70_000);
 });

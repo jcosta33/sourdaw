@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
+import { branchSwitchTransport } from '../branchSwitchTransport';
 import { forkProjectBranch } from '../forkProjectBranch';
 
 const SOURCE_DOC = { tag: 'source' };
@@ -26,6 +27,8 @@ const mocks = vi.hoisted(() => ({
     projectCrdtToStores: vi.fn(),
     clone: vi.fn(() => CLONED_DOC),
     getHeads: vi.fn(() => ['h1']),
+    hasActiveRecording: vi.fn(() => false),
+    stopRecording: vi.fn(() => Promise.resolve()),
 }));
 
 vi.mock('@automerge/automerge', () => ({
@@ -39,6 +42,7 @@ vi.mock('#/infra/store/storage/createAutomergeStorage', async (importOriginal) =
 vi.mock('../../../repositories/automergeRepository', () => ({
     automergeRepository: {
         getDoc: mocks.getDoc,
+        getDocumentIdentityEpoch: () => mocks.rootIdentityEpoch,
         getRootId: () => 'root',
         getRootIdentityEpoch: () => mocks.rootIdentityEpoch,
         hasDoc: mocks.hasDoc,
@@ -54,7 +58,11 @@ vi.mock('../../../stores/branchStore', () => ({
     },
 }));
 vi.mock('../../../repositories/branchStateAuthority', () => ({
-    branchStateAuthority: { captureRevision: mocks.captureRevision, commit: mocks.commit },
+    branchStateAuthority: {
+        captureRevision: mocks.captureRevision,
+        readDurableState: () => mocks.storeValue,
+        commit: mocks.commit,
+    },
 }));
 vi.mock('../../compactProject', () => ({ compactProject: mocks.compactProject }));
 vi.mock('../../loadCrdtProject', () => ({ loadCrdtProject: mocks.loadCrdtProject }));
@@ -63,9 +71,18 @@ vi.mock('../../runCrdtPersistenceOperation', () => ({
 }));
 vi.mock('../../projection/projectProjection', () => ({ projectCrdtToStores: mocks.projectCrdtToStores }));
 
+branchSwitchTransport.configure({
+    isIdle: () => true,
+    stop: () => Promise.resolve(),
+    hasActiveRecording: mocks.hasActiveRecording,
+    stopRecording: mocks.stopRecording,
+});
+
 describe('forkProjectBranch', () => {
     beforeEach(() => {
         vi.clearAllMocks();
+        mocks.hasActiveRecording.mockReturnValue(false);
+        mocks.stopRecording.mockResolvedValue(undefined);
         mocks.flushAutomergeStorageWrites.mockImplementation(() => undefined);
         mocks.clone.mockReturnValue(CLONED_DOC);
         mocks.getHeads.mockReturnValue(['h1']);
@@ -171,5 +188,71 @@ describe('forkProjectBranch', () => {
     it('throws when there is no root document to fork', async () => {
         mocks.getDoc.mockReturnValue(undefined);
         await expect(forkProjectBranch('feature')).rejects.toThrow(/No root document/);
+    });
+
+    it('throws without stopping recording when there is no root document to fork', async () => {
+        mocks.hasActiveRecording.mockReturnValue(true);
+        mocks.getDoc.mockReturnValue(undefined);
+        await expect(forkProjectBranch('feature')).rejects.toThrow(/No root document/);
+        expect(mocks.stopRecording).not.toHaveBeenCalled();
+    });
+
+    it('settles an active recording before replacing the root document', async () => {
+        const order: string[] = [];
+        mocks.hasActiveRecording.mockReturnValueOnce(true).mockReturnValueOnce(false);
+        mocks.stopRecording.mockImplementationOnce(async () => {
+            order.push('stopRecording');
+        });
+        mocks.replaceDoc.mockImplementationOnce(() => {
+            order.push('replaceDoc');
+            mocks.rootIdentityEpoch++;
+        });
+
+        await forkProjectBranch('feature');
+
+        expect(mocks.stopRecording).toHaveBeenCalledOnce();
+        expect(order).toEqual(['stopRecording', 'replaceDoc']);
+    });
+
+    it('aborts the fork when settling the active recording fails', async () => {
+        const error = new Error('stop recording failed');
+        mocks.hasActiveRecording.mockReturnValue(true);
+        mocks.stopRecording.mockRejectedValueOnce(error);
+
+        await expect(forkProjectBranch('feature')).rejects.toBe(error);
+        expect(mocks.replaceDoc).not.toHaveBeenCalled();
+        expect(mocks.insertDoc).not.toHaveBeenCalled();
+    });
+
+    it('refuses to replace the root if a recording starts while preparing the fork', async () => {
+        mocks.hasActiveRecording.mockReturnValueOnce(false).mockReturnValueOnce(true);
+
+        await expect(forkProjectBranch('feature')).rejects.toThrow(/Recording started while creating a branch/);
+        expect(mocks.stopRecording).not.toHaveBeenCalled();
+        expect(mocks.replaceDoc).not.toHaveBeenCalled();
+        expect(mocks.insertDoc).not.toHaveBeenCalled();
+    });
+
+    it('does not call stopRecording when no recording is active', async () => {
+        mocks.hasActiveRecording.mockReturnValue(false);
+
+        await forkProjectBranch('feature');
+
+        expect(mocks.stopRecording).not.toHaveBeenCalled();
+    });
+
+    it('rejects a concurrent forkProjectBranch call while settling an active recording', async () => {
+        const heldStop = Promise.withResolvers<void>();
+        mocks.hasActiveRecording.mockReturnValueOnce(true).mockReturnValueOnce(false);
+        mocks.stopRecording.mockImplementationOnce(() => heldStop.promise);
+
+        const first = forkProjectBranch('first');
+        await expect(forkProjectBranch('second')).rejects.toThrow(/A branch transition is already in progress/);
+        expect(mocks.replaceDoc).not.toHaveBeenCalled();
+        expect(mocks.insertDoc).not.toHaveBeenCalled();
+
+        heldStop.resolve();
+        await first;
+        expect(mocks.replaceDoc).toHaveBeenCalledWith('root', CLONED_DOC);
     });
 });
