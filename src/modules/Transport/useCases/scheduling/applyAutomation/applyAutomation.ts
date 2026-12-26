@@ -369,7 +369,9 @@ export function applyAutomation(currentBeat: number): Set<string> {
     }
     function readLinkedValue(trackId: string, deviceId: string, paramId: string): number | undefined {
         const automated = readAppliedAutomationValue(deviceId, paramId);
-        if (automated && automated.writeSequence > beforeAutomation) return automated.value;
+        if (automated && automated.writeSequence > beforeAutomation) {
+            return automated.value;
+        }
         return readActiveModulationValue(trackId, deviceId, paramId) ?? automated?.value;
     }
 
@@ -951,7 +953,9 @@ export function applyAutomation(currentBeat: number): Set<string> {
     }
 
     if (linkedRestores) {
-        for (const restore of linkedRestores) restore();
+        for (const restore of linkedRestores) {
+            restore();
+        }
     }
 
     return gainAutomationTrackIds;

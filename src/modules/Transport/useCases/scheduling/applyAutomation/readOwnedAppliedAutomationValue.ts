@@ -23,10 +23,13 @@ export function readOwnedAppliedAutomationValueFromState(
         delivered === undefined ||
         automationState.rootIdentity !== captureProjectRootIdentity() ||
         automationState.schedulerGeneration !== schedulerSession.generation
-    )
+    ) {
         return undefined;
+    }
     const track = trackStore.value?.tracks.find((candidate) => candidate.id === trackId);
-    if (!track || track.automationMode === 'off') return undefined;
+    if (!track || track.automationMode === 'off') {
+        return undefined;
+    }
     for (const lane of automationStore.value?.lanes ?? []) {
         const previous = automationState.drivingLanes.get(lane.id);
         if (
@@ -38,17 +41,24 @@ export function readOwnedAppliedAutomationValueFromState(
             lane.enabled === false ||
             (lane.points.length === 0 && !lane.linkedLaneId) ||
             isRecordingAutomation(trackId, lane.parameterId)
-        )
+        ) {
             continue;
+        }
         if (lane.clipId) {
             const beat = deviceReadBeatByTrack.get(trackId);
-            if (beat === undefined || !clipContainsAutomationBeat(track, lane.clipId, beat)) continue;
+            if (beat === undefined || !clipContainsAutomationBeat(track, lane.clipId, beat)) {
+                continue;
+            }
         }
         const index = resolveDeviceAutomationTargetIndex(lane.parameterId, track.devices, accepts);
         const device = track.devices[index];
-        if (!device || device.id !== deviceId || getDeviceAutomationParameterId(lane.parameterId) !== paramId) continue;
+        if (!device || device.id !== deviceId || getDeviceAutomationParameterId(lane.parameterId) !== paramId) {
+            continue;
+        }
         const owner = resolveEligibleDeviceWriteTarget(deviceId);
-        if (owner.status === 'eligible' && owner.trackId === trackId) return delivered;
+        if (owner.status === 'eligible' && owner.trackId === trackId) {
+            return delivered;
+        }
     }
     return undefined;
 }

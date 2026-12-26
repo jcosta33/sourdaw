@@ -141,7 +141,9 @@ describe('Gluten Amount automation release', () => {
             },
             getPluginParamRange: (deviceType, paramId) => {
                 const parameter = getPluginById(deviceType)?.parameters.find((item) => item.id === paramId);
-                if (!parameter) return null;
+                if (!parameter) {
+                    return null;
+                }
                 return {
                     min: parameter.minValue,
                     max: parameter.maxValue,

@@ -29,7 +29,9 @@ export function revertMappingsToBase(mappings: readonly ModulatorMapping[]): voi
             .find((track) => track.id === mapping.targetTrackId)
             ?.devices.find((candidate) => candidate.id === mapping.targetDeviceId);
         const linked = device && keptLinkedDeviceParameterValues(device, mapping.targetParamId);
-        if (!linked) continue;
+        if (!linked) {
+            continue;
+        }
         for (const paramId of [mapping.targetParamId, ...Object.keys(linked)]) {
             protectedTargets.add(`${mapping.targetTrackId} ${mapping.targetDeviceId} ${paramId}`);
         }
@@ -71,7 +73,9 @@ export function revertMappingsToBase(mappings: readonly ModulatorMapping[]): voi
                 targetOwner.deviceId,
                 mapping.targetParamId
             );
-            if (modulation !== undefined || (!linked && source !== undefined)) continue;
+            if (modulation !== undefined || (!linked && source !== undefined)) {
+                continue;
+            }
         }
         // A later mapping starts its slew from its new effective value.
         modulationParamSlew.delete(key);
@@ -88,7 +92,9 @@ export function revertMappingsToBase(mappings: readonly ModulatorMapping[]): voi
                     port.readAutomation(targetOwner.trackId, targetOwner.deviceId, paramId) ??
                     derived?.[paramId] ??
                     entry.value;
-                if (value !== null) values.push([paramId, value]);
+                if (value !== null) {
+                    values.push([paramId, value]);
+                }
             }
             port.write(targetOwner.trackId, targetOwner.deviceId, values);
             continue;
