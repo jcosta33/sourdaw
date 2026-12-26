@@ -70,7 +70,7 @@ test('real Fermenter mixdown admits the complete note plan before rendering', as
         const deviceId = track.devices.find((device) => device.type === 'fermenter')?.id;
         const rawDevice = () =>
             crdt
-                .getCrdtDoc('root')
+                .getCrdtDoc<{ tracks: NonNullable<typeof arrangement.trackStore.value> }>('root')
                 ?.tracks.tracks.find((row) => row.id === track.id)
                 ?.devices.find((device) => device.id === deviceId);
         const initialDevice = rawDevice();
