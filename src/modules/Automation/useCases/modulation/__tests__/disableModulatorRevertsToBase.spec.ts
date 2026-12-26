@@ -65,7 +65,6 @@ vi.mock('#/modules/Arrangement/stores', () => ({
 import { configureUnlinkedModulationRestore } from '../../../__tests__/configureUnlinkedModulationRestore';
 import { automationStore } from '../../../stores/automationStore';
 import { modulationStore } from '../../../stores/modulationStore';
-
 import { applyModulationToEngine } from '../applyModulationToEngine';
 import { setModulationDependencies } from '../modulationDependencies';
 import { resetModulationSlew } from '../resetModulationSlew';
