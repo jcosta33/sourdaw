@@ -20,7 +20,6 @@ import { buildPresetContext } from '../transformers/promptParser/parsing';
 import { unionProtectedObjects } from '../transformers/unionProtectedObjects';
 
 import { getApplicationProtectedObjects } from './agentReference/getApplicationProtectedObjects';
-import { preparedStemImportResources } from './stemImport/registerPreparedStemImportResources';
 import { persistPromptActionConfirmation } from './agentRequestOrchestration/persistPromptActionConfirmation';
 import {
     AGENT_RUN_CANCELLATION_PERSISTENCE_WARNING,
@@ -45,6 +44,7 @@ import { type PlannedPromptActions, planPromptActions } from './planPromptAction
 import { readUnplannedChordMentionNotice } from './readUnplannedChordMentionNotice';
 import { recordAgentProviderUsage } from './recordAgentProviderUsage';
 import { settledProjectContentMatches } from './settledProjectContentMatches';
+import { preparedStemImportResources } from './stemImport/registerPreparedStemImportResources';
 import { stopMeasuredPreviewAudition } from './stopMeasuredPreviewAudition';
 
 export type PromptRequestSource = 'prompt-bar' | 'preset';

@@ -54,13 +54,13 @@ import {
     advertisedAnswerCandidateId,
     structuralAnswerArguments,
 } from '../../__tests__/answerWireFixture';
-import * as preparation from '../../stemImport/prepareStemImport';
 import { agentRunLifecycle } from '../../agentRunLifecycle';
 import { agentRunWorkLease } from '../../agentRunWorkLease';
 import * as commandPlanning from '../../compileArbitraryCommandList';
 import { getAgentExecutionModeAuthority } from '../../getAgentExecutionModeAuthority';
 import * as answerNotice from '../../notifyAiAnswer';
 import { sendChatMessage } from '../../sendChatMessage';
+import * as preparation from '../../stemImport/prepareStemImport';
 import { submitAdmittedPromptRequest } from '../../submitAdmittedPromptRequest';
 import * as execution from '../executeImmediatePromptCommand';
 import * as preview from '../executePromptCommandPreview';

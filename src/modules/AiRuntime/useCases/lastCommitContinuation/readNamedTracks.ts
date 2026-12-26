@@ -1,6 +1,6 @@
 import { type ProjectContext } from '../../models/ProjectContext';
-import { getBestAgentReferenceNameRanges } from '../agentReference/getBestAgentReferenceNameRanges';
 import { escapeRegExp } from '../../transformers/escapeRegExp';
+import { getBestAgentReferenceNameRanges } from '../agentReference/getBestAgentReferenceNameRanges';
 import { ORDINAL_WORDS } from '../agentReference/positionWords';
 
 /** Words a list of track names may hold besides the names themselves. */

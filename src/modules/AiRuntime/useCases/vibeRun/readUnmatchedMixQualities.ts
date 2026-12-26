@@ -1,8 +1,8 @@
 import { getMixRecipeCatalog } from '#/modules/Arrangement/useCases';
 
 import { type ProjectContext, type ProjectContextProductionBrief } from '../../models/ProjectContext';
-import { scanPromptQuotedText } from '../../transformers/promptParser/promptQuotedText';
 import { escapeRegExp } from '../../transformers/escapeRegExp';
+import { scanPromptQuotedText } from '../../transformers/promptParser/promptQuotedText';
 import { readExplicitProtections } from '../agentReference/readExplicitProtections';
 import { maskProjectObjectNames } from '../maskProjectObjectNames';
 import { maskTrackReferences } from '../maskTrackReferences';

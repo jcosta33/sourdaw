@@ -2,10 +2,10 @@ import { getMixRecipeCatalog } from '#/modules/Arrangement/useCases';
 
 import { type CommandBatchDecline } from '../models/CommandBatchDecline';
 import { type ProjectContext } from '../models/ProjectContext';
+import { escapeRegExp } from '../transformers/escapeRegExp';
 import { maskQuotedTextContents, scanPromptQuotedText } from '../transformers/promptParser/promptQuotedText';
 
 import { findCoordinatedTrackLists } from './agentReference/findCoordinatedTrackLists';
-import { escapeRegExp } from '../transformers/escapeRegExp';
 import { getPromptClauses } from './agentReference/groundingStrategies/getPromptClauses';
 import { isExplicitCommandClause } from './agentReference/groundingStrategies/isExplicitCommandClause';
 import {
@@ -13,18 +13,18 @@ import {
     PROJECT_REFERENCE_MASK_GLYPH,
 } from './agentReference/groundingStrategies/maskProjectReferences';
 import { hasExplicitTrackSelection } from './agentReference/hasExplicitTrackSelection';
-import { isAgentReferenceCapabilityCandidate } from './batchBindings/isAgentReferenceCapabilityCandidate';
 import { normalizeAgentReferenceText } from './agentReference/normalizeAgentReferenceText';
 import { readExplicitProtections } from './agentReference/readExplicitProtections';
 import { refinementCourtesy } from './agentReference/refinementCourtesy';
 import { resolveAgentReference } from './agentReference/resolveAgentReference';
 import { resolveWholeMember } from './agentReference/resolveWholeMember';
-import { resolveWorkflowTrackIds } from './resolveWorkflowTrackIds';
 import { readRoleFamilyWords } from './agentReference/roleFamilyWords';
 import { WHOLE_PROJECT_NOUNS } from './agentReference/wholeProjectWords';
+import { isAgentReferenceCapabilityCandidate } from './batchBindings/isAgentReferenceCapabilityCandidate';
 import { discoverMixRecipes } from './discoverMixRecipes';
 import { maskTrackReferences } from './maskTrackReferences';
 import { readFirstPerceptualTerm } from './readFirstPerceptualTerm';
+import { resolveWorkflowTrackIds } from './resolveWorkflowTrackIds';
 
 type MixRecipeCatalog = ReturnType<typeof getMixRecipeCatalog>;
 type RecipeRole = MixRecipeCatalog['roles'][number];

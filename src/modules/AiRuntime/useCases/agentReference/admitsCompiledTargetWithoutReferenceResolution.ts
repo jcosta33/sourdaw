@@ -4,9 +4,9 @@ import {
 } from '#/modules/Command/useCases';
 
 import { type ProjectContext } from '../../models/ProjectContext';
+import { getAgentReferenceCapabilityKind } from '../batchBindings/agentReferenceCapabilityKinds';
 
 import { type CompiledSelectorTerms } from './admitCompiledTargets';
-import { getAgentReferenceCapabilityKind } from '../batchBindings/agentReferenceCapabilityKinds';
 import { getUniversalTrackControlIntentPhrases } from './groundingStrategies/getUniversalTrackControlIntentPhrases';
 import { readNumericTrackPositionIds } from './readNumericTrackPositionIds';
 import { readScopedNumericInstructionPrompt } from './readScopedNumericInstructionPrompt';

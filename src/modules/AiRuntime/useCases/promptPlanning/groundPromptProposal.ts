@@ -2,16 +2,16 @@ import { type IntentResult } from '../../models/IntentResult';
 import { type RetainedCompilation } from '../../models/RetainedCompilation';
 import { getPendingActionConfirmation } from '../../stores/pendingActionConfirmationStore';
 import { validateRefinedProposalActions } from '../../validators/admitProposalRefinement';
-import { freezeWorkflowNativeLiteralUses } from '../freezeWorkflowNativeLiteralUses';
-import { proposalCommandShape } from '../proposalShape/proposalCommandShape';
-import { proposalProtection } from '../proposalShape/proposalProtection';
 import { readExplicitProtections } from '../agentReference/readExplicitProtections';
 import { readStoredCardRemoval } from '../agentReference/readStoredCardRemoval';
 import { compilePreviewMeasurementProposal } from '../compilePreviewMeasurementProposal';
 import { digestCommandBatchContent } from '../digestCommandBatchContent';
+import { freezeWorkflowNativeLiteralUses } from '../freezeWorkflowNativeLiteralUses';
 import { groundCompiledCommandBatch } from '../groundCompiledCommandBatch';
 import { type MetricGoalState } from '../metricGoalContractTypes';
 import { metricGoalStateCodec } from '../metricGoalStateCodec';
+import { proposalCommandShape } from '../proposalShape/proposalCommandShape';
+import { proposalProtection } from '../proposalShape/proposalProtection';
 
 import { promptPlanningResults } from './promptPlanningResults';
 

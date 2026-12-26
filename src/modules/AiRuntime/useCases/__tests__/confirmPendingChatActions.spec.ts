@@ -76,8 +76,6 @@ import {
     settlePendingActionResourceLease,
 } from '../../stores/pendingActionConfirmationStore';
 import { selectAgentRunPendingEffectRecoveries } from '../../stores/selectAgentRunPendingEffectRecoveries';
-import { createStemImportConfirmationResourceLease } from '../stemImport/createStemImportConfirmationResourceLease';
-import { preparedStemImportResources } from '../stemImport/registerPreparedStemImportResources';
 import { AGENT_RUN_STALE_COMPLETION_WARNING } from '../agentRequestOrchestration/settleAgentRunWorkLeaseSafely';
 import { agentRunLifecycle } from '../agentRunLifecycle';
 import { recoverInterruptedAgentRuns } from '../agentRunRecovery';
@@ -87,6 +85,8 @@ import { compileAgentRiskApproval } from '../compileAgentRiskApproval';
 import { confirmPendingChatActions } from '../confirmPendingChatActions';
 import { issueAgentCommandApprovalBinding } from '../issueAgentCommandApprovalBinding';
 import { recoverAgentRunPendingEffects } from '../recoverAgentRunPendingEffects';
+import { createStemImportConfirmationResourceLease } from '../stemImport/createStemImportConfirmationResourceLease';
+import { preparedStemImportResources } from '../stemImport/registerPreparedStemImportResources';
 
 import {
     configureAiWorkflowCommandPreflightFixture,

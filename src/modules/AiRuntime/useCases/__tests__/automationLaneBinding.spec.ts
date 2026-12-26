@@ -68,8 +68,8 @@ import {
     proposePendingActionConfirmation,
 } from '../../stores/pendingActionConfirmationStore';
 import { bridgeGroundedLlmToolCalls } from '../agentReference/bridgeGroundedLlmToolCalls';
-import { materializeBatchLocalActionIdentities } from '../batchBindings/materializeBatchLocalActionIdentities';
 import { beginConfirmedCommandExecution } from '../agentRequestOrchestration/beginConfirmedCommandExecution';
+import { materializeBatchLocalActionIdentities } from '../batchBindings/materializeBatchLocalActionIdentities';
 import { compileAgentRiskApproval } from '../compileAgentRiskApproval';
 import { compileArbitraryCommandList } from '../compileArbitraryCommandList';
 import { compilePlannedActionCommandBatch } from '../compilePlannedActionCommandBatch';

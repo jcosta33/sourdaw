@@ -12,7 +12,6 @@ import {
     proposePendingActionConfirmation,
 } from '../../stores/pendingActionConfirmationStore';
 import { normalizeAgentFailure } from '../agentErrorAndSaga';
-import { createStemImportConfirmationResourceLease } from '../stemImport/createStemImportConfirmationResourceLease';
 import { agentRunLifecycle } from '../agentRunLifecycle';
 import { bindMeasuredPreviewToBatch } from '../bindMeasuredPreviewToBatch';
 import { deriveAudibleImpact } from '../deriveAudibleImpact';
@@ -20,6 +19,7 @@ import { UNDISPLAYED_MEASUREMENT_REASON } from '../deriveMeasuredAudibleImpact';
 import { describeAgentRiskApproval } from '../describeAgentRiskApproval';
 import { metricGoalStateCodec } from '../metricGoalStateCodec';
 import { readMetricCreativeAuthorityIds } from '../readMetricCreativeAuthorityIds';
+import { createStemImportConfirmationResourceLease } from '../stemImport/createStemImportConfirmationResourceLease';
 
 import { createPromptConfirmationId } from './createPromptConfirmationId';
 

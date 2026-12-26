@@ -33,8 +33,6 @@ import {
 import { describePlanningOutcome } from '../../transformers/describePlanningOutcome';
 import { describePlanningRejection } from '../../transformers/describePlanningRejection';
 import { normalizeAgentFailure } from '../agentErrorAndSaga';
-import { unionProposalProtectionFacts } from '../proposalShape/proposalGroundingBasis';
-import { preparedStemImportResources } from '../stemImport/registerPreparedStemImportResources';
 import { agentRunLifecycle } from '../agentRunLifecycle';
 import { agentRunWorkLease } from '../agentRunWorkLease';
 import { agentWorkBudget } from '../agentWorkBudget';
@@ -46,10 +44,12 @@ import { getAgentExecutionModeFailure } from '../getAgentExecutionModeFailure';
 import { getProjectContext } from '../getProjectContext';
 import { type MeasurementUnitProgress } from '../measureProjectUnit';
 import { planPromptActions } from '../planPromptActions';
+import { unionProposalProtectionFacts } from '../proposalShape/proposalGroundingBasis';
 import { readChatThreadContext } from '../readChatThreadContext';
 import { readUnplannedChordMentionNotice } from '../readUnplannedChordMentionNotice';
 import { recordAgentProviderUsage } from '../recordAgentProviderUsage';
 import { settledProjectContentMatches } from '../settledProjectContentMatches';
+import { preparedStemImportResources } from '../stemImport/registerPreparedStemImportResources';
 
 import { appendAnswerChatMessages } from './appendAnswerChatMessages';
 import { describeInitialMeasurementProgress } from './describeInitialMeasurementProgress';

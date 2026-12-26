@@ -48,7 +48,6 @@ import {
     getPendingActionConfirmation,
     pendingActionConfirmationStore,
 } from '../../stores/pendingActionConfirmationStore';
-import { preparedStemImportResources } from '../stemImport/registerPreparedStemImportResources';
 import { agentRunLifecycle } from '../agentRunLifecycle';
 import { cancelPendingChatActions } from '../cancelPendingChatActions';
 import { confirmPendingChatActions } from '../confirmPendingChatActions';
@@ -56,6 +55,7 @@ import { getAgentApprovalView } from '../getAgentApprovalView';
 import { metricGoalStateCodec } from '../metricGoalStateCodec';
 import * as promptParser from '../parsePromptToActions';
 import { sendChatMessage } from '../sendChatMessage';
+import { preparedStemImportResources } from '../stemImport/registerPreparedStemImportResources';
 
 import {
     configureAiWorkflowCommandPreflightFixture,

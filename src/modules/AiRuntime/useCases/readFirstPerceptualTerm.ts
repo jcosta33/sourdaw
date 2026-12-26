@@ -1,8 +1,8 @@
 import { type getMixRecipeCatalog } from '#/modules/Arrangement/useCases';
 
 import { type ProjectContext } from '../models/ProjectContext';
-
 import { escapeRegExp } from '../transformers/escapeRegExp';
+
 import { normalizeAgentReferenceText } from './agentReference/normalizeAgentReferenceText';
 import { maskTrackReferences } from './maskTrackReferences';
 

@@ -1,6 +1,6 @@
+import { escapeRegExp } from '../../../transformers/escapeRegExp';
 import { LEVEL_CONTROL_WORDS, TRACK_KIND_NOUNS } from '../protectionObjectForms';
 
-import { escapeRegExp } from '../../../transformers/escapeRegExp';
 import { hasMaskedQuotation } from './hasMaskedQuotation';
 import { hasUnreadMark } from './hasUnreadMark';
 import { OWNED_OPENER_WORDS } from './ownedArgumentVocabulary';

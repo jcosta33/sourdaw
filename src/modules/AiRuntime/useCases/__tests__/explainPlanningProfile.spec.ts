@@ -9,7 +9,6 @@ import { WORKFLOW_ACTION_TOOL_NAMES } from '../../models/WorkflowCapability';
 import { buildPlanningSystemPrompt } from '../../transformers/buildPlanningSystemPrompt';
 import { tryCompoundFastPath, tryParameterizedPath, tryPresetMatch } from '../../transformers/promptParser/parsing';
 import { matchesJsonSchema } from '../../validators/matchesJsonSchema';
-import * as preparation from '../stemImport/prepareStemImport';
 import { agentRunLifecycle } from '../agentRunLifecycle';
 import { getPlanningProviderToolSchemas } from '../getPlanningProviderToolSchemas';
 import { getProjectContext } from '../getProjectContext';
@@ -18,6 +17,7 @@ import * as parserModule from '../parsePromptToActions';
 import { parsePromptToActions } from '../parsePromptToActions';
 import { getPlanningProviderSchemaContract } from '../planningProviderSchema';
 import { planPromptActions } from '../planPromptActions';
+import * as preparation from '../stemImport/prepareStemImport';
 
 import { answerIntakeFromTools, structuralAnswerArguments } from './answerWireFixture';
 

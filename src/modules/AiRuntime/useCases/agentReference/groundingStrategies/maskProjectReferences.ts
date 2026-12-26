@@ -1,6 +1,6 @@
 import { type ProjectContext } from '../../../models/ProjectContext';
-
 import { escapeRegExp } from '../../../transformers/escapeRegExp';
+
 import { normalizePromptText } from './normalizePromptText';
 
 /** The glyph a masked project reference is written in, one per character; the constraint readers read it from here. */

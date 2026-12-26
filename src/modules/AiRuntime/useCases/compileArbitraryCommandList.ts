@@ -17,12 +17,6 @@ import { normalizeAgentPlanProposal } from '../transformers/normalizeAgentPlanPr
 import { type ToolCallResult } from '../transformers/toolCallParser';
 
 import { admitSelectiveMidiEdit } from './admitSelectiveMidiEdit';
-import {
-    BATCH_LOCAL_BINDING_PATTERN,
-    BATCH_LOCAL_BINDING_PRODUCER_NAMES,
-    PROJECT_OBJECT_CREATING_COMMANDS,
-    resolveBatchLocalBindingProducer,
-} from './batchBindings/batchLocalBindingProducers';
 import { arbitraryCommandListRules } from './arbitraryCommandList/arbitraryCommandListRules';
 import {
     type ArbitraryCommandListCompilation,
@@ -37,6 +31,12 @@ import { compileMidiTransformItem } from './arbitraryCommandList/commandListMidi
 import { compileSelectedCommandListItem } from './arbitraryCommandList/commandListSelector';
 import { admitCommandListTargets } from './arbitraryCommandList/commandListTargetAdmission';
 import { checkCommandWriteConflict } from './arbitraryCommandList/commandListWriteConflict';
+import {
+    BATCH_LOCAL_BINDING_PATTERN,
+    BATCH_LOCAL_BINDING_PRODUCER_NAMES,
+    PROJECT_OBJECT_CREATING_COMMANDS,
+    resolveBatchLocalBindingProducer,
+} from './batchBindings/batchLocalBindingProducers';
 import { CANONICAL_ROLE_TO_RECIPE_ROLE } from './canonicalRoleFamilies';
 
 const { isSafeId, parseIdList } = arbitraryCommandListRules;

@@ -1,6 +1,6 @@
 import { type ProjectContext } from '../../models/ProjectContext';
-
 import { escapeRegExp } from '../../transformers/escapeRegExp';
+
 import { maskProjectReferences } from './groundingStrategies/maskProjectReferences';
 import { maskQuotedLabels } from './groundingStrategies/maskQuotedLabels';
 

@@ -1,7 +1,7 @@
 import { type ProjectContext } from '../../../models/ProjectContext';
+import { escapeRegExp } from '../../../transformers/escapeRegExp';
 import { blankRanges } from '../blankRanges';
 
-import { escapeRegExp } from '../../../transformers/escapeRegExp';
 import { findQuotedLabelSpans } from './findQuotedLabelSpans';
 import { isBlankedQuotedLabel } from './isBlankedQuotedLabel';
 import { maskObjectNames } from './maskObjectNames';

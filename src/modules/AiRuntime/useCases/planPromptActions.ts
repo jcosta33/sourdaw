@@ -20,10 +20,6 @@ import { type ThreadContext } from '../models/ThreadContext';
 
 import { admitBoundedAgentCorrection } from './admitBoundedAgentCorrection';
 import { normalizeAgentFailure } from './agentErrorAndSaga';
-import { createStemImportPromptScope } from './stemImport/createStemImportPromptScope';
-import { preparedStemImportCleanup } from './stemImport/discardPreparedStemImportResources';
-import { prepareStemImport } from './stemImport/prepareStemImport';
-import { preparedStemImportResources } from './stemImport/registerPreparedStemImportResources';
 import { agentRunLifecycle } from './agentRunLifecycle';
 import { agentWorkBudget } from './agentWorkBudget';
 import { agentRunCancellation } from './cancelAgentRun';
@@ -32,6 +28,10 @@ import { type ProviderAttemptAdmission, type ProviderAttemptAdmissionResult } fr
 import { type MeasurementUnitProgress } from './measureProjectUnit';
 import { parsePromptToActions } from './parsePromptToActions';
 import { settledProjectContentMatches } from './settledProjectContentMatches';
+import { createStemImportPromptScope } from './stemImport/createStemImportPromptScope';
+import { preparedStemImportCleanup } from './stemImport/discardPreparedStemImportResources';
+import { prepareStemImport } from './stemImport/prepareStemImport';
+import { preparedStemImportResources } from './stemImport/registerPreparedStemImportResources';
 
 type PlanPromptActionsInput = {
     prompt: string;

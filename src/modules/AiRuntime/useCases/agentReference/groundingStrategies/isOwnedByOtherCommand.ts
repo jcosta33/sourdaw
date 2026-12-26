@@ -1,8 +1,8 @@
 import { getExecutableAppActionGroundingRules } from '#/modules/Command/useCases';
 
+import { escapeRegExp } from '../../../transformers/escapeRegExp';
 import { blankRanges } from '../blankRanges';
 
-import { escapeRegExp } from '../../../transformers/escapeRegExp';
 import { findQuotedLabelSpans } from './findQuotedLabelSpans';
 import { hasMaskedQuotation } from './hasMaskedQuotation';
 import { hasOnlyOwnedWords } from './hasOnlyOwnedWords';

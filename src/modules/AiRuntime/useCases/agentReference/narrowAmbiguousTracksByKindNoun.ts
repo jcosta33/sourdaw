@@ -1,11 +1,11 @@
 import { type ProjectContext } from '../../models/ProjectContext';
-
 import { getAgentReferenceCapabilityKind } from '../batchBindings/agentReferenceCapabilityKinds';
+import { type AgentReferenceCapability } from '../batchBindings/isAgentReferenceCapabilityCandidate';
+
 import { type AgentReferenceNameForms, type AgentReferenceTextRange } from './findAgentReferenceNameSpans';
 import { type AgentReferenceCandidate } from './getAgentReferenceCandidates';
 import { getBestAgentReferenceNameRanges, type AgentReferenceNamedRange } from './getBestAgentReferenceNameRanges';
 import { kindNounFitsTrack } from './groundingStrategies/kindNounFitsTrack';
-import { type AgentReferenceCapability } from '../batchBindings/isAgentReferenceCapabilityCandidate';
 import { listAgentReferenceCandidateNames } from './listAgentReferenceCandidateNames';
 import { KIND_OBJECT } from './protectionObjectForms';
 

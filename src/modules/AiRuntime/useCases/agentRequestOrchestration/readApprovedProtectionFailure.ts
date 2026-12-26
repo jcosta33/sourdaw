@@ -1,8 +1,8 @@
 import { agentProjectRepairStateStore } from '#/modules/CrdtDocument/stores';
 
 import { type PendingAppActionConfirmation } from '../../stores/pendingActionConfirmationStore';
-import { proposalProtection } from '../proposalShape/proposalProtection';
 import { getProjectContext } from '../getProjectContext';
+import { proposalProtection } from '../proposalShape/proposalProtection';
 
 /** Captured identities and facets remain authoritative when live dependencies change a batch's effects. */
 export function readApprovedProtectionFailure(confirmation: PendingAppActionConfirmation): string | null {

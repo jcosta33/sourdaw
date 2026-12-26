@@ -1,8 +1,8 @@
 import { type getAppActionExecutionPolicy } from '#/modules/Command/useCases';
 
 import { type ProjectContext } from '../../models/ProjectContext';
-
 import { type AgentReferenceCapability } from '../batchBindings/isAgentReferenceCapabilityCandidate';
+
 import { normalizeAgentReferenceText } from './normalizeAgentReferenceText';
 import { resolveAgentReference } from './resolveAgentReference';
 

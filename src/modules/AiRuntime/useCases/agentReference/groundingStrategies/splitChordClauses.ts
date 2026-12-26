@@ -1,7 +1,7 @@
 import { type ProjectContext } from '../../../models/ProjectContext';
+import { escapeRegExp } from '../../../transformers/escapeRegExp';
 
 import { CHORD_VERBS, DIGIT_ONLY_QUALITIES, getChordVocabulary, SENTENCE_END } from './chordReaderParts';
-import { escapeRegExp } from '../../../transformers/escapeRegExp';
 import { findCommandBoundary } from './findCommandBoundary';
 import { longestFirst } from './longestFirst';
 import { maskChordPrompt } from './maskChordPrompt';

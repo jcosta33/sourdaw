@@ -1,4 +1,5 @@
 import { type ProjectContext } from '../../../models/ProjectContext';
+import { escapeRegExp } from '../../../transformers/escapeRegExp';
 import { blankRanges } from '../blankRanges';
 
 import { type ChordClauseReading, type ChordLengthReading } from './chordClauseReading';
@@ -13,7 +14,6 @@ import {
     STRAY_QUANTITY,
 } from './chordReaderParts';
 import { CHORD_WITHDRAWN_REASON } from './chordResidue';
-import { escapeRegExp } from '../../../transformers/escapeRegExp';
 import { getChordVocabularyPatterns } from './getChordVocabularyPatterns';
 import { hasUnreadWords } from './hasUnreadWords';
 import { isNegatedBefore } from './isNegatedBefore';

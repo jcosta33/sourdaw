@@ -1,12 +1,12 @@
 import { type ProjectContext } from '../../models/ProjectContext';
-
 import { getAgentReferenceCapabilityKind } from '../batchBindings/agentReferenceCapabilityKinds';
-import { hasExplicitClipSelection } from './hasExplicitClipSelection';
-import { hasExplicitTrackSelection } from './hasExplicitTrackSelection';
 import {
     isAgentReferenceCapabilityCandidate,
     type AgentReferenceCapability,
 } from '../batchBindings/isAgentReferenceCapabilityCandidate';
+
+import { hasExplicitClipSelection } from './hasExplicitClipSelection';
+import { hasExplicitTrackSelection } from './hasExplicitTrackSelection';
 import { namesTrackAsQualifiedOwner } from './namesTrackAsQualifiedOwner';
 import { normalizeAgentReferenceText } from './normalizeAgentReferenceText';
 import { resolveTrackOwnerReference } from './resolveTrackOwnerReference';

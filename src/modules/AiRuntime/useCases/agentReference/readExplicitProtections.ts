@@ -1,5 +1,6 @@
 import { type ProjectContext } from '../../models/ProjectContext';
 import { scanPromptQuotedText } from '../../transformers/promptParser/promptQuotedText';
+import { resolveWorkflowTrackIds } from '../resolveWorkflowTrackIds';
 
 import { blankRanges } from './blankRanges';
 import { PROJECT_REFERENCE_MASK_GLYPH } from './groundingStrategies/maskProjectReferences';
@@ -27,7 +28,6 @@ import { readTrackPosition } from './readTrackPosition';
 import { unreadHeldClauses } from './readUnreadHeldClauses';
 import { refinementRequestReading } from './refinementRequestReading';
 import { resolveCompletedTrackClauseRange } from './resolveCompletedTrackClauseRange';
-import { resolveWorkflowTrackIds } from '../resolveWorkflowTrackIds';
 import { type BoundMember, type SelectionMember, type SlotReading } from './SlotReading';
 
 /**

@@ -1,5 +1,4 @@
 import { type ProjectContext } from '../../../models/ProjectContext';
-
 import { escapeRegExp } from '../../../transformers/escapeRegExp';
 
 /**

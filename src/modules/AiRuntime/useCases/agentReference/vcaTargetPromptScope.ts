@@ -1,6 +1,6 @@
 import { type ProjectContext } from '../../models/ProjectContext';
-
 import { escapeRegExp } from '../../transformers/escapeRegExp';
+
 import { PROJECT_REFERENCE_MASK_GLYPH } from './groundingStrategies/maskProjectReferences';
 import { normalizePromptText } from './groundingStrategies/normalizePromptText';
 import { type ActionPromptScope } from './groundingStrategies/promptScope';

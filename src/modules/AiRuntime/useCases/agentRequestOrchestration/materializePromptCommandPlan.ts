@@ -5,12 +5,12 @@ import { type AgentRunBatchSchedule, type AgentRunDecisionResume, type AgentRunS
 import { type ExecutableRuntimeAction } from '../../models/ExecutableRuntimeAction';
 import { updateChatMessage } from '../../stores/chatStore';
 import { getAgentPlanProposalIdentity } from '../../transformers/normalizeAgentPlanProposal';
-import { createStemImportConfirmationResourceLease } from '../stemImport/createStemImportConfirmationResourceLease';
 import { agentRunLifecycle } from '../agentRunLifecycle';
 import { compileAgentActionExecution } from '../compileAgentActionExecution';
 import { describeAgentRunPlanBoundRefusal } from '../describeAgentRunPlanBoundRefusal';
 import { planAgentRun } from '../planAgentRun';
 import { getPlanningProviderSchemaContract } from '../planningProviderSchema';
+import { createStemImportConfirmationResourceLease } from '../stemImport/createStemImportConfirmationResourceLease';
 
 import type { planPromptActions } from '../planPromptActions';
 

@@ -1,7 +1,7 @@
+import { escapeRegExp } from '../../../transformers/escapeRegExp';
 import { words } from '../../perceptualConstraints/words';
 import { TRACK_KIND_NOUNS } from '../protectionObjectForms';
 
-import { escapeRegExp } from '../../../transformers/escapeRegExp';
 import { POLITE_COMMAND_PREFIX_SOURCE } from './getPoliteCommandPrefixLength';
 import { normalizePromptText } from './normalizePromptText';
 

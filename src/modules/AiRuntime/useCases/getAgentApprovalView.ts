@@ -10,12 +10,12 @@ import {
 } from '../stores/pendingActionConfirmationStore';
 import { diffProposalCommands } from '../transformers/diffProposalCommands';
 
-import { proposalCommandShape } from './proposalShape/proposalCommandShape';
 import { approvedProjectRevision } from './approvedProjectRevision';
 import { evaluateMetricGoalAdmission } from './evaluateMetricGoalAdmission';
 import { getProviderRouteView } from './getProviderRouteView';
 import { metricGoalStateCodec } from './metricGoalStateCodec';
 import { OBJECTIVE_METRIC_LABELS, OBJECTIVE_METRIC_UNITS } from './objectiveMetricProjection';
+import { proposalCommandShape } from './proposalShape/proposalCommandShape';
 import { readConfirmationAdoptedRecipes } from './readConfirmationAdoptedRecipes';
 import { readRetiredRuntimeActionRefusal } from './readRetiredRuntimeActionRefusal';
 import { readVibeBatchSkipAvailability } from './readVibeBatchSkipAvailability';

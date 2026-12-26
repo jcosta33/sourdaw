@@ -12,15 +12,15 @@ import {
 import { getPendingActionConfirmation } from '../../stores/pendingActionConfirmationStore';
 import { type ToolCallResult } from '../../transformers/toolCallParser';
 import { validateRefinedProposalActions } from '../../validators/admitProposalRefinement';
-import { bridgeStemImportPlan } from '../stemImport/bridgeStemImportPlan';
-import { proposalCommandShape } from '../proposalShape/proposalCommandShape';
 import { readStoredCardRemoval } from '../agentReference/readStoredCardRemoval';
 import { COMMAND_BATCH_PROPOSAL_TOOL_NAME } from '../agentToolCatalog';
 import { type ArbitraryCommandListCompilation, compileArbitraryCommandList } from '../compileArbitraryCommandList';
 import { getCompiledTransformTargetIds } from '../getCompiledTransformTargetIds';
 import { materializeTransformToolCalls } from '../materializeTransformToolCalls';
 import { metricGoalStateCodec } from '../metricGoalStateCodec';
+import { proposalCommandShape } from '../proposalShape/proposalCommandShape';
 import { splitCompiledCommandList } from '../splitCompiledCommandList';
+import { bridgeStemImportPlan } from '../stemImport/bridgeStemImportPlan';
 import { validateActions } from '../validateActions';
 
 import { expandCatalogProposals } from './expandPromptCatalogProposals';

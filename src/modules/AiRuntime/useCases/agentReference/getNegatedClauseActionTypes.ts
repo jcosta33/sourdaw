@@ -1,6 +1,7 @@
 import { type getExecutableAppActionGroundingCatalog } from '#/modules/Command/useCases';
 
 import { escapeRegExp } from '../../transformers/escapeRegExp';
+
 import { REFERENCE_PLACEHOLDER } from './groundingStrategies/findReferencedIntentPhrase';
 import { getClauseIntentVocabulary } from './groundingStrategies/getClauseIntentVocabulary';
 import { getIntentPhraseIndex } from './groundingStrategies/getIntentPhraseIndex';
