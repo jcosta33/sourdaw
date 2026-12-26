@@ -3,6 +3,7 @@ import { automationCommands } from '../../useCases/commands/AutomationCommands';
 import { clipCommands } from '../../useCases/commands/ClipCommands';
 import { editCommands } from '../../useCases/commands/EditCommands';
 import { elasticCommands } from '../../useCases/commands/ElasticCommands';
+import { helpCommands } from '../../useCases/commands/HelpCommands';
 import { midiCommands } from '../../useCases/commands/MidiCommands';
 import { miscCommands } from '../../useCases/commands/MiscCommands';
 import { projectCommands } from '../../useCases/commands/ProjectCommands';
@@ -46,6 +47,7 @@ export const commandRegistry: CallableCommandEntry[] = [
     ...viewCommands,
     ...miscCommands,
     ...elasticCommands,
+    ...helpCommands,
 ];
 
 /** Search the aggregated catalog. */

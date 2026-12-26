@@ -4,6 +4,7 @@ import {
     allocateMainFirstWidths,
     MIN_ARRANGE_COLUMN_WIDTH,
     SHELL_RESIZE_HANDLE_WIDTH,
+    SHELL_WINDOW_PADDING,
 } from '#/utils/Layout/allocateMainFirstWidths';
 
 import {
@@ -65,7 +66,7 @@ describe('ProjectWorkingView', () => {
             }
             expect(decoded.workspace.sidebarOpen).toBe(true);
             return allocateMainFirstWidths({
-                available: 1024 - SHELL_RESIZE_HANDLE_WIDTH,
+                available: 1024 - 2 * SHELL_WINDOW_PADDING - SHELL_RESIZE_HANDLE_WIDTH,
                 minMain: MIN_ARRANGE_COLUMN_WIDTH,
                 sides: [{ preferred: decoded.workspace.sidebarWidth, min: 180 }],
             }).sides[0]!;

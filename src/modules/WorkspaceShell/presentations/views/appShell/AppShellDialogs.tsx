@@ -65,6 +65,30 @@ const LazyPanelFallback = (): ReactElement => (
     </Row>
 );
 
+/**
+ * The collaboration panel, mounted in the shell's middle row so the header cannot cover it. The wrapper lies
+ * over the row and lets the pointer through, so neither the panel nor the error fallback takes a place in the
+ * row's flex layout. A panel taller than the row scrolls, so its lowest controls stay reachable; the limit
+ * names the panel's role so that the fallbacks keep their own size.
+ */
+export const ShellCollaborationPanel = ({ open }: { open: boolean }): ReactElement | null => {
+    if (!open) {
+        return null;
+    }
+    return (
+        <div
+            className="pointer-events-none absolute inset-0 *:pointer-events-auto [&>[role=dialog]]:max-h-[calc(100%-3rem)] [&>[role=dialog]]:overflow-y-auto"
+            data-testid="shell-collaboration-layer"
+        >
+            <ErrorBoundary variant="inline">
+                <Suspense fallback={<LazyPanelFallback />}>
+                    <CollaborationPanelLazy />
+                </Suspense>
+            </ErrorBoundary>
+        </div>
+    );
+};
+
 type ShellDialogsInput = {
     collaborationPanelOpen: boolean;
     branchManagerOpen: boolean;
@@ -147,7 +171,6 @@ type AppShellDialogsProps = {
     showAlphaNotice: boolean;
     showLaunch: boolean;
     launchExiting: boolean;
-    collaborationPanelOpen: boolean;
     branchManagerOpen: boolean;
 };
 
@@ -156,17 +179,9 @@ export const AppShellDialogs = ({
     showAlphaNotice,
     showLaunch,
     launchExiting,
-    collaborationPanelOpen,
     branchManagerOpen,
 }: AppShellDialogsProps): ReactElement => (
     <>
-        {collaborationPanelOpen ? (
-            <ErrorBoundary>
-                <Suspense fallback={<LazyPanelFallback />}>
-                    <CollaborationPanelLazy />
-                </Suspense>
-            </ErrorBoundary>
-        ) : null}
         {branchManagerOpen ? (
             <ErrorBoundary>
                 <Suspense fallback={<LazyPanelFallback />}>

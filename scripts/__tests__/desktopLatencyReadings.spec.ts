@@ -93,12 +93,12 @@ describe('findAppPageTarget', () => {
 
 describe('parseLatencyMs', () => {
     it('reads the status bar reading the product writes', () => {
-        expect(parseLatencyMs('12.3ms')).toBe(12.3);
+        expect(parseLatencyMs('12.3 ms')).toBe(12.3);
     });
 
     it('refuses anything that is not a millisecond reading', () => {
-        expect(() => parseLatencyMs('12.3 ms')).toThrow('not a "<n>ms" reading');
-        expect(() => parseLatencyMs('n/a')).toThrow('not a "<n>ms" reading');
+        expect(() => parseLatencyMs('12.3ms')).toThrow('not a "<n> ms" reading');
+        expect(() => parseLatencyMs('n/a')).toThrow('not a "<n> ms" reading');
     });
 });
 
@@ -192,20 +192,20 @@ describe('isAudibleLatencyReading', () => {
 
     it('accepts a native-buffer figure under a native engine', () => {
         expect(
-            isAudibleLatencyReading({ latencyText: '10.7ms', latencyTitle: nativeTitle, engineTitle: nativeRunning })
+            isAudibleLatencyReading({ latencyText: '10.7 ms', latencyTitle: nativeTitle, engineTitle: nativeRunning })
         ).toBe(true);
     });
 
     it('refuses a Web Audio context figure under a native engine — the path nobody hears', () => {
         expect(
-            isAudibleLatencyReading({ latencyText: '16.3ms', latencyTitle: webAudioTitle, engineTitle: nativeRunning })
+            isAudibleLatencyReading({ latencyText: '16.3 ms', latencyTitle: webAudioTitle, engineTitle: nativeRunning })
         ).toBe(false);
     });
 
     it('accepts the same Web Audio figure once Web Audio is the audible engine', () => {
         expect(
             isAudibleLatencyReading({
-                latencyText: '16.3ms',
+                latencyText: '16.3 ms',
                 latencyTitle: webAudioTitle,
                 engineTitle: webAudioRunning,
             })
@@ -403,37 +403,23 @@ describe('findQuarantineReason', () => {
 describe('readStatusBarInDocument', () => {
     const SELECTOR = 'footer[aria-label="Application status"]';
 
-    // Mirrors `StatusBar.tsx`'s real DOM shape: `DawReadoutRow` renders a
-    // label span and a value span as a row's only two direct span children;
-    // the Latency value span carries one more nested `span[title]` —
-    // `useStatusBarMetrics.ts` sets `.title` on that inner span directly,
-    // never on the outer one.
-    const EXPANDED_FOOTER_HTML = `
+    // Mirrors `StatusBar.tsx`'s real DOM shape: the audio key carries the engine title, rate and latency
+    // are bare figures named by test id with their own titles, and the output level is a label span
+    // beside a value span.
+    const FOOTER_HTML = `
         <footer aria-label="Application status">
-            <div><span>Rate</span><span>48kHz</span></div>
-            <div><span>Latency</span><span><span title="128 frames @ 48000Hz (native engine buffer)">2.7ms</span></span></div>
+            <button title="Engine: running">Audio running</button>
+            <span data-testid="status-sample-rate">48 kHz</span>
+            <span data-testid="status-latency" title="128 frames @ 48000Hz (native engine buffer)">2.7 ms</span>
             <div><span>Out</span><span>-12.4 dB</span></div>
-            <span title="Engine: running"></span>
         </footer>
     `;
 
-    // The compact layout (at or below `COMPACT_STATUS_BAR_MAX_WIDTH`) moves
-    // "Out" behind the Radix Popover trigger; Rate and Latency stay in the
-    // footer.
-    const COMPACT_FOOTER_HTML = `
+    const NO_OUT_FOOTER_HTML = `
         <footer aria-label="Application status">
-            <div><span>Rate</span><span>48kHz</span></div>
-            <div><span>Latency</span><span><span title="128 frames @ 48000Hz (native engine buffer)">2.7ms</span></span></div>
-            <span title="Engine: running"></span>
-            <button aria-label="More application status"></button>
-        </footer>
-    `;
-
-    const NO_OUT_NO_TRIGGER_FOOTER_HTML = `
-        <footer aria-label="Application status">
-            <div><span>Rate</span><span>48kHz</span></div>
-            <div><span>Latency</span><span><span title="128 frames @ 48000Hz (native engine buffer)">2.7ms</span></span></div>
-            <span title="Engine: running"></span>
+            <button title="Engine: running">Audio running</button>
+            <span data-testid="status-sample-rate">48 kHz</span>
+            <span data-testid="status-latency" title="128 frames @ 48000Hz (native engine buffer)">2.7 ms</span>
         </footer>
     `;
 
@@ -441,39 +427,21 @@ describe('readStatusBarInDocument', () => {
         document.body.innerHTML = '';
     });
 
-    it('reads Rate, Latency and Out from a footer in its expanded layout', () => {
-        document.body.innerHTML = EXPANDED_FOOTER_HTML;
+    it('reads the rate, the latency and Out from the footer', () => {
+        document.body.innerHTML = FOOTER_HTML;
         window.innerWidth = 1440;
 
         expect(readStatusBarInDocument({ selector: SELECTOR })).toEqual({
-            sampleRateText: '48kHz',
-            latencyText: '2.7ms',
+            sampleRateText: '48 kHz',
+            latencyText: '2.7 ms',
             latencyTitle: '128 frames @ 48000Hz (native engine buffer)',
             engineTitle: 'Engine: running',
             masterLevelText: '-12.4 dB',
         });
     });
 
-    it('names the compact layout and the More trigger when Out sits behind it', () => {
-        document.body.innerHTML = COMPACT_FOOTER_HTML;
-        window.innerWidth = 1024;
-
-        let thrown: unknown;
-        try {
-            readStatusBarInDocument({ selector: SELECTOR });
-        } catch (error) {
-            thrown = error;
-        }
-
-        expect(thrown).toBeInstanceOf(Error);
-        const message = (thrown as Error).message;
-        expect(message).toContain('compact layout at 1024 px');
-        expect(message).toContain('"Out"');
-        expect(message).toContain('More application status');
-    });
-
-    it('falls back to the generic missing-readout message when there is no More trigger to blame', () => {
-        document.body.innerHTML = NO_OUT_NO_TRIGGER_FOOTER_HTML;
+    it('names the readout a footer lacks', () => {
+        document.body.innerHTML = NO_OUT_FOOTER_HTML;
         window.innerWidth = 1024;
 
         expect(() => readStatusBarInDocument({ selector: SELECTOR })).toThrow(
@@ -498,7 +466,7 @@ describe('readStatusBarInDocument', () => {
     // allowance — is what proves the function actually survives that trip
     // rather than merely reading as if it would.
     it("survives being serialised by source text and run in a context with none of this module's bindings", () => {
-        document.body.innerHTML = EXPANDED_FOOTER_HTML;
+        document.body.innerHTML = FOOTER_HTML;
         window.innerWidth = 1440;
 
         const serialised = runInNewContext(`(${readStatusBarInDocument.toString()})`, {
@@ -511,17 +479,15 @@ describe('readStatusBarInDocument', () => {
         expect(serialised({ selector: SELECTOR })).toEqual(readStatusBarInDocument({ selector: SELECTOR }));
     });
 
-    // The success path above never reaches the compact-layout wording, so it
+    // The success path above never reaches the missing-readout wording, so it
     // alone cannot catch a leak that only that branch takes — such as moving
-    // the compact message into a `const` declared outside the function and
-    // referencing it from inside: the reference resolves fine in this module
-    // (ordinary closure), and the returned reading above never touches it, so
-    // that leak would otherwise ship unnoticed. Running the compact-layout
-    // fixture through the same serialised function is what forces that branch
-    // to execute in the stripped realm and turns a silent closure leak into an
-    // observed `ReferenceError`.
-    it('throws the identical compact-layout message whether serialised or called in this module', () => {
-        document.body.innerHTML = COMPACT_FOOTER_HTML;
+    // the message into a `const` declared outside the function and referencing
+    // it from inside: the reference resolves fine in this module (ordinary
+    // closure), and the returned reading above never touches it. Running a
+    // fixture that lacks a readout through the same serialised function forces
+    // that branch to execute in the stripped realm.
+    it('throws the identical missing-readout message whether serialised or called in this module', () => {
+        document.body.innerHTML = NO_OUT_FOOTER_HTML;
         window.innerWidth = 1024;
 
         const serialised = runInNewContext(`(${readStatusBarInDocument.toString()})`, {

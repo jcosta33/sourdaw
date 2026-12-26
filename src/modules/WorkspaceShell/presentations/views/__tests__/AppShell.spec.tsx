@@ -27,7 +27,7 @@ import {
     projectLoadFailureStore,
     type ProjectLoadFailureState,
 } from '#/modules/Project/stores';
-import { MIN_ARRANGE_COLUMN_WIDTH, SHELL_RESIZE_HANDLE_WIDTH } from '#/utils/Layout/allocateMainFirstWidths';
+import { MIN_ARRANGE_COLUMN_WIDTH } from '#/utils/Layout/allocateMainFirstWidths';
 import { setNotificationEventBus } from '#/utils/Notification/notificationEventBus';
 
 import { defaultWorkspaceState, type WorkspaceState } from '../../../models/WorkspaceState';
@@ -834,6 +834,33 @@ describe('AppShell', () => {
         expect(shell).not.toHaveClass('w-screen');
     });
 
+    it('pads and spaces the plates by 6px and leaves the skip link and dialogs the whole window', () => {
+        render(<AppShell>Content</AppShell>);
+        const plates = screen.getByTestId('app-shell-plates');
+        expect(plates).toHaveClass('p-[6px]', 'gap-[6px]');
+        expect(plates).toContainElement(document.getElementById('main-content'));
+        expect(screen.getByTestId('app-shell')).not.toHaveClass('p-[6px]', 'gap-[6px]');
+        expect(plates).not.toContainElement(screen.getByRole('link', { name: 'Skip to content' }));
+        expect(plates).not.toContainElement(screen.getByTestId('preferences-dialog'));
+    });
+
+    it('lays the collaboration panel over the middle row, below the header, taking no place in it', async () => {
+        workspaceState = createWorkspaceState({ collaborationPanelOpen: true });
+        vi.mocked(useWorkspaceState).mockImplementation(() => workspaceState);
+        render(<AppShell>Content</AppShell>);
+
+        const panel = await screen.findByTestId('collab-panel');
+        const middleRow = Array.from(screen.getByTestId('app-shell-plates').children).find((plate) =>
+            plate.contains(document.getElementById('main-content'))
+        );
+        const layer = screen.getByTestId('shell-collaboration-layer');
+        expect(layer.parentElement).toBe(middleRow);
+        expect(layer).toContainElement(panel);
+        expect(layer).toHaveClass('absolute', 'inset-0', 'pointer-events-none', '*:pointer-events-auto');
+        // A panel taller than the row scrolls inside it.
+        expect(layer).toHaveClass('[&>[role=dialog]]:max-h-[calc(100%-3rem)]', '[&>[role=dialog]]:overflow-y-auto');
+    });
+
     it('shrinks default sidebar and inspector so the arrange column stays at least MIN_ARRANGE_COLUMN_WIDTH at 640px', () => {
         const originalInnerWidth = window.innerWidth;
         Object.defineProperty(window, 'innerWidth', { configurable: true, writable: true, value: 640 });
@@ -863,9 +890,8 @@ describe('AppShell', () => {
             expect(inspectorWidth).toBeGreaterThan(0);
             expect(sidebarWidth).toBeLessThan(defaultWorkspaceState.sidebarWidth);
             expect(inspectorWidth).toBeLessThan(defaultWorkspaceState.inspectorWidth);
-            expect(
-                sidebarWidth + inspectorWidth + 2 * SHELL_RESIZE_HANDLE_WIDTH + MIN_ARRANGE_COLUMN_WIDTH
-            ).toBeLessThanOrEqual(640);
+            // The 6px margin on each side and the two 6px handles come off the window too.
+            expect(sidebarWidth + inspectorWidth + 2 * 6 + 2 * 6 + MIN_ARRANGE_COLUMN_WIDTH).toBeCloseTo(640, 6);
             expect(center).toHaveStyle({ minWidth: `${MIN_ARRANGE_COLUMN_WIDTH}px` });
         } finally {
             Object.defineProperty(window, 'innerWidth', {

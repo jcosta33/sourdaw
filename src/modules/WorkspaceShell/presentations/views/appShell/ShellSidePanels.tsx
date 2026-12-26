@@ -8,6 +8,7 @@ import {
     allocateMainFirstWidths,
     MIN_ARRANGE_COLUMN_WIDTH,
     SHELL_RESIZE_HANDLE_WIDTH,
+    SHELL_WINDOW_PADDING,
 } from '#/utils/Layout/allocateMainFirstWidths';
 import { INSPECTOR_WIDTH_BOUNDS, SIDEBAR_WIDTH_BOUNDS } from '#/utils/Layout/panelDimensionBounds';
 import { clamp } from '#/utils/Math/clamp';
@@ -17,6 +18,7 @@ import { updateWorkspaceState } from '../../../useCases/workspaceState';
 import { ConnectedLlmStatusBadge } from '../Prompt/ConnectedLlmStatusBadge';
 
 import { SIDEBAR_PANEL_ACTIONS } from './deviceEditors';
+import { SHELL_COLUMN_HANDLE_CLASS_NAME } from './shellResizeHandle';
 
 import type { WorkspaceState } from '../../../models/WorkspaceState';
 
@@ -67,7 +69,7 @@ const computeDisplayedWidths = ({
         sides.push({ id: 'ai', preferred: workspaceState.aiPanelWidth, min: 200 });
     }
     const allocated = allocateMainFirstWidths({
-        available: viewportWidth - sides.length * SHELL_RESIZE_HANDLE_WIDTH,
+        available: viewportWidth - 2 * SHELL_WINDOW_PADDING - sides.length * SHELL_RESIZE_HANDLE_WIDTH,
         minMain: MIN_ARRANGE_COLUMN_WIDTH,
         sides,
     });
@@ -140,6 +142,7 @@ const SidePanelSlot = ({ side, placement, open, resize, children }: SidePanelSlo
             aria-valuenow={resize.value}
             aria-valuemin={resize.min}
             aria-valuemax={resize.max}
+            className={SHELL_COLUMN_HANDLE_CLASS_NAME}
         />
     );
     if (side === 'left') {
@@ -232,7 +235,6 @@ const AiSlot = ({
     aiPanelOpen,
     widths,
 }: ShellPanelSlotProps): ReactElement | null => {
-    const borderClass = side === 'left' ? 'border-r' : 'border-l';
     return (
         <SidePanelSlot
             side={side}
@@ -248,7 +250,7 @@ const AiSlot = ({
             })}
         >
             <div
-                className={`flex flex-col ${borderClass} border-border-hairline bg-surface-tray overflow-hidden`}
+                className="flex flex-col bg-surface-tray overflow-hidden"
                 style={shellSlotStyle(widths.ai, workspaceState.aiPanelWidth, 200)}
             >
                 <GenerativeAiPanel />

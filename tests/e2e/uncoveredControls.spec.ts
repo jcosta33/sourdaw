@@ -1,5 +1,5 @@
 import { expect, test } from './e2eTest';
-import { launch_new_project, setupWorkspace } from './e2eUtils';
+import { launch_new_project, open_audio_status, setupWorkspace } from './e2eUtils';
 
 const MOD = process.platform === 'darwin' ? 'Meta' : 'Control';
 
@@ -33,10 +33,12 @@ test.describe('Overlay close & dismiss', () => {
         const close = page.getByRole('button', { name: 'Close undo history' });
 
         await expect(close).toHaveCount(0);
+        await open_audio_status(page);
         await toggle.click();
         await expect(close).toBeVisible({ timeout: 5000 });
 
         // Close via the toggle (the inner Close button can be intercepted by overlays).
+        await open_audio_status(page);
         await toggle.click();
         await expect(close).toHaveCount(0);
     });

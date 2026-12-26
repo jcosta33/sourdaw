@@ -1,5 +1,5 @@
 import { expect, test } from './e2eTest';
-import { launch_from_template, setupWorkspace, wait_for_workspace_ready } from './e2eUtils';
+import { launch_from_template, open_audio_status, setupWorkspace, wait_for_workspace_ready } from './e2eUtils';
 
 // ---------------------------------------------------------------------------
 // Chord track (Pop Song) — lane renders with chord content + its options.
@@ -82,7 +82,8 @@ test.describe('Undo history panel', () => {
         await setupWorkspace(page);
         await launch_from_template({ page, template_name: /EDM/i });
 
-        const undo_toggle = page.getByRole('button', { name: /Toggle undo history panel/i });
+        const card = await open_audio_status(page);
+        const undo_toggle = card.getByRole('button', { name: /Toggle undo history panel/i });
         await undo_toggle.click();
 
         // The panel renders with a visible header.
