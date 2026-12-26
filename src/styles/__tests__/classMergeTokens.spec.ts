@@ -33,6 +33,10 @@ const prefixesWithoutMerging = [
     'track',
     'mixer',
     'lamp',
+    // Tailwind reads `--default-*` as its fallback for a family, not as a utility.
+    'default',
+    // The size weights are read by the stylesheet's size rules; no utility is built from `--weight-*`.
+    'weight',
 ];
 
 // Exact custom-property names, not a prefix: each is read by name, as a var() or through resolveToken, and

@@ -8,6 +8,8 @@
 import { type ReactElement, useRef, useEffect } from 'react';
 
 import { freqToLogX } from '#/components/daw/spectrumMath';
+import { useFontRevision } from '#/components/useFontRevision';
+import { canvasFont } from '#/utils/UI/canvasFont';
 
 type SpectrumAnalyzerProps = {
     width: number;
@@ -44,6 +46,7 @@ export const SpectrumAnalyzer = ({
     // HEATMAP_TRAIL. `head` points to the most recent slot; `count` is the
     // number of valid rows. Replaces `Array#shift()` (§150.3).
     const heatmapRef = useRef<HeatmapRing>({ rows: [], head: 0, count: 0 });
+    const fontRevision = useFontRevision();
 
     // No FFT telemetry source is wired for Bacteria yet (BacteriaNode emits
     // only meter/level telemetry, not spectrum bins). When `fftData` is
@@ -91,7 +94,7 @@ export const SpectrumAnalyzer = ({
 
         // Idle label
         ctx.fillStyle = 'rgba(255,255,255,0.22)';
-        ctx.font = '9px monospace';
+        ctx.font = canvasFont({ family: 'mono', sizePx: 9 });
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
         ctx.fillText('No spectrum signal', width / 2, height / 2);
@@ -244,7 +247,7 @@ export const SpectrumAnalyzer = ({
         draw();
         // Dep array narrowed from "run every render" to "run when inputs that
         // actually affect the draw change" (§150.2).
-    }, [fftData, width, height, crossoverFreqs, bandCount, showHeatmap]);
+    }, [fftData, width, height, crossoverFreqs, bandCount, showHeatmap, fontRevision]);
 
     return <canvas ref={canvasRef} width={width} height={height} className="rounded-lg border border-border/30" />;
 };

@@ -127,7 +127,7 @@ export const TrackHeaderSection = ({ track }: TrackHeaderSectionProps): ReactEle
                     aria-pressed={track.frozen || isStale}
                 >
                     {freezeButtonIcon()}
-                    <span className="text-[10px] font-medium">{freezeButtonLabel()}</span>
+                    <span className="font-medium">{freezeButtonLabel()}</span>
                 </Button>
             </>
         );

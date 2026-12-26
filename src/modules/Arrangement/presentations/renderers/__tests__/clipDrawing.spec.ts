@@ -238,6 +238,27 @@ describe('drawClip (Coordinate Conventions)', () => {
             expect(mockCtx.stroke.mock.invocationCallOrder.filter((order: number) => order > noteTraced)).toEqual([]);
         });
 
+        describe('the edge between touching notes', () => {
+            beforeEach(applyTimelineTestTokens);
+            afterEach(removeTimelineTestTokens);
+
+            it('is the lane’s ink on a muted clip and the clip’s edge ink otherwise', () => {
+                const palette = readTimelinePalette();
+                const midiNotes = [{ id: 'n1', startBeat: 0, duration: 1, pitch: 60, velocity: 100 }];
+                const edges: string[] = [];
+                mockCtx.fillRect.mockImplementation((_x: number, _y: number, width: number) => {
+                    if (width === 1) {
+                        edges.push(mockCtx.fillStyle);
+                    }
+                });
+
+                drawClip(mockCtx, inlineClip({ midiNotes, muted: true }), create_test_model(), 0, 80);
+                drawClip(mockCtx, inlineClip({ midiNotes }), create_test_model(), 0, 80);
+
+                expect(edges).toEqual([palette.lane.css, palette.clipInk('#000', 'rest').edge.css]);
+            });
+        });
+
         it('keeps a note of a crowded pitch window a device pixel tall', () => {
             const midiNotes = [0, 119].map((pitch) => ({
                 id: `n${pitch}`,

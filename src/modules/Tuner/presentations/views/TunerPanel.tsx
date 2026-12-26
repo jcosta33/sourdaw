@@ -9,6 +9,7 @@ import { Button } from '#/components/ui/button';
 import { useStoreSelector } from '#/infra/store/useStoreSelector';
 import { trackStore, type TrackStoreState } from '#/modules/Arrangement/stores';
 import { createCompactFloatBuffer } from '#/utils/createCompactFloatBuffer';
+import { canvasFont } from '#/utils/UI/canvasFont';
 
 import {
     A4_REFERENCE_PARAM_ID,
@@ -559,7 +560,7 @@ const StrobeDisplay = ({ cents, active }: { cents: number; active: boolean }): R
                 ctx.fillRect(0, 0, width, height);
 
                 ctx.fillStyle = 'rgba(255,255,255,0.06)';
-                ctx.font = '12px sans-serif';
+                ctx.font = canvasFont({ family: 'sans', sizePx: 12 });
                 ctx.textAlign = 'center';
                 ctx.fillText('Waiting for signal...', width / 2, height / 2);
                 rafRef.current = requestAnimationFrame(draw);
