@@ -376,32 +376,34 @@ describe('answer.respond ends a run as an answer outcome', () => {
                 })
                 .mockImplementationOnce(async ({ receiptContext }) => {
                     const parsed: unknown = JSON.parse(receiptContext.split('\n').at(-1) ?? '{}');
-                    const receipts =
+                    let recipeId = '';
+                    if (
                         typeof parsed === 'object' &&
                         parsed !== null &&
                         'receipts' in parsed &&
                         Array.isArray(parsed.receipts)
-                            ? parsed.receipts
-                            : [];
-                    const firstReceipt: unknown = receipts[0];
-                    const candidates =
-                        typeof firstReceipt === 'object' &&
-                        firstReceipt !== null &&
-                        'data' in firstReceipt &&
-                        typeof firstReceipt.data === 'object' &&
-                        firstReceipt.data !== null &&
-                        'candidates' in firstReceipt.data &&
-                        Array.isArray(firstReceipt.data.candidates)
-                            ? firstReceipt.data.candidates
-                            : [];
-                    const firstCandidate: unknown = candidates[0];
-                    const recipeId =
-                        typeof firstCandidate === 'object' &&
-                        firstCandidate !== null &&
-                        'id' in firstCandidate &&
-                        typeof firstCandidate.id === 'string'
-                            ? firstCandidate.id
-                            : '';
+                    ) {
+                        const firstReceipt: unknown = parsed.receipts[0];
+                        if (
+                            typeof firstReceipt === 'object' &&
+                            firstReceipt !== null &&
+                            'data' in firstReceipt &&
+                            typeof firstReceipt.data === 'object' &&
+                            firstReceipt.data !== null &&
+                            'candidates' in firstReceipt.data &&
+                            Array.isArray(firstReceipt.data.candidates)
+                        ) {
+                            const firstCandidate: unknown = firstReceipt.data.candidates[0];
+                            if (
+                                typeof firstCandidate === 'object' &&
+                                firstCandidate !== null &&
+                                'id' in firstCandidate &&
+                                typeof firstCandidate.id === 'string'
+                            ) {
+                                recipeId = firstCandidate.id;
+                            }
+                        }
+                    }
                     return {
                         status: 'complete',
                         toolCalls: [

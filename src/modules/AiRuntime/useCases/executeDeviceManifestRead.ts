@@ -105,6 +105,19 @@ function buildManifestPageArguments(pageValue: Record<string, unknown>): DeviceM
     return page;
 }
 
+function hasValidManifestPageFields(pageValue: Record<string, unknown>): boolean {
+    if (pageValue.cursor !== undefined && !isValidManifestCursor(pageValue.cursor)) {
+        return false;
+    }
+    if (pageValue.limit !== undefined && !isValidManifestLimit(pageValue.limit)) {
+        return false;
+    }
+    if (pageValue.index !== undefined && pageValue.index !== true) {
+        return false;
+    }
+    return !(pageValue.index === true && (pageValue.cursor !== undefined || pageValue.limit !== undefined));
+}
+
 /** The strict `page` argument contract for one `device.factory-manifest.read` call. */
 function parseDeviceManifestPageArgument(
     pageValue: unknown
@@ -112,19 +125,7 @@ function parseDeviceManifestPageArgument(
     if (pageValue === undefined) {
         return { status: 'absent' };
     }
-    if (!isRecord(pageValue) || !hasOnlyManifestPageKeys(pageValue)) {
-        return { status: 'invalid' };
-    }
-    if (pageValue.cursor !== undefined && !isValidManifestCursor(pageValue.cursor)) {
-        return { status: 'invalid' };
-    }
-    if (pageValue.limit !== undefined && !isValidManifestLimit(pageValue.limit)) {
-        return { status: 'invalid' };
-    }
-    if (pageValue.index !== undefined && pageValue.index !== true) {
-        return { status: 'invalid' };
-    }
-    if (pageValue.index === true && (pageValue.cursor !== undefined || pageValue.limit !== undefined)) {
+    if (!isRecord(pageValue) || !hasOnlyManifestPageKeys(pageValue) || !hasValidManifestPageFields(pageValue)) {
         return { status: 'invalid' };
     }
     return { status: 'valid', page: buildManifestPageArguments(pageValue) };
@@ -426,13 +427,14 @@ function readManifestTypesForCall(args: Record<string, unknown>): string[] | nul
     return readRequestedDeviceTypes(args.types);
 }
 
-function readSingleTargetFailure(
-    types: readonly string[],
-    pageValue: unknown,
-    parameterIdsValue: unknown,
-    callId: string,
-    turn: number
-): ApplicationToolReceipt | null {
+function readSingleTargetFailure(input: {
+    types: readonly string[];
+    pageValue: unknown;
+    parameterIdsValue: unknown;
+    callId: string;
+    turn: number;
+}): ApplicationToolReceipt | null {
+    const { types, pageValue, parameterIdsValue, callId, turn } = input;
     if (pageValue !== undefined && types.length !== 1) {
         return deviceManifestFailure({
             callId,
@@ -470,7 +472,13 @@ export function executeDeviceManifest(call: ToolCallResult, callId: string, turn
         });
     }
     const { page: pageValue, parameterIds: parameterIdsValue } = call.arguments;
-    const singleTargetFailure = readSingleTargetFailure(types, pageValue, parameterIdsValue, callId, turn);
+    const singleTargetFailure = readSingleTargetFailure({
+        types,
+        pageValue,
+        parameterIdsValue,
+        callId,
+        turn,
+    });
     if (singleTargetFailure !== null) {
         return singleTargetFailure;
     }
