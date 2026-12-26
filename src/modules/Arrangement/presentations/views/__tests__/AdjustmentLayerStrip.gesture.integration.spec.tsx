@@ -186,7 +186,9 @@ describe('layer region gestures against the real action path', () => {
         // A pen sends pointerdown and its compatibility mousedown together.
         fireEvent.pointerDown(target, { pointerType: 'pen', pointerId: 7, clientX: 50, clientY: 5, button: 0 });
         fireEvent.mouseDown(target, { clientX: 50, clientY: 5, button: 0 });
-        act(() => vi.advanceTimersByTime(LONG_PRESS_MS));
+        act(() => {
+            vi.advanceTimersByTime(LONG_PRESS_MS);
+        });
         vi.useRealTimers();
         expect(screen.getByRole('menu')).toBeInTheDocument();
         await movePointer(55);

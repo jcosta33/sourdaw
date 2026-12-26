@@ -63,11 +63,6 @@ vi.mock('#/modules/Arrangement/presentations/views', async (importOriginal) => (
     TimelineMinimap: () => null,
 }));
 
-// A track row's level meter reads the audio engine, which this DOM has none of.
-vi.mock('../../../../Arrangement/presentations/views/TrackHeader/TrackLevelIndicator', () => ({
-    TrackLevelIndicator: () => null,
-}));
-
 beforeEach(() => {
     fillCommandRegisteredPorts();
 });

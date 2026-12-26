@@ -659,7 +659,9 @@ describe('renaming at the flag', () => {
         // Not prevented, so the browser's own text menu still opens.
         expect(fireEvent.contextMenu(input, { clientX: 120, clientY: 10 })).toBe(true);
         fireEvent.pointerDown(input, { pointerType: 'touch', pointerId: 1, clientX: 120, clientY: 10 });
-        act(() => vi.advanceTimersByTime(500));
+        act(() => {
+            vi.advanceTimersByTime(500);
+        });
 
         expect(screen.queryByRole('menu')).not.toBeInTheDocument();
         expect(disableLooping).not.toHaveBeenCalled();
@@ -1123,7 +1125,11 @@ describe('long press for touch and pen', () => {
 
     const press = (target: Element, clientX: number, pointerType = 'touch') =>
         fireEvent.pointerDown(target, { pointerType, pointerId: 1, clientX, clientY: 10 });
-    const wait = (ms: number) => act(() => vi.advanceTimersByTime(ms));
+    const wait = (ms: number): void => {
+        act(() => {
+            vi.advanceTimersByTime(ms);
+        });
+    };
 
     it('opens the flag menu after half a second, not before', () => {
         render(<BeatRulerBar />);
