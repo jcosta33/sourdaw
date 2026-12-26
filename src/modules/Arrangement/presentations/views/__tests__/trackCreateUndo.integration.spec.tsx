@@ -246,6 +246,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         getFrozenTrackPrintedLatency: vi.fn(() => 0),
         getMasterAnalyser: vi.fn(() => null),
         getMasterPeakLevel: vi.fn(() => null),
+        getMasterSpectrumAnalyser: vi.fn(),
         isNativeCarryingTracks: vi.fn(() => false),
         getRuntimeGraphRevision: vi.fn(() => 0),
         getTrackAnalyser: vi.fn(() => null),

@@ -5,7 +5,7 @@ import { Profiler, type ReactElement } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { TooltipProvider } from '#/components/ui/tooltip';
-import { getMasterAnalyser, getMasterPeakLevel, isNativeCarryingTracks } from '#/modules/AudioEngine/useCases';
+import { getMasterPeakLevel, getMasterSpectrumAnalyser, isNativeCarryingTracks } from '#/modules/AudioEngine/useCases';
 import { clearHandlerRegistry, registerHandlerMap } from '#/modules/Command/stores';
 import { executeUserAppAction } from '#/modules/Command/useCases';
 import { useGlobalKeyboardShortcuts } from '#/modules/CommandInterface/presentations/views';
@@ -34,7 +34,7 @@ vi.mock('#/utils/DOM/AnimationScheduler', () => ({
 
 vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => ({
     ...(await importOriginal<typeof import('#/modules/AudioEngine/useCases')>()),
-    getMasterAnalyser: vi.fn(),
+    getMasterSpectrumAnalyser: vi.fn(),
     getMasterPeakLevel: vi.fn(),
     isNativeCarryingTracks: vi.fn(),
 }));
@@ -179,7 +179,7 @@ beforeEach(() => {
     Object.assign(output, { level: 0, bin: 0, sampleRate: 48_000, isNativeCarrying: false });
     vi.mocked(isNativeCarryingTracks).mockImplementation(() => output.isNativeCarrying);
     showTracks([audio, master]);
-    vi.mocked(getMasterAnalyser).mockReturnValue(analyser);
+    vi.mocked(getMasterSpectrumAnalyser).mockReturnValue(analyser);
     vi.mocked(getMasterPeakLevel).mockImplementation(() => output.level);
     vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(function (this: HTMLCanvasElement) {
         return createContext(this) as never;
@@ -659,9 +659,9 @@ describe('the master spectrum', () => {
         expect(bars().every((bar) => bar.height === 16)).toBe(true);
         frames(90);
 
-        // 39 frames of the falling spectrum, then the fortieth read draws the rest.
-        expect(drawings() - before).toBe(40);
-        expect(readBins).toHaveBeenCalledTimes(41);
+        // 51 frames of the falling spectrum, then the 52nd read draws the rest.
+        expect(drawings() - before).toBe(52);
+        expect(readBins).toHaveBeenCalledTimes(53);
         expect(bars()).toHaveLength(47);
         expect(bars().every((bar) => bar.height === 2)).toBe(true);
     });
@@ -732,16 +732,16 @@ describe('the master spectrum', () => {
         },
         { name: 'returns nothing', refuse: () => undefined as unknown as AnalyserNode },
     ])('stays at rest when the analyser getter $name, and asks again after the next silence', ({ refuse }) => {
-        vi.mocked(getMasterAnalyser).mockImplementation(refuse);
+        vi.mocked(getMasterSpectrumAnalyser).mockImplementation(refuse);
         render(header(62));
         sound();
 
         frames(10);
-        expect(getMasterAnalyser).toHaveBeenCalledTimes(1);
+        expect(getMasterSpectrumAnalyser).toHaveBeenCalledTimes(1);
         expect(bars()).toHaveLength(47);
         expect(bars().every((bar) => bar.height === 2)).toBe(true);
 
-        vi.mocked(getMasterAnalyser).mockReturnValue(analyser);
+        vi.mocked(getMasterSpectrumAnalyser).mockReturnValue(analyser);
         silence();
         frames(1);
         sound();

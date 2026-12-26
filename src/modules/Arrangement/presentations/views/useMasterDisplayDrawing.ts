@@ -2,9 +2,8 @@
 
 import { type RefObject, useEffect, useId, useRef } from 'react';
 
+import { useThemeRevision } from '#/components/useThemeRevision';
 import { animationScheduler } from '#/utils/DOM/AnimationScheduler';
-
-import { useThemeRevision } from '../hooks/useThemeRevision';
 
 import { getMasterBars } from './masterBars';
 import { createMasterDisplayCanvas, type MasterDisplayCanvas } from './masterDisplayCanvas';

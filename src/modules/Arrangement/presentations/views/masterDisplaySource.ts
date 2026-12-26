@@ -1,6 +1,6 @@
 /** Everything the master display reads from the audio engines. */
 
-import { getMasterAnalyser, getMasterPeakLevel, isNativeCarryingTracks } from '#/modules/AudioEngine/useCases';
+import { getMasterPeakLevel, getMasterSpectrumAnalyser, isNativeCarryingTracks } from '#/modules/AudioEngine/useCases';
 
 export type MasterSpectrum = { data: Uint8Array<ArrayBuffer>; sampleRate: number };
 
@@ -20,7 +20,7 @@ export function createMasterDisplaySource(): MasterDisplaySource {
     return {
         readLevel: getMasterPeakLevel,
         readSpectrum: () => {
-            const analyser: AnalyserNode | undefined = getMasterAnalyser();
+            const analyser: AnalyserNode | undefined = getMasterSpectrumAnalyser();
             if (!analyser) {
                 return null;
             }

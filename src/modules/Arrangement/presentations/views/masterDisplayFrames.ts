@@ -24,10 +24,11 @@ const SILENT_LEVEL = dbToGain(METER_FLOOR_DB);
 /** Just under 1/30 s, so that two frames of a 60 Hz screen are not missed by rounding. */
 const QUIET_INTERVAL_MS = 1000 / 30 - 1;
 /**
- * The analyser smooths from read to read by 0.8: after this many, a full bar has fallen through its
- * whole 70 dB range.
+ * The analyser smooths from read to read by 0.8: after 40 reads, a full bar has fallen through its
+ * whole 70 dB range. Its 4096-sample window (85 ms at 48 kHz) still holds sound for about 10 reads at
+ * 120 Hz after the level is silent, and the fall starts only once those have passed.
  */
-const SETTLING_READS = 40;
+const SETTLING_READS = 52;
 /** An analyser's first frame trails the level, so it is empty this long before the bars go. */
 const EMPTY_BEFORE_BLANK_MS = 250;
 /**
