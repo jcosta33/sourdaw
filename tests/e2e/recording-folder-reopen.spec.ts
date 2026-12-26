@@ -398,7 +398,7 @@ test('records through external folder reopen and plays the located source frames
         expect(stopped.frames).toBeGreaterThan(8 * rate);
         await page.getByTestId(`track-arm-${trackId}`).click();
         await grantFolder(page, folder);
-        await page.getByRole('button', { name: 'Project menu', exact: true }).click();
+        await page.getByTestId('project-name').click();
         await page.getByRole('menuitem', { name: /^Save(?: |$)/ }).click();
         const committed = join(folder, 'projects', stopped.projectId);
         const manifestPath = join(committed, 'manifest.json');

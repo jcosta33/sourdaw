@@ -73,9 +73,10 @@ test.describe('Proof device — add to chain', () => {
         const projectNameControl = page.getByTestId('project-name');
         await expect(projectNameControl).toBeVisible();
         await expect(projectNameControl).toHaveText('Untitled Project');
-        await expect(projectNameControl.getByTitle('Unsaved changes')).toBeVisible();
+        await expect(page.getByTitle('Unsaved changes')).toBeVisible();
         await chooseProjectDirectory(page);
         await projectNameControl.click();
+        await page.getByRole('menuitem', { name: 'Rename…', exact: true }).click();
         const projectName = page.locator('input:focus');
         await projectName.fill(name);
         await projectName.press('Enter');

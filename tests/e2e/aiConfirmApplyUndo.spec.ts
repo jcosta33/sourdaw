@@ -399,7 +399,7 @@ test.describe('a Prompt Bar answer opened in the chat', () => {
 
         // A save writes into the document (its timestamp, the active arrangement's copy of the live
         // tracks) without changing what was answered about.
-        await page.getByRole('button', { name: 'Project menu', exact: true }).click();
+        await page.getByTestId('project-name').click();
         await page
             .getByRole('menu', { name: 'Project menu', exact: true })
             .getByRole('menuitem', { name: /^Save/ })
@@ -434,7 +434,7 @@ test.describe('a Prompt Bar answer opened in the chat', () => {
         const previousIdentity = await readyProjectIdentity(page);
         expect(previousIdentity).not.toBeNull();
 
-        await page.getByRole('button', { name: 'Project menu', exact: true }).click();
+        await page.getByTestId('project-name').click();
         await page.getByRole('menuitem', { name: 'New Project', exact: true }).click();
         // Playback controls can still belong to the outgoing project.
         await expect

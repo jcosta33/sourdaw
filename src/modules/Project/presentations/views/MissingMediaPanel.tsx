@@ -1,7 +1,5 @@
 import { type ReactElement, useState } from 'react';
 
-import { AlertTriangle } from 'lucide-react';
-
 import { Button } from '#/components/ui/button';
 import { Popover, PopoverContent, PopoverTrigger } from '#/components/ui/popover';
 import { useStore } from '#/infra/store/useStore';
@@ -144,8 +142,7 @@ const MissingMediaPanelContent = ({ items }: { items: MissingMediaItem[] }): Rea
     // file the user has to find, not two. The row count can exceed it, so the
     // detail view states both when they diverge.
     const fileCount = new Set(items.map((item) => item.bufferId)).size;
-    const words = ` missing ${fileCount === 1 ? 'file' : 'files'}`;
-    const summary = `${String(fileCount)}${words}`;
+    const summary = `${String(fileCount)} ${fileCount === 1 ? 'file' : 'files'} missing`;
     const referenceNote =
         items.length === fileCount
             ? null
@@ -154,19 +151,8 @@ const MissingMediaPanelContent = ({ items }: { items: MissingMediaItem[] }): Rea
         <div className="relative">
             <Popover open={open} onOpenChange={setOpen}>
                 <PopoverTrigger asChild>
-                    <Button
-                        aria-label={`${summary} — show details`}
-                        title={summary}
-                        data-missing-media="key"
-                        size="sm"
-                        variant="ghost"
-                    >
-                        <AlertTriangle aria-hidden="true" size={14} />
-                        {/* Split so that a tight title row can drop the words, or the whole label. */}
-                        <span data-missing-media="label">
-                            {fileCount}
-                            <span data-missing-media="words">{words}</span>
-                        </span>
+                    <Button aria-label={`${summary} — show details`} title={summary} size="bar">
+                        {summary}
                     </Button>
                 </PopoverTrigger>
                 <PopoverContent align="start" sideOffset={6} aria-label="Missing media" className="w-80 p-2">

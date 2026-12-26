@@ -249,6 +249,7 @@ test('a late entry error leaves the running project and document intact', async 
     await setupWorkspace(page);
     await launch_new_project(page);
     await page.getByTestId('project-name').click();
+    await page.getByRole('menuitem', { name: 'Rename…', exact: true }).click();
     const name = page.locator('input:focus');
     await name.fill('Keep this running project');
     await name.press('Enter');

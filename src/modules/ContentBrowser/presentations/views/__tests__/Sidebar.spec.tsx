@@ -173,6 +173,17 @@ describe('Sidebar', () => {
         expect(screen.getByTestId('instruments-tab')).toBeInTheDocument();
     });
 
+    it('shows the tab asked for from outside, stops the preview and reports it shown', () => {
+        const onRequestedTabShown = vi.fn();
+        const { rerender } = render(<Sidebar />);
+
+        rerender(<Sidebar requestedTab="project" onRequestedTabShown={onRequestedTabShown} />);
+
+        expect(screen.getByRole('tab', { name: 'Project' })).toHaveAttribute('aria-selected', 'true');
+        expect(previewStop).toHaveBeenCalled();
+        expect(onRequestedTabShown).toHaveBeenCalled();
+    });
+
     it('should expose the sections as tabs that control a panel labelled by the selected tab', () => {
         render(<Sidebar />);
 

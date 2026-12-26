@@ -322,9 +322,14 @@ async function bootRestoreBlankProjectB(): Promise<void> {
     expect(projectStore.value?.initialized).toBe(true);
 }
 
+const projectMenu = (
+    <RecentProjectsMenu name="Blank" shortcuts={{ save: '⌘ S', exportAudio: '⌘ ⇧ E' }} onRename={vi.fn()} />
+);
+
 // Radix opens a dropdown on pointer down, as a real press does.
-const openProjectMenu = (): void => {
-    fireEvent.pointerDown(screen.getByLabelText(/Project menu/i), { pointerId: 1, button: 0 });
+const openRecent = (): void => {
+    fireEvent.pointerDown(screen.getByTestId('project-name'), { pointerId: 1, button: 0 });
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Recent' }));
 };
 
 registerSupportingServicePorts();
@@ -385,8 +390,8 @@ describe('recent-menu switch after a fresh renderer restored the blank project (
         // ends up holding, only the menu's pre-switch save can have written it.
         renameProject(RENAMED_BLANK_NAME);
 
-        render(<RecentProjectsMenu />);
-        openProjectMenu();
+        render(projectMenu);
+        openRecent();
         fireEvent.click(await screen.findByText(SAVED_PROJECT_NAME));
 
         await waitFor(
@@ -434,8 +439,8 @@ describe('recent-menu switch after a fresh renderer restored the blank project (
         // committed case above exercises.
         mocks.importCachedAudioBuffers.mockResolvedValue(null);
 
-        render(<RecentProjectsMenu />);
-        openProjectMenu();
+        render(projectMenu);
+        openRecent();
         fireEvent.click(await screen.findByText(SAVED_PROJECT_NAME));
 
         await waitFor(() => expect(mocks.importCachedAudioBuffers).toHaveBeenCalledTimes(1));

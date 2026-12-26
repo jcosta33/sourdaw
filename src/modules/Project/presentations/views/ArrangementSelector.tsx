@@ -1,52 +1,164 @@
-import { type ReactElement, useState, useRef, useEffect } from 'react';
+import { type FocusEvent, type PointerEvent, type ReactElement, type Ref, useState, useRef, useEffect } from 'react';
 
-import { ChevronDown, Plus, Copy, ListTree, Check, Edit2 } from 'lucide-react';
+import { Edit2 } from 'lucide-react';
 
 import { DawCompactInput } from '#/components/daw/DawCompactInput';
-import { DawMenuButton, DawMenuSectionLabel, DawMenuSeparator } from '#/components/daw/DawMenuParts';
-import { DawPickerRow } from '#/components/daw/DawPickerRow';
-import { Button } from '#/components/ui/button';
-import { Popover, PopoverContent, PopoverTrigger } from '#/components/ui/popover';
-import { Tooltip, TooltipContent, TooltipTrigger } from '#/components/ui/tooltip';
+import {
+    DropdownMenuItem,
+    DropdownMenuLabel,
+    DropdownMenuPortal,
+    DropdownMenuRadioGroup,
+    DropdownMenuRadioItem,
+    DropdownMenuSeparator,
+    DropdownMenuSub,
+    DropdownMenuSubContent,
+    DropdownMenuSubTrigger,
+} from '#/components/ui/dropdown-menu';
 import { logger } from '#/infra/logger/appLogger';
 import { useStore } from '#/infra/store/useStore';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 import { cn } from '#/utils/Styles/cn';
-import { MENU_ENTRY_CLASS_NAME, MENU_MARGIN_SLOT_CLASS_NAME, MENU_PANEL_CLASS_NAME } from '#/utils/Styles/menuShape';
 
-import { arrangementStore, defaultArrangementStoreState } from '../../stores/arrangementStore';
+import {
+    type ArrangementStoreState,
+    arrangementStore,
+    defaultArrangementStoreState,
+} from '../../stores/arrangementStore';
 import { createArrangement } from '../../useCases/arrangement/createArrangement';
 import { duplicateArrangement } from '../../useCases/arrangement/duplicateArrangement';
 import { renameArrangement } from '../../useCases/arrangement/renameArrangement';
 import { switchArrangement } from '../../useCases/arrangement/switchArrangement';
 
-export const ArrangementSelector = (): ReactElement | null => {
-    const [open, setOpen] = useState(false);
-    const [editingId, setEditingId] = useState<string | null>(null);
-    const [editName, setEditName] = useState('');
-    const [focusedArrangementId, setFocusedArrangementId] = useState<string | null>(null);
+const switchTo = (id: string, name: string): void => {
+    void switchArrangement(id).catch((error: unknown) => {
+        logger.error(
+            new Error(`Failed to switch arrangement "${id}"`, {
+                cause: error,
+            })
+        );
+        notifyUser(`Failed to switch to "${name}"`, 'error');
+    });
+};
+
+type ArrangementNameFieldProps = {
+    name: string;
+    ref: Ref<HTMLInputElement>;
+    onSubmit: (name: string) => void;
+};
+
+const ArrangementNameField = ({ name, ref, onSubmit }: ArrangementNameFieldProps): ReactElement => {
+    const [value, setValue] = useState(name);
+    return (
+        <DawCompactInput
+            ref={ref}
+            type="text"
+            size="micro"
+            aria-label="Arrangement name"
+            className="my-1 ml-[26px] mr-2 h-5 min-w-0 flex-1 bg-background/50 px-1"
+            value={value}
+            onChange={(event) => setValue(event.target.value)}
+            onKeyDown={(event) => {
+                // The menu would read a letter or an arrow typed here as its own.
+                event.stopPropagation();
+                if (event.nativeEvent.isComposing) {
+                    return;
+                }
+                if (event.key === 'Enter') {
+                    onSubmit(value);
+                }
+            }}
+            onBlur={() => onSubmit(value)}
+            onClick={(event) => event.stopPropagation()}
+        />
+    );
+};
+
+type ArrangementRowProps = {
+    id: string;
+    name: string;
+    isActive: boolean;
+    radioRef: (element: HTMLDivElement | null) => void;
+    onFocusRow: () => void;
+    onStartRename: () => void;
+};
+
+const ArrangementRow = ({
+    id,
+    name,
+    isActive,
+    radioRef,
+    onFocusRow,
+    onStartRename,
+}: ArrangementRowProps): ReactElement => (
+    <div className="group flex min-w-0 items-center">
+        <DropdownMenuRadioItem
+            ref={radioRef}
+            value={id}
+            className="min-w-0 flex-1 cursor-pointer"
+            onFocus={onFocusRow}
+            onSelect={(event) => {
+                // Switching leaves the list open, so the next one is a step away.
+                event.preventDefault();
+                switchTo(id, name);
+            }}
+        >
+            <span className="min-w-0 truncate" title={name}>
+                {name}
+            </span>
+        </DropdownMenuRadioItem>
+        <DropdownMenuItem
+            aria-label={`Rename ${name}`}
+            className={cn(
+                'shrink-0 justify-center px-1 [&>svg]:static [&>svg]:translate-y-0',
+                isActive ? 'opacity-100' : 'opacity-0 group-hover:opacity-100 focus:opacity-100'
+            )}
+            onSelect={(event) => {
+                event.preventDefault();
+                onStartRename();
+            }}
+        >
+            <Edit2 className="size-3" aria-hidden="true" />
+        </DropdownMenuItem>
+    </div>
+);
+
+type ArrangementSelectorProps = {
+    /** Lets the menu above hold its pointer handling while a name is being typed. */
+    onRenamingChange?: (renaming: boolean) => void;
+};
+
+type RowFocusInput = {
+    open: boolean;
+    arrangements: ArrangementStoreState['arrangements'];
+    activeArrangementId: string | null;
+    editingId: string | null;
+    renderedEditingId: string | null;
+    changeEditing: (id: string | null) => void;
+};
+
+/** Where focus goes as rows are renamed, added and removed. */
+const useRowFocus = ({
+    open,
+    arrangements,
+    activeArrangementId,
+    editingId,
+    renderedEditingId,
+    changeEditing,
+}: RowFocusInput) => {
     const inputRef = useRef<HTMLInputElement>(null);
     const radioRefs = useRef<Map<string, HTMLDivElement>>(new Map());
-    const newArrangementRef = useRef<HTMLButtonElement>(null);
-    const duplicateArrangementRef = useRef<HTMLButtonElement>(null);
+    const lastRowIdRef = useRef<string | null>(null);
+    const newArrangementRef = useRef<HTMLDivElement>(null);
+    const duplicateArrangementRef = useRef<HTMLDivElement>(null);
+    const currentArrangement = arrangements.find((arr) => arr.id === activeArrangementId);
 
-    // §212.1 — Typed default instead of non-null assertion on live value.
-    const state = useStore(arrangementStore, defaultArrangementStoreState);
-    const arrangements = state?.arrangements ?? [];
-    const activeArrangementId = state?.activeArrangementId ?? null;
-    const [hasRenderedMultipleArrangements, setHasRenderedMultipleArrangements] = useState(
-        () => arrangements.length > 1
-    );
-    const renderedEditingId = arrangements.some((arr) => arr.id === editingId) ? editingId : null;
-    const navigableArrangements = arrangements.filter((arr) => arr.id !== renderedEditingId);
-    const focusedRadioId = navigableArrangements.some((arr) => arr.id === focusedArrangementId)
-        ? focusedArrangementId
-        : null;
-    const activeRadioId = navigableArrangements.some((arr) => arr.id === activeArrangementId)
-        ? activeArrangementId
-        : null;
-    const radioTabStopId = focusedRadioId ?? activeRadioId ?? navigableArrangements[0]?.id;
-    const hasCurrentArrangement = arrangements.some((arr) => arr.id === activeArrangementId);
+    const focusRow = (preferredId: string | null): void => {
+        const radios = radioRefs.current;
+        const radio =
+            radios.get(preferredId ?? '') ?? radios.get(activeArrangementId ?? '') ?? radios.values().next().value;
+        const target = radio ?? newArrangementRef.current;
+        target?.focus();
+    };
 
     useEffect(() => {
         if (!renderedEditingId || !inputRef.current) {
@@ -56,280 +168,215 @@ export const ArrangementSelector = (): ReactElement | null => {
         inputRef.current.select();
     }, [renderedEditingId]);
 
-    if (arrangements.length > 1 && !hasRenderedMultipleArrangements) {
-        setHasRenderedMultipleArrangements(true);
-    }
-
     useEffect(() => {
         if (editingId && !renderedEditingId) {
-            setEditingId(null);
+            changeEditing(null);
         }
         if (!open || renderedEditingId) {
             return;
         }
-        if (!hasCurrentArrangement && document.activeElement === duplicateArrangementRef.current) {
+        if (!currentArrangement && document.activeElement === duplicateArrangementRef.current) {
             newArrangementRef.current?.focus();
             return;
         }
-        if (document.activeElement !== document.body) {
+        // A row or field that left the list takes its focus to the page or to the menu itself.
+        const focused = document.activeElement;
+        if (focused === document.body || focused?.getAttribute('role') === 'menu') {
+            focusRow(lastRowIdRef.current);
+        }
+    }, [arrangements, editingId, currentArrangement, open, renderedEditingId]);
+
+    const setRowElement = (id: string, element: HTMLDivElement | null): void => {
+        if (element) {
+            radioRefs.current.set(id, element);
+        } else {
+            radioRefs.current.delete(id);
+        }
+    };
+
+    const rememberRow = (id: string | null): void => {
+        lastRowIdRef.current = id;
+    };
+
+    return {
+        inputRef,
+        newArrangementRef,
+        duplicateArrangementRef,
+        currentArrangement,
+        focusRow,
+        setRowElement,
+        rememberRow,
+    };
+};
+
+/** The open state and the rename in progress. */
+const useArrangementList = (
+    state: ArrangementStoreState | null,
+    onRenamingChange: ArrangementSelectorProps['onRenamingChange']
+) => {
+    const [open, setOpen] = useState(false);
+    const [editingId, setEditingId] = useState<string | null>(null);
+    const entryPendingRef = useRef(false);
+
+    const arrangements = state?.arrangements ?? [];
+    const activeArrangementId = state?.activeArrangementId ?? null;
+    const renderedEditingId = arrangements.some((arr) => arr.id === editingId) ? editingId : null;
+
+    const changeEditing = (id: string | null): void => {
+        setEditingId(id);
+        onRenamingChange?.(id !== null);
+    };
+
+    const rows = useRowFocus({ open, arrangements, activeArrangementId, editingId, renderedEditingId, changeEditing });
+
+    const submitRename = (id: string, name: string): void => {
+        if (name.trim()) {
+            renameArrangement(id, name.trim());
+        }
+        changeEditing(null);
+    };
+
+    /** While a name is being typed, the pointer must not move the menu's focus: that would end the rename. */
+    const holdFocus = (event: PointerEvent): void => {
+        if (renderedEditingId) {
+            event.preventDefault();
+        }
+    };
+
+    const changeOpen = (next: boolean): void => {
+        if (!next && renderedEditingId) {
             return;
         }
-        if (radioTabStopId) {
-            radioRefs.current.get(radioTabStopId)?.focus();
+        entryPendingRef.current = next;
+        rows.rememberRow(null);
+        setOpen(next);
+    };
+
+    /** Opened from the keyboard, the menu enters on the active arrangement. */
+    const enterOnActiveRow = (event: FocusEvent): void => {
+        if (!entryPendingRef.current || event.target === event.currentTarget) {
             return;
         }
-        newArrangementRef.current?.focus();
-    }, [arrangements, editingId, hasCurrentArrangement, open, radioTabStopId, renderedEditingId]);
+        entryPendingRef.current = false;
+        rows.focusRow(activeArrangementId);
+    };
+
+    const movePointer = (event: PointerEvent): void => {
+        entryPendingRef.current = false;
+        holdFocus(event);
+    };
+
+    const cancelRename = (event: KeyboardEvent): void => {
+        if (renderedEditingId) {
+            event.preventDefault();
+            changeEditing(null);
+        }
+    };
+
+    const startRename = (id: string): void => {
+        rows.rememberRow(id);
+        changeEditing(id);
+    };
+
+    return {
+        ...rows,
+        open,
+        changeOpen,
+        renderedEditingId,
+        enterOnActiveRow,
+        movePointer,
+        holdFocus,
+        cancelRename,
+        startRename,
+        submitRename,
+    };
+};
+
+type ArrangementListProps = {
+    list: ReturnType<typeof useArrangementList>;
+    state: ArrangementStoreState;
+};
+
+const ArrangementRows = ({ list, state }: ArrangementListProps): ReactElement => (
+    <DropdownMenuRadioGroup value={state.activeArrangementId} className="max-h-[300px] overflow-y-auto">
+        {state.arrangements.map((arr) => {
+            if (list.renderedEditingId === arr.id) {
+                return (
+                    <div key={arr.id} className="flex items-center">
+                        <ArrangementNameField
+                            ref={list.inputRef}
+                            name={arr.name}
+                            onSubmit={(name) => list.submitRename(arr.id, name)}
+                        />
+                    </div>
+                );
+            }
+            return (
+                <ArrangementRow
+                    key={arr.id}
+                    id={arr.id}
+                    name={arr.name}
+                    isActive={arr.id === state.activeArrangementId}
+                    radioRef={(element) => list.setRowElement(arr.id, element)}
+                    onFocusRow={() => list.rememberRow(arr.id)}
+                    onStartRename={() => list.startRename(arr.id)}
+                />
+            );
+        })}
+    </DropdownMenuRadioGroup>
+);
+
+/** The Project menu's second level for arrangements: switch, rename, new and duplicate. */
+export const ArrangementSelector = ({ onRenamingChange }: ArrangementSelectorProps): ReactElement | null => {
+    // §212.1 — Typed default instead of non-null assertion on live value.
+    const state = useStore(arrangementStore, defaultArrangementStoreState);
+    const list = useArrangementList(state, onRenamingChange);
 
     if (!state) {
         return null;
     }
 
-    // An initially single arrangement stays hidden. Once shown, keep the
-    // selector mounted so focus recovery retains a surviving radio target.
-    if (arrangements.length <= 1 && !hasRenderedMultipleArrangements) {
-        return null;
-    }
-
-    const currentArrangement = state.arrangements.find((alpha) => alpha.id === state.activeArrangementId);
-
-    const handleCreate = () => {
-        createArrangement(`Arrangement ${state.arrangements.length + 1}`);
-        setOpen(false);
-    };
-
-    const handleDuplicate = () => {
-        duplicateArrangement(state.activeArrangementId);
-        setOpen(false);
-    };
-
-    const handleRenameSubmit = (id: string) => {
-        if (editName.trim()) {
-            renameArrangement(id, editName.trim());
-        }
-        setEditingId(null);
-    };
-
-    const handleSwitch = (id: string, name: string): void => {
-        void switchArrangement(id).catch((error: unknown) => {
-            logger.error(
-                new Error(`Failed to switch arrangement "${id}"`, {
-                    cause: error,
-                })
-            );
-            notifyUser(`Failed to switch to "${name}"`, 'error');
-        });
-    };
+    const currentName = list.currentArrangement?.name ?? 'None';
 
     return (
-        <div className="relative min-w-0" data-arrangement-selector>
-            <Popover
-                open={open}
-                onOpenChange={(nextOpen) => {
-                    setOpen(nextOpen);
-                    if (nextOpen) {
-                        setFocusedArrangementId(state.activeArrangementId);
-                    } else {
-                        setEditingId(null);
-                        setFocusedArrangementId(null);
-                    }
-                }}
-            >
-                <Tooltip>
-                    <TooltipTrigger asChild>
-                        <PopoverTrigger asChild>
-                            <Button
-                                variant="bare"
-                                size="bare"
-                                type="button"
-                                className="daw-readout-well flex h-6 max-w-full min-w-0 shrink cursor-pointer items-center gap-1.5 rounded-sm px-2 text-[11px] font-medium transition-colors hover:bg-white/[0.04]"
-                                aria-label="Arrangement selector"
-                            >
-                                <ListTree className="size-3 text-muted-foreground/60" />
-                                <span
-                                    className="max-w-[120px] truncate text-foreground/70"
-                                    title={currentArrangement?.name}
-                                >
-                                    {currentArrangement?.name ?? 'Arrangement'}
-                                </span>
-                                <ChevronDown className="size-2.5 text-muted-foreground/40" />
-                            </Button>
-                        </PopoverTrigger>
-                    </TooltipTrigger>
-                    <TooltipContent>Arrangement View Snapshots</TooltipContent>
-                </Tooltip>
-                <PopoverContent
-                    align="start"
-                    sideOffset={4}
-                    role="menu"
+        <DropdownMenuSub open={list.open} onOpenChange={list.changeOpen}>
+            <DropdownMenuSubTrigger>
+                <span className="min-w-0 truncate" title={currentName}>
+                    Arrangement: {currentName}
+                </span>
+            </DropdownMenuSubTrigger>
+            <DropdownMenuPortal>
+                <DropdownMenuSubContent
+                    loop
                     aria-label="Arrangement menu"
-                    className={cn('daw-floating-surface w-56 select-none', MENU_PANEL_CLASS_NAME)}
-                    onOpenAutoFocus={(event) => {
-                        event.preventDefault();
-                        const openingRadioId = activeRadioId ?? navigableArrangements[0]?.id;
-                        if (openingRadioId) {
-                            radioRefs.current.get(openingRadioId)?.focus();
-                            return;
-                        }
-                        newArrangementRef.current?.focus();
-                    }}
-                    onKeyDown={(event) => {
-                        if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') {
-                            return;
-                        }
-                        const controls = Array.from(
-                            event.currentTarget.querySelectorAll<HTMLElement>(
-                                '[role="menuitemradio"], button:not(:disabled)'
-                            )
-                        );
-                        const currentIndex = controls.findIndex((control) => control === document.activeElement);
-                        if (currentIndex === -1) {
-                            return;
-                        }
-                        event.preventDefault();
-                        event.stopPropagation();
-                        const direction = event.key === 'ArrowUp' ? -1 : 1;
-                        const nextControl = controls[(currentIndex + direction + controls.length) % controls.length];
-                        nextControl?.focus();
-                    }}
-                    onEscapeKeyDown={(event) => {
-                        event.stopPropagation();
-                        if (renderedEditingId) {
-                            event.preventDefault();
-                            setEditingId(null);
-                        }
-                    }}
+                    aria-labelledby={undefined}
+                    className="w-56 select-none"
+                    onPointerMoveCapture={list.movePointer}
+                    onPointerOutCapture={list.holdFocus}
+                    onFocus={list.enterOnActiveRow}
+                    onEscapeKeyDown={list.cancelRename}
                 >
-                    <DawMenuSectionLabel className="flex items-center justify-between">
-                        <span>Arrangements</span>
-                    </DawMenuSectionLabel>
+                    <DropdownMenuLabel>Arrangements</DropdownMenuLabel>
 
-                    <div className="max-h-[300px] overflow-y-auto py-1">
-                        {state.arrangements.map((arr) => {
-                            const isActive = arr.id === state.activeArrangementId;
-                            const isEditing = renderedEditingId === arr.id;
+                    <ArrangementRows list={list} state={state} />
 
-                            return (
-                                <div key={arr.id} className="group flex items-center">
-                                    {isEditing ? (
-                                        <DawCompactInput
-                                            ref={inputRef}
-                                            type="text"
-                                            size="micro"
-                                            className="mx-2 my-1 h-5 min-w-0 flex-1 bg-background/50 px-1"
-                                            value={editName}
-                                            onChange={(event) => setEditName(event.target.value)}
-                                            onKeyDown={(event) => {
-                                                event.stopPropagation();
-                                                if (event.nativeEvent.isComposing) {
-                                                    return;
-                                                }
-                                                if (event.key === 'Enter') {
-                                                    handleRenameSubmit(arr.id);
-                                                }
-                                            }}
-                                            onBlur={() => handleRenameSubmit(arr.id)}
-                                            onClick={(event) => event.stopPropagation()}
-                                        />
-                                    ) : (
-                                        <>
-                                            <div
-                                                ref={(element) => {
-                                                    if (element) {
-                                                        radioRefs.current.set(arr.id, element);
-                                                    } else {
-                                                        radioRefs.current.delete(arr.id);
-                                                    }
-                                                }}
-                                                role="menuitemradio"
-                                                aria-checked={isActive}
-                                                tabIndex={arr.id === radioTabStopId ? 0 : -1}
-                                                className={cn(
-                                                    MENU_ENTRY_CLASS_NAME,
-                                                    'min-w-0 flex-1 cursor-pointer',
-                                                    isActive
-                                                        ? 'bg-lit/10 text-lit font-medium'
-                                                        : 'hover:bg-accent/50 text-foreground transition-colors'
-                                                )}
-                                                onClick={() => handleSwitch(arr.id, arr.name)}
-                                                onFocus={() => setFocusedArrangementId(arr.id)}
-                                                onKeyDown={(event) => {
-                                                    if (event.target !== event.currentTarget) {
-                                                        return;
-                                                    }
-                                                    if (event.key !== 'Enter' && event.key !== ' ') {
-                                                        return;
-                                                    }
-                                                    event.preventDefault();
-                                                    event.stopPropagation();
-                                                    handleSwitch(arr.id, arr.name);
-                                                }}
-                                            >
-                                                {isActive ? <Check className={MENU_MARGIN_SLOT_CLASS_NAME} /> : null}
-                                                <DawPickerRow
-                                                    selection="pick-one"
-                                                    heading={arr.name}
-                                                    active={isActive}
-                                                    compact
-                                                    className={cn(
-                                                        'flex-1 border-0 bg-transparent px-0 py-0',
-                                                        isActive ? 'hover:bg-transparent' : ''
-                                                    )}
-                                                    title={arr.name}
-                                                />
-                                            </div>
-                                            <Button
-                                                variant="bare"
-                                                size="bare"
-                                                type="button"
-                                                role="menuitem"
-                                                aria-label={`Rename ${arr.name}`}
-                                                className={cn(
-                                                    'rounded p-0.5 transition-all hover:bg-background/80',
-                                                    isActive
-                                                        ? 'opacity-100'
-                                                        : 'opacity-0 group-hover:opacity-100 focus-visible:opacity-100'
-                                                )}
-                                                onClick={(event) => {
-                                                    event.stopPropagation();
-                                                    setFocusedArrangementId(arr.id);
-                                                    setEditName(arr.name);
-                                                    setEditingId(arr.id);
-                                                }}
-                                            >
-                                                <Edit2 className="size-3" />
-                                            </Button>
-                                        </>
-                                    )}
-                                </div>
-                            );
-                        })}
-                    </div>
+                    <DropdownMenuSeparator />
 
-                    <DawMenuSeparator role="separator" />
-
-                    <DawMenuButton
-                        ref={newArrangementRef}
-                        type="button"
-                        role="menuitem"
-                        leadingContent={<Plus className="size-3 text-muted-foreground" />}
-                        onClick={handleCreate}
+                    <DropdownMenuItem
+                        ref={list.newArrangementRef}
+                        onSelect={() => createArrangement(`Arrangement ${state.arrangements.length + 1}`)}
                     >
                         New Arrangement
-                    </DawMenuButton>
-
-                    <DawMenuButton
-                        ref={duplicateArrangementRef}
-                        type="button"
-                        disabled={!currentArrangement}
-                        role="menuitem"
-                        leadingContent={<Copy className="size-3 text-muted-foreground" />}
-                        onClick={handleDuplicate}
+                    </DropdownMenuItem>
+                    <DropdownMenuItem
+                        ref={list.duplicateArrangementRef}
+                        disabled={!list.currentArrangement}
+                        onSelect={() => duplicateArrangement(state.activeArrangementId)}
                     >
                         Duplicate Current
-                    </DawMenuButton>
-                </PopoverContent>
-            </Popover>
-        </div>
+                    </DropdownMenuItem>
+                </DropdownMenuSubContent>
+            </DropdownMenuPortal>
+        </DropdownMenuSub>
     );
 };

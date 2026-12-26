@@ -14374,22 +14374,6 @@
             "count": 1
         }
     },
-    "src/modules/Project/presentations/views/ArrangementSelector.tsx": {
-        "eslint/complexity": {
-            "count": 1
-        },
-        "eslint/max-lines-per-function": {
-            "count": 2
-        },
-        "sourdaw-craft/no-complex-ternary-branch": {
-            "count": 1
-        }
-    },
-    "src/modules/Project/presentations/views/RecentProjectsMenu.tsx": {
-        "eslint/max-lines-per-function": {
-            "count": 1
-        }
-    },
     "src/modules/Project/presentations/views/TemplateChooser.tsx": {
         "sourdaw-craft/no-conditional-empty-spread": {
             "count": 1

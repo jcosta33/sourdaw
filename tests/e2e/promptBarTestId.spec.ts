@@ -1,5 +1,5 @@
 import { expect, test } from './e2eTest';
-import { launch_new_project, open_audio_status, setupWorkspace } from './e2eUtils';
+import { launch_new_project, setupWorkspace } from './e2eUtils';
 
 test.describe('Prompt bar and AI action history', () => {
     test.beforeEach(async ({ page }) => {
@@ -63,8 +63,8 @@ test.describe('Prompt bar and AI action history', () => {
         await suggestions.getByRole('option', { name: 'Add MIDI Track Track', exact: true }).click();
 
         await expect(page.getByRole('status').filter({ hasText: 'Executed: Add MIDI Track' })).toBeVisible();
-        const card = await open_audio_status(page);
-        const last = card.getByText(/^Last: Add midi track /);
+        await page.getByTestId('transport-undo').hover();
+        const last = page.getByRole('tooltip').getByText(/^Last: Add midi track /);
         await expect(last).toBeVisible();
         const lastAction = (await last.innerText()).replace(/^Last:\s*/, '');
 

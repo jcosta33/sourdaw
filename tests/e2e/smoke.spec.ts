@@ -276,7 +276,7 @@ async function renameProject(page: Page, name: string, previousName = 'Untitled 
 }
 
 async function startBlankProject(page: Page): Promise<void> {
-    await page.getByRole('button', { name: 'Project menu', exact: true }).click();
+    await page.getByTestId('project-name').click();
     await page.getByRole('menuitem', { name: 'New Project', exact: true }).click();
     await expect(page.getByTestId('project-name')).toHaveText('Untitled Project');
     await expect(page.getByText('Add your first track')).toBeVisible();

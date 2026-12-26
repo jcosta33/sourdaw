@@ -5,6 +5,8 @@ export { workspaceStore, defaultWorkspaceState } from './workspaceStore';
 export type { WorkspaceState, EditingTool } from './workspaceStore';
 export { toolSwapStore } from './toolSwapStore';
 
+export { browserTabRequestStore } from './browserTabRequestStore';
+
 export { alphaNoticeStore } from './alphaNoticeStore';
 
 export { engineFallbackNoticeStore } from './engineFallbackNoticeStore';

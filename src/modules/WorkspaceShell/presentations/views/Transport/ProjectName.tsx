@@ -1,15 +1,28 @@
-import { type ReactElement, useEffect, useRef, useState } from 'react';
+import { type ReactElement, type ReactNode, useEffect, useId, useRef, useState } from 'react';
 
 import { DawCompactInput } from '#/components/daw/DawCompactInput';
-import { DawStatusDot } from '#/components/daw/DawStatusDot';
 import { Row } from '#/components/layout';
-import { Button } from '#/components/ui/button';
-import { Tooltip, TooltipContent, TooltipTrigger } from '#/components/ui/tooltip';
-import { renameProject, saveProject } from '#/modules/Project/useCases';
+import { useStoreSelector } from '#/infra/store/useStoreSelector';
+import { shortcutStore, type ShortcutStoreState } from '#/modules/CommandInterface/stores';
+import { formatShortcutCombo } from '#/modules/CommandInterface/useCases';
+import { RecentProjectsMenu } from '#/modules/Project/presentations/views';
+import { renameProject } from '#/modules/Project/useCases';
+
+/** A shortcut as it is bound now, the user's own binding first. */
+const readShortcut = (state: ShortcutStoreState | null, id: string): string | undefined => {
+    const definition = state?.definitions.find((candidate) => candidate.id === id);
+    const combo = (state?.customMappings[id] ?? definition?.defaultKeys)?.[0];
+    if (combo === undefined) {
+        return undefined;
+    }
+    return formatShortcutCombo(combo);
+};
 
 type ProjectNameProps = {
     name: string;
     dirty: boolean;
+    /** Drawn between the name and the saved state. */
+    children?: ReactNode;
 };
 
 type ProjectNameFieldProps = {
@@ -35,10 +48,10 @@ const ProjectNameField = ({ name, onClose }: ProjectNameFieldProps): ReactElemen
     };
 
     return (
-        <Row gap={1.5} shrink={false} className="transport-bar__project-name">
+        <Row shrink={false} className="transport-bar__project-name">
             <DawCompactInput
                 aria-label="Project name"
-                className="transport-bar__project-name-input daw-readout-well w-32 min-w-0 px-1.5 font-medium ring-1 ring-ring"
+                className="daw-readout-well w-32 px-1.5 font-medium ring-1 ring-ring"
                 value={value}
                 onChange={(event) => setValue(event.target.value)}
                 onBlur={() => close({ save: true, byKey: false })}
@@ -59,10 +72,30 @@ const ProjectNameField = ({ name, onClose }: ProjectNameFieldProps): ReactElemen
     );
 };
 
-export const ProjectName = ({ name, dirty }: ProjectNameProps): ReactElement => {
+type SavedStateProps = {
+    dirty: boolean;
+    id: string;
+};
+
+const SavedState = ({ dirty, id }: SavedStateProps): ReactElement => {
+    if (dirty) {
+        return (
+            <span id={id} title="Unsaved changes" className="shrink-0 text-[11px] text-text-tertiary">
+                Unsaved
+            </span>
+        );
+    }
+    // The narrow bar drops this word; see `main.css`.
+    return <span className="transport-bar__saved shrink-0 text-[11px] text-text-tertiary">Saved</span>;
+};
+
+export const ProjectName = ({ name, dirty, children }: ProjectNameProps): ReactElement => {
     const [editing, setEditing] = useState(false);
     const nameKeyRef = useRef<HTMLButtonElement>(null);
     const returnFocusRef = useRef(false);
+    const unsavedId = useId();
+    const save = useStoreSelector(shortcutStore, (state) => readShortcut(state, 'project.saveProject'));
+    const exportAudio = useStoreSelector(shortcutStore, (state) => readShortcut(state, 'project.openExportDialog'));
 
     useEffect(() => {
         if (editing || !returnFocusRef.current) {
@@ -72,48 +105,27 @@ export const ProjectName = ({ name, dirty }: ProjectNameProps): ReactElement => 
         nameKeyRef.current?.focus();
     }, [editing]);
 
-    if (editing) {
-        return (
-            <ProjectNameField
-                name={name}
-                onClose={(byKey) => {
-                    returnFocusRef.current = byKey;
-                    setEditing(false);
-                }}
-            />
-        );
-    }
-
     return (
-        <Tooltip>
-            <TooltipTrigger asChild>
-                <Button
-                    ref={nameKeyRef}
-                    variant="bare"
-                    size="bare"
-                    type="button"
-                    data-testid="project-name"
-                    className="transport-bar__project-name daw-readout-well group flex h-6 shrink-0 cursor-pointer items-center gap-1 rounded-l-sm rounded-r-none border-r-0 px-2.5 text-xs font-medium text-foreground/80 transition-colors hover:bg-white/[0.04] hover:brightness-[1.06] hover:text-foreground"
-                    onClick={() => setEditing(true)}
-                    onDoubleClick={() => saveProject({ requestFolderSelection: true })}
-                >
-                    <span className="max-w-32 min-w-8 truncate" title={name}>
-                        {name}
-                    </span>
-                    {dirty ? (
-                        <DawStatusDot
-                            tone="peach"
-                            pulse
-                            style={{
-                                boxShadow: '0 0 4px rgba(240,160,96,0.4)',
-                                animationDuration: '2s',
-                            }}
-                            title="Unsaved changes"
-                        />
-                    ) : null}
-                </Button>
-            </TooltipTrigger>
-            <TooltipContent>Click to rename, double-click to save</TooltipContent>
-        </Tooltip>
+        <>
+            {editing ? (
+                <ProjectNameField
+                    name={name}
+                    onClose={(byKey) => {
+                        returnFocusRef.current = byKey;
+                        setEditing(false);
+                    }}
+                />
+            ) : (
+                <RecentProjectsMenu
+                    name={name}
+                    shortcuts={{ save, exportAudio }}
+                    onRename={() => setEditing(true)}
+                    triggerRef={nameKeyRef}
+                    describedBy={dirty ? unsavedId : undefined}
+                />
+            )}
+            {children}
+            <SavedState dirty={dirty} id={unsavedId} />
+        </>
     );
 };

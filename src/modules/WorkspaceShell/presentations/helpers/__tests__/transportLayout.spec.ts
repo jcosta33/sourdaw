@@ -5,18 +5,15 @@ import { SHELL_WINDOW_PADDING } from '#/utils/Layout/allocateMainFirstWidths';
 
 import { readTransportLayout } from '../transportLayout';
 
-/** The widest header that still draws the compact title grid, read from the shipped container query. */
-const compactGridMaxWidth = (): number => {
-    const compactGrid = stylesheetRules().filter(
+/** The widest header that still draws the compact title row, read from the shipped container query. */
+const compactRowMaxWidth = (): number => {
+    const compactRow = stylesheetRules().filter(
         (rule) =>
-            rule.selector === '.transport-bar__title-row' &&
-            rule.declarations.some(
-                ({ property, value }) =>
-                    property === 'grid-template-columns' && value === 'minmax(0, 1fr) minmax(0, 2fr) auto'
-            )
+            rule.selector === '.transport-bar__title-prompt' &&
+            rule.declarations.some(({ property, value }) => property === 'flex' && value === '1 1 0')
     );
-    expect(compactGrid).toHaveLength(1);
-    const query = /^@container \(max-width: (\d+)px\)$/u.exec(compactGrid[0]?.conditional.join(' ') ?? '');
+    expect(compactRow).toHaveLength(1);
+    const query = /^@container \(max-width: (\d+)px\)$/u.exec(compactRow[0]?.conditional.join(' ') ?? '');
     return Number(query?.[1]);
 };
 
@@ -25,9 +22,9 @@ afterEach(() => {
 });
 
 describe('readTransportLayout', () => {
-    it('leaves the wide layout at the window width where the header container turns its grid compact', () => {
+    it('leaves the wide layout at the window width where the header container turns its title row compact', () => {
         // The header is the window less the shell's margin on each side.
-        const windowWidth = compactGridMaxWidth() + 2 * SHELL_WINDOW_PADDING;
+        const windowWidth = compactRowMaxWidth() + 2 * SHELL_WINDOW_PADDING;
 
         vi.stubGlobal('innerWidth', windowWidth);
         expect(readTransportLayout()).toBe('compact');

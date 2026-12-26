@@ -1,7 +1,7 @@
 import { type Page } from '@playwright/test';
 
 import { expect, test } from './e2eTest';
-import { launch_new_project, open_audio_status, setupWorkspace } from './e2eUtils';
+import { launch_new_project, open_undo_history, setupWorkspace } from './e2eUtils';
 
 const MOD = process.platform === 'darwin' ? 'Meta' : 'Control';
 
@@ -24,8 +24,7 @@ test.describe('Undo/Redo History', () => {
         const midiRow = trackList.getByRole('row').filter({ hasText: /MIDI/i });
         await expect(midiRow.first()).toBeVisible();
 
-        const card = await open_audio_status(page);
-        await card.getByRole('button', { name: /Toggle undo history panel/i }).click();
+        await open_undo_history(page);
         await expect(page.getByText('Undo History', { exact: true })).toBeVisible();
         await expect(page.getByRole('button', { name: /Add midi track/i })).toBeVisible();
 

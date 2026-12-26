@@ -228,8 +228,16 @@ export async function show_variation_lanes(root: Page | Frame | FrameLocator, ro
 }
 
 /**
- * The status bar keeps the engine figures, the undo history toggle and the project links in the card
- * behind its audio key. Opens the card when it is closed and returns it.
+ * The undo history opens from the Undo key's right-click. Forced, because the key is unavailable while the
+ * history is empty and the press is taken by the group around it.
+ */
+export async function open_undo_history(page: Page): Promise<void> {
+    await page.getByTestId('transport-undo').click({ button: 'right', force: true });
+}
+
+/**
+ * The status bar keeps the engine figures and the project links in the card behind its audio key.
+ * Opens the card when it is closed and returns it.
  */
 export async function open_audio_status(page: Page): Promise<Locator> {
     const card = page.getByRole('dialog', { name: 'Audio status', exact: true });

@@ -133,6 +133,7 @@ async function seedSavedProject(page: Page): Promise<string> {
     expect(decodeURIComponent(response?.headers()['x-sourdaw-root'] ?? '')).toBe(ROOT);
     await launch_new_project(page);
     await page.getByTestId('project-name').click();
+    await page.getByRole('menuitem', { name: 'Rename…', exact: true }).click();
     const name = page.locator('input:focus');
     await name.fill(PROJECT_NAME);
     await name.press('Enter');

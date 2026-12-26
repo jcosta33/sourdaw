@@ -26,6 +26,7 @@ test.describe('Responsive transport bar', () => {
             .first()
             .click();
         await page.getByTestId('project-name').click();
+        await page.getByRole('menuitem', { name: 'Rename…', exact: true }).click();
         await page.locator('input.daw-readout-well').fill(longProjectName);
         await page.locator('input.daw-readout-well').press('Enter');
         await expect(page.getByTitle('Unsaved changes')).toBeVisible();
@@ -147,8 +148,8 @@ test.describe('Responsive transport bar', () => {
 
         for (const width of [1024, 512]) {
             await page.setViewportSize({ width, height: 900 });
-            await page.getByRole('button', { name: 'Project controls' }).click();
-            await expect(page.getByRole('dialog', { name: 'Project controls' })).toBeVisible();
+            await page.getByTestId('project-name').click();
+            await expect(page.getByRole('menu', { name: 'Project menu' })).toBeVisible();
             await page.keyboard.press('Escape');
         }
     });
@@ -235,13 +236,6 @@ test.describe('Responsive transport bar', () => {
         await page.setViewportSize({ width: 1440, height: 900 });
         await setupWorkspace(page);
         await launch_new_project(page);
-
-        await page.setViewportSize({ width: 1199, height: 900 });
-        await page.getByRole('button', { name: 'Project controls' }).click();
-        await expect(page.getByRole('dialog', { name: 'Project controls' })).toHaveCount(1);
-        await page.setViewportSize({ width: 1200, height: 900 });
-        await expect(page.getByRole('dialog', { name: 'Project controls' })).toHaveCount(0);
-        await expect(page.getByRole('button', { name: 'Stop' })).toBeFocused();
 
         await page.setViewportSize({ width: 1199, height: 900 });
         await page.getByRole('button', { name: 'View and panel controls' }).click();

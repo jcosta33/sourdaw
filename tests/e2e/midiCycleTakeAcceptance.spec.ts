@@ -276,6 +276,7 @@ test.describe.serial('recorded MIDI cycle take acceptance', () => {
         const response = await page.request.get('/');
         expect(decodeURIComponent(response.headers()['x-sourdaw-root'] ?? '')).toBe(ROOT);
         await page.getByTestId('project-name').click();
+        await page.getByRole('menuitem', { name: 'Rename…', exact: true }).click();
         await page.locator('input:focus').fill(PROJECT_NAME);
         await page.locator('input:focus').press('Enter');
 

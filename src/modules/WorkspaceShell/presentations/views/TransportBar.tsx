@@ -18,7 +18,7 @@ import {
     timelineEditingStore,
     trackStore,
 } from '#/modules/Arrangement/stores';
-import { RecentProjectsMenu, ArrangementSelector, MissingMediaPanel } from '#/modules/Project/presentations/views';
+import { MissingMediaPanel } from '#/modules/Project/presentations/views';
 import { PunchRecordingControls } from '#/modules/PunchRecording/presentations/views';
 import { TempoEditor } from '#/modules/TimelineEditor/presentations/views';
 import { isDesktopRuntime } from '#/utils/desktopRuntime';
@@ -167,7 +167,7 @@ export const TransportBar = ({ onReviewRun }: { onReviewRun: (runId: string) => 
                     moreSurfaceRef.current?.contains(activeElement) === true ||
                     (activeElement instanceof Element &&
                         activeElement.closest(
-                            '[aria-label="Transport controls"], [aria-label="More transport controls"], [aria-label="Transport settings"], [aria-label="Project controls"], [aria-label="View and panel controls"], [aria-label="Punch recording settings"], [aria-label="Editing tools"], [aria-label="Solo mode"], [aria-label="Arrangement menu"], [aria-label="Tempo map editor"], [aria-label="Tempo"], [aria-label="Time signature"]'
+                            '[aria-label="Transport controls"], [aria-label="More transport controls"], [aria-label="Transport settings"], [aria-label="View and panel controls"], [aria-label="Punch recording settings"], [aria-label="Editing tools"], [aria-label="Solo mode"], [aria-label="Tempo map editor"], [aria-label="Tempo"], [aria-label="Time signature"]'
                         ) !== null));
             layoutRef.current = nextLayout;
             if (compactChanged && moreOpenRef.current) {
@@ -289,34 +289,11 @@ export const TransportBar = ({ onReviewRun }: { onReviewRun: (runId: string) => 
                     data-testid="window-titlebar-region"
                     onDoubleClick={toggleMaximizeOnTitlebarDoubleClick}
                 >
-                    <Row gap={1} className="transport-bar__title-project min-w-0">
-                        <Row gap={0} className="transport-bar__project-menu-control" data-testid="project-menu-control">
-                            <ProjectName name={project.name} dirty={project.dirty} />
-                            <RecentProjectsMenu />
-                            {compactMode ? (
-                                <Popover>
-                                    <PopoverTrigger asChild>
-                                        <Button variant="ghost" size="icon-sm" aria-label="Project controls">
-                                            <Ellipsis className="size-3.5" aria-hidden="true" />
-                                        </Button>
-                                    </PopoverTrigger>
-                                    <PopoverContent align="start" aria-label="Project controls">
-                                        <div className="space-y-2">
-                                            <ArrangementSelector />
-                                            <MissingMediaPanel />
-                                        </div>
-                                    </PopoverContent>
-                                </Popover>
-                            ) : null}
-                        </Row>
-                        {!compactMode ? (
-                            <>
-                                <Sep />
-                                <ArrangementSelector />
-                                <MissingMediaPanel />
-                                <UndoRedoButtons canUndo={undoState.canUndo} canRedo={undoState.canRedo} />
-                            </>
-                        ) : null}
+                    <Row gap={2} className="transport-bar__title-project">
+                        <ProjectName name={project.name} dirty={project.dirty}>
+                            <MissingMediaPanel />
+                        </ProjectName>
+                        <UndoRedoButtons canUndo={undoState.canUndo} canRedo={undoState.canRedo} />
                     </Row>
 
                     <Row justify="center" gap={1} className="transport-bar__title-prompt min-w-0">
@@ -473,7 +450,6 @@ export const TransportBar = ({ onReviewRun }: { onReviewRun: (runId: string) => 
                                                 compact
                                             />
                                             <SoloModeSelector soloMode={soloMode} compact />
-                                            <UndoRedoButtons canUndo={undoState.canUndo} canRedo={undoState.canRedo} />
                                         </div>
                                     </div>
                                 </PopoverContent>

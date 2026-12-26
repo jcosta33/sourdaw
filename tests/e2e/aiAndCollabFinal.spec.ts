@@ -1,6 +1,6 @@
 import { probeBrowserWebGpuHardware } from './browserAiHardware';
 import { expect, test } from './e2eTest';
-import { launch_from_template, launch_new_project, open_audio_status, setupWorkspace } from './e2eUtils';
+import { launch_from_template, launch_new_project, open_undo_history, setupWorkspace } from './e2eUtils';
 
 const MOD = process.platform === 'darwin' ? 'Meta' : 'Control';
 
@@ -115,15 +115,13 @@ test.describe('Collaboration Toggle Deep', () => {
 });
 
 test.describe('Undo History Panel Deep', () => {
-    test('Undo history panel toggle shows panel', async ({ page }) => {
+    test('Undo history panel opens from the Undo key', async ({ page }) => {
         await setupWorkspace(page);
         await launch_new_project(page);
         await add_track(page, 'MIDI');
         await page.waitForTimeout(300);
 
-        const card = await open_audio_status(page);
-        const toggle = card.getByRole('button', { name: /Toggle undo history panel/i });
-        await toggle.click();
+        await open_undo_history(page);
 
         // The Close button only renders when the panel is open.
         const close = page.getByRole('button', { name: 'Close undo history' });

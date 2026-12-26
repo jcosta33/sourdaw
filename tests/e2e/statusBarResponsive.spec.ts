@@ -373,7 +373,6 @@ for (const scale of [0.5, 1, 1.25, 2]) {
                 await expect(card.getByText(label, { exact: true })).toBeVisible();
             }
             await expect(card.getByRole('button', { name: 'Third-party licenses' })).toBeVisible();
-            await expect(card.getByRole('button', { name: 'Toggle undo history panel' })).toBeVisible();
             for (const name of ['Source', 'Discussions', 'Report a bug']) {
                 await expect(card.getByRole('link', { name })).toBeVisible();
             }

@@ -77,7 +77,7 @@ export const AudioStatus = ({ refs, onOpenLicenses }: AudioStatusProps): ReactEl
                     }
                 }}
                 onOpenAutoFocus={(event) => {
-                    // On the history key, a mouse user's first Space would toggle the history.
+                    // On a key inside the card, a mouse user's first Space would press it.
                     if (usedByPointerRef.current) {
                         event.preventDefault();
                         cardRef.current?.focus();
@@ -95,14 +95,7 @@ export const AudioStatus = ({ refs, onOpenLicenses }: AudioStatusProps): ReactEl
                 }}
             >
                 <AudioStatusMetrics refs={refs} />
-                {/* The undo history opens outside the card, which would otherwise keep the keyboard inside. */}
-                <AudioStatusFoot
-                    onOpenLicenses={onOpenLicenses}
-                    onToggleUndoHistory={() => {
-                        closeToStatusBarRef.current = usedByPointerRef.current;
-                        setOpen(false);
-                    }}
-                />
+                <AudioStatusFoot onOpenLicenses={onOpenLicenses} />
             </PopoverContent>
         </Popover>
     );

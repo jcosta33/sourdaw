@@ -28,6 +28,7 @@ export { setWorkspaceMode } from './setWorkspaceMode';
 export { closeCollaborationPanel } from './togglePanel/panelToggles/closeCollaborationPanel';
 export { closeCommandPalette } from './togglePanel/panelToggles/closeCommandPalette';
 export { closeUndoHistory } from './togglePanel/panelToggles/closeUndoHistory';
+export { openBrowserProjectTab } from './togglePanel/panelToggles/openBrowserProjectTab';
 export { setVirtualKeyboardOctave } from './togglePanel/panelToggles/setVirtualKeyboardOctave';
 export { setVirtualKeyboardVelocity } from './togglePanel/panelToggles/setVirtualKeyboardVelocity';
 export { toggleAutomationPanel } from './togglePanel/panelToggles/toggleAutomationPanel';

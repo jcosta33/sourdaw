@@ -1,11 +1,5 @@
 import { expect, test } from './e2eTest';
-import {
-    launch_from_template,
-    launch_new_project,
-    open_audio_status,
-    open_browser_instrument,
-    setupWorkspace,
-} from './e2eUtils';
+import { launch_from_template, launch_new_project, open_browser_instrument, setupWorkspace } from './e2eUtils';
 
 const MOD = process.platform === 'darwin' ? 'Meta' : 'Control';
 
@@ -138,22 +132,21 @@ test.describe('Tempo map editor', () => {
 });
 
 // ---------------------------------------------------------------------------
-// Status bar — records the last action with its handler-described label.
+// Undo key — names the last action with its handler-described label.
 // ---------------------------------------------------------------------------
 
-test.describe('Status bar last-action text', () => {
+test.describe('Undo key last-action text', () => {
     test.beforeEach(async ({ page }) => {
         await setupWorkspace(page);
         await launch_new_project(page);
     });
 
-    test('Adding a MIDI track writes "Last: Add midi track" to the status bar', async ({ page }) => {
+    test('Adding a MIDI track writes "Last: Add midi track" to the Undo tooltip', async ({ page }) => {
         await add_track(page, 'MIDI');
         await page.waitForTimeout(500);
 
-        const card = await open_audio_status(page);
-        await expect(card.getByText(/Last:/i)).toBeVisible();
-        await expect(card.getByText(/Add midi track/i)).toBeVisible();
+        await page.getByTestId('transport-undo').hover();
+        await expect(page.getByRole('tooltip')).toContainText(/Last: Add midi track/i);
     });
 });
 

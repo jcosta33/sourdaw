@@ -328,14 +328,15 @@ async function expectRecentProjectsMenuUsable(frame: Frame, app: FrameLocator, s
         recentProjectsStorage.set(entries);
     }, RECENT_PROJECTS);
 
-    await app.getByRole('button', { name: 'Project menu', exact: true }).click();
-    const menu = app.getByRole('menu', { name: 'Project menu' });
+    await app.getByTestId('project-name').click();
+    await app.getByRole('menuitem', { name: 'Recent', exact: true }).click();
+    const menu = app.getByRole('menu', { name: 'Recent', exact: true });
     await expect(menu).toBeVisible();
     const lastRecent = menu.getByRole('menuitem').filter({ hasText: 'Recent Project 10' });
     await lastRecent.scrollIntoViewIfNeeded();
     await expect(lastRecent).toBeVisible();
 
-    const menuBox = requireBox(await menu.boundingBox(), 'Project menu');
+    const menuBox = requireBox(await menu.boundingBox(), 'Recent menu');
     expectInsideViewport(menuBox);
     const scrollState = await menu.evaluate((element) => ({
         clientHeight: element.clientHeight,

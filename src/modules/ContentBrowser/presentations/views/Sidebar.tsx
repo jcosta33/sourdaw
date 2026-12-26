@@ -1,4 +1,4 @@
-import { type CSSProperties, type ReactElement, useState, useRef } from 'react';
+import { type CSSProperties, type ReactElement, useState, useRef, useEffect } from 'react';
 
 import { Upload, X } from 'lucide-react';
 
@@ -46,6 +46,9 @@ type SidebarProps = {
     onClose?: () => void;
     /** Device-panel emitters injected by the Workspace composition shell. */
     panelActions?: SidebarPanelActions;
+    /** A tab the shell was asked to show, reported back once it is. */
+    requestedTab?: 'project' | null;
+    onRequestedTabShown?: () => void;
 };
 
 /** User-imported samples only — no placeholder data */
@@ -68,7 +71,13 @@ const LIBRARY_SUB_TAB_ITEMS = [
     { id: 'find', label: 'Find' },
 ] as const;
 
-const SidebarContent = ({ style, onClose, panelActions }: SidebarProps): ReactElement => {
+const SidebarContent = ({
+    style,
+    onClose,
+    panelActions,
+    requestedTab,
+    onRequestedTabShown,
+}: SidebarProps): ReactElement => {
     const [activeTab, setActiveTab] = useState<'library' | 'instruments' | 'effects' | 'macros' | 'project'>(
         'instruments'
     );
@@ -109,6 +118,15 @@ const SidebarContent = ({ style, onClose, panelActions }: SidebarProps): ReactEl
     const fileInputRef = useRef<HTMLInputElement>(null);
     const preview = usePreviewAudio();
     const importedSampleHold = useImportedSampleResidency();
+
+    useEffect(() => {
+        if (!requestedTab) {
+            return;
+        }
+        preview.stop();
+        setActiveTab(requestedTab);
+        onRequestedTabShown?.();
+    }, [requestedTab, preview, onRequestedTabShown]);
 
     const handleFileImport = async (files: FileList | null) => {
         if (!files) {
