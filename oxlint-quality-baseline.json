@@ -17038,12 +17038,6 @@
         }
     },
     "src/modules/WorkspaceShell/presentations/views/Transport/TransportControls.tsx": {
-        "eslint/complexity": {
-            "count": 1
-        },
-        "eslint/max-lines-per-function": {
-            "count": 2
-        },
         "sourdaw-craft/no-silent-catch": {
             "count": 1
         }

@@ -1,7 +1,8 @@
-import { render, screen, fireEvent } from '@testing-library/react';
+import { act, render, screen, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 import { TooltipProvider } from '#/components/ui/tooltip';
+import { stylesheetRules } from '#/styles/testing/mainStylesheetRules';
 
 import { ProjectName } from '../ProjectName';
 
@@ -26,6 +27,31 @@ describe('ProjectName', () => {
         renderWithTooltip(<ProjectName name="My Song" dirty={false} />);
 
         expect(screen.getByText('My Song')).toBeInTheDocument();
+    });
+
+    it('keeps the whole of a long name on the truncated text', () => {
+        const name = 'A maximum length project name that the bar cannot show in full';
+        renderWithTooltip(<ProjectName name={name} dirty={false} />);
+
+        // jsdom lays nothing out: this pins the ellipsis class and the title, not the drawn result.
+        expect(screen.getByText(name)).toHaveClass('truncate', 'min-w-8');
+        expect(screen.getByText(name)).toHaveAttribute('title', name);
+    });
+
+    it('stops clipping the name wrapper while the rename field is open, so its focus ring shows', () => {
+        renderWithTooltip(<ProjectName name="My Song" dirty={false} />);
+        fireEvent.click(screen.getByTestId('project-name'));
+        const wrapper = screen.getByRole('textbox', { name: 'Project name' }).closest('.transport-bar__project-name');
+
+        const overflows = stylesheetRules().flatMap(({ selector, declarations }) =>
+            declarations
+                .filter(({ property }) => property === 'overflow')
+                .filter(() => wrapper?.matches(selector))
+                .map(({ value }) => value)
+        );
+
+        // In file order: the narrow bar clips the name, then lets the field's wrapper out again.
+        expect(overflows).toEqual(['hidden', 'visible']);
     });
 
     it('renders as the left segment of the project control', () => {
@@ -120,6 +146,43 @@ describe('ProjectName', () => {
         expect(renameProject).not.toHaveBeenCalled();
         // Edit input is gone, name readout is back.
         expect(screen.queryByDisplayValue('Discarded')).not.toBeInTheDocument();
+    });
+
+    it.each(['Enter', 'Escape'])('returns focus to the name key after %s', (key) => {
+        renderWithTooltip(<ProjectName name="My Song" dirty={false} />);
+        fireEvent.click(screen.getByTestId('project-name'));
+
+        // A key left to its default would go on to press the newly focused key and reopen the field.
+        const defaultAllowed = fireEvent.keyDown(screen.getByRole('textbox', { name: 'Project name' }), { key });
+
+        expect(defaultAllowed).toBe(false);
+        expect(screen.getByTestId('project-name')).toHaveFocus();
+    });
+
+    it('leaves focus where it went after the rename field blurs', () => {
+        renderWithTooltip(<ProjectName name="My Song" dirty={false} />);
+        fireEvent.click(screen.getByTestId('project-name'));
+
+        fireEvent.blur(screen.getByRole('textbox', { name: 'Project name' }));
+
+        expect(screen.getByTestId('project-name')).not.toHaveFocus();
+    });
+
+    it.each([
+        { key: 'Enter', renames: 1 },
+        { key: 'Escape', renames: 0 },
+    ])('closes once when a blur follows $key before the field is gone', ({ key, renames }) => {
+        renderWithTooltip(<ProjectName name="My Song" dirty={false} />);
+        fireEvent.click(screen.getByTestId('project-name'));
+        const input = screen.getByRole('textbox', { name: 'Project name' });
+        fireEvent.change(input, { target: { value: 'Typed' } });
+
+        act(() => {
+            fireEvent.keyDown(input, { key });
+            fireEvent.blur(input);
+        });
+
+        expect(renameProject).toHaveBeenCalledTimes(renames);
     });
 
     it('seeds the editor with the current name when re-opened', () => {

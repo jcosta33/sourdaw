@@ -1,5 +1,5 @@
 import { expect, test } from './e2eTest';
-import { hover_track_row, launch_new_project, setupWorkspace } from './e2eUtils';
+import { hover_track_row, launch_new_project, open_transport_settings, setupWorkspace } from './e2eUtils';
 
 const MOD = process.platform === 'darwin' ? 'Meta' : 'Control';
 
@@ -111,6 +111,7 @@ test.describe('Overdub toggle (armed MIDI track)', () => {
     });
 
     test('Overdub button flips aria-pressed when toggled', async ({ page }) => {
+        await open_transport_settings(page);
         const overdub = page.getByRole('button', { name: 'Overdub' });
         await expect(overdub).toBeVisible();
         await expect(overdub).toHaveAttribute('aria-pressed', 'false');

@@ -125,6 +125,7 @@ describe('TransportControls command integration', () => {
             </TooltipProvider>
         );
 
+        fireEvent.click(screen.getByRole('button', { name: 'Transport settings' }));
         await act(async () => {
             fireEvent.click(screen.getByLabelText('Count-in bars: 1. Click to cycle.'));
         });

@@ -1,3 +1,6 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+
 import { createElement, type ReactElement } from 'react';
 
 import { cleanup, render, screen } from '@testing-library/react';
@@ -15,6 +18,7 @@ import { RotaryKnob } from '#/components/daw/RotaryKnob';
 import { Button } from '#/components/ui/button';
 import { Slider } from '#/components/ui/slider';
 import { Switch } from '#/components/ui/switch';
+import { TransportSegmentedReadout } from '#/modules/WorkspaceShell/presentations/components/Transport/TransportSegmentedReadout';
 
 import { backgroundPaint } from '../testing/backgroundPaint';
 import {
@@ -273,6 +277,62 @@ describe.each(THEMES)('segment contrast in %s', (theme) => {
         const key = segment(false);
 
         expect(shortfalls(theme, labelColor(theme, key), grounds(), 4.5)).toEqual([]);
+    });
+});
+
+/** The tone an element of the position readout takes, an opacity step mixed over the well. */
+function readoutTone(theme: Theme, element: Element, well: string): Painted {
+    for (const className of element.classList) {
+        const [, token, share = '100'] = /^text-(lit|text-[a-z]+)(?:\/(\d+))?$/u.exec(className) ?? [];
+        if (token !== undefined) {
+            const { color } = tokenColor(theme, `--color-${token}`);
+            return { name: className, color: mix(color, well, Number(share) / 100) };
+        }
+    }
+    throw new Error(`No readout tone among: ${element.className}`);
+}
+
+describe.each(THEMES)('transport position readout in %s', (theme) => {
+    it.each([false, true])('keeps its text and separators readable on the well (playing: %s)', (playing) => {
+        const well = tokenColor(theme, '--color-bg-panelInset');
+        cleanup();
+        render(
+            createElement(TransportSegmentedReadout, {
+                label: 'Bars',
+                segments: ['12', '3', '240'],
+                separators: ['.', ':'],
+                active: playing,
+                onClick: () => undefined,
+                ariaLabel: 'Position',
+            })
+        );
+        expect(screen.getByRole('button', { name: 'Position' })).toHaveClass('daw-readout-well');
+        const tone = (text: string) => readoutTone(theme, screen.getByText(text), well.color);
+        const digits = tone('12');
+        const separators = [tone('.'), tone(':')];
+
+        expect([
+            ...[digits, tone('3'), tone('240'), tone('Bars')].flatMap((text) => shortfalls(theme, text, [well], 4.5)),
+            ...separators.flatMap((separator) => shortfalls(theme, separator, [well], 3)),
+        ]).toEqual([]);
+        for (const separator of separators) {
+            expect(contrastRatio(separator.color, well.color)).toBeLessThanOrEqual(
+                contrastRatio(digits.color, well.color)
+            );
+        }
+    });
+});
+
+describe.each(THEMES)('armed Record edge in %s', (theme) => {
+    it('holds 3:1 against the key face at rest and under the pointer', () => {
+        const stylesheet = readFileSync(resolve(process.cwd(), 'src/styles/main.css'), 'utf8');
+        const rule = /\[data-armed\] \{\s*outline: 1px solid var\((--color-[\w-]+)\);/u.exec(stylesheet)?.[1];
+        if (rule === undefined) {
+            throw new Error('main.css draws no edge on an armed Record key');
+        }
+        const faces = [...gradientSurfaces(theme, 'daw-key'), ...gradientSurfaces(theme, 'daw-key-hover')];
+
+        expect(shortfalls(theme, tokenColor(theme, rule), faces, 3)).toEqual([]);
     });
 });
 

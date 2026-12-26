@@ -395,7 +395,7 @@ export const EXPECTED_GALLERY_TOKENS: readonly ExpectedGalleryToken[] = [
     { name: '--slider-snap-threshold', darkValue: '3', lightValue: null },
     { name: '--double-click-reset', darkValue: '1', lightValue: null },
     { name: '--spacing-track-height', darkValue: '4rem', lightValue: null },
-    { name: '--spacing-transport-height', darkValue: '88px', lightValue: null },
+    { name: '--spacing-transport-height', darkValue: '102px', lightValue: null },
     { name: '--spacing-sidebar-width', darkValue: '280px', lightValue: null },
     { name: '--spacing-inspector-width', darkValue: '240px', lightValue: null },
     { name: '--color-background', darkValue: 'var(--surface-deep)', lightValue: null },

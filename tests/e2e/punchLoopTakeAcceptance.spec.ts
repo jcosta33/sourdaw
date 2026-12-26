@@ -8,6 +8,7 @@ import { expect, test } from './e2eTest';
 import {
     hover_track_row,
     launch_new_project,
+    open_transport_settings,
     setupWorkspace,
     show_variation_lanes,
     wait_for_launch_first_paint,
@@ -1871,6 +1872,7 @@ test('finishes an edited automatic mixed punch at its original sounded out and r
             throw new Error('Original punch has no stable producer/output clock reference');
         }
         await page.keyboard.down('g');
+        const settings = await open_transport_settings(page);
         await page.getByRole('button', { name: 'Punch recording settings', exact: true }).click();
         const outInput = page.getByTestId('punch-out-beat');
         await expect(outInput).toBeVisible();
@@ -1878,6 +1880,7 @@ test('finishes an edited automatic mixed punch at its original sounded out and r
         await outInput.press('Enter');
         await expect(outInput).toHaveValue(String(editedOutBeat));
         await outInput.press('Escape');
+        await settings.close();
         const editedAt = await page.evaluate(async () => {
             const [{ transportStore }, { captureGestureBeat }] = await Promise.all([
                 import('/src/modules/Transport/stores/transportStore.ts'),

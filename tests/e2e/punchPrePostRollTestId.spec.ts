@@ -1,5 +1,5 @@
 import { test, expect } from './e2eTest';
-import { launch_new_project, setupWorkspace } from './e2eUtils';
+import { launch_new_project, open_transport_settings, setupWorkspace } from './e2eUtils';
 
 test.describe('Punch recording pre-roll / post-roll — test-id targeted', () => {
     test.beforeEach(async ({ page }) => {
@@ -8,6 +8,7 @@ test.describe('Punch recording pre-roll / post-roll — test-id targeted', () =>
     });
 
     test('pre-roll and post-roll number inputs commit new values via test ID', async ({ page }) => {
+        await open_transport_settings(page);
         await page.getByRole('button', { name: 'Punch recording settings' }).click();
         const preRoll = page.getByTestId('punch-pre-roll');
         const postRoll = page.getByTestId('punch-post-roll');
@@ -33,6 +34,7 @@ test.describe('Punch recording pre-roll / post-roll — test-id targeted', () =>
     });
 
     test('mark punch region button does not crash the punch panel when clickable', async ({ page }) => {
+        await open_transport_settings(page);
         const panel = page.getByRole('group', { name: 'Punch recording controls' });
         await expect(panel).toBeVisible({ timeout: 10_000 });
 

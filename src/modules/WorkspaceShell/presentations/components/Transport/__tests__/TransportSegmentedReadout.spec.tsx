@@ -62,8 +62,7 @@ describe('TransportSegmentedReadout', () => {
                 ariaLabel="readout"
             />
         );
-        // jsdom converts #b0b0b0 to rgb(176, 176, 176).
-        const coloredSpans = container.querySelectorAll<HTMLSpanElement>('span[style*="176, 176, 176"]');
+        const coloredSpans = container.querySelectorAll<HTMLSpanElement>('span.text-text-primary');
         expect(coloredSpans.length).toBeGreaterThanOrEqual(2);
     });
 
@@ -78,8 +77,7 @@ describe('TransportSegmentedReadout', () => {
                 ariaLabel="readout"
             />
         );
-        // jsdom converts #7fb8a4 to rgb(127, 184, 164).
-        const activePrimary = container.querySelectorAll<HTMLSpanElement>('span[style*="127, 184, 164"]');
+        const activePrimary = container.querySelectorAll<HTMLSpanElement>('span.text-lit');
         expect(activePrimary.length).toBeGreaterThanOrEqual(2);
     });
 
@@ -94,8 +92,7 @@ describe('TransportSegmentedReadout', () => {
                 ariaLabel="readout"
             />
         );
-        // jsdom serializes as rgba(127, 184, 164, 0.5).
-        const secondary = container.querySelectorAll<HTMLSpanElement>('span[style*="127, 184, 164, 0.5"]');
+        const secondary = container.querySelectorAll<HTMLSpanElement>('span.text-lit\\/80');
         expect(secondary.length).toBeGreaterThanOrEqual(1);
     });
 
@@ -128,8 +125,8 @@ describe('TransportSegmentedReadout', () => {
                 ariaLabel="readout"
             />
         );
-        // Inactive default → primary tone is rgb(176, 176, 176).
-        const inactivePrimary = container.querySelectorAll<HTMLSpanElement>('span[style*="176, 176, 176"]');
+        // Inactive default → the stopped primary tone.
+        const inactivePrimary = container.querySelectorAll<HTMLSpanElement>('span.text-text-primary');
         expect(inactivePrimary.length).toBeGreaterThanOrEqual(2);
     });
 });

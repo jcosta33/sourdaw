@@ -1,7 +1,7 @@
 import { type Page } from '@playwright/test';
 
 import { expect, test } from './e2eTest';
-import { launch_from_template, setupWorkspace } from './e2eUtils';
+import { launch_from_template, open_transport_settings, setupWorkspace } from './e2eUtils';
 
 const MOD = process.platform === 'darwin' ? 'Meta' : 'Control';
 
@@ -147,6 +147,7 @@ test.describe('Cross-feature workflow — EDM template', () => {
     });
 
     test('solo mode cycle → BPM increment → metronome → play', async ({ page }) => {
+        const settings = await open_transport_settings(page);
         const sip = page.getByTestId('solo-mode-sip');
         const pfl = page.getByTestId('solo-mode-pfl');
         await expect(sip).toHaveAttribute('aria-checked', 'true');
@@ -154,6 +155,7 @@ test.describe('Cross-feature workflow — EDM template', () => {
         await expect(pfl).toHaveAttribute('aria-checked', 'true');
         await sip.click();
         await expect(sip).toHaveAttribute('aria-checked', 'true');
+        await settings.close();
 
         const bpm = page.getByTestId('transport-tempo-bpm').getByRole('spinbutton');
         const before = Number(await bpm.getAttribute('aria-valuenow'));
