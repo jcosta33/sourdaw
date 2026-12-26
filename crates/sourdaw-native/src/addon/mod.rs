@@ -90,6 +90,41 @@ pub struct ProjectTakeWireResult {
     pub channels: Vec<Buffer>,
 }
 
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct GroupedProjectTakeWireRequest {
+    first_frame: u64,
+    frame_count: u32,
+    routes: Vec<GroupedProjectTakeWireRoute>,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct GroupedProjectTakeWireRoute {
+    track_id: String,
+    endpoint: String,
+    selection: GroupedProjectTakeWireSelection,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+enum GroupedProjectTakeWireSelection {
+    Mono { channel: u32 },
+    Stereo { left: u32, right: u32 },
+}
+
+#[napi(object)]
+pub struct GroupedProjectTakeWireTrack {
+    pub track_id: String,
+    pub channels: Vec<Buffer>,
+}
+
+#[napi(object)]
+pub struct GroupedProjectTakeWireResult {
+    pub first_frame: f64,
+    pub tracks: Vec<GroupedProjectTakeWireTrack>,
+}
+
 fn json<Payload: Serialize>(payload: Payload) -> Result<Value> {
     serde_json::to_value(payload)
         .map_err(|error| Error::from_reason(format!("Result did not serialize: {error}")))
@@ -520,6 +555,79 @@ impl SourdawNative {
         json(reason(
             commands::speech::get_asr_status(&self.singletons.dictation).await,
         )?)
+    }
+
+    /// Grouped capture is available to the native host only.
+    #[napi]
+    pub async fn capture_grouped_project_take(
+        &self,
+        request: Value,
+    ) -> Result<GroupedProjectTakeWireResult> {
+        let request: GroupedProjectTakeWireRequest =
+            serde_json::from_value(request).map_err(|_| Error::from_reason("InvalidRequest"))?;
+        let request = daw_engine::GroupedProjectTakeRequest {
+            first_frame: request.first_frame,
+            frame_count: request.frame_count,
+            routes: request
+                .routes
+                .into_iter()
+                .map(|route| daw_engine::GroupedProjectTakeRoute {
+                    track_id: route.track_id,
+                    endpoint: route.endpoint,
+                    selection: match route.selection {
+                        GroupedProjectTakeWireSelection::Mono { channel } => {
+                            daw_engine::ProjectTakeSelection::Mono(channel)
+                        }
+                        GroupedProjectTakeWireSelection::Stereo { left, right } => {
+                            daw_engine::ProjectTakeSelection::Stereo(left, right)
+                        }
+                    },
+                })
+                .collect(),
+        };
+        let ticket = commands::native_project_take::capture_grouped_project_take(
+            request,
+            &self.singletons.app_state,
+        )
+        .map_err(|error| {
+            Error::from_reason(match error {
+                commands::native_project_take::CaptureProjectTakeError::NoEngine => {
+                    "NoEngine".to_owned()
+                }
+                commands::native_project_take::CaptureProjectTakeError::EngineLock => {
+                    "EngineLock".to_owned()
+                }
+                commands::native_project_take::CaptureProjectTakeError::Capture(error) => {
+                    format!("{error:?}")
+                }
+            })
+        })?;
+        let take = tokio::task::spawn_blocking(move || ticket.wait())
+            .await
+            .map_err(|_| Error::from_reason("Interrupted"))?
+            .map_err(|error| Error::from_reason(format!("{error:?}")))?;
+        Ok(GroupedProjectTakeWireResult {
+            first_frame: take.first_frame as f64,
+            tracks: take
+                .tracks
+                .into_iter()
+                .map(|track| GroupedProjectTakeWireTrack {
+                    track_id: track.track_id,
+                    channels: track
+                        .channels
+                        .into_iter()
+                        .map(|channel| {
+                            Buffer::from(
+                                channel
+                                    .into_iter()
+                                    .flat_map(f32::to_le_bytes)
+                                    .collect::<Vec<u8>>(),
+                            )
+                        })
+                        .collect(),
+                })
+                .collect(),
+        })
     }
 
     /// Capture is available to the native host only; the renderer is denied.
