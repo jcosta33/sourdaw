@@ -356,12 +356,12 @@ describe('TransportBar', () => {
         }
     );
 
-    it('holds the output meter from 1320 wide and not below', () => {
-        setViewportWidth(1320);
+    it('holds the output meter from 1328 wide and not below', () => {
+        setViewportWidth(1328);
         renderTransportBar();
         expect(screen.getAllByTestId('transport-output-meter')).toHaveLength(1);
 
-        setViewportWidth(1319);
+        setViewportWidth(1327);
         act(() => {
             window.dispatchEvent(new Event('resize'));
         });
@@ -1020,17 +1020,17 @@ describe('TransportBar', () => {
     });
 
     it.each([
-        { control: 'a Solo mode', testId: 'solo-mode-pfl' },
-        { control: 'the punch recording settings', testId: null },
-    ])('moves focus within open transport settings when $control leaves them', ({ testId }) => {
+        { control: 'a Solo mode', find: (settings: HTMLElement) => within(settings).getByTestId('solo-mode-pfl') },
+        {
+            control: 'the punch recording settings',
+            find: (settings: HTMLElement) => within(settings).getByRole('button', { name: 'Punch recording settings' }),
+        },
+    ])('moves focus within open transport settings when $control leaves them', ({ find }) => {
         renderTransportBar();
         screen.getByRole('menu', { name: 'Arrangement menu' }).remove();
         fireEvent.click(screen.getByRole('button', { name: 'Transport settings' }));
         const settings = screen.getByRole('dialog', { name: 'Transport settings' });
-        const leaving =
-            testId === null
-                ? within(settings).getByRole('button', { name: 'Punch recording settings' })
-                : within(settings).getByTestId(testId);
+        const leaving = find(settings);
         act(() => leaving.focus());
 
         setViewportWidth(VIEWPORT_COMPACT_WIDTH);

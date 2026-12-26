@@ -30,11 +30,22 @@ import {
 import { chordTrackStore } from '#/modules/MIDI/stores';
 import { defaultProjectStoreState, projectStore } from '#/modules/Project/stores';
 import { timeSignatureMapStore } from '#/modules/Transport/stores';
-import { setNotificationEventBus } from '#/utils/Notification/notificationEventBus';
+import {
+    type ConfirmPayload,
+    type NotifyPayload,
+    type PromptPayload,
+    setNotificationEventBus,
+} from '#/utils/Notification/notificationEventBus';
 import { pressOutside, pressWithMouse } from '#/utils/UI/__tests__/pressWithMouse';
 
 import { ChordTrackLane } from '../ChordTrackLane';
 import { ChordTrackRow } from '../ChordTrackRow';
+
+type NotificationEvents = {
+    'ui.notify': NotifyPayload;
+    'ui.confirm': ConfirmPayload;
+    'ui.prompt': PromptPayload;
+};
 
 beforeEach(() => {
     fillCommandRegisteredPorts();
@@ -111,7 +122,7 @@ async function rightClick(): Promise<void> {
 describe('chords pressed by pointer, against the real shortcut listener and action path', () => {
     beforeEach(() => {
         Container.clear();
-        setNotificationEventBus(createEventBus());
+        setNotificationEventBus(createEventBus<NotificationEvents>());
         setArrangementEventBus(createEventBus<Record<string, never>>());
         configureAutomergeStoragePort(null);
         resetCrdtProjectAuthority('chord pointer integration');
@@ -124,7 +135,7 @@ describe('chords pressed by pointer, against the real shortcut listener and acti
         resetActionReplayAuthority();
         setActionHistoryMetadataPort(noActionHistoryMetadataPort);
         projectStore.set({ ...structuredClone(defaultProjectStoreState), loading: false, initialized: true });
-        timeSignatureMapStore.set({ changes: [{ beat: 0, numerator: 4, denominator: 4 }] });
+        timeSignatureMapStore.set({ changes: [{ id: 'ts-1', beat: 0, numerator: 4, denominator: 4 }] });
         chordTrackStore.set({
             enabled: false,
             events: [{ id: 'c1', beat: 4, duration: 4, root: 0, quality: 'major' }],

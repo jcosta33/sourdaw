@@ -169,8 +169,8 @@ describe('StatusBar', () => {
             expect(screen.queryByText('−∞ dB')).not.toBeInTheDocument();
         });
 
-        it('leaves the master output to the transport bar from 1320 up', () => {
-            setViewportWidth(1320);
+        it('leaves the master output to the transport bar from 1328 up', () => {
+            setViewportWidth(1328);
             renderWithTooltip(<StatusBar />);
 
             expect(screen.queryByText('Output', { exact: true })).not.toBeInTheDocument();
@@ -317,7 +317,10 @@ describe('StatusBar', () => {
                 expect(ancestor.className).not.toContain('hidden');
                 ancestor = ancestor.parentElement;
             }
-            expect(screen.getByRole('button', { name: 'Audio starting' })).toBeInTheDocument();
+            expect(screen.getByRole('button', { name: 'Audio starting' })).toHaveAttribute(
+                'title',
+                'Engine: suspended'
+            );
             expect(collaborationKey()).toBeInTheDocument();
         });
 
@@ -884,6 +887,9 @@ describe('StatusBar', () => {
             renderWithTooltip(<StatusBar />);
             openAudioStatus();
 
+            expect(screen.getAllByRole('link').map((link) => link.textContent)).toEqual(
+                expect.arrayContaining(['Source', 'Discussions', 'Report a bug'])
+            );
             expectExternalProjectLink(
                 screen.getByRole('link', { name: 'Source' }),
                 'https://github.com/jcosta33/sourdaw'

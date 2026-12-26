@@ -849,7 +849,8 @@ describe('AppShell', () => {
         vi.mocked(useWorkspaceState).mockImplementation(() => workspaceState);
         render(<AppShell>Content</AppShell>);
 
-        const panel = await screen.findByTestId('collab-panel');
+        // The panel loads lazily, which can take longer than the default second.
+        const panel = await screen.findByTestId('collab-panel', {}, { timeout: 5000 });
         const middleRow = Array.from(screen.getByTestId('app-shell-plates').children).find((plate) =>
             plate.contains(document.getElementById('main-content'))
         );

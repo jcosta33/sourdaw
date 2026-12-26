@@ -19,14 +19,18 @@ vi.mock('#/modules/Command/useCases', async (importOriginal) => ({
 
 const TRIGGER = 'Time signature: 4/4. Click to edit.';
 
-function openFields(): { trigger: HTMLElement; numerator: HTMLElement } {
+/** A browser counts no presses on the click a key makes, and at least one on a pointer's. */
+const BY_KEYBOARD = { detail: 0 };
+const BY_MOUSE = { detail: 1 };
+
+function openFields(by = BY_KEYBOARD): { trigger: HTMLElement; numerator: HTMLElement } {
     render(
         <TooltipProvider>
             <TempoEditor />
         </TooltipProvider>
     );
     const trigger = screen.getByRole('button', { name: TRIGGER });
-    fireEvent.click(trigger);
+    fireEvent.click(trigger, by);
     return {
         trigger,
         numerator: screen.getByLabelText('Time signature numerator'),
@@ -68,6 +72,19 @@ describe('time signature popover', () => {
             type: 'setTimeSignature',
             payload: { numerator: 7, denominator: 4 },
         });
+    });
+
+    it('leaves focus off the readout after a mouse open, so that Space reaches the transport', async () => {
+        const { trigger, numerator } = openFields(BY_MOUSE);
+
+        fireEvent.change(numerator, { target: { value: '7' } });
+        fireEvent.keyDown(numerator, { key: 'Enter' });
+
+        await waitFor(() => {
+            expect(screen.queryByRole('dialog', { name: 'Time signature' })).not.toBeInTheDocument();
+        });
+        expect(trigger).not.toHaveFocus();
+        expect(executeUserAppAction).toHaveBeenCalledTimes(1);
     });
 
     it('draws no spinner over the numerator and leaves ArrowUp and ArrowDown to the field', () => {

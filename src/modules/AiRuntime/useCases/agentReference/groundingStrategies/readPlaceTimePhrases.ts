@@ -1,5 +1,6 @@
+import { escapeRegExp } from '../../../transformers/escapeRegExp';
+
 import { DETERMINER_PATTERN } from './determinerPattern';
-import { escapeRegExp } from './escapeRegExp';
 import { SONG_SECTION_NOUNS } from './levelClauseWords';
 import { PROJECT_REFERENCE_MASK_GLYPH } from './maskProjectReferences';
 import { type TimePhraseSpan } from './requestTimePhrase';

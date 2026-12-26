@@ -76,16 +76,17 @@ const SOLID_SEAM_SPACING_CSS_PX = 16;
 
 /**
  * How far a clip's body, and its waveform, bars, fades and loop marks, are faded over the lane.
- * Notes and outlines never are: a merged run of notes is already drawn see-through. `underName` is
- * what is left of the waveform or bars behind a name in a short row.
+ * Notes and outlines never are: a merged run of notes is already drawn see-through. A muted clip's
+ * content is faded in its ink instead, notes included. `wedge` is how strong the veil over a fade
+ * is, and `underName` what is left of the waveform or bars behind a name in a short row.
  */
-export type ClipFade = { body: number; content: number; underName: number };
+export type ClipFade = { body: number; content: number; wedge: number; underName: number };
 
-// The content cannot go under 0.75 and keep a waveform at 3:1 on the light theme. Each `underName`
-// is the most that keeps the name at 4.5:1 on the stock colour it is hardest to read on.
-const PLAYING_FADE: ClipFade = { body: 1, content: 1, underName: 0.38 };
-const MUTED_FADE: ClipFade = { body: 0.38, content: 0.8, underName: 0.17 };
-const GHOST_FADE: ClipFade = { body: 0.4, content: 0.8, underName: 0.6 };
+// A ghost's content cannot go under 0.75 and keep a waveform at 3:1 on the light theme. Each
+// `underName` is the most that keeps the name at 4.5:1 on the stock colour it is hardest to read on.
+const PLAYING_FADE: ClipFade = { body: 1, content: 1, wedge: 1, underName: 0.38 };
+const MUTED_FADE: ClipFade = { body: 0.38, content: 1, wedge: 0.8, underName: 0.13 };
+const GHOST_FADE: ClipFade = { body: 0.4, content: 0.8, wedge: 0.8, underName: 0.6 };
 
 /**
  * What is left of a clip's content behind the name of a take lying on it, the same in both themes

@@ -7,9 +7,9 @@ import {
     type SemanticCommandListRoleFamily,
     type SemanticCommandListSelector,
 } from '../../models/SemanticCommandList';
+import { getAgentReferenceCapabilityKind } from '../batchBindings/agentReferenceCapabilityKinds';
 import { resolveRoleFamily } from '../canonicalRoleFamilies';
 
-import { getAgentReferenceCapabilityKind } from './agentReferenceCapabilityKinds';
 import { blankRanges } from './blankRanges';
 import { type WrittenValueTarget } from './collectBatchWrittenValueTargets';
 import { extendCompiledInstruction } from './extendCompiledInstruction';

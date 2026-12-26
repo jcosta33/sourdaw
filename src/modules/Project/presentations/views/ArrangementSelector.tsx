@@ -19,6 +19,13 @@ import { duplicateArrangement } from '../../useCases/arrangement/duplicateArrang
 import { renameArrangement } from '../../useCases/arrangement/renameArrangement';
 import { switchArrangement } from '../../useCases/arrangement/switchArrangement';
 
+/** The current arrangement's name, cut short in a narrow header, with the whole name in its title. */
+const CurrentArrangementName = ({ name }: { name: string | undefined }): ReactElement => (
+    <span className="max-w-[120px] truncate text-foreground/70" title={name}>
+        {name ?? 'Arrangement'}
+    </span>
+);
+
 export const ArrangementSelector = (): ReactElement | null => {
     const [open, setOpen] = useState(false);
     const [editingId, setEditingId] = useState<string | null>(null);
@@ -145,12 +152,7 @@ export const ArrangementSelector = (): ReactElement | null => {
                                 aria-label="Arrangement selector"
                             >
                                 <ListTree className="size-3 text-muted-foreground/60" />
-                                <span
-                                    className="max-w-[120px] truncate text-foreground/70"
-                                    title={currentArrangement?.name}
-                                >
-                                    {currentArrangement?.name ?? 'Arrangement'}
-                                </span>
+                                <CurrentArrangementName name={currentArrangement?.name} />
                                 <ChevronDown className="size-2.5 text-muted-foreground/40" />
                             </Button>
                         </PopoverTrigger>

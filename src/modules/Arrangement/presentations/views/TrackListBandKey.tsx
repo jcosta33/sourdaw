@@ -4,7 +4,7 @@ import { Button } from '#/components/ui/button';
 import { Tooltip, TooltipContent, TooltipTrigger } from '#/components/ui/tooltip';
 import { cn } from '#/utils/Styles/cn';
 
-type TrackListBandKeyProps = ComponentProps<typeof Button> & {
+type TrackListBandKeyProps = Omit<ComponentProps<typeof Button>, 'size'> & {
     tooltip: ReactNode;
 };
 

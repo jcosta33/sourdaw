@@ -9,6 +9,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '#/components/ui/tooltip
 import { cn } from '#/utils/Styles/cn';
 
 import { NUMBER_FIELD_CLASS_NAME } from '../helpers/numberFieldClassName';
+import { useReadoutFocusReturn } from '../hooks/useReadoutFocusReturn';
 import { type TempoEditorState } from '../hooks/useTempoEditorState';
 
 /** Numerator and denominator. Enter commits, Escape cancels, and leaving commits. */
@@ -79,6 +80,7 @@ export const TimeSignatureReadout = ({ time }: { time: TempoEditorState }): Reac
     const { timeSignatureNumerator, timeSignatureDenominator } = time.transport;
     const signature = `${timeSignatureNumerator}/${timeSignatureDenominator}`;
     const triggerRef = useRef<HTMLButtonElement>(null);
+    const focusReturn = useReadoutFocusReturn(time.editingTimeSig);
 
     return (
         <Popover
@@ -96,6 +98,7 @@ export const TimeSignatureReadout = ({ time }: { time: TempoEditorState }): Reac
                     <PopoverTrigger asChild>
                         <Button
                             ref={triggerRef}
+                            onClick={focusReturn.onTriggerClick}
                             variant="bare"
                             size="bare"
                             aria-label={`Time signature: ${signature}. Click to edit.`}
@@ -115,6 +118,7 @@ export const TimeSignatureReadout = ({ time }: { time: TempoEditorState }): Reac
             <PopoverContent
                 aria-label="Time signature"
                 className="w-auto"
+                onCloseAutoFocus={focusReturn.onCloseAutoFocus}
                 onEscapeKeyDown={(event) => {
                     // Cancel here: closing on its own would commit.
                     event.preventDefault();
