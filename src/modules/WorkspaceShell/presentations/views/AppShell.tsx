@@ -13,6 +13,8 @@ import { defaultPreferences } from '#/modules/Preferences/useCases';
 import { repairProjectData, unlockProjectScopedBrief } from '#/modules/Project/useCases';
 import { useArrangementMinimumHeight } from '#/modules/TimelineEditor/presentations/views';
 import { MIN_ARRANGE_COLUMN_WIDTH } from '#/utils/Layout/allocateMainFirstWidths';
+import { cn } from '#/utils/Styles/cn';
+import { SURFACE_FOCUS_CLASS_NAME } from '#/utils/UI/focusOutline';
 
 import { alphaNoticeStore } from '../../stores/alphaNoticeStore';
 import { EngineFallbackNotice } from '../components/EngineFallbackNotice';
@@ -142,7 +144,7 @@ const ShellCenterColumn = ({
             id="main-content"
             tabIndex={-1}
             data-focus-landmark=""
-            className="contain-content flex-1 min-h-0 overflow-hidden"
+            className={cn('contain-content flex-1 min-h-0 overflow-hidden', SURFACE_FOCUS_CLASS_NAME)}
             style={{ minHeight: shell.arrangementMinimumHeight }}
         >
             {children}

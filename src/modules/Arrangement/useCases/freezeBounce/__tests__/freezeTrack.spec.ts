@@ -175,6 +175,7 @@ describe('freezeTrack', () => {
                 // No devices, so nothing declares a tail and nothing rings past
                 // the content. The old heuristic reserved 4 beats here anyway.
                 tailLengthSeconds: 0,
+                printedLatencySeconds: 0,
                 bakeVersion: FREEZE_BAKE_VERSION,
             },
             renderedAt: 1234567890,
@@ -297,6 +298,7 @@ describe('freezeTrack', () => {
             expect(options?.cropPrintedLatency).toBeFalsy();
             const frozen = vi.mocked(updateTrack).mock.calls.at(-1)![1](trackStore.value!.tracks[0]!).freezeState;
             expect(frozen.renderSettings?.tailLengthSeconds).toBe(0.1);
+            expect(frozen.renderSettings?.printedLatencySeconds).toBe(0.1);
             expect(frozen.compensationSeconds).toBe(0);
         } finally {
             clearReportedLatency('deep-device');

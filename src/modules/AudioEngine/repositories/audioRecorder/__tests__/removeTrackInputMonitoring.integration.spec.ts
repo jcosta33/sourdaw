@@ -21,13 +21,6 @@ import {
     toggleInputMonitoring,
     setArrangementEventBus,
 } from '#/modules/Arrangement/useCases';
-import {
-    rearmCommittedTrackInputMonitoring,
-    reconcileAutoInputMonitoring,
-    startInputMonitoring,
-    stopInputMonitoring,
-    syncAutoInputMonitoring,
-} from '#/modules/AudioEngine/useCases';
 import { clearHandlerRegistry, registerHandlerMap, undoHistoryStore } from '#/modules/Command/stores';
 import { clearUndoHistory, executeAppAction, redo, undo } from '#/modules/Command/useCases';
 import {
@@ -42,6 +35,11 @@ import {
 import { defaultTransportState, transportStore } from '#/modules/Transport/stores';
 
 import { type AudioEngine } from '../../../models/AudioEngineState';
+import { rearmCommittedTrackInputMonitoring } from '../../../useCases/audioRecorder/rearmCommittedTrackInputMonitoring';
+import { reconcileAutoInputMonitoring } from '../../../useCases/audioRecorder/reconcileAutoInputMonitoring';
+import { startInputMonitoring } from '../../../useCases/audioRecorder/startInputMonitoring';
+import { stopInputMonitoring } from '../../../useCases/audioRecorder/stopInputMonitoring';
+import { syncAutoInputMonitoring } from '../../../useCases/audioRecorder/syncAutoInputMonitoring';
 import { inputMonitoringSession } from '../inputMonitoringSession';
 import { stopInputMonitoring as stopRuntimeInputMonitoring } from '../stopInputMonitoring';
 
@@ -70,8 +68,7 @@ const audioEngine = {
     setTrackSoloGate: engine.setTrackSoloGate,
     getRuntimeGraphRevision: () => 0,
 } as unknown as AudioEngine;
-vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => ({
-    ...(await importOriginal<typeof import('#/modules/AudioEngine/useCases')>()),
+vi.mock('../../../useCases/engineAccess/removeTrackStrip', () => ({
     removeTrackStrip: engine.removeTrackStrip,
 }));
 

@@ -47,6 +47,20 @@ const PROOF_CHAMBER_AUTOMATION_ORDINALS: ReadonlySet<number> = new Set(
     Object.values(PROOF_CHAMBER_AUTOMATION_PARAM_IDS)
 );
 
+function hasInvalidSpan(
+    frames: number,
+    rightIn: Float32Array | undefined,
+    out0: Float32Array,
+    out1: Float32Array
+): boolean {
+    return (
+        frames > 1024 ||
+        (rightIn !== undefined && rightIn.length < frames) ||
+        out0.length < frames ||
+        out1.length < frames
+    );
+}
+
 type ParamAutomationSegment = {
     startFrame: number;
     endFrame: number;
@@ -185,7 +199,10 @@ class ProofChamberProcessor extends AudioWorkletProcessor {
         }
     }
 
-    _passthrough(input: Float32Array[], output: Float32Array[]): void {
+    _passthrough(input: Float32Array[] | undefined, output: Float32Array[] | undefined): void {
+        if (!input || !output) {
+            return;
+        }
         for (let ch = 0; ch < Math.min(input.length, output.length); ch++) {
             const inCh = input[ch];
             const outCh = output[ch];
@@ -203,8 +220,8 @@ class ProofChamberProcessor extends AudioWorkletProcessor {
 
     _processActiveBlock(
         inst: ProofChamberInstance,
-        leftIn: Float32Array,
-        rightIn: Float32Array,
+        leftIn: Float32Array | undefined,
+        rightIn: Float32Array | undefined,
         out0: Float32Array,
         out1: Float32Array,
         frames: number
@@ -219,9 +236,14 @@ class ProofChamberProcessor extends AudioWorkletProcessor {
         }
         const leftView = this._leftView.get(inputMemory, leftPtr, frames);
         const rightView = this._rightView.get(inputMemory, rightPtr, frames);
-        for (let frame = 0; frame < frames; frame++) {
-            leftView[frame] = leftIn[frame]!;
-            rightView[frame] = rightIn[frame]!;
+        if (leftIn && rightIn) {
+            for (let frame = 0; frame < frames; frame++) {
+                leftView[frame] = leftIn[frame]!;
+                rightView[frame] = rightIn[frame]!;
+            }
+        } else {
+            leftView.fill(0);
+            rightView.fill(0);
         }
 
         inst.process(frames);
@@ -239,42 +261,48 @@ class ProofChamberProcessor extends AudioWorkletProcessor {
         const output = outputs[0];
 
         if (!this._ready || this._bypassed || this._faulted) {
-            if (input && output) {
-                this._passthrough(input, output);
-            }
+            this._passthrough(input, output);
             return true;
         }
 
-        // Accept mono by duplicating input[0] to the right channel.
-        // Previously this early-returned on `input.length < 2`, silently dropping
-        // audio from any mono upstream.
+        // A disconnected upstream has no channels but the reverb still needs
+        // silent frames to render its tail. A malformed nonempty input remains ignored.
         const leftIn = input?.[0];
-        if (!leftIn || !output || output.length < 2) {
+        const disconnected = !input || input.length === 0;
+        if ((!leftIn && !disconnected) || !output || output.length < 2) {
             return true;
         }
-        const rightIn = input[1] ?? leftIn;
-        const frames = leftIn.length;
-        if (frames === 0) {
-            return true;
-        }
+        this._processReadyBlock(input, output, leftIn);
+        return true;
+    }
 
+    _processReadyBlock(
+        input: Float32Array[] | undefined,
+        output: Float32Array[],
+        leftIn: Float32Array | undefined
+    ): void {
+        const rightIn = input?.[1] ?? leftIn;
         const out0 = output[0];
         const out1 = output[1];
         if (!out0 || !out1) {
-            return true;
+            return;
+        }
+        const frames = leftIn?.length ?? out0.length;
+        if (frames === 0) {
+            return;
         }
 
-        if (frames > 1024 || rightIn.length < frames || out0.length < frames || out1.length < frames) {
+        if (hasInvalidSpan(frames, rightIn, out0, out1)) {
             this._faulted = true;
             this._passthrough(input, output);
             reportProcessFault(this.port, this._processFault, this._clock.frame, 'invalid-span');
-            return true;
+            return;
         }
 
         try {
             const inst = this._instance;
             if (!inst) {
-                return true;
+                return;
             }
             this._processActiveBlock(inst, leftIn, rightIn, out0, out1, frames);
         } catch {
@@ -282,8 +310,6 @@ class ProofChamberProcessor extends AudioWorkletProcessor {
             reportProcessFault(this.port, this._processFault, this._clock.frame, 'process-failed');
             this._passthrough(input, output);
         }
-
-        return true;
     }
 }
 

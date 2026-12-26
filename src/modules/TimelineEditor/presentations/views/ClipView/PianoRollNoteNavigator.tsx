@@ -12,9 +12,11 @@ import {
     useState,
 } from 'react';
 
+import { CURSOR_LIST_SELECTED_ROW_CLASS_NAME } from '#/components/daw/rowState';
 import { Grid, Stack } from '#/components/layout';
 import { Button } from '#/components/ui/button';
 import { formatMidiNoteName } from '#/utils/noteNames';
+import { cn } from '#/utils/Styles/cn';
 
 import type { MidiNote } from '../../../models/MidiNoteViewTypes';
 
@@ -149,7 +151,7 @@ export function PianoRollNoteNavigator({
                 ref={triggerRef}
                 type="button"
                 size="xs"
-                variant={open ? 'secondary' : 'ghost'}
+                variant={open ? 'default' : 'ghost'}
                 className="mr-1 self-center"
                 aria-haspopup="dialog"
                 aria-expanded={open}
@@ -203,7 +205,7 @@ function PianoRollNoteList({ triggerId, onDismiss, ...listbox }: NoteListProps):
             id={id}
             role="dialog"
             aria-labelledby={triggerId}
-            className="daw-floating-surface absolute top-0 right-0 z-20 flex max-h-full w-96 max-w-full flex-col overflow-hidden rounded-md p-2 text-sm"
+            className="daw-floating-surface absolute top-0 right-0 z-20 flex max-h-full w-96 max-w-full flex-col overflow-hidden rounded-lg p-2 text-sm"
             onBlur={(event) => {
                 if (event.relatedTarget?.id !== triggerId && !event.currentTarget.contains(event.relatedTarget)) {
                     onDismiss();
@@ -394,7 +396,10 @@ function PianoRollNoteListbox(props: NoteListboxProps): ReactElement {
                     aria-setsize={entries.length}
                     data-active={entry.key === active?.key}
                     title={exactDescriptionIfRounded(entry)}
-                    className="cursor-pointer rounded px-2 py-1 wrap-break-word hover:bg-accent aria-selected:font-semibold aria-selected:text-accent-primary data-[active=true]:bg-accent"
+                    className={cn(
+                        'cursor-pointer rounded px-2 py-1 wrap-break-word hover:bg-accent data-[active=true]:bg-accent',
+                        selectedNoteIds.has(entry.note.id) && CURSOR_LIST_SELECTED_ROW_CLASS_NAME
+                    )}
                 >
                     <NoteText text={describeNote(entry.note, shownBeats)} clipLabel={entry.clipLabel} />
                 </div>

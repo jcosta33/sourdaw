@@ -128,20 +128,39 @@ function createPort(): MessagePort {
     }
     endWorklets.push(() => emit({ type: 'disposed' }));
     return {
-        postMessage(message: { type: string; loadToken?: number; sampleId?: number; start?: number }) {
+        postMessage(message: {
+            type: string;
+            loadToken?: number;
+            sampleId?: number;
+            floatOffset?: number;
+            table?: 'lut' | 'arena';
+            start?: number;
+        }) {
             if (message.type === 'zoneDescriptorChunk') {
                 queueMicrotask(() =>
                     emit({ type: 'zoneDescriptorChunkWritten', loadToken: message.loadToken, start: message.start })
                 );
             }
             if (message.type === 'zoneTableChunk') {
-                queueMicrotask(() => emit({ type: 'zoneTableChunkWritten', loadToken: message.loadToken }));
+                queueMicrotask(() =>
+                    emit({
+                        type: 'zoneTableChunkWritten',
+                        loadToken: message.loadToken,
+                        table: message.table,
+                        start: message.start,
+                    })
+                );
             }
             if (message.type === 'sampleChunk') {
                 // The worklet writes each chunk and says so; the loader sends no
                 // more than a few chunks ahead of these answers.
                 const acknowledge = () =>
-                    emit({ type: 'sampleChunkWritten', loadToken: message.loadToken, sampleId: message.sampleId });
+                    emit({
+                        type: 'sampleChunkWritten',
+                        loadToken: message.loadToken,
+                        sampleId: message.sampleId,
+                        floatOffset: message.floatOffset,
+                    });
                 if (holdChunkAcks) {
                     pendingChunkAcks.push(acknowledge);
                 } else {

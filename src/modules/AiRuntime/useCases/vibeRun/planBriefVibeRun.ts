@@ -1,6 +1,7 @@
 import { type ApplicationToolReceipt } from '../../models/ApplicationOwnedTool';
 import { type IntentResult } from '../../models/IntentResult';
 import { type MeasurementAdmitter } from '../../models/MeasurementBudget';
+import { type PerceptualConstraintReading } from '../../models/PerceptualConstraint';
 import { type ProjectContext, type ProjectContextProductionBrief } from '../../models/ProjectContext';
 import { agentRunLifecycle } from '../agentRunLifecycle';
 import { type MeasurementUnitProgress } from '../measureProjectUnit';
@@ -31,11 +32,20 @@ export async function planBriefVibeRun(input: {
     admit: MeasurementAdmitter | undefined;
     priorReceipts: readonly ApplicationToolReceipt[];
     onProgress: ((progress: MeasurementUnitProgress) => void) | undefined;
+    /** Structured perceptual constraints for this request, when provided. */
+    reading?: PerceptualConstraintReading;
+    /** Track IDs structurally protected by the provider proposal scope. */
+    protectedTrackIds?: readonly string[];
     /** The plan a chosen reading retained; a live preparation that differs plans nothing. */
     expectedPlanDigest?: string;
 }): Promise<PlannedBriefVibeRun> {
     const unmatchedNotice = describeUnmatchedMixQualities(
-        readUnmatchedMixQualities({ prompt: input.prompt, context: input.context, brief: input.brief })
+        readUnmatchedMixQualities({
+            prompt: input.prompt,
+            context: input.context,
+            brief: input.brief,
+            perceptualConstraints: input.reading,
+        })
     );
     if (
         input.runId === undefined ||
@@ -66,6 +76,8 @@ export async function planBriefVibeRun(input: {
         signal: input.signal,
         admit: input.admit,
         priorReceipts: input.priorReceipts,
+        reading: input.reading,
+        protectedTrackIds: input.protectedTrackIds,
         onProgress: input.onProgress,
         expectedPlanDigest: input.expectedPlanDigest,
     });

@@ -182,13 +182,10 @@ const ExpressionControl = ({
         <>
             <Button
                 ref={expressionToggleRef}
-                variant={showExpressionView ? 'secondary' : 'ghost'}
+                variant={showExpressionView ? 'default' : 'ghost'}
                 size="xs"
                 onClick={onToggleExpressionView}
-                className={cn(
-                    'text-[10px] px-2',
-                    showExpressionView && 'text-[var(--color-accent-cyan)] border-[var(--color-accent-cyan)]/30'
-                )}
+                className={cn('px-2', showExpressionView && 'text-[var(--color-accent-cyan)]')}
                 aria-pressed={showExpressionView}
                 aria-label="Toggle Expression View (I4)"
                 data-testid="toolbar-expression"
@@ -299,10 +296,10 @@ export const PianoRollToolbar = ({
         {[1, 0.5, 0.25, 0.125].map((value) => (
             <Button
                 key={value}
-                variant={gridSnap === value ? 'secondary' : 'ghost'}
+                variant={gridSnap === value ? 'default' : 'ghost'}
                 size="icon-xs"
                 onClick={() => onGridSnapChange(value)}
-                className="text-[9px] w-6 h-5"
+                className="text-[11px] w-7 h-5"
                 aria-pressed={gridSnap === value}
             >
                 {snapValueLabel(value)}
@@ -329,7 +326,7 @@ export const PianoRollToolbar = ({
             value={scaleType}
             onChange={(event) => onScaleTypeChange(event.target.value)}
             size="micro"
-            className="min-w-0 max-w-full truncate"
+            className="min-w-0 max-w-full shrink-0 truncate"
             aria-label="Scale type"
             data-testid="toolbar-scale-type"
         >
@@ -341,13 +338,10 @@ export const PianoRollToolbar = ({
         </DawCompactSelect>
 
         <Button
-            variant={isFolded ? 'secondary' : 'ghost'}
+            variant={isFolded ? 'default' : 'ghost'}
             size="xs"
             onClick={onToggleFolded}
-            className={cn(
-                'text-[10px] px-2',
-                isFolded && 'text-[var(--color-accent-cyan)] border-[var(--color-accent-cyan)]/30'
-            )}
+            className={cn('px-2', isFolded && 'text-[var(--color-accent-cyan)]')}
             aria-pressed={isFolded}
             aria-label="Toggle fold to scale"
             data-testid="toolbar-fold-to-scale"
@@ -356,13 +350,10 @@ export const PianoRollToolbar = ({
         </Button>
 
         <Button
-            variant={constrainToScale ? 'secondary' : 'ghost'}
+            variant={constrainToScale ? 'default' : 'ghost'}
             size="xs"
             onClick={onToggleConstrainToScale}
-            className={cn(
-                'text-[10px] px-2',
-                constrainToScale && 'text-[var(--color-accent-cyan)] border-[var(--color-accent-cyan)]/30'
-            )}
+            className={cn('px-2', constrainToScale && 'text-[var(--color-accent-cyan)]')}
             aria-pressed={constrainToScale}
             aria-label="Constrain notes to scale"
             data-testid="toolbar-constrain"
@@ -373,13 +364,10 @@ export const PianoRollToolbar = ({
         <ToolbarDivider />
 
         <Button
-            variant={stepInput ? 'secondary' : 'ghost'}
+            variant={stepInput ? 'default' : 'ghost'}
             size="xs"
             onClick={onToggleStepInput}
-            className={cn(
-                'text-[10px] px-2',
-                stepInput && 'text-[var(--color-accent-lavender)] border-[var(--color-accent-lavender)]/30'
-            )}
+            className={cn('px-2', stepInput && 'text-[var(--color-accent-lavender)]')}
             aria-pressed={stepInput}
             aria-label="Toggle step input mode"
             data-testid="toolbar-step-input"
@@ -390,13 +378,10 @@ export const PianoRollToolbar = ({
         <ToolbarDivider />
 
         <Button
-            variant={showGhostNotes ? 'secondary' : 'ghost'}
+            variant={showGhostNotes ? 'default' : 'ghost'}
             size="xs"
             onClick={onToggleGhostNotes}
-            className={cn(
-                'text-[10px] px-2',
-                showGhostNotes && 'text-[var(--color-accent-lavender)] border-[var(--color-accent-lavender)]/30'
-            )}
+            className={cn('px-2', showGhostNotes && 'text-[var(--color-accent-lavender)]')}
             aria-pressed={showGhostNotes}
             aria-label="Toggle ghost notes"
             data-testid="toolbar-ghost"
@@ -405,13 +390,10 @@ export const PianoRollToolbar = ({
         </Button>
 
         <Button
-            variant={notePreviewEnabled ? 'secondary' : 'ghost'}
+            variant={notePreviewEnabled ? 'default' : 'ghost'}
             size="xs"
             onClick={onToggleNotePreview}
-            className={cn(
-                'text-[10px] px-2',
-                notePreviewEnabled && 'text-[var(--color-accent-lavender)] border-[var(--color-accent-lavender)]/30'
-            )}
+            className={cn('px-2', notePreviewEnabled && 'text-[var(--color-accent-lavender)]')}
             aria-pressed={notePreviewEnabled}
             aria-label="Toggle note hover preview"
         >
@@ -419,13 +401,10 @@ export const PianoRollToolbar = ({
         </Button>
 
         <Button
-            variant={chordMode ? 'secondary' : 'ghost'}
+            variant={chordMode ? 'default' : 'ghost'}
             size="xs"
             onClick={onToggleChordMode}
-            className={cn(
-                'text-[10px] px-2',
-                chordMode && 'text-[var(--color-accent-mint)] border-[var(--color-accent-mint)]/30'
-            )}
+            className={cn('px-2', chordMode && 'text-[var(--color-accent-mint)]')}
             aria-pressed={chordMode}
             aria-label="Toggle chord stamp mode"
             data-testid="toolbar-chord"
@@ -450,13 +429,10 @@ export const PianoRollToolbar = ({
         ) : null}
 
         <Button
-            variant={paintMode ? 'secondary' : 'ghost'}
+            variant={paintMode ? 'default' : 'ghost'}
             size="xs"
             onClick={onTogglePaintMode}
-            className={cn(
-                'text-[10px] px-2',
-                paintMode && 'text-[var(--color-accent-peach)] border-[var(--color-accent-peach)]/30'
-            )}
+            className={cn('px-2', paintMode && 'text-[var(--color-accent-peach)]')}
             aria-pressed={paintMode}
             aria-label="Toggle paint mode"
             data-testid="toolbar-paint"
@@ -465,13 +441,10 @@ export const PianoRollToolbar = ({
         </Button>
 
         <Button
-            variant={lassoMode ? 'secondary' : 'ghost'}
+            variant={lassoMode ? 'default' : 'ghost'}
             size="xs"
             onClick={onToggleLassoMode}
-            className={cn(
-                'text-[10px] px-2',
-                lassoMode && 'text-[var(--color-accent-lavender)] border-[var(--color-accent-lavender)]/30'
-            )}
+            className={cn('px-2', lassoMode && 'text-[var(--color-accent-lavender)]')}
             aria-pressed={lassoMode}
             aria-label="Toggle magic lasso selection"
         >

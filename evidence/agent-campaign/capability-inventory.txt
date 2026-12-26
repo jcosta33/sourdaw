@@ -118,7 +118,7 @@ operation command thinAutomation 1 available
 operation command transposeNotes 1 available
 operation command trimClipEnd 1 available
 operation command trimClipStart 1 available
-operation device-manifest bacteria descriptor-v1:9d783f8c available
+operation device-manifest bacteria descriptor-v1:68a92455 available
 operation device-manifest builtin-autopan descriptor-v1:f01a4a0f available
 operation device-manifest builtin-bitcrusher descriptor-v1:462ac96a available
 operation device-manifest builtin-chorus descriptor-v1:36195797 available
@@ -172,8 +172,8 @@ operation device-manifest grand-boule descriptor-v1:893a5e52 available
 operation device-manifest grinder descriptor-v1:2772d80e available
 operation device-manifest knead descriptor-v1:f8e350da available
 operation device-manifest levain descriptor-v1:4cd5b078 available
-operation device-manifest native-scoring descriptor-v1:6236c1eb available
-operation device-manifest proof descriptor-v1:0f484ceb available
+operation device-manifest native-scoring descriptor-v1:52d4d0f1 available
+operation device-manifest proof descriptor-v1:e1e0d77a available
 operation device-manifest toaster descriptor-v1:4badfeb2 available
 operation device-manifest transient-shaper descriptor-v1:f506c7b5 available
 operation device-manifest yeast descriptor-v1:f319bc9b available

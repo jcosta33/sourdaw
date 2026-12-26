@@ -167,7 +167,7 @@ export const StoredProjectsList = ({
                     <AlertTriangle className="size-4 shrink-0" aria-hidden="true" />
                     <span>{error}</span>
                 </Row>
-                <Button variant="outline" size="sm" type="button" onClick={onRetry}>
+                <Button variant="default" size="sm" type="button" onClick={onRetry}>
                     Retry
                 </Button>
             </Stack>

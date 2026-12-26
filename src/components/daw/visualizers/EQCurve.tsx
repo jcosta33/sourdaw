@@ -6,6 +6,7 @@
  */
 import { type ReactElement, useRef, useEffect } from 'react';
 
+import { type ClosedProps } from '#/components/closedProps';
 import { resolveToken } from '#/utils/UI/resolveToken';
 
 type EQCurveProps = {
@@ -463,7 +464,7 @@ export const EQCurve = ({
     height = 80,
     onParamChange,
     onActiveBandChange,
-}: EQCurveProps): ReactElement => {
+}: ClosedProps<EQCurveProps>): ReactElement => {
     const canvasRef = useRef<HTMLCanvasElement>(null);
     const activeDragRef = useRef<ActiveDragState | null>(null);
     const onActiveBandChangeRef = useRef(onActiveBandChange);

@@ -65,8 +65,8 @@ const SHORTCUT_GROUPS: ShortcutGroup[] = [
         title: 'Navigation',
         shortcuts: [
             { keys: '⌘ K', description: 'Command palette' },
-            { keys: ']', description: 'Next marker' },
-            { keys: '[', description: 'Previous marker' },
+            { keys: ']', description: 'Next marker or section' },
+            { keys: '[', description: 'Previous marker or section' },
             { keys: 'Tab', description: 'Toggle arrange / clip' },
             { keys: '?', description: 'This shortcut sheet' },
         ],

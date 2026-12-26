@@ -32,10 +32,10 @@ describe('LayoutSection', () => {
             />
         );
 
-        expect(findButtonByRow('Browser (Sidebar)', 'Left')).toHaveAttribute('data-variant', 'secondary');
-        expect(findButtonByRow('Browser (Sidebar)', 'Right')).toHaveAttribute('data-variant', 'outline');
-        expect(findButtonByRow('Inspector', 'Right')).toHaveAttribute('data-variant', 'secondary');
-        expect(findButtonByRow('Inspector', 'Left')).toHaveAttribute('data-variant', 'outline');
+        expect(findButtonByRow('Browser (Sidebar)', 'Left')).toHaveAttribute('aria-pressed', 'true');
+        expect(findButtonByRow('Browser (Sidebar)', 'Right')).toHaveAttribute('aria-pressed', 'false');
+        expect(findButtonByRow('Inspector', 'Right')).toHaveAttribute('aria-pressed', 'true');
+        expect(findButtonByRow('Inspector', 'Left')).toHaveAttribute('aria-pressed', 'false');
     });
 
     it('calls update with the clicked side for the Browser panel', () => {
@@ -101,4 +101,15 @@ describe('LayoutSection', () => {
             expect(pressed()).toEqual(['true', 'false']);
         }
     );
+
+    it('draws every side as a segment at the key height', () => {
+        render(<LayoutSection prefs={defaultPreferences} update={vi.fn()} />);
+
+        const sides = screen.getAllByRole('button');
+        expect(sides).toHaveLength(8);
+        for (const side of sides) {
+            expect(side).toHaveAttribute('data-variant', 'segment');
+            expect(side).toHaveAttribute('data-size', 'sm');
+        }
+    });
 });

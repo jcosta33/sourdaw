@@ -1,6 +1,7 @@
-import { type ReactElement, useRef, useEffect, useLayoutEffect, lazy, Suspense } from 'react';
+import { type ReactElement, useId, useRef, useEffect, useLayoutEffect, lazy, Suspense } from 'react';
 
 import { Row, Stack } from '#/components/layout';
+import { useThemeRevision } from '#/components/useThemeRevision';
 import { useStore } from '#/infra/store/useStore';
 import { useStoreSelector } from '#/infra/store/useStoreSelector';
 import { automationStore } from '#/modules/Automation/stores';
@@ -14,6 +15,7 @@ import { getRenderedTrackExtent, getRenderedTrackTops } from '../../models/Timel
 import { previewDirtyFlag } from '../../stores/clipDragPreviewRef';
 import { clipSelectionStore, defaultClipSelectionState } from '../../stores/clipSelectionStore';
 import { markerStore } from '../../stores/markerStore';
+import { soloModeStore } from '../../stores/soloModeStore';
 import { takeLaneStore } from '../../stores/takeLaneStore';
 import { timelineEditingStore } from '../../stores/timelineEditingStore';
 import {
@@ -33,6 +35,7 @@ import { createTimelineRenderer } from '../renderers/createTimelineRenderer';
 
 import { ClipContextMenu } from './ClipContextMenu';
 import { TimelineEmptyMenu } from './TimelineEmptyMenu';
+import { TimelineVScrollbar } from './TimelineVScrollbar';
 
 const PresenceOverlayLazy = lazy(() =>
     import('#/modules/Collaboration/presentations/views').then((module) => ({
@@ -43,7 +46,10 @@ const PresenceOverlayLazy = lazy(() =>
 export const TimelineSurface = (): ReactElement => {
     const canvasRef = useRef<HTMLCanvasElement>(null);
     const containerRef = useRef<HTMLDivElement>(null);
+    const containerId = useId();
     const rendererRef = useRef<TimelineRenderer | null>(null);
+    const markDirtyRef = useRef<(() => void) | null>(null);
+    const themeRevision = useThemeRevision();
     const clipSelection = useStore(clipSelectionStore, defaultClipSelectionState);
     const marqueeSelection = clipSelection.marqueeSelection;
     const timelineView = useStoreSelector(timelineViewStore, (view) => view);
@@ -125,7 +131,7 @@ export const TimelineSurface = (): ReactElement => {
         const scrollY = currentViewStore.scrollY ?? 0;
 
         const left = Math.max(0, marqueeSelection.startBeat * pixelsPerBeat - scrollX);
-        const width = (marqueeSelection.endBeat - marqueeSelection.startBeat) * pixelsPerBeat;
+        const right = marqueeSelection.endBeat * pixelsPerBeat - scrollX;
 
         // The marquee spans the same rendered rows as the canvas.
         const rows = buildTimelineRenderModel(inlineAutomation, heightMode).tracks;
@@ -141,7 +147,7 @@ export const TimelineSurface = (): ReactElement => {
             }
         }
 
-        if (topRow === -1) {
+        if (topRow === -1 || right <= 0) {
             return null;
         }
 
@@ -151,7 +157,7 @@ export const TimelineSurface = (): ReactElement => {
         return {
             left,
             top: top - scrollY,
-            width,
+            width: right - left,
             height: bottom - top,
         };
     })();
@@ -273,6 +279,7 @@ export const TimelineSurface = (): ReactElement => {
         const markDirty = () => {
             dirty = true;
         };
+        markDirtyRef.current = markDirty;
 
         const unsubTransport = transportStore.subscribe(markDirty);
         const unsubView = timelineViewStore.subscribe(markDirty);
@@ -285,6 +292,7 @@ export const TimelineSurface = (): ReactElement => {
         const unsubTakeLanes = takeLaneStore.subscribe(markDirty);
         const unsubWarpStates = warpStateStore.subscribe(markDirty);
         const unsubEditing = timelineEditingStore.subscribe(markDirty);
+        const unsubSoloMode = soloModeStore.subscribe(markDirty);
         const unsubAutomation = automationStore.subscribe(() => {
             if (timelineEditingStore.value?.automationVisibility === 'overlay') {
                 markDirty();
@@ -404,13 +412,20 @@ export const TimelineSurface = (): ReactElement => {
             unsubTakeLanes();
             unsubWarpStates();
             unsubEditing();
+            unsubSoloMode();
             unsubAutomation();
         };
     }, []);
 
+    // A stopped timeline repaints only when marked dirty, and no store changes with the theme.
+    useEffect(() => {
+        markDirtyRef.current?.();
+    }, [themeRevision]);
+
     return (
         <div
             ref={containerRef}
+            id={containerId}
             className="relative flex-1 overflow-hidden"
             style={{ minHeight: timelineMinimumHeight }}
             onDragOver={(e) => {
@@ -429,13 +444,14 @@ export const TimelineSurface = (): ReactElement => {
                 <Stack
                     align="center"
                     justify="center"
-                    gap={2}
                     className="absolute inset-0 z-10 bg-lit/10 border-2 border-dashed border-lit pointer-events-none"
                     role="status"
                     aria-live="polite"
                 >
-                    <span className="text-sm font-medium text-lit">Drop audio or MIDI files here</span>
-                    <span className="text-xs text-text-secondary">WAV, MP3, FLAC, AIFF, OGG, MIDI</span>
+                    <Stack align="center" gap={2} className="daw-floating-surface rounded-lg px-4 py-3">
+                        <span className="text-sm font-medium text-lit">Drop audio or MIDI files here</span>
+                        <span className="text-xs text-text-secondary">WAV, MP3, FLAC, AIFF, OGG, MIDI</span>
+                    </Stack>
                 </Stack>
             ) : null}
             {isImporting ? (
@@ -445,7 +461,7 @@ export const TimelineSurface = (): ReactElement => {
                     role="status"
                     aria-live="polite"
                 >
-                    <Row gap={2} className="daw-floating-surface rounded-md px-4 py-2">
+                    <Row gap={2} className="daw-floating-surface rounded-lg px-4 py-2">
                         {/* Decorative spinner: only animate when the user has not
                             requested reduced motion (prefers-reduced-motion). */}
                         <div className="size-4 motion-safe:animate-spin rounded-full border-2 border-lit border-t-transparent" />
@@ -455,7 +471,8 @@ export const TimelineSurface = (): ReactElement => {
             ) : null}
             <canvas
                 ref={canvasRef}
-                className="absolute inset-0 touch-none"
+                // `peer`: while it is pressed, the vertical scrollbar's thumb takes no pointer.
+                className="peer absolute inset-0 touch-none"
                 style={{ cursor: getCursor() }}
                 aria-label="Timeline editor surface"
                 aria-description="Arrangement timeline showing tracks, clips, and playhead position. Scroll to pan, Ctrl+scroll to zoom. Click to set playhead. Click clips to select. Double-click clip to edit."
@@ -501,16 +518,18 @@ export const TimelineSurface = (): ReactElement => {
                 />
             </Suspense>
 
+            <TimelineVScrollbar controlsId={containerId} canvasRef={canvasRef} />
+
             {rubberBandStyle ? (
                 <div
-                    className="absolute border border-[var(--color-accent-cyan)]/60 bg-[var(--color-accent-cyan)]/10 pointer-events-none z-10"
+                    className="absolute border border-solid border-state-selection bg-state-selection/10 pointer-events-none z-10"
                     style={rubberBandStyle}
                 />
             ) : null}
 
             {marqueeStyle ? (
                 <div
-                    className="absolute border border-lit/60 bg-lit/10 pointer-events-none z-10"
+                    className="absolute border border-dashed border-lit bg-lit/10 pointer-events-none z-10"
                     style={marqueeStyle}
                 />
             ) : null}

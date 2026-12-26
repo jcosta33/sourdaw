@@ -23,7 +23,30 @@ describe('DawChooserCard', () => {
         expect(onClick).toHaveBeenCalled();
     });
 
-    it('presses the chosen card of a pick-one group and dims the rest', () => {
+    // main.css quiets a disabled `daw-key-quiet` button and everything in it; its own spec checks those rules.
+    it('takes a pointer while it can be used and the quiet look, keeping its choice, while it cannot', () => {
+        render(<DawChooserCard title="WAV" selection="multi-select" active disabled />);
+
+        const card = screen.getByRole('button', { name: 'WAV' });
+        expect(card).toHaveClass('cursor-pointer', 'daw-key-quiet', 'disabled:pointer-events-none');
+        expect(card).toHaveClass('bg-choice-fill', 'daw-lamp');
+        expect(card).toBeDisabled();
+    });
+
+    // A disabled key reads `--quiet-label` before the unavailable colour; `daw-quiet-chosen` sets it in main.css.
+    it('keeps the label colour of a value on the chosen card only, while it cannot be used', () => {
+        render(
+            <>
+                <DawChooserCard title="Chosen" selection="multi-select" active disabled />
+                <DawChooserCard title="Other" selection="multi-select" disabled />
+            </>
+        );
+
+        expect(screen.getByRole('button', { name: 'Chosen' })).toHaveClass('daw-quiet-chosen');
+        expect(screen.getByRole('button', { name: 'Other' })).not.toHaveClass('daw-quiet-chosen');
+    });
+
+    it('lays the chosen card of a pick-one group flat and dims the rest', () => {
         render(
             <>
                 <DawChooserCard title="Chosen" selection="pick-one" active />
@@ -37,7 +60,8 @@ describe('DawChooserCard', () => {
         expect(chosen).not.toHaveClass('daw-recess');
         expect(chosen).not.toHaveClass('daw-lamp');
         expect(chosen).not.toHaveClass('daw-flush');
-        expect(other).toHaveClass('daw-flush', 'text-choice-idle');
+        expect(other).toHaveClass('text-choice-idle');
+        expect(other).not.toHaveClass('daw-flush');
         expect(other).not.toHaveClass('daw-recess');
     });
 
@@ -54,7 +78,8 @@ describe('DawChooserCard', () => {
         expect(on).toHaveClass('daw-lamp', 'bg-choice-fill', 'text-foreground', 'flex', 'items-start');
         expect(on).not.toHaveClass('daw-recess');
         expect(on).not.toHaveClass('daw-flush');
-        expect(off).toHaveClass('daw-lamp', 'daw-flush', 'text-foreground', 'flex', 'items-start');
+        expect(off).toHaveClass('daw-lamp', 'text-foreground', 'flex', 'items-start');
+        expect(off).not.toHaveClass('daw-flush');
         expect(off).not.toHaveClass('daw-recess');
         expect(off).not.toHaveClass('text-choice-idle');
         expect(off).not.toHaveClass('daw-key-on');
@@ -77,5 +102,21 @@ describe('DawChooserCard', () => {
         expect(card).toHaveClass('text-foreground');
         expect(card).not.toHaveClass('text-choice-idle');
         expect(card).not.toHaveClass('text-text-tertiary');
+    });
+
+    it('announces pressed state on pick-one cards only, true on the chosen one', () => {
+        render(
+            <>
+                <DawChooserCard title="Chosen" selection="pick-one" active />
+                <DawChooserCard title="Other" selection="pick-one" />
+                <DawChooserCard title="Many" selection="multi-select" active />
+                <DawChooserCard title="Action" />
+            </>
+        );
+
+        expect(screen.getByRole('button', { name: 'Chosen' })).toHaveAttribute('aria-pressed', 'true');
+        expect(screen.getByRole('button', { name: 'Other' })).toHaveAttribute('aria-pressed', 'false');
+        expect(screen.getByRole('button', { name: 'Many' })).not.toHaveAttribute('aria-pressed');
+        expect(screen.getByRole('button', { name: 'Action' })).not.toHaveAttribute('aria-pressed');
     });
 });

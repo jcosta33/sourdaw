@@ -20,14 +20,8 @@ describe('MixerStripValue', () => {
         expect(screen.getByTestId('v')).toHaveClass('text-[11px]', 'leading-[13.5px]');
     });
 
-    it('merges custom className with default styling', () => {
-        render(
-            <MixerStripValue className="custom-class" data-testid="custom">
-                +3.5
-            </MixerStripValue>
-        );
-        const element = screen.getByTestId('custom');
-        expect(element).toHaveClass('custom-class');
-        expect(element).toHaveClass('font-mono');
+    it('sets its readout in the mono face', () => {
+        render(<MixerStripValue data-testid="custom">+3.5</MixerStripValue>);
+        expect(screen.getByTestId('custom')).toHaveClass('font-mono');
     });
 });

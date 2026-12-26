@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { audioBufferToWav } from '../../../useCases';
+import { audioBufferToWav } from '../../../useCases/audioBufferToWav';
 import { REPRODUCIBLE_DITHER_SEED, resolveExportDither } from '../resolveExportDither';
 
 const SAMPLE_RATE = 48_000;

@@ -325,10 +325,10 @@ export const NATIVE_DSP_DESCRIPTORS_GUIDANCE = [
     descriptorGuidance(
         'native-scoring',
         referenceSignalGuidance(
-            'Generate a reference pitch for tuning and calibration rather than musical processing.',
-            ['Mute the reference output before delivery or recording.'],
-            ['Reference frequency and tone enable together determine the emitted calibration signal.'],
-            ['An enabled reference tone can be unexpectedly audible in a mix.'],
+            'Measure pitch and optionally generate a reference tone for tuning.',
+            ['Turn tone off and mute off before normal recording, playback or export.'],
+            ['Tone generation is independent of dry output mute.'],
+            ['An enabled tone adds sound, and output mute removes the dry signal.'],
             { availability: 'not-applicable', reason: 'This utility has no automatic audio-level compensation.' }
         ),
         // No fallback: every parameter below is authored by hand.
@@ -340,7 +340,7 @@ export const NATIVE_DSP_DESCRIPTORS_GUIDANCE = [
                 438,
                 444,
                 [
-                    'tone sets whether this reference frequency is actually emitted as audio: enable tone to hear a4_hz before trusting a pitch reading.',
+                    'a4_hz sets the pitch grid used for note detection and the tone target after a valid note is detected.',
                 ],
                 [
                     'A non-standard reference away from 440 Hz can make pitch readings appear off to musicians expecting concert pitch.',
@@ -349,26 +349,24 @@ export const NATIVE_DSP_DESCRIPTORS_GUIDANCE = [
             ),
             mute: parameterGuidance(
                 'Scoring output mute',
-                "Silences the module's own audio output while it continues measuring.",
+                'Suppresses the dry signal while Scoring continues measuring. The reference tone can still sound.',
                 0,
                 0,
-                [
-                    'tone determines whether there is anything to mute: enable mute whenever tone would otherwise be audible in the mix.',
-                ],
-                [
-                    'Leaving mute disabled with tone enabled can make the reference tone audible in a recording or export.',
-                ],
+                ['tone independently enables the reference sound. With mute on, only that tone reaches the output.'],
+                ['Turn mute off to restore the dry signal before normal recording, playback or export.'],
                 NO_SOURCE_SPECIFIC_MODULATION
             ),
             tone: parameterGuidance(
                 'Reference tone enable',
-                'Generates an audible calibration tone at the reference pitch.',
+                'Generates an audible sine tone. A fresh instance starts at 440 Hz and follows the nearest detected note on the calibrated pitch grid.',
                 0,
                 0,
                 [
-                    'a4_hz sets the pitch this tone is generated at, and mute silences it: set a4_hz before enabling tone, then mute before delivery.',
+                    'a4_hz defines the pitch grid after a valid note is detected. mute suppresses dry audio and leaves the tone audible.',
                 ],
-                ['An enabled tone left unmuted can be unexpectedly audible during playback or export.'],
+                [
+                    'An enabled tone can remain audible through connected silence during playback or export, with mute either on or off.',
+                ],
                 NO_SOURCE_SPECIFIC_MODULATION
             ),
         }

@@ -59,8 +59,9 @@ line.
 - Raised, a header or lip pressed up out of the same sheet: the same metal, at most
   one step lighter, with a fine light top edge, and no outline all round, shadow beneath, or change
   of metal colour.
-- Inlay, a screen, field, tab list, device tile, meter, key slot, or selected row pressed in: true black to
-  `--color-bg-well`, dark along the top inside edge, with one fine light line along the bottom edge.
+- Inlay, a screen, field, main tab list, device tile, meter, or key that is on, pressed in: true black to
+  `--color-bg-well`, dark along the top inside edge, with one fine light line along the bottom edge. Every other
+  chosen item, rows included, lies flat on `--color-choice-fill` with a bright `text-choice` label.
 - Detached, knob, fader, slider, and switch caps only: their own metal, lit from above, casting a
   short dark shadow.
 
@@ -170,15 +171,16 @@ Verify with: `manual` — confirm the 16 track-color hexes and the named accent 
 
 ### AC-014 — Typography defines stacks, scale, weight, and text tiers
 
-Typography must specify the exact font stacks (system UI stack + SF Mono monospace stack), the
-small-size scale (11px minimum for labels and values, 12–13px headers, 18–24px transport), the
-three weights (400 body, captions, and numbers; 450 labels, names, and buttons; 500 titles;
-nothing heavier), and the three text-color tiers (`--color-text-primary`,
-`--color-text-secondary`, `--color-text-tertiary`).
+Typography must specify the exact font stacks (the shipped Barlow for text and numbers, with the
+shipped Inter for Greek and Cyrillic and the system fonts as fallback), the small-size scale (11px
+minimum for labels and values, 12–13px headers, 18–24px transport), the weight for each size (500
+up to 13px, 400 from 14 to 17px, 300 from 18px; no class, element or state changes it), and the
+three text-color tiers (`--color-text-primary`, `--color-text-secondary`,
+`--color-text-tertiary`).
 
 Older screens and device faceplates still set some text below 11px.
 
-Verify with: `manual` — confirm the UI and mono font stacks, the size steps, the three weights, and the three text-color tiers resolve from tokens
+Verify with: `manual` — confirm the UI and mono font stacks, the size steps, the weight of each size, and the three text-color tiers resolve from tokens
 
 ### AC-015 — Implementation status records what exists and where the gaps live
 

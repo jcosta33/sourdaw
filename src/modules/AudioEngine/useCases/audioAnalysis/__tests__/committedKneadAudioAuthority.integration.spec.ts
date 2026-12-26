@@ -34,7 +34,16 @@ async function importRuntime() {
     const knead = await import('#/modules/Knead/useCases');
     const kneadStores = await import('#/modules/Knead/stores');
     const transport = await import('#/modules/Transport/useCases');
-    const audio = await import('../../index');
+    const { cacheAudioBuffer } = await import('../../cacheAudioBuffer');
+    const { clearRuntimeCachedAudioBuffers } = await import('../../clearRuntimeCachedAudioBuffers');
+    const { ensureCachedAudioBuffersDurable } = await import('../../ensureCachedAudioBuffersDurable');
+    const { prepareCachedAudioBuffersFromIdb } = await import('../../prepareCachedAudioBuffersFromIdb');
+    const audio = {
+        cacheAudioBuffer,
+        clearRuntimeCachedAudioBuffers,
+        ensureCachedAudioBuffersDurable,
+        prepareCachedAudioBuffersFromIdb,
+    };
     const cache = await import('../../../stores/audioBufferCache');
     const dsp = await import('../../../wasm/daw_dsp.js');
     const project = await import('#/modules/Project/stores');

@@ -267,14 +267,15 @@ export const CCLane = ({ clipId, controller, beatWidth }: CCLaneProps): ReactEle
     if (!clipId) {
         return (
             <Row justify="center" className="h-full">
-                <DawBlockedState
-                    compact
-                    eyebrow="Clip Automation"
-                    className="max-w-xs"
-                    title="No clip selected"
-                    description="Choose a MIDI clip to edit this CC lane."
-                    summary="Controller curves are stored per clip, so this lane activates once a clip is focused."
-                />
+                <div className="max-w-xs">
+                    <DawBlockedState
+                        compact
+                        eyebrow="Clip Automation"
+                        title="No clip selected"
+                        description="Choose a MIDI clip to edit this CC lane."
+                        summary="Controller curves are stored per clip, so this lane activates once a clip is focused."
+                    />
+                </div>
             </Row>
         );
     }

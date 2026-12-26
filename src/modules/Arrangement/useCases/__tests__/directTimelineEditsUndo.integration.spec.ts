@@ -6,13 +6,6 @@ import { getProductionCommandHandlerMaps } from '#/app/getProductionCommandHandl
 import { Container } from '#/infra/di/Container';
 import { createEventBus } from '#/infra/events/createEventBus';
 import { configureAutomergeStoragePort } from '#/infra/store/storage/createAutomergeStorage';
-import { defaultTrackState, gainEnvelopeStore, markerStore, trackStore } from '#/modules/Arrangement/stores';
-import {
-    createTrack,
-    setArrangementEventBus,
-    setTrackStoreState,
-    setVcaRuntimeProjectionDependencies,
-} from '#/modules/Arrangement/useCases';
 import { automationStore } from '#/modules/Automation/stores';
 import { clearHandlerRegistry, macroStore } from '#/modules/Command/stores';
 import {
@@ -37,12 +30,20 @@ import {
     setNotificationEventBus,
 } from '#/utils/Notification/notificationEventBus';
 
+import { gainEnvelopeStore } from '../../stores/gainEnvelopeStore';
+import { markerStore } from '../../stores/markerStore';
+import { defaultTrackState, trackStore } from '../../stores/trackStore';
+import { setArrangementEventBus } from '../arrangementEventBus';
+import { createTrack } from '../createTrack';
+import { setTrackStoreState } from '../setTrackStoreState';
+import { setVcaRuntimeProjectionDependencies } from '../vca/vcaRuntimeProjectionDependencies';
+
 beforeEach(() => {
     fillCommandRegisteredPorts();
 });
 
 // Audit #4591 — timeline and mixer surfaces edit project truth by calling these
-// use cases directly (MarkerLane, ArrangementBar, InlineTrackName,
+// use cases directly (the ruler's marker flags, ArrangementBar, InlineTrackName,
 // TrackListView, ClipGainEnvelopeSection, the channel strip VCA menu). None of
 // them records history, so Undo skips the edit and reverts the one before it.
 // Real production handlers, stores, dispatch and undo machinery.
@@ -132,14 +133,14 @@ describe('direct timeline and mixer edits and Undo', () => {
         await undo();
     }
 
-    it('undoes a marker deleted from the marker lane', async () => {
+    it('undoes a marker deleted from its flag', async () => {
         markerStore.set({ markers: [{ id: 'm1', beat: 8, name: 'Chorus', color: '#f00' }], sections: [] });
         await colourTrackThenEdit(() => executeAppAction({ type: 'removeMarker', payload: { markerId: 'm1' } }));
         expect.soft(markerStore.value?.markers.map((marker) => marker.id)).toEqual(['m1']);
         expect.soft(trackColor()).toBe('#222222');
     });
 
-    it('undoes a marker renamed in the marker lane', async () => {
+    it('undoes a marker renamed at its flag', async () => {
         markerStore.set({ markers: [{ id: 'm1', beat: 8, name: 'Chorus', color: '#f00' }], sections: [] });
         await colourTrackThenEdit(() =>
             executeAppAction({ type: 'renameMarker', payload: { markerId: 'm1', name: 'Bridge' } })

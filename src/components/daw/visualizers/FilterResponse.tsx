@@ -7,6 +7,7 @@
  */
 import { type ReactElement, useRef, useEffect } from 'react';
 
+import { type ClosedProps } from '#/components/closedProps';
 import { resolveToken } from '#/utils/UI/resolveToken';
 
 type FilterResponseProps = {
@@ -326,7 +327,7 @@ export const FilterResponse = ({
     width = 200,
     height = 80,
     onParamChange,
-}: FilterResponseProps): ReactElement => {
+}: ClosedProps<FilterResponseProps>): ReactElement => {
     const canvasRef = useRef<HTMLCanvasElement>(null);
     const isDraggingRef = useRef(false);
     const dragReadoutRef = useRef<DragReadout | null>(null);

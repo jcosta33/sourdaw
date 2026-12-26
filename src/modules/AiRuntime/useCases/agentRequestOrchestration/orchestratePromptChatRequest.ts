@@ -33,25 +33,25 @@ import {
 import { describePlanningOutcome } from '../../transformers/describePlanningOutcome';
 import { describePlanningRejection } from '../../transformers/describePlanningRejection';
 import { normalizeAgentFailure } from '../agentErrorAndSaga';
-import { unionProposalProtectionFacts } from '../agentReference/proposalGroundingBasis';
-import { preparedStemImportResources } from '../agentReference/registerPreparedStemImportResources';
 import { agentRunLifecycle } from '../agentRunLifecycle';
 import { agentRunWorkLease } from '../agentRunWorkLease';
 import { agentWorkBudget } from '../agentWorkBudget';
 import { appendUserChatMessage } from '../appendUserChatMessage';
 import { agentRunCancellation } from '../cancelAgentRun';
-import { describePendingActionConfirmation } from '../describePendingActionConfirmation';
 import { formatEmptyBatchNotice } from '../formatEmptyBatchNotice';
 import { getAgentExecutionModeFailure } from '../getAgentExecutionModeFailure';
 import { getProjectContext } from '../getProjectContext';
 import { type MeasurementUnitProgress } from '../measureProjectUnit';
 import { planPromptActions } from '../planPromptActions';
+import { unionProposalProtectionFacts } from '../proposalShape/proposalGroundingBasis';
 import { readChatThreadContext } from '../readChatThreadContext';
 import { readUnplannedChordMentionNotice } from '../readUnplannedChordMentionNotice';
 import { recordAgentProviderUsage } from '../recordAgentProviderUsage';
 import { settledProjectContentMatches } from '../settledProjectContentMatches';
+import { preparedStemImportResources } from '../stemImport/registerPreparedStemImportResources';
 
 import { appendAnswerChatMessages } from './appendAnswerChatMessages';
+import { describeChatConfirmation } from './describeChatConfirmation';
 import { describeInitialMeasurementProgress } from './describeInitialMeasurementProgress';
 import { executeImmediatePromptCommand } from './executeImmediatePromptCommand';
 import { executePromptCommandPreview } from './executePromptCommandPreview';
@@ -720,23 +720,12 @@ async function dispatchPromptPlan(input: {
         // and the basis it inherited carry those protections into its scope, preflight and card.
         const refinedCardProtections =
             refinement?.status === 'admitted' ? refinement.confirmation.protectedUnchanged : [];
-        const confirmationDescription = describePendingActionConfirmation({
-            actions: result.actions,
+        const confirmationDescription = describeChatConfirmation({
+            result,
             context,
             prompt: request.userText,
-            workflowCapabilityId: result.workflowCapabilityId,
-            inheritedProtectedUnchanged: [
-                refinedCardProtections,
-                result.refinementProtectedUnchanged ?? [],
-                result.groundingBasis?.protectedUnchanged ?? [],
-                result.protectionFacts?.protectedUnchanged ?? [],
-            ].flat(),
-            keptDirectionActionIndexes: result.keptDirectionActionIndexes ?? [],
+            refinedCardProtections,
         });
-        const groundingBasis =
-            result.groundingBasis === undefined
-                ? undefined
-                : { ...result.groundingBasis, protectedUnchanged: confirmationDescription.protectedUnchanged };
         const protectionFacts = unionProposalProtectionFacts(
             result.protectionFacts ?? { protectedUnchanged: [], protectedControls: [] },
             refinement?.status === 'admitted'
@@ -828,14 +817,12 @@ async function dispatchPromptPlan(input: {
                 adoptedRecipes: result.adoptedRecipes,
                 measuredPreview: result.measuredPreview,
                 batchPosition: getBatchPosition(result.batchSchedule),
-                groundingBasis,
                 protectionFacts,
                 briefReadings:
                     result.briefReadings === undefined
                         ? undefined
                         : { ...result.briefReadings, trustCeiling: request.options?.trustCeiling ?? null },
                 plannedRunLines: result.plannedRunLines,
-                keptDirectionActionIndexes: result.keptDirectionActionIndexes,
                 workflowCapabilityId: result.workflowCapabilityId,
                 executionMode: result.executionMode,
                 group: commandGroup,

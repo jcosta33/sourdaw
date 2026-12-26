@@ -1,4 +1,5 @@
 import { audioBufferCache } from '#/modules/AudioEngine/stores';
+import { getFrozenTrackPrintedLatency } from '#/modules/AudioEngine/useCases';
 import { DEFAULT_TEMPO_BPM, transportStore } from '#/modules/Transport/stores';
 import { CLIP_LOOP_WINDOW_BEAT_TOLERANCE } from '#/utils/clipLoopOrigin';
 import { resolveFrozenBufferTail } from '#/utils/frozenBufferTail';
@@ -46,6 +47,7 @@ function buildFlattenedClip(input: {
     endBeat: number;
     frozenBufferId: string;
     frozenTailSeconds: number;
+    printedLatencySeconds: number;
     skipMicroFadeOut: boolean;
 }): Clip {
     const clip: Clip = {
@@ -64,10 +66,58 @@ function buildFlattenedClip(input: {
         muted: false,
         skipMicroFadeIn: true,
     };
+    if (input.printedLatencySeconds > 0) {
+        clip.audioOffsetSeconds = input.printedLatencySeconds;
+    }
     if (input.skipMicroFadeOut) {
         clip.skipMicroFadeOut = true;
     }
     return clip;
+}
+
+function resolvePrintedLatencySeconds(track: Track, frozenBuffer: AudioBuffer | undefined): number {
+    const recordedPrintedLatency = track.freezeState.renderSettings?.printedLatencySeconds;
+    if (
+        typeof recordedPrintedLatency === 'number' &&
+        Number.isFinite(recordedPrintedLatency) &&
+        recordedPrintedLatency >= 0
+    ) {
+        return recordedPrintedLatency;
+    }
+    const shift = getFrozenTrackPrintedLatency(track.id);
+    const sampleRate = track.freezeState.renderSettings?.sampleRate ?? frozenBuffer?.sampleRate;
+    if (typeof sampleRate === 'number' && Number.isFinite(sampleRate) && sampleRate > 0) {
+        return Math.round(shift * sampleRate) / sampleRate;
+    }
+    return shift;
+}
+
+function resolveEffectiveTailSeconds(track: Track, printedLatencySeconds: number): number {
+    const bakedTail = resolveFrozenBufferTail(track.freezeState.renderSettings);
+    if (bakedTail.known) {
+        return Math.max(0, bakedTail.seconds - printedLatencySeconds);
+    }
+    return bakedTail.atLeastSeconds;
+}
+
+function resolveClipBeatBounds(clips: readonly Clip[]): { startBeat: number; endBeat: number } {
+    let startBeat = Infinity;
+    let endBeat = -Infinity;
+    for (const context of clips) {
+        if (context.startBeat < startBeat) {
+            startBeat = context.startBeat;
+        }
+        if (context.endBeat > endBeat) {
+            endBeat = context.endBeat;
+        }
+    }
+    if (startBeat === Infinity) {
+        startBeat = 0;
+    }
+    if (endBeat === -Infinity) {
+        endBeat = 1;
+    }
+    return { startBeat, endBeat };
 }
 
 export function flattenTrack(trackId: string): boolean {
@@ -91,22 +141,7 @@ export function flattenTrack(trackId: string): boolean {
         return false;
     }
 
-    let startBeat = Infinity;
-    let endBeat = -Infinity;
-    for (const context of track.clips) {
-        if (context.startBeat < startBeat) {
-            startBeat = context.startBeat;
-        }
-        if (context.endBeat > endBeat) {
-            endBeat = context.endBeat;
-        }
-    }
-    if (startBeat === Infinity) {
-        startBeat = 0;
-    }
-    if (endBeat === -Infinity) {
-        endBeat = 1;
-    }
+    const { startBeat, endBeat } = resolveClipBeatBounds(track.clips);
 
     // Flatten judges by a different rule from freeze and bounce, on purpose.
     //
@@ -134,9 +169,18 @@ export function flattenTrack(trackId: string): boolean {
         return false;
     }
 
-    const bakedTail = resolveFrozenBufferTail(track.freezeState.renderSettings);
-    const frozenTailSeconds = bakedTail.known ? bakedTail.seconds : bakedTail.atLeastSeconds;
-    const skipMicroFadeOut = shouldSkipFlattenMicroFadeOut(track, endBeat, frozenTailSeconds, frozenBuffer);
+    const printedLatencySeconds = resolvePrintedLatencySeconds(track, frozenBuffer);
+    if (frozenBuffer !== undefined && printedLatencySeconds >= frozenBuffer.duration) {
+        notifyUser(
+            `Track "${track.name}" has a printed latency offset that reaches or exceeds its frozen buffer ` +
+                `duration. Flatten stopped rather than replacing the track's clips and devices with a silent ` +
+                `clip. Unfreeze the track to keep working on it, or re-freeze it.`,
+            'error'
+        );
+        return false;
+    }
+    const effectiveTailSeconds = resolveEffectiveTailSeconds(track, printedLatencySeconds);
+    const skipMicroFadeOut = shouldSkipFlattenMicroFadeOut(track, endBeat, effectiveTailSeconds, frozenBuffer);
     const newClip = buildFlattenedClip({
         trackId: target.trackId,
         trackName: track.name,
@@ -144,7 +188,8 @@ export function flattenTrack(trackId: string): boolean {
         startBeat,
         endBeat,
         frozenBufferId,
-        frozenTailSeconds,
+        frozenTailSeconds: effectiveTailSeconds,
+        printedLatencySeconds,
         skipMicroFadeOut,
     });
 

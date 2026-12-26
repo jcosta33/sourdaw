@@ -1,12 +1,12 @@
 import { getAppActionExecutionPolicy } from '#/modules/Command/useCases';
 import { type AppAction, type AppActionType } from '#/utils/handlerContract';
 
+import { type PerceptualConstraintReading } from '../models/PerceptualConstraint';
 import { type ProjectContext } from '../models/ProjectContext';
 import { type ProposalProtectionFacts } from '../models/ProposalGroundingBasis';
 import { type WorkflowCapabilityId } from '../models/WorkflowCapability';
 import { unionProtectedObjects } from '../transformers/unionProtectedObjects';
 
-import { getApplicationProtectedObjects } from './agentReference/getApplicationProtectedObjects';
 import { describePlannedAction } from './describePlannedAction';
 import { describeExactAddedDevice } from './exactActionDescriptions/describeExactAddedDevice';
 import { describeExactAddedSend } from './exactActionDescriptions/describeExactAddedSend';
@@ -21,7 +21,7 @@ import { describeExactTrackGain } from './exactActionDescriptions/describeExactT
 import { describeExactTrackGainRange } from './exactActionDescriptions/describeExactTrackGainRange';
 import { describeExactTrackOutput } from './exactActionDescriptions/describeExactTrackOutput';
 import { getPlannedActionAffectedIds } from './getPlannedActionAffectedIds';
-import { compilePerceptualConstraints } from './perceptualConstraints/compilePerceptualConstraints';
+import { getApplicationProtectedObjects } from './workflowScopes/getApplicationProtectedObjects';
 
 type DescribePendingActionConfirmationInput = {
     actions: readonly AppAction[];
@@ -32,6 +32,8 @@ type DescribePendingActionConfirmationInput = {
     inheritedProtectedUnchanged?: ReadonlyArray<{ id: string; name: string }>;
     /** Complete resolved facts when the same request is replayed by a scheduled batch. */
     requestProtectionFacts?: ProposalProtectionFacts;
+    /** Structured perceptual constraints recorded for this proposal, when any. */
+    perceptualConstraints?: PerceptualConstraintReading;
     /** Actions whose value kept the refined change's direction; their labels say so. */
     keptDirectionActionIndexes?: readonly number[];
 };
@@ -497,26 +499,25 @@ function lookupExact<Type extends AppActionType>(
  */
 function describeUnmeasuredBriefClauses(
     actions: readonly AppAction[],
-    prompt: string,
-    context: ProjectContext
+    perceptualConstraints: PerceptualConstraintReading | undefined,
+    requestProtectionFacts: ProposalProtectionFacts | undefined
 ): string {
     if (!actions.some((action) => action.type === 'setProductionBrief')) {
         return '';
     }
-    return compilePerceptualConstraints(prompt, context)
-        .unsupported.map(
-            ({ clause }) => `\n\nNot measured: “${clause}” — nothing the application measures shows that it holds.`
-        )
+    const reading = perceptualConstraints ?? requestProtectionFacts?.perceptualConstraints;
+    return (reading?.unsupported ?? [])
+        .map(({ clause }) => `\n\nNot measured: “${clause}” — nothing the application measures shows that it holds.`)
         .join('');
 }
 
 export function describePendingActionConfirmation({
     actions,
     context,
-    prompt,
     workflowCapabilityId,
     inheritedProtectedUnchanged = [],
     requestProtectionFacts,
+    perceptualConstraints,
     keptDirectionActionIndexes = [],
 }: DescribePendingActionConfirmationInput) {
     const actionLabels = actions.map((action, index) => {
@@ -548,7 +549,6 @@ export function describePendingActionConfirmation({
             getApplicationProtectedObjects({
                 actions,
                 context,
-                prompt,
                 workflowCapabilityId,
             }),
         inheritedProtectedUnchanged
@@ -560,7 +560,7 @@ export function describePendingActionConfirmation({
     const affectedSummary = affectedIds.join(', ');
     const riskReason = risk.reason ? ` — ${risk.reason}` : '';
     const protectedLine = protectedSummary ? `\n\nProtected unchanged: ${protectedSummary}` : '';
-    const unmeasuredLines = describeUnmeasuredBriefClauses(actions, prompt, context);
+    const unmeasuredLines = describeUnmeasuredBriefClauses(actions, perceptualConstraints, requestProtectionFacts);
     const content = `This prompt requires confirmation before execution.\n\nRisk: ${risk.level}${riskReason}\n\nIntended changes:\n${intendedChanges}\n\nAffected IDs: ${affectedSummary}${protectedLine}${unmeasuredLines}`;
     return { actionLabels, affectedIds, risk, protectedUnchanged, content };
 }

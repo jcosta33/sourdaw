@@ -1,7 +1,6 @@
 import { canonicalJson } from '#/utils/canonicalDigest';
 
 import { type ApplicationToolReceipt } from '../../models/ApplicationOwnedTool';
-import { type BriefReadingOffer } from '../../models/BriefReading';
 import { type CommandBatchDecline } from '../../models/CommandBatchDecline';
 import { CREATIVE_INTERPRETATION_TOOL_NAME, type CreativeRequestAuthority } from '../../models/CreativeInterpretation';
 import { type IntentResult } from '../../models/IntentResult';
@@ -13,19 +12,18 @@ import { WORKFLOW_CAPABILITY_TOOL_NAME } from '../../models/WorkflowCapability';
 import { getPendingActionConfirmation } from '../../stores/pendingActionConfirmationStore';
 import { extractAgentPlanProposal } from '../../transformers/normalizeAgentPlanProposal';
 import { admitProposalRefinement } from '../../validators/admitProposalRefinement';
+import { readToolPerceptualConstraintReading } from '../../validators/readToolPerceptualConstraintReading';
 import { admitBriefProposal } from '../admitBriefProposal';
-import { getApplicationProtectedObjects } from '../agentReference/getApplicationProtectedObjects';
 import { AGENT_COMMAND_INDEX_SEARCH_TOOL_NAME, COMMAND_BATCH_PROPOSAL_TOOL_NAME } from '../agentToolCatalog';
 import { collectMetricGoalProof } from '../collectMetricGoalProof';
 import { type MetricGoalState } from '../metricGoalContractTypes';
 import { metricGoalStateCodec } from '../metricGoalStateCodec';
 import { readBriefMixIntent } from '../readBriefMixIntent';
 import { buildBriefReadings } from '../vibeRun/buildBriefReadings';
-import { describeBriefReadings } from '../vibeRun/describeBriefReadings';
-import { planBriefVibeRun } from '../vibeRun/planBriefVibeRun';
-import { readUnmatchedMixQualities } from '../vibeRun/readUnmatchedMixQualities';
 import { withProtectedTargets } from '../withProtectedTargets';
+import { getApplicationProtectedObjects } from '../workflowScopes/getApplicationProtectedObjects';
 
+import { type BriefPlan, briefPlanningResults } from './createBriefPlanningResults';
 import { promptPlanningResults } from './promptPlanningResults';
 
 import type { ApplicationOwnedToolLoopOutcome } from '../applicationOwnedToolLoop';
@@ -121,10 +119,10 @@ type EarlyResolution =
 type ResolvedRefinement = {
     providerProposal: PromptPlanningProposal['providerProposal'];
     proposedBatch: PromptPlanningProposal['proposedBatch'];
+    proposedConstraints: PromptPlanningProposal['proposedConstraints'];
     refinement: PromptPlanningProposal['refinement'];
     refinementFields: PromptPlanningProposal['refinementFields'];
     refinedCard: PromptPlanningProposal['refinedCard'];
-    refinedBasis: PromptPlanningProposal['refinedBasis'];
     refinedProtections: PromptPlanningProposal['refinedProtections'];
     selectedCompilations: PromptPlanningProposal['selectedCompilations'];
     adoptedRecipes: PromptPlanningProposal['adoptedRecipes'];
@@ -137,16 +135,6 @@ type ResolvedMetricState = {
     admittedMetricAuthority: PromptPlanningProposal['admittedMetricAuthority'];
     metricProofs: PromptPlanningProposal['metricProofs'];
     serializeMetricGoalState: PromptPlanningProposal['serializeMetricGoalState'];
-};
-
-type BriefPlan = {
-    brief: Extract<RetainedCompilation, { kind: 'brief' }>;
-    action: Extract<ReturnType<typeof admitBriefProposal>, { status: 'admitted' }>['action'];
-    mixIntent: NonNullable<ReturnType<typeof readBriefMixIntent>>;
-    metricGoalState: string;
-    readings: ReturnType<typeof buildBriefReadings>;
-    /** The provider's proposal, declaring the protection the card shows for this brief. */
-    providerProposal: PromptPlanningProposal['providerProposal'];
 };
 
 type BriefResolutionInput = {
@@ -313,10 +301,7 @@ function readSelectedProposalCompilations(
     return { selectedCompilations, adoptedRecipes, measuredPreview };
 }
 
-type RefinementReadiness = Pick<
-    ResolvedRefinement,
-    'refinementFields' | 'refinedCard' | 'refinedBasis' | 'refinedProtections'
->;
+type RefinementReadiness = Pick<ResolvedRefinement, 'refinementFields' | 'refinedCard' | 'refinedProtections'>;
 
 type InheritedMetricStateRead = Pick<ResolvedRefinement, 'inheritedMetricState'> & {
     unreadableVerificationRecord: boolean;
@@ -327,10 +312,9 @@ function readRefinementReadiness(refinement: ResolvedRefinement['refinement']): 
         refinement.status === 'refines' ? { refines: refinement.confirmationId, requiresConfirmation: true } : {};
     const refinedCard =
         refinement.status === 'refines' ? getPendingActionConfirmation(refinement.confirmationId) : null;
-    const refinedBasis = refinedCard?.status === 'proposed' ? refinedCard.approvalSnapshot.groundingBasis : undefined;
     const refinedProtections =
         refinedCard?.status === 'proposed' ? refinedCard.approvalSnapshot.protectionFacts : undefined;
-    return { refinementFields, refinedCard, refinedBasis, refinedProtections };
+    return { refinementFields, refinedCard, refinedProtections };
 }
 
 function readInheritedMetricState(refinedCard: PromptPlanningProposal['refinedCard']): InheritedMetricStateRead {
@@ -366,7 +350,7 @@ function resolveRefinement(
             },
         });
     }
-    const { refinementFields, refinedCard, refinedBasis, refinedProtections } = readRefinementReadiness(refinement);
+    const { refinementFields, refinedCard, refinedProtections } = readRefinementReadiness(refinement);
     const { selectedCompilations, adoptedRecipes, measuredPreview } = readSelectedProposalCompilations(
         planningOutcome,
         proposedBatch
@@ -380,13 +364,28 @@ function resolveRefinement(
             reason: UNREADABLE_VERIFICATION_RECORD,
         });
     }
+    const proposedConstraints = readToolPerceptualConstraintReading(proposedBatch?.arguments.constraints);
+    if (proposedConstraints === null) {
+        return createResolutionRejection({
+            prompt,
+            applicationToolReceiptFields: run.applicationToolReceiptFields,
+            creativeAuthorityFields,
+            reason: 'Provider action rejected: constraints must be a valid perceptual constraint reading.',
+            rejectionEvidence: {
+                kind: 'constraint',
+                argumentPath: 'constraints',
+                reason: 'constraints must be a valid perceptual constraint reading.',
+                rejectedFragment: boundedProviderFragment(proposedBatch?.arguments.constraints),
+            },
+        });
+    }
     return {
         providerProposal,
         proposedBatch,
+        proposedConstraints,
         refinement,
         refinementFields,
         refinedCard,
-        refinedBasis,
         refinedProtections,
         selectedCompilations,
         adoptedRecipes,
@@ -432,74 +431,6 @@ function resolveMetricState(
     return { authorities, admittedMetricAuthority, metricProofs, serializeMetricGoalState };
 }
 
-function createBriefReadingsResult(input: BriefResolutionInput & { plan: BriefPlan }): IntentResult {
-    const { run, plan, creativeAuthorityFields } = input;
-    const { prompt, context } = run.input;
-    const { providerProposal } = plan;
-    const unmatchedQualities = readUnmatchedMixQualities({ prompt, context, brief: plan.brief.brief });
-    const briefReadings: BriefReadingOffer = {
-        catalogId: plan.mixIntent.catalogId,
-        metricGoalState: plan.metricGoalState,
-        readings: plan.readings,
-        brief: plan.brief.brief,
-    };
-    if (unmatchedQualities.length > 0) {
-        briefReadings.unmatchedQualities = unmatchedQualities;
-    }
-    if (providerProposal !== null) {
-        briefReadings.providerProposal = providerProposal;
-    }
-    if (run.applicationToolReceiptFields.terminalMeasurementSettlement !== undefined) {
-        briefReadings.terminalMeasurementSettlement = run.applicationToolReceiptFields.terminalMeasurementSettlement;
-    }
-    const result: IntentResult = {
-        metricGoalState: plan.metricGoalState,
-        actions: [plan.action],
-        rawText: prompt,
-        requiresConfirmation: true,
-        providerKnownTargetIds: [],
-        ...run.applicationToolReceiptFields,
-        ...creativeAuthorityFields,
-    };
-    if (providerProposal !== null) {
-        result.providerProposal = providerProposal;
-    }
-    result.plannedRunLines = describeBriefReadings(plan.readings, unmatchedQualities);
-    result.briefReadings = briefReadings;
-    return result;
-}
-
-async function createBriefVibeResult(input: BriefResolutionInput & { plan: BriefPlan }): Promise<IntentResult> {
-    const { run, plan, creativeAuthorityFields } = input;
-    const { prompt, context, projectRevision, streamIdentity, signal, onMeasurementAttempt, onVibeRunProgress } =
-        run.input;
-    const vibeRun = await planBriefVibeRun({
-        prompt,
-        context,
-        brief: plan.brief.brief,
-        mixIntent: plan.mixIntent,
-        runId: streamIdentity?.runId,
-        sourceRevision: projectRevision,
-        signal,
-        admit: onMeasurementAttempt,
-        priorReceipts: input.outcome.receipts,
-        onProgress: onVibeRunProgress,
-    });
-    const result: IntentResult = {
-        metricGoalState: plan.metricGoalState,
-        actions: [plan.action],
-        rawText: prompt,
-        requiresConfirmation: true,
-        providerKnownTargetIds: [],
-        ...run.applicationToolReceiptFields,
-        ...creativeAuthorityFields,
-    };
-    if (plan.providerProposal !== null) {
-        result.providerProposal = plan.providerProposal;
-    }
-    return { ...result, ...vibeRun };
-}
-
 type BriefCandidate = {
     briefCompilation: Extract<RetainedCompilation, { kind: 'brief' }>;
     mixIntent: NonNullable<ReturnType<typeof readBriefMixIntent>>;
@@ -517,6 +448,24 @@ function readBriefCandidate(refinement: ResolvedRefinement): BriefCandidate | nu
     return { briefCompilation: selectedBrief, mixIntent };
 }
 
+function rejectBriefProposalConstraints(input: BriefResolutionInput): IntentResult | null {
+    const { proposedConstraints } = input.refinement;
+    if (proposedConstraints.constraints.length === 0 && proposedConstraints.unsupported.length === 0) {
+        return null;
+    }
+    return createResolutionRejection({
+        prompt: input.run.input.prompt,
+        applicationToolReceiptFields: input.run.applicationToolReceiptFields,
+        creativeAuthorityFields: input.creativeAuthorityFields,
+        reason: 'Provider action rejected: pass perceptual constraints on brief.compile rather than command.batch.propose.',
+        rejectionEvidence: {
+            kind: 'constraint',
+            argumentPath: 'constraints',
+            reason: 'pass perceptual constraints on brief.compile rather than command.batch.propose.',
+        },
+    });
+}
+
 async function resolveBriefOutcome(input: BriefResolutionInput): Promise<IntentResult | null> {
     const { run, refinement, metrics } = input;
     const authorityState = run.prepared.authorities;
@@ -529,6 +478,10 @@ async function resolveBriefOutcome(input: BriefResolutionInput): Promise<IntentR
     const { prompt } = run.input;
     if (run.input.chatHandOff === true) {
         return createChatHandOffResult(prompt, 'brief');
+    }
+    const constraintRejection = rejectBriefProposalConstraints(input);
+    if (constraintRejection !== null) {
+        return constraintRejection;
     }
     const brief = admitBriefProposal({
         authorityMode: authorityState.creativeAuthority?.mode,
@@ -567,7 +520,6 @@ async function resolveBriefOutcome(input: BriefResolutionInput): Promise<IntentR
     const protectedObjects = getApplicationProtectedObjects({
         actions: [brief.action],
         context: run.input.context,
-        prompt,
     });
     const plan: BriefPlan = {
         providerProposal: withProtectedTargets(
@@ -581,9 +533,9 @@ async function resolveBriefOutcome(input: BriefResolutionInput): Promise<IntentR
         readings,
     };
     if (readings.length > 0) {
-        return createBriefReadingsResult({ ...input, plan });
+        return briefPlanningResults.createBriefReadingsResult({ ...input, plan });
     }
-    return createBriefVibeResult({ ...input, plan });
+    return briefPlanningResults.createBriefVibeResult({ ...input, plan });
 }
 
 export async function resolvePromptPlanning(

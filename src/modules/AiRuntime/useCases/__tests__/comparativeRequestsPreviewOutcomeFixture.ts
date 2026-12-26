@@ -148,7 +148,7 @@ export async function verifyComparativePreviewOutcome(scenario: ComparativePrevi
                 metricGoalState: compiled.metricGoalState,
                 affectedIds: ['drums', 'bass'],
                 protectedUnchanged: [],
-                groundingBasis: planned.groundingBasis,
+                protectionFacts: planned.protectionFacts,
                 executionMode: 'atomic',
                 group: materialized.commandGroup,
                 projectRevision: revision,

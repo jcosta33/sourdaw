@@ -1,14 +1,14 @@
 import { type ReactElement } from 'react';
 
+import { type ClosedProps } from '#/components/closedProps';
 import { cn } from '#/utils/Styles/cn';
 
-type MechanicalSwitchProps = {
+type MechanicalSwitchProps = ClosedProps<{
     checked: boolean;
     onChange: (checked: boolean) => void;
-    className?: string;
     label?: string;
     size?: 'sm' | 'md' | 'lg';
-};
+}>;
 
 /** Each size's track, the cap where it is on, how far it slides down off, and the bulb it uncovers below. */
 const SIZES = {
@@ -37,17 +37,11 @@ const SIZES = {
  *
  * A copper cap lying in a recess. On, it sits up and uncovers a lit bulb below it; off, it covers the bulb.
  */
-export function MechanicalSwitch({
-    checked,
-    onChange,
-    className,
-    label,
-    size = 'md',
-}: MechanicalSwitchProps): ReactElement {
+export function MechanicalSwitch({ checked, onChange, label, size = 'md' }: MechanicalSwitchProps): ReactElement {
     const { track, cap, off, bulb } = SIZES[size];
 
     return (
-        <div className={cn('flex flex-col items-center gap-1.5', className)}>
+        <div className="flex flex-col items-center gap-1.5">
             <button
                 type="button"
                 role="switch"

@@ -5,6 +5,7 @@ import { scrollTimelineViewportHorizontallyFromWheel } from '#/modules/Arrangeme
 
 import { type AutomationLane } from '../../../models/AutomationViewTypes';
 import { type Track } from '../../../models/TrackViewTypes';
+import { ArrangeFrame } from '../ArrangeView/ArrangeFrame';
 import { AutomationBottomPanel } from '../AutomationBottomPanel';
 
 const mocks = vi.hoisted(() => ({
@@ -64,7 +65,16 @@ vi.mock('#/components/daw/DawPanelSurface', () => ({
 }));
 
 vi.mock('#/modules/Arrangement/presentations/views', () => ({
-    BeatRulerBar: () => <div data-testid="beat-ruler">Beat Ruler</div>,
+    // The layout module reads the row heights from this barrel; the panel draws none of them.
+    BEAT_RULER_HEIGHT: 22,
+    TIMELINE_HORIZONTAL_SCROLLBAR_HEIGHT: 10,
+    getAdjustmentLayerStripHeight: () => 0,
+    getArrangementBarHeight: () => 0,
+    BeatRulerBar: ({ showsPlayhead = false }: { showsPlayhead?: boolean }) => (
+        <div data-testid="beat-ruler" data-shows-playhead={showsPlayhead}>
+            Beat Ruler
+        </div>
+    ),
     TimelineChromeSurface: ({
         children,
         className,
@@ -236,6 +246,48 @@ describe('AutomationBottomPanel', () => {
         expect(screen.getByTestId('blocked-state')).toBeInTheDocument();
     });
 
+    it('puts the name of a collapsed lane on an opaque ground above its curve', () => {
+        mocks.trackStore.value = { tracks: [makeTrack()], selectedTrackId: 'track-1' };
+        mocks.automationStore.value.lanes = [
+            {
+                id: 'gain-lane',
+                trackId: 'track-1',
+                parameterId: 'gain',
+                parameterName: 'Gain',
+                // A curve, and so a name, is drawn from two points up.
+                points: [
+                    { beat: 0, value: 1, curve: 'linear', tension: 0 },
+                    { beat: 4, value: 1.5, curve: 'linear', tension: 0 },
+                ],
+                objects: [],
+                visible: true,
+                enabled: true,
+                collapsed: true,
+                minValue: 0,
+                maxValue: 2,
+            },
+        ];
+
+        // The curve is drawn once the lane viewport has a width.
+        vi.stubGlobal(
+            'ResizeObserver',
+            class {
+                constructor(readonly receive: (entries: { contentRect: { width: number } }[]) => void) {}
+
+                observe(): void {
+                    this.receive([{ contentRect: { width: 480 } }]);
+                }
+
+                disconnect(): void {}
+            }
+        );
+
+        render(<AutomationBottomPanel />);
+
+        const curve = screen.getByRole('button', { name: 'Expand Gain lane' });
+        expect(within(curve).getByText('Gain').parentElement).toHaveClass('z-10', 'rounded-micro', 'bg-surface-base');
+    });
+
     it('should show blocked state when no track is selected', () => {
         render(<AutomationBottomPanel />);
         expect(screen.getByTestId('blocked-state')).toBeInTheDocument();
@@ -339,6 +391,44 @@ describe('AutomationBottomPanel', () => {
         } finally {
             width.mockRestore();
         }
+    });
+
+    describe('beat 1 under the arrangement’s frame', () => {
+        const framePadding = () => {
+            const { container, unmount } = render(<ArrangeFrame>{null}</ArrangeFrame>);
+            const padding = Number.parseFloat((container.firstElementChild as HTMLElement).style.paddingLeft);
+            unmount();
+            return padding;
+        };
+
+        const renderPanel = (trackListOpen: boolean) => {
+            mocks.trackStore.value = { tracks: [makeTrack()], selectedTrackId: 'track-1' };
+            mocks.workspaceStore.value = { trackListOpen, trackListWidth: 200 };
+            render(<AutomationBottomPanel />);
+            return screen.getByTestId('beat-ruler');
+        };
+
+        it('starts the ruler and lanes past the track list and the frame', () => {
+            const padding = framePadding();
+            const ruler = renderPanel(true);
+
+            expect(padding).toBeGreaterThan(0);
+            expect(ruler.closest('.grid')).toHaveStyle({
+                gridTemplateColumns: `${200 + padding}px minmax(0,1fr)`,
+            });
+        });
+
+        // No lanes under this ruler draw a playhead, so the ruler has to.
+        it.each([true, false])('asks its ruler for the playhead, track list open: %s', (trackListOpen) => {
+            expect(renderPanel(trackListOpen)).toHaveAttribute('data-shows-playhead', 'true');
+        });
+
+        it('keeps the frame’s inset with the track list closed', () => {
+            const padding = framePadding();
+            const ruler = renderPanel(false);
+
+            expect(ruler.parentElement).toHaveStyle({ paddingLeft: `${padding}px` });
+        });
     });
 
     it('lets the full track name wrap in its own header row', () => {

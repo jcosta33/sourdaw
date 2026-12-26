@@ -1,4 +1,4 @@
-import { MAX_TRACK_HEIGHT, MIN_TRACK_HEIGHT } from '#/utils/trackHeightLimits';
+import { DEFAULT_NEW_TRACK_HEIGHT, MAX_TRACK_HEIGHT, MIN_TRACK_HEIGHT } from '#/utils/trackHeightLimits';
 
 import { TRACK_COLOR_PALETTE } from './ColorPalette';
 
@@ -32,6 +32,8 @@ export type FreezeState = {
         bitDepth: number; // Always 32 for freeze
         channelCount: number;
         tailLengthSeconds: number;
+        /** Printed latency baked at the buffer's head, in seconds; absent on older freezes. */
+        printedLatencySeconds?: number;
         /**
          * Which set of freeze rules produced this buffer (`FREEZE_BAKE_VERSION`).
          *
@@ -354,7 +356,7 @@ export function createTrack(input: {
         inputMonitoring: 'auto',
         hidden: false,
         disabled: false,
-        height: 80,
+        height: DEFAULT_NEW_TRACK_HEIGHT,
         outputId: input.outputId ?? (input.kind === 'master' ? 'hw_out' : 'master'),
         automationMode: 'read',
         groupId: null,

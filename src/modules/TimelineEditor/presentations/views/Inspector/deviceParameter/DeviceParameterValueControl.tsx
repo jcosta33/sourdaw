@@ -130,7 +130,6 @@ const SliderValueControl = ({ param, mapping, startGesture }: RangeMappingContro
             defaultValue={mapping.mappedDefaultValue}
             aria-label={param.name}
             showValue={false}
-            className="w-full"
         />
     </div>
 );
