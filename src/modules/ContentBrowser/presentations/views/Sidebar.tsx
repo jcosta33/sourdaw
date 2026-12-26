@@ -49,6 +49,14 @@ type SidebarProps = {
 /** User-imported samples only — no placeholder data */
 const SAMPLE_LIBRARY: { id: string; name: string; category: string; duration: string }[] = [];
 
+/** Reads a duration as m:ss, the way the library rows do. */
+function formatClockDuration(seconds: number): string {
+    const totalSeconds = Math.round(seconds);
+    const minutes = Math.floor(totalSeconds / 60);
+    const remainder = totalSeconds % 60;
+    return `${minutes}:${remainder.toString().padStart(2, '0')}`;
+}
+
 const TAB_ITEMS = [
     { id: 'instruments', label: 'Instruments' },
     { id: 'effects', label: 'Effects' },
@@ -143,7 +151,7 @@ const SidebarContent = ({ style, panelActions }: SidebarProps): ReactElement => 
                         id: `user-${bufferId}`,
                         name,
                         category: 'Imported',
-                        duration: `${buffer.duration.toFixed(1)}s`,
+                        duration: formatClockDuration(buffer.duration),
                         audioBufferId: bufferId,
                         durationSeconds: buffer.duration,
                     },
@@ -196,7 +204,7 @@ const SidebarContent = ({ style, panelActions }: SidebarProps): ReactElement => 
         }
         if (libSubTab === 'mine') {
             return (
-                <div className="px-2">
+                <div className="flex h-full min-h-0 flex-col px-2">
                     <input
                         ref={fileInputRef}
                         type="file"

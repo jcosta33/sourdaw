@@ -667,6 +667,48 @@ describe('LibraryBrowser', () => {
         ]);
     });
 
+    it('inside a folder hides the root list and its back control steps one level up', () => {
+        const state = createLibraryState({
+            provider: 'desktop',
+            ext: 'wav',
+            rootRef: '/Users/jose/Samples',
+            relativePath: 'Drums/Kits/Kick.wav',
+            displayName: 'Kick',
+        });
+        state.samples[0]!.folder = 'Drums/Kits';
+        state.currentFolder = 'Drums/Kits';
+        mocks.libraryState = state;
+
+        const { unmount } = render(<LibraryBrowser preview={mocks.preview} />);
+
+        expect(screen.queryByRole('button', { name: /^Library folder Samples,/ })).toBeNull();
+        const back = screen.getByRole('button', { name: 'Back to Drums' });
+        expect(back).toHaveTextContent('Kits');
+        expect(back).toHaveAttribute('title', 'Samples/Drums/Kits');
+        fireEvent.click(back);
+        expect(libraryStore.value.currentFolder).toBe('Drums');
+        unmount();
+
+        state.currentFolder = 'Drums';
+        const topFolder = render(<LibraryBrowser preview={mocks.preview} />);
+
+        expect(screen.queryByRole('button', { name: /^Library folder Samples,/ })).toBeNull();
+        const rootBack = screen.getByRole('button', { name: 'Back to Samples' });
+        expect(rootBack).toHaveTextContent('Drums');
+        fireEvent.click(rootBack);
+        expect(libraryStore.value.currentFolder).toBeNull();
+        topFolder.unmount();
+
+        state.currentFolder = null;
+        render(<LibraryBrowser preview={mocks.preview} />);
+
+        expect(screen.getByRole('button', { name: /^Library folder Samples,/ })).toBeInTheDocument();
+        const folderListBack = screen.getByRole('button', { name: 'Back to Folders' });
+        expect(folderListBack).toHaveTextContent('Samples');
+        fireEvent.click(folderListBack);
+        expect(libraryStore.value.activeRootId).toBeNull();
+    });
+
     it('should not show the browser risky-format warning in the native runtime', async () => {
         const file = new File(['audio'], 'Texture.flac', { type: 'audio/flac' });
         mocks.isNativeSampleLibraryRuntimeAvailable.mockReturnValue(true);

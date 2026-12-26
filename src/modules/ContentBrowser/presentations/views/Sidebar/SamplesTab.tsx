@@ -25,6 +25,9 @@ type SamplesTabProps = {
     preview: PreviewHandle;
 };
 
+/** The category every imported sample gets; alone, it needs no heading. */
+const DEFAULT_IMPORT_CATEGORY = 'Imported';
+
 export const SamplesTab = ({
     samples,
     favorites,
@@ -33,15 +36,15 @@ export const SamplesTab = ({
     preview,
 }: SamplesTabProps): ReactElement => {
     const categories = [...new Set(samples.map((state) => state.category))];
+    const onlyDefaultCategory = categories.length === 1 && categories[0] === DEFAULT_IMPORT_CATEGORY;
 
     return (
-        <Stack gap={2}>
+        <Stack gap={2} grow>
             <Row justify="between" className="h-6 px-1">
                 <span className="text-[11px] text-muted-foreground">
                     {samples.length} {samples.length === 1 ? 'sample' : 'samples'}
                 </span>
                 <LatchButton size="sm" className="h-5 gap-1 text-[10px]" onClick={onImport}>
-                    <Upload className="size-3" aria-hidden="true" />
                     Import
                 </LatchButton>
             </Row>
@@ -57,10 +60,12 @@ export const SamplesTab = ({
             ) : null}
             {categories.map((cat) => (
                 <div key={cat}>
-                    <Row gap={1} className="h-6 px-1">
-                        <Folder className="size-3 text-muted-foreground" />
-                        <span className="text-[10px] font-medium text-muted-foreground uppercase">{cat}</span>
-                    </Row>
+                    {onlyDefaultCategory ? null : (
+                        <Row gap={1} className="h-6 px-1">
+                            <Folder className="size-3 text-muted-foreground" />
+                            <span className="text-[10px] font-medium text-muted-foreground uppercase">{cat}</span>
+                        </Row>
+                    )}
                     {samples
                         .filter((state) => state.category === cat)
                         .map((sample) => (
@@ -117,7 +122,7 @@ export const SamplesTab = ({
                                     >
                                         {sample.name}
                                     </Button>
-                                    <span className="shrink-0 font-mono text-[10px] text-muted-foreground">
+                                    <span className="shrink-0 font-mono tabular-nums text-[10px] text-muted-foreground">
                                         {sample.duration}
                                     </span>
                                     <Button
@@ -152,7 +157,7 @@ export const SamplesTab = ({
                         ))}
                 </div>
             ))}
-            <p className="px-1 text-[11px] text-muted-foreground">Drop audio files here, or use Import.</p>
+            <p className="mt-auto px-1 text-[11px] text-muted-foreground">Drop audio files here, or use Import.</p>
         </Stack>
     );
 };

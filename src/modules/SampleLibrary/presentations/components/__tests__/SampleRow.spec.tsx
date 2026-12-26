@@ -121,9 +121,14 @@ describe('SampleRow — metadata display', () => {
         expect(screen.getByText('Am')).toBeTruthy();
     });
 
-    it('formats duration under 1 second as milliseconds', () => {
-        render(<SampleRow sample={createSample({ format: { durationSec: 0.5 } })} isPlaying={false} {...baseProps} />);
-        expect(screen.getByText('500ms')).toBeTruthy();
+    it('formats duration under 1 second as m:ss', () => {
+        render(<SampleRow sample={createSample({ format: { durationSec: 0.4 } })} isPlaying={false} {...baseProps} />);
+        expect(screen.getByText('0:00')).toBeTruthy();
+    });
+
+    it('formats duration under a minute as m:ss with zero-padded seconds', () => {
+        render(<SampleRow sample={createSample({ format: { durationSec: 7 } })} isPlaying={false} {...baseProps} />);
+        expect(screen.getByText('0:07')).toBeTruthy();
     });
 
     it('formats duration over 60 seconds as m:ss', () => {
@@ -212,7 +217,7 @@ describe('SampleRow — overlay and decode-warning contracts', () => {
         expect(favoriteClasses).toContain('group-has-[button:focus-visible]:opacity-100');
         expect(favoriteClasses).toContain('focus:opacity-100');
 
-        const metadata = screen.getByText('1.2s').parentElement;
+        const metadata = screen.getByText('0:01').parentElement;
         const metadataClasses = metadata?.className.split(/\s+/) ?? [];
         expect(metadataClasses).toContain('group-has-[[data-sample-row-action]:focus]:invisible');
         expect(metadataClasses).toContain('group-has-[button:focus-visible]:invisible');
@@ -233,7 +238,7 @@ describe('SampleRow — overlay and decode-warning contracts', () => {
 
         // The only focus-driven reveals are keyboard focus anywhere in the row and any focus on a marked
         // action; a plain `:focus` on Play (or focus-within / has-[:focus]) must satisfy none of them.
-        expect(focusClassesOf(screen.getByText('1.2s').parentElement)).toEqual([
+        expect(focusClassesOf(screen.getByText('0:01').parentElement)).toEqual([
             'group-has-[button:focus-visible]:invisible',
             'group-has-[[data-sample-row-action]:focus]:invisible',
         ]);

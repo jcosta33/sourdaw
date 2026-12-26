@@ -138,52 +138,43 @@ export function SpatialMapSection({
     );
 }
 
-export function LibraryBreadcrumb({
-    rootName,
-    currentFolder,
+/** The folder one level up, or null for the root's top level. */
+function parentFolderPath(folderPath: string): string | null {
+    const separatorIndex = folderPath.lastIndexOf('/');
+    return separatorIndex === -1 ? null : folderPath.slice(0, separatorIndex);
+}
+
+function LibraryBackControl({
+    label,
+    ariaLabel,
+    title,
+    onClick,
 }: {
-    rootName: string;
-    currentFolder: string;
+    label: string;
+    ariaLabel: string;
+    title: string;
+    onClick: () => void;
 }): ReactElement {
     return (
-        <Row gap={1} shrink={false} className="min-w-0 flex-1 overflow-x-auto text-[11px]">
-            <Button
-                variant="bare"
-                size="bare"
-                type="button"
-                className="min-w-0 max-w-full text-[9px] text-muted-foreground/50 hover:text-foreground transition-colors"
-                onClick={() => setCurrentFolder(null)}
-            >
-                <span className="truncate">{rootName}</span>
-            </Button>
-            {currentFolder.split('/').map((part, index, parts) => {
-                const partPath = parts.slice(0, index + 1).join('/');
-                return (
-                    <Row as="span" gap={1} key={partPath} className="min-w-0 max-w-full">
-                        <span className="text-[9px] text-muted-foreground/30">/</span>
-                        <Button
-                            variant="bare"
-                            size="bare"
-                            type="button"
-                            className={`min-w-0 max-w-full text-[9px] transition-colors ${
-                                index === parts.length - 1
-                                    ? 'text-foreground font-medium'
-                                    : 'text-muted-foreground/50 hover:text-foreground'
-                            }`}
-                            onClick={() => setCurrentFolder(partPath)}
-                        >
-                            <span className="truncate">{part}</span>
-                        </Button>
-                    </Row>
-                );
-            })}
-        </Row>
+        <Button
+            variant="bare"
+            size="bare"
+            type="button"
+            aria-label={ariaLabel}
+            title={title}
+            className="flex min-w-0 max-w-full items-center gap-1 text-[12px] text-muted-foreground/60 hover:text-foreground transition-colors"
+            onClick={onClick}
+        >
+            <ChevronLeft className="size-3 shrink-0" aria-hidden="true" />
+            <span className="truncate">{label}</span>
+        </Button>
     );
 }
 
 /**
- * The crumb row's title: "Folders" at the top, a back control to it inside a connected folder, and the
- * path (root, then each folder) inside a folder. Every level stays one click away.
+ * The crumb row's title. At the top it reads "Folders". Inside a root it is one back control naming the
+ * current level ("‹ Loops", or the root's name at its top level); back goes one level up, and from the
+ * root's top level back to the folder list. The full path is kept in the title.
  */
 export function LibraryCrumbTitle({
     activeRoot,
@@ -195,21 +186,25 @@ export function LibraryCrumbTitle({
     if (!activeRoot) {
         return <span className="truncate text-[12px] text-foreground">Folders</span>;
     }
-    if (currentFolder) {
-        return <LibraryBreadcrumb rootName={activeRoot.name} currentFolder={currentFolder} />;
+    if (!currentFolder) {
+        return (
+            <LibraryBackControl
+                label={activeRoot.name}
+                ariaLabel="Back to Folders"
+                title={activeRoot.name}
+                onClick={() => setActiveRoot(null)}
+            />
+        );
     }
+    const parentPath = parentFolderPath(currentFolder);
+    const parentName = parentPath === null ? activeRoot.name : basename_from_path(parentPath);
     return (
-        <Button
-            variant="bare"
-            size="bare"
-            type="button"
-            aria-label="Back to Folders"
-            className="flex min-w-0 items-center gap-1 text-[12px] text-muted-foreground/60 hover:text-foreground transition-colors"
-            onClick={() => setActiveRoot(null)}
-        >
-            <ChevronLeft className="size-3 shrink-0" aria-hidden="true" />
-            <span className="truncate">Folders</span>
-        </Button>
+        <LibraryBackControl
+            label={basename_from_path(currentFolder)}
+            ariaLabel={`Back to ${parentName}`}
+            title={`${activeRoot.name}/${currentFolder}`}
+            onClick={() => setCurrentFolder(parentPath)}
+        />
     );
 }
 
@@ -228,6 +223,15 @@ export function LibraryStatusLine({
                 {formatLibraryStatus({ searchQuery, fileCount, subfolderCount })}
             </span>
         </div>
+    );
+}
+
+export function LibrarySamplesHeader({ fileCount }: { fileCount: number }): ReactElement {
+    return (
+        <Row justify="between" className="px-1 pt-1.5 pb-0.5">
+            <span className="text-[11px] text-muted-foreground">Samples</span>
+            <span className="text-[11px] text-text-tertiary">{fileCount}</span>
+        </Row>
     );
 }
 
@@ -250,20 +254,13 @@ export function LibraryFoldersList({
                         key={subPath}
                         type="button"
                         aria-label={`Open folder ${name}, ${resultCountLabel(count, 'file')}`}
-                        className={`w-full flex items-start gap-2 px-1 py-1.5 rounded hover:bg-white/[0.04] text-left group ${FORCED_EDGE_CLASS_NAME}`}
+                        className={`w-full flex items-center gap-2 px-1 h-7 rounded hover:bg-white/[0.04] text-left group ${FORCED_EDGE_CLASS_NAME}`}
                         onClick={() => setCurrentFolder(subPath)}
                     >
-                        <Folder
-                            className={`mt-0.5 size-3.5 shrink-0 ${LIBRARY_FOLDER_ICON_CLASS}`}
-                            aria-hidden="true"
-                        />
-                        <span className="grid flex-1 min-w-0 gap-px">
-                            <span className="truncate text-xs text-foreground">{name}</span>
-                            <span className="truncate text-[11px] text-text-tertiary">
-                                {resultCountLabel(count, 'file')}
-                            </span>
-                        </span>
-                        <ChevronRight className="mt-1 size-3 shrink-0 text-muted-foreground/20 group-hover:text-muted-foreground/60 transition-colors" />
+                        <Folder className={`size-3.5 shrink-0 ${LIBRARY_FOLDER_ICON_CLASS}`} aria-hidden="true" />
+                        <span className="min-w-0 flex-1 truncate text-xs text-foreground">{name}</span>
+                        <span className="shrink-0 text-[11px] text-text-tertiary">{count}</span>
+                        <ChevronRight className="size-3 shrink-0 text-muted-foreground/20 group-hover:text-muted-foreground/60 transition-colors" />
                     </Button>
                 );
             })}

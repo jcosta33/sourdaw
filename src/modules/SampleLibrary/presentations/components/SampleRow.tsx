@@ -44,14 +44,9 @@ function formatDuration(sec?: number): string {
     if (!sec) {
         return '';
     }
-    if (sec < 1) {
-        return `${(sec * 1000).toFixed(0)}ms`;
-    }
-    if (sec < 60) {
-        return `${sec.toFixed(1)}s`;
-    }
-    const m = Math.floor(sec / 60);
-    const s = Math.floor(sec % 60);
+    const totalSeconds = Math.round(sec);
+    const m = Math.floor(totalSeconds / 60);
+    const s = totalSeconds % 60;
     return `${m}:${s.toString().padStart(2, '0')}`;
 }
 
@@ -94,7 +89,7 @@ const SampleRowPreviewButton = ({
         aria-describedby={!isPlaying ? descriptionId : undefined}
         className={cn(
             'size-4 rounded flex items-center justify-center shrink-0 transition-colors',
-            isPlaying ? 'bg-white/10 text-foreground' : 'text-muted-foreground/40 hover:text-foreground'
+            isPlaying ? 'text-[var(--color-accent-peach)]' : 'text-muted-foreground/40 hover:text-foreground'
         )}
         onClick={(e) => {
             e.stopPropagation();
@@ -132,7 +127,8 @@ export const SampleRow = ({
         <Row
             gap={1}
             className={cn(
-                'h-7 rounded px-1.5 hover:bg-choice-fill-hover aria-selected:bg-choice-fill focus:bg-choice-fill relative cursor-grab active:cursor-grabbing group',
+                'h-7 rounded px-1.5 hover:bg-choice-fill-hover relative cursor-grab active:cursor-grabbing group',
+                isPlaying && 'bg-choice-fill',
                 FOCUS_ROW_CLASS_NAME,
                 FORCED_EDGE_CLASS_NAME
             )}
@@ -177,7 +173,7 @@ export const SampleRow = ({
                 onStop={onStop}
             />
 
-            <span className="min-w-16 flex-1 text-[10px] text-foreground truncate">{sample.displayName}</span>
+            <span className="min-w-16 flex-1 text-xs text-foreground truncate">{sample.displayName}</span>
             {/* Every optional metadata item is shown whole or hidden by a container-width
             threshold (size, duration, extension, key, then BPM); the cluster never
             shrinks or clips. The decode warning always shows. On hover/focus the
@@ -185,12 +181,12 @@ export const SampleRow = ({
             <span className="flex shrink-0 items-center gap-1 group-hover:invisible group-has-[button:focus-visible]:invisible group-has-[[data-sample-row-action]:focus]:invisible">
                 {/* BPM & Key metadata (G1) */}
                 {sample.analysis?.bpm ? (
-                    <span className="hidden @[10.5rem]:inline text-[8px] text-accent-cyan/60 font-mono shrink-0 px-1">
+                    <span className="hidden @[10.5rem]:inline text-[11px] font-sans tabular-nums text-foreground shrink-0 px-1">
                         {Math.round(sample.analysis.bpm)}
                     </span>
                 ) : null}
                 {sample.analysis?.key ? (
-                    <span className="hidden @[12.25rem]:block text-[8px] text-accent-gold/60 font-mono shrink-0 w-[24px] text-center">
+                    <span className="hidden @[12.25rem]:block text-[11px] font-sans tabular-nums text-foreground shrink-0 w-[24px] text-center">
                         {sample.analysis.key}
                     </span>
                 ) : null}
@@ -209,7 +205,7 @@ export const SampleRow = ({
                 ) : null}
 
                 {sample.format.durationSec ? (
-                    <span className="text-[8px] text-muted-foreground/40 font-mono shrink-0 w-[32px] text-right hidden @[17rem]:block">
+                    <span className="text-[8px] text-muted-foreground/40 font-mono tabular-nums shrink-0 w-[32px] text-right hidden @[17rem]:block">
                         {formatDuration(sample.format.durationSec)}
                     </span>
                 ) : null}

@@ -23,6 +23,7 @@ import {
     LibraryFoldersList,
     LibraryRootsSection,
     LibraryScanProgress,
+    LibrarySamplesHeader,
     SpatialMapSection,
     LibraryStatusLine,
 } from './LibraryBrowserSections';
@@ -233,6 +234,8 @@ type ActiveLibraryPanelProps = {
     listCursor: number;
     auditionCandidate: SampleRecord | undefined;
     searchQuery: string;
+    /** True inside a folder with no search: the folder's own "Samples" header replaces the status line. */
+    folderView: boolean;
     showMap: boolean;
     showBrowserDecodeWarnings: boolean;
     preview: LibraryPreview;
@@ -250,6 +253,7 @@ function ActiveLibraryPanel({
     listCursor,
     auditionCandidate,
     searchQuery,
+    folderView,
     showMap,
     showBrowserDecodeWarnings,
     preview,
@@ -268,11 +272,13 @@ function ActiveLibraryPanel({
                     }}
                 />
             ) : null}
-            <LibraryStatusLine
-                searchQuery={searchQuery}
-                fileCount={visible.files.length}
-                subfolderCount={visible.subfolders.length}
-            />
+            {folderView ? null : (
+                <LibraryStatusLine
+                    searchQuery={searchQuery}
+                    fileCount={visible.files.length}
+                    subfolderCount={visible.subfolders.length}
+                />
+            )}
             <LibraryAuditionSection
                 preview={preview}
                 candidate={auditionCandidate}
@@ -280,6 +286,7 @@ function ActiveLibraryPanel({
             />
             <div className="flex-1 overflow-y-auto px-1">
                 <LibraryFoldersList subfolders={visible.subfolders} fileCountIndex={fileCountIndex} />
+                {folderView ? <LibrarySamplesHeader fileCount={visible.files.length} /> : null}
                 <LibrarySampleList
                     shownFiles={shownFiles}
                     listCursor={listCursor}
@@ -350,7 +357,9 @@ export function LibraryBrowserExplorer({ state, preview, onAddSample }: LibraryB
                     }}
                 />
             ) : null}
-            {roots.length > 0 ? <LibraryRootsSection roots={roots} activeRootId={activeRootId} /> : null}
+            {roots.length > 0 && currentFolder === null ? (
+                <LibraryRootsSection roots={roots} activeRootId={activeRootId} />
+            ) : null}
             {activeRoot ? (
                 <ActiveLibraryPanel
                     rootSamples={rootSamples}
@@ -360,6 +369,7 @@ export function LibraryBrowserExplorer({ state, preview, onAddSample }: LibraryB
                     listCursor={listCursor}
                     auditionCandidate={auditionCandidate}
                     searchQuery={searchQuery}
+                    folderView={currentFolder !== null && !searchQuery.trim()}
                     showMap={showMap}
                     showBrowserDecodeWarnings={!nativeRuntimeAvailable}
                     preview={preview}
