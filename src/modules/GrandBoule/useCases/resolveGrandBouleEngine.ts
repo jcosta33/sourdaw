@@ -78,28 +78,13 @@ export function resolveGrandBouleEngine(input: ResolveGrandBouleEngineInput): Re
     )?.grandBouleControls;
     const trackId = track.id;
     const allNotesOff = createGrandBoulePanic(trackId, input.deviceId, controls);
+    const setMorphParameters = createGrandBouleMorphWriter(trackId, input.deviceId, controls);
     if (!strip) {
-        return { ...createDisconnectedGrandBouleEngineHandle(), allNotesOff };
+        return { ...createDisconnectedGrandBouleEngineHandle(), allNotesOff, setMorphParameters };
     }
-    // Native carriage can change while the same handle is mounted, including before
-    // the Worker loads and publishes a connected handle.
-    function startPreviewNote(noteInput: Parameters<GrandBouleEngineHandle['startPreviewNote']>[0]) {
-        const { midiNote, velocity } = noteInput;
-        if (isDeviceCarriedByNativeSession(trackId, input.deviceId)) {
-            return startNativeGrandBoulePreviewNote({
-                trackId,
-                deviceId: input.deviceId,
-                note: midiNote,
-                velocity,
-            });
-        }
-        if (controls?.ready) {
-            return controls.startPreviewNote(midiNote, velocity);
-        }
-        return undefined;
-    }
+    const startPreviewNote = createGrandBoulePreviewStarter(trackId, input.deviceId, controls);
     if (controls === undefined) {
-        return { ...createDisconnectedGrandBouleEngineHandle(), startPreviewNote, allNotesOff };
+        return { ...createDisconnectedGrandBouleEngineHandle(), startPreviewNote, allNotesOff, setMorphParameters };
     }
 
     const engine: GrandBouleEngineHandle = {
@@ -109,6 +94,7 @@ export function resolveGrandBouleEngine(input: ResolveGrandBouleEngineInput): Re
         noteOnMidi2: (noteInput) =>
             controls.noteOnMidi2(noteInput.midiNote, noteInput.velocity16bit, noteInput.pitchOffsetQ24),
         setParam: (paramInput) => controls.setParam(paramInput.name, paramInput.value),
+        setMorphParameters,
         // Both carriers on every calibration write, the same reason the
         // pedals below take both: a native body (re)built at Play starts on
         // the DSP defaults, and a body already carried keeps whatever it was
@@ -158,6 +144,35 @@ export function resolveGrandBouleEngine(input: ResolveGrandBouleEngineInput): Re
         sampleRate: () => getAudioSampleRate(),
     };
     return engine;
+}
+
+function createGrandBoulePreviewStarter(trackId: string, deviceId: string, controls?: GrandBouleRuntimeControls) {
+    return function startPreviewNote(noteInput: Parameters<GrandBouleEngineHandle['startPreviewNote']>[0]) {
+        const { midiNote, velocity } = noteInput;
+        if (isDeviceCarriedByNativeSession(trackId, deviceId)) {
+            return startNativeGrandBoulePreviewNote({ trackId, deviceId, note: midiNote, velocity });
+        }
+        if (controls?.ready) {
+            return controls.startPreviewNote(midiNote, velocity);
+        }
+        return undefined;
+    };
+}
+
+function createGrandBouleMorphWriter(trackId: string, deviceId: string, controls?: GrandBouleRuntimeControls) {
+    return function setMorphParameters(parameters: Parameters<GrandBouleEngineHandle['setMorphParameters']>[0]): void {
+        if (parameters.some((parameter) => !Number.isFinite(parameter.value))) {
+            return;
+        }
+        for (const parameter of parameters) {
+            controls?.setParam(parameter.name, parameter.value);
+        }
+        writeNativeBuiltinParameters(
+            trackId,
+            deviceId,
+            Object.fromEntries(parameters.map(({ name, value }) => [name, value]))
+        );
+    };
 }
 
 /**

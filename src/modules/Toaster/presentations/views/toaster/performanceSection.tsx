@@ -102,7 +102,7 @@ function TransportActions({ panel }: PanelSectionProps): ReactElement {
         <Row wrap gap={2}>
             <DawPluginChip
                 active={isPlaying}
-                disabled={!panel.isGrooveAvailable}
+                disabled={!panel.canTogglePlay}
                 tone="peach"
                 size="sm"
                 onClick={panel.onTogglePlay}
