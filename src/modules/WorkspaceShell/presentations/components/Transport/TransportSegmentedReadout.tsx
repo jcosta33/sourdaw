@@ -6,11 +6,9 @@ import { cn } from '#/utils/Styles/cn';
 type TransportSegmentedReadoutProps = {
     segments: [ReactNode, ReactNode, ReactNode];
     separators: [ReactNode, ReactNode];
-    segmentRefs?: [
-        RefObject<HTMLSpanElement | null>,
-        RefObject<HTMLSpanElement | null>,
-        RefObject<HTMLSpanElement | null>,
-    ];
+    firstSegmentRef?: RefObject<HTMLSpanElement | null>;
+    secondSegmentRef?: RefObject<HTMLSpanElement | null>;
+    thirdSegmentRef?: RefObject<HTMLSpanElement | null>;
     recording?: boolean;
     onClick: () => void;
     ariaLabel: string;
@@ -22,7 +20,9 @@ type TransportSegmentedReadoutProps = {
 export const TransportSegmentedReadout = ({
     segments,
     separators,
-    segmentRefs,
+    firstSegmentRef,
+    secondSegmentRef,
+    thirdSegmentRef,
     recording = false,
     onClick,
     ariaLabel,
@@ -40,10 +40,10 @@ export const TransportSegmentedReadout = ({
         aria-label={ariaLabel}
         {...rest}
     >
-        <span ref={segmentRefs?.[0]}>{segments[0]}</span>
+        <span ref={firstSegmentRef}>{segments[0]}</span>
         <span>{separators[0]}</span>
-        <span ref={segmentRefs?.[1]}>{segments[1]}</span>
+        <span ref={secondSegmentRef}>{segments[1]}</span>
         <span>{separators[1]}</span>
-        <span ref={segmentRefs?.[2]}>{segments[2]}</span>
+        <span ref={thirdSegmentRef}>{segments[2]}</span>
     </Button>
 );

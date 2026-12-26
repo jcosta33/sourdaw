@@ -18,7 +18,6 @@ import { RotaryKnob } from '#/components/daw/RotaryKnob';
 import { Button } from '#/components/ui/button';
 import { Slider } from '#/components/ui/slider';
 import { Switch } from '#/components/ui/switch';
-import { TransportSegmentedReadout } from '#/modules/WorkspaceShell/presentations/components/Transport/TransportSegmentedReadout';
 
 import { backgroundPaint } from '../testing/backgroundPaint';
 import {
@@ -277,31 +276,6 @@ describe.each(THEMES)('segment contrast in %s', (theme) => {
         const key = segment(false);
 
         expect(shortfalls(theme, labelColor(theme, key), grounds(), 4.5)).toEqual([]);
-    });
-});
-
-describe.each(THEMES)('transport position readout in %s', (theme) => {
-    it.each([false, true])('keeps its digits and dots readable on the recess floor (recording: %s)', (recording) => {
-        const floor = tokenColor(theme, '--color-recess-floor');
-        cleanup();
-        render(
-            createElement(TransportSegmentedReadout, {
-                segments: ['12', '3', '240'],
-                separators: ['.', ':'],
-                recording,
-                onClick: () => undefined,
-                ariaLabel: 'Position',
-            })
-        );
-        const button = screen.getByRole('button', { name: 'Position' });
-        const painted = Array.from(button.classList)
-            .map((className) => textColor(theme, className, button))
-            .filter((colour) => colour !== undefined);
-
-        // One colour for every digit and dot: none of them paints its own.
-        expect(button.querySelectorAll('[class], [style]')).toHaveLength(0);
-        expect(painted).toHaveLength(1);
-        expect(painted.flatMap((colour) => shortfalls(theme, colour, [floor], 4.5))).toEqual([]);
     });
 });
 

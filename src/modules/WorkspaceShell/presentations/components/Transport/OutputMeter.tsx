@@ -1,12 +1,14 @@
-import { type ReactElement, type Ref } from 'react';
+import { type CSSProperties, type ReactElement, type Ref } from 'react';
 
 import { METER_CLIP_DB, METER_HOT_DB } from '#/utils/audioLevelLaw';
 import { cn } from '#/utils/Styles/cn';
 
 import { toMeterScaleShare } from '../../helpers/masterLevelPainters';
 
+type ColourStepsStyle = CSSProperties & { '--meter-hot-from': string; '--meter-clip-from': string };
+
 /** Where the colour steps sit: the shared level meter's levels, on the same scale. */
-const COLOUR_STEPS = {
+const COLOUR_STEPS: ColourStepsStyle = {
     '--meter-hot-from': `${toMeterScaleShare(METER_HOT_DB) * 100}%`,
     '--meter-clip-from': `${toMeterScaleShare(METER_CLIP_DB) * 100}%`,
 };
