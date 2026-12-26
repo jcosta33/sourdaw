@@ -601,7 +601,7 @@ describe('a refused control’s reason is readable without a pointer', () => {
         expect(knee).not.toHaveAttribute('aria-disabled');
         expect(knee).not.toHaveAttribute('aria-describedby');
         for (const control of [...primary.getAllByRole('slider'), ...primary.getAllByRole('button')]) {
-            const name = control.getAttribute('aria-label') ?? control.textContent ?? '';
+            const name = control.getAttribute('aria-label') ?? control.textContent;
             expect(control, name).not.toHaveAttribute('aria-disabled');
             expect(control, name).not.toHaveAttribute('aria-describedby');
         }

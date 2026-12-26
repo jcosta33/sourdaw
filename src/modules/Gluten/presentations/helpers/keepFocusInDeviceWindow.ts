@@ -5,7 +5,11 @@
  *
  * Pass the function itself: a new function on each render would run the cleanup while the part stays.
  */
-export function keepFocusInDeviceWindow(part: HTMLElement): () => void {
+export function keepFocusInDeviceWindow(part: HTMLElement | null): (() => void) | undefined {
+    if (part === null) {
+        return undefined;
+    }
+
     return () => {
         if (part.contains(document.activeElement)) {
             part.closest<HTMLElement>('[data-device-editor]')?.focus({ preventScroll: true });
