@@ -24,7 +24,7 @@
     "scripts/pullRequestMutationLock.ts": 1175,
     "scripts/releaseProof.ts": 4492,
     "scripts/removeLane.ts": 1336,
-    "scripts/resourceGuard.ts": 3515,
+    "scripts/resourceGuard.ts": 2510,
     "scripts/supersedePullRequest.ts": 1981,
     "scripts/trustedGithubWriteBootstrap.ts": 2061,
     "server/collab-server.ts": 925,

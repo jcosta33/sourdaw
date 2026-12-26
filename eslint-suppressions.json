@@ -1,9 +1,4 @@
 {
-  "scripts/__tests__/resourceGuardStorage.spec.ts": {
-    "no-void": {
-      "count": 1
-    }
-  },
   "scripts/__tests__/viteBuildFaustWorkletRegistration.spec.ts": {
     "@eslint-react/naming-convention-context-name": {
       "count": 2
