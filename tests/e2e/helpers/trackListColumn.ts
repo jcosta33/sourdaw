@@ -88,6 +88,11 @@ export const HANDLE_CHECK_WIDTHS = [NARROWEST_COLUMN, 160, 250, WIDEST_COLUMN];
 
 const SCROLLER = ':has(> [role="grid"][aria-label="Track list"])';
 
+/*
+ * The list draws no scrollbar of its own, by an important utility, and an important rule in a layer beats
+ * the unlayered ones here. So `shown` is a machine that would draw the list an 11px bar beside its rows,
+ * and `hidden` one that would draw none; the rows reach the column's edge in both.
+ */
 // Only the standard properties' `auto` lets the `::-webkit-scrollbar` rules apply.
 const SCROLLBAR_STYLES = {
     shown: `
@@ -100,8 +105,8 @@ const SCROLLBAR_STYLES = {
 };
 
 /**
- * Gives the list a scrollbar that takes room, or none. Left to itself the choice is the machine's: macOS
- * draws this one over the rows while no mouse is connected, and beside them once one is.
+ * Asks for a list scrollbar that takes room, or for none. Left to itself the choice is the machine's: macOS
+ * draws one over the rows while no mouse is connected, and beside them once one is.
  */
 export async function setTrackListScrollbar(page: Page, mode: keyof typeof SCROLLBAR_STYLES): Promise<void> {
     await page.addStyleTag({ content: SCROLLBAR_STYLES[mode] });
@@ -111,6 +116,14 @@ export async function setTrackListScrollbar(page: Page, mode: keyof typeof SCROL
 export async function scrollbarGutter(page: Page): Promise<number> {
     const scroller = page.getByRole('grid', { name: 'Track list' }).locator('..');
     return scroller.evaluate((element: HTMLElement) => element.offsetWidth - element.clientWidth);
+}
+
+/** A row is as wide as the column's inside, its border left out. */
+export async function expectRowsFillColumn(page: Page): Promise<void> {
+    const column = page.locator('[data-onboarding="track-list"]');
+    const inside = await column.evaluate((element: HTMLElement) => element.clientWidth);
+    const row = await boxOf(page.getByRole('grid', { name: 'Track list' }).getByRole('row').first());
+    expect(row.width).toBe(inside);
 }
 
 // The row-height separators are left out: each spans its row's whole foot and drags the same from any

@@ -8,6 +8,7 @@ import {
     addTracks,
     boxOf,
     expectHandleClearOfControls,
+    expectRowsFillColumn,
     failMasterFreeze,
     HANDLE_CHECK_WIDTHS,
     HYDRATION_ENTRY,
@@ -53,6 +54,17 @@ async function readIsPlaying(page: Page): Promise<boolean> {
     }, HYDRATION_ENTRY);
 }
 
+async function readScrollY(page: Page): Promise<number> {
+    return page.evaluate(async (entry) => {
+        const { arrangement }: typeof import('./persistedHydrationEntry') = await import(entry);
+        const state = arrangement.timelineViewStore.value;
+        if (!state) {
+            throw new Error('timeline view state missing');
+        }
+        return state.scrollY;
+    }, HYDRATION_ENTRY);
+}
+
 /** Where the track list ends and the timeline starts: the handle lies wholly left of it. */
 async function columnEdge(page: Page): Promise<{ x: number; y: number }> {
     const box = await boxOf(resizeHandle(page));
@@ -77,7 +89,8 @@ async function dragRight(page: Page, from: { x: number; y: number }): Promise<vo
     await page.mouse.up();
 }
 
-// The list's scrollbar is under test here, and `--hide-scrollbars` would hide the one `beforeEach` asks for.
+// The list's refusal of a scrollbar is under test here, and `--hide-scrollbars` would hide the one `beforeEach`
+// asks for whatever the list did.
 test.use({ launchOptions: { ignoreDefaultArgs: ['--hide-scrollbars'] } });
 
 test.describe('the track column', () => {
@@ -88,21 +101,10 @@ test.describe('the track column', () => {
         await setTrackListScrollbar(page, 'shown');
     });
 
-    test('leaves the list its scrollbar and still resizes from the edge', async ({ page }) => {
+    test('gives the rows the column’s whole width and still resizes from the edge', async ({ page }) => {
         const edge = await columnEdge(page);
-        const scroller = page.getByRole('grid', { name: 'Track list' }).locator('..');
-        const scrollbarWidth = await scroller.evaluate(
-            (element: HTMLElement) => element.offsetWidth - element.clientWidth
-        );
-        expect(scrollbarWidth).toBeGreaterThan(0);
-        const list = await boxOf(scroller);
-
-        // Near the top of the bar the thumb of a list not yet scrolled lies under the pointer.
-        await page.mouse.move(edge.x - 6, list.y + list.height / 5);
-        await page.mouse.down();
-        await page.mouse.move(edge.x - 6, list.y + list.height / 2, { steps: 4 });
-        await page.mouse.up();
-        await expect.poll(() => scroller.evaluate((element) => element.scrollTop)).toBeGreaterThan(0);
+        expect(await scrollbarGutter(page)).toBe(0);
+        await expectRowsFillColumn(page);
         await expect(resizeHandle(page)).toHaveAttribute('aria-valuenow', '246');
 
         await dragRight(page, { x: edge.x - 6, y: edge.y });
@@ -110,6 +112,32 @@ test.describe('the track column', () => {
 
         await dragRight(page, { x: edge.x - 2, y: edge.y });
         await expect(resizeHandle(page)).toHaveAttribute('aria-valuenow', '286');
+    });
+
+    test('keeps the list and the canvas level from the timeline’s bar, the wheel and Page Down', async ({ page }) => {
+        const scroller = page.getByRole('grid', { name: 'Track list' }).locator('..');
+        const bar = page.getByRole('scrollbar', { name: 'Scroll timeline vertically' });
+        const listTop = (): Promise<number> => scroller.evaluate((element) => element.scrollTop);
+        const expectScrolledPast = async (previous: number): Promise<number> => {
+            await expect.poll(listTop).toBeGreaterThan(previous);
+            await expect.poll(async () => Math.abs((await listTop()) - (await readScrollY(page)))).toBeLessThan(1);
+            return listTop();
+        };
+
+        const thumb = await boxOf(bar);
+        await page.mouse.move(thumb.x + thumb.width / 2, thumb.y + thumb.height / 2);
+        await page.mouse.down();
+        await page.mouse.move(thumb.x + thumb.width / 2, thumb.y + thumb.height / 2 + 30, { steps: 4 });
+        await page.mouse.up();
+        const afterDrag = await expectScrolledPast(0);
+
+        const list = await boxOf(scroller);
+        await page.mouse.move(list.x + list.width / 2, list.y + list.height / 2);
+        await page.mouse.wheel(0, 100);
+        const afterWheel = await expectScrolledPast(afterDrag);
+
+        await bar.press('PageDown');
+        await expectScrolledPast(afterWheel);
     });
 
     test('leaves bar 1 to the ruler, where a Shift-drag sets a loop from beat 0', async ({ page }) => {
@@ -165,7 +193,8 @@ test.describe('the track column', () => {
         test(`leaves every control of the list clear of the resize handle at ${width}px`, async ({ page }) => {
             await failMasterFreeze(page);
             await setColumnWidth(page, width);
-            expect(await scrollbarGutter(page)).toBeGreaterThan(0);
+            expect(await scrollbarGutter(page)).toBe(0);
+            await expectRowsFillColumn(page);
 
             await expectHandleClearOfControls(page);
         });

@@ -1,4 +1,4 @@
-import { type ReactElement, useRef, useEffect, useLayoutEffect, lazy, Suspense } from 'react';
+import { type ReactElement, useId, useRef, useEffect, useLayoutEffect, lazy, Suspense } from 'react';
 
 import { Row, Stack } from '#/components/layout';
 import { useThemeRevision } from '#/components/useThemeRevision';
@@ -35,6 +35,7 @@ import { createTimelineRenderer } from '../renderers/createTimelineRenderer';
 
 import { ClipContextMenu } from './ClipContextMenu';
 import { TimelineEmptyMenu } from './TimelineEmptyMenu';
+import { TimelineVScrollbar } from './TimelineVScrollbar';
 
 const PresenceOverlayLazy = lazy(() =>
     import('#/modules/Collaboration/presentations/views').then((module) => ({
@@ -45,6 +46,7 @@ const PresenceOverlayLazy = lazy(() =>
 export const TimelineSurface = (): ReactElement => {
     const canvasRef = useRef<HTMLCanvasElement>(null);
     const containerRef = useRef<HTMLDivElement>(null);
+    const containerId = useId();
     const rendererRef = useRef<TimelineRenderer | null>(null);
     const markDirtyRef = useRef<(() => void) | null>(null);
     const themeRevision = useThemeRevision();
@@ -423,6 +425,7 @@ export const TimelineSurface = (): ReactElement => {
     return (
         <div
             ref={containerRef}
+            id={containerId}
             className="relative flex-1 overflow-hidden"
             style={{ minHeight: timelineMinimumHeight }}
             onDragOver={(e) => {
@@ -513,6 +516,8 @@ export const TimelineSurface = (): ReactElement => {
                     }}
                 />
             </Suspense>
+
+            <TimelineVScrollbar controlsId={containerId} canvasRef={canvasRef} />
 
             {rubberBandStyle ? (
                 <div
