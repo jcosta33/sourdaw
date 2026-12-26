@@ -69,7 +69,10 @@ export const OutputWaveform = ({ analyser, engineAvailable }: OutputWaveformProp
             )}
         >
             <canvas ref={canvasRef} role="img" aria-label={name} className="absolute inset-0 size-full" />
-            <span className="pointer-events-none absolute right-1.5 bottom-[5px] text-[11px] leading-[14px] whitespace-nowrap text-screen-label">
+            <span
+                aria-hidden="true"
+                className="pointer-events-none absolute right-3 bottom-[5px] text-[11px] leading-[14px] whitespace-nowrap text-screen-label"
+            >
                 {WAVEFORM_SPAN_SECONDS * 1000} ms
             </span>
         </div>

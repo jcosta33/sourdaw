@@ -1504,19 +1504,6 @@ button.daw-key-quiet:disabled:is([data-variant='default'], [data-variant='ghost'
     background: linear-gradient(180deg, var(--surface-plate-top), var(--surface-base)), var(--surface-base);
 }
 
-@utility fermenter-window {
-    background:
-        linear-gradient(180deg, rgba(255, 255, 255, 0.028), rgba(255, 255, 255, 0.01)),
-        linear-gradient(180deg, rgba(138, 168, 138, 0.06), transparent 22%), var(--color-bg-panelInset);
-    border: 1px solid rgba(255, 255, 255, 0.08);
-    border-top-color: rgba(255, 255, 255, 0.12);
-    border-radius: 18px;
-    box-shadow:
-        inset 0 1px 0 rgba(255, 255, 255, 0.05),
-        inset 0 -1px 0 rgba(0, 0, 0, 0.45),
-        var(--shadow-elevation-inset);
-}
-
 @utility fermenter-tab-active {
     color: var(--color-accent-sage);
     border-color: rgba(138, 168, 138, 0.44);

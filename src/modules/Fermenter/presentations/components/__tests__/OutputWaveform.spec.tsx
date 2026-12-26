@@ -1,5 +1,5 @@
 import { cleanup, render, screen } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 
 import { contrastRatio, readThemeToken, THEMES } from '#/styles/testing/themeTokens';
 
@@ -82,9 +82,28 @@ describe('OutputWaveform', () => {
         expect(lastPicture()).toMatchObject({ stroke: 'CanvasText', zero: 'GrayText' });
     });
 
-    it.each(THEMES)('keeps the time at 4.5:1 and the line at 3:1 in the %s theme', (theme) => {
+    it('keeps the time mark from screen readers, which have the picture by its name', () => {
         renderWaveform();
+
+        expect(screen.getByText('20 ms')).toHaveAttribute('aria-hidden', 'true');
+        expect(picture('Output waveform, no sound')).toBeInTheDocument();
+    });
+
+    it('stands the time mark 12px in from the edge', () => {
+        renderWaveform();
+
+        expect(screen.getByText('20 ms')).toHaveClass('right-3');
+    });
+
+    it.each(THEMES)('keeps the time at 4.5:1 and the line at 3:1 in the %s theme', (theme) => {
         const color = (name: string) => readThemeToken(theme, `--color-${name}`);
+        document.documentElement.style.setProperty('--color-device-fermenter', color('device-fermenter'));
+        onTestFinished(() => {
+            document.documentElement.style.removeProperty('--color-device-fermenter');
+        });
+        renderWaveform();
+
+        expect(lastPicture().stroke).toBe(color('device-fermenter'));
 
         expect(screen.getByText('20 ms')).toHaveClass('text-screen-label');
         expect(contrastRatio(color('screen-label'), color('screen'))).toBeGreaterThanOrEqual(4.5);

@@ -12,7 +12,7 @@ export const SPECTRUM_FREQUENCY_MARKS = [
 ] as const;
 
 /** The room around the plot: above for half of the top mark, at the left for the levels, below for the frequencies. */
-export const SPECTRUM_PLOT = { top: 12, left: 46, foot: 22 } as const;
+export const SPECTRUM_PLOT = { top: 12, left: 52, foot: 22 } as const;
 
 const LINE_WIDTH = 1.4;
 const FILL_OPACITY = 0.12;

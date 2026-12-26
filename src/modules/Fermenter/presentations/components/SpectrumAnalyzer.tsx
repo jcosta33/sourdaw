@@ -50,7 +50,8 @@ export const SpectrumAnalyzer = ({ analyser, engineAvailable, sampleRate }: Spec
             {SPECTRUM_LEVEL_MARKS.map((level) => (
                 <span
                     key={level}
-                    className={cn(LABEL_CLASS_NAME, 'left-1.5 -translate-y-1/2')}
+                    aria-hidden="true"
+                    className={cn(LABEL_CLASS_NAME, 'left-3 -translate-y-1/2')}
                     style={{
                         top: `calc(${SPECTRUM_PLOT.top}px + (100% - ${SPECTRUM_PLOT.top + SPECTRUM_PLOT.foot}px) * ${level / SPECTRUM_FLOOR_DB})`,
                     }}
@@ -61,6 +62,7 @@ export const SpectrumAnalyzer = ({ analyser, engineAvailable, sampleRate }: Spec
             {shownFrequencies.map(([label, frequency]) => (
                 <span
                     key={label}
+                    aria-hidden="true"
                     className={cn(LABEL_CLASS_NAME, 'bottom-[5px] -translate-x-1/2')}
                     style={{
                         left: `calc(${SPECTRUM_PLOT.left}px + (100% - ${SPECTRUM_PLOT.left}px) * ${spectrumAxisShare(frequency, axis)})`,

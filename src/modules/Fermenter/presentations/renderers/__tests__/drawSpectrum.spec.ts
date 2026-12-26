@@ -33,9 +33,9 @@ function recordingContext(): { context: SpectrumPictureContext; calls: Call[] } 
     return { context, calls };
 }
 
-/** A plot from x 46 to 446 and from y 12 to 192, with an axis of two decades. */
+/** A plot from x 52 to 452 and from y 12 to 192, with an axis of two decades. */
 const PICTURE: SpectrumPicture = {
-    width: 446,
+    width: 452,
     height: 214,
     pixelRatio: 2,
     levels: null,
@@ -67,18 +67,18 @@ describe('drawSpectrum', () => {
 
         expect(calls[0]).toEqual(['setTransform', 2, 0, 0, 2, 0, 0]);
         expect(lastPath(calls)).toEqual([
-            [46, 12],
-            [46, 192],
-            [246, 12],
-            [246, 192],
-            [446, 12],
-            [446, 192],
-            [46, 12],
-            [446, 12],
-            [46, 72],
-            [446, 72],
-            [46, 132],
-            [446, 132],
+            [52, 12],
+            [52, 192],
+            [252, 12],
+            [252, 192],
+            [452, 12],
+            [452, 192],
+            [52, 12],
+            [452, 12],
+            [52, 72],
+            [452, 72],
+            [52, 132],
+            [452, 132],
         ]);
         expect(calls.filter(([name]) => name === 'fill')).toHaveLength(0);
     });
@@ -94,9 +94,9 @@ describe('drawSpectrum', () => {
         const levels = Float32Array.of(0, 0, -45, -Infinity);
 
         expect(lastPath(draw({ levels }))).toEqual([
-            [246, 12],
-            [306, 102],
-            [341, 192],
+            [252, 12],
+            [312, 102],
+            [347, 192],
         ]);
     });
 

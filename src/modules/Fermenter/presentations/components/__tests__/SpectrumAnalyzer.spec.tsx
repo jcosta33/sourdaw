@@ -1,5 +1,5 @@
 import { cleanup, render, screen } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 
 import { contrastRatio, readThemeToken, THEMES } from '#/styles/testing/themeTokens';
 
@@ -114,14 +114,20 @@ describe('SpectrumAnalyzer (Fermenter)', () => {
         expect(lastPicture().axis).toEqual({ lowestHz: 20, highestHz: 20_000 });
     });
 
-    it('draws nothing more while silence follows silence', () => {
+    it('draws nothing more while silence follows silence, and draws again when sound returns', () => {
         renderSpectrum();
         vi.mocked(drawSpectrum).mockClear();
+        tap.reads.getFloatFrequencyData.mockClear();
 
         play(20);
 
         expect(tap.reads.getFloatFrequencyData).toHaveBeenCalled();
         expect(drawSpectrum).not.toHaveBeenCalled();
+
+        sound();
+        play(1);
+
+        expect(lastPicture().levels).not.toBeNull();
     });
 
     it('empties the picture once when the sound stops', () => {
@@ -191,9 +197,32 @@ describe('SpectrumAnalyzer (Fermenter)', () => {
         expect(lastPicture()).toMatchObject({ stroke: 'CanvasText', grid: 'GrayText', fill: false });
     });
 
-    it.each(THEMES)('keeps the marks at 4.5:1 and the line at 3:1 in the %s theme', (theme) => {
+    it('keeps the axis marks from screen readers, which have the picture by its name', () => {
         renderSpectrum();
+
+        for (const mark of ['100 Hz', '1 kHz', '10 kHz', '0 dB', '-30 dB', '-60 dB']) {
+            expect(screen.getByText(mark)).toHaveAttribute('aria-hidden', 'true');
+        }
+        expect(picture('Spectrum, no sound')).toBeInTheDocument();
+    });
+
+    it('stands the level marks 12px in from the edge', () => {
+        renderSpectrum();
+
+        for (const mark of ['0 dB', '-30 dB', '-60 dB']) {
+            expect(screen.getByText(mark)).toHaveClass('left-3');
+        }
+    });
+
+    it.each(THEMES)('keeps the marks at 4.5:1 and the line at 3:1 in the %s theme', (theme) => {
         const color = (name: string) => readThemeToken(theme, `--color-${name}`);
+        document.documentElement.style.setProperty('--color-device-fermenter', color('device-fermenter'));
+        onTestFinished(() => {
+            document.documentElement.style.removeProperty('--color-device-fermenter');
+        });
+        renderSpectrum();
+
+        expect(lastPicture().stroke).toBe(color('device-fermenter'));
 
         for (const mark of ['1 kHz', '-30 dB']) {
             expect(screen.getByText(mark)).toHaveClass('text-screen-label');
