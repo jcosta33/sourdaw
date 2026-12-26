@@ -65,6 +65,7 @@ describe('smart loop native response', () => {
         await detectAndApplyLoopPoints('inst1');
         vi.runAllTimers();
         expect(crumbsStore.value?.inst1).toMatchObject({ loopMode: 'forward', loopStart: 0, loopEnd: 5000 });
+        expect(invoke).toHaveBeenCalledWith('set_crumbs_param', ['inst1', 'loopCrossfade', 64]);
         expect(invoke).toHaveBeenCalledTimes(5);
     });
     it.each(['sample', 'owner', 'registration', 'loading'] as const)(
@@ -141,6 +142,14 @@ describe('smart loop native response', () => {
     );
     it('does not apply bounds beyond the active sample', async () => {
         invoke.mockResolvedValueOnce({ ...result, end_frame: 10001 });
+        await detectAndApplyLoopPoints('inst1');
+        vi.runAllTimers();
+        expect(crumbsStore.value?.inst1).toMatchObject({ loopMode: 'off', loopStart: 0, loopEnd: 1 });
+        expect(invoke).toHaveBeenCalledTimes(1);
+    });
+
+    it('rejects a crossfade longer than the sample', async () => {
+        invoke.mockResolvedValueOnce({ ...result, crossfade_length: 10001 });
         await detectAndApplyLoopPoints('inst1');
         vi.runAllTimers();
         expect(crumbsStore.value?.inst1).toMatchObject({ loopMode: 'off', loopStart: 0, loopEnd: 1 });

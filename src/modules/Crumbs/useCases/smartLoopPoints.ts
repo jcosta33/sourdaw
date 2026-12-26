@@ -7,30 +7,46 @@ import { readLatestCrumbsSampleLoadSequence } from '../stores/sampleLoadGate';
 
 import { setCrumbsParamImmediate } from './crumbsParamBridge/setCrumbsParamImmediate';
 
-export async function detectAndApplyLoopPoints(instanceId: string): Promise<void> {
+function captureSampleAuthority(instanceId: string) {
     const state = crumbsStore.value?.[instanceId];
     const captureOwner = crumbsSampleProjectAccess.current;
     if (!state?.activeSample || state.isLoading || !captureOwner) {
-        return;
+        return null;
     }
     const owner = captureOwner(instanceId);
     if (owner === null) {
-        return;
+        return null;
     }
     const sample = state.activeSample;
     const loadSequence = readLatestCrumbsSampleLoadSequence(instanceId);
 
+    const isCurrent = () => {
+        const current = crumbsStore.value?.[instanceId];
+        return (
+            crumbsSampleProjectAccess.current === captureOwner &&
+            captureOwner(instanceId) === owner &&
+            current?.activeSample === sample &&
+            !current.isLoading &&
+            readLatestCrumbsSampleLoadSequence(instanceId) === loadSequence
+        );
+    };
+    return { sample, isCurrent };
+}
+
+export async function detectAndApplyLoopPoints(instanceId: string): Promise<void> {
+    const authority = captureSampleAuthority(instanceId);
+    if (!authority) {
+        return;
+    }
+    const { sample, isCurrent } = authority;
+
     try {
         const result = await detectSmartLoopPoints(instanceId, sample.sampleId);
-        const current = crumbsStore.value?.[instanceId];
         if (
             !result ||
-            crumbsSampleProjectAccess.current !== captureOwner ||
-            captureOwner(instanceId) !== owner ||
-            current?.activeSample !== sample ||
-            current.isLoading ||
-            readLatestCrumbsSampleLoadSequence(instanceId) !== loadSequence ||
-            result.endFrame > sample.frameCount
+            !isCurrent() ||
+            result.endFrame > sample.frameCount ||
+            result.crossfadeLength > sample.frameCount
         ) {
             return;
         }

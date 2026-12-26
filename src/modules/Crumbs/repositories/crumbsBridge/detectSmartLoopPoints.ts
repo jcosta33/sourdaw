@@ -8,26 +8,23 @@ function isFrame(value: unknown): value is number {
     return typeof value === 'number' && Number.isInteger(value) && value >= 0 && value <= 0xffffffff;
 }
 
-export async function detectSmartLoopPoints(
-    instanceId: string,
-    sampleId: number
-): Promise<LoopPointDetectionResult | null> {
-    ensureNative('detect_smart_loop_points');
-    const result: unknown = await desktopInvoke('detect_smart_loop_points', { instanceId, sampleId });
-    if (result === null) {
-        return null;
-    }
+function readWireFields(value: unknown) {
     if (
-        typeof result !== 'object' ||
-        !('start_frame' in result) ||
-        !('end_frame' in result) ||
-        !('crossfade_length' in result) ||
-        !('quality' in result)
+        typeof value !== 'object' ||
+        value === null ||
+        !('start_frame' in value) ||
+        !('end_frame' in value) ||
+        !('crossfade_length' in value) ||
+        !('quality' in value)
     ) {
         throw new Error('Invalid smart loop response');
     }
+    return value;
+}
 
-    const { start_frame: startFrame, end_frame: endFrame, crossfade_length: crossfadeLength, quality } = result;
+function decodeLoopPoints(value: unknown): LoopPointDetectionResult {
+    const wire = readWireFields(value);
+    const { start_frame: startFrame, end_frame: endFrame, crossfade_length: crossfadeLength, quality } = wire;
     if (
         !isFrame(startFrame) ||
         !isFrame(endFrame) ||
@@ -39,4 +36,16 @@ export async function detectSmartLoopPoints(
         throw new Error('Invalid smart loop response');
     }
     return { startFrame, endFrame, crossfadeLength, quality };
+}
+
+export async function detectSmartLoopPoints(
+    instanceId: string,
+    sampleId: number
+): Promise<LoopPointDetectionResult | null> {
+    ensureNative('detect_smart_loop_points');
+    const result: unknown = await desktopInvoke('detect_smart_loop_points', { instanceId, sampleId });
+    if (result === null) {
+        return null;
+    }
+    return decodeLoopPoints(result);
 }
