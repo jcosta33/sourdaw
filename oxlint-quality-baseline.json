@@ -823,7 +823,7 @@
             "count": 23
         },
         "sourdaw-craft/no-control-flow-ternary": {
-            "count": 5
+            "count": 4
         }
     },
     "scripts/publishReview.ts": {
@@ -907,7 +907,7 @@
             "count": 9
         },
         "sourdaw-craft/no-control-flow-ternary": {
-            "count": 14
+            "count": 13
         },
         "sourdaw-craft/no-external-data-assertion": {
             "count": 4
@@ -3242,7 +3242,7 @@
     },
     "src/modules/AiRuntime/useCases/agentReference/bridgeGroundedLlmToolCalls.ts": {
         "eslint/complexity": {
-            "count": 31
+            "count": 29
         },
         "eslint/max-depth": {
             "count": 9
@@ -3251,13 +3251,13 @@
             "count": 12
         },
         "eslint/max-params": {
-            "count": 14
+            "count": 13
         },
         "sourdaw-craft/no-conditional-empty-spread": {
             "count": 29
         },
         "sourdaw-craft/no-control-flow-ternary": {
-            "count": 50
+            "count": 49
         },
         "sourdaw-craft/no-long-array-chain": {
             "count": 4
@@ -3473,11 +3473,8 @@
         }
     },
     "src/modules/AiRuntime/useCases/agentReference/groundingStrategies/commandScopeOverrideStrategy.ts": {
-        "eslint/complexity": {
-            "count": 1
-        },
         "typescript/no-non-null-assertion": {
-            "count": 3
+            "count": 1
         }
     },
     "src/modules/AiRuntime/useCases/agentReference/groundingStrategies/findPromptNumbers.ts": {
@@ -3608,14 +3605,6 @@
             "count": 3
         },
         "eslint/max-lines-per-function": {
-            "count": 1
-        },
-        "eslint/max-params": {
-            "count": 1
-        }
-    },
-    "src/modules/AiRuntime/useCases/agentReference/readProtectionSlots.ts": {
-        "eslint/complexity": {
             "count": 1
         },
         "eslint/max-params": {
@@ -4352,7 +4341,7 @@
     },
     "src/modules/AiRuntime/useCases/getAgentApprovalView.ts": {
         "eslint/complexity": {
-            "count": 3
+            "count": 2
         }
     },
     "src/modules/AiRuntime/useCases/getAgentExecutionModeFailure.ts": {
@@ -5108,7 +5097,7 @@
     },
     "src/modules/Arrangement/handlers/clip/midiRowCoordinateReplay.ts": {
         "eslint/complexity": {
-            "count": 4
+            "count": 3
         },
         "eslint/max-lines-per-function": {
             "count": 1
@@ -5215,14 +5204,11 @@
         }
     },
     "src/modules/Arrangement/handlers/device/handleSetDeviceParameter.ts": {
-        "eslint/complexity": {
-            "count": 2
-        },
         "sourdaw-craft/no-conditional-empty-spread": {
-            "count": 6
+            "count": 3
         },
         "sourdaw-craft/no-control-flow-ternary": {
-            "count": 5
+            "count": 2
         }
     },
     "src/modules/Arrangement/handlers/device/handleSetSend.ts": {
@@ -5469,7 +5455,7 @@
     },
     "src/modules/Arrangement/models/InlineMidiGeometry.ts": {
         "eslint/max-params": {
-            "count": 3
+            "count": 2
         }
     },
     "src/modules/Arrangement/models/MusicalRange.ts": {
@@ -5637,7 +5623,7 @@
             "count": 4
         },
         "sourdaw-craft/no-control-flow-ternary": {
-            "count": 3
+            "count": 2
         },
         "sourdaw-craft/no-positional-boolean-flags": {
             "count": 1
@@ -7015,25 +7001,12 @@
             "count": 2
         }
     },
-    "src/modules/Arrangement/useCases/freezeBounce/bounceSelection.ts": {
-        "eslint/complexity": {
-            "count": 1
-        },
-        "eslint/max-lines-per-function": {
-            "count": 2
-        }
-    },
     "src/modules/Arrangement/useCases/freezeBounce/captureSelectionBounceSource.ts": {
         "eslint/max-lines-per-function": {
             "count": 1
         }
     },
     "src/modules/Arrangement/useCases/freezeBounce/cleanupUnusedFreezeFiles.ts": {
-        "eslint/complexity": {
-            "count": 1
-        }
-    },
-    "src/modules/Arrangement/useCases/freezeBounce/flattenTrack.ts": {
         "eslint/complexity": {
             "count": 1
         }
@@ -7408,11 +7381,6 @@
             "count": 1
         }
     },
-    "src/modules/Arrangement/useCases/toggleTrackState/applySoloLogic.ts": {
-        "eslint/complexity": {
-            "count": 1
-        }
-    },
     "src/modules/Arrangement/useCases/toggleTrackState/reorderTrack.ts": {
         "typescript/no-non-null-assertion": {
             "count": 2
@@ -7711,10 +7679,10 @@
             "count": 1
         },
         "sourdaw-craft/no-silent-catch": {
-            "count": 5
+            "count": 4
         },
         "typescript/no-non-null-assertion": {
-            "count": 4
+            "count": 3
         }
     },
     "src/modules/AudioEngine/engine/TransientShaperNode.ts": {
@@ -11324,9 +11292,6 @@
         "eslint/max-params": {
             "count": 1
         },
-        "sourdaw-craft/no-control-flow-ternary": {
-            "count": 2
-        },
         "typescript/no-non-null-assertion": {
             "count": 2
         }
@@ -11382,11 +11347,8 @@
         }
     },
     "src/modules/Command/useCases/redo.ts": {
-        "eslint/complexity": {
-            "count": 1
-        },
         "typescript/no-non-null-assertion": {
-            "count": 4
+            "count": 3
         }
     },
     "src/modules/Command/useCases/refreshVersionedCommandBatchForApproval.ts": {
@@ -11420,25 +11382,14 @@
             "count": 1
         }
     },
-    "src/modules/Command/useCases/revertActionGroupsAtomically.ts": {
-        "eslint/complexity": {
-            "count": 1
-        }
-    },
     "src/modules/Command/useCases/selectExecutableAppActionToolSchemasForPrompt.ts": {
         "eslint/complexity": {
             "count": 1
         }
     },
     "src/modules/Command/useCases/undo.ts": {
-        "eslint/complexity": {
-            "count": 1
-        },
-        "sourdaw-craft/no-control-flow-ternary": {
-            "count": 2
-        },
         "typescript/no-non-null-assertion": {
-            "count": 5
+            "count": 4
         }
     },
     "src/modules/Command/useCases/undoRedo.ts": {
@@ -12302,17 +12253,12 @@
             "count": 17
         }
     },
-    "src/modules/DawInterchange/useCases/decodeDawProjectAssets.ts": {
-        "eslint/complexity": {
-            "count": 1
-        }
-    },
     "src/modules/DawInterchange/useCases/mapToProjectData.ts": {
         "eslint/complexity": {
             "count": 1
         },
         "eslint/max-lines-per-function": {
-            "count": 2
+            "count": 1
         },
         "eslint/max-params": {
             "count": 1
@@ -14026,11 +13972,6 @@
             "count": 1
         }
     },
-    "src/modules/Metering/presentations/views/Goniometer.tsx": {
-        "eslint/max-lines-per-function": {
-            "count": 2
-        }
-    },
     "src/modules/Metering/presentations/views/LUFSMeter.tsx": {
         "eslint/max-lines-per-function": {
             "count": 3
@@ -14045,15 +13986,7 @@
         }
     },
     "src/modules/Metering/presentations/views/Oscilloscope.tsx": {
-        "eslint/max-lines-per-function": {
-            "count": 2
-        },
         "typescript/no-non-null-assertion": {
-            "count": 2
-        }
-    },
-    "src/modules/Metering/presentations/views/PhaseCorrelationDisplay.tsx": {
-        "eslint/max-lines-per-function": {
             "count": 1
         }
     },
@@ -14063,22 +13996,8 @@
         }
     },
     "src/modules/Metering/presentations/views/Spectrogram.tsx": {
-        "eslint/max-lines-per-function": {
-            "count": 2
-        },
         "typescript/no-non-null-assertion": {
             "count": 6
-        }
-    },
-    "src/modules/Metering/presentations/views/SpectrumAnalyzer.tsx": {
-        "eslint/complexity": {
-            "count": 1
-        },
-        "eslint/max-lines-per-function": {
-            "count": 3
-        },
-        "typescript/no-non-null-assertion": {
-            "count": 3
         }
     },
     "src/modules/Metering/presentations/views/Wavetable3D.tsx": {
@@ -14334,7 +14253,7 @@
     },
     "src/modules/PluginHost/useCases/pluginLifecycle/__tests__/externalPluginPendingRestore.capture.integration.spec.ts": {
         "sourdaw-craft/no-external-data-assertion": {
-            "count": 4
+            "count": 3
         },
         "sourdaw-craft/no-useless-clone-spread": {
             "count": 1
@@ -14513,11 +14432,6 @@
         }
     },
     "src/modules/Project/repositories/nativeTuning/parseScl.ts": {
-        "eslint/complexity": {
-            "count": 1
-        }
-    },
-    "src/modules/Project/repositories/project/downloadProjectFile.ts": {
         "eslint/complexity": {
             "count": 1
         }
@@ -14786,22 +14700,12 @@
             "count": 1
         }
     },
-    "src/modules/Project/useCases/projectPersistence/fileIO/exportProjectFile.ts": {
-        "eslint/complexity": {
-            "count": 1
-        }
-    },
     "src/modules/Project/useCases/projectPersistence/fileIO/hydrateArrangementTracks.ts": {
         "eslint/complexity": {
             "count": 1
         }
     },
     "src/modules/Project/useCases/projectPersistence/fileIO/pickAndImportProjectFile.ts": {
-        "eslint/complexity": {
-            "count": 1
-        }
-    },
-    "src/modules/Project/useCases/projectPersistence/fileIO/readProjectOriginalMediaArchive.ts": {
         "eslint/complexity": {
             "count": 1
         }
@@ -15367,14 +15271,6 @@
             "count": 1
         }
     },
-    "src/modules/Routing/presentations/views/RoutingGraph.tsx": {
-        "eslint/max-lines-per-function": {
-            "count": 1
-        },
-        "sourdaw-craft/no-conditional-empty-spread": {
-            "count": 1
-        }
-    },
     "src/modules/Routing/presentations/views/RoutingMatrix.tsx": {
         "eslint/max-lines-per-function": {
             "count": 2
@@ -15619,9 +15515,6 @@
         }
     },
     "src/modules/TimelineEditor/presentations/helpers/automationDrag.ts": {
-        "eslint/max-lines-per-function": {
-            "count": 1
-        },
         "eslint/max-params": {
             "count": 2
         }
@@ -15792,11 +15685,6 @@
             "count": 1
         },
         "typescript/no-non-null-assertion": {
-            "count": 1
-        }
-    },
-    "src/modules/TimelineEditor/presentations/views/Inspector/ClipGainEnvelopeSection.tsx": {
-        "eslint/max-lines-per-function": {
             "count": 1
         }
     },
@@ -16497,7 +16385,7 @@
     },
     "src/modules/Transport/useCases/playheadScheduler/startPlayheadScheduler.ts": {
         "eslint/complexity": {
-            "count": 7
+            "count": 6
         },
         "eslint/max-depth": {
             "count": 1
@@ -16888,14 +16776,6 @@
     },
     "src/modules/Transport/useCases/transportControls/resolveRollStartBeat.ts": {
         "typescript/no-non-null-assertion": {
-            "count": 1
-        }
-    },
-    "src/modules/Transport/useCases/transportControls/startPlayback.ts": {
-        "eslint/complexity": {
-            "count": 1
-        },
-        "eslint/max-lines-per-function": {
             "count": 1
         }
     },
@@ -18191,9 +18071,6 @@
         }
     },
     "tests/e2e/pianoRollDockAcceptance.spec.ts": {
-        "sourdaw-craft/no-external-data-assertion": {
-            "count": 1
-        },
         "sourdaw-craft/no-fixed-test-sleep": {
             "count": 1
         }

@@ -304,6 +304,32 @@ describe('isHydratableProjectData', () => {
         expect(isHydratableProjectData(buildValidProjectData())).toBe(true);
     });
 
+    it('validates optional renderSettings.printedLatencySeconds', () => {
+        const withPrintedLatency = (printedLatencySeconds?: unknown, omit = false) => {
+            const project = buildValidProjectData();
+            const renderSettings: Record<string, unknown> = {
+                sampleRate: 48000,
+                bitDepth: 32,
+                channelCount: 2,
+                tailLengthSeconds: 1,
+            };
+            if (!omit) {
+                renderSettings.printedLatencySeconds = printedLatencySeconds;
+            }
+            project.arrangement = {
+                tracks: [{ ...validTrack, freezeState: { status: 'frozen', renderSettings } as never }],
+            };
+            return project;
+        };
+
+        expect(isHydratableProjectData(withPrintedLatency(undefined, true))).toBe(true);
+        expect(isHydratableProjectData(withPrintedLatency(0))).toBe(true);
+        expect(isHydratableProjectData(withPrintedLatency(0.006))).toBe(true);
+        expect(isHydratableProjectData(withPrintedLatency(-0.001))).toBe(false);
+        expect(isHydratableProjectData(withPrintedLatency(Number.NaN))).toBe(false);
+        expect(isHydratableProjectData(withPrintedLatency('late'))).toBe(false);
+    });
+
     it('accepts a native RFC-variant UUIDv4 project identity', () => {
         const project = buildValidProjectData();
         project.meta.projectId = '123e4567-e89b-42d3-a456-426614174000';

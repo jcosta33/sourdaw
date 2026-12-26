@@ -3,13 +3,22 @@ import { blankRanges } from '../blankRanges';
 
 import { type ChordClauseReading, type ChordLengthReading } from './chordClauseReading';
 import { CHORD_POSITION_PREPOSITION } from './chordPositionPreposition';
-import { getChordVocabulary, NUMBER_WORDS, type Span, STRAY_QUANTITY } from './chordReaderParts';
+import {
+    CHORD_TRACK_TARGET,
+    CHORD_VERBS,
+    DIGIT_ONLY_QUALITIES,
+    getChordVocabulary,
+    NUMBER_WORDS,
+    type Span,
+    STRAY_QUANTITY,
+} from './chordReaderParts';
 import { CHORD_WITHDRAWN_REASON } from './chordResidue';
 import { escapeRegExp } from './escapeRegExp';
 import { getChordVocabularyPatterns } from './getChordVocabularyPatterns';
 import { hasUnreadWords } from './hasUnreadWords';
 import { isNegatedBefore } from './isNegatedBefore';
 import { isTimePositionFigure } from './isTimePositionFigure';
+import { longestFirst } from './longestFirst';
 import { readBarPositionBeat } from './readBarPositionBeat';
 import { readChordMeter } from './readChordMeter';
 
@@ -25,7 +34,13 @@ const UNRESOLVED_ROOT = -1;
  */
 export type ChordClause = { text: string; masked: string; prefix: string; start: number; end: number };
 
-const LEADING_INTENT = /^[\s,]*(?:(?:and|then)\s+)?(?:(?:add|insert|place)\s+(?:an?\s+)?)?chords?\b/iu;
+const LEADING_INTENT = new RegExp(
+    String.raw`^[\s,]*(?:(?:and|then)\s+)?(?:(?:${CHORD_VERBS})\s+(?:an?\s+)?)?chords?\b`,
+    'iu'
+);
+const LEADING_VERB = new RegExp(String.raw`^[\s,]*(?:(?:and|then)\s+)?(?:${CHORD_VERBS})(?=\s)`, 'iu');
+const LEADING_ONE = /^\s+(one)\s+/iu;
+const QUALITY_BEFORE_ROOT = /^(?:\s+chords?)?\s+(?:on|in)\s+$/iu;
 
 const NUMBER = String.raw`\d+(?:\.\d+)?|${Object.keys(NUMBER_WORDS).join('|')}`;
 const UNIT = String.raw`beats?|bars?`;
@@ -204,10 +219,82 @@ function readLength(text: string, written: string, beat: number | null, context:
     return { stated: true, beats: beat === null ? null : readBarsAsBeats(amount, beat, context) };
 }
 
-/** Whether only whitespace, or nothing, lies between the end of a root and the start of the quality span. */
+function readDigitSuffixedChords(text: string, names: readonly (readonly string[])[]) {
+    const roots = longestFirst(names.flat()).map(escapeRegExp).join('|');
+    const pattern = new RegExp(
+        `(?<![${LETTER_OR_ACCIDENTAL}])(${roots})(${DIGIT_ONLY_QUALITIES})(?![${LETTER_OR_ACCIDENTAL}])`,
+        'gu'
+    );
+    return Array.from(text.matchAll(pattern)).flatMap((match) => {
+        const rootText = match[1];
+        const qualityText = match[2];
+        if (rootText === undefined || qualityText === undefined) {
+            return [];
+        }
+        const pitchClass = names.findIndex((spellings) => spellings.includes(rootText));
+        if (pitchClass < 0) {
+            return [];
+        }
+        const rootEnd = match.index + rootText.length;
+        return [
+            {
+                root: { pitchClass, span: { start: match.index, end: rootEnd } },
+                quality: { quality: qualityText, span: { start: rootEnd, end: rootEnd + qualityText.length } },
+            },
+        ];
+    });
+}
+
+function stripLeadingChordIntent(
+    raw: string,
+    names: readonly (readonly string[])[],
+    phrases: Readonly<Record<string, readonly string[]>>
+): string {
+    if (LEADING_INTENT.test(raw)) {
+        return raw.replace(LEADING_INTENT, (intent) => ' '.repeat(intent.length));
+    }
+    const verbMatch = LEADING_VERB.exec(raw);
+    if (verbMatch === null) {
+        return raw;
+    }
+    const withoutVerb = ' '.repeat(verbMatch[0].length) + raw.slice(verbMatch[0].length);
+    const oneMatch = LEADING_ONE.exec(withoutVerb.slice(verbMatch[0].length));
+    if (oneMatch === null) {
+        return withoutVerb;
+    }
+    const afterOne = withoutVerb.slice(verbMatch[0].length + oneMatch[0].length);
+    const roots = longestFirst(names.flat()).map(escapeRegExp).join('|');
+    const qualities = longestFirst(Object.values(phrases).flat())
+        .map((phrase) =>
+            phrase
+                .split(' ')
+                .map(escapeRegExp)
+                .join(String.raw`\s+`)
+        )
+        .join('|');
+    const startsWithRoot = new RegExp(`^(?:${roots})(?![${LETTER_OR_ACCIDENTAL}])`, 'u').test(afterOne);
+    const startsWithQuality = new RegExp(`^(?:${qualities})(?![${LETTER_OR_DIGIT}])`, 'iu').test(afterOne);
+    if (!startsWithRoot && !startsWithQuality) {
+        return withoutVerb;
+    }
+    return ' '.repeat(verbMatch[0].length + oneMatch[0].length) + afterOne;
+}
+
+/** Whether only whitespace, nothing, or one hyphen lies between the end of a root and the start of the quality span. */
 function isDirectlyAfterRoot(text: string, quality: Span, roots: readonly { span: Span }[]): boolean {
+    return roots.some(({ span }) => {
+        if (span.end > quality.start) {
+            return false;
+        }
+        const between = text.slice(span.end, quality.start);
+        return between.trim().length === 0 || between === '-' || between === '‐';
+    });
+}
+
+/** Whether a quality-first phrase ("minor chord on D", "major chord in C") opens directly onto a real root. */
+function isDirectlyBeforeRoot(text: string, quality: Span, roots: readonly { span: Span }[]): boolean {
     return roots.some(
-        ({ span }) => span.end <= quality.start && text.slice(span.end, quality.start).trim().length === 0
+        ({ span }) => quality.end <= span.start && QUALITY_BEFORE_ROOT.test(text.slice(quality.end, span.start))
     );
 }
 
@@ -223,16 +310,24 @@ export function readChordClause(
     readsWholeRequest: boolean
 ): ChordClauseReading {
     const { names, phrases } = getChordVocabulary();
-    const text = clause.masked.replace(LEADING_INTENT, (intent) => ' '.repeat(intent.length));
+    const withoutIntent = stripLeadingChordIntent(clause.masked, names, phrases);
+    const text = withoutIntent.replace(CHORD_TRACK_TARGET, (target) => ' '.repeat(target.length));
+    const digitSuffixed = readDigitSuffixedChords(text, names);
     const roots = readRoots(text, names);
-    const lowercaseRoots = readLowercaseRoots(text, roots);
-    // A quality counts only straight after a root; one anywhere else stays in the clause as an unread word.
-    const qualities = readQualities(text, phrases).filter((quality) =>
-        isDirectlyAfterRoot(text, quality.span, [...roots, ...lowercaseRoots])
-    );
+    const allRoots = [...roots, ...digitSuffixed.map((entry) => entry.root)];
+    const lowercaseRoots = readLowercaseRoots(text, allRoots);
+    // A quality counts only straight after a root (or directly before a real root via on/in).
+    const qualities = [
+        ...readQualities(text, phrases).filter(
+            (quality) =>
+                isDirectlyAfterRoot(text, quality.span, [...allRoots, ...lowercaseRoots]) ||
+                isDirectlyBeforeRoot(text, quality.span, allRoots)
+        ),
+        ...digitSuffixed.map((entry) => entry.quality),
+    ];
     const remaining = blankRanges(
         text,
-        [...roots, ...qualities].map((part) => part.span),
+        [...allRoots, ...qualities].map((part) => part.span),
         ' '
     );
     const isContiguous = countPositions(text) === countPositions(remaining);
@@ -244,7 +339,7 @@ export function readChordClause(
         refusal: negated ? CHORD_WITHDRAWN_REASON : null,
         beat,
         // Every mention counts, so a root or a quality the clause names twice is no single value to match.
-        roots: [...roots.map((root) => root.pitchClass), ...lowercaseRoots.map(() => UNRESOLVED_ROOT)],
+        roots: [...allRoots.map((root) => root.pitchClass), ...lowercaseRoots.map(() => UNRESOLVED_ROOT)],
         qualities: qualities.map((quality) => quality.quality),
         namesBassNote: BASS_PHRASE.test(text),
         length: readLength(remaining, text, beat, context),

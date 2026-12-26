@@ -178,4 +178,18 @@ describe('ExportDialog controls', () => {
             expect(screen.queryByRole('dialog', { name: 'Export audio' })).not.toBeInTheDocument();
         });
     });
+
+    it('gives the title, description and footer the Bounce dialog’s classes', () => {
+        render(<ExportDialog open onClose={() => {}} />);
+
+        const title = screen.getByRole('heading', { name: 'Export audio' });
+        const description = screen.getByText('The Sourdaw bakery — fresh mixes, ready to share.');
+        const footer = screen.getByTestId('export-cancel').parentElement;
+
+        expect(title).toHaveClass('text-base', 'font-semibold');
+        expect(title).not.toHaveClass('tracking-tight');
+        expect(description).toHaveClass('mt-0.5', 'text-xs', 'tracking-wide', 'text-muted-foreground');
+        expect(description).not.toHaveClass('tracking-tight');
+        expect(footer).toHaveClass('px-6');
+    });
 });

@@ -7,8 +7,6 @@ import {
     configureAutomergeStoragePort,
     flushAutomergeStorageWrites,
 } from '#/infra/store/storage/createAutomergeStorage';
-import { trackStore } from '#/modules/Arrangement/stores';
-import { getArrangementHandlers } from '#/modules/Arrangement/useCases';
 import { automationStore } from '#/modules/Automation/stores';
 import { clearHandlerRegistry, macroStore, registerHandlerMap, undoStore } from '#/modules/Command/stores';
 import {
@@ -41,6 +39,7 @@ import { ClipDummy } from '../../../__tests__/ClipDummy';
 import { TrackDummy } from '../../../__tests__/TrackDummy';
 import { type Clip } from '../../../models/Track';
 import { updateClip } from '../../../repositories/track/updateClip';
+import { trackStore } from '../../../stores/trackStore';
 import { lockClip } from '../../../useCases/clipEditing/lockClip';
 import { muteClip } from '../../../useCases/clipEditing/muteClip';
 import { nudgeClip } from '../../../useCases/clipEditing/nudgeClip';
@@ -50,6 +49,7 @@ import { setClipFade } from '../../../useCases/clipEditing/setClipFade';
 import { slipClipContent } from '../../../useCases/clipEditing/slipClipContent';
 import { trimClipEnd } from '../../../useCases/clipEditing/trimClipEnd';
 import { trimClipStart } from '../../../useCases/clipEditing/trimClipStart';
+import { getArrangementHandlers } from '../../../useCases/getArrangementHandlers';
 
 const noActionHistoryMetadataPort = {
     record: () => [],
@@ -137,7 +137,7 @@ const cases: GuardCase[] = [
         after: 1,
         foreignWrite: () => slipClipContent('clip-1', 'midi', 3),
         foreign: 3,
-        expectedKeys: ['expectedOffset'],
+        expectedKeys: ['expectedOffset', 'expectedLoopOriginBeat'],
     },
     {
         type: 'muteClip',

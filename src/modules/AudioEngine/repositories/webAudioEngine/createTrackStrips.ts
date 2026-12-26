@@ -48,7 +48,7 @@ export type TrackStrips = {
     scheduleTrackPan(trackId: string, pan: number, time: number): void;
     cancelTrackAutomationRamps(): void;
     setTrackMute(trackId: string, muted: boolean): void;
-    setTrackSoloGate(trackId: string, gated: boolean): void;
+    setTrackSoloGate(trackId: string, gated: boolean, directOutputMuted?: boolean): void;
     getTrackPeakLevel(trackId: string): number;
     setNativeCarriedTracks(trackIds: ReadonlySet<string>): void;
     /** The carried set names tracks of the project being torn down; a reset forgets it. */
@@ -80,6 +80,7 @@ export type TrackStripsPorts = Readonly<{
     deviceCollaborators: EngineDeviceCollaborators;
     readTransportBuffer: () => SharedArrayBuffer | null;
     getAdjustmentBusForTrack: (trackId: string) => AudioNode | null;
+    onTrackStripRemoved?: (trackId: string) => void;
 }>;
 
 type StripState = TrackStripsPorts &
@@ -183,16 +184,16 @@ function removeTrackStripFromGraph(
     // so removing either absent endpoint cannot leave a replayable route.
     sidechains.forgetPendingRoutesOf(trackId, removedDeviceIds);
     state.toasterPads.forgetRoutesOfRemovedStrip(trackId);
+    // Sweep sends and any remembered per-send solo restrictions even when the
+    // strip was never materialized (fallback or cold track).
+    sends.removeSendsFromTrack(trackId);
     if (!node) {
         hooks.onRetire?.();
         return;
     }
 
-    // Sweep dependent routing keyed on this track as the source, mirroring
-    // removeBusStrip's busId sweep. Without this, the send/sidechain GainNodes
-    // for the removed track survive in the maps — still wired into their bus /
-    // target device, leaking nodes and (for sends) re-summing a ghost tap.
-    sends.removeSendsFromTrack(trackId);
+    // Sweep remaining dependent routing keyed on this track as the source,
+    // mirroring removeBusStrip's busId sweep.
     sidechains.removeConnectionsOf(trackId, removedDeviceIds);
     // A track-to-track output is a live edge into the target strip. Preserve
     // the remaining source strips and make the fallback explicit: `hw_out`
@@ -205,6 +206,7 @@ function removeTrackStripFromGraph(
     if (trackNodes.get(trackId) === node) {
         trackNodes.delete(trackId);
     }
+    state.onTrackStripRemoved?.(trackId);
     hooks.onRetire?.();
     hooks.markChanged();
     if (teardown === 'track-removed') {
@@ -430,8 +432,8 @@ export function createTrackStrips(ports: TrackStripsPorts): TrackStrips {
         setTrackMute: (trackId, muted) => {
             trackNodes.get(trackId)?.setMute(muted);
         },
-        setTrackSoloGate: (trackId, gated) => {
-            trackNodes.get(trackId)?.setSoloGate(gated);
+        setTrackSoloGate: (trackId, gated, directOutputMuted = false) => {
+            trackNodes.get(trackId)?.setSoloGate(gated, { directOutputMuted });
         },
         getTrackPeakLevel: (trackId) => trackNodes.get(trackId)?.getPeakLevel() ?? 0,
         setNativeCarriedTracks: (trackIds) => setNativeCarriedTracks(state, trackIds),

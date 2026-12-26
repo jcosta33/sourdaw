@@ -138,11 +138,11 @@ export const ChordTrackControls = ({
                 </DropdownMenu>
                 <TooltipContent side="top">{optionsName}</TooltipContent>
             </Tooltip>
-            {enabled ? (
+            {enabled && !showAddMenu ? (
                 // After the key in the DOM so that it shows over it, until the key itself is shown.
                 <span
                     aria-hidden="true"
-                    className="pointer-events-none absolute right-[10px] top-[7px] size-1 rounded-full bg-lit group-hover/chords:hidden group-focus-within/chords:hidden group-has-[[aria-expanded=true]]/chords:hidden [@media(hover:none)]:hidden"
+                    className="pointer-events-none absolute right-[10px] top-[7px] size-1 rounded-full bg-lit forced-colors:bg-[CanvasText] group-hover/chords:hidden group-focus-within/chords:hidden group-has-[[aria-expanded=true]]/chords:hidden [@media(hover:none)]:hidden"
                 />
             ) : null}
             {showAddMenu ? (

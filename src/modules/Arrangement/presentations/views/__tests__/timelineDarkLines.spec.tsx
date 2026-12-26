@@ -1,10 +1,10 @@
 import { render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { SIGNAL_SHEER_TINT_CLASS, SIGNAL_TOP_LINE_CLASS } from '#/components/daw/signalTintStyle';
 import { contrastRatio, mix, readThemeToken, type THEMES } from '#/styles/testing/themeTokens';
 import { resetResolvedTokenCache } from '#/utils/UI/resolveToken';
 import { liftSignalColor, parseCssColor } from '#/utils/UI/signalInk';
-import { SIGNAL_SHEER_TINT_CLASS, SIGNAL_TOP_LINE_CLASS } from '#/utils/UI/signalTintStyle';
 
 import { LAYER_COLORS } from '../../../stores/adjustmentLayer';
 import { AdjustmentLayerMenu, type OpenLayerMenu } from '../AdjustmentLayerMenu';
@@ -20,12 +20,12 @@ const toHex = (color: string): string => {
     if (!parsed) {
         throw new Error(`unreadable colour ${color}`);
     }
-    const [red, green, blue] = parsed.map((channel) =>
+    const channels = parsed.map((channel) =>
         Math.round(channel * 255)
             .toString(16)
             .padStart(2, '0')
     );
-    return `#${red}${green}${blue}`;
+    return `#${channels.slice(0, 3).join('')}`;
 };
 
 /** The first capture of `pattern` in `classes`, or a failure naming both. */

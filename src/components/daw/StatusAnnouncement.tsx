@@ -1,6 +1,6 @@
 import { type ReactElement } from 'react';
 
-import { type Announcement } from '#/utils/UI/useAnnouncement';
+import { type Announcement } from './useAnnouncement';
 
 /** A polite live region that reads each announcement, the same words as the last one too. */
 export const StatusAnnouncement = ({ announcement }: { announcement: Announcement }): ReactElement => (

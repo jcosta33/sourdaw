@@ -20,7 +20,7 @@ import { type RulerMarkerMenuState } from './useRulerMarkerFlags';
 const MARKER_SWATCHES = [
     { label: 'Default', ink: 'var(--color-text-secondary)', color: MARKER_COLOR_PRESETS[0] },
     ...MARKER_COLOR_PRESETS.filter((color) => !isDefaultMarkerColor(color)).map((color) => ({
-        label: `Set color ${resolveMarkerColorName(color)}`,
+        label: `Set color ${resolveMarkerColorName(color) ?? color}`,
         ink: color,
         color,
     })),

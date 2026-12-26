@@ -50,6 +50,8 @@ import {
     type Worktree,
 } from './removeLane.ts';
 
+import type { FailedRemovalOwnershipRecord } from './laneRemovalOwnership.ts';
+
 export const CLEANUP_DIRECTORY = '.agents/lane-cleanup';
 const LOCK_REF = 'refs/sourdaw/lane-cleanup/lock';
 const MAX_ATTEMPTS_PER_RUN = 20;
@@ -189,15 +191,30 @@ function writeRecord(directory: string, record: CleanupRecord): void {
 
 function attemptCleanupRemoval(record: CleanupRecord, port: CleanupPort, directory: string): void {
     const registered = port.removal.worktrees().some((lane) => lane.path === record.identity.path);
-    if (registered) {
+    const preservedRemainder = !registered && port.removal.ownership?.hasPreserved(record.identity.path) === true;
+    if (registered || preservedRemainder) {
+        const checkpointRemoval = () => {
+            // This boundary is reached only after removeLane's live proof and final safety checks.
+            record.removal = { guardFailure: ownedGuardReceipt(record.primaryRoot, record.identity) };
+            writeRecord(directory, record);
+        };
+        let ownership = port.removal.ownership;
+        if (ownership !== undefined) {
+            const baseOwnership = ownership;
+            ownership = {
+                ...baseOwnership,
+                removeRemainder: (path: string, owned: FailedRemovalOwnershipRecord) => {
+                    baseOwnership.removeRemainder(path, owned, checkpointRemoval);
+                },
+            };
+        }
         removeLane(
             record.identity.path,
             {
                 ...port.removal,
+                ownership,
                 remove: (path) => {
-                    // This boundary is reached only after removeLane's live proof and final safety checks.
-                    record.removal = { guardFailure: ownedGuardReceipt(record.primaryRoot, record.identity) };
-                    writeRecord(directory, record);
+                    checkpointRemoval();
                     port.removal.remove(path);
                 },
                 clearGuardFailure: () => {

@@ -37,6 +37,7 @@ import { freezeHeadsDiscarded } from './freezeHeadsDiscarded';
 import { captureFreezeStateSnapshot } from './freezeStateSnapshot';
 import { freezeStateSnapshotMatches } from './freezeStateSnapshotMatches';
 import { getFreezeRenderSpan } from './getFreezeRenderSpan';
+import { DRUM_PAD_TRACK_RENDER_REFUSAL_MESSAGE, isDrumPadTrack } from './isDrumPadTrack';
 import { readDocumentFreezeStatus } from './readDocumentFreezeStatus';
 import { refuseFreezeCommit } from './refuseFreezeCommit';
 import { rememberSettledFreezeState } from './rememberSettledFreezeState';
@@ -83,7 +84,8 @@ function isEligibleActiveProjectTrack({
     return (
         activeTrack !== undefined &&
         activeTrack.freezeState.status !== 'frozen' &&
-        getTrackEligibility(activeTrack.kind).acceptsFreeze
+        getTrackEligibility(activeTrack.kind).acceptsFreeze &&
+        !isDrumPadTrack(activeState.tracks, trackId)
     );
 }
 
@@ -179,6 +181,21 @@ function captureLiveFreezeState(trackId: string): ReturnType<typeof captureFreez
     return liveTrack ? captureFreezeStateSnapshot(liveTrack) : null;
 }
 
+function resolveFreezeStartTarget(tracks: readonly Track[], trackId: string): Track | null {
+    const track = tracks.find((time) => time.id === trackId);
+    if (!track || track.freezeState.status === 'frozen') {
+        return null;
+    }
+    if (!getTrackEligibility(track.kind).acceptsFreeze) {
+        return null;
+    }
+    if (isDrumPadTrack(tracks, trackId)) {
+        notifyUser(DRUM_PAD_TRACK_RENDER_REFUSAL_MESSAGE, 'warning');
+        return null;
+    }
+    return track;
+}
+
 export async function freezeTrack(trackId: string, freezeIdOverride?: string): Promise<boolean> {
     const state = trackStore.value;
     const project = projectStore.value;
@@ -193,11 +210,8 @@ export async function freezeTrack(trackId: string, freezeIdOverride?: string): P
     // here, while the transaction is still ambient; `await` outside, write inside.
     const scope = captureAutomergeStorageTransactionScope();
 
-    const track = state.tracks.find((time) => time.id === trackId);
-    if (!track || track.freezeState.status === 'frozen') {
-        return false;
-    }
-    if (!getTrackEligibility(track.kind).acceptsFreeze) {
+    const track = resolveFreezeStartTarget(state.tracks, trackId);
+    if (!track) {
         return false;
     }
     const previousFreeze = rememberSettledFreezeState(track);
@@ -355,6 +369,7 @@ export async function freezeTrack(trackId: string, freezeIdOverride?: string): P
                         // the recorded number describe a different length than the
                         // one on disk.
                         tailLengthSeconds: tailSeconds + (scheduleTally.printedLatencySeconds ?? 0),
+                        printedLatencySeconds: scheduleTally.printedLatencySeconds ?? 0,
                         bakeVersion: FREEZE_BAKE_VERSION,
                     },
                     renderedAt,

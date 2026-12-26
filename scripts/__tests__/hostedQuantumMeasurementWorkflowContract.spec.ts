@@ -1,11 +1,15 @@
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import {
+    chmodSync,
+    copyFileSync,
+    existsSync,
     lstatSync,
     mkdirSync,
     mkdtempSync,
     readFileSync,
     readdirSync,
+    realpathSync,
     rmSync,
     symlinkSync,
     writeFileSync,
@@ -180,15 +184,36 @@ function artifactEnvironment(fixture: ReturnType<typeof createArtifactFixture>):
     };
 }
 
-function listFiles(directory: string, prefix = ''): string[] {
-    return readdirSync(directory)
-        .sort()
-        .flatMap((name) => {
-            const relative = prefix ? join(prefix, name) : name;
-            const entry = lstatSync(join(directory, name));
-            return entry.isDirectory() ? listFiles(join(directory, name), relative) : [relative];
-        });
+function listFiles(directory: string, prefix = '', skipGit = false): string[] {
+    const entries = readdirSync(directory);
+    const visible = entries.filter((name) => !(skipGit && prefix === '' && name === '.git'));
+    const sorted = visible.sort();
+    return sorted.flatMap((name) => {
+        const relative = prefix ? join(prefix, name) : name;
+        const entry = lstatSync(join(directory, name));
+        return entry.isDirectory() ? listFiles(join(directory, name), relative, skipGit) : [relative];
+    });
 }
+
+const SOURCE_WORKING_DIRECTORY_STEPS = [
+    'Install dependencies',
+    'Install Google Chrome',
+    'Verify committed WASM artifacts',
+    'Verify exact clean source',
+    'Run full browser measurement',
+    'Render measurement table',
+    'Verify generated table',
+    'Verify measurement admission',
+    'Assemble qualified artifact',
+] as const;
+
+const ROOT_WORKING_DIRECTORY_STEPS = [
+    'Checkout workflow control',
+    'Checkout source head',
+    'Set up pnpm',
+    'Set up Node',
+    'Upload qualified artifact',
+] as const;
 
 describe('hosted quantum measurement workflow contract', () => {
     it('qualifies a complete exact-head browser measurement on an unprivileged standard runner', () => {
@@ -366,9 +391,94 @@ describe('hosted quantum measurement workflow contract', () => {
         namedStep(oldBootstrap, 'Set up pnpm').uses = 'pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86';
         expect(() => assertHostedQuantumMeasurementWorkflow(oldBootstrap)).toThrow('verified native pnpm');
 
+        for (const uses of ['./.github/actions/setup-pnpm', './source/.github/actions/setup-pnpm']) {
+            const untrustedAction = structuredClone(workflow);
+            namedStep(untrustedAction, 'Set up pnpm').uses = uses;
+            expect(() => assertHostedQuantumMeasurementWorkflow(untrustedAction)).toThrow(
+                'verified native pnpm action from base control'
+            );
+        }
+
+        const missingManifest = structuredClone(workflow);
+        delete namedStep(missingManifest, 'Set up pnpm').with;
+        expect(() => assertHostedQuantumMeasurementWorkflow(missingManifest)).toThrow(
+            'source pnpm manifest selection for base control'
+        );
+
+        const controlManifest = structuredClone(workflow);
+        record(namedStep(controlManifest, 'Set up pnpm').with).package_json_file = 'control/package.json';
+        expect(() => assertHostedQuantumMeasurementWorkflow(controlManifest)).toThrow(
+            'source pnpm manifest selection for base control'
+        );
+
+        for (const ref of [
+            '${{ github.event.pull_request.head.sha }}',
+            '${{ github.workflow_sha }}',
+            '${{ github.sha }}',
+        ]) {
+            const wrongControlRef = structuredClone(workflow);
+            record(namedStep(wrongControlRef, 'Checkout workflow control').with).ref = ref;
+            expect(() => assertHostedQuantumMeasurementWorkflow(wrongControlRef)).toThrow(
+                'sparse base-branch workflow control checkout'
+            );
+        }
+
+        const controlWithMutations: Array<(withInput: UnknownRecord) => void> = [
+            (withInput) => {
+                delete withInput['persist-credentials'];
+            },
+            (withInput) => {
+                delete withInput['sparse-checkout'];
+            },
+            (withInput) => {
+                withInput['sparse-checkout'] = '/.github/actions/setup-pnpm/**\n';
+            },
+            (withInput) => {
+                withInput['sparse-checkout-cone-mode'] = true;
+            },
+            (withInput) => {
+                withInput['fetch-depth'] = 0;
+            },
+            (withInput) => {
+                withInput.path = 'source';
+            },
+        ];
+        for (const mutate of controlWithMutations) {
+            const mutant = structuredClone(workflow);
+            mutate(record(namedStep(mutant, 'Checkout workflow control').with));
+            expect(() => assertHostedQuantumMeasurementWorkflow(mutant)).toThrow(
+                'sparse base-branch workflow control checkout'
+            );
+        }
+
+        const missingSourcePath = structuredClone(workflow);
+        delete record(namedStep(missingSourcePath, 'Checkout source head').with).path;
+        expect(() => assertHostedQuantumMeasurementWorkflow(missingSourcePath)).toThrow('exact PR head');
+
         const wrongHead = structuredClone(workflow);
         record(namedStep(wrongHead, 'Checkout source head').with).ref = '${{ github.sha }}';
         expect(() => assertHostedQuantumMeasurementWorkflow(wrongHead)).toThrow('exact PR head');
+
+        for (const stepName of SOURCE_WORKING_DIRECTORY_STEPS) {
+            for (const workingDirectory of [undefined, 'control'] as const) {
+                const mutant = structuredClone(workflow);
+                const step = namedStep(mutant, stepName);
+                if (workingDirectory === undefined) {
+                    delete step['working-directory'];
+                } else {
+                    step['working-directory'] = workingDirectory;
+                }
+                expect(() => assertHostedQuantumMeasurementWorkflow(mutant)).toThrow(
+                    `working-directory: source on ${stepName}`
+                );
+            }
+        }
+
+        for (const stepName of ROOT_WORKING_DIRECTORY_STEPS) {
+            const mutant = structuredClone(workflow);
+            namedStep(mutant, stepName)['working-directory'] = 'source';
+            expect(() => assertHostedQuantumMeasurementWorkflow(mutant)).toThrow(`no working-directory on ${stepName}`);
+        }
 
         const removedMeasurement = structuredClone(workflow);
         removeStep(removedMeasurement, 'Run full browser measurement');
@@ -392,6 +502,178 @@ describe('hosted quantum measurement workflow contract', () => {
         const wrongUpload = structuredClone(workflow);
         record(namedStep(wrongUpload, 'Upload qualified artifact').with).path = '.';
         expect(() => assertHostedQuantumMeasurementWorkflow(wrongUpload)).toThrow('qualified artifact upload');
+    });
+
+    it('bootstraps pnpm from sparse base control even when the PR source head has no .github/actions directory', () => {
+        const root = realpathSync(createTemporaryDirectory('quantum-control-bootstrap'));
+        const remote = join(root, 'remote');
+        const workspace = join(root, 'workspace');
+        const controlDirectory = join(workspace, 'control');
+        const sourceDirectory = join(workspace, 'source');
+        const dest = join(root, 'tools');
+        mkdirSync(remote);
+        mkdirSync(workspace);
+        mkdirSync(dest, { mode: 0o755 });
+        chmodSync(dest, 0o755);
+
+        const bootstrapFiles = [
+            '.github/actions/setup-pnpm/action.yml',
+            '.github/actions/setup-pnpm/bootstrap/package.json',
+            '.github/actions/setup-pnpm/bootstrap/package-lock.json',
+            'scripts/setupPnpm.ts',
+        ] as const;
+
+        runGit(remote, 'init', '--quiet');
+        runGit(remote, 'config', 'user.name', 'Quantum Fixture');
+        runGit(remote, 'config', 'user.email', 'quantum-fixture@example.invalid');
+        for (const relative of bootstrapFiles) {
+            const destination = join(remote, relative);
+            mkdirSync(dirname(destination), { recursive: true });
+            copyFileSync(resolve(repositoryRoot, relative), destination);
+        }
+        writeFileSync(join(remote, 'package.json'), JSON.stringify({ packageManager: 'pnpm@12.17.0' }));
+        writeFileSync(join(remote, 'other.txt'), 'unrelated\n');
+        runGit(remote, 'add', '.');
+        runGit(remote, 'commit', '--quiet', '-m', 'base');
+        const baseSha = runGit(remote, 'rev-parse', 'HEAD');
+
+        runGit(remote, 'checkout', '--quiet', '-b', 'older-pr-head');
+        runGit(remote, 'rm', '-r', '--quiet', '.github/actions', 'scripts/setupPnpm.ts', 'other.txt');
+        writeFileSync(join(remote, 'package.json'), JSON.stringify({ packageManager: 'pnpm@12.18.0' }));
+        runGit(remote, 'add', 'package.json');
+        runGit(remote, 'commit', '--quiet', '-m', 'older pr head without actions');
+        const headSha = runGit(remote, 'rev-parse', 'HEAD');
+
+        const controlCheckout = record(namedStep(workflow, 'Checkout workflow control').with);
+        const sparsePatterns = String(controlCheckout['sparse-checkout'])
+            .split('\n')
+            .filter((line) => line.length > 0);
+        const pnpmStep = namedStep(workflow, 'Set up pnpm');
+        const actionPath = String(pnpmStep.uses);
+        const packageJsonFile = String(record(pnpmStep.with).package_json_file);
+
+        runGit(workspace, 'clone', '--no-checkout', '--quiet', remote, controlDirectory);
+        runGit(controlDirectory, 'sparse-checkout', 'set', '--no-cone', ...sparsePatterns);
+        runGit(controlDirectory, 'checkout', '--quiet', baseSha);
+
+        runGit(workspace, 'clone', '--quiet', remote, sourceDirectory);
+        runGit(sourceDirectory, 'checkout', '--quiet', headSha);
+
+        expect(listFiles(controlDirectory, '', true)).toEqual([...bootstrapFiles].sort());
+        expect(existsSync(join(controlDirectory, 'package.json'))).toBe(false);
+        expect(existsSync(join(controlDirectory, 'other.txt'))).toBe(false);
+        expect(existsSync(join(sourceDirectory, '.github/actions'))).toBe(false);
+
+        const scriptPath = resolve(workspace, actionPath, '../../../scripts/setupPnpm.ts');
+        expect(scriptPath).toBe(join(controlDirectory, 'scripts/setupPnpm.ts'));
+
+        const prepareCheck = spawnSync(process.execPath, [scriptPath, '--prepare-node'], {
+            cwd: workspace,
+            encoding: 'utf8',
+            env: { ...process.env, GITHUB_ACTIONS: 'false' },
+        });
+        expect(prepareCheck.status).not.toBe(0);
+        expect(prepareCheck.stderr).toContain('Node preparation is restricted to the CI action');
+
+        const env: NodeJS.ProcessEnv = {
+            PATH: process.env.PATH,
+            SystemRoot: process.env.SystemRoot ?? 'C:\\Windows',
+        };
+        for (const name of ['GITHUB_PATH', 'GITHUB_ENV', 'GITHUB_OUTPUT']) {
+            env[name] = join(root, name);
+            writeFileSync(env[name], '');
+        }
+
+        const runnerScript = join(root, 'run-setup-pnpm.mjs');
+        writeFileSync(
+            runnerScript,
+            `import { mkdirSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { pathToFileURL } from 'node:url';
+
+function nativeBytes(platform) {
+    const bytes = Buffer.alloc(256);
+    if (platform === 'win32') {
+        bytes.write('MZ');
+        bytes.writeUInt32LE(128, 60);
+        bytes.write('PE\\0\\0', 128);
+        bytes.writeUInt16LE(process.arch === 'arm64' ? 0xaa64 : 0x8664, 132);
+    } else if (platform === 'darwin') {
+        bytes.writeUInt32LE(0xfeedfacf);
+        bytes.writeUInt32LE(process.arch === 'arm64' ? 0x0100000c : 0x01000007, 4);
+    } else {
+        bytes.write('\\x7FELF');
+        bytes[4] = 2;
+        bytes[5] = 1;
+        bytes.writeUInt16LE(process.arch === 'arm64' ? 183 : 62, 18);
+    }
+    return bytes;
+}
+
+const { setupPnpm } = await import(pathToFileURL(${JSON.stringify(scriptPath)}).href);
+const result = setupPnpm({
+    workspace: ${JSON.stringify(workspace)},
+    manifest: ${JSON.stringify(packageJsonFile)},
+    dest: ${JSON.stringify(dest)},
+    env: ${JSON.stringify(env)},
+    node: process.execPath,
+    run: (_file, args, options) => {
+        if (args.includes('--eval')) {
+            const home = options.env.PNPM_HOME;
+            if (!home) {
+                throw new Error('Fixture requires an isolated pnpm home');
+            }
+            const platform = args.at(-1)?.endsWith('.exe') ? 'win32' : process.platform;
+            const installedTarget = join(home, 'bin', platform === 'win32' ? 'pnpm.exe' : 'pnpm');
+            mkdirSync(dirname(installedTarget), { recursive: true });
+            writeFileSync(installedTarget, nativeBytes(platform), { mode: 0o755 });
+        }
+        return { status: 0, stdout: args.includes('--version') ? '12.18.0\\n' : '' };
+    },
+});
+process.stdout.write(JSON.stringify(result));
+`
+        );
+        const setupRun = spawnSync(process.execPath, [runnerScript], {
+            cwd: workspace,
+            encoding: 'utf8',
+            timeout: 10_000,
+        });
+        expect(setupRun.error, setupRun.stderr).toBeUndefined();
+        expect(setupRun.status, setupRun.stderr).toBe(0);
+        const parsed = record(JSON.parse(setupRun.stdout));
+        if (typeof parsed.bin !== 'string' || typeof parsed.dest !== 'string' || typeof parsed.version !== 'string') {
+            throw new TypeError('Expected string bin, dest, and version from setupPnpm');
+        }
+        const result = { bin: parsed.bin, dest: parsed.dest, version: parsed.version };
+
+        expect(result.version).toBe('12.18.0');
+        expect(readFileSync(join(dest, 'bootstrap/package.json'))).toEqual(
+            readFileSync(resolve(repositoryRoot, '.github/actions/setup-pnpm/bootstrap/package.json'))
+        );
+        expect(readFileSync(join(dest, 'bootstrap/package-lock.json'))).toEqual(
+            readFileSync(resolve(repositoryRoot, '.github/actions/setup-pnpm/bootstrap/package-lock.json'))
+        );
+        expect(readFileSync(env.GITHUB_PATH!, 'utf8')).toBe(`${result.bin}\n`);
+        expect(readFileSync(env.GITHUB_ENV!, 'utf8')).toBe(`PNPM_HOME=${join(dest, 'runtime')}\n`);
+        expect(readFileSync(env.GITHUB_OUTPUT!, 'utf8')).toBe(`dest=${dest}\nbin_dest=${result.bin}\n`);
+
+        expect(
+            runStep(workflow, 'Verify exact clean source', sourceDirectory, {
+                MEASUREMENT_HEAD_SHA: headSha,
+            }).status
+        ).toBe(0);
+        expect(
+            runStep(workflow, 'Verify exact clean source', sourceDirectory, {
+                MEASUREMENT_HEAD_SHA: baseSha,
+            }).status
+        ).not.toBe(0);
+        writeFileSync(join(sourceDirectory, 'package.json'), 'dirty\n');
+        expect(
+            runStep(workflow, 'Verify exact clean source', sourceDirectory, {
+                MEASUREMENT_HEAD_SHA: headSha,
+            }).status
+        ).not.toBe(0);
     });
 
     it('pins one bounded, filtered, forced root Chrome transaction', () => {

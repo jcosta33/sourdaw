@@ -17,6 +17,7 @@ import {
     writeFileSync,
 } from 'node:fs';
 import { createRequire } from 'node:module';
+import { tmpdir } from 'node:os';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
@@ -87,9 +88,7 @@ const { mark: markFixtureTrace, collectMonotonic, renameWithTrace } = createRequ
 const { publishDescendantReady, publishRootPid } = createRequire(import.meta.url)(guardReadinessMarkersPath);
 
 function fixture(): string {
-    const fixtures = resolve('.agents/guard-storage-fixtures');
-    mkdirSync(fixtures, { recursive: true });
-    const root = mkdtempSync(join(fixtures, 'storage-'));
+    const root = mkdtempSync(join(realpathSync(tmpdir()), 'sourdaw-guard-storage-'));
     roots.push(root);
     return root;
 }
@@ -916,9 +915,7 @@ describe('guard-owned temporary storage', { timeout: GUARDED_CASE_TIMEOUT_MS }, 
     });
 
     it('owns all child temp paths before startup and removes them after normal exit', async () => {
-        const fixtures = resolve('.agents/guard-storage-fixtures');
-        mkdirSync(fixtures, { recursive: true });
-        const root = mkdtempSync(join(fixtures, 'startup-'));
+        const root = mkdtempSync(join(realpathSync(tmpdir()), 'sourdaw-guard-storage-startup-'));
         const storageRoot = join(root, 'storage');
         try {
             const result = await runGuardedCommand({
@@ -5657,7 +5654,7 @@ else if(fs.existsSync(fixture.childPath))catalog+=entry(Number(fs.readFileSync(f
         15_000
     );
 
-    it.each(['REG', 'DIR', 'LINK'])(
+    it.each(['REG', 'DIR', 'LINK', 'FIFO', 'unix', 'CHR', 'BLK'])(
         'keeps diagnostic words in absolute Darwin $type paths as storage references',
         async (type) => {
             const root = fixture();
@@ -5671,7 +5668,7 @@ else if(fs.existsSync(fixture.childPath))catalog+=entry(Number(fs.readFileSync(f
                     return census.files.some(({ path }) => referencesStoragePath(path, [temp])) ? 'alive' : 'dead';
                 },
             });
-            for (const name of ['no info.txt', 'Permission denied', 'Operation not permitted']) {
+            for (const name of ['no info.txt', 'no info.fifo', 'Permission denied', 'Operation not permitted']) {
                 const path = `${storage.tempDirectory}/${name}`;
                 const reasons: string[] = [];
                 expect(parseLsofCensus(`p123\0\nf3\0t${type}\0n${path}\0\n`, (reason) => reasons.push(reason))).toEqual(
@@ -5687,6 +5684,120 @@ else if(fs.existsSync(fixture.childPath))catalog+=entry(Number(fs.readFileSync(f
         }
     );
 
+    it.each(['FIFO', 'unix', 'vsock', 'CHR', 'BLK', 'PSXSHM', 'PIPE'])(
+        'retains absolute storage paths for known non-file Darwin $type records',
+        (type) => {
+            const root = fixture();
+            const temp = join(root, 'tmp');
+            const path = `${temp}/held`;
+            const reasons: string[] = [];
+            expect(parseLsofCensus(`p123\0\nf3\0t${type}\0n${path}\0\n`, (reason) => reasons.push(reason))).toEqual({
+                pids: new Set([123]),
+                files: [{ pid: 123, path }],
+            });
+            expect(reasons).toEqual([]);
+            expect(referencesStoragePath(path, [temp])).toBe(true);
+            expect(referencesStoragePath(`${path} (deleted)`, [temp])).toBe(true);
+            expect(referencesStoragePath('/outside/held', [temp])).toBe(false);
+        }
+    );
+
+    it.each([
+        'f3\0tFIFO',
+        'f3\0tunix\0n->0x1234abcd',
+        'f3\0tvsock\0n2:1234',
+        'f3\0tIPv4\0n127.0.0.1:8080',
+        'f3\0tPIPE\0n->0xdeadbeef',
+    ])('keeps non-path Darwin record valid with no storage paths: %j', (record) => {
+        const reasons: string[] = [];
+        expect(parseLsofCensus(`p123\0\n${record}\0\n`, (reason) => reasons.push(reason))).toEqual({
+            pids: new Set([123]),
+            files: [],
+        });
+        expect(reasons).toEqual([]);
+    });
+
+    it('rejects unrecognized type and missing type records even when carrying an absolute storage path', async () => {
+        const root = fixture();
+        const storage = ownedStorage(root, {
+            identityState: () => 'dead',
+            sessionState: (_owner, temp) => {
+                const census = parseLsofCensus(`p123\0\nf3\0tFUTURE\0n${temp}/held\0\n`);
+                if (census === undefined) {
+                    return 'unknown';
+                }
+                return census.files.some(({ path }) => referencesStoragePath(path, [temp])) ? 'alive' : 'dead';
+            },
+        });
+        const futureReasons: string[] = [];
+        expect(
+            parseLsofCensus(`p123\0\nf3\0tFUTURE\0n${storage.tempDirectory}/held\0\n`, (reason) =>
+                futureReasons.push(reason)
+            )
+        ).toBeUndefined();
+        expect(futureReasons).toEqual(['unknown-file-type']);
+        expect(await storage.release(true)).toBe(false);
+        expect(existsSync(storage.tempDirectory)).toBe(true);
+
+        const missingTypeReasons: string[] = [];
+        expect(
+            parseLsofCensus(`p123\0\nf3\0n${storage.tempDirectory}/held\0\n`, (reason) =>
+                missingTypeReasons.push(reason)
+            )
+        ).toBeUndefined();
+        expect(missingTypeReasons).toEqual(['descriptor-type-missing']);
+
+        for (const type of ['REG', 'DIR', 'LINK']) {
+            for (const record of [`f3\0t${type}`, `f3\0t${type}\0nrelative/held`]) {
+                const reasons: string[] = [];
+                expect(parseLsofCensus(`p123\0\n${record}\0\n`, (reason) => reasons.push(reason))).toBeUndefined();
+                expect(reasons).toEqual(['missing-file-path']);
+            }
+        }
+    });
+
+    it.skipIf(process.platform !== 'darwin')(
+        'retains a live FIFO with diagnostic words and a bound unix socket in Darwin lsof output',
+        async () => {
+            const temp = realpathSync(mkdtempSync(join('/tmp', 'sd-lsof-')));
+            roots.push(temp);
+            const fifoPath = join(temp, 'no info.fifo');
+            const socketPath = join(temp, 'held.sock');
+            const readyPath = join(temp, 'ready');
+            execFileSync('/usr/bin/mkfifo', [fifoPath]);
+            const program = [
+                "import { openSync, writeFileSync } from 'node:fs';",
+                "import { createServer } from 'node:net';",
+                `const fd = openSync(${JSON.stringify(fifoPath)}, 'r+');`,
+                'const server = createServer();',
+                `await new Promise((resolve, reject) => { server.once('error', reject); server.listen(${JSON.stringify(socketPath)}, resolve); });`,
+                `writeFileSync(${JSON.stringify(readyPath)}, String(fd));`,
+                'setInterval(() => {}, 1000);',
+            ].join('\n');
+            const child = spawn(process.execPath, ['--input-type=module', '-e', program], {
+                stdio: 'ignore',
+            });
+            if (child.pid === undefined) {
+                throw new Error('live FIFO/socket fixture did not start');
+            }
+            childPids.add(child.pid);
+            await waitUntil(() => existsSync(readyPath));
+            const output = execFileSync('/usr/sbin/lsof', ['-nP', '-F0pfnt', '-a', '-p', String(child.pid)], {
+                encoding: 'utf8',
+            });
+            const reasons: string[] = [];
+            const census = parseLsofCensus(output, (reason) => reasons.push(reason));
+            expect(reasons).toEqual([]);
+            expect(census).toBeDefined();
+            const matchingPaths = (census?.files ?? [])
+                .map(({ path }) => path)
+                .filter((path) => referencesStoragePath(path, [temp]));
+            expect(matchingPaths).toContain(fifoPath);
+            expect(matchingPaths).toContain(socketPath);
+        },
+        15_000
+    );
+
     it.each([
         { type: 'REG', name: 'vnode: Permission denied', match: 'permission-denied', kind: 'text' },
         { type: 'REG', name: 'vnode: Operation not permitted', match: 'operation-not-permitted', kind: 'text' },
@@ -5696,6 +5807,14 @@ else if(fs.existsSync(fixture.childPath))catalog+=entry(Number(fs.readFileSync(f
         { type: undefined, name: 'vnode: Permission denied', match: 'permission-denied', kind: 'text' },
         { type: 'REG', name: '/private/held (stat: Permission denied)', match: 'stat', kind: 'absolute-path' },
         { type: 'REG', name: '/private/held (readlink: Permission denied)', match: 'readlink', kind: 'absolute-path' },
+        { type: 'FIFO', name: '/private/held (stat: Permission denied)', match: 'stat', kind: 'absolute-path' },
+        { type: 'FIFO', name: '/private/held (readlink: Permission denied)', match: 'readlink', kind: 'absolute-path' },
+        { type: 'unix', name: '/private/held (stat: Permission denied)', match: 'stat', kind: 'absolute-path' },
+        { type: 'unix', name: '/private/held (readlink: Permission denied)', match: 'readlink', kind: 'absolute-path' },
+        { type: 'CHR', name: '/private/held (stat: Permission denied)', match: 'stat', kind: 'absolute-path' },
+        { type: 'CHR', name: '/private/held (readlink: Permission denied)', match: 'readlink', kind: 'absolute-path' },
+        { type: 'BLK', name: '/private/held (stat: Permission denied)', match: 'stat', kind: 'absolute-path' },
+        { type: 'BLK', name: '/private/held (readlink: Permission denied)', match: 'readlink', kind: 'absolute-path' },
     ])('reports bounded Darwin inspection context for $type $match $kind', ({ type, name, match, kind }) => {
         const fields = `f3\0${type === undefined ? '' : `t${type}\0`}n${name}${' unrelated-name-text'.repeat(1000)}`;
         const reports: { reason: string; detail: string | undefined }[] = [];

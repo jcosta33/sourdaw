@@ -41,15 +41,35 @@ function applyDetachedBranchRegistration({
     if (isForeignSession(envelope.session)) {
         return { status: 'refused', reason: 'session-active' };
     }
-    if (envelope.current.branches.some((branch) => branch.branchId === record.branchId)) {
+    const inCurrent = envelope.current.branches.some((branch) => branch.branchId === record.branchId);
+    const inBackup =
+        envelope.session === null ||
+        envelope.session.backup.branches.some((branch) => branch.branchId === record.branchId);
+    if (inCurrent && inBackup) {
         return { status: 'committed', revision: envelope.revision };
     }
-    const next = advance(envelope, {
-        current: {
+
+    let nextCurrent = envelope.current;
+    if (!inCurrent) {
+        nextCurrent = {
             ...envelope.current,
             branches: [...envelope.current.branches, record],
-        },
-        session: envelope.session,
+        };
+    }
+
+    let nextSession = envelope.session;
+    if (envelope.session !== null && !inBackup) {
+        nextSession = {
+            ...envelope.session,
+            backup: {
+                ...envelope.session.backup,
+                branches: [...envelope.session.backup.branches, record],
+            },
+        };
+    }
+    const next = advance(envelope, {
+        current: nextCurrent,
+        session: nextSession,
     });
     try {
         branchStateEnvelopeStorage.write(next);

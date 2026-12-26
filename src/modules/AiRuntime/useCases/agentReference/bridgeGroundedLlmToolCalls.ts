@@ -124,8 +124,10 @@ import {
     type SyncopatedArpeggioRequestScope,
 } from './getSyncopatedArpeggioPromptScope';
 import { getUnresolvedClipProtectionMembers } from './getUnresolvedClipProtectionMembers';
-import { answersCoordinatedTargets } from './groundingStrategies/answersCoordinatedTargets';
+import { adjustLevelContinuationClause } from './groundingStrategies/adjustLevelContinuationClause';
+import { admitsResolvedActionScope } from './groundingStrategies/admitsResolvedActionScope';
 import { bindDecibelFiguresToReferences } from './groundingStrategies/bindDecibelFiguresToReferences';
+import { bindLevelScopeNumber } from './groundingStrategies/bindLevelScopeNumber';
 import { canonicalJson } from './groundingStrategies/canonicalJson';
 import {
     classifyPromptDecibelFigures,
@@ -141,7 +143,6 @@ import { continuesActionFaderLevel } from './groundingStrategies/continuesAction
 import { crossFaderLevelContinuation } from './groundingStrategies/crossFaderLevelContinuation';
 import { describeLinearLevelFormRefusal } from './groundingStrategies/describeLinearLevelFormRefusal';
 import { escapeRegExp } from './groundingStrategies/escapeRegExp';
-import { findConnectorBoundNumber } from './groundingStrategies/findConnectorBoundNumber';
 import { findPromptNumbers } from './groundingStrategies/findPromptNumbers';
 import { findTrailingRangePhrase } from './groundingStrategies/findTrailingRangePhrase';
 import { getAddClipPromptEvidence } from './groundingStrategies/getAddClipPromptEvidence';
@@ -155,15 +156,17 @@ import { getLabeledSectionName } from './groundingStrategies/getLabeledSectionNa
 import { getPoliteCommandPrefixLength } from './groundingStrategies/getPoliteCommandPrefixLength';
 import { getPromptClauses } from './groundingStrategies/getPromptClauses';
 import { getReferencedCancellationAction } from './groundingStrategies/getReferencedCancellationAction';
-import { getReferenceRanges, type ReferenceRange } from './groundingStrategies/getReferenceRanges';
+import { getReferenceRanges } from './groundingStrategies/getReferenceRanges';
 import { getSectionNameInFullReason } from './groundingStrategies/getSectionNameInFullReason';
 import { getSectionNameSlot } from './groundingStrategies/getSectionNameSlot';
+import { getSectionNewNameFromPrompt } from './groundingStrategies/getSectionNewNameFromPrompt';
 import { getSendLaneBusId } from './groundingStrategies/getSendLaneBusId';
 import { getTargetPromptScope } from './groundingStrategies/getTargetPromptScope';
 import { getValueMismatchReason } from './groundingStrategies/getValueMismatchReason';
+import { groundSectionNameClauseEnd } from './groundingStrategies/groundSectionNameClauseEnd';
+import { groundStatedNotesRange } from './groundingStrategies/groundStatedNotesRange';
 import { hasTrailingIntentCancellation } from './groundingStrategies/hasTrailingIntentCancellation';
 import { isChordValueRule } from './groundingStrategies/isChordValueRule';
-import { isCutOfLongerSectionName } from './groundingStrategies/isCutOfLongerSectionName';
 import { isDirectGlueClipPairScope } from './groundingStrategies/isDirectGlueClipPairScope';
 import { isExplicitClipLoopLengthPrompt } from './groundingStrategies/isExplicitClipLoopLengthPrompt';
 import { isLevelContinuationClause } from './groundingStrategies/isLevelContinuationClause';
@@ -173,17 +176,20 @@ import { maskGlueQuotedLabels } from './groundingStrategies/maskGlueQuotedLabels
 import { maskObjectNames } from './groundingStrategies/maskObjectNames';
 import { maskProjectReferences } from './groundingStrategies/maskProjectReferences';
 import { maskQuotedLabels } from './groundingStrategies/maskQuotedLabels';
-import { NAME_END_WORDS } from './groundingStrategies/nameEndWords';
+import { matchLabeledSectionReference } from './groundingStrategies/matchLabeledSectionReference';
 import { namesLevelOutsideActionFader } from './groundingStrategies/namesLevelOutsideActionFader';
 import { namesSectionByRange } from './groundingStrategies/namesSectionByRange';
 import { normalizePromptText } from './groundingStrategies/normalizePromptText';
 import { omitsUnstatedNumber } from './groundingStrategies/omitsUnstatedNumber';
+import { orderByRequestMention } from './groundingStrategies/orderByRequestMention';
+import { parseExplicitSectionName } from './groundingStrategies/parseExplicitSectionName';
 import { parsePromptNumberValue } from './groundingStrategies/parsePromptNumberValue';
 import { groundPostScopeAdmission } from './groundingStrategies/postScopeAdmissionStrategy';
 import { groundPostTargetEvidenceAdmission } from './groundingStrategies/postTargetEvidenceAdmissionStrategy';
 import { groundPostTargetScopeAdmission } from './groundingStrategies/postTargetScopeAdmissionStrategy';
 import { groundPreScopeAdmission } from './groundingStrategies/preScopeAdmissionStrategy';
 import { type ActionPromptScope, type PromptClause } from './groundingStrategies/promptScope';
+import { RATIONALE_BOUNDARY_PATTERN } from './groundingStrategies/rationaleBoundaryPattern';
 import { readBeatOrBarExpectedNumbers } from './groundingStrategies/readBeatOrBarExpectedNumbers';
 import { readClauseLengthExpectation } from './groundingStrategies/readClauseLengthExpectation';
 import { readsAsLevelClause } from './groundingStrategies/readsAsLevelClause';
@@ -193,11 +199,13 @@ import { readsPurePercentList } from './groundingStrategies/readsPurePercentList
 import { readStatedRangeBeats } from './groundingStrategies/readStatedRangeBeats';
 import { readStatedTimelineEditRange } from './groundingStrategies/readStatedTimelineEditRange';
 import { readTimelineEditStatement } from './groundingStrategies/readTimelineEditStatement';
-import { REASON_OPENER_WORDS } from './groundingStrategies/reasonOpenerWords';
+import { readTrailingLevelScopeAdjustment } from './groundingStrategies/readTrailingLevelScopeAdjustment';
 import { refusesPurePercentList } from './groundingStrategies/refusesPurePercentList';
 import { refuseWholePurePercentList } from './groundingStrategies/refuseWholePurePercentList';
 import { resolveCallRange } from './groundingStrategies/resolveCallRange';
 import { resolveClauseActionIntent } from './groundingStrategies/resolveClauseActionIntent';
+import { resolveManyTargetRule } from './groundingStrategies/resolveManyTargetRule';
+import { resolveOtherIntentLevelStep } from './groundingStrategies/resolveOtherIntentLevelStep';
 import { restoreGlueCommandIntents } from './groundingStrategies/restoreGlueCommandIntents';
 import { type PromptClauseSpan, splitAttachedSourceClauses } from './groundingStrategies/splitAttachedSourceClauses';
 import { stripPoliteGlueCommandCarrier } from './groundingStrategies/stripPoliteGlueCommandCarrier';
@@ -228,14 +236,13 @@ import { refinementRequestReading, type ReferenceCandidate } from './refinementR
 import { refusesCreativeWholePromptScope } from './refusesCreativeWholePromptScope';
 import { resolveAgentReference, type ResolveAgentReferenceResult } from './resolveAgentReference';
 import { resolveCompleteClipReference } from './resolveCompleteClipReference';
+import { trackControlProtectionSpans } from './trackControlProtectionSpans';
 import { vcaTargetPromptScope } from './vcaTargetPromptScope';
 
-const {
-    collectNamedProjectTracks,
-    getUnassignTrackVcaTargetPrompt,
-    isTrackVcaUnassignTarget,
-    stripProtectedVcaClausesFromTargetPrompt,
-} = vcaTargetPromptScope;
+const { isTrackControlProtectionQualifier, isTrackControlProtectionVerb, stripTrackControlProtectionSpans } =
+    trackControlProtectionSpans;
+const { getUnassignTrackVcaTargetPrompt, isTrackVcaUnassignTarget, stripProtectedVcaClausesFromTargetPrompt } =
+    vcaTargetPromptScope;
 
 type BridgeGroundedLlmToolCallsInput = {
     calls: readonly ToolCallResult[];
@@ -292,6 +299,7 @@ type GroundToolCallInput = {
     index: number;
     prompt: string;
     plannedActionNames: readonly string[];
+    plannedCalls?: readonly { name: string; arguments: Readonly<Record<string, unknown>> }[];
     sameActionAssertedArguments: readonly Readonly<Record<string, unknown>>[];
     sameActionCallCount: number;
     statedNames: readonly string[];
@@ -382,6 +390,7 @@ type ResolveActionPromptScopeInput = {
     context: ProjectContext;
     prompt: string;
     plannedActionNames: readonly string[];
+    plannedCalls?: readonly { name: string; arguments: Readonly<Record<string, unknown>> }[];
     ranges: string[];
     sameActionAssertedArguments: readonly Readonly<Record<string, unknown>>[];
     sameActionCallCount: number;
@@ -1223,7 +1232,7 @@ function readsAsTrackLevelClause(
  */
 function mergeLevelContinuation(
     scope: PromptClauseScope,
-    continuation: { start: number; end: number },
+    continuation: { start: number; end: number; masked: string },
     prompt: string,
     maskedPrompt: string
 ): PromptClauseScope {
@@ -1236,7 +1245,7 @@ function mergeLevelContinuation(
         ...scope,
         continuationStarts: [...earlierContinuationStarts, continuation.start - scope.start],
         end: continuation.end,
-        masked: maskedPrompt.slice(scope.start, continuation.end),
+        masked: `${scope.masked}${maskedPrompt.slice(scope.end, continuation.start)}${continuation.masked}`,
         referenceSlots: (scope.referenceSlots ?? 1) + 1,
         roleTexts: {
             destination: roleTexts.destination,
@@ -1653,6 +1662,7 @@ function resolveActionPromptScope({
     context,
     prompt,
     plannedActionNames,
+    plannedCalls,
     ranges,
     sameActionAssertedArguments,
     sameActionCallCount,
@@ -1696,6 +1706,7 @@ function resolveActionPromptScope({
         assertedArguments,
         context,
         plannedActionNames,
+        plannedCalls,
         prompt,
         sameActionAssertedArguments,
         sameActionCallCount,
@@ -1731,8 +1742,12 @@ function resolveActionPromptScope({
     const matchingScopes: PromptClauseScope[] = [];
     let takesContinuation = false;
     let continuationLead: PromptClause | undefined;
+    let skipThroughClauseIndex = -1;
     const trackDeclaresRange = declaresRange('setTrackGain');
     for (const [clauseIndex, clause] of clauses.entries()) {
+        if (clauseIndex <= skipThroughClauseIndex) {
+            continue;
+        }
         const continuesScope = takesContinuation;
         const previousContinuationLead = continuationLead;
         takesContinuation = false;
@@ -1792,31 +1807,28 @@ function resolveActionPromptScope({
                     intentPhrase: intent.phrase,
                     sameActionAssertedArguments,
                 });
-                if (sendSetScope !== null) {
-                    matchingScopes.push(sendSetScope);
-                    continue;
-                }
-                matchingScopes.push({
-                    ...clause,
-                    directional: false,
-                    matchedIntentPhrase: intent.phrase,
-                    referencedSlot:
-                        intent.referenceSlot && clause.text.slice(intent.referenceSlot.start, intent.referenceSlot.end),
-                    referencedKindNoun: intent.referenceKindNoun,
+                const adjusted = readTrailingLevelScopeAdjustment(actionName, clauses, clauseIndex, {
+                    clause,
+                    decibelLevelFormCount: decibelLevelForms.length,
+                    intent,
+                    maskedPrompt,
+                    sendSetScope,
                 });
-                takesContinuation = decibelLevelForms.length > 0;
+                skipThroughClauseIndex = adjusted.consumedLastIndex;
+                matchingScopes.push(adjusted.scope);
+                takesContinuation = adjusted.takesContinuation;
             } else {
-                ({ takesContinuation, continuationLead } = crossFaderLevelContinuation.resolveCrossFaderContinuation({
+                ({ takesContinuation, continuationLead } = resolveOtherIntentLevelStep({
                     actionName,
                     catalog,
                     clause,
                     context,
-                    continuesScope: false,
                     decibelLevelForms,
                     intentActionType: intent.actionType,
+                    intentPhrase: intent.phrase,
+                    matchingScopes,
                     previousClause: clauses[clauseIndex - 1],
                     previousContinuationLead,
-                    previousScope: undefined,
                     trackDeclaresRange,
                 }));
             }
@@ -1836,14 +1848,16 @@ function resolveActionPromptScope({
                 targetRules: groundingRules.targetRules,
             })
         ) {
+            const cont = adjustLevelContinuationClause({ actionName, clauses, clauseIndex, clause, maskedPrompt });
+            skipThroughClauseIndex = cont.consumedLastIndex;
             ({ takesContinuation, continuationLead } = crossFaderLevelContinuation.applyMatchedLevelContinuation({
                 actionName,
-                clause,
+                clause: cont.clause,
                 context,
                 decibelLevelForms,
                 matchingScopes,
-                merge: (scope) => mergeLevelContinuation(scope, clause, prompt, maskedPrompt),
-                newScope: { ...clause, directional: false, matchedIntentPhrase: '' },
+                merge: (scope) => mergeLevelContinuation(scope, cont.clause, prompt, maskedPrompt),
+                newScope: { ...cont.clause, directional: false, matchedIntentPhrase: '' },
                 previousContinuationLead,
                 previousScope,
             }));
@@ -1916,12 +1930,18 @@ function resolveActionPromptScope({
         return null;
     }
     if (
-        !answersCoordinatedTargets({
-            selectedScope,
-            scopes: matchingScopes,
-            calls: sameActionAssertedArguments,
-            targetRules: groundingRules.targetRules,
+        !admitsResolvedActionScope({
+            actionName,
             appliesOneScopeToExpansion: appliesOneExplicitScopeToCompilerExpansion,
+            assertedArguments,
+            calls: sameActionAssertedArguments,
+            clauses,
+            context,
+            decibelLevelForms,
+            prompt,
+            scopes: matchingScopes,
+            selectedScope,
+            targetRules: groundingRules.targetRules,
         })
     ) {
         return null;
@@ -2040,207 +2060,6 @@ function readsOnlyReferencedLevelClauses(input: {
             ? isLevelContinuationClause(clause.masked, decibelLevelForms)
             : intent.actionType === actionName && intent.referenceSlot !== undefined;
     });
-}
-
-function isTrackControlProtectionVerb(normalized: string): boolean {
-    return /^(?:leav(?:e|ing)|keep(?:ing)?|preserv(?:e|ing)|retain(?:ing)?)\b/u.test(normalized);
-}
-
-function clauseNamesProjectTrack(clauseText: string, tracks: readonly { id: string; name: string }[]): boolean {
-    const normalized = normalizePromptText(clauseText);
-    return tracks.some((track) => {
-        const references = [normalizePromptText(track.id), normalizePromptText(track.name)].filter(
-            (reference) => reference.length > 0
-        );
-        return references.some((reference) => normalized.includes(reference));
-    });
-}
-
-function followingClauseStillNamesTrackControlTarget(
-    clauseText: string,
-    tracks: readonly { id: string; name: string }[]
-): boolean {
-    const normalized = normalizePromptText(clauseText);
-    const protection =
-        /(?:leav(?:e|ing)|keep(?:ing)?|preserv(?:e|ing)|retain(?:ing)?|\bstays\b|\bremains\b|\bunchanged\b)/u.exec(
-            normalized
-        );
-    if (protection?.index === undefined) {
-        return false;
-    }
-    if (protection.index > 0) {
-        const prefixTrackIds = collectNamedProjectTracks(normalized.slice(0, protection.index), tracks);
-        const spanTrackIds = new Set(collectNamedProjectTracks(normalized.slice(protection.index), tracks));
-        if (prefixTrackIds.some((trackId) => !spanTrackIds.has(trackId))) {
-            return true;
-        }
-    }
-    const afterVerb = normalized.slice(protection.index + protection[0].length);
-    const unchanged = /\bunchanged\b/iu.exec(afterVerb);
-    const remainder =
-        unchanged === null
-            ? afterVerb.slice(endIndexAfterLeaveObject(afterVerb, tracks) ?? afterVerb.length)
-            : afterVerb.slice(unchanged.index + unchanged[0].length);
-    return collectNamedProjectTracks(remainder, tracks).length > 0;
-}
-
-function isTrackControlProtectionQualifier(
-    clauseText: string,
-    tracks: readonly { id: string; name: string }[]
-): boolean {
-    if (followingClauseStillNamesTrackControlTarget(clauseText, tracks)) {
-        return false;
-    }
-    const normalized = normalizePromptText(clauseText);
-    if (/\b(?:stays|remains)\b/u.test(normalized) || /\bunchanged\b/u.test(normalized)) {
-        return true;
-    }
-    return isTrackControlProtectionVerb(normalized) && clauseNamesProjectTrack(clauseText, tracks);
-}
-
-function sliceThroughLaterTrackControlIntent(
-    text: string,
-    startIndex: number,
-    searchFrom: number,
-    laterTrackControlIntent: RegExp,
-    keepRemainderWhenNoLaterIntent = false
-): string {
-    const laterIntent = laterTrackControlIntent.exec(text.slice(searchFrom));
-    let end = text.length;
-    if (laterIntent?.index !== undefined) {
-        end = searchFrom + laterIntent.index;
-    } else if (keepRemainderWhenNoLaterIntent) {
-        end = searchFrom;
-    }
-    return `${text.slice(0, startIndex)}${text.slice(end)}`.trim();
-}
-
-function leftmostNamedTrackRange(
-    text: string,
-    tracks: readonly { id: string; name: string }[]
-): ReferenceRange | undefined {
-    const namedIds = new Set(collectNamedProjectTracks(text, tracks));
-    let leftmost: ReferenceRange | undefined;
-    for (const track of tracks) {
-        if (!namedIds.has(track.id)) {
-            continue;
-        }
-        const references = [track.id, track.name].filter((reference) => reference.length > 0);
-        for (const reference of references) {
-            for (const range of getReferenceRanges(text, reference)) {
-                if (
-                    leftmost === undefined ||
-                    range.start < leftmost.start ||
-                    (range.start === leftmost.start && range.end > leftmost.end)
-                ) {
-                    leftmost = range;
-                }
-            }
-        }
-    }
-    return leftmost;
-}
-
-function endIndexAfterStandalonePronoun(text: string, named: ReferenceRange | undefined): number | undefined {
-    const pronoun = /\b(?:it|that|this)\b/iu.exec(text);
-    if (pronoun === null) {
-        return undefined;
-    }
-    const pronounEnd = pronoun.index + pronoun[0].length;
-    if (named !== undefined && named.start < pronoun.index) {
-        return undefined;
-    }
-    const introducesNamedTrack = named !== undefined && /^\s*$/u.test(text.slice(pronounEnd, named.start));
-    if (introducesNamedTrack && !/^it$/iu.test(pronoun[0])) {
-        return undefined;
-    }
-    return pronounEnd;
-}
-
-function endIndexAfterLeaveObject(text: string, tracks: readonly { id: string; name: string }[]): number | undefined {
-    const named = leftmostNamedTrackRange(text, tracks);
-    return endIndexAfterStandalonePronoun(text, named) ?? named?.end;
-}
-
-function stripTrackControlProtectionSpans(text: string, tracks: readonly { id: string; name: string }[]): string {
-    const laterTrackControlIntent = /\b(?:mute|unmute|solo|unsolo)\b/iu;
-    const mutedComplement = /\b(?:muted|unmuted|soloed|unsoloed)\b/iu;
-    const finiteLeave = /\b(?:leave|keep|preserve|retain)\b/iu;
-    const gerund = /\b(?:leaving|keeping|preserving|retaining)\b/iu.exec(text);
-    let withoutGerund = text;
-    if (gerund?.index !== undefined) {
-        const afterGerund = gerund.index + gerund[0].length;
-        if (!mutedComplement.test(text.slice(afterGerund))) {
-            const unchanged = /\bunchanged\b/iu.exec(text.slice(afterGerund));
-            if (unchanged) {
-                withoutGerund = sliceThroughLaterTrackControlIntent(
-                    text,
-                    gerund.index,
-                    afterGerund + unchanged.index + unchanged[0].length,
-                    laterTrackControlIntent,
-                    true
-                );
-            } else {
-                const leaveObjectEnd = endIndexAfterLeaveObject(text.slice(afterGerund), tracks);
-                if (leaveObjectEnd === undefined) {
-                    withoutGerund = sliceThroughLaterTrackControlIntent(
-                        text,
-                        gerund.index,
-                        afterGerund,
-                        laterTrackControlIntent
-                    );
-                } else {
-                    withoutGerund = sliceThroughLaterTrackControlIntent(
-                        text,
-                        gerund.index,
-                        afterGerund + leaveObjectEnd,
-                        laterTrackControlIntent,
-                        true
-                    );
-                }
-            }
-        }
-    }
-    const unchangedLeave = finiteLeave.exec(withoutGerund);
-    let withoutUnchanged = withoutGerund;
-    if (unchangedLeave?.index !== undefined) {
-        const afterLeave = unchangedLeave.index + unchangedLeave[0].length;
-        const unchanged = /\bunchanged\b/iu.exec(withoutGerund.slice(afterLeave));
-        if (unchanged) {
-            withoutUnchanged = sliceThroughLaterTrackControlIntent(
-                withoutGerund,
-                unchangedLeave.index,
-                afterLeave + unchanged.index + unchanged[0].length,
-                laterTrackControlIntent,
-                true
-            );
-        }
-    }
-    const bareLeave = finiteLeave.exec(withoutUnchanged);
-    if (bareLeave?.index === undefined) {
-        return withoutUnchanged;
-    }
-    const afterBareStart = bareLeave.index + bareLeave[0].length;
-    const afterBare = withoutUnchanged.slice(afterBareStart);
-    if (mutedComplement.test(afterBare)) {
-        return withoutUnchanged;
-    }
-    const leaveObjectEnd = endIndexAfterLeaveObject(afterBare, tracks);
-    if (leaveObjectEnd === undefined) {
-        return sliceThroughLaterTrackControlIntent(
-            withoutUnchanged,
-            bareLeave.index,
-            afterBareStart,
-            laterTrackControlIntent
-        );
-    }
-    return sliceThroughLaterTrackControlIntent(
-        withoutUnchanged,
-        bareLeave.index,
-        afterBareStart + leaveObjectEnd,
-        laterTrackControlIntent,
-        true
-    );
 }
 
 function getTrackControlTargetPrompt(
@@ -2673,10 +2492,6 @@ function isBoundBeatDurationNumber(maskedScope: string, number: PromptNumber): b
     );
 }
 
-function findDirectionBoundNumber(maskedScope: string, numbers: readonly PromptNumber[]): PromptNumber | null {
-    return numbers.find((number) => /^\s*(?:left|right)\b/iu.test(maskedScope.slice(number.end))) ?? null;
-}
-
 type AutomationLaneValueRange = NonNullable<ProjectContext['automationLanes']>[number];
 
 function scalePromptNumber(
@@ -2843,16 +2658,27 @@ function validateSectionName(
     sections: readonly { id: string; name: string }[]
 ): string | null {
     const isReference = valueRule.kind === 'section-reference';
-    const rejection = validateStatedName(
-        valueRule.argument,
-        assertedValue,
-        getExpectedSectionName(isReference, scopeText, sections)
-    );
     const slot = getSectionNameSlot(scopeText);
-    if (rejection === null || slot?.readsToClauseEnd !== true) {
+    const rawLabel = slot === null ? null : getLabeledSectionName(slot.text);
+    const labeledMatch = matchLabeledSectionReference({
+        isReference,
+        rawLabel,
+        readsToClauseEnd: slot?.readsToClauseEnd === true,
+        sections,
+    });
+    const expectedName =
+        labeledMatch === null ? getExpectedSectionName(isReference, scopeText, sections) : labeledMatch.expectedName;
+    const rejection = validateStatedName(valueRule.argument, assertedValue, expectedName);
+    if (rejection === null) {
+        return null;
+    }
+    if (labeledMatch?.fullLabel) {
+        return getSectionNameInFullReason(labeledMatch.fullLabel);
+    }
+    if (slot?.readsToClauseEnd !== true) {
         return rejection;
     }
-    const label = (getLabeledSectionName(slot.text) ?? slot.text).trim();
+    const label = (rawLabel ?? slot.text).trim();
     return label.length === 0 ? rejection : getSectionNameInFullReason(label);
 }
 
@@ -3002,12 +2828,19 @@ function getExpectedFromNumbers(
         }
         return [normalizePromptNumber(connectorBoundNumber, actionScope, valueRule, automationLane)];
     }
-    const boundNumber =
-        findConnectorBoundNumber(actionScope.masked, numbers) ?? findDirectionBoundNumber(actionScope.masked, numbers);
+    const { boundNumber, remainingNumbers, refuseAllNonLevel } = bindLevelScopeNumber({
+        direction: valueRule.direction,
+        levelForm: valueRule.levelForm,
+        maskedScope: actionScope.masked,
+        numbers,
+    });
+    if (refuseAllNonLevel) {
+        return null;
+    }
     if (boundNumber) {
         return [normalizePromptNumber(boundNumber, actionScope, valueRule, automationLane)];
     }
-    return getSoleNormalizedNumber(actionScope, numbers, valueRule, automationLane);
+    return getSoleNormalizedNumber(actionScope, remainingNumbers, valueRule, automationLane);
 }
 
 function getTextAfterKeyword(
@@ -3058,12 +2891,6 @@ function getMarkerNameFromPrompt(promptText: string): string | null {
         .trim();
     return unquotedName || null;
 }
-
-/** Where a stated reason opens after a marker or section name, so the reason is never read as part of the name. */
-const RATIONALE_BOUNDARY_PATTERN = new RegExp(
-    String.raw`\s+(?=(?:${[...REASON_OPENER_WORDS, ...NAME_END_WORDS].join('|')})\b)`,
-    'iu'
-);
 
 function getMarkerReferenceNameFromPrompt(promptText: string): string | null {
     const intent =
@@ -3148,22 +2975,6 @@ function getMarkerBeatFromPrompt(promptText: string): number | null {
     return getMarkerBeatReference(promptText)?.beat ?? null;
 }
 
-function parseExplicitSectionName(value: string): string | null {
-    const trimmed = value.trim();
-    const quoted = /^(?:"([^"]+)"|'([^']+)'|“([^”]+)”|‘([^’]+)’)$/u.exec(trimmed);
-    const quotedName = quoted?.[1] ?? quoted?.[2] ?? quoted?.[3] ?? quoted?.[4];
-    if (quotedName !== undefined) {
-        return quotedName.trim() || null;
-    }
-    if (!trimmed || /\b(?:either|or)\b/iu.test(trimmed)) {
-        return null;
-    }
-    return trimmed.replace(/[,:;.?!]+$/u, '').trim() || null;
-}
-
-/** Where a stated reason opens after a rename's section name, so the reason is never read as part of it. */
-const RENAME_RATIONALE_BOUNDARY_PATTERN = /\s+(?=(?:because|since|so|for|which|when|where)\b)/iu;
-
 function getSectionNameFromPrompt(promptText: string): string | null {
     const slot = getSectionNameSlot(promptText);
     if (slot === null) {
@@ -3177,24 +2988,6 @@ function getSectionNameFromPrompt(promptText: string): string | null {
         return parseExplicitSectionName(rawName);
     }
     const rationale = RATIONALE_BOUNDARY_PATTERN.exec(rawName);
-    return parseExplicitSectionName(rawName.slice(0, rationale?.index ?? rawName.length));
-}
-
-function getSectionNewNameFromPrompt(promptText: string): string | null {
-    if (!/\brename(?:\s+the)?\s+section\b/iu.test(promptText)) {
-        return null;
-    }
-    const range = readSectionRange(promptText);
-    if (!range) {
-        return null;
-    }
-    const suffix = promptText.slice(range.endIndex);
-    const replacement = /^\s+(?:to|as)\s+(.+?)\s*$/iu.exec(suffix);
-    if (!replacement) {
-        return null;
-    }
-    const rawName = replacement[1] ?? '';
-    const rationale = RENAME_RATIONALE_BOUNDARY_PATTERN.exec(rawName);
     return parseExplicitSectionName(rawName.slice(0, rationale?.index ?? rawName.length));
 }
 
@@ -3533,12 +3326,10 @@ function validateNumberValue(
     expectedValueOverride?: number,
     unclaimedFigureCount = 0
 ): string | null {
-    const refusal = describeLinearLevelFormRefusal(
-        valueRule.levelForm,
-        valueRule.argument,
-        actionScope.masked,
-        actionScope.continuationStarts
-    );
+    const refusal = describeLinearLevelFormRefusal(valueRule.levelForm, valueRule.argument, actionScope.masked, {
+        continuationStarts: actionScope.continuationStarts,
+        trailingRelativePercent: actionScope.trailingRelativePercent,
+    });
     if (refusal !== null) {
         return refusal;
     }
@@ -4156,52 +3947,6 @@ function getRangeStatementText(
     return prompt.slice(scopeStart, end);
 }
 
-/**
- * The refusal for a section name read to the end of its clause where the request goes on, or null. The
- * clause splitter cuts at a bare "and", "but", "then" or a period, so a name read to the clause end may be
- * only the front of a longer name ("Verse and Chorus", "St. Louis"). The name stands only when nothing
- * but closing punctuation follows the clause, or when no section's full name goes on past it and the next
- * clause is itself a command. The next clause is the one the action's own split cuts after the name.
- */
-function groundSectionNameClauseEnd(input: {
-    actionName: string;
-    catalog: GroundingCatalog;
-    context: ProjectContext;
-    groundingRules: GroundingRules;
-    prompt: string;
-    scopeStart: number | undefined;
-    scopeText: string;
-}): string | null {
-    const { actionName, catalog, context, groundingRules, prompt, scopeStart, scopeText } = input;
-    const slot = getSectionNameSlot(scopeText);
-    if (scopeStart === undefined || slot?.readsToClauseEnd !== true) {
-        return null;
-    }
-    const scopeEnd = scopeStart + scopeText.length;
-    if (/^[\s.?!]*$/u.test(prompt.slice(scopeEnd))) {
-        return null;
-    }
-    if (isCutOfLongerSectionName(slot.text, context.sections ?? [])) {
-        return getValueMismatchReason('name');
-    }
-    const maskedPrompt = maskActionPrompt({
-        actionName,
-        prompt,
-        context,
-        masksProjectReferences: groundingRules.targetRules.length > 0,
-    });
-    const nextClause = splitAttachedSourceClauses(getPromptClauses(prompt, maskedPrompt), catalog).find(
-        (clause) => clause.start >= scopeEnd
-    );
-    const startsCommand =
-        nextClause !== undefined &&
-        resolveClauseActionIntent(
-            maskProjectReferences(prompt, context).slice(nextClause.start, nextClause.end),
-            catalog
-        ) !== null;
-    return startsCommand ? null : getValueMismatchReason('name');
-}
-
 type GroundedValueRefusalInput = {
     actionName: string;
     actionScope: ActionPromptScope;
@@ -4212,6 +3957,7 @@ type GroundedValueRefusalInput = {
     context: ProjectContext;
     groundedArguments: Record<string, unknown>;
     groundingRules: GroundingRules;
+    plannedActionNames: readonly string[];
     prompt: string;
     scopeStart: number | undefined;
 };
@@ -4228,7 +3974,21 @@ function getGroundedValueRefusal(input: GroundedValueRefusalInput): string | nul
               input.clipRenameCarrier,
               input.admitsCreativeCall
           );
-    if (valueRejection || !namesSectionByRange(input.actionName)) {
+    const checksSectionClauseEnd =
+        namesSectionByRange(input.actionName) ||
+        input.groundingRules.valueRules.some((rule) => rule.kind === 'section-new-name');
+    if (valueRejection || !checksSectionClauseEnd) {
+        if (valueRejection === null && input.actionName === 'addNotes' && !input.admitsPlanCreatedObject) {
+            return groundStatedNotesRange({
+                catalog: input.catalog,
+                clipId: input.groundedArguments.clipId,
+                context: input.context,
+                notes: input.groundedArguments.notes,
+                plannedActionNames: input.plannedActionNames,
+                prompt: input.prompt,
+                scopeStart: input.scopeStart ?? 0,
+            });
+        }
         return valueRejection;
     }
     return groundSectionNameClauseEnd({
@@ -4303,27 +4063,6 @@ function groundStatedRange(
         return getValueMismatchReason('range');
     }
     return null;
-}
-
-/**
- * A grounded source set in the order the request names its members, never the order the provider
- * listed them: the set reading checks membership only, so the provider's order would otherwise
- * become the command's.
- */
-function orderByRequestMention(ids: unknown, prompt: string, context: ProjectContext): unknown {
-    if (!Array.isArray(ids)) {
-        return ids;
-    }
-    const firstMention = (id: unknown): number => {
-        const track = context.tracks.find((candidate) => candidate.id === id);
-        const positions = (track ? [track.id, track.name] : [])
-            .map((reference) =>
-                new RegExp(`(?<![\\p{L}\\p{N}])${escapeRegExp(reference)}(?![\\p{L}\\p{N}])`, 'iu').exec(prompt)
-            )
-            .flatMap((match) => (match === null ? [] : [match.index]));
-        return positions.length === 0 ? Number.POSITIVE_INFINITY : Math.min(...positions);
-    };
-    return ids.toSorted((left, right) => firstMention(left) - firstMention(right));
 }
 
 function resolveAgentReferenceArray({
@@ -4841,6 +4580,7 @@ function groundToolCall({
     index,
     prompt,
     plannedActionNames,
+    plannedCalls,
     resolvedTargetOverrides,
     sameActionAssertedArguments,
     sameActionCallCount,
@@ -4920,6 +4660,7 @@ function groundToolCall({
         context,
         prompt,
         plannedActionNames,
+        plannedCalls,
         ranges,
         sameActionAssertedArguments,
         sameActionCallCount,
@@ -5150,32 +4891,23 @@ function groundToolCall({
         }
         if (targetRule.cardinality === 'many') {
             const dependencyValue = targetRule.dependsOn ? groundedArguments[targetRule.dependsOn] : undefined;
-            const result = resolveAgentReferenceArray({
-                assertedIds: assertedValue,
+            const result = resolveManyTargetRule({
+                actionName: call.name,
+                actionScope,
+                argument: targetRule.argument,
+                assertedValue,
                 capability: targetRule.capability,
                 context,
                 dependencyId: dependencyValue,
                 prompt: targetPrompt,
                 risk: getAppActionExecutionPolicy(call.name).risk,
+                resolveReferenceArray: resolveAgentReferenceArray,
+                resolveDestinationTrack: resolveAgentReference,
             });
             if (result.status === 'rejected') {
-                if (result.reason === 'ambiguous-target') {
-                    return rejection(
-                        index,
-                        call.name,
-                        `Target ${targetRule.argument} is ambiguous in the user request`
-                    );
-                }
-                if (result.reason === 'asserted-target-mismatch') {
-                    return rejection(
-                        index,
-                        call.name,
-                        `Provider target ${targetRule.argument} does not match the exactly grounded project references`
-                    );
-                }
-                return rejection(index, call.name, `Target ${targetRule.argument} is not grounded in the user request`);
+                return rejection(index, call.name, result.reason);
             }
-            groundedArguments[targetRule.argument] = result.ids;
+            groundedArguments[targetRule.argument] = result.value;
             continue;
         }
         const dependencyValue = targetRule.dependsOn ? groundedArguments[targetRule.dependsOn] : undefined;
@@ -5446,6 +5178,7 @@ function groundToolCall({
         context,
         groundedArguments,
         groundingRules,
+        plannedActionNames,
         prompt,
         scopeStart: resolvedActionScope?.start,
     });
@@ -8431,6 +8164,7 @@ function bridgeUnrefinedLlmToolCalls(
                 index,
                 prompt,
                 plannedActionNames: effectiveCalls.map((candidate) => candidate.name),
+                plannedCalls: effectiveCalls,
                 sameActionAssertedArguments: sameActionCalls.map((candidate) => candidate.arguments),
                 sameActionCallCount,
                 statedNames: getStatedNames(effectiveCalls),

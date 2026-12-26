@@ -1,12 +1,12 @@
 import { type MouseEvent, type ReactElement, useLayoutEffect, useRef, useState } from 'react';
 
 import { StatusAnnouncement } from '#/components/daw/StatusAnnouncement';
+import { type LongPressPoint, useLongPress } from '#/components/daw/useLongPress';
 import { useStore } from '#/infra/store/useStore';
 import { timeSignatureMapStore, transportStore } from '#/modules/Transport/stores';
 import { createMusicalPositionProjector, defaultTransportState } from '#/modules/Transport/useCases';
 import { isMacPlatform } from '#/utils/platformCapabilities';
 import { keepFocusOnPress, releaseHeaderFocus } from '#/utils/UI/keepFocusOnPress';
-import { type LongPressPoint, useLongPress } from '#/utils/UI/useLongPress';
 
 import { SECTION_COLORS } from '../../models/ColorPalette';
 import { type ArrangementSection } from '../../models/Marker';
@@ -63,14 +63,19 @@ export const ArrangementBar = ({ pixelsPerBeat, scrollX, focusAfterCollapse }: A
     const transport = useStore(transportStore, defaultTransportState);
     const meterMap = useStore(timeSignatureMapStore, EMPTY_METER_MAP);
     const { menu, setMenu, editing, editingId, setEditing } = useSectionMenuAndNaming(sections);
-    const [barElement, setBarElement] = useState<HTMLDivElement | null>(null);
+    const barRef = useRef<HTMLDivElement>(null);
     const [barWidth, setBarWidth] = useState(0);
     const menuRef = useRef<HTMLDivElement>(null);
     const drag = useSectionDrag(pixelsPerBeat, scrollX);
     const longPress = useLongPress();
 
+    const rowHeight = focusAfterCollapse ? getArrangementBarHeight(sections.length) : ARRANGEMENT_BAR_HEIGHT;
+    const isShown = rowHeight > 0;
+
+    // The bar exists only while it is shown, so it is measured again each time it appears.
     useLayoutEffect(() => {
-        if (!barElement) {
+        const bar = barRef.current;
+        if (!bar) {
             return undefined;
         }
         const observer = new ResizeObserver((entries) => {
@@ -79,10 +84,10 @@ export const ArrangementBar = ({ pixelsPerBeat, scrollX, focusAfterCollapse }: A
                 setBarWidth(entry.contentRect.width);
             }
         });
-        observer.observe(barElement);
-        setBarWidth(barElement.getBoundingClientRect().width);
+        observer.observe(bar);
+        setBarWidth(bar.getBoundingClientRect().width);
         return () => observer.disconnect();
-    }, [barElement]);
+    }, [isShown]);
 
     const openSectionMenu = (sectionId: string, x: number, y: number, fromKeyboard = false): void => {
         // A long press sends no mouse down, and the menu must not come back to an item.
@@ -103,7 +108,7 @@ export const ArrangementBar = ({ pixelsPerBeat, scrollX, focusAfterCollapse }: A
         pixelsPerBeat,
         scrollX,
         viewWidth,
-        barElement,
+        barRef,
         menuRef,
         focusAfterCollapse,
         onRename: (sectionId) => startRename(sectionId, true),
@@ -111,7 +116,6 @@ export const ArrangementBar = ({ pixelsPerBeat, scrollX, focusAfterCollapse }: A
     });
 
     const project = createMusicalPositionProjector({ transport, tempoMap: null, timeSignatureMap: meterMap });
-    const rowHeight = focusAfterCollapse ? getArrangementBarHeight(sections.length) : ARRANGEMENT_BAR_HEIGHT;
 
     /** The menu for a point of the bar: that of the section under it, else the one that adds there. */
     const openMenuAt = (bar: Element, { clientX, clientY }: LongPressPoint, pressed: EventTarget | null): void => {
@@ -171,9 +175,9 @@ export const ArrangementBar = ({ pixelsPerBeat, scrollX, focusAfterCollapse }: A
 
     return (
         <>
-            {rowHeight > 0 ? (
+            {isShown ? (
                 <TimelineChromeSurface
-                    ref={setBarElement}
+                    ref={barRef}
                     tone="slot"
                     // Clip, not hidden: focusing a section out of view must not scroll the bar.
                     className="select-none overflow-clip [-webkit-touch-callout:none]"

@@ -235,7 +235,7 @@ function renderClipXml(
         const lines: string[] = [];
         lines.push(`${header}>`);
         lines.push(`${indent}    <${AUDIO}>`);
-        lines.push(`${indent}        <${FILE} path="${escapeXml(path)}"/>`);
+        lines.push(`${indent}        <${FILE} path="${escapeXml(path)}" external="false"/>`);
         lines.push(`${indent}    </${AUDIO}>`);
         lines.push(`${indent}</${CLIP}>`);
         return lines.join('\n');

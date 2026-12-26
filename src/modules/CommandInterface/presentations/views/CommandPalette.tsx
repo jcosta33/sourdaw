@@ -54,7 +54,7 @@ const CommandOption = ({
             aria-selected={isSelected}
             aria-disabled={inapplicabilityReason !== null}
             className={cn(
-                'flex w-full items-center justify-between border-l-2 px-4 py-3 text-left text-sm transition-colors',
+                'flex w-full items-center justify-between border-l-2 px-4 py-3 text-left text-sm whitespace-normal transition-colors',
                 isSelected
                     ? 'border-lit bg-accent/80 shadow-[inset_0_1px_0_0_rgba(255,255,255,0.05)]'
                     : 'border-transparent text-muted-foreground hover:bg-surface-overlay/50'

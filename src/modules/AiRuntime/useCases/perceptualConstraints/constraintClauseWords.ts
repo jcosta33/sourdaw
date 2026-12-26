@@ -136,6 +136,7 @@ export const ANY = words([ANY_WORD]);
 
 const AND = 'and';
 const OR = 'or';
+export const OR_WORD = words([OR]);
 const NOR = 'nor';
 const BUT = 'but';
 const WHILE = 'while';
@@ -314,8 +315,20 @@ const LEFT_ONLY_STATE = words(['alone', 'untouched']);
 export const LEFT_STATE = String.raw`(?:${LEFT_ONLY_STATE}|${UNCHANGED_STATE})`;
 /** "the same", which a held noun stays and a level is kept at: "keep the Keys at the same level". */
 export const THE_SAME = String.raw`${THE}\s+same`;
-/** The states a kept measured noun stays in: "keep the level the same", "where it is". */
-export const HELD_STATE = String.raw`(?:${THE_SAME}|${words([`where ${IT} ${IS}`])}|${UNCHANGED_STATE})`;
+/**
+ * The states a kept measured noun stays in: "keep the level the same", "where it is", "locked",
+ * "frozen", "fixed", "safe", "as it was", "as they were".
+ */
+const HELD_ONLY_STATE = words([
+    `where ${IT} ${IS}`,
+    'locked',
+    'frozen',
+    'fixed',
+    'safe',
+    `${AS_WORD} ${IT} was`,
+    `${AS_WORD} they were`,
+]);
+export const HELD_STATE = String.raw`(?:${THE_SAME}|${HELD_ONLY_STATE}|${UNCHANGED_STATE})`;
 
 /**
  * What joins a contraction's two halves, each listed contraction written to the builder as two words
@@ -338,16 +351,32 @@ const STRESSING_ADVERB = words([
     'certainly',
     'truly',
 ]);
+const KEPT_MOVE_ADVERB = words([
+    'gradually',
+    'slowly',
+    'quickly',
+    'suddenly',
+    'steadily',
+    'just',
+    'simply',
+    'merely',
+    'still',
+]);
+export const MOVE_LEAD_ADVERB = String.raw`(?:(?:${STRESSING_ADVERB}|${KEPT_MOVE_ADVERB})\s+)?`;
+const TRAILING_MOVE_ADVERB = words(['again', 'together', 'altogether', 'forever']);
+export const TRAILING_MOVE_TAIL = String.raw`(?:\s+${TRAILING_MOVE_ADVERB})?`;
 /**
  * Any number of stressing adverbs after a negation, modal or wish, each set off by commas or not: "never
  * really", "should absolutely", "to ever", "never, ever", "should, absolutely, never".
  */
-export const STRESSED = String.raw`(?:\s*,?\s+${STRESSING_ADVERB}(?:\s*,)?)*`;
+const STRESSED_LEAD = String.raw`(?:\s+(?:,\s+)?|,\s+)`;
+const STRESSED_BETWEEN = String.raw`(?:\s+(?:,(?:\s*,)?\s+)?|,(?:\s*,)?\s+)`;
+export const STRESSED = String.raw`(?:${STRESSED_LEAD}${STRESSING_ADVERB}(?:${STRESSED_BETWEEN}${STRESSING_ADVERB})*(?:\s*,)?)?`;
 const WITHOUT = 'without';
 const NOT = 'not';
 const NEVER = 'never';
 /** "do not" and "don't", the negation of a plain verb, which a stressing adverb may follow. */
-const DO_NOT = String.raw`(?:${words([`do ${NOT}`])}|${words(['don t'], CONTRACTION)})`;
+export const DO_NOT = String.raw`(?:${words([`do ${NOT}`])}|${words(['don t'], CONTRACTION)})`;
 export const NEGATION = String.raw`(?:${words([NEVER, WITHOUT])}|${DO_NOT})${STRESSED}`;
 /** "without" alone, which may name the subject of the move it rules out: "without the mix getting louder". */
 export const WITHOUT_WORD = words([WITHOUT]);
@@ -362,7 +391,7 @@ const MODAL = words(MODAL_WORDS);
  * "the drums should never get wider" and "the drums should really never get wider" is the modal's, and
  * the modal clause reads its subject.
  */
-export const OPENING_NEGATION = String.raw`(?<!\b${MODAL}${STRESSED}\s+)${NEGATION}`;
+export const OPENING_NEGATION = String.raw`(?=(?:${words([NEVER, WITHOUT])}|${DO_NOT}))(?<!\b${MODAL}${STRESSED}\s+)${NEGATION}`;
 /** The negations a wish is refused through: "I don't want it louder", "I wouldn't want it louder". */
 export const WANT_NEGATION = String.raw`(?:${OPENING_NEGATION}|${WOULD_NOT})`;
 /**
@@ -424,10 +453,10 @@ export const MODAL_NEGATION = String.raw`(?:${MODAL_VERB_NEGATION}|${DOES_NEGATI
 /** A copula's own negation, which describes the sound as it is: "the vocal isn't louder". */
 const COPULA_NEGATION = String.raw`(?:${words([`${IS} ${NOT}`, `are ${NOT}`])}|${words(['isn t', 'aren t'], CONTRACTION)})${STRESSED}`;
 /**
- * The words that make what follows a request: after "make sure" or "ensure" a copula negation asks for
- * a bound ("make sure the vocal isn't any louder") rather than describing the sound.
+ * The words that make what follows a request: after "make sure", "make certain" or "ensure" a copula
+ * negation asks for a bound ("make sure the vocal isn't any louder") rather than describing the sound.
  */
-export const ASSURING_LEAD = String.raw`${words(['make sure', 'making sure', 'ensure', 'ensuring', 'be sure'])}(?:\s+${words([THAT])})?`;
+export const ASSURING_LEAD = String.raw`${words(['make sure', 'making sure', 'make certain', 'making certain', 'ensure', 'ensuring', 'be sure', 'be certain'])}(?:\s+${words([THAT])})?`;
 /**
  * The negations an assured clause states its bound through: "isn't", "doesn't get", "won't get", and a
  * plural subject's "don't get" ("make sure the drums don't get louder").
@@ -574,7 +603,8 @@ const UNRELEASED_NEGATION = String.raw`(?<!${UNREFUSED_RELEASE}(?:\s+${RELEASED_
  * neither, including a segment sliced after a clause mark. The enclosing lookahead keeps a later pattern
  * failure from backtracking into either cheap choice.
  */
-export const NOT_PERMITTED = String.raw`\b(?=(?:(?<=${CLAUSE_PUNCTUATION}\s+)(?<!\b${STRESSING_ADVERB}\s*,\s+)|(?<=^\s+)|(?<!${UNRELEASED_NEGATION})(?!${RELEASED_GERUND})(?<!${UNREFUSED_RELEASE}\s+${RELEASED_INTENT}\s+)))`;
+const PERMITTABLE_VERB = String.raw`(?:${KEEP_VERBS}|${LEAVE_VERB}|${STOPPING_WORD})${WORD_END}`;
+export const NOT_PERMITTED = String.raw`\b(?=${PERMITTABLE_VERB})(?=(?:(?<=${CLAUSE_PUNCTUATION}\s+)(?<!\b${STRESSING_ADVERB}\s*,\s+)|(?<=^\s+)|(?<!${UNRELEASED_NEGATION})(?!${RELEASED_GERUND})(?<!${UNREFUSED_RELEASE}\s+${RELEASED_INTENT}\s+)))`;
 /**
  * The one leading words a move clause names its move through: "sound louder", "getting any wider",
  * "going brighter". The verb is never part of the object, so "sound louder" is a louder clause.
@@ -632,20 +662,23 @@ function objectWord(excluded: string): string {
 }
 /** What matches no word, for an object member that excludes nothing beyond what every member excludes. */
 const MATCHES_NOTHING = '(?!)';
+export const OBJECT_WORD = objectWord(MATCHES_NOTHING);
+export const NON_DET_OBJECT_MEMBER = String.raw`(?:${MASK_GLYPH}+|(?:${SCOPE_WORD}|${MIX_PRONOUN}|${PLURAL_PRONOUN})\b)`;
 /** A masked track name, a role or mix word, a pronoun, or a determiner and a short noun phrase. */
 function objectMember(word: string): string {
-    return String.raw`(?:${DETERMINER}(?:\s+${word}){1,3}?|${MASK_GLYPH}+|(?:${SCOPE_WORD}|${MIX_PRONOUN}|${PLURAL_PRONOUN})\b)`;
+    return String.raw`(?:${DETERMINER}(?:\s+${word}){1,3}?|${NON_DET_OBJECT_MEMBER})`;
 }
-export const OBJECT_MEMBER = objectMember(objectWord(MATCHES_NOTHING));
+export const OBJECT_MEMBER = objectMember(OBJECT_WORD);
 /** An object list's members join as directions do, by a comma, "and" or "or", or by an ampersand. */
-const MEMBER_JOIN = String.raw`(?:${LIST_JOIN}|\s*${AMPERSAND}\s*)`;
+export const MEMBER_JOIN = String.raw`(?:${LIST_JOIN}|\s*${AMPERSAND}\s*)`;
 /**
  * A list of objects. A conjunction continues it only before another member, so "the vocal and the
  * drums" is one list while "the vocal and brighten the drums" ends at "and"; "or" lists as "and" does,
  * since a clause naming either member holds both ("don't raise the level of the vocal or the drums").
  */
+export const LIST_OPENING = words(['both']);
 function objectMembers(member: string): string {
-    return String.raw`${member}(?:${MEMBER_JOIN}${member})*`;
+    return String.raw`(?:${LIST_OPENING}\s+)?${member}(?:${MEMBER_JOIN}${member})*`;
 }
 export const OBJECT_MEMBERS = objectMembers(OBJECT_MEMBER);
 export const OBJECT_LIST = String.raw`(?<object>${OBJECT_MEMBERS})`;

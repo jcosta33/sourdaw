@@ -40,8 +40,6 @@ import {
     removeCrdtDoc,
     resetCrdtProjectAuthority,
 } from '#/modules/CrdtDocument/useCases';
-import { defaultMidiStoreState, midiStore } from '#/modules/MIDI/stores';
-import { setMidiInputTrack, setRecordingMidiAdmissionPort } from '#/modules/MIDI/useCases';
 import {
     playheadClockRef,
     playheadPositionRef,
@@ -57,7 +55,10 @@ import { recordedControllerTakeState } from '../../../repositories/webMidi/recor
 import { resetInputDeviceControllerState } from '../../../repositories/webMidi/resetInputDeviceControllerState';
 import { setMpeEnabledInternal } from '../../../repositories/webMidi/setMpeEnabledInternal';
 import { activeNotes, channelToNote } from '../../../repositories/webMidi/state';
+import { defaultMidiStoreState, midiStore } from '../../../stores/midiStore';
 import { handleWebMidiMessage } from '../handleWebMidiMessage';
+import { setRecordingMidiAdmissionPort } from '../recordingMidiAdmissionPort';
+import { setMidiInputTrack } from '../setMidiInputTrack';
 import { subscribeToRecordedControllerTake } from '../subscribeToRecordedControllerTake';
 import { webMidiSubscriptionState } from '../webMidiSubscriptionState';
 
@@ -201,12 +202,14 @@ function stubTrackStrip(): void {
         vcaGainNode: gainNode,
         postFaderGain: gainNode,
         carrierGate: gainNode,
+        postFaderSendGate: gainNode,
         preFaderSendGate: gainNode,
         panNode: {} as StereoPannerNode,
         analyserNode: {} as AnalyserNode,
         meterNode: null,
         muted: false,
         nativeCarried: false,
+        directOutputMuted: false,
         soloGated: false,
         soloed: false,
         deviceNodes: [],

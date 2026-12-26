@@ -8,6 +8,7 @@ import { DEFAULT_NEW_TRACK_HEIGHT } from '../../src/utils/trackHeightLimits';
 
 import { expect, test } from './e2eTest';
 import { LAUNCH_SCREEN_FIRST_PAINT_TIMEOUT_MS, PREFERENCES_STORAGE_KEY, show_variation_lanes } from './e2eUtils';
+import { hitArea } from './helpers/trackRowHitArea';
 
 const HYDRATION_ENTRY = isBuiltE2eShardRun(env)
     ? '/e2e/persisted-hydration.js'
@@ -128,69 +129,6 @@ const ROW_KEYS =
     '[data-track-key], [data-rest] > button, .track-row-name button, .track-row-chevron, [data-freeze-error]';
 
 /**
- * A control's drawn box, and which points of the 24px square centred on it take the pointer: the first and
- * last pixel wholly inside it and its centre, both ways, as far up and down as the row allows below 25px. A pixel
- * the square's edge cuts through goes to whatever starts there, the next key or the resize edge. `insideRow` holds
- * that square against the row's sides, its top and its resize edge. A tooltip over the row is looked through.
- */
-async function hitArea(control: Locator) {
-    return control.evaluate((element) => {
-        const { left, right, top, bottom, width } = element.getBoundingClientRect();
-        const header = element.closest('[data-track-menu-anchor]');
-        const row = header?.getBoundingClientRect();
-        const edge = header?.querySelector('[role="separator"]')?.getBoundingClientRect();
-        const x = (left + right) / 2;
-        const y = (top + bottom) / 2;
-        const half = 12;
-        // As high as the space above the resize edge; a folder row has none, only its border.
-        const floor = edge?.top ?? (row?.bottom ?? bottom) - 1;
-        const halfHigh = Math.min(24, floor - (row?.top ?? top)) / 2;
-        const takesPointer = ([pointX, pointY]: number[]) =>
-            element.contains(
-                document
-                    .elementsFromPoint(pointX, pointY)
-                    .find((hit) => !hit.closest('[data-radix-popper-content-wrapper]')) ?? null
-            );
-        // Chrome rounds a hit point up to a whole pixel, in the app's own pixels whatever scales its frame.
-        const reached = (centre: number, reach: number) => [
-            Math.ceil(centre - reach),
-            centre,
-            Math.floor(centre + reach) - 1,
-        ];
-        const square = reached(x, half).flatMap((pointX) => reached(y, halfHigh).map((pointY) => [pointX, pointY]));
-        const centreHit = takesPointer([x, y]);
-        const pressAreaHit = square.every(takesPointer);
-        const anyHit = square.some(takesPointer);
-        const insideRow =
-            row !== undefined &&
-            x - half >= row.left - 0.5 &&
-            x + half <= row.right + 0.5 &&
-            y - halfHigh >= row.top - 0.5 &&
-            y + halfHigh <= floor + 0.5;
-        const name = element.closest('.track-row-name')?.getBoundingClientRect();
-        const clippedByName = name !== undefined && (left < name.left - 0.5 || right > name.right + 0.5);
-        const holder = element.closest('[data-rest]') ?? element;
-        const opacity = [element, holder].map((drawn) => getComputedStyle(drawn).opacity);
-        const holderWidth = holder.getBoundingClientRect().width;
-        return {
-            left,
-            right,
-            top,
-            bottom,
-            width,
-            pressWidth: getComputedStyle(element, '::after').width,
-            holderWidth,
-            clippedByName,
-            centreHit,
-            pressAreaHit,
-            anyHit,
-            insideRow,
-            opacity,
-        };
-    });
-}
-
-/**
  * The key check at every width: each drawn key takes the pointer over its whole square, the square lies in the
  * row, and neighbouring centres are at least 24px apart.
  */
@@ -266,6 +204,9 @@ async function expectNothingPressedAbove(row: Locator, above: Locator): Promise<
 async function expectRenameFieldInside(app: FrameLocator, row: Locator, trackName: string): Promise<void> {
     // The field replaces the name `row` was found by, so hold the row by its id while it is open.
     const id = await row.getAttribute('data-track-id');
+    if (id === null) {
+        throw new Error('the row carries no track id');
+    }
     const held = app.locator(`[data-track-id="${id}"]`);
     await row.getByText(trackName, { exact: true }).dblclick({ position: { x: 4, y: 4 } });
     const editor = app.getByRole('textbox', { name: `Rename track ${trackName}`, exact: true });
@@ -738,7 +679,7 @@ async function expectOneLineRow(page: Page, app: FrameLocator, audio: Locator, m
 async function expectOneLineRowBesideScrollbar(page: Page, app: FrameLocator, audio: Locator, midi: Locator) {
     await expectOneLineRow(page, app, audio, midi);
     const scroller = app.getByRole('grid', { name: 'Track list', exact: true }).locator('..');
-    await scroller.evaluate((element) => {
+    await scroller.evaluate((element: HTMLElement) => {
         element.style.paddingRight = `${Math.max(0, 11 - (element.offsetWidth - element.clientWidth))}px`;
     });
     await expect.poll(async () => (await bounds(scroller)).width - (await bounds(audio)).width).toBeCloseTo(11, 1);
@@ -853,7 +794,7 @@ async function squeezeTrackList(page: Page, app: FrameLocator): Promise<void> {
         await page.setViewportSize({ width, height: 560 });
         await app
             .getByTestId('app-shell')
-            .evaluate(() => new Promise((painted) => requestAnimationFrame(() => requestAnimationFrame(painted))));
+            .evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
         const shown = Number(await handle.getAttribute('aria-valuenow'));
         if (shown >= 124 && shown <= 133) {
             return;
@@ -1496,7 +1437,7 @@ async function expectWholeRowAcrossWidths(page: Page, app: FrameLocator, scale: 
     const reserved = await app
         .getByRole('grid', { name: 'Track list', exact: true })
         .locator('..')
-        .evaluate((element) => element.offsetWidth - element.clientWidth);
+        .evaluate((element: HTMLElement) => element.offsetWidth - element.clientWidth);
     for (const width of [205, 207, 206, 205 + reserved, 207 + reserved, 206 + reserved]) {
         await dragColumn(page, app, scale, [width], async () => {
             await expect(handle).toHaveAttribute('aria-valuenow', String(width));

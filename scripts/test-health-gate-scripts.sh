@@ -180,7 +180,7 @@ chmod +x "$fake_bin/gh"
 
 WORKFLOW_PATH="$repo_root/.github/workflows/health-gates.yml" VALIDATION_WORKFLOW_PATH="$repo_root/.github/workflows/validation.yml" NIGHTLY_PATH="$repo_root/.github/workflows/nightly.yml" REPO_ROOT="$repo_root" TEST_TEMP_ROOT="$temp_root" FAKE_BIN="$fake_bin" node --input-type=module <<'NODE'
 import { spawnSync } from 'node:child_process';
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { parse } from 'yaml';
 
 // Three files rather than one, and the split is the security boundary rather
@@ -237,9 +237,8 @@ const guestKernelCache = parse(
 assertHostedQuantumMeasurementWorkflow(hostedQuantumMeasurement);
 assertHostedWasmWorkflow(hostedWasm);
 assertLedgerMeasurementWorkflow(ledgerMeasurement);
-assertSetupPnpmActionCacheFree(
-    parse(readFileSync(`${process.env.REPO_ROOT}/.github/actions/setup-pnpm/action.yml`, 'utf8'))
-);
+const setupPnpmAction = parse(readFileSync(`${process.env.REPO_ROOT}/.github/actions/setup-pnpm/action.yml`, 'utf8'));
+assertSetupPnpmActionCacheFree(setupPnpmAction);
 assertLedgerMeasurementOutsideGate({
     'health-gates.yml': workflow,
     'validation.yml': validationWorkflow,
@@ -332,6 +331,7 @@ function runResolveScope(event, scopes) {
             SERVER: scopes.server,
             E2E: scopes.e2e,
             WEB: scopes.web,
+            GUARD: scopes.guard ?? 'false',
             UNCLASSIFIED: scopes.unclassified ?? 'false',
             GITHUB_OUTPUT: outputPath,
         },
@@ -402,10 +402,18 @@ expect(
 );
 expect(stepNamed(lint, 'Checkout')?.with === undefined, 'lint checkout must preserve the full input tree');
 const boundaries = validationWorkflow.jobs?.boundaries;
+const boundariesCheckout = stepNamed(boundaries, 'Checkout');
+expect(
+    boundariesCheckout?.['timeout-minutes'] === 5 &&
+        boundariesCheckout?.env?.GIT_HTTP_LOW_SPEED_LIMIT === '1000' &&
+        boundariesCheckout?.env?.GIT_HTTP_LOW_SPEED_TIME === '60',
+    'boundaries checkout must cap step time and configure low-speed HTTP stall limits'
+);
 const prSecrets = validationWorkflow.jobs?.['pr-secrets'];
 const prSecretsTrustedCheckout = stepNamed(prSecrets, 'Checkout trusted scanner');
 const prSecretsTargetCheckout = stepNamed(prSecrets, 'Checkout scan target');
-const prSecretsFetchRun = stepNamed(prSecrets, 'Fetch immutable base SHA')?.run ?? '';
+const prSecretsFetchStep = stepNamed(prSecrets, 'Fetch immutable base SHA');
+const prSecretsFetchRun = prSecretsFetchStep?.run ?? '';
 const prSecretsScanRun = stepNamed(prSecrets, 'Scan pull request diff for secrets')?.run ?? '';
 const prMergeControl = stepNamed(prSecrets, 'Validate PR merge diff secret scanner');
 const prMergeControlRun = prMergeControl?.run ?? '';
@@ -456,6 +464,7 @@ const expectedValidationJobs = [
     'native-windows',
     'native-linux',
     'native-windows-crate',
+    'guard-storage-macos',
     'dependency-review',
     'pr-secrets',
     'validation-gate',
@@ -463,8 +472,23 @@ const expectedValidationJobs = [
 const scope = workflow.jobs?.scope;
 const scopePlan = stepNamed(scope, 'Plan affected checks');
 const scopeCheckout = stepNamed(scope, 'Checkout');
-expect(scopeCheckout?.with?.['fetch-depth'] === 0 && scopeCheckout?.with?.['persist-credentials'] === false,
-    'required scope must read complete history without persisting credentials');
+const scopeFetchHistory = stepNamed(scope, 'Fetch planning history');
+const scopeFetchHistoryRun = scopeFetchHistory?.run ?? '';
+expect(scopeCheckout?.with?.['fetch-depth'] === 2 && scopeCheckout?.with?.['persist-credentials'] === false,
+    'required scope must bootstrap depth-2 checkout without persisting credentials');
+expect(
+    scopeFetchHistory?.if === undefined &&
+        scopeFetchHistory?.['continue-on-error'] === undefined &&
+        scopeFetchHistory?.['timeout-minutes'] === 4 &&
+        scopeFetchHistory?.env?.BASE_SHA === '${{ github.event.pull_request.base.sha }}' &&
+        scopeFetchHistory?.env?.HEAD_SHA === '${{ github.event.pull_request.head.sha }}' &&
+        scopeFetchHistoryRun.includes('http.lowSpeedLimit=1000') &&
+        scopeFetchHistoryRun.includes('http.lowSpeedTime=60') &&
+        scopeFetchHistoryRun.includes('--no-tags') &&
+        scopeFetchHistoryRun.includes('--no-recurse-submodules') &&
+        scopeFetchHistoryRun.includes('merge-base'),
+    'required scope must fetch bounded planning history with immutable SHAs and ancestry checks'
+);
 expect(stepNamed(scope, 'Set up Node')?.with?.['node-version'] === '26.13.1',
     'required scope must use pinned Node');
 expect(scopePlan?.id === 'plan' && scopePlan?.run === 'node scripts/prValidationScope.ts plan' &&
@@ -567,10 +591,10 @@ expect(
 // leaves the reusable caller with an empty output while the decide pins stay green.
 expect(
     JSON.stringify(Object.keys(validationEvents?.workflow_call?.outputs ?? {}).sort()) ===
-        JSON.stringify(['code', 'e2e', 'heavy', 'rust', 'server', 'tooling', 'web']),
-    'validation.yml must export exactly the seven scope outputs to its callers'
+        JSON.stringify(['code', 'e2e', 'guard', 'heavy', 'rust', 'server', 'tooling', 'web']),
+    'validation.yml must export exactly the eight scope outputs to its callers'
 );
-for (const exportName of ['heavy', 'rust', 'server', 'e2e', 'web', 'code', 'tooling']) {
+for (const exportName of ['heavy', 'rust', 'server', 'e2e', 'web', 'code', 'tooling', 'guard']) {
     expect(
         validationEvents?.workflow_call?.outputs?.[exportName]?.value === `\${{ jobs.decide.outputs.${exportName} }}`,
         `the ${exportName} caller output must forward jobs.decide.outputs.${exportName}`
@@ -657,38 +681,38 @@ for (const eventName of ['schedule', 'workflow_dispatch']) {
     );
 }
 expect(
-    runResolveScope('pull_request', pullRequestScopes) === 'heavy=false\nrust=true\nserver=false\ne2e=true\nweb=false\ncode=true\ntooling=false\n',
+    runResolveScope('pull_request', pullRequestScopes) === 'heavy=false\nrust=true\nserver=false\ne2e=true\nweb=false\ncode=true\ntooling=false\nguard=false\n',
     'pull_request must preserve the path-filter outputs, including the browser-surface verdict'
 );
 expect(
-    runResolveScope('pull_request', { ...allFalseScopes, profile: 'docs' }) === 'heavy=false\nrust=false\nserver=false\ne2e=false\nweb=false\ncode=false\ntooling=false\n',
+    runResolveScope('pull_request', { ...allFalseScopes, profile: 'docs' }) === 'heavy=false\nrust=false\nserver=false\ne2e=false\nweb=false\ncode=false\ntooling=false\nguard=false\n',
     'a documentation head that claims no scope must report no code-bearing change'
 );
 // A broad profile whose paths no filter claims (docs/manual/coverage-exceptions.json) is still code:
 // without this, lint and boundaries skip a head the planner judged broad.
 expect(
-    runResolveScope('pull_request', { ...allFalseScopes, profile: 'broad' }) === 'heavy=false\nrust=false\nserver=false\ne2e=false\nweb=false\ncode=true\ntooling=false\n',
+    runResolveScope('pull_request', { ...allFalseScopes, profile: 'broad' }) === 'heavy=false\nrust=false\nserver=false\ne2e=false\nweb=false\ncode=true\ntooling=false\nguard=false\n',
     'a broad pull-request head with every path verdict false must still be code-bearing'
 );
 expect(
-    runResolveScope('pull_request', unclassifiedScopes) === 'heavy=false\nrust=true\nserver=true\ne2e=true\nweb=true\ncode=true\ntooling=false\n',
+    runResolveScope('pull_request', unclassifiedScopes) === 'heavy=false\nrust=true\nserver=true\ne2e=true\nweb=true\ncode=true\ntooling=false\nguard=true\n',
     'an unclassified path must force every fast scope rather than skipping the checks that would observe it'
 );
 expect(
     runResolveScope('pull_request', { ...unclassifiedScopes, web: 'true', profile: 'tooling' }) ===
-        'heavy=false\nrust=false\nserver=false\ne2e=false\nweb=false\ncode=true\ntooling=true\n',
+        'heavy=false\nrust=false\nserver=false\ne2e=false\nweb=false\ncode=true\ntooling=true\nguard=false\n',
     'known review tooling must retain script checks without product work'
 );
 // A head touching only tests/e2e or playwright.config.ts matches the browser-surface filter alone. It
 // still carries code, so lint and boundaries run, and no smoke or browser job exists to select.
 expect(
     runResolveScope('pull_request', { rust: 'false', server: 'false', e2e: 'true', web: 'false' }) ===
-        'heavy=false\nrust=false\nserver=false\ne2e=true\nweb=false\ncode=true\ntooling=false\n',
+        'heavy=false\nrust=false\nserver=false\ne2e=true\nweb=false\ncode=true\ntooling=false\nguard=false\n',
     'a head that touches only the browser surface must still be code-bearing'
 );
 expect(
     runResolveScope('pull_request', { ...unclassifiedScopes, profile: 'docs' }) ===
-        'heavy=false\nrust=false\nserver=false\ne2e=false\nweb=false\ncode=false\ntooling=false\n',
+        'heavy=false\nrust=false\nserver=false\ne2e=false\nweb=false\ncode=false\ntooling=false\nguard=false\n',
     'agent documentation must not promote unclassified product work'
 );
 expect(
@@ -724,6 +748,32 @@ expect(
     validationWorkflow.jobs?.['native-windows-crate']?.if === "(needs.decide.outputs.rust == 'true')",
     'the native Windows crate leg must answer to the Rust scope alone'
 );
+const validationGuardStorage = validationWorkflow.jobs?.['guard-storage-macos'];
+const nightlyGuardStorage = nightly.jobs?.['guard-storage-macos'];
+expect(
+    validationGuardStorage?.if === "(needs.decide.outputs.guard == 'true')",
+    'the macOS guard storage census leg must answer to the guard scope alone'
+);
+expect(
+    nightlyGuardStorage?.if === "needs.decide.outputs.heavy == 'true'",
+    'the nightly macOS guard storage census leg must run on the heavy path'
+);
+for (const [label, job] of [
+    ['validation.yml guard-storage-macos', validationGuardStorage],
+    ['nightly.yml guard-storage-macos', nightlyGuardStorage],
+]) {
+    const testStep = stepNamed(job, 'Run guard storage census specs');
+    expect(
+        job?.['runs-on'] === 'macos-latest' &&
+            job?.['timeout-minutes'] === 20 &&
+            job?.['continue-on-error'] === undefined &&
+            stepNamed(job, 'Checkout')?.with?.['persist-credentials'] === false &&
+            testStep?.['continue-on-error'] === undefined &&
+            testStep?.env?.VITEST_MAX_WORKERS === 1 &&
+            testStep?.run === 'pnpm test:run scripts/__tests__/resourceGuardStorage.spec.ts',
+        `${label} must run the whole guard storage census spec on macos-latest with one worker and no softening`
+    );
+}
 const deviceWriteBoundaryCensusRun =
     'pnpm test:run src/modules/Arrangement/stores/__tests__/deviceWriteBoundaryClosure.spec.ts';
 expect(
@@ -791,13 +841,30 @@ expect(
         prSecretsTargetCheckout?.with?.['persist-credentials'] === false,
     'diff secret scan target must bootstrap only the pinned head without persisting credentials'
 );
+const prSecretsRetryStart = prSecretsFetchRun.indexOf('for attempt in 1 2; do');
+const prSecretsRetryEnd = prSecretsRetryStart === -1 ? -1 : prSecretsFetchRun.indexOf('\n  done', prSecretsRetryStart);
+const prSecretsRetryBody =
+    prSecretsRetryStart !== -1 && prSecretsRetryEnd !== -1
+        ? prSecretsFetchRun.slice(prSecretsRetryStart, prSecretsRetryEnd)
+        : '';
 expect(
-    prSecretsFetchRun.includes('git fetch --no-tags --no-recurse-submodules --unshallow origin "$BASE_SHA" "$HEAD_SHA"') &&
-        prSecretsFetchRun.includes('git fetch --no-tags --no-recurse-submodules origin "$BASE_SHA" "$HEAD_SHA"') &&
+    prSecretsFetchStep?.['timeout-minutes'] === 4 &&
+        prSecretsFetchRun.includes('is_shallow=$(git rev-parse --is-shallow-repository)') &&
+        prSecretsFetchRun.includes(
+            'if [ "$is_shallow" != false ] || ! git cat-file -e "$BASE_SHA^{commit}" 2>/dev/null || ! git cat-file -e "$HEAD_SHA^{commit}" 2>/dev/null; then'
+        ) &&
+        prSecretsRetryBody.includes('is_shallow=$(git rev-parse --is-shallow-repository)') &&
+        prSecretsRetryBody.includes('sleep 5') &&
+        prSecretsFetchRun.includes('for attempt in 1 2; do') &&
+        prSecretsFetchRun.includes('fetch_args=(--no-tags --no-recurse-submodules)') &&
+        prSecretsFetchRun.includes('if [ "$is_shallow" = true ]; then') &&
+        prSecretsFetchRun.includes('fetch_args+=(--unshallow)') &&
+        prSecretsFetchRun.includes('git -c http.lowSpeedLimit=1000 -c http.lowSpeedTime=60 fetch "${fetch_args[@]}"') &&
         prSecretsFetchRun.includes('if [ "$(git rev-parse --is-shallow-repository)" != false ]; then') &&
         prSecretsFetchRun.includes('git cat-file -e "$BASE_SHA^{commit}"') &&
-        prSecretsFetchRun.includes('git cat-file -e "$HEAD_SHA^{commit}"'),
-    'diff secret scan must acquire complete pinned histories and refuse shallow or missing endpoints'
+        prSecretsFetchRun.includes('git cat-file -e "$HEAD_SHA^{commit}"') &&
+        prSecretsFetchRun.includes('git merge-base "$BASE_SHA" "$HEAD_SHA"'),
+    'diff secret scan must verify local completeness, bound retries, and refuse shallow, missing, or unrelated endpoints'
 );
 expect(
     prSecretsScanRun.includes('--log-opts="$BASE_SHA..$HEAD_SHA -m"'),
@@ -1189,6 +1256,63 @@ for (const [file, parsed] of [
                 `${file} job ${id} step ${step?.name ?? '<unnamed>'} must not continue on error, which would report the step green whatever it ran`
             );
         }
+    }
+}
+const compositeActionsDir = `${process.env.REPO_ROOT}/.github/actions`;
+const compositeActions = new Map();
+const visitCompositeActions = (dir, prefix) => {
+    for (const entry of readdirSync(dir, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
+        const fullPath = `${dir}/${entry.name}`;
+        const relPath = prefix === '' ? entry.name : `${prefix}/${entry.name}`;
+        if (entry.isDirectory()) {
+            if (entry.name === 'node_modules') {
+                continue;
+            }
+            visitCompositeActions(fullPath, relPath);
+            continue;
+        }
+        if (!entry.isFile() || (entry.name !== 'action.yml' && entry.name !== 'action.yaml')) {
+            continue;
+        }
+        const parsedAction = relPath === 'setup-pnpm/action.yml' ? setupPnpmAction : parse(readFileSync(fullPath, 'utf8'));
+        compositeActions.set(relPath, parsedAction);
+    }
+};
+visitCompositeActions(compositeActionsDir, '');
+const loadedSetupPnpmAction = compositeActions.get('setup-pnpm/action.yml');
+expect(
+    loadedSetupPnpmAction?.runs?.using === 'composite' &&
+        Array.isArray(loadedSetupPnpmAction?.runs?.steps) &&
+        loadedSetupPnpmAction.runs.steps.length > 0,
+    '.github/actions/setup-pnpm/action.yml must define a composite action with non-empty steps'
+);
+for (const [key, action] of compositeActions) {
+    const actionLabel = `.github/actions/${key}`;
+    if (action === null || typeof action !== 'object' || Array.isArray(action)) {
+        expect(false, `${actionLabel} must be a mapping`);
+        continue;
+    }
+    if (action.runs === null || typeof action.runs !== 'object' || Array.isArray(action.runs)) {
+        expect(false, `${actionLabel} runs must be a mapping`);
+        continue;
+    }
+    if (key !== 'setup-pnpm/action.yml' && action?.runs?.using !== 'composite' && action?.runs?.steps === undefined) {
+        continue;
+    }
+    if (!Array.isArray(action?.runs?.steps)) {
+        expect(false, `${actionLabel} must define a steps array`);
+        continue;
+    }
+    for (const [index, step] of action.runs.steps.entries()) {
+        if (step === null || typeof step !== 'object' || Array.isArray(step)) {
+            expect(false, `${actionLabel} step ${index} must be a mapping`);
+            continue;
+        }
+        const stepLabel = step.name ?? step.id ?? step.uses ?? '<unnamed>';
+        expect(
+            step['continue-on-error'] === undefined,
+            `${actionLabel} step ${index} (${stepLabel}) must not continue on error, which would report the step green whatever it ran`
+        );
     }
 }
 // The whole-file snapshot closes the class the named pins kept missing one
@@ -1759,8 +1883,9 @@ const nightlyJobIds = Object.keys(nightly.jobs ?? {});
 expect(
     nightlyJobIds.indexOf('native-windows') < nightlyJobIds.indexOf('native-linux') &&
         nightlyJobIds.indexOf('native-linux') < nightlyJobIds.indexOf('native-windows-crate') &&
-        nightlyJobIds.indexOf('native-windows-crate') < nightlyJobIds.indexOf('desktop-measure'),
-    'nightly native-crate jobs must sit after native-windows and before desktop-measure'
+        nightlyJobIds.indexOf('native-windows-crate') < nightlyJobIds.indexOf('guard-storage-macos') &&
+        nightlyJobIds.indexOf('guard-storage-macos') < nightlyJobIds.indexOf('desktop-measure'),
+    'nightly native-crate and guard-storage jobs must sit after native-windows and before desktop-measure'
 );
 const nightlyMacosLint = stepNamed(nightly.jobs?.['native-macos'], 'Lint the native crate');
 expect(
@@ -1848,12 +1973,15 @@ const nightlyReportNeeds = nightlyReport?.needs ?? [];
 const reportNativeWindowsIndex = nightlyReportNeeds.indexOf('native-windows');
 expect(
     nightlyReportNeeds[reportNativeWindowsIndex + 1] === 'native-linux' &&
-        nightlyReportNeeds[reportNativeWindowsIndex + 2] === 'native-windows-crate',
-    'nightly-report must need both native-crate jobs directly after native-windows'
+        nightlyReportNeeds[reportNativeWindowsIndex + 2] === 'native-windows-crate' &&
+        nightlyReportNeeds[reportNativeWindowsIndex + 3] === 'guard-storage-macos',
+    'nightly-report must need both native-crate jobs and guard-storage-macos directly after native-windows'
 );
 expect(
-    !deployWebNeeds.includes('native-linux') && !deployWebNeeds.includes('native-windows-crate'),
-    'deploy-web must not wait on the desktop native-crate legs'
+    !deployWebNeeds.includes('native-linux') &&
+        !deployWebNeeds.includes('native-windows-crate') &&
+        !deployWebNeeds.includes('guard-storage-macos'),
+    'deploy-web must not wait on the desktop native-crate legs or guard-storage-macos'
 );
 
 const maliciousHelperMarker = `${process.env.TEST_TEMP_ROOT}/pr-owned-helper-invoked.log`;

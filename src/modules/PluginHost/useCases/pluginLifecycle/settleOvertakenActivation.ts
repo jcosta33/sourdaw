@@ -1,3 +1,4 @@
+import { locallyEditedExternalInstances } from './acceptedExternalPluginStates';
 import { type CarriedExternalPluginState } from './carriedExternalPluginStates';
 import { clearExternalPluginRestoreFailure } from './clearExternalPluginRestoreFailure';
 import { dropUnpublishedLoad } from './dropUnpublishedLoad';
@@ -38,6 +39,7 @@ function settleAcceptedCarry(
     attachment: ExternalPluginActivationResult
 ): void {
     clearExternalPluginRestoreFailure(instanceId);
+    locallyEditedExternalInstances.add(instanceId);
     releaseConsumedCarry(instanceId, carried);
     externalPluginActivationOutcomes.set(instanceId, attachment);
 }

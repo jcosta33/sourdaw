@@ -2,9 +2,17 @@ import { type ProjectContext } from '../../models/ProjectContext';
 import { type SemanticCommandListRoleFamily } from '../../models/SemanticCommandList';
 import { resolveRoleFamily } from '../canonicalRoleFamilies';
 
-import { MIX_WORDS, OBJECT_MEMBER_SEPARATOR, ROLE_WORDS } from './constraintClauseWords';
+import {
+    BRACKET,
+    LIST_OPENING,
+    MIX_WORDS,
+    OBJECT_MEMBER_SEPARATOR,
+    QUOTE_MARK,
+    ROLE_WORDS,
+} from './constraintClauseWords';
 import { normalizeObjectName } from './normalizeObjectName';
 import { normalizeObjectText } from './normalizeObjectText';
+import { normalizePhrase } from './normalizePhrase';
 
 export type ObjectResolution =
     | { kind: 'mix' }
@@ -12,9 +20,15 @@ export type ObjectResolution =
     | { kind: 'unresolved' };
 
 const MEASURABLE_TRACK_KINDS = new Set(['audio', 'midi', 'bus']);
+const BRACKETS = new RegExp(BRACKET, 'gu');
+const LEADING_LIST_OPENING = new RegExp(String.raw`^${LIST_OPENING}\s+`, 'iu');
 
-function nameVariants(name: string): string[] {
-    const normalized = normalizeObjectName(name);
+function normalizeWholeName(text: string): string {
+    return normalizePhrase(text.replaceAll(QUOTE_MARK, ''));
+}
+
+function nameVariants(name: string, normalize: (value: string) => string): string[] {
+    const normalized = normalize(name);
     return [normalized, `${normalized}s`, normalized.replace(/s$/u, '')];
 }
 
@@ -22,19 +36,39 @@ function measurableTracks(context: ProjectContext): ProjectContext['tracks'] {
     return context.tracks.filter((track) => MEASURABLE_TRACK_KINDS.has(track.kind));
 }
 
+function findNamedTracksBy(tracks: ProjectContext['tracks'], member: string): ProjectContext['tracks'] {
+    const byWholeName = tracksNamed(tracks, normalizeWholeName(member), normalizeWholeName);
+    if (byWholeName.length > 0) {
+        return byWholeName;
+    }
+
+    const strippedMember = normalizeObjectName(member);
+    const byStrippedMember = tracksNamed(tracks, strippedMember, normalizeWholeName);
+    if (byStrippedMember.length > 0) {
+        return byStrippedMember;
+    }
+
+    return tracksNamed(tracks, strippedMember, normalizeObjectName);
+}
+
 /**
- * The tracks a member names, each by its name as written, brackets and all, so "Bass DI" never names Bass
- * (DI): the member's own words first, then, only where those name none, its words without the brackets
+ * The tracks a member names, each by its whole name first (keeping its leading determiner before
+ * dropping it) and by its name as written, brackets and all, so "Bass DI" never names Bass (DI):
+ * the member's own words first, then, only where those name none, its words without the brackets
  * of an aside read inside its clause ("don't make (the) vocal louder" names Vocal).
  */
 function findNamedTracks(member: string, context: ProjectContext): ProjectContext['tracks'] {
     const tracks = measurableTracks(context);
-    const byName = tracksNamed(tracks, normalizeObjectName(member));
-    return byName.length > 0 ? byName : tracksNamed(tracks, normalizeObjectText(member));
+    const byName = findNamedTracksBy(tracks, member);
+    return byName.length > 0 ? byName : findNamedTracksBy(tracks, member.replaceAll(BRACKETS, ''));
 }
 
-function tracksNamed(tracks: ProjectContext['tracks'], text: string): ProjectContext['tracks'] {
-    return tracks.filter((track) => nameVariants(track.name).includes(text));
+function tracksNamed(
+    tracks: ProjectContext['tracks'],
+    text: string,
+    normalize: (value: string) => string
+): ProjectContext['tracks'] {
+    return tracks.filter((track) => nameVariants(track.name, normalize).includes(text));
 }
 
 function resolveMember(member: string, context: ProjectContext): ObjectResolution {
@@ -67,8 +101,11 @@ function resolveMemberList(object: string, context: ProjectContext): ObjectResol
     const members = object.split(OBJECT_MEMBER_SEPARATOR).filter((member) => member.trim().length > 0);
     const trackIds: string[] = [];
     const families: (SemanticCommandListRoleFamily | null)[] = [];
-    for (const member of members) {
-        const resolved = resolveMember(member, context);
+    for (const [memberIndex, member] of members.entries()) {
+        let resolved = resolveMember(member, context);
+        if (resolved.kind === 'unresolved' && memberIndex === 0 && members.length > 1) {
+            resolved = resolveMember(member.replace(LEADING_LIST_OPENING, ''), context);
+        }
         if (resolved.kind !== 'tracks') {
             return members.length === 1 ? resolved : { kind: 'unresolved' };
         }

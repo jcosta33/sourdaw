@@ -1,6 +1,7 @@
 import { type ReactElement, useRef, useLayoutEffect, useState, useId } from 'react';
 
 import { useFontRevision } from '#/components/useFontRevision';
+import { useThemeRevision } from '#/components/useThemeRevision';
 import { useStore } from '#/infra/store/useStore';
 import { defaultTransportState, timeSignatureMapStore, transportStore } from '#/modules/Transport/stores';
 import { formatMusicalPosition, getBarNumberAtBeat, getLastBarNumberBeforeBeat } from '#/modules/Transport/useCases';
@@ -19,7 +20,6 @@ import { hasTimelineRow } from '../../models/TimelineRowKinds';
 import { defaultMarkerStoreState, markerStore } from '../../stores/markerStore';
 import { timelineViewStore, type TimelineViewState } from '../../stores/timelineViewStore';
 import { trackStore, type TrackStoreState } from '../../stores/trackStore';
-import { useThemeRevision } from '../hooks/useThemeRevision';
 
 import { TimelineChromeSurface } from './TimelineChromeSurface';
 import {
@@ -370,7 +370,7 @@ export const TimelineMinimap = ({
                 <span
                     aria-hidden="true"
                     data-testid="timeline-minimap-focus-outline"
-                    className="pointer-events-none absolute inset-0 hidden ring-1 ring-inset ring-ring group-focus-visible:block"
+                    className="pointer-events-none absolute inset-0 hidden ring-1 ring-inset ring-ring group-focus-visible:block daw-forced-focus"
                 />
             </TimelineChromeSurface>
             <span id={sectionDescriptionId} className="sr-only">

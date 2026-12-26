@@ -21,7 +21,6 @@ type MinimapResizeState = {
 
 type PreferencesSnapshot = NonNullable<ReturnType<typeof preferencesStore.getSnapshot>>;
 type TimelineViewSnapshot = NonNullable<ReturnType<typeof timelineViewStore.getSnapshot>>;
-type ChordSnapshot = NonNullable<ReturnType<typeof chordTrackStore.getSnapshot>>;
 type AdjustmentSnapshot = NonNullable<ReturnType<typeof adjustmentLayerStore.getSnapshot>>;
 
 const isMinimapTruthChanged = (state: MinimapResizeState, persistedHeight: number, visible: boolean): boolean =>

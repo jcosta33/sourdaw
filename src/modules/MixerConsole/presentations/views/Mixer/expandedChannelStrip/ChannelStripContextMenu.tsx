@@ -1,16 +1,15 @@
 import { type ReactElement, type RefObject } from 'react';
 
-import { createPortal } from 'react-dom';
-
 import { Check } from 'lucide-react';
 
+import { DawContextMenuSurface } from '#/components/daw/DawContextMenuSurface';
 import { DawSwatchRow } from '#/components/daw/DawSwatchRow';
 import { TRACK_COLOR_PRESETS } from '#/utils/UI/colorPresets';
 
 import { type Track } from '../../../../models/TrackViewTypes';
 import { type ChannelStripActions } from '../../../hooks/useChannelStripActions';
 import { useTracks } from '../../../hooks/useTracks';
-import { MixerPopupLabel, MixerPopupMenu, MixerPopupOption, MixerPopupSeparator } from '../MixerPopupMenu';
+import { MixerPopupLabel, MixerPopupOption, MixerPopupSeparator } from '../MixerPopupMenu';
 
 type MenuAct = (fn: () => void) => () => void;
 
@@ -119,15 +118,18 @@ export const ChannelStripContextMenu = ({
         fn();
         onClose();
     };
-    // The strip sits in the bottom dock, which is `contain: strict`: a fixed menu inside it would be placed from the
-    // dock's corner instead of the pointer. The portal draws it on the body, as DawContextMenuSurface does.
-    return createPortal(
-        <MixerPopupMenu
+    return (
+        <DawContextMenuSurface
             ref={menuRef}
-            position="fixed"
-            className="max-h-[70vh] overflow-y-auto"
-            style={{ left: position.x, top: position.y }}
+            x={position.x}
+            y={position.y}
+            anchorY="auto"
+            onClose={onClose}
+            onClick={(event) => event.stopPropagation()}
+            onContextMenu={(event) => event.stopPropagation()}
+            className="min-w-[160px]"
             role="menu"
+            aria-label={`${track.name} channel actions`}
         >
             <StripVerbOptions track={track} actions={actions} act={act} />
             <MixerPopupSeparator />
@@ -140,7 +142,6 @@ export const ChannelStripContextMenu = ({
             <MixerPopupOption role="menuitem" tone="danger" onClick={act(actions.removeWithConfirm)}>
                 Remove Channel
             </MixerPopupOption>
-        </MixerPopupMenu>,
-        document.body
+        </DawContextMenuSurface>
     );
 };

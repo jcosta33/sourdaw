@@ -3,13 +3,14 @@ import type {
     KeyboardEvent as ReactKeyboardEvent,
     MouseEvent as ReactMouseEvent,
     ReactElement,
+    Ref,
 } from 'react';
 
+import { SIGNAL_SHEER_TINT_CLASS, SIGNAL_TOP_LINE_CLASS } from '#/components/daw/signalTintStyle';
 import { Button } from '#/components/ui/button';
 import { cn } from '#/utils/Styles/cn';
-import { FORCED_EDGE_CLASS_NAME } from '#/utils/UI/forcedColourEdge';
+import { FILLED_SHAPE_EDGE_CLASS_NAME } from '#/utils/UI/forcedColourEdge';
 import { HEADER_ITEM_PROPS } from '#/utils/UI/keepFocusOnPress';
-import { SIGNAL_SHEER_TINT_CLASS, SIGNAL_TOP_LINE_CLASS } from '#/utils/UI/signalTintStyle';
 
 import { MIN_REGION_BEATS, type RegionEdge } from './adjustmentLayerKeyboard';
 
@@ -25,6 +26,8 @@ const GRIP_REVEAL_CLASS =
     'opacity-0 group-hover/region:opacity-100 group-focus-within/region:opacity-100 [@media(hover:none)]:opacity-100';
 
 type AdjustmentRegionBandProps = {
+    /** The band's button, which the focus is passed to by id. */
+    buttonRef: Ref<HTMLButtonElement>;
     region: AdjustmentRegion;
     /** Shown on hover over the band, since the name drawn over it may be cut. */
     layerName: string;
@@ -45,6 +48,7 @@ type AdjustmentRegionBandProps = {
 };
 
 export const AdjustmentRegionBand = ({
+    buttonRef,
     region,
     layerName,
     liveRegion,
@@ -72,6 +76,7 @@ export const AdjustmentRegionBand = ({
             {/* The band body, edges and fades each open the region's menu and inspector. The cell is handler-free
                 so a click on it focuses the layer row, and so owns no border box that those elements do not cover. */}
             <Button
+                ref={buttonRef}
                 variant="bare"
                 size="bare"
                 type="button"
@@ -80,8 +85,8 @@ export const AdjustmentRegionBand = ({
                 // The row clips at its ends, so the ring and the forced-colours outline are drawn inside.
                 className={cn(
                     'absolute inset-0 cursor-grab rounded-sm active:cursor-grabbing focus-visible:ring-inset',
-                    FORCED_EDGE_CLASS_NAME,
-                    'forced-colors:-outline-offset-1 focus-visible:-outline-offset-2 forced-colors:focus-visible:outline-2',
+                    FILLED_SHAPE_EDGE_CLASS_NAME,
+                    'forced-colors:-outline-offset-1 focus-visible:-outline-offset-2',
                     SIGNAL_TOP_LINE_CLASS
                 )}
                 onContextMenu={onContextMenu}

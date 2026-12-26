@@ -22,16 +22,13 @@ const isProductSourceFile = (path: string): boolean =>
 
 /** The product files that mention a ring or an outline: one git grep over the tree instead of a walk that reads every file. */
 const ringOrOutlineFiles = (): string[] => {
-    const listing = execFileSync(
-        'git',
-        ['grep', '-l', '-F', '--untracked', '-e', 'ring-', '-e', 'outline-', '--', 'src'],
-        {
-            cwd: REPO_ROOT,
-            encoding: 'utf8',
-        }
-    );
+    const search = ['grep', '-l', '-z', '-F', '--color=never', '--untracked', '--no-recurse-submodules'];
+    const listing = execFileSync('git', [...search, '-e', 'ring-', '-e', 'outline-', '--', 'src'], {
+        cwd: REPO_ROOT,
+        encoding: 'utf8',
+    });
     return listing
-        .split('\n')
+        .split('\0')
         .filter((path) => path !== '' && isProductSourceFile(path))
         .map((path) => join(REPO_ROOT, path));
 };

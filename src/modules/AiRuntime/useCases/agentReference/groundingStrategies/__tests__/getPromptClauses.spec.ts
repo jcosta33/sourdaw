@@ -17,6 +17,29 @@ describe('getPromptClauses', () => {
         ]);
     });
 
+    it('does not split a clause on the abbreviation period in approx.', () => {
+        expect(clauseTexts('lower Vocals by approx. 5%')).toEqual(['lower Vocals by approx. 5%']);
+    });
+
+    it.each([
+        ['set loop between 0 and mute Drums', ['set loop between 0', 'mute Drums']],
+        ['set the loop between bar 1 and lower Vocals to 50%', ['set the loop between bar 1', 'lower Vocals to 50%']],
+        ['add reverb between the intro and mute Drums', ['add reverb between the intro', 'mute Drums']],
+        ['raise Vocals to one hundred and 2 tracks muted', ['raise Vocals to one hundred', '2 tracks muted']],
+    ])('still splits "%s" on coordinating "and"', (prompt, expected) => {
+        expect(clauseTexts(prompt)).toEqual(expected);
+    });
+
+    it.each([
+        'lower Vocals to between 50% and 60%',
+        'lower Vocals to between 50% and sixty percent',
+        'lower Vocals to between fifty percent and sixty percent',
+        'lower Vocals to between minus ten dB and minus five dB',
+        'set Vocals volume to one hundred and five percent',
+    ])('keeps "%s" as a single clause', (prompt) => {
+        expect(clauseTexts(prompt)).toEqual([prompt]);
+    });
+
     it('reads a long whitespace run without rescanning it from every position', () => {
         const run = ' '.repeat(200_000);
 

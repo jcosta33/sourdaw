@@ -70,6 +70,14 @@ type FillTextEntry = { fillStyle: string; text: string; x: number; y: number };
 type PathCommand = [command: 'moveTo' | 'lineTo', x: number, y: number];
 type StrokePath = { color: string; commands: PathCommand[] };
 
+/** The CSS ink of a flat paint. A gradient or pattern fails the test. */
+const cssInk = (ink: unknown): string => {
+    if (typeof ink !== 'string') {
+        throw new TypeError(`expected a CSS ink, got ${typeof ink}`);
+    }
+    return ink;
+};
+
 function createMockCtx() {
     const fillRectLog: FillRectEntry[] = [];
     const fillTextLog: FillTextEntry[] = [];
@@ -263,7 +271,7 @@ describe('createCanvasRenderer', () => {
             if (ctx.fillStyle === playheadGlow.css && y === 0 && height === 200) {
                 columns.push({ x: x * dpr, width: width * dpr, alpha: ctx.globalAlpha });
             }
-            fillRectLog.push({ fillStyle: String(ctx.fillStyle), x, y, w: width, h: height });
+            fillRectLog.push({ fillStyle: cssInk(ctx.fillStyle), x, y, w: width, h: height });
         });
 
         renderer.render(createTestModel({ playheadPosition: 10, viewportStartBeat: 2 }));
@@ -358,7 +366,7 @@ describe('createCanvasRenderer', () => {
         ];
         const alphas: number[] = [];
         vi.mocked(ctx.fillRect).mockImplementation((x, y, w, h) => {
-            fillRectLog.push({ fillStyle: String(ctx.fillStyle), x, y, w, h });
+            fillRectLog.push({ fillStyle: cssInk(ctx.fillStyle), x, y, w, h });
             alphas.push(ctx.globalAlpha);
         });
         const renderer = createCanvasRenderer(canvas);
@@ -630,12 +638,12 @@ describe('createCanvasRenderer', () => {
                 top: y - half,
                 bottom: y + h + half,
                 width: ctx.lineWidth,
-                ink: String(ctx.strokeStyle),
+                ink: cssInk(ctx.strokeStyle),
                 alpha: ctx.globalAlpha,
             });
         });
         vi.mocked(ctx.fillRect).mockImplementation((_x, _y, _w, h) => {
-            fills.push({ ink: String(ctx.fillStyle), alpha: ctx.globalAlpha, h });
+            fills.push({ ink: cssInk(ctx.fillStyle), alpha: ctx.globalAlpha, h });
         });
         return { borders, fills };
     };

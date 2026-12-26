@@ -101,7 +101,7 @@ describe('readTimelinePalette', () => {
 
 describe('liftSignalColor on the stock palettes', () => {
     // What the law gave before it had an upper limit; every stock colour is under the lower one.
-    it.each([
+    const LIFTED_STOCK_COLOURS = [
         ['oklch(0.40 0.08 250)', 'oklch(0.6000 0.1200 250.00)'],
         ['oklch(0.38 0.09 20)', 'oklch(0.6000 0.1421 20.00)'],
         ['oklch(0.40 0.08 150)', 'oklch(0.6000 0.1200 150.00)'],
@@ -120,12 +120,14 @@ describe('liftSignalColor on the stock palettes', () => {
         ['oklch(0.38 0.08 330)', 'oklch(0.6000 0.1263 330.00)'],
         ['oklch(0.38 0.08 200)', 'oklch(0.6000 0.1021 201.66)'],
         ['oklch(0.38 0.08 80)', 'oklch(0.6000 0.1245 79.48)'],
-    ])('draws %s as %s', (color, lifted) => {
+    ] as const;
+
+    it.each(LIFTED_STOCK_COLOURS)('draws %s as %s', (color, lifted) => {
         expect(liftSignalColor(color)).toBe(lifted);
     });
 
     it('covers every stock colour', () => {
-        expect(STOCK_COLOURS).toHaveLength(18);
+        expect(LIFTED_STOCK_COLOURS.map(([color]) => color)).toEqual(STOCK_COLOURS);
     });
 });
 

@@ -1,7 +1,7 @@
 import { type KeyboardEvent, type RefObject } from 'react';
 
+import { useAnnouncement } from '#/components/daw/useAnnouncement';
 import { createMusicalPositionProjector } from '#/modules/Transport/useCases';
-import { useAnnouncement } from '#/utils/UI/useAnnouncement';
 
 import { type Marker } from '../../models/Marker';
 

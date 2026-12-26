@@ -74,7 +74,7 @@ export const TrackListHeader = ({ height, onAddChord }: TrackListHeaderProps): R
                     >
                         Tracks
                     </strong>
-                    <MasterFreezeAlert />
+                    <MasterFreezeAlert onFocusLost={() => optionsTriggerRef.current?.focus()} />
                 </Row>
                 <TrackListOptionsMenu
                     open={isOptionsOpen}

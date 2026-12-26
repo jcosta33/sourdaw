@@ -88,6 +88,7 @@ describe('Input', () => {
         expect(input).toHaveClass('bg-transparent', 'text-inherit', 'focus-visible:not-aria-invalid:border-current');
         expect(input).toHaveClass('aria-invalid:border-destructive', 'min-h-5');
         expect(input).not.toHaveClass('daw-inset-surface');
+        expect(input).not.toHaveClass('daw-recess');
         expect(input).not.toHaveAttribute('variant');
     });
 });

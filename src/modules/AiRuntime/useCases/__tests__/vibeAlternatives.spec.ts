@@ -42,6 +42,7 @@ import { agentRunLifecycle } from '../agentRunLifecycle';
 import { agentWorkBudget } from '../agentWorkBudget';
 import { toggleChat } from '../aiPanelActions/toggleChat';
 import { agentRunCancellation } from '../cancelAgentRun';
+import { cancelPendingChatActions } from '../cancelPendingChatActions';
 import { chooseVibeBriefReading } from '../chooseVibeBriefReading';
 import { confirmPendingChatActions } from '../confirmPendingChatActions';
 import { executeBriefCompile } from '../executeBriefCompile';
@@ -513,18 +514,18 @@ describe('a single selection whose characters oppose', () => {
         );
 
         const names = result.mixAlternatives?.map(({ name }) => name);
-        expect(names).toEqual(['warm and intimate', 'bright and controlled']);
+        expect(names).toEqual(['warm', 'bright']);
         expect(names?.every((name) => name.length <= BRIEF_ALTERNATIVE_NAME_MAX_LENGTH)).toBe(true);
     });
 
     it('offers a reading whose name is exactly as long as a card holds', () => {
         cheapRecipes.enabled = true;
-        const characters = ['warm', 'dark', 'vintage', 'controlled', 'tight', 'bright', 'airy', 'intimate'];
-        const prompt = 'make the vocals warm, dark, vintage, controlled, tight, bright, airy and intimate';
+        const characters = ['warm', 'dark', 'vintage', 'controlled', 'tight', 'bright', 'airy', 'thin'];
+        const prompt = 'make the vocals warm, dark, vintage, controlled, tight, bright, airy and thin';
         const result = compileOpposing(characters, prompt, createLiveRun());
 
         const names = result.mixAlternatives?.map(({ name }) => name);
-        expect(names).toEqual(['warm and dark and vintage and intimate', 'controlled and tight and bright and airy']);
+        expect(names).toEqual(['warm and dark and vintage and thin', 'controlled and tight and bright and airy']);
         expect(names?.[1]).toHaveLength(BRIEF_ALTERNATIVE_NAME_MAX_LENGTH);
         expect(result.mixIntent?.requestedDescriptors).toEqual([]);
     });
@@ -1069,6 +1070,29 @@ describe('choosing one reading of the brief card', () => {
         const lines = cardContent(rePreviewed).split('\n');
         const start = lines.indexOf(recorded[0] ?? '');
         expect(lines.slice(start, start + recorded.length)).toEqual(recorded);
+    });
+
+    it('preserves an unmatched quality notice on the readings card, chosen reading card, and final summary', async () => {
+        const { card } = await ask(mixIntentWith(THREE_READINGS), 'make it louder and warmer or darker');
+        expect(card.approvalSnapshot.briefReadings?.unmatchedQualities).toEqual(['louder']);
+        expect(cardContent(card)).toContain('No recipe for "louder": nothing was planned for it.');
+
+        await chooseVibeBriefReading({ confirmationId: card.id, readingId: readingIdOf(card, 'Darker top end') });
+        const replacement = requireOnlyProposedCard();
+        expect(cardContent(replacement)).toContain('No recipe for "louder": nothing was planned for it.');
+
+        await expect(confirmPendingChatActions({ confirmationId: replacement.id })).resolves.toEqual({
+            status: 'executed',
+        });
+        const firstBatch = requireOnlyProposedCard();
+        await expect(cancelPendingChatActions({ confirmationId: firstBatch.id })).resolves.toEqual({
+            status: 'cancelled',
+        });
+
+        const summary = (chatStore.value?.messages ?? []).findLast((message) =>
+            message.content.startsWith('The vibe run ')
+        )?.content;
+        expect(summary).toContain('No recipe for "louder": nothing was planned for it.');
     });
 
     it('applies nothing: the brief, devices, undo history and revision are as they were', async () => {

@@ -2452,33 +2452,36 @@ describe('readExplicitProtections', () => {
                 expect(read.unresolved).toEqual([]);
             });
 
-            // The slot reader starts a stay clause's subjects after `then`, so an earlier named member is left out.
-            // A stay clause is quoted from its subject, here the whole request, as no hard boundary stands in it.
+            // Chained `then` stay lists now protect all named members when no instruction, action, or closer precedes `then`.
             it.each(['Keys then Bass stay locked', 'Keys, then Bass remain frozen'])(
-                'refuses "%s" because its subject list starts mid-list',
+                'protects all members of "%s"',
                 (prompt) => {
                     const read = readExplicitProtections(prompt, context);
 
-                    expect(read.unreadHeldClauses).toEqual([prompt]);
+                    expect(read.protectedTrackIds.toSorted()).toEqual([bass.id, keys.id].toSorted());
+                    expect(read.unreadHeldClauses).toEqual([]);
                     expect(read.unresolved).toEqual([]);
                 }
             );
 
+            // A `then` stay list after a clause cut (`but`, `while`) or a `let` opener keeps all named members.
+            it.each([
+                ['lower Guitar 2 dB but Keys then Bass stay locked', [bass.id, keys.id]],
+                ['lower Guitar 2 dB while Keys then Bass stay locked', [bass.id, keys.id]],
+                ['lower Guitar 2 dB and let Keys then Bass stay locked', [bass.id, keys.id]],
+                ['lower Guitar 2 dB but Keys and Drums then Bass stay locked', [bass.id, drums.id, keys.id]],
+                ['raise Drums while Keys then Bass and Vocals stay frozen', [bass.id, keys.id, vocals.id]],
+            ])('protects all members of "%s"', (prompt, protectedIds) => {
+                const read = readExplicitProtections(prompt, context);
+
+                expect(read.protectedTrackIds.toSorted()).toEqual(protectedIds.toSorted());
+                expect(read.unreadHeldClauses).toEqual([]);
+                expect(read.unresolved).toEqual([]);
+            });
+
             // An instruction exempts its stay clause only when its lead shows no list start: the slot reader skips a
             // member after `then` or a causative verb, which leaves a named track unread.
             it.each([
-                [
-                    'lower Guitar 2 dB but Keys then Bass stay locked',
-                    'lower Guitar 2 dB but Keys then Bass stay locked',
-                ],
-                [
-                    'lower Guitar 2 dB while Keys then Bass stay locked',
-                    'lower Guitar 2 dB while Keys then Bass stay locked',
-                ],
-                [
-                    'lower Guitar 2 dB and let Keys then Bass stay locked',
-                    'lower Guitar 2 dB and let Keys then Bass stay locked',
-                ],
                 [
                     'raise Guitar and make Keys then Bass stay locked',
                     'raise Guitar and make Keys then Bass stay locked',
@@ -2486,14 +2489,6 @@ describe('readExplicitProtections', () => {
                 ['lower Guitar 2 dB - Keys then Bass stay locked', 'lower Guitar 2 dB - Keys then Bass stay locked'],
                 // The quote ends at the held word, before the closing bracket.
                 ['lower Guitar 2 dB (Keys then Bass stay locked)', 'lower Guitar 2 dB (Keys then Bass stay locked'],
-                [
-                    'lower Guitar 2 dB but Keys and Drums then Bass stay locked',
-                    'lower Guitar 2 dB but Keys and Drums then Bass stay locked',
-                ],
-                [
-                    'raise Drums while Keys then Bass and Vocals stay frozen',
-                    'raise Drums while Keys then Bass and Vocals stay frozen',
-                ],
                 [
                     'raise Drums but the guitars then Keys remain as they were',
                     'raise Drums but the guitars then Keys remain as they were',
@@ -2505,11 +2500,21 @@ describe('readExplicitProtections', () => {
                 expect(read.unresolved).toEqual([]);
             });
 
-            // The slot reader also starts a stay slot's subject list after the cut a `then` makes (in any case) and after
-            // `with` or `together with`; the stretch it skipped there names a track no slot read, so the closer refuses.
+            it.each(['Keys, THEN Bass stay locked', 'Keys, Then Bass stay locked'])(
+                'protects all members of "%s" regardless of then casing',
+                (prompt) => {
+                    const read = readExplicitProtections(prompt, context);
+
+                    expect(read.protectedTrackIds.toSorted()).toEqual([bass.id, keys.id].toSorted());
+                    expect(read.unreadHeldClauses).toEqual([]);
+                    expect(read.unresolved).toEqual([]);
+                }
+            );
+
+            // The slot reader also starts a stay slot's subject list after a `then` cut following an instruction or
+            // blank/quoted stretch, and after `with` or `together with`; the stretch it skipped names a track no slot
+            // read, so the closer refuses.
             it.each([
-                'Keys, THEN Bass stay locked',
-                'Keys, Then Bass stay locked',
                 'lower Guitar 2 dB and Keys, AND THEN Bass stay locked',
                 'Keys together with Bass stay locked',
                 'Keys and Pads with Bass stay locked',
@@ -2656,18 +2661,17 @@ describe('readExplicitProtections', () => {
                 expect(read.unreadHeldClauses).toEqual([]);
             });
 
-            it('leaves the non-held "Keys then Bass stay unchanged" as it was read', () => {
+            it('protects both Keys and Bass in "Keys then Bass stay unchanged"', () => {
                 const read = readExplicitProtections('Keys then Bass stay unchanged', context);
 
-                expect(read.protectedTrackIds).toEqual([bass.id]);
+                expect(read.protectedTrackIds.toSorted()).toEqual([bass.id, keys.id].toSorted());
                 expect(read.unreadHeldClauses).toEqual([]);
             });
 
-            // Known parity hole with main: a non-held closer drops Keys silently, as it always did.
-            it('leaves the non-held "lower Guitar 2 dB but Keys then Bass stay unchanged" as it was read', () => {
+            it('protects both Keys and Bass in "lower Guitar 2 dB but Keys then Bass stay unchanged"', () => {
                 const read = readExplicitProtections('lower Guitar 2 dB but Keys then Bass stay unchanged', context);
 
-                expect(read.protectedTrackIds).toEqual([bass.id]);
+                expect(read.protectedTrackIds.toSorted()).toEqual([bass.id, keys.id].toSorted());
                 expect(read.unreadHeldClauses).toEqual([]);
             });
 
@@ -2733,21 +2737,33 @@ describe('readExplicitProtections', () => {
                 expect(read.protectedTrackIds.toSorted()).toEqual([drums.id, keys.id, vocals.id].toSorted());
             });
 
+            it.each([
+                ['this track then Bass stay locked', drumsSelected, [bass.id, drums.id], []],
+                ['the selected track then Bass stays locked', drumsSelected, [bass.id, drums.id], []],
+                ['Keys then then Bass stay locked', context, [bass.id, keys.id], []],
+                ['Keys then, then Bass stay locked', context, [bass.id, keys.id], []],
+                ['the first track then Bass stay locked', context, [bass.id], ['first track']],
+                ['track 2 then Bass stay locked', context, [bass.id], ['track 2']],
+            ])(
+                'reads all members of the then stay list in "%s"',
+                (prompt, project, protectedIds, expectedUnresolved) => {
+                    const read = readExplicitProtections(prompt, project);
+
+                    expect(read.protectedTrackIds.toSorted()).toEqual(protectedIds.toSorted());
+                    expect(read.unreadHeldClauses).toEqual([]);
+                    expect(read.unresolved).toEqual(expectedUnresolved);
+                }
+            );
+
             // The skipped stretch withholds the held closer when it holds any content word outside a clause an earlier
             // slot read, and it reaches back across every blank piece a cut left before the `then`. Refusing an
             // instruction word in a skipped stretch is the accepted fail-safe.
             it.each([
-                ['this track then Bass stay locked', drumsSelected],
-                ['the selected track then Bass stays locked', drumsSelected],
                 ['this track together with Bass stay locked', drumsSelected],
-                ['the first track then Bass stay locked', context],
-                ['track 2 then Bass stay locked', context],
                 ['the first track together with Bass stay locked', context],
                 ['Keys but then Bass stay locked', context],
                 ['Keys, so then Bass stay locked', context],
                 ['Keys because then Bass stay locked', context],
-                ['Keys then then Bass stay locked', context],
-                ['Keys then, then Bass stay locked', context],
                 ['Drums then Keys but then Bass stay locked', context],
                 ['Keys and Drums, but then Bass stay locked', context],
                 ['Drums, but then Keys, Bass stay locked', context],
@@ -2897,13 +2913,96 @@ describe('readExplicitProtections', () => {
             });
 
             it.each([
-                ['Keys then Bass stay unchanged', [bass.id]],
+                ['Keys then Bass stay unchanged', [bass.id, keys.id]],
                 ['Keys with Bass stay unchanged', [bass.id]],
-            ])('leaves the non-held "%s" as it was read', (prompt, protectedIds) => {
+            ])('reads "%s" as expected', (prompt, protectedIds) => {
                 const read = readExplicitProtections(prompt, context);
 
-                expect(read.protectedTrackIds).toEqual(protectedIds);
+                expect(read.protectedTrackIds.toSorted()).toEqual(protectedIds.toSorted());
                 expect(read.unreadHeldClauses).toEqual([]);
+            });
+
+            describe('chained stay clauses and let/then stay lists (#8630)', () => {
+                it.each([
+                    ['Keys stays unchanged and Bass stays unchanged, raise Guitar', [bass.id, keys.id]],
+                    // #8549 is out of scope, so Guitar remains protected here while Bass is no longer dropped.
+                    ['lower Guitar, Keys stays as is and Bass stays as is', [bass.id, guitar.id, keys.id]],
+                    ['lower Guitar 3 dB, Keys stays as is and Bass stays as is', [bass.id, keys.id]],
+                    ['Keys stays unchanged, Bass stays as is, Vocals remains untouched', [bass.id, keys.id, vocals.id]],
+                    ['Keys stays unchanged and Bass stays locked', [bass.id, keys.id]],
+                    ['Keys stays locked and Bass stays unchanged', [bass.id, keys.id]],
+                    ['Keys stays locked and Bass stays locked', [bass.id, keys.id]],
+                    ['Keys stays unchanged, with Bass unchanged', [bass.id, keys.id]],
+                    ['Keys stays unchanged then Bass stays unchanged', [bass.id, keys.id]],
+                    ['Keys stays unchanged, mute Bass and Drums stay unchanged', [keys.id]],
+                    ['let Keys stay unchanged', [keys.id]],
+                    ['let Keys and Bass stay unchanged', [bass.id, keys.id]],
+                    ['let Keys and Bass stay locked', [bass.id, keys.id]],
+                    ['lower Guitar 2 dB and let Keys and Bass stay unchanged', [bass.id, keys.id]],
+                    ['lower Guitar 2 dB, let Keys and Bass stay locked', [bass.id, keys.id]],
+                    ['keep Drums unchanged and let Bass stay unchanged', [bass.id, drums.id]],
+                    ['keep Drums locked and let Bass stay locked', [bass.id, drums.id]],
+                    ['lower Guitar and Let Keys Stay Unchanged', [keys.id]],
+                    ['let Keys stay unchanged, Bass remains as is', [bass.id, keys.id]],
+                    ['let Keys and Bass stay locked, but the mix stays open', [bass.id, keys.id]],
+                    ['let Keys stay locked, while Bass plays', [keys.id]],
+                    ['let Keys stay locked, so Guitar can shine', [keys.id]],
+                    ['let Keys stay locked, because it works well', [keys.id]],
+                    ['let Keys stay locked, but mute Guitar', [keys.id]],
+                    ['let Drums alone, then Bass stays unchanged', [bass.id]],
+                    ['let Drums with Bass stay unchanged', [bass.id]],
+                    ['let Keys stay unchanged and raise Guitar', [keys.id]],
+                    ['let Keys stay locked and raise Guitar', [keys.id]],
+                    ['let Keys then Bass stay unchanged', [bass.id, keys.id]],
+                    ['let Keys stay unchanged then Bass stays unchanged', [bass.id, keys.id]],
+                    ['Keys, then Bass remain unchanged', [bass.id, keys.id]],
+                    ['Keys, then Bass, then Vocals stay unchanged', [bass.id, keys.id, vocals.id]],
+                    ['Keys, then Bass, and Vocals stay unchanged', [bass.id, keys.id, vocals.id]],
+                    ['let Keys, then Bass, and Vocals stay unchanged', [bass.id, keys.id, vocals.id]],
+                    ['Keys then Bass, or Vocals stay unchanged', [bass.id, keys.id, vocals.id]],
+                    ['Keys, then Bass, and Vocals stay locked', [bass.id, keys.id, vocals.id]],
+                    ['Keys then Bass stay locked and raise Guitar', [bass.id, keys.id]],
+                    ['lower Guitar then Bass stays unchanged', [bass.id]],
+                    ['lower Guitar. But then Bass stay locked', [bass.id]],
+                    ['mute Guitar then Bass stays unchanged', [bass.id]],
+                    ["let's turn Vocals down 3 dB", []],
+                    ['let the reverb breathe', []],
+                    ['let me turn Vocals down 3 dB and Bass stays unchanged', [bass.id]],
+                    ['rename Guitar to Let Keys Stay Unchanged', []],
+                    ['let Keys unchanged', []],
+                ])('protects the expected tracks in "%s"', (prompt, protectedIds) => {
+                    const read = readExplicitProtections(prompt, context);
+
+                    expect(read.protectedTrackIds.toSorted()).toEqual(protectedIds.toSorted());
+                    expect(read.unreadHeldClauses).toEqual([]);
+                    expect(read.unresolved).toEqual([]);
+                });
+
+                it('cuts "let Drums alone, then Bass stays unchanged" at then without merging Drums', () => {
+                    const prompt = 'let Drums alone, then Bass stays unchanged';
+                    const tail = 'Bass stays unchanged';
+                    const read = readExplicitProtections(prompt, context);
+
+                    expect(read.protectedTrackIds).toEqual([bass.id]);
+                    expect(read.unreadHeldClauses).toEqual([]);
+                    expect(read.unresolved).toEqual([]);
+                    expect(read.resolvedTrackClauses.map(({ start, end }) => prompt.slice(start, end).trim())).toEqual([
+                        tail,
+                    ]);
+                });
+
+                it.each([
+                    'let the loud Vocals and Bass stay locked',
+                    'let Drums with Bass stay locked',
+                    'Bass and let Keys stay locked',
+                    'keep Vocals alone and let Drums be locked',
+                    'lower Guitar 2 dB then Bass stays locked',
+                ])('refuses "%s" through unreadHeldClauses', (prompt) => {
+                    const read = readExplicitProtections(prompt, context);
+
+                    expect(read.unreadHeldClauses).toEqual([prompt]);
+                    expect(read.unresolved).toEqual([]);
+                });
             });
         });
     });
@@ -3120,4 +3219,109 @@ describe('VCA track explicit protections', () => {
             expect(strict.resolvedTrackClauses).toEqual([]);
         }
     );
+});
+
+describe('headless held-state protections (#8595)', () => {
+    it.each([
+        ['make Vocals louder, Bass locked', [bass.id]],
+        ['make Vocals louder, with Bass locked', [bass.id]],
+        ['make Vocals louder, Bass locked yet mute Keys', [bass.id]],
+        ['make Vocals louder, Bass locked yet leave Keys alone', [bass.id, keys.id]],
+        ["make Vocals louder, Bass locked yet don't touch Keys", [bass.id, keys.id]],
+        ['make Vocals louder, Bass locked yet unmute Keys', [bass.id]],
+        ['revert the Keys and Drums locked', [drums.id]],
+        ['turn Vocals down 3 dB, Bass frozen, Keys fixed', [bass.id, keys.id]],
+        ['make Vocals louder; Bass locked', [bass.id]],
+        ['make Vocals louder and Bass locked', [bass.id]],
+        ['lower Vocals 3 dB and Bass locked', [bass.id]],
+        ['mute Vocals and Bass locked', [bass.id]],
+        ['Drums and Bass locked', [drums.id, bass.id]],
+        ['Bass locked', [bass.id]],
+        ['Bass frozen', [bass.id]],
+        ['Bass fixed', [bass.id]],
+        ['Bass safe', [bass.id]],
+        ['Bass as it was', [bass.id]],
+        ['Bass and Keys as they were', [bass.id, keys.id]],
+        ['with Bass locked', [bass.id]],
+        ['with Bass frozen', [bass.id]],
+        ['with Bass fixed', [bass.id]],
+        ['with Bass safe', [bass.id]],
+        ['with Bass as it was', [bass.id]],
+        ['with Bass and Keys as they were', [bass.id, keys.id]],
+        ['lower Bass 3 dB, with Bass locked', [bass.id]],
+    ])('protects the named tracks in "%s"', (prompt, expectedTrackIds) => {
+        const reading = readExplicitProtections(prompt, context);
+
+        expect(reading.protectedTrackIds).toHaveLength(expectedTrackIds.length);
+        expect(reading.protectedTrackIds).toEqual(expect.arrayContaining(expectedTrackIds));
+        expect(reading.unreadHeldClauses).toEqual([]);
+        expect(reading.unresolved).toEqual([]);
+    });
+
+    it.each(['make Vocals louder, Bass pan locked', 'the Bass pan locked'])('protects Bass pan in "%s"', (prompt) => {
+        const reading = readExplicitProtections(prompt, context);
+
+        expect(reading.protectedControls).toEqual([{ trackId: bass.id, actionTypes: ['setTrackPan'] }]);
+        expect(reading.protectedTrackIds).toEqual([]);
+        expect(reading.unreadHeldClauses).toEqual([]);
+        expect(reading.unresolved).toEqual([]);
+    });
+
+    it.each([
+        'make the Bass fixed',
+        'make the master safe',
+        'make the click safe',
+        'make the master and Bass safe',
+        'set Bass and Keys fixed',
+        'set the Bass to locked',
+        'set Bass back as it was',
+        'put Bass and Keys back as they were',
+        'restore the Drums as they were',
+        'restore Bass and Keys as they were',
+        'record the Keys fixed',
+        'record with the click locked',
+        'loop Drums with the click locked',
+        'skip locked tracks',
+        'add a fixed delay',
+        'set the Bass, Keys fixed',
+        'make the Bass, Drums fixed',
+        'restore Drums, Keys as they were',
+        'revert Keys, Drums as they were',
+        'set the drums and Bass fixed',
+        'make the drums and Bass fixed',
+        'set the loud Bass and Keys fixed',
+        'the Bass is not locked',
+        "the Bass isn't locked",
+        'the Bass is still locked',
+        'make Vocals louder, Bass locked yet',
+        'make Vocals louder, Bass locked yet.',
+    ])('protects nothing and refuses nothing in "%s"', (prompt) => {
+        const project = {
+            ...context,
+            tracks: [...context.tracks, createTrack('track-master', 'Master')],
+        };
+        const reading = readExplicitProtections(prompt, project);
+
+        expect(reading.protectedTrackIds).toEqual([]);
+        expect(reading.protectedControls).toEqual([]);
+        expect(reading.unreadHeldClauses).toEqual([]);
+        expect(reading.unresolved).toEqual([]);
+    });
+
+    it.each([
+        'Keys with Bass stay locked, Drums locked',
+        'let Drums with Bass stay locked, Keys locked',
+        'lower Vocals 3 dB, Keys with Bass stay locked, Drums locked',
+        'keep Vocals alone and make the loud Drums and Bass locked',
+        'keep Vocals alone, make the loud Drums and Bass locked',
+        'keep:\nVocals and\nBass locked',
+        'leave:\nVocals and\nBass locked',
+        'keep:\n- Vocals\n- Bass locked',
+        'keep Vocals,\nBass locked',
+        'keep Vocals\nand\nBass locked',
+    ])('still refuses "%s" via unreadHeldClauses', (prompt) => {
+        const reading = readExplicitProtections(prompt, context);
+
+        expect(reading.unreadHeldClauses.length).toBeGreaterThan(0);
+    });
 });

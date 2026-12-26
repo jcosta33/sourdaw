@@ -15,6 +15,7 @@ import { getCreativeSelectionSnapshot } from '../models/CreativeInterpretation';
 import { type ModelProviderResult } from '../models/ModelProviderProtocol';
 import { appendChatMessage } from '../stores/chatStore';
 import { describePlanningOutcome } from '../transformers/describePlanningOutcome';
+import { describePlanningRejection } from '../transformers/describePlanningRejection';
 import { buildPresetContext } from '../transformers/promptParser/parsing';
 import { unionProtectedObjects } from '../transformers/unionProtectedObjects';
 
@@ -33,6 +34,7 @@ import { agentRunCancellation } from './cancelAgentRun';
 import { compileAgentActionExecution } from './compileAgentActionExecution';
 import { describePlannedAction } from './describePlannedAction';
 import { executePromptActionGroup } from './executePromptActionGroup';
+import { formatEmptyBatchNotice } from './formatEmptyBatchNotice';
 import { getProjectContext } from './getProjectContext';
 import { handPromptRequestToChat } from './handPromptRequestToChat';
 import { notifyAiAnswer } from './notifyAiAnswer';
@@ -40,6 +42,7 @@ import { notifyAiChange } from './notifyAiChange';
 import { parsePromptToActions } from './parsePromptToActions';
 import { planAndRecordPromptBarRun } from './planAndRecordPromptBarRun';
 import { type PlannedPromptActions, planPromptActions } from './planPromptActions';
+import { readUnplannedChordMentionNotice } from './readUnplannedChordMentionNotice';
 import { recordAgentProviderUsage } from './recordAgentProviderUsage';
 import { settledProjectContentMatches } from './settledProjectContentMatches';
 import { stopMeasuredPreviewAudition } from './stopMeasuredPreviewAudition';
@@ -427,7 +430,7 @@ export async function submitAdmittedPromptRequest(
         if (planned.result.rejectionReason) {
             transitionTerminalRun(runId, 'failed');
             await releasePlanOwnedStemResources();
-            notifyAiChange(`Command not executed: ${planned.result.rejectionReason}`, []);
+            notifyAiChange(`Command not executed: ${describePlanningRejection(planned.result.rejectionReason)}`, []);
             return { status: 'rejected', runId };
         }
         // The prompt bar approves and executes one batch. Its planner hands a schedule to the chat above;
@@ -453,7 +456,9 @@ export async function submitAdmittedPromptRequest(
         if (planned.result.actions.length === 0) {
             transitionTerminalRun(runId, 'completed');
             await releasePlanOwnedStemResources();
-            notifyAiChange(describePlanningOutcome(planned.result.planningOutcome) ?? NO_PROMPT_ACTIONS_NOTICE, []);
+            const baseText = describePlanningOutcome(planned.result.planningOutcome) ?? NO_PROMPT_ACTIONS_NOTICE;
+            const args = { baseText, outcome: planned.result.planningOutcome, prompt, context: planned.context };
+            notifyAiChange(formatEmptyBatchNotice(args), []);
             return { status: 'no-op', runId };
         }
 
@@ -508,6 +513,11 @@ export async function submitAdmittedPromptRequest(
                 executionMode: planned.result.executionMode,
                 signal,
                 runId,
+                unplannedChordNotice: readUnplannedChordMentionNotice({
+                    prompt,
+                    actions: planned.result.actions,
+                    context: planned.context,
+                }),
                 // The allow path carries its compiled approval separately from
                 // the confirmation-flow approval; either one binds the batch to
                 // an observer-capable approval binding.

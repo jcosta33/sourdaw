@@ -1261,6 +1261,10 @@ mod tests {
             self.inner.set_resizable(resizable);
         }
 
+        fn set_aspect_ratio(&self, aspect_ratio: Option<f64>) {
+            self.inner.set_aspect_ratio(aspect_ratio);
+        }
+
         fn show_and_focus(&self) {
             self.inner.show_and_focus();
         }

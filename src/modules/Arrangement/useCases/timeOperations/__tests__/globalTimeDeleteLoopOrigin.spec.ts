@@ -1,6 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 
-import { type Clip, type Track, defaultTrackState, trackStore } from '#/modules/Arrangement/stores';
 import { setClipLoop } from '#/modules/Arrangement/useCases/clipLoop/setClipLoop';
 import { prepareAutomationTimeOperation, prepareAutomationTimeStateRestore } from '#/modules/Automation/useCases';
 import { defaultMidiStoreState, midiStore } from '#/modules/MIDI/stores';
@@ -9,8 +8,11 @@ import { prepareTimelineMapTimeOperation, prepareTimelineMapStateRestore } from 
 import { resolveClipLoopOriginAdvance, resolveLoopAnchoredStartBeat } from '#/utils/clipLoopOrigin';
 
 import { loopPhaseControllers, loopPhaseNotes, scoreMidiClips, shiftScore } from '../../../__tests__/midiClipScore';
+import { defaultTrackState, trackStore } from '../../../stores/trackStore';
 import { executeGlobalTimeOperation } from '../executeGlobalTimeOperation';
 import { setTimeOperationDependencies } from '../timeOperationDependencies';
+
+import type { Clip, Track } from '../../../stores/trackStore';
 
 /**
  * #5198, the fragment half of the anchor's write law in the global time

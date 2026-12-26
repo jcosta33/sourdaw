@@ -1,5 +1,6 @@
 import { spawn, type SpawnSyncOptionsWithStringEncoding, type SpawnSyncReturns } from 'node:child_process';
 import {
+    chmodSync,
     existsSync,
     mkdirSync,
     mkdtempSync,
@@ -7,12 +8,14 @@ import {
     readFileSync,
     rmSync,
     statSync,
+    symlinkSync,
     writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, delimiter, dirname, extname, join, matchesGlob, relative, resolve, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
+import ts from 'typescript';
 import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
 import { parseDocument } from 'yaml';
 
@@ -48,6 +51,7 @@ import {
 } from '../ledgerMeasurementWorkflowContract';
 import { LINT_LEDGER_FILES } from '../lintLedgerCrossing';
 import { parsePnpmLock } from '../pnpmLock';
+import { selectValidationPlan } from '../prValidationScope';
 import { assertPullRequestGateWorkflows } from '../pullRequestGateWorkflowContract';
 import { assertJobLevelPermissions, assertWorkflowSecuritySurface } from '../workflowSecuritySurfaceContract';
 
@@ -90,6 +94,7 @@ const SCOPE_OUTPUT_REFERENCES = {
     web: '${{ steps.scope.outputs.web }}',
     code: '${{ steps.scope.outputs.code }}',
     tooling: '${{ steps.scope.outputs.tooling }}',
+    guard: '${{ steps.scope.outputs.guard }}',
 };
 const CODE_CONDITION = "needs.decide.outputs.code == 'true'";
 // Every Gate member reading a pull request keys off the payload, never the event name.
@@ -257,6 +262,7 @@ const VALIDATION_JOBS = [
     'native-windows',
     'native-linux',
     'native-windows-crate',
+    'guard-storage-macos',
     'dependency-review',
     'pr-secrets',
     'validation-gate',
@@ -335,6 +341,7 @@ const NIGHTLY_REPORT_NEEDS = [
     'native-windows',
     'native-linux',
     'native-windows-crate',
+    'guard-storage-macos',
     'desktop-measure',
     'e2e',
     'e2e-report',
@@ -433,11 +440,30 @@ const PATHS_FILTER_BACKOFF_RUN = 'sleep 60';
 // crate gate first meets a real toolchain on the nightly, after merge.
 const SERVER_GATE_SCRIPT = 'scripts/health-gates-server.sh';
 const RUST_GATE_SCRIPT = 'scripts/health-gates-rust.sh';
+const GUARD_STORAGE_MACOS_JOB = 'guard-storage-macos';
+const GUARD_STORAGE_MACOS_JOB_NAME = 'Guard storage census (macOS)';
+const GUARD_STORAGE_MACOS_CONDITION = "(needs.decide.outputs.guard == 'true')";
+const GUARD_STORAGE_MACOS_RUNNER = 'macos-latest';
+const GUARD_STORAGE_MACOS_TIMEOUT_MINUTES = 20;
+const GUARD_STORAGE_MACOS_STEP = 'Run guard storage census specs';
+const GUARD_STORAGE_MACOS_SPEC = 'scripts/__tests__/resourceGuardStorage.spec.ts';
+const GUARD_STORAGE_MACOS_RUN = `pnpm test:run ${GUARD_STORAGE_MACOS_SPEC}`;
+// vite.config.ts stays directly listed in guard:; its unused plugin, WASM and
+// sharding imports are excluded here because guard-storage-macos neither builds
+// nor sets PR_UNIT_COVERAGE_SHARD_ENV, and static/tooling-unit/build load it.
+const GUARD_STORAGE_MACOS_CLOSURE_SEEDS = [
+    GUARD_STORAGE_MACOS_SPEC,
+    'scripts/runVitestZeroTestGuard.ts',
+    'scripts/vitestProgressReporter.ts',
+    'scripts/vitestProgressSetup.ts',
+    'src/setupTests.ts',
+] as const;
 const PATHS_FILTER_VERDICT_ENV: ReadonlyArray<readonly [string, string]> = [
     ['RUST', 'rust'],
     ['SERVER', 'server'],
     ['E2E', 'e2e'],
     ['WEB', 'web'],
+    ['GUARD', 'guard'],
     ['UNCLASSIFIED', 'unclassified'],
 ];
 const FERMENTER_CAPTURE = 'Capture the Fermenter build receipt';
@@ -502,6 +528,42 @@ function loadWorkflow(fileName: string): { document: ReturnType<typeof parseDocu
     }
     return { document, parsed: asRecord(document.toJS(), fileName) };
 }
+
+function loadCompositeActions(rootDir: string): Record<string, UnknownRecord> {
+    const actionsDir = join(rootDir, '.github/actions');
+    const actions: Record<string, UnknownRecord> = {};
+    const visit = (dir: string, prefix: string): void => {
+        for (const entry of readdirSync(dir, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
+            const fullPath = join(dir, entry.name);
+            const relPath = prefix === '' ? entry.name : `${prefix}/${entry.name}`;
+            if (entry.isDirectory()) {
+                if (entry.name === 'node_modules') {
+                    continue;
+                }
+                visit(fullPath, relPath);
+                continue;
+            }
+            if (!entry.isFile() || (entry.name !== 'action.yml' && entry.name !== 'action.yaml')) {
+                continue;
+            }
+            const label = `.github/actions/${relPath}`;
+            const document = parseDocument(readFileSync(fullPath, 'utf8'));
+            if (document.errors.length > 0) {
+                throw new Error(
+                    `${label} is invalid YAML: ${document.errors.map((error) => error.message).join('; ')}`
+                );
+            }
+            actions[relPath] = asRecord(document.toJS(), label);
+        }
+    };
+    visit(actionsDir, '');
+    if (!Object.hasOwn(actions, 'setup-pnpm/action.yml')) {
+        throw new Error('.github/actions/setup-pnpm/action.yml must exist');
+    }
+    return actions;
+}
+
+const compositeActions = loadCompositeActions(repositoryRoot);
 
 const isolationScriptSource = readFileSync(join(repositoryRoot, DEPLOY_WEB_ISOLATION_SCRIPT), 'utf8');
 
@@ -589,8 +651,27 @@ function assertRequiredScopePlan(candidate: UnknownRecord): void {
         throw new Error('required scope must export exactly the selected checks');
     }
     const checkout = recordAt(stepNamed(scope, 'Checkout'), 'with');
-    if (checkout['fetch-depth'] !== 0 || checkout['persist-credentials'] !== false) {
-        throw new Error('required scope must read complete history without persisted credentials');
+    if (checkout['fetch-depth'] !== 2 || checkout['persist-credentials'] !== false) {
+        throw new Error('required scope must bootstrap depth-2 checkout without persisted credentials');
+    }
+    const fetchHistory = stepNamed(scope, 'Fetch planning history');
+    const fetchHistoryRun = typeof fetchHistory.run === 'string' ? fetchHistory.run : '';
+    const fetchHistoryEnv = recordAt(fetchHistory, 'env');
+    if (
+        fetchHistory.if !== undefined ||
+        fetchHistory['continue-on-error'] !== undefined ||
+        fetchHistory['timeout-minutes'] !== 4 ||
+        fetchHistoryEnv.BASE_SHA !== '${{ github.event.pull_request.base.sha }}' ||
+        fetchHistoryEnv.HEAD_SHA !== '${{ github.event.pull_request.head.sha }}' ||
+        !fetchHistoryRun.includes('http.lowSpeedLimit=1000') ||
+        !fetchHistoryRun.includes('http.lowSpeedTime=60') ||
+        !fetchHistoryRun.includes('--no-tags') ||
+        !fetchHistoryRun.includes('--no-recurse-submodules') ||
+        !fetchHistoryRun.includes('merge-base')
+    ) {
+        throw new Error(
+            'required scope must block on bounded planning-history fetch using immutable revisions and ancestry checks'
+        );
     }
     if (stepNamed(scope, 'Enable Corepack').run !== 'corepack enable') {
         throw new Error('required scope must enable the pinned package manager');
@@ -612,6 +693,8 @@ function assertRequiredScopePlan(candidate: UnknownRecord): void {
     }
     const steps = scope.steps;
     const setupOrder = [
+        'Checkout',
+        'Fetch planning history',
         'Enable Corepack',
         'Set up pnpm',
         'Set up Node',
@@ -625,6 +708,10 @@ function assertRequiredScopePlan(candidate: UnknownRecord): void {
     const indexes = setupOrder.map((name) =>
         steps.findIndex((step: unknown) => asRecord(step, 'scope step').name === name)
     );
+    const [checkoutIndex, fetchHistoryIndex] = indexes;
+    if (checkoutIndex === undefined || fetchHistoryIndex === undefined || fetchHistoryIndex !== checkoutIndex + 1) {
+        throw new Error('required scope must fetch planning history immediately after Checkout');
+    }
     let previous = -1;
     for (const index of indexes) {
         if (index <= previous) {
@@ -677,6 +764,7 @@ function runScopeScript(
                 SERVER: 'false',
                 E2E: 'false',
                 WEB: 'false',
+                GUARD: 'false',
                 UNCLASSIFIED: 'false',
                 ...filters,
                 GITHUB_OUTPUT: outputPath,
@@ -706,12 +794,14 @@ function selectedPrValidationJobs(outputs: UnknownRecord, candidate: UnknownReco
     const rust = outputs.rust === 'true';
     const server = outputs.server === 'true';
     const tooling = outputs.tooling === 'true';
+    const guard = outputs.guard === 'true';
     const selected: Record<string, boolean> = {
         [CODE_CONDITION]: code,
         [BUILD_CONDITION]: web,
         "needs.decide.outputs.tooling == 'true'": tooling,
         [RUST_CONDITION]: rust || server,
         [NATIVE_MACOS_CONDITION]: rust,
+        [GUARD_STORAGE_MACOS_CONDITION]: guard,
         [PULL_REQUEST_PAYLOAD_CONDITION]: true,
     };
     return Object.entries(recordAt(candidate, 'jobs'))
@@ -752,7 +842,7 @@ function assertScopeContract(candidate: UnknownRecord): string {
     const callerOutputs = recordAt(recordAt(recordAt(candidate, 'on'), 'workflow_call'), 'outputs');
     const exportedNames = Object.keys(callerOutputs).sort();
     if (JSON.stringify(exportedNames) !== JSON.stringify(Object.keys(SCOPE_OUTPUT_REFERENCES).sort())) {
-        throw new Error('validation.yml must export exactly the seven scope outputs to its callers');
+        throw new Error('validation.yml must export exactly the eight scope outputs to its callers');
     }
     for (const name of exportedNames) {
         if (recordAt(callerOutputs, name).value !== `\${{ jobs.decide.outputs.${name} }}`) {
@@ -823,14 +913,18 @@ function assertRepositoryIndependentScope(
     }
 }
 
-function scopeFilterPatterns(candidate: UnknownRecord, scope: string): string[] {
-    const filterStep = stepNamed(jobAt(candidate, 'decide'), 'Filter changed paths');
+function scopeFilterPatternsFromStep(candidate: UnknownRecord, stepName: string, scope: string): string[] {
+    const filterStep = stepNamed(jobAt(candidate, 'decide'), stepName);
     const options = recordAt(filterStep, 'with');
     if (options['predicate-quantifier'] !== 'some-with-excludes') {
         throw new Error('path filters must subtract negated patterns instead of matching on any one of them');
     }
     const filters = asRecord(parseDocument(stringAt(options, 'filters')).toJS(), 'path filters');
     return arrayAt(filters, scope).map(String);
+}
+
+function scopeFilterPatterns(candidate: UnknownRecord, scope: string): string[] {
+    return scopeFilterPatternsFromStep(candidate, 'Filter changed paths', scope);
 }
 
 function unclassifiedPatterns(candidate: UnknownRecord): string[] {
@@ -1403,6 +1497,9 @@ function assertScopeTimeBudgets(candidate: UnknownRecord): void {
     if (stepTimeoutMinutes(scopeJob, 'Checkout') < 5) {
         throw new Error('scope checkout must declare timeout-minutes >= 5');
     }
+    if (stepTimeoutMinutes(scopeJob, 'Fetch planning history') > 4) {
+        throw new Error('Fetch planning history timeout-minutes must be <= 4');
+    }
     const env = recordAt(checkoutStep, 'env');
     if (env.GIT_HTTP_LOW_SPEED_LIMIT !== '1000' || env.GIT_HTTP_LOW_SPEED_TIME !== '60') {
         throw new Error('scope checkout must configure low-speed transport limits');
@@ -1541,10 +1638,105 @@ function buildPrSecretHistory(): PrSecretHistoryFixture {
     }
 }
 
+type GitFetchShim = {
+    env: Record<string, string>;
+    readFetchCalls: () => string[];
+    cleanup: () => void;
+};
+
+function createGitFetchShim(failMode: 'none' | 'first' | 'all' | 'unshallow-then-fail-first'): GitFetchShim {
+    const resolved = spawnSync('which', ['git'], { encoding: 'utf8', env: process.env });
+    const realGit = resolved.stdout.trim();
+    if (resolved.error || resolved.status !== 0 || realGit.length === 0) {
+        throw new Error(`Unable to resolve git binary for shim: ${resolved.error?.message ?? resolved.stderr}`);
+    }
+    const dir = mkdtempSync(join(tmpdir(), 'sourdaw-git-fetch-shim-'));
+    const logPath = join(dir, 'fetch.log');
+    const shimPath = join(dir, 'git');
+    writeFileSync(
+        shimPath,
+        [
+            '#!/bin/sh',
+            'set -eu',
+            'is_fetch=false',
+            'skip_next=false',
+            'for arg in "$@"; do',
+            '    if [ "$skip_next" = true ]; then',
+            '        skip_next=false',
+            '        continue',
+            '    fi',
+            '    case "$arg" in',
+            '        -c|-C|--git-dir|--work-tree|--namespace|--exec-path|--super-prefix|--config-env|--attr-source)',
+            '            skip_next=true',
+            '            ;;',
+            '        -*)',
+            '            ;;',
+            '        fetch)',
+            '            is_fetch=true',
+            '            break',
+            '            ;;',
+            '        *)',
+            '            break',
+            '            ;;',
+            '    esac',
+            'done',
+            'if [ "$is_fetch" = true ]; then',
+            '    printf "%s\\n" "$*" >> "$FETCH_LOG"',
+            '    count=$(wc -l < "$FETCH_LOG" | tr -d " ")',
+            '    if [ "${SHIM_FAIL_FETCH:-none}" = "all" ]; then',
+            '        printf "fatal: simulated persistent fetch failure\\n" >&2',
+            '        exit 128',
+            '    fi',
+            '    if [ "${SHIM_FAIL_FETCH:-none}" = "first" ] && [ "$count" -eq 1 ]; then',
+            '        printf "fatal: simulated transient fetch failure\\n" >&2',
+            '        exit 128',
+            '    fi',
+            '    if [ "${SHIM_FAIL_FETCH:-none}" = "unshallow-then-fail-first" ] && [ "$count" -eq 1 ]; then',
+            '        if "$REAL_GIT" "$@"; then',
+            '            printf "fatal: simulated failure after unshallow\\n" >&2',
+            '            exit 128',
+            '        else',
+            '            exit $?',
+            '        fi',
+            '    fi',
+            'fi',
+            'exec "$REAL_GIT" "$@"',
+            '',
+        ].join('\n'),
+        'utf8'
+    );
+    chmodSync(shimPath, 0o755);
+    return {
+        env: {
+            PATH: `${dir}${delimiter}${process.env.PATH ?? ''}`,
+            FETCH_LOG: logPath,
+            REAL_GIT: realGit,
+            SHIM_FAIL_FETCH: failMode,
+        },
+        readFetchCalls: () => {
+            if (!existsSync(logPath)) {
+                return [];
+            }
+            const content = readFileSync(logPath, 'utf8').trim();
+            return content.length === 0 ? [] : content.split('\n');
+        },
+        cleanup: () => rmSync(dir, { recursive: true, force: true }),
+    };
+}
+
 function acquirePrSecretHistory(
     fixture: { root: string; remote: string; base: string; head: string },
     candidate: UnknownRecord,
-    overrides: { base?: string; head?: string; run?: string; depth?: number } = {}
+    overrides: {
+        base?: string;
+        head?: string;
+        run?: string;
+        depth?: number;
+        remoteUrl?: string;
+        initialRefs?: readonly string[];
+        checkoutRef?: string;
+        env?: Readonly<Record<string, string>>;
+    } = {}
 ) {
     const directory = mkdtempSync(join(fixture.root, 'target-'));
     const checkout = recordAt(stepNamed(jobAt(candidate, 'pr-secrets'), 'Checkout scan target'), 'with');
@@ -1553,17 +1745,26 @@ function acquirePrSecretHistory(
     fixtureGit(directory, ['remote', 'add', 'origin', pathToFileURL(fixture.remote).href]);
     // Mirror the pinned checkout action's depth-dependent refspec, using real Git transport.
     const refs =
-        depth === 0
+        overrides.initialRefs ??
+        (depth === 0
             ? ['+refs/heads/*:refs/remotes/origin/*', '+refs/tags/*:refs/tags/*']
-            : [`--depth=${String(depth)}`, fixture.head];
+            : [`--depth=${String(depth)}`, fixture.head]);
     fixtureGit(directory, ['fetch', '--no-tags', 'origin', ...refs]);
-    fixtureGit(directory, ['checkout', '--detach', fixture.head]);
+    fixtureGit(directory, ['checkout', '--detach', overrides.checkoutRef ?? fixture.head]);
+    if (overrides.remoteUrl !== undefined) {
+        fixtureGit(directory, ['remote', 'set-url', 'origin', overrides.remoteUrl]);
+    }
     const script =
         overrides.run ?? stringAt(stepNamed(jobAt(candidate, 'pr-secrets'), 'Fetch immutable base SHA'), 'run');
     const result = spawnSync('bash', ['-c', script], {
         cwd: directory,
         encoding: 'utf8',
-        env: { ...process.env, BASE_SHA: overrides.base ?? fixture.base, HEAD_SHA: overrides.head ?? fixture.head },
+        env: {
+            ...process.env,
+            ...overrides.env,
+            BASE_SHA: overrides.base ?? fixture.base,
+            HEAD_SHA: overrides.head ?? fixture.head,
+        },
     });
     return { directory, result };
 }
@@ -2278,6 +2479,7 @@ type WorkflowSet = {
     hostedWasm: UnknownRecord;
     desktopPackageSmoke: UnknownRecord;
     ledgerMeasurement: UnknownRecord;
+    compositeActions: Record<string, UnknownRecord>;
 };
 
 function workflowSet(): WorkflowSet {
@@ -2292,6 +2494,7 @@ function workflowSet(): WorkflowSet {
         hostedWasm,
         desktopPackageSmoke,
         ledgerMeasurement,
+        compositeActions,
     };
 }
 
@@ -2308,6 +2511,12 @@ function cloneWorkflows(label: string): WorkflowSet {
         hostedWasm: asRecord(clone.hostedWasm, `${label} hosted WASM`),
         desktopPackageSmoke: asRecord(clone.desktopPackageSmoke, `${label} desktop package smoke`),
         ledgerMeasurement: asRecord(clone.ledgerMeasurement, `${label} ledger measurement`),
+        compositeActions: Object.fromEntries(
+            Object.entries(clone.compositeActions).map(([name, action]) => [
+                name,
+                asRecord(action, `${label} composite action ${name}`),
+            ])
+        ),
     };
 }
 
@@ -2410,6 +2619,43 @@ function assertNoContinueOnError(set: WorkflowSet): void {
                     throw new Error(`${label} must not continue on error`);
                 }
             }
+        }
+    }
+    const setupPnpmAction = set.compositeActions['setup-pnpm/action.yml'];
+    if (setupPnpmAction === undefined) {
+        throw new Error('.github/actions/setup-pnpm/action.yml must exist in compositeActions');
+    }
+    const setupPnpmRuns = asRecord(setupPnpmAction.runs, '.github/actions/setup-pnpm/action.yml runs');
+    if (
+        setupPnpmRuns.using !== 'composite' ||
+        !Array.isArray(setupPnpmRuns.steps) ||
+        setupPnpmRuns.steps.length === 0
+    ) {
+        throw new Error('.github/actions/setup-pnpm/action.yml must define a composite action with non-empty steps');
+    }
+    for (const [key, candidate] of Object.entries(set.compositeActions)) {
+        const actionLabel = `.github/actions/${key}`;
+        const runs = asRecord(candidate.runs, `${actionLabel} runs`);
+        if (key !== 'setup-pnpm/action.yml' && runs.using !== 'composite' && runs.steps === undefined) {
+            continue;
+        }
+        if (!Array.isArray(runs.steps)) {
+            throw new TypeError(`${actionLabel} must define a steps array`);
+        }
+        for (const [index, stepValue] of runs.steps.entries()) {
+            const step = asRecord(stepValue, `${actionLabel} step ${index}`);
+            if (step['continue-on-error'] === undefined) {
+                continue;
+            }
+            let stepName = '<unnamed>';
+            if (typeof step.name === 'string') {
+                stepName = step.name;
+            } else if (typeof step.id === 'string') {
+                stepName = step.id;
+            } else if (typeof step.uses === 'string') {
+                stepName = step.uses;
+            }
+            throw new Error(`${actionLabel} step ${index} (${stepName}) must not continue on error`);
         }
     }
 }
@@ -2635,6 +2881,235 @@ function assertValidationScopeConditions(candidate: UnknownRecord): void {
     }
     if (jobAt(candidate, 'native-windows-crate').if !== NATIVE_WINDOWS_CRATE_CONDITION) {
         throw new Error('the native Windows crate leg must answer to the Rust scope alone');
+    }
+    if (jobAt(candidate, GUARD_STORAGE_MACOS_JOB).if !== GUARD_STORAGE_MACOS_CONDITION) {
+        throw new Error('the macOS guard storage census leg must answer to the guard scope alone');
+    }
+}
+
+function resolveLocalClosureFile(rootDir: string, fromRel: string, specifier: string): string | undefined {
+    const base = resolve(rootDir, dirname(fromRel), specifier);
+    for (const candidate of [
+        base,
+        `${base}.ts`,
+        `${base}.tsx`,
+        `${base}.cjs`,
+        `${base}.mjs`,
+        `${base}.js`,
+        join(base, 'index.ts'),
+    ]) {
+        if (existsSync(candidate) && statSync(candidate).isFile()) {
+            return relative(rootDir, candidate).replaceAll('\\', '/');
+        }
+    }
+    return undefined;
+}
+
+function scriptKindForClosureFile(filePath: string): ts.ScriptKind {
+    const extension = extname(filePath);
+    if (extension === '.tsx') {
+        return ts.ScriptKind.TSX;
+    }
+    if (extension === '.jsx') {
+        return ts.ScriptKind.JSX;
+    }
+    if (extension === '.js' || extension === '.cjs' || extension === '.mjs') {
+        return ts.ScriptKind.JS;
+    }
+    return ts.ScriptKind.TS;
+}
+
+function staticStringArgument(node: ts.Node | undefined): string | undefined {
+    if (node === undefined) {
+        return undefined;
+    }
+    if (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) {
+        return node.text;
+    }
+    return undefined;
+}
+
+function closureCallName(expression: ts.Expression): string | undefined {
+    if (ts.isIdentifier(expression)) {
+        return expression.text;
+    }
+    if (ts.isPropertyAccessExpression(expression)) {
+        return expression.name.text;
+    }
+    return undefined;
+}
+
+function collectGuardStorageClosure(
+    rootDir: string,
+    seeds: readonly string[] = GUARD_STORAGE_MACOS_CLOSURE_SEEDS
+): string[] {
+    const visited = new Set<string>();
+    const queue: string[] = [...seeds];
+
+    while (queue.length > 0) {
+        const current = queue.shift();
+        if (current === undefined || visited.has(current)) {
+            continue;
+        }
+        const currentPath = join(rootDir, current);
+        if (!existsSync(currentPath) || !statSync(currentPath).isFile()) {
+            continue;
+        }
+        visited.add(current);
+        const source = readFileSync(currentPath, 'utf8');
+        const sourceFile = ts.createSourceFile(
+            current,
+            source,
+            ts.ScriptTarget.Latest,
+            true,
+            scriptKindForClosureFile(current)
+        );
+
+        const enqueueRelative = (specifier: string | undefined): void => {
+            if (specifier === undefined || !specifier.startsWith('.')) {
+                return;
+            }
+            const target = resolveLocalClosureFile(rootDir, current, specifier);
+            if (target !== undefined && !visited.has(target)) {
+                queue.push(target);
+            }
+        };
+
+        const enqueueScriptPath = (candidate: string | undefined): void => {
+            if (candidate === undefined) {
+                return;
+            }
+            const normalized = candidate.replaceAll('\\', '/').replace(/^\.\//, '');
+            if (!normalized.startsWith('scripts/') || !/\.(?:ts|tsx|cjs|mjs|js)$/.test(normalized)) {
+                return;
+            }
+            const targetPath = join(rootDir, normalized);
+            if (existsSync(targetPath) && statSync(targetPath).isFile() && !visited.has(normalized)) {
+                queue.push(normalized);
+            }
+        };
+
+        const visit = (node: ts.Node): void => {
+            if (ts.isImportDeclaration(node) && ts.isStringLiteral(node.moduleSpecifier)) {
+                enqueueRelative(node.moduleSpecifier.text);
+            } else if (
+                ts.isExportDeclaration(node) &&
+                node.moduleSpecifier !== undefined &&
+                ts.isStringLiteral(node.moduleSpecifier)
+            ) {
+                enqueueRelative(node.moduleSpecifier.text);
+            } else if (ts.isCallExpression(node)) {
+                const name = closureCallName(node.expression);
+                if (node.expression.kind === ts.SyntaxKind.ImportKeyword && node.arguments.length > 0) {
+                    enqueueRelative(staticStringArgument(node.arguments[0]));
+                } else if (name === 'require' && node.arguments.length > 0) {
+                    enqueueRelative(staticStringArgument(node.arguments[0]));
+                } else if (
+                    ts.isCallExpression(node.expression) &&
+                    closureCallName(node.expression.expression) === 'createRequire' &&
+                    node.arguments.length > 0
+                ) {
+                    enqueueRelative(staticStringArgument(node.arguments[0]));
+                } else if ((name === 'resolve' || name === 'join') && node.arguments.length > 0) {
+                    const parts = node.arguments.map(staticStringArgument);
+                    for (const part of parts) {
+                        if (part !== undefined && part.startsWith('scripts/')) {
+                            enqueueScriptPath(part);
+                        }
+                    }
+                    if (parts[0] === 'scripts') {
+                        const leading: string[] = [];
+                        for (const part of parts) {
+                            if (part === undefined) {
+                                break;
+                            }
+                            leading.push(part);
+                        }
+                        if (leading.length >= 2) {
+                            enqueueScriptPath(leading.join('/'));
+                        }
+                    }
+                }
+            }
+            ts.forEachChild(node, visit);
+        };
+
+        visit(sourceFile);
+    }
+
+    return [...visited].sort();
+}
+
+function assertGuardStorageMacosContract(set: WorkflowSet, rootDir: string): void {
+    const validationJob = jobAt(set.validation, GUARD_STORAGE_MACOS_JOB);
+    const nightlyJob = jobAt(set.nightly, GUARD_STORAGE_MACOS_JOB);
+
+    if (validationJob.if !== GUARD_STORAGE_MACOS_CONDITION) {
+        throw new Error('validation.yml guard-storage-macos must gate on the guard scope alone');
+    }
+    if (nightlyJob.if !== NIGHTLY_HEAVY_CONDITION) {
+        throw new Error('nightly.yml guard-storage-macos must gate on needs.decide.outputs.heavy');
+    }
+
+    for (const [file, job] of [
+        ['validation.yml', validationJob],
+        ['nightly.yml', nightlyJob],
+    ] as const) {
+        const label = `${file} ${GUARD_STORAGE_MACOS_JOB}`;
+        if (job.name !== GUARD_STORAGE_MACOS_JOB_NAME) {
+            throw new Error(`${label} must keep its pinned job name`);
+        }
+        if (job.needs !== 'decide') {
+            throw new Error(`${label} must depend only on decide`);
+        }
+        if (job['runs-on'] !== GUARD_STORAGE_MACOS_RUNNER) {
+            throw new Error(`${label} must run on ${GUARD_STORAGE_MACOS_RUNNER}`);
+        }
+        if (job['timeout-minutes'] !== GUARD_STORAGE_MACOS_TIMEOUT_MINUTES) {
+            throw new Error(`${label} must keep its ${GUARD_STORAGE_MACOS_TIMEOUT_MINUTES}-minute timeout`);
+        }
+        if (job['continue-on-error'] !== undefined) {
+            throw new Error(`${label} must not continue on error`);
+        }
+        const steps = jobSteps(file, GUARD_STORAGE_MACOS_JOB, job);
+        const setupPnpmIndex = steps.findIndex((step) => step.name === PNPM_SETUP_STEP);
+        const setupNodeIndex = steps.findIndex((step) => step.name === NODE_SETUP_STEP);
+        if (setupPnpmIndex < 0 || setupNodeIndex !== setupPnpmIndex + 1) {
+            throw new Error(`${label} must run Set up pnpm immediately before Set up Node`);
+        }
+        if (recordAt(stepNamed(job, 'Checkout'), 'with')['persist-credentials'] !== false) {
+            throw new Error(`${label} Checkout must set persist-credentials: false`);
+        }
+        const testStep = stepNamed(job, GUARD_STORAGE_MACOS_STEP);
+        if (testStep['continue-on-error'] !== undefined) {
+            throw new Error(`${label} test step must not continue on error`);
+        }
+        if (recordAt(testStep, 'env').VITEST_MAX_WORKERS !== 1) {
+            throw new Error(`${label} test step must set VITEST_MAX_WORKERS: 1`);
+        }
+        if (testStep.run !== GUARD_STORAGE_MACOS_RUN) {
+            throw new Error(`${label} test step must run the whole resourceGuardStorage.spec.ts`);
+        }
+    }
+
+    const reportNeeds = arrayAt(jobAt(set.nightly, 'nightly-report'), 'needs');
+    const windowsCrateIndex = reportNeeds.indexOf('native-windows-crate');
+    if (windowsCrateIndex < 0 || reportNeeds[windowsCrateIndex + 1] !== GUARD_STORAGE_MACOS_JOB) {
+        throw new Error('nightly-report must need guard-storage-macos directly after native-windows-crate');
+    }
+    if (arrayAt(jobAt(set.nightly, DEPLOY_WEB_JOB), 'needs').includes(GUARD_STORAGE_MACOS_JOB)) {
+        throw new Error('deploy-web must not depend on guard-storage-macos');
+    }
+
+    const closure = collectGuardStorageClosure(rootDir);
+    for (const stepName of [PATHS_FILTER_FIRST_ATTEMPT_STEP, PATHS_FILTER_RETRY_STEP]) {
+        const patterns = scopeFilterPatternsFromStep(set.validation, stepName, 'guard');
+        const uncovered = closure.filter((filePath) => !isClaimedByPatterns(filePath, patterns));
+        if (uncovered.length > 0) {
+            throw new Error(
+                `${stepName} guard filter must claim every file in the resourceGuardStorage closure: ${uncovered.join(', ')}`
+            );
+        }
     }
 }
 
@@ -2886,9 +3361,12 @@ function assertNightlyParityGaps(set: WorkflowSet): void {
     if (!(
         jobIds.indexOf('native-windows') < jobIds.indexOf('native-linux') &&
         jobIds.indexOf('native-linux') < jobIds.indexOf('native-windows-crate') &&
-        jobIds.indexOf('native-windows-crate') < jobIds.indexOf('desktop-measure')
+        jobIds.indexOf('native-windows-crate') < jobIds.indexOf(GUARD_STORAGE_MACOS_JOB) &&
+        jobIds.indexOf(GUARD_STORAGE_MACOS_JOB) < jobIds.indexOf('desktop-measure')
     )) {
-        throw new Error('nightly.yml must place the native-crate jobs after native-windows and before desktop-measure');
+        throw new Error(
+            'nightly.yml must place the native-crate and guard-storage jobs after native-windows and before desktop-measure'
+        );
     }
 
     const macos = jobAt(set.nightly, 'native-macos');
@@ -3008,13 +3486,20 @@ function assertNightlyParityGaps(set: WorkflowSet): void {
     const nativeWindows = reportNeeds.indexOf('native-windows');
     if (
         reportNeeds[nativeWindows + 1] !== 'native-linux' ||
-        reportNeeds[nativeWindows + 2] !== 'native-windows-crate'
+        reportNeeds[nativeWindows + 2] !== 'native-windows-crate' ||
+        reportNeeds[nativeWindows + 3] !== GUARD_STORAGE_MACOS_JOB
     ) {
-        throw new Error('nightly-report must need native-linux and native-windows-crate directly after native-windows');
+        throw new Error(
+            'nightly-report must need native-linux, native-windows-crate and guard-storage-macos directly after native-windows'
+        );
     }
     const deployNeeds = arrayAt(jobAt(set.nightly, 'deploy-web'), 'needs');
-    if (deployNeeds.includes('native-linux') || deployNeeds.includes('native-windows-crate')) {
-        throw new Error('deploy-web must not need the desktop native-crate legs');
+    if (
+        deployNeeds.includes('native-linux') ||
+        deployNeeds.includes('native-windows-crate') ||
+        deployNeeds.includes(GUARD_STORAGE_MACOS_JOB)
+    ) {
+        throw new Error('deploy-web must not need the desktop native-crate legs or guard-storage-macos');
     }
 }
 
@@ -4755,6 +5240,26 @@ describe('health gates workflow contract', () => {
             1
         );
         expect(() => assertRequiredScopePlan(missing)).toThrow();
+
+        for (const depth of [0, 1]) {
+            const badDepth = asRecord(structuredClone(workflow), 'bad depth');
+            recordAt(stepNamed(jobAt(badDepth, 'scope'), 'Checkout'), 'with')['fetch-depth'] = depth;
+            expect(() => assertRequiredScopePlan(badDepth)).toThrow(
+                'required scope must bootstrap depth-2 checkout without persisted credentials'
+            );
+        }
+        const softenedFetch = asRecord(structuredClone(workflow), 'softened fetch');
+        stepNamed(jobAt(softenedFetch, 'scope'), 'Fetch planning history')['continue-on-error'] = true;
+        expect(() => assertRequiredScopePlan(softenedFetch)).toThrow(
+            'required scope must block on bounded planning-history fetch'
+        );
+        const missingFetch = asRecord(structuredClone(workflow), 'missing fetch');
+        const fetchSteps = arrayAt(jobAt(missingFetch, 'scope'), 'steps');
+        fetchSteps.splice(
+            fetchSteps.findIndex((step) => asRecord(step, 'step').name === 'Fetch planning history'),
+            1
+        );
+        expect(() => assertRequiredScopePlan(missingFetch)).toThrow();
     });
 
     it('keeps the required scope and full nightly train separate', () => {
@@ -4769,6 +5274,7 @@ describe('health gates workflow contract', () => {
             web: 'false',
             code: 'true',
             tooling: 'false',
+            guard: 'false',
         });
         expect(runScopeScript(scopeScript, 'pull_request', { PROFILE: 'docs' })).toMatchObject({ code: 'false' });
         const nightlyScope = assertNightlyScopeContract(nightly);
@@ -4794,7 +5300,7 @@ describe('health gates workflow contract', () => {
         const unexportedHeavy = asRecord(structuredClone(validationWorkflow), 'unexported heavy validationWorkflow');
         delete recordAt(recordAt(recordAt(unexportedHeavy, 'on'), 'workflow_call'), 'outputs').heavy;
         expect(() => assertScopeContract(unexportedHeavy)).toThrow(
-            'validation.yml must export exactly the seven scope outputs to its callers'
+            'validation.yml must export exactly the eight scope outputs to its callers'
         );
     });
 
@@ -4812,10 +5318,12 @@ describe('health gates workflow contract', () => {
             web: 'true',
             code: 'true',
             tooling: 'false',
+            guard: 'true',
         });
         expect(runScopeScript(scopeScript, 'pull_request', { WEB: 'true' })).toMatchObject({
             rust: 'false',
             code: 'true',
+            guard: 'false',
         });
         // The e2e verdict means only "the head touches the browser surface": it
         // selects lint and boundaries, never an end-to-end test run. A head that
@@ -4828,6 +5336,7 @@ describe('health gates workflow contract', () => {
             web: 'false',
             code: 'true',
             tooling: 'false',
+            guard: 'false',
         });
         expect(selectedPrValidationJobs(runScopeScript(scopeScript, 'pull_request', { E2E: 'true' }))).toEqual(
             expect.arrayContaining(['lint', 'boundaries'])
@@ -4903,6 +5412,7 @@ describe('health gates workflow contract', () => {
                     web: 'true',
                     code: 'true',
                     tooling: 'false',
+                    guard: 'false',
                 });
                 expect(selectedPrValidationJobs(scope), paths.join(' + ')).toEqual([
                     'decide',
@@ -4942,6 +5452,7 @@ describe('health gates workflow contract', () => {
                 web: 'true',
                 code: 'true',
                 tooling: 'false',
+                guard: 'false',
             });
             const jobs = selectedPrValidationJobs(scope);
             expect(jobs, asset.path).toEqual(
@@ -4972,6 +5483,7 @@ describe('health gates workflow contract', () => {
                 web: 'true',
                 code: 'true',
                 tooling: 'false',
+                guard: 'false',
             });
         }
 
@@ -5140,6 +5652,7 @@ describe('health gates workflow contract', () => {
             web: 'false',
             code: 'true',
             tooling: 'true',
+            guard: 'false',
         });
         expect(selectedPrValidationJobs(tooling)).toEqual([
             'decide',
@@ -5162,6 +5675,7 @@ describe('health gates workflow contract', () => {
             web: 'false',
             code: 'false',
             tooling: 'false',
+            guard: 'false',
         });
         expect(selectedPrValidationJobs(docs)).toEqual(['decide', 'static', 'dependency-review', 'pr-secrets']);
         // A narrow profile still forces every product scope off, browser surface included.
@@ -5181,6 +5695,7 @@ describe('health gates workflow contract', () => {
             web: 'true',
             code: 'true',
             tooling: 'false',
+            guard: 'true',
         });
         expect(selectedPrValidationJobs(review)).toContain('build');
         const staticSteps = jobSteps('validation.yml', 'static', jobAt(validationWorkflow, 'static'));
@@ -5234,6 +5749,7 @@ describe('health gates workflow contract', () => {
             web: 'false',
             code: 'true',
             tooling: 'false',
+            guard: 'false',
         });
         for (const [name] of PATHS_FILTER_VERDICT_ENV) {
             expect(() => runScopeScript(scopeScript, 'pull_request', { [name]: '' })).toThrow('No scope verdict');
@@ -5416,27 +5932,202 @@ describe('health gates workflow contract', () => {
         expect(trusted['sparse-checkout']).toBe('/.gitleaks.toml\n/.gitleaksignore\n');
         expect(trusted['sparse-checkout-cone-mode']).toBe(false);
         expect(recordAt(stepNamed(job, 'Checkout scan target'), 'with')['fetch-depth']).toBe(1);
+        expect(stepNamed(job, 'Fetch immutable base SHA')['timeout-minutes']).toBe(4);
         expect(job['timeout-minutes']).toBe(10);
     });
 
     // Timeout: 51 spawns x SPAWN_CEILING_MS.
+    it('skips fetching when both pinned commits are already present in a complete local history', () => {
+        withPrSecretHistory((fixture) => {
+            const shim = createGitFetchShim('all');
+            try {
+                const { directory, result } = acquirePrSecretHistory(fixture, validationWorkflow, {
+                    depth: 0,
+                    remoteUrl: 'file:///nonexistent-sourdaw-pr-secret/remote.git',
+                    env: shim.env,
+                });
+                expect(result.error).toBeUndefined();
+                expect(result.status, result.stderr).toBe(0);
+                expect(shim.readFetchCalls()).toEqual([]);
+                expect(fixtureGit(directory, ['rev-parse', '--is-shallow-repository'])).toBe('false');
+                expect(fixtureGit(directory, ['merge-base', fixture.base, fixture.head])).toBeTruthy();
+                const range = `${fixture.base}..${fixture.head}`;
+                const args = ['log', '--format=%H:%P', '-p', '-U0', range, '-m'];
+                expect(fixtureGit(directory, args)).toBe(fixtureGit(fixture.source, args));
+            } finally {
+                shim.cleanup();
+            }
+        });
+    }, 510_000);
+
+    // Timeout: 51 spawns x SPAWN_CEILING_MS.
     it('acquires the exact complete pinned commit and merge-parent patch set despite moved and unrelated refs', () => {
         withPrSecretHistory((fixture) => {
-            const { directory, result } = acquirePrSecretHistory(fixture, validationWorkflow);
+            const shim = createGitFetchShim('none');
+            try {
+                const { directory, result } = acquirePrSecretHistory(fixture, validationWorkflow, { env: shim.env });
+                expect(result.error).toBeUndefined();
+                expect(result.status, result.stderr).toBe(0);
+                expect(shim.readFetchCalls()).toEqual([
+                    `-c http.lowSpeedLimit=1000 -c http.lowSpeedTime=60 fetch --no-tags --no-recurse-submodules --unshallow origin ${fixture.base} ${fixture.head}`,
+                ]);
+                expect(fixtureGit(directory, ['rev-parse', '--is-shallow-repository'])).toBe('false');
+                const range = `${fixture.base}..${fixture.head}`;
+                const args = ['log', '--format=%H:%P', '-p', '-U0', range, '-m'];
+                const expected = fixtureGit(fixture.source, args);
+                expect(expected).toContain('intermediate.txt');
+                expect(expected).toContain('side.txt');
+                expect(expected).toContain('+aws_access_key_id');
+                expect(expected).not.toContain('excluded-common.txt');
+                expect(expected).not.toContain('moved-head.txt');
+                expect(fixtureGit(directory, args)).toBe(expected);
+                expect(fixtureGit(directory, ['for-each-ref', '--format=%(refname)'])).toBe('');
+                expect(fixtureGit(directory, ['rev-parse', 'HEAD'])).toBe(fixture.head);
+            } finally {
+                shim.cleanup();
+            }
+        });
+    }, 510_000);
+
+    // Timeout: 51 spawns x SPAWN_CEILING_MS.
+    it.each([
+        { missing: 'base', initialRef: 'head' },
+        { missing: 'head', initialRef: 'base' },
+    ] as const)(
+        'fetches without --unshallow when a complete local history is missing pinned $missing',
+        ({ initialRef }) => {
+            withPrSecretHistory((fixture) => {
+                const shim = createGitFetchShim('none');
+                try {
+                    const localCommit = fixture[initialRef];
+                    const { directory, result } = acquirePrSecretHistory(fixture, validationWorkflow, {
+                        initialRefs: [localCommit],
+                        checkoutRef: localCommit,
+                        env: shim.env,
+                    });
+                    expect(result.error).toBeUndefined();
+                    expect(result.status, result.stderr).toBe(0);
+                    expect(shim.readFetchCalls()).toEqual([
+                        `-c http.lowSpeedLimit=1000 -c http.lowSpeedTime=60 fetch --no-tags --no-recurse-submodules origin ${fixture.base} ${fixture.head}`,
+                    ]);
+                    expect(fixtureGit(directory, ['rev-parse', '--is-shallow-repository'])).toBe('false');
+                    expect(fixtureGit(directory, ['merge-base', fixture.base, fixture.head])).toBeTruthy();
+                } finally {
+                    shim.cleanup();
+                }
+            });
+        },
+        510_000
+    );
+
+    // Timeout: 51 spawns x SPAWN_CEILING_MS.
+    it('retries once and succeeds after a transient fetch failure', () => {
+        withPrSecretHistory((fixture) => {
+            const shim = createGitFetchShim('first');
+            try {
+                const { directory, result } = acquirePrSecretHistory(fixture, validationWorkflow, {
+                    depth: 1,
+                    env: shim.env,
+                });
+                expect(result.error).toBeUndefined();
+                expect(result.status, result.stderr).toBe(0);
+                const expectedCall = `-c http.lowSpeedLimit=1000 -c http.lowSpeedTime=60 fetch --no-tags --no-recurse-submodules --unshallow origin ${fixture.base} ${fixture.head}`;
+                expect(shim.readFetchCalls()).toEqual([expectedCall, expectedCall]);
+                expect(fixtureGit(directory, ['rev-parse', '--is-shallow-repository'])).toBe('false');
+                expect(fixtureGit(directory, ['for-each-ref', '--format=%(refname)'])).toBe('');
+            } finally {
+                shim.cleanup();
+            }
+        });
+    }, 510_000);
+
+    // Timeout: 51 spawns x SPAWN_CEILING_MS.
+    it('fails closed after two failed fetch attempts', () => {
+        withPrSecretHistory((fixture) => {
+            const shim = createGitFetchShim('all');
+            try {
+                const { result } = acquirePrSecretHistory(fixture, validationWorkflow, {
+                    depth: 1,
+                    env: shim.env,
+                });
+                expect(result.error).toBeUndefined();
+                expect(result.status).not.toBe(0);
+                expect(result.stderr).toContain('PR secret scan failed to fetch pinned histories after 2 attempts');
+                const expectedCall = `-c http.lowSpeedLimit=1000 -c http.lowSpeedTime=60 fetch --no-tags --no-recurse-submodules --unshallow origin ${fixture.base} ${fixture.head}`;
+                expect(shim.readFetchCalls()).toEqual([expectedCall, expectedCall]);
+            } finally {
+                shim.cleanup();
+            }
+        });
+    }, 510_000);
+
+    // Timeout: 51 spawns x SPAWN_CEILING_MS.
+    it('refuses unrelated local histories without fetching', () => {
+        const directory = mkdtempSync(join(tmpdir(), 'sourdaw-pr-secret-orphan-'));
+        const shim = createGitFetchShim('all');
+        try {
+            fixtureGit(directory, ['init', '--initial-branch=main']);
+            const commit = (name: string) => {
+                fixtureGit(directory, ['add', '.']);
+                fixtureGit(directory, [
+                    '-c',
+                    'user.name=Fixture',
+                    '-c',
+                    'user.email=fixture@example.invalid',
+                    '-c',
+                    'commit.gpgsign=false',
+                    'commit',
+                    '-m',
+                    name,
+                ]);
+                return fixtureGit(directory, ['rev-parse', 'HEAD']);
+            };
+            writeFileSync(join(directory, 'base.txt'), 'base\n');
+            const base = commit('orphan base');
+            fixtureGit(directory, ['checkout', '--orphan', 'other']);
+            fixtureGit(directory, ['rm', '-rf', '.']);
+            writeFileSync(join(directory, 'head.txt'), 'head\n');
+            const head = commit('orphan head');
+            fixtureGit(directory, ['remote', 'add', 'origin', 'file:///nonexistent-sourdaw-pr-secret/remote.git']);
+            const script = stringAt(
+                stepNamed(jobAt(validationWorkflow, 'pr-secrets'), 'Fetch immutable base SHA'),
+                'run'
+            );
+            const result = spawnSync('bash', ['-c', script], {
+                cwd: directory,
+                encoding: 'utf8',
+                env: { ...process.env, ...shim.env, BASE_SHA: base, HEAD_SHA: head },
+            });
             expect(result.error).toBeUndefined();
-            expect(result.status, result.stderr).toBe(0);
-            expect(fixtureGit(directory, ['rev-parse', '--is-shallow-repository'])).toBe('false');
-            const range = `${fixture.base}..${fixture.head}`;
-            const args = ['log', '--format=%H:%P', '-p', '-U0', range, '-m'];
-            const expected = fixtureGit(fixture.source, args);
-            expect(expected).toContain('intermediate.txt');
-            expect(expected).toContain('side.txt');
-            expect(expected).toContain('+aws_access_key_id');
-            expect(expected).not.toContain('excluded-common.txt');
-            expect(expected).not.toContain('moved-head.txt');
-            expect(fixtureGit(directory, args)).toBe(expected);
-            expect(fixtureGit(directory, ['for-each-ref', '--format=%(refname)'])).toBe('');
-            expect(fixtureGit(directory, ['rev-parse', 'HEAD'])).toBe(fixture.head);
+            expect(result.status).not.toBe(0);
+            expect(result.stderr).toContain('common ancestor');
+            expect(shim.readFetchCalls()).toEqual([]);
+        } finally {
+            shim.cleanup();
+            rmSync(directory, { recursive: true, force: true });
+        }
+    }, 510_000);
+
+    // Timeout: 51 spawns x SPAWN_CEILING_MS.
+    it('recomputes shallow state on retry after an earlier attempt unshallowed before failing', () => {
+        withPrSecretHistory((fixture) => {
+            const shim = createGitFetchShim('unshallow-then-fail-first');
+            try {
+                const { directory, result } = acquirePrSecretHistory(fixture, validationWorkflow, {
+                    depth: 1,
+                    env: shim.env,
+                });
+                expect(result.error).toBeUndefined();
+                expect(result.status, result.stderr).toBe(0);
+                expect(shim.readFetchCalls()).toEqual([
+                    `-c http.lowSpeedLimit=1000 -c http.lowSpeedTime=60 fetch --no-tags --no-recurse-submodules --unshallow origin ${fixture.base} ${fixture.head}`,
+                    `-c http.lowSpeedLimit=1000 -c http.lowSpeedTime=60 fetch --no-tags --no-recurse-submodules origin ${fixture.base} ${fixture.head}`,
+                ]);
+                expect(fixtureGit(directory, ['rev-parse', '--is-shallow-repository'])).toBe('false');
+                expect(fixtureGit(directory, ['for-each-ref', '--format=%(refname)'])).toBe('');
+            } finally {
+                shim.cleanup();
+            }
         });
     }, 510_000);
 
@@ -5448,6 +6139,7 @@ describe('health gates workflow contract', () => {
                 const { result } = acquirePrSecretHistory(fixture, validationWorkflow, { [endpoint]: 'f'.repeat(40) });
                 expect(result.error).toBeUndefined();
                 expect(result.status).not.toBe(0);
+                expect(result.stderr).toContain('PR secret scan failed to fetch pinned histories after 2 attempts');
             });
         },
         510_000
@@ -5456,16 +6148,24 @@ describe('health gates workflow contract', () => {
     // Timeout: 51 spawns x SPAWN_CEILING_MS.
     it('refuses a remaining shallow boundary if history acquisition is omitted', () => {
         withPrSecretHistory((fixture) => {
-            const script = stringAt(
-                stepNamed(jobAt(validationWorkflow, 'pr-secrets'), 'Fetch immutable base SHA'),
-                'run'
-            );
-            const { result } = acquirePrSecretHistory(fixture, validationWorkflow, {
-                depth: 1,
-                run: script.replaceAll(/git fetch[^\n]+/g, ':'),
-            });
-            expect(result.error).toBeUndefined();
-            expect(result.status).not.toBe(0);
+            const shim = createGitFetchShim('all');
+            try {
+                const script = stringAt(
+                    stepNamed(jobAt(validationWorkflow, 'pr-secrets'), 'Fetch immutable base SHA'),
+                    'run'
+                );
+                const { result } = acquirePrSecretHistory(fixture, validationWorkflow, {
+                    depth: 1,
+                    run: script.replaceAll(/git -c [^\n;]+fetch[^\n;]+/g, ':'),
+                    env: shim.env,
+                });
+                expect(result.error).toBeUndefined();
+                expect(result.status).not.toBe(0);
+                expect(result.stderr).toContain('PR secret scan requires complete pinned histories');
+                expect(shim.readFetchCalls()).toEqual([]);
+            } finally {
+                shim.cleanup();
+            }
         });
     }, 510_000);
 
@@ -5960,6 +6660,167 @@ describe('health gates workflow contract', () => {
         expect(() => assertNightlyParityGaps(candidate)).toThrow();
     });
 
+    it('runs the macOS guard storage census in validation and nightly with a closed guard filter', () => {
+        expect(() => assertGuardStorageMacosContract(workflowSet(), repositoryRoot)).not.toThrow();
+
+        const guardPatterns = scopeFilterPatterns(validationWorkflow, 'guard');
+        for (const closureFile of collectGuardStorageClosure(repositoryRoot)) {
+            expect(selectValidationPlan([closureFile]).profile, closureFile).toBe('broad');
+        }
+        for (const positivePath of [
+            'scripts/resourceGuardStorage.ts',
+            'scripts/resourceGuardDarwinFileProof.ts',
+            'scripts/__tests__/resourceGuardStorage.spec.ts',
+            'scripts/runVitestZeroTestGuard.ts',
+            'scripts/vitestChildStop.ts',
+            'scripts/vitestProgressSetup.ts',
+            'scripts/vitestProgressReporter.ts',
+            'src/setupTests.ts',
+            'package.json',
+            'pnpm-lock.yaml',
+            'tsconfig.json',
+            'vite.config.ts',
+            '.github/workflows/validation.yml',
+            '.github/workflows/nightly.yml',
+            '.github/workflows/health-gates.yml',
+        ]) {
+            expect(isClaimedByPatterns(positivePath, guardPatterns), positivePath).toBe(true);
+        }
+
+        const fixtureRoot = mkdtempSync(join(tmpdir(), 'sourdaw-guard-closure-'));
+        try {
+            mkdirSync(join(fixtureRoot, 'scripts'), { recursive: true });
+            writeFileSync(
+                join(fixtureRoot, 'scripts/entry.ts'),
+                [
+                    'import { createRequire } from "node:module";',
+                    'import { join } from "node:path";',
+                    'import {',
+                    "    // don't drop this import",
+                    '    value,',
+                    "} from './multiline';",
+                    "const marker = createRequire(import.meta.url)('./helper.cjs');",
+                    "const target = join('scripts', 'helper.ts');",
+                    'export { marker, target, value };',
+                ].join('\n')
+            );
+            writeFileSync(join(fixtureRoot, 'scripts/multiline.ts'), 'export const value = 1;\n');
+            writeFileSync(join(fixtureRoot, 'scripts/helper.cjs'), 'module.exports = true;\n');
+            writeFileSync(join(fixtureRoot, 'scripts/helper.ts'), 'export const helper = true;\n');
+            expect(collectGuardStorageClosure(fixtureRoot, ['scripts/entry.ts'])).toEqual([
+                'scripts/entry.ts',
+                'scripts/helper.cjs',
+                'scripts/helper.ts',
+                'scripts/multiline.ts',
+            ]);
+        } finally {
+            rmSync(fixtureRoot, { recursive: true, force: true });
+        }
+
+        const scopeScript = assertScopeContract(validationWorkflow);
+        for (const negativePath of ['src/app/bootstrap.ts', 'scripts/reviewToolingScope.ts', 'scripts/otherTool.ts']) {
+            const verdicts = pathFilterVerdicts([negativePath]);
+            expect(verdicts.GUARD, negativePath).toBe('false');
+            expect(runScopeScript(scopeScript, 'pull_request', verdicts), negativePath).toMatchObject({
+                guard: 'false',
+            });
+        }
+
+        const positiveVerdicts = pathFilterVerdicts(['scripts/resourceGuardDarwinFileProof.ts']);
+        expect(positiveVerdicts.GUARD).toBe('true');
+        const guardScope = runScopeScript(scopeScript, 'pull_request', positiveVerdicts);
+        expect(guardScope).toMatchObject({ guard: 'true', code: 'true' });
+        expect(selectedPrValidationJobs(guardScope)).toContain(GUARD_STORAGE_MACOS_JOB);
+
+        const mutations: ReadonlyArray<readonly [string, (candidate: WorkflowSet) => void]> = [
+            [
+                'removed from validation.yml',
+                (candidate) => {
+                    delete recordAt(candidate.validation, 'jobs')[GUARD_STORAGE_MACOS_JOB];
+                },
+            ],
+            [
+                'removed from nightly.yml',
+                (candidate) => {
+                    delete recordAt(candidate.nightly, 'jobs')[GUARD_STORAGE_MACOS_JOB];
+                },
+            ],
+            [
+                'softened validation job',
+                (candidate) => {
+                    jobAt(candidate.validation, GUARD_STORAGE_MACOS_JOB)['continue-on-error'] = true;
+                },
+            ],
+            [
+                'softened nightly test step',
+                (candidate) => {
+                    stepNamed(jobAt(candidate.nightly, GUARD_STORAGE_MACOS_JOB), GUARD_STORAGE_MACOS_STEP)[
+                        'continue-on-error'
+                    ] = true;
+                },
+            ],
+            [
+                'widened VITEST_MAX_WORKERS',
+                (candidate) => {
+                    recordAt(
+                        stepNamed(jobAt(candidate.validation, GUARD_STORAGE_MACOS_JOB), GUARD_STORAGE_MACOS_STEP),
+                        'env'
+                    ).VITEST_MAX_WORKERS = 2;
+                },
+            ],
+            [
+                'switched runner off macos-latest',
+                (candidate) => {
+                    jobAt(candidate.validation, GUARD_STORAGE_MACOS_JOB)['runs-on'] = 'ubuntu-latest';
+                },
+            ],
+            [
+                'dropped closure path from guard filter',
+                (candidate) => {
+                    const filterOptions = recordAt(
+                        stepNamed(jobAt(candidate.validation, 'decide'), PATHS_FILTER_FIRST_ATTEMPT_STEP),
+                        'with'
+                    );
+                    filterOptions.filters = stringAt(filterOptions, 'filters').replace(
+                        "  - 'scripts/guardFailureReceipt.ts'\n",
+                        ''
+                    );
+                },
+            ],
+            [
+                'dropped closure path from retry guard filter',
+                (candidate) => {
+                    const filterOptions = recordAt(
+                        stepNamed(jobAt(candidate.validation, 'decide'), PATHS_FILTER_RETRY_STEP),
+                        'with'
+                    );
+                    filterOptions.filters = stringAt(filterOptions, 'filters').replace(
+                        "  - 'scripts/guardFailureReceipt.ts'\n",
+                        ''
+                    );
+                },
+            ],
+            [
+                'added to deploy-web needs',
+                (candidate) => {
+                    arrayAt(jobAt(candidate.nightly, DEPLOY_WEB_JOB), 'needs').push(GUARD_STORAGE_MACOS_JOB);
+                },
+            ],
+            [
+                'removed from nightly-report needs',
+                (candidate) => {
+                    const needs = arrayAt(jobAt(candidate.nightly, 'nightly-report'), 'needs');
+                    needs.splice(needs.indexOf(GUARD_STORAGE_MACOS_JOB), 1);
+                },
+            ],
+        ];
+        for (const [label, mutate] of mutations) {
+            const candidate = cloneWorkflows(`guard-storage mutation: ${label}`);
+            mutate(candidate);
+            expect(() => assertGuardStorageMacosContract(candidate, repositoryRoot), label).toThrow();
+        }
+    }, 60_000);
+
     // Timeout: 52 spawns x SPAWN_CEILING_MS (44 git, 7 bash, 1 sh).
     it('keeps the origin/main merge base for dispatched branches and falls back to HEAD^1 only when it equals HEAD', () => {
         const directory = mkdtempSync(join(tmpdir(), 'sourdaw-nightly-size-base-'));
@@ -6296,8 +7157,15 @@ describe('health gates workflow contract', () => {
             'Check changed files early timeout-minutes must be <= 2'
         );
 
+        const slowFetchHistory = structuredClone(health);
+        stepNamed(jobAt(slowFetchHistory, 'scope'), 'Fetch planning history')['timeout-minutes'] = 5;
+        jobAt(slowFetchHistory, 'scope')['timeout-minutes'] = 37;
+        expect(() => assertScopeTimeBudgets(slowFetchHistory)).toThrow(
+            'Fetch planning history timeout-minutes must be <= 4'
+        );
+
         const tightScopeJob = structuredClone(health);
-        jobAt(tightScopeJob, 'scope')['timeout-minutes'] = 27;
+        jobAt(tightScopeJob, 'scope')['timeout-minutes'] = 31;
         expect(() => assertScopeTimeBudgets(tightScopeJob)).toThrow(
             'scope job must include >= 4 minutes of runner/cleanup headroom above step budgets'
         );
@@ -6321,6 +7189,18 @@ describe('health gates workflow contract', () => {
         expect(() => assertDecideTimeBudgets(tightDecideJob)).toThrow(
             'decide job must include >= 3 minutes of runner headroom above step budgets'
         );
+    });
+
+    it('bounds Module boundaries checkout fetches with a step cap and low-speed stall limits', () => {
+        const boundaries = jobAt(validationWorkflow, 'boundaries');
+        const checkout = stepNamed(boundaries, 'Checkout');
+        expect(boundaries['timeout-minutes']).toBe(20);
+        expect(checkout['timeout-minutes']).toBe(5);
+        expect(checkout.uses).toBe('actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1');
+        expect(recordAt(checkout, 'env')).toEqual({
+            GIT_HTTP_LOW_SPEED_LIMIT: '1000',
+            GIT_HTTP_LOW_SPEED_TIME: '60',
+        });
     });
 
     // Timeout: 11 spawns x SPAWN_CEILING_MS.
@@ -6522,6 +7402,86 @@ describe('health gates workflow contract', () => {
         expect(() => assertNoHealthGateJobPermissions(widenedValidation.health)).toThrow(
             'the validation job must inherit read-only workflow permissions'
         );
+    });
+
+    it('sweeps every local composite action step for continue-on-error', () => {
+        expect(() => assertNoContinueOnError(workflowSet())).not.toThrow();
+
+        const setupPnpmStepAt = (set: WorkflowSet, index: number): UnknownRecord => {
+            const action = recordAt(set.compositeActions, 'setup-pnpm/action.yml');
+            const steps = arrayAt(asRecord(action.runs, 'setup-pnpm runs'), 'steps');
+            return asRecord(steps[index], `setup-pnpm step ${index}`);
+        };
+
+        for (const [index, expectedName] of [
+            [0, 'actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1'],
+            [1, '<unnamed>'],
+            [2, 'install'],
+        ] as const) {
+            const softened = cloneWorkflows(`softened setup-pnpm step ${index}`);
+            setupPnpmStepAt(softened, index)['continue-on-error'] = true;
+            expect(() => assertNoContinueOnError(softened)).toThrow(
+                `.github/actions/setup-pnpm/action.yml step ${index} (${expectedName}) must not continue on error`
+            );
+        }
+
+        const explicitFalse = cloneWorkflows('setup-pnpm step with continue-on-error: false');
+        setupPnpmStepAt(explicitFalse, 2)['continue-on-error'] = false;
+        expect(() => assertNoContinueOnError(explicitFalse)).toThrow(
+            '.github/actions/setup-pnpm/action.yml step 2 (install) must not continue on error'
+        );
+
+        const cachedSetupNode = cloneWorkflows('setup-pnpm setup-node with cache and continue-on-error');
+        const setupNodeStep = setupPnpmStepAt(cachedSetupNode, 0);
+        recordAt(setupNodeStep, 'with').cache = 'pnpm';
+        setupNodeStep['continue-on-error'] = true;
+        expect(() => assertNoContinueOnError(cachedSetupNode)).toThrow(
+            '.github/actions/setup-pnpm/action.yml step 0 (actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1) must not continue on error'
+        );
+
+        const softenedGuestArchive = cloneWorkflows('softened guest-kernel-archives step');
+        const guestAction = recordAt(softenedGuestArchive.compositeActions, 'guest-kernel-archives/action.yml');
+        const guestSteps = arrayAt(asRecord(guestAction.runs, 'guest-kernel-archives runs'), 'steps');
+        asRecord(guestSteps[0], 'guest-kernel-archives step 0')['continue-on-error'] = true;
+        expect(() => assertNoContinueOnError(softenedGuestArchive)).toThrow(
+            '.github/actions/guest-kernel-archives/action.yml step 0 (Resolve the guest archive identity) must not continue on error'
+        );
+
+        const missingSetupPnpm = cloneWorkflows('missing setup-pnpm composite action');
+        delete missingSetupPnpm.compositeActions['setup-pnpm/action.yml'];
+        expect(() => assertNoContinueOnError(missingSetupPnpm)).toThrow(
+            '.github/actions/setup-pnpm/action.yml must exist in compositeActions'
+        );
+
+        const nonCompositeSetupPnpm = cloneWorkflows('non-composite setup-pnpm action');
+        const nonCompositeAction = recordAt(nonCompositeSetupPnpm.compositeActions, 'setup-pnpm/action.yml');
+        asRecord(nonCompositeAction.runs, 'setup-pnpm runs').using = 'node20';
+        expect(() => assertNoContinueOnError(nonCompositeSetupPnpm)).toThrow(
+            '.github/actions/setup-pnpm/action.yml must define a composite action with non-empty steps'
+        );
+
+        const tempRoot = mkdtempSync(join(tmpdir(), 'sourdaw-composite-actions-'));
+        try {
+            mkdirSync(join(tempRoot, '.github/actions/setup-pnpm'), { recursive: true });
+            mkdirSync(join(tempRoot, '.github/actions/nested/sub'), { recursive: true });
+            writeFileSync(
+                join(tempRoot, '.github/actions/setup-pnpm/action.yml'),
+                'runs:\n  using: composite\n  steps:\n    - run: echo ok\n'
+            );
+            writeFileSync(
+                join(tempRoot, '.github/actions/nested/sub/action.yaml'),
+                'runs:\n  using: composite\n  steps:\n    - name: Softened\n      continue-on-error: true\n      run: echo bad\n'
+            );
+            const loaded = loadCompositeActions(tempRoot);
+            expect(Object.keys(loaded)).toEqual(['nested/sub/action.yaml', 'setup-pnpm/action.yml']);
+            const withNested = cloneWorkflows('nested action.yaml');
+            withNested.compositeActions = loaded;
+            expect(() => assertNoContinueOnError(withNested)).toThrow(
+                '.github/actions/nested/sub/action.yaml step 0 (Softened) must not continue on error'
+            );
+        } finally {
+            rmSync(tempRoot, { recursive: true, force: true });
+        }
     });
 
     it('requires exact-head native sensitivity after the warm baseline and preserves failed evidence', () => {
@@ -6777,6 +7737,107 @@ describe('health gates workflow contract', () => {
         expect(surface(secondGate)).toThrow('health-gates.yml job scope must not be named Gate');
     });
 
+    it('rejects quoted expression smuggling and escaping local action refs', () => {
+        const repoRoot = mkdtempSync(join(tmpdir(), 'sourdaw-workflow-security-'));
+        const outsideRoot = mkdtempSync(join(tmpdir(), 'sourdaw-workflow-outside-'));
+        const prefixOutsideRoot = `${repoRoot}-evil`;
+        try {
+            const realActionDir = join(repoRoot, 'real-action');
+            mkdirSync(realActionDir, { recursive: true });
+            writeFileSync(join(realActionDir, 'action.yml'), 'name: Real\n');
+            mkdirSync(join(outsideRoot, 'action'), { recursive: true });
+            writeFileSync(join(outsideRoot, 'action', 'action.yml'), 'name: Outside\n');
+            mkdirSync(prefixOutsideRoot, { recursive: true });
+            writeFileSync(join(prefixOutsideRoot, 'action.yml'), 'name: PrefixOutside\n');
+            mkdirSync(join(repoRoot, 'deep'), { recursive: true });
+
+            symlinkSync(outsideRoot, join(repoRoot, 'outside-link'));
+            symlinkSync(join(outsideRoot, 'action'), join(repoRoot, 'direct-outside-action'));
+            symlinkSync(join(repoRoot, 'missing-target'), join(repoRoot, 'dangling-link'));
+            symlinkSync(realActionDir, join(repoRoot, 'valid-link'));
+            symlinkSync(repoRoot, join(repoRoot, 'deep', 'root-link'));
+            symlinkSync(prefixOutsideRoot, join(repoRoot, 'prefix-outside'));
+
+            const surface = (set: WorkflowSet) => () =>
+                assertWorkflowSecuritySurface(Object.fromEntries(workflowFiles(set)), { repoRoot });
+
+            const quotedToken = cloneWorkflows('quoted closing braces hiding github.token');
+            jobAt(quotedToken.validation, 'static').env = {
+                HIDDEN: "${{ format('}}{0}', github.token) }}",
+            };
+            expect(surface(quotedToken)).toThrow(
+                'validation.yml job static must read exactly its pinned secrets: none'
+            );
+
+            const escapedQuoteSecret = cloneWorkflows('escaped single quote before closing braces hiding secret');
+            jobAt(escapedQuoteSecret.validation, 'static').env = {
+                HIDDEN: "${{ format('a''}}b{0}', secrets.VERCEL_TOKEN) }}",
+            };
+            expect(surface(escapedQuoteSecret)).toThrow(
+                'validation.yml job static must read exactly its pinned secrets: none'
+            );
+
+            const unclosedExpression = cloneWorkflows('unclosed expression hiding github.token');
+            jobAt(unclosedExpression.validation, 'static').env = {
+                HIDDEN: "${{ format('}}', github.token",
+            };
+            expect(surface(unclosedExpression)).toThrow(
+                'validation.yml job static must read exactly its pinned secrets: none'
+            );
+
+            const multiExpressionSecret = cloneWorkflows('second expression reading secret after quoted braces');
+            jobAt(multiExpressionSecret.validation, 'static').env = {
+                HIDDEN: "${{ format('}}', 'ok') }} ${{ secrets.VERCEL_TOKEN }}",
+            };
+            expect(surface(multiExpressionSecret)).toThrow(
+                'validation.yml job static must read exactly its pinned secrets: none'
+            );
+
+            const quotedBracesNoSecret = cloneWorkflows('quoted closing braces without secret');
+            jobAt(quotedBracesNoSecret.validation, 'static').env = {
+                SAFE: "${{ format('}}', 'ok') }}",
+            };
+            expect(surface(quotedBracesNoSecret)).not.toThrow();
+
+            const backslashEscape = cloneWorkflows('backslash local action escape');
+            stepNamed(jobAt(backslashEscape.validation, 'lint'), 'Set up pnpm').uses = './foo\\..\\..\\evil';
+            expect(surface(backslashEscape)).toThrow(
+                'validation.yml job lint must pin "./foo\\\\..\\\\..\\\\evil" to a full commit SHA or a ./ path inside the repository'
+            );
+
+            for (const escapingRef of [
+                './direct-outside-action',
+                './outside-link/action',
+                './dangling-link',
+                './outside-link/../in-repo',
+                './deep/root-link/../../outside',
+                './dangling-link/../real-action',
+                './nonexistent/../evil',
+                './real-action\0',
+                './prefix-outside',
+            ]) {
+                const escaped = cloneWorkflows(`escaping local action ${escapingRef}`);
+                stepNamed(jobAt(escaped.validation, 'lint'), 'Set up pnpm').uses = escapingRef;
+                expect(surface(escaped), escapingRef).toThrow(
+                    `validation.yml job lint must pin ${JSON.stringify(escapingRef)} to a full commit SHA or a ./ path inside the repository`
+                );
+            }
+
+            const validSymlink = cloneWorkflows('valid in-repo symlink local action');
+            stepNamed(jobAt(validSymlink.validation, 'lint'), 'Set up pnpm').uses = './valid-link';
+            expect(surface(validSymlink)).not.toThrow();
+
+            const runtimeOnlyPath = cloneWorkflows('runtime-only nonexistent local action path');
+            stepNamed(jobAt(runtimeOnlyPath.validation, 'lint'), 'Set up pnpm').uses =
+                './control/.github/actions/setup-pnpm';
+            expect(surface(runtimeOnlyPath)).not.toThrow();
+        } finally {
+            rmSync(repoRoot, { recursive: true, force: true });
+            rmSync(outsideRoot, { recursive: true, force: true });
+            rmSync(prefixOutsideRoot, { recursive: true, force: true });
+        }
+    });
+
     it('pins the trusted nightly evidence reporter before granting issue writes', () => {
         expect(HEALTH_GATE_WORKFLOW_FILES).toContain('nightly-evidence-report.yml');
         const surface = (set: WorkflowSet) => () =>
@@ -6850,9 +7911,12 @@ describe('health gates workflow contract', () => {
             /\.ya?ml$/.test(file)
         )) {
             const candidate = loadWorkflow(file).parsed;
-            callers += assertVerifiedPnpmCallers(candidate, file === 'wasm-artifacts.yml');
+            callers += assertVerifiedPnpmCallers(
+                candidate,
+                file === 'wasm-artifacts.yml' || file === 'quantum-measurements.yml'
+            );
         }
-        expect(callers).toBe(23);
+        expect(callers).toBe(25);
 
         const oldBootstrap = structuredClone(validationWorkflow);
         stepNamed(jobAt(oldBootstrap, 'lint'), PNPM_SETUP_STEP).uses =
@@ -6869,6 +7933,16 @@ describe('health gates workflow contract', () => {
         const sourceAction = structuredClone(hostedWasm);
         stepNamed(jobAt(sourceAction, 'build-artifacts'), PNPM_SETUP_STEP).uses = './source/.github/actions/setup-pnpm';
         expect(() => assertVerifiedPnpmCallers(sourceAction, true)).toThrow('verified pnpm acquisition');
+
+        for (const uses of ['./.github/actions/setup-pnpm', './source/.github/actions/setup-pnpm']) {
+            const mutatedMeasurement = structuredClone(hostedQuantumMeasurement);
+            stepNamed(jobAt(mutatedMeasurement, 'measure'), PNPM_SETUP_STEP).uses = uses;
+            expect(() => assertVerifiedPnpmCallers(mutatedMeasurement, true)).toThrow('verified pnpm acquisition');
+        }
+        const controlManifest = structuredClone(hostedQuantumMeasurement);
+        recordAt(stepNamed(jobAt(controlManifest, 'measure'), PNPM_SETUP_STEP), 'with').package_json_file =
+            'control/package.json';
+        expect(() => assertVerifiedPnpmCallers(controlManifest, true)).toThrow('must select the source pnpm manifest');
     });
 
     it('requires Set up pnpm immediately before Set up Node on every pnpm-cached nightly job', () => {
@@ -7755,6 +8829,7 @@ describe('health gates workflow contract', () => {
             RUST: 'true',
             SERVER: 'true',
             WEB: 'true',
+            GUARD: 'true',
         });
         const broadSelected = new Set(selectedPrValidationJobs(broadScope));
         const full: Record<string, { result: string; outputs?: UnknownRecord }> = Object.fromEntries(
@@ -7765,7 +8840,15 @@ describe('health gates workflow contract', () => {
         );
         full.decide = { result: 'success', outputs: broadScope };
         expect(run(full)).toBe(0);
-        const broadJobs = ['build', 'rust', 'native-macos', 'native-windows', 'native-linux', 'native-windows-crate'];
+        const broadJobs = [
+            'build',
+            'rust',
+            'native-macos',
+            'native-windows',
+            'native-linux',
+            'native-windows-crate',
+            GUARD_STORAGE_MACOS_JOB,
+        ];
         for (const job of broadJobs) {
             for (const outcome of ['failure', 'cancelled', 'skipped']) {
                 expect(run({ ...full, [job]: { result: outcome } })).not.toBe(0);
@@ -7800,7 +8883,7 @@ describe('health gates workflow contract', () => {
         );
         docs.decide = { result: 'success', outputs: docsScope };
         expect(run(docs)).toBe(0);
-        for (const job of ['lint', 'boundaries']) {
+        for (const job of ['lint', 'boundaries', GUARD_STORAGE_MACOS_JOB]) {
             expect(run({ ...docs, [job]: { result: 'success' } }), `${job} ran on a docs head`).not.toBe(0);
         }
         const wrongRequiredMode = cloneWorkflows('preliminary required validation');

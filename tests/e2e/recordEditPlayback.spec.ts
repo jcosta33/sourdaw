@@ -213,6 +213,9 @@ test.describe('Record, edit, playback — MIDI clip lifecycle', () => {
         await expect(keyboard).toBeHidden();
         expect((await getBox(editorDock)).height).toBe(360);
 
+        await page.setViewportSize({ width: 1280, height: 684 });
+        await expect.poll(async () => (await getBox(editorDock)).height).toBe(360);
+
         await page.getByTestId('toggle-virtual-keyboard').click();
         await keyboard.scrollIntoViewIfNeeded();
         const pressuredEditorBox = await getBox(editorDock);

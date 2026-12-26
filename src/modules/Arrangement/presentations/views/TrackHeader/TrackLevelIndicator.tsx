@@ -7,10 +7,9 @@
  */
 import { type ReactElement, useRef, useEffect } from 'react';
 
+import { useThemeRevision } from '#/components/useThemeRevision';
 import { getTrackAnalyser } from '#/modules/AudioEngine/useCases';
 import { resolveToken } from '#/utils/UI/resolveToken';
-
-import { useThemeRevision } from '../../hooks/useThemeRevision';
 
 type TrackLevelIndicatorProps = {
     trackId: string;

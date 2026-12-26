@@ -25,7 +25,7 @@ export const buildChordTrackControlsProps = (
 export const buildChordTrackBlocksProps = (
     controller: ChordTrackController,
     handlers: ChordTrackHandlers
-): ChordTrackBlocksProps => ({
+): Omit<ChordTrackBlocksProps, 'focusedChordId'> => ({
     events: controller.state.events,
     dragState: controller.dragState,
     expandedChordId: controller.contextMenu.kind === 'chord' ? controller.contextMenu.event.id : null,

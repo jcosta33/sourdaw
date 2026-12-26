@@ -261,7 +261,7 @@ describe('undo', () => {
 
         await undo();
 
-        expect(mocks.undoStoreSet).toHaveBeenCalledWith({ past: [concurrent], future: [entry] });
+        expect(mocks.undoStoreSet).toHaveBeenCalledWith({ past: [concurrent], future: [] });
     });
 
     it('should undo a whole group newest-first and move it to future in original order', async () => {

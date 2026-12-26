@@ -17,13 +17,11 @@ import { UNSTYLED_TOKEN_COLOR } from '#/utils/UI/unstyledTokenColor';
 
 import { SECTION_COLORS, TRACK_COLOR_PALETTE } from '../../models/ColorPalette';
 
-import { type ClipFade, clipFade, CONTENT_SHARE_BEHIND_TAKE_NAME } from './clipAppearance';
+import { type ClipFade, clipFade, type ClipInkVariant, CONTENT_SHARE_BEHIND_TAKE_NAME } from './clipAppearance';
 import { COMP_REGION_ALPHA, TAKE_NAME_INK } from './timelineRows';
 
 /** One colour in both forms: CSS for Canvas 2D and text, channels for the GPU. */
 export type TimelineInk = { css: string; rgba: Rgba };
-
-export type ClipInkVariant = 'rest' | 'selected' | 'muted' | 'mutedSelected';
 
 export type ClipInk = {
     bodyTop: TimelineInk;

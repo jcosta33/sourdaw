@@ -12,18 +12,25 @@ import type { AdjustmentLayer, AdjustmentRegion } from '../../stores/adjustmentL
 /** Where the layer menu adds a region: under the pointer that opened it, or at the playhead. */
 export type AddRegionTarget = { at: 'pointer'; beat: number } | { at: 'playhead' };
 
-export type OpenLayerMenu =
-    | { kind: 'layer'; x: number; y: number; layer: AdjustmentLayer; addRegion: AddRegionTarget }
-    | { kind: 'region'; x: number; y: number; layer: AdjustmentLayer; region: AdjustmentRegion };
+type OpenedMenu = {
+    x: number;
+    y: number;
+    layer: AdjustmentLayer;
+    /** What a key opened the menu on; null for one the pointer opened. */
+    opener: HTMLElement | null;
+};
+
+export type OpenLayerMenu = OpenedMenu &
+    ({ kind: 'layer'; addRegion: AddRegionTarget } | { kind: 'region'; region: AdjustmentRegion });
 
 export type LayerMenuActions = {
     toggleLayer: (layerId: string) => void;
-    editParameters: (layerId: string) => void;
-    openAffectedTracks: (layerId: string) => void;
+    editParameters: (layerId: string, byKey: boolean) => void;
+    openAffectedTracks: (layerId: string, byKey: boolean) => void;
     addRegionAtBeat: (layerId: string, beat: number) => void;
     setLayerMix: (layerId: string, mix: number) => void;
-    removeLayer: (layerId: string) => void;
-    removeRegion: (layerId: string, regionId: string) => void;
+    removeLayer: (layerId: string, byKey: boolean) => void;
+    removeRegion: (layerId: string, regionId: string, byKey: boolean) => void;
 };
 
 type LayerItemProps = {
@@ -47,8 +54,9 @@ const ToggleLayerItem = ({ layer, actions, onClose }: LayerItemProps): ReactElem
 const AffectedTracksItem = ({ layer, actions, onClose }: LayerItemProps): ReactElement => (
     <DawMenuButton
         leadingContent={<Settings2 className="size-2.5" />}
-        onClick={() => {
-            actions.openAffectedTracks(layer.id);
+        // A key press reaches the item as a click that counts no presses.
+        onClick={(event) => {
+            actions.openAffectedTracks(layer.id, event.detail === 0);
             onClose();
         }}
     >
@@ -60,8 +68,8 @@ const RemoveLayerItem = ({ layer, actions, onClose }: LayerItemProps): ReactElem
     <DawMenuButton
         tone="danger"
         leadingContent={<Trash2 className="size-2.5" />}
-        onClick={() => {
-            actions.removeLayer(layer.id);
+        onClick={(event) => {
+            actions.removeLayer(layer.id, event.detail === 0);
             onClose();
         }}
     >
@@ -79,8 +87,8 @@ const LayerItems = ({ layer, actions, onClose, addRegion }: LayerItemsProps): Re
             <ToggleLayerItem {...shared} />
             <DawMenuButton
                 leadingContent={<Pencil className="size-2.5" />}
-                onClick={() => {
-                    actions.editParameters(layer.id);
+                onClick={(event) => {
+                    actions.editParameters(layer.id, event.detail === 0);
                     onClose();
                 }}
             >
@@ -126,8 +134,8 @@ const RegionItems = ({ layer, region, actions, onClose }: RegionItemsProps): Rea
             </DawMenuMutedRow>
             <DawMenuButton
                 leadingContent={<Pencil className="size-2.5" />}
-                onClick={() => {
-                    actions.editParameters(layer.id);
+                onClick={(event) => {
+                    actions.editParameters(layer.id, event.detail === 0);
                     onClose();
                 }}
             >
@@ -137,8 +145,8 @@ const RegionItems = ({ layer, region, actions, onClose }: RegionItemsProps): Rea
             <DawMenuButton
                 tone="danger"
                 leadingContent={<Trash2 className="size-2.5" />}
-                onClick={() => {
-                    actions.removeRegion(layer.id, region.id);
+                onClick={(event) => {
+                    actions.removeRegion(layer.id, region.id, event.detail === 0);
                     onClose();
                 }}
             >

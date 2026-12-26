@@ -28,6 +28,7 @@ type ExecutePromptActionGroupInput = {
     executionMode?: 'atomic';
     signal?: AbortSignal;
     successVerb?: 'Executed' | 'Confirmed';
+    unplannedChordNotice?: string | null;
     onResourceOwnershipAcquired?: () => void;
     runId: string;
     prepared: {
@@ -114,7 +115,7 @@ function reportCommittedWarning(input: {
     executionKind: 'project' | 'runtime';
     receiptIdentity: string;
     warnings: readonly string[];
-    actionTypes: string[];
+    actionLabels: string[];
 }): void {
     if (input.warnings.length === 0) {
         return;
@@ -123,7 +124,7 @@ function reportCommittedWarning(input: {
     try {
         notifyAiChange(
             `${outcome} with follow-up warning: ${input.warnings.join(' ')} Verified receipt ${input.receiptIdentity} is authoritative. Do not retry automatically; inspect the current ${input.executionKind === 'project' ? 'project' : 'runtime'} state.`,
-            input.actionTypes
+            input.actionLabels
         );
     } catch (error) {
         logger.error(
@@ -455,7 +456,7 @@ export async function executePromptActionGroup(
             warnings: [leaseSettlement.warning, receiptPersistenceWarning, resourcePromotionWarning].filter(
                 (warning): warning is string => warning !== null
             ),
-            actionTypes: execution.actions.map((entry) => entry.actionType),
+            actionLabels: execution.actions.map((entry) => entry.label),
         });
         return { status: execution.status };
     }
