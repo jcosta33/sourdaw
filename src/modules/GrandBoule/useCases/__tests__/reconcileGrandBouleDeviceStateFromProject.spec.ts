@@ -65,7 +65,7 @@ describe('reconcileGrandBouleDeviceStateFromProject', () => {
 
         reconcileGrandBouleDeviceStateFromProject('grand-3');
 
-        expect(mocks.apply).not.toHaveBeenCalled();
+        expect(mocks.apply).toHaveBeenCalledWith(mocks.engine, morph);
         expect(mocks.syncVoicing).not.toHaveBeenCalled();
         expect(mocks.syncMidiCalibrationToEngine).not.toHaveBeenCalled();
     });

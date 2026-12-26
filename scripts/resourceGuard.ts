@@ -14,7 +14,7 @@ import {
     statSync,
     writeFileSync,
 } from 'node:fs';
-import { freemem, platform, totalmem } from 'node:os';
+import { constants as osConstants, freemem, platform, totalmem } from 'node:os';
 import { basename, dirname, join, parse, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -1516,8 +1516,10 @@ export async function runGuardedCommand(input: GuardedCommandInput): Promise<Gua
         if (childStartedAt !== undefined) {
             tracked.set(child.pid, childStartedAt);
         }
+        let publicationTarget = 'capacity reservation';
         try {
             setSessionProcessIdentity(session, processToken, child.pid);
+            publicationTarget = 'guard storage';
             storage.recordProcesses(
                 childStartedAt === undefined ? undefined : { pid: child.pid, startedAt: childStartedAt },
                 tracked
@@ -1530,8 +1532,10 @@ export async function runGuardedCommand(input: GuardedCommandInput): Promise<Gua
             }
             process.removeListener('SIGINT', onSigint);
             process.removeListener('SIGTERM', onSigterm);
+            const code = processSignalErrno(error);
+            const errno = Object.hasOwn(osConstants.errno, code) ? code : 'unknown';
             throw new Error(
-                `validation process identity could not be published${cleaned ? '' : retainedStorageDiagnostic}`,
+                `validation process identity could not be published (${publicationTarget}, ${errno})${cleaned ? '' : retainedStorageDiagnostic}`,
                 { cause: error }
             );
         }

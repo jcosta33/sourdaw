@@ -1414,8 +1414,9 @@ describe('NotePropertyLane', () => {
                 expect(disconnectSpy).toHaveBeenCalledTimes(0);
 
                 const fillTextSpy = vi.spyOn(ctx2d, 'fillText');
+                fillTextSpy.mockClear();
                 fireEvent.scroll(scrollRef.current);
-                expect(fillTextSpy).toHaveBeenCalledWith('42', expect.any(Number), expect.any(Number));
+                expect(fillTextSpy.mock.calls.map(([text]) => text)).toEqual(['4', '2']);
                 fillTextSpy.mockRestore();
 
                 unmount();

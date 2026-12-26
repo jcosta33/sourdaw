@@ -11,6 +11,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { registerDeviceEnginePorts } from '#/app/registerDeviceEnginePorts';
 import { createNoopAudioDeviceRuntimeSink } from '#/helpers/__tests__/audioDeviceRuntimeSink.mock';
 import { takeLaneStore, type Clip, type Device, type Track } from '#/modules/Arrangement/stores';
+import {
+    clampDeviceParameterValue,
+    isDeviceParameterAutomatable,
+    quantiseDeviceParameterValue,
+} from '#/modules/Arrangement/useCases';
 import { automationStore } from '#/modules/Automation/stores';
 import { midiStore, type MidiStoreState } from '#/modules/MIDI/stores';
 import { createGrooveMidiEventProjector, shouldPlayMidiEvent } from '#/modules/MIDI/useCases';
@@ -477,11 +482,11 @@ describe('renderOfflineWithNativeEngine — device parameter automation (#3776)'
         };
     }
 
-    async function render(lanes: StoredAutomationLane[], automationMode: 'read' | 'off' = 'read') {
+    async function render(lanes: StoredAutomationLane[], automationMode: 'read' | 'off' = 'read', device = gluten) {
         const frames = 480;
         const { transport, commands } = capturingTransport(frames);
         automationStore.set({ lanes });
-        const audio = createTrack({ id: 'audio-1', name: 'Glued', automationMode, devices: [gluten] });
+        const audio = createTrack({ id: 'audio-1', name: 'Glued', automationMode, devices: [device] });
         const result = await renderOfflineWithNativeEngine({
             transport,
             sampleRate: 48_000,
@@ -543,6 +548,39 @@ describe('renderOfflineWithNativeEngine — device parameter automation (#3776)'
                 write: { shape: 'step', value: DECLARED_CEILING, time: 0 },
             },
         ]);
+    });
+
+    it('declines retained Bacteria routing while carrying safe gain', async () => {
+        offlineDeviceParameterLawState.isAutomatable = isDeviceParameterAutomatable;
+        offlineDeviceParameterLawState.clampValue = clampDeviceParameterValue;
+        offlineDeviceParameterLawState.quantiseValue = quantiseDeviceParameterValue;
+        const bacteria: Device = {
+            id: 'bacteria-1',
+            name: 'Bacteria',
+            type: 'bacteria',
+            bypassed: false,
+            parameterValues: { globalRouting: 1, outputGain: 0 },
+        };
+        const routing = {
+            ...deviceLane('bacteria-1:globalRouting', 1),
+            minValue: 0,
+            maxValue: 2,
+            points: [
+                { beat: 0, value: 1, curve: 'step' as const, tension: 0 },
+                { beat: 0.004, value: 0, curve: 'step' as const, tension: 0 },
+            ],
+        };
+        const gain = deviceLane('bacteria-1:outputGain', 3);
+        const refused = await render([routing, gain], 'read', bacteria);
+        expect(refused.result).toEqual({
+            outcome: 'declined',
+            reason: 'automation lane "bacteria-1:globalRouting" on track "Glued" names a device parameter the native render cannot carry',
+        });
+        expect(refused.commands).toEqual([]);
+        const safe = await render([{ ...routing, enabled: false }, gain], 'read', bacteria);
+        expect(safe.result.outcome).toBe('rendered');
+        expect(safe.deviceWrites.map((write) => write.target.parameterId)).toContain('outputGain');
+        expect(safe.deviceWrites.map((write) => write.target.parameterId)).not.toContain('globalRouting');
     });
 
     it('declines a lane naming a device on the strip that the law will not carry', async () => {

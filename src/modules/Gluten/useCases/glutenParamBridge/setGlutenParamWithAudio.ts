@@ -102,7 +102,9 @@ export function setGlutenParamWithAudio<Key extends keyof GlutenPatch>(
     // A gesture that ends where the project rests writes nothing, so the engine comes back from
     // the last preview here. Writing an unsaved default would derive over the values that play.
     // While an earlier commit is still saving, where the project rests is about to move.
-    if (!linked.changesProject && linked.writes.length > 0 && !commitsUnderWay.has(compositeKey)) {
+    const restsAtProjectValue =
+        linked.writes.length > 0 ? !linked.changesProject : savedGlutenValue(deviceId, key) === encodedValue;
+    if (restsAtProjectValue && !commitsUnderWay.has(compositeKey)) {
         previewParam(compositeKey, entry);
         return;
     }

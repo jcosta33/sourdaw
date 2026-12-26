@@ -426,9 +426,8 @@ const EXPECTED_SINK_COUNTS: Record<SinkFamily, CountByPath> = {
         // Grand Boule's state; the three Mix knobs now persist through
         // `grandBouleParamBridge/helpers.ts`, and calibration remains the
         // exception rather than the rule.
-        // The runtime projection owns the one direct engine parameter write;
-        // settled edits route through the undoable command instead.
-        'src/modules/GrandBoule/useCases/applyGrandBouleMorphState.ts': 1,
+        // Morph projection delegates its batch to the resolver's Web sink.
+        // 'src/modules/GrandBoule/useCases/applyGrandBouleMorphState.ts': removed (0),
         // Count provenance: 0 in code, was 1 lexical — a doc-comment mention of
         // `CrumbsNode.setParam` naming the worklet the commit now reaches
         // through `setDeviceParameter`. The Crumbs bridge calls
@@ -456,7 +455,8 @@ const EXPECTED_SINK_COUNTS: Record<SinkFamily, CountByPath> = {
         // scopes on `candidateNode.deviceId === input.deviceId`; the
         // handle-member prose that used to add a third match sits in a doc
         // comment and no longer counts.
-        'src/modules/GrandBoule/useCases/resolveGrandBouleEngine.ts': 4,
+        // The morph batch adds one Web scalar sink.
+        'src/modules/GrandBoule/useCases/resolveGrandBouleEngine.ts': 5,
         'src/modules/GrandBoule/useCases/setGrandBouleAttackBite.ts': 1,
         // Count provenance: 0 in code, was 1 lexical — the file delegates to
         // the command/runtime split, and its remaining match was the

@@ -332,7 +332,28 @@ pub(crate) fn resolve_existing_directory_path(path: &str) -> Result<PathBuf, Fil
     Ok(canonical)
 }
 
-/// Staging names belong only to the export registry, even under a recursive user grant.
+fn native_stage_path(target: &Path, token: &str) -> Option<PathBuf> {
+    let name = target.file_name()?.to_str()?;
+    Some(target.with_file_name(format!(".{name}.sourdaw-export-{token}.tmp")))
+}
+
+fn open_stage_no_follow(path: &Path) -> std::io::Result<std::fs::File> {
+    let mut options = std::fs::OpenOptions::new();
+    options.read(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.custom_flags(libc::O_NOFOLLOW);
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        options.custom_flags(0x00200000);
+    }
+    options.open(path)
+}
+
+/// Staging names belong to native export and recording, even under a recursive user grant.
 /// Ordinary writers must refuse them before creation as well as after canonicalisation;
 /// otherwise a second atomic write can replace the file that a token later commits.
 fn refuse_export_staging_path(path: &Path) -> Result<(), FileRefusal> {
@@ -779,7 +800,37 @@ struct ExportTempRecord {
     identity: Option<ExportFileIdentity>,
 }
 
-#[cfg(any(feature = "napi-addon", test))]
+#[derive(Debug)]
+enum LiveFileIdentityError {
+    FileUninspectable(std::io::Error),
+    NotARegularFile,
+    #[cfg(windows)]
+    ReparsePoint,
+    #[cfg(windows)]
+    IdentityBufferSize(std::num::TryFromIntError),
+    #[cfg(windows)]
+    Unidentifiable(std::io::Error),
+    #[cfg(not(any(unix, windows)))]
+    IdentityUnavailable,
+}
+
+impl std::fmt::Display for LiveFileIdentityError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::FileUninspectable(error) => write!(f, "Cannot inspect file: {error}"),
+            Self::NotARegularFile => f.write_str("File is not regular"),
+            #[cfg(windows)]
+            Self::ReparsePoint => f.write_str("File is a reparse point"),
+            #[cfg(windows)]
+            Self::IdentityBufferSize(error) => std::fmt::Display::fmt(error, f),
+            #[cfg(windows)]
+            Self::Unidentifiable(error) => write!(f, "Cannot identify file: {error}"),
+            #[cfg(not(any(unix, windows)))]
+            Self::IdentityUnavailable => f.write_str("File identity unavailable"),
+        }
+    }
+}
+
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "platform", deny_unknown_fields)]
 enum ExportFileObjectId {
@@ -787,7 +838,6 @@ enum ExportFileObjectId {
     Windows { volume: u64, file_id: [u8; 16] },
 }
 
-#[cfg(any(feature = "napi-addon", test))]
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct ExportFileCreationTime {
@@ -795,7 +845,6 @@ struct ExportFileCreationTime {
     nanos: u32,
 }
 
-#[cfg(any(feature = "napi-addon", test))]
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct ExportFileIdentity {
@@ -803,13 +852,16 @@ struct ExportFileIdentity {
     created: Option<ExportFileCreationTime>,
 }
 
-#[cfg(any(feature = "napi-addon", test))]
-fn export_file_identity(file: &std::fs::File) -> Result<ExportFileIdentity, ExportFileError> {
+fn same_live_object(actual: &ExportFileIdentity, expected: &ExportFileIdentity) -> bool {
+    actual.object == expected.object
+}
+
+fn live_file_identity(file: &std::fs::File) -> Result<ExportFileIdentity, LiveFileIdentityError> {
     let metadata = file
         .metadata()
-        .map_err(ExportFileError::FileUninspectable)?;
+        .map_err(LiveFileIdentityError::FileUninspectable)?;
     if !metadata.is_file() {
-        return Err(ExportFileError::NotARegularFile);
+        return Err(LiveFileIdentityError::NotARegularFile);
     }
     // Creation metadata is optional for a live, retained object. After restart it is
     // required alongside the object ID, which the filesystem may otherwise reuse.
@@ -822,17 +874,16 @@ fn export_file_identity(file: &std::fs::File) -> Result<ExportFileIdentity, Expo
             nanos: time.subsec_nanos(),
         });
     Ok(ExportFileIdentity {
-        object: export_file_object_id(file, &metadata)?,
+        object: live_file_object_id(file, &metadata)?,
         created,
     })
 }
 
-#[cfg(any(feature = "napi-addon", test))]
 #[cfg(unix)]
-fn export_file_object_id(
+fn live_file_object_id(
     _file: &std::fs::File,
     metadata: &std::fs::Metadata,
-) -> Result<ExportFileObjectId, ExportFileError> {
+) -> Result<ExportFileObjectId, LiveFileIdentityError> {
     use std::os::unix::fs::MetadataExt;
     Ok(ExportFileObjectId::Unix {
         device: metadata.dev(),
@@ -840,12 +891,11 @@ fn export_file_object_id(
     })
 }
 
-#[cfg(any(feature = "napi-addon", test))]
 #[cfg(windows)]
-fn export_file_object_id(
+fn live_file_object_id(
     file: &std::fs::File,
     metadata: &std::fs::Metadata,
-) -> Result<ExportFileObjectId, ExportFileError> {
+) -> Result<ExportFileObjectId, LiveFileIdentityError> {
     use std::os::windows::fs::MetadataExt;
     use std::os::windows::io::AsRawHandle;
     #[repr(C)]
@@ -863,14 +913,14 @@ fn export_file_object_id(
         ) -> i32;
     }
     if metadata.file_attributes() & 0x400 != 0 {
-        return Err(ExportFileError::ReparsePoint);
+        return Err(LiveFileIdentityError::ReparsePoint);
     }
     let mut identity = FileIdInfo {
         volume: 0,
         file_id: [0; 16],
     };
     let size = u32::try_from(std::mem::size_of::<FileIdInfo>())
-        .map_err(ExportFileError::IdentityBufferSize)?;
+        .map_err(LiveFileIdentityError::IdentityBufferSize)?;
     // SAFETY: FILE_ID_INFO is a volume serial followed by FILE_ID_128. Class
     // 0x12 fills this exact repr(C) buffer, whose size is passed alongside it;
     // the borrowed File keeps its handle valid for the call.
@@ -883,7 +933,7 @@ fn export_file_object_id(
         )
     };
     if result == 0 {
-        return Err(ExportFileError::Unidentifiable(
+        return Err(LiveFileIdentityError::Unidentifiable(
             std::io::Error::last_os_error(),
         ));
     }
@@ -893,13 +943,32 @@ fn export_file_object_id(
     })
 }
 
-#[cfg(any(feature = "napi-addon", test))]
 #[cfg(not(any(unix, windows)))]
-fn export_file_object_id(
+fn live_file_object_id(
     _file: &std::fs::File,
     _metadata: &std::fs::Metadata,
-) -> Result<ExportFileObjectId, ExportFileError> {
-    Err(ExportFileError::IdentityUnavailable)
+) -> Result<ExportFileObjectId, LiveFileIdentityError> {
+    Err(LiveFileIdentityError::IdentityUnavailable)
+}
+
+#[cfg(any(feature = "napi-addon", test))]
+fn export_file_identity(file: &std::fs::File) -> Result<ExportFileIdentity, ExportFileError> {
+    live_file_identity(file).map_err(|error| match error {
+        LiveFileIdentityError::FileUninspectable(error) => {
+            ExportFileError::FileUninspectable(error)
+        }
+        LiveFileIdentityError::NotARegularFile => ExportFileError::NotARegularFile,
+        #[cfg(windows)]
+        LiveFileIdentityError::ReparsePoint => ExportFileError::ReparsePoint,
+        #[cfg(windows)]
+        LiveFileIdentityError::IdentityBufferSize(error) => {
+            ExportFileError::IdentityBufferSize(error)
+        }
+        #[cfg(windows)]
+        LiveFileIdentityError::Unidentifiable(error) => ExportFileError::Unidentifiable(error),
+        #[cfg(not(any(unix, windows)))]
+        LiveFileIdentityError::IdentityUnavailable => ExportFileError::IdentityUnavailable,
+    })
 }
 
 #[cfg(any(feature = "napi-addon", test))]
@@ -1003,12 +1072,8 @@ fn validate_export_temp(record: &ExportTempRecord) -> Result<(), ExportFileError
         .target
         .parent()
         .ok_or(ExportFileError::TargetHasNoParent)?;
-    let name = record
-        .target
-        .file_name()
-        .and_then(|name| name.to_str())
+    let expected = native_stage_path(&record.target, &record.token)
         .ok_or(ExportFileError::InvalidTargetName)?;
-    let expected = parent.join(format!(".{name}.sourdaw-export-{}.tmp", record.token));
     if !record.target.is_absolute()
         || record.temp != expected
         || parent
@@ -1035,19 +1100,7 @@ fn verified_export_temp(
     retained: Option<&std::fs::File>,
 ) -> Result<Option<std::fs::File>, ExportFileError> {
     validate_export_temp(record)?;
-    let mut options = std::fs::OpenOptions::new();
-    options.read(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        options.custom_flags(libc::O_NOFOLLOW);
-    }
-    #[cfg(windows)]
-    {
-        use std::os::windows::fs::OpenOptionsExt;
-        options.custom_flags(0x00200000); // FILE_FLAG_OPEN_REPARSE_POINT
-    }
-    let file = match options.open(&record.temp) {
+    let file = match open_stage_no_follow(&record.temp) {
         Ok(file) => file,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
         Err(error) => return Err(ExportFileError::TemporaryFileUninspectable(error)),
@@ -1057,17 +1110,108 @@ fn verified_export_temp(
         .as_ref()
         .ok_or(ExportFileError::NoRecordedIdentity)?;
     let actual = export_file_identity(&file)?;
-    if actual.object != expected.object {
+    if !same_live_object(&actual, expected) {
         return Err(ExportFileError::TemporaryIdentityChanged);
     }
     if let Some(retained) = retained {
-        if export_file_identity(retained)?.object != expected.object {
+        if !same_live_object(&export_file_identity(retained)?, expected) {
             return Err(ExportFileError::RetainedIdentityChanged);
         }
     } else if expected.created.is_none() || actual.created != expected.created {
         return Err(ExportFileError::IdentityUnprovenAfterRestart);
     }
     Ok(Some(file))
+}
+
+/// Validate a new native recording destination without creating its parent.
+pub(crate) fn new_recording_destination(path: &str) -> Result<PathBuf, String> {
+    let target = require_extension(
+        resolve_writable_file_path(path).map_err(|error| error.to_string())?,
+        "wav",
+        "Recording",
+    )
+    .map_err(|error| error.to_string())?;
+    let parent = target.parent().ok_or("Recording has no parent directory")?;
+    if !parent.is_dir() {
+        return Err("Recording parent directory does not exist".into());
+    }
+    match std::fs::symlink_metadata(&target) {
+        Ok(_) => Err("Recording destination already exists".into()),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(target),
+        Err(error) => Err(format!("Cannot inspect recording destination: {error}")),
+    }
+}
+
+fn verify_recording_stage(
+    path: &Path,
+    retained: &std::fs::File,
+    expected: &ExportFileIdentity,
+) -> Result<std::fs::File, String> {
+    let inspected = open_stage_no_follow(path)
+        .map_err(|error| format!("Cannot inspect recording stage: {error}"))?;
+    let actual = live_file_identity(&inspected).map_err(|error| error.to_string())?;
+    let held = live_file_identity(retained).map_err(|error| error.to_string())?;
+    if !same_live_object(&actual, expected) || !same_live_object(&held, expected) {
+        return Err("Recording stage identity changed".into());
+    }
+    Ok(inspected)
+}
+
+/// Stage a complete file beside its destination and publish without replacement.
+/// As with export, a same-user pathname operation can race the identity check.
+pub(crate) fn publish_new_recording(
+    path: &str,
+    target: &Path,
+    write: impl FnOnce(std::fs::File) -> Result<(), String>,
+) -> Result<(), String> {
+    if new_recording_destination(path)? != target {
+        return Err("Recording destination changed".into());
+    }
+    let token = uuid::Uuid::new_v4().to_string();
+    let temp = native_stage_path(target, &token).ok_or("Invalid recording destination name")?;
+    let file = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&temp)
+        .map_err(|error| format!("Cannot create recording stage: {error}"))?;
+    let identity = live_file_identity(&file).map_err(|error| {
+        format!(
+            "Cannot establish recording stage identity: {error}; stage retained at {}",
+            temp.display()
+        )
+    })?;
+
+    let result = (|| {
+        let output = file.try_clone().map_err(|error| error.to_string())?;
+        write(output)?;
+        file.sync_all()
+            .map_err(|error| format!("Cannot sync recording stage: {error}"))?;
+        if new_recording_destination(path)? != target {
+            return Err("Recording destination changed".into());
+        }
+        let inspected = verify_recording_stage(&temp, &file, &identity)?;
+        std::fs::hard_link(&temp, target)
+            .map_err(|error| format!("Cannot publish recording without replacement: {error}"))?;
+        drop(inspected);
+        sync_parent_directory_best_effort(target);
+        Ok(())
+    })();
+    let cleanup = (|| {
+        let inspected = verify_recording_stage(&temp, &file, &identity)?;
+        std::fs::remove_file(&temp)
+            .map_err(|error| format!("Cannot remove recording stage: {error}"))?;
+        drop(inspected);
+        sync_parent_directory_best_effort(target);
+        Ok::<(), String>(())
+    })();
+    match (result, cleanup) {
+        (Ok(()), Ok(())) => Ok(()),
+        (Err(error), Ok(())) => Err(error),
+        (Ok(()), Err(cleanup)) => Err(format!(
+            "Recording published, but stage cleanup failed: {cleanup}"
+        )),
+        (Err(error), Err(cleanup)) => Err(format!("{error}; cleanup failed: {cleanup}")),
+    }
 }
 
 #[cfg(any(feature = "napi-addon", test))]
@@ -1219,12 +1363,8 @@ impl ExportFileRegistry {
         {
             return Err(ExportFileError::AlreadyStaged);
         }
-        let name = target
-            .file_name()
-            .and_then(|name| name.to_str())
-            .ok_or(ExportFileError::InvalidTargetName)?;
         let token = uuid::Uuid::new_v4().to_string();
-        let temp = target.with_file_name(format!(".{name}.sourdaw-export-{token}.tmp"));
+        let temp = native_stage_path(&target, &token).ok_or(ExportFileError::InvalidTargetName)?;
         let record = ExportTempRecord {
             token: token.clone(),
             target,
@@ -2432,6 +2572,48 @@ mod tests {
             "the command must create a missing destination directory and file"
         );
     }
+    #[test]
+    fn recording_stage_cleans_failures_and_preserves_substitution() {
+        let dir = TempExportDir::create("recording-stage");
+        let target = dir.path("recording.wav");
+        let path = target.to_str().unwrap();
+        let checked = new_recording_destination(path).unwrap();
+        let error = publish_new_recording(path, &checked, |mut file| {
+            file.write_all(b"partial").unwrap();
+            Err("injected write failure".into())
+        })
+        .unwrap_err();
+        assert_eq!(error, "injected write failure");
+        assert!(!target.exists());
+        assert!(temp_file_residue(&dir.root).is_empty());
+
+        let error = publish_new_recording(path, &checked, |mut file| {
+            file.write_all(b"staged").unwrap();
+            std::fs::write(&target, b"other").unwrap();
+            Ok(())
+        })
+        .unwrap_err();
+        assert_eq!(error, "Recording destination already exists");
+        assert_eq!(std::fs::read(&target).unwrap(), b"other");
+        assert!(temp_file_residue(&dir.root).is_empty());
+        std::fs::remove_file(&target).unwrap();
+
+        let error = publish_new_recording(path, &checked, |mut file| {
+            file.write_all(b"owned").unwrap();
+            let stage = temp_file_residue(&dir.root).pop().unwrap();
+            std::fs::remove_file(&stage).unwrap();
+            std::fs::write(stage, b"foreign").unwrap();
+            Ok(())
+        })
+        .unwrap_err();
+        assert!(error.contains("Recording stage identity changed"));
+        assert!(error.contains("cleanup failed"));
+        assert!(!target.exists());
+        let residue = temp_file_residue(&dir.root);
+        assert_eq!(residue.len(), 1);
+        assert_eq!(std::fs::read(&residue[0]).unwrap(), b"foreign");
+    }
+
     #[test]
     fn export_transactions_stage_seal_commit_and_reject_stale_or_oversized_writes() {
         let dir = TempExportDir::create("transactions");

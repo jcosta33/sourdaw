@@ -302,6 +302,34 @@ describe('Gluten parameter changes are undoable', () => {
         expect(undoDepth()).toBe(before);
     });
 
+    it.each([false, true])(
+        'restores the saved threshold on release with queued return preview: %s',
+        async (queueReturnPreview) => {
+            const saved = storedThreshold();
+            const before = undoDepth();
+            expect(saved).toBe(-24);
+
+            setGlutenParamWithAudio(DEVICE_ID, 'threshold', -30, true);
+            await flushRafBatch();
+            expect(engineWrites).toEqual([
+                { trackId: TRACK_ID, deviceId: DEVICE_ID, paramId: 'threshold', value: -30 },
+            ]);
+
+            if (queueReturnPreview) {
+                setGlutenParamWithAudio(DEVICE_ID, 'threshold', -24, true);
+            }
+            setGlutenParamWithAudio(DEVICE_ID, 'threshold', -24);
+            await flushRafBatch();
+
+            expect(storedThreshold()).toBe(saved);
+            expect(undoDepth()).toBe(before);
+            expect(engineWrites).toEqual([
+                { trackId: TRACK_ID, deviceId: DEVICE_ID, paramId: 'threshold', value: -30 },
+                { trackId: TRACK_ID, deviceId: DEVICE_ID, paramId: 'threshold', value: -24 },
+            ]);
+        }
+    );
+
     it('gives two parameters two entries, so undo unwinds them one at a time', async () => {
         setGlutenParamWithAudio(DEVICE_ID, 'threshold', -9);
         await vi.waitFor(() => {

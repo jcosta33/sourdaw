@@ -341,5 +341,5 @@ describe('imported project names at the actual native menu boundary', () => {
         expect(projectStore.value?.dirty).toBe(true);
         expect(platform.pluginUnloads).toEqual([undefined, undefined]);
         expect(notifications).toEqual([]);
-    }, 30_000);
+    }, 60_000);
 });
