@@ -147,7 +147,7 @@
             "fixtures": [
                 {
                     "path": "src/modules/AiRuntime/useCases/__tests__/bridgeLlmCommandBatch.spec.ts",
-                    "digest": "3a9fe7058c60e296b0615f8116566872fcb39c84ee11fe3f39781a875052ee58"
+                    "digest": "5c72cce2c8de4f18393fc7c49102e86954433a3a755d51b229d810d41eeb30a2"
                 }
             ]
         },

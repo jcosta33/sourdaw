@@ -157,25 +157,23 @@ function isFolderTrackTarget(payload: Readonly<Record<string, unknown>>, context
     return track === undefined || track.kind === 'folder';
 }
 
+const CONDITIONAL_EFFECT_EVALUATORS: Readonly<
+    Record<EffectCondition, (payload: Readonly<Record<string, unknown>>, context: ProjectContext) => boolean>
+> = {
+    'midi-clip': targetsMidiClip,
+    'midi-track-kind': isMidiTrackTarget,
+    'transport-playing-in-recording-mode': (_payload, context) => context.isPlaying && context.isRecording,
+    'recording-in-progress': (_payload, context) => context.isRecording,
+    'folder-strip-activation': isFolderTrackTarget,
+    'repitch-stretch-mode': () => true,
+};
+
 function isConditionalEffectActive(
     condition: EffectCondition,
     payload: Readonly<Record<string, unknown>>,
     context: ProjectContext
 ): boolean {
-    switch (condition) {
-        case 'midi-clip':
-            return targetsMidiClip(payload, context);
-        case 'midi-track-kind':
-            return isMidiTrackTarget(payload, context);
-        case 'transport-playing-in-recording-mode':
-            return context.isPlaying && context.isRecording;
-        case 'recording-in-progress':
-            return context.isRecording;
-        case 'folder-strip-activation':
-            return isFolderTrackTarget(payload, context);
-        case 'repitch-stretch-mode':
-            return true;
-    }
+    return CONDITIONAL_EFFECT_EVALUATORS[condition](payload, context);
 }
 
 function findActionExcludedDimension(

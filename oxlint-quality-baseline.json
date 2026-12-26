@@ -2167,7 +2167,7 @@
             "count": 1
         },
         "sourdaw-craft/no-conditional-empty-spread": {
-            "count": 5
+            "count": 4
         },
         "sourdaw-craft/no-spread-clone-array-method": {
             "count": 1
@@ -2297,14 +2297,6 @@
             "count": 1
         }
     },
-    "src/modules/AiRuntime/transformers/llmActionStrategies/routingStrategy.ts": {
-        "eslint/complexity": {
-            "count": 1
-        },
-        "sourdaw-craft/no-conditional-empty-spread": {
-            "count": 1
-        }
-    },
     "src/modules/AiRuntime/transformers/normalizeAgentPlanProposal.ts": {
         "eslint/complexity": {
             "count": 1
@@ -2349,17 +2341,11 @@
         }
     },
     "src/modules/AiRuntime/transformers/promptParser/parsing.ts": {
-        "eslint/complexity": {
-            "count": 3
-        },
-        "eslint/max-lines-per-function": {
+        "sourdaw-craft/no-conditional-empty-spread": {
             "count": 1
         },
-        "sourdaw-craft/no-conditional-empty-spread": {
-            "count": 2
-        },
         "typescript/no-non-null-assertion": {
-            "count": 12
+            "count": 1
         }
     },
     "src/modules/AiRuntime/transformers/promptParser/selectedClipReference.ts": {
@@ -2399,11 +2385,6 @@
     "src/modules/AiRuntime/useCases/__tests__/admitWorkflowMetricIntake.spec.ts": {
         "vitest/no-conditional-expect": {
             "count": 2
-        }
-    },
-    "src/modules/AiRuntime/useCases/__tests__/adoptedRecipeGoals.spec.ts": {
-        "vitest/expect-expect": {
-            "count": 3
         }
     },
     "src/modules/AiRuntime/useCases/__tests__/agentDataPolicy.spec.ts": {
@@ -2497,11 +2478,6 @@
             "count": 6
         }
     },
-    "src/modules/AiRuntime/useCases/__tests__/bulkSetCommands.spec.ts": {
-        "sourdaw-craft/no-silent-catch": {
-            "count": 1
-        }
-    },
     "src/modules/AiRuntime/useCases/__tests__/compileArbitraryCommandList.spec.ts": {
         "sourdaw-craft/no-control-flow-ternary": {
             "count": 18
@@ -2532,11 +2508,6 @@
     "src/modules/AiRuntime/useCases/__tests__/createThinkBlockParser.spec.ts": {
         "vitest/expect-expect": {
             "count": 1
-        }
-    },
-    "src/modules/AiRuntime/useCases/__tests__/creativeInterpretationCatalog.spec.ts": {
-        "vitest/no-conditional-expect": {
-            "count": 3
         }
     },
     "src/modules/AiRuntime/useCases/__tests__/creativeInterpretationExecution.spec.ts": {
@@ -2621,11 +2592,6 @@
     "src/modules/AiRuntime/useCases/__tests__/getProjectContextLegacyDrumLevel.spec.ts": {
         "vitest/no-conditional-expect": {
             "count": 3
-        }
-    },
-    "src/modules/AiRuntime/useCases/__tests__/highLevelIntentCompilation.spec.ts": {
-        "vitest/no-conditional-expect": {
-            "count": 2
         }
     },
     "src/modules/AiRuntime/useCases/__tests__/highLevelIntentConformance.spec.ts": {
@@ -2899,7 +2865,7 @@
             "count": 1
         },
         "sourdaw-craft/no-control-flow-ternary": {
-            "count": 4
+            "count": 2
         },
         "sourdaw-craft/no-external-data-assertion": {
             "count": 1
@@ -2944,7 +2910,7 @@
     },
     "src/modules/AiRuntime/useCases/__tests__/transformToolCompile.spec.ts": {
         "vitest/no-conditional-expect": {
-            "count": 21
+            "count": 20
         }
     },
     "src/modules/AiRuntime/useCases/__tests__/transientOnsetRead.spec.ts": {
@@ -3048,14 +3014,6 @@
         },
         "eslint/max-params": {
             "count": 1
-        }
-    },
-    "src/modules/AiRuntime/useCases/admitPerceptualGoalDecline.ts": {
-        "eslint/complexity": {
-            "count": 1
-        },
-        "typescript/no-non-null-assertion": {
-            "count": 6
         }
     },
     "src/modules/AiRuntime/useCases/admitPlanningInterpretation.ts": {
@@ -3299,7 +3257,7 @@
             "count": 1
         },
         "sourdaw-craft/no-control-flow-ternary": {
-            "count": 8
+            "count": 7
         },
         "sourdaw-craft/no-silent-catch": {
             "count": 1
@@ -4219,14 +4177,6 @@
     },
     "src/modules/AiRuntime/useCases/vibeRun/readVibeRunValueChoiceFit.ts": {
         "sourdaw-craft/no-complex-ternary-branch": {
-            "count": 1
-        }
-    },
-    "src/modules/AiRuntime/validators/admitProposalRefinement.ts": {
-        "eslint/complexity": {
-            "count": 1
-        },
-        "eslint/max-lines-per-function": {
             "count": 1
         }
     },

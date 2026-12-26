@@ -46,6 +46,10 @@ function isValidTargetId(input: {
     return isAgentReferenceCapabilityCandidate(input);
 }
 
+function formatInvalidTargetValue(value: unknown): string {
+    return typeof value === 'string' ? value : JSON.stringify(value);
+}
+
 function validateTargetRules(
     call: ToolCallResult,
     callIndex: number,
@@ -83,7 +87,7 @@ function validateTargetRules(
             return rejection(
                 callIndex,
                 call.name,
-                `Target ${targetRule.argument} (${String(asserted)}) is not a valid ${targetRule.capability}`
+                `Target ${targetRule.argument} (${formatInvalidTargetValue(asserted)}) is not a valid ${targetRule.capability}`
             );
         }
     }
@@ -348,8 +352,8 @@ function hasExactCanonicalToolCallOrder(
         expected.length === actual.length &&
         expected.every(
             (call, index) =>
-                call.name === actual[index]?.name &&
-                canonicalJson(call.arguments) === canonicalJson(actual[index]?.arguments)
+                call.name === actual[index].name &&
+                canonicalJson(call.arguments) === canonicalJson(actual[index].arguments)
         )
     );
 }

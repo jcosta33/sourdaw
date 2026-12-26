@@ -1228,74 +1228,69 @@ describe('transform.compile planner tool', () => {
         expect(result.matchSelectorPredicates?.[0]?.actionPositions).toEqual([2]);
     });
 
-    it.each([['Bass', true]] as const)(
-        'spends named creation slots across transform and ordinary origins with %s',
-        async (ordinaryName, allowed) => {
-            const document = {
-                ...DOCUMENT,
-                selectors: {},
-                steps: [
+    it('spends named creation slots across transform and ordinary origins with Bass', async () => {
+        const ordinaryName = 'Bass';
+        const document = {
+            ...DOCUMENT,
+            selectors: {},
+            steps: [
+                {
+                    id: 'lead-transform',
+                    kind: 'emit',
+                    operation: 'addTrack',
+                    binding: 'lead-transform',
+                    arguments: { name: { literal: 'Lead' }, kind: { literal: 'midi' } },
+                },
+            ],
+        };
+        scriptPlanningTurns([
+            {
+                status: 'complete',
+                proposal: null,
+                toolCalls: [
                     {
-                        id: 'lead-transform',
-                        kind: 'emit',
-                        operation: 'addTrack',
-                        binding: 'lead-transform',
-                        arguments: { name: { literal: 'Lead' }, kind: { literal: 'midi' } },
+                        id: 'compile-1',
+                        name: 'transform.compile',
+                        arguments: { document: JSON.stringify(document) },
+                    },
+                    {
+                        id: 'catalog-1',
+                        name: 'agent.catalog.discover',
+                        arguments: { category: 'command', names: ['addTrack'] },
                     },
                 ],
-            };
-            scriptPlanningTurns([
-                {
-                    status: 'complete',
-                    proposal: null,
-                    toolCalls: [
-                        {
-                            id: 'compile-1',
-                            name: 'transform.compile',
-                            arguments: { document: JSON.stringify(document) },
+            },
+            {
+                status: 'complete',
+                proposal: null,
+                toolCalls: [
+                    {
+                        id: 'proposal-1',
+                        name: 'command.batch.propose',
+                        arguments: {
+                            compiledCallIds: ['compile-1'],
+                            commands: [
+                                {
+                                    name: 'addTrack',
+                                    arguments: { name: ordinaryName, kind: 'midi', binding: 'ordinary-track' },
+                                },
+                            ],
                         },
-                        {
-                            id: 'catalog-1',
-                            name: 'agent.catalog.discover',
-                            arguments: { category: 'command', names: ['addTrack'] },
-                        },
-                    ],
-                },
-                {
-                    status: 'complete',
-                    proposal: null,
-                    toolCalls: [
-                        {
-                            id: 'proposal-1',
-                            name: 'command.batch.propose',
-                            arguments: {
-                                compiledCallIds: ['compile-1'],
-                                commands: [
-                                    {
-                                        name: 'addTrack',
-                                        arguments: { name: ordinaryName, kind: 'midi', binding: 'ordinary-track' },
-                                    },
-                                ],
-                            },
-                        },
-                    ],
-                },
-            ]);
+                    },
+                ],
+            },
+        ]);
 
-            const result = await parsePromptToActions({
-                prompt: 'create 2 MIDI tracks named Lead and Bass',
-                context: CONTEXT,
-                projectRevision: 'revision-transform-1',
-            });
+        const result = await parsePromptToActions({
+            prompt: 'create 2 MIDI tracks named Lead and Bass',
+            context: CONTEXT,
+            projectRevision: 'revision-transform-1',
+        });
 
-            expect(
-                result.actions.map((action) => (action.type === 'addTrack' ? action.payload.name : action.type))
-            ).toEqual(allowed ? ['Lead', 'Bass'] : []);
-            if (!allowed) {
-                expect(result.rejectionReason).toContain('not grounded');
-            }
-        }
-    );
+        expect(
+            result.actions.map((action) => (action.type === 'addTrack' ? action.payload.name : action.type))
+        ).toEqual(['Lead', 'Bass']);
+    });
 
     it.each([
         [

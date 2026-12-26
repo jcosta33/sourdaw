@@ -42,7 +42,7 @@ function createTrack(overrides: Partial<ProjectContextTrack> & { id: string; nam
     };
 }
 
-function createContext(overrides: Partial<ProjectContext> = {}): ProjectContext {
+function makeProjectContext(overrides: Partial<ProjectContext> = {}): ProjectContext {
     return {
         tempo: 120,
         timeSignature: [4, 4],
@@ -140,7 +140,7 @@ describe('bridgeLlmCommandBatch', () => {
     describe('$binding batch-local creation and resolution', () => {
         it('resolves $binding creation references in order and emits batchLocalActionIdentities', () => {
             const result = bridgeLlmCommandBatch({
-                context: createContext(),
+                context: makeProjectContext(),
                 calls: [
                     { name: 'createBus', arguments: { name: 'Parallel Bus', binding: 'par-bus' } },
                     {
@@ -163,7 +163,7 @@ describe('bridgeLlmCommandBatch', () => {
 
         it('rejects duplicate $binding names', () => {
             const result = bridgeLlmCommandBatch({
-                context: createContext(),
+                context: makeProjectContext(),
                 calls: [
                     { name: 'createBus', arguments: { name: 'Bus A', binding: 'dup' } },
                     { name: 'createBus', arguments: { name: 'Bus B', binding: 'dup' } },
@@ -177,14 +177,14 @@ describe('bridgeLlmCommandBatch', () => {
 
         it('rejects unknown and forward $binding references', () => {
             const unknown = bridgeLlmCommandBatch({
-                context: createContext(),
+                context: makeProjectContext(),
                 calls: [{ name: 'setTrackGain', arguments: { trackId: '$missing', gain: 0.5 } }],
             });
             expect(unknown.actions).toEqual([]);
             expect(unknown.rejections[0]?.reason).toMatch(/unknown batch-local reference/iu);
 
             const forward = bridgeLlmCommandBatch({
-                context: createContext(),
+                context: makeProjectContext(),
                 calls: [
                     { name: 'setTrackGain', arguments: { trackId: '$later', gain: 0.5 } },
                     { name: 'createBus', arguments: { name: 'Later Bus', binding: 'later' } },
@@ -196,7 +196,7 @@ describe('bridgeLlmCommandBatch', () => {
 
         it('rejects bus-name collisions with existing project tracks', () => {
             const result = bridgeLlmCommandBatch({
-                context: createContext(),
+                context: makeProjectContext(),
                 calls: [{ name: 'createBus', arguments: { name: 'Drum Bus', binding: 'new-drum-bus' } }],
             });
 
@@ -209,14 +209,14 @@ describe('bridgeLlmCommandBatch', () => {
     describe('target existence, capabilities, and numeric bounds', () => {
         it('rejects non-existent target IDs and wrong target capabilities', () => {
             const missing = bridgeLlmCommandBatch({
-                context: createContext(),
+                context: makeProjectContext(),
                 calls: [{ name: 'muteTrack', arguments: { trackId: 'track-ghost', muted: true } }],
             });
             expect(missing.actions).toEqual([]);
             expect(missing.rejections[0]?.reason).toMatch(/not a valid/iu);
 
             const wrongKind = bridgeLlmCommandBatch({
-                context: createContext(),
+                context: makeProjectContext(),
                 calls: [{ name: 'addSend', arguments: { trackId: 'track-drums', busId: 'track-bass', level: 0.5 } }],
             });
             expect(wrongKind.actions).toEqual([]);
@@ -225,7 +225,7 @@ describe('bridgeLlmCommandBatch', () => {
 
         it('rejects out-of-bounds device parameter and automation lane values', () => {
             const badParam = bridgeLlmCommandBatch({
-                context: createContext(),
+                context: makeProjectContext(),
                 calls: [
                     {
                         name: 'setDeviceParameter',
@@ -237,7 +237,7 @@ describe('bridgeLlmCommandBatch', () => {
             expect(badParam.rejections[0]?.reason).toMatch(/out of bounds/iu);
 
             const badLane = bridgeLlmCommandBatch({
-                context: createContext(),
+                context: makeProjectContext(),
                 calls: [{ name: 'addAutomationPoint', arguments: { laneId: 'lane-drums-gain', beat: 2, value: 2.5 } }],
             });
             expect(badLane.actions).toEqual([]);
@@ -246,7 +246,7 @@ describe('bridgeLlmCommandBatch', () => {
 
         it('rejects clip spans and MIDI notes outside bounds', () => {
             const badClip = bridgeLlmCommandBatch({
-                context: createContext(),
+                context: makeProjectContext(),
                 calls: [
                     {
                         name: 'addClip',
@@ -258,7 +258,7 @@ describe('bridgeLlmCommandBatch', () => {
             expect(badClip.rejections).toHaveLength(1);
 
             const badNotes = bridgeLlmCommandBatch({
-                context: createContext(),
+                context: makeProjectContext(),
                 calls: [
                     {
                         name: 'addClip',
@@ -279,7 +279,7 @@ describe('bridgeLlmCommandBatch', () => {
 
         it('enforces batch size, creation budgets, authority track budgets, and selective MIDI clip guard', () => {
             const overBatch = bridgeLlmCommandBatch({
-                context: createContext(),
+                context: makeProjectContext(),
                 calls: Array.from({ length: MAX_LLM_ACTIONS_PER_BATCH + 1 }, () => ({
                     name: 'muteTrack',
                     arguments: { trackId: 'track-drums', muted: true },
@@ -289,7 +289,7 @@ describe('bridgeLlmCommandBatch', () => {
             expect(overBatch.rejections.length).toBeGreaterThan(0);
 
             const overCreations = bridgeLlmCommandBatch({
-                context: createContext(),
+                context: makeProjectContext(),
                 calls: Array.from({ length: SEMANTIC_COMMAND_LIST_MAX_CREATIONS + 1 }, (_v, i) => ({
                     name: 'addTrack',
                     arguments: { name: `Track ${String(i)}`, kind: 'audio' },
@@ -313,7 +313,7 @@ describe('bridgeLlmCommandBatch', () => {
                 uncertainty: 'none',
             };
             const overAuthority = bridgeLlmCommandBatch({
-                context: createContext(),
+                context: makeProjectContext(),
                 creativeAuthority: authority,
                 calls: [
                     { name: 'addTrack', arguments: { name: 'Track A', kind: 'audio' } },
@@ -324,7 +324,7 @@ describe('bridgeLlmCommandBatch', () => {
             expect(overAuthority.rejections[0]?.reason).toMatch(/creation budget of 1/iu);
 
             const badMidiGuard = bridgeLlmCommandBatch({
-                context: createContext(),
+                context: makeProjectContext(),
                 midiNoteEditClipId: 'clip-other',
                 calls: [{ name: 'editMidiNotes', arguments: { clipId: 'clip-bass', operations: [] } }],
             });
@@ -341,7 +341,7 @@ describe('bridgeLlmCommandBatch', () => {
             };
 
             const wholeViolation = bridgeLlmCommandBatch({
-                context: createContext(),
+                context: makeProjectContext(),
                 protectionFacts: facts,
                 calls: [{ name: 'muteTrack', arguments: { trackId: 'track-drums', muted: true } }],
             });
@@ -349,7 +349,7 @@ describe('bridgeLlmCommandBatch', () => {
             expect(wholeViolation.rejections[0]?.reason).toContain('Drums');
 
             const controlViolation = bridgeLlmCommandBatch({
-                context: createContext(),
+                context: makeProjectContext(),
                 protectionFacts: facts,
                 calls: [{ name: 'setTrackPan', arguments: { trackId: 'track-bass', pan: -0.5 } }],
             });
@@ -357,7 +357,7 @@ describe('bridgeLlmCommandBatch', () => {
             expect(controlViolation.rejections[0]?.reason).toContain('Bass');
 
             const allowed = bridgeLlmCommandBatch({
-                context: createContext(),
+                context: makeProjectContext(),
                 protectionFacts: facts,
                 calls: [{ name: 'setTrackGain', arguments: { trackId: 'track-bass', gain: 0.6 } }],
             });
@@ -366,7 +366,7 @@ describe('bridgeLlmCommandBatch', () => {
         });
 
         it('admits explicit refines matching the pending card and allows free replacement without removal clauses', () => {
-            const context = createContext();
+            const context = makeProjectContext();
             expect(
                 admitProposalRefinement('confirm-1', {
                     requests: [],
@@ -421,7 +421,7 @@ describe('bridgeLlmCommandBatch', () => {
         });
 
         it('enforces providerProposal.scope.protectedTargetIds even with compilerEvidence and records protectionFacts', () => {
-            const context = createContext();
+            const context = makeProjectContext();
             const blockedPlan = {
                 semantic: { classification: 'simple' as const, uncertainty: [] },
                 objective: 'Mute drums',
@@ -585,7 +585,7 @@ describe('bridgeLlmCommandBatch', () => {
                 createdAt: 1,
                 updatedAt: 1,
             };
-            const context = createContext({ productionBrief: brief });
+            const context = makeProjectContext({ productionBrief: brief });
             projectStore.set({ ...structuredClone(defaultProjectStoreState), productionBrief: brief });
 
             const catalog = prepareCreativeInterpretationCatalog({
@@ -617,7 +617,7 @@ describe('bridgeLlmCommandBatch', () => {
         });
 
         it('protects existing tracks during importStemSet via getApplicationProtectedObjects', () => {
-            const context = createContext();
+            const context = makeProjectContext();
             const protectedObjects = getApplicationProtectedObjects({
                 actions: [
                     {
@@ -693,7 +693,7 @@ describe('bridgeLlmCommandBatch', () => {
         });
 
         it('enforces creativeAuthority read-only, non-track edit targets, and prohibitions', () => {
-            const context = createContext();
+            const context = makeProjectContext();
             const baseAuthority = (overrides: Partial<CreativeRequestAuthority>): CreativeRequestAuthority => ({
                 schemaVersion: 1,
                 authorityId: 'auth-scope',
@@ -804,7 +804,7 @@ describe('bridgeLlmCommandBatch', () => {
             expect(excludedDimension.actions).toEqual([]);
             expect(excludedDimension.rejections[0]?.reason).toMatch(/excludes the processing edit dimension/iu);
 
-            const audioClipContext = createContext({
+            const audioClipContext = makeProjectContext({
                 tracks: [
                     createTrack({
                         id: 'track-drums',
@@ -917,7 +917,7 @@ describe('bridgeLlmCommandBatch', () => {
                     maxValue: param.maxValue,
                     unit: param.unit,
                 }));
-            const sharedFxContext = createContext({
+            const sharedFxContext = makeProjectContext({
                 availableDeviceTypes: [
                     { id: 'builtin-delay', name: 'Delay', parameters: [] },
                     { id: 'builtin-reverb', name: 'Reverb', parameters: [] },
@@ -1031,7 +1031,7 @@ describe('bridgeLlmCommandBatch', () => {
         });
 
         it('rejects NaN automation values and out-of-bounds or NaN parameters on $binding-created devices', () => {
-            const context = createContext();
+            const context = makeProjectContext();
             const nanLane = bridgeLlmCommandBatch({
                 context,
                 calls: [
@@ -1078,7 +1078,7 @@ describe('bridgeLlmCommandBatch', () => {
         });
 
         it('rejects stale transformProof.revision or mismatched creativeAuthorityId', () => {
-            const context = createContext();
+            const context = makeProjectContext();
             const staleRevision = bridgeLlmCommandBatch({
                 context,
                 projectRevision: 'rev-2',
@@ -1107,7 +1107,7 @@ describe('bridgeLlmCommandBatch', () => {
         });
 
         it('preserves prose across contractions while still masking quoted spans and track names in maskTrackReferences', () => {
-            const context = createContext();
+            const context = makeProjectContext();
             const prompt = "make it warmer, don't make it brighter, it's too dark";
             expect(maskTrackReferences(prompt, context, ' ')).toBe(prompt);
 

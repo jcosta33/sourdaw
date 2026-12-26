@@ -346,18 +346,19 @@ function finalizeBridgedBatch(input: {
 }
 
 function readBatchLocalIdentityId(identity: BatchLocalActionIdentity): string {
-    switch (identity.actionType) {
-        case 'createBus':
-            return identity.busId;
-        case 'addDevice':
-            return identity.deviceId;
-        case 'addTrack':
-            return identity.trackId;
-        case 'addClip':
-            return identity.clipId;
-        case 'addAutomationLane':
-            return identity.laneId;
+    if (identity.actionType === 'createBus') {
+        return identity.busId;
     }
+    if (identity.actionType === 'addDevice') {
+        return identity.deviceId;
+    }
+    if (identity.actionType === 'addTrack') {
+        return identity.trackId;
+    }
+    if (identity.actionType === 'addClip') {
+        return identity.clipId;
+    }
+    return identity.laneId;
 }
 
 function toExpandedWorkflowResult(
