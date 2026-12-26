@@ -3,9 +3,6 @@
 Crust is a limiter for controlling peaks on a track or bus. True peak mode uses inter-sample peak
 detection. A saturation stage sits in front of the limiter and is off until you turn it on.
 
-The panel opens on the **Limiter** section. Use the section picker for Saturation, Routing, Dither,
-and Loudness. Style and Algorithm remain visible across sections.
-
 **Type** Audio effect · **Category** Limiter · **Load from** Sidebar → Effects → Crust
 
 ## At a glance
@@ -24,16 +21,13 @@ and Loudness. Style and Algorithm remain visible across sections.
 3. Raise **Gain** until **Shave** shows a few dB on the loudest hits. The ceiling is the stop, not
    the gain.
 4. Turn on **True peak** if it is off — it is on by default — to use inter-sample peak detection.
-5. Select **Routing** and compare with **A=B** if you have pushed **Gain** and want to hear the limiting without the extra level.
+5. Compare with **A=B** if you have pushed **Gain** and want to hear the limiting without the extra
+   level.
 
-## Sections and style
+## Style
 
-The **Crust section** picker selects **Limiter**, **Saturation**, **Routing**, **Dither**, or
-**Loudness** without bypassing the device. The Limiter section is selected initially.
-
-The always-visible **Style** choices Transparent, Punchy, and Loud select the corresponding
-Transparent, Punchy, and Wall algorithms, including when reselected. You can then choose a different
-**Algorithm** explicitly. Timing and oversampling controls are in **Limiter**.
+**Style** choices Transparent, Punchy, and Loud select the corresponding Transparent, Punchy, and
+Wall algorithms. You can then choose a different **Algorithm** explicitly.
 
 ## Target
 
@@ -69,8 +63,8 @@ the LED still reads **On target**, so that status is not a measurement.
 
 | Control                               | Range        | Default   | What it does                                                                                           |
 | ------------------------------------- | ------------ | --------- | ------------------------------------------------------------------------------------------------------ |
-| **Gain**                              | 0 to +18 dB  | 0 dB      | Input push, on the left strip. Drag up to add gain. Hold Ctrl or Cmd for a finer drag.                 |
-| **Ceiling**                           | −6 to 0 dBTP | −0.3 dBTP | The single editable ceiling field, beside True peak. Press Enter or move focus away to apply. Escape cancels. |
+| **Gain**                              | 0 to +18 dB  | 0 dB      | Input push. Drag up to add gain. Hold Ctrl or Cmd for a finer drag.                 |
+| **Ceiling**                           | −6 to 0 dBTP | −0.3 dBTP | The single editable ceiling field. Press Enter or move focus away to apply. Escape cancels. |
 | **True peak**                         | On / Off     | On        | Uses inter-sample peak detection.                                                                      |
 | **OS off · 2× · 4× · 8× · 16× · 32×** | those six    | **4×**    | Oversamples the saturator only. **OS off** is 1×. No effect while saturation is off.                   |
 
@@ -118,9 +112,7 @@ go dim while it is off.
 | **Drive** | 0 to +18 dB | 0 dB | How hard the saturator is hit. **HOT** appears under the knob above +6 dB. |
 | **Mix** | 0 to 100% | 0% | Blend of saturated and clean signal into the limiter. |
 
-## Routing and dither
-
-**Routing** contains the multi-band, stereo and sidechain controls. Select **Dither** for dithering and bit depth.
+## Multi-band, stereo, and dither
 
 | Control | Range | Default | What it does |
 |---|---|---|---|
@@ -129,7 +121,7 @@ go dim while it is off.
 | **SC HPF** switch | On / Off | Off | High-pass on the detector so low end drives the limiter less. |
 | **HPF** | 20 to 200 Hz | 60 Hz | Detector cutoff. Shown only while **SC HPF** is on. |
 | **Dithering** | Off · TPDF 16-bit · TPDF 24-bit · POW-R 1 · POW-R 2 · POW-R 3 | Off | Dither before the true-peak safety stage. |
-| **16-bit · 24-bit · 32-bit** | those three | **24-bit** | Output word length for dither. Shown only while dither is not Off. |
+| **16-bit · 24-bit · 32-bit** | those three | **24-bit** | TPDF 16-bit and TPDF 24-bit lock the matching depth. POW-R allows 16, 24, or 32 bits. Off hides the selection. |
 
 **3band** and **5band** split at 80 Hz and 2 kHz. There is no on-screen control for those
 frequencies.
@@ -138,14 +130,12 @@ frequencies.
 
 | Control | Range | Default | What it does |
 |---|---|---|---|
-| **Delta** | On / Off | Off | Difference between the delayed dry input and the complete Crust output — gain, saturation, limiting, dither, and the rest, not only the limiter's reduction. Available in **Routing**. |
-| **A=B** | On / Off | Off | Available in **Routing**. See Gain and ceiling. |
-| **Reset** | — | — | Beside Ceiling and True peak. Clears the panel meter readouts. Live meters fill in again as soon as audio is passing. |
+| **Delta** | On / Off | Off | Difference between the delayed dry input and the complete Crust output — gain, saturation, limiting, dither, and the rest, not only the limiter's reduction. |
+| **A=B** | On / Off | Off | See Gain and ceiling. |
+| **Reset** | — | — | Clears the panel meter readouts. Live meters fill in again as soon as audio is passing. |
 | **TP max** reset | — | — | The small button on the **TP max** heading. Clears the held true-peak reading in the limiter. Use this, not **Reset**, when **Clip** has latched. |
 
 ## Meters and readouts
-
-Live readouts describe the current signal. For delivery, verify the rendered file separately.
 
 | Readout | Shows |
 |---|---|
@@ -159,7 +149,7 @@ Live readouts describe the current signal. For delivery, verify the rendered fil
 | Loudness | Integrated LUFS against the Target, plus **ST**, **MOM**, and **LRA** |
 | **TP max** | Held true-peak maximum, with **Clear** or **Clip** |
 
-The **Loudness** section shows six readouts. **TP Max** is the held true-peak maximum. Despite
+**TP Max** is the held true-peak maximum. Despite
 the names, **ST Max**, **MOM Max**, and **GR Max** are the live short-term, momentary, and
 gain-reduction readings — they are not held maxima. **Integrated** and **LRA** are the live
 loudness values.
@@ -202,10 +192,10 @@ can change processing latency. **Target**, **Style**, **Algorithm**, saturation 
 Numeric control gestures create one undo entry when the settled value changes, including Gain,
 Ceiling, timing, links, Drive, Mix, HPF, oversampling and bit depth. Immediate choices and switches,
 including Auto, True peak, Style, Algorithm, routing and dither choices, are not individually
-undoable. A factory preset load is a grouped undo/redo step. A Target choice other than Custom sets
-Ceiling. It creates a history entry only when the value changes. Custom leaves it unchanged. Numeric
-settings, including manually selected Lookahead, persist in the project. The Target choice label and
-factory preset name are session metadata, not saved project parameters.
+undoable. A factory preset load is a grouped undo/redo step that restores numeric settings and
+preset name, and loudness target. A named Target sets Ceiling. When it changes Ceiling, only that
+numeric change adds an undo entry. Custom leaves Ceiling unchanged. Numeric settings, the Target choice and factory
+preset name persist in the project. Direct Target choice changes are not themselves undoable.
 
 ## See also
 
