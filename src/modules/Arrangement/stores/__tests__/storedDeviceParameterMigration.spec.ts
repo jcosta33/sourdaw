@@ -7,13 +7,13 @@ import {
     resetAutomergeStorageProjections,
 } from '#/infra/store/storage/createAutomergeStorage';
 
+import { composeAddedDeviceParameterValues } from '../../models/composeAddedDeviceParameterValues';
 import { clampDeviceParameterValue } from '../../models/DeviceParameterLaw';
 import {
     encodeStoredDeviceParameterValues,
     migrateStoredDeviceParameterValues,
 } from '../../models/StoredDeviceParameterMigration';
 import { createTrack, type Track } from '../../models/Track';
-import { composeAddedDeviceParameterValues } from '../../models/composeAddedDeviceParameterValues';
 import { getPluginById } from '../../useCases/getPluginById';
 import { sanitizeTrackSnapshot, trackStore } from '../trackStore';
 

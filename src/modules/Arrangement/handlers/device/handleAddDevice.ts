@@ -5,9 +5,9 @@ import {
 } from '#/utils/bacteriaParameterReplay';
 import { createHandler } from '#/utils/createHandler';
 import { orderDeviceParametersForReplay } from '#/utils/devicePatchPrecedence';
-import { DEVICE_TYPE_IDS } from '#/utils/nativeDspDeviceTypes';
 import { type AppAction, type HandlerValidationContext } from '#/utils/handlerContract';
 import { jsonValuesEqual } from '#/utils/jsonSemanticEquality';
+import { DEVICE_TYPE_IDS } from '#/utils/nativeDspDeviceTypes';
 
 import { resolveAddedDeviceInternalParameters } from '../../models/composeAddedDeviceParameterValues';
 import { shouldCreateLiveTrackStrip } from '../../stores/trackEligibility';

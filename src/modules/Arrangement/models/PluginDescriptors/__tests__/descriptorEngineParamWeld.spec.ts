@@ -4,11 +4,11 @@ import { fileURLToPath } from 'node:url';
 
 import { describe, expect, it } from 'vitest';
 
+import { readRustConstReferences, type RustConstReferences } from '#/infra/testing/__tests__/rustConstReferences';
 import {
     BACTERIA_LINEAR_CROSSOVER_REVISION_KEY,
     projectBacteriaConstructionParameterIds,
 } from '#/utils/bacteriaParameterReplay';
-import { readRustConstReferences, type RustConstReferences } from '#/infra/testing/__tests__/rustConstReferences';
 import {
     NATIVE_DSP_DEVICE_TYPES,
     resolveNativeDspDeviceType,

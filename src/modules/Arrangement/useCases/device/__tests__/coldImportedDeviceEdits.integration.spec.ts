@@ -48,8 +48,8 @@ import { getArrangementHandlers } from '../../getArrangementHandlers';
 import { getDeviceContractVersionForCommand } from '../../getDeviceContractVersionForCommand';
 import { importMidiFile } from '../../importMidiFile';
 import { projectTrackToLiveStrip } from '../../projectTrackToLiveStrip';
-import { persistBridgedDeviceParameter } from '../setDeviceParameter/persistBridgedDeviceParameter';
 import { runtimeGraphTopology } from '../../runtimeGraphTopology';
+import { persistBridgedDeviceParameter } from '../setDeviceParameter/persistBridgedDeviceParameter';
 
 // Physical Web Audio nodes are doubled; the engine, graph validation, import,
 // Command transaction, CRDT projection, and history are production implementations.

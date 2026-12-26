@@ -4,7 +4,6 @@ import {
     isDrumDevice,
     isMidiTransformDevice,
 } from '#/modules/AudioEngine/useCases';
-
 import {
     BACTERIA_LINEAR_CROSSOVER_REVISION_KEY,
     projectBacteriaConstructionParameterIds,
