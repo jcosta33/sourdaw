@@ -134,6 +134,8 @@ type ScheduleInput = {
     priorReceipts: readonly ApplicationToolReceipt[];
     /** Structured perceptual constraints for this request; defaults to an empty reading. */
     reading?: PerceptualConstraintReading;
+    /** Explicit track IDs protected from planning in addition to ProductionBrief.locks. */
+    protectedTrackIds?: readonly string[];
     /** Called as each initial render begins, naming its target and range group. */
     onProgress?: (progress: MeasurementUnitProgress) => void;
 };

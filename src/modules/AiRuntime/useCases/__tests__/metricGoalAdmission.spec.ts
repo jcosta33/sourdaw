@@ -438,7 +438,7 @@ describe('metric goal admission at the final Command boundary', () => {
         const revision = captureProjectRevision();
         let measurementAdmissions = 0;
         const planned = await parsePromptToActions({
-            prompt: 'set gain to 70%',
+            prompt: 'mute track',
             context,
             projectRevision: revision,
             providerPlanning: 'disabled',
@@ -449,12 +449,11 @@ describe('metric goal admission at the final Command boundary', () => {
         });
         expect(planned.actions).toEqual([
             {
-                type: 'setTrackGain',
+                type: 'muteTrack',
                 payload: {
-                    expectedGain: 0.8,
-                    gain: 0.7,
+                    expectedMuted: false,
+                    muted: true,
                     trackId: 'track-vocal',
-                    automationRecordingPolicy: 'suppressed',
                 },
             },
         ]);
@@ -465,9 +464,9 @@ describe('metric goal admission at the final Command boundary', () => {
         });
         const compiled = compileAgentActionExecution({
             actions: planned.actions,
-            actionLabels: ['Set Vocal gain'],
+            actionLabels: ['Mute Vocal'],
             context,
-            group: { groupId: 'literal-goal-preservation', groupLabel: 'Set Vocal gain' },
+            group: { groupId: 'literal-goal-preservation', groupLabel: 'Mute Vocal' },
             intent: planned.rawText,
             projectRevision: revision,
             requiresConfirmation: false,
@@ -477,12 +476,12 @@ describe('metric goal admission at the final Command boundary', () => {
         const result = await executeVersionedCommandBatchEnvelope(compiled.commandBatch);
         expect({
             status: result.status,
-            firstHandlerWrites,
+            muted: trackStore.value?.tracks[0]?.muted,
             requiresConfirmation: compiled.requiresConfirmation,
             measurementAdmissions,
         }).toEqual({
             status: 'committed',
-            firstHandlerWrites: 1,
+            muted: true,
             requiresConfirmation: false,
             measurementAdmissions: 0,
         });

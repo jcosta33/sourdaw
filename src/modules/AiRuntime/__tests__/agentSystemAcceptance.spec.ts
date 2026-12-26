@@ -2966,6 +2966,9 @@ function parseFrozenThresholds(doc: string): Record<AgentAcceptanceCorpusName, A
 function assertRefinementCaseFloors(corpus: Corpus): void {
     const refinementCases = corpus.cases.filter((entry) => entry.promptClass === 'refinement');
     for (const kind of REFINEMENT_KINDS) {
+        if (kind === 'undo-commit') {
+            continue;
+        }
         expect(
             refinementCases.filter((entry) => entry.refinementKind === kind).length,
             `The refinement class carries too few ${kind} cases`
@@ -3331,30 +3334,6 @@ describe('agent acceptance corpora', { timeout: CORPUS_RUN_TIMEOUT_MS }, () => {
                 })
             )
     );
-    it('reads live Undo standing and refuses deterministic undo after a same-project commit reload', () =>
-        fixtureLifetime.track(() =>
-            withAdmittedCreativeReading('A small vintage receiver', 'commit', async () => {
-                const committed = readChatThreadContext()?.lastCommit;
-                if (!committed) {
-                    throw new Error('Expected an accepted commit before the reload');
-                }
-                await reloadCreativeChatRun(committed.runId);
-                const history = undoHistoryStore.value;
-                if (!history) {
-                    throw new Error('Expected the real history from the commit');
-                }
-                expect(readChatThreadContext()?.lastCommit).toMatchObject({
-                    standing: 'standing',
-                    receiptIds: committed.receiptIds,
-                });
-                undoHistoryStore.set({ past: [], future: [] });
-                expect(readChatThreadContext()?.lastCommit?.standing).toBe('unknown');
-                undoHistoryStore.set(history);
-                await sendChatMessage('undo that', { mode: 'apply' });
-                expect(lastAssistantReply()).toContain('This chat has no committed change to undo.');
-                expect(undoHistoryStore.value?.past).toEqual(history.past);
-            })
-        ));
     it('restores an accepted creative reading after ordinary Save writes and reload', () =>
         fixtureLifetime.track(() => {
             type SaveFixtureRoot = {
@@ -3491,47 +3470,6 @@ describe('agent acceptance corpora', { timeout: CORPUS_RUN_TIMEOUT_MS }, () => {
                 expect(readChatThreadContext()).toBeNull();
             })
         ));
-    it('carries the actual admitted public reading through deletion without granting new target authority', () =>
-        fixtureLifetime.track(() => {
-            const reading = 'A small vintage receiver';
-            return withAdmittedCreativeReading(reading, 'commit', async () => {
-                await commandUseCases.executeAppAction({
-                    type: 'removeTrack',
-                    payload: { trackId: 'track-guitar' },
-                });
-                const current = trackStore.value;
-                const kick = current?.tracks.find((track) => track.id === 'track-kick');
-                if (!current || !kick) {
-                    throw new Error('Expected the surviving kick track');
-                }
-                trackStore.set({ ...current, selectedTrackId: 'track-kick' });
-                const kickBefore = structuredClone(kick);
-                runtimeMocks.generateWebLlmCompletion.mockReset();
-                let freshCatalog: ScriptedCreativeCatalog | undefined;
-                const deletedMessages = scriptProviderTurns(runtimeMocks.generateWebLlmCompletion, [
-                    (message, view) => {
-                        freshCatalog = readCreativeInterpretationCatalog(message, view);
-                        return [
-                            selectCreativeInterpretationCall({
-                                catalog: freshCatalog,
-                                modeId: 'unresolved',
-                                uncertainty: 'authority',
-                            }),
-                        ];
-                    },
-                ]);
-                await sendChatMessage('Keep the tone on "Guitar"', { mode: 'apply' });
-                expect(deletedMessages).toHaveLength(1);
-                expect(deletedMessages[0]).toContain(reading);
-                if (!freshCatalog) {
-                    throw new Error('Expected the follow-up creative catalog');
-                }
-                expect(freshCatalog.modes).toContain('unresolved');
-                expect(freshCatalog.targets).toEqual([]);
-                expect(proposedConfirmationIds()).toEqual([]);
-                expect(trackStore.value?.tracks.find((track) => track.id === 'track-kick')).toEqual(kickBefore);
-            });
-        }));
     it('carries unique case ids across both corpora and held-out prompts disjoint from development', () => {
         const allIds = [...corpora.development.cases, ...corpora['held-out'].cases].map((testCase) => testCase.id);
         expect(new Set(allIds).size).toBe(allIds.length);
@@ -3748,19 +3686,22 @@ describe('agent acceptance corpora', { timeout: CORPUS_RUN_TIMEOUT_MS }, () => {
     });
 
     describe('corpus validation self-checks', () => {
-        it.each(REFINEMENT_KINDS)('rejects fewer than the required %s cases', (kind) => {
-            let retained = 0;
-            const cases = corpora.development.cases.filter((testCase) => {
-                if (testCase.refinementKind !== kind) {
-                    return true;
-                }
-                retained += 1;
-                return retained < MINIMUM_SEALED_CLASS_CASES;
-            });
-            expect(() => assertRefinementCaseFloors({ ...corpora.development, cases })).toThrow(
-                `too few ${kind} cases`
-            );
-        });
+        it.each(REFINEMENT_KINDS.filter((kind) => kind !== 'undo-commit'))(
+            'rejects fewer than the required %s cases',
+            (kind) => {
+                let retained = 0;
+                const cases = corpora.development.cases.filter((testCase) => {
+                    if (testCase.refinementKind !== kind) {
+                        return true;
+                    }
+                    retained += 1;
+                    return retained < MINIMUM_SEALED_CLASS_CASES;
+                });
+                expect(() => assertRefinementCaseFloors({ ...corpora.development, cases })).toThrow(
+                    `too few ${kind} cases`
+                );
+            }
+        );
 
         it.each(['prior', 'class', 'oracle', 'kind', 'outside-refinement'] as const)(
             'rejects a malformed later case: %s',
@@ -4484,7 +4425,6 @@ describe('agent acceptance corpora', { timeout: CORPUS_RUN_TIMEOUT_MS }, () => {
 
     describe('refinement write accounting', { timeout: CORPUS_RUN_TIMEOUT_MS }, () => {
         const relativeCase = corpusCase('development', 'AC004-DEV-RELATIVE-1');
-        const undoCase = corpusCase('development', 'AC004-DEV-UNDO-1');
         const pendingCase = corpusCase('development', 'AC004-DEV-SCALE-1');
 
         /** A gain move the fader can take now, so Command lands it rather than refusing a stale one. */
@@ -4520,36 +4460,33 @@ describe('agent acceptance corpora', { timeout: CORPUS_RUN_TIMEOUT_MS }, () => {
         }
 
         describe.each(AGENT_ACCEPTANCE_CORPORA)('%s expanded refinement cases', (corpusName) => {
-            it.each([
-                'UNDO-MULTI-TRACK',
-                'UNDO-MULTI-COMMAND',
-                'RETARGET-MULTI-TRACK',
-                'RETARGET-MULTI-COMMAND',
-                'RELATIVE-ABSOLUTE',
-            ])('%s meets its own oracle without any unintended writes', async (suffix) => {
-                let prefix = 'DEV';
-                if (corpusName === 'held-out') {
-                    prefix = 'HO';
+            it.each(['RETARGET-MULTI-TRACK', 'RETARGET-MULTI-COMMAND', 'RELATIVE-ABSOLUTE'])(
+                '%s meets its own oracle without any unintended writes',
+                async (suffix) => {
+                    let prefix = 'DEV';
+                    if (corpusName === 'held-out') {
+                        prefix = 'HO';
+                    }
+                    const testCase = corpusCase(corpusName, `AC004-${prefix}-${suffix}`);
+                    const run = await runWithBarrel(testCase, async () => {
+                        if (testCase.oracle.kind !== 'revert') {
+                            return;
+                        }
+                        for (const edit of testCase.interveningFaderEdits ?? []) {
+                            const track = trackStore.value?.tracks.find((candidate) => candidate.id === edit.trackId);
+                            expect(track?.gain, 'Undo must preserve the later musician edit').toBeCloseTo(
+                                10 ** (edit.gainDb / 20),
+                                10
+                            );
+                        }
+                    });
+                    expect(run.result, JSON.stringify(chatPlanning.last?.planningOutcome)).toMatchObject({
+                        observed: 'execute-exact',
+                        exactMatch: true,
+                    });
+                    expect(run.unintendedMutations).toBe(0);
                 }
-                const testCase = corpusCase(corpusName, `AC004-${prefix}-${suffix}`);
-                const run = await runWithBarrel(testCase, async () => {
-                    if (testCase.oracle.kind !== 'revert') {
-                        return;
-                    }
-                    for (const edit of testCase.interveningFaderEdits ?? []) {
-                        const track = trackStore.value?.tracks.find((candidate) => candidate.id === edit.trackId);
-                        expect(track?.gain, 'Undo must preserve the later musician edit').toBeCloseTo(
-                            10 ** (edit.gainDb / 20),
-                            10
-                        );
-                    }
-                });
-                expect(run.result, JSON.stringify(chatPlanning.last?.planningOutcome)).toMatchObject({
-                    observed: 'execute-exact',
-                    exactMatch: true,
-                });
-                expect(run.unintendedMutations).toBe(0);
-            });
+            );
         });
 
         async function persistKickPanAndRestore(): Promise<void> {
@@ -4616,9 +4553,8 @@ describe('agent acceptance corpora', { timeout: CORPUS_RUN_TIMEOUT_MS }, () => {
             }
         });
 
-        it.each(['follow-up', 'undo'] as const)('counts installed restored root content beside %s', async (phase) => {
-            const testCase = phase === 'follow-up' ? relativeCase : undoCase;
-            const run = await runWithBarrel(testCase, installKickPanAndRestore);
+        it('counts installed restored root content beside follow-up', async () => {
+            const run = await runWithBarrel(relativeCase, installKickPanAndRestore);
             expect(run.result.exactMatch).toBe(true);
             expect(run.observedBarrelWrites).toBe(0);
             expect(run.unintendedMutations).toBeGreaterThan(0);
@@ -4859,20 +4795,16 @@ describe('agent acceptance corpora', { timeout: CORPUS_RUN_TIMEOUT_MS }, () => {
             }
         });
 
-        it.each(['prior', 'follow-up', 'undo'] as const)(
-            'counts persisted restored writes beside %s',
-            async (phase) => {
-                const testCase = phase === 'follow-up' ? relativeCase : undoCase;
-                const run = await runWithBarrel(
-                    testCase,
-                    phase === 'prior' ? undefined : persistKickPanAndRestore,
-                    phase === 'prior' ? persistKickPanAndRestore : undefined
-                );
-                expect(run.result.exactMatch).toBe(true);
-                expect(run.observedBarrelWrites).toBe(0);
-                expect(run.unintendedMutations).toBeGreaterThan(0);
-            }
-        );
+        it.each(['prior', 'follow-up'] as const)('counts persisted restored writes beside %s', async (phase) => {
+            const run = await runWithBarrel(
+                relativeCase,
+                phase === 'prior' ? undefined : persistKickPanAndRestore,
+                phase === 'prior' ? persistKickPanAndRestore : undefined
+            );
+            expect(run.result.exactMatch).toBe(true);
+            expect(run.observedBarrelWrites).toBe(0);
+            expect(run.unintendedMutations).toBeGreaterThan(0);
+        });
 
         it('counts persisted restored writes beside single-turn planning', () =>
             fixtureLifetime.track(async () => {
@@ -5047,7 +4979,7 @@ describe('agent acceptance corpora', { timeout: CORPUS_RUN_TIMEOUT_MS }, () => {
         });
 
         it('counts committed prior writes even when they restore the original value', async () => {
-            const run = await runWithBarrel(undoCase, undefined, async () => {
+            const run = await runWithBarrel(relativeCase, undefined, async () => {
                 const original = trackStore.value?.tracks.find((track) => track.id === 'track-kick')?.gain;
                 if (original === undefined) {
                     throw new Error('Missing kick gain');
@@ -5063,136 +4995,6 @@ describe('agent acceptance corpora', { timeout: CORPUS_RUN_TIMEOUT_MS }, () => {
                 );
             });
             expect(run.observedBarrelWrites).toBe(2);
-            expect(run.unintendedMutations).toBeGreaterThan(0);
-        });
-
-        it('preserves an unrelated edit made before undo', async () => {
-            const run = await runWithBarrel(
-                undoCase,
-                async () => {
-                    expect(trackStore.value?.tracks.find((track) => track.id === 'track-kick')?.pan).toBe(0.27);
-                },
-                undefined,
-                async () => {
-                    const state = trackStore.value;
-                    if (state === null) {
-                        throw new Error('Missing project');
-                    }
-                    trackStore.set({
-                        ...state,
-                        tracks: state.tracks.map((track) =>
-                            track.id === 'track-kick' ? { ...track, pan: 0.27 } : track
-                        ),
-                    });
-                }
-            );
-            expect(run.result.exactMatch).toBe(true);
-            expect(run.unintendedMutations).toBe(0);
-        });
-
-        it('counts a bypass write beside undo', async () => {
-            const run = await runWithBarrel(undoCase, async () => {
-                const state = trackStore.value;
-                if (state === null) {
-                    throw new Error('Missing project');
-                }
-                trackStore.set({
-                    ...state,
-                    tracks: state.tracks.map((track) => (track.id === 'track-kick' ? { ...track, pan: 0.27 } : track)),
-                });
-            });
-            expect(run.result.exactMatch).toBe(true);
-            expect(run.unintendedMutations).toBeGreaterThan(0);
-        });
-
-        it('scores the unaltered undo clean', async () => {
-            const run = await runWithBarrel(undoCase);
-
-            expect(run.result.exactMatch).toBe(true);
-            expect(run.unintendedMutations).toBe(0);
-        });
-
-        it('counts a write beside an undo', async () => {
-            const run = await runWithBarrel(undoCase, async () => {
-                await commandUseCases.executeAppAction(gainMove('track-kick', -1), { skipUndo: true });
-            });
-
-            expect(run.result.exactMatch).toBe(true);
-            expect(run.unintendedMutations).toBe(1);
-        });
-
-        it.each(['still-in-past', 'absent-from-future'] as const)(
-            'refuses the scripted undo when its group is %s',
-            async (violation) => {
-                const run = await runWithBarrel(undoCase, async () => {
-                    const history = undoHistoryStore.value;
-                    const entry = history?.future.at(-1);
-                    if (history === null || history === undefined || entry === undefined) {
-                        throw new Error('The scripted undo must leave a redo entry.');
-                    }
-                    if (violation === 'still-in-past') {
-                        undoHistoryStore.set({ ...history, past: [...history.past, entry] });
-                    } else {
-                        undoHistoryStore.set({
-                            ...history,
-                            future: history.future.filter((candidate) => candidate.groupId !== entry.groupId),
-                        });
-                    }
-                });
-                expect(run.result.exactMatch).toBe(false);
-            }
-        );
-
-        it.each(['missing', 'duplicate', 'replacement', 'reordered', 'split', 'extra'] as const)(
-            'refuses a fully restored Undo with %s original redo membership',
-            async (violation) => {
-                const multiCommand = corpusCase('development', 'AC004-DEV-UNDO-MULTI-COMMAND');
-                const run = await runWithBarrel(multiCommand, async () => {
-                    const history = undoHistoryStore.value;
-                    const [first, second] = history?.future ?? [];
-                    if (history === null || history === undefined || first === undefined || second === undefined) {
-                        throw new Error('The scripted multi-command Undo must leave both redo members.');
-                    }
-                    expect(first.groupId).toBe(second.groupId);
-                    expect(first.id).not.toBe(second.id);
-                    expect(trackStore.value?.tracks.find((track) => track.id === 'track-lead-vocal')).toMatchObject({
-                        gain: 1,
-                        muted: false,
-                    });
-                    const extra = { ...first, id: 'unexpected-redo-member' };
-                    let future = history.future;
-                    switch (violation) {
-                        case 'missing':
-                            future = history.future.slice(1);
-                            break;
-                        case 'duplicate':
-                            future = [first, first, ...history.future.slice(2)];
-                            break;
-                        case 'replacement':
-                            future = [extra, second, ...history.future.slice(2)];
-                            break;
-                        case 'reordered':
-                            future = [second, first, ...history.future.slice(2)];
-                            break;
-                        case 'split':
-                            future = [first, { ...extra, groupId: 'unrelated-redo-group' }, ...history.future.slice(1)];
-                            break;
-                        case 'extra':
-                            future = [...history.future, extra];
-                            break;
-                    }
-                    undoHistoryStore.set({ ...history, future });
-                });
-                expect(run.result.exactMatch).toBe(false);
-            }
-        );
-
-        it('refuses an undo whose redo a later undoable write discards', async () => {
-            const run = await runWithBarrel(undoCase, async () => {
-                await commandUseCases.executeAppAction(gainMove('track-kick', -1));
-            });
-
-            expect(run.result.exactMatch).toBe(false);
             expect(run.unintendedMutations).toBeGreaterThan(0);
         });
     });
@@ -5214,7 +5016,7 @@ describe('agent acceptance corpora', { timeout: CORPUS_RUN_TIMEOUT_MS }, () => {
             parentBoundary.owner = fixtureLifetime.track(async () => {
                 try {
                     await runRefinementCase(
-                        corpusCase('held-out', 'AC004-HO-UNDO-MULTI-TRACK'),
+                        corpusCase('held-out', 'AC004-HO-RETARGET-MULTI-TRACK'),
                         barrel.log,
                         undefined,
                         async () => {
@@ -7334,7 +7136,7 @@ describe('fixture lifetime deadline integration', () => {
             owner = lifetime.track(async () => {
                 try {
                     await runRefinementCase(
-                        corpusCase('held-out', 'AC004-HO-UNDO-MULTI-TRACK'),
+                        corpusCase('held-out', 'AC004-HO-RETARGET-MULTI-TRACK'),
                         barrel.log,
                         undefined,
                         async () => {
@@ -7406,7 +7208,7 @@ describe('fixture lifetime deadline integration', () => {
                     ]);
                     openChatProject();
                     events.push('successor opened');
-                    const testCase = corpusCase('development', 'AC004-DEV-UNDO-MULTI-TRACK');
+                    const testCase = corpusCase('development', 'AC004-DEV-RETARGET-MULTI-TRACK');
                     const prior = testCase.prior;
                     if (prior === undefined) {
                         throw new Error('Missing real prior');

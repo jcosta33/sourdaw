@@ -9,10 +9,8 @@ import {
     WORKFLOW_METRIC_CAPABILITY_IDS,
     type WorkflowCapabilityId,
 } from '../../models/WorkflowCapability';
-import { getPendingActionConfirmation } from '../../stores/pendingActionConfirmationStore';
 import { type ToolCallResult } from '../../transformers/toolCallParser';
 import { validateRefinedProposalActions } from '../../validators/admitProposalRefinement';
-import { readStoredCardRemoval } from '../agentReference/readStoredCardRemoval';
 import { COMMAND_BATCH_PROPOSAL_TOOL_NAME } from '../agentToolCatalog';
 import { type ArbitraryCommandListCompilation, compileArbitraryCommandList } from '../compileArbitraryCommandList';
 import { getCompiledTransformTargetIds } from '../getCompiledTransformTargetIds';
@@ -289,14 +287,9 @@ function validateStemImportRefinement(
         return null;
     }
     const { prompt, context } = run.input;
-    const pending = getPendingActionConfirmation(proposal.refinement.confirmationId);
     const validation: Parameters<typeof validateRefinedProposalActions>[0] = {
-        pendingActions: pending?.status === 'proposed' ? pending.approvalSnapshot.actions : null,
         actions: [action],
-        prompt,
         context,
-        createdObject: proposalCommandShape.createdObject,
-        readRemoval: readStoredCardRemoval,
     };
     if (proposal.refinedProtections !== undefined) {
         validation.protection = {

@@ -13,8 +13,8 @@ import {
 } from '../models/RetainedCompilation';
 import { type ToolCallResult } from '../transformers/toolCallParser';
 
-import { bridgeGroundedLlmToolCalls } from './agentReference/bridgeGroundedLlmToolCalls';
 import { materializeBatchLocalActionIdentities } from './batchBindings/materializeBatchLocalActionIdentities';
+import { bridgeLlmCommandBatch } from './bridgeLlmCommandBatch';
 import { compileArbitraryCommandList } from './compileArbitraryCommandList';
 import { compilePlannedActionCommandBatch } from './compilePlannedActionCommandBatch';
 import { describeProposalValidationRefusal } from './describeProposalValidationRefusal';
@@ -111,11 +111,10 @@ function toRetainedCommands(commands: readonly ToolCallResult[]): RetainedComman
 
 function groundRetainedCommands(input: CompilePreviewMeasurementProposalInput, retained: RetainedCommandSet) {
     const compilations = 'retained' in input.source ? input.source.retained : [retained];
-    return bridgeGroundedLlmToolCalls({
+    return bridgeLlmCommandBatch({
         calls: materializeTransformToolCalls(compilations),
         context: input.context,
         ...readPlanningMarkerSignatures(),
-        prompt: input.prompt,
         transformProof: {
             revision: input.revision,
             creativeAuthorityId: input.creativeAuthority?.authorityId ?? null,

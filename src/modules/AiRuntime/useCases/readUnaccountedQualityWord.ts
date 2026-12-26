@@ -4,7 +4,6 @@ import { getExecutableAppActionGroundingCatalog } from '#/modules/Command/useCas
 import { type PerceptualConstraintReading } from '../models/PerceptualConstraint';
 import { type ProjectContext } from '../models/ProjectContext';
 import { escapeRegExp } from '../transformers/escapeRegExp';
-import { scanPromptQuotedText } from '../transformers/promptParser/promptQuotedText';
 
 import { maskProjectObjectNames } from './maskProjectObjectNames';
 import { maskTrackReferences } from './maskTrackReferences';
@@ -189,8 +188,7 @@ export function readUnaccountedQualityWord(
     const phrases = getExecutableAppActionGroundingCatalog()
         .flatMap((entry) => entry.intentPhrases)
         .toSorted((left, right) => right.length - left.length);
-    // An unclosed apostrophe leaves the quoting unknown, so then every word is the request's own.
-    const tracked = scanPromptQuotedText(prompt).complete ? maskTrackReferences(prompt, context, ' ') : prompt;
+    const tracked = maskTrackReferences(prompt, context, ' ');
     const named = maskProjectObjectNames(tracked, context, CLAUSE_SEPARATOR);
     const masked = blankRecipeReferences(
         blankConstraintClauses(named, prompt, perceptualConstraints),

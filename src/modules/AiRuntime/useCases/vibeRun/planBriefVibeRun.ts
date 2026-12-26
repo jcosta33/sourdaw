@@ -34,6 +34,8 @@ export async function planBriefVibeRun(input: {
     onProgress: ((progress: MeasurementUnitProgress) => void) | undefined;
     /** Structured perceptual constraints for this request, when provided. */
     reading?: PerceptualConstraintReading;
+    /** Track IDs structurally protected by the provider proposal scope. */
+    protectedTrackIds?: readonly string[];
     /** The plan a chosen reading retained; a live preparation that differs plans nothing. */
     expectedPlanDigest?: string;
 }): Promise<PlannedBriefVibeRun> {
@@ -75,6 +77,7 @@ export async function planBriefVibeRun(input: {
         admit: input.admit,
         priorReceipts: input.priorReceipts,
         reading: input.reading,
+        protectedTrackIds: input.protectedTrackIds,
         onProgress: input.onProgress,
         expectedPlanDigest: input.expectedPlanDigest,
     });

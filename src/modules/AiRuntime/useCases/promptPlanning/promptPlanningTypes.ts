@@ -93,7 +93,6 @@ export type PromptPlanningProposal = {
     refinement: ReturnType<typeof admitProposalRefinement>;
     refinementFields: { refines?: string; requiresConfirmation?: boolean };
     refinedCard: PendingPromptConfirmation | null;
-    refinedBasis: PendingPromptConfirmation['approvalSnapshot']['groundingBasis'] | undefined;
     refinedProtections: PendingPromptConfirmation['approvalSnapshot']['protectionFacts'] | undefined;
     selectedCompilations: readonly RetainedCompilation[];
     adoptedRecipes: NonNullable<IntentResult['adoptedRecipes']>;

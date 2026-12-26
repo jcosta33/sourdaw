@@ -2167,7 +2167,7 @@
             "count": 1
         },
         "sourdaw-craft/no-conditional-empty-spread": {
-            "count": 5
+            "count": 4
         },
         "sourdaw-craft/no-spread-clone-array-method": {
             "count": 1
@@ -2297,14 +2297,6 @@
             "count": 1
         }
     },
-    "src/modules/AiRuntime/transformers/llmActionStrategies/routingStrategy.ts": {
-        "eslint/complexity": {
-            "count": 1
-        },
-        "sourdaw-craft/no-conditional-empty-spread": {
-            "count": 1
-        }
-    },
     "src/modules/AiRuntime/transformers/normalizeAgentPlanProposal.ts": {
         "eslint/complexity": {
             "count": 1
@@ -2349,20 +2341,9 @@
         }
     },
     "src/modules/AiRuntime/transformers/promptParser/parsing.ts": {
-        "eslint/complexity": {
-            "count": 3
-        },
-        "eslint/max-lines-per-function": {
+        "sourdaw-craft/no-conditional-empty-spread": {
             "count": 1
         },
-        "sourdaw-craft/no-conditional-empty-spread": {
-            "count": 2
-        },
-        "typescript/no-non-null-assertion": {
-            "count": 12
-        }
-    },
-    "src/modules/AiRuntime/transformers/promptParser/promptQuotedText.ts": {
         "typescript/no-non-null-assertion": {
             "count": 1
         }
@@ -2404,11 +2385,6 @@
     "src/modules/AiRuntime/useCases/__tests__/admitWorkflowMetricIntake.spec.ts": {
         "vitest/no-conditional-expect": {
             "count": 2
-        }
-    },
-    "src/modules/AiRuntime/useCases/__tests__/adoptedRecipeGoals.spec.ts": {
-        "vitest/expect-expect": {
-            "count": 3
         }
     },
     "src/modules/AiRuntime/useCases/__tests__/agentDataPolicy.spec.ts": {
@@ -2486,22 +2462,6 @@
             "count": 2
         }
     },
-    "src/modules/AiRuntime/useCases/__tests__/bassCompressorParameterPromptWorkflow.spec.ts": {
-        "sourdaw-craft/no-control-flow-ternary": {
-            "count": 2
-        },
-        "sourdaw-craft/no-useless-clone-spread": {
-            "count": 3
-        }
-    },
-    "src/modules/AiRuntime/useCases/__tests__/bassCompressorPromptWorkflow.spec.ts": {
-        "sourdaw-craft/no-control-flow-ternary": {
-            "count": 6
-        },
-        "sourdaw-craft/no-external-data-assertion": {
-            "count": 1
-        }
-    },
     "src/modules/AiRuntime/useCases/__tests__/bassProcessingCopyPromptWorkflow.spec.ts": {
         "sourdaw-craft/no-control-flow-ternary": {
             "count": 1
@@ -2518,11 +2478,6 @@
             "count": 6
         }
     },
-    "src/modules/AiRuntime/useCases/__tests__/bulkSetCommands.spec.ts": {
-        "sourdaw-craft/no-silent-catch": {
-            "count": 1
-        }
-    },
     "src/modules/AiRuntime/useCases/__tests__/compileArbitraryCommandList.spec.ts": {
         "sourdaw-craft/no-control-flow-ternary": {
             "count": 18
@@ -2534,11 +2489,6 @@
     "src/modules/AiRuntime/useCases/__tests__/compilePendingActionCommandEnvelopes.spec.ts": {
         "sourdaw-craft/no-conditional-empty-spread": {
             "count": 1
-        }
-    },
-    "src/modules/AiRuntime/useCases/__tests__/compiledTargetAuthority.spec.ts": {
-        "vitest/expect-expect": {
-            "count": 4
         }
     },
     "src/modules/AiRuntime/useCases/__tests__/confirmPendingChatActions.spec.ts": {
@@ -2555,27 +2505,9 @@
             "count": 25
         }
     },
-    "src/modules/AiRuntime/useCases/__tests__/coordinatedLevelTargetGrounding.spec.ts": {
-        "vitest/expect-expect": {
-            "count": 12
-        },
-        "vitest/no-conditional-expect": {
-            "count": 10
-        }
-    },
     "src/modules/AiRuntime/useCases/__tests__/createThinkBlockParser.spec.ts": {
         "vitest/expect-expect": {
             "count": 1
-        }
-    },
-    "src/modules/AiRuntime/useCases/__tests__/creativeCatalogRoleAndAgentDecidedTargets.spec.ts": {
-        "sourdaw-craft/no-external-data-assertion": {
-            "count": 1
-        }
-    },
-    "src/modules/AiRuntime/useCases/__tests__/creativeInterpretationCatalog.spec.ts": {
-        "vitest/no-conditional-expect": {
-            "count": 3
         }
     },
     "src/modules/AiRuntime/useCases/__tests__/creativeInterpretationExecution.spec.ts": {
@@ -2585,14 +2517,6 @@
     },
     "src/modules/AiRuntime/useCases/__tests__/creativeInterpretationPlanning.spec.ts": {
         "sourdaw-craft/no-conditional-empty-spread": {
-            "count": 1
-        }
-    },
-    "src/modules/AiRuntime/useCases/__tests__/deleteMutedEmptyTracksPromptWorkflow.spec.ts": {
-        "sourdaw-craft/no-control-flow-ternary": {
-            "count": 3
-        },
-        "sourdaw-craft/no-external-data-assertion": {
             "count": 1
         }
     },
@@ -2668,11 +2592,6 @@
     "src/modules/AiRuntime/useCases/__tests__/getProjectContextLegacyDrumLevel.spec.ts": {
         "vitest/no-conditional-expect": {
             "count": 3
-        }
-    },
-    "src/modules/AiRuntime/useCases/__tests__/highLevelIntentCompilation.spec.ts": {
-        "vitest/no-conditional-expect": {
-            "count": 2
         }
     },
     "src/modules/AiRuntime/useCases/__tests__/highLevelIntentConformance.spec.ts": {
@@ -2902,31 +2821,7 @@
             "count": 3
         }
     },
-    "src/modules/AiRuntime/useCases/__tests__/refinementValueBinding.spec.ts": {
-        "vitest/expect-expect": {
-            "count": 8
-        },
-        "vitest/no-conditional-expect": {
-            "count": 3
-        }
-    },
-    "src/modules/AiRuntime/useCases/__tests__/relativeToLastCommit.spec.ts": {
-        "sourdaw-craft/no-external-data-assertion": {
-            "count": 1
-        },
-        "vitest/expect-expect": {
-            "count": 27
-        },
-        "vitest/no-conditional-expect": {
-            "count": 3
-        }
-    },
     "src/modules/AiRuntime/useCases/__tests__/resumeAgentRunDecision.spec.ts": {
-        "vitest/no-conditional-expect": {
-            "count": 1
-        }
-    },
-    "src/modules/AiRuntime/useCases/__tests__/retargetDuplicateTrackNames.spec.ts": {
         "vitest/no-conditional-expect": {
             "count": 1
         }
@@ -2970,7 +2865,7 @@
             "count": 1
         },
         "sourdaw-craft/no-control-flow-ternary": {
-            "count": 4
+            "count": 2
         },
         "sourdaw-craft/no-external-data-assertion": {
             "count": 1
@@ -3015,7 +2910,7 @@
     },
     "src/modules/AiRuntime/useCases/__tests__/transformToolCompile.spec.ts": {
         "vitest/no-conditional-expect": {
-            "count": 21
+            "count": 20
         }
     },
     "src/modules/AiRuntime/useCases/__tests__/transientOnsetRead.spec.ts": {
@@ -3121,14 +3016,6 @@
             "count": 1
         }
     },
-    "src/modules/AiRuntime/useCases/admitPerceptualGoalDecline.ts": {
-        "eslint/complexity": {
-            "count": 1
-        },
-        "typescript/no-non-null-assertion": {
-            "count": 6
-        }
-    },
     "src/modules/AiRuntime/useCases/admitPlanningInterpretation.ts": {
         "eslint/complexity": {
             "count": 2
@@ -3150,436 +3037,6 @@
         },
         "sourdaw-craft/no-conditional-empty-spread": {
             "count": 5
-        }
-    },
-    "src/modules/AiRuntime/useCases/agentReference/__tests__/admitCreativeCommandBatch.spec.ts": {
-        "vitest/expect-expect": {
-            "count": 16
-        }
-    },
-    "src/modules/AiRuntime/useCases/agentReference/__tests__/bridgeGroundedLlmToolCalls.spec.ts": {
-        "sourdaw-craft/no-conditional-empty-spread": {
-            "count": 2
-        },
-        "sourdaw-craft/no-control-flow-ternary": {
-            "count": 9
-        },
-        "sourdaw-craft/no-useless-clone-spread": {
-            "count": 1
-        },
-        "vitest/no-conditional-expect": {
-            "count": 5
-        }
-    },
-    "src/modules/AiRuntime/useCases/agentReference/__tests__/creativeAuthorityGrounding.spec.ts": {
-        "sourdaw-craft/no-conditional-empty-spread": {
-            "count": 1
-        },
-        "vitest/expect-expect": {
-            "count": 20
-        }
-    },
-    "src/modules/AiRuntime/useCases/agentReference/__tests__/plainTempoClipProtection.spec.ts": {
-        "vitest/expect-expect": {
-            "count": 2
-        },
-        "vitest/no-conditional-expect": {
-            "count": 3
-        }
-    },
-    "src/modules/AiRuntime/useCases/agentReference/__tests__/resolveAgentReference.spec.ts": {
-        "sourdaw-craft/no-control-flow-ternary": {
-            "count": 1
-        }
-    },
-    "src/modules/AiRuntime/useCases/agentReference/admitCreativeCommandBatch.ts": {
-        "eslint/complexity": {
-            "count": 1
-        },
-        "typescript/no-non-null-assertion": {
-            "count": 1
-        }
-    },
-    "src/modules/AiRuntime/useCases/agentReference/bindRefinementFigure.ts": {
-        "eslint/complexity": {
-            "count": 2
-        },
-        "typescript/no-non-null-assertion": {
-            "count": 1
-        }
-    },
-    "src/modules/AiRuntime/useCases/agentReference/bridgeBackingVocalPlatePlan.ts": {
-        "eslint/max-lines-per-function": {
-            "count": 1
-        },
-        "eslint/max-params": {
-            "count": 1
-        }
-    },
-    "src/modules/AiRuntime/useCases/agentReference/bridgeGroundedLlmToolCalls.ts": {
-        "eslint/complexity": {
-            "count": 28
-        },
-        "eslint/max-depth": {
-            "count": 9
-        },
-        "eslint/max-lines-per-function": {
-            "count": 11
-        },
-        "eslint/max-params": {
-            "count": 13
-        },
-        "sourdaw-craft/no-conditional-empty-spread": {
-            "count": 27
-        },
-        "sourdaw-craft/no-control-flow-ternary": {
-            "count": 45
-        },
-        "sourdaw-craft/no-long-array-chain": {
-            "count": 4
-        },
-        "sourdaw-craft/no-spread-clone-array-method": {
-            "count": 12
-        },
-        "sourdaw-craft/no-useless-clone-spread": {
-            "count": 2
-        },
-        "typescript/no-non-null-assertion": {
-            "count": 24
-        }
-    },
-    "src/modules/AiRuntime/useCases/agentReference/bridgeSharedVocalFxBusesPlan.ts": {
-        "eslint/max-lines-per-function": {
-            "count": 1
-        }
-    },
-    "src/modules/AiRuntime/useCases/agentReference/clipProtectionReading.ts": {
-        "eslint/complexity": {
-            "count": 2
-        }
-    },
-    "src/modules/AiRuntime/useCases/agentReference/findCoordinatedTrackLists.ts": {
-        "typescript/no-non-null-assertion": {
-            "count": 3
-        }
-    },
-    "src/modules/AiRuntime/useCases/agentReference/getApplicationProtectedObjects.ts": {
-        "eslint/complexity": {
-            "count": 1
-        },
-        "eslint/max-lines-per-function": {
-            "count": 1
-        },
-        "sourdaw-craft/no-conditional-empty-spread": {
-            "count": 1
-        },
-        "sourdaw-craft/no-control-flow-ternary": {
-            "count": 5
-        }
-    },
-    "src/modules/AiRuntime/useCases/agentReference/getApplicationWorkflowScope.ts": {
-        "sourdaw-craft/no-useless-clone-spread": {
-            "count": 1
-        }
-    },
-    "src/modules/AiRuntime/useCases/agentReference/getArticulationTransferPromptScope.ts": {
-        "eslint/complexity": {
-            "count": 1
-        },
-        "eslint/max-lines-per-function": {
-            "count": 1
-        },
-        "sourdaw-craft/no-control-flow-ternary": {
-            "count": 1
-        },
-        "typescript/no-non-null-assertion": {
-            "count": 4
-        }
-    },
-    "src/modules/AiRuntime/useCases/agentReference/getBackingVocalPlatePromptScope.ts": {
-        "eslint/complexity": {
-            "count": 1
-        },
-        "eslint/max-lines-per-function": {
-            "count": 1
-        },
-        "sourdaw-craft/no-long-array-chain": {
-            "count": 1
-        }
-    },
-    "src/modules/AiRuntime/useCases/agentReference/getBassProcessingCopyPromptScope.ts": {
-        "eslint/complexity": {
-            "count": 1
-        },
-        "eslint/max-lines-per-function": {
-            "count": 1
-        },
-        "sourdaw-craft/no-useless-clone-spread": {
-            "count": 3
-        }
-    },
-    "src/modules/AiRuntime/useCases/agentReference/getDeviceParameterPromptScope.ts": {
-        "eslint/complexity": {
-            "count": 1
-        }
-    },
-    "src/modules/AiRuntime/useCases/agentReference/getDrumPreviewBranchesPromptScope.ts": {
-        "eslint/max-lines-per-function": {
-            "count": 1
-        },
-        "sourdaw-craft/no-control-flow-ternary": {
-            "count": 1
-        },
-        "sourdaw-craft/no-useless-clone-spread": {
-            "count": 1
-        },
-        "typescript/no-non-null-assertion": {
-            "count": 4
-        }
-    },
-    "src/modules/AiRuntime/useCases/agentReference/getDrumRenderComparisonPromptScope.ts": {
-        "eslint/complexity": {
-            "count": 1
-        },
-        "eslint/max-lines-per-function": {
-            "count": 1
-        }
-    },
-    "src/modules/AiRuntime/useCases/agentReference/getDrumRoutingPromptScope.ts": {
-        "eslint/complexity": {
-            "count": 1
-        },
-        "eslint/max-lines-per-function": {
-            "count": 1
-        },
-        "sourdaw-craft/no-control-flow-ternary": {
-            "count": 1
-        }
-    },
-    "src/modules/AiRuntime/useCases/agentReference/getMidiOverlapTransformPromptScope.ts": {
-        "eslint/complexity": {
-            "count": 1
-        },
-        "eslint/max-lines-per-function": {
-            "count": 1
-        },
-        "sourdaw-craft/no-control-flow-ternary": {
-            "count": 1
-        },
-        "sourdaw-craft/no-useless-clone-spread": {
-            "count": 1
-        },
-        "typescript/no-non-null-assertion": {
-            "count": 1
-        }
-    },
-    "src/modules/AiRuntime/useCases/agentReference/getSharedVocalFxBusesPromptScope.ts": {
-        "eslint/complexity": {
-            "count": 2
-        },
-        "eslint/max-lines-per-function": {
-            "count": 2
-        }
-    },
-    "src/modules/AiRuntime/useCases/agentReference/getSidechainRoutingPromptScope.ts": {
-        "eslint/complexity": {
-            "count": 1
-        },
-        "eslint/max-lines-per-function": {
-            "count": 1
-        },
-        "sourdaw-craft/no-control-flow-ternary": {
-            "count": 1
-        },
-        "typescript/no-non-null-assertion": {
-            "count": 1
-        }
-    },
-    "src/modules/AiRuntime/useCases/agentReference/getSyncopatedArpeggioPromptScope.ts": {
-        "eslint/max-lines-per-function": {
-            "count": 1
-        },
-        "sourdaw-craft/no-control-flow-ternary": {
-            "count": 1
-        },
-        "sourdaw-craft/no-useless-clone-spread": {
-            "count": 1
-        },
-        "typescript/no-non-null-assertion": {
-            "count": 1
-        }
-    },
-    "src/modules/AiRuntime/useCases/agentReference/groundingStrategies/collectClearSolosRestrictionClauses.ts": {
-        "eslint/complexity": {
-            "count": 1
-        }
-    },
-    "src/modules/AiRuntime/useCases/agentReference/groundingStrategies/commandScopeOverrideStrategy.ts": {
-        "typescript/no-non-null-assertion": {
-            "count": 1
-        }
-    },
-    "src/modules/AiRuntime/useCases/agentReference/groundingStrategies/findPromptNumbers.ts": {
-        "eslint/complexity": {
-            "count": 1
-        }
-    },
-    "src/modules/AiRuntime/useCases/agentReference/groundingStrategies/getAddClipPromptEvidence.ts": {
-        "typescript/no-non-null-assertion": {
-            "count": 4
-        }
-    },
-    "src/modules/AiRuntime/useCases/agentReference/groundingStrategies/getCancellationCues.ts": {
-        "sourdaw-craft/no-spread-clone-array-method": {
-            "count": 1
-        }
-    },
-    "src/modules/AiRuntime/useCases/agentReference/groundingStrategies/getGlueClipPairTargetPattern.ts": {
-        "typescript/no-non-null-assertion": {
-            "count": 2
-        }
-    },
-    "src/modules/AiRuntime/useCases/agentReference/groundingStrategies/getTargetPromptScope.ts": {
-        "eslint/complexity": {
-            "count": 1
-        }
-    },
-    "src/modules/AiRuntime/useCases/agentReference/groundingStrategies/getUniversalTrackControlIntentPhrases.ts": {
-        "sourdaw-craft/no-spread-clone-array-method": {
-            "count": 1
-        }
-    },
-    "src/modules/AiRuntime/useCases/agentReference/groundingStrategies/maskProjectReferences.ts": {
-        "sourdaw-craft/no-long-array-chain": {
-            "count": 1
-        },
-        "sourdaw-craft/no-spread-clone-array-method": {
-            "count": 2
-        }
-    },
-    "src/modules/AiRuntime/useCases/agentReference/groundingStrategies/maskQuotedLabels.ts": {
-        "typescript/no-non-null-assertion": {
-            "count": 2
-        }
-    },
-    "src/modules/AiRuntime/useCases/agentReference/groundingStrategies/postScopeAdmissionStrategy.ts": {
-        "eslint/complexity": {
-            "count": 1
-        }
-    },
-    "src/modules/AiRuntime/useCases/agentReference/groundingStrategies/postTargetEvidenceAdmissionStrategy.ts": {
-        "sourdaw-craft/no-long-array-chain": {
-            "count": 2
-        },
-        "typescript/no-non-null-assertion": {
-            "count": 1
-        }
-    },
-    "src/modules/AiRuntime/useCases/agentReference/groundingStrategies/postTargetScopeAdmissionStrategy.ts": {
-        "eslint/complexity": {
-            "count": 2
-        }
-    },
-    "src/modules/AiRuntime/useCases/agentReference/groundingStrategies/readSourceSetLiftShape.ts": {
-        "typescript/no-non-null-assertion": {
-            "count": 1
-        }
-    },
-    "src/modules/AiRuntime/useCases/agentReference/groundingStrategies/readStatedRangeBeats.ts": {
-        "typescript/no-non-null-assertion": {
-            "count": 1
-        }
-    },
-    "src/modules/AiRuntime/useCases/agentReference/groundingStrategies/resolveClauseActionIntent.ts": {
-        "sourdaw-craft/no-long-array-chain": {
-            "count": 1
-        }
-    },
-    "src/modules/AiRuntime/useCases/agentReference/levenshteinDistance.ts": {
-        "typescript/no-non-null-assertion": {
-            "count": 4
-        }
-    },
-    "src/modules/AiRuntime/useCases/agentReference/protectionObjectForms.ts": {
-        "eslint/complexity": {
-            "count": 1
-        }
-    },
-    "src/modules/AiRuntime/useCases/agentReference/readExplicitProtections.ts": {
-        "eslint/complexity": {
-            "count": 3
-        },
-        "eslint/max-lines-per-function": {
-            "count": 1
-        },
-        "eslint/max-params": {
-            "count": 1
-        }
-    },
-    "src/modules/AiRuntime/useCases/agentReference/readStoredCardRemoval.ts": {
-        "eslint/complexity": {
-            "count": 2
-        },
-        "typescript/no-non-null-assertion": {
-            "count": 3
-        }
-    },
-    "src/modules/AiRuntime/useCases/agentReference/refinementClauseReader.ts": {
-        "eslint/complexity": {
-            "count": 1
-        },
-        "eslint/max-params": {
-            "count": 2
-        }
-    },
-    "src/modules/AiRuntime/useCases/agentReference/refinementRemovalReading.ts": {
-        "eslint/complexity": {
-            "count": 3
-        },
-        "typescript/no-non-null-assertion": {
-            "count": 4
-        }
-    },
-    "src/modules/AiRuntime/useCases/agentReference/refinementRequestReading.ts": {
-        "typescript/no-non-null-assertion": {
-            "count": 2
-        }
-    },
-    "src/modules/AiRuntime/useCases/agentReference/refinementValueUnits.ts": {
-        "eslint/complexity": {
-            "count": 1
-        }
-    },
-    "src/modules/AiRuntime/useCases/agentReference/resolveAgentReference.ts": {
-        "eslint/complexity": {
-            "count": 2
-        },
-        "eslint/max-lines-per-function": {
-            "count": 1
-        },
-        "sourdaw-craft/no-control-flow-ternary": {
-            "count": 1
-        },
-        "typescript/no-non-null-assertion": {
-            "count": 4
-        }
-    },
-    "src/modules/AiRuntime/useCases/agentReference/resolveCompleteClipReference.ts": {
-        "sourdaw-craft/no-conditional-empty-spread": {
-            "count": 1
-        },
-        "typescript/no-non-null-assertion": {
-            "count": 1
-        }
-    },
-    "src/modules/AiRuntime/useCases/agentReference/resolveTrackOwnerReference.ts": {
-        "typescript/no-non-null-assertion": {
-            "count": 1
-        }
-    },
-    "src/modules/AiRuntime/useCases/agentReference/resolveWholeMember.ts": {
-        "typescript/no-non-null-assertion": {
-            "count": 1
         }
     },
     "src/modules/AiRuntime/useCases/agentRequestOrchestration/__tests__/admitCommittedSectionRenderRetry.spec.ts": {
@@ -3800,7 +3257,7 @@
             "count": 1
         },
         "sourdaw-craft/no-control-flow-ternary": {
-            "count": 8
+            "count": 7
         },
         "sourdaw-craft/no-silent-catch": {
             "count": 1
@@ -4290,19 +3747,6 @@
             "count": 1
         }
     },
-    "src/modules/AiRuntime/useCases/lastCommitContinuation/readNamedTracks.ts": {
-        "typescript/no-non-null-assertion": {
-            "count": 1
-        }
-    },
-    "src/modules/AiRuntime/useCases/lastCommitContinuation/retargetCommittedRecipe.ts": {
-        "eslint/complexity": {
-            "count": 1
-        },
-        "eslint/max-lines-per-function": {
-            "count": 1
-        }
-    },
     "src/modules/AiRuntime/useCases/llmOrchestration/__tests__/inference.spec.ts": {
         "vitest/no-conditional-expect": {
             "count": 3
@@ -4733,14 +4177,6 @@
     },
     "src/modules/AiRuntime/useCases/vibeRun/readVibeRunValueChoiceFit.ts": {
         "sourdaw-craft/no-complex-ternary-branch": {
-            "count": 1
-        }
-    },
-    "src/modules/AiRuntime/validators/admitProposalRefinement.ts": {
-        "eslint/complexity": {
-            "count": 1
-        },
-        "eslint/max-lines-per-function": {
             "count": 1
         }
     },

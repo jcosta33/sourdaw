@@ -20,11 +20,11 @@ import { agentResourceLimitsStore } from '../../stores/agentResourceLimitsStore'
 import { agentRunStore, readAgentRunState } from '../../stores/agentRunStore';
 import { llmStatusStore } from '../../stores/llmStatusStore';
 import { getAgentPlanProposalIdentity } from '../../transformers/normalizeAgentPlanProposal';
-import { bridgeGroundedLlmToolCalls } from '../agentReference/bridgeGroundedLlmToolCalls';
 import { agentRunLifecycle } from '../agentRunLifecycle';
 import { recoverInterruptedAgentRuns } from '../agentRunRecovery';
 import { agentRunWorkLease } from '../agentRunWorkLease';
 import { materializeBatchLocalActionIdentities } from '../batchBindings/materializeBatchLocalActionIdentities';
+import { bridgeLlmCommandBatch } from '../bridgeLlmCommandBatch';
 import { agentRunCancellation } from '../cancelAgentRun';
 import { compileArbitraryCommandList } from '../compileArbitraryCommandList';
 import { agentRunControls } from '../getAgentRunControlProjection';
@@ -379,12 +379,11 @@ function createCommandGraphForwardingFixture() {
     if (compiled.status !== 'accepted' || compiled.compilerEvidence === undefined) {
         throw new Error(compiled.status === 'rejected' ? compiled.reason : 'Expected compiler evidence');
     }
-    const bridged = bridgeGroundedLlmToolCalls({
+    const bridged = bridgeLlmCommandBatch({
         calls: compiled.compilerEvidence.commands,
         compilerEvidence: compiled.compilerEvidence,
         context: commandGraphContext,
         projectRevision: 'revision-fixture',
-        prompt,
     });
     if (bridged.rejections.length > 0 || bridged.actionCommandGraph === undefined) {
         throw new Error(bridged.rejections[0]?.reason ?? 'Expected a compiler-produced action command graph');

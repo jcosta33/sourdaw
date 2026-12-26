@@ -1,51 +1,55 @@
 import { type ProjectContext } from '../models/ProjectContext';
-import { maskQuotedTextContents } from '../transformers/promptParser/promptQuotedText';
+import { escapeRegExp } from '../transformers/escapeRegExp';
 
-import {
-    type AgentReferenceNameSpan,
-    type AgentReferenceTextRange,
-    findAgentReferenceNameSpans,
-} from './agentReference/findAgentReferenceNameSpans';
 import { readProjectObjectNames } from './projectObjectNameCensus';
 
-/** The closing bracket a name ends in, after the bracket it closes: the ")" of "Bass (DI)". */
-const NAME_CLOSING_BRACKET = /(?:\([^()[\]]*(\))|\[[^()[\]]*(\]))$/u;
-
-/**
- * A name's range with the closing bracket the name itself opened and closes, where the text types the
- * name as it is written and that bracket right after the range: a name's reading stops short of its
- * closing bracket, but that bracket is still the name's own, so "Bass (DI)" is blanked whole and leaves
- * no bracket of its own behind, while "Bass DI)" read as Bass (DI) leaves its bracket standing. Other
- * closing punctuation ("Lead.", "Pad?", "Keys)") is left to the text, where it may end a sentence or a
- * bracket the text opened.
- */
-function withNameClosing(text: string, name: string, span: AgentReferenceNameSpan): AgentReferenceTextRange {
-    const bracket = NAME_CLOSING_BRACKET.exec(name.trim());
-    const closing = bracket?.[1] ?? bracket?.[2];
-    if (span.closeness !== 'typed' || closing === undefined || !text.startsWith(closing, span.end)) {
-        return span;
+function maskQuotedSpans(text: string): string {
+    let result = text;
+    const doubleQuoteCount = (result.match(/"/gu) ?? []).length;
+    if (doubleQuoteCount > 0 && doubleQuoteCount % 2 === 0) {
+        result = result.replaceAll(/"[^"]*"/gu, (match) => `"${' '.repeat(match.length - 2)}"`);
     }
-    return { start: span.start, end: span.end + closing.length };
+    const boundarySingleQuoteCount = (result.match(/(?<![\p{L}\p{N}])'|'(?![\p{L}\p{N}])/gu) ?? []).length;
+    if (boundarySingleQuoteCount > 0 && boundarySingleQuoteCount % 2 === 0) {
+        result = result.replaceAll(
+            /(?<![\p{L}\p{N}])'[^']*'(?![\p{L}\p{N}])/gu,
+            (match) => `'${' '.repeat(match.length - 2)}'`
+        );
+    }
+    return result;
+}
+
+function stripTrailingBoundaryPunctuation(name: string): string {
+    let candidate = name.trim();
+    while (candidate.length > 0) {
+        const last = candidate.at(-1);
+        if (last === '.' || last === '?' || last === '!') {
+            candidate = candidate.slice(0, -1).trimEnd();
+            continue;
+        }
+        if (last === ')' && !candidate.includes('(')) {
+            candidate = candidate.slice(0, -1).trimEnd();
+            continue;
+        }
+        break;
+    }
+    return candidate;
+}
+
+function maskExactName(text: string, name: string, fill: string): string {
+    const trimmed = stripTrailingBoundaryPunctuation(name);
+    if (trimmed.length === 0) {
+        return text;
+    }
+    const pattern = new RegExp(`(?<![\\p{L}\\p{N}])${escapeRegExp(trimmed)}(?![\\p{L}\\p{N}])`, 'giu');
+    return text.replaceAll(pattern, (match) => fill.repeat(match.length));
 }
 
 /**
- * The prompt with quoted text and every name and literal id of an object the request can cite blanked
- * (a track, clip, device, section, marker, VCA group or adjustment layer, as the census reads them),
- * offsets kept, so a word inside a name ("Bright Keys", "Dark Bridge") or a quotation is never read as
- * the request's own. `fill` is the character each blanked position takes: a space drops the reference
- * from the sentence, a non-space keeps it standing as one word a clause can still hold as its object.
+ * Masks quoted literal spans and exact project object names and IDs in text, preserving offsets.
  */
 export function maskTrackReferences(prompt: string, context: ProjectContext, fill: string): string {
-    const names = readProjectObjectNames(context);
-    const original = maskQuotedTextContents(prompt);
-    const spans = names.flatMap((name) =>
-        findAgentReferenceNameSpans(original, name, 'exact', names).map((span) => withNameClosing(original, name, span))
-    );
-    const masked = original.split('');
-    for (const span of spans) {
-        for (let index = span.start; index < span.end; index += 1) {
-            masked[index] = fill;
-        }
-    }
-    return masked.join('');
+    const names = readProjectObjectNames(context).toSorted((left, right) => right.length - left.length);
+    const unquoted = maskQuotedSpans(prompt);
+    return names.reduce((masked, name) => maskExactName(masked, name, fill), unquoted);
 }

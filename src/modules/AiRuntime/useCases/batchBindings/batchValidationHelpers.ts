@@ -5,11 +5,12 @@ import { type ProjectContext } from '../../models/ProjectContext';
 import { SEMANTIC_CLIP_MAX_BEATS, SEMANTIC_CLIP_MAX_END_BEAT } from '../../models/SemanticCommandList';
 import { type ToolCallResult } from '../../transformers/toolCallParser';
 import { validateNotesWithinClipWindow } from '../../transformers/validateNotesWithinClipWindow';
+
 import {
     getSpentCreationBudgetReason,
     SPENT_CREATION_BUDGET_INFIX,
     SPENT_CREATION_BUDGET_PREFIX,
-} from '../agentReference/creativeAuthorityReasons';
+} from './creativeAuthorityReasons';
 
 type AutomationLaneValueRange = NonNullable<ProjectContext['automationLanes']>[number];
 type GroundingRules = NonNullable<ReturnType<typeof getExecutableAppActionGroundingRules>>;

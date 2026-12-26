@@ -8,11 +8,11 @@ import { type BassProcessingCopyCapability } from '../../models/BassProcessingCo
 import { type DrumRoutingCapability, type DrumRoutingRole } from '../../models/DrumRoutingCapability';
 import { type ProjectContext, type ProjectContextTrack } from '../../models/ProjectContext';
 import { type LlmActionCapabilityData } from '../../transformers/llmActionMessages';
-import { getDrumRoutingPromptScope } from '../agentReference/getDrumRoutingPromptScope';
-import { getSidechainRoutingPromptScope } from '../agentReference/getSidechainRoutingPromptScope';
 import { agentRunLifecycle } from '../agentRunLifecycle';
 import { buildAgentContext } from '../buildAgentContext';
 import { prepareCreativeInterpretationCatalog } from '../prepareCreativeInterpretationCatalog';
+import { getDrumRoutingPromptScope } from '../workflowScopes/getDrumRoutingPromptScope';
+import { getSidechainRoutingPromptScope } from '../workflowScopes/getSidechainRoutingPromptScope';
 
 import { createPlanningProject, planningFixtureIds } from './planningProjectFixture';
 
@@ -1203,7 +1203,7 @@ describe('buildAgentContext', () => {
                     ],
                 })),
             };
-            const sidechain = getSidechainRoutingPromptScope(prompt, project, 'revision-1');
+            const sidechain = getSidechainRoutingPromptScope(project, 'revision-1');
             if (sidechain.status !== 'request' || sidechain.capability === undefined) {
                 throw new Error('Expected the request to scope the sidechain routing workflow.');
             }

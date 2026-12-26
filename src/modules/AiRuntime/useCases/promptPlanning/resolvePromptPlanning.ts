@@ -14,7 +14,6 @@ import { extractAgentPlanProposal } from '../../transformers/normalizeAgentPlanP
 import { admitProposalRefinement } from '../../validators/admitProposalRefinement';
 import { readToolPerceptualConstraintReading } from '../../validators/readToolPerceptualConstraintReading';
 import { admitBriefProposal } from '../admitBriefProposal';
-import { getApplicationProtectedObjects } from '../agentReference/getApplicationProtectedObjects';
 import { AGENT_COMMAND_INDEX_SEARCH_TOOL_NAME, COMMAND_BATCH_PROPOSAL_TOOL_NAME } from '../agentToolCatalog';
 import { collectMetricGoalProof } from '../collectMetricGoalProof';
 import { type MetricGoalState } from '../metricGoalContractTypes';
@@ -22,6 +21,7 @@ import { metricGoalStateCodec } from '../metricGoalStateCodec';
 import { readBriefMixIntent } from '../readBriefMixIntent';
 import { buildBriefReadings } from '../vibeRun/buildBriefReadings';
 import { withProtectedTargets } from '../withProtectedTargets';
+import { getApplicationProtectedObjects } from '../workflowScopes/getApplicationProtectedObjects';
 
 import { type BriefPlan, briefPlanningResults } from './createBriefPlanningResults';
 import { promptPlanningResults } from './promptPlanningResults';
@@ -123,7 +123,6 @@ type ResolvedRefinement = {
     refinement: PromptPlanningProposal['refinement'];
     refinementFields: PromptPlanningProposal['refinementFields'];
     refinedCard: PromptPlanningProposal['refinedCard'];
-    refinedBasis: PromptPlanningProposal['refinedBasis'];
     refinedProtections: PromptPlanningProposal['refinedProtections'];
     selectedCompilations: PromptPlanningProposal['selectedCompilations'];
     adoptedRecipes: PromptPlanningProposal['adoptedRecipes'];
@@ -302,10 +301,7 @@ function readSelectedProposalCompilations(
     return { selectedCompilations, adoptedRecipes, measuredPreview };
 }
 
-type RefinementReadiness = Pick<
-    ResolvedRefinement,
-    'refinementFields' | 'refinedCard' | 'refinedBasis' | 'refinedProtections'
->;
+type RefinementReadiness = Pick<ResolvedRefinement, 'refinementFields' | 'refinedCard' | 'refinedProtections'>;
 
 type InheritedMetricStateRead = Pick<ResolvedRefinement, 'inheritedMetricState'> & {
     unreadableVerificationRecord: boolean;
@@ -316,10 +312,9 @@ function readRefinementReadiness(refinement: ResolvedRefinement['refinement']): 
         refinement.status === 'refines' ? { refines: refinement.confirmationId, requiresConfirmation: true } : {};
     const refinedCard =
         refinement.status === 'refines' ? getPendingActionConfirmation(refinement.confirmationId) : null;
-    const refinedBasis = refinedCard?.status === 'proposed' ? refinedCard.approvalSnapshot.groundingBasis : undefined;
     const refinedProtections =
         refinedCard?.status === 'proposed' ? refinedCard.approvalSnapshot.protectionFacts : undefined;
-    return { refinementFields, refinedCard, refinedBasis, refinedProtections };
+    return { refinementFields, refinedCard, refinedProtections };
 }
 
 function readInheritedMetricState(refinedCard: PromptPlanningProposal['refinedCard']): InheritedMetricStateRead {
@@ -355,7 +350,7 @@ function resolveRefinement(
             },
         });
     }
-    const { refinementFields, refinedCard, refinedBasis, refinedProtections } = readRefinementReadiness(refinement);
+    const { refinementFields, refinedCard, refinedProtections } = readRefinementReadiness(refinement);
     const { selectedCompilations, adoptedRecipes, measuredPreview } = readSelectedProposalCompilations(
         planningOutcome,
         proposedBatch
@@ -391,7 +386,6 @@ function resolveRefinement(
         refinement,
         refinementFields,
         refinedCard,
-        refinedBasis,
         refinedProtections,
         selectedCompilations,
         adoptedRecipes,
@@ -526,7 +520,6 @@ async function resolveBriefOutcome(input: BriefResolutionInput): Promise<IntentR
     const protectedObjects = getApplicationProtectedObjects({
         actions: [brief.action],
         context: run.input.context,
-        prompt,
     });
     const plan: BriefPlan = {
         providerProposal: withProtectedTargets(

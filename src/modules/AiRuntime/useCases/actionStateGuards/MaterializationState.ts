@@ -6,10 +6,10 @@ import {
     type ProjectContextAdjustmentLayer,
     type ProjectContextTrack,
 } from '../../models/ProjectContext';
-import { type BassProcessingCopyRequestScope } from '../agentReference/getBassProcessingCopyPromptScope';
-import { type DrumPreviewBranchesRequestScope } from '../agentReference/getDrumPreviewBranchesPromptScope';
-import { type MidiOverlapTransformRequestScope } from '../agentReference/getMidiOverlapTransformPromptScope';
-import { type SyncopatedArpeggioRequestScope } from '../agentReference/getSyncopatedArpeggioPromptScope';
+import { type BassProcessingCopyRequestScope } from '../workflowScopes/getBassProcessingCopyPromptScope';
+import { type DrumPreviewBranchesRequestScope } from '../workflowScopes/getDrumPreviewBranchesPromptScope';
+import { type MidiOverlapTransformRequestScope } from '../workflowScopes/getMidiOverlapTransformPromptScope';
+import { type SyncopatedArpeggioRequestScope } from '../workflowScopes/getSyncopatedArpeggioPromptScope';
 
 export type MaterializeActionStateGuardsOptions = {
     appOwnedRenderTailSeconds?: number;
