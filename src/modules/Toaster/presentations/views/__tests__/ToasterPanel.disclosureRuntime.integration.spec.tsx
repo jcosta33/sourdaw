@@ -766,22 +766,22 @@ describe('Toaster sections keep the real performance connected', () => {
                 }
                 expect(getToasterPadCapabilities(changedKit, changedPad).hit).toBe(true);
                 const oldEngine = effectiveEngine(changedKit);
-                function verifyEngineChange(): void {
+                function verifyEngineChange(pad: NonNullable<(typeof changedKit.pads)[number]>): void {
                     expect(oldEngine).toBe(13);
-                    changedPad.engineParams.engine_type = 14;
+                    pad.engineParams.engine_type = 14;
                     expect(effectiveEngine(changedKit)).not.toBe(oldEngine);
-                    expect(getToasterPadCapabilities(changedKit, changedPad).hit).toBe(true);
+                    expect(getToasterPadCapabilities(changedKit, pad).hit).toBe(true);
                 }
-                function verifyHatCloses(): void {
+                function verifyHatCloses(pad: NonNullable<(typeof changedKit.pads)[number]>): void {
                     expect(oldEngine).toBe(17);
-                    changedPad.engineParams.open = 0;
+                    pad.engineParams.open = 0;
                     expect(effectiveEngine(changedKit)).toBe(oldEngine);
-                    expect(getToasterPadCapabilities(changedKit, changedPad).hit).toBe(false);
+                    expect(getToasterPadCapabilities(changedKit, pad).hit).toBe(false);
                 }
                 if (change === 'engine-change') {
-                    verifyEngineChange();
+                    verifyEngineChange(changedPad);
                 } else {
-                    verifyHatCloses();
+                    verifyHatCloses(changedPad);
                 }
                 await act(async () => {
                     await commandUseCases.executeAppAction({
@@ -828,13 +828,15 @@ describe('Toaster sections keep the real performance connected', () => {
                 if (!track || !device || !preset) {
                     throw new Error('Expected Toaster and factory kit');
                 }
+                const trackId = track.id;
+                const presetName = preset.name;
                 const before = device.deviceState ?? null;
                 const replacement = toToasterKitState(preset);
                 const after = { ...replacement, data: { ...before?.data, ...replacement.data } };
                 function publishedChunk() {
                     const root = getCrdtDoc<{ tracks: { tracks: Track[] } }>('root');
                     const published = root?.tracks?.tracks
-                        .find((item) => item.id === track.id)
+                        .find((item) => item.id === trackId)
                         ?.devices.find((item) => item.id === DEVICE_ID);
                     if (!published) {
                         throw new Error('Expected published Toaster device');
@@ -860,6 +862,8 @@ describe('Toaster sections keep the real performance connected', () => {
                 if (!projectedEngine || projectedEngine.type !== 'padParam') {
                     throw new Error('Expected replacement pad engine projection');
                 }
+                const projectedName = projectedEngine.name;
+                const projectedValue = projectedEngine.value;
                 const oldEngine = projectToasterKitToEngineMessages({ kit: oldKit }).findLast(
                     (message) => message.type === 'padParam' && message.pad === 14 && message.name === 'engine_type'
                 );
@@ -926,8 +930,8 @@ describe('Toaster sections keep the real performance connected', () => {
                     expect(publishedChunk()).toEqual(after);
                     expect(visible?.deviceState).toEqual(after);
                     expect(selectedState().kit).toEqual(fromToasterKitState(after));
-                    expect(selectedState().kit.name).toBe(preset.name);
-                    expect(current.setPadParam).toHaveBeenCalledWith(14, projectedEngine.name, projectedEngine.value);
+                    expect(selectedState().kit.name).toBe(presetName);
+                    expect(current.setPadParam).toHaveBeenCalledWith(14, projectedName, projectedValue);
                 }
                 function verifyStagedAtGate(): void {
                     expect(publishedChunk()).toEqual(before);
@@ -999,8 +1003,8 @@ describe('Toaster sections keep the real performance connected', () => {
                         trackStore.value?.tracks[0]?.devices.find((item) => item.id === DEVICE_ID)?.deviceState
                     ).toEqual(after);
                     expect(selectedState().kit).toEqual(fromToasterKitState(after));
-                    expect(selectedState().kit.name).toBe(preset.name);
-                    expect(current.setPadParam).toHaveBeenCalledWith(14, projectedEngine.name, projectedEngine.value);
+                    expect(selectedState().kit.name).toBe(presetName);
+                    expect(current.setPadParam).toHaveBeenCalledWith(14, projectedName, projectedValue);
                     expect(activeNoteRepeatSessions.get(DEVICE_ID)).toBe(held);
                 }
                 function verifyRetainedLock(): void {
