@@ -29,12 +29,15 @@ function unionProtectedControls(...groups: ReadonlyArray<readonly ProtectedContr
 }
 
 /** Immutable restrictions outlive any single proposal card across refinements and scheduled slices. */
-export function unionProposalProtectionFacts(...groups: readonly ProposalProtectionFacts[]): ProposalProtectionFacts {
+export function unionProposalProtectionFacts(
+    ...groups: readonly (ProposalProtectionFacts | undefined)[]
+): ProposalProtectionFacts {
+    const present = groups.filter((group): group is ProposalProtectionFacts => group !== undefined);
     const facts: ProposalProtectionFacts = {
-        protectedUnchanged: unionProtectedObjects(...groups.map((group) => group.protectedUnchanged)),
-        protectedControls: unionProtectedControls(...groups.map((group) => group.protectedControls)),
+        protectedUnchanged: unionProtectedObjects(...present.map((group) => group.protectedUnchanged)),
+        protectedControls: unionProtectedControls(...present.map((group) => group.protectedControls)),
     };
-    const readings = groups.flatMap((group) =>
+    const readings = present.flatMap((group) =>
         group.perceptualConstraints === undefined ? [] : [group.perceptualConstraints]
     );
     if (readings.length > 0) {

@@ -542,10 +542,10 @@ export async function submitAdmittedPromptRequest(
                 agentApproval: compiled.agentApproval,
                 affectedIds: [...authority.scope.targetIds],
                 protectedUnchanged,
-                protectionFacts: unionProposalProtectionFacts(
-                    planned.result.protectionFacts ?? { protectedUnchanged: [], protectedControls: [] },
-                    { protectedUnchanged, protectedControls: [] }
-                ),
+                protectionFacts: unionProposalProtectionFacts(planned.result.protectionFacts, {
+                    protectedUnchanged,
+                    protectedControls: [],
+                }),
                 matchSelectorPredicates: planned.result.matchSelectorPredicates,
                 adoptedRecipes: planned.result.adoptedRecipes,
                 measuredPreview: planned.result.measuredPreview,
