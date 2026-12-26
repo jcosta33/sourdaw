@@ -2,7 +2,7 @@
  * Fermenter's preset list: the search field and count, the category and tag keys, and the results, which take the
  * height that is left and scroll inside it. Every part starts on the list's left edge.
  */
-import { type ReactElement, useId } from 'react';
+import { type ReactElement, type ReactNode, useId } from 'react';
 
 import { Search } from 'lucide-react';
 
@@ -19,6 +19,8 @@ type PresetBrowserProps = {
     userPatches: Array<{ id: string; name: string }>;
     presets: SoundPreset[];
     filter: PresetFilter;
+    /** The key that closes the list, where whoever shows the list can close it. */
+    closeKey?: ReactNode;
     onLoadPreset: (presetId: string) => void;
 };
 
@@ -80,14 +82,19 @@ function offeredTags(category: string, pressedTag: string | null, results: Prese
     return [...first.slice(0, MOST_TAGS - 1), pressedTag];
 }
 
-/** The count's room at the right of the head row is followed by the close key's, which the panel places there. */
+/**
+ * The count's room at the right of the head row is followed by the close key's. The panel's key places itself
+ * there, and stands after the search field in the DOM so that Tab reaches it next.
+ */
 function SearchRow({
     search,
     count,
+    closeKey,
     onSearch,
 }: {
     search: string;
     count: number;
+    closeKey: ReactNode;
     onSearch: (search: string) => void;
 }): ReactElement {
     return (
@@ -106,6 +113,7 @@ function SearchRow({
                     className="h-7 py-0 pr-2 pl-7 text-xs"
                 />
             </div>
+            {closeKey}
             <p className="shrink-0 text-xs text-text-tertiary tabular-nums">
                 {count === 1 ? '1 preset' : `${count} presets`}
             </p>
@@ -114,16 +122,18 @@ function SearchRow({
 }
 
 function ChipRow({
+    label,
     chips,
     chosen,
     onChoose,
 }: {
+    label: string;
     chips: Array<{ id: string; label: string }>;
     chosen: string | null;
     onChoose: (id: string) => void;
 }): ReactElement {
     return (
-        <DawKeySlot size="panel" keepKeyWidths>
+        <DawKeySlot size="panel" keepKeyWidths role="group" aria-label={label}>
             {chips.map((chip) => (
                 <Button
                     key={chip.id}
@@ -264,6 +274,7 @@ export const PresetBrowser = ({
     userPatches,
     presets,
     filter,
+    closeKey,
     onLoadPreset,
 }: PresetBrowserProps): ReactElement => {
     const { search, category, selectedTag, pressedTag, setSearch, chooseCategory, toggleTag } = filter;
@@ -273,15 +284,15 @@ export const PresetBrowser = ({
 
     return (
         <div className="@container/presets flex flex-1 flex-col">
-            <SearchRow search={search} count={results.length} onSearch={setSearch} />
+            <SearchRow search={search} count={results.length} closeKey={closeKey} onSearch={setSearch} />
 
             {/* Each key slot keeps 2px above and below, which these margins count towards the drawn gaps. */}
             <div className="mt-2 shrink-0">
-                <ChipRow chips={CATEGORY_TABS} chosen={category} onChoose={chooseCategory} />
+                <ChipRow label="Categories" chips={CATEGORY_TABS} chosen={category} onChoose={chooseCategory} />
             </div>
             {tagChips.length > 0 ? (
                 <div className="mt-0.5 shrink-0">
-                    <ChipRow chips={tagChips} chosen={selectedTag} onChoose={toggleTag} />
+                    <ChipRow label="Tags" chips={tagChips} chosen={selectedTag} onChoose={toggleTag} />
                 </div>
             ) : null}
 

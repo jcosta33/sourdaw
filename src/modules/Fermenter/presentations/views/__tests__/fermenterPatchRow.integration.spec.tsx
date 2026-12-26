@@ -217,6 +217,24 @@ describe('the Fermenter patch row', () => {
         expect(button('fermenter')).toHaveAttribute('aria-pressed', 'true');
     });
 
+    it('puts the Close key between the search field and the category keys in Tab order', () => {
+        renderInWindow();
+        fireEvent.click(button('Presets'));
+        const bench = screen.getByRole('complementary', { name: 'Preset bench' });
+
+        // jsdom has no Tab. With no positive tabindex, Tab visits the tabbable elements in document order.
+        const stops = [...bench.querySelectorAll<HTMLElement>('input, button, [tabindex]')].filter(
+            (element) => element.tabIndex >= 0
+        );
+
+        expect(stops.every((element) => element.tabIndex === 0)).toBe(true);
+        expect(stops.slice(0, 3)).toEqual([
+            screen.getByRole('textbox', { name: 'Search presets' }),
+            button('Close presets'),
+            within(bench).getByRole('button', { name: 'All' }),
+        ]);
+    });
+
     it('says which of A and B is on', () => {
         renderInWindow();
         fireEvent.click(button('Next preset'));
