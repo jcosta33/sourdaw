@@ -432,20 +432,16 @@ describe('handleWebMidiNoteOn', () => {
 
         const noteOn = vi.fn();
         const noteOff = vi.fn();
-        const processInput = vi.fn(
-            async (
-                input: Parameters<HandleWebMidiNoteOnDependencies['processRealtimeMidiInput']>[0]
-            ): Promise<TestMidiEvent[]> => {
-                if (input.isNoteOn) {
-                    return [{ timeSamples: 96_240, kind: { type: 'noteOn', channel: 3, note: 67, velocity: 64 } }];
-                }
-                return [
-                    { timeSamples: 96_480, kind: { type: 'noteOff', channel: 3, note: 67 } },
-                    { timeSamples: 96_500, kind: { type: 'noteOn', channel: 3, note: 69, velocity: 32 } },
-                    { timeSamples: 96_600, kind: { type: 'noteOff', channel: 3, note: 69 } },
-                ];
+        const processInput = vi.fn(async (input: RealtimeMidiInput): Promise<TestMidiEvent[]> => {
+            if (input.isNoteOn) {
+                return [{ timeSamples: 96_240, kind: { type: 'noteOn', channel: 3, note: 67, velocity: 64 } }];
             }
-        );
+            return [
+                { timeSamples: 96_480, kind: { type: 'noteOff', channel: 3, note: 67 } },
+                { timeSamples: 96_500, kind: { type: 'noteOn', channel: 3, note: 69, velocity: 32 } },
+                { timeSamples: 96_600, kind: { type: 'noteOff', channel: 3, note: 69 } },
+            ];
+        });
         const emitted: Array<{ type: string; payload: Record<string, unknown> }> = [];
         const eventBus = {
             emit: (type: string, payload: Record<string, unknown>) => {
