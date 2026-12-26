@@ -70,8 +70,9 @@ type AutomationInstance = CrustInstance & {
     process_with_sat_mix_automation(blockSize: number, firstActiveOffset: number): number;
 };
 
-function supportsAutomation(instance: CrustInstance): instance is AutomationInstance {
+function supportsAutomation(instance: CrustInstance, abiAvailable: boolean): instance is AutomationInstance {
     return (
+        abiAvailable &&
         typeof Reflect.get(instance, 'get_sat_mix_automation_ptr') === 'function' &&
         typeof Reflect.get(instance, 'process_with_sat_mix_automation') === 'function'
     );
@@ -240,8 +241,7 @@ class CrustProcessor extends AudioWorkletProcessor {
             !instance ||
             !memory ||
             horizon === null ||
-            !this._automationAbiAvailable ||
-            !supportsAutomation(instance) ||
+            !supportsAutomation(instance, this._automationAbiAvailable) ||
             !this._validAutomationEnvelope(message)
         ) {
             throw new Error('Crust offline automation admission refused');
@@ -393,8 +393,8 @@ class CrustProcessor extends AudioWorkletProcessor {
         const wasmExports = initSync({ module: wasmModule });
         this._memory = wasmExports.memory;
         this._automationAbiAvailable =
-            typeof wasmExports.crustinstance_get_sat_mix_automation_ptr === 'function' &&
-            typeof wasmExports.crustinstance_process_with_sat_mix_automation === 'function';
+            typeof Reflect.get(wasmExports, 'crustinstance_get_sat_mix_automation_ptr') === 'function' &&
+            typeof Reflect.get(wasmExports, 'crustinstance_process_with_sat_mix_automation') === 'function';
         this._instance = new CrustInstance(sampleRate);
         this._ready = true;
         this.port.postMessage({ type: 'ready', latency: this._instance.get_latency_samples() });
