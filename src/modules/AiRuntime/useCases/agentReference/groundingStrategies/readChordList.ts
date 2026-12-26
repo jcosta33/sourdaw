@@ -1,4 +1,5 @@
 import { type ProjectContext } from '../../../models/ProjectContext';
+import { escapeRegExp } from '../../../transformers/escapeRegExp';
 
 import { CHORD_POSITION_PREPOSITION } from './chordPositionPreposition';
 import { getChordVocabulary, SENTENCE_END, STRAY_QUANTITY } from './chordReaderParts';
@@ -9,7 +10,6 @@ import {
     CLAUSE_COORDINATOR,
     readChordTalkOutside,
 } from './chordResidue';
-import { escapeRegExp } from './escapeRegExp';
 import { findCommandBoundary } from './findCommandBoundary';
 import { hasUnreadWords } from './hasUnreadWords';
 import { isNegatedBefore } from './isNegatedBefore';

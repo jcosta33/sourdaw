@@ -2950,6 +2950,14 @@ describe('createWebGpuRenderer frame composition', () => {
         expect(rects).toHaveLength(unfaded.rects.length + 4);
     });
 
+    it('veils a fade on a muted clip at 0.8 of the wedge strength, though its ink is not faded', async () => {
+        const faded = { ...clip_at('faded', 0, 4), muted: true, fadeInBeats: 1 };
+
+        const { rects } = await render([track_of('t', 0, [faded])], 48);
+
+        expect(rects_in(rects, readTimelinePalette().lane.rgba, 0.8 * FADE_WEDGE_ALPHA)).toHaveLength(1);
+    });
+
     it('cuts the wedge and the line of a partial fade at its gains', async () => {
         const plain = clip_at('faded', 0, 4);
         // The clip runs from y 1 to 45: gain 0.5 is y 23 and gain 0.25 is y 34.
@@ -4241,12 +4249,12 @@ describe('createWebGpuRenderer rows, outlines and playhead', () => {
         }
     );
 
-    it('writes the generating name of a muted track in the muted ink', async () => {
+    it('writes the generating name of a muted track in the unfaded name ink', async () => {
         const clip = full_width_clip('c', { generating: true });
 
         const { inks } = await frame([{ ...one_clip_track(0, 40, clip), muted: true }]);
 
-        const ink = readTimelinePalette().clipNameInk(true).css;
+        const ink = readTimelinePalette().clipName.css;
         expect(inks).toContainEqual({ text: 'Generating...', color: ink });
     });
 
@@ -4694,7 +4702,7 @@ describe('createWebGpuRenderer content behind the name of a take', () => {
 
     it.each([
         { kind: 'the waveform', changes: {}, whole: 1, thinned: 0.12 },
-        { kind: 'a muted waveform', changes: { muted: true }, whole: 0.8, thinned: 0.1 },
+        { kind: 'a muted waveform', changes: { muted: true }, whole: 1, thinned: 0.12 },
         { kind: 'a ghost waveform', changes: { isGhost: true }, whole: 0.8, thinned: 0.1 },
     ])('thins $kind inside the box behind the name and nowhere else', async ({ changes, whole, thinned }) => {
         const { rects } = await draw(changes);
@@ -4708,6 +4716,13 @@ describe('createWebGpuRenderer content behind the name of a take', () => {
         expect(alphas_at(rects, 70.5, midY)).toEqual([whole]);
         // The same column stays whole above the take's box.
         expect(alphas_at(rects, 55.5, 45)).toEqual([whole]);
+    });
+
+    it('draws the notes of a muted clip once faded, by their ink', async () => {
+        const { rects } = await draw({ type: 'midi', midiNotes: [note], audioBufferId: undefined, muted: true });
+
+        expect(rects.length).toBeGreaterThan(0);
+        expect(alphas_at(rects, 200.5, Math.max(...rects.map((rect) => rect.y2)) - 0.5)).toEqual([1]);
     });
 
     it('thins the notes behind the name, cutting a long one where the box starts and ends', async () => {

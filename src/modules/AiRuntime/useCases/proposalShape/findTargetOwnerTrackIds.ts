@@ -8,24 +8,26 @@ type TargetCapability = NonNullable<
 
 type OwnerReader = (context: ProjectContext, targetId: string) => string[];
 
-const ownsItself: OwnerReader = () => [];
+function ownsItself(): string[] {
+    return [];
+}
 
-const findDeviceOwner: OwnerReader = (context, deviceId) => {
+function findDeviceOwner(context: ProjectContext, deviceId: string): string[] {
     const owner = context.tracks.find((track) => track.devices.some((device) => device.id === deviceId));
     return owner === undefined ? [] : [owner.id];
-};
+}
 
-const findClipOwner: OwnerReader = (context, clipId) => {
+function findClipOwner(context: ProjectContext, clipId: string): string[] {
     const owner = context.tracks.find((track) => track.clips.some((clip) => clip.id === clipId));
     return owner === undefined ? [] : [owner.id];
-};
+}
 
-const findLaneOwner: OwnerReader = (context, laneId) => {
+function findLaneOwner(context: ProjectContext, laneId: string): string[] {
     const lane = (context.automationLanes ?? []).find((candidate) => candidate.id === laneId);
     return lane === undefined ? [] : [lane.trackId];
-};
+}
 
-const findLayerTracks: OwnerReader = (context, layerId) => {
+function findLayerTracks(context: ProjectContext, layerId: string): string[] {
     const layer = (context.adjustmentLayers ?? []).find((candidate) => candidate.id === layerId);
     if (layer === undefined) {
         return [];
@@ -34,19 +36,19 @@ const findLayerTracks: OwnerReader = (context, layerId) => {
         return context.tracks.map((track) => track.id);
     }
     return Array.from(layer.affectedTrackIds);
-};
+}
 
-const findVcaMembers: OwnerReader = (context, vcaTrackId) => {
+function findVcaMembers(context: ProjectContext, vcaTrackId: string): string[] {
     return context.tracks.filter((candidate) => candidate.vcaGroupId === vcaTrackId).map((candidate) => candidate.id);
-};
+}
 
-const findTrackOrVcaMembers: OwnerReader = (context, targetId) => {
+function findTrackOrVcaMembers(context: ProjectContext, targetId: string): string[] {
     const target = context.tracks.find((candidate) => candidate.id === targetId);
     if (target?.kind !== 'vca') {
         return [];
     }
     return findVcaMembers(context, targetId);
-};
+}
 
 function collectModulatorTargetTrackIds(context: ProjectContext, targetId: string, affectedIds: Set<string>): void {
     for (const modulator of context.modulators ?? []) {
@@ -86,12 +88,12 @@ function collectLinkedLaneFollowerTrackIds(context: ProjectContext, targetId: st
     }
 }
 
-const findRemovableTrackAffectedIds: OwnerReader = (context, targetId) => {
+function findRemovableTrackAffectedIds(context: ProjectContext, targetId: string): string[] {
     const affectedIds = new Set<string>(findTrackOrVcaMembers(context, targetId));
     collectModulatorTargetTrackIds(context, targetId, affectedIds);
     collectLinkedLaneFollowerTrackIds(context, targetId, affectedIds);
     return [...affectedIds];
-};
+}
 
 /** One reader per target capability, so a capability the registry adds must say whose object it names. */
 const OWNER_READERS: Readonly<Record<TargetCapability, OwnerReader>> = {

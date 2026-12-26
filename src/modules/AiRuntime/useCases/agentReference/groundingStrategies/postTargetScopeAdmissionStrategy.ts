@@ -1,6 +1,7 @@
 import { getExecutableAppActionGroundingCatalog } from '#/modules/Command/useCases';
 
 import { type ProjectContext } from '../../../models/ProjectContext';
+import { escapeRegExp } from '../../../transformers/escapeRegExp';
 import { getExplicitClipProtection } from '../getExplicitlyProtectedClips';
 import { readExplicitProtections } from '../readExplicitProtections';
 import { resolveAgentReference } from '../resolveAgentReference';
@@ -15,7 +16,6 @@ import {
     type PostTargetScopeAdmissionStrategy,
     type PostTargetScopeAdmissionStrategyDefinition,
 } from './createPostTargetScopeAdmissionStrategyRegistry';
-import { escapeRegExp } from './escapeRegExp';
 import { getPoliteCommandPrefixLength } from './getPoliteCommandPrefixLength';
 import { PROMPT_CLAUSE_SEPARATOR } from './getPromptClauses';
 import { hasReferenceOutsideMatchedIntent } from './hasReferenceOutsideMatchedIntent';

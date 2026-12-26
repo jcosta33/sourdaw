@@ -215,11 +215,12 @@ const layer = {
 };
 
 const layerMenus: readonly OpenLayerMenu[] = [
-    { kind: 'layer', x: 0, y: 0, layer, addRegion: { at: 'playhead' } },
+    { kind: 'layer', x: 0, y: 0, opener: null, layer, addRegion: { at: 'playhead' } },
     {
         kind: 'region',
         x: 0,
         y: 0,
+        opener: null,
         layer,
         region: { id: 'r', startBeat: 0, endBeat: 4, blend: 1, fadeInBeats: 0, fadeOutBeats: 0 },
     },

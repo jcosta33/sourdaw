@@ -119,7 +119,7 @@ const PLAY_DOUGH_LABELS = ['Fermenter', 'Toaster', 'Levain', 'Crumbs', 'Grand Bo
 /** The label of each card in the Play Dough group, in DOM order; a slot with no premium card reads as undefined. */
 const playDoughCardLabels = (): Array<string | undefined> => {
     const cards = screen.getByText('Play Dough').nextElementSibling?.children ?? [];
-    return Array.from(cards, (card) => PLAY_DOUGH_LABELS.find((label) => card.textContent?.startsWith(label)));
+    return Array.from(cards, (card) => PLAY_DOUGH_LABELS.find((label) => card.textContent.startsWith(label)));
 };
 
 describe('InstrumentsTab', () => {
@@ -801,7 +801,7 @@ describe('InstrumentsTab', () => {
 
             const rowLabels = screen
                 .getAllByRole('button', { name: /^(Synth|Bass|Lead|Pad|Keys|Strings|Drums|Guitar|My Presets)/ })
-                .map((row) => row.textContent?.match(/^[A-Za-z ]+/)?.[0]);
+                .map((row) => row.textContent.match(/^[A-Za-z ]+/)?.[0]);
             expect(rowLabels).toEqual([
                 'Synth',
                 'Bass',

@@ -18,6 +18,41 @@ function isAllowedRole(value: string, allowedRoles: readonly StemImportRole[]): 
     return allowedRoles.some((role) => role === value);
 }
 
+function validateStemAssignments(
+    assignments: readonly unknown[],
+    scope: StemImportPromptScope
+):
+    | {
+          status: 'accepted';
+          assignmentById: Map<string, StemImportRole>;
+          validated: Array<{ stemId: string; role: StemImportRole }>;
+      }
+    | { status: 'rejected'; reason: string } {
+    if (assignments.length !== scope.capability.stems.length) {
+        return { status: 'rejected', reason: 'The provider must classify every selected stem exactly once.' };
+    }
+    const assignmentById = new Map<string, StemImportRole>();
+    const validated: Array<{ stemId: string; role: StemImportRole }> = [];
+    for (const assignment of assignments) {
+        if (!isRecord(assignment) || typeof assignment.stemId !== 'string' || typeof assignment.role !== 'string') {
+            return { status: 'rejected', reason: 'Each stem assignment must contain one stemId and role.' };
+        }
+        if (assignmentById.has(assignment.stemId)) {
+            return { status: 'rejected', reason: 'The provider returned a duplicate stem assignment.' };
+        }
+        if (!isAllowedRole(assignment.role, scope.capability.allowedRoles)) {
+            return { status: 'rejected', reason: `Unsupported stem role: ${assignment.role}` };
+        }
+        assignmentById.set(assignment.stemId, assignment.role);
+        validated.push({ stemId: assignment.stemId, role: assignment.role });
+    }
+    const expectedIds = scope.capability.stems.map((stem) => stem.stemId);
+    if (expectedIds.some((stemId) => !assignmentById.has(stemId))) {
+        return { status: 'rejected', reason: 'The provider omitted or enlarged the selected stem set.' };
+    }
+    return { status: 'accepted', assignmentById, validated };
+}
+
 export function bridgeStemImportPlan(
     calls: readonly StemImportProviderCall[],
     scope: StemImportPromptScope
@@ -30,32 +65,13 @@ export function bridgeStemImportPlan(
     if (args.selectionId !== scope.capability.selectionId || !groupName || !Array.isArray(args.stems)) {
         return { status: 'rejected', reason: 'The stem-import plan has invalid selection or group metadata.' };
     }
-    const assignments = args.stems;
-    if (assignments.length !== scope.capability.stems.length) {
-        return { status: 'rejected', reason: 'The provider must classify every selected stem exactly once.' };
-    }
-    const assignmentById = new Map<string, StemImportRole>();
-    const validatedAssignments: Array<{ stemId: string; role: StemImportRole }> = [];
-    for (const assignment of assignments) {
-        if (!isRecord(assignment) || typeof assignment.stemId !== 'string' || typeof assignment.role !== 'string') {
-            return { status: 'rejected', reason: 'Each stem assignment must contain one stemId and role.' };
-        }
-        if (assignmentById.has(assignment.stemId)) {
-            return { status: 'rejected', reason: 'The provider returned a duplicate stem assignment.' };
-        }
-        if (!isAllowedRole(assignment.role, scope.capability.allowedRoles)) {
-            return { status: 'rejected', reason: `Unsupported stem role: ${assignment.role}` };
-        }
-        assignmentById.set(assignment.stemId, assignment.role);
-        validatedAssignments.push({ stemId: assignment.stemId, role: assignment.role });
-    }
-    const expectedIds = scope.capability.stems.map((stem) => stem.stemId);
-    if (expectedIds.some((stemId) => !assignmentById.has(stemId))) {
-        return { status: 'rejected', reason: 'The provider omitted or enlarged the selected stem set.' };
+    const checked = validateStemAssignments(args.stems, scope);
+    if (checked.status === 'rejected') {
+        return checked;
     }
     const materializedStems = [];
     for (const stem of scope.actionSeed.stems) {
-        const role = assignmentById.get(stem.stemId);
+        const role = checked.assignmentById.get(stem.stemId);
         if (!role) {
             return { status: 'rejected', reason: 'The provider omitted or enlarged the selected stem set.' };
         }
@@ -68,7 +84,7 @@ export function bridgeStemImportPlan(
         payload: {
             selectionId: args.selectionId,
             groupName,
-            stems: validatedAssignments,
+            stems: checked.validated,
         },
     };
     return {
