@@ -108,6 +108,8 @@ const SINK_DEFINITIONS: Record<SinkFamily, SinkDefinition> = {
 const EXPECTED_SINK_COUNTS: Record<SinkFamily, CountByPath> = {
     'persistence-runtime': {
         'src/app/bootstrap.ts': 7,
+        // Runtime-only grouped writer import and registration; neither persists or calls it.
+        'src/app/registerCompoundModulationRestore.ts': 2,
         // Count provenance: new file entry, measured 2 — the import and one
         // direct engine restoration used only by Command abort cleanup. The
         // Automerge transaction restores project truth separately; this sink
@@ -356,8 +358,8 @@ const EXPECTED_SINK_COUNTS: Record<SinkFamily, CountByPath> = {
         // reviewed live write path stays singular.
         'src/modules/Transport/useCases/scheduling/applyAutomation/applyAutomation.ts': 2,
         // Count provenance: #807 added the lane-stop base restore, split out of
-        // the drive path above. The 2 are the `updateDeviceParam` import plus its
-        // single call site.
+        // the drive path above. The 4 are the scalar and grouped runtime writer
+        // imports and their respective call sites.
         //
         // Read the family name carefully: 'persistence-runtime' is a *combined*
         // family. Its pattern counts both the CRDT persistence identifiers
@@ -366,9 +368,8 @@ const EXPECTED_SINK_COUNTS: Record<SinkFamily, CountByPath> = {
         // therefore does NOT by itself mean a write reached the document — check
         // which identifier matched before reading it as one.
         //
-        // These two are engine-only: `updateDeviceParam` bottoms out at
-        // `TrackNode.updateParam` (worklet MessagePort) and never reaches the CRDT
-        // document. Restoring a lane's manual value on the tick it stops driving
+        // These writers are engine-only: device updates reach the worklet, not
+        // the CRDT document. Restoring a lane's manual value on the tick it stops driving
         // mutates no project truth — the base is *read* from the device's own
         // `parameterValues`, which already holds it, so routing this through
         // `executeAppAction` would manufacture an undo/history entry and peer-sync
@@ -376,7 +377,7 @@ const EXPECTED_SINK_COUNTS: Record<SinkFamily, CountByPath> = {
         // `resolveEligibleDeviceWriteTarget` ownership guard as the sibling drive
         // path above and as the modulation twin `revertMappingsToBase`, both of
         // which are censused here and guard-listed below.
-        'src/modules/Transport/useCases/scheduling/applyAutomation/restoreAutomationBaseValue.ts': 2,
+        'src/modules/Transport/useCases/scheduling/applyAutomation/restoreAutomationBaseValue.ts': 4,
         // Count provenance: measured 2 in code — the `updateDeviceParam`
         // import and its single call site, both on the transient preview
         // branch.
