@@ -37,8 +37,23 @@ async function openRealm(context: BrowserContext): Promise<Page> {
 
 async function readNotifications(page: Page): Promise<ReadonlyArray<{ message: string; level: string }>> {
     return page.evaluate(() => {
-        const notifications = Reflect.get(globalThis, '__sourdawNotifications');
-        return Array.isArray(notifications) ? notifications : [];
+        const notifications: unknown = Reflect.get(globalThis, '__sourdawNotifications');
+        if (!Array.isArray(notifications)) {
+            throw new Error('Expected the captured notifications to be an array');
+        }
+        return notifications.map((notification) => {
+            if (
+                typeof notification !== 'object' ||
+                notification === null ||
+                !('message' in notification) ||
+                typeof notification.message !== 'string' ||
+                !('level' in notification) ||
+                typeof notification.level !== 'string'
+            ) {
+                throw new Error('Expected a captured notification with a message and level');
+            }
+            return { message: notification.message, level: notification.level };
+        });
     });
 }
 
@@ -99,8 +114,7 @@ async function readRoot(page: Page): Promise<Record<string, unknown> | null> {
         if (!root) {
             return null;
         }
-        const rootJson = JSON.stringify(root);
-        return JSON.parse(rootJson) as Record<string, unknown>;
+        return structuredClone(root);
     });
 }
 
@@ -307,7 +321,7 @@ test.describe('CRDT persistence with native IndexedDB', () => {
             return {
                 activeBranchId: state.activeBranchId,
                 name: branch.name,
-                data: doc === undefined ? null : (JSON.parse(JSON.stringify(doc)) as Record<string, unknown>),
+                data: doc === undefined ? null : structuredClone(doc),
             };
         });
         expect(recoveredBranch).toMatchObject({
