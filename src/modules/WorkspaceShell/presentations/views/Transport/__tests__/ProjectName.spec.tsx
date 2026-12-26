@@ -43,15 +43,13 @@ describe('ProjectName', () => {
         fireEvent.click(screen.getByTestId('project-name'));
         const wrapper = screen.getByRole('textbox', { name: 'Project name' }).closest('.transport-bar__project-name');
 
-        const overflows = stylesheetRules().flatMap(({ selector, declarations }) =>
-            declarations
-                .filter(({ property }) => property === 'overflow')
-                .filter(() => wrapper?.matches(selector))
-                .map(({ value }) => value)
+        const overflowDeclarations = stylesheetRules().flatMap(({ selector, declarations }) =>
+            declarations.filter(({ property }) => property === 'overflow').map(({ value }) => ({ selector, value }))
         );
+        const onTheWrapper = overflowDeclarations.filter(({ selector }) => wrapper?.matches(selector));
 
         // In file order: the narrow bar clips the name, then lets the field's wrapper out again.
-        expect(overflows).toEqual(['hidden', 'visible']);
+        expect(onTheWrapper.map(({ value }) => value)).toEqual(['hidden', 'visible']);
     });
 
     it('renders as the left segment of the project control', () => {

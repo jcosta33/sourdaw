@@ -52,7 +52,7 @@ test.describe('Responsive transport bar', () => {
             }
             // The narrowest windows that still draw each: the header's container queries must not fire early.
             if (width === 320) {
-                await expect(page.getByTestId('prompt-input')).toBeVisible();
+                await expect(page.locator('.transport-bar__title-prompt')).toHaveCSS('display', 'flex');
             }
             if (width === 480) {
                 await expect(page.locator('.transport-bar__playhead')).toBeVisible();
