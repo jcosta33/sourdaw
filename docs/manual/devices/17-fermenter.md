@@ -302,7 +302,7 @@ with left and right mixed:
 - The waveform, the last 20 ms, held still on a repeating note.
 
 In the desktop app, while the song plays and native playback carries this track, notes you play live
-do not show in these pictures; notes from clips do.
+do not show in these pictures, the voice count, or the output meter; notes from clips do.
 
 ## Macro rig
 
