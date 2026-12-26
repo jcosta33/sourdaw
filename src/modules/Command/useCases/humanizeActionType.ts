@@ -34,7 +34,7 @@ export function humanizeActionType(type: string): string {
     }
     const words = tokens.map((token, index) => {
         const lower = token.toLowerCase();
-        const acronym = ACRONYMS[lower];
+        const acronym = Object.hasOwn(ACRONYMS, lower) ? ACRONYMS[lower] : undefined;
         if (acronym) {
             return acronym;
         }

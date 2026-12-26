@@ -1051,4 +1051,76 @@ describe('settleConfirmedCommandExecution', () => {
             knownDomain: true,
         });
     });
+
+    it('writes plain conflict text for conflicted detectTransients batch results while returning raw reason', async () => {
+        const rawReason =
+            "Action conflicts with current project state: detectTransients: Transient detection can't read this clip: decode failed.";
+        const batchResult = {
+            status: 'conflicted' as const,
+            reason: rawReason,
+            actions: createEmptyActions(),
+        };
+        const result = await settleConfirmedCommandExecution(
+            createInput(createCompletedFlight({ ...batchResult, receipt: createReceipt(batchResult) }))
+        );
+
+        const expectedUserText = "Transient detection can't read this clip: decode failed.";
+        expect(mocks.status).toHaveBeenCalledWith({
+            confirmationId: 'confirmation-1',
+            status: 'failed',
+            error: expectedUserText,
+        });
+        expect(mocks.message).toHaveBeenCalledWith(confirmation.assistantMessageId, {
+            pendingActionConfirmationStatus: 'failed',
+            error: expectedUserText,
+            content: `Failed to execute confirmed actions atomically:\n\n${expectedUserText}`,
+        });
+        expect(result).toEqual({ status: 'failed', reason: rawReason });
+    });
+
+    it('humanizes bare conflicted detectTransients batch results in user-facing text', async () => {
+        const rawReason = 'Action conflicts with current project state: detectTransients';
+        const batchResult = {
+            status: 'conflicted' as const,
+            reason: rawReason,
+            actions: createEmptyActions(),
+        };
+        const result = await settleConfirmedCommandExecution(
+            createInput(createCompletedFlight({ ...batchResult, receipt: createReceipt(batchResult) }))
+        );
+
+        const expectedUserText = 'Detect transients conflicts with the current project state.';
+        expect(mocks.status).toHaveBeenCalledWith({
+            confirmationId: 'confirmation-1',
+            status: 'failed',
+            error: expectedUserText,
+        });
+        expect(mocks.message).toHaveBeenCalledWith(confirmation.assistantMessageId, {
+            pendingActionConfirmationStatus: 'failed',
+            error: expectedUserText,
+            content: `Failed to execute confirmed actions atomically:\n\n${expectedUserText}`,
+        });
+        expect(result).toEqual({ status: 'failed', reason: rawReason });
+    });
+
+    it('strips internal conflict prefix when executionFlight fails with a conflict error message', async () => {
+        const rawReason =
+            "Action conflicts with current project state: detectTransients: Transient detection can't read this clip.";
+        const result = await settleConfirmedCommandExecution(
+            createInput({ status: 'failed', error: new Error(rawReason) })
+        );
+
+        const expectedUserText = "Transient detection can't read this clip.";
+        expect(mocks.status).toHaveBeenCalledWith({
+            confirmationId: 'confirmation-1',
+            status: 'failed',
+            error: expectedUserText,
+        });
+        expect(mocks.message).toHaveBeenCalledWith(confirmation.assistantMessageId, {
+            pendingActionConfirmationStatus: 'failed',
+            error: expectedUserText,
+            content: `Failed to execute confirmed actions atomically:\n\n${expectedUserText}`,
+        });
+        expect(result).toEqual({ status: 'failed', reason: rawReason });
+    });
 });

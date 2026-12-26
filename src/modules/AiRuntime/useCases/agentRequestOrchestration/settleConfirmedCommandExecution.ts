@@ -2,6 +2,7 @@ import { logger } from '#/infra/logger/appLogger';
 import {
     type compileVersionedCommandBatchEnvelope,
     type executeVersionedCommandBatchEnvelope,
+    formatCommandConflictForUser,
     parseVersionedCommandBatchEnvelope,
 } from '#/modules/Command/useCases';
 
@@ -176,7 +177,9 @@ export async function settleConfirmedCommandExecution(
                 knownDomain: error instanceof AiProposalInvalidatedError,
             });
         }
-        const userVisibleReason = [reason, trackedLeaseSettlement.warning].filter(Boolean).join(' ');
+        const userVisibleReason = [formatCommandConflictForUser(reason), trackedLeaseSettlement.warning]
+            .filter(Boolean)
+            .join(' ');
         updatePendingActionConfirmationStatus({
             confirmationId: confirmation.id,
             status: 'failed',
@@ -497,7 +500,9 @@ export async function settleConfirmedCommandExecution(
         );
     }
 
-    const userVisibleFailure = [batchResult.reason, trackedLeaseSettlement.warning].filter(Boolean).join(' ');
+    const userVisibleFailure = [formatCommandConflictForUser(batchResult.reason), trackedLeaseSettlement.warning]
+        .filter(Boolean)
+        .join(' ');
     updatePendingActionConfirmationStatus({
         confirmationId: confirmation.id,
         status: 'failed',

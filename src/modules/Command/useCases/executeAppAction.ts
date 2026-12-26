@@ -252,7 +252,11 @@ export const executeAppAction: ExecuteAppAction = inject({ logger })(
                     return;
                 }
                 if (runtime_result?.status === 'conflict') {
-                    throw new AppActionConflictError(action.type, runtime_result.reason);
+                    throw new AppActionConflictError(
+                        action.type,
+                        runtime_result.reason,
+                        runtime_result.reported === true ? { reported: true } : undefined
+                    );
                 }
 
                 const committed_failures: unknown[] = [];
@@ -438,10 +442,11 @@ export const executeAppAction: ExecuteAppAction = inject({ logger })(
                 const refusal = execution_result.reason;
                 storage_transaction.abort();
                 commitRedoInverseCapture({ phase: 'discard', actions: [action] });
+                const conflictOptions = execution_result.reported === true ? { reported: true } : undefined;
                 if (execution_result.blocked === true) {
-                    throw new AppActionBlockedError(action.type, refusal);
+                    throw new AppActionBlockedError(action.type, refusal, conflictOptions);
                 }
-                throw new AppActionConflictError(action.type, refusal);
+                throw new AppActionConflictError(action.type, refusal, conflictOptions);
             }
 
             const historyMetadata: ActionHistoryMetadata | null =
