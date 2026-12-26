@@ -17,6 +17,7 @@ import {
     setNotificationEventBus,
 } from '#/utils/Notification/notificationEventBus';
 
+import { punchRecordingStore } from '../../../stores/punchRecordingStore';
 import { PunchRecordingControls } from '../PunchRecordingControls';
 
 type NotificationEvents = {
@@ -301,6 +302,83 @@ describe('PunchRecordingControls punch boundary undo/redo integration', () => {
         });
         expect(undoStore.value?.past[1]?.label).toBe('Set punch out at beat 20');
     });
+
+    it.each([
+        { state: 'typed back to its value', typed: ['2.12', '2.1'] },
+        { state: 'edited', typed: ['4.1'] },
+    ])('shows a new In and writes nothing on leaving a field $state', async ({ typed }) => {
+        renderControls();
+        for (const text of typed) {
+            type(punchInField(), text);
+        }
+
+        act(() => {
+            transportStore.set({ ...defaultTransportState, punchInBeat: 8, punchOutBeat: 16 });
+        });
+        expect(punchInField()).toHaveValue('3.1');
+        fireEvent.blur(punchInField());
+        // Writes land in order, so this later edit arriving means leaving wrote nothing.
+        type(punchOutField(), '6.1');
+        fireEvent.keyDown(punchOutField(), { key: 'Enter' });
+
+        await waitFor(() => {
+            expect(getPunchRegion().punchOutBeat).toBe(20);
+        });
+        expect(getPunchRegion().punchInBeat).toBe(8);
+        expect(undoStore.value?.past).toHaveLength(1);
+    });
+
+    it.each([
+        { state: 'typed back to its value', typed: ['5.12', '5.1'] },
+        { state: 'edited', typed: ['7.1'] },
+    ])('shows a new Out and writes nothing on leaving a field $state', async ({ typed }) => {
+        renderControls();
+        for (const text of typed) {
+            type(punchOutField(), text);
+        }
+
+        act(() => {
+            transportStore.set({ ...defaultTransportState, punchInBeat: 4, punchOutBeat: 20 });
+        });
+        expect(punchOutField()).toHaveValue('6.1');
+        fireEvent.keyDown(punchOutField(), { key: 'Enter' });
+        fireEvent.blur(punchOutField());
+        type(punchInField(), '2.3');
+        fireEvent.keyDown(punchInField(), { key: 'Enter' });
+
+        await waitFor(() => {
+            expect(getPunchRegion().punchInBeat).toBe(6);
+        });
+        expect(getPunchRegion().punchOutBeat).toBe(20);
+        expect(undoStore.value?.past).toHaveLength(1);
+    });
+
+    it.each([
+        { roll: 'Pre', key: 'defaultPreRoll', before: 4, after: 6, typed: ['43', '4'] },
+        { roll: 'Pre', key: 'defaultPreRoll', before: 4, after: 6, typed: ['8'] },
+        { roll: 'Post', key: 'defaultPostRoll', before: 2, after: 3, typed: ['23', '2'] },
+        { roll: 'Post', key: 'defaultPostRoll', before: 2, after: 3, typed: ['8'] },
+    ] as const)(
+        'shows a new $roll-roll and writes nothing on leaving a field holding $typed',
+        ({ roll, key, before, after, typed }) => {
+            const state = { captures: [], defaultPreRoll: 4, defaultPostRoll: 2, defaultCrossfade: 0.25 };
+            punchRecordingStore.set({ ...state, enabled: false });
+            renderControls();
+            const field = screen.getByLabelText(`${roll}-roll in beats`);
+            expect(field).toHaveValue(before);
+            for (const text of typed) {
+                type(field, text);
+            }
+
+            act(() => {
+                punchRecordingStore.set({ ...state, enabled: false, [key]: after });
+            });
+            expect(field).toHaveValue(after);
+            fireEvent.blur(field);
+
+            expect(punchRecordingStore.value?.[key]).toBe(after);
+        }
+    );
 
     it('emits a warning notification and leaves transportStore and undoStore unchanged on admission refusal', async () => {
         agentProjectRepairStateStore.set({

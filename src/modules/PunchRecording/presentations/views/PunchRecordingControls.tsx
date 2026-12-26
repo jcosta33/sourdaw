@@ -47,14 +47,22 @@ type DraftFieldProps = {
     onEdit: (text: string) => void;
 };
 
+type Draft = {
+    text: string;
+    /** The shown value the text was typed over. */
+    base: string;
+};
+
 const DraftField = ({ label, ariaLabel, testId, type, title, shown, onEdit }: DraftFieldProps): ReactElement => {
-    const [draft, setDraft] = useState<string | null>(null);
-    const pending = draft !== null && draft !== shown;
+    const [draft, setDraft] = useState<Draft | null>(null);
+    // A draft typed over a value that has since changed would write the old one back.
+    const typed = draft?.base === shown ? draft.text : null;
+    const pending = typed !== null && typed !== shown;
 
     const commit = (): void => {
         setDraft(null);
         if (pending) {
-            onEdit(draft);
+            onEdit(typed);
         }
     };
 
@@ -78,8 +86,8 @@ const DraftField = ({ label, ariaLabel, testId, type, title, shown, onEdit }: Dr
                 type={type}
                 min={type === 'number' ? 0 : undefined}
                 title={title}
-                value={draft ?? shown}
-                onChange={(event) => setDraft(event.target.value)}
+                value={typed ?? shown}
+                onChange={(event) => setDraft({ text: event.target.value, base: shown })}
                 onBlur={commit}
                 onKeyDown={handleKeyDown}
                 // The surrounding popover leaves this Escape to the field.

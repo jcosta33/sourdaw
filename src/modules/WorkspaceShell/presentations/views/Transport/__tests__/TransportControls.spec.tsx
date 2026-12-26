@@ -160,6 +160,15 @@ describe('TransportControls', () => {
         expect(overdub.querySelectorAll('svg')).toHaveLength(on ? 1 : 0);
     });
 
+    it('offers a stored count-in no preset names as a checked choice in numeric order', () => {
+        renderWithTooltip(<TransportControls {...defaultProps} countInBars={3} />);
+        openPlaybackOptions();
+        const choices = within(screen.getByRole('radiogroup', { name: 'Count-in bars' })).getAllByRole('radio');
+
+        expect(choices.map((choice) => choice.textContent)).toEqual(['1 bar', '2', '3', '4']);
+        expect(screen.getByRole('radio', { name: '3' })).toBeChecked();
+    });
+
     it('orders the transport keys Stop, Play, Record', () => {
         renderWithTooltip(<TransportControls {...defaultProps} />);
         const keys = within(screen.getByRole('group', { name: 'Playback controls' })).getAllByRole('button');

@@ -121,6 +121,14 @@ const COUNT_IN_CHOICES = [
     { value: 4, label: '4' },
 ] as const;
 
+/** The presets, plus a stored count they do not name, so that it still shows as chosen. */
+const listCountInChoices = (stored: number): readonly { value: number; label: string }[] => {
+    if (COUNT_IN_CHOICES.some((choice) => choice.value === stored)) {
+        return COUNT_IN_CHOICES;
+    }
+    return [...COUNT_IN_CHOICES, { value: stored, label: String(stored) }].sort((a, b) => a.value - b.value);
+};
+
 const SoloModeRow = (): ReactElement => {
     const { soloMode } = useStore(soloModeStore, defaultSoloModeState);
 
@@ -211,7 +219,7 @@ export const PlaybackOptionRows = ({
                 label="Count-in bars"
                 value={countInBars}
                 onChoose={setCountInLength}
-                choices={COUNT_IN_CHOICES}
+                choices={listCountInChoices(countInBars)}
             />
         </ControlRow>
         <SoloModeRow />
