@@ -2,7 +2,7 @@ import { describe, expect, expectTypeOf, it } from 'vitest';
 
 import { getExecutableAppActionToolSchemas } from '#/modules/Command/useCases';
 import { getSupportedGrooveSubdivisions } from '#/modules/MIDI/useCases';
-import { FADER_MAX_GAIN, METRONOME_LEVEL_LAW } from '#/utils/audioLevelLaw';
+import { FADER_MAX_GAIN } from '#/utils/audioLevelLaw';
 import { isRecord } from '#/utils/structuralEquality';
 
 import { type RuntimeAction, type RuntimeActionType } from '../../models/RuntimeAction';
@@ -2062,18 +2062,10 @@ describe('validateActionPayload / PAYLOAD_VALIDATORS', () => {
             ['setMasterGain relative', 'setMasterGain', { deltaDb: 2 }],
             ['setClipGain absolute', 'setClipGain', { clipId: 'clip-1', gainDb: 6 }],
             ['setClipGain relative', 'setClipGain', { clipId: 'clip-1', deltaDb: 3 }],
-            ['setMetronomeVolume at the floor', 'setMetronomeVolume', { volumeDb: METRONOME_LEVEL_LAW.floorDb }],
-            [
-                'setMetronomeVolume just inside the floor',
-                'setMetronomeVolume',
-                { volumeDb: METRONOME_LEVEL_LAW.floorDb + 0.01 },
-            ],
-            [
-                'setMetronomeVolume just inside the ceiling',
-                'setMetronomeVolume',
-                { volumeDb: METRONOME_LEVEL_LAW.ceilingDb - 0.01 },
-            ],
-            ['setMetronomeVolume at the ceiling', 'setMetronomeVolume', { volumeDb: METRONOME_LEVEL_LAW.ceilingDb }],
+            ['setMetronomeVolume at the floor', 'setMetronomeVolume', { volumeDb: -60 }],
+            ['setMetronomeVolume just inside the floor', 'setMetronomeVolume', { volumeDb: -59.99 }],
+            ['setMetronomeVolume just inside the ceiling', 'setMetronomeVolume', { volumeDb: -0.01 }],
+            ['setMetronomeVolume at the ceiling', 'setMetronomeVolume', { volumeDb: 0 }],
             ['setMetronomeVolume relative', 'setMetronomeVolume', { deltaDb: -2 }],
             ['setSend absolute', 'setSend', { trackId: 'track-1', busId: 'bus-1', levelDb: -6 }],
             ['addSend relative', 'addSend', { trackId: 'track-1', busId: 'bus-1', deltaDb: -6 }],
@@ -2092,16 +2084,8 @@ describe('validateActionPayload / PAYLOAD_VALIDATORS', () => {
             ['a change larger than the fader spans', 'setTrackGain', { trackId: 'track-1', deltaDb: 61 }],
             ['two forms on the master', 'setMasterGain', { gain: 1, deltaDb: 0 }],
             ['an absolute level above the clip ceiling', 'setClipGain', { clipId: 'clip-1', gainDb: 7 }],
-            [
-                'a metronome volume below the floor',
-                'setMetronomeVolume',
-                { volumeDb: METRONOME_LEVEL_LAW.floorDb - 0.01 },
-            ],
-            [
-                'a metronome volume above the ceiling',
-                'setMetronomeVolume',
-                { volumeDb: METRONOME_LEVEL_LAW.ceilingDb + 0.01 },
-            ],
+            ['a metronome volume below the floor', 'setMetronomeVolume', { volumeDb: -60.01 }],
+            ['a metronome volume above the ceiling', 'setMetronomeVolume', { volumeDb: 0.01 }],
             ['two forms on the metronome', 'setMetronomeVolume', { volume: 1, volumeDb: 0 }],
             ['both decibel forms on the metronome', 'setMetronomeVolume', { volumeDb: 0, deltaDb: -2 }],
             ['a send level above unity', 'setSend', { trackId: 'track-1', busId: 'bus-1', levelDb: 1 }],
