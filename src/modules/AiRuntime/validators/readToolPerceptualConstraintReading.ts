@@ -3,7 +3,6 @@ import {
     PERCEPTUAL_CONSTRAINT_MAX_TEXT_LENGTH,
     PERCEPTUAL_CONSTRAINT_MAX_TRACK_ID_LENGTH,
     PERCEPTUAL_CONSTRAINT_MAX_TRACK_IDS,
-    type ExcludingPerceptualConstraint,
     type PerceptualConstraintReading,
     type PerceptualExcludedDimension,
 } from '../models/PerceptualConstraint';
@@ -16,12 +15,10 @@ const SCOPE_KEYS: ReadonlySet<string> = new Set(['kind', 'trackIds']);
 const PROTECTION_KEYS: ReadonlySet<string> = new Set(['kind', 'dimension']);
 const UNSUPPORTED_KEYS: ReadonlySet<string> = new Set(['constraintId', 'clause', 'reason']);
 
-const EXCLUDING_DIMENSION_BY_ID: Readonly<
-    Record<ExcludingPerceptualConstraint['constraintId'], PerceptualExcludedDimension>
-> = {
-    'low-end-untouched-v1': 'low-frequency-band',
-    'vocal-intimacy-v1': 'ambience',
-};
+const EXCLUDING_DIMENSION_BY_ID: ReadonlyMap<string, PerceptualExcludedDimension> = new Map([
+    ['low-end-untouched-v1', 'low-frequency-band'],
+    ['vocal-intimacy-v1', 'ambience'],
+]);
 
 function isRecord(value: unknown): value is Record<string, unknown> {
     return typeof value === 'object' && value !== null && Object.getPrototypeOf(value) === Object.prototype;
@@ -70,7 +67,7 @@ function normalizeProtection(value: unknown, constraintId: unknown): Record<stri
     if (value.kind !== 'exclude-dimension' || typeof constraintId !== 'string') {
         return null;
     }
-    const expectedDimension = EXCLUDING_DIMENSION_BY_ID[constraintId as ExcludingPerceptualConstraint['constraintId']];
+    const expectedDimension = EXCLUDING_DIMENSION_BY_ID.get(constraintId);
     if (expectedDimension === undefined || value.dimension !== expectedDimension) {
         return null;
     }
