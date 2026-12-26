@@ -446,9 +446,10 @@ const MasterChannelSurface = ({
             track ? (event) => handleRovingRowKeyDown(event, 'horizontal', () => selectTrack(track.id)) : undefined
         }
     >
-        <span className="grid h-7 shrink-0 place-items-center text-[11px] text-text-tertiary">Stereo out</span>
+        <span className="grid h-7 shrink-0 place-items-center text-[11px] text-text-secondary">Stereo out</span>
         <MixerLevelReadout
             trackId={null}
+            channelName="Master"
             control={
                 <MasterGainControl
                     value={displayGain}

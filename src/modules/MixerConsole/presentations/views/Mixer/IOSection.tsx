@@ -1,10 +1,16 @@
-import { type ReactElement, useRef, useState } from 'react';
+import { type ReactElement } from 'react';
 
 import { ChevronDown } from 'lucide-react';
 
 import { Button } from '#/components/ui/button';
+import {
+    DropdownMenu,
+    DropdownMenuContent,
+    DropdownMenuRadioGroup,
+    DropdownMenuRadioItem,
+    DropdownMenuTrigger,
+} from '#/components/ui/dropdown-menu';
 import { commitTrackOutput, listTrackOutputDestinations } from '#/modules/Arrangement/useCases';
-import { useContextMenuDismiss } from '#/utils/UI/useContextMenuDismiss';
 
 import { type Track } from '../../../models/TrackViewTypes';
 import { MixerMicroReadout } from '../../components/Mixer/MixerMicroReadout';
@@ -12,7 +18,6 @@ import { MixerSection } from '../../components/Mixer/MixerSection';
 import { useTracks } from '../../hooks/useTracks';
 
 import { BusInputRoute } from './BusInputRoute';
-import { MixerPopupMenu, MixerPopupOption } from './MixerPopupMenu';
 
 type IOSectionProps = {
     track: Track;
@@ -28,20 +33,60 @@ function resolveOutputLabel(outputId: string, tracks: readonly Track[]): string 
     return tracks.find((candidate) => candidate.id === outputId)?.name ?? outputId;
 }
 
-export const IOSection = ({ track }: IOSectionProps): ReactElement => {
-    const [outputOpen, setOutputOpen] = useState(false);
-    const outputRef = useRef<HTMLDivElement>(null);
-    const { tracks } = useTracks();
+/** The output list opens in a portal, so the column it stands in cannot cut it off. */
+function OutputRoute({ track, tracks }: { track: Track; tracks: readonly Track[] }): ReactElement {
     const destinations = listTrackOutputDestinations(track.id, tracks);
-    useContextMenuDismiss(outputRef, () => setOutputOpen(false));
-
-    const inputLabel = track.kind === 'midi' ? 'MIDI In' : 'Default';
-    const outputLabel = resolveOutputLabel(track.outputId, tracks);
-
     const outputTargets: { id: string; label: string }[] = [
         { id: 'master', label: 'Master' },
         ...destinations.map((bus) => ({ id: bus.id, label: bus.name })),
     ];
+
+    const route = (outputId: string): void => {
+        void commitTrackOutput({ trackId: track.id, outputId, expectedOutputId: track.outputId });
+    };
+
+    return (
+        <DropdownMenu modal={false}>
+            <MixerMicroReadout
+                label="Out"
+                endSlot={
+                    <DropdownMenuTrigger asChild>
+                        <Button
+                            variant="ghost"
+                            size="xs"
+                            className="flex h-5 max-w-16 items-center gap-0.5 truncate px-1 text-[10px]"
+                            onClick={(event) => event.stopPropagation()}
+                        >
+                            <span className="truncate">{resolveOutputLabel(track.outputId, tracks)}</span>
+                            <ChevronDown className="size-2 shrink-0 text-muted-foreground" aria-hidden="true" />
+                        </Button>
+                    </DropdownMenuTrigger>
+                }
+            />
+            {/* The list's own name, in place of the trigger's label that the primitive would give it.
+                A portal still bubbles to the strip, which must not act on what happens in the list. */}
+            <DropdownMenuContent
+                aria-label="Output routing"
+                aria-labelledby={undefined}
+                align="end"
+                onClick={(event) => event.stopPropagation()}
+                onContextMenu={(event) => event.stopPropagation()}
+            >
+                <DropdownMenuRadioGroup value={track.outputId}>
+                    {outputTargets.map((target) => (
+                        <DropdownMenuRadioItem key={target.id} value={target.id} onSelect={() => route(target.id)}>
+                            {target.label}
+                        </DropdownMenuRadioItem>
+                    ))}
+                </DropdownMenuRadioGroup>
+            </DropdownMenuContent>
+        </DropdownMenu>
+    );
+}
+
+export const IOSection = ({ track }: IOSectionProps): ReactElement => {
+    const { tracks } = useTracks();
+    const inputLabel = track.kind === 'midi' ? 'MIDI In' : 'Default';
 
     return (
         <MixerSection label="I/O">
@@ -50,56 +95,7 @@ export const IOSection = ({ track }: IOSectionProps): ReactElement => {
             ) : (
                 <MixerMicroReadout label="In" value={inputLabel} />
             )}
-            <div className="relative">
-                <MixerMicroReadout
-                    label="Out"
-                    endSlot={
-                        <Button
-                            variant="ghost"
-                            size="xs"
-                            className="flex h-5 max-w-16 items-center gap-0.5 truncate px-1 text-[10px]"
-                            onClick={(event) => {
-                                event.stopPropagation();
-                                setOutputOpen(!outputOpen);
-                            }}
-                            aria-haspopup="listbox"
-                            aria-expanded={outputOpen}
-                        >
-                            <span className="truncate">{outputLabel}</span>
-                            <ChevronDown className="size-2 shrink-0 text-muted-foreground" aria-hidden="true" />
-                        </Button>
-                    }
-                />
-
-                {outputOpen ? (
-                    <MixerPopupMenu
-                        ref={outputRef}
-                        className="bottom-full right-0 mb-1 min-w-20"
-                        role="listbox"
-                        aria-label="Output routing"
-                    >
-                        {outputTargets.map((target) => (
-                            <MixerPopupOption
-                                key={target.id}
-                                role="option"
-                                active={track.outputId === target.id}
-                                aria-selected={track.outputId === target.id}
-                                onClick={(event) => {
-                                    event.stopPropagation();
-                                    void commitTrackOutput({
-                                        trackId: track.id,
-                                        outputId: target.id,
-                                        expectedOutputId: track.outputId,
-                                    });
-                                    setOutputOpen(false);
-                                }}
-                            >
-                                {target.label}
-                            </MixerPopupOption>
-                        ))}
-                    </MixerPopupMenu>
-                ) : null}
-            </div>
+            <OutputRoute track={track} tracks={tracks} />
         </MixerSection>
     );
 };

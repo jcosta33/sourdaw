@@ -40,9 +40,10 @@ beforeEach(() => {
 
     // jsdom has no layout: give a fader's track the 100px that the pointer positions here assume.
     vi.spyOn(HTMLDivElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLDivElement) {
-        return this.dataset.role === 'fader-track'
-            ? new DOMRect(0, 0, 40, 100)
-            : Element.prototype.getBoundingClientRect.call(this);
+        if (this.dataset.role === 'fader-track') {
+            return new DOMRect(0, 0, 40, 100);
+        }
+        return Element.prototype.getBoundingClientRect.call(this);
     });
 });
 

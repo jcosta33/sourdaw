@@ -159,6 +159,8 @@ export const Fader = ({
     const rootRef = useRef<HTMLDivElement>(null);
     const trackRef = useRef<HTMLDivElement>(null);
     const startYRef = useRef(0);
+    const lastYRef = useRef(0);
+    const startTravelRef = useRef<number | null>(null);
     const startValueRef = useRef(value);
     /** The latest value emitted during the gesture — the one the finalizer commits. */
     const currentValueRef = useRef(value);
@@ -302,6 +304,8 @@ export const Fader = ({
             startValueRef.current = value;
             startYRef.current = event.clientY;
         }
+        lastYRef.current = event.clientY;
+        startTravelRef.current = readTravelPx(height, trackRef.current);
     };
 
     const handlePointerMove = (event: PointerEvent<HTMLDivElement>) => {
@@ -318,6 +322,13 @@ export const Fader = ({
         if (travel === null) {
             return;
         }
+        // A resize mid-drag continues from here: the distance already dragged belongs to the old travel.
+        if (travel !== startTravelRef.current) {
+            startTravelRef.current = travel;
+            startYRef.current = lastYRef.current;
+            startValueRef.current = currentValueRef.current;
+        }
+        lastYRef.current = event.clientY;
         const deltaY = startYRef.current - event.clientY;
         const currentStep = event.shiftKey ? fineStep : step;
         const travelDelta = (deltaY / travel) * (event.shiftKey ? 0.1 : 1);

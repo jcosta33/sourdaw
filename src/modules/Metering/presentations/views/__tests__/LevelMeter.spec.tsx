@@ -68,6 +68,16 @@ describe('LevelMeter', () => {
         expect(bar).not.toBeVisible();
     });
 
+    it('steps the colours at -12 and -3 dB on the -60 to 0 dB scale', () => {
+        const { meter, bar } = renderMeter();
+
+        expect(meter.style.getPropertyValue('--meter-hot-from')).toBe('80%');
+        expect(meter.style.getPropertyValue('--meter-clip-from')).toBe('95%');
+        expect(bar.className).toContain(
+            'var(--color-meter-safe)_var(--meter-hot-from),var(--color-meter-hot)_var(--meter-hot-from)_var(--meter-clip-from),var(--color-meter-clip)_var(--meter-clip-from)'
+        );
+    });
+
     it('covers the share of the scale the level has not reached', () => {
         const { meter, bar } = renderMeter();
 

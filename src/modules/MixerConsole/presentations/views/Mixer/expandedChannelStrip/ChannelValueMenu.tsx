@@ -1,8 +1,9 @@
-import { type FocusEvent, type KeyboardEvent, type ReactElement, type RefObject } from 'react';
+import { type FocusEvent, type ReactElement, type RefObject } from 'react';
 
 import { DawContextMenuSurface } from '#/components/daw/DawContextMenuSurface';
 import { DawMenuButton } from '#/components/daw/DawMenuParts';
 
+import { handleMenuArrowKeys } from './menuKeyboard';
 import { type ChannelValueMenuAnchor, type ChannelValueMenuController } from './useChannelValueMenu';
 
 type ChannelValueMenuProps = {
@@ -16,26 +17,6 @@ type ChannelValueMenuProps = {
     onPaste: () => void;
     onBlurCapture: (event: FocusEvent<HTMLDivElement>) => void;
 };
-
-function handleValueMenuKeyDown(event: KeyboardEvent<HTMLDivElement>): void {
-    if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) {
-        return;
-    }
-    const items = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="menuitem"]'));
-    const current = items.findIndex((item) => item === document.activeElement);
-    let next: number;
-    if (event.key === 'Home' || (current < 0 && event.key === 'ArrowDown')) {
-        next = 0;
-    } else if (event.key === 'End' || current < 0) {
-        next = items.length - 1;
-    } else {
-        const direction = event.key === 'ArrowDown' ? 1 : -1;
-        next = (current + direction + items.length) % items.length;
-    }
-    event.preventDefault();
-    event.stopPropagation();
-    items[next]?.focus();
-}
 
 const ChannelValueMenu = ({
     label,
@@ -58,7 +39,7 @@ const ChannelValueMenu = ({
         onClick={(event) => event.stopPropagation()}
         onContextMenu={(event) => event.stopPropagation()}
         onBlurCapture={onBlurCapture}
-        onKeyDown={handleValueMenuKeyDown}
+        onKeyDown={handleMenuArrowKeys}
     >
         <DawMenuButton role="menuitem" onClick={onReset}>
             Reset to Default

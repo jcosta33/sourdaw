@@ -12,7 +12,7 @@ import { type ChannelStripActions } from '../../../hooks/useChannelStripActions'
 import { MixerLevelReadout } from '../MixerLevelReadout';
 import { type ChannelStripWidth } from '../MixerStripFrame';
 
-import { ChannelStripMarks } from './ChannelStripToggles';
+import { ChannelStripMarks, hasStripMarks } from './ChannelStripToggles';
 import { type ChannelValueMenuController } from './useChannelValueMenu';
 
 type ValueControlProps = {
@@ -36,12 +36,18 @@ function formatPanReadout(pan: number): string {
     return `L${Math.abs(Math.round(pan))}`;
 }
 
-function GainControl({ track, actions, menu }: ValueControlProps & { menu: ChannelValueMenuController }): ReactElement {
+function GainControl({
+    track,
+    actions,
+    width,
+    menu,
+}: ValueControlProps & { width: ChannelStripWidth; menu: ChannelValueMenuController }): ReactElement {
     const { controlRef, onControlContextMenu, onControlKeyDown, invalidate } = menu;
-    const hasMarks = track.armed || track.soloSafe || track.hidden;
     return (
         <MixerLevelReadout
             trackId={track.id}
+            channelName={track.name}
+            narrow={width === 'narrow'}
             control={
                 /*
                  * audit M-083: the fader is keyboard-operable, and a keyboard write
@@ -87,7 +93,7 @@ function GainControl({ track, actions, menu }: ValueControlProps & { menu: Chann
                 </div>
             }
             value={formatGainDb(actions.displayGain)}
-            marks={hasMarks ? <ChannelStripMarks track={track} actions={actions} /> : undefined}
+            marks={hasStripMarks(track) ? <ChannelStripMarks track={track} actions={actions} /> : undefined}
         />
     );
 }
@@ -143,6 +149,6 @@ export const ChannelStripValueControls = ({
 }: ChannelStripValueControlsProps): ReactElement => (
     <>
         <PanControl track={track} actions={actions} width={width} menu={panMenu} />
-        <GainControl track={track} actions={actions} menu={gainMenu} />
+        <GainControl track={track} actions={actions} width={width} menu={gainMenu} />
     </>
 );

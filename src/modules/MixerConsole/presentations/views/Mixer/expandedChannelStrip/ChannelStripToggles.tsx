@@ -1,6 +1,6 @@
 import { type ReactElement } from 'react';
 
-import { ShieldCheck } from 'lucide-react';
+import { Ear, ShieldCheck } from 'lucide-react';
 
 import { LatchButton } from '#/components/daw/LatchButton';
 import { Row } from '#/components/layout';
@@ -92,17 +92,41 @@ function DisarmKey({ actions }: { actions: ChannelStripActions }): ReactElement 
     );
 }
 
-/** What stands before the value: the armed key, solo safe and hidden. */
+const isMonitoringOn = (track: Track): boolean => track.inputMonitoring === 'on';
+
+export const hasStripMarks = (track: Track): boolean =>
+    track.armed || track.soloSafe || track.hidden || isMonitoringOn(track);
+
+/** The marks that are only read out while the armed key stands in their place. */
+export function describeHiddenMarks(track: Track): string[] {
+    if (!track.armed) {
+        return [];
+    }
+    const marks: string[] = [];
+    if (track.soloSafe) {
+        marks.push('Solo safe');
+    }
+    if (track.hidden) {
+        marks.push('Hidden');
+    }
+    if (isMonitoringOn(track)) {
+        marks.push('Input monitoring on');
+    }
+    return marks;
+}
+
+const markClassName = (armed: boolean): string => (armed ? 'sr-only' : 'size-[11px] shrink-0 text-state-active');
+
+/** What stands before the value: the armed key, solo safe, input monitoring and hidden. */
 export const ChannelStripMarks = ({ track, actions }: ToggleProps): ReactElement => (
     <>
         {track.armed ? <DisarmKey actions={actions} /> : null}
         {/* The line has room for the key and the value alone, so beside the key the others are only read out. */}
         {track.soloSafe ? (
-            <ShieldCheck
-                role="img"
-                aria-label="Solo safe"
-                className={track.armed ? 'sr-only' : 'size-[11px] shrink-0 text-state-active'}
-            />
+            <ShieldCheck role="img" aria-label="Solo safe" className={markClassName(track.armed)} />
+        ) : null}
+        {isMonitoringOn(track) ? (
+            <Ear role="img" aria-label="Input monitoring on" className={markClassName(track.armed)} />
         ) : null}
         <HiddenChannelBadge hidden={track.hidden} trackId={track.id} screenReaderOnly={track.armed} />
     </>

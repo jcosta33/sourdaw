@@ -41,7 +41,7 @@ vi.mock('#/utils/DOM/AnimationScheduler', () => ({
 }));
 
 const getPeakColumn = () => screen.getByTitle(/^Peak /);
-const queryClearMark = () => screen.queryByRole('button', { name: 'Clear clipping' });
+const queryClearMark = () => screen.queryByRole('button', { name: 'Clear clipping on Kick' });
 const tick = (time = 0): void => {
     act(() => mocks.scheduledTick!(time, 16));
 };
@@ -56,7 +56,14 @@ describe('MixerLevelReadout', () => {
     });
 
     it('renders the supplied control and value nodes plus a meter bound to the track', () => {
-        render(<MixerLevelReadout trackId="track-1" control={<button type="button">Gain</button>} value="0.0 dB" />);
+        render(
+            <MixerLevelReadout
+                channelName="Kick"
+                trackId="track-1"
+                control={<button type="button">Gain</button>}
+                value="0.0 dB"
+            />
+        );
 
         expect(screen.getByRole('button', { name: 'Gain' })).toBeInTheDocument();
         expect(screen.getByText('0.0 dB')).toBeInTheDocument();
@@ -64,7 +71,9 @@ describe('MixerLevelReadout', () => {
     });
 
     it('registers a peak tick on mount and unregisters the same id on unmount', () => {
-        const { unmount } = render(<MixerLevelReadout trackId="track-1" control={null} value={null} />);
+        const { unmount } = render(
+            <MixerLevelReadout channelName="Kick" trackId="track-1" control={null} value={null} />
+        );
 
         expect(mocks.register).toHaveBeenCalledTimes(1);
         const call = mocks.register.mock.calls[0];
@@ -80,7 +89,7 @@ describe('MixerLevelReadout', () => {
 
     it('reads the bound track peak and keeps the loudest level observed, in dB', () => {
         mocks.getTrackPeakLevel.mockReturnValue(0.5);
-        render(<MixerLevelReadout trackId="track-1" control={null} value={null} />);
+        render(<MixerLevelReadout channelName="Kick" trackId="track-1" control={null} value={null} />);
 
         tick();
         expect(mocks.getTrackPeakLevel).toHaveBeenCalledWith('track-1', 0);
@@ -95,7 +104,7 @@ describe('MixerLevelReadout', () => {
 
     it('falls back to the master peak level when no track is bound', () => {
         mocks.getMasterPeakLevel.mockReturnValue(1);
-        render(<MixerLevelReadout trackId={null} control={null} value={null} />);
+        render(<MixerLevelReadout channelName="Kick" trackId={null} control={null} value={null} />);
 
         tick();
         expect(mocks.getMasterPeakLevel).toHaveBeenCalledExactlyOnceWith(0);
@@ -108,7 +117,7 @@ describe('MixerLevelReadout', () => {
     // silent, so printing it here claims a measurement nobody took (ADR 0012).
     it('reads "n/a" for the master bus when the level is unavailable', () => {
         mocks.getMasterPeakLevel.mockReturnValue(null);
-        render(<MixerLevelReadout trackId={null} control={null} value={null} />);
+        render(<MixerLevelReadout channelName="Kick" trackId={null} control={null} value={null} />);
 
         tick();
 
@@ -117,7 +126,7 @@ describe('MixerLevelReadout', () => {
 
     it('drops a previously held peak and its clip mark once the master meter tap goes away', () => {
         mocks.getMasterPeakLevel.mockReturnValue(1.5);
-        render(<MixerLevelReadout trackId={null} control={null} value="0.0 dB" />);
+        render(<MixerLevelReadout channelName="Kick" trackId={null} control={null} value="0.0 dB" />);
         tick();
         expect(queryClearMark()).toBeInTheDocument();
 
@@ -137,14 +146,14 @@ describe('MixerLevelReadout', () => {
     });
 
     it('reads "n/a" before the first tick, not a dB value', () => {
-        render(<MixerLevelReadout trackId="track-1" control={null} value={null} />);
+        render(<MixerLevelReadout channelName="Kick" trackId="track-1" control={null} value={null} />);
 
         expect(getPeakColumn()).toHaveAttribute('title', 'Peak n/a');
     });
 
     it('writes a real reading on the first tick even when the track is silent', () => {
         // Guards the mount-time latch: the hold must start below MIN_DB.
-        render(<MixerLevelReadout trackId="track-1" control={null} value={null} />);
+        render(<MixerLevelReadout channelName="Kick" trackId="track-1" control={null} value={null} />);
 
         tick();
 
@@ -156,7 +165,7 @@ describe('MixerLevelReadout', () => {
         ['an over that rounds to 0.0 dB', 1.004],
     ])('shows no clip mark at %s', (_name, level) => {
         mocks.getTrackPeakLevel.mockReturnValue(level);
-        render(<MixerLevelReadout trackId="track-1" control={null} value="0.0 dB" />);
+        render(<MixerLevelReadout channelName="Kick" trackId="track-1" control={null} value="0.0 dB" />);
 
         tick();
 
@@ -167,12 +176,12 @@ describe('MixerLevelReadout', () => {
 
     it('replaces the value with the over, in the error colour, and clears both on a meter click', () => {
         mocks.getTrackPeakLevel.mockReturnValue(1.5);
-        render(<MixerLevelReadout trackId="track-1" control={null} value="0.0 dB" />);
+        render(<MixerLevelReadout channelName="Kick" trackId="track-1" control={null} value="0.0 dB" />);
 
         tick();
         expect(screen.getByText('+3.5 over')).toHaveClass('text-state-danger');
         expect(screen.queryByText('0.0 dB')).not.toBeInTheDocument();
-        expect(screen.getByRole('status')).toHaveTextContent('Clipped');
+        expect(screen.getByRole('status')).toHaveTextContent('Kick clipped');
 
         fireEvent.click(getPeakColumn());
 
@@ -183,9 +192,9 @@ describe('MixerLevelReadout', () => {
 
     it('clears from the clip mark and moves focus to the gain slider', () => {
         mocks.getTrackPeakLevel.mockReturnValue(1.5);
-        render(<MixerLevelReadout trackId="track-1" control={gainSlider} value="0.0 dB" />);
+        render(<MixerLevelReadout channelName="Kick" trackId="track-1" control={gainSlider} value="0.0 dB" />);
         tick();
-        const mark = screen.getByRole('button', { name: 'Clear clipping' });
+        const mark = screen.getByRole('button', { name: 'Clear clipping on Kick' });
         mark.focus();
 
         fireEvent.click(mark);
@@ -197,7 +206,7 @@ describe('MixerLevelReadout', () => {
 
     it('reads an infinite peak as "+∞ over", and clearing it lets the next level through', () => {
         mocks.getTrackPeakLevel.mockReturnValue(Number.POSITIVE_INFINITY);
-        render(<MixerLevelReadout trackId="track-1" control={null} value="0.0 dB" />);
+        render(<MixerLevelReadout channelName="Kick" trackId="track-1" control={null} value="0.0 dB" />);
 
         tick();
         expect(screen.getByText('+∞ over')).toBeInTheDocument();
@@ -213,6 +222,7 @@ describe('MixerLevelReadout', () => {
         mocks.getTrackPeakLevel.mockReturnValue(10 ** (3.5 / 20));
         render(
             <MixerLevelReadout
+                channelName="Kick"
                 trackId="track-1"
                 control={null}
                 value="0.0"
@@ -222,14 +232,25 @@ describe('MixerLevelReadout', () => {
 
         tick();
 
-        expect(screen.getByText('+3.5')).toHaveClass('text-state-danger');
+        expect(screen.getByText('+3.5')).toHaveClass('text-state-danger', 'whitespace-nowrap');
         expect(screen.queryByText(/over/)).not.toBeInTheDocument();
-        expect(screen.getByRole('status')).toHaveTextContent('Clipped');
+        expect(screen.getByRole('status')).toHaveTextContent('Kick clipped');
+    });
+
+    it('drops the word “over” on a narrow strip', () => {
+        mocks.getTrackPeakLevel.mockReturnValue(10 ** (3.5 / 20));
+        render(<MixerLevelReadout channelName="Kick" trackId="track-1" control={null} value="0.0" narrow />);
+
+        tick();
+
+        expect(screen.getByText('+3.5')).toBeInTheDocument();
+        expect(screen.queryByText(/over/)).not.toBeInTheDocument();
     });
 
     it('applies clusterClassName to the cluster and valueSize to the value text', () => {
         render(
             <MixerLevelReadout
+                channelName="Master"
                 trackId={null}
                 control={null}
                 value="1.0 dB"

@@ -213,6 +213,39 @@ describe('ExpandedChannelStrip', () => {
         }
     });
 
+    it.each([true, false])('marks input monitoring, read out only while the key stands there (armed: %s)', (armed) => {
+        renderWithTooltip(
+            <ExpandedChannelStrip
+                track={{ ...mockTrack, armed, inputMonitoring: 'on' }}
+                isSelected={false}
+                width="normal"
+            />
+        );
+
+        const mark = screen.getByRole('img', { name: 'Input monitoring on' });
+
+        expect(mark.classList.contains('sr-only')).toBe(armed);
+    });
+
+    it('draws no monitoring mark unless monitoring is on', () => {
+        renderWithTooltip(<ExpandedChannelStrip track={mockTrack} isSelected={false} width="normal" />);
+
+        expect(screen.queryByRole('img', { name: 'Input monitoring on' })).not.toBeInTheDocument();
+    });
+
+    it.each([true, false])('names the marks an armed key hides in the name’s title (armed: %s)', (armed) => {
+        renderWithTooltip(
+            <ExpandedChannelStrip
+                track={{ ...mockTrack, armed, soloSafe: true, hidden: true, inputMonitoring: 'on' }}
+                isSelected={false}
+                width="normal"
+            />
+        );
+        const title = armed ? 'Track 1, Audio, Solo safe, Hidden, Input monitoring on' : 'Track 1, Audio';
+
+        expect(screen.getByText('Track 1')).toHaveAttribute('title', title);
+    });
+
     it('disarms from its key and hands the focus to the strip', () => {
         trackStore.set({ tracks: [createProjectTrack({ armed: true })], selectedTrackId: null, ghostClips: [] });
         renderWithTooltip(
@@ -392,8 +425,54 @@ describe('ExpandedChannelStrip', () => {
         expect(strip.matches('.mixer-strip-ground[data-selected]')).toBe(true);
         expect(declaredBy('.mixer-strip-ground[data-selected]')).toEqual(['background']);
         expect(strip.matches('.mixer-strip')).toBe(true);
-        expect(declaredBy('.mixer-strip:focus-visible::after')).toContain('outline');
+        const focusOutline = Object.fromEntries(
+            unconditioned
+                .filter((rule) => rule.selector === '.mixer-strip:focus-visible::after')
+                .flatMap((rule) => rule.declarations.map(({ property, value }) => [property, value]))
+        );
+        expect(focusOutline).toMatchObject({ content: "''", outline: '1px solid var(--color-ring)' });
     });
+
+    it('keeps both selection and focus marked in forced colours, where the wash is dropped', () => {
+        const declaredInForcedColours = (selector: string): Record<string, string> => {
+            const rules = stylesheetRules().filter(
+                (rule) => rule.selector === selector && rule.conditional.includes('@media (forced-colors: active)')
+            );
+            expect(rules, selector).toHaveLength(1);
+            return Object.fromEntries(rules[0]!.declarations.map(({ property, value }) => [property, value]));
+        };
+
+        expect(declaredInForcedColours('.mixer-strip-ground[data-selected]')).toEqual({
+            outline: '2px solid Highlight',
+            'outline-offset': '-2px',
+        });
+        expect(declaredInForcedColours('.mixer-strip:focus-visible::after')).toEqual({
+            outline: '2px dashed CanvasText',
+            'outline-offset': '-2px',
+        });
+        // A strip that is both shows the focus mark inside the selection outline.
+        expect(declaredInForcedColours('.mixer-strip[data-selected]:focus-visible::after')).toEqual({ inset: '2px' });
+    });
+
+    it.each([{ key: 'F10', shiftKey: true }, { key: 'ContextMenu' }])(
+        'opens the strip menu from %o on the focused strip and returns focus on Escape',
+        (press) => {
+            trackStore.set({ tracks: [createProjectTrack()], selectedTrackId: null, ghostClips: [] });
+            renderWithTooltip(<ExpandedChannelStrip track={mockTrack} isSelected={false} width="normal" />);
+            const strip = screen.getByRole('row', { name: 'Track 1 channel' });
+            strip.focus();
+
+            fireEvent.keyDown(strip, press);
+
+            const mute = screen.getByRole('menuitem', { name: 'Mute' });
+            expect(mute).toHaveFocus();
+            fireEvent.keyDown(mute, { key: 'ArrowDown' });
+            expect(screen.getByRole('menuitem', { name: 'Solo' })).toHaveFocus();
+            fireEvent.keyDown(screen.getByRole('menuitem', { name: 'Solo' }), { key: 'Escape' });
+            expect(screen.queryByRole('menu', { name: 'Track 1 channel actions' })).not.toBeInTheDocument();
+            expect(strip).toHaveFocus();
+        }
+    );
 
     it('selects the track when the strip background is clicked', () => {
         renderWithTooltip(<ExpandedChannelStrip track={mockTrack} isSelected={false} width="normal" />);

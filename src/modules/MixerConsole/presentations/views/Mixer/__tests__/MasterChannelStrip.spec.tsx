@@ -165,6 +165,20 @@ describe('MasterChannelStrip', () => {
         expect(screen.getByRole('row', { name: 'Master channel' })).toHaveClass('w-24');
     });
 
+    it('takes the strip and selected-ground rules the stylesheet draws focus and selection with', () => {
+        const { unmount } = render(<MasterChannelStrip />);
+        const strip = screen.getByRole('row', { name: 'Master channel' });
+        expect(strip.matches('.mixer-strip')).toBe(true);
+        expect(strip.matches('.mixer-strip-ground[data-selected]')).toBe(false);
+        unmount();
+
+        render(<MasterChannelStrip isSelected />);
+
+        expect(screen.getByRole('row', { name: 'Master channel' }).matches('.mixer-strip-ground[data-selected]')).toBe(
+            true
+        );
+    });
+
     it('should show "Master" label', () => {
         render(<MasterChannelStrip />);
         expect(screen.getByText('Master')).toBeInTheDocument();

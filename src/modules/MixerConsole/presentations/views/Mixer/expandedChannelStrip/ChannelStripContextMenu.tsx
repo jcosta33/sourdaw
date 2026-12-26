@@ -1,4 +1,4 @@
-import { type ReactElement, type RefObject } from 'react';
+import { type ReactElement, type RefObject, useEffect } from 'react';
 
 import { DawContextMenuSurface } from '#/components/daw/DawContextMenuSurface';
 import { DawSwatchRow } from '#/components/daw/DawSwatchRow';
@@ -9,6 +9,8 @@ import { type ChannelStripActions } from '../../../hooks/useChannelStripActions'
 import { useTracks } from '../../../hooks/useTracks';
 import { MixerPopupLabel, MixerPopupOption, MixerPopupSeparator } from '../MixerPopupMenu';
 
+import { focusFirstMenuItem, handleMenuArrowKeys, type StripMenuAnchor } from './menuKeyboard';
+
 type MenuAct = (fn: () => void) => () => void;
 
 type MenuOptionsProps = {
@@ -18,7 +20,6 @@ type MenuOptionsProps = {
 };
 
 function StripVerbOptions({ track, actions, act }: MenuOptionsProps): ReactElement {
-    const isVca = track.kind === 'vca';
     return (
         <>
             <MixerPopupOption role="menuitem" onClick={act(actions.toggleMute)}>
@@ -27,21 +28,29 @@ function StripVerbOptions({ track, actions, act }: MenuOptionsProps): ReactEleme
             <MixerPopupOption role="menuitem" onClick={act(() => actions.toggleSolo(true))}>
                 {track.soloed ? 'Unsolo' : 'Solo'}
             </MixerPopupOption>
-            {isVca ? null : (
-                <>
-                    <MixerPopupOption role="menuitem" onClick={act(actions.toggleSoloSafeFlag)}>
-                        {track.soloSafe ? 'Disable Solo Safe' : 'Solo Safe'}
-                    </MixerPopupOption>
-                    <StripCheckOption label="Arm" checked={track.armed} onClick={act(actions.toggleArm)} />
-                    {track.kind === 'audio' ? (
-                        <StripCheckOption
-                            label="Input Monitoring"
-                            checked={track.inputMonitoring === 'on'}
-                            onClick={act(actions.toggleMonitoring)}
-                        />
-                    ) : null}
-                </>
-            )}
+            <StripSignalOptions track={track} actions={actions} act={act} />
+        </>
+    );
+}
+
+/** Solo safe, arm and monitoring: a VCA passes no audio and has none of them. */
+function StripSignalOptions({ track, actions, act }: MenuOptionsProps): ReactElement | null {
+    if (track.kind === 'vca') {
+        return null;
+    }
+    return (
+        <>
+            <MixerPopupOption role="menuitem" onClick={act(actions.toggleSoloSafeFlag)}>
+                {track.soloSafe ? 'Disable Solo Safe' : 'Solo Safe'}
+            </MixerPopupOption>
+            <StripCheckOption label="Arm" checked={track.armed} onClick={act(actions.toggleArm)} />
+            {track.kind === 'audio' ? (
+                <StripCheckOption
+                    label="Input Monitoring"
+                    checked={track.inputMonitoring === 'on'}
+                    onClick={act(actions.toggleMonitoring)}
+                />
+            ) : null}
         </>
     );
 }
@@ -118,7 +127,7 @@ function StripVcaOptions({ track, actions, act }: MenuOptionsProps): ReactElemen
 type ChannelStripContextMenuProps = {
     track: Track;
     actions: ChannelStripActions;
-    position: { x: number; y: number };
+    position: StripMenuAnchor;
     menuRef: RefObject<HTMLDivElement | null>;
     onClose: () => void;
     onRename: () => void;
@@ -136,6 +145,12 @@ export const ChannelStripContextMenu = ({
         fn();
         onClose();
     };
+    // The surface has taken the focus by now, and remembers the strip to give it back to.
+    useEffect(() => {
+        if (position.keyboardOpen) {
+            focusFirstMenuItem(menuRef.current);
+        }
+    }, [position, menuRef]);
     return (
         <DawContextMenuSurface
             ref={menuRef}
@@ -145,6 +160,7 @@ export const ChannelStripContextMenu = ({
             onClose={onClose}
             onClick={(event) => event.stopPropagation()}
             onContextMenu={(event) => event.stopPropagation()}
+            onKeyDown={handleMenuArrowKeys}
             className="min-w-[160px]"
             role="menu"
             aria-label={`${track.name} channel actions`}

@@ -89,7 +89,7 @@ test.describe('Mixer sends + output routing — state changes', () => {
         // Scope to the Audio channel strip so the master/bus output buttons
         // do not collide.
         const audio = page.getByRole('row', { name: 'Audio 1 channel' });
-        const outputButton = audio.locator('button[aria-haspopup="listbox"]');
+        const outputButton = audio.locator('button[aria-haspopup="menu"]');
         await expect(outputButton).toContainText('Master');
 
         // Open the routing menu — aria-expanded flips false→true.
@@ -98,8 +98,8 @@ test.describe('Mixer sends + output routing — state changes', () => {
         await expect(outputButton).toHaveAttribute('aria-expanded', 'true');
 
         // Selecting the bus routes the channel to it; the readout changes Master→Bus 1.
-        const menu = page.getByRole('listbox', { name: 'Output routing' });
-        await menu.getByRole('option', { name: 'Bus 1' }).click();
+        const menu = page.getByRole('menu', { name: 'Output routing' });
+        await menu.getByRole('menuitemradio', { name: 'Bus 1' }).click();
         await expect(outputButton).toContainText('Bus 1');
     });
 });

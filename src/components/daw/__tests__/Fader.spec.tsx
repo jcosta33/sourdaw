@@ -208,6 +208,24 @@ describe('Fader', () => {
         expect(onChange).toHaveBeenLastCalledWith(25, true);
     });
 
+    it('continues from where the drag stands when the travel shrinks under it', () => {
+        trackHeight(200);
+        const onChange = vi.fn();
+        const { container } = render(<Fader value={0} onChange={onChange} min={0} max={100} step={1} height="fill" />);
+        const slider = screen.getByRole('slider');
+        const cap = container.querySelector('[data-role="fader-cap"]') as HTMLElement;
+        fireEvent.pointerDown(cap, { button: 0, pointerId: 32, clientY: 300 });
+        fireEvent.pointerMove(slider, { pointerId: 32, clientY: 280 });
+        expect(onChange).toHaveBeenLastCalledWith(10, true);
+
+        trackHeight(42);
+        fireEvent.pointerMove(slider, { pointerId: 32, clientY: 280 });
+        expect(onChange).toHaveBeenLastCalledWith(10, true);
+
+        fireEvent.pointerMove(slider, { pointerId: 32, clientY: 259 });
+        expect(onChange).toHaveBeenLastCalledWith(60, true);
+    });
+
     it('writes nothing while a filled track has no height', () => {
         trackHeight(0);
         const onChange = vi.fn();

@@ -1,11 +1,10 @@
-import { type MouseEvent, type ReactElement, useRef, useState } from 'react';
+import { type KeyboardEvent, type MouseEvent, type ReactElement, useState } from 'react';
 
 import { Fader } from '#/components/daw/Fader';
 import { MixerStripValue } from '#/components/daw/MixerStripValue';
 import { Row, Stack } from '#/components/layout';
 import { FADER_MAX_GAIN, formatGainDb } from '#/utils/audioLevelLaw';
 import { handleRovingRowKeyDown } from '#/utils/UI/rovingRowKeyboard';
-import { useContextMenuDismiss } from '#/utils/UI/useContextMenuDismiss';
 
 import { type Track } from '../../../models/TrackViewTypes';
 import { useChannelStripActions } from '../../hooks/useChannelStripActions';
@@ -16,10 +15,9 @@ import { ChannelStripName, describeStripKind } from './expandedChannelStrip/Chan
 import { ChannelStripMuteSolo } from './expandedChannelStrip/ChannelStripToggles';
 import { ChannelValueMenus } from './expandedChannelStrip/ChannelValueMenu';
 import { type ChannelValueMenuController, useChannelValueMenus } from './expandedChannelStrip/useChannelValueMenu';
+import { useStripMenu } from './expandedChannelStrip/useStripMenu';
 import { HiddenChannelBadge } from './HiddenChannelBadge';
 import { type ChannelStripWidth, MixerStripFrame } from './MixerStripFrame';
-
-type MixerMenu = { x: number; y: number } | null;
 
 export type VcaChannelStripProps = {
     track: Track;
@@ -134,17 +132,21 @@ export const VcaChannelStrip = ({
     const actions = useChannelStripActions(track);
     const { tracks } = useTracks();
     const assignedTracks = tracks.filter((candidate) => candidate.vcaGroupId === track.id);
-    const [ctxMenu, setCtxMenu] = useState<MixerMenu>(null);
+    const stripMenu = useStripMenu();
     const [isRenaming, setIsRenaming] = useState(false);
-    const ctxRef = useRef<HTMLDivElement>(null);
-    const valueMenus = useChannelValueMenus(track, actions, () => setCtxMenu(null));
-    useContextMenuDismiss(ctxRef, () => setCtxMenu(null));
+    const valueMenus = useChannelValueMenus(track, actions, stripMenu.close);
 
     const handleContextMenu = (event: MouseEvent<HTMLDivElement>): void => {
-        event.preventDefault();
-        event.stopPropagation();
         valueMenus.gain.closeMenu();
-        setCtxMenu({ x: event.clientX, y: event.clientY });
+        stripMenu.openAtPointer(event);
+    };
+
+    const handleKeyDown = (event: KeyboardEvent<HTMLDivElement>): void => {
+        if (stripMenu.openFromKey(event)) {
+            valueMenus.gain.closeMenu();
+            return;
+        }
+        handleRovingRowKeyDown(event, 'horizontal', actions.select);
     };
 
     return (
@@ -154,7 +156,7 @@ export const VcaChannelStrip = ({
             trackColor={track.color}
             side={<VcaAssignedTracksList trackId={track.id} assignedTracks={assignedTracks} />}
             onClick={actions.select}
-            onKeyDown={(event) => handleRovingRowKeyDown(event, 'horizontal', actions.select)}
+            onKeyDown={handleKeyDown}
             onContextMenu={handleContextMenu}
             tabIndex={isTabStop ? 0 : -1}
             aria-label={`${track.name} VCA channel`}
@@ -162,7 +164,7 @@ export const VcaChannelStrip = ({
             data-strip-kind="vca"
         >
             <Row justify="center" shrink={false} className="h-[25px]">
-                <span className="text-[11px] leading-[14px] text-text-tertiary">VCA</span>
+                <span className="text-[11px] leading-[14px] text-text-secondary">VCA</span>
             </Row>
             <VcaFaderSection track={track} actions={actions} menu={valueMenus.gain} />
             <ChannelStripMuteSolo track={track} actions={actions} />
@@ -173,13 +175,13 @@ export const VcaChannelStrip = ({
                 isRenaming={isRenaming}
                 setIsRenaming={setIsRenaming}
             />
-            {ctxMenu ? (
+            {stripMenu.position ? (
                 <ChannelStripContextMenu
                     track={track}
                     actions={actions}
-                    position={ctxMenu}
-                    menuRef={ctxRef}
-                    onClose={() => setCtxMenu(null)}
+                    position={stripMenu.position}
+                    menuRef={stripMenu.menuRef}
+                    onClose={stripMenu.close}
                     onRename={() => setIsRenaming(true)}
                 />
             ) : null}

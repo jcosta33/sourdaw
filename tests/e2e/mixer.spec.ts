@@ -59,12 +59,12 @@ test.describe('Mixer & Routing', () => {
         await expect(outputButton).toBeVisible();
         await outputButton.click();
 
-        // The routing popup menu should appear with a listbox role
-        const routingMenu = page.getByRole('listbox', { name: /Output routing/i });
+        // The routing popup should appear with a menu role
+        const routingMenu = page.getByRole('menu', { name: /Output routing/i });
         await expect(routingMenu).toBeVisible();
 
         // Assert that 'Master' is an option
-        const masterOption = routingMenu.getByRole('option', { name: /Master/i });
+        const masterOption = routingMenu.getByRole('menuitemradio', { name: /Master/i });
         await expect(masterOption).toBeVisible();
     });
 });
