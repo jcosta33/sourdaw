@@ -51,6 +51,8 @@ type ChordTrackBlockProps = {
     viewportWidth: number;
     pending: boolean;
     expanded: boolean;
+    /** The chip is drawn above every other, so nothing covers its name. */
+    dragged: boolean;
     onKeyDown: (keyboardEvent: KeyboardEvent<HTMLButtonElement>, event: ChordTrackEvent) => void;
     onPointerDown: (pointerEvent: PointerEvent<HTMLButtonElement>, event: ChordTrackEvent) => void;
 };
@@ -65,13 +67,14 @@ const ChordTrackBlock = ({
     viewportWidth,
     pending,
     expanded,
+    dragged,
     onKeyDown,
     onPointerDown,
 }: ChordTrackBlockProps): ReactElement => {
     const rootName = formatChordName({ ...event, quality: 'major' });
     const fontRevision = useFontRevision();
     const measure = (text: string): number => measureChordLabel(text, fontRevision);
-    const nameWidth = getUncoveredWidth(chipWidth, beat, starts, pixelsPerBeat);
+    const nameWidth = dragged ? chipWidth : getUncoveredWidth(chipWidth, beat, starts, pixelsPerBeat);
     const name = placeChordName({
         chipLeft: x,
         chipWidth: nameWidth,
@@ -92,7 +95,8 @@ const ChordTrackBlock = ({
             // reaches past it.
             className={cn(
                 'absolute top-px bottom-px flex items-start justify-center overflow-hidden rounded-[2px] bg-timeline-chord-chip p-0 text-center text-text-secondary cursor-grab hover:brightness-110 active:cursor-grabbing outline-hidden focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring forced-colors:-outline-offset-1',
-                FORCED_EDGE_CLASS_NAME
+                FORCED_EDGE_CLASS_NAME,
+                dragged && 'z-10'
             )}
             style={{ left: x, width: chipWidth }}
             aria-disabled={pending}
@@ -133,7 +137,7 @@ export const ChordTrackBlocks = ({
     const starts = events.map((event) => previewBeatOf(event) ?? event.beat);
 
     return (
-        <div className="relative flex-1 h-full" {...dragHandlers}>
+        <div className="relative isolate flex-1 h-full" {...dragHandlers}>
             {/* Names the row on hover; it stands under the chips, so they keep their own tooltips. */}
             <div className="absolute inset-y-0 left-0 w-4" title="Chords" aria-hidden="true" />
             {events.map((event) => {
@@ -162,6 +166,7 @@ export const ChordTrackBlocks = ({
                         viewportWidth={viewportWidth}
                         pending={pending}
                         expanded={expandedChordId === event.id}
+                        dragged={dragPreviewBeat !== null}
                         onKeyDown={onChordKeyDown}
                         onPointerDown={onChordPointerDown}
                     />
