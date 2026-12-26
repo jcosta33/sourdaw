@@ -74,7 +74,8 @@ template's workflow settings.
 Run these from the protected primary checkout. `session-board` is a trusted operator-credential
 command: it authenticates as the verified `jcosta33` User, refuses to run outside the protected
 primary, and sends no issue or status-field mutation. GitHub's workflows and issue-status sync can
-still move native status when an item is added or its Status is changed (see above).
+still move native status when an issue is added or an issue-backed item's Status is changed (see
+above).
 
 ```sh
 pnpm session-board open <title> [--issue <number>]... [--draft <title>]...
@@ -102,8 +103,9 @@ Before the copy, `open` also reads the repository's live planning statuses and t
 `Status` options. Every live planning status must have a matching option, or it refuses. Each
 `--issue` must then have a non-null native status that matches a template option; an unset or
 unmatched native status is refused before the copy because, with issue-status sync on, GitHub's
-`Item added to project` workflow could otherwise write a native status. Option and native-status
-names match ignoring case, extra whitespace and emoji.
+`Item added to project` workflow could otherwise write a native status. Names match conservatively:
+trim, lowercase and collapse runs of whitespace only; punctuation, full-width variants and emoji
+differences do not match, so coverage or the issue check refuses them.
 
 A fully draft-only session:
 
@@ -163,5 +165,5 @@ a mutation. Never mass-retire boards without explicit operator go-ahead.
   backlog path and then `issue:claim`; do not create issues through the board.
 - Session-board commands never choose issues, never create issues and never claim or release one.
   Their own GraphQL sends no status-field or issue mutation; GitHub's workflows and sync can still
-  write a Project or native status when an item is added or its Status is moved (see above), which
-  the coverage and native-status checks bound.
+  write a Project or native status when an issue is added or an issue-backed item's Status is
+  moved (see above), which the coverage and native-status checks bound.

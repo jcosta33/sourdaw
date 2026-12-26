@@ -243,10 +243,7 @@ function errorMessage(error: unknown): string {
 }
 
 function statusMatchKey(name: string): string {
-    return name
-        .normalize('NFKC')
-        .toLowerCase()
-        .replace(/[^\p{L}\p{N}]+/gu, '');
+    return name.trim().toLowerCase().replaceAll(/\s+/gu, ' ');
 }
 
 function assertStatusOptionCoverage(

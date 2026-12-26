@@ -99,7 +99,7 @@ type CopyRequest = { templateId: string; ownerId: string; title: string; include
 function fakeGithub(options: FakeOptions = {}) {
     const state = {
         projects: options.projects ?? [templateProject()],
-        issues: (options.issues ?? []).map((issue) => ({ status: 'Todo', ...issue })),
+        issues: (options.issues ?? []).map((issue): FakeIssue => ({ status: 'Todo', ...issue })),
         pullRequests: options.pullRequests ?? [],
         liveStatuses: options.liveStatuses === undefined ? DEFAULT_LIVE_STATUSES : options.liveStatuses,
         ownerId: OWNER_ID,
@@ -317,7 +317,13 @@ function fakeGithub(options: FakeOptions = {}) {
                     issue:
                         issue === undefined
                             ? null
-                            : { id: issue.id, status: issue.status == null ? null : { name: issue.status } },
+                            : {
+                                  id: issue.id,
+                                  status:
+                                      issue.status === null || issue.status === undefined
+                                          ? null
+                                          : { name: issue.status },
+                              },
                 },
             };
         }
@@ -1091,22 +1097,22 @@ describe('session-board status validation', () => {
         expect(mutationQueries(backend.calls)).toEqual([]);
     });
 
-    it('matches Status options and native status names ignoring case, spacing and emoji', async () => {
+    it('matches Status options and native status names only after trimming, lowercasing and collapsing whitespace', async () => {
         const template = templateProject({
             statusOptions: [
                 'draft',
                 'Backlog',
-                'To do',
+                'Todo',
                 'IN  PROGRESS',
                 'in review',
                 'Done',
                 'Not planned',
-                '🚀 Duplicate',
+                'Duplicate',
             ],
         });
         const backend = fakeGithub({
             projects: [template],
-            issues: [{ id: 'I_issue_7', number: 7, status: '🚧 In progress' }],
+            issues: [{ id: 'I_issue_7', number: 7, status: '  in   progress  ' }],
         });
         await expect(
             runSessionBoardCli(['open', 'Normalized', '--issue', '7'], depsFor(backend.gh, [], []))
@@ -1114,6 +1120,28 @@ describe('session-board status validation', () => {
         expect(createdBoard(backend, 'Normalized').items).toEqual([
             expect.objectContaining({ kind: 'issue', contentId: 'I_issue_7', number: 7 }),
         ]);
+    });
+
+    it('refuses punctuation, full-width and emoji status variants instead of equating them', async () => {
+        for (const variant of ['To-Do', 'Ｔｏｄｏ', '🚀 Todo']) {
+            const template = templateProject({
+                statusOptions: DEFAULT_STATUS_OPTIONS.map((name) => (name === 'Todo' ? variant : name)),
+            });
+            const backend = fakeGithub({ projects: [template] });
+            await expect(runSessionBoardCli(['open', 'Variant'], depsFor(backend.gh, [], []))).rejects.toThrow(
+                /Status options are missing live issue statuses "Todo"/
+            );
+            expect(copyQueries(backend.calls)).toEqual([]);
+        }
+
+        const backend = fakeGithub({
+            projects: [templateProject()],
+            issues: [{ id: 'I_issue_7', number: 7, status: 'To-Do' }],
+        });
+        await expect(
+            runSessionBoardCli(['open', 'Variant issue', '--issue', '7'], depsFor(backend.gh, [], []))
+        ).rejects.toThrow(/refusing to add issue #7: native status "To-Do" matches no board Status option/);
+        expect(copyQueries(backend.calls)).toEqual([]);
     });
 
     it('refuses open before copy for an issue whose native status is unset', async () => {
@@ -1192,6 +1220,14 @@ describe('session-board status validation', () => {
         expect(copyQueries(backend.calls)).toEqual([]);
     });
 
+    it('fails closed before copy when the live planning statuses list is empty', async () => {
+        const backend = fakeGithub({ projects: [templateProject()], liveStatuses: [] });
+        await expect(runSessionBoardCli(['open', 'Empty live statuses'], depsFor(backend.gh, [], []))).rejects.toThrow(
+            /live issue planning statuses are empty for jcosta33\/sourdaw/
+        );
+        expect(copyQueries(backend.calls)).toEqual([]);
+    });
+
     it('pages through live planning statuses for the coverage check', async () => {
         const backend = fakeGithub({ projects: [templateProject()], planningStatusPageSize: 2 });
         await expect(runSessionBoardCli(['open', 'Paged statuses'], depsFor(backend.gh, [], []))).resolves.toBe(0);
@@ -1243,5 +1279,22 @@ describe('session-board status validation', () => {
             /pull request #9 does not exist in jcosta33\/sourdaw/
         );
         expect(board.items).toEqual([]);
+    });
+
+    it('does not convert an unrelated NOT_FOUND error into a missing issue', async () => {
+        const backend = fakeGithub({
+            projects: [templateProject()],
+            failOn: ({ query }) =>
+                query.includes('issue(number:$number)') ? 'NOT_FOUND: upstream gateway' : undefined,
+        });
+        let message = '';
+        try {
+            await runSessionBoardCli(['open', 'Unrelated not found', '--issue', '7'], depsFor(backend.gh, [], []));
+        } catch (error) {
+            message = error instanceof Error ? error.message : String(error);
+        }
+        expect(message).toBe('NOT_FOUND: upstream gateway');
+        expect(message).not.toContain('does not exist');
+        expect(copyQueries(backend.calls)).toEqual([]);
     });
 });

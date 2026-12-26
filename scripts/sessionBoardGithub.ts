@@ -37,9 +37,9 @@ const ADD_DRAFT_MUTATION = `mutation($projectId:ID!,$title:String!,$body:String!
 const ADD_ITEM_MUTATION = `mutation($projectId:ID!,$contentId:ID!){addProjectV2ItemById(input:{projectId:$projectId,contentId:$contentId}){item{id}}}`;
 const CLOSE_PROJECT_MUTATION = `mutation($projectId:ID!){updateProjectV2(input:{projectId:$projectId,closed:true}){projectV2{id number closed url}}}`;
 
-const PROJECT_NOT_FOUND_PATTERN = /could not resolve to a ProjectV2\b|\bNOT_FOUND\b/i;
-const ISSUE_NOT_FOUND_PATTERN = /could not resolve to an Issue\b|\bNOT_FOUND\b/i;
-const PULL_REQUEST_NOT_FOUND_PATTERN = /could not resolve to a PullRequest\b|\bNOT_FOUND\b/i;
+const PROJECT_NOT_FOUND_PATTERN = /could not resolve to a ProjectV2\b/i;
+const ISSUE_NOT_FOUND_PATTERN = /could not resolve to an Issue\b/i;
+const PULL_REQUEST_NOT_FOUND_PATTERN = /could not resolve to a PullRequest\b/i;
 
 function notFoundError(error: unknown, pattern: RegExp): boolean {
     return error instanceof Error && pattern.test(error.message);
@@ -226,6 +226,9 @@ export function readLivePlanningStatusNames(gh: Gh): string[] {
         }
         const pageInfo = projectPageInfo(connection, label);
         if (!pageInfo.hasNextPage) {
+            if (names.length === 0) {
+                return fail(`${label} are empty for ${SESSION_BOARD_REPOSITORY}; refusing`);
+            }
             return names;
         }
         if (pageInfo.endCursor === null || pageInfo.endCursor.length === 0) {
