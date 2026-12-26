@@ -1,6 +1,11 @@
+import { readFileSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
+
 import { render, screen, fireEvent, createEvent } from '@testing-library/react';
+import { compile } from 'tailwindcss';
 import { describe, it, expect, vi } from 'vitest';
 
+import { parseStylesheet } from '../../../styles/testing/mainStylesheetRules';
 import { Input } from '../input';
 
 describe('Input', () => {
@@ -78,10 +83,42 @@ describe('Input', () => {
         render(<Input variant="inline" aria-label="Name" aria-invalid />);
 
         const input = screen.getByRole('textbox', { name: 'Name' });
-        expect(input).toHaveClass('bg-transparent', 'text-inherit', 'focus-visible:not-aria-invalid:border-current');
+        expect(input).toHaveClass('bg-transparent', 'text-inherit', 'focus-visible:not-aria-invalid:border-ring');
         expect(input).toHaveClass('aria-invalid:border-destructive', 'min-h-5');
         expect(input).not.toHaveClass('daw-inset-surface');
         expect(input).not.toHaveClass('daw-recess');
         expect(input).not.toHaveAttribute('variant');
+    });
+
+    // jsdom loads no stylesheet, so the input's own classes are compiled and matched against the focused field.
+    it('draws a dashed box on a focused inline input under forced colours, after the rule that drops it', async () => {
+        const stylesDirectory = resolve(process.cwd(), 'src/styles');
+        const tailwindStylesheet = resolve(process.cwd(), 'node_modules/tailwindcss/index.css');
+        const compiler = await compile(readFileSync(resolve(stylesDirectory, 'main.css'), 'utf8'), {
+            base: stylesDirectory,
+            loadStylesheet: (id, base) => {
+                const path = id === 'tailwindcss' ? tailwindStylesheet : resolve(base, id);
+                return Promise.resolve({ path, base: dirname(path), content: readFileSync(path, 'utf8') });
+            },
+        });
+        render(<Input variant="inline" aria-label="Name" />);
+        const input = screen.getByRole('textbox', { name: 'Name' });
+        input.focus();
+
+        const classes = Array.from(input.classList);
+        const own = classes.map((className) => `.${className.replaceAll(/[^\w-]/gu, (character) => `\\${character}`)}`);
+        const outlines = parseStylesheet(compiler.build(classes))
+            .filter(({ selector }) => own.some((plain) => selector === plain || selector.startsWith(`${plain}:`)))
+            .filter(({ selector }) => input.matches(selector))
+            .flatMap(({ declarations, conditional }) =>
+                declarations
+                    .filter(({ property }) => property === 'outline' || property === 'outline-style')
+                    .map((declaration) => ({ ...declaration, conditional }))
+            );
+
+        expect(outlines).toEqual([
+            { property: 'outline-style', value: 'none', conditional: [] },
+            { property: 'outline', value: '2px dashed CanvasText', conditional: ['@media (forced-colors: active)'] },
+        ]);
     });
 });
