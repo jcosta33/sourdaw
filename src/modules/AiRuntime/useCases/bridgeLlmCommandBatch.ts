@@ -76,6 +76,25 @@ function rejection(index: number, name: string, reason: string): LlmActionReject
     return { index, name, reason };
 }
 
+function collectAllowedAuthorityTrackIds(
+    creativeAuthority: CreativeRequestAuthority,
+    declaredBindings: ReadonlyMap<string, BatchLocalCreationBinding>
+): Set<string> {
+    const allowedTrackIds = new Set<string>();
+    for (const target of creativeAuthority.targets) {
+        for (const id of target.objectIds) {
+            allowedTrackIds.add(id);
+        }
+        if (target.parentTrackId !== null) {
+            allowedTrackIds.add(target.parentTrackId);
+        }
+    }
+    for (const binding of declaredBindings.values()) {
+        allowedTrackIds.add(binding.createdId);
+    }
+    return allowedTrackIds;
+}
+
 function validateCreativeAuthorityScope(
     calls: readonly ToolCallResult[],
     creativeAuthority: CreativeRequestAuthority | undefined,
@@ -92,24 +111,11 @@ function validateCreativeAuthorityScope(
     if (creativeAuthority.mode !== 'edit' || creativeAuthority.targets.length === 0) {
         return [];
     }
-    const allowedTrackIds = new Set<string>();
-    for (const target of creativeAuthority.targets) {
-        for (const id of target.objectIds) {
-            allowedTrackIds.add(id);
-        }
-        if (target.parentTrackId !== null) {
-            allowedTrackIds.add(target.parentTrackId);
-        }
-    }
+    const allowedTrackIds = collectAllowedAuthorityTrackIds(creativeAuthority, declaredBindings);
     const rejections: LlmActionRejection[] = [];
     for (const [index, call] of calls.entries()) {
         const trackId = call.arguments.trackId;
-        if (
-            typeof trackId === 'string' &&
-            !trackId.startsWith('$') &&
-            !allowedTrackIds.has(trackId) &&
-            ![...declaredBindings.values()].some((binding) => binding.createdId === trackId)
-        ) {
+        if (typeof trackId === 'string' && !trackId.startsWith('$') && !allowedTrackIds.has(trackId)) {
             rejections.push(rejection(index, call.name, `Creative authority does not cover the track ${trackId}`));
         }
     }

@@ -129,10 +129,9 @@ function buildDrumPreviewBranchesCapability(input: {
     };
 }
 
-export function getDrumPreviewBranchesPromptScope(
-    context: ProjectContext,
-    projectRevision?: string
-): DrumPreviewBranchesPromptScope {
+function findUniqueEightBarSection(
+    context: ProjectContext
+): { status: 'invalid'; reason: string } | { status: 'ok'; section: ProjectContextSection } {
     const [numerator, denominator] = context.timeSignature;
     if (!Number.isFinite(numerator) || !Number.isFinite(denominator) || numerator <= 0 || denominator <= 0) {
         return { status: 'invalid', reason: 'EX-05 requires one valid project time signature' };
@@ -148,6 +147,18 @@ export function getDrumPreviewBranchesPromptScope(
     if (section === undefined) {
         return { status: 'invalid', reason: 'EX-05 requires exactly one unambiguous eight-bar section' };
     }
+    return { status: 'ok', section };
+}
+
+export function getDrumPreviewBranchesPromptScope(
+    context: ProjectContext,
+    projectRevision?: string
+): DrumPreviewBranchesPromptScope {
+    const sectionResult = findUniqueEightBarSection(context);
+    if (sectionResult.status === 'invalid') {
+        return sectionResult;
+    }
+    const { section } = sectionResult;
     const kick = getRoleEntry(context.tracks, 'kick', section);
     const snare = getRoleEntry(context.tracks, 'snare', section);
     const hiHat = getRoleEntry(context.tracks, 'hi-hat', section);

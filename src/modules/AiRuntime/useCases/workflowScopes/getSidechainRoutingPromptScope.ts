@@ -78,6 +78,42 @@ function buildSidechainCapability(input: {
     };
 }
 
+function collectDeviceSidechainTargets(input: {
+    track: ProjectContextTrack;
+    normalizedName: string;
+    sourceId: string;
+    context: ProjectContext;
+    protectedTargets: SidechainRoutingProtectedTarget[];
+    targets: SidechainRoutingTarget[];
+}): void {
+    const { track, normalizedName, sourceId, context, protectedTargets, targets } = input;
+    for (const device of track.devices) {
+        const capability = getSidechainTargetCapability(device.type);
+        const deviceLabel = `${track.name} ${device.name ?? device.type}`;
+        if (!capability) {
+            addProtection(protectedTargets, { id: device.id, name: deviceLabel, reason: 'unsupported-device' });
+            continue;
+        }
+        const existing = (context.sidechainRoutes ?? []).some(
+            (route) => route.sourceTrackId === sourceId && route.targetDeviceId === device.id
+        );
+        if (existing) {
+            addProtection(protectedTargets, { id: device.id, name: deviceLabel, reason: 'already-routed' });
+            continue;
+        }
+        targets.push({
+            trackId: track.id,
+            trackName: track.name,
+            trackRole: 'bass',
+            roleEvidence: `canonical-name:${normalizedName}`,
+            deviceId: device.id,
+            deviceName: device.name ?? device.type,
+            deviceType: device.type,
+            targetParameterId: capability.targetParameterId,
+        });
+    }
+}
+
 function collectTrackSidechainTargets(input: {
     track: ProjectContextTrack;
     sourceId: string;
@@ -103,38 +139,7 @@ function collectTrackSidechainTargets(input: {
         addProtection(protectedTargets, { id: track.id, name: track.name, reason: 'locked' });
         return { status: 'ok' };
     }
-    for (const device of track.devices) {
-        const capability = getSidechainTargetCapability(device.type);
-        if (!capability) {
-            addProtection(protectedTargets, {
-                id: device.id,
-                name: `${track.name} ${device.name ?? device.type}`,
-                reason: 'unsupported-device',
-            });
-            continue;
-        }
-        const existing = (context.sidechainRoutes ?? []).some(
-            (route) => route.sourceTrackId === sourceId && route.targetDeviceId === device.id
-        );
-        if (existing) {
-            addProtection(protectedTargets, {
-                id: device.id,
-                name: `${track.name} ${device.name ?? device.type}`,
-                reason: 'already-routed',
-            });
-            continue;
-        }
-        targets.push({
-            trackId: track.id,
-            trackName: track.name,
-            trackRole: 'bass',
-            roleEvidence: `canonical-name:${normalizedName}`,
-            deviceId: device.id,
-            deviceName: device.name ?? device.type,
-            deviceType: device.type,
-            targetParameterId: capability.targetParameterId,
-        });
-    }
+    collectDeviceSidechainTargets({ track, normalizedName, sourceId, context, protectedTargets, targets });
     return { status: 'ok' };
 }
 

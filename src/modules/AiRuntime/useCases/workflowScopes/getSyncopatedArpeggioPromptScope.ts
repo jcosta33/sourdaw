@@ -67,10 +67,14 @@ function buildSyncopatedArpeggioCapability(input: {
     };
 }
 
-export function getSyncopatedArpeggioPromptScope(
-    context: ProjectContext,
-    projectRevision?: string
-): SyncopatedArpeggioPromptScope {
+function findEditableSelectedMidiClip(context: ProjectContext):
+    | { status: 'invalid'; reason: string }
+    | {
+          status: 'ok';
+          clipId: string;
+          clip: ProjectContext['tracks'][number]['clips'][number];
+          track: ProjectContext['tracks'][number];
+      } {
     const clipId = context.selectedClipIds[0];
     if (context.selectedClipIds.length !== 1 || clipId === undefined || context.selectedClipId !== clipId) {
         return { status: 'invalid', reason: 'EX-07 requires exactly one selected MIDI clip' };
@@ -86,6 +90,18 @@ export function getSyncopatedArpeggioPromptScope(
     if (track.kind !== 'midi' || clip.type !== 'midi' || track.frozen === true || clip.locked === true) {
         return { status: 'invalid', reason: `EX-07 selected clip is unavailable or protected: ${clipId}` };
     }
+    return { status: 'ok', clipId, clip, track };
+}
+
+export function getSyncopatedArpeggioPromptScope(
+    context: ProjectContext,
+    projectRevision?: string
+): SyncopatedArpeggioPromptScope {
+    const selected = findEditableSelectedMidiClip(context);
+    if (selected.status === 'invalid') {
+        return selected;
+    }
+    const { clipId, clip, track } = selected;
     const expectedNotes = structuredClone(getNotesForClip(clipId));
     const projection = projectSyncopatedArpeggio({ notes: expectedNotes });
     if (!projection) {

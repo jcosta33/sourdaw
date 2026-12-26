@@ -224,14 +224,17 @@ function collectTrackProtections(
     isVocal: boolean,
     removedDeviceIds: ReadonlySet<string>
 ): Array<{ id: string; name: string }> {
-    const entries: Array<{ id: string; name: string }> = isVocal
-        ? [
-              { id: `${track.id}:pan`, name: `${track.name} pan ${String(track.pan)}` },
-              { id: `${track.id}:output`, name: `${track.name} output ${track.outputId ?? 'master'}` },
-              { id: `${track.id}:mute`, name: `${track.name} muted ${String(track.muted)}` },
-              { id: `${track.id}:solo`, name: `${track.name} soloed ${String(track.soloed)}` },
-          ]
-        : [{ id: track.id, name: track.name }];
+    let entries: Array<{ id: string; name: string }>;
+    if (isVocal) {
+        entries = [
+            { id: `${track.id}:pan`, name: `${track.name} pan ${String(track.pan)}` },
+            { id: `${track.id}:output`, name: `${track.name} output ${track.outputId ?? 'master'}` },
+            { id: `${track.id}:mute`, name: `${track.name} muted ${String(track.muted)}` },
+            { id: `${track.id}:solo`, name: `${track.name} soloed ${String(track.soloed)}` },
+        ];
+    } else {
+        entries = [{ id: track.id, name: track.name }];
+    }
     for (const device of track.devices) {
         if (!removedDeviceIds.has(device.id)) {
             entries.push({ id: device.id, name: `${track.name} ${device.name ?? device.type}` });
@@ -332,10 +335,9 @@ function hasUnsafeVocalTopology(
     return unsafeTrack || hasVocalAutomation;
 }
 
-export function getSharedVocalFxBusesPromptScope(
-    context: ProjectContext,
-    baseRevision = 'unbound'
-): SharedVocalFxBusesPromptScope {
+function validateSharedVocalPrerequisites(
+    context: ProjectContext
+): { status: 'invalid'; reason: string } | { status: 'ok'; vocalTracks: ProjectContextTrack[] } {
     const vocalTracks = context.tracks.filter(isVocalTrack);
     const ambiguousVocals = context.tracks.filter((track) => isVocalLikeTrack(track) && !isVocalTrack(track));
     if (vocalTracks.length === 0) {
@@ -363,6 +365,18 @@ export function getSharedVocalFxBusesPromptScope(
     ) {
         return { status: 'invalid', reason: 'EX-08 requires the built-in Delay and Reverb devices' };
     }
+    return { status: 'ok', vocalTracks };
+}
+
+export function getSharedVocalFxBusesPromptScope(
+    context: ProjectContext,
+    baseRevision = 'unbound'
+): SharedVocalFxBusesPromptScope {
+    const prerequisites = validateSharedVocalPrerequisites(context);
+    if (prerequisites.status === 'invalid') {
+        return prerequisites;
+    }
+    const { vocalTracks } = prerequisites;
     const { sources, unsupportedNames } = collectEffectSources(vocalTracks);
     if (unsupportedNames.length > 0) {
         return {

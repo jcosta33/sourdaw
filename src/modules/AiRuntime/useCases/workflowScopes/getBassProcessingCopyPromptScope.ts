@@ -74,6 +74,33 @@ function isDistortionDevice(device: ProjectContextTrack['devices'][number]): boo
     return /(?:^|[ -])distortion(?:[ -]|$)/u.test(normalizeText(`${device.type} ${device.name ?? ''}`));
 }
 
+function projectLayerTargetRegions(input: {
+    layer: ProjectContextAdjustmentLayer;
+    sourceRegions: readonly ProjectContextAdjustmentRegion[];
+    targetSection: ProjectContextSection;
+    delta: number;
+}): { status: 'invalid'; reason: string } | { status: 'entries'; entries: BassProcessingCopyPlanEntry[] } {
+    const { layer, sourceRegions, targetSection, delta } = input;
+    const targetBounds = { startBeat: targetSection.startBeat, endBeat: targetSection.endBeat };
+    const entries: BassProcessingCopyPlanEntry[] = [];
+    for (const sourceRegion of sourceRegions) {
+        const targetRegion = {
+            startBeat: sourceRegion.startBeat + delta,
+            endBeat: sourceRegion.endBeat + delta,
+            blend: sourceRegion.blend,
+            fadeInBeats: sourceRegion.fadeInBeats,
+            fadeOutBeats: sourceRegion.fadeOutBeats,
+        };
+        const outOfBounds =
+            targetRegion.startBeat < targetSection.startBeat || targetRegion.endBeat > targetSection.endBeat;
+        if (outOfBounds || layer.regions.some((region) => regionsOverlap(region, targetBounds))) {
+            return { status: 'invalid', reason: `EX-03 target region is not empty for layer: ${layer.id}` };
+        }
+        entries.push({ layer, sourceRegion, targetRegion });
+    }
+    return { status: 'entries', entries };
+}
+
 function collectLayerEntries(input: {
     layer: ProjectContextAdjustmentLayer;
     bassTrackIds: ReadonlySet<string>;
@@ -98,46 +125,27 @@ function collectLayerEntries(input: {
     if (sourceRegions.length === 0) {
         return { status: 'protected', layer: { id: layer.id, name: layer.name } };
     }
-    if (
-        sourceRegions.some(
-            (region) => region.startBeat < sourceSection.startBeat || region.endBeat > sourceSection.endBeat
-        )
-    ) {
+    const crossesSource = sourceRegions.some(
+        (region) => region.startBeat < sourceSection.startBeat || region.endBeat > sourceSection.endBeat
+    );
+    if (crossesSource) {
         return { status: 'invalid', reason: `EX-03 source region crosses Chorus One: ${layer.id}` };
     }
 
-    const affectsBass = layer.affectedTrackIds.some((trackId) => bassTrackIds.has(trackId));
-    if (!affectsBass) {
+    if (!layer.affectedTrackIds.some((trackId) => bassTrackIds.has(trackId))) {
         return { status: 'protected', layer: { id: layer.id, name: layer.name } };
     }
     const bassOnly =
         layer.affectedTrackIds.length > 0 && layer.affectedTrackIds.every((trackId) => bassTrackIds.has(trackId));
-    if (!bassOnly || !layer.enabled || !Number.isFinite(layer.mix) || layer.mix <= 0) {
+    const copyable = bassOnly && layer.enabled && Number.isFinite(layer.mix) && layer.mix > 0;
+    if (!copyable) {
         return {
             status: 'invalid',
             reason: `EX-03 bass processing layer is not independently copyable: ${layer.id}`,
         };
     }
 
-    const entries: BassProcessingCopyPlanEntry[] = [];
-    for (const sourceRegion of sourceRegions) {
-        const targetRegion = {
-            startBeat: sourceRegion.startBeat + delta,
-            endBeat: sourceRegion.endBeat + delta,
-            blend: sourceRegion.blend,
-            fadeInBeats: sourceRegion.fadeInBeats,
-            fadeOutBeats: sourceRegion.fadeOutBeats,
-        };
-        if (
-            targetRegion.startBeat < targetSection.startBeat ||
-            targetRegion.endBeat > targetSection.endBeat ||
-            layer.regions.some((region) => regionsOverlap(region, targetBounds))
-        ) {
-            return { status: 'invalid', reason: `EX-03 target region is not empty for layer: ${layer.id}` };
-        }
-        entries.push({ layer, sourceRegion, targetRegion });
-    }
-    return { status: 'entries', entries };
+    return projectLayerTargetRegions({ layer, sourceRegions, targetSection, delta });
 }
 
 function collectBassProcessingEntries(input: {

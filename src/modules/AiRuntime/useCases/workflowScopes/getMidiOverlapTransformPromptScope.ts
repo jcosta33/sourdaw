@@ -84,12 +84,8 @@ function inspectSelectedMidiOverlapClip(input: {
     const matches = input.allClips.filter(({ clip }) => clip.id === input.clipId);
     const match = matches[0];
     if (matches.length !== 1 || !match) {
-        return {
-            status: 'invalid',
-            reason: `EX-04 selected clip identity is missing or ambiguous: ${input.clipId}`,
-        };
+        return { status: 'invalid', reason: `EX-04 selected clip identity is missing or ambiguous: ${input.clipId}` };
     }
-
     const { clip, track } = match;
     if (track.kind !== 'midi' || clip.type !== 'midi') {
         return {
@@ -100,7 +96,6 @@ function inspectSelectedMidiOverlapClip(input: {
     if (track.frozen === true || clip.locked === true) {
         return { status: 'invalid', reason: `EX-04 selected clip is unavailable or protected: ${input.clipId}` };
     }
-
     const expectedNotes = getNotesForClip(input.clipId).map((note) => structuredClone(note));
     const projected = projectShortMidiOverlapRemoval({
         notes: expectedNotes,

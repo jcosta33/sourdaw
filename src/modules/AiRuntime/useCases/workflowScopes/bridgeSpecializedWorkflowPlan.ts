@@ -385,6 +385,14 @@ function validateDrumRouting(
     return { status: 'ok', calls: ordered };
 }
 
+function toSidechainRouteKey(call: ToolCallResult): string | null {
+    const { sourceTrackId, targetTrackId, targetDeviceId } = call.arguments;
+    if (typeof sourceTrackId !== 'string' || typeof targetTrackId !== 'string' || typeof targetDeviceId !== 'string') {
+        return null;
+    }
+    return `${sourceTrackId}\u0000${targetTrackId}\u0000${targetDeviceId}`;
+}
+
 function validateSidechainRouting(input: {
     calls: readonly ToolCallResult[];
     context: ProjectContext;
@@ -409,17 +417,7 @@ function validateSidechainRouting(input: {
         return { status: 'ok', calls, admissions: [] };
     }
     const routes = calls.filter((call) => call.name === 'addSidechainRoute');
-    const routeKeys: string[] = [];
-    for (const call of routes) {
-        const { sourceTrackId, targetTrackId, targetDeviceId } = call.arguments;
-        if (
-            typeof sourceTrackId === 'string' &&
-            typeof targetTrackId === 'string' &&
-            typeof targetDeviceId === 'string'
-        ) {
-            routeKeys.push(`${sourceTrackId}\u0000${targetTrackId}\u0000${targetDeviceId}`);
-        }
-    }
+    const routeKeys = routes.map(toSidechainRouteKey).filter((key): key is string => key !== null);
     const exactRouteKeys = scope.routes.map(
         (route) => `${route.sourceTrackId}\u0000${route.targetTrackId}\u0000${route.targetDeviceId}`
     );
