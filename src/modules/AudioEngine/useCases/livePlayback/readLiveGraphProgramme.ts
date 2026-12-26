@@ -18,6 +18,7 @@
  * `resolveRenderContext` leaves its callers to make.
  */
 
+import { takeLaneStore } from '#/modules/Arrangement/stores';
 import { DEFAULT_TEMPO_BPM, tempoMapStore, transportStore } from '#/modules/Transport/stores';
 
 import {
@@ -119,6 +120,7 @@ export function readLiveGraphProgramme(input: ReadLiveGraphProgrammeInput): Live
     const placedDelays = input.compensationDelaysByStripId;
     const defaultTempo = transportStore.value?.tempo ?? DEFAULT_TEMPO_BPM;
     const changes = tempoMapStore.value?.changes ?? [];
+    const lanes = takeLaneStore.value?.lanes ?? [];
     const programme = projectLiveGraphProgramme({
         stripTracks: input.stripTracks,
         attachedInstanceIds: input.attachedInstanceIds,
@@ -132,5 +134,16 @@ export function readLiveGraphProgramme(input: ReadLiveGraphProgrammeInput): Live
             placedDelays?.get(stripId) ?? getCompensationDelay(stripId, undefined, input.engineHostedStripIds),
         loopRegion: input.loopRegion === undefined ? transportLoopSeconds(project, input.sampleRate) : input.loopRegion,
     });
-    return changes.length === 0 ? { ...programme, flatTempoBpm: defaultTempo } : programme;
+    const scheduled = programme.playbacksByStripId;
+    const tempoReprojectionSafe =
+        !input.stripTracks.some((track) => scheduled.has(track.id) && track.freezeState.status === 'frozen') &&
+        !lanes.some(
+            (lane) =>
+                scheduled.has(lane.trackId) &&
+                (lane.activeCompRegions.length > 0 || (lane.baseGapAudioSources?.length ?? 0) > 0)
+        );
+    if (changes.length === 0) {
+        return { ...programme, flatTempoBpm: defaultTempo, tempoReprojectionSafe };
+    }
+    return { ...programme, tempoReprojectionSafe };
 }

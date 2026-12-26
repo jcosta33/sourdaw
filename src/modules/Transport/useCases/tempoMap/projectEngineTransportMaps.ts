@@ -250,10 +250,10 @@ function projectTempo(
     changes: readonly TempoChange[],
     defaultTempo: number,
     atBeat: (beat: number) => number
-): EngineTempoSegment[] {
+): Readonly<{ segments: EngineTempoSegment[]; exactInterior: boolean }> {
     const sorted = byBeat(changes).filter((change) => Number.isFinite(change.beat) && change.beat >= 0);
     if (sorted.length === 0) {
-        return [{ startSeconds: 0, beatsPerMinute: defaultTempo }];
+        return { segments: [{ startSeconds: 0, beatsPerMinute: defaultTempo }], exactInterior: true };
     }
 
     // Instant changes are held to the same budget as ramp samples: a map with
@@ -300,10 +300,13 @@ function projectTempo(
         governingBeat: index === 0 ? openingGoverningBeat : beat,
         seconds: atBeat(beat),
     }));
-    return boundaries.map((boundary, index) => ({
-        startSeconds: boundary.seconds,
-        beatsPerMinute: segmentBeatsPerMinute(sorted, boundary, boundaries[index + 1], defaultTempo),
-    }));
+    return {
+        segments: boundaries.map((boundary, index) => ({
+            startSeconds: boundary.seconds,
+            beatsPerMinute: segmentBeatsPerMinute(sorted, boundary, boundaries[index + 1], defaultTempo),
+        })),
+        exactInterior: authored.length === governing.length && governing.every((change) => change.curve === 'instant'),
+    };
 }
 
 function projectTimeSignature(
@@ -343,6 +346,32 @@ function projectTimeSignature(
     ];
 }
 
+function projectLoopRegion(
+    transport: TransportState | null,
+    loopClock: (beat: number) => number,
+    exactInterior: boolean
+): EngineTransportMaps['loopRegion'] {
+    let loopRegion: EngineTransportMaps['loopRegion'] = null;
+    if (transport && transport.loopEnd > transport.loopStart) {
+        const region = {
+            enabled: transport.isLooping,
+            startSeconds: loopClock(transport.loopStart),
+            endSeconds: loopClock(transport.loopEnd),
+        };
+        loopRegion = region;
+        if (
+            transport.isLooping &&
+            exactInterior &&
+            Number.isFinite(transport.loopStart) &&
+            Number.isFinite(transport.loopEnd) &&
+            transport.loopStart >= 0
+        ) {
+            loopRegion = { ...region, authoredBounds: { startBeat: transport.loopStart, endBeat: transport.loopEnd } };
+        }
+    }
+    return loopRegion;
+}
+
 /**
  * Read the arrangement's transport maps as the engine's shape.
  *
@@ -359,7 +388,8 @@ export function projectEngineTransportMaps(): EngineTransportMaps {
     // Beats are visited in ascending order across all three projections because
     // the clock only walks forward; tempo first, then meter, then the loop, and
     // each of those lists is sorted.
-    const tempo = projectTempo(tempoChanges, defaultTempo, atBeat);
+    const tempoProjection = projectTempo(tempoChanges, defaultTempo, atBeat);
+    const tempo = tempoProjection.segments;
     const timeSignature = projectTimeSignature(
         timeSignatureMapStore.value?.changes ?? [],
         {
@@ -370,14 +400,7 @@ export function projectEngineTransportMaps(): EngineTransportMaps {
     );
 
     const loopClock = createBeatClock(tempoChanges, defaultTempo);
-    const loopRegion =
-        transport && transport.loopEnd > transport.loopStart
-            ? {
-                  enabled: transport.isLooping,
-                  startSeconds: loopClock(transport.loopStart),
-                  endSeconds: loopClock(transport.loopEnd),
-              }
-            : null;
+    const loopRegion = projectLoopRegion(transport, loopClock, tempoProjection.exactInterior);
 
     return { tempo, timeSignature, loopRegion };
 }

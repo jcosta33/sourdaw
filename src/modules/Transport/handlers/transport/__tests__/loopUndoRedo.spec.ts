@@ -85,7 +85,12 @@ describe('loop command undo and redo', () => {
 
         expect(loopTriple()).toEqual({ loopStart: 0, loopEnd: 8, isLooping: true });
         expect(getCrdtDoc<RootDocument>('root')?.transport).toMatchObject(loopTriple());
-        expect(projectEngineTransportMaps().loopRegion).toEqual({ enabled: true, startSeconds: 0, endSeconds: 4 });
+        expect(projectEngineTransportMaps().loopRegion).toEqual({
+            enabled: true,
+            startSeconds: 0,
+            endSeconds: 4,
+            authoredBounds: { startBeat: 0, endBeat: 8 },
+        });
         expect(undoStore.value?.past).toHaveLength(1);
 
         await undo();

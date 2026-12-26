@@ -19,6 +19,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { defaultTransportState, type TransportState } from '../../../models/TransportState';
+import { playheadSeekRequestRef } from '../../../stores/playheadSeekRequestRef';
 import { tempoMapStore } from '../../../stores/tempoMapStore';
 import { timeSignatureMapStore } from '../../../stores/timeSignatureMapStore';
 import { transportStore } from '../../../stores/transportStore';
@@ -31,6 +32,7 @@ type TransportMaps = {
 
 type MapsUpdate = (input: {
     transportMaps: TransportMaps;
+    preparedAdmission?: () => 'eligible' | 'notApplicable';
     recordingGeometry?: NonNullable<
         Parameters<
             typeof import('#/modules/AudioEngine/useCases').updateNativeLiveGraphSessionTransportMaps
@@ -63,7 +65,10 @@ function setTransport(overrides?: Partial<TransportState>): void {
 
 let unsubscribe: (() => void) | null = null;
 
+let seekAtStart = 0;
+
 beforeEach(() => {
+    seekAtStart = playheadSeekRequestRef.current;
     mocks.hasSession.mockReset();
     mocks.hasSession.mockReturnValue(true);
     mocks.updateTransportMaps.mockReset();
@@ -78,6 +83,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+    playheadSeekRequestRef.current = seekAtStart;
     unsubscribe?.();
     unsubscribe = null;
 });
@@ -98,7 +104,12 @@ describe('a durable field written straight to the store', () => {
         setTransport({ isLooping: true, loopStart: 4, loopEnd: 8 });
 
         await vi.waitFor(() => expect(mocks.updateTransportMaps).toHaveBeenCalledTimes(1));
-        expect(lastSentMaps()?.loopRegion).toEqual({ enabled: true, startSeconds: 2, endSeconds: 4 });
+        expect(lastSentMaps()?.loopRegion).toEqual({
+            enabled: true,
+            startSeconds: 2,
+            endSeconds: 4,
+            authoredBounds: { startBeat: 4, endBeat: 8 },
+        });
     });
 
     it('integrates a loop region through the tempo map, not the flat transport tempo', async () => {
@@ -117,7 +128,66 @@ describe('a durable field written straight to the store', () => {
         setTransport({ isLooping: true, loopStart: 8, loopEnd: 12 });
 
         await vi.waitFor(() => expect(mocks.updateTransportMaps).toHaveBeenCalledTimes(1));
-        expect(lastSentMaps()?.loopRegion).toEqual({ enabled: true, startSeconds: 4, endSeconds: 8 });
+        expect(lastSentMaps()?.loopRegion).toEqual({
+            enabled: true,
+            startSeconds: 4,
+            endSeconds: 8,
+            authoredBounds: { startBeat: 8, endBeat: 12 },
+        });
+    });
+});
+
+describe('prepared tempo edit seek ordering', () => {
+    it('does not reproject after a same-tick edit, seek and second edit', async () => {
+        unsubscribe = syncTransportMapsToNativeSession();
+        setTransport({ tempo: 140 });
+        playheadSeekRequestRef.current++;
+        setTransport({ tempo: 150 });
+        await vi.waitFor(() => expect(mocks.updateTransportMaps).toHaveBeenCalledTimes(1));
+        expect(mocks.updateTransportMaps.mock.calls[0]?.[0].preparedAdmission?.()).toBe('notApplicable');
+    });
+
+    it('clears a coalesced reverted edit before a later seek and fresh edit', async () => {
+        unsubscribe = syncTransportMapsToNativeSession();
+        setTransport({ tempo: 140 });
+        setTransport({ tempo: 120 });
+        await vi.waitFor(() => expect(mocks.hasSession).toHaveBeenCalledTimes(1));
+        expect(mocks.updateTransportMaps).not.toHaveBeenCalled();
+        playheadSeekRequestRef.current++;
+        setTransport({ tempo: 150 });
+        await vi.waitFor(() => expect(mocks.updateTransportMaps).toHaveBeenCalledTimes(1));
+        expect(mocks.updateTransportMaps.mock.calls[0]?.[0].preparedAdmission?.()).toBe('eligible');
+    });
+
+    it('rechecks a seek after the map was queued but before prepared dispatch', async () => {
+        unsubscribe = syncTransportMapsToNativeSession();
+        setTransport({ tempo: 140 });
+        await vi.waitFor(() => expect(mocks.updateTransportMaps).toHaveBeenCalledTimes(1));
+        const admission = mocks.updateTransportMaps.mock.calls[0]?.[0].preparedAdmission;
+        expect(admission?.()).toBe('eligible');
+        playheadSeekRequestRef.current++;
+        expect(admission?.()).toBe('notApplicable');
+    });
+
+    it('permits a tempo edit that begins after the seek', async () => {
+        unsubscribe = syncTransportMapsToNativeSession();
+        playheadSeekRequestRef.current++;
+        setTransport({ tempo: 140 });
+        await vi.waitFor(() => expect(mocks.updateTransportMaps).toHaveBeenCalledTimes(1));
+        expect(mocks.updateTransportMaps.mock.calls[0]?.[0].preparedAdmission?.()).toBe('eligible');
+    });
+
+    it('keeps an intervening seek across a tempo edit while the earlier map is pending', async () => {
+        const first = deferred<{ outcome: 'updated' }>();
+        mocks.updateTransportMaps.mockReturnValueOnce(first.promise);
+        unsubscribe = syncTransportMapsToNativeSession();
+        setTransport({ tempo: 140 });
+        await vi.waitFor(() => expect(mocks.updateTransportMaps).toHaveBeenCalledTimes(1));
+        playheadSeekRequestRef.current++;
+        setTransport({ tempo: 150 });
+        first.resolve({ outcome: 'updated' });
+        await vi.waitFor(() => expect(mocks.updateTransportMaps).toHaveBeenCalledTimes(2));
+        expect(mocks.updateTransportMaps.mock.calls[1]?.[0].preparedAdmission?.()).toBe('notApplicable');
     });
 });
 

@@ -1229,4 +1229,20 @@ describe('native NAM protocol migration', () => {
             },
         ]);
     });
+
+    it('preserves authored loop bounds in a transport map batch', () => {
+        const loopRegion = {
+            enabled: true,
+            startSeconds: 0,
+            endSeconds: 4,
+            authoredBounds: { startBeat: 0, endBeat: 8 },
+        };
+        const maps = { tempo: [], timeSignature: [], loopRegion };
+        const phaseContinuity = { previousLoopRegion: loopRegion, engineIncarnation: 'engine-id' };
+        const wire = serializeAudioGraphCommandBatch({
+            schemaVersion: 1,
+            commands: [{ kind: 'set-transport-maps', maps, phaseContinuity }],
+        });
+        expect(wire.commands).toEqual([{ kind: 'set-transport-maps', maps, phaseContinuity }]);
+    });
 });

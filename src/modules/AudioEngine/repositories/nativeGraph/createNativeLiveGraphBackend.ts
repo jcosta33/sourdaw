@@ -294,56 +294,104 @@ function readOptionalLoopEnabled(value: unknown): { loopEnabled?: boolean } {
     return {};
 }
 
-function readAppliedResult(value: unknown, batch: AudioGraphCommandBatch): AudioGraphApplyResult {
-    const payload = typeof value === 'object' && value !== null ? (value as Record<string, unknown>) : null;
-    if (payload?.acceptance === 'rejected') {
-        const reason = payload.reason;
-        // A refused batch can still have attached instances: the Crumbs attach
-        // runs before the batch is mapped, so it has already happened by the
-        // time anything can refuse the batch.
-        return rejected(
-            typeof reason === 'string' ? reason : 'refused without a reason',
-            readAttachedCrumbsInstances(payload.attachedCrumbs)
-        );
+function readPhaseFallback(
+    payload: Record<string, unknown>
+): { phaseFallback: 'capacity'; phaseFallbackFence: number } | null {
+    if (payload.phaseFallback === undefined && payload.phaseFallbackFence === undefined) {
+        return null;
     }
-    // The outcome is decided before any of its payload is read, so an answer
-    // in no known shape is reported as the unknown outcome it is rather than as
-    // whichever field a half-read outcome happened to miss.
-    const applied = payload?.acceptance === 'accepted' && payload.application === 'applied';
-    const needsReconcile = payload?.acceptance === 'accepted' && payload.application === 'needs-reconcile';
-    if (!payload || (!applied && !needsReconcile)) {
-        throw new Error(`apply_graph_commands answered an unknown outcome: ${JSON.stringify(value)}`);
+    if (
+        payload.phaseFallback !== 'capacity' ||
+        typeof payload.phaseFallbackFence !== 'number' ||
+        !Number.isSafeInteger(payload.phaseFallbackFence) ||
+        payload.phaseFallbackFence < 0
+    ) {
+        throw new Error('Native phase transition returned a contradictory refusal');
     }
-    const correlation = batch.correlation ? { correlation: batch.correlation } : {};
-    const reports = readNativeStripReports(payload.reports, 'apply_graph_commands');
-    const runtimeRevision = readNumber(payload.runtimeRevision, 'runtimeRevision');
-    if (applied) {
-        // Optional on the wire and optional here: the native side omits it for
-        // any outcome whose fence the engine will never drain, and a default
-        // stood in for it would be a number promising a drain that is not
-        // coming.
-        const admitted = payload.admittedBatch;
-        const admittedBatch =
-            typeof admitted === 'number' && Number.isFinite(admitted) ? { admittedBatch: admitted } : {};
-        const incarnation = readNativeEngineIncarnation(payload.engineIncarnation);
-        const identity: { engineIncarnation?: string } = {};
-        if (incarnation !== undefined) {
-            identity.engineIncarnation = incarnation;
-        }
-        const result: Extract<AudioGraphApplyResult, { application: 'applied' }> = {
-            acceptance: 'accepted',
-            application: 'applied',
-            ...correlation,
-            runtimeRevision,
-            ...admittedBatch,
-            ...readOptionalLoopEnabled(payload.loopEnabled),
-            ...identity,
-            reports,
-            attachedPlugins: readAttachedPlugins(payload.attachedPlugins),
-            attachedCrumbs: readAttachedCrumbsInstances(payload.attachedCrumbs),
-        };
-        return readNativeModelAdmission(payload, batch, result);
+    return { phaseFallback: 'capacity', phaseFallbackFence: payload.phaseFallbackFence };
+}
+
+function readPhaseRefusal(
+    payload: Record<string, unknown>
+): Extract<AudioGraphApplyResult, { application: 'not-applied' }> {
+    if (
+        payload.application !== 'not-applied' ||
+        'admittedBatch' in payload ||
+        'engineIncarnation' in payload ||
+        'engineId' in payload ||
+        'loopEnabled' in payload ||
+        'authoredLoopFramesMatch' in payload ||
+        'phaseContinuityQualified' in payload ||
+        'admissionUnknown' in payload
+    ) {
+        throw new Error('Native phase transition returned a contradictory refusal');
     }
+    const result = rejected(
+        typeof payload.reason === 'string' ? payload.reason : 'refused without a reason',
+        readAttachedCrumbsInstances(payload.attachedCrumbs)
+    );
+    const fallback = readPhaseFallback(payload);
+    if (fallback) {
+        return { ...result, ...fallback };
+    }
+    return result;
+}
+
+type NativeReceiptContext = Readonly<{
+    correlation: { correlation?: AudioGraphCommandBatch['correlation'] };
+    reports: ReturnType<typeof readNativeStripReports>;
+    runtimeRevision: number;
+}>;
+
+function readAppliedReceipt(
+    payload: Record<string, unknown>,
+    batch: AudioGraphCommandBatch,
+    context: NativeReceiptContext
+): AudioGraphApplyResult {
+    const { correlation, reports, runtimeRevision } = context;
+    // Optional on the wire and optional here: the native side omits it for
+    // any outcome whose fence the engine will never drain, and a default
+    // stood in for it would be a number promising a drain that is not
+    // coming.
+    const admitted = payload.admittedBatch;
+    const admittedBatch = typeof admitted === 'number' && Number.isFinite(admitted) ? { admittedBatch: admitted } : {};
+    const incarnation = readNativeEngineIncarnation(payload.engineIncarnation);
+    const identity: { engineIncarnation?: string } = {};
+    if (incarnation !== undefined) {
+        identity.engineIncarnation = incarnation;
+    }
+    const authored: { authoredLoopFramesMatch?: boolean } = {};
+    if (typeof payload.authoredLoopFramesMatch === 'boolean') {
+        authored.authoredLoopFramesMatch = payload.authoredLoopFramesMatch;
+    }
+    const result: Extract<AudioGraphApplyResult, { application: 'applied' }> = {
+        acceptance: 'accepted',
+        application: 'applied',
+        ...correlation,
+        runtimeRevision,
+        ...admittedBatch,
+        ...readOptionalLoopEnabled(payload.loopEnabled),
+        ...authored,
+        ...identity,
+        reports,
+        attachedPlugins: readAttachedPlugins(payload.attachedPlugins),
+        attachedCrumbs: readAttachedCrumbsInstances(payload.attachedCrumbs),
+    };
+    if (
+        typeof payload.phaseContinuityQualified === 'boolean' &&
+        payload.phaseFallback === undefined &&
+        payload.phaseFallbackFence === undefined
+    ) {
+        return readNativeModelAdmission(payload, batch, {
+            ...result,
+            phaseContinuityQualified: payload.phaseContinuityQualified,
+        });
+    }
+    return readNativeModelAdmission(payload, batch, result);
+}
+
+function readPartialReceipt(payload: Record<string, unknown>, context: NativeReceiptContext): AudioGraphApplyResult {
+    const { correlation, reports, runtimeRevision } = context;
     const reason = payload.reason;
     return {
         acceptance: 'accepted',
@@ -358,6 +406,44 @@ function readAppliedResult(value: unknown, batch: AudioGraphCommandBatch): Audio
         reports,
         attachedCrumbs: readAttachedCrumbsInstances(payload.attachedCrumbs),
     };
+}
+
+function readRefusedReceipt(payload: Record<string, unknown>, batch: AudioGraphCommandBatch): AudioGraphApplyResult {
+    const reason = payload.reason;
+    const phaseRequested = batch.commands.some(
+        (command) => command.kind === 'set-transport-maps' && command.phaseContinuity !== undefined
+    );
+    if (phaseRequested) {
+        return readPhaseRefusal(payload);
+    }
+    return rejected(
+        typeof reason === 'string' ? reason : 'refused without a reason',
+        readAttachedCrumbsInstances(payload.attachedCrumbs)
+    );
+}
+
+function readAppliedResult(value: unknown, batch: AudioGraphCommandBatch): AudioGraphApplyResult {
+    const payload = typeof value === 'object' && value !== null ? (value as Record<string, unknown>) : null;
+    if (payload?.acceptance === 'rejected') {
+        return readRefusedReceipt(payload, batch);
+    }
+    // The outcome is decided before any of its payload is read, so an answer
+    // in no known shape is reported as the unknown outcome it is rather than as
+    // whichever field a half-read outcome happened to miss.
+    if (
+        payload?.acceptance !== 'accepted' ||
+        (payload.application !== 'applied' && payload.application !== 'needs-reconcile')
+    ) {
+        throw new Error(`apply_graph_commands answered an unknown outcome: ${JSON.stringify(value)}`);
+    }
+    const correlation = batch.correlation ? { correlation: batch.correlation } : {};
+    const reports = readNativeStripReports(payload.reports, 'apply_graph_commands');
+    const runtimeRevision = readNumber(payload.runtimeRevision, 'runtimeRevision');
+    const context = { correlation, reports, runtimeRevision };
+    if (payload.application === 'applied') {
+        return readAppliedReceipt(payload, batch, context);
+    }
+    return readPartialReceipt(payload, context);
 }
 
 type NativeRollTransport = Readonly<{
@@ -393,6 +479,21 @@ function announceApplied(
         onBatchApplied?.();
     }
     return result;
+}
+
+function finalizeTempoLoopAdmission(batch: AudioGraphCommandBatch): AudioGraphCommandBatch {
+    if (batch.nativeLiveTempoLoopAdmission?.() !== 'notApplicable') {
+        return batch;
+    }
+    return {
+        ...batch,
+        commands: batch.commands.map((command): AudioGraphCommand => {
+            if (command.kind === 'set-transport-maps' && command.phaseContinuity) {
+                return { kind: 'set-transport-maps', maps: command.maps };
+            }
+            return command;
+        }),
+    };
 }
 
 export function createNativeLiveGraphBackend(deps: NativeLiveGraphBackendDeps) {
@@ -460,6 +561,7 @@ export function createNativeLiveGraphBackend(deps: NativeLiveGraphBackendDeps) {
                             admittedBatch = createNativeRollBatch(finalize());
                         }
                         material.assertCurrent(claim);
+                        admittedBatch = finalizeTempoLoopAdmission(admittedBatch);
                         const serialized = serializeAudioGraphCommandBatch(admittedBatch, claim);
                         admissionUnknown = true;
                         raw = await transport.applyGraphCommands({ batch: serialized });

@@ -59,6 +59,121 @@ function stubTransport(applyGraphCommands: NativeGraphTransport['applyGraphComma
 }
 
 describe('createNativeLiveGraphBackend', () => {
+    it('retains material on an admitted phase batch and marks only typed no-push capacity', async () => {
+        const identity = 'dc0f62d1-dc26-4c5c-81db-36130c1466e4:1';
+        const applyGraphCommands = vi.fn().mockResolvedValue({
+            acceptance: 'accepted',
+            application: 'applied',
+            runtimeRevision: 2,
+            admittedBatch: 7,
+            engineIncarnation: identity,
+            loopEnabled: true,
+            authoredLoopFramesMatch: true,
+            phaseContinuityQualified: true,
+            reports: [],
+        });
+        const transport = stubTransport(applyGraphCommands);
+        const timelineSampleLifecycle = vi.fn(transport.timelineSampleLifecycle);
+        const backend = createNativeLiveGraphBackend({ transport: { ...transport, timelineSampleLifecycle } });
+        const previousLoopRegion = {
+            enabled: true,
+            startSeconds: 0,
+            endSeconds: 4,
+            authoredBounds: { startBeat: 0, endBeat: 8 },
+        };
+        const batch: AudioGraphCommandBatch = {
+            schemaVersion: 1,
+            commands: [
+                {
+                    kind: 'set-transport-maps',
+                    maps: {
+                        tempo: [{ startSeconds: 0, beatsPerMinute: 140 }],
+                        timeSignature: [{ startSeconds: 0, numerator: 4, denominator: 4 }],
+                        loopRegion: { ...previousLoopRegion, endSeconds: (8 * 60) / 140 },
+                    },
+                    phaseContinuity: { previousLoopRegion, engineIncarnation: identity },
+                },
+                { kind: 'clear-clips', trackId: 'audio-1' },
+            ],
+        };
+        await expect(backend.apply(batch)).resolves.toMatchObject({
+            application: 'applied',
+            admittedBatch: 7,
+            authoredLoopFramesMatch: true,
+            phaseContinuityQualified: true,
+        });
+        const acceptedLease = applyGraphCommands.mock.calls[0]?.[0].batch.timelineLease;
+        expect(timelineSampleLifecycle.mock.calls.filter(([request]) => request.action === 'release')).toEqual([]);
+
+        applyGraphCommands.mockResolvedValueOnce({
+            acceptance: 'rejected',
+            application: 'not-applied',
+            reason: 'capacity',
+            phaseFallback: 'capacity',
+            phaseFallbackFence: 6,
+        });
+        await expect(backend.apply(batch)).resolves.toMatchObject({
+            application: 'not-applied',
+            phaseFallback: 'capacity',
+            phaseFallbackFence: 6,
+        });
+        const declinedLease = applyGraphCommands.mock.calls[1]?.[0].batch.timelineLease;
+        expect(declinedLease).not.toBe(acceptedLease);
+        expect(timelineSampleLifecycle.mock.calls.filter(([request]) => request.action === 'release')).toContainEqual([
+            { action: 'release', lease: declinedLease },
+        ]);
+
+        for (const reply of [
+            { acceptance: 'rejected', application: 'applied' },
+            { acceptance: 'rejected', application: 'not-applied', admittedBatch: 8 },
+            { acceptance: 'rejected', application: 'not-applied', admittedBatch: null },
+            { acceptance: 'rejected', application: 'not-applied', engineIncarnation: identity },
+            { acceptance: 'rejected', application: 'not-applied', loopEnabled: true },
+            { acceptance: 'rejected', application: 'not-applied', phaseContinuityQualified: true },
+            { acceptance: 'rejected', application: 'not-applied', phaseFallback: 'capacity', admissionUnknown: true },
+            { acceptance: 'rejected', application: 'not-applied', phaseFallback: 'capacity' },
+            { acceptance: 'rejected', application: 'not-applied', phaseFallback: 'capacity', phaseFallbackFence: -1 },
+            { acceptance: 'rejected', application: 'not-applied', phaseFallbackFence: 6 },
+            { acceptance: 'rejected', application: 'not-applied', phaseFallback: 'other' },
+        ]) {
+            applyGraphCommands.mockResolvedValueOnce(reply);
+            await expect(backend.apply(batch)).rejects.toThrow('contradictory refusal');
+        }
+
+        applyGraphCommands.mockResolvedValueOnce({
+            acceptance: 'accepted',
+            application: 'applied',
+            runtimeRevision: 3,
+            admittedBatch: 8,
+            engineIncarnation: identity,
+            loopEnabled: true,
+            phaseContinuityQualified: 'malformed',
+            reports: [],
+        });
+        const accepted = await backend.apply(batch);
+        expect(accepted).toMatchObject({ application: 'applied', admittedBatch: 8 });
+        expect(accepted).not.toHaveProperty('phaseContinuityQualified');
+        const acceptedUnknownLease = applyGraphCommands.mock.calls.at(-1)?.[0].batch.timelineLease;
+        expect(
+            timelineSampleLifecycle.mock.calls.filter(([request]) => request.action === 'release')
+        ).not.toContainEqual([{ action: 'release', lease: acceptedUnknownLease }]);
+        applyGraphCommands.mockResolvedValueOnce({
+            acceptance: 'accepted',
+            application: 'applied',
+            runtimeRevision: 4,
+            admittedBatch: 9,
+            engineIncarnation: identity,
+            loopEnabled: true,
+            phaseContinuityQualified: false,
+            phaseFallbackFence: 6,
+            reports: [],
+        });
+        const contradictory = await backend.apply(batch);
+        expect(contradictory).toMatchObject({ application: 'applied', admittedBatch: 9 });
+        expect(contradictory).not.toHaveProperty('phaseContinuityQualified');
+        backend.dispose();
+    });
+
     it('releases a refused final roll lease and never reuses its admission callback', async () => {
         const applyGraphCommands = vi.fn().mockResolvedValue({
             acceptance: 'accepted',

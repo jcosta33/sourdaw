@@ -13,7 +13,11 @@ export type SetTransportWire = Readonly<{
     locate?: boolean;
 }>;
 
-export type SetTransportMapsWire = Readonly<{ kind: 'set-transport-maps'; maps: EngineTransportMaps }>;
+export type SetTransportMapsWire = Readonly<{
+    kind: 'set-transport-maps';
+    maps: EngineTransportMaps;
+    phaseContinuity?: AudioGraphSetTransportMapsCommand['phaseContinuity'];
+}>;
 export type SetMonitorShadowWire = Readonly<{ kind: 'set-monitor-shadow'; shadowed: boolean }>;
 export type SetMasterGainWire = Readonly<{ kind: 'set-master-gain'; gain: number }>;
 
@@ -48,8 +52,18 @@ export function serializeSessionCommand(command: AudioGraphSessionCommand): Nati
                     startSeconds: loopRegion.startSeconds,
                     endSeconds: loopRegion.endSeconds,
                 };
+                if (loopRegion.authoredBounds) {
+                    wireLoopRegion.authoredBounds = {
+                        startBeat: loopRegion.authoredBounds.startBeat,
+                        endBeat: loopRegion.authoredBounds.endBeat,
+                    };
+                }
             }
-            return {
+            const wire: {
+                kind: 'set-transport-maps';
+                maps: EngineTransportMaps;
+                phaseContinuity?: AudioGraphSetTransportMapsCommand['phaseContinuity'];
+            } = {
                 kind: 'set-transport-maps',
                 maps: {
                     tempo: tempo.map((segment) => ({
@@ -64,6 +78,10 @@ export function serializeSessionCommand(command: AudioGraphSessionCommand): Nati
                     loopRegion: wireLoopRegion,
                 },
             };
+            if (command.phaseContinuity) {
+                wire.phaseContinuity = command.phaseContinuity;
+            }
+            return wire;
         }
         case 'set-monitor-shadow':
             return { kind: 'set-monitor-shadow', shadowed: command.shadowed };

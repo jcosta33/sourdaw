@@ -15,6 +15,7 @@
  */
 
 import { logger } from '#/infra/logger/appLogger';
+import { notifyUser } from '#/utils/Notification/notifyUser';
 
 import {
     type AudioGraphApplyResult,
@@ -22,8 +23,11 @@ import {
     type AudioGraphCommand,
 } from '../../models/AudioGraphBackend';
 import { type EngineLoopRegion, type EngineTransportMaps } from '../../models/EngineTransportPosition';
-import { type NativeRecordingGeometry, type NativeRecordingRootWitness } from '../../models/NativeRecordingCapture';
+import { type NativeRecordingGeometry } from '../../models/NativeRecordingCapture';
+import { readNativeEngineIncarnation } from '../../repositories/nativeEngineIncarnation';
 
+import { invalidateFlatClock } from './invalidateNativeLoopFlatClock';
+import { isCleanRefusal } from './isCleanNativeGraphRefusal';
 import { isEffectiveEngineLoop } from './isEffectiveEngineLoop';
 import { nativeEnginePlayheadFeed } from './nativeEnginePlayheadFeedState';
 import { nativeLiveAutomationWriter } from './nativeLiveAutomationWriterState';
@@ -33,50 +37,33 @@ import {
     type NativeClipProgrammeSource,
 } from './nativeLiveGraphSessionState';
 import { nativeLiveMidiWriter } from './nativeLiveMidiWriterState';
+import {
+    type AppliedResult,
+    type AttemptOutcome,
+    type HeldAdmission,
+    type LoopPlan,
+    type UpdateNativeLiveGraphSessionTransportMapsInput,
+    type UpdateNativeLiveGraphSessionTransportMapsResult,
+} from './nativeLoopTransportTypes';
 import { nativeRecordingCaptureClockState } from './nativeRecordingCaptureClock';
+import { prepareNativeHeldTempoLoopAdmission } from './prepareNativeHeldTempoLoopAdmission';
 import {
     prepareNativeLiveClipReplacement,
     type PreparedNativeLiveClipReplacement,
 } from './prepareNativeLiveClipReplacement';
 import { prepareNativeLiveMidiRearm, type PreparedNativeLiveMidiRearm } from './prepareNativeLiveMidiRearm';
+import { prepareNativeTempoLoopAdmission } from './prepareNativeTempoLoopAdmission';
 import { rearmNativeLiveAutomationWriterInPlace } from './rearmNativeLiveAutomationWriterInPlace';
 import { reportAttachedPlugins } from './reportAttachedPlugins';
+import { runLoopAttempts } from './runNativeLoopMapAttempts';
+import { settleAcceptedPhaseOrHeld } from './settleNativeHeldLoopMaps';
 import { settleOwedMidiClears } from './settleOwedMidiClears';
+import { waitForNativeFence } from './waitForNativeFence';
 
-export type UpdateNativeLiveGraphSessionTransportMapsInput = Readonly<{
-    recordingGeometry?: NativeRecordingGeometry;
-    recordingOwner?: NativeRecordingRootWitness;
-    transportMaps: EngineTransportMaps;
-}>;
-
-export type UpdateNativeLiveGraphSessionTransportMapsResult =
-    Readonly<{ outcome: 'updated'; admittedBatch?: number }> | Readonly<{ outcome: 'declined'; reason: string }>;
-
-type AppliedResult = Extract<AudioGraphApplyResult, { application: 'applied' }>;
-type RefusedResult = Extract<AudioGraphApplyResult, { application: 'not-applied' }>;
-
-type LoopPlan = Readonly<{
-    clipPlan: PreparedNativeLiveClipReplacement | Readonly<{ kind: 'failed' }>;
-    midiPlan: PreparedNativeLiveMidiRearm | null;
-    midiPrepFailed: boolean;
-}>;
-
-type LoopAttempt = Readonly<{
-    commands: readonly AudioGraphCommand[];
-    withClips: boolean;
-    withMidi: boolean;
-}>;
-
-type AttemptOutcome =
-    | Readonly<{
-          kind: 'applied';
-          result: AppliedResult;
-          withClips: boolean;
-          withMidi: boolean;
-          clipRefusalReason: string | null;
-          midiRefusalReason: string | null;
-      }>
-    | Readonly<{ kind: 'declined'; reason: string }>;
+export type {
+    UpdateNativeLiveGraphSessionTransportMapsInput,
+    UpdateNativeLiveGraphSessionTransportMapsResult,
+} from './nativeLoopTransportTypes';
 
 function sameLoopRegion(left: EngineLoopRegion | null, right: EngineLoopRegion | null): boolean {
     if (!left || !right) {
@@ -87,20 +74,6 @@ function sameLoopRegion(left: EngineLoopRegion | null, right: EngineLoopRegion |
         left.startSeconds === right.startSeconds &&
         left.endSeconds === right.endSeconds
     );
-}
-
-function invalidateFlatClock(owner: object): void {
-    const session = nativeLiveGraphSession;
-    const source = session.clipProgrammeSource;
-    if (session.backend === owner && source && source.flatTempoBpm !== null) {
-        session.clipProgrammeSource = { ...source, flatTempoBpm: null };
-    }
-}
-
-function dropClipProgrammeSource(owner: object, source: NativeClipProgrammeSource): void {
-    if (nativeLiveGraphSession.backend === owner && nativeLiveGraphSession.clipProgrammeSource === source) {
-        nativeLiveGraphSession.clipProgrammeSource = null;
-    }
 }
 
 function matchesFlatClock(maps: EngineTransportMaps, tempo: number): boolean {
@@ -123,10 +96,6 @@ function prepareClockForMaps(owner: object, maps: EngineTransportMaps): void {
     }
 }
 
-function isCleanRefusal(result: AudioGraphApplyResult): result is RefusedResult {
-    return result.application === 'not-applied' && !result.admissionUnknown;
-}
-
 function prepareLoopPlan(effectiveLoopRegion: EngineLoopRegion | null): LoopPlan {
     let clipPlan: LoopPlan['clipPlan'];
     try {
@@ -144,102 +113,6 @@ function prepareLoopPlan(effectiveLoopRegion: EngineLoopRegion | null): LoopPlan
         midiPrepFailed = true;
     }
     return { clipPlan, midiPlan, midiPrepFailed };
-}
-
-function buildLoopAttempts(mapsCommand: AudioGraphCommand, plan: LoopPlan): LoopAttempt[] {
-    const clipCommands = plan.clipPlan.kind === 'ready' ? plan.clipPlan.commands : [];
-    const midiCommands = plan.midiPlan ? plan.midiPlan.commands : [];
-    const hasClips = clipCommands.length > 0;
-    const hasMidi = midiCommands.length > 0;
-    const attempts: LoopAttempt[] = [
-        { commands: [mapsCommand, ...clipCommands, ...midiCommands], withClips: hasClips, withMidi: hasMidi },
-    ];
-    if (hasClips && hasMidi) {
-        attempts.push({ commands: [mapsCommand, ...clipCommands], withClips: true, withMidi: false });
-        attempts.push({ commands: [mapsCommand, ...midiCommands], withClips: false, withMidi: true });
-        attempts.push({ commands: [mapsCommand], withClips: false, withMidi: false });
-    } else if (hasClips || hasMidi) {
-        attempts.push({ commands: [mapsCommand], withClips: false, withMidi: false });
-    }
-    return attempts;
-}
-
-function settleUncertainAttempt(input: {
-    owner: AudioGraphBackend;
-    clipPlan: LoopPlan['clipPlan'];
-    attempt: LoopAttempt;
-    captureMutation: ReturnType<typeof nativeRecordingCaptureClockState.beginMutation>;
-}): void {
-    if (input.attempt.withClips && input.clipPlan.kind === 'ready') {
-        dropClipProgrammeSource(input.owner, input.clipPlan.source);
-    } else {
-        invalidateFlatClock(input.owner);
-    }
-    if (nativeLiveGraphSession.backend === input.owner && nativeLiveMidiWriter.pass) {
-        nativeLiveMidiWriter.pendingRearm = true;
-    }
-    nativeRecordingCaptureClockState.settleMutation(input.captureMutation, 'unknown');
-}
-
-async function runLoopAttempts(input: {
-    owner: AudioGraphBackend;
-    mapsCommand: AudioGraphCommand;
-    plan: LoopPlan;
-    captureMutation: ReturnType<typeof nativeRecordingCaptureClockState.beginMutation>;
-}): Promise<AttemptOutcome> {
-    const attempts = buildLoopAttempts(input.mapsCommand, input.plan);
-    let lastReason = 'transport maps batch declined';
-    let clipRefusalReason: string | null = null;
-    let midiRefusalReason: string | null = null;
-
-    for (const attempt of attempts) {
-        let result: AudioGraphApplyResult;
-        try {
-            result = await input.owner.apply({ schemaVersion: 1, commands: attempt.commands });
-        } catch (error) {
-            settleUncertainAttempt({
-                owner: input.owner,
-                clipPlan: input.plan.clipPlan,
-                attempt,
-                captureMutation: input.captureMutation,
-            });
-            throw error;
-        }
-        if (result.application === 'applied') {
-            return {
-                kind: 'applied',
-                result,
-                withClips: attempt.withClips,
-                withMidi: attempt.withMidi,
-                clipRefusalReason,
-                midiRefusalReason,
-            };
-        }
-        reportAttachedPlugins(result);
-        lastReason = result.reason;
-        if (!isCleanRefusal(result)) {
-            settleUncertainAttempt({
-                owner: input.owner,
-                clipPlan: input.plan.clipPlan,
-                attempt,
-                captureMutation: input.captureMutation,
-            });
-            return { kind: 'declined', reason: result.reason };
-        }
-        if (nativeLiveGraphSession.backend !== input.owner) {
-            nativeRecordingCaptureClockState.settleMutation(input.captureMutation, 'unknown');
-            return { kind: 'declined', reason: 'session abandoned while loop update was in flight' };
-        }
-        if (attempt.withClips) {
-            clipRefusalReason = result.reason;
-        }
-        if (attempt.withMidi) {
-            midiRefusalReason = result.reason;
-        }
-    }
-    invalidateFlatClock(input.owner);
-    nativeRecordingCaptureClockState.settleMutation(input.captureMutation, 'rejected');
-    return { kind: 'declined', reason: lastReason };
 }
 
 function rearmAutomationSafely(admittedBatch: number | undefined): void {
@@ -266,6 +139,8 @@ function commitMapsState(input: {
     }
     nativeLiveGraphSession.loopRegion = input.region;
     nativeLiveGraphSession.loopEnabled = input.loopEnabled;
+    nativeLiveGraphSession.loopProjection = 'unqualified';
+    nativeLiveGraphSession.loopFence = input.admittedBatch ?? null;
     if (
         nativeRecordingCaptureClockState.settleMutation(input.captureMutation, 'applied') &&
         input.admittedBatch !== undefined
@@ -289,6 +164,37 @@ function buildUpdatedResult(
     return { outcome: 'updated' };
 }
 
+function hasExactAuthoredReceipt(result: AppliedResult): boolean {
+    const incarnation = readNativeEngineIncarnation(result.engineIncarnation);
+    const current = readNativeEngineIncarnation(nativeEnginePlayheadFeed.reading?.engineIncarnation);
+    return (
+        result.authoredLoopFramesMatch === true &&
+        result.loopEnabled === true &&
+        Number.isSafeInteger(result.admittedBatch) &&
+        (result.admittedBatch ?? 0) > 0 &&
+        incarnation !== undefined &&
+        incarnation === current
+    );
+}
+
+function retainsUnchangedAuthoredProof(input: {
+    source: NativeClipProgrammeSource | null;
+    epoch: number;
+    mapsCommand: AudioGraphCommand;
+    result: AppliedResult;
+}): boolean {
+    const { source, epoch, mapsCommand, result } = input;
+    return (
+        source !== null &&
+        nativeLiveGraphSession.rearmEpoch === epoch &&
+        nativeLiveGraphSession.clipProgrammeSource === source &&
+        source.flatTempoBpm !== null &&
+        mapsCommand.kind === 'set-transport-maps' &&
+        matchesFlatClock(mapsCommand.maps, source.flatTempoBpm) &&
+        hasExactAuthoredReceipt(result)
+    );
+}
+
 async function applyUnchangedLoopMaps(input: {
     owner: AudioGraphBackend;
     mapsCommand: AudioGraphCommand;
@@ -297,6 +203,8 @@ async function applyUnchangedLoopMaps(input: {
     request: UpdateNativeLiveGraphSessionTransportMapsInput;
     captureMutation: ReturnType<typeof nativeRecordingCaptureClockState.beginMutation>;
 }): Promise<UpdateNativeLiveGraphSessionTransportMapsResult> {
+    const source = nativeLiveGraphSession.clipProgrammeSource;
+    const epoch = nativeLiveGraphSession.rearmEpoch;
     let result: AudioGraphApplyResult;
     try {
         result = await input.owner.apply({ schemaVersion: 1, commands: [input.mapsCommand] });
@@ -324,6 +232,9 @@ async function applyUnchangedLoopMaps(input: {
         recordingGeometry: input.request.recordingGeometry,
         captureMutation: input.captureMutation,
     });
+    if (retainsUnchangedAuthoredProof({ source, epoch, mapsCommand: input.mapsCommand, result })) {
+        nativeLiveGraphSession.loopProjection = 'exact';
+    }
     if (unexpectedLoopChange) {
         rearmAutomationSafely(result.admittedBatch);
     }
@@ -370,7 +281,7 @@ function settleCommittedMidi(plan: LoopPlan, withMidi: boolean, refusalReason: s
     return { committed: false, owedClearEpoch: null };
 }
 
-async function commitAppliedLoopOutcome(input: {
+type AppliedLoopInput = Readonly<{
     owner: AudioGraphBackend;
     plan: LoopPlan;
     outcome: Extract<AttemptOutcome, { kind: 'applied' }>;
@@ -379,13 +290,81 @@ async function commitAppliedLoopOutcome(input: {
     hadPendingMidiRearm: boolean;
     request: UpdateNativeLiveGraphSessionTransportMapsInput;
     captureMutation: ReturnType<typeof nativeRecordingCaptureClockState.beginMutation>;
-}): Promise<UpdateNativeLiveGraphSessionTransportMapsResult> {
+}>;
+
+function reconcileAcceptedSource(input: AppliedLoopInput): boolean {
+    const { outcome, plan } = input;
+    const witness = outcome.phase ?? outcome.held;
+    if (
+        !witness ||
+        plan.clipPlan.kind !== 'ready' ||
+        nativeLiveGraphSession.clipProgrammeSource === plan.clipPlan.source
+    ) {
+        return true;
+    }
+    nativeRecordingCaptureClockState.settleMutation(input.captureMutation, 'applied');
+    nativeLiveGraphSession.clipProgrammeSource = null;
+    nativeLiveGraphSession.loopProjection = 'unknown';
+    if (
+        outcome.result.engineIncarnation === witness.incarnation &&
+        Number.isSafeInteger(outcome.result.admittedBatch) &&
+        (outcome.result.admittedBatch ?? 0) > 0
+    ) {
+        nativeLiveGraphSession.loopFence = outcome.result.admittedBatch ?? null;
+    } else {
+        nativeLiveGraphSession.loopFence = null;
+    }
+    witness.disarmOwnedEmptyWriters();
+    notifyUser('Stop and play again to refresh native playback for this tempo edit.', 'warning');
+    return false;
+}
+
+function appliedLoopSessionCurrent(outcome: AppliedLoopInput['outcome']): boolean {
+    if (outcome.phase && !outcome.phase.sameSession()) {
+        return false;
+    }
+    if (outcome.held && !outcome.held.sameSession()) {
+        return false;
+    }
+    return true;
+}
+
+async function settleOrdinaryAppliedLoop(
+    input: AppliedLoopInput
+): Promise<UpdateNativeLiveGraphSessionTransportMapsResult> {
+    const { outcome, plan, owner } = input;
+    const midiCommit = settleCommittedMidi(plan, outcome.withMidi, outcome.midiRefusalReason);
+    if (!midiCommit.committed) {
+        restorePendingRearm(input.hadPendingMidiRearm, owner);
+    }
+    if (outcome.phase) {
+        nativeLiveGraphSession.preparedLoopHold = outcome.phase.inheritedHold;
+    }
+    rearmAutomationSafely(outcome.result.admittedBatch);
+    if (midiCommit.owedClearEpoch !== null) {
+        await settleOwedMidiClears(midiCommit.owedClearEpoch);
+    }
+    return buildUpdatedResult(input.request.recordingGeometry, outcome.result.admittedBatch);
+}
+
+async function commitAppliedLoopOutcome(
+    input: AppliedLoopInput
+): Promise<UpdateNativeLiveGraphSessionTransportMapsResult> {
     const { outcome, plan, owner } = input;
     reportAttachedPlugins(outcome.result);
     if (nativeLiveGraphSession.backend !== owner) {
         nativeRecordingCaptureClockState.settleMutation(input.captureMutation, 'unknown');
         return { outcome: 'declined', reason: 'session abandoned while loop update was in flight' };
     }
+    if (!appliedLoopSessionCurrent(outcome)) {
+        nativeRecordingCaptureClockState.settleMutation(input.captureMutation, 'applied');
+        return { outcome: 'declined', reason: 'the native session was replaced' };
+    }
+    if (!reconcileAcceptedSource(input)) {
+        return { outcome: 'declined', reason: 'the native clip programme changed while the batch was in flight' };
+    }
+    const sourceCurrent =
+        plan.clipPlan.kind === 'ready' && nativeLiveGraphSession.clipProgrammeSource === plan.clipPlan.source;
     const effectiveLoopEnabled = outcome.result.loopEnabled ?? input.predictedLoopEnabled;
     commitMapsState({
         owner,
@@ -396,15 +375,17 @@ async function commitAppliedLoopOutcome(input: {
         captureMutation: input.captureMutation,
     });
     settleCommittedClips(owner, plan.clipPlan, outcome.withClips, outcome.clipRefusalReason);
-    const midiCommit = settleCommittedMidi(plan, outcome.withMidi, outcome.midiRefusalReason);
-    if (!midiCommit.committed) {
-        restorePendingRearm(input.hadPendingMidiRearm, owner);
+    if (outcome.withClips && sourceCurrent && hasExactAuthoredReceipt(outcome.result)) {
+        nativeLiveGraphSession.loopProjection = 'exact';
     }
-    rearmAutomationSafely(outcome.result.admittedBatch);
-    if (midiCommit.owedClearEpoch !== null) {
-        await settleOwedMidiClears(midiCommit.owedClearEpoch);
+    const heldResult = settleAcceptedPhaseOrHeld({
+        outcome,
+        updatedResult: buildUpdatedResult(input.request.recordingGeometry, outcome.result.admittedBatch),
+    });
+    if (heldResult) {
+        return heldResult;
     }
-    return buildUpdatedResult(input.request.recordingGeometry, outcome.result.admittedBatch);
+    return settleOrdinaryAppliedLoop(input);
 }
 
 function restorePendingRearm(hadPendingMidiRearm: boolean, owner: AudioGraphBackend): void {
@@ -413,16 +394,87 @@ function restorePendingRearm(hadPendingMidiRearm: boolean, owner: AudioGraphBack
     }
 }
 
-async function applyChangedLoopMaps(input: {
+type ChangedLoopInput = Readonly<{
     owner: AudioGraphBackend;
     mapsCommand: AudioGraphCommand;
     region: EngineLoopRegion | null;
     predictedLoopEnabled: boolean;
     request: UpdateNativeLiveGraphSessionTransportMapsInput;
     captureMutation: ReturnType<typeof nativeRecordingCaptureClockState.beginMutation>;
-}): Promise<UpdateNativeLiveGraphSessionTransportMapsResult> {
+}>;
+
+function heldPlanReady(held: HeldAdmission | null, plan: LoopPlan): boolean {
+    return (
+        held !== null &&
+        plan.clipPlan.kind === 'ready' &&
+        !plan.midiPrepFailed &&
+        (plan.midiPlan?.commands.length ?? 0) === 0
+    );
+}
+
+async function prepareChangedLoopAdmission(input: ChangedLoopInput, plan: LoopPlan) {
+    let held: HeldAdmission | null = null;
+    if (nativeLiveGraphSession.preparedLoopHold) {
+        held = prepareNativeHeldTempoLoopAdmission({
+            owner: input.owner,
+            recordingOwner: input.request.recordingOwner,
+            preparedAdmission: input.request.preparedAdmission,
+        });
+    }
+    if (nativeLiveGraphSession.preparedLoopHold && !heldPlanReady(held, plan)) {
+        nativeLiveGraphSession.loopProjection = 'acceptedPending';
+        nativeRecordingCaptureClockState.settleMutation(input.captureMutation, 'rejected');
+        notifyUser('Stop and play again to refresh native playback for this tempo edit.', 'warning');
+        return { kind: 'declined' as const, reason: 'held native loop writers need a refreshed playback clock' };
+    }
+    let clipPlan: PreparedNativeLiveClipReplacement = { kind: 'none' };
+    if (plan.clipPlan.kind !== 'failed') {
+        clipPlan = plan.clipPlan;
+    }
+    const phase = prepareNativeTempoLoopAdmission({
+        owner: input.owner,
+        maps: input.request.transportMaps,
+        recordingOwner: input.request.recordingOwner,
+        preparedAdmission: input.request.preparedAdmission,
+        clipPlan,
+        hasMidiCommands: plan.midiPrepFailed || (plan.midiPlan?.commands.length ?? 0) > 0,
+    });
+    const witness = phase ?? held;
+    if (witness) {
+        const previous = await waitForNativeFence({
+            fence: witness.fence,
+            incarnation: witness.incarnation,
+            ownsInput: witness.owns,
+            isReady: () => true,
+        });
+        if (!previous) {
+            nativeRecordingCaptureClockState.settleMutation(input.captureMutation, 'rejected');
+            if (witness.owns()) {
+                notifyUser('Stop and play again to refresh native playback for this tempo edit.', 'warning');
+            }
+            return { kind: 'declined' as const, reason: 'the previous native loop fence was not observed' };
+        }
+    } else {
+        prepareClockForMaps(input.owner, input.request.transportMaps);
+    }
+    return { kind: 'ready' as const, phase, held };
+}
+
+async function applyChangedLoopMaps(input: ChangedLoopInput): Promise<UpdateNativeLiveGraphSessionTransportMapsResult> {
     const effectiveLoopRegion = input.predictedLoopEnabled ? input.region : null;
-    const plan = prepareLoopPlan(effectiveLoopRegion);
+    let plan: LoopPlan;
+    let admission: Awaited<ReturnType<typeof prepareChangedLoopAdmission>>;
+    try {
+        plan = prepareLoopPlan(effectiveLoopRegion);
+        admission = await prepareChangedLoopAdmission(input, plan);
+    } catch (error) {
+        nativeRecordingCaptureClockState.settleMutation(input.captureMutation, 'rejected');
+        throw error;
+    }
+    if (admission.kind === 'declined') {
+        return { outcome: 'declined', reason: admission.reason };
+    }
+    const { phase, held } = admission;
     const hadPendingMidiRearm = plan.midiPlan !== null && nativeLiveMidiWriter.pendingRearm;
     if (plan.midiPlan) {
         nativeLiveMidiWriter.pendingRearm = false;
@@ -435,6 +487,8 @@ async function applyChangedLoopMaps(input: {
             mapsCommand: input.mapsCommand,
             plan,
             captureMutation: input.captureMutation,
+            phase,
+            held,
         });
     } catch (error) {
         restorePendingRearm(hadPendingMidiRearm, input.owner);
@@ -466,14 +520,23 @@ export function updateNativeLiveGraphSessionTransportMaps(
         if (!owner) {
             return { outcome: 'declined', reason: 'no live native graph session' };
         }
+        if (input.recordingOwner && !input.recordingOwner.isCurrent()) {
+            return { outcome: 'declined', reason: 'the native project was replaced' };
+        }
+        if (
+            nativeLiveGraphSession.loopProjection === 'unknown' ||
+            nativeLiveGraphSession.loopProjection === 'acceptedPending'
+        ) {
+            return { outcome: 'declined', reason: 'native loop playback needs a refresh' };
+        }
         const region = input.transportMaps.loopRegion;
         const sampleRate = readSessionSampleRate();
         const predictedLoopEnabled =
             sampleRate === null ? Boolean(region?.enabled) : isEffectiveEngineLoop(region, sampleRate);
         const loopChanged =
+            nativeLiveGraphSession.preparedLoopHold ||
             predictedLoopEnabled !== nativeLiveGraphSession.loopEnabled ||
             (predictedLoopEnabled && !sameLoopRegion(region, nativeLiveGraphSession.loopRegion));
-        prepareClockForMaps(owner, input.transportMaps);
         const captureMutation = nativeRecordingCaptureClockState.beginMutation('maps', input.recordingOwner);
         const mapsCommand: AudioGraphCommand = { kind: 'set-transport-maps', maps: input.transportMaps };
         const context = {
@@ -485,6 +548,7 @@ export function updateNativeLiveGraphSessionTransportMaps(
             captureMutation,
         };
         if (!loopChanged) {
+            prepareClockForMaps(owner, input.transportMaps);
             return applyUnchangedLoopMaps(context);
         }
         return applyChangedLoopMaps(context);

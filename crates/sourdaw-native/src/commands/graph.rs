@@ -118,8 +118,8 @@
 //! Two paths write transport state into one live engine. The split is by
 //! field, not by path: the graph's `set-transport` owns `is_playing` and the
 //! song position (`GraphCommand::SetTransportPlayback`), while tempo and time
-//! signature are owned by `GraphCommand::SetTransport`, whose live producer
-//! arrives with the live cutover. A graph
+//! signature and loop are owned by the dedicated transport maps route. Its
+//! prepared path can also atomically replace a validated clip programme. A graph
 //! transport write leaves plugin-visible tempo and time signature untouched;
 //! the engine re-derives the beat position from the tempo it already holds.
 //!
@@ -153,7 +153,9 @@
 //! counted drop.
 
 use crate::commands::crumbs::{self, CrumbsState};
-use crate::commands::engine_transport::{transport_maps_commands, TransportMapsPayload};
+use crate::commands::engine_transport::{
+    transport_maps_commands, TransportMapsApplied, TransportMapsPayload,
+};
 use crate::commands::graph_refusals::{
     EngineNotRendering, GraphRefusal, MappingFault, QueueCapacityRefusal, ValueRefusal,
 };
@@ -900,7 +902,20 @@ pub enum GraphCommandPayload {
     /// Replace the engine's tempo map, meter map, and loop region inside the
     /// same fenced batch as clip and MIDI replacement (#7741). Live-only.
     #[serde(rename_all = "camelCase")]
-    SetTransportMaps { maps: TransportMapsPayload },
+    SetTransportMaps {
+        maps: TransportMapsPayload,
+        #[serde(default)]
+        phase_continuity: Option<LoopContinuityPayload>,
+    },
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LoopContinuityPayload {
+    previous_loop_region: crate::commands::engine_transport::LoopRegionPayload,
+    engine_incarnation: String,
+    #[serde(default)]
+    recovery_fence: Option<u64>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -1540,6 +1555,14 @@ pub struct GraphApplyResultPayload {
     /// batch carried no `set-transport-maps`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub loop_enabled: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub authored_loop_frames_match: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub phase_fallback: Option<&'static str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub phase_fallback_fence: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub phase_continuity_qualified: Option<bool>,
 }
 
 /// One instance an engine start took over, as the caller reads it.
@@ -1631,6 +1654,10 @@ impl GraphApplyResultPayload {
             attached_plugins: None,
             attached_crumbs: None,
             loop_enabled: None,
+            authored_loop_frames_match: None,
+            phase_fallback: None,
+            phase_fallback_fence: None,
+            phase_continuity_qualified: None,
         }
     }
 
@@ -1679,6 +1706,10 @@ impl GraphApplyResultPayload {
             attached_plugins: Some(attached_plugins),
             attached_crumbs: None,
             loop_enabled: None,
+            authored_loop_frames_match: None,
+            phase_fallback: None,
+            phase_fallback_fence: None,
+            phase_continuity_qualified: None,
         }
     }
 
@@ -1704,6 +1735,10 @@ impl GraphApplyResultPayload {
             attached_plugins: None,
             attached_crumbs: None,
             loop_enabled: None,
+            authored_loop_frames_match: None,
+            phase_fallback: None,
+            phase_fallback_fence: None,
+            phase_continuity_qualified: None,
         }
     }
 
@@ -1728,6 +1763,10 @@ impl GraphApplyResultPayload {
             attached_plugins: None,
             attached_crumbs: None,
             loop_enabled: None,
+            authored_loop_frames_match: None,
+            phase_fallback: None,
+            phase_fallback_fence: None,
+            phase_continuity_qualified: None,
         }
     }
 }
@@ -2230,6 +2269,7 @@ pub struct GraphRegistry {
     /// discharges it.
     batches_sent: u64,
     automation_pending: HashMap<AutomationTarget, Vec<PendingStamp>>,
+    has_admitted_ramp: bool,
     device_param_pending: HashMap<usize, Vec<DeviceParamStamp>>,
     grinder_models: HashMap<String, NativeGrinderEntry>,
 }
@@ -2253,6 +2293,7 @@ impl Default for GraphRegistry {
             engine_lifetime: uuid::Uuid::new_v4(),
             batches_sent: 0,
             automation_pending: HashMap::new(),
+            has_admitted_ramp: false,
             device_param_pending: HashMap::new(),
             grinder_models: HashMap::new(),
         }
@@ -2608,6 +2649,7 @@ impl GraphRegistry {
         self.track_count = 0;
         self.bus_count = 0;
         self.automation_pending.clear();
+        self.has_admitted_ramp = false;
         self.device_param_pending.clear();
         ops
     }
@@ -2845,6 +2887,7 @@ struct MappedBatch {
     ops: Vec<GraphCommand>,
     reports: Vec<StripReportPayload>,
     loop_enabled: Option<bool>,
+    authored_loop_frames_match: Option<bool>,
 }
 
 // `GraphCommand` carries whole clips and has no `Debug`; tests only need
@@ -2856,6 +2899,10 @@ impl std::fmt::Debug for MappedBatch {
             .field("ops", &self.ops.len())
             .field("reports", &self.reports)
             .field("loop_enabled", &self.loop_enabled)
+            .field(
+                "authored_loop_frames_match",
+                &self.authored_loop_frames_match,
+            )
             .finish()
     }
 }
@@ -2916,6 +2963,7 @@ struct DeviceParamStamp {
 struct QueueBudgets {
     /// Per target, the stamps of every write the ledger believes is queued.
     automation: HashMap<AutomationTarget, Vec<PendingStamp>>,
+    has_admitted_ramp: bool,
     /// Per native effect id, the stamps of every pending device change.
     device_params: HashMap<usize, Vec<DeviceParamStamp>>,
     /// The fence number the batch being charged will carry when the engine
@@ -2935,6 +2983,7 @@ impl QueueBudgets {
     fn seeded_from(registry: &GraphRegistry) -> Self {
         Self {
             automation: registry.automation_pending.clone(),
+            has_admitted_ramp: registry.has_admitted_ramp,
             device_params: registry.device_param_pending.clone(),
             charging_batch: registry.batches_sent + 1,
             immediate_device_parameters: 0,
@@ -2986,6 +3035,11 @@ impl QueueBudgets {
         }
         if queued.len() == AUTOMATION_QUEUE_CAPACITY {
             return Err(QueueCapacityRefusal::Automation);
+        }
+        if lands_at > start
+            && matches!(write, AutomationWrite::Append(event) | AutomationWrite::Replace(event) if !matches!(event.shape, RampShape::Step))
+        {
+            self.has_admitted_ramp = true;
         }
         queued.push(PendingStamp {
             at_frame: start,
@@ -5234,7 +5288,7 @@ fn map_batch(
     }
 
     let mut playing = false;
-    let mut loop_enabled = None;
+    let mut transport_applied: Option<TransportMapsApplied> = None;
     let mut created_strips: Vec<CreatedStrip> = Vec::new();
     for (index, command) in batch.commands.iter().enumerate() {
         if let GraphCommandPayload::SetTransport { playing: next, .. } = command {
@@ -5258,7 +5312,10 @@ fn map_batch(
                 ops: &mut ops,
             },
             &mut budgets,
-            &mut touched,
+            MapProgress {
+                touched: &mut touched,
+                transport_applied: &mut transport_applied,
+            },
         ) {
             refusals.push((index, reason));
         } else {
@@ -5288,11 +5345,6 @@ fn map_batch(
                         initial_muted: *honor_muted && state.muted,
                         initial_solo_gated: state.solo_gated,
                     });
-                }
-                GraphCommandPayload::SetTransportMaps { .. } => {
-                    if let Some(GraphCommand::SetLoopRegion(region)) = ops.last() {
-                        loop_enabled = Some(region.active_end().is_some());
-                    }
                 }
                 _ => {}
             }
@@ -5335,6 +5387,7 @@ fn map_batch(
     }
 
     registry.automation_pending = budgets.automation;
+    registry.has_admitted_ramp = budgets.has_admitted_ramp;
     registry.device_param_pending = budgets.device_params;
     // The fence horizon advances with the ledger it numbers. `registry` is
     // the caller's working clone: a batch that maps but is never sent (a
@@ -5350,7 +5403,9 @@ fn map_batch(
     Ok(MappedBatch {
         ops,
         reports,
-        loop_enabled,
+        loop_enabled: transport_applied.as_ref().map(|maps| maps.loop_enabled),
+        authored_loop_frames_match: transport_applied
+            .and_then(|maps| maps.authored_loop_frames_match),
     })
 }
 
@@ -5542,6 +5597,11 @@ fn disconnect_detector(
     Ok(())
 }
 
+struct MapProgress<'a> {
+    touched: &'a mut Vec<String>,
+    transport_applied: &'a mut Option<TransportMapsApplied>,
+}
+
 #[allow(clippy::too_many_lines)]
 fn map_command(
     command: &GraphCommandPayload,
@@ -5550,8 +5610,12 @@ fn map_command(
     timeline_lease: Option<&str>,
     env: MapEnv<'_>,
     budgets: &mut QueueBudgets,
-    touched: &mut Vec<String>,
+    progress: MapProgress<'_>,
 ) -> Result<(), GraphRefusal> {
+    let MapProgress {
+        touched,
+        transport_applied,
+    } = progress;
     let MapEnv {
         sample_rate,
         hosted,
@@ -7061,10 +7125,11 @@ fn map_command(
             Ok(())
         }
 
-        GraphCommandPayload::SetTransportMaps { maps } => {
-            let (map_ops, _) =
+        GraphCommandPayload::SetTransportMaps { maps, .. } => {
+            let (map_ops, applied) =
                 transport_maps_commands(maps, sample_rate).map_err(GraphRefusal::TransportMaps)?;
             ops.extend(map_ops);
+            *transport_applied = Some(applied);
             Ok(())
         }
     }
@@ -7559,9 +7624,13 @@ fn canonical_clip_replacement(batch: &GraphBatchPayload) -> Option<HashSet<&str>
     {
         return None;
     }
+    canonical_clip_commands(&batch.commands)
+}
+
+fn canonical_clip_commands(commands: &[GraphCommandPayload]) -> Option<HashSet<&str>> {
     let mut strips = HashSet::new();
     let mut current = None;
-    for command in &batch.commands {
+    for command in commands {
         match command {
             GraphCommandPayload::ClearClips { track_id } => {
                 if !strips.insert(track_id.as_str()) {
@@ -7617,6 +7686,174 @@ fn elide_unchanged_clip_replacement(
     }
     working.next_node_id = installed.next_node_id;
     mapped.ops.clear();
+}
+
+fn prepared_loop_position_matches(
+    position: daw_engine::scheduler::TransportPositionSnapshot,
+    expected_fence: u64,
+    previous: daw_engine::transport_map::LoopRegion,
+    authored: Option<daw_engine::transport_map::AuthoredLoopBounds>,
+) -> bool {
+    position.batches_applied == expected_fence
+        && position.loop_region == previous
+        && position.authored_loop == authored
+}
+
+fn phase_continuity_request(
+    batch: &GraphBatchPayload,
+) -> Result<Option<(&LoopContinuityPayload, HashSet<&str>)>, String> {
+    let requests = batch
+        .commands
+        .iter()
+        .filter(|command| {
+            matches!(
+                command,
+                GraphCommandPayload::SetTransportMaps {
+                    phase_continuity: Some(_),
+                    ..
+                }
+            )
+        })
+        .count();
+    if requests == 0 {
+        return Ok(None);
+    }
+    let Some(GraphCommandPayload::SetTransportMaps {
+        phase_continuity: Some(phase),
+        ..
+    }) = batch.commands.first()
+    else {
+        return Err("phase continuity requires maps first".into());
+    };
+    if requests != 1 || batch.replace_topology || batch.timeline_lease.is_none() {
+        return Err("phase continuity requires one leased clip replacement".into());
+    }
+    if phase.recovery_fence.is_some() {
+        if batch.commands.len() != 1 {
+            return Err("phase recovery requires only transport maps".into());
+        }
+        return Ok(Some((phase, HashSet::new())));
+    }
+    let strips = canonical_clip_commands(&batch.commands[1..])
+        .filter(|strips| !strips.is_empty())
+        .ok_or_else(|| "phase continuity requires a canonical clip replacement".to_string())?;
+    Ok(Some((phase, strips)))
+}
+
+fn phase_continuity_eligible(
+    batch: &GraphBatchPayload,
+    request: &(&LoopContinuityPayload, HashSet<&str>),
+    registry: &GraphRegistry,
+    engine: &mut daw_engine::EngineHandle,
+    samples: &TimelineSamplePool,
+) -> Result<bool, String> {
+    use crate::commands::engine_transport::loop_region;
+    use daw_engine::transport_map::AuthoredLoopBounds;
+
+    let (phase, strips) = request;
+    if phase
+        .recovery_fence
+        .is_some_and(|fence| fence != registry.batches_sent)
+    {
+        return Err("phase recovery fence changed".into());
+    }
+    if registry.engine_incarnation().as_deref() != Some(phase.engine_incarnation.as_str())
+        || !engine.is_rendering()
+    {
+        return Err("phase continuity engine changed or is not rendering".into());
+    }
+    let lease = batch
+        .timeline_lease
+        .as_ref()
+        .ok_or_else(|| "phase continuity requires a material lease".to_string())?;
+    let owner = samples
+        .timeline_lease_owner(lease)
+        .map_err(|reason| reason.to_string())?;
+    if registry.timeline_owner.as_deref() != Some(owner) {
+        return Err("phase continuity material owner changed".into());
+    }
+    let previous = loop_region(Some(phase.previous_loop_region), engine.sample_rate())
+        .map_err(|reason| reason.to_string())?;
+    let previous_bounds = phase
+        .previous_loop_region
+        .authored_bounds
+        .and_then(|bounds| AuthoredLoopBounds::new(bounds.start_beat, bounds.end_beat));
+    let position = engine.transport_position_snapshot();
+    if previous_bounds.is_none()
+        || !prepared_loop_position_matches(
+            position,
+            registry.batches_sent,
+            previous,
+            previous_bounds,
+        )
+    {
+        return Err("phase continuity loop or fence changed".into());
+    }
+    if phase.recovery_fence.is_none() {
+        for (id, strip) in &registry.strips {
+            if strip.kind == StripKind::Track
+                && !strip.clips.is_empty()
+                && strip.contributes_audio != strips.contains(id.as_str())
+            {
+                return Err("phase continuity clip coverage changed".into());
+            }
+        }
+    }
+    Ok(previous.active_end().is_some()
+        && position.playing
+        && registry.input_monitor_tracks.is_empty()
+        && !registry.devices.values().any(DeviceEntry::note_sink)
+        && engine.retrospective_capture_target().is_none()
+        && !registry.has_admitted_ramp
+        && registry.automation_pending.is_empty()
+        && registry.device_param_pending.is_empty())
+}
+
+fn phase_projection_matches(
+    phase: &LoopContinuityPayload,
+    sample_rate: f32,
+    ops: &[GraphCommand],
+) -> bool {
+    use daw_engine::transport_map::AuthoredLoopBounds;
+    let Ok(previous) = crate::commands::engine_transport::loop_region(
+        Some(phase.previous_loop_region),
+        sample_rate,
+    ) else {
+        return false;
+    };
+    let previous_bounds = phase
+        .previous_loop_region
+        .authored_bounds
+        .and_then(|bounds| AuthoredLoopBounds::new(bounds.start_beat, bounds.end_beat));
+    let Some(GraphCommand::InstallTransportMaps {
+        maps,
+        region,
+        authored_loop: Some(bounds),
+        ..
+    }) = ops.first()
+    else {
+        return false;
+    };
+    region.active_end().is_some()
+        && region.end_frame < previous.end_frame
+        && Some(*bounds) == previous_bounds
+        && maps.supports_loop_projection(*region, *bounds)
+}
+
+fn phase_clip_capacity_refusal(reason: &GraphRefusal) -> bool {
+    match reason {
+        GraphRefusal::Commands(refusals) => {
+            !refusals.is_empty()
+                && refusals
+                    .iter()
+                    .all(|(_, reason)| matches!(reason, GraphRefusal::ClipCapacity { .. }))
+        }
+        _ => false,
+    }
+}
+
+fn phase_ring_capacity_refusal(reason: &daw_engine::CommandError) -> bool {
+    matches!(reason, daw_engine::CommandError::QueueFull)
 }
 
 // ── Command bodies ──────────────────────────────────────────────────────────
@@ -8119,6 +8356,30 @@ pub(super) async fn apply_live_batch(
     let sample_rate = engine.sample_rate();
     let baseline_revision = registry_guard.runtime_revision;
     let baseline_fence = registry_guard.batches_sent;
+    let phase_request = match phase_continuity_request(&batch) {
+        Ok(request) => request,
+        Err(reason) => {
+            return result_json(
+                &GraphApplyResultPayload::rejected(reason).reporting_attached_crumbs(
+                    attached_crumbs.named_with(&attached_crumbs_this_batch),
+                ),
+            )
+        }
+    };
+    let phase_eligible = if let Some(request) = &phase_request {
+        match phase_continuity_eligible(&batch, request, &registry_guard, engine, &samples) {
+            Ok(eligible) => eligible,
+            Err(reason) => {
+                return result_json(
+                    &GraphApplyResultPayload::rejected(reason).reporting_attached_crumbs(
+                        attached_crumbs.named_with(&attached_crumbs_this_batch),
+                    ),
+                )
+            }
+        }
+    } else {
+        false
+    };
     if !native_inputs.is_empty() && baseline_fence >= 9_007_199_254_740_991 {
         return result_json(&GraphApplyResultPayload::rejected(
             "Native NAM fence exceeds JSON safe integer range".into(),
@@ -8158,11 +8419,18 @@ pub(super) async fn apply_live_batch(
         // Past the attach, so the refusal carries what the attach took: the
         // instance is engine-owned from here on whatever this batch answers.
         Err(reason) => {
-            return result_json(
-                &GraphApplyResultPayload::rejected(reason.to_string()).reporting_attached_crumbs(
-                    attached_crumbs.named_with(&attached_crumbs_this_batch),
-                ),
-            )
+            let mut refusal = GraphApplyResultPayload::rejected(reason.to_string());
+            if phase_request
+                .as_ref()
+                .is_some_and(|(phase, _)| phase.recovery_fence.is_none())
+                && phase_clip_capacity_refusal(&reason)
+            {
+                refusal.phase_fallback = Some("capacity");
+                refusal.phase_fallback_fence = Some(baseline_fence);
+            }
+            return result_json(&refusal.reporting_attached_crumbs(
+                attached_crumbs.named_with(&attached_crumbs_this_batch),
+            ));
         }
     };
 
@@ -8251,18 +8519,24 @@ pub(super) async fn apply_live_batch(
         receipts
     };
     let Some(engine) = engine_guard.as_mut() else {
-        return result_json(&GraphApplyResultPayload::rejected(
-            "Native engine retired during model preparation".into(),
-        ));
+        return result_json(
+            &GraphApplyResultPayload::rejected(
+                "Native engine retired during model preparation".into(),
+            )
+            .reporting_attached_crumbs(attached_crumbs.named_with(&attached_crumbs_this_batch)),
+        );
     };
     if engine.instance_id() != engine_id
         || engine.sample_rate() != sample_rate
         || registry_guard.runtime_revision != baseline_revision
         || registry_guard.batches_sent != baseline_fence
     {
-        return result_json(&GraphApplyResultPayload::rejected(
-            "Native graph/engine generation changed during preparation".into(),
-        ));
+        return result_json(
+            &GraphApplyResultPayload::rejected(
+                "Native graph/engine generation changed during preparation".into(),
+            )
+            .reporting_attached_crumbs(attached_crumbs.named_with(&attached_crumbs_this_batch)),
+        );
     }
 
     // Prefix mapping resolves the event where it occurs in command order.
@@ -8337,6 +8611,54 @@ pub(super) async fn apply_live_batch(
         );
     }
 
+    let mut phase_qualified = None;
+    if let Some(request) = &phase_request {
+        let eligible_now =
+            match phase_continuity_eligible(&batch, request, &registry_guard, engine, &samples) {
+                Ok(eligible) => eligible,
+                Err(reason) => {
+                    return result_json(
+                        &GraphApplyResultPayload::rejected(reason).reporting_attached_crumbs(
+                            attached_crumbs.named_with(&attached_crumbs_this_batch),
+                        ),
+                    )
+                }
+            };
+        let (phase, strips) = request;
+        if working.strips.iter().any(|(id, strip)| {
+            strips.contains(id.as_str()) && !strip.contributes_audio && !strip.clips.is_empty()
+        }) {
+            return result_json(
+                &GraphApplyResultPayload::rejected(
+                    "phase continuity populates a noncontributing clip strip".into(),
+                )
+                .reporting_attached_crumbs(attached_crumbs.named_with(&attached_crumbs_this_batch)),
+            );
+        }
+        let qualified = phase.recovery_fence.is_none()
+            && phase_eligible
+            && eligible_now
+            && phase_projection_matches(phase, sample_rate, &mapped.ops);
+        if qualified {
+            let Some(GraphCommand::InstallTransportMaps { mode, .. }) = mapped
+                .ops
+                .iter_mut()
+                .find(|op| matches!(op, GraphCommand::InstallTransportMaps { .. }))
+            else {
+                return result_json(
+                    &GraphApplyResultPayload::rejected(
+                        "phase continuity map was not installed".into(),
+                    )
+                    .reporting_attached_crumbs(
+                        attached_crumbs.named_with(&attached_crumbs_this_batch),
+                    ),
+                );
+            };
+            *mode = daw_engine::scheduler::LoopInstallMode::PreparedContinuity;
+        }
+        phase_qualified = Some(qualified);
+    }
+
     // Whole-batch admission and visibility: `send_graph_batch` provisions a
     // command ring large enough for the batch when the current one is too
     // small, then publishes the batch behind a fence the audio callback
@@ -8363,11 +8685,18 @@ pub(super) async fn apply_live_batch(
             // Nothing of *this batch* was pushed: a refusal here is a clean
             // rejection. The attach's own registration went onto the ring
             // ahead of it, so the report still belongs to this answer.
-            return result_json(
-                &GraphApplyResultPayload::rejected(reason.to_string()).reporting_attached_crumbs(
-                    attached_crumbs.named_with(&attached_crumbs_this_batch),
-                ),
-            );
+            let mut refusal = GraphApplyResultPayload::rejected(reason.to_string());
+            if phase_request
+                .as_ref()
+                .is_some_and(|(phase, _)| phase.recovery_fence.is_none())
+                && phase_ring_capacity_refusal(&reason)
+            {
+                refusal.phase_fallback = Some("capacity");
+                refusal.phase_fallback_fence = Some(baseline_fence);
+            }
+            return result_json(&refusal.reporting_attached_crumbs(
+                attached_crumbs.named_with(&attached_crumbs_this_batch),
+            ));
         }
         Err(GraphBatchError::Partial {
             pushed,
@@ -8487,6 +8816,8 @@ pub(super) async fn apply_live_batch(
     .reporting_attached_crumbs(attached_crumbs.named_with(&attached_crumbs_this_batch));
     applied.engine_id = Some(engine_id.to_string());
     applied.loop_enabled = mapped.loop_enabled;
+    applied.authored_loop_frames_match = mapped.authored_loop_frames_match;
+    applied.phase_continuity_qualified = phase_qualified;
     if !native_receipts.is_empty() {
         applied.grinder_models = Some(native_receipts);
     }
@@ -9329,6 +9660,361 @@ mod tests {
     use serde_json::json;
 
     const UNREGISTERED_DEVICE_TYPE: &str = "test-unregistered-device";
+    #[test]
+    fn prepared_loop_bridge_applies_one_fence_and_preserves_no_push_refusals() {
+        use crate::commands::crumbs::CrumbsState;
+        use crate::commands::engine_transport::{set_transport_maps, TransportMapsPayload};
+        use crate::commands::timeline_sample_lifecycle::{
+            register_timeline_material, timeline_sample_lifecycle,
+        };
+        let (engine, mut driver) = daw_engine::capture_lifecycle_fixture(64, false).unwrap();
+        let state = AppState::default();
+        *state.engine.lock().unwrap() = Some(engine);
+        let opened =
+            block_on_test(timeline_sample_lifecycle(json!({"action":"open"}), &state)).unwrap();
+        let prepared = block_on_test(timeline_sample_lifecycle(
+            json!({"action":"prepare", "owner": opened["owner"],
+            "materials": [
+                {"sourceId":"old", "version":"v1", "frames":256, "channels":1, "sampleRate":48000},
+                {"sourceId":"new", "version":"v1", "frames":256, "channels":1, "sampleRate":48000}
+            ]}),
+            &state,
+        ))
+        .unwrap();
+        let lease = prepared["lease"].as_str().unwrap();
+        for (source, value) in [("old", 0.25f32), ("new", 0.75f32)] {
+            let pcm = vec![value; 256]
+                .iter()
+                .flat_map(|sample| sample.to_le_bytes())
+                .collect();
+            block_on_test(register_timeline_material(
+                lease.into(),
+                source.into(),
+                "v1".into(),
+                48_000.0,
+                1,
+                pcm,
+                &state,
+            ))
+            .unwrap();
+        }
+        let clip = |source: &str, frame: u64| {
+            json!({"kind":"schedule-clip", "playback": {
+                "trackId":"t1", "source":{"sourceId":source,"materialVersion":"v1"},
+                "startTime":frame as f64 / 48_000.0, "sourceOffsetSeconds":0,
+                "durationSeconds":256.0 / 48_000.0, "playbackRate":1, "gain":1,
+                "fade":{"microFadeSeconds":0}
+            }})
+        };
+        let initial = block_on_test(apply_graph_commands(
+            json!({"schemaVersion":1,"timelineLease":lease,"commands":[
+                track_strip("t1"),
+                {"kind":"create-track-strip", "trackId":"t2", "name":"empty",
+                    "state":strip_state(1.0), "devices":[], "honorMuted":true, "contributesAudio":false},
+                clip("old", 179_744),
+                {"kind":"set-transport","playing":true,"positionSeconds":179_744.0/48_000.0}
+            ]}),
+            &state,
+            &CrumbsState::default(),
+        ))
+        .unwrap();
+        assert_eq!(initial["application"], "applied", "{initial}");
+        assert!(driver
+            .render_pcm(128)
+            .unwrap()
+            .iter()
+            .all(|sample| (*sample - 0.25).abs() < 0.0001));
+        let old_loop = json!({"enabled":true,"startSeconds":0,"endSeconds":4,"authoredBounds":{"startBeat":0,"endBeat":8}});
+        let old_maps = json!({"tempo":[{"startSeconds":0,"beatsPerMinute":120}],
+            "timeSignature":[{"startSeconds":0,"numerator":4,"denominator":4}],"loopRegion":old_loop});
+        let request: TransportMapsPayload = serde_json::from_value(old_maps).unwrap();
+        let installed = block_on_test(set_transport_maps(request, &state)).unwrap();
+        assert_eq!(installed.authored_loop_frames_match, Some(true));
+        assert!(driver
+            .render_pcm(128)
+            .unwrap()
+            .iter()
+            .all(|sample| (*sample - 0.25).abs() < 0.0001));
+        let incarnation = state.graph.lock().unwrap().engine_incarnation().unwrap();
+        let request = |lease_id: &str, enabled: bool| {
+            json!({
+                "schemaVersion":1,"timelineLease":lease_id,"commands":[
+                    {"kind":"set-transport-maps", "maps":{
+                        "tempo":[{"startSeconds":0,"beatsPerMinute":140}],
+                        "timeSignature":[{"startSeconds":0,"numerator":4,"denominator":4}],
+                        "loopRegion":{"enabled":enabled,"startSeconds":0,"endSeconds":8.0*60.0/140.0,"authoredBounds":{"startBeat":0,"endBeat":8}}
+                    }, "phaseContinuity":{"engineIncarnation":incarnation,"previousLoopRegion":old_loop}},
+                    {"kind":"clear-clips","trackId":"t1"},clip("new",154_286)
+                ]
+            })
+        };
+        let before = state.graph.lock().unwrap().batches_sent;
+        let stale = block_on_test(apply_graph_commands(
+            request("closed", true),
+            &state,
+            &CrumbsState::default(),
+        ))
+        .unwrap();
+        assert_eq!(stale["acceptance"], "rejected", "{stale}");
+        assert!(stale.get("phaseFallback").is_none());
+        let mut wrong_engine = request(lease, true);
+        wrong_engine["commands"][0]["phaseContinuity"]["engineIncarnation"] =
+            json!("retired-engine");
+        let wrong_engine = block_on_test(apply_graph_commands(
+            wrong_engine,
+            &state,
+            &CrumbsState::default(),
+        ))
+        .unwrap();
+        assert_eq!(wrong_engine["application"], "not-applied");
+        assert!(wrong_engine.get("phaseFallback").is_none());
+        let mut capacity = request(lease, true);
+        let commands = capacity["commands"].as_array_mut().unwrap();
+        for _ in 0..MAX_TRACK_CLIPS {
+            commands.push(clip("new", 154_286));
+        }
+        let capacity = block_on_test(apply_graph_commands(
+            capacity,
+            &state,
+            &CrumbsState::default(),
+        ))
+        .unwrap();
+        assert_eq!(capacity["application"], "not-applied", "{capacity}");
+        assert_eq!(capacity["phaseFallback"], "capacity");
+        assert_eq!(capacity["phaseFallbackFence"], before);
+        assert!(capacity.get("admittedBatch").is_none());
+        let mut recovery = request(lease, true);
+        recovery["commands"][0]["phaseContinuity"]["recoveryFence"] = json!(before);
+        recovery["commands"].as_array_mut().unwrap().truncate(1);
+        let mut stale_recovery = recovery.clone();
+        stale_recovery["commands"][0]["phaseContinuity"]["recoveryFence"] = json!(before + 1);
+        let stale_recovery = block_on_test(apply_graph_commands(
+            stale_recovery,
+            &state,
+            &CrumbsState::default(),
+        ))
+        .unwrap();
+        assert_eq!(
+            stale_recovery["application"], "not-applied",
+            "{stale_recovery}"
+        );
+        assert!(stale_recovery.get("phaseFallback").is_none());
+        assert_eq!(state.graph.lock().unwrap().batches_sent, before);
+        let mut populated = request(lease, true);
+        let commands = populated["commands"].as_array_mut().unwrap();
+        commands.push(json!({"kind":"clear-clips","trackId":"t2"}));
+        let mut extra_clip = clip("new", 154_286);
+        extra_clip["playback"]["trackId"] = json!("t2");
+        commands.push(extra_clip);
+        let noncontributing = block_on_test(apply_graph_commands(
+            populated,
+            &state,
+            &CrumbsState::default(),
+        ))
+        .unwrap();
+        assert_eq!(
+            noncontributing["acceptance"], "rejected",
+            "{noncontributing}"
+        );
+        assert!(
+            noncontributing["reason"]
+                .as_str()
+                .unwrap_or_default()
+                .contains("noncontributing"),
+            "{noncontributing}"
+        );
+        assert_eq!(state.graph.lock().unwrap().batches_sent, before);
+        let applied = block_on_test(apply_graph_commands(
+            request(lease, true),
+            &state,
+            &CrumbsState::default(),
+        ))
+        .unwrap();
+        assert_eq!(applied["application"], "applied", "{applied}");
+        assert_eq!(applied["admittedBatch"], before + 1);
+        assert_eq!(applied["loopEnabled"], true);
+        assert_eq!(applied["authoredLoopFramesMatch"], true);
+        assert_eq!(applied["phaseContinuityQualified"], true);
+        assert!(driver
+            .render_pcm(128)
+            .unwrap()
+            .iter()
+            .all(|sample| (*sample - 0.75).abs() < 0.0001));
+        let position = state
+            .engine
+            .lock()
+            .unwrap()
+            .as_mut()
+            .unwrap()
+            .transport_position_snapshot();
+        assert_eq!(position.playhead_frame, 154_414);
+        assert_eq!(position.batches_applied, before + 1);
+        let outdated = block_on_test(apply_graph_commands(
+            recovery.clone(),
+            &state,
+            &CrumbsState::default(),
+        ))
+        .unwrap();
+        assert_eq!(outdated["application"], "not-applied", "{outdated}");
+        assert!(outdated.get("phaseFallback").is_none());
+        assert_eq!(state.graph.lock().unwrap().batches_sent, before + 1);
+        recovery["commands"][0]["maps"]["tempo"][0]["beatsPerMinute"] = json!(160);
+        recovery["commands"][0]["maps"]["loopRegion"]["endSeconds"] = json!(3);
+        recovery["commands"][0]["phaseContinuity"]["previousLoopRegion"] = json!({
+            "enabled":true,"startSeconds":0,"endSeconds":8.0*60.0/140.0,
+            "authoredBounds":{"startBeat":0,"endBeat":8}
+        });
+        recovery["commands"][0]["phaseContinuity"]["recoveryFence"] = json!(before + 1);
+        let recovered = block_on_test(apply_graph_commands(
+            recovery,
+            &state,
+            &CrumbsState::default(),
+        ))
+        .unwrap();
+        assert_eq!(recovered["application"], "applied", "{recovered}");
+        assert_eq!(recovered["phaseContinuityQualified"], false);
+        assert_eq!(recovered["admittedBatch"], before + 2);
+        assert!(driver
+            .render_pcm(64)
+            .unwrap()
+            .iter()
+            .all(|sample| (*sample - 0.75).abs() < 0.0001));
+        let continued = state
+            .engine
+            .lock()
+            .unwrap()
+            .as_mut()
+            .unwrap()
+            .transport_position_snapshot();
+        assert_eq!(continued.playhead_frame, 154_478);
+        assert_eq!(continued.batches_applied, before + 2);
+        let mut inactive = request(lease, false);
+        inactive["commands"][0]["phaseContinuity"]["previousLoopRegion"] = json!({
+            "enabled":true,"startSeconds":0,"endSeconds":3,
+            "authoredBounds":{"startBeat":0,"endBeat":8}
+        });
+        let inactive = block_on_test(apply_graph_commands(
+            inactive,
+            &state,
+            &CrumbsState::default(),
+        ))
+        .unwrap();
+        assert_eq!(inactive["application"], "applied", "{inactive}");
+        assert_eq!(inactive["phaseContinuityQualified"], false);
+        assert_eq!(inactive["loopEnabled"], false);
+        assert_eq!(inactive["authoredLoopFramesMatch"], false);
+        assert!(driver
+            .render_pcm(1)
+            .unwrap()
+            .iter()
+            .all(|sample| (*sample - 0.75).abs() < 0.0001));
+    }
+
+    #[test]
+    fn prepared_loop_preflight_requires_exact_identity_and_fence() {
+        use daw_engine::scheduler::TransportPositionSnapshot;
+        use daw_engine::transport_map::{AuthoredLoopBounds, LoopRegion};
+        let bounds = AuthoredLoopBounds::new(0.0, 8.0).unwrap();
+        let region = LoopRegion {
+            enabled: true,
+            start_frame: 0,
+            end_frame: 192_000,
+        };
+        let snapshot = TransportPositionSnapshot {
+            playing: true,
+            batches_applied: 7,
+            loop_region: region,
+            authored_loop: Some(bounds),
+            ..TransportPositionSnapshot::default()
+        };
+        assert!(prepared_loop_position_matches(
+            snapshot,
+            7,
+            region,
+            Some(bounds)
+        ));
+        assert!(!prepared_loop_position_matches(
+            snapshot,
+            8,
+            region,
+            Some(bounds)
+        ));
+        assert!(prepared_loop_position_matches(
+            TransportPositionSnapshot {
+                playing: false,
+                ..snapshot
+            },
+            7,
+            region,
+            Some(bounds)
+        ));
+        assert!(!prepared_loop_position_matches(
+            TransportPositionSnapshot {
+                authored_loop: None,
+                ..snapshot
+            },
+            7,
+            region,
+            Some(bounds)
+        ));
+        assert!(!prepared_loop_position_matches(
+            snapshot,
+            7,
+            LoopRegion {
+                end_frame: 192_001,
+                ..region
+            },
+            Some(bounds)
+        ));
+    }
+
+    #[test]
+    fn prepared_loop_capacity_classification_excludes_transport_failures() {
+        assert!(phase_ring_capacity_refusal(
+            &daw_engine::CommandError::QueueFull
+        ));
+        assert!(!phase_ring_capacity_refusal(
+            &daw_engine::CommandError::ChannelSwapStalled
+        ));
+        assert!(!phase_ring_capacity_refusal(
+            &daw_engine::CommandError::ReclaimerGone
+        ));
+        assert!(!phase_ring_capacity_refusal(
+            &daw_engine::CommandError::EffectTableFull
+        ));
+    }
+
+    #[test]
+    fn admitted_ramp_witness_survives_queue_release_until_topology_reset() {
+        let mut registry = GraphRegistry::default();
+        let mut budgets = QueueBudgets::seeded_from(&registry);
+        budgets
+            .charge_automation(AutomationTarget::TrackGain(1), &immediate_write(0.5))
+            .unwrap();
+        assert!(!budgets.has_admitted_ramp);
+        budgets
+            .charge_automation(
+                AutomationTarget::TrackGain(1),
+                &AutomationWrite::Append(AutomationEvent {
+                    at_frame: 10,
+                    duration_frames: 100,
+                    value: 0.25,
+                    shape: RampShape::Linear,
+                }),
+            )
+            .unwrap();
+        registry.automation_pending = budgets.automation;
+        registry.has_admitted_ramp = budgets.has_admitted_ramp;
+        registry.release_landed(GraphProgressSnapshot {
+            batches_applied: 1,
+            playhead_frame: 11,
+            ..GraphProgressSnapshot::default()
+        });
+        assert!(registry.automation_pending.is_empty());
+        assert!(registry.has_admitted_ramp);
+        registry.take_topology_down();
+        assert!(!registry.has_admitted_ramp);
+    }
 
     #[test]
     fn audition_incarnation_keeps_its_namespace_until_engine_retirement() {
@@ -18476,6 +19162,40 @@ mod tests {
         );
     }
 
+    #[test]
+    fn a_phase_refusal_after_dormant_crumbs_attach_reports_the_attach() {
+        let state = AppState::default();
+        let crumbs = CrumbsState::default();
+        block_on_test(crumbs::create_crumbs(
+            "phase-crumbs".into(),
+            &crumbs,
+            &state,
+        ))
+        .unwrap();
+        let (engine, mut command_rx, _retired_adoption_rx) =
+            daw_engine::engine_handle_for_command_capture(256).unwrap();
+        *state.engine.lock().unwrap() = Some(engine);
+
+        let rejected = block_on_test(apply_graph_commands(
+            json!({"schemaVersion":1,"commands":[{
+                "kind":"set-transport-maps",
+                "maps":{"tempo":[{"startSeconds":0,"beatsPerMinute":140}],
+                    "timeSignature":[{"startSeconds":0,"numerator":4,"denominator":4}]},
+                "phaseContinuity":{"engineIncarnation":"retired-engine",
+                    "previousLoopRegion":{"enabled":true,"startSeconds":0,"endSeconds":4}}
+            }]}),
+            &state,
+            &crumbs,
+        ))
+        .unwrap();
+        assert_eq!(rejected["application"], "not-applied", "{rejected}");
+        assert_eq!(
+            rejected["attachedCrumbs"],
+            json!([{ "instanceId": "phase-crumbs" }])
+        );
+        assert_eq!(drain_counting_fences(&mut command_rx), 1);
+    }
+
     /// And every batch names the instances it finds the engine already
     /// holding, not just the ones its own pass attached.
     ///
@@ -24729,6 +25449,49 @@ mod tests {
     }
 
     #[test]
+    fn prepared_loop_graph_receipt_reports_exact_inert_and_legacy_projections() {
+        let state = AppState::default();
+        let crumbs = CrumbsState::default();
+        let (engine, mut command_rx, _adoption) =
+            daw_engine::engine_handle_for_command_capture(64).unwrap();
+        *state.engine.lock().unwrap() = Some(engine);
+        let mut exact = transport_maps_json(0.0, 4.0, true);
+        exact["maps"]["loopRegion"]["authoredBounds"] = json!({"startBeat":0,"endBeat":8});
+        let applied = block_on_test(apply_graph_commands(
+            json!({"schemaVersion":1,"commands":[exact]}),
+            &state,
+            &crumbs,
+        ))
+        .unwrap();
+        assert_eq!(applied["application"], "applied");
+        assert_eq!(applied["authoredLoopFramesMatch"], true);
+        let fence = applied["admittedBatch"].as_u64().unwrap();
+        let _ = drain_counting_fences(&mut command_rx);
+
+        let mut inert = transport_maps_json(0.0, 4.0, false);
+        inert["maps"]["loopRegion"]["authoredBounds"] = json!({"startBeat":0,"endBeat":8});
+        let inactive = block_on_test(apply_graph_commands(
+            json!({"schemaVersion":1,"commands":[inert]}),
+            &state,
+            &crumbs,
+        ))
+        .unwrap();
+        assert_eq!(inactive["application"], "applied");
+        assert_eq!(inactive["authoredLoopFramesMatch"], false);
+        assert_eq!(inactive["admittedBatch"].as_u64(), Some(fence + 1));
+        let _ = drain_counting_fences(&mut command_rx);
+
+        let legacy = block_on_test(apply_graph_commands(
+            json!({"schemaVersion":1,"commands":[transport_maps_json(0.0, 4.0, true)]}),
+            &state,
+            &crumbs,
+        ))
+        .unwrap();
+        assert_eq!(legacy["application"], "applied");
+        assert!(legacy.get("authoredLoopFramesMatch").is_none());
+    }
+
+    #[test]
     fn set_transport_maps_shares_one_fence_with_clip_and_midi_replacement() {
         let state = AppState::default();
         let crumbs = CrumbsState::default();
@@ -24822,6 +25585,7 @@ mod tests {
             "combined refused: {applied}"
         );
         assert_eq!(applied["loopEnabled"], json!(true));
+        assert!(applied.get("authoredLoopFramesMatch").is_none());
         assert_eq!(applied["admittedBatch"].as_u64(), Some(setup_admitted + 1));
 
         let mut drained = Vec::new();

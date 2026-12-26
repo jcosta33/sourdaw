@@ -38,7 +38,7 @@ use crate::timeline::{
     TimelineGraph, TimelineRtDiagnosticsSnapshot, TimelineTrack, TimelineVca, MAX_BUS_DEVICES,
     MAX_TIMELINE_BUSES, MAX_TIMELINE_TRACKS, MAX_TRACK_DEVICES,
 };
-use crate::transport_map::{LoopRegion, TransportMaps};
+use crate::transport_map::{AuthoredLoopBounds, LoopRegion, TransportMaps};
 use daw_dsp::bacteria::engine::BacteriaEngine;
 use daw_dsp::crust::engine::CrustEngine;
 use daw_dsp::fermenter::{FermenterInstance, FERMENTER_BLOCK_FRAMES};
@@ -59,6 +59,13 @@ use std::num::NonZeroU32;
 use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU32, Ordering};
 use std::sync::Arc;
 use triple_buffer::{Input, Output};
+
+/// Whether a producer has prepared its programme for a same-loop continuity adjustment.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum LoopInstallMode {
+    KeepFrame,
+    PreparedContinuity,
+}
 
 /// The audio thread's progress echo, for the control-side queue ledger
 /// (`GraphRegistry` in `sourdaw-native`): how far the engine has provably
@@ -141,6 +148,8 @@ pub struct TransportPositionSnapshot {
     /// The absolute frame the last rendered span ended on, after any loop
     /// wrap that span closed.
     pub playhead_frame: u64,
+    pub loop_region: LoopRegion,
+    pub authored_loop: Option<AuthoredLoopBounds>,
     /// Loop seams closed since the engine started, monotonic.
     pub loop_wraps: u64,
     /// Fenced batches applied whole, in order — the same count
@@ -841,6 +850,13 @@ pub enum GraphCommand {
     /// the per-block lookup a binary search rather than an integral — see
     /// [`crate::transport_map::TempoMap`].
     SetTransportMaps(Box<TransportMaps>),
+    /// Install one rate-bound map and its physical and authored loop together.
+    InstallTransportMaps {
+        maps: Box<TransportMaps>,
+        region: LoopRegion,
+        authored_loop: Option<AuthoredLoopBounds>,
+        mode: LoopInstallMode,
+    },
     /// State the loop region and whether the transport honours it.
     ///
     /// Fixed-size and `Copy`, so it crosses the ring like any other scalar
@@ -1209,6 +1225,7 @@ impl GraphCommand {
             | Self::SetTransport(..)
             | Self::SetTransportPlayback { .. }
             | Self::SetTransportMaps(..)
+            | Self::InstallTransportMaps { .. }
             | Self::SetLoopRegion(..)
             | Self::SetMonitorShadow(..)
             | Self::BeginBatch { .. }
@@ -1333,6 +1350,7 @@ impl GraphCommand {
             | Self::SetTransport(..)
             | Self::SetTransportPlayback { .. }
             | Self::SetTransportMaps(..)
+            | Self::InstallTransportMaps { .. }
             | Self::SetLoopRegion(..)
             | Self::SetMonitorShadow(..)
             | Self::BeginBatch { .. }
@@ -7163,6 +7181,7 @@ pub struct AudioScheduler {
     /// offline renderer included.
     transport_maps: Option<Box<TransportMaps>>,
     loop_region: LoopRegion,
+    authored_loop: Option<AuthoredLoopBounds>,
     /// Whether the monitor is shadowed ([`GraphCommand::SetMonitorShadow`]).
     ///
     /// A plain `bool`, not an atomic: it is written by the command drain and
@@ -7281,6 +7300,7 @@ impl AudioScheduler {
             transport: TransportState::default(),
             transport_maps: None,
             loop_region: LoopRegion::default(),
+            authored_loop: None,
             // Audible until a session says otherwise. The gate is a mode a
             // caller opts into, so an engine nobody told behaves exactly as
             // every engine did before the gate existed; a live session that
@@ -7361,6 +7381,8 @@ impl AudioScheduler {
         TransportPositionSnapshot {
             playing: self.transport.is_playing,
             playhead_frame: self.playhead_frames,
+            loop_region: self.loop_region,
+            authored_loop: self.authored_loop,
             loop_wraps: self.loop_wraps,
             batches_applied: self.batches_applied,
             clap_aux_return_readiness: self.timeline.clap_aux_return_readiness(),
@@ -8017,24 +8039,35 @@ impl AudioScheduler {
                 // same channel an accepted one displaces, never freed here.
                 GraphCommand::SetTransportMaps(maps) => {
                     if maps.sample_rate == f64::from(self.sample_rate) {
+                        self.authored_loop = None;
                         self.transport_maps.replace(maps)
                     } else {
                         Some(maps)
                     }
                     .map(RetiredGraphObjects::transport_maps)
                 }
-                GraphCommand::SetLoopRegion(region) => {
-                    // A wrap of the region that went away says nothing about
-                    // the one arriving: the producer re-cuts its clips for the
-                    // new seam and its automation writer re-arms an entry span
-                    // from the playhead, so the engine begins an entry pass
-                    // with them. A region restated unchanged (a maps install
-                    // re-sends it) keeps the pass it is in.
-                    if region != self.loop_region {
-                        self.loop_pass = LoopPass::Entry;
-                        self.timeline.advance_window_playback_epoch();
+                GraphCommand::InstallTransportMaps {
+                    maps,
+                    region,
+                    authored_loop,
+                    mode,
+                } => {
+                    if maps.sample_rate != f64::from(self.sample_rate) {
+                        Some(RetiredGraphObjects::transport_maps(maps))
+                    } else {
+                        let authored = authored_loop
+                            .filter(|bounds| maps.supports_loop_projection(region, *bounds));
+                        if mode == LoopInstallMode::PreparedContinuity {
+                            self.reproject_prepared_loop(&maps, region, authored);
+                        }
+                        self.set_loop_region(region, authored);
+                        self.transport_maps
+                            .replace(maps)
+                            .map(RetiredGraphObjects::transport_maps)
                     }
-                    self.loop_region = region;
+                }
+                GraphCommand::SetLoopRegion(region) => {
+                    self.set_loop_region(region, None);
                     None
                 }
                 GraphCommand::SetMonitorShadow(shadowed) => {
@@ -9581,6 +9614,63 @@ impl AudioScheduler {
             return remaining;
         }
         ((end - block_start) as usize).min(remaining)
+    }
+
+    fn set_loop_region(&mut self, region: LoopRegion, authored: Option<AuthoredLoopBounds>) {
+        // A changed region starts a new entry pass; a restatement retains it.
+        if region != self.loop_region {
+            self.loop_pass = LoopPass::Entry;
+            self.timeline.advance_window_playback_epoch();
+        }
+        self.loop_region = region;
+        self.authored_loop = authored;
+    }
+
+    fn reproject_prepared_loop(
+        &mut self,
+        maps: &TransportMaps,
+        region: LoopRegion,
+        authored: Option<AuthoredLoopBounds>,
+    ) {
+        let Some(bounds) = authored else {
+            return;
+        };
+        if self.authored_loop != Some(bounds) || !self.transport.is_playing {
+            return;
+        }
+        let Some(old_end) = self.loop_region.active_end() else {
+            return;
+        };
+        let Some(new_end) = region.active_end() else {
+            return;
+        };
+        let frame = self.playhead_frames;
+        if frame < self.loop_region.start_frame || frame >= old_end || frame < new_end {
+            return;
+        }
+        let Some(old_maps) = self.transport_maps.as_ref() else {
+            return;
+        };
+        let rate = f64::from(self.sample_rate);
+        let old_start_beat = old_maps.tempo.beats_at(self.loop_region.start_frame, rate);
+        let old_end_beat = old_maps.tempo.beats_at(old_end, rate);
+        let beat = old_maps.tempo.beats_at(frame, rate);
+        let new_start_beat = maps.tempo.beats_at(region.start_frame, rate);
+        let new_end_beat = maps.tempo.beats_at(new_end, rate);
+        if !old_start_beat.is_finite()
+            || !old_end_beat.is_finite()
+            || old_end_beat <= old_start_beat
+            || !beat.is_finite()
+            || !new_start_beat.is_finite()
+            || !new_end_beat.is_finite()
+            || new_end_beat <= new_start_beat
+        {
+            return;
+        }
+        let target = beat.clamp(new_start_beat, new_end_beat);
+        if let Some(projected) = maps.tempo.frame_at_beat(target, rate) {
+            self.playhead_frames = projected.clamp(region.start_frame, new_end - 1);
+        }
     }
 
     /// Move the playhead past a rendered span, closing the loop seam when the
@@ -18726,7 +18816,7 @@ mod timeline_tests {
         // `loop_pass` becomes. The engine's pass must agree with the two
         // producers that cut material by pass: the clip programme
         // (`splitPlaybackAtLoopSeam`, re-sent for a new region by
-        // `replaceNativeLiveClipProgramme`) and the automation writer, which
+        // `prepareNativeLiveClipReplacement`) and the automation writer, which
         // re-arms an entry span from the playhead on a locate, a start and a
         // region change. Pass-scoped clips hold no state of their own; the
         // pass is the only state, and a re-cut programme is read against it.
@@ -18987,6 +19077,480 @@ mod timeline_tests {
             "and the level it set carries across the seam"
         );
         assert_eq!(harness.scheduler.transport_position().loop_wraps, 1);
+    }
+
+    fn loop_install(
+        bpm: f64,
+        start: u64,
+        end: u64,
+        authored: AuthoredLoopBounds,
+        mode: LoopInstallMode,
+    ) -> GraphCommand {
+        GraphCommand::InstallTransportMaps {
+            maps: tempo_maps(&[TempoSegment {
+                start_frame: 0,
+                beats_per_minute: bpm,
+            }]),
+            region: LoopRegion {
+                enabled: true,
+                start_frame: start,
+                end_frame: end,
+            },
+            authored_loop: Some(authored),
+            mode,
+        }
+    }
+
+    #[test]
+    fn loop_tempo_ordinary_batch_keeps_a_cursor_beyond_the_new_loop_end() {
+        let bounds = AuthoredLoopBounds::new(0.0, 8.0).unwrap();
+        let mut h = Harness::new(32);
+        track_with_frame_stamped_clip(&mut h, 1, 600_000);
+        h.send(loop_install(
+            120.0,
+            0,
+            192_000,
+            bounds,
+            LoopInstallMode::KeepFrame,
+        ));
+        h.playing();
+        for _ in 0..703 {
+            h.render(256);
+        }
+        h.render(32);
+        let before = h.scheduler.transport_position();
+        assert_eq!((before.playhead_frame, before.loop_wraps), (180_000, 0));
+
+        let material: Arc<[f32]> = (0..600_000).map(|frame| (frame + 1) as f32).collect();
+        h.send_in_one_drain([
+            GraphCommand::SetTransportMaps(tempo_maps(&[TempoSegment {
+                start_frame: 0,
+                beats_per_minute: 140.0,
+            }])),
+            GraphCommand::SetLoopRegion(LoopRegion {
+                enabled: true,
+                start_frame: 0,
+                end_frame: 164_571,
+            }),
+            GraphCommand::RemoveClip(1, 1),
+            GraphCommand::AddClip(
+                1,
+                TimelineClip::new(
+                    1,
+                    material,
+                    [].into(),
+                    placement(0, 0, 600_000),
+                    ClipPlayback::at_gain(1.0),
+                ),
+            ),
+        ]);
+        let first = h.render(256).0[0];
+        let mut last = 0.0;
+        for _ in 1..1_286 {
+            last = h.render(256).0[255];
+        }
+        let after = h.scheduler.transport_position();
+        assert!(after.playing);
+        assert_eq!((after.playhead_frame, after.loop_wraps), (509_216, 0));
+        assert_eq!((first, last), (180_001.0, 509_216.0));
+    }
+
+    #[test]
+    fn loop_tempo_prepared_batch_preserves_phase_and_wraps_naturally() {
+        let bounds = AuthoredLoopBounds::new(0.0, 8.0).unwrap();
+        let mut h = Harness::new(32);
+        track_with_frame_stamped_clip(&mut h, 1, 600_000);
+        h.send(loop_install(
+            120.0,
+            0,
+            192_000,
+            bounds,
+            LoopInstallMode::KeepFrame,
+        ));
+        h.playing();
+        for _ in 0..703 {
+            h.render(256);
+        }
+        h.render(32);
+        assert_eq!(
+            (
+                h.scheduler.transport_position().playhead_frame,
+                h.scheduler.graph_progress().loop_wraps
+            ),
+            (180_000, 0)
+        );
+
+        let material: Arc<[f32]> = (0..600_000).map(|frame| (frame + 1) as f32).collect();
+        h.send_in_one_drain([
+            loop_install(
+                140.0,
+                0,
+                164_571,
+                bounds,
+                LoopInstallMode::PreparedContinuity,
+            ),
+            GraphCommand::RemoveClip(1, 1),
+            GraphCommand::AddClip(
+                1,
+                TimelineClip::new(
+                    1,
+                    material,
+                    [].into(),
+                    placement(0, 0, 600_000),
+                    ClipPlayback::at_gain(1.0),
+                ),
+            ),
+        ]);
+        assert_eq!(h.scheduler.graph_progress().loop_wraps, 0);
+        assert_eq!(h.render(1).0[0], 154_287.0);
+        for _ in 0..1_286 {
+            h.render(256);
+        }
+        let after = h.scheduler.transport_position();
+        assert!(after.playing && after.playhead_frame < 164_571 && after.loop_wraps >= 2);
+        let sample = h.render(1).0[0];
+        assert!(sample > 0.0 && sample <= 164_571.0);
+    }
+
+    #[test]
+    fn prepared_loop_install_preserves_rolling_phase_and_closest_controls() {
+        let bounds = AuthoredLoopBounds::new(0.0, 8.0).unwrap();
+        for (frame, expected, playing, next_bounds) in [
+            (180_000, 154_286, true, bounds),
+            (164_571, 141_061, true, bounds),
+            (150_000, 150_000, true, bounds),
+            (200_000, 200_000, true, bounds),
+            (180_000, 180_000, false, bounds),
+        ] {
+            let mut h = Harness::new(32);
+            track_with_frame_stamped_clip(&mut h, 1, 400_000);
+            h.send(loop_install(
+                120.0,
+                0,
+                192_000,
+                bounds,
+                LoopInstallMode::KeepFrame,
+            ));
+            h.send(GraphCommand::SeekFrames(frame));
+            if playing {
+                h.playing();
+            }
+            h.send(loop_install(
+                140.0,
+                0,
+                164_571,
+                next_bounds,
+                LoopInstallMode::PreparedContinuity,
+            ));
+            let position = h.scheduler.transport_position();
+            assert_eq!(
+                position.playhead_frame, expected,
+                "frame {frame}, playing {playing}"
+            );
+            assert_eq!(position.loop_region.end_frame, 164_571);
+            assert_eq!(position.authored_loop, Some(next_bounds));
+            assert_eq!(h.scheduler.graph_progress().loop_wraps, 0);
+            if playing {
+                assert_eq!(h.render(1).0[0], (expected + 1) as f32);
+            }
+        }
+    }
+
+    #[test]
+    fn prepared_loop_install_keeps_frame_when_authored_region_moves() {
+        let mut h = Harness::new(32);
+        let old = AuthoredLoopBounds::new(0.0, 8.0).unwrap();
+        let moved = AuthoredLoopBounds::new(1.0, 7.0).unwrap();
+        h.send(loop_install(
+            120.0,
+            0,
+            192_000,
+            old,
+            LoopInstallMode::KeepFrame,
+        ));
+        h.send(GraphCommand::SeekFrames(180_000));
+        h.playing();
+        h.send(loop_install(
+            140.0,
+            20_571,
+            144_000,
+            moved,
+            LoopInstallMode::PreparedContinuity,
+        ));
+        assert_eq!(h.scheduler.transport_position().playhead_frame, 180_000);
+    }
+
+    #[test]
+    fn prepared_loop_install_continues_and_closes_real_seams() {
+        let bounds = AuthoredLoopBounds::new(0.0, 8.0).unwrap();
+        let mut h = Harness::new(32);
+        track_with_frame_stamped_clip(&mut h, 1, 200_000);
+        h.send(loop_install(
+            120.0,
+            0,
+            192_000,
+            bounds,
+            LoopInstallMode::KeepFrame,
+        ));
+        h.playing();
+        for _ in 0..1_453 {
+            h.render(256);
+        }
+        h.render(32);
+        let old = h.scheduler.graph_progress();
+        assert_eq!(
+            (old.playhead_frame, old.loop_wraps, old.last_wrap_frame),
+            (180_000, 1, 192_000)
+        );
+        let command = loop_install(
+            140.0,
+            0,
+            164_571,
+            bounds,
+            LoopInstallMode::PreparedContinuity,
+        );
+        h.command_tx.push(command).ok().unwrap();
+        assert_no_alloc::assert_no_alloc(|| h.scheduler.update_graph());
+        let admitted = h.scheduler.graph_progress();
+        assert_eq!(
+            (admitted.loop_wraps, admitted.last_wrap_frame),
+            (old.loop_wraps, old.last_wrap_frame)
+        );
+        let first = h.render(1).0[0];
+        assert_eq!(first, 154_287.0);
+        for _ in 0..1_286 {
+            h.render(256);
+        }
+        let progress = h.scheduler.graph_progress();
+        assert!(h.scheduler.transport_position().playing);
+        assert!(progress.playhead_frame < 164_571);
+        assert!(progress.loop_wraps >= 3);
+        assert_eq!(progress.last_wrap_frame, 164_571);
+        let sample = h.render(1).0[0];
+        assert!(sample > 0.0 && sample <= 164_571.0);
+    }
+
+    #[test]
+    fn prepared_loop_install_handles_disjoint_frame_regions_and_rejects_wrong_rate() {
+        let bounds = AuthoredLoopBounds::new(8.0, 16.0).unwrap();
+        let mut h = Harness::new(32);
+        track_with_frame_stamped_clip(&mut h, 1, 400_000);
+        h.send(loop_install(
+            120.0,
+            192_000,
+            384_000,
+            bounds,
+            LoopInstallMode::KeepFrame,
+        ));
+        h.send(GraphCommand::SeekFrames(300_000));
+        h.playing();
+        h.send(loop_install(
+            240.0,
+            96_000,
+            192_000,
+            bounds,
+            LoopInstallMode::PreparedContinuity,
+        ));
+        assert_eq!(h.render(1).0[0], 150_001.0);
+        let before = h.scheduler.transport_position();
+        let bad = Box::new(TransportMaps {
+            tempo: TempoMap::flat(140.0, 44_100.0).unwrap(),
+            time_signature: TimeSignatureMap::flat(4, 4).unwrap(),
+            sample_rate: 44_100.0,
+        });
+        h.send(GraphCommand::InstallTransportMaps {
+            maps: bad,
+            region: LoopRegion {
+                enabled: true,
+                start_frame: 0,
+                end_frame: 164_571,
+            },
+            authored_loop: None,
+            mode: LoopInstallMode::PreparedContinuity,
+        });
+        assert_eq!(h.scheduler.transport_position(), before);
+    }
+
+    #[test]
+    fn prepared_loop_install_with_replaced_clip_and_midi_in_one_drain() {
+        fn clip(offset: u64) -> Box<TimelineClip> {
+            let material: Arc<[f32]> = (0..200_000u64)
+                .map(|frame| (frame + offset) as f32)
+                .collect();
+            TimelineClip::new(
+                1,
+                material,
+                [].into(),
+                placement(0, 0, 200_000),
+                ClipPlayback::at_gain(1.0),
+            )
+        }
+        let bounds = AuthoredLoopBounds::new(0.0, 8.0).unwrap();
+        let mut h = Harness::new(64);
+        let received = track_with_recording_instrument(&mut h, 1, 7);
+        h.send(GraphCommand::AddTrack(TimelineTrack::new(2)));
+        h.send(GraphCommand::AddClip(2, clip(1)));
+        h.send(loop_install(
+            120.0,
+            0,
+            192_000,
+            bounds,
+            LoopInstallMode::KeepFrame,
+        ));
+        h.send(schedule_phrase(
+            7,
+            &[(154_286, 60, true), (154_287, 60, false)],
+        ));
+        h.playing();
+        h.send(GraphCommand::SendMidiNote(7, live_note_on(72)));
+        for _ in 0..703 {
+            h.render(256);
+        }
+        h.render(32);
+        assert_eq!(h.scheduler.transport_position().playhead_frame, 180_000);
+        // Diagnostic late stamp proves no seek clears the queue. A prepared audio
+        // bridge must refuse pending old automation and MIDI before publishing.
+        h.send(GraphCommand::AutomateParam {
+            target: AutomationTarget::TrackGain(2),
+            write: AutomationWrite::Append(AutomationEvent {
+                at_frame: 154_292,
+                duration_frames: 0,
+                value: 0.5,
+                shape: RampShape::Step,
+            }),
+        });
+        h.send_in_one_drain([
+            loop_install(
+                140.0,
+                0,
+                164_571,
+                bounds,
+                LoopInstallMode::PreparedContinuity,
+            ),
+            GraphCommand::RemoveClip(2, 1),
+            GraphCommand::AddClip(2, clip(500_001)),
+            GraphCommand::ClearMidiNotes {
+                plugin_id: 7,
+                from_frame: 0,
+                to_frame: u64::MAX,
+            },
+            schedule_phrase(
+                7,
+                &[
+                    (132_245, 60, true),
+                    (132_246, 60, false),
+                    (154_290, 61, true),
+                    (154_291, 61, false),
+                ],
+            ),
+        ]);
+        let (samples, _) = h.render(8);
+        assert_eq!(samples[0], 654_287.0);
+        assert_eq!(samples[6], 654_293.0 * 0.5);
+        let log = received_notes(&received);
+        assert_eq!(
+            log.iter()
+                .filter(|(_, note, on)| *note == 60 && *on)
+                .count(),
+            1
+        );
+        assert_eq!(
+            log.iter()
+                .filter(|(_, note, on)| *note == 61 && *on)
+                .count(),
+            1
+        );
+        assert_eq!(
+            log.iter()
+                .filter(|(_, note, on)| *note == 72 && *on)
+                .count(),
+            1
+        );
+        assert_eq!(
+            log.iter()
+                .filter(|(_, note, on)| *note == 72 && !*on)
+                .count(),
+            0
+        );
+        assert_eq!(h.scheduler.graph_progress().loop_wraps, 0);
+    }
+
+    #[test]
+    fn prepared_loop_install_with_dense_clip_replacement_is_allocation_free() {
+        const TRACKS: usize = 48;
+        const CLIPS: usize = 64;
+        let bounds = AuthoredLoopBounds::new(0.0, 8.0).unwrap();
+        let material: Arc<[f32]> = vec![0.001; 128].into();
+        let mut h = Harness::new(6_200);
+        for track in 0..TRACKS {
+            h.send(GraphCommand::AddTrack(TimelineTrack::new(track)));
+            for id in 0..CLIPS {
+                h.send(GraphCommand::AddClip(
+                    track,
+                    TimelineClip::new(
+                        id,
+                        material.clone(),
+                        [].into(),
+                        placement(153_600 + (id * 128) as u64, 0, 128),
+                        ClipPlayback::at_gain(1.0),
+                    ),
+                ));
+            }
+        }
+        h.send(loop_install(
+            120.0,
+            0,
+            192_000,
+            bounds,
+            LoopInstallMode::KeepFrame,
+        ));
+        h.send(GraphCommand::SeekFrames(180_000));
+        h.playing();
+        let mut commands = Vec::new();
+        commands.push(loop_install(
+            140.0,
+            0,
+            164_571,
+            bounds,
+            LoopInstallMode::PreparedContinuity,
+        ));
+        for track in 0..TRACKS {
+            for id in 0..CLIPS {
+                commands.push(GraphCommand::RemoveClip(track, id));
+            }
+            for id in 0..CLIPS {
+                commands.push(GraphCommand::AddClip(
+                    track,
+                    TimelineClip::new(
+                        id,
+                        material.clone(),
+                        [].into(),
+                        placement(153_600 + (id * 128) as u64, 0, 128),
+                        ClipPlayback::at_gain(1.0),
+                    ),
+                ));
+            }
+        }
+        assert_eq!(commands.len(), 6_145);
+        h.command_tx
+            .push(GraphCommand::BeginBatch {
+                commands: commands.len(),
+            })
+            .ok()
+            .unwrap();
+        for command in commands {
+            h.command_tx.push(command).ok().unwrap();
+        }
+        let mut left = [0.0f32; 128];
+        let mut right = [0.0f32; 128];
+        assert_no_alloc::assert_no_alloc(|| {
+            h.scheduler.update_graph();
+            h.scheduler.process_block(&mut left, &mut right, 128);
+        });
+        assert_eq!(h.scheduler.graph_progress().batches_applied, 1);
+        assert_eq!(h.scheduler.transport_position().playhead_frame, 154_414);
+        assert!((left[0] - 0.048).abs() < 0.00001);
+        assert_eq!(left, right);
     }
 
     /// The ledger's release evidence across a seam. The published playhead is

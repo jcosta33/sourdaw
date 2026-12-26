@@ -21,6 +21,7 @@ import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 import { registerDeviceEnginePorts } from '#/app/registerDeviceEnginePorts';
 import { createNoopAudioDeviceRuntimeSink } from '#/helpers/__tests__/audioDeviceRuntimeSink.mock';
 import { trackStore, type Device, type Track } from '#/modules/Arrangement/stores';
+import { automationStore } from '#/modules/Automation/stores';
 import { readAttachedCrumbsInstanceIds } from '#/modules/Crumbs/stores';
 import { markCrumbsEngineAttached, retractEveryCrumbsEngineAttachment } from '#/modules/Crumbs/useCases';
 import { defaultExternalPluginParameterState, externalPluginParameterStore } from '#/modules/PluginHost/stores';
@@ -29,6 +30,7 @@ import {
     resetClapAuxReturnWitnesses,
     restoreClapAuxReturnFromProject,
 } from '#/modules/Routing/useCases';
+import { defaultTransportState, recordingStartStore, transportStore } from '#/modules/Transport/stores';
 
 import { type AudioEngine } from '../../../models/AudioEngineState';
 import {
@@ -51,6 +53,7 @@ import {
     type OfflinePpqEndpointProjector,
 } from '../../../repositories/offlineScheduler/offlinePpqEndpointProjectorState';
 import { noteLiveMidiControl } from '../../../services/liveMidiControlLatch';
+import { audioBufferCache } from '../../../stores/audioBufferCache';
 import { audioDeviceStore } from '../../../stores/audioDeviceStore';
 import { setInputMonitoringProjectAccess } from '../../../stores/inputMonitoringProjectAccess';
 import { nativeClapAuxReturnStatusStore } from '../../../stores/nativeClapAuxReturnStatusStore';
@@ -72,6 +75,7 @@ import { nativeEnginePlayheadFeed } from '../nativeEnginePlayheadFeedState';
 import { nativeLiveAutomationWriter } from '../nativeLiveAutomationWriterState';
 import { nativeLiveGraphSession } from '../nativeLiveGraphSessionState';
 import { nativeLiveMidiWriter } from '../nativeLiveMidiWriterState';
+import { createNativeRecordingCaptureClock, nativeRecordingCaptureClockState } from '../nativeRecordingCaptureClock';
 import { parkOrphanedNativeEngine } from '../parkOrphanedNativeEngine';
 import { pendingLiveHoldMasks } from '../pendingLiveHoldReleaseState';
 import { type LiveGraphTopologyInput } from '../projectLiveGraphTopology';
@@ -228,7 +232,8 @@ vi.mock('../../../repositories/audioRecorder/readSettledDefaultMonitorTrackIds',
 vi.mock('../../../repositories/engineTransport/getEngineTransportPosition', () => ({
     getEngineTransportPosition: vi.fn(),
 }));
-vi.mock('../../../repositories/engineTransport/setEngineTransportMaps', () => ({
+vi.mock('../../../repositories/engineTransport/setEngineTransportMaps', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('../../../repositories/engineTransport/setEngineTransportMaps')>()),
     setEngineTransportMaps: (maps: unknown) => mocks.setEngineTransportMaps(maps),
 }));
 // The rate is spelled out rather than read from `SAMPLE_RATE`: this factory
@@ -805,6 +810,9 @@ beforeEach(async () => {
     nativeLiveGraphSession.rolling = false;
     nativeLiveGraphSession.loopRegion = null;
     nativeLiveGraphSession.loopEnabled = false;
+    nativeLiveGraphSession.loopProjection = 'unqualified';
+    nativeLiveGraphSession.loopFence = null;
+    nativeLiveGraphSession.preparedLoopHold = false;
     // The notices dedupe against these, so a case inheriting the previous one's
     // text would assert silence the product does not actually produce.
     nativeLiveGraphSession.lastDeclineNotice = null;
@@ -3781,7 +3789,762 @@ describe('startNativeLiveGraphSession', () => {
     });
 });
 
+async function setupDenseLoopScenario(
+    followup:
+        | 'shrink'
+        | 'undo'
+        | 'unknown'
+        | 'no-echo'
+        | 'retired-root'
+        | 'locate'
+        | 'freshness-throw'
+        | 'read-throw'
+        | 'seek-during-material'
+        | 'root-during-material'
+        | 'capacity'
+        | 'capacity-stale'
+        | 'capacity-unknown'
+        | 'capacity-seek'
+        | 'source-replaced'
+        | 'preflight-stale'
+        | 'preflight-read'
+) {
+    const identity = 'dc0f62d1-dc26-4c5c-81db-36130c1466e4:1';
+    const bufferRead = vi.spyOn(audioBufferCache, 'get').mockReturnValue(MATERIAL);
+    const previousTransport = transportStore.value;
+    const previousAutomation = automationStore.value;
+    const previousRecordingStart = recordingStartStore.value;
+    try {
+        let blockMaterial = false;
+        let materialEntered = () => {};
+        let releaseMaterial = () => {};
+        const preparing = new Promise<void>((resolve) => {
+            materialEntered = resolve;
+        });
+        const materialReady = new Promise<void>((resolve) => {
+            releaseMaterial = resolve;
+        });
+        const lifecycle = transport.timelineSampleLifecycle;
+        if (!lifecycle) {
+            throw new Error('the protocol fixture must expose timeline leases');
+        }
+        const timelineSampleLifecycle = async (request: Parameters<typeof lifecycle>[0]) => {
+            const answer = await lifecycle(request);
+            if (blockMaterial && request.action === 'prepare') {
+                blockMaterial = false;
+                materialEntered();
+                await materialReady;
+            }
+            return answer;
+        };
+        mocks.availability = { available: true, transport: { ...transport, timelineSampleLifecycle } };
+        automationStore.set({ lanes: [] });
+        transportStore.set({
+            ...defaultTransportState,
+            tempo: 120,
+            isPlaying: true,
+            isLooping: true,
+            loopStart: 0,
+            loopEnd: 8,
+        });
+        const tracks = Array.from({ length: 48 }, (_, index) => {
+            const id = `stock-${index}`;
+            const clips: Track['clips'] = Array.from({ length: 64 }, (_, clipIndex) => ({
+                id: `${id}-${clipIndex}`,
+                trackId: id,
+                name: 'clip',
+                type: 'audio',
+                audioBufferId: 'sample-1',
+                startBeat: clipIndex * 4,
+                endBeat: clipIndex * 4 + 2,
+                fadeInBeats: 0,
+                fadeOutBeats: 0,
+                gain: 1,
+                color: '#fff',
+                locked: false,
+                muted: false,
+            }));
+            return createTrack({ id, clips, alternatives: [{ id: 'alt-1', name: 'Alternative 1', clips }] });
+        });
+        const empty = createTrack({ id: 'empty' });
+        const master = createTrack({ id: 'master', kind: 'bus' });
+        trackStore.set({ tracks: [...tracks, empty, master], selectedTrackId: null, ghostClips: [] });
+        offlinePpqEndpointProjectorState.project = ({ startPpq, endPpq, sampleRate, defaultTempo }) => {
+            const startSamples = Math.round(((startPpq * 60) / defaultTempo) * sampleRate);
+            const endSamples = Math.round(((endPpq * 60) / defaultTempo) * sampleRate);
+            return {
+                startSamples,
+                endSamples,
+                durationSamples: endSamples - startSamples,
+                startSeconds: startSamples / sampleRate,
+                endSeconds: endSamples / sampleRate,
+                durationSeconds: (endSamples - startSamples) / sampleRate,
+            };
+        };
+        offlinePpqEndpointProjectorState.resolveTempoAtBeat = () => transportStore.value?.tempo ?? 120;
+        const oldLoop = {
+            enabled: true,
+            startSeconds: 0,
+            endSeconds: 4,
+            authoredBounds: { startBeat: 0, endBeat: 8 },
+        };
+        mocks.setEngineTransportMaps.mockResolvedValueOnce({
+            outcome: 'applied',
+            applied: {
+                sampleRate: SAMPLE_RATE,
+                tempoSegments: 1,
+                timeSignatureSegments: 1,
+                loopEnabled: true,
+                authoredLoopFramesMatch: true,
+                admittedBatch: 1,
+            },
+        });
+        const started = await startHeldSession({
+            positionSeconds: 0,
+            transportMaps: { ...FLAT_MAPS, loopRegion: oldLoop },
+            sampleRate: SAMPLE_RATE,
+            monitor: 'audible',
+        });
+        expect(started).toMatchObject({ outcome: 'started' });
+        expect(nativeLiveGraphSession.clipProgrammeSource?.scheduledStripIds.size).toBe(48);
+        expect(nativeLiveGraphSession.carriedStripIds.size).toBeGreaterThanOrEqual(48);
+        expect(nativeLiveGraphSession.loopProjection).toBe('exact');
+        const promoted = tracks.map((track) => {
+            const clips = track.clips.map((clip) => ({
+                ...clip,
+                audioOffsetSeconds: 0,
+                audioUnwrappedOffsetSeconds: 0,
+            }));
+            return { ...track, clips, alternatives: [{ id: 'alt-1', name: 'Alternative 1', clips }] };
+        });
+        trackStore.set({ tracks: [...promoted, empty, master], selectedTrackId: null, ghostClips: [] });
+        const reading = { ...rollingReading(3.75), engineIncarnation: identity, batchesApplied: 2 };
+        nativeEnginePlayheadFeed.reading = reading;
+        vi.mocked(getEngineTransportPosition).mockResolvedValue(reading);
+        transportStore.set({ ...transportStore.value!, tempo: 140 });
+        const next = {
+            ...FLAT_MAPS,
+            tempo: [{ startSeconds: 0, beatsPerMinute: 140 }],
+            loopRegion: { ...oldLoop, endSeconds: (8 * 60) / 140 },
+        };
+        let superseded = false;
+        let freshnessThrows = 0;
+        let rootCurrent = true;
+        const priorSource = nativeLiveGraphSession.clipProgrammeSource;
+        let locate: ReturnType<typeof repositionNativeLiveGraphSession> | undefined;
+        mocks.applyGraphCommands.mockImplementationOnce(async () => {
+            if (
+                followup === 'capacity' ||
+                followup === 'capacity-stale' ||
+                followup === 'capacity-unknown' ||
+                followup === 'capacity-seek'
+            ) {
+                if (followup === 'capacity-stale' || followup === 'capacity-seek') {
+                    blockMaterial = true;
+                }
+                if (followup === 'capacity-unknown') {
+                    mocks.applyGraphCommands.mockRejectedValueOnce(new Error('fallback reply lost'));
+                } else {
+                    mocks.applyGraphCommands.mockResolvedValueOnce({
+                        ...APPLIED,
+                        admittedBatch: 3,
+                        engineIncarnation: identity,
+                        loopEnabled: true,
+                        phaseContinuityQualified: false,
+                    });
+                }
+                return {
+                    acceptance: 'rejected',
+                    application: 'not-applied',
+                    reason: 'capacity',
+                    phaseFallback: 'capacity',
+                    phaseFallbackFence: 2,
+                };
+            }
+            if (followup === 'freshness-throw') {
+                superseded = true;
+                return {
+                    acceptance: 'rejected',
+                    application: 'not-applied',
+                    reason: 'refused',
+                };
+            }
+            const edited = promoted.map((track, index) => {
+                if (index !== 0) {
+                    return track;
+                }
+                let gain = track.gain;
+                if (followup !== 'shrink' && followup !== 'undo') {
+                    gain = 0.75;
+                }
+                return { ...track, name: 'Renamed during dispatch', gain };
+            });
+            trackStore.set({ tracks: [...edited, empty, master], selectedTrackId: null, ghostClips: [] });
+            if (followup === 'source-replaced' && nativeLiveGraphSession.clipProgrammeSource) {
+                nativeLiveGraphSession.clipProgrammeSource = {
+                    ...nativeLiveGraphSession.clipProgrammeSource,
+                    flatTempoBpm: null,
+                };
+            }
+            if (followup === 'unknown') {
+                throw new Error('prepared IPC response lost');
+            }
+            if (followup === 'retired-root') {
+                rootCurrent = false;
+            }
+            if (followup === 'locate') {
+                locate = repositionNativeLiveGraphSession({ positionSeconds: 9 });
+            }
+            if (followup === 'shrink' || followup === 'undo') {
+                transportStore.set({ ...transportStore.value!, tempo: followup === 'shrink' ? 160 : 120 });
+                superseded = true;
+            }
+            vi.mocked(getEngineTransportPosition).mockResolvedValue({
+                ...rollingReading(154_286 / SAMPLE_RATE),
+                engineIncarnation: identity,
+                batchesApplied: followup === 'no-echo' ? 2 : 3,
+            });
+            if (followup === 'read-throw') {
+                vi.mocked(getEngineTransportPosition).mockRejectedValue(new Error('position unavailable'));
+            }
+            const accepted = {
+                acceptance: 'accepted',
+                application: 'applied',
+                runtimeRevision: 2,
+                admittedBatch: 3,
+                engineIncarnation: identity,
+                loopEnabled: true,
+                reports: [],
+            };
+            if (followup === 'seek-during-material') {
+                return accepted;
+            }
+            return { ...accepted, phaseContinuityQualified: true };
+        });
+        const ordinaryBefore = mocks.setEngineTransportMaps.mock.calls.length;
+        const graphBefore = mocks.applyGraphCommands.mock.calls.length;
+        const captureOwner = { identity: 'test-root', isCurrent: () => rootCurrent };
+        const recordingGeometry = {
+            secondsAtBeat: (beat: number) => (beat * 60) / 140,
+            beatAtSeconds: (seconds: number) => (seconds * 140) / 60,
+            isLooping: true,
+            loopStart: 0,
+            loopEnd: 8,
+        };
+        let preflightReceipt: { result: PromiseSettledResult<unknown>; dispatches: number } | null = null;
+        if (followup === 'preflight-stale' || followup === 'preflight-read') {
+            if (followup === 'preflight-read') {
+                vi.mocked(getEngineTransportPosition).mockRejectedValueOnce(
+                    new Error('preflight position unavailable')
+                );
+            }
+            const [preflight] = await Promise.allSettled([
+                updateNativeLiveGraphSessionTransportMaps({
+                    transportMaps: next,
+                    preparedAdmission: () => {
+                        if (followup === 'preflight-stale') {
+                            throw new Error('preflight maps superseded');
+                        }
+                        return 'eligible';
+                    },
+                    recordingOwner: captureOwner,
+                    recordingGeometry,
+                }),
+            ] as const);
+            preflightReceipt = { result: preflight, dispatches: mocks.applyGraphCommands.mock.calls.length };
+        }
+        const stale = await updateNativeLiveGraphSessionTransportMaps({
+            transportMaps: next,
+            preparedAdmission: () => 'eligible',
+            recordingOwner: { identity: 'retired-root', isCurrent: () => false },
+        });
+        expect(stale.outcome).toBe('declined');
+        expect(mocks.applyGraphCommands).toHaveBeenCalledTimes(graphBefore);
+        expect(mocks.setEngineTransportMaps).toHaveBeenCalledTimes(ordinaryBefore);
+        blockMaterial = followup === 'seek-during-material' || followup === 'root-during-material';
+        const pending = updateNativeLiveGraphSessionTransportMaps({
+            transportMaps: next,
+            preparedAdmission: () => {
+                if (superseded) {
+                    freshnessThrows++;
+                    throw new Error('Transport maps changed during prepared loop admission');
+                }
+                return locate ? 'notApplicable' : 'eligible';
+            },
+            recordingOwner: captureOwner,
+            recordingGeometry,
+        });
+        if (blockMaterial || followup === 'capacity-stale' || followup === 'capacity-seek') {
+            await preparing;
+            if (followup === 'seek-during-material' || followup === 'capacity-seek') {
+                locate = repositionNativeLiveGraphSession({ positionSeconds: 9 });
+            } else {
+                rootCurrent = false;
+            }
+            releaseMaterial();
+        }
+        const result = await pending;
+        return {
+            result,
+            preflightReceipt,
+            freshnessThrows,
+            priorSource,
+            next,
+            ordinaryBefore,
+            graphBefore,
+            locate,
+            tracks,
+            oldLoop,
+            identity,
+            captureOwner,
+            holdMaterial: () => {
+                blockMaterial = true;
+            },
+            preparing,
+            releaseMaterial,
+            cleanup: () => {
+                disarmNativeLiveAutomationWriter();
+                disarmNativeLiveMidiWriter();
+                transportStore.set(previousTransport);
+                automationStore.set(previousAutomation);
+                recordingStartStore.set(previousRecordingStart);
+                bufferRead.mockRestore();
+            },
+        };
+    } catch (error) {
+        disarmNativeLiveAutomationWriter();
+        disarmNativeLiveMidiWriter();
+        transportStore.set(previousTransport);
+        automationStore.set(previousAutomation);
+        recordingStartStore.set(previousRecordingStart);
+        bufferRead.mockRestore();
+        throw error;
+    }
+}
+
 describe('updateNativeLiveGraphSessionTransportMaps', () => {
+    it.each(['preflight-stale', 'preflight-read'] as const)(
+        'preserves forward capture after %s before dispatch and a later accepted map',
+        async (scenario) => {
+            const { result, preflightReceipt, graphBefore, captureOwner, identity, cleanup } =
+                await setupDenseLoopScenario(scenario);
+            try {
+                expect(preflightReceipt).toMatchObject({
+                    result: {
+                        status: 'rejected',
+                        reason: expect.objectContaining({ message: expect.stringContaining('preflight') }),
+                    },
+                    dispatches: graphBefore,
+                });
+                expect(result.outcome).toBe('updated');
+                const clock = createNativeRecordingCaptureClock(captureOwner);
+                nativeRecordingCaptureClockState.observe(
+                    {
+                        ...rollingReading(154_286 / SAMPLE_RATE),
+                        engineIncarnation: identity,
+                        batchesApplied: 3,
+                        captureClock: {
+                            epoch: 1,
+                            streamEpoch: 1,
+                            sampleRate: SAMPLE_RATE,
+                            presentationSeconds: 20.1,
+                            quality: 'estimated',
+                            uncertaintySeconds: null,
+                        },
+                        captureClockQuery: { epoch: 1, enteredSeconds: 20.001, leavingSeconds: 20.003 },
+                    },
+                    100,
+                    100.004
+                );
+                expect(clock.admission).not.toBeNull();
+            } finally {
+                cleanup();
+            }
+        }
+    );
+
+    it('holds and invalidates a source replaced during an admitted phase batch', async () => {
+        const { result, next, graphBefore, priorSource, cleanup } = await setupDenseLoopScenario('source-replaced');
+        try {
+            expect(priorSource?.flatTempoBpm).toBe(120);
+            expect(result.outcome).toBe('declined');
+            expect(nativeLiveGraphSession.loopFence).toBe(3);
+            expect(nativeLiveGraphSession.clipProgrammeSource).toBeNull();
+            expect(nativeLiveGraphSession.loopProjection).toBe('unknown');
+            expect(nativeLiveGraphSession.preparedLoopHold).toBe(true);
+            expect(nativeLiveAutomationWriter.pass).toBeNull();
+            expect(nativeLiveMidiWriter.pass).toBeNull();
+            expect(mocks.notifyUser).toHaveBeenCalled();
+            const blocked = await updateNativeLiveGraphSessionTransportMaps({ transportMaps: next });
+            expect(blocked.outcome).toBe('declined');
+            expect(mocks.applyGraphCommands).toHaveBeenCalledTimes(graphBefore + 1);
+        } finally {
+            cleanup();
+        }
+    });
+
+    it('keeps native authored proof after an ordinary undo for the next shortening', async () => {
+        const { result, oldLoop, identity, graphBefore, cleanup } = await setupDenseLoopScenario('undo');
+        try {
+            expect(result.outcome).toBe('updated');
+            mocks.applyGraphCommands.mockImplementationOnce(async () => {
+                vi.mocked(getEngineTransportPosition).mockResolvedValue({
+                    ...rollingReading(154_414 / SAMPLE_RATE),
+                    engineIncarnation: identity,
+                    batchesApplied: 4,
+                });
+                return {
+                    ...APPLIED,
+                    admittedBatch: 4,
+                    engineIncarnation: identity,
+                    loopEnabled: true,
+                    authoredLoopFramesMatch: true,
+                };
+            });
+            const owner = { identity: 'test-root', isCurrent: () => true };
+            const undo = await updateNativeLiveGraphSessionTransportMaps({
+                transportMaps: { ...FLAT_MAPS, loopRegion: oldLoop },
+                preparedAdmission: () => 'eligible',
+                recordingOwner: owner,
+            });
+            expect(undo.outcome).toBe('updated');
+            expect(nativeLiveGraphSession.preparedLoopHold).toBe(false);
+            expect(nativeLiveGraphSession.loopProjection).toBe('exact');
+            transportStore.set({ ...transportStore.value!, tempo: 160 });
+            mocks.applyGraphCommands.mockImplementationOnce(async () => {
+                vi.mocked(getEngineTransportPosition).mockResolvedValue({
+                    ...rollingReading(135_000 / SAMPLE_RATE),
+                    engineIncarnation: identity,
+                    batchesApplied: 5,
+                });
+                return {
+                    ...APPLIED,
+                    admittedBatch: 5,
+                    engineIncarnation: identity,
+                    loopEnabled: true,
+                    authoredLoopFramesMatch: true,
+                    phaseContinuityQualified: true,
+                };
+            });
+            const next = await updateNativeLiveGraphSessionTransportMaps({
+                transportMaps: {
+                    ...FLAT_MAPS,
+                    tempo: [{ startSeconds: 0, beatsPerMinute: 160 }],
+                    loopRegion: { ...oldLoop, endSeconds: 3 },
+                },
+                preparedAdmission: () => 'eligible',
+                recordingOwner: owner,
+            });
+            expect(next.outcome).toBe('updated');
+            const wire = mocks.applyGraphCommands.mock.calls[graphBefore + 2]?.[0].batch as NativeGraphWireBatch;
+            expect(wire.commands[0]).toHaveProperty('phaseContinuity');
+        } finally {
+            cleanup();
+        }
+    });
+
+    it('uses the ordinary map fallback only after typed no-push capacity', async () => {
+        const { result, graphBefore, cleanup } = await setupDenseLoopScenario('capacity');
+        try {
+            expect(result.outcome).toBe('updated');
+            expect(mocks.applyGraphCommands).toHaveBeenCalledTimes(graphBefore + 2);
+            const first = mocks.applyGraphCommands.mock.calls[graphBefore]?.[0].batch as NativeGraphWireBatch;
+            const fallback = mocks.applyGraphCommands.mock.calls[graphBefore + 1]?.[0].batch as NativeGraphWireBatch;
+            expect(first.commands[0]).toHaveProperty('phaseContinuity');
+            expect(fallback.commands).toHaveLength(1);
+            expect(fallback.commands[0]).toMatchObject({ kind: 'set-transport-maps' });
+            expect(fallback.commands[0]).toHaveProperty('phaseContinuity.recoveryFence', 2);
+            expect(nativeLiveGraphSession.preparedLoopHold).toBe(false);
+        } finally {
+            cleanup();
+        }
+    });
+
+    it('refuses a retired project while preparing the capacity fallback', async () => {
+        const { result, graphBefore, priorSource, cleanup } = await setupDenseLoopScenario('capacity-stale');
+        try {
+            expect(result.outcome).toBe('declined');
+            expect(mocks.applyGraphCommands).toHaveBeenCalledTimes(graphBefore + 1);
+            expect(nativeLiveGraphSession.clipProgrammeSource).toBe(priorSource);
+            expect(nativeLiveGraphSession.preparedLoopHold).toBe(false);
+        } finally {
+            cleanup();
+        }
+    });
+
+    it('holds an unknown capacity fallback without another map send', async () => {
+        const { result, graphBefore, next, cleanup } = await setupDenseLoopScenario('capacity-unknown');
+        try {
+            expect(result.outcome).toBe('declined');
+            expect(nativeLiveGraphSession.loopProjection).toBe('unknown');
+            expect(nativeLiveGraphSession.preparedLoopHold).toBe(true);
+            expect(nativeLiveAutomationWriter.pass).toBeNull();
+            expect(nativeLiveMidiWriter.pass).toBeNull();
+            expect(mocks.notifyUser).toHaveBeenCalled();
+            expect((await updateNativeLiveGraphSessionTransportMaps({ transportMaps: next })).outcome).toBe('declined');
+            expect(mocks.applyGraphCommands).toHaveBeenCalledTimes(graphBefore + 2);
+        } finally {
+            cleanup();
+        }
+    });
+
+    it('orders an explicit seek after a still-current capacity fallback', async () => {
+        const { result, graphBefore, locate, cleanup } = await setupDenseLoopScenario('capacity-seek');
+        try {
+            expect(result.outcome).toBe('updated');
+            expect(await locate).toEqual({ outcome: 'repositioned' });
+            const fallback = mocks.applyGraphCommands.mock.calls[graphBefore + 1]?.[0].batch as NativeGraphWireBatch;
+            expect(fallback.commands).toHaveLength(1);
+            expect(fallback.commands[0]).toHaveProperty('phaseContinuity.recoveryFence', 2);
+            expect(appliedBatches().at(-1)?.commands).toEqual([
+                { kind: 'set-transport', playing: true, positionSeconds: 9 },
+            ]);
+        } finally {
+            cleanup();
+        }
+    });
+
+    it('holds a superseded programme when its undo root retires during material preparation', async () => {
+        const { result, oldLoop, graphBefore, holdMaterial, preparing, releaseMaterial, cleanup } =
+            await setupDenseLoopScenario('undo');
+        try {
+            expect(result.outcome).toBe('updated');
+            expect(nativeLiveGraphSession.preparedLoopHold).toBe(true);
+            const acceptedSource = nativeLiveGraphSession.clipProgrammeSource;
+            let rootCurrent = true;
+            holdMaterial();
+            const undo = updateNativeLiveGraphSessionTransportMaps({
+                transportMaps: { ...FLAT_MAPS, loopRegion: oldLoop },
+                preparedAdmission: () => 'eligible',
+                recordingOwner: { identity: 'test-root', isCurrent: () => rootCurrent },
+            });
+            await preparing;
+            rootCurrent = false;
+            releaseMaterial();
+            expect((await undo).outcome).toBe('declined');
+            expect(mocks.applyGraphCommands).toHaveBeenCalledTimes(graphBefore + 1);
+            expect(nativeLiveGraphSession.clipProgrammeSource).toBe(acceptedSource);
+            expect(nativeLiveGraphSession.preparedLoopHold).toBe(true);
+        } finally {
+            cleanup();
+        }
+    });
+
+    it('drops the phase marker when an explicit seek arrives during material preparation', async () => {
+        const { result, graphBefore, locate, cleanup } = await setupDenseLoopScenario('seek-during-material');
+        try {
+            expect(result.outcome).toBe('updated');
+            expect(await locate).toEqual({ outcome: 'repositioned' });
+            const wire = mocks.applyGraphCommands.mock.calls[graphBefore]?.[0].batch as NativeGraphWireBatch;
+            const maps = wire.commands.find((command) => command.kind === 'set-transport-maps');
+            expect(maps).toBeDefined();
+            expect(maps).not.toHaveProperty('phaseContinuity');
+            expect(appliedBatches().at(-1)?.commands).toEqual([
+                { kind: 'set-transport', playing: true, positionSeconds: 9 },
+            ]);
+        } finally {
+            cleanup();
+        }
+    });
+
+    it('refuses a retired project during material preparation before dispatch', async () => {
+        const { result, graphBefore, priorSource, cleanup } = await setupDenseLoopScenario('root-during-material');
+        try {
+            expect(result.outcome).toBe('declined');
+            expect(mocks.applyGraphCommands).toHaveBeenCalledTimes(graphBefore);
+            expect(nativeLiveGraphSession.clipProgrammeSource).toBe(priorSource);
+            expect(nativeLiveGraphSession.preparedLoopHold).toBe(false);
+        } finally {
+            cleanup();
+        }
+    });
+
+    it('keeps the previous source when freshness throws after a confirmed no-push', async () => {
+        const { result, freshnessThrows, priorSource, next, ordinaryBefore, graphBefore, cleanup } =
+            await setupDenseLoopScenario('freshness-throw');
+        try {
+            expect(freshnessThrows).toBe(1);
+            expect(result.outcome).toBe('declined');
+            expect(nativeLiveGraphSession.clipProgrammeSource).toBe(priorSource);
+            expect(nativeLiveGraphSession.preparedLoopHold).toBe(false);
+            expect(mocks.notifyUser).not.toHaveBeenCalled();
+            expect(mocks.setEngineTransportMaps).toHaveBeenCalledTimes(ordinaryBefore);
+            expect(mocks.applyGraphCommands).toHaveBeenCalledTimes(graphBefore + 1);
+            const nextResult = await updateNativeLiveGraphSessionTransportMaps({
+                transportMaps: next,
+                preparedAdmission: () => 'notApplicable',
+            });
+            expect(nextResult.outcome).toBe('updated');
+            expect(mocks.setEngineTransportMaps).toHaveBeenCalledTimes(ordinaryBefore);
+            expect(mocks.applyGraphCommands).toHaveBeenCalledTimes(graphBefore + 2);
+        } finally {
+            cleanup();
+        }
+    });
+
+    it('holds the accepted source when callback position reading throws', async () => {
+        const { result, priorSource, next, ordinaryBefore, graphBefore, tracks, cleanup } =
+            await setupDenseLoopScenario('read-throw');
+        try {
+            expect(result).toEqual({ outcome: 'updated', admittedBatch: 3 });
+            expect(nativeLiveGraphSession.clipProgrammeSource).not.toBe(priorSource);
+            expect(nativeLiveGraphSession.clipProgrammeSource?.scheduledStripIds.size).toBe(48);
+            expect(trackStore.value?.tracks[0]?.gain).toBe(0.75);
+            expect(nativeLiveGraphSession.clipProgrammeSource?.stripTracks[0]?.gain).toBe(tracks[0]?.gain);
+            expect(nativeLiveGraphSession.loopFence).toBe(3);
+            expect(nativeLiveGraphSession.loopProjection).toBe('acceptedPending');
+            expect(nativeLiveGraphSession.preparedLoopHold).toBe(true);
+            expect(nativeLiveAutomationWriter.pass).toBeNull();
+            expect(nativeLiveMidiWriter.pass).toBeNull();
+            expect(mocks.notifyUser).toHaveBeenCalled();
+            const nextResult = await updateNativeLiveGraphSessionTransportMaps({ transportMaps: next });
+            expect(nextResult.outcome).toBe('declined');
+            expect(mocks.applyGraphCommands).toHaveBeenCalledTimes(graphBefore + 1);
+            expect(mocks.setEngineTransportMaps).toHaveBeenCalledTimes(ordinaryBefore);
+        } finally {
+            cleanup();
+        }
+    });
+    it.each(['unknown', 'no-echo', 'retired-root'] as const)(
+        'submits the 48-track 64-clip native programme, then %s',
+        async (scenario) => {
+            const followup = scenario;
+            const { result, next, ordinaryBefore, graphBefore, cleanup } = await setupDenseLoopScenario(followup);
+            try {
+                expect(result.outcome).toBe(followup === 'unknown' ? 'declined' : 'updated');
+                expect(nativeLiveGraphSession.loopProjection).toBe(
+                    followup === 'unknown' ? 'unknown' : 'acceptedPending'
+                );
+                expect(nativeLiveGraphSession.clipProgrammeSource === null).toBe(followup === 'unknown');
+                expect(nativeLiveGraphSession.preparedLoopHold).toBe(true);
+                expect(nativeLiveAutomationWriter.pass).toBeNull();
+                expect(nativeLiveMidiWriter.pass).toBeNull();
+                const blocked = await updateNativeLiveGraphSessionTransportMaps({
+                    transportMaps: next,
+                    preparedAdmission: () => 'eligible',
+                    recordingOwner: { identity: 'test-root', isCurrent: () => true },
+                });
+                expect(blocked.outcome).toBe('declined');
+                expect(mocks.applyGraphCommands).toHaveBeenCalledTimes(graphBefore + 1);
+                expect(mocks.setEngineTransportMaps).toHaveBeenCalledTimes(ordinaryBefore);
+            } finally {
+                cleanup();
+            }
+        }
+    );
+    it.each(['locate'] as const)('submits the 48-track 64-clip native programme, then %s', async (scenario) => {
+        const { result, ordinaryBefore, locate, cleanup } = await setupDenseLoopScenario(scenario);
+        try {
+            expect(result).toEqual({ outcome: 'updated', admittedBatch: 3 });
+            expect(await locate).toEqual({ outcome: 'repositioned' });
+            expect(appliedBatches().at(-1)?.commands).toEqual([
+                { kind: 'set-transport', playing: true, positionSeconds: 9 },
+            ]);
+            expect(mocks.setEngineTransportMaps).toHaveBeenCalledTimes(ordinaryBefore);
+        } finally {
+            cleanup();
+        }
+    });
+    it.each(['shrink', 'undo'] as const)('submits the 48-track 64-clip native programme, then %s', async (scenario) => {
+        const followup = scenario;
+        const { result, next, ordinaryBefore, graphBefore, tracks, oldLoop, identity, cleanup } =
+            await setupDenseLoopScenario(followup);
+        try {
+            expect(result).toEqual({ outcome: 'updated', admittedBatch: 3 });
+            expect(nativeLiveGraphSession.clipProgrammeSource?.stripTracks[0]?.name).toBe(tracks[0]?.name);
+            expect(nativeLiveGraphSession.clipProgrammeSource?.stripTracks[0]?.gain).toBe(tracks[0]?.gain);
+            expect(nativeLiveGraphSession.loopProjection).toBe('exact');
+            expect(nativeLiveGraphSession.preparedLoopHold).toBe(true);
+            expect(mocks.applyGraphCommands).toHaveBeenCalledTimes(graphBefore + 1);
+            const wire = mocks.applyGraphCommands.mock.calls[graphBefore]?.[0].batch as {
+                commands: { kind: string }[];
+            };
+            expect(wire.commands.filter((command) => command.kind === 'clear-clips')).toHaveLength(48);
+            expect(wire.commands.filter((command) => command.kind === 'schedule-clip')).toHaveLength(3072);
+            expect(mocks.setEngineTransportMaps).toHaveBeenCalledTimes(ordinaryBefore);
+            let later = { ...next, tempo: [{ startSeconds: 0, beatsPerMinute: 120 }], loopRegion: oldLoop };
+            if (followup === 'shrink') {
+                later = {
+                    ...next,
+                    tempo: [{ startSeconds: 0, beatsPerMinute: 160 }],
+                    loopRegion: { ...oldLoop, endSeconds: 3 },
+                };
+            }
+            if (followup === 'shrink') {
+                mocks.applyGraphCommands.mockImplementationOnce(async () => {
+                    vi.mocked(getEngineTransportPosition).mockResolvedValue({
+                        ...rollingReading(135_000 / SAMPLE_RATE),
+                        engineIncarnation: identity,
+                        batchesApplied: 4,
+                    });
+                    return {
+                        acceptance: 'accepted',
+                        application: 'applied',
+                        runtimeRevision: 3,
+                        admittedBatch: 4,
+                        engineIncarnation: identity,
+                        loopEnabled: true,
+                        phaseContinuityQualified: true,
+                        reports: [],
+                    };
+                });
+            } else {
+                mocks.applyGraphCommands.mockImplementationOnce(async () => {
+                    vi.mocked(getEngineTransportPosition).mockResolvedValue({
+                        ...rollingReading(154_414 / SAMPLE_RATE),
+                        engineIncarnation: identity,
+                        batchesApplied: 4,
+                    });
+                    return {
+                        ...APPLIED,
+                        engineIncarnation: identity,
+                        admittedBatch: 4,
+                        loopEnabled: true,
+                        authoredLoopFramesMatch: true,
+                    };
+                });
+            }
+            const second = await updateNativeLiveGraphSessionTransportMaps({
+                transportMaps: later,
+                preparedAdmission: () => 'eligible',
+                recordingOwner: { identity: 'test-root', isCurrent: () => true },
+            });
+            expect(second.outcome).toBe('updated');
+            const recut = mocks.applyGraphCommands.mock.calls[graphBefore + 1]?.[0].batch as NativeGraphWireBatch;
+            const firstClip = recut.commands.find(
+                (command) => command.kind === 'schedule-clip' && command.playback.trackId === 'stock-0'
+            );
+            expect(firstClip).toMatchObject({
+                kind: 'schedule-clip',
+                playback: { startTime: 0, sourceOffsetSeconds: 0, durationSeconds: followup === 'shrink' ? 0.75 : 1 },
+            });
+            expect(nativeLiveGraphSession.preparedLoopHold).toBe(false);
+            expect(nativeLiveAutomationWriter.pass?.entrySeconds).toBe(
+                (followup === 'shrink' ? 135_000 : 154_414) / SAMPLE_RATE
+            );
+            expect(mocks.applyGraphCommands).toHaveBeenCalledTimes(graphBefore + 2);
+            expect(mocks.setEngineTransportMaps).toHaveBeenCalledTimes(ordinaryBefore);
+            recordingStartStore.set(true);
+            transportStore.set({ ...transportStore.value!, tempo: 180 });
+            const recordingMap = {
+                ...next,
+                tempo: [{ startSeconds: 0, beatsPerMinute: 180 }],
+                loopRegion: { ...oldLoop, endSeconds: 8 / 3 },
+            };
+            await updateNativeLiveGraphSessionTransportMaps({
+                transportMaps: recordingMap,
+                preparedAdmission: () => 'eligible',
+                recordingOwner: { identity: 'test-root', isCurrent: () => true },
+            });
+            expect(mocks.applyGraphCommands).toHaveBeenCalledTimes(graphBefore + 3);
+            expect(mocks.setEngineTransportMaps).toHaveBeenCalledTimes(ordinaryBefore);
+            const recording = mocks.applyGraphCommands.mock.calls[graphBefore + 2]?.[0].batch as NativeGraphWireBatch;
+            expect(recording.commands[0]).not.toHaveProperty('phaseContinuity');
+        } finally {
+            cleanup();
+        }
+    });
+
     it('retains capture geometry at real start, tempo-only maps and locate fences without an automation pass', async () => {
         const owner = { identity: 'native-session-fixture-root', isCurrent: () => true };
         const geometry = {

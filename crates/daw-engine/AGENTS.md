@@ -50,6 +50,10 @@ Real-time audio processing graph, CPAL/WASAPI device drivers, audio thread prior
   place material a delay carries across the seam (`src/modules/AudioEngine` states that law); the
   engine itself never moves a clip. `clear-clips` removes every clip a strip holds in the same batch
   as the clips that replace it, so no block renders a strip half replaced.
+- A prepared shortening of the same authored beat loop preserves the old beat when a rolling cursor
+  was inside the old loop but reaches the new end. Reproject the matching clip programme in the
+  same fence; do not synthesize a wrap or seek. Test a real wrap and PCM after the transition, plus
+  deliberate locates and genuinely moved regions, which keep their existing frame behavior.
 - **A stop, a locate, a loop wrap, and a clear release every note the store has sounded**: each of
   them leaves the frame a sounding note's note-off was written for behind — the playhead stands
   still, moves away from it, turns back before reaching it, or the clear takes that frame out of the
