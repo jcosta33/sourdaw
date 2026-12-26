@@ -111,6 +111,11 @@
     min-width: 0;
 }
 
+/* The title row is one flex line: the project on the left, the command field, the panel keys. */
+.transport-bar__title-row {
+    display: flex;
+}
+
 .transport-bar__project-plate {
     flex: none;
     height: 38px;
@@ -118,20 +123,55 @@
 
 .transport-bar__title-row {
     height: 100%;
-    column-gap: 0.5rem;
-    grid-template-columns: minmax(0, 1fr) minmax(300px, 40vw) minmax(0, 1fr);
+    column-gap: 14px;
+}
+
+.transport-bar__title-project,
+.transport-bar__title-panels {
+    flex: 1 1 0;
+}
+
+.transport-bar__title-prompt {
+    flex: 0 1 380px;
+}
+
+/* A long name gives way at every width, so the project part never reaches the command field. */
+.transport-bar__project-title {
+    max-width: 14rem;
 }
 
 .transport-bar__title-project,
 .transport-bar__title-prompt,
-.transport-bar__title-panels,
 .transport-bar__action-left,
 .transport-bar__action-right {
     min-width: 0;
 }
 
+/* The panel keys never give way: the command field shrinks instead. */
+.transport-bar__title-panels {
+    min-width: max-content;
+}
+
 .transport-bar__title-prompt > :first-child {
     min-width: 0;
+}
+
+/* Where the field is too narrow to centre its opened window on, the window spans the project plate instead. */
+@container (max-width: 727px) {
+    .transport-bar__project-plate {
+        position: relative;
+    }
+
+    .transport-bar__prompt-field {
+        position: static;
+    }
+
+    .transport-bar__prompt-window {
+        left: 0.5rem;
+        right: 0.5rem;
+        width: auto;
+        translate: none;
+    }
 }
 
 .transport-bar__action-row {
@@ -231,67 +271,40 @@
     display: inline-flex;
 }
 
-/* A long name gives way at every width, so the project column never reaches the command field. */
-.transport-bar__project-menu-control,
-.transport-bar__project-name {
-    min-width: 0;
-    flex-shrink: 1;
-}
-
-/* In the wide row each name keeps about 2rem to read and point at, beside what surrounds it. */
-.transport-bar:not(.transport-bar--compact) .transport-bar__project-menu-control {
-    min-width: 88px;
-}
-
-.transport-bar__title-project > [data-arrangement-selector] {
-    min-width: 82px;
-}
-
-/* Where the names would give up too much, the missing-media key keeps its icon and count only. */
-@container (max-width: 1587px) {
-    .transport-bar__title-project [data-missing-media='words'] {
+/* Under an 1180px window "Saved" goes and "Unsaved" stays. The command field stops being centred: the side
+ * parts take what they hold and the field takes the room between them, 200 to 380px. */
+@container (max-width: 1167px) {
+    .transport-bar__saved {
         display: none;
     }
 
-    .transport-bar__title-project [data-missing-media='key'] {
-        gap: 4px;
-        padding-inline: 6px;
-    }
-}
-
-@container (max-width: 1267px) {
-    .transport-bar__title-project:has([data-missing-media='key']) > .daw-seam {
-        display: none;
-    }
-}
-
-@container (max-width: 1187px) {
-    .transport-bar__title-row {
-        grid-template-columns: minmax(0, 1fr) minmax(0, 2fr) auto;
+    .transport-bar__title-project {
+        flex: 0 1 auto;
     }
 
-    .transport-bar__project-menu-control {
-        max-width: 11rem;
+    .transport-bar__title-prompt {
+        flex: 1 1 0;
+        min-width: 200px;
+        max-width: 380px;
     }
 
-    .transport-bar__project-name {
-        max-width: calc(100% - 1.5rem);
-        overflow: hidden;
+    .transport-bar__title-panels {
+        flex: none;
+        margin-left: auto;
     }
 
-    .transport-bar__project-name-input {
-        width: 100%;
-    }
-
-    /* The clip is for the name: the field's focus ring lies outside its box. */
-    .transport-bar__project-name:has(.transport-bar__project-name-input) {
-        overflow: visible;
+    .transport-bar__project-title {
+        max-width: 9rem;
     }
 }
 
 @container (max-width: 727px) {
-    .transport-bar__project-menu-control {
-        max-width: 7.5rem;
+    .transport-bar__project-title {
+        max-width: 6rem;
+    }
+
+    .transport-bar__title-prompt {
+        min-width: 0;
     }
 
     /* The section column is the first of the readouts to go. */
@@ -311,30 +324,9 @@
 }
 
 @container (max-width: 307px) {
-    .transport-bar__title-row {
-        grid-template-columns: minmax(0, 1fr) auto;
-    }
-
     .transport-bar__title-prompt {
         display: none;
     }
-}
-
-/* While the wide row's rename field is open it keeps 8rem: the arrangement selector and the seam step aside,
- * and the missing-media key keeps its icon and count. */
-.transport-bar:not(.transport-bar--compact) .transport-bar__project-name-input {
-    min-width: 8rem;
-}
-
-.transport-bar:not(.transport-bar--compact)
-    .transport-bar__project-menu-control:has(.transport-bar__project-name-input) {
-    min-width: calc(8rem + 26px);
-}
-
-.transport-bar__title-project:has(.transport-bar__project-name-input) > [data-arrangement-selector],
-.transport-bar__title-project:has(.transport-bar__project-name-input) > .daw-seam,
-.transport-bar__title-project:has(.transport-bar__project-name-input) [data-missing-media='words'] {
-    display: none;
 }
 
 /* Where the drawn transport sizes do not fit: smaller gaps, then padding, then narrower keys. */

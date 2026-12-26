@@ -328,7 +328,8 @@ test('records through external folder reopen and plays the located source frames
             localStorage: [{ name: 'sourdaw-preferences', value: stringify({ autoSave: false }) }],
         });
         await launch_new_project(page);
-        await page.getByRole('button', { name: 'Untitled Project', exact: true }).click();
+        await page.getByRole('button', { name: 'Project menu: Untitled Project', exact: true }).click();
+        await page.getByRole('menuitem', { name: 'Rename…', exact: true }).click();
         await page.locator('input:focus').fill(PROJECT);
         await page.locator('input:focus').press('Enter');
         await page.keyboard.press(`${MODIFIER}+k`);
@@ -398,7 +399,7 @@ test('records through external folder reopen and plays the located source frames
         expect(stopped.frames).toBeGreaterThan(8 * rate);
         await page.getByTestId(`track-arm-${trackId}`).click();
         await grantFolder(page, folder);
-        await page.getByRole('button', { name: 'Project menu', exact: true }).click();
+        await page.getByTestId('project-name').click();
         await page.getByRole('menuitem', { name: /^Save(?: |$)/ }).click();
         const committed = join(folder, 'projects', stopped.projectId);
         const manifestPath = join(committed, 'manifest.json');

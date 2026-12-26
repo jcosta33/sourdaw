@@ -5,18 +5,15 @@ import { SHELL_WINDOW_PADDING } from '#/utils/Layout/allocateMainFirstWidths';
 
 import { readTransportLayout } from '../transportLayout';
 
-/** The widest header that still draws the compact title grid, read from the shipped container query. */
-const compactGridMaxWidth = (): number => {
-    const compactGrid = stylesheetRules().filter(
+/** The widest header that still draws the compact title row, read from the shipped container query. */
+const compactRowMaxWidth = (): number => {
+    const compactRow = stylesheetRules().filter(
         (rule) =>
-            rule.selector === '.transport-bar__title-row' &&
-            rule.declarations.some(
-                ({ property, value }) =>
-                    property === 'grid-template-columns' && value === 'minmax(0, 1fr) minmax(0, 2fr) auto'
-            )
+            rule.selector === '.transport-bar__title-prompt' &&
+            rule.declarations.some(({ property, value }) => property === 'flex' && value === '1 1 0')
     );
-    expect(compactGrid).toHaveLength(1);
-    const query = /^@container \(max-width: (\d+)px\)$/u.exec(compactGrid[0]?.conditional.join(' ') ?? '');
+    expect(compactRow).toHaveLength(1);
+    const query = /^@container \(max-width: (\d+)px\)$/u.exec(compactRow[0]?.conditional.join(' ') ?? '');
     return Number(query?.[1]);
 };
 
@@ -25,24 +22,19 @@ afterEach(() => {
 });
 
 describe('readTransportLayout', () => {
-    it('leaves the wide layout at the window width where the header container turns its grid compact', () => {
+    it('leaves the command field centred from an 1180px window up', () => {
         // The header is the window less the shell's margin on each side.
-        const windowWidth = compactGridMaxWidth() + 2 * SHELL_WINDOW_PADDING;
-
-        vi.stubGlobal('innerWidth', windowWidth);
-        expect(readTransportLayout()).toBe('compact-title');
-
-        vi.stubGlobal('innerWidth', windowWidth + 1);
-        expect(readTransportLayout()).toBe('wide');
+        expect(compactRowMaxWidth() + 2 * SHELL_WINDOW_PADDING).toBe(1179);
     });
 
     it.each([
-        { width: 1180, layout: 'compact-title' },
+        { width: 1180, layout: 'wide' },
         { width: 1179, layout: 'compact' },
         { width: 1000, layout: 'compact' },
         { width: 999, layout: 'narrow' },
-    ])('reads $layout at $width wide', ({ width, layout }) => {
+    ])('reads the $layout layout at a $width px window', ({ width, layout }) => {
         vi.stubGlobal('innerWidth', width);
+
         expect(readTransportLayout()).toBe(layout);
     });
 });

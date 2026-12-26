@@ -1,21 +1,13 @@
 import { type MouseEvent, type ReactElement, useEffect, useRef, useState } from 'react';
 
-import { Ellipsis } from 'lucide-react';
-
 import { Row, Stack } from '#/components/layout';
-import { Button } from '#/components/ui/button';
-import { Popover, PopoverContent, PopoverTrigger } from '#/components/ui/popover';
 import { useStore } from '#/infra/store/useStore';
 import { useStoreSelector } from '#/infra/store/useStoreSelector';
-import { voiceInputAvailabilityStore, voiceModelSetupStore, voiceStatusStore } from '#/modules/AiRuntime/stores';
-import { downloadWhisperModel, toggleVoiceInput } from '#/modules/AiRuntime/useCases';
 import { defaultTimelineEditingState, timelineEditingStore, trackStore } from '#/modules/Arrangement/stores';
-import { RecentProjectsMenu, ArrangementSelector, MissingMediaPanel } from '#/modules/Project/presentations/views';
-import { isDesktopRuntime } from '#/utils/desktopRuntime';
+import { MissingMediaPanel } from '#/modules/Project/presentations/views';
 import { cn } from '#/utils/Styles/cn';
 
 import { windowChromeControls } from '../../useCases/windowChrome';
-import { VoiceButton } from '../components/Transport/VoiceButton';
 import { TITLEBAR_NO_DRAG_SELECTOR } from '../helpers/titlebarDragRegion';
 import { readTransportLayout } from '../helpers/transportLayout';
 import { useAudioRecordingState } from '../hooks/useAudioRecordingState';
@@ -24,6 +16,7 @@ import { useTransportState } from '../hooks/useTransportState';
 import { useUndoAvailability } from '../hooks/useUndoState';
 import { useWorkspaceState } from '../hooks/useWorkspaceState';
 
+import { PromptVoiceControl } from './Prompt/PromptVoiceControl';
 import { PromptBar } from './PromptBar';
 import { PanelToggles } from './Transport/PanelToggles';
 import { ProjectName } from './Transport/ProjectName';
@@ -40,14 +33,18 @@ const findOpenNestedTrigger = (surface: HTMLElement): HTMLElement | null => {
     return trigger instanceof HTMLElement ? trigger : null;
 };
 
-/** Focus that fell with a control of the old layout stays in open playback options; otherwise Stop takes it. */
-const restoreTransportFocus = (bar: HTMLElement | null): void => {
+/** The key that takes over focus which fell with a control of the old layout: View holds the panel keys. */
+const readFocusHeir = (focused: Element): string =>
+    focused.closest('[aria-label="Panel toggles"]') === null ? '[aria-label="Stop"]' : '[aria-label="View"]';
+
+/** Focus that fell with a control of the old layout stays in open playback options; otherwise its heir takes it. */
+const restoreTransportFocus = (bar: HTMLElement | null, heir: string): void => {
     const options = document.querySelector('[role="dialog"][aria-label="Playback options"]');
     if (options !== null) {
         options.querySelector<HTMLElement>('button:not(:disabled)')?.focus();
         return;
     }
-    bar?.querySelector<HTMLElement>('[aria-label="Stop"]')?.focus();
+    bar?.querySelector<HTMLElement>(heir)?.focus();
 };
 
 export const TransportBar = ({ onReviewRun }: { onReviewRun: (runId: string) => void }): ReactElement => {
@@ -55,11 +52,11 @@ export const TransportBar = ({ onReviewRun }: { onReviewRun: (runId: string) => 
     const moreTriggerRef = useRef<HTMLButtonElement>(null);
     const moreSurfaceRef = useRef<HTMLDivElement>(null);
     const moreOpenRef = useRef(false);
-    const restoreFocusAfterModeChangeRef = useRef(false);
+    /** Set by a layout change that found focus in the bar: the selector of the key to hand it to. */
+    const focusHeirRef = useRef<string | null>(null);
     const [moreOpen, setMoreOpen] = useState(false);
     const [layout, setLayout] = useState(readTransportLayout);
     const layoutRef = useRef(layout);
-    const compactTitle = layout !== 'wide';
     const narrowRow = layout === 'narrow';
     const {
         mode,
@@ -88,20 +85,6 @@ export const TransportBar = ({ onReviewRun }: { onReviewRun: (runId: string) => 
     const anyMidiTrackArmed = useStoreSelector(trackStore, (state) =>
         (state?.tracks ?? []).some((track) => track.armed && track.kind === 'midi')
     );
-
-    const voice = useStore(voiceStatusStore, { isListening: false, transcribing: false });
-    const voiceInputAvailable = useStore(voiceInputAvailabilityStore, {
-        hasVerifiedLocalModel: false,
-    }).hasVerifiedLocalModel;
-    const voiceSetupStatus = useStore(voiceModelSetupStore, { state: 'missing' });
-    // The enable-voice affordance exists only on the desktop runtime, where a
-    // verified download is possible; everywhere else an unavailable voice
-    // input renders nothing, as before.
-    const enableVoiceSetupStatus = isDesktopRuntime() ? voiceSetupStatus : null;
-    const handleEnableVoice = (): void => {
-        // The confirmation click in the setup popover IS the consent gesture.
-        void downloadWhisperModel({ downloadConsent: true });
-    };
 
     // Frameless chrome (Linux): the title row is the drag region, so a
     // double-click on its empty stretches toggles maximize — unless it landed
@@ -137,7 +120,7 @@ export const TransportBar = ({ onReviewRun }: { onReviewRun: (runId: string) => 
                     moreSurfaceRef.current?.contains(activeElement) === true ||
                     (activeElement instanceof Element &&
                         activeElement.closest(
-                            '[aria-label="Transport controls"], [aria-label="More transport controls"], [aria-label="Playback options"], [aria-label="Project controls"], [aria-label="View and panel controls"], [aria-label="Editing tools"], [aria-label="Arrangement menu"], [aria-label="Tempo map editor"], [aria-label="Tempo"], [aria-label="Time signature"]'
+                            '[aria-label="Transport controls"], [aria-label="More transport controls"], [aria-label="Playback options"], [aria-label="Panel toggles"], [aria-label="View"], [aria-label="Editing tools"], [aria-label="Tempo map editor"], [aria-label="Tempo"], [aria-label="Time signature"]'
                         ) !== null));
             layoutRef.current = nextLayout;
             // More exists in the narrow row alone.
@@ -145,7 +128,8 @@ export const TransportBar = ({ onReviewRun }: { onReviewRun: (runId: string) => 
                 moreOpenRef.current = false;
                 setMoreOpen(false);
             }
-            restoreFocusAfterModeChangeRef.current = transportOwnsFocus;
+            focusHeirRef.current =
+                transportOwnsFocus && activeElement instanceof Element ? readFocusHeir(activeElement) : null;
             setLayout(nextLayout);
         };
         window.addEventListener('resize', syncLayout);
@@ -156,14 +140,15 @@ export const TransportBar = ({ onReviewRun }: { onReviewRun: (runId: string) => 
     }, []);
 
     useEffect(() => {
-        if (!restoreFocusAfterModeChangeRef.current) {
+        const heir = focusHeirRef.current;
+        if (heir === null) {
             return;
         }
-        restoreFocusAfterModeChangeRef.current = false;
+        focusHeirRef.current = null;
         if (document.activeElement !== document.body) {
             return;
         }
-        restoreTransportFocus(moreContainerRef.current);
+        restoreTransportFocus(moreContainerRef.current, heir);
     }, [layout]);
 
     const setMorePopoverOpen = (open: boolean): void => {
@@ -220,7 +205,6 @@ export const TransportBar = ({ onReviewRun }: { onReviewRun: (runId: string) => 
             shrink={false}
             className={cn(
                 'transport-bar h-(--spacing-transport-height) gap-1.5 relative z-50',
-                compactTitle && 'transport-bar--compact',
                 narrowRow && 'transport-bar--narrow'
             )}
             role="toolbar"
@@ -242,52 +226,18 @@ export const TransportBar = ({ onReviewRun }: { onReviewRun: (runId: string) => 
                     data-testid="window-titlebar-region"
                     onDoubleClick={toggleMaximizeOnTitlebarDoubleClick}
                 >
-                    <Row gap={1} className="transport-bar__title-project min-w-0">
-                        <Row gap={0} className="transport-bar__project-menu-control" data-testid="project-menu-control">
-                            <ProjectName name={project.name} dirty={project.dirty} />
-                            <RecentProjectsMenu />
-                            {compactTitle ? (
-                                <Popover>
-                                    <PopoverTrigger asChild>
-                                        <Button variant="ghost" size="icon-sm" aria-label="Project controls">
-                                            <Ellipsis className="size-3.5" aria-hidden="true" />
-                                        </Button>
-                                    </PopoverTrigger>
-                                    <PopoverContent align="start" aria-label="Project controls">
-                                        <div className="space-y-2">
-                                            <ArrangementSelector />
-                                            <MissingMediaPanel />
-                                        </div>
-                                    </PopoverContent>
-                                </Popover>
-                            ) : null}
-                        </Row>
-                        {!compactTitle ? (
-                            <>
-                                <Sep />
-                                <ArrangementSelector />
-                                <MissingMediaPanel />
-                            </>
-                        ) : null}
-                        {/* The narrow layout keeps them behind More. */}
-                        {!narrowRow ? (
-                            <UndoRedoButtons canUndo={undoState.canUndo} canRedo={undoState.canRedo} />
-                        ) : null}
+                    <Row gap={2} className="transport-bar__title-project">
+                        <ProjectName name={project.name} dirty={project.dirty}>
+                            <MissingMediaPanel />
+                        </ProjectName>
+                        <UndoRedoButtons canUndo={undoState.canUndo} canRedo={undoState.canRedo} />
                     </Row>
 
-                    <Row justify="center" gap={1} className="transport-bar__title-prompt min-w-0">
-                        <PromptBar onReviewRun={onReviewRun} />
-                        <VoiceButton
-                            isAvailable={voiceInputAvailable}
-                            isListening={voice.isListening}
-                            isTranscribing={voice.transcribing}
-                            onToggle={toggleVoiceInput}
-                            setupStatus={enableVoiceSetupStatus}
-                            onEnableVoice={handleEnableVoice}
-                        />
+                    <Row justify="center" className="transport-bar__title-prompt">
+                        <PromptBar onReviewRun={onReviewRun} voiceControl={<PromptVoiceControl />} />
                     </Row>
 
-                    <Row justify="end" gap={1} className="transport-bar__title-panels">
+                    <Row justify="end" className="transport-bar__title-panels gap-[7px]">
                         <PanelToggles
                             sidebarOpen={sidebarOpen}
                             inspectorOpen={inspectorOpen}
@@ -296,7 +246,7 @@ export const TransportBar = ({ onReviewRun }: { onReviewRun: (runId: string) => 
                             trackListOpen={trackListOpen}
                             virtualKeyboardOpen={virtualKeyboardOpen}
                             dualViewOpen={dualViewOpen}
-                            compact={compactTitle}
+                            keysInMenu={layout === 'narrow'}
                         />
                         {framelessChrome ? (
                             <>
@@ -322,8 +272,6 @@ export const TransportBar = ({ onReviewRun }: { onReviewRun: (runId: string) => 
                     onOpenChange: setMorePopoverOpen,
                     triggerRef: moreTriggerRef,
                     surfaceRef: moreSurfaceRef,
-                    canUndo: undoState.canUndo,
-                    canRedo: undoState.canRedo,
                 }}
             />
         </Stack>

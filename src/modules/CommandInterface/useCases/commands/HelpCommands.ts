@@ -11,7 +11,7 @@ function openResource(resource: ProjectResource) {
     };
 }
 
-/** The commands that the status bar's Audio status card also offers. */
+/** The undo history toggle, and the project links that the status bar's Audio status card also offers. */
 export const helpCommands: CallableCommandEntry[] = [
     {
         id: 'toggle-undo-history',
@@ -19,7 +19,8 @@ export const helpCommands: CallableCommandEntry[] = [
         description: 'Show or hide the undo history panel',
         category: 'View',
         action: (onCommitted?: () => void) => {
-            toggleUndoHistory();
+            // The palette is a keyboard surface and the way in while both history keys are disabled.
+            toggleUndoHistory({ openedFrom: 'undo' });
             onCommitted?.();
         },
     },

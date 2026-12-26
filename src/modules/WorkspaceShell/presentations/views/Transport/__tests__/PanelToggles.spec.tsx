@@ -1,9 +1,9 @@
-import { render, screen, fireEvent } from '@testing-library/react';
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { fireEvent, render, screen, within } from '@testing-library/react';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 import { TooltipProvider } from '#/components/ui/tooltip';
 import { useStore } from '#/infra/store/useStore';
-import { aiStore } from '#/modules/AiGeneration/stores';
+import { shortcutStore } from '#/modules/CommandInterface/stores';
 
 import { PanelToggles } from '../PanelToggles';
 
@@ -17,6 +17,7 @@ const mocks = vi.hoisted(() => ({
     toggleChatPanel: vi.fn(),
     toggleAiPanel: vi.fn(),
     openPreferencesDialog: vi.fn(),
+    openBrowserMacrosTab: vi.fn(),
 }));
 
 vi.mock('#/infra/store/useStore', () => ({
@@ -29,6 +30,9 @@ vi.mock('#/modules/AiGeneration/useCases', () => ({
 
 vi.mock('#/modules/WorkspaceShell/useCases/dialogs/openPreferencesDialog', () => ({
     openPreferencesDialog: mocks.openPreferencesDialog,
+}));
+vi.mock('#/modules/WorkspaceShell/useCases/togglePanel/panelToggles/openBrowserMacrosTab', () => ({
+    openBrowserMacrosTab: mocks.openBrowserMacrosTab,
 }));
 vi.mock('#/modules/WorkspaceShell/useCases/togglePanel/panelToggles/toggleChatPanel', () => ({
     toggleChatPanel: mocks.toggleChatPanel,
@@ -52,10 +56,6 @@ vi.mock('#/modules/WorkspaceShell/useCases/togglePanel/panelToggles/toggleVirtua
     toggleVirtualKeyboard: mocks.toggleVirtualKeyboard,
 }));
 
-const renderWithTooltip = (ui: React.ReactElement) => {
-    return render(<TooltipProvider delayDuration={0}>{ui}</TooltipProvider>);
-};
-
 const allClosed = {
     sidebarOpen: false,
     inspectorOpen: false,
@@ -66,157 +66,187 @@ const allClosed = {
     dualViewOpen: false,
 };
 
+const renderToggles = (props: Partial<Parameters<typeof PanelToggles>[0]> = {}) =>
+    render(
+        <TooltipProvider delayDuration={0}>
+            <PanelToggles {...allClosed} {...props} />
+        </TooltipProvider>
+    );
+
+const openViewMenu = () => {
+    fireEvent.keyDown(screen.getByRole('button', { name: 'View' }), { key: 'Enter' });
+    return within(screen.getByRole('menu', { name: 'View' }));
+};
+
+const PANEL_KEYS = [
+    { name: 'Toggle browser', label: 'Browser', useCase: mocks.toggleSidebar, open: { sidebarOpen: true } },
+    { name: 'Mixer: toggle bottom dock', label: 'Mixer', useCase: mocks.toggleMixer, open: { mixerOpen: true } },
+    { name: 'Toggle inspector', label: 'Inspector', useCase: mocks.toggleInspector, open: { inspectorOpen: true } },
+    {
+        name: 'Agent: toggle AI chat panel',
+        label: 'Agent',
+        useCase: mocks.toggleChatPanel,
+        open: { chatPanelOpen: true },
+    },
+];
+
+const VIEW_TICKS = [
+    { entry: 'Track List', useCase: mocks.toggleTrackList, open: { trackListOpen: true } },
+    { entry: 'Session beside Arrangement', useCase: mocks.toggleDualView, open: { dualViewOpen: true } },
+    { entry: 'Virtual Keyboard', useCase: mocks.toggleVirtualKeyboard, open: { virtualKeyboardOpen: true } },
+];
+
 describe('PanelToggles', () => {
     beforeEach(() => {
         vi.clearAllMocks();
         vi.mocked(useStore).mockImplementation((_store, defaultValue) => defaultValue);
     });
 
-    it('routes each panel toggle button to its useCase', () => {
-        renderWithTooltip(<PanelToggles {...allClosed} />);
-
-        fireEvent.click(screen.getByLabelText('Toggle track list'));
-        expect(mocks.toggleTrackList).toHaveBeenCalledTimes(1);
-
-        fireEvent.click(screen.getByLabelText('Toggle browser'));
-        expect(mocks.toggleSidebar).toHaveBeenCalledTimes(1);
-
-        fireEvent.click(screen.getByLabelText('Toggle inspector'));
-        expect(mocks.toggleInspector).toHaveBeenCalledTimes(1);
-
-        fireEvent.click(screen.getByLabelText('Toggle Session + Arrangement View'));
-        expect(mocks.toggleDualView).toHaveBeenCalledTimes(1);
-
-        fireEvent.click(screen.getByLabelText('Toggle bottom dock'));
-        expect(mocks.toggleMixer).toHaveBeenCalledTimes(1);
-
-        fireEvent.click(screen.getByLabelText('Toggle virtual keyboard'));
-        expect(mocks.toggleVirtualKeyboard).toHaveBeenCalledTimes(1);
-
-        fireEvent.click(screen.getByLabelText('Toggle AI chat panel'));
-        expect(mocks.toggleChatPanel).toHaveBeenCalledTimes(1);
-
-        fireEvent.click(screen.getByLabelText('Generate'));
-        expect(mocks.toggleAiPanel).toHaveBeenCalledTimes(1);
-
-        fireEvent.click(screen.getByLabelText('Open Preferences'));
-        expect(mocks.openPreferencesDialog).toHaveBeenCalledTimes(1);
+    afterEach(() => {
+        const state = shortcutStore.value;
+        if (state !== null) {
+            shortcutStore.set({ ...state, customMappings: {} });
+        }
     });
 
-    it('marks a toggle as pressed when its panel is open', () => {
-        renderWithTooltip(
-            <PanelToggles
-                {...allClosed}
-                sidebarOpen={true}
-                inspectorOpen={true}
-                mixerOpen={true}
-                trackListOpen={true}
-                chatPanelOpen={true}
-                virtualKeyboardOpen={true}
-                dualViewOpen={true}
-            />
-        );
+    it.each(PANEL_KEYS)('draws $label as a key that reaches its use case', ({ name, label, useCase }) => {
+        renderToggles();
+        const key = screen.getByRole('button', { name });
 
-        expect(screen.getByLabelText('Toggle browser')).toHaveAttribute('aria-pressed', 'true');
-        expect(screen.getByLabelText('Toggle inspector')).toHaveAttribute('aria-pressed', 'true');
-        expect(screen.getByLabelText('Toggle bottom dock')).toHaveAttribute('aria-pressed', 'true');
-        expect(screen.getByLabelText('Toggle track list')).toHaveAttribute('aria-pressed', 'true');
-        expect(screen.getByLabelText('Toggle AI chat panel')).toHaveAttribute('aria-pressed', 'true');
-        expect(screen.getByLabelText('Toggle virtual keyboard')).toHaveAttribute('aria-pressed', 'true');
-        expect(screen.getByLabelText('Toggle Session + Arrangement View')).toHaveAttribute('aria-pressed', 'true');
+        fireEvent.click(key);
+
+        expect(key).toHaveTextContent(label);
+        expect(key).toHaveAttribute('aria-pressed', 'false');
+        expect(useCase).toHaveBeenCalledOnce();
     });
 
-    it('marks toggles as not pressed when panels are closed', () => {
-        renderWithTooltip(<PanelToggles {...allClosed} />);
+    it.each(PANEL_KEYS)('presses the $label key while its panel is open', ({ name, open }) => {
+        renderToggles(open);
 
-        expect(screen.getByLabelText('Toggle browser')).toHaveAttribute('aria-pressed', 'false');
-        expect(screen.getByLabelText('Toggle inspector')).toHaveAttribute('aria-pressed', 'false');
+        expect(screen.getByRole('button', { name })).toHaveAttribute('aria-pressed', 'true');
     });
 
-    it('applies the accent colour class to dualView/virtualKeyboard/AI when open', () => {
-        // AI panel open comes from the aiStore, so mock that.
-        vi.mocked(useStore).mockImplementation((store) => {
-            if (store === aiStore) {
-                return { isPanelOpen: true };
-            }
-            return { enabled: false };
-        });
+    it('keeps the tour anchor on the Mixer key', () => {
+        renderToggles();
 
-        renderWithTooltip(<PanelToggles {...allClosed} dualViewOpen={true} virtualKeyboardOpen={true} />);
+        expect(screen.getByTestId('toggle-bottom-dock')).toHaveAttribute('data-onboarding', 'mixer-button');
+        expect(screen.getByRole('button', { name: 'View' })).not.toHaveAttribute('data-onboarding');
+    });
 
-        expect(screen.getByLabelText('Toggle Session + Arrangement View')).toHaveClass(
-            'text-[var(--color-accent-mint)]'
-        );
-        expect(screen.getByLabelText('Toggle virtual keyboard')).toHaveClass('text-[var(--color-accent-lavender)]');
-        expect(screen.getByLabelText('Generate')).toHaveClass('text-[var(--color-accent-lavender)]');
+    it('lists the View menu entries in the drawn order', () => {
+        renderToggles();
+
+        openViewMenu();
+        const items = screen.getByRole('menu', { name: 'View' }).querySelectorAll('[role^="menuitem"]');
+
+        expect([...items].map((item) => item.textContent)).toEqual([
+            'Track List⌘ T',
+            'Session beside Arrangement',
+            'Virtual Keyboard⌘ ⇧ K',
+            'Generate…',
+            'Macros…',
+            'Preferences…⌘ ,',
+        ]);
+    });
+
+    it.each(VIEW_TICKS)('reaches the use case behind $entry from the View menu', ({ entry, useCase }) => {
+        renderToggles();
+
+        const item = openViewMenu().getByRole('menuitemcheckbox', { name: new RegExp(`^${entry}`, 'u') });
+        expect(item).toHaveAttribute('aria-checked', 'false');
+        fireEvent.click(item);
+
+        expect(useCase).toHaveBeenCalledOnce();
     });
 
     it('does not advertise Link while native integration is unsupported', () => {
-        renderWithTooltip(<PanelToggles {...allClosed} />);
+        renderToggles();
+
+        const menu = openViewMenu();
 
         expect(screen.queryByTestId('toggle-ableton-link')).not.toBeInTheDocument();
+        expect(menu.queryByRole('menuitemcheckbox', { name: /Link/u })).not.toBeInTheDocument();
     });
 
-    it('uses the active panel treatment for every pressed compact row', () => {
-        vi.mocked(useStore).mockImplementation((store, defaultValue) => {
-            if (store === aiStore) {
-                return { isPanelOpen: false };
-            }
-            return defaultValue;
-        });
+    it.each(VIEW_TICKS)('ticks $entry while it is shown', ({ entry, open }) => {
+        renderToggles(open);
 
-        renderWithTooltip(
-            <PanelToggles
-                {...allClosed}
-                compact
-                sidebarOpen={false}
-                inspectorOpen={true}
-                mixerOpen={true}
-                chatPanelOpen={false}
-                trackListOpen={true}
-                virtualKeyboardOpen={false}
-                dualViewOpen={false}
-            />
-        );
+        const item = openViewMenu().getByRole('menuitemcheckbox', { name: new RegExp(`^${entry}`, 'u') });
 
-        const compactTrigger = screen.getByRole('button', { name: 'View and panel controls' });
-        expect(compactTrigger).toHaveAttribute('data-onboarding', 'mixer-button');
-        fireEvent.click(compactTrigger);
+        expect(item).toHaveAttribute('aria-checked', 'true');
+    });
 
-        for (const name of ['Track list', 'Inspector', 'Bottom dock']) {
-            const row = screen.getByRole('button', { name });
-            expect(row).toHaveAttribute('data-variant', 'default');
-            expect(row).toHaveAttribute('aria-pressed', 'true');
-        }
-        for (const name of ['Browser', 'Session + Arrangement View', 'Virtual keyboard', 'AI chat', 'Generate']) {
-            const row = screen.getByRole('button', { name });
-            expect(row).toHaveAttribute('data-variant', 'ghost');
-            expect(row).toHaveAttribute('aria-pressed', 'false');
+    it.each([
+        { role: 'menuitemcheckbox', entry: 'Generate…', useCase: mocks.toggleAiPanel },
+        { role: 'menuitem', entry: 'Macros…', useCase: mocks.openBrowserMacrosTab },
+        { role: 'menuitem', entry: 'Preferences…⌘ ,', useCase: mocks.openPreferencesDialog },
+    ])('reaches the use case behind $entry', ({ role, entry, useCase }) => {
+        renderToggles();
+
+        fireEvent.click(openViewMenu().getByRole(role, { name: entry }));
+
+        expect(useCase).toHaveBeenCalledOnce();
+    });
+
+    it('moves the four keys into the top of the View menu where the bar has no room', () => {
+        renderToggles({ keysInMenu: true, mixerOpen: true });
+        const viewKey = screen.getByRole('button', { name: 'View' });
+
+        expect(screen.queryByTestId('toggle-browser')).not.toBeInTheDocument();
+        expect(viewKey).toHaveAttribute('data-onboarding', 'mixer-button');
+
+        const ticks = openViewMenu().getAllByRole('menuitemcheckbox');
+
+        expect(ticks.slice(0, 4).map((item) => item.getAttribute('data-testid'))).toEqual([
+            'toggle-browser',
+            'toggle-bottom-dock',
+            'toggle-inspector',
+            'toggle-chat',
+        ]);
+        expect(ticks[1]).toHaveAttribute('aria-checked', 'true');
+    });
+
+    it.each(PANEL_KEYS)('ticks only $label in the View menu while its panel alone is open', ({ label, open }) => {
+        renderToggles({ keysInMenu: true, ...open });
+
+        const menu = openViewMenu();
+
+        for (const panel of PANEL_KEYS) {
+            const tick = menu.getByRole('menuitemcheckbox', { name: new RegExp(`^${panel.label}`, 'u') });
+            expect(tick).toHaveAttribute('aria-checked', String(panel.label === label));
         }
     });
 
-    it('routes every compact row to its owning use case', () => {
-        renderWithTooltip(<PanelToggles {...allClosed} compact />);
-        fireEvent.click(screen.getByRole('button', { name: 'View and panel controls' }));
+    it.each(PANEL_KEYS)('reaches the use case behind $label from the View menu', ({ label, useCase }) => {
+        renderToggles({ keysInMenu: true });
 
-        fireEvent.click(screen.getByRole('button', { name: 'Track list' }));
-        fireEvent.click(screen.getByRole('button', { name: 'Browser' }));
-        fireEvent.click(screen.getByRole('button', { name: 'Inspector' }));
-        fireEvent.click(screen.getByRole('button', { name: 'Session + Arrangement View' }));
-        fireEvent.click(screen.getByRole('button', { name: 'Bottom dock' }));
-        fireEvent.click(screen.getByRole('button', { name: 'Virtual keyboard' }));
-        fireEvent.click(screen.getByRole('button', { name: 'AI chat' }));
-        fireEvent.click(screen.getByRole('button', { name: 'Generate' }));
-        fireEvent.click(screen.getByRole('button', { name: 'Preferences' }));
+        fireEvent.click(openViewMenu().getByRole('menuitemcheckbox', { name: new RegExp(`^${label}`, 'u') }));
 
-        expect(mocks.toggleTrackList).toHaveBeenCalledTimes(1);
-        expect(mocks.toggleSidebar).toHaveBeenCalledTimes(1);
-        expect(mocks.toggleInspector).toHaveBeenCalledTimes(1);
-        expect(mocks.toggleDualView).toHaveBeenCalledTimes(1);
-        expect(mocks.toggleMixer).toHaveBeenCalledTimes(1);
-        expect(mocks.toggleVirtualKeyboard).toHaveBeenCalledTimes(1);
-        expect(mocks.toggleChatPanel).toHaveBeenCalledTimes(1);
-        expect(mocks.toggleAiPanel).toHaveBeenCalledTimes(1);
-        expect(mocks.openPreferencesDialog).toHaveBeenCalledTimes(1);
+        expect(useCase).toHaveBeenCalledOnce();
+    });
+
+    it('writes the shortcut the user has bound, not the default one', () => {
+        const state = shortcutStore.value;
+        if (state !== null) {
+            shortcutStore.set({ ...state, customMappings: { 'workspace.toggleTrackList': ['mod+shift+l'] } });
+        }
+        renderToggles();
+
+        const item = openViewMenu().getByTestId('toggle-track-list');
+
+        expect(item).toHaveTextContent('⌘ ⇧ L');
+    });
+
+    it('writes no brackets on a key with no shortcut bound', () => {
+        const state = shortcutStore.value;
+        if (state !== null) {
+            shortcutStore.set({ ...state, customMappings: { 'workspace.toggleSidebar': [] } });
+        }
+
+        renderToggles();
+
+        const keys = screen.getByRole('group', { name: 'Panel toggles' });
+        expect(keys).toHaveTextContent('Toggle Browser');
+        expect(keys).not.toHaveTextContent('()');
     });
 });

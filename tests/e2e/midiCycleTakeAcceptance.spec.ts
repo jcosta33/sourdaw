@@ -6,6 +6,7 @@ import { type BrowserContext, type Page } from '@playwright/test';
 
 import { expect, test } from './e2eTest';
 import {
+    choose_view_entry,
     launch_new_project,
     setupWorkspace,
     show_variation_lanes,
@@ -276,6 +277,7 @@ test.describe.serial('recorded MIDI cycle take acceptance', () => {
         const response = await page.request.get('/');
         expect(decodeURIComponent(response.headers()['x-sourdaw-root'] ?? '')).toBe(ROOT);
         await page.getByTestId('project-name').click();
+        await page.getByRole('menuitem', { name: 'Rename…', exact: true }).click();
         await page.locator('input:focus').fill(PROJECT_NAME);
         await page.locator('input:focus').press('Enter');
 
@@ -309,7 +311,7 @@ test.describe.serial('recorded MIDI cycle take acceptance', () => {
         await expect(page.getByTestId(`track-arm-${trackId}`)).toHaveAttribute('aria-label', 'Disarm Cycle keys');
         await page.getByTestId('transport-loop').click();
         await expect(page.getByTestId('transport-loop')).toHaveAttribute('aria-pressed', 'true');
-        await page.getByTestId('toggle-virtual-keyboard').click();
+        await choose_view_entry(page, 'toggle-virtual-keyboard');
         const keyboard = page.getByRole('region', { name: 'Virtual Piano Keyboard' });
         await expect(keyboard).toBeVisible();
 

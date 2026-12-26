@@ -42,7 +42,7 @@ export const TransportActionRow = ({
     more,
 }: TransportActionRowProps): ReactElement => {
     const narrowRow = layout === 'narrow';
-    const fullRow = layout === 'wide' || layout === 'compact-title';
+    const fullRow = layout === 'wide';
     const rowRippleToggle = fullRow ? toggleRippleEditing : undefined;
     const hasTransportMeter = useHasTransportMeter();
     const playheadDisplay = <PlayheadDisplay tempo={transport.tempo} timeDisplayMode={timeDisplayMode} />;

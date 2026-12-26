@@ -14268,22 +14268,6 @@
             "count": 1
         }
     },
-    "src/modules/Project/presentations/views/ArrangementSelector.tsx": {
-        "eslint/complexity": {
-            "count": 1
-        },
-        "eslint/max-lines-per-function": {
-            "count": 2
-        },
-        "sourdaw-craft/no-complex-ternary-branch": {
-            "count": 1
-        }
-    },
-    "src/modules/Project/presentations/views/RecentProjectsMenu.tsx": {
-        "eslint/max-lines-per-function": {
-            "count": 1
-        }
-    },
     "src/modules/Project/presentations/views/TemplateChooser.tsx": {
         "sourdaw-craft/no-conditional-empty-spread": {
             "count": 1
@@ -16881,14 +16865,6 @@
             "count": 1
         }
     },
-    "src/modules/WorkspaceShell/presentations/views/Transport/PanelToggles.tsx": {
-        "eslint/complexity": {
-            "count": 1
-        },
-        "eslint/max-lines-per-function": {
-            "count": 1
-        }
-    },
     "src/modules/WorkspaceShell/presentations/views/Transport/TransportControls.tsx": {
         "sourdaw-craft/no-silent-catch": {
             "count": 1
@@ -17913,7 +17889,7 @@
     },
     "tests/e2e/panelTogglesTestId.spec.ts": {
         "sourdaw-craft/no-fixed-test-sleep": {
-            "count": 9
+            "count": 5
         }
     },
     "tests/e2e/pianoRollDockAcceptance.spec.ts": {

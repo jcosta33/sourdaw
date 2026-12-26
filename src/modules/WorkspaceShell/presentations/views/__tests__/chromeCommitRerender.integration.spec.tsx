@@ -1,7 +1,7 @@
 import { Profiler, type ReactElement } from 'react';
 
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { TooltipProvider } from '#/components/ui/tooltip';
 import { AiActionHistoryPanel } from '#/modules/AiRuntime/presentations/views';
@@ -24,6 +24,9 @@ import { TransportBar } from '../TransportBar';
  * history in the same task (issue #6480). Each chrome surface must render again only
  * when the data it shows changed, so the commit task carries no unrelated React work.
  */
+
+// The suite-wide tooltip stand-in mounts every tooltip's content; the app mounts it only while open.
+vi.unmock('#/components/ui/tooltip');
 
 type RenderCounts = Record<'transportBar' | 'statusBar' | 'undoHistoryPanel' | 'actionHistoryPanel', number>;
 
@@ -156,7 +159,7 @@ describe('workspace chrome around one committed action', () => {
         expect(counts.actionHistoryPanel).toBe(0);
     });
 
-    /** Mounts the undo count and the last action, which are drawn in the Audio status card. */
+    /** Opens the Audio status card, so that everything the status bar can draw is mounted. */
     const openAudioStatus = async (): Promise<void> => {
         const footer = screen.getByRole('contentinfo', { name: 'Application status' });
         fireEvent.click(within(footer).getByRole('button', { name: /^Audio / }));
@@ -168,8 +171,6 @@ describe('workspace chrome around one committed action', () => {
     it('leaves the status bar untouched by a clip edit that adds no undo step', async () => {
         mountChrome();
         await openAudioStatus();
-        expect(screen.getByText('1 undo')).toBeTruthy();
-        expect(screen.getByText('Last: Earlier edit')).toBeTruthy();
 
         act(() => {
             setTrackState({ tracks: [makeTrack(false, 8)], selectedTrackId: null });
@@ -179,17 +180,15 @@ describe('workspace chrome around one committed action', () => {
         expect(counts.statusBar).toBe(0);
     });
 
-    it('renders the status bar again when the commit adds an undo step it counts', async () => {
+    it('leaves the status bar untouched by a new undo step, which it no longer shows', async () => {
         mountChrome();
         await openAudioStatus();
-        expect(screen.getByText('1 undo')).toBeTruthy();
 
         act(() => {
             pushUndo('Detect transients');
         });
 
-        expect(screen.getByText('2 undos')).toBeTruthy();
-        expect(counts.statusBar).toBeGreaterThan(0);
+        expect(counts.statusBar).toBe(0);
     });
 
     it('renders the transport bar again when a track arms, which it shows', () => {
@@ -221,7 +220,8 @@ describe('workspace chrome around one committed action', () => {
             pushUndo('Detect transients');
         });
 
-        expect(screen.getByText('Detect transients')).toBeTruthy();
+        // The transport bar draws the panel beside its undo keys; the second one is counted on its own.
+        expect(screen.getAllByText('Detect transients')).toHaveLength(2);
         expect(counts.undoHistoryPanel).toBeGreaterThan(0);
     });
 

@@ -1,5 +1,5 @@
 import { expect, test } from './e2eTest';
-import { hover_track_row, launch_new_project, setupWorkspace } from './e2eUtils';
+import { close_view_menu, hover_track_row, launch_new_project, open_view_menu, setupWorkspace } from './e2eUtils';
 
 const effectiveWidths = [1440, 1200, 1024, 819, 683, 640, 512, 480, 410, 341, 320, 256];
 const modifier = process.platform === 'darwin' ? 'Meta' : 'Control';
@@ -26,6 +26,7 @@ test.describe('Responsive transport bar', () => {
             .first()
             .click();
         await page.getByTestId('project-name').click();
+        await page.getByRole('menuitem', { name: 'Rename…', exact: true }).click();
         await page.locator('input.daw-readout-well').fill(longProjectName);
         await page.locator('input.daw-readout-well').press('Enter');
         await expect(page.getByTitle('Unsaved changes')).toBeVisible();
@@ -143,8 +144,8 @@ test.describe('Responsive transport bar', () => {
 
         for (const width of [1024, 512]) {
             await page.setViewportSize({ width, height: 900 });
-            await page.getByRole('button', { name: 'Project controls' }).click();
-            await expect(page.getByRole('dialog', { name: 'Project controls' })).toBeVisible();
+            await page.getByTestId('project-name').click();
+            await expect(page.getByRole('menu', { name: 'Project menu' })).toBeVisible();
             await page.keyboard.press('Escape');
         }
     });
@@ -200,7 +201,7 @@ test.describe('Responsive transport bar', () => {
         await expect(page.getByRole('dialog', { name: 'Playback options' })).toHaveCount(1);
         await page.setViewportSize({ width: 999, height: 900 });
         await expect(page.getByRole('dialog', { name: 'Playback options' })).toHaveCount(1);
-        await page.setViewportSize({ width: 1200, height: 900 });
+        await page.setViewportSize({ width: 1180, height: 900 });
         await expect(page.getByRole('dialog', { name: 'Playback options' })).toHaveCount(1);
         await page.keyboard.press('Escape');
 
@@ -234,19 +235,12 @@ test.describe('Responsive transport bar', () => {
         await setupWorkspace(page);
         await launch_new_project(page);
 
-        await page.setViewportSize({ width: 1199, height: 900 });
-        await page.getByRole('button', { name: 'Project controls' }).click();
-        await expect(page.getByRole('dialog', { name: 'Project controls' })).toHaveCount(1);
-        await page.setViewportSize({ width: 1200, height: 900 });
-        await expect(page.getByRole('dialog', { name: 'Project controls' })).toHaveCount(0);
-        await expect(page.getByRole('button', { name: 'Stop' })).toBeFocused();
-
-        await page.setViewportSize({ width: 1199, height: 900 });
-        await page.getByRole('button', { name: 'View and panel controls' }).click();
-        await expect(page.getByRole('dialog', { name: 'View and panel controls' })).toHaveCount(1);
-        await page.setViewportSize({ width: 1200, height: 900 });
-        await expect(page.getByRole('dialog', { name: 'View and panel controls' })).toHaveCount(0);
-        await expect(page.getByRole('button', { name: 'Stop' })).toBeFocused();
+        await page.setViewportSize({ width: 1179, height: 900 });
+        // The View menu is in every layout, so it stays open across this boundary.
+        await open_view_menu(page);
+        await page.setViewportSize({ width: 1180, height: 900 });
+        await expect(page.getByRole('menu', { name: 'View', exact: true })).toHaveCount(1);
+        await close_view_menu(page);
 
         await page.setViewportSize({ width: 999, height: 900 });
         await page.getByRole('button', { name: 'More transport controls' }).click();

@@ -1,5 +1,5 @@
 import { test, expect } from './e2eTest';
-import { launch_new_project, setupWorkspace } from './e2eUtils';
+import { choose_view_entry, launch_new_project, setupWorkspace } from './e2eUtils';
 
 test.describe('Workspace Panels', () => {
     test.beforeEach(async ({ page }) => {
@@ -32,11 +32,8 @@ test.describe('Workspace Panels', () => {
     });
 
     test('Can toggle the Virtual Keyboard', async ({ page }) => {
-        const toggleButton = page.getByRole('button', { name: 'Toggle virtual keyboard' });
-        await expect(toggleButton).toBeVisible();
-
-        // Click to open
-        await toggleButton.click();
+        // Open it from the View menu
+        await choose_view_entry(page, 'toggle-virtual-keyboard');
 
         // The virtual keyboard container should appear as a labelled region
         const keyboardContainer = page.getByRole('region', { name: /Virtual Piano Keyboard/i });
@@ -47,7 +44,7 @@ test.describe('Workspace Panels', () => {
         await expect(c4Key).toBeVisible();
 
         // Close it
-        await toggleButton.click();
+        await choose_view_entry(page, 'toggle-virtual-keyboard');
 
         // Wait for the animation to finish closing
         await expect(keyboardContainer).not.toBeVisible();

@@ -10,7 +10,6 @@ import { toggleRippleEditing } from '../../../useCases/rippleEditing';
 import { ToolSelector } from '../ToolSelector';
 
 import { AutoScrollToggle } from './AutoScrollToggle';
-import { UndoRedoButtons } from './UndoRedoButtons';
 
 export type TransportMoreMenuProps = {
     open: boolean;
@@ -18,8 +17,6 @@ export type TransportMoreMenuProps = {
     triggerRef: RefObject<HTMLButtonElement | null>;
     surfaceRef: RefObject<HTMLDivElement | null>;
     rippleEditing: boolean;
-    canUndo: boolean;
-    canRedo: boolean;
 };
 
 /** What the narrow transport row has no room for, behind its More key. */
@@ -29,8 +26,6 @@ export const TransportMoreMenu = ({
     triggerRef,
     surfaceRef,
     rippleEditing,
-    canUndo,
-    canRedo,
 }: TransportMoreMenuProps): ReactElement => (
     <div className="transport-bar__action-more">
         <Popover open={open} onOpenChange={onOpenChange}>
@@ -55,7 +50,6 @@ export const TransportMoreMenu = ({
                     <div className="flex items-center gap-1 border-t border-border-soft pt-2">
                         <AutoScrollToggle />
                         <ToolSelector rippleEditing={rippleEditing} onToggleRipple={toggleRippleEditing} compact />
-                        <UndoRedoButtons canUndo={canUndo} canRedo={canRedo} />
                     </div>
                 </div>
             </PopoverContent>

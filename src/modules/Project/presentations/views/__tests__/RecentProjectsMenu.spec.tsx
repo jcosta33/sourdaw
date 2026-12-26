@@ -1,10 +1,11 @@
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { act, render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 import { openAllProjectsDialog } from '#/modules/WorkspaceShell/useCases';
 import { confirmUser } from '#/utils/Notification/confirmUser';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
+import { renameArrangement } from '../../../useCases/arrangement/renameArrangement';
 import { pickFiles } from '../../../useCases/fileDialog';
 import { applyImportedProjectData } from '../../../useCases/projectPersistence/fileIO/applyImportedProjectData';
 import { newProject } from '../../../useCases/projectPersistence/newProject';
@@ -19,6 +20,10 @@ const mocks = vi.hoisted(() => ({
     projectStoreValue: { value: null as { dirty: boolean; createdAt?: number; projectId?: string } | null },
     recentEntries: [] as { key: string; name: string; updatedAt: number; projectId?: string }[],
 }));
+const onRename = vi.hoisted(() => vi.fn());
+const openBrowserProjectTab = vi.hoisted(() => vi.fn());
+const toggleBranchManager = vi.hoisted(() => vi.fn());
+const readPortableProjectBundle = vi.hoisted(() => vi.fn());
 
 vi.mock('../../../stores/projectStore', async (importOriginal) => ({
     ...(await importOriginal<typeof import('../../../stores/projectStore')>()),
@@ -37,6 +42,10 @@ vi.mock('#/utils/Notification/notifyUser', () => ({
 // The Don't Save dialog's answer; Cancel unless a case chooses otherwise.
 vi.mock('#/utils/Notification/confirmUser', () => ({
     confirmUser: vi.fn(),
+}));
+
+vi.mock('../../../useCases/arrangement/renameArrangement', () => ({
+    renameArrangement: vi.fn(),
 }));
 
 vi.mock('../../../useCases/recentProjects/loadRecentProject', () => ({
@@ -70,7 +79,16 @@ vi.mock('../../../useCases/fileDialog', () => ({
 }));
 
 vi.mock('../../../useCases/projectPersistence/helpers/runProjectLoadTransaction', () => ({
-    runProjectLoadTransaction: vi.fn(() => ({ isCurrent: () => true, canActivate: () => true })),
+    runProjectLoadTransaction: vi.fn(() => ({ isCurrent: () => true, canActivate: () => true, abandon: vi.fn() })),
+}));
+
+vi.mock('../../../repositories/project/portableProjectBundleReader', () => ({
+    readPortableProjectBundle,
+}));
+
+vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('#/modules/AudioEngine/useCases')>()),
+    getAudioContext: vi.fn(),
 }));
 
 vi.mock('../../../useCases/projectPersistence/fileIO/applyImportedProjectData', () => ({
@@ -85,6 +103,8 @@ vi.mock('#/modules/WorkspaceShell/useCases', async (importOriginal) => ({
     ...(await importOriginal<typeof import('#/modules/WorkspaceShell/useCases')>()),
     openAllProjectsDialog: vi.fn(),
     openExportDialog: vi.fn(),
+    openBrowserProjectTab,
+    toggleBranchManager,
 }));
 
 // Mock UI components
@@ -113,9 +133,18 @@ vi.mock('../TemplateChooser', () => ({
         open ? <div data-testid="template-chooser">Template Chooser</div> : null,
 }));
 
+const projectMenu = (
+    <RecentProjectsMenu name="Song" shortcuts={{ save: '⌘ S', exportAudio: '⌘ ⇧ E' }} onRename={onRename} />
+);
+
 // Radix opens a dropdown on pointer down, as a real press does.
 const openProjectMenu = (): void => {
-    fireEvent.pointerDown(screen.getByLabelText(/Project menu/i), { pointerId: 1, button: 0 });
+    fireEvent.pointerDown(screen.getByTestId('project-name'), { pointerId: 1, button: 0 });
+};
+
+const openRecent = (): void => {
+    openProjectMenu();
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Recent' }));
 };
 
 describe('RecentProjectsMenu', () => {
@@ -131,42 +160,37 @@ describe('RecentProjectsMenu', () => {
     });
 
     it('should render without crashing', () => {
-        render(<RecentProjectsMenu />);
+        render(projectMenu);
         expect(screen.getByLabelText(/Project menu/i)).toBeInTheDocument();
     });
 
-    it('renders as the right segment of the project control', () => {
-        render(<RecentProjectsMenu />);
+    it('renders as the key that holds the project name, with its chevron', () => {
+        render(projectMenu);
 
-        const trigger = screen.getByLabelText(/Project menu/i);
+        const trigger = screen.getByTestId('project-name');
 
-        expect(trigger).toHaveClass(
-            'daw-readout-well',
-            'rounded-l-none',
-            'rounded-r-sm',
-            'border-l-[rgba(255,249,242,0.1)]',
-            'hover:brightness-[1.06]'
-        );
-        expect(trigger).toHaveAttribute('data-size', 'icon-sm');
+        expect(trigger).toHaveAccessibleName('Project menu: Song');
+        expect(trigger).toHaveTextContent('Song');
+        expect(trigger).toHaveAttribute('aria-haspopup', 'menu');
         expect(trigger).toContainElement(screen.getByTestId('project-menu-chevron'));
     });
 
     it('should show menu when button is clicked', () => {
-        render(<RecentProjectsMenu />);
+        render(projectMenu);
         const button = screen.getByLabelText(/Project menu/i);
         fireEvent.pointerDown(button, { pointerId: 1, button: 0 });
         expect(screen.getByRole('menu')).toBeInTheDocument();
     });
 
     it('sizes the project menu to 236px so every entry fits', () => {
-        render(<RecentProjectsMenu />);
+        render(projectMenu);
         openProjectMenu();
 
         expect(screen.getByRole('menu')).toHaveClass('w-[236px]');
     });
 
     it('keeps the project menu scrollable within the renderer height', () => {
-        render(<RecentProjectsMenu />);
+        render(projectMenu);
         openProjectMenu();
 
         expect(screen.getByRole('menu')).toHaveClass(
@@ -177,7 +201,7 @@ describe('RecentProjectsMenu', () => {
     });
 
     it('left-aligns menu rows that do not carry a trailing shortcut', () => {
-        render(<RecentProjectsMenu />);
+        render(projectMenu);
         openProjectMenu();
 
         const labels = [
@@ -193,49 +217,49 @@ describe('RecentProjectsMenu', () => {
     });
 
     it('should render New Project option', () => {
-        render(<RecentProjectsMenu />);
+        render(projectMenu);
         const button = screen.getByLabelText(/Project menu/i);
         fireEvent.pointerDown(button, { pointerId: 1, button: 0 });
         expect(screen.getByText(/New Project/i)).toBeInTheDocument();
     });
 
     it('should render New from Template option', () => {
-        render(<RecentProjectsMenu />);
+        render(projectMenu);
         const button = screen.getByLabelText(/Project menu/i);
         fireEvent.pointerDown(button, { pointerId: 1, button: 0 });
         expect(screen.getByText(/New from Template/i)).toBeInTheDocument();
     });
 
     it('should render Load Demo Project option', () => {
-        render(<RecentProjectsMenu />);
+        render(projectMenu);
         const button = screen.getByLabelText(/Project menu/i);
         fireEvent.pointerDown(button, { pointerId: 1, button: 0 });
         expect(screen.getByText(/Load Demo Project/i)).toBeInTheDocument();
     });
 
     it('should render Save option', () => {
-        render(<RecentProjectsMenu />);
+        render(projectMenu);
         const button = screen.getByLabelText(/Project menu/i);
         fireEvent.pointerDown(button, { pointerId: 1, button: 0 });
         expect(screen.getByText(/Save/i)).toBeInTheDocument();
     });
 
     it('should render Export Audio option', () => {
-        render(<RecentProjectsMenu />);
+        render(projectMenu);
         const button = screen.getByLabelText(/Project menu/i);
         fireEvent.pointerDown(button, { pointerId: 1, button: 0 });
         expect(screen.getByText(/Export Audio/i)).toBeInTheDocument();
     });
 
     it('should render Export Project File option', () => {
-        render(<RecentProjectsMenu />);
+        render(projectMenu);
         const button = screen.getByLabelText(/Project menu/i);
         fireEvent.pointerDown(button, { pointerId: 1, button: 0 });
         expect(screen.getByText(/Export Project File/i)).toBeInTheDocument();
     });
 
     it('should render Import Project File option', () => {
-        render(<RecentProjectsMenu />);
+        render(projectMenu);
         const button = screen.getByLabelText(/Project menu/i);
         fireEvent.pointerDown(button, { pointerId: 1, button: 0 });
         expect(screen.getByText(/Import Project File/i)).toBeInTheDocument();
@@ -244,7 +268,7 @@ describe('RecentProjectsMenu', () => {
     it('opens the project folder picker when the browser supports it', () => {
         vi.stubGlobal('showDirectoryPicker', vi.fn());
         try {
-            render(<RecentProjectsMenu />);
+            render(projectMenu);
             openProjectMenu();
             fireEvent.click(screen.getByRole('menuitem', { name: 'Open Project Folder…' }));
             expect(openProjectDirectoryFromPicker).toHaveBeenCalledOnce();
@@ -254,19 +278,18 @@ describe('RecentProjectsMenu', () => {
     });
 
     it('should display recent projects section', () => {
-        render(<RecentProjectsMenu />);
-        const button = screen.getByLabelText(/Project menu/i);
-        fireEvent.pointerDown(button, { pointerId: 1, button: 0 });
-        expect(screen.getByText(/Recent/i)).toBeInTheDocument();
+        render(projectMenu);
+        openRecent();
+        expect(screen.getByText('Recent', { selector: '[role="menuitem"]' })).toBeInTheDocument();
         expect(screen.getByText('Project One')).toBeInTheDocument();
         expect(screen.getByText('Project Two')).toBeInTheDocument();
     });
 
     it('shows the Save and Export Audio shortcut hints in the tertiary text colour', () => {
-        render(<RecentProjectsMenu />);
+        render(projectMenu);
         const button = screen.getByLabelText(/Project menu/i);
         fireEvent.pointerDown(button, { pointerId: 1, button: 0 });
-        for (const hint of ['⌘S', '⌘⇧E']) {
+        for (const hint of ['⌘ S', '⌘ ⇧ E']) {
             const keycap = screen.getByText(hint);
             expect(keycap).toHaveClass('text-text-tertiary');
             expect(keycap).not.toHaveClass('text-muted-foreground/60');
@@ -283,7 +306,7 @@ describe('RecentProjectsMenu', () => {
         );
         vi.mocked(newProject).mockResolvedValue(true);
 
-        render(<RecentProjectsMenu />);
+        render(projectMenu);
         openProjectMenu();
         fireEvent.click(screen.getByRole('menuitem', { name: /New Project/i }));
 
@@ -299,7 +322,7 @@ describe('RecentProjectsMenu', () => {
         vi.mocked(saveProject).mockResolvedValue(false);
         vi.mocked(newProject).mockResolvedValue(true);
 
-        render(<RecentProjectsMenu />);
+        render(projectMenu);
         openProjectMenu();
         fireEvent.click(screen.getByRole('menuitem', { name: /New Project/i }));
 
@@ -318,7 +341,7 @@ describe('RecentProjectsMenu', () => {
         vi.mocked(confirmUser).mockResolvedValue(true);
         vi.mocked(newProject).mockResolvedValue(true);
 
-        render(<RecentProjectsMenu />);
+        render(projectMenu);
         openProjectMenu();
         fireEvent.click(screen.getByRole('menuitem', { name: /New Project/i }));
 
@@ -334,8 +357,8 @@ describe('RecentProjectsMenu', () => {
         vi.mocked(confirmUser).mockResolvedValue(true);
         vi.mocked(loadRecentProject).mockResolvedValue('committed');
 
-        render(<RecentProjectsMenu />);
-        openProjectMenu();
+        render(projectMenu);
+        openRecent();
         fireEvent.click(screen.getByText('Project One'));
 
         await waitFor(() =>
@@ -355,7 +378,7 @@ describe('RecentProjectsMenu', () => {
         vi.mocked(saveProject).mockResolvedValue(true);
         vi.mocked(newProject).mockResolvedValue(true);
 
-        render(<RecentProjectsMenu />);
+        render(projectMenu);
         openProjectMenu();
         fireEvent.click(screen.getByRole('menuitem', { name: /New Project/i }));
 
@@ -369,8 +392,8 @@ describe('RecentProjectsMenu', () => {
         mocks.projectStoreValue.value = { dirty: true };
         vi.mocked(saveProject).mockResolvedValue(true);
 
-        render(<RecentProjectsMenu />);
-        openProjectMenu();
+        render(projectMenu);
+        openRecent();
         fireEvent.click(screen.getByText('Project One'));
 
         await waitFor(() => expect(saveProject).toHaveBeenCalledOnce());
@@ -384,8 +407,8 @@ describe('RecentProjectsMenu', () => {
         vi.mocked(saveProject).mockResolvedValue(true);
         vi.mocked(loadRecentProject).mockResolvedValue('not-found');
 
-        render(<RecentProjectsMenu />);
-        openProjectMenu();
+        render(projectMenu);
+        openRecent();
         fireEvent.click(screen.getByText('Project One'));
 
         await waitFor(() => expect(saveProject).toHaveBeenCalledOnce());
@@ -409,8 +432,8 @@ describe('RecentProjectsMenu', () => {
         vi.mocked(saveProject).mockResolvedValue(true);
         vi.mocked(loadRecentProject).mockResolvedValue('failed');
 
-        render(<RecentProjectsMenu />);
-        openProjectMenu();
+        render(projectMenu);
+        openRecent();
         fireEvent.click(screen.getByText('Project One'));
 
         await waitFor(() =>
@@ -423,8 +446,8 @@ describe('RecentProjectsMenu', () => {
         vi.mocked(saveProject).mockResolvedValue(true);
         vi.mocked(loadRecentProject).mockResolvedValue('aborted');
 
-        render(<RecentProjectsMenu />);
-        openProjectMenu();
+        render(projectMenu);
+        openRecent();
         fireEvent.click(screen.getByText('Project One'));
 
         await waitFor(() => expect(loadRecentProject).toHaveBeenCalledWith('proj-1', expect.anything()));
@@ -439,8 +462,8 @@ describe('RecentProjectsMenu', () => {
         mocks.projectStoreValue.value = { dirty: false, createdAt: 1_700_000_000_000 };
         vi.mocked(saveProject).mockResolvedValue(true);
 
-        render(<RecentProjectsMenu />);
-        openProjectMenu();
+        render(projectMenu);
+        openRecent();
         fireEvent.click(screen.getByText('Open Project'));
 
         await Promise.resolve();
@@ -464,12 +487,12 @@ describe('RecentProjectsMenu', () => {
                 })
         );
 
-        render(<RecentProjectsMenu />);
-        openProjectMenu();
+        render(projectMenu);
+        openRecent();
         fireEvent.click(screen.getByText('Project One'));
         await waitFor(() => expect(saveProject).toHaveBeenCalledTimes(1));
 
-        openProjectMenu();
+        openRecent();
         fireEvent.click(screen.getByText('Open Project'));
         for (const resolve of saves) {
             resolve(true);
@@ -497,8 +520,8 @@ describe('RecentProjectsMenu', () => {
         ];
         vi.mocked(loadRecentProject).mockResolvedValue('committed');
 
-        render(<RecentProjectsMenu />);
-        openProjectMenu();
+        render(projectMenu);
+        openRecent();
         fireEvent.click(screen.getByText('Saved Collision Project'));
 
         await waitFor(() =>
@@ -515,14 +538,14 @@ describe('RecentProjectsMenu', () => {
         vi.mocked(saveProject).mockResolvedValue(true);
         vi.mocked(loadRecentProject).mockResolvedValue('aborted');
 
-        render(<RecentProjectsMenu />);
-        openProjectMenu();
+        render(projectMenu);
+        openRecent();
         fireEvent.click(screen.getByText('Project One'));
         await waitFor(() => expect(loadRecentProject).toHaveBeenCalledTimes(1));
         const options = vi.mocked(loadRecentProject).mock.calls[0]?.[1];
         expect(options?.shouldProceed?.()).toBe(true);
 
-        openProjectMenu();
+        openRecent();
         fireEvent.click(screen.getByText('Open Project'));
 
         expect(options?.shouldProceed?.()).toBe(false);
@@ -534,13 +557,13 @@ describe('RecentProjectsMenu', () => {
         vi.mocked(saveProject).mockResolvedValue(true);
         vi.mocked(loadRecentProject).mockResolvedValue('committed');
 
-        render(<RecentProjectsMenu />);
-        openProjectMenu();
+        render(projectMenu);
+        openRecent();
         fireEvent.click(screen.getByText('Project One'));
         await waitFor(() => expect(loadRecentProject).toHaveBeenCalledTimes(1));
         const options = vi.mocked(loadRecentProject).mock.calls[0]?.[1];
 
-        openProjectMenu();
+        openRecent();
         fireEvent.click(screen.getByText('Project Two'));
 
         expect(options?.shouldProceed?.()).toBe(true);
@@ -556,7 +579,7 @@ describe('RecentProjectsMenu', () => {
         });
 
         const chooseOpenProject = (): void => {
-            openProjectMenu();
+            openRecent();
             fireEvent.click(screen.getByText('Open Project'));
         };
 
@@ -564,7 +587,7 @@ describe('RecentProjectsMenu', () => {
             const save = Promise.withResolvers<boolean>();
             vi.mocked(saveProject).mockReturnValueOnce(save.promise);
 
-            render(<RecentProjectsMenu />);
+            render(projectMenu);
             openProjectMenu();
             fireEvent.click(screen.getByRole('menuitem', { name: /New Project/i }));
             await waitFor(() => expect(saveProject).toHaveBeenCalledOnce());
@@ -583,7 +606,7 @@ describe('RecentProjectsMenu', () => {
             const creation = Promise.withResolvers<boolean>();
             vi.mocked(newProject).mockReturnValueOnce(creation.promise);
 
-            render(<RecentProjectsMenu />);
+            render(projectMenu);
             openProjectMenu();
             fireEvent.click(screen.getByRole('menuitem', { name: /New Project/i }));
             await waitFor(() => expect(newProject).toHaveBeenCalledOnce());
@@ -600,18 +623,17 @@ describe('RecentProjectsMenu', () => {
         it('does not hand over a file import whose read finishes after the choice', async () => {
             vi.mocked(saveProject).mockResolvedValue(true);
             vi.mocked(applyImportedProjectData).mockResolvedValue(false);
-            const read = Promise.withResolvers<string>();
-            const file = new File([''], 'song.sourdaw');
-            vi.spyOn(file, 'text').mockReturnValue(read.promise);
-            vi.mocked(pickFiles).mockResolvedValue([file]);
+            const read = Promise.withResolvers<{ originalMedia: Map<string, Blob> }>();
+            readPortableProjectBundle.mockReturnValue(read.promise);
+            vi.mocked(pickFiles).mockResolvedValue([new File([''], 'song.sourdaw')]);
 
-            render(<RecentProjectsMenu />);
+            render(projectMenu);
             openProjectMenu();
             fireEvent.click(screen.getByRole('menuitem', { name: /Import Project File/i }));
-            await waitFor(() => expect(file.text).toHaveBeenCalledOnce());
+            await waitFor(() => expect(readPortableProjectBundle).toHaveBeenCalledOnce());
 
             chooseOpenProject();
-            read.resolve(JSON.stringify({ version: 1, meta: { name: 'Imported' } }));
+            read.resolve({ originalMedia: new Map() });
 
             await new Promise((resolve) => setTimeout(resolve, 0));
             expect(applyImportedProjectData).not.toHaveBeenCalled();
@@ -623,8 +645,8 @@ describe('RecentProjectsMenu', () => {
     it('always shows All projects… even when Recent is empty and opens the dialog', () => {
         mocks.recentEntries = [];
 
-        render(<RecentProjectsMenu />);
-        openProjectMenu();
+        render(projectMenu);
+        openRecent();
 
         const item = screen.getByTestId('menu-all-projects');
         expect(item).toHaveTextContent('All projects…');
@@ -635,8 +657,8 @@ describe('RecentProjectsMenu', () => {
     it('removes only the entry whose remove button is clicked, clarifies it stays under All projects, and does not load it', () => {
         // Choosing a row captures a pending replacement synchronously, before any await, so it observes the load route.
         const captureReplacement = vi.spyOn(pendingProjectReplacements, 'capture');
-        render(<RecentProjectsMenu />);
-        openProjectMenu();
+        render(projectMenu);
+        openRecent();
 
         const removeButton = screen.getByRole('button', {
             name: 'Remove Project One from recent projects — stays under All projects',
@@ -657,8 +679,8 @@ describe('RecentProjectsMenu', () => {
 
     describe('keyboard navigation', () => {
         const openWithKeyboard = async (): Promise<HTMLElement[]> => {
-            render(<RecentProjectsMenu />);
-            const trigger = screen.getByLabelText(/Project menu/i);
+            render(projectMenu);
+            const trigger = screen.getByTestId('project-name');
             trigger.focus();
             fireEvent.keyDown(trigger, { key: 'Enter' });
             const items = await screen.findAllByRole('menuitem');
@@ -697,8 +719,42 @@ describe('RecentProjectsMenu', () => {
             expect(document.activeElement).toBe(items[0]);
         });
 
+        const openRecentWithKeyboard = async (): Promise<HTMLElement[]> => {
+            await openWithKeyboard();
+            const recent = screen.getByRole('menuitem', { name: 'Recent' });
+            act(() => recent.focus());
+            fireEvent.keyDown(recent, { key: 'ArrowRight' });
+            const submenu = await screen.findByRole('menu', { name: 'Recent' });
+            return within(submenu).getAllByRole('menuitem');
+        };
+
+        /** Makes the removal take the entry off the list, so its row leaves the submenu. */
+        const dropRemovedEntry = (): void => {
+            vi.mocked(removeFromRecentProjects).mockImplementationOnce((key) => {
+                mocks.recentEntries = mocks.recentEntries.filter((entry) => entry.key !== key);
+            });
+        };
+
+        it.each([
+            { only: 'last', row: 3, next: 2, expected: 'the previous row' },
+            { only: 'only', row: 1, next: 0, expected: 'All projects' },
+        ])('moves focus to $expected when the $only entry is removed', async ({ only, row, next }) => {
+            if (only === 'only') {
+                mocks.recentEntries = mocks.recentEntries.slice(0, 1);
+            }
+            dropRemovedEntry();
+            const items = await openRecentWithKeyboard();
+            items[row]?.focus();
+
+            fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Delete' });
+
+            expect(items[row]).not.toBeInTheDocument();
+            expect(items[next]).toHaveFocus();
+        });
+
         it('removes a recent project with Backspace without opening it', async () => {
-            const items = await openWithKeyboard();
+            dropRemovedEntry();
+            const items = await openRecentWithKeyboard();
             const recent = items.find((item) => item.textContent?.includes('Project Two'));
             recent?.focus();
 
@@ -706,10 +762,12 @@ describe('RecentProjectsMenu', () => {
 
             expect(removeFromRecentProjects).toHaveBeenCalledWith('proj-2');
             expect(loadRecentProject).not.toHaveBeenCalled();
+            expect(items[3]).toHaveFocus();
         });
 
         it('removes a recent project with Delete without opening it', async () => {
-            const items = await openWithKeyboard();
+            dropRemovedEntry();
+            const items = await openRecentWithKeyboard();
             const recent = items.find((item) => item.textContent?.includes('Project One'));
             expect(recent).toBeDefined();
             recent?.focus();
@@ -722,6 +780,67 @@ describe('RecentProjectsMenu', () => {
                 'info'
             );
             expect(loadRecentProject).not.toHaveBeenCalled();
+            expect(items[2]).toHaveFocus();
         });
+    });
+
+    it('saves the arrangement name being typed when a press outside closes the menu', async () => {
+        render(projectMenu);
+        openProjectMenu();
+        const row = screen.getByRole('menuitem', { name: /^Arrangement: / });
+        act(() => row.focus());
+        fireEvent.keyDown(row, { key: 'ArrowRight' });
+        const submenu = await screen.findByRole('menu', { name: 'Arrangement menu' });
+        fireEvent.click(within(submenu).getByRole('menuitem', { name: /^Rename / }));
+        const field = within(submenu).getByRole('textbox', { name: 'Arrangement name' });
+        fireEvent.change(field, { target: { value: 'Outro' } });
+        // The menu starts listening for outside presses a tick after it opens, so press until it hears one.
+        // jsdom runs no close animation, so the field leaves with the menu at once.
+        await waitFor(() => {
+            fireEvent.pointerDown(document.body, { button: 0 });
+            expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+        });
+
+        expect(renameArrangement).toHaveBeenCalledExactlyOnceWith(expect.any(String), 'Outro');
+    });
+
+    it('lists the entries in the drawn order', () => {
+        vi.stubGlobal('showDirectoryPicker', vi.fn());
+        try {
+            render(projectMenu);
+            openProjectMenu();
+
+            expect(screen.getAllByRole('menuitem').map((item) => item.textContent)).toEqual([
+                'New Project',
+                'New from Template…',
+                'Load Demo Project…',
+                'Recent',
+                'Save⌘ S',
+                'Rename…',
+                'Project Settings…',
+                'Branch Manager…',
+                'Export Audio…⌘ ⇧ E',
+                'Export Project File…',
+                'Import Project File…',
+                'Open Project Folder…',
+                expect.stringMatching(/^Arrangement: /),
+            ]);
+        } finally {
+            vi.unstubAllGlobals();
+        }
+    });
+
+    it.each([
+        { entry: 'Project Settings…', useCase: openBrowserProjectTab },
+        { entry: 'Branch Manager…', useCase: toggleBranchManager },
+        { entry: /^Save/, useCase: vi.mocked(saveProject) },
+    ])('reaches the use case behind $entry', ({ entry, useCase }) => {
+        vi.mocked(saveProject).mockResolvedValue(true);
+        render(projectMenu);
+        openProjectMenu();
+
+        fireEvent.click(screen.getByRole('menuitem', { name: entry }));
+
+        expect(useCase).toHaveBeenCalledOnce();
     });
 });

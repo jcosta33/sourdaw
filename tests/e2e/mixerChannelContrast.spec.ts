@@ -168,7 +168,7 @@ for (const theme of ['light', 'dark']) {
         await page.getByPlaceholder('Type a command...', { exact: true }).fill('Add MIDI Track');
         await page.getByRole('option', { name: 'Add MIDI Track' }).click();
 
-        await page.getByRole('button', { name: 'Toggle bottom dock', exact: true }).click();
+        await page.getByRole('button', { name: 'Mixer: toggle bottom dock', exact: true }).click();
         const mixer = page.getByRole('region', { name: 'Mixer panel' });
         const audio = mixer.getByRole('row', { name: 'Audio 1 channel', exact: true });
         const midi = mixer.getByRole('row', { name: 'MIDI 1 channel', exact: true });

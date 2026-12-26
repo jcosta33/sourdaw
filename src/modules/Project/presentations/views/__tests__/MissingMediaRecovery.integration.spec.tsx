@@ -157,7 +157,7 @@ describe('MissingMediaPanel frozen source recovery', () => {
             expect(missingMediaStore.value?.items.map(({ kind, clipId }) => ({ kind, clipId }))).toEqual(expectedRows);
             const before = JSON.stringify(getCrdtDoc<Root>('root')?.tracks);
             const view = render(<MissingMediaPanel />);
-            fireEvent.click(screen.getByRole('button', { name: /1 missing file/ }));
+            fireEvent.click(screen.getByRole('button', { name: /1 file missing/ }));
             expect(screen.getAllByText(/Unfreeze/)).toHaveLength(3);
             expect(screen.queryByRole('button', { name: 'Locate…' })).toBeNull();
             expect(screen.getAllByRole('button', { name: 'Reveal clip' })).toHaveLength(3);

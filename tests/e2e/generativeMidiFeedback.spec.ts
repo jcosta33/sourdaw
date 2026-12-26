@@ -1,5 +1,11 @@
 import { expect, test } from './e2eTest';
-import { add_midi_track, launch_new_project, PREFERENCES_STORAGE_KEY, setupWorkspace } from './e2eUtils';
+import {
+    add_midi_track,
+    choose_view_entry,
+    launch_new_project,
+    PREFERENCES_STORAGE_KEY,
+    setupWorkspace,
+} from './e2eUtils';
 
 import type { Locator, Page } from '@playwright/test';
 
@@ -176,7 +182,7 @@ for (const theme of ['light', 'dark'] as const) {
             .first()
             .click({ position: { x: 8, y: 8 } });
 
-        await page.getByRole('button', { name: 'Generate', exact: true }).click();
+        await choose_view_entry(page, 'toggle-generate');
         await page.getByRole('button', { name: 'AI', exact: true }).click();
         const generate = page.getByRole('button', { name: /Generate MIDI/ }).first();
         await expect(generate).toBeDisabled();

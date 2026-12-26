@@ -40,20 +40,18 @@ test.describe('SpatialPanner and ArrangementSelector', () => {
     });
 
     test('ArrangementSelector opens its menu and switches the active arrangement', async ({ page }) => {
-        const selector = page.getByRole('button', { name: 'Arrangement selector' });
+        const selector = page.getByRole('menuitem', { name: /^Arrangement: / });
 
-        // The selector stays unmounted at exactly one arrangement — seed a
-        // second snapshot through the product use case first.
-        await expect(selector).toHaveCount(0);
+        // Seed a second snapshot through the product use case first.
         await page.evaluate(async () => {
             const { createArrangement } =
                 await import('/src/modules/Project/useCases/arrangement/createArrangement.ts');
             createArrangement('Arrangement 2');
         });
-        await expect(selector).toBeVisible();
+        await page.getByTestId('project-name').click();
         await expect(selector).toHaveAttribute('aria-expanded', 'false');
-        // createArrangement makes the fresh snapshot active, so the button
-        // readout names it before the menu is opened.
+        // createArrangement makes the fresh snapshot active, so the menu row
+        // names it before the list is opened.
         await expect(selector).toHaveText(/Arrangement 2/);
 
         await selector.click();
@@ -63,30 +61,29 @@ test.describe('SpatialPanner and ArrangementSelector', () => {
         await expect(menu.getByText('Arrangement 1')).toBeVisible();
         await expect(menu.getByText('Arrangement 2')).toBeVisible();
 
-        // Switching snapshots is the state change: the readout follows the
-        // newly active arrangement. The menu intentionally stays open (only
-        // Escape or an outside click closes it), so close it explicitly and
-        // assert the collapsed state.
+        // Switching snapshots is the state change: the row follows the newly
+        // active arrangement. The list intentionally stays open (only Escape or
+        // an outside click closes it), so close it explicitly.
         await menu.getByText('Arrangement 1').click();
         await expect(selector).toHaveText(/Arrangement 1/);
         await page.keyboard.press('Escape');
         await expect(menu).toHaveCount(0);
-        await expect(selector).toHaveAttribute('aria-expanded', 'false');
+        await expect(page.getByRole('menu', { name: 'Project menu' })).toHaveCount(0);
     });
 
     test('ArrangementSelector reveals an inactive Rename action on keyboard focus', async ({ page }) => {
-        const selector = page.getByRole('button', { name: 'Arrangement selector' });
+        const selector = page.getByRole('menuitem', { name: /^Arrangement: / });
 
-        await expect(selector).toHaveCount(0);
         await page.evaluate(async () => {
             const { createArrangement } =
                 await import('/src/modules/Project/useCases/arrangement/createArrangement.ts');
             createArrangement('Arrangement 2');
         });
-        await expect(selector).toBeVisible();
+        await page.getByTestId('project-name').click();
         await expect(selector).toHaveText(/Arrangement 2/);
 
-        await selector.click();
+        // Opened from the keyboard, so focus goes into the list.
+        await selector.press('ArrowRight');
         const menu = page.getByRole('menu', { name: 'Arrangement menu' });
         const activeRadio = menu.getByRole('menuitemradio', { name: 'Arrangement 2' });
         const inactiveRadio = menu.getByRole('menuitemradio', { name: 'Arrangement 1' });
@@ -127,7 +124,8 @@ test.describe('SpatialPanner and ArrangementSelector', () => {
         await expect(activeRadio).toBeFocused();
         await expect(activeRadio).toHaveAttribute('aria-checked', 'true');
 
-        await page.keyboard.press('Shift+Tab');
+        // A menu holds Tab, so the arrow keys are the way to the action.
+        await page.keyboard.press('ArrowUp');
 
         await expect(inactiveRename).toBeFocused();
         await expect(inactiveRename).toHaveCSS('opacity', '1');
@@ -138,7 +136,7 @@ test.describe('SpatialPanner and ArrangementSelector', () => {
         await page.keyboard.press('Escape');
         await expect(inactiveRadio).toBeFocused();
 
-        await page.keyboard.press('Tab');
+        await page.keyboard.press('ArrowDown');
         await expect(inactiveRename).toBeFocused();
         await page.keyboard.press('Space');
         await expect(renameEditor).toHaveValue('Arrangement 1');

@@ -68,6 +68,7 @@ const undoState = vi.hoisted(() => ({ canUndo: false, canRedo: false }));
 const undoMock = vi.hoisted(() => vi.fn());
 vi.mock('../../hooks/useUndoState', () => ({
     useUndoAvailability: undoMock.mockReturnValue(undoState),
+    useUndoState: () => ({ lastAction: undefined }),
 }));
 
 const projectState = vi.hoisted(() => ({ name: 'Test', dirty: false }));
@@ -95,12 +96,14 @@ vi.mock('../Transport/AutoScrollToggle', () => ({
 }));
 
 vi.mock('../Transport/PanelToggles', () => ({
-    PanelToggles: () => (
-        <div data-testid="panel-toggles">
+    PanelToggles: ({ keysInMenu = false }: { keysInMenu?: boolean }) => (
+        <div data-testid="panel-toggles" role="group" aria-label="Panel toggles">
             <button data-testid="panel-toggle-button">
                 <svg data-testid="panel-toggle-icon" />
                 Toggle
             </button>
+            {keysInMenu ? null : <button type="button">Panel key</button>}
+            <button type="button" aria-label="View" />
         </div>
     ),
 }));
@@ -172,22 +175,25 @@ vi.mock('#/modules/TimelineEditor/presentations/views', async () => {
 // gained `MissingMediaPanel` — a WorkspaceShell red for a Project-only diff.
 vi.mock('#/modules/Project/presentations/views', async (importOriginal) => ({
     ...(await importOriginal<typeof import('#/modules/Project/presentations/views')>()),
-    RecentProjectsMenu: () => <div data-testid="recent-projects" />,
+    RecentProjectsMenu: ({ name }: { name: string }) => (
+        <button type="button" data-testid="project-name">
+            {name}
+        </button>
+    ),
     // Shaped like the inline popups this row really hosts: an open surface that
     // announces itself by ARIA role, whose rows and labels are plain divs. That
     // shape is what the row's drag region has to leave clickable.
-    ArrangementSelector: () => (
-        <div data-testid="arrangement-selector">
+    MissingMediaPanel: () => (
+        <div data-testid="missing-media-panel">
             <div role="menu" aria-label="Arrangement menu">
                 <div data-testid="arrangement-menu-label">Arrangements</div>
             </div>
         </div>
     ),
-    MissingMediaPanel: () => <div data-testid="missing-media-panel" />,
 }));
 
 vi.mock('../PromptBar', () => ({
-    PromptBar: () => <div data-testid="prompt-bar" />,
+    PromptBar: ({ voiceControl }: { voiceControl?: ReactNode }) => <div data-testid="prompt-bar">{voiceControl}</div>,
 }));
 
 vi.mock('#/components/daw/DawInlineHint', () => ({
@@ -970,38 +976,38 @@ describe('TransportBar', () => {
         expect(screen.getByTitle('Unsaved changes')).toBeInTheDocument();
     });
 
-    it('keeps the project name and menu trigger in one gapless control', () => {
-        renderTransportBar();
+    it.each([VIEWPORT_FULL_WIDTH, VIEWPORT_COMPACT_WIDTH])(
+        'keeps the project key, missing media, Undo and Redo in the title row at width %i',
+        (width) => {
+            setViewportWidth(width);
+            renderTransportBar();
 
-        const splitControl = screen.getByTestId('project-menu-control');
-        const projectName = screen.getByTestId('project-name');
-        const menuTrigger = screen.getByTestId('recent-projects');
-
-        expect(splitControl).toHaveClass('gap-0');
-        expect(Array.from(splitControl.children)).toEqual([projectName, menuTrigger]);
-        expect(screen.queryByRole('button', { name: 'Project controls' })).not.toBeInTheDocument();
-    });
+            const titleRow = within(screen.getByTestId('window-titlebar-region'));
+            expect(titleRow.getByTestId('project-name')).toBeInTheDocument();
+            expect(titleRow.getByTestId('missing-media-panel')).toBeInTheDocument();
+            expect(titleRow.getByRole('group', { name: 'Undo/Redo' })).toBeInTheDocument();
+        }
+    );
 
     it('admits compact controls from the viewport width rather than the header contents', () => {
         setViewportWidth(VIEWPORT_COMPACT_WIDTH);
         renderTransportBar();
 
-        expect(screen.getByRole('button', { name: 'Project controls' })).toBeInTheDocument();
+        expect(screen.queryByTestId('autoscroll-toggle')).not.toBeInTheDocument();
         expect(screen.queryByRole('button', { name: 'More transport controls' })).not.toBeInTheDocument();
-        expect(screen.queryByTestId('arrangement-selector')).not.toBeInTheDocument();
     });
 
     it('switches into compact mode when the viewport shrinks across the compact boundaries', () => {
         renderTransportBar();
 
-        expect(screen.queryByRole('button', { name: 'Project controls' })).not.toBeInTheDocument();
+        expect(screen.getByTestId('autoscroll-toggle')).toBeInTheDocument();
 
         setViewportWidth(VIEWPORT_COMPACT_WIDTH);
         act(() => {
             window.dispatchEvent(new Event('resize'));
         });
 
-        expect(screen.getByRole('button', { name: 'Project controls' })).toBeInTheDocument();
+        expect(screen.queryByTestId('autoscroll-toggle')).not.toBeInTheDocument();
         expect(screen.queryByRole('button', { name: 'More transport controls' })).not.toBeInTheDocument();
 
         setViewportWidth(VIEWPORT_NARROW_WIDTH);
@@ -1012,21 +1018,47 @@ describe('TransportBar', () => {
         expect(screen.getByRole('button', { name: 'More transport controls' })).toBeInTheDocument();
     });
 
-    it.each([
-        { testId: 'transport-metronome', width: VIEWPORT_NARROW_WIDTH },
-        { testId: 'transport-undo', width: VIEWPORT_NARROW_WIDTH },
-    ])('restores focus when the focused $testId unmounts at width $width', ({ testId, width }) => {
+    it('keeps focus on Undo through a mode change', () => {
         undoState.canUndo = true;
         renderTransportBar();
-        screen.getByRole('menu', { name: 'Arrangement menu' }).remove();
-        screen.getByTestId(testId).focus();
+        act(() => screen.getByTestId('transport-undo').focus());
 
-        setViewportWidth(width);
+        setViewportWidth(VIEWPORT_COMPACT_WIDTH);
         act(() => {
             window.dispatchEvent(new Event('resize'));
         });
 
-        expect(screen.getByRole('button', { name: 'Stop' })).toHaveFocus();
+        expect(screen.getByTestId('transport-undo')).toHaveFocus();
+    });
+
+    it.each([{ testId: 'transport-metronome', width: VIEWPORT_NARROW_WIDTH }])(
+        'restores focus when the focused $testId unmounts at width $width',
+        ({ testId, width }) => {
+            renderTransportBar();
+            screen.getByRole('menu', { name: 'Arrangement menu' }).remove();
+            screen.getByTestId(testId).focus();
+
+            setViewportWidth(width);
+            act(() => {
+                window.dispatchEvent(new Event('resize'));
+            });
+
+            expect(screen.getByRole('button', { name: 'Stop' })).toHaveFocus();
+        }
+    );
+
+    it('restores focus when the panel keys move into the View menu', () => {
+        setViewportWidth(VIEWPORT_COMPACT_WIDTH);
+        renderTransportBar();
+        act(() => screen.getByRole('button', { name: 'Panel key' }).focus());
+
+        setViewportWidth(VIEWPORT_NARROW_WIDTH);
+        act(() => {
+            window.dispatchEvent(new Event('resize'));
+        });
+
+        expect(screen.queryByRole('button', { name: 'Panel key' })).not.toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'View' })).toHaveFocus();
     });
 
     it('restores focus when a toggle unmounts between the two compact widths', () => {
@@ -1110,27 +1142,24 @@ describe('TransportBar', () => {
         expect(within(options).getByRole('button', { name: 'Overdub' })).toHaveFocus();
     });
 
-    it.each(['Arrangement menu', 'Tempo map editor'])(
-        'returns focus to Stop when the portaled %s closes with a mode change',
-        (label) => {
-            renderTransportBar();
-            screen.getByRole('menu', { name: 'Arrangement menu' }).remove();
-            const surface = document.createElement('div');
-            surface.setAttribute('aria-label', label);
-            const control = document.createElement('button');
-            surface.appendChild(control);
-            document.body.appendChild(surface);
-            control.focus();
+    it.each(['Tempo map editor'])('returns focus to Stop when the portaled %s closes with a mode change', (label) => {
+        renderTransportBar();
+        screen.getByRole('menu', { name: 'Arrangement menu' }).remove();
+        const surface = document.createElement('div');
+        surface.setAttribute('aria-label', label);
+        const control = document.createElement('button');
+        surface.appendChild(control);
+        document.body.appendChild(surface);
+        control.focus();
 
-            setViewportWidth(VIEWPORT_COMPACT_WIDTH);
-            act(() => {
-                window.dispatchEvent(new Event('resize'));
-                surface.remove();
-            });
+        setViewportWidth(VIEWPORT_COMPACT_WIDTH);
+        act(() => {
+            window.dispatchEvent(new Event('resize'));
+            surface.remove();
+        });
 
-            expect(screen.getByRole('button', { name: 'Stop' })).toHaveFocus();
-        }
-    );
+        expect(screen.getByRole('button', { name: 'Stop' })).toHaveFocus();
+    });
 
     it('opens More on its own surface, so one Escape closes it and returns to its key', async () => {
         tempoEditorMock.hasField = true;

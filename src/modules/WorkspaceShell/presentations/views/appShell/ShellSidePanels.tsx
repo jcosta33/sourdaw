@@ -1,6 +1,7 @@
 import { type CSSProperties, type ReactElement, type ReactNode } from 'react';
 
 import { DragResizeHandle } from '#/components/ui/DragResizeHandle';
+import { useStoreSelector } from '#/infra/store/useStoreSelector';
 import { ChatPanel, GenerativeAiPanel } from '#/modules/AiRuntime/presentations/views';
 import { Sidebar } from '#/modules/ContentBrowser/presentations/views';
 import { InspectorPanel } from '#/modules/TimelineEditor/presentations/views';
@@ -13,6 +14,8 @@ import {
 import { INSPECTOR_WIDTH_BOUNDS, SIDEBAR_WIDTH_BOUNDS } from '#/utils/Layout/panelDimensionBounds';
 import { clamp } from '#/utils/Math/clamp';
 
+import { browserTabRequestStore } from '../../../stores/browserTabRequestStore';
+import { clearBrowserTabRequest } from '../../../useCases/togglePanel/panelToggles/clearBrowserTabRequest';
 import { toggleSidebar } from '../../../useCases/togglePanel/panelToggles/toggleSidebar';
 import { updateWorkspaceState } from '../../../useCases/workspaceState';
 import { ConnectedLlmStatusBadge } from '../Prompt/ConnectedLlmStatusBadge';
@@ -165,27 +168,33 @@ type ShellPanelSlotProps = ShellSidePanelsProps & {
     widths: Record<ShellSideId, number>;
 };
 
-const SidebarSlot = ({ side, workspaceState, placements, widths }: ShellPanelSlotProps): ReactElement | null => (
-    <SidePanelSlot
-        side={side}
-        placement={placements.panelPlacementSidebar}
-        open={workspaceState.sidebarOpen}
-        resize={createSideResize({
-            key: 'sidebarWidth',
-            label: 'Resize sidebar',
-            value: widths.sidebar,
-            min: SIDEBAR_WIDTH_BOUNDS.min,
-            max: SIDEBAR_WIDTH_BOUNDS.max,
-            current: workspaceState.sidebarWidth,
-        })}
-    >
-        <Sidebar
-            style={shellSlotStyle(widths.sidebar, workspaceState.sidebarWidth, SIDEBAR_WIDTH_BOUNDS.min)}
-            onClose={toggleSidebar}
-            panelActions={SIDEBAR_PANEL_ACTIONS}
-        />
-    </SidePanelSlot>
-);
+const SidebarSlot = ({ side, workspaceState, placements, widths }: ShellPanelSlotProps): ReactElement | null => {
+    const requestedTab = useStoreSelector(browserTabRequestStore, (state) => state?.tab ?? null);
+
+    return (
+        <SidePanelSlot
+            side={side}
+            placement={placements.panelPlacementSidebar}
+            open={workspaceState.sidebarOpen}
+            resize={createSideResize({
+                key: 'sidebarWidth',
+                label: 'Resize sidebar',
+                value: widths.sidebar,
+                min: SIDEBAR_WIDTH_BOUNDS.min,
+                max: SIDEBAR_WIDTH_BOUNDS.max,
+                current: workspaceState.sidebarWidth,
+            })}
+        >
+            <Sidebar
+                style={shellSlotStyle(widths.sidebar, workspaceState.sidebarWidth, SIDEBAR_WIDTH_BOUNDS.min)}
+                onClose={toggleSidebar}
+                panelActions={SIDEBAR_PANEL_ACTIONS}
+                requestedTab={requestedTab}
+                onRequestedTabShown={clearBrowserTabRequest}
+            />
+        </SidePanelSlot>
+    );
+};
 
 const InspectorSlot = ({ side, workspaceState, placements, widths }: ShellPanelSlotProps): ReactElement | null => (
     <SidePanelSlot

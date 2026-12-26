@@ -1,38 +1,16 @@
-import { useRef, useState, type ReactElement, type ReactNode } from 'react';
+import { type ReactElement } from 'react';
 
-import {
-    PanelLeft,
-    PanelRight,
-    PanelBottom,
-    ListOrdered,
-    MessageSquare,
-    Settings2,
-    Sparkles,
-    Piano,
-    Layers,
-    SlidersHorizontal,
-} from 'lucide-react';
-
-import { DawTransportCluster } from '#/components/daw/DawTransportCluster';
+import { Row } from '#/components/layout';
 import { Button } from '#/components/ui/button';
-import { Popover, PopoverContent, PopoverTrigger } from '#/components/ui/popover';
 import { Tooltip, TooltipContent, TooltipTrigger } from '#/components/ui/tooltip';
-import { useStore } from '#/infra/store/useStore';
-import { aiStore } from '#/modules/AiGeneration/stores';
-import { toggleAiPanel } from '#/modules/AiGeneration/useCases';
 
-import { openPreferencesDialog } from '../../../useCases/dialogs/openPreferencesDialog';
 import { toggleChatPanel } from '../../../useCases/togglePanel/panelToggles/toggleChatPanel';
-import { toggleDualView } from '../../../useCases/togglePanel/panelToggles/toggleDualView';
 import { toggleInspector } from '../../../useCases/togglePanel/panelToggles/toggleInspector';
 import { toggleMixer } from '../../../useCases/togglePanel/panelToggles/toggleMixer';
 import { toggleSidebar } from '../../../useCases/togglePanel/panelToggles/toggleSidebar';
-import { toggleTrackList } from '../../../useCases/togglePanel/panelToggles/toggleTrackList';
-import { toggleVirtualKeyboard } from '../../../useCases/togglePanel/panelToggles/toggleVirtualKeyboard';
+import { useShortcutLabel } from '../../hooks/useShortcutLabel';
 
-type AiPanelState = {
-    isPanelOpen: boolean;
-};
+import { ViewMenu, type PanelKeyEntry } from './ViewMenu';
 
 type PanelTogglesProps = {
     sidebarOpen: boolean;
@@ -42,57 +20,35 @@ type PanelTogglesProps = {
     trackListOpen: boolean;
     virtualKeyboardOpen: boolean;
     dualViewOpen: boolean;
-    compact?: boolean;
+    /** The bar has no room for the four keys, so the View menu holds them. */
+    keysInMenu?: boolean;
 };
 
-function CompactPanelPopover({ children }: { children: ReactNode }): ReactElement {
-    const [tooltipOpen, setTooltipOpen] = useState(false);
-    const popoverOpen = useRef(false);
-    const tooltipDismissed = useRef(false);
-
-    const resetTooltipDismissal = (): void => {
-        if (!popoverOpen.current) {
-            tooltipDismissed.current = false;
-        }
-    };
+const PanelKey = ({ entry }: { entry: PanelKeyEntry }): ReactElement => {
+    const shortcut = useShortcutLabel(entry.shortcutId);
 
     return (
-        <Popover
-            onOpenChange={(open) => {
-                popoverOpen.current = open;
-                tooltipDismissed.current = true;
-                setTooltipOpen(false);
-            }}
-        >
-            <Tooltip
-                open={tooltipOpen}
-                onOpenChange={(open) => {
-                    setTooltipOpen(open && !popoverOpen.current && !tooltipDismissed.current);
-                }}
-            >
-                <TooltipTrigger asChild>
-                    <PopoverTrigger asChild>
-                        <Button
-                            variant="ghost"
-                            size="icon-sm"
-                            aria-label="View and panel controls"
-                            data-onboarding="mixer-button"
-                            onPointerEnter={resetTooltipDismissal}
-                            onPointerLeave={resetTooltipDismissal}
-                            onBlur={resetTooltipDismissal}
-                        >
-                            <SlidersHorizontal className="size-3.5" aria-hidden="true" />
-                        </Button>
-                    </PopoverTrigger>
-                </TooltipTrigger>
-                <TooltipContent>View and panel controls</TooltipContent>
-            </Tooltip>
-            <PopoverContent align="end" aria-label="View and panel controls">
-                {children}
-            </PopoverContent>
-        </Popover>
+        <Tooltip>
+            <TooltipTrigger asChild>
+                <Button
+                    variant="default"
+                    size="bar"
+                    aria-label={entry.accessibleName}
+                    aria-pressed={entry.pressed}
+                    onClick={entry.onToggle}
+                    data-onboarding={entry.onboardingAnchor}
+                    data-testid={entry.testId}
+                >
+                    {entry.label}
+                </Button>
+            </TooltipTrigger>
+            <TooltipContent>
+                {entry.tooltip}
+                {shortcut === undefined ? null : ` (${shortcut})`}
+            </TooltipContent>
+        </Tooltip>
     );
-}
+};
 
 export const PanelToggles = ({
     sidebarOpen,
@@ -102,232 +58,57 @@ export const PanelToggles = ({
     trackListOpen,
     virtualKeyboardOpen,
     dualViewOpen,
-    compact = false,
+    keysInMenu = false,
 }: PanelTogglesProps): ReactElement => {
-    const aiState = useStore<AiPanelState>(aiStore, { isPanelOpen: false });
-
-    if (compact) {
-        return (
-            <CompactPanelPopover>
-                <div className="grid min-w-48 gap-1">
-                    <p className="px-1 py-1 text-[10px] font-semibold uppercase tracking-[0.18em] text-text-tertiary">
-                        View
-                    </p>
-                    <Button
-                        variant={trackListOpen ? 'default' : 'ghost'}
-                        size="sm"
-                        aria-pressed={trackListOpen}
-                        onClick={toggleTrackList}
-                    >
-                        Track list
-                    </Button>
-                    <Button
-                        variant={sidebarOpen ? 'default' : 'ghost'}
-                        size="sm"
-                        aria-pressed={sidebarOpen}
-                        onClick={toggleSidebar}
-                    >
-                        Browser
-                    </Button>
-                    <Button
-                        variant={inspectorOpen ? 'default' : 'ghost'}
-                        size="sm"
-                        aria-pressed={inspectorOpen}
-                        onClick={toggleInspector}
-                    >
-                        Inspector
-                    </Button>
-                    <Button
-                        variant={dualViewOpen ? 'default' : 'ghost'}
-                        size="sm"
-                        aria-pressed={dualViewOpen}
-                        onClick={toggleDualView}
-                    >
-                        Session + Arrangement View
-                    </Button>
-                    <Button
-                        variant={mixerOpen ? 'default' : 'ghost'}
-                        size="sm"
-                        aria-pressed={mixerOpen}
-                        onClick={toggleMixer}
-                    >
-                        Bottom dock
-                    </Button>
-                    <Button
-                        variant={virtualKeyboardOpen ? 'default' : 'ghost'}
-                        size="sm"
-                        aria-pressed={virtualKeyboardOpen}
-                        onClick={toggleVirtualKeyboard}
-                    >
-                        Virtual keyboard
-                    </Button>
-                    <Button
-                        variant={chatPanelOpen ? 'default' : 'ghost'}
-                        size="sm"
-                        aria-pressed={chatPanelOpen}
-                        onClick={toggleChatPanel}
-                    >
-                        AI chat
-                    </Button>
-                    <Button
-                        variant={aiState.isPanelOpen ? 'default' : 'ghost'}
-                        size="sm"
-                        aria-pressed={aiState.isPanelOpen}
-                        onClick={toggleAiPanel}
-                    >
-                        Generate
-                    </Button>
-                    <Button variant="ghost" size="sm" onClick={openPreferencesDialog}>
-                        Preferences
-                    </Button>
-                </div>
-            </CompactPanelPopover>
-        );
-    }
+    const panelKeys: PanelKeyEntry[] = [
+        {
+            label: 'Browser',
+            accessibleName: 'Toggle browser',
+            tooltip: 'Toggle Browser',
+            testId: 'toggle-browser',
+            shortcutId: 'workspace.toggleSidebar',
+            pressed: sidebarOpen,
+            onToggle: toggleSidebar,
+        },
+        {
+            label: 'Mixer',
+            accessibleName: 'Mixer: toggle bottom dock',
+            tooltip: 'Toggle Bottom Dock',
+            testId: 'toggle-bottom-dock',
+            shortcutId: 'workspace.toggleMixer',
+            pressed: mixerOpen,
+            onToggle: toggleMixer,
+            onboardingAnchor: 'mixer-button',
+        },
+        {
+            label: 'Inspector',
+            accessibleName: 'Toggle inspector',
+            tooltip: 'Toggle Inspector',
+            testId: 'toggle-inspector',
+            shortcutId: 'workspace.toggleInspector',
+            pressed: inspectorOpen,
+            onToggle: toggleInspector,
+        },
+        {
+            label: 'Agent',
+            accessibleName: 'Agent: toggle AI chat panel',
+            tooltip: 'Toggle AI Chat',
+            testId: 'toggle-chat',
+            shortcutId: 'workspace.toggleChatPanel',
+            pressed: chatPanelOpen,
+            onToggle: toggleChatPanel,
+        },
+    ];
 
     return (
-        <DawTransportCluster role="group" aria-label="Panel toggles">
-            <Tooltip>
-                <TooltipTrigger asChild>
-                    <Button
-                        variant={trackListOpen ? 'default' : 'ghost'}
-                        size="icon-sm"
-                        aria-label="Toggle track list"
-                        aria-pressed={trackListOpen}
-                        onClick={toggleTrackList}
-                        data-testid="toggle-track-list"
-                    >
-                        <ListOrdered className="size-3.5" aria-hidden="true" />
-                    </Button>
-                </TooltipTrigger>
-                <TooltipContent>Toggle Track List (⌘T)</TooltipContent>
-            </Tooltip>
-            <Tooltip>
-                <TooltipTrigger asChild>
-                    <Button
-                        variant={sidebarOpen ? 'default' : 'ghost'}
-                        size="icon-sm"
-                        aria-label="Toggle browser"
-                        aria-pressed={sidebarOpen}
-                        onClick={toggleSidebar}
-                        data-testid="toggle-browser"
-                    >
-                        <PanelLeft className="size-3.5" aria-hidden="true" />
-                    </Button>
-                </TooltipTrigger>
-                <TooltipContent>Toggle Browser (⌘B)</TooltipContent>
-            </Tooltip>
-            <Tooltip>
-                <TooltipTrigger asChild>
-                    <Button
-                        variant={inspectorOpen ? 'default' : 'ghost'}
-                        size="icon-sm"
-                        aria-label="Toggle inspector"
-                        aria-pressed={inspectorOpen}
-                        onClick={toggleInspector}
-                        data-testid="toggle-inspector"
-                    >
-                        <PanelRight className="size-3.5" aria-hidden="true" />
-                    </Button>
-                </TooltipTrigger>
-                <TooltipContent>Toggle Inspector (⌘I)</TooltipContent>
-            </Tooltip>
-
-            <Tooltip>
-                <TooltipTrigger asChild>
-                    <Button
-                        variant={dualViewOpen ? 'default' : 'ghost'}
-                        size="icon-sm"
-                        aria-label="Toggle Session + Arrangement View"
-                        aria-pressed={dualViewOpen}
-                        onClick={toggleDualView}
-                        data-testid="toggle-dual-view"
-                        className={dualViewOpen ? 'text-[var(--color-accent-mint)]' : ''}
-                    >
-                        <Layers className="size-3.5" aria-hidden="true" />
-                    </Button>
-                </TooltipTrigger>
-                <TooltipContent>Session + Arrangement View (D1)</TooltipContent>
-            </Tooltip>
-
-            <Tooltip>
-                <TooltipTrigger asChild>
-                    <Button
-                        variant={mixerOpen ? 'default' : 'ghost'}
-                        size="icon-sm"
-                        aria-label="Toggle bottom dock"
-                        aria-pressed={mixerOpen}
-                        onClick={toggleMixer}
-                        data-onboarding="mixer-button"
-                        data-testid="toggle-bottom-dock"
-                    >
-                        <PanelBottom className="size-3.5" aria-hidden="true" />
-                    </Button>
-                </TooltipTrigger>
-                <TooltipContent>Toggle Bottom Dock (⌘M)</TooltipContent>
-            </Tooltip>
-            <Tooltip>
-                <TooltipTrigger asChild>
-                    <Button
-                        variant={virtualKeyboardOpen ? 'default' : 'ghost'}
-                        size="icon-sm"
-                        aria-label="Toggle virtual keyboard"
-                        aria-pressed={virtualKeyboardOpen}
-                        onClick={toggleVirtualKeyboard}
-                        data-testid="toggle-virtual-keyboard"
-                        className={virtualKeyboardOpen ? 'text-[var(--color-accent-lavender)]' : ''}
-                    >
-                        <Piano className="size-3.5" aria-hidden="true" />
-                    </Button>
-                </TooltipTrigger>
-                <TooltipContent>Toggle Virtual Keyboard (⌘⇧K)</TooltipContent>
-            </Tooltip>
-            <Tooltip>
-                <TooltipTrigger asChild>
-                    <Button
-                        variant={chatPanelOpen ? 'default' : 'ghost'}
-                        size="icon-sm"
-                        aria-label="Toggle AI chat panel"
-                        aria-pressed={chatPanelOpen}
-                        onClick={toggleChatPanel}
-                        data-testid="toggle-chat"
-                    >
-                        <MessageSquare className="size-3.5" aria-hidden="true" />
-                    </Button>
-                </TooltipTrigger>
-                <TooltipContent>Toggle AI Chat (⌘J)</TooltipContent>
-            </Tooltip>
-            <Tooltip>
-                <TooltipTrigger asChild>
-                    <Button
-                        variant={aiState.isPanelOpen ? 'default' : 'ghost'}
-                        size="icon-sm"
-                        aria-label="Generate"
-                        aria-pressed={aiState.isPanelOpen}
-                        onClick={toggleAiPanel}
-                        data-testid="toggle-generate"
-                        className={aiState.isPanelOpen ? 'text-[var(--color-accent-lavender)]' : ''}
-                    >
-                        <Sparkles className="size-3.5" aria-hidden="true" />
-                    </Button>
-                </TooltipTrigger>
-                <TooltipContent>Generate</TooltipContent>
-            </Tooltip>
-            <div className="mx-0.5 h-4 w-px daw-seam" />
-            <Tooltip>
-                <TooltipTrigger asChild>
-                    <Button
-                        variant="ghost"
-                        size="icon-sm"
-                        aria-label="Open Preferences"
-                        data-testid="toggle-preferences"
-                        onClick={openPreferencesDialog}
-                    >
-                        <Settings2 className="size-3.5" aria-hidden="true" />
-                    </Button>
-                </TooltipTrigger>
-                <TooltipContent>Preferences (⌘,)</TooltipContent>
-            </Tooltip>
-        </DawTransportCluster>
+        <Row shrink={false} className="gap-[7px]" role="group" aria-label="Panel toggles">
+            {keysInMenu ? null : panelKeys.map((entry) => <PanelKey key={entry.testId} entry={entry} />)}
+            <ViewMenu
+                panelKeys={keysInMenu ? panelKeys : []}
+                trackListOpen={trackListOpen}
+                virtualKeyboardOpen={virtualKeyboardOpen}
+                dualViewOpen={dualViewOpen}
+            />
+        </Row>
     );
 };

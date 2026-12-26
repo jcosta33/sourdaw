@@ -351,7 +351,7 @@ async function reloadSaved(
 
 async function visibleTrackCount(page: Page, snapshot: Snapshot, trackName: string): Promise<void> {
     await trackRow(page, trackName).click({ position: { x: 8, y: 8 } });
-    const dock = page.getByRole('button', { name: 'Toggle bottom dock', exact: true });
+    const dock = page.getByRole('button', { name: 'Mixer: toggle bottom dock', exact: true });
     if ((await dock.getAttribute('aria-pressed')) !== 'true') {
         await dock.click();
     }

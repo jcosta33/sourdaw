@@ -4,7 +4,7 @@ import { expect, test } from './e2eTest';
 import { launch_from_template, setupWorkspace } from './e2eUtils';
 
 async function openMixer(page: Page): Promise<void> {
-    const dock = page.getByRole('button', { name: 'Toggle bottom dock', exact: true });
+    const dock = page.getByRole('button', { name: 'Mixer: toggle bottom dock', exact: true });
     if ((await dock.getAttribute('aria-pressed')) !== 'true') {
         await dock.click();
     }

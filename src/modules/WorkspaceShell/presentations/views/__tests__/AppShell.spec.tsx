@@ -722,35 +722,15 @@ describe('AppShell', () => {
         expect(useStore(actionReplayRevisionStore, 0)).toBe(0);
     });
 
-    it.each([
-        ['undo history', { undoHistoryOpen: true }, 'Undo History'],
-        ['command palette', { commandPaletteOpen: true }, 'Command Palette'],
-    ] as const)('renders and hides the %s from workspace truth', (_name, openState, accessibleName) => {
-        workspaceState = createWorkspaceState(openState);
+    it('renders and hides the command palette from workspace truth', () => {
+        workspaceState = createWorkspaceState({ commandPaletteOpen: true });
         const { unmount } = render(<AppShell>Content</AppShell>);
-        expect(screen.getByText(accessibleName)).toBeInTheDocument();
+        expect(screen.getByText('Command Palette')).toBeInTheDocument();
 
         unmount();
         workspaceState = createWorkspaceState();
         render(<AppShell>Content</AppShell>);
-        expect(screen.queryByText(accessibleName)).not.toBeInTheDocument();
-    });
-
-    it('renders UndoHistoryPanel inside the workspace row below TransportBar', () => {
-        workspaceState = createWorkspaceState({ undoHistoryOpen: true });
-        render(<AppShell>Content</AppShell>);
-
-        const transportBar = screen.getByTestId('transport-bar');
-        const mainContent = document.getElementById('main-content');
-        const heading = screen.getByText('Undo History');
-        const closeButton = screen.getByRole('button', { name: 'Close undo history' });
-
-        expect(mainContent).not.toBeNull();
-        const workspaceRow = mainContent?.closest('.relative.overflow-hidden');
-        expect(workspaceRow).not.toBeNull();
-        expect(workspaceRow).toContainElement(heading);
-        expect(workspaceRow).toContainElement(closeButton);
-        expect(workspaceRow).not.toContainElement(transportBar);
+        expect(screen.queryByText('Command Palette')).not.toBeInTheDocument();
     });
 
     it('should not render sidebar when closed', () => {

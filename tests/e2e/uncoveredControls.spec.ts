@@ -1,5 +1,11 @@
 import { expect, test } from './e2eTest';
-import { launch_new_project, open_audio_status, open_tempo_popover, setupWorkspace } from './e2eUtils';
+import {
+    choose_view_entry,
+    launch_new_project,
+    open_tempo_popover,
+    open_undo_history,
+    setupWorkspace,
+} from './e2eUtils';
 
 const MOD = process.platform === 'darwin' ? 'Meta' : 'Control';
 
@@ -28,18 +34,14 @@ test.describe('Overlay close & dismiss', () => {
         await expect(inspector).toHaveCount(0);
     });
 
-    test('Undo history panel opens and closes via its toggle', async ({ page }) => {
-        const toggle = page.getByRole('button', { name: /Toggle undo history panel/i });
+    test('Undo history panel opens from the Undo key and closes', async ({ page }) => {
         const close = page.getByRole('button', { name: 'Close undo history' });
 
         await expect(close).toHaveCount(0);
-        await open_audio_status(page);
-        await toggle.click();
+        await open_undo_history(page);
         await expect(close).toBeVisible({ timeout: 5000 });
 
-        // Close via the toggle (the inner Close button can be intercepted by overlays).
-        await open_audio_status(page);
-        await toggle.click();
+        await close.click();
         await expect(close).toHaveCount(0);
     });
 
@@ -64,7 +66,7 @@ test.describe('Preferences settings', () => {
     test.beforeEach(async ({ page }) => {
         await setupWorkspace(page);
         await launch_new_project(page);
-        await page.getByRole('button', { name: 'Open Preferences' }).click();
+        await choose_view_entry(page, 'toggle-preferences');
         await page
             .getByRole('dialog')
             .filter({ hasText: /Preferences/i })

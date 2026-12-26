@@ -1,5 +1,5 @@
 import { expect, test } from './e2eTest';
-import { launch_new_project, setupWorkspace } from './e2eUtils';
+import { choose_view_entry, launch_new_project, setupWorkspace } from './e2eUtils';
 
 // AiGeneration's PatternBrowser is the module's whole purpose: pick a MIDI
 // pattern card → a clip + notes land on the timeline. This spec closes the gap
@@ -17,10 +17,9 @@ test.describe('AiGeneration — pattern insert', () => {
         await setupWorkspace(page);
         await launch_new_project(page);
 
-        // Open the Generate panel (aria-pressed toggle — confirmed by the
-        // existing aiAndCollabFinal.spec.ts / aiFeatures.spec.ts covers).
-        const generate = page.getByRole('button', { name: 'Generate', exact: true });
-        await generate.click();
+        // Open the Generate panel from the View menu, as the aiAndCollabFinal.spec.ts
+        // and aiFeatures.spec.ts covers do.
+        await choose_view_entry(page, 'toggle-generate');
 
         // The panel opens on the MIDI tab → Patterns sub-tab by default
         // (GenerativeAiPanel.tsx: activeTab='midi', midiSubTab='patterns'), so

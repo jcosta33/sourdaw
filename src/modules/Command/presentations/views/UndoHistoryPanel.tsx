@@ -12,11 +12,11 @@ import { Button } from '#/components/ui/button';
 import { useStore } from '#/infra/store/useStore';
 import { useStoreSelector } from '#/infra/store/useStoreSelector';
 import { workspaceStore } from '#/modules/WorkspaceShell/stores';
-import { closeUndoHistory } from '#/modules/WorkspaceShell/useCases';
 import { cn } from '#/utils/Styles/cn';
 
 import { undoStepStore, type UndoStepStoreState } from '../../stores/undoStepStore';
 import { moveHistoryToStep } from '../../useCases/moveHistoryToStep';
+import { useUndoHistoryKeyboardFocus } from '../hooks/useUndoHistoryKeyboardFocus';
 
 const defaultState: UndoStepStoreState = { pastSteps: [], futureSteps: [] };
 
@@ -35,20 +35,35 @@ export const UndoHistoryPanel = (): ReactElement | null => {
 const UndoHistoryList = (): ReactElement => {
     const state = useStore(undoStepStore, defaultState);
 
-    const close = closeUndoHistory;
+    const { panelRef, closeRef, handleFocus, handleBlur, handleKeyDown, handleClose } =
+        useUndoHistoryKeyboardFocus(state);
 
     const handleClick = (targetEntryId: string) => {
         void moveHistoryToStep(targetEntryId);
     };
 
     return (
-        <DawUtilityPanel className="absolute right-2 top-2 z-40 w-56">
+        <DawUtilityPanel
+            ref={panelRef}
+            // Under the Undo key; where 224px no longer fit from there, its right edge meets the Redo key's.
+            className="absolute top-full left-0 z-50 mt-[6px] w-56 @max-[460px]:right-0 @max-[460px]:left-auto"
+            data-titlebar-no-drag
+            onFocus={handleFocus}
+            onBlur={handleBlur}
+            onKeyDown={handleKeyDown}
+        >
             <DawHeaderBand
                 className="rounded-t-lg px-3 py-2"
                 title="Undo History"
                 titleClassName="text-xs font-medium normal-case tracking-normal text-foreground"
                 actions={
-                    <Button variant="ghost" size="icon-xs" onClick={close} aria-label="Close undo history">
+                    <Button
+                        ref={closeRef}
+                        variant="ghost"
+                        size="icon-xs"
+                        onClick={handleClose}
+                        aria-label="Close undo history"
+                    >
                         <X className="size-3" />
                     </Button>
                 }
@@ -71,12 +86,13 @@ const UndoHistoryList = (): ReactElement => {
                             Redo
                         </DawEyebrowLabel>
                         {[...state.futureSteps].reverse().map((step) => (
-                            <DawUtilityListRow
-                                key={step.key}
-                                title={step.label}
-                                titleClassName="text-xs text-muted-foreground/50"
-                                onPress={() => handleClick(step.targetEntryId)}
-                            />
+                            <div key={step.key} className="contents" data-step-target={step.targetEntryId}>
+                                <DawUtilityListRow
+                                    title={step.label}
+                                    titleClassName="text-xs text-muted-foreground/50"
+                                    onPress={() => handleClick(step.targetEntryId)}
+                                />
+                            </div>
                         ))}
                     </div>
                 ) : null}
@@ -95,24 +111,25 @@ const UndoHistoryList = (): ReactElement => {
                             Undo
                         </DawEyebrowLabel>
                         {[...state.pastSteps].reverse().map((step, index) => (
-                            <DawUtilityListRow
-                                key={step.key}
-                                selection="pick-one"
-                                active={index === 0}
-                                title={step.label}
-                                titleClassName={cn(
-                                    'text-xs',
-                                    index === 0 ? 'text-foreground' : 'text-muted-foreground'
-                                )}
-                                endSlot={
-                                    step.source !== 'manual' ? (
-                                        <DawMicroBadge className="px-1" tone="muted">
-                                            {step.source}
-                                        </DawMicroBadge>
-                                    ) : null
-                                }
-                                onPress={() => handleClick(step.targetEntryId)}
-                            />
+                            <div key={step.key} className="contents" data-step-target={step.targetEntryId}>
+                                <DawUtilityListRow
+                                    selection="pick-one"
+                                    active={index === 0}
+                                    title={step.label}
+                                    titleClassName={cn(
+                                        'text-xs',
+                                        index === 0 ? 'text-foreground' : 'text-muted-foreground'
+                                    )}
+                                    endSlot={
+                                        step.source !== 'manual' ? (
+                                            <DawMicroBadge className="px-1" tone="muted">
+                                                {step.source}
+                                            </DawMicroBadge>
+                                        ) : null
+                                    }
+                                    onPress={() => handleClick(step.targetEntryId)}
+                                />
+                            </div>
                         ))}
                     </div>
                 ) : null}

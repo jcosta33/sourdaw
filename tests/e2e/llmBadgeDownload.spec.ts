@@ -1,6 +1,6 @@
 import { probeBrowserWebGpuHardware } from './browserAiHardware';
 import { test, expect } from './e2eTest';
-import { launch_new_project, setupWorkspace } from './e2eUtils';
+import { choose_view_entry, launch_new_project, setupWorkspace } from './e2eUtils';
 
 // The LlmStatusBadge is the first AI touch for browser users, and what it may
 // offer is decided by WebGPU admission: model onboarding when a device is
@@ -23,6 +23,9 @@ test.describe('LlmStatusBadge — model download affordances', () => {
             contentType: 'application/json',
         });
 
+        // The AI status is in the command field's opened window.
+        await page.getByTestId('prompt-input').click();
+
         if (hardware.status === 'unavailable') {
             const unavailable = page.getByText('AI unavailable', { exact: true });
             await expect(unavailable).toBeVisible();
@@ -44,7 +47,7 @@ test.describe('LlmStatusBadge — model download affordances', () => {
 
         // Preferences states the privacy boundary of the automatic backend in
         // both cases: nothing leaves this browser unless a provider is chosen.
-        await page.getByTestId('toggle-preferences').click();
+        await choose_view_entry(page, 'toggle-preferences');
         const dialog = page.getByRole('dialog');
         await dialog.getByRole('button', { name: 'AI', exact: true }).click();
         await expect(
