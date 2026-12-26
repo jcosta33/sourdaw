@@ -113,6 +113,19 @@ async function readAgent(page: Page) {
     });
 }
 
+async function readChatMessages(
+    page: Page
+): Promise<ReadonlyArray<{ role: string; content: string; error: string | null }>> {
+    return page.evaluate(async () => {
+        const { chatStore } = await import('/src/modules/AiRuntime/stores/chatStore.ts');
+        return (chatStore.value?.messages ?? []).map((message) => ({
+            role: message.role,
+            content: message.content,
+            error: message.error ?? null,
+        }));
+    });
+}
+
 async function addAudioTrack(page: Page, name: string): Promise<void> {
     const arms = page
         .getByRole('grid', { name: /Track list/i })
@@ -285,6 +298,11 @@ test.describe('provider tool authority through the live chat composition', () =>
                             : /reject|invalid|does not match/i,
                         { timeout: 20_000 }
                     );
+                    if (scenario === 'undisclosed') {
+                        const rejected = (await readChatMessages(page)).at(-1);
+                        expect(rejected?.role).toBe('assistant');
+                        expect(rejected?.error).toContain('undiscovered catalog command');
+                    }
                     await expect(composer).toBeEnabled();
                     await expect(confirm).toHaveCount(0);
                     const after = await readProject(page);

@@ -20,7 +20,7 @@ test.describe('Transport & Engine', () => {
         await expect(pauseButton).not.toBeVisible();
 
         // Capture initial playhead text (e.g., "1.1.000")
-        const initialPlayheadText = (await playheadReadout.textContent()) ?? '';
+        const initialPlayheadText = await playheadReadout.innerText();
 
         // 1. Click Play
         await playButton.click();
@@ -31,7 +31,7 @@ test.describe('Transport & Engine', () => {
 
         // Wait a short moment for the playhead to move (engine running)
         // Since playhead updates via requestAnimationFrame, we wait for the text to change
-        await expect(playheadReadout).not.toHaveText(initialPlayheadText, { timeout: 2000 });
+        await expect.poll(() => playheadReadout.innerText(), { timeout: 2000 }).not.toBe(initialPlayheadText);
 
         // 2. Click Pause
         await pauseButton.click();
@@ -43,14 +43,14 @@ test.describe('Transport & Engine', () => {
         // Wait a moment and assert playhead stopped moving
         // We wait slightly longer so any pending requestAnimationFrames complete
         await page.waitForTimeout(400);
-        const pausedPlayheadText = await playheadReadout.textContent();
+        const pausedPlayheadText = await playheadReadout.innerText();
 
         // Assert it's not still at the start
         expect(pausedPlayheadText).not.toEqual(initialPlayheadText);
 
         // Check that it's actually stable (hasn't moved after another short wait)
         await page.waitForTimeout(200);
-        const stablePlayheadText = await playheadReadout.textContent();
+        const stablePlayheadText = await playheadReadout.innerText();
         expect(stablePlayheadText).toEqual(pausedPlayheadText);
 
         // 3. Click Stop (returns to beginning)
