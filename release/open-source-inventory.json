@@ -2509,12 +2509,6 @@
         {
             "surface": "project-source",
             "file": "scripts/test-health-gate-scripts.sh",
-            "value": "https://github.com/gitleaks/gitleaks/releases/download/v${slot}/gitleaks_${slot}_linux_x64.tar.gz",
-            "templateSha256": "cd2621ab9d84245475d6cb77f9d11a1663552fbcc42a5873573cab2e7daafee4"
-        },
-        {
-            "surface": "project-source",
-            "file": "scripts/test-health-gate-scripts.sh",
             "value": "https://moved.sourdaw.studio/"
         },
         {
@@ -2546,11 +2540,6 @@
             "surface": "project-source",
             "file": "scripts/test-health-gate-scripts.sh",
             "value": "https://vercel.com/sso-api?url=https%3A%2F%2Frestricted.vercel.app%2F"
-        },
-        {
-            "surface": "project-source",
-            "file": "scripts/test-health-gate-scripts.sh",
-            "value": "https://www.rfc-editor.org/rfc/rfc6455.html#section-1.2"
         },
         {
             "surface": "project-wasm",
@@ -2662,11 +2651,6 @@
             "file": "scripts/fileTrackerIssue.ts",
             "value": "https://github.com/${slot}/issues/",
             "templateSha256": "4dac8c716f67ea8c5bf1c01a68e562332081ee1bf826480b03b68752e0a8b836"
-        },
-        {
-            "surface": "project-source",
-            "file": "scripts/test-health-gate-scripts.sh",
-            "value": "https://github.com/%s/issues/43"
         }
     ],
     "marks": [
