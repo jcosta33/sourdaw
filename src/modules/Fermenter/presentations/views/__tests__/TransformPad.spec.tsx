@@ -1,4 +1,4 @@
-import { render, screen, fireEvent } from '@testing-library/react';
+import { render, screen, fireEvent, within } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 import { TransformPad } from '../TransformPad';
@@ -252,5 +252,10 @@ describe('TransformPad', () => {
         // Drag to top-right (160, 0) → Supersaw 100%
         fireEvent.pointerMove(canvas, { clientX: 160, clientY: 0, pointerId: 1 });
         expect(readout!.textContent).toContain('Supersaw100%');
+
+        // The dominant corner is filled, not only brighter.
+        const row = (name: string) => within(readout as HTMLElement).getByText(name).parentElement;
+        expect(row('Supersaw')).toHaveClass('bg-choice-fill', 'daw-forced-on');
+        expect(row('Init')).not.toHaveClass('bg-choice-fill');
     });
 });

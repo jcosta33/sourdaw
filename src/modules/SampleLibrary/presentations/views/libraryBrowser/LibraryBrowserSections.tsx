@@ -3,6 +3,7 @@ import { type ReactElement } from 'react';
 import { ChevronRight, Folder, FolderPlus, Search, X } from 'lucide-react';
 
 import { DawBlockedState } from '#/components/daw/DawBlockedState';
+import { PICK_ONE_ROW_CLASS_NAMES } from '#/components/daw/rowState';
 import { Row, Stack } from '#/components/layout';
 import { Button } from '#/components/ui/button';
 import { Input } from '#/components/ui/input';
@@ -205,7 +206,7 @@ export function LibraryBreadcrumb({
                             type="button"
                             className={`text-[9px] transition-colors ${
                                 index === parts.length - 1
-                                    ? 'text-foreground font-medium'
+                                    ? `rounded-sm ${PICK_ONE_ROW_CLASS_NAMES.selected}`
                                     : 'text-muted-foreground/50 hover:text-foreground'
                             }`}
                             onClick={() => setCurrentFolder(partPath)}
