@@ -903,6 +903,57 @@ print('fixture passed')
             expect(validationCancelled.status).not.toBe(0);
         });
 
+        it('requires dependency-review and pr-secrets to match the pull-request selection in validation-gate', () => {
+            const validationGateRun = assertValidationGateSummary(workflows['validation.yml']);
+
+            const baseResults = (): JsonObject => toObject(JSON.parse(makeValidationResults()), 'validation results');
+            const runValidationGate = (pullRequest: 'true' | 'false', results: JsonObject) =>
+                spawnSync('bash', ['-c', validationGateRun], {
+                    env: { ...process.env, PULL_REQUEST: pullRequest, RESULTS: JSON.stringify(results) },
+                    encoding: 'utf8',
+                });
+            const expectRejected = (result: ReturnType<typeof runValidationGate>, label: string): void => {
+                expect(result.status, label).toBe(1);
+                expect(result.stdout.trim(), label).toBe('false');
+                expect(result.stderr, label).toBe('');
+            };
+            const expectAccepted = (result: ReturnType<typeof runValidationGate>, label: string): void => {
+                expect(result.status, `${label}: ${result.stderr}`).toBe(0);
+                expect(result.stderr, label).toBe('');
+            };
+
+            const nonPrBase = baseResults();
+            nonPrBase['dependency-review'] = { result: 'skipped' };
+            nonPrBase['pr-secrets'] = { result: 'skipped' };
+            expectAccepted(runValidationGate('false', nonPrBase), 'non-PR baseline');
+
+            for (const job of ['dependency-review', 'pr-secrets'] as const) {
+                for (const badResult of ['failure', 'cancelled', 'skipped'] as const) {
+                    const prResults = baseResults();
+                    prResults[job] = { result: badResult };
+                    expectRejected(runValidationGate('true', prResults), `PR ${job}=${badResult}`);
+                }
+
+                const prMissing = baseResults();
+                delete prMissing[job];
+                expectRejected(runValidationGate('true', prMissing), `PR ${job} missing`);
+
+                const nonPrResults = baseResults();
+                nonPrResults['dependency-review'] = { result: 'skipped' };
+                nonPrResults['pr-secrets'] = { result: 'skipped' };
+
+                for (const badResult of ['success', 'failure', 'cancelled'] as const) {
+                    expectRejected(
+                        runValidationGate('false', { ...nonPrResults, [job]: { result: badResult } }),
+                        `non-PR ${job}=${badResult}`
+                    );
+                }
+
+                delete nonPrResults[job];
+                expectRejected(runValidationGate('false', nonPrResults), `non-PR ${job} missing`);
+            }
+        });
+
         it('rejects weakening Gate, repointing validation, or dropping validation-gate steps or needs', () => {
             const noAlways = cloneWorkflows(workflows);
             const gateJob = getJob(noAlways, 'health-gates.yml', 'gate');
