@@ -4,6 +4,7 @@ import { type AppAction } from '#/utils/handlerContract';
 import { type RestoreTrackPayloadSnapshot } from '../../events/arrangementTrackSnapshots';
 import { captureTrackRemovalSnapshot } from '../../useCases/captureTrackRemovalSnapshot';
 import { activateCreatedTrackHostedPlugins } from '../../useCases/device/activateCreatedTrackHostedPlugins';
+import { captureTemplateDeviceStates } from '../../useCases/device/captureTemplateDeviceStates';
 import { collectHostedPluginInstances } from '../../useCases/device/collectHostedPluginInstances';
 import { getTrackStoreState } from '../../useCases/getTrackStoreState';
 import { loadTrackTemplate } from '../../useCases/loadTrackTemplate';
@@ -47,9 +48,18 @@ function describeCreatedTracks(
         pending.redoAction = undefined;
         return;
     }
+    const tracks = getTrackStoreState()?.tracks ?? [];
+    const guards = generatedMidiStateGuards.map((guard) => {
+        const track = tracks.find((candidate) => candidate.id === guard.trackId);
+        if (!track) {
+            throw new Error('Created track disappeared while capturing device state');
+        }
+        const states = captureTemplateDeviceStates(track.devices);
+        return states.length === 0 ? guard : { ...guard, deviceSidecarStatesJson: JSON.stringify(states) };
+    });
     pending.inverseAction = {
         type: 'discardCreatedTracks',
-        payload: { trackIds: createdTrackIds, generatedMidiStateGuards },
+        payload: { trackIds: createdTrackIds, generatedMidiStateGuards: guards },
     };
     pending.redoAction = { type: 'restoreTracks', payload: { restores } };
 }

@@ -1,3 +1,4 @@
+import * as Automerge from '@automerge/automerge';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDispatchRegisteredPorts';
@@ -26,6 +27,7 @@ import {
     projectCrdtToStores,
     registerCrdtStorageRuntime,
     removeCrdtDoc,
+    replaceCrdtDocInLineage,
     resetCrdtProjectAuthority,
     setupProjectionBridge,
 } from '#/modules/CrdtDocument/useCases';
@@ -43,11 +45,16 @@ import { createTrack } from '../../../models/Track';
 import { storage } from '../../../repositories/trackTemplate/helpers';
 import { trackStore } from '../../../stores/trackStore';
 import { setArrangementEventBus } from '../../../useCases/arrangementEventBus';
-import { getTrackTemplates } from '../../../useCases/getTrackTemplates';
 import { getArrangementHandlers } from '../../../useCases/getArrangementHandlers';
+import { getTrackTemplates } from '../../../useCases/getTrackTemplates';
 import { trackTemplateCache } from '../../../useCases/trackTemplate';
 
 vi.mock('#/utils/Notification/notifyUser', () => ({ notifyUser: vi.fn() }));
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+    return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
 vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => ({
     ...(await importOriginal<Record<string, unknown>>()),
     getAudioContext: vi.fn(() => ({ currentTime: 0, sampleRate: 48000 })),
@@ -207,6 +214,114 @@ describe('track templates with Yeast', () => {
             trackStore.value?.tracks.find((track) => track.id === second.id)?.devices.map((device) => device.id)
         ).toEqual(secondIds);
         expect(secondIds.map((id) => readYeastRack(id).processors)).toEqual(secondRacks);
+    });
+
+    it('refuses template undo when a peer edited a loaded rack', async () => {
+        await executeAppAction({
+            type: 'saveTrackTemplate',
+            payload: { trackId: 'source', name: 'Saved', category: 'User' },
+        });
+        const template = getTrackTemplates().find((candidate) => candidate.name === 'Saved');
+        if (!template) {
+            throw new Error('Saved template was not persisted');
+        }
+
+        await executeAppAction({ type: 'loadTrackTemplate', payload: { templateId: template.id } });
+        const loaded = trackStore.value?.tracks.find((track) => track.id !== 'source');
+        const deviceId = loaded?.devices[0]?.id;
+        if (!loaded || !deviceId) {
+            throw new Error('Template did not create its first device');
+        }
+        const processorId = readYeastRack(deviceId).processors[0]?.id;
+        if (!processorId) {
+            throw new Error('Template did not restore its first processor');
+        }
+
+        const tracksBeforeEdit = structuredClone(trackStore.value?.tracks);
+        const midiBeforeEdit = structuredClone(getCrdtDoc<{ midi?: unknown }>('root')?.midi);
+        const historyBeforeEdit = structuredClone(undoHistoryStore.value);
+        if (!historyBeforeEdit) {
+            throw new Error('Expected undo history');
+        }
+        const templateEntry = historyBeforeEdit.past.at(-1);
+        const sourceEntry = historyBeforeEdit.past.at(-2);
+        expect(templateEntry).toEqual(
+            expect.objectContaining({
+                kind: 'action',
+                action: expect.objectContaining({ type: 'loadTrackTemplate' }),
+            })
+        );
+        expect(sourceEntry).toEqual(
+            expect.objectContaining({
+                kind: 'action',
+                action: expect.objectContaining({
+                    type: 'addYeastProcessor',
+                    payload: expect.objectContaining({ processorId: 'transpose' }),
+                }),
+            })
+        );
+        expect(readYeastRack('yeast-b').processors.map((processor) => processor.id)).toContain('transpose');
+        flushAutomergeStorageWrites();
+        const current = getCrdtDoc<Record<string, unknown>>('root');
+        if (!current) {
+            throw new Error('Expected the root document');
+        }
+        const peer = Automerge.change(Automerge.clone(current), (draft) => {
+            const yeast = draft.yeast;
+            if (!isRecord(yeast)) {
+                throw new Error('Expected keyed Yeast racks');
+            }
+            const racks = yeast.racks;
+            if (!isRecord(racks)) {
+                throw new Error('Expected the loaded rack');
+            }
+            const rack = racks[deviceId];
+            if (!isRecord(rack)) {
+                throw new Error('Expected rack processors');
+            }
+            const processors = rack.processors;
+            if (!isRecord(processors)) {
+                throw new Error('Expected the loaded processor');
+            }
+            const entity = processors[processorId];
+            if (!isRecord(entity)) {
+                throw new Error('Expected the processor value');
+            }
+            const value = entity.value;
+            if (!isRecord(value)) {
+                throw new Error('Expected processor parameters');
+            }
+            const params = value.params;
+            if (!isRecord(params) || typeof params.rate_denom !== 'number') {
+                throw new Error('Expected the rate parameter');
+            }
+            params.rate_denom = 4;
+        });
+        replaceCrdtDocInLineage({ id: 'root', doc: Automerge.merge(Automerge.clone(current), peer) });
+        projectCrdtToStores();
+        yeastStore.hydrate();
+
+        expect(trackStore.value?.tracks).toEqual(tracksBeforeEdit);
+        expect(getCrdtDoc<{ midi?: unknown }>('root')?.midi).toEqual(midiBeforeEdit);
+        expect(undoHistoryStore.value).toEqual(historyBeforeEdit);
+        expect(readYeastRack(deviceId).processors[0]?.params?.rate_denom).toBe(4);
+        const editedRack = structuredClone(readYeastRack(deviceId));
+
+        expect(await undo({ stepOverConflicts: false })).toEqual({ headConsumed: false });
+        expect(trackStore.value?.tracks).toEqual(tracksBeforeEdit);
+        expect(getCrdtDoc<{ midi?: unknown }>('root')?.midi).toEqual(midiBeforeEdit);
+        expect(readYeastRack(deviceId)).toEqual(editedRack);
+        expect(undoHistoryStore.value).toEqual(historyBeforeEdit);
+
+        expect(await undo()).toEqual({ headConsumed: false });
+        expect(trackStore.value?.tracks).toEqual(tracksBeforeEdit);
+        expect(getCrdtDoc<{ midi?: unknown }>('root')?.midi).toEqual(midiBeforeEdit);
+        expect(readYeastRack(deviceId)).toEqual(editedRack);
+        expect(readYeastRack('yeast-b').processors.map((processor) => processor.id)).not.toContain('transpose');
+        expect(undoHistoryStore.value).toEqual({
+            past: [...historyBeforeEdit.past.slice(0, -2), templateEntry],
+            future: [sourceEntry, ...historyBeforeEdit.future],
+        });
     });
 
     it.each(['before execution', 'at commit'] as const)(

@@ -2,12 +2,12 @@ import { findWithheldDeviceType } from '#/infra/release/deviceReleaseAdmission';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
 import { createTrack } from '../models/Track';
+import { deviceTemplateStateAdapters } from '../ports/deviceTemplateStateAdapters';
 import { getTrackState } from '../repositories/track/getTrackState';
 import { setTrackState } from '../repositories/track/setTrackState';
 import { loadTrackTemplates } from '../repositories/trackTemplate/loadTrackTemplates';
 
 import { copyExternalInstanceId } from './device/copyExternalInstanceId';
-import { deviceTemplateStateAdapters } from './device/deviceTemplateStateAdapters';
 import { trackTemplateCache } from './trackTemplate';
 
 export function loadTrackTemplate(templateId: string): void {

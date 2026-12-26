@@ -1,1 +1,1 @@
-export { setDeviceTemplateStateAdapters } from '../useCases/device/deviceTemplateStateAdapters';
+export { setDeviceTemplateStateAdapters } from './deviceTemplateStateAdapters';

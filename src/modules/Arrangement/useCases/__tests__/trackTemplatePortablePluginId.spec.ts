@@ -1,11 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { TrackDummy } from '../../__tests__/TrackDummy';
+import { setDeviceTemplateStateAdapters } from '../../ports/deviceTemplateStateAdapters';
 import { getTrackById } from '../../repositories/track/getTrackById';
 import { getTrackState } from '../../repositories/track/getTrackState';
 import { setTrackState } from '../../repositories/track/setTrackState';
 import { loadTrackTemplate } from '../loadTrackTemplate';
-import { setDeviceTemplateStateAdapters } from '../device/deviceTemplateStateAdapters';
 import { saveTrackAsTemplate } from '../saveTrackAsTemplate';
 import { trackTemplateCache } from '../trackTemplate';
 

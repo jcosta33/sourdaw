@@ -4,11 +4,11 @@ import { notifyUser } from '#/utils/Notification/notifyUser';
 
 import { TrackDummy } from '../../__tests__/TrackDummy';
 import { type TrackTemplate } from '../../models/TrackTemplate';
+import { setDeviceTemplateStateAdapters } from '../../ports/deviceTemplateStateAdapters';
 import { getTrackById } from '../../repositories/track/getTrackById';
 import { loadTrackTemplates } from '../../repositories/trackTemplate/loadTrackTemplates';
 import { saveTrackTemplates } from '../../repositories/trackTemplate/saveTrackTemplates';
 import { saveTrackAsTemplate } from '../saveTrackAsTemplate';
-import { setDeviceTemplateStateAdapters } from '../device/deviceTemplateStateAdapters';
 import { trackTemplateCache } from '../trackTemplate';
 
 const injectedWithheldDeviceTypes = vi.hoisted(() => new Set<string>());

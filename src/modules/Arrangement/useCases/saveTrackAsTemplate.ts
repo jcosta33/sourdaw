@@ -6,8 +6,8 @@ import { getTrackById } from '../repositories/track/getTrackById';
 import { loadTrackTemplates } from '../repositories/trackTemplate/loadTrackTemplates';
 import { saveTrackTemplates } from '../repositories/trackTemplate/saveTrackTemplates';
 
+import { captureTemplateDeviceStates } from './device/captureTemplateDeviceStates';
 import { trackTemplateCache } from './trackTemplate';
-import { deviceTemplateStateAdapters } from './device/deviceTemplateStateAdapters';
 
 export function saveTrackAsTemplate(trackId: string, name: string, category?: string): TrackTemplate | null {
     const track = getTrackById(trackId);
@@ -23,13 +23,9 @@ export function saveTrackAsTemplate(trackId: string, name: string, category?: st
         return null;
     }
 
-    const deviceSidecarStates = track.devices.flatMap((device) => {
-        const state = deviceTemplateStateAdapters.read(device.type)?.capture(device.id);
-        if (state && track.devices.filter((candidate) => candidate.id === device.id).length !== 1) {
-            throw new Error('Ambiguous template device state association');
-        }
-        return state ? [{ deviceId: device.id, state }] : [];
-    });
+    const deviceSidecarStates = captureTemplateDeviceStates(track.devices).flatMap(({ deviceId, state }) =>
+        state === null ? [] : [{ deviceId, state }]
+    );
 
     const template: TrackTemplate = {
         id: `tmpl-${crypto.randomUUID().slice(0, 8)}`,

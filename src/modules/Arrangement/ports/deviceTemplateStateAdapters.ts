@@ -1,4 +1,4 @@
-import { type DeviceStateChunk } from '../../models/Track';
+import { type DeviceStateChunk } from '../models/Track';
 
 type TemplateStateAdapter = {
     capture: (deviceId: string) => DeviceStateChunk | null;
