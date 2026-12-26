@@ -76,6 +76,12 @@ function compileAutoCommitAgentBatch(
     });
 }
 
+const EMPTY_CONSTRAINTS: PerceptualConstraintReading = { constraints: [], unsupported: [] };
+
+function readConstraints(reading: PerceptualConstraintReading | undefined): PerceptualConstraintReading {
+    return reading ?? EMPTY_CONSTRAINTS;
+}
+
 export function compileAgentActionExecution(input: CompileAgentActionExecutionInput) {
     const {
         mode = 'apply',
@@ -91,7 +97,7 @@ export function compileAgentActionExecution(input: CompileAgentActionExecutionIn
     }
     // Every proposal route compiles here, so a batch editing a dimension the request excludes is
     // refused before it is previewed, persisted or shown for approval.
-    const constraints = recordedConstraints ?? { constraints: [], unsupported: [] };
+    const constraints = readConstraints(recordedConstraints);
     const excludedEdit = findExcludedDimensionEdit({
         constraints: constraints.constraints,
         actions: commandInput.actions,
