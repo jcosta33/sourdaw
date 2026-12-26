@@ -5,6 +5,7 @@ import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 import { TooltipProvider } from '#/components/ui/tooltip';
 import { expectedLatchKey, latchKeyPaint } from '#/helpers/__tests__/latchKeyPaint';
 import { trackStore, type Track as ProjectTrack } from '#/modules/Arrangement/stores';
+import { stylesheetRules } from '#/styles/testing/mainStylesheetRules';
 import { FADER_MAX_GAIN } from '#/utils/audioLevelLaw';
 
 import { ExpandedChannelStrip } from '../ExpandedChannelStrip';
@@ -171,11 +172,7 @@ describe('ExpandedChannelStrip', () => {
 
     it.each([true, false])('draws mute and solo as latch keys lit by their meaning (on: %s)', (on) => {
         renderWithTooltip(
-            <ExpandedChannelStrip
-                track={{ ...mockTrack, muted: on, soloed: on }}
-                isSelected={false}
-                widthClass="w-40"
-            />
+            <ExpandedChannelStrip track={{ ...mockTrack, muted: on, soloed: on }} isSelected={false} width="normal" />
         );
 
         expect(latchKeyPaint(screen.getByRole('button', { name: on ? 'Unmute' : 'Mute' }))).toEqual(
@@ -186,57 +183,127 @@ describe('ExpandedChannelStrip', () => {
         );
     });
 
-    it.each([true, false])('draws Arm and Monitor as latch keys lit by their meaning (on: %s)', (on) => {
+    it('stands a lit record key on the strip only while the track is armed', () => {
+        const { unmount } = renderWithTooltip(
+            <ExpandedChannelStrip track={mockTrack} isSelected={false} width="normal" />
+        );
+        expect(screen.queryByRole('button', { name: 'Disarm' })).not.toBeInTheDocument();
+        unmount();
+
+        renderWithTooltip(
+            <ExpandedChannelStrip track={{ ...mockTrack, armed: true }} isSelected={false} width="normal" />
+        );
+        expect(latchKeyPaint(screen.getByRole('button', { name: 'Disarm' }))).toEqual(
+            expectedLatchKey({ light: 'record', on: true })
+        );
+    });
+
+    it.each([true, false])('draws the solo safe and hidden marks only while there is no armed key (%s)', (armed) => {
+        renderWithTooltip(
+            <ExpandedChannelStrip
+                track={{ ...mockTrack, armed, soloSafe: true, hidden: true }}
+                isSelected={false}
+                width="normal"
+            />
+        );
+        const marks = [screen.getByRole('img', { name: 'Solo safe' }), screen.getByTestId('channel-hidden-track-1')];
+
+        for (const mark of marks) {
+            expect(mark.classList.contains('sr-only')).toBe(armed);
+        }
+    });
+
+    it('disarms from its key and hands the focus to the strip', () => {
+        trackStore.set({ tracks: [createProjectTrack({ armed: true })], selectedTrackId: null, ghostClips: [] });
+        renderWithTooltip(
+            <ExpandedChannelStrip track={{ ...mockTrack, armed: true }} isSelected={false} width="normal" />
+        );
+        const key = screen.getByRole('button', { name: 'Disarm' });
+        key.focus();
+
+        fireEvent.click(key);
+
+        expect(screen.getByRole('row', { name: 'Track 1 channel' })).toHaveFocus();
+        expect(mocks.executeUserAppAction).toHaveBeenCalledWith({
+            type: 'armTrack',
+            payload: { trackId: 'track-1', armed: false },
+        });
+        expect(mocks.selectTrack).not.toHaveBeenCalled();
+    });
+
+    it.each([true, false])('offers Arm and Input Monitoring as check items in the strip menu (on: %s)', (on) => {
         renderWithTooltip(
             <ExpandedChannelStrip
                 track={{ ...mockTrack, armed: on, inputMonitoring: on ? 'on' : 'off' }}
                 isSelected={false}
-                widthClass="w-40"
+                width="normal"
             />
         );
+        openContextMenu();
 
-        expect(latchKeyPaint(screen.getByRole('button', { name: on ? 'Disarm' : 'Arm' }))).toEqual(
-            expectedLatchKey({ light: 'record', on })
+        for (const name of ['Arm', 'Input Monitoring']) {
+            expect(screen.getByRole('menuitemcheckbox', { name })).toHaveAttribute('aria-checked', String(on));
+        }
+    });
+
+    it('offers no Input Monitoring on a MIDI track', () => {
+        renderWithTooltip(
+            <ExpandedChannelStrip track={{ ...mockTrack, kind: 'midi' }} isSelected={false} width="normal" />
         );
-        const monitor = on ? 'Disable monitoring' : 'Enable monitoring';
-        expect(latchKeyPaint(screen.getByRole('button', { name: monitor }))).toEqual(
-            expectedLatchKey({ light: 'play', on })
-        );
+        openContextMenu();
+
+        expect(screen.getByRole('menuitemcheckbox', { name: 'Arm' })).toBeInTheDocument();
+        expect(screen.queryByRole('menuitemcheckbox', { name: 'Input Monitoring' })).not.toBeInTheDocument();
     });
 
     it('renders identity, gain readout, and pan readout', () => {
-        renderWithTooltip(<ExpandedChannelStrip track={mockTrack} isSelected={false} widthClass="w-40" />);
+        renderWithTooltip(<ExpandedChannelStrip track={mockTrack} isSelected={false} width="normal" />);
 
-        expect(screen.getByRole('row', { name: 'Track 1 channel' })).not.toHaveClass('ring-1');
-        expect(screen.getByText('Track 1')).toBeInTheDocument();
-        expect(screen.getByText('audio')).toBeInTheDocument();
+        const strip = screen.getByRole('row', { name: 'Track 1 channel' });
+        expect(strip).not.toHaveAttribute('data-selected');
+        expect(strip).toHaveAccessibleDescription('Audio');
+        expect(screen.getByText('Track 1')).toHaveAttribute('title', 'Track 1, Audio');
         // The real gain law (`20 * log10(gain)`), not the old hand-rolled
         // `(gain - 0.8) * 40` formula that reported "0.0 dB" for this same
         // 0.8 default. True unity-relative level at 0.8 is about -1.9 dB.
-        expect(screen.getByText('-1.9 dB')).toBeInTheDocument();
+        expect(screen.getByText('-1.9')).toBeInTheDocument();
         expect(screen.getByText('C')).toBeInTheDocument();
     });
 
-    it('marks a hidden channel as hidden and dims it, and marks nothing on a shown one', () => {
+    it('names the VCA group of a grouped strip in its title and description', () => {
+        trackStore.set({
+            tracks: [createProjectTrack({ id: 'vca-1', name: 'Drums', kind: 'vca' })],
+            selectedTrackId: null,
+            ghostClips: [],
+        });
+        renderWithTooltip(
+            <ExpandedChannelStrip
+                track={{ ...mockTrack, kind: 'midi', vcaGroupId: 'vca-1' }}
+                isSelected={false}
+                width="normal"
+            />
+        );
+
+        expect(screen.getByRole('row', { name: 'Track 1 channel' })).toHaveAccessibleDescription('MIDI, Drums');
+        expect(screen.getByText('Track 1')).toHaveAttribute('title', 'Track 1, MIDI, Drums');
+    });
+
+    it('marks a hidden channel as hidden, and marks nothing on a shown one', () => {
         const { unmount } = renderWithTooltip(
-            <ExpandedChannelStrip track={mockTrack} isSelected={false} widthClass="w-40" />
+            <ExpandedChannelStrip track={mockTrack} isSelected={false} width="normal" />
         );
         expect(screen.queryByTestId(`channel-hidden-${mockTrack.id}`)).not.toBeInTheDocument();
-        expect(screen.getByTestId(`channel-${mockTrack.id}`)).not.toHaveClass('opacity-50');
         unmount();
 
         renderWithTooltip(
-            <ExpandedChannelStrip track={{ ...mockTrack, hidden: true }} isSelected={false} widthClass="w-40" />
+            <ExpandedChannelStrip track={{ ...mockTrack, hidden: true }} isSelected={false} width="normal" />
         );
         expect(screen.getByTestId(`channel-hidden-${mockTrack.id}`)).toHaveTextContent('Hidden');
-        expect(screen.getByTestId(`channel-${mockTrack.id}`)).toHaveClass('opacity-50');
     });
 
     it('renders 0.0 dB at unity gain', () => {
-        renderWithTooltip(
-            <ExpandedChannelStrip track={{ ...mockTrack, gain: 1 }} isSelected={false} widthClass="w-40" />
-        );
-        expect(screen.getByText('0.0 dB')).toBeInTheDocument();
+        renderWithTooltip(<ExpandedChannelStrip track={{ ...mockTrack, gain: 1 }} isSelected={false} width="normal" />);
+        expect(screen.getByText('0.0')).toBeInTheDocument();
         const fader = screen.getByRole('slider', { name: 'Track 1 gain' });
         const cap = fader.querySelector('[data-role="fader-cap"]') as HTMLElement;
         expect(fader).toHaveAttribute('aria-valuetext', '0.0 dB');
@@ -244,14 +311,12 @@ describe('ExpandedChannelStrip', () => {
     });
 
     it('renders the -∞ form at zero gain', () => {
-        renderWithTooltip(
-            <ExpandedChannelStrip track={{ ...mockTrack, gain: 0 }} isSelected={false} widthClass="w-40" />
-        );
-        expect(screen.getByText('-∞ dB')).toBeInTheDocument();
+        renderWithTooltip(<ExpandedChannelStrip track={{ ...mockTrack, gain: 0 }} isSelected={false} width="normal" />);
+        expect(screen.getByText('-∞')).toBeInTheDocument();
     });
 
     it('gives the fader real travel up to the +6 dB ceiling instead of dead space above unity', () => {
-        renderWithTooltip(<ExpandedChannelStrip track={mockTrack} isSelected={false} widthClass="w-40" />);
+        renderWithTooltip(<ExpandedChannelStrip track={mockTrack} isSelected={false} width="normal" />);
         const fader = screen.getByRole('slider', { name: 'Track 1 gain' });
         expect(Number(fader.getAttribute('aria-valuemax'))).toBeCloseTo(FADER_MAX_GAIN, 5);
         expect(fader).toHaveAttribute('aria-valuenow', '0.8');
@@ -289,11 +354,7 @@ describe('ExpandedChannelStrip', () => {
         });
 
         renderWithTooltip(
-            <ExpandedChannelStrip
-                track={{ ...mockTrack, parentId: 'toaster-bus' }}
-                isSelected={false}
-                widthClass="w-40"
-            />
+            <ExpandedChannelStrip track={{ ...mockTrack, parentId: 'toaster-bus' }} isSelected={false} width="normal" />
         );
 
         const fader = screen.getByRole('slider', { name: 'Track 1 gain' });
@@ -306,11 +367,7 @@ describe('ExpandedChannelStrip', () => {
     // the lane stays latched until transport stop.
     it('releases touch gain automation only once the fader key is released', () => {
         renderWithTooltip(
-            <ExpandedChannelStrip
-                track={{ ...mockTrack, automationMode: 'touch' }}
-                isSelected={false}
-                widthClass="w-40"
-            />
+            <ExpandedChannelStrip track={{ ...mockTrack, automationMode: 'touch' }} isSelected={false} width="normal" />
         );
 
         const fader = screen.getByRole('slider', { name: 'Track 1 gain' });
@@ -321,19 +378,31 @@ describe('ExpandedChannelStrip', () => {
         expect(mocks.releaseTouchAutomation).toHaveBeenCalledWith('track-1', 'gain');
     });
 
-    it('applies the selection ring when isSelected is true', () => {
-        renderWithTooltip(<ExpandedChannelStrip track={mockTrack} isSelected widthClass="w-40" />);
-        expect(screen.getByRole('row', { name: 'Track 1 channel' })).toHaveClass('ring-1');
+    // Closes #9447: selection paints the ground, so the focus outline is what a focused selected strip adds.
+    it('marks focus on a selected strip with an outline that selection alone does not draw', () => {
+        renderWithTooltip(<ExpandedChannelStrip track={mockTrack} isSelected width="normal" />);
+        const strip = screen.getByRole('row', { name: 'Track 1 channel' });
+        expect(strip).toHaveAttribute('aria-selected', 'true');
+        const unconditioned = stylesheetRules().filter((rule) => rule.conditional.length === 0);
+        const declaredBy = (selector: string): string[] =>
+            unconditioned
+                .filter((rule) => rule.selector === selector)
+                .flatMap((rule) => rule.declarations.map(({ property }) => property));
+
+        expect(strip.matches('.mixer-strip-ground[data-selected]')).toBe(true);
+        expect(declaredBy('.mixer-strip-ground[data-selected]')).toEqual(['background']);
+        expect(strip.matches('.mixer-strip')).toBe(true);
+        expect(declaredBy('.mixer-strip:focus-visible::after')).toContain('outline');
     });
 
     it('selects the track when the strip background is clicked', () => {
-        renderWithTooltip(<ExpandedChannelStrip track={mockTrack} isSelected={false} widthClass="w-40" />);
+        renderWithTooltip(<ExpandedChannelStrip track={mockTrack} isSelected={false} width="normal" />);
         fireEvent.click(screen.getByRole('row', { name: 'Track 1 channel' }));
         expect(mocks.selectTrack).toHaveBeenCalledWith('track-1');
     });
 
     it.each(['Enter', ' '])('selects the track on %j from the focused strip and claims the key', (key) => {
-        renderWithTooltip(<ExpandedChannelStrip track={mockTrack} isSelected={false} isTabStop widthClass="w-40" />);
+        renderWithTooltip(<ExpandedChannelStrip track={mockTrack} isSelected={false} isTabStop width="normal" />);
         const strip = screen.getByRole('row', { name: 'Track 1 channel' });
         expect(strip).toHaveAttribute('tabindex', '0');
         strip.focus();
@@ -345,7 +414,7 @@ describe('ExpandedChannelStrip', () => {
     });
 
     it('leaves Enter on a control inside the strip to that control', () => {
-        renderWithTooltip(<ExpandedChannelStrip track={mockTrack} isSelected={false} widthClass="w-40" />);
+        renderWithTooltip(<ExpandedChannelStrip track={mockTrack} isSelected={false} width="normal" />);
         expect(screen.getByRole('row', { name: 'Track 1 channel' })).toHaveAttribute('tabindex', '-1');
 
         fireEvent.keyDown(screen.getByRole('button', { name: 'Mute' }), { key: 'Enter' });
@@ -353,8 +422,8 @@ describe('ExpandedChannelStrip', () => {
         expect(mocks.selectTrack).not.toHaveBeenCalled();
     });
 
-    it('toggles mute, solo (exclusive and additive), arm, and monitoring without selecting the track', () => {
-        renderWithTooltip(<ExpandedChannelStrip track={mockTrack} isSelected={false} widthClass="w-40" />);
+    it('toggles mute, solo (exclusive and additive), arm, and monitoring without selecting the track', async () => {
+        renderWithTooltip(<ExpandedChannelStrip track={mockTrack} isSelected={false} width="normal" />);
 
         fireEvent.click(screen.getByRole('button', { name: 'Mute' }));
         expect(mocks.executeUserAppAction).toHaveBeenCalledWith(
@@ -371,20 +440,22 @@ describe('ExpandedChannelStrip', () => {
             { skipUndo: true }
         );
 
-        fireEvent.click(screen.getByRole('button', { name: 'Arm' }));
+        openContextMenu();
+        fireEvent.click(screen.getByRole('menuitemcheckbox', { name: 'Arm' }));
         expect(mocks.executeUserAppAction).toHaveBeenCalledWith({
             type: 'armTrack',
             payload: { trackId: 'track-1', armed: true },
         });
 
-        fireEvent.click(screen.getByRole('button', { name: 'Enable monitoring' }));
-        expect(mocks.toggleInputMonitoring).toHaveBeenCalledWith('track-1');
+        openContextMenu();
+        fireEvent.click(screen.getByRole('menuitemcheckbox', { name: 'Input Monitoring' }));
+        await waitFor(() => expect(mocks.toggleInputMonitoring).toHaveBeenCalledWith('track-1'));
 
         expect(mocks.selectTrack).not.toHaveBeenCalled();
     });
 
     it('renames the track on Enter, and Escape cancels without persisting', () => {
-        renderWithTooltip(<ExpandedChannelStrip track={mockTrack} isSelected={false} widthClass="w-40" />);
+        renderWithTooltip(<ExpandedChannelStrip track={mockTrack} isSelected={false} width="normal" />);
 
         fireEvent.doubleClick(screen.getByText('Track 1'));
         fireEvent.keyDown(screen.getByDisplayValue('Track 1'), { key: 'Escape' });
@@ -403,7 +474,7 @@ describe('ExpandedChannelStrip', () => {
     });
 
     it('keeps the name editor open during composing Enter and commits on ordinary Enter', () => {
-        renderWithTooltip(<ExpandedChannelStrip track={mockTrack} isSelected={false} widthClass="w-40" />);
+        renderWithTooltip(<ExpandedChannelStrip track={mockTrack} isSelected={false} width="normal" />);
         fireEvent.doubleClick(screen.getByText('Track 1'));
         const input = screen.getByDisplayValue('Track 1');
         fireEvent.change(input, { target: { value: 'Kick In' } });
@@ -420,7 +491,7 @@ describe('ExpandedChannelStrip', () => {
     });
 
     it('leaves 6px under the context menu’s colour swatches for the chosen ring', () => {
-        renderWithTooltip(<ExpandedChannelStrip track={mockTrack} isSelected={false} widthClass="w-40" />);
+        renderWithTooltip(<ExpandedChannelStrip track={mockTrack} isSelected={false} width="normal" />);
         openContextMenu();
 
         const swatchRow = screen.getAllByRole('button', { name: 'Set color' })[0]?.parentElement;
@@ -429,7 +500,7 @@ describe('ExpandedChannelStrip', () => {
     });
 
     it('opens a context menu at the click position and closes it after choosing Mute', () => {
-        renderWithTooltip(<ExpandedChannelStrip track={mockTrack} isSelected={false} widthClass="w-40" />);
+        renderWithTooltip(<ExpandedChannelStrip track={mockTrack} isSelected={false} width="normal" />);
 
         fireEvent.contextMenu(screen.getByRole('row', { name: 'Track 1 channel' }), { clientX: 42, clientY: 17 });
         expect(screen.getByRole('menu')).toHaveStyle({ left: '42px', top: '17px' });
@@ -449,7 +520,7 @@ describe('ExpandedChannelStrip', () => {
         const writeText = vi.fn(() => Promise.resolve());
         const readText = vi.fn(() => Promise.resolve('gain:0.25'));
         Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText, readText } });
-        renderWithTooltip(<ExpandedChannelStrip track={mockTrack} isSelected={false} widthClass="w-40" />);
+        renderWithTooltip(<ExpandedChannelStrip track={mockTrack} isSelected={false} width="normal" />);
 
         const slider = screen.getByRole('slider', { name: 'Track 1 gain' });
         const open = () => fireEvent.contextMenu(slider, { clientX: 42, clientY: 17 });
@@ -514,7 +585,7 @@ describe('ExpandedChannelStrip', () => {
     it('opens the four track pan scalar actions from the pan knob', () => {
         trackStore.set({ tracks: [createProjectTrack({ pan: 12.25 })], selectedTrackId: null, ghostClips: [] });
         renderWithTooltip(
-            <ExpandedChannelStrip track={{ ...mockTrack, pan: 12.25 }} isSelected={false} widthClass="w-40" />
+            <ExpandedChannelStrip track={{ ...mockTrack, pan: 12.25 }} isSelected={false} width="normal" />
         );
 
         const knob = screen.getByRole('slider', { name: 'Track 1 pan' });
@@ -528,7 +599,7 @@ describe('ExpandedChannelStrip', () => {
 
     it('opens the pan menu from Shift+F10, focuses its first action, and restores knob focus on Escape', () => {
         trackStore.set({ tracks: [createProjectTrack()], selectedTrackId: null, ghostClips: [] });
-        renderWithTooltip(<ExpandedChannelStrip track={mockTrack} isSelected={false} widthClass="w-40" />);
+        renderWithTooltip(<ExpandedChannelStrip track={mockTrack} isSelected={false} width="normal" />);
 
         const knob = screen.getByRole('slider', { name: 'Track 1 pan' });
         knob.focus();
@@ -543,7 +614,7 @@ describe('ExpandedChannelStrip', () => {
 
     it('keeps an outside focus choice when the pan menu closes', async () => {
         trackStore.set({ tracks: [createProjectTrack()], selectedTrackId: null, ghostClips: [] });
-        renderWithTooltip(<ExpandedChannelStrip track={mockTrack} isSelected={false} widthClass="w-40" />);
+        renderWithTooltip(<ExpandedChannelStrip track={mockTrack} isSelected={false} width="normal" />);
         fireEvent.contextMenu(screen.getByRole('slider', { name: 'Track 1 pan' }));
         const menu = screen.getByRole('menu', { name: 'Track 1 pan actions' });
         const outside = document.createElement('button');
@@ -561,7 +632,7 @@ describe('ExpandedChannelStrip', () => {
         [12, 'altClick'],
     ] as const)('resets pan %s to center on %s', async (pan, gesture) => {
         trackStore.set({ tracks: [createProjectTrack({ pan })], selectedTrackId: null, ghostClips: [] });
-        renderWithTooltip(<ExpandedChannelStrip track={{ ...mockTrack, pan }} isSelected={false} widthClass="w-40" />);
+        renderWithTooltip(<ExpandedChannelStrip track={{ ...mockTrack, pan }} isSelected={false} width="normal" />);
         const knob = screen.getByRole('slider', { name: 'Track 1 pan' });
         if (gesture === 'doubleClick') {
             fireEvent.doubleClick(knob);
@@ -577,7 +648,7 @@ describe('ExpandedChannelStrip', () => {
 
     it.each(['doubleClick', 'altClick'] as const)('does not reset centered pan on %s', async (gesture) => {
         trackStore.set({ tracks: [createProjectTrack()], selectedTrackId: null, ghostClips: [] });
-        renderWithTooltip(<ExpandedChannelStrip track={mockTrack} isSelected={false} widthClass="w-40" />);
+        renderWithTooltip(<ExpandedChannelStrip track={mockTrack} isSelected={false} width="normal" />);
         const knob = screen.getByRole('slider', { name: 'Track 1 pan' });
         if (gesture === 'doubleClick') {
             fireEvent.doubleClick(knob);
@@ -590,7 +661,7 @@ describe('ExpandedChannelStrip', () => {
 
     it('moves pan right from center with the keyboard', async () => {
         trackStore.set({ tracks: [createProjectTrack()], selectedTrackId: null, ghostClips: [] });
-        renderWithTooltip(<ExpandedChannelStrip track={mockTrack} isSelected={false} widthClass="w-40" />);
+        renderWithTooltip(<ExpandedChannelStrip track={mockTrack} isSelected={false} width="normal" />);
         fireEvent.keyDown(screen.getByRole('slider', { name: 'Track 1 pan' }), { key: 'ArrowRight' });
         await waitFor(() =>
             expect(mocks.executeAppAction).toHaveBeenCalledWith({
@@ -607,7 +678,7 @@ describe('ExpandedChannelStrip', () => {
         Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText, readText } });
         mocks.promptUser.mockResolvedValue('7.125');
         renderWithTooltip(
-            <ExpandedChannelStrip track={{ ...mockTrack, pan: 12.25 }} isSelected={false} widthClass="w-40" />
+            <ExpandedChannelStrip track={{ ...mockTrack, pan: 12.25 }} isSelected={false} width="normal" />
         );
         const knob = screen.getByRole('slider', { name: 'Track 1 pan' });
         const open = () => fireEvent.contextMenu(knob, { clientX: 42, clientY: 17 });
@@ -672,7 +743,7 @@ describe('ExpandedChannelStrip', () => {
         async (input) => {
             trackStore.set({ tracks: [createProjectTrack()], selectedTrackId: null, ghostClips: [] });
             mocks.promptUser.mockResolvedValue(input);
-            renderWithTooltip(<ExpandedChannelStrip track={mockTrack} isSelected={false} widthClass="w-40" />);
+            renderWithTooltip(<ExpandedChannelStrip track={mockTrack} isSelected={false} width="normal" />);
 
             fireEvent.contextMenu(screen.getByRole('slider', { name: 'Track 1 pan' }));
             fireEvent.click(screen.getByRole('menuitem', { name: 'Enter Value' }));
@@ -698,7 +769,7 @@ describe('ExpandedChannelStrip', () => {
                 ),
             },
         });
-        renderWithTooltip(<ExpandedChannelStrip track={mockTrack} isSelected={false} widthClass="w-40" />);
+        renderWithTooltip(<ExpandedChannelStrip track={mockTrack} isSelected={false} width="normal" />);
         fireEvent.contextMenu(screen.getByRole('slider', { name: 'Track 1 pan' }));
         fireEvent.click(screen.getByRole('menuitem', { name: 'Paste Value' }));
 
@@ -717,7 +788,7 @@ describe('ExpandedChannelStrip', () => {
                     resolvePrompt = resolve;
                 })
         );
-        renderWithTooltip(<ExpandedChannelStrip track={mockTrack} isSelected={false} widthClass="w-40" />);
+        renderWithTooltip(<ExpandedChannelStrip track={mockTrack} isSelected={false} width="normal" />);
         fireEvent.contextMenu(screen.getByRole('slider', { name: 'Track 1 pan' }));
         fireEvent.click(screen.getByRole('menuitem', { name: 'Enter Value' }));
 
@@ -735,7 +806,7 @@ describe('ExpandedChannelStrip', () => {
                 configurable: true,
                 value: { readText: vi.fn(() => Promise.resolve(payload)) },
             });
-            renderWithTooltip(<ExpandedChannelStrip track={mockTrack} isSelected={false} widthClass="w-40" />);
+            renderWithTooltip(<ExpandedChannelStrip track={mockTrack} isSelected={false} width="normal" />);
             fireEvent.contextMenu(screen.getByRole('slider', { name: 'Track 1 pan' }));
             fireEvent.click(screen.getByRole('menuitem', { name: 'Paste Value' }));
 
@@ -755,7 +826,7 @@ describe('ExpandedChannelStrip', () => {
             configurable: true,
             value: { readText: vi.fn(() => Promise.resolve('gain:1junk')) },
         });
-        renderWithTooltip(<ExpandedChannelStrip track={mockTrack} isSelected={false} widthClass="w-40" />);
+        renderWithTooltip(<ExpandedChannelStrip track={mockTrack} isSelected={false} width="normal" />);
         fireEvent.contextMenu(screen.getByRole('slider', { name: 'Track 1 gain' }));
         fireEvent.click(screen.getByRole('menuitem', { name: 'Paste Value' }));
         await waitFor(() =>
@@ -771,7 +842,7 @@ describe('ExpandedChannelStrip', () => {
         trackStore.set({ tracks: [createProjectTrack({ gain })], selectedTrackId: null, ghostClips: [] });
         const writeText = vi.fn(() => Promise.resolve());
         Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
-        renderWithTooltip(<ExpandedChannelStrip track={{ ...mockTrack, gain }} isSelected={false} widthClass="w-40" />);
+        renderWithTooltip(<ExpandedChannelStrip track={{ ...mockTrack, gain }} isSelected={false} width="normal" />);
         fireEvent.contextMenu(screen.getByRole('slider', { name: 'Track 1 gain' }));
         fireEvent.click(screen.getByRole('menuitem', { name: 'Copy Value' }));
         await waitFor(() => expect(writeText).toHaveBeenCalledWith(`gain:${String(gain)}`));
@@ -783,7 +854,7 @@ describe('ExpandedChannelStrip', () => {
             configurable: true,
             value: { readText: vi.fn(() => Promise.reject(new Error('denied'))) },
         });
-        renderWithTooltip(<ExpandedChannelStrip track={mockTrack} isSelected={false} widthClass="w-40" />);
+        renderWithTooltip(<ExpandedChannelStrip track={mockTrack} isSelected={false} width="normal" />);
         fireEvent.contextMenu(screen.getByRole('slider', { name: 'Track 1 gain' }));
         fireEvent.click(screen.getByRole('menuitem', { name: 'Paste Value' }));
         await waitFor(() =>
@@ -798,7 +869,7 @@ describe('ExpandedChannelStrip', () => {
             configurable: true,
             value: { readText: vi.fn(() => Promise.resolve(`gain:${String(gain)}`)) },
         });
-        renderWithTooltip(<ExpandedChannelStrip track={mockTrack} isSelected={false} widthClass="w-40" />);
+        renderWithTooltip(<ExpandedChannelStrip track={mockTrack} isSelected={false} width="normal" />);
         fireEvent.contextMenu(screen.getByRole('slider', { name: 'Track 1 gain' }));
         fireEvent.click(screen.getByRole('menuitem', { name: 'Paste Value' }));
         await waitFor(() =>
@@ -821,7 +892,7 @@ describe('ExpandedChannelStrip', () => {
                     releasePrompt = resolve;
                 })
         );
-        renderWithTooltip(<ExpandedChannelStrip track={mockTrack} isSelected={false} widthClass="w-40" />);
+        renderWithTooltip(<ExpandedChannelStrip track={mockTrack} isSelected={false} width="normal" />);
         fireEvent.contextMenu(screen.getByRole('slider', { name: 'Track 1 gain' }));
         fireEvent.click(screen.getByRole('menuitem', { name: 'Enter Value' }));
         expect(mocks.promptUser).toHaveBeenCalledTimes(1);
@@ -845,7 +916,7 @@ describe('ExpandedChannelStrip', () => {
                 ),
             },
         });
-        renderWithTooltip(<ExpandedChannelStrip track={mockTrack} isSelected={false} widthClass="w-40" />);
+        renderWithTooltip(<ExpandedChannelStrip track={mockTrack} isSelected={false} width="normal" />);
         const slider = screen.getByRole('slider', { name: 'Track 1 gain' });
         fireEvent.contextMenu(slider);
         fireEvent.click(screen.getByRole('menuitem', { name: 'Paste Value' }));
@@ -868,7 +939,7 @@ describe('ExpandedChannelStrip', () => {
                 ),
             },
         });
-        const view = renderWithTooltip(<ExpandedChannelStrip track={mockTrack} isSelected={false} widthClass="w-40" />);
+        const view = renderWithTooltip(<ExpandedChannelStrip track={mockTrack} isSelected={false} width="normal" />);
         fireEvent.contextMenu(screen.getByRole('slider', { name: 'Track 1 gain' }));
         fireEvent.click(screen.getByRole('menuitem', { name: 'Paste Value' }));
         mocks.projectEpoch += 1;
@@ -888,7 +959,7 @@ describe('ExpandedChannelStrip', () => {
                 focusFrame = callback;
                 return 1;
             });
-            renderWithTooltip(<ExpandedChannelStrip track={mockTrack} isSelected={false} widthClass="w-40" />);
+            renderWithTooltip(<ExpandedChannelStrip track={mockTrack} isSelected={false} width="normal" />);
             const slider = screen.getByRole('slider', { name: 'Track 1 gain' });
             fireEvent.contextMenu(slider);
             expect(screen.getByRole('menu', { name: 'Track 1 gain actions' })).toBeInTheDocument();
@@ -918,7 +989,7 @@ describe('ExpandedChannelStrip', () => {
                 focusFrame = callback;
                 return 1;
             });
-            renderWithTooltip(<ExpandedChannelStrip track={mockTrack} isSelected={false} widthClass="w-40" />);
+            renderWithTooltip(<ExpandedChannelStrip track={mockTrack} isSelected={false} width="normal" />);
             const slider = screen.getByRole('slider', { name: 'Track 1 gain' });
             fireEvent.contextMenu(slider);
             expect(screen.getByRole('menu', { name: 'Track 1 gain actions' })).toBeInTheDocument();
@@ -953,7 +1024,7 @@ describe('ExpandedChannelStrip', () => {
             });
             options?.onCommitted?.();
         });
-        renderWithTooltip(<ExpandedChannelStrip track={mockTrack} isSelected={false} widthClass="w-40" />);
+        renderWithTooltip(<ExpandedChannelStrip track={mockTrack} isSelected={false} width="normal" />);
         const slider = screen.getByRole('slider', { name: 'Track 1 gain' });
         fireEvent.contextMenu(slider);
         expect(screen.getByRole('menu', { name: 'Track 1 gain actions' })).toBeInTheDocument();
@@ -972,7 +1043,7 @@ describe('ExpandedChannelStrip', () => {
 
     it('moves between gain menu actions with wrap, Home, and End', () => {
         trackStore.set({ tracks: [createProjectTrack()], selectedTrackId: null, ghostClips: [] });
-        renderWithTooltip(<ExpandedChannelStrip track={mockTrack} isSelected={false} widthClass="w-40" />);
+        renderWithTooltip(<ExpandedChannelStrip track={mockTrack} isSelected={false} width="normal" />);
         fireEvent.contextMenu(screen.getByRole('slider', { name: 'Track 1 gain' }));
         const menu = screen.getByRole('menu', { name: 'Track 1 gain actions' });
         const items = Array.from(menu.querySelectorAll<HTMLButtonElement>('[role="menuitem"]'));
@@ -992,7 +1063,7 @@ describe('ExpandedChannelStrip', () => {
     it('focuses the first gain action when the keyboard opens the menu', () => {
         trackStore.set({ tracks: [createProjectTrack({ gain: 0.4 })], selectedTrackId: null, ghostClips: [] });
         renderWithTooltip(
-            <ExpandedChannelStrip track={{ ...mockTrack, gain: 0.4 }} isSelected={false} widthClass="w-40" />
+            <ExpandedChannelStrip track={{ ...mockTrack, gain: 0.4 }} isSelected={false} width="normal" />
         );
         const slider = screen.getByRole('slider', { name: 'Track 1 gain' });
         slider.focus();
@@ -1004,7 +1075,7 @@ describe('ExpandedChannelStrip', () => {
 
     it('keeps an outside focus choice after the gain menu closes', async () => {
         trackStore.set({ tracks: [createProjectTrack()], selectedTrackId: null, ghostClips: [] });
-        renderWithTooltip(<ExpandedChannelStrip track={mockTrack} isSelected={false} widthClass="w-40" />);
+        renderWithTooltip(<ExpandedChannelStrip track={mockTrack} isSelected={false} width="normal" />);
         fireEvent.contextMenu(screen.getByRole('slider', { name: 'Track 1 gain' }));
         const menu = screen.getByRole('menu', { name: 'Track 1 gain actions' });
         const outside = document.createElement('button');
@@ -1025,7 +1096,7 @@ describe('ExpandedChannelStrip', () => {
             selectedTrackId: null,
             ghostClips: [],
         });
-        renderWithTooltip(<ExpandedChannelStrip track={mockTrack} isSelected={false} widthClass="w-40" />);
+        renderWithTooltip(<ExpandedChannelStrip track={mockTrack} isSelected={false} width="normal" />);
 
         openContextMenu();
         fireEvent.click(screen.getByRole('menuitem', { name: 'Drums VCA' }));
@@ -1058,7 +1129,7 @@ describe('ExpandedChannelStrip', () => {
 
     it('removes the channel only after the user confirms', async () => {
         mocks.confirmUser.mockResolvedValueOnce(false);
-        renderWithTooltip(<ExpandedChannelStrip track={mockTrack} isSelected={false} widthClass="w-40" />);
+        renderWithTooltip(<ExpandedChannelStrip track={mockTrack} isSelected={false} width="normal" />);
 
         openContextMenu();
         fireEvent.click(screen.getByRole('menuitem', { name: 'Remove Channel' }));

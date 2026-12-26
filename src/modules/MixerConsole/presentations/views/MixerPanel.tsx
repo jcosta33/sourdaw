@@ -2,13 +2,11 @@ import { type CSSProperties, type ReactElement, useState, useRef } from 'react';
 
 import { Columns3, Save, RotateCcw, Sparkles, Pencil, Plus } from 'lucide-react';
 
-import { DawBlockedState } from '#/components/daw/DawBlockedState';
 import { DawCompactInput } from '#/components/daw/DawCompactInput';
 import { DawHeaderBand } from '#/components/daw/DawHeaderBand';
 import { DawPanelSurface } from '#/components/daw/DawPanelSurface';
 import { Row } from '#/components/layout';
 import { Button } from '#/components/ui/button';
-import { ScrollArea } from '#/components/ui/scroll-area';
 import { useStoreSelector } from '#/infra/store/useStoreSelector';
 import { timelineEditingStore } from '#/modules/Arrangement/stores';
 import {
@@ -31,12 +29,12 @@ import { useWorkspaceState } from '../hooks/useWorkspaceState';
 import { getMixerChannelTracks } from './getMixerChannelTracks';
 import { ExpandedChannelStrip } from './Mixer/ExpandedChannelStrip';
 import { MasterChannelStrip } from './Mixer/MasterChannelStrip';
+import { MixerSectionSwitches } from './Mixer/MixerSectionSwitches';
 import { MixHealthDialog } from './Mixer/MixHealthDialog';
 import { VcaChannelStrip } from './Mixer/VcaChannelStrip';
 
 // Consumer-local shape (AGENTS.md §95 — model isolation). Only fields used by this view.
 type MixerSnapshot = { id: string; name: string };
-type ChannelStripWidth = 'narrow' | 'normal' | 'wide';
 
 type MixerPanelProps = {
     style?: CSSProperties;
@@ -61,11 +59,13 @@ const getMixerTabStopIndex = (
     return 0;
 };
 
-const STRIP_WIDTH_CLASS: Record<ChannelStripWidth, string> = {
-    narrow: 'w-20',
-    normal: 'w-28',
-    wide: 'w-36',
-};
+const EmptyMixer = (): ReactElement => (
+    <div className="flex flex-1 flex-col items-center justify-center gap-1 px-4 text-center">
+        <p className="text-xs text-text-primary">No tracks in the oven yet</p>
+        <p className="text-[11px] text-text-secondary">Add a few channels to start shaping the mix.</p>
+    </div>
+);
+
 export const MixerPanel = ({ style }: MixerPanelProps): ReactElement => {
     const { tracks, selectedTrackId } = useTracks();
     const showHiddenTracks = useStoreSelector(timelineEditingStore, (state) => state?.showHiddenTracks ?? false);
@@ -73,7 +73,6 @@ export const MixerPanel = ({ style }: MixerPanelProps): ReactElement => {
     const masterTrack = tracks.find((track) => track.kind === 'master');
     const tabStopIndex = getMixerTabStopIndex(channelTracks, masterTrack, selectedTrackId);
     const { channelStripWidth } = useWorkspaceState();
-    const widthClass = STRIP_WIDTH_CLASS[channelStripWidth];
 
     const [snapshots, setSnapshots] = useState<MixerSnapshot[]>(getMixerSnapshots);
     const [showSnapshots, setShowSnapshots] = useState(false);
@@ -126,6 +125,10 @@ export const MixerPanel = ({ style }: MixerPanelProps): ReactElement => {
                 tone="strong"
                 actions={
                     <Row gap={1}>
+                        <MixerSectionSwitches />
+
+                        <div className="h-4 w-px daw-seam" />
+
                         <Button
                             variant="ghost"
                             size="xs"
@@ -261,8 +264,14 @@ export const MixerPanel = ({ style }: MixerPanelProps): ReactElement => {
                 }
             />
             <MixHealthDialog open={showMixHealth} onOpenChange={setShowMixHealth} />
-            <ScrollArea className="flex-1">
-                <Row role="grid" aria-label="Mixer channels" align="stretch" gap={1} className="h-full p-2">
+            {/* The padding keeps a strip that takes the focus clear of Master, which stays at the right edge. */}
+            <div className="min-h-0 flex-1 scroll-pr-24 overflow-auto">
+                <Row
+                    role="grid"
+                    aria-label="Mixer channels"
+                    align="stretch"
+                    className="h-full min-h-[205px] w-max min-w-full"
+                >
                     {channelTracks.map((track, index) =>
                         track.kind === 'vca' ? (
                             <VcaChannelStrip
@@ -270,7 +279,7 @@ export const MixerPanel = ({ style }: MixerPanelProps): ReactElement => {
                                 track={track}
                                 isSelected={track.id === selectedTrackId}
                                 isTabStop={index === tabStopIndex}
-                                widthClass={widthClass}
+                                width={channelStripWidth}
                             />
                         ) : (
                             <ExpandedChannelStrip
@@ -278,33 +287,20 @@ export const MixerPanel = ({ style }: MixerPanelProps): ReactElement => {
                                 track={track}
                                 isSelected={track.id === selectedTrackId}
                                 isTabStop={index === tabStopIndex}
-                                widthClass={widthClass}
+                                width={channelStripWidth}
                             />
                         )
                     )}
 
+                    {channelTracks.length === 0 ? <EmptyMixer /> : null}
+
                     <MasterChannelStrip
-                        widthClass={widthClass}
                         track={masterTrack}
                         isSelected={masterTrack !== undefined && masterTrack.id === selectedTrackId}
                         isTabStop={tabStopIndex === -1}
                     />
-
-                    {channelTracks.length === 0 ? (
-                        <Row grow justify="center">
-                            <div className="max-w-64">
-                                <DawBlockedState
-                                    compact
-                                    eyebrow="Mixer"
-                                    title="No tracks in the oven yet"
-                                    description="Add a few channels to start shaping the mix."
-                                    summary="Channel strips, meters, and send levels appear here once the session has tracks."
-                                />
-                            </div>
-                        </Row>
-                    ) : null}
                 </Row>
-            </ScrollArea>
+            </div>
         </DawPanelSurface>
     );
 };

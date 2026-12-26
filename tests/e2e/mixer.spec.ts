@@ -52,6 +52,8 @@ test.describe('Mixer & Routing', () => {
         const channelStrip = page.getByRole('row', { name: /Audio 1 channel/i });
         await expect(channelStrip).toBeVisible();
 
+        await page.getByRole('button', { name: 'Show inputs and outputs' }).click();
+
         // The IO section has a button for Output routing. It displays 'Master' by default.
         const outputButton = channelStrip.getByRole('button', { name: /Master/i }).first();
         await expect(outputButton).toBeVisible();

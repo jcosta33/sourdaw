@@ -22,6 +22,10 @@ export type WorkspaceState = {
     mixerHeight: number;
     editorHeight: number;
     channelStripWidth: ChannelStripWidth;
+    /** The sections each mixer strip shows beside it. */
+    mixerInsertsShown: boolean;
+    mixerSendsShown: boolean;
+    mixerRoutingShown: boolean;
     timeDisplayMode: TimeDisplayMode;
     undoHistoryOpen: boolean;
     collaborationPanelOpen: boolean;
@@ -62,9 +66,12 @@ export const defaultWorkspaceState: WorkspaceState = {
     commandPaletteOpen: false,
     sidebarWidth: 224,
     inspectorWidth: 256,
-    mixerHeight: 208,
+    mixerHeight: 297,
     editorHeight: 360,
     channelStripWidth: 'normal',
+    mixerInsertsShown: false,
+    mixerSendsShown: false,
+    mixerRoutingShown: false,
     timeDisplayMode: 'musical',
     undoHistoryOpen: false,
     collaborationPanelOpen: false,

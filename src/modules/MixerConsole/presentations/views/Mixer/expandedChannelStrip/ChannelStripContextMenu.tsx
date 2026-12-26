@@ -32,12 +32,34 @@ function StripVerbOptions({ track, actions, act }: MenuOptionsProps): ReactEleme
                     <MixerPopupOption role="menuitem" onClick={act(actions.toggleSoloSafeFlag)}>
                         {track.soloSafe ? 'Disable Solo Safe' : 'Solo Safe'}
                     </MixerPopupOption>
-                    <MixerPopupOption role="menuitem" onClick={act(actions.toggleArm)}>
-                        {track.armed ? 'Disarm' : 'Arm for Recording'}
-                    </MixerPopupOption>
+                    <StripCheckOption label="Arm" checked={track.armed} onClick={act(actions.toggleArm)} />
+                    {track.kind === 'audio' ? (
+                        <StripCheckOption
+                            label="Input Monitoring"
+                            checked={track.inputMonitoring === 'on'}
+                            onClick={act(actions.toggleMonitoring)}
+                        />
+                    ) : null}
                 </>
             )}
         </>
+    );
+}
+
+function StripCheckOption({
+    label,
+    checked,
+    onClick,
+}: {
+    label: string;
+    checked: boolean;
+    onClick: () => void;
+}): ReactElement {
+    return (
+        <MixerPopupOption role="menuitemcheckbox" aria-checked={checked} active={checked} onClick={onClick}>
+            {checked ? <span aria-hidden="true">✓</span> : null}
+            {label}
+        </MixerPopupOption>
     );
 }
 

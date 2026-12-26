@@ -24,6 +24,7 @@ test.describe('Mixer channel width and sends', () => {
     });
 
     test('Clap send to Reverb Plate starts at the template level and steps up', async ({ page }) => {
+        await page.getByRole('button', { name: 'Show sends', exact: true }).click();
         const clap = page.getByRole('row', { name: 'Clap channel', exact: true });
         const send = clap.getByRole('slider', { name: 'Send to Reverb Plate', exact: true });
         await send.scrollIntoViewIfNeeded();
@@ -34,6 +35,7 @@ test.describe('Mixer channel width and sends', () => {
     });
 
     test('Clap Reverb Plate send starts post-fader and latches to pre', async ({ page }) => {
+        await page.getByRole('button', { name: 'Show sends', exact: true }).click();
         const clap = page.getByRole('row', { name: 'Clap channel', exact: true });
         const toggle = clap.getByRole('button', { name: 'Toggle send to Reverb Plate pre-fader', exact: true });
         await toggle.scrollIntoViewIfNeeded();

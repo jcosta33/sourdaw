@@ -12,6 +12,8 @@ type MixerLevelReadoutProps = {
     trackId: string | null;
     control: ReactNode;
     value: ReactNode;
+    /** What stands before the value, on its line. */
+    marks?: ReactNode;
     clusterClassName?: string;
     valueSize?: 'sm' | 'md';
 };
@@ -33,8 +35,10 @@ const formatPeakDb = (db: number): string => {
     return formatDecibels(db <= MIN_DB ? Number.NEGATIVE_INFINITY : db);
 };
 
-const formatOver = (db: number): string =>
-    db === Number.POSITIVE_INFINITY ? '+∞ over' : `+${formatDecibels(db)} over`;
+const formatOver = (db: number, withWord: boolean): string => {
+    const amount = db === Number.POSITIVE_INFINITY ? '+∞' : `+${formatDecibels(db)}`;
+    return withWord ? `${amount} over` : amount;
+};
 
 /** The over to show, to 0.1 dB, or `null` when the peak does not read above 0.0. */
 const toClipDb = (db: number): number | null => {
@@ -54,6 +58,7 @@ export const MixerLevelReadout = ({
     trackId,
     control,
     value,
+    marks,
     clusterClassName,
     valueSize = 'md',
 }: MixerLevelReadoutProps): ReactElement => {
@@ -125,7 +130,7 @@ export const MixerLevelReadout = ({
                 ref={rowRef}
                 align="stretch"
                 justify="center"
-                className={cn('mt-1 h-32 shrink-0 gap-[5px]', clusterClassName)}
+                className={cn('min-h-[70px] w-full flex-1 gap-[5px]', clusterClassName)}
             >
                 <Stack className="w-[34px]">{control}</Stack>
                 {/* The pseudo-element widens the 5px column to a 24px click area, away from the fader. */}
@@ -145,7 +150,7 @@ export const MixerLevelReadout = ({
                         >
                             <span
                                 aria-hidden="true"
-                                className="absolute top-0 left-0 size-[7px] bg-(--color-meter-clip) group-focus-visible:outline-1 group-focus-visible:outline-offset-1 group-focus-visible:outline-ring forced-colors:bg-[CanvasText] forced-colors:forced-color-adjust-none"
+                                className="absolute top-0 left-0 size-[7px] bg-(--color-meter-clip-mark) group-focus-visible:outline-1 group-focus-visible:outline-offset-1 group-focus-visible:outline-ring forced-colors:bg-[CanvasText] forced-colors:forced-color-adjust-none"
                             />
                         </button>
                     )}
@@ -155,9 +160,13 @@ export const MixerLevelReadout = ({
                     </span>
                 </Stack>
             </Row>
-            <MixerStripValue size={valueSize}>
-                {clipDb === null ? value : <span className="text-state-danger">{formatOver(clipDb)}</span>}
-            </MixerStripValue>
+            {/* The line is as high as the value: an armed key overhangs it without moving what is under it. */}
+            <Row justify="center" shrink={false} className="h-3.5 gap-[5px]">
+                {marks}
+                <MixerStripValue size={valueSize}>
+                    {clipDb === null ? value : <span className="text-state-danger">{formatOver(clipDb, !marks)}</span>}
+                </MixerStripValue>
+            </Row>
         </>
     );
 };

@@ -118,8 +118,8 @@ test('Mixer separator reverses immediately from both bounds in the short scaled 
 test('Mixer separator grows and shrinks with real keyboard and pointer input in a roomy window', async ({ page }) => {
     const separator = await openMixer(page, 1440, 900, 1);
     const { available } = await readSplit(separator);
-    expect(available).toBeGreaterThan(248);
-    await expectDock(separator, 208);
+    expect(available).toBeGreaterThan(337);
+    await expectDock(separator, 297);
     await expect(separator).toHaveAttribute('aria-valuemax', String(Math.floor(available)));
 
     await page.setViewportSize({ width: 1440, height: 412 });
@@ -131,19 +131,19 @@ test('Mixer separator grows and shrinks with real keyboard and pointer input in 
     await separator.press('ArrowUp');
     await expectDock(separator, constrainedMax);
     await page.setViewportSize({ width: 1440, height: 900 });
-    await expectDock(separator, 208);
+    await expectDock(separator, 297);
 
     await separator.press('ArrowUp');
-    await expectDock(separator, 218);
+    await expectDock(separator, 307);
     await separator.press('ArrowDown');
-    await expectDock(separator, 208);
+    await expectDock(separator, 297);
 
     const { x, y } = await beginDrag(separator);
     try {
         await page.mouse.move(x, y - 40, { steps: 4 });
-        await expectDock(separator, 248);
+        await expectDock(separator, 337);
         await page.mouse.move(x, y + 20, { steps: 4 });
-        await expectDock(separator, 188);
+        await expectDock(separator, 277);
     } finally {
         await page.mouse.up();
     }
@@ -156,7 +156,7 @@ test('Mixer preserves both panel floors when the virtual keyboard is open', asyn
     const keyboardSeparator = app.getByRole('separator', { name: 'Resize virtual keyboard', exact: true });
     await app.getByRole('button', { name: 'Toggle virtual keyboard' }).click();
     await expect(keyboard).toBeVisible();
-    await expectDock(separator, 208);
+    await expectDock(separator, 297);
     const keyboardHeight = await keyboard.evaluate((element) => element.getBoundingClientRect().height);
     expect(keyboardHeight).toBe(128);
 

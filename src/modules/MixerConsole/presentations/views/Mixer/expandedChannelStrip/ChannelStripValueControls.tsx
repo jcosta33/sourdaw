@@ -3,13 +3,16 @@ import { type ReactElement } from 'react';
 import { Fader } from '#/components/daw/Fader';
 import { MixerStripValue } from '#/components/daw/MixerStripValue';
 import { RotaryKnob } from '#/components/daw/RotaryKnob';
-import { Stack } from '#/components/layout';
+import { Row } from '#/components/layout';
 import { FADER_MAX_GAIN, formatGainDb } from '#/utils/audioLevelLaw';
+import { cn } from '#/utils/Styles/cn';
 
 import { type Track } from '../../../../models/TrackViewTypes';
 import { type ChannelStripActions } from '../../../hooks/useChannelStripActions';
 import { MixerLevelReadout } from '../MixerLevelReadout';
+import { type ChannelStripWidth } from '../MixerStripFrame';
 
+import { ChannelStripMarks } from './ChannelStripToggles';
 import { type ChannelValueMenuController } from './useChannelValueMenu';
 
 type ValueControlProps = {
@@ -18,6 +21,7 @@ type ValueControlProps = {
 };
 
 type ChannelStripValueControlsProps = ValueControlProps & {
+    width: ChannelStripWidth;
     gainMenu: ChannelValueMenuController;
     panMenu: ChannelValueMenuController;
 };
@@ -34,6 +38,7 @@ function formatPanReadout(pan: number): string {
 
 function GainControl({ track, actions, menu }: ValueControlProps & { menu: ChannelValueMenuController }): ReactElement {
     const { controlRef, onControlContextMenu, onControlKeyDown, invalidate } = menu;
+    const hasMarks = track.armed || track.soloSafe || track.hidden;
     return (
         <MixerLevelReadout
             trackId={track.id}
@@ -81,15 +86,21 @@ function GainControl({ track, actions, menu }: ValueControlProps & { menu: Chann
                     />
                 </div>
             }
-            value={<>{formatGainDb(actions.displayGain)} dB</>}
+            value={formatGainDb(actions.displayGain)}
+            marks={hasMarks ? <ChannelStripMarks track={track} actions={actions} /> : undefined}
         />
     );
 }
 
-function PanControl({ track, actions, menu }: ValueControlProps & { menu: ChannelValueMenuController }): ReactElement {
+function PanControl({
+    track,
+    actions,
+    width,
+    menu,
+}: ValueControlProps & { width: ChannelStripWidth; menu: ChannelValueMenuController }): ReactElement {
     const { controlRef, onControlContextMenu, onControlKeyDown, invalidate } = menu;
     return (
-        <Stack align="center" className="mt-2 mb-2 w-full px-1">
+        <Row justify="center" className={cn('h-[25px] w-full shrink-0', width === 'narrow' ? 'gap-1' : 'gap-1.5')}>
             <div
                 ref={controlRef}
                 role="presentation"
@@ -109,24 +120,29 @@ function PanControl({ track, actions, menu }: ValueControlProps & { menu: Channe
                     min={-50}
                     max={50}
                     defaultValue={0}
-                    size="sm"
+                    size="strip"
+                    arcColor="var(--mixer-track-mark)"
                     aria-label={`${track.name} pan`}
                     bipolar
                 />
             </div>
-            <MixerStripValue size="sm">{formatPanReadout(actions.displayPan)}</MixerStripValue>
-        </Stack>
+            {/* A fixed width keeps the knob still while the text under it changes. */}
+            <span className="flex w-[22px] justify-center">
+                <MixerStripValue>{formatPanReadout(actions.displayPan)}</MixerStripValue>
+            </span>
+        </Row>
     );
 }
 
 export const ChannelStripValueControls = ({
     track,
     actions,
+    width,
     gainMenu,
     panMenu,
 }: ChannelStripValueControlsProps): ReactElement => (
     <>
+        <PanControl track={track} actions={actions} width={width} menu={panMenu} />
         <GainControl track={track} actions={actions} menu={gainMenu} />
-        <PanControl track={track} actions={actions} menu={panMenu} />
     </>
 );

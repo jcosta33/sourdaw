@@ -209,6 +209,24 @@ describe('MixerLevelReadout', () => {
         expect(getPeakColumn()).toHaveAttribute('title', 'Peak -6.0 dB. Click to reset');
     });
 
+    it('drops the word “over” while a mark such as the armed key stands before a clipped value', () => {
+        mocks.getTrackPeakLevel.mockReturnValue(10 ** (3.5 / 20));
+        render(
+            <MixerLevelReadout
+                trackId="track-1"
+                control={null}
+                value="0.0"
+                marks={<button type="button">Disarm</button>}
+            />
+        );
+
+        tick();
+
+        expect(screen.getByText('+3.5')).toHaveClass('text-state-danger');
+        expect(screen.queryByText(/over/)).not.toBeInTheDocument();
+        expect(screen.getByRole('status')).toHaveTextContent('Clipped');
+    });
+
     it('applies clusterClassName to the cluster and valueSize to the value text', () => {
         render(
             <MixerLevelReadout

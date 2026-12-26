@@ -8,7 +8,7 @@ describe('MixerStripValue', () => {
         render(<MixerStripValue>-12.0 dB</MixerStripValue>);
         const element = screen.getByText('-12.0 dB');
         expect(element).toBeInTheDocument();
-        expect(element).toHaveClass('text-[11px]', 'leading-[15px]');
+        expect(element).toHaveClass('text-[11px]', 'leading-[14px]');
     });
 
     it('supports small size', () => {

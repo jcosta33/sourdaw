@@ -114,19 +114,14 @@ export const LevelMeter = ({ trackId }: LevelMeterProps): ReactElement => {
             aria-valuenow={MIN_DB}
             aria-valuetext="unavailable"
         >
+            {/* One element, from the top layer down: the cover, the gaps, the colour steps. A cover clipped
+                as its own element leaves a sliver of colour at half-pixel positions. */}
             <div
                 ref={barRef}
                 hidden
                 data-role="meter-bar"
-                className="absolute inset-0 bg-[linear-gradient(to_top,var(--color-meter-safe)_var(--meter-hot-from),var(--color-meter-hot)_var(--meter-hot-from)_var(--meter-clip-from),var(--color-meter-clip)_var(--meter-clip-from))] forced-colors:bg-[Highlight] forced-colors:bg-none forced-colors:forced-color-adjust-none"
-            >
-                <div className="absolute inset-0 [background:repeating-linear-gradient(0deg,transparent_0_2px,var(--color-bg-well)_2px_3px)] forced-colors:hidden" />
-                <div
-                    data-role="meter-cover"
-                    className="absolute inset-0 bg-(--color-meter-unlit) forced-colors:bg-[Canvas]"
-                    style={{ clipPath: 'inset(0 0 calc(100% - var(--meter-covered, 100%)) 0)' }}
-                />
-            </div>
+                className="absolute inset-0 [background:linear-gradient(to_bottom,var(--color-meter-unlit)_var(--meter-covered,100%),transparent_0),repeating-linear-gradient(0deg,transparent_0_2px,var(--color-bg-well)_2px_3px),linear-gradient(to_top,var(--color-meter-safe)_var(--meter-hot-from),var(--color-meter-hot)_var(--meter-hot-from)_var(--meter-clip-from),var(--color-meter-clip)_var(--meter-clip-from))] forced-colors:[background:linear-gradient(to_bottom,Canvas_var(--meter-covered,100%),transparent_0),Highlight] forced-colors:forced-color-adjust-none"
+            />
         </div>
     );
 };

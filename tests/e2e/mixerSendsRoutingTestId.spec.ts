@@ -39,6 +39,8 @@ test.describe('Mixer sends + output routing — state changes', () => {
         await add_track(page, 'Audio');
         await create_bus(page);
         await openMixer(page);
+        await page.getByRole('button', { name: 'Show sends' }).click();
+        await page.getByRole('button', { name: 'Show inputs and outputs' }).click();
     });
 
     test('raising a send level moves the send slider value', async ({ page }) => {

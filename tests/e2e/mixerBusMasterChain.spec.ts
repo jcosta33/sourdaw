@@ -39,6 +39,7 @@ test.describe('Mixer track→bus→master routing chain', () => {
         await addTrack(page, 'Audio');
         await createBus(page);
         await openMixer(page);
+        await page.getByRole('button', { name: 'Show inputs and outputs' }).click();
     });
 
     test('the full chain routes and holds across a dock tab round-trip', async ({ page }) => {

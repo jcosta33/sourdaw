@@ -64,7 +64,7 @@ test.describe('Mixer channel gain — keyboard response', () => {
         await expect
             .poll(async () => Number(await firstGain.getAttribute('aria-valuenow')))
             .toBeCloseTo(10 ** (-6 / 20), 5);
-        await expect(first.getByText('-6.0 dB')).toBeVisible();
+        await expect(first.getByText('-6.0', { exact: true })).toBeVisible();
 
         await firstGain.focus();
         await page.keyboard.press('Shift+F10');
@@ -83,7 +83,7 @@ test.describe('Mixer channel gain — keyboard response', () => {
         await firstMenu.getByRole('menuitem', { name: 'Enter Value' }).click();
         await prompt.getByRole('textbox', { name: 'Enter Track Gain' }).fill('-6 dB');
         await prompt.getByRole('button', { name: 'Set Gain' }).click();
-        await expect(first.getByText('-6.0 dB')).toBeVisible();
+        await expect(first.getByText('-6.0', { exact: true })).toBeVisible();
         const copiedValue = await firstGain.getAttribute('aria-valuenow');
         if (copiedValue === null) {
             throw new Error('Track gain has no aria-valuenow to copy');
@@ -97,7 +97,7 @@ test.describe('Mixer channel gain — keyboard response', () => {
         await secondMenu.getByRole('menuitem', { name: 'Enter Value' }).click();
         await prompt.getByRole('textbox', { name: 'Enter Track Gain' }).fill('-12 dB');
         await prompt.getByRole('button', { name: 'Set Gain' }).click();
-        await expect(second.getByText('-12.0 dB')).toBeVisible();
+        await expect(second.getByText('-12.0', { exact: true })).toBeVisible();
         const beforePaste = await secondGain.getAttribute('aria-valuenow');
         expect(beforePaste).not.toBe(copiedValue);
         await secondCap.click({ button: 'right' });

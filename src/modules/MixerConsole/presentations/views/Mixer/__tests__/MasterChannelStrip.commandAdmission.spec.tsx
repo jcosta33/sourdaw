@@ -119,7 +119,7 @@ describe('MasterChannelStrip command admission', () => {
             const execute = vi.spyOn(handler, 'execute');
             registerHandlerMap({ setMasterGain: handler });
             const authority = captureProjectTransitionAuthority();
-            render(<MasterChannelStrip widthClass="w-36" />);
+            render(<MasterChannelStrip />);
             const slider = screen.getByRole('slider', { name: 'Master gain' });
 
             await act(async () => {
@@ -202,9 +202,7 @@ function expectCommitted(project: { read: () => RawProject }, percent: number, e
     expect(project.read().transport.masterGain).toBeCloseTo(percent);
     expect(transportStore.value?.masterGain).toBeCloseTo(percent);
     expect(screen.getByRole('slider', { name: 'Master gain' })).toHaveAttribute('aria-valuenow', String(percent / 100));
-    expect(screen.getByText(`${formatGainDb(percent / 100)} dB`)).toHaveTextContent(
-        `${formatGainDb(percent / 100)} dB`
-    );
+    expect(screen.getByText(formatGainDb(percent / 100))).toHaveTextContent(formatGainDb(percent / 100));
     expect(external.setMasterGainValue).toHaveBeenLastCalledWith(percent / 100);
     expect(undoHistoryStore.value?.past).toHaveLength(entries);
     expect(project.read().actionHistory.entries).toHaveLength(entries);
@@ -239,7 +237,7 @@ describe('MasterChannelStrip queued typed value guard', () => {
 
     it.each(['-61 dB', '-120 dB'])('rejects %s before dispatch, history or engine changes', async (input) => {
         const project = installProjectPort(() => Promise.resolve());
-        render(<MasterChannelStrip widthClass="w-36" />);
+        render(<MasterChannelStrip />);
         external.promptUser.mockResolvedValueOnce(input);
         fireEvent.contextMenu(screen.getByRole('slider', { name: 'Master gain' }));
         fireEvent.click(screen.getByRole('menuitem', { name: 'Enter Value' }));
@@ -261,7 +259,7 @@ describe('MasterChannelStrip queued typed value guard', () => {
         { input: '-inf', gain: 0 },
     ])('commits admitted boundary $input through the shared authority', async ({ input, gain }) => {
         const project = installProjectPort(() => Promise.resolve());
-        render(<MasterChannelStrip widthClass="w-36" />);
+        render(<MasterChannelStrip />);
         external.promptUser.mockResolvedValueOnce(input);
         fireEvent.contextMenu(screen.getByRole('slider', { name: 'Master gain' }));
         fireEvent.click(screen.getByRole('menuitem', { name: 'Enter Value' }));
@@ -285,7 +283,7 @@ describe('MasterChannelStrip queued typed value guard', () => {
             });
             const errors = vi.spyOn(logger, 'error');
             const authority = captureProjectTransitionAuthority();
-            render(<MasterChannelStrip widthClass="w-36" />);
+            render(<MasterChannelStrip />);
             const slider = screen.getByRole('slider', { name: 'Master gain' });
             await act(async () => {
                 fireEvent.keyDown(slider, { key: 'ArrowUp' });
@@ -325,7 +323,7 @@ describe('MasterChannelStrip queued typed value guard', () => {
             }
             return Promise.resolve();
         });
-        render(<MasterChannelStrip widthClass="w-36" />);
+        render(<MasterChannelStrip />);
         const slider = screen.getByRole('slider', { name: 'Master gain' });
         await act(async () => {
             fireEvent.keyDown(slider, { key: 'ArrowUp' });
@@ -363,7 +361,7 @@ describe('MasterChannelStrip queued typed value guard', () => {
             return Promise.resolve();
         });
         const errors = vi.spyOn(logger, 'error');
-        render(<MasterChannelStrip widthClass="w-36" />);
+        render(<MasterChannelStrip />);
         await typeEntry();
         await entered.promise;
         await act(async () => {
@@ -460,7 +458,7 @@ describe('MasterChannelStrip gain clipboard admission', () => {
             configurable: true,
             value: { readText: vi.fn(() => Promise.resolve(`gain:${String(gain)}`)) },
         });
-        render(<MasterChannelStrip widthClass="w-36" />);
+        render(<MasterChannelStrip />);
         const slider = screen.getByRole('slider', { name: 'Master gain' });
         external.setMasterGainValue.mockClear();
         fireEvent.contextMenu(slider);
@@ -489,7 +487,7 @@ describe('MasterChannelStrip gain clipboard admission', () => {
             configurable: true,
             value: { writeText },
         });
-        render(<MasterChannelStrip widthClass="w-36" />);
+        render(<MasterChannelStrip />);
         const slider = screen.getByRole('slider', { name: 'Master gain' });
         external.setMasterGainValue.mockClear();
         fireEvent.contextMenu(slider);
@@ -506,7 +504,7 @@ describe('MasterChannelStrip gain clipboard admission', () => {
         installProjectPort(() => Promise.resolve());
         const writeText = vi.fn(() => Promise.resolve());
         Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
-        render(<MasterChannelStrip widthClass="w-36" />);
+        render(<MasterChannelStrip />);
         const transition = runProjectLoadTransaction();
         expect(await transition.prepare()).toBe(true);
         fireEvent.contextMenu(screen.getByRole('slider', { name: 'Master gain' }));
@@ -524,7 +522,7 @@ describe('MasterChannelStrip gain clipboard admission', () => {
         });
         const writeText = vi.fn(() => Promise.resolve());
         Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
-        render(<MasterChannelStrip widthClass="w-36" />);
+        render(<MasterChannelStrip />);
         const slider = screen.getByRole('slider', { name: 'Master gain' });
         fireEvent.keyDown(slider, { key: 'ArrowUp' });
         await entered.promise;
@@ -557,7 +555,7 @@ describe('MasterChannelStrip gain clipboard admission', () => {
             return Promise.reject(new Error('denied'));
         });
         Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { write, writeText } });
-        render(<MasterChannelStrip widthClass="w-36" />);
+        render(<MasterChannelStrip />);
         const slider = screen.getByRole('slider', { name: 'Master gain' });
         fireEvent.keyDown(slider, { key: 'ArrowUp' });
         await entered.promise;
@@ -603,7 +601,7 @@ describe('MasterChannelStrip gain clipboard admission', () => {
             configurable: true,
             value: { writeText, write },
         });
-        render(<MasterChannelStrip widthClass="w-36" />);
+        render(<MasterChannelStrip />);
         const slider = screen.getByRole('slider', { name: 'Master gain' });
         external.setMasterGainValue.mockClear();
 
@@ -649,7 +647,7 @@ describe('MasterChannelStrip gain clipboard admission', () => {
             configurable: true,
             value: { readText: () => Promise.resolve('gain:0.25'), writeText, write },
         });
-        render(<MasterChannelStrip widthClass="w-36" />);
+        render(<MasterChannelStrip />);
         const slider = screen.getByRole('slider', { name: 'Master gain' });
 
         fireEvent.contextMenu(slider);
@@ -686,7 +684,7 @@ describe('MasterChannelStrip gain clipboard admission', () => {
             configurable: true,
             value: { writeText, write },
         });
-        render(<MasterChannelStrip widthClass="w-36" />);
+        render(<MasterChannelStrip />);
         const slider = screen.getByRole('slider', { name: 'Master gain' });
         await typeEntry();
         await entered.promise;
@@ -721,7 +719,7 @@ describe('MasterChannelStrip gain clipboard admission', () => {
             configurable: true,
             value: { writeText, write },
         });
-        render(<MasterChannelStrip widthClass="w-36" />);
+        render(<MasterChannelStrip />);
         const slider = screen.getByRole('slider', { name: 'Master gain' });
         await typeEntry();
         await entered.promise;
@@ -761,7 +759,7 @@ describe('MasterChannelStrip gain clipboard admission', () => {
             configurable: true,
             value: { writeText, write },
         });
-        render(<MasterChannelStrip widthClass="w-36" />);
+        render(<MasterChannelStrip />);
         const slider = screen.getByRole('slider', { name: 'Master gain' });
         external.setMasterGainValue.mockClear();
         fireEvent.keyDown(slider, { key: 'ArrowUp' });
@@ -801,7 +799,7 @@ describe('MasterChannelStrip gain clipboard admission', () => {
             configurable: true,
             value: { writeText, write },
         });
-        render(<MasterChannelStrip widthClass="w-36" />);
+        render(<MasterChannelStrip />);
         const slider = screen.getByRole('slider', { name: 'Master gain' });
         fireEvent.keyDown(slider, { key: 'ArrowUp' });
         await entered.promise;
@@ -830,7 +828,7 @@ describe('MasterChannelStrip gain clipboard admission', () => {
                 configurable: true,
                 value: { readText: vi.fn(() => Promise.resolve(text)) },
             });
-            render(<MasterChannelStrip widthClass="w-36" />);
+            render(<MasterChannelStrip />);
             const slider = screen.getByRole('slider', { name: 'Master gain' });
             external.setMasterGainValue.mockClear();
             fireEvent.contextMenu(slider);
@@ -861,7 +859,7 @@ describe('MasterChannelStrip gain clipboard admission', () => {
             configurable: true,
             value: { readText: () => read.promise },
         });
-        render(<MasterChannelStrip widthClass="w-36" />);
+        render(<MasterChannelStrip />);
         const slider = screen.getByRole('slider', { name: 'Master gain' });
         external.setMasterGainValue.mockClear();
         fireEvent.contextMenu(slider);
@@ -885,7 +883,7 @@ describe('MasterChannelStrip gain clipboard admission', () => {
             configurable: true,
             value: { readText: () => read.promise },
         });
-        render(<MasterChannelStrip widthClass="w-36" />);
+        render(<MasterChannelStrip />);
         const slider = screen.getByRole('slider', { name: 'Master gain' });
         const cap = slider.querySelector('[data-role="fader-cap"]');
         expect(cap).not.toBeNull();
@@ -938,7 +936,7 @@ describe('MasterChannelStrip gain clipboard admission', () => {
             configurable: true,
             value: { readText: () => Promise.resolve('gain:0.25') },
         });
-        render(<MasterChannelStrip widthClass="w-36" />);
+        render(<MasterChannelStrip />);
         const slider = screen.getByRole('slider', { name: 'Master gain' });
         await act(async () => {
             fireEvent.keyDown(slider, { key: 'ArrowUp' });
@@ -969,7 +967,7 @@ describe('MasterChannelStrip gain clipboard admission', () => {
             configurable: true,
             value: { readText: () => read.promise },
         });
-        render(<MasterChannelStrip widthClass="w-36" />);
+        render(<MasterChannelStrip />);
         const slider = screen.getByRole('slider', { name: 'Master gain' });
         fireEvent.contextMenu(slider);
         fireEvent.click(screen.getByRole('menuitem', { name: 'Paste Value' }));
@@ -990,7 +988,7 @@ describe('MasterChannelStrip gain clipboard admission', () => {
             configurable: true,
             value: { readText: () => read.promise },
         });
-        render(<MasterChannelStrip widthClass="w-36" />);
+        render(<MasterChannelStrip />);
         const slider = screen.getByRole('slider', { name: 'Master gain' });
         fireEvent.contextMenu(slider);
         fireEvent.click(screen.getByRole('menuitem', { name: 'Paste Value' }));

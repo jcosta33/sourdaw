@@ -1,23 +1,21 @@
 import { type MouseEvent, type ReactElement, useRef, useState } from 'react';
 
-import { cn } from '#/utils/Styles/cn';
 import { handleRovingRowKeyDown } from '#/utils/UI/rovingRowKeyboard';
 import { useContextMenuDismiss } from '#/utils/UI/useContextMenuDismiss';
 
 import { type Track } from '../../../models/TrackViewTypes';
 import { useChannelStripActions } from '../../hooks/useChannelStripActions';
+import { useTracks } from '../../hooks/useTracks';
+import { useWorkspaceState } from '../../hooks/useWorkspaceState';
 
-import { DeviceChainSection } from './DeviceChainSection';
 import { ChannelStripContextMenu } from './expandedChannelStrip/ChannelStripContextMenu';
-import { ChannelStripHeader } from './expandedChannelStrip/ChannelStripHeader';
-import { ChannelStripToggles } from './expandedChannelStrip/ChannelStripToggles';
+import { ChannelStripName, describeStripKind } from './expandedChannelStrip/ChannelStripName';
+import { ChannelStripSections } from './expandedChannelStrip/ChannelStripSections';
+import { ChannelStripMuteSolo } from './expandedChannelStrip/ChannelStripToggles';
 import { ChannelStripValueControls } from './expandedChannelStrip/ChannelStripValueControls';
 import { ChannelValueMenus } from './expandedChannelStrip/ChannelValueMenu';
 import { useChannelValueMenus } from './expandedChannelStrip/useChannelValueMenu';
-import { getHiddenChannelClass } from './HiddenChannelBadge';
-import { IOSection } from './IOSection';
-import { MidiFxSection } from './MidiFxSection';
-import { SendsSection } from './SendsSection';
+import { type ChannelStripWidth, MixerStripFrame } from './MixerStripFrame';
 
 type MixerMenu = { x: number; y: number } | null;
 
@@ -26,21 +24,26 @@ export type ExpandedChannelStripProps = {
     isSelected: boolean;
     /** Whether this strip is the mixer grid's single Tab stop. */
     isTabStop?: boolean;
-    widthClass: string;
+    width: ChannelStripWidth;
 };
 
 export const ExpandedChannelStrip = ({
     track,
     isSelected,
     isTabStop = false,
-    widthClass,
+    width,
 }: ExpandedChannelStripProps): ReactElement => {
     const actions = useChannelStripActions(track);
+    const { tracks } = useTracks();
+    const { mixerInsertsShown, mixerSendsShown, mixerRoutingShown } = useWorkspaceState();
     const [ctxMenu, setCtxMenu] = useState<MixerMenu>(null);
     const [isRenaming, setIsRenaming] = useState(false);
     const ctxRef = useRef<HTMLDivElement>(null);
     const valueMenus = useChannelValueMenus(track, actions, () => setCtxMenu(null));
     useContextMenuDismiss(ctxRef, () => setCtxMenu(null));
+
+    const kind = describeStripKind(track, tracks);
+    const hasSections = mixerInsertsShown || mixerSendsShown || mixerRoutingShown;
 
     const handleContextMenu = (event: MouseEvent<HTMLDivElement>): void => {
         event.preventDefault();
@@ -50,45 +53,43 @@ export const ExpandedChannelStrip = ({
     };
 
     return (
-        <div
-            className={cn(
-                'flex shrink-0 flex-col items-center gap-1.5 rounded-lg bg-card p-2',
-                widthClass,
-                'border border-border-soft border-t-[var(--color-light-edge)] shadow-[0_1px_2px_rgba(0,0,0,0.4),inset_0_1px_0_rgba(255,255,255,0.03)]',
-                isSelected && 'ring-1 ring-ring border-transparent',
-                getHiddenChannelClass(track.hidden),
-                'outline-none focus-visible:ring-1 focus-visible:ring-border-focus'
-            )}
+        <MixerStripFrame
+            width={width}
+            selected={isSelected}
+            trackColor={track.color}
+            description={kind}
+            side={
+                hasSections ? (
+                    <ChannelStripSections
+                        track={track}
+                        inserts={mixerInsertsShown}
+                        sends={mixerSendsShown}
+                        routing={mixerRoutingShown}
+                    />
+                ) : undefined
+            }
             onClick={actions.select}
             onKeyDown={(event) => handleRovingRowKeyDown(event, 'horizontal', actions.select)}
             onContextMenu={handleContextMenu}
-            role="row"
             tabIndex={isTabStop ? 0 : -1}
-            aria-selected={isSelected}
             aria-label={`${track.name} channel`}
             data-testid={`channel-${track.id}`}
         >
-            <ChannelStripHeader
+            <ChannelStripValueControls
                 track={track}
+                actions={actions}
+                width={width}
+                gainMenu={valueMenus.gain}
+                panMenu={valueMenus.pan}
+            />
+            <ChannelStripMuteSolo track={track} actions={actions} />
+            <ChannelStripName
+                name={track.name}
+                title={`${track.name}, ${kind}`}
                 rename={actions.rename}
                 isRenaming={isRenaming}
                 setIsRenaming={setIsRenaming}
             />
-            <ChannelStripToggles track={track} actions={actions} />
-            <ChannelStripValueControls
-                track={track}
-                actions={actions}
-                gainMenu={valueMenus.gain}
-                panMenu={valueMenus.pan}
-            />
-            {/* MIDI FX */}
-            <MidiFxSection track={track} />
-            {/* Devices — contained with scroll */}
-            <DeviceChainSection track={track} />
-            {/* Sends */}
-            <SendsSection track={track} />
-            {/* I/O */}
-            <IOSection track={track} />
             {ctxMenu ? (
                 <ChannelStripContextMenu
                     track={track}
@@ -100,6 +101,6 @@ export const ExpandedChannelStrip = ({
                 />
             ) : null}
             <ChannelValueMenus trackName={track.name} gain={valueMenus.gain} pan={valueMenus.pan} />
-        </div>
+        </MixerStripFrame>
     );
 };
