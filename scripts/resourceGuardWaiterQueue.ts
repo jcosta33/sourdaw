@@ -71,7 +71,7 @@ export type AdmissionMoment = { availableBytes: number; activeHeadroomBytes: num
 
 function waiterHoldsLine(waiter: WaiterRecord, moment: AdmissionMoment): boolean {
     const couldStartNow = moment.availableBytes >= admissionNeedBytes(waiter, moment.activeHeadroomBytes);
-    // An absolute age keeps a wall clock stepped backwards from holding the line open forever.
+    // An absolute age keeps a wall clock stepped backwards from holding the pass window open.
     const queuedForPassWindow = Math.abs(moment.now - waiter.enqueuedAt) >= waiterPassWindowMs;
     return couldStartNow || queuedForPassWindow;
 }

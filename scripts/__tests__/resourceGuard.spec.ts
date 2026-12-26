@@ -582,7 +582,8 @@ describe('resource admission', () => {
             });
 
             await vi.waitFor(() => expect(waiterFiles()).toHaveLength(1), { timeout: 10_000 });
-            const waiter = JSON.parse(readFileSync(join(queueRoot, waiterFiles()[0]), 'utf8')) as {
+            const [waiterFile = ''] = waiterFiles();
+            const waiter = JSON.parse(readFileSync(join(queueRoot, waiterFile), 'utf8')) as {
                 enqueuedAt: number;
             };
             expect(waiter.enqueuedAt).toBe(firstAskedAt);

@@ -695,7 +695,7 @@ export function acquireResourceLock(
 
 type ResourceSessionInput = {
     root?: string;
-    // Epoch ms when this run first asked for admission, so a re-entry keeps its place in the queue.
+    // Epoch ms when this run first asked for admission, so a re-entry keeps its age and does not restart the pass window.
     waitingSince?: number;
     admissionRootPorts?: DefaultAdmissionRootPorts;
     command?: string;
