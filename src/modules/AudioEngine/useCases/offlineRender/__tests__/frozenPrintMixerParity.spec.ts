@@ -600,6 +600,11 @@ describe('frozen print / replay mixer parity', () => {
     });
 
     it('skips target adjustment layers when targetMixer is bake and includeAutomation is false (#9015)', async () => {
+        const track = makeTrack({ gain: 0.6, pan: -25 });
+        adjustmentLayerStore.set({ layers: [] });
+        const baselineBake = await runRender({ track, targetMixer: 'bake', includeAutomation: true });
+        const baselineLevel = measureLevel({ from: baselineBake.preFaderTap, destination: baselineBake.destination });
+
         adjustmentLayerStore.set({
             layers: [
                 {
@@ -607,8 +612,8 @@ describe('frozen print / replay mixer parity', () => {
                     name: 'Lift',
                     effectType: 'volume',
                     parameters: [{ name: 'Gain', value: 6, min: -24, max: 24, unit: 'dB' }],
-                    affectedTrackIds: [],
-                    insertionIndex: 1,
+                    affectedTrackIds: [track.id],
+                    insertionIndex: 0,
                     regions: [],
                     enabled: true,
                     mix: 1,
@@ -617,12 +622,18 @@ describe('frozen print / replay mixer parity', () => {
             ],
         });
         try {
-            const track = makeTrack({ gain: 0.6, pan: -25 });
+            // Control: with includeAutomation=true the +6 dB layer genuinely reaches the target track.
+            const bakedWithLayer = await runRender({ track, targetMixer: 'bake', includeAutomation: true });
+            const bakedLevel = measureLevel({
+                from: bakedWithLayer.preFaderTap,
+                destination: bakedWithLayer.destination,
+            });
+            expect(gainToDb(bakedLevel.left) - gainToDb(baselineLevel.left)).toBeCloseTo(6, 4);
+
+            // Subject: with includeAutomation=false the +6 dB layer stays live on replay,
+            // so the print remains at unity (Math.SQRT1_2 mono-to-stereo centre).
             const print = await runRender({ track, targetMixer: 'bake', includeAutomation: false });
             const printed = measureLevel({ from: print.preFaderTap, destination: print.destination });
-
-            // The +6 dB volume layer stays live on replay, so the print must remain
-            // at unity (Math.SQRT1_2 mono-to-stereo centre) instead of ~1.41.
             expect(printed.left).toBeCloseTo(Math.SQRT1_2, 4);
             expect(printed.right).toBeCloseTo(Math.SQRT1_2, 4);
         } finally {
