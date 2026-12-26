@@ -1,7 +1,7 @@
 import { type ReactElement } from 'react';
 
+import { SIGNAL_TEXT_CLASS, signalColorStyle } from '#/components/daw/signalTintStyle';
 import { cn } from '#/utils/Styles/cn';
-import { SIGNAL_TEXT_CLASS, signalColorStyle } from '#/utils/UI/signalTintStyle';
 
 type AdjustmentLayerNameProps = {
     name: string;

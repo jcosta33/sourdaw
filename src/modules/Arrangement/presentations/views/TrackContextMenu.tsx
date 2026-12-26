@@ -153,6 +153,22 @@ function getDisableTrackItems(track: Track, close: () => void): MenuItem[] {
     ];
 }
 
+function addClipToTrack(track: Track): void {
+    // The undoable `addClip` action, not the bare use case: the use case captures no
+    // inverse (issue #3696), so a menu-created clip left no history. The handler's
+    // discard inverse removes precisely the created clip and redo restores its id.
+    void executeUserAppAction({
+        type: 'addClip',
+        payload: {
+            trackId: track.id,
+            startBeat: 0,
+            endBeat: 16,
+            name: `Clip ${Date.now() % 1000}`,
+            type: track.kind === 'midi' ? 'midi' : 'audio',
+        },
+    });
+}
+
 type TrackContextMenuProps = {
     track: Track;
     children: ReactNode;
@@ -183,8 +199,11 @@ export const TrackContextMenu = ({ track, children }: TrackContextMenuProps): Re
         event.preventDefault();
 
         // A menu key or Shift+F10 names no pointer. A press inside the open menu leaves focus in it.
+        // The menu can hide the lanes and with them the variation key, so a menu opened on that key
+        // takes the keyboard from the row, however it was opened.
         const byPointer = 'pointerType' in event.nativeEvent && Boolean(event.nativeEvent.pointerType);
-        if (byPointer && menuRef.current === null) {
+        const onVariationKey = event.target instanceof Element && event.target.closest('[data-variation]') !== null;
+        if (menuRef.current === null && (byPointer || onVariationKey)) {
             focusTrackRow(event.currentTarget);
         }
 
@@ -320,20 +339,7 @@ export const TrackContextMenu = ({ track, children }: TrackContextMenuProps): Re
                   {
                       label: 'Add Clip',
                       action: () => {
-                          // The undoable `addClip` action, not the bare use case: the use
-                          // case captures no inverse (issue #3696), so a menu-created
-                          // clip left no history. The handler's discard inverse removes
-                          // precisely the created clip and redo restores its id.
-                          void executeUserAppAction({
-                              type: 'addClip',
-                              payload: {
-                                  trackId: track.id,
-                                  startBeat: 0,
-                                  endBeat: 16,
-                                  name: `Clip ${Date.now() % 1000}`,
-                                  type: track.kind === 'midi' ? 'midi' : 'audio',
-                              },
-                          });
+                          addClipToTrack(track);
                           close();
                       },
                   },
@@ -475,26 +481,28 @@ export const TrackContextMenu = ({ track, children }: TrackContextMenuProps): Re
             </div>
         );
     } else {
+        const items = actions.map((item, index) =>
+            item.label === '---' ? (
+                <DawMenuSeparator key={index} />
+            ) : (
+                <DawMenuButton
+                    key={index}
+                    {...getSwitchProps(item as MenuItem)}
+                    tone={'destructive' in item && item.destructive ? 'danger' : 'default'}
+                    onClick={(item as MenuItem).action}
+                    data-testid={(item as MenuItem).testId}
+                >
+                    {item.label}
+                </DawMenuButton>
+            )
+        );
+
         menuInnerContent = (
             <>
                 <DawMenuMutedRow className="truncate px-2">
                     {track.name} · {TRACK_KIND_NAME[track.kind]}
                 </DawMenuMutedRow>
-                {actions.map((item, index) =>
-                    item.label === '---' ? (
-                        <DawMenuSeparator key={index} />
-                    ) : (
-                        <DawMenuButton
-                            key={index}
-                            {...getSwitchProps(item as MenuItem)}
-                            tone={'destructive' in item && item.destructive ? 'danger' : 'default'}
-                            onClick={(item as MenuItem).action}
-                            data-testid={(item as MenuItem).testId}
-                        >
-                            {item.label}
-                        </DawMenuButton>
-                    )
-                )}
+                {items}
             </>
         );
     }

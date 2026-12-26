@@ -1,8 +1,8 @@
 import { type ComponentProps, type ReactElement } from 'react';
 
+import { signalColorStyle } from '#/components/daw/signalTintStyle';
 import { cn } from '#/utils/Styles/cn';
 import { HEADER_ITEM_PROPS } from '#/utils/UI/keepFocusOnPress';
-import { signalColorStyle } from '#/utils/UI/signalTintStyle';
 
 import { RULER_CLOTH_WIDTH, RULER_POLE_WIDTH, type RulerFlag } from './rulerFlagLayout';
 
@@ -46,7 +46,8 @@ export const RulerMarkerFlag = ({ flag, ...buttonProps }: RulerMarkerFlagProps):
                 type="button"
                 className={cn(
                     'pointer-events-auto absolute top-1.5 block h-4 cursor-grab rounded-micro p-0 outline-none',
-                    'focus-visible:outline-hidden focus-visible:ring-1 focus-visible:ring-ring active:cursor-grabbing',
+                    'focus-visible:outline-hidden focus-visible:-outline-offset-2 active:cursor-grabbing',
+                    'focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring',
                     flag.tint === null ? 'text-text-secondary' : 'text-[color:var(--flag-ink)]'
                 )}
                 style={{ left: hitLeft, width: HIT_WIDTH }}

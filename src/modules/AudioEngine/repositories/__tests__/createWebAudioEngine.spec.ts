@@ -2061,6 +2061,7 @@ describe('AudioEngine', () => {
                 masterStereoSplitter: engine.internals.masterStereoSplitter,
                 masterAnalyserLeft: engine.masterAnalyserLeft,
                 masterAnalyserRight: engine.masterAnalyserRight,
+                masterSpectrumAnalyser: engine.masterSpectrumAnalyser,
                 masterStereoTapSink: engine.internals.masterStereoTapSink,
             } as unknown as {
                 masterGainNode: { disconnect: Mock };
@@ -2071,6 +2072,7 @@ describe('AudioEngine', () => {
                 masterStereoSplitter: { disconnect: Mock };
                 masterAnalyserLeft: { disconnect: Mock };
                 masterAnalyserRight: { disconnect: Mock };
+                masterSpectrumAnalyser: { disconnect: Mock };
                 masterStereoTapSink: { disconnect: Mock };
             };
             const masterNodes = Object.values({
@@ -2082,6 +2084,7 @@ describe('AudioEngine', () => {
                 splitter: master.masterStereoSplitter,
                 left: master.masterAnalyserLeft,
                 right: master.masterAnalyserRight,
+                spectrum: master.masterSpectrumAnalyser,
                 sink: master.masterStereoTapSink,
             });
             for (const node of masterNodes) {
@@ -3835,5 +3838,80 @@ describe('AudioEngine', () => {
         expect(trackNode.disposeLeavingProject).toHaveBeenCalledOnce();
         expect(busDispose).toHaveBeenCalledOnce();
         expect(engine.getRuntimeGraphRevision()).toBe(revisionBefore + 1);
+    });
+});
+
+describe('track spectrum tap cleanup hooks', () => {
+    function setupEngineWithTrack(trackId: string) {
+        const ctx = createMockAudioContext();
+        const engine = createAudioEngine(asAudioContext(ctx));
+        const strip = engine.ensureTrackStrip(trackId);
+        (strip.analyserNode as unknown as { context: AudioContext }).context = engine.context;
+        (engine.internals.masterStereoTapSink as unknown as { context: AudioContext }).context = engine.context;
+        return { ctx, engine, strip };
+    }
+
+    it('disconnects and clears a track spectrum tap on removeTrackStrip and deactivateTrackStrip', () => {
+        const { engine, strip } = setupEngineWithTrack('t-remove');
+        const tap1 = engine.getTrackSpectrumAnalyser('t-remove');
+        expect(tap1).not.toBeNull();
+        const source1Disconnect = strip.analyserNode.disconnect as unknown as Mock;
+        const tap1Disconnect = tap1!.disconnect as unknown as Mock;
+        source1Disconnect.mockClear();
+        tap1Disconnect.mockClear();
+
+        engine.removeTrackStrip('t-remove');
+
+        expect(source1Disconnect).toHaveBeenCalledExactlyOnceWith(tap1);
+        expect(tap1Disconnect).toHaveBeenCalledExactlyOnceWith();
+        expect(engine.getTrackSpectrumAnalyser('t-remove')).toBeNull();
+
+        const strip2 = engine.ensureTrackStrip('t-deactivate');
+        (strip2.analyserNode as unknown as { context: AudioContext }).context = engine.context;
+        const tap2 = engine.getTrackSpectrumAnalyser('t-deactivate');
+        expect(tap2).not.toBeNull();
+        const source2Disconnect = strip2.analyserNode.disconnect as unknown as Mock;
+        const tap2Disconnect = tap2!.disconnect as unknown as Mock;
+        source2Disconnect.mockClear();
+        tap2Disconnect.mockClear();
+
+        engine.deactivateTrackStrip('t-deactivate');
+
+        expect(source2Disconnect).toHaveBeenCalledExactlyOnceWith(tap2);
+        expect(tap2Disconnect).toHaveBeenCalledExactlyOnceWith();
+        expect(engine.getTrackSpectrumAnalyser('t-deactivate')).toBeNull();
+    });
+
+    it('disconnects and clears a track spectrum tap on resetGraph', () => {
+        const { engine, strip } = setupEngineWithTrack('t-reset');
+        const tap = engine.getTrackSpectrumAnalyser('t-reset');
+        expect(tap).not.toBeNull();
+        const sourceDisconnect = strip.analyserNode.disconnect as unknown as Mock;
+        const tapDisconnect = tap!.disconnect as unknown as Mock;
+        sourceDisconnect.mockClear();
+        tapDisconnect.mockClear();
+
+        engine.resetGraph();
+
+        expect(sourceDisconnect).toHaveBeenCalledExactlyOnceWith(tap);
+        expect(tapDisconnect).toHaveBeenCalledExactlyOnceWith();
+        expect(engine.getTrackSpectrumAnalyser('t-reset')).toBeNull();
+    });
+
+    it('clears the old tap when engine.context is replaced and returns null without throwing', () => {
+        const { engine, strip } = setupEngineWithTrack('t-ctx');
+        const tap = engine.getTrackSpectrumAnalyser('t-ctx');
+        expect(tap).not.toBeNull();
+        const sourceDisconnect = strip.analyserNode.disconnect as unknown as Mock;
+        const tapDisconnect = tap!.disconnect as unknown as Mock;
+        sourceDisconnect.mockClear();
+        tapDisconnect.mockClear();
+
+        const nextCtx = createMockAudioContext();
+        (engine as unknown as { context: AudioContext }).context = asAudioContext(nextCtx);
+
+        expect(sourceDisconnect).toHaveBeenCalledExactlyOnceWith(tap);
+        expect(tapDisconnect).toHaveBeenCalledExactlyOnceWith();
+        expect(engine.getTrackSpectrumAnalyser('t-ctx')).toBeNull();
     });
 });

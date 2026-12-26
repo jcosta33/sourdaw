@@ -1,4 +1,4 @@
-import { type ComponentProps, type KeyboardEvent, type ReactElement } from 'react';
+import { type ComponentProps, type KeyboardEvent, type ReactElement, useRef } from 'react';
 
 import { Search, X } from 'lucide-react';
 
@@ -54,11 +54,30 @@ export const DawSearchInput = ({
     className,
     type = 'search',
     onKeyDown,
+    ref,
     ...props
 }: DawSearchInputProps): ReactElement => {
+    const inputRef = useRef<HTMLInputElement | null>(null);
+
+    const assignInputRef = (node: HTMLInputElement | null) => {
+        inputRef.current = node;
+        if (typeof ref === 'function') {
+            return ref(node);
+        }
+        if (ref) {
+            ref.current = node;
+        }
+        return undefined;
+    };
+
     const handleClear = () => {
         onChange('');
         onClear?.();
+    };
+
+    const handleClearClick = () => {
+        handleClear();
+        inputRef.current?.focus();
     };
 
     const handleKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
@@ -83,6 +102,7 @@ export const DawSearchInput = ({
         >
             <Search className={cn('shrink-0 text-text-tertiary', SIZE_ICON_CLASS[size])} aria-hidden="true" />
             <input
+                ref={assignInputRef}
                 type={type}
                 value={value}
                 onChange={(event) => onChange(event.target.value)}
@@ -97,9 +117,9 @@ export const DawSearchInput = ({
             {value.length > 0 && (
                 <button
                     type="button"
-                    onClick={handleClear}
+                    onClick={handleClearClick}
                     aria-label="Clear search"
-                    className="shrink-0 rounded-sm p-0.5 text-text-tertiary hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+                    className="relative shrink-0 rounded-sm p-0.5 text-text-tertiary after:absolute after:-inset-1 after:content-[''] hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
                 >
                     <X className="size-3" aria-hidden="true" />
                 </button>

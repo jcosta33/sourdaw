@@ -53,6 +53,7 @@ import { getRecentProjects } from '../../../recentProjects/helpers';
 import { buildProjectData } from '../../fileIO/buildProjectData';
 import { pickAndImportProjectFile } from '../../fileIO/pickAndImportProjectFile';
 import { getProjectSnapshotKey } from '../../getProjectSnapshotKey';
+import { buildPortableSourdawFile } from '../../helpers/__tests__/buildPortableSourdawFile';
 import { runProjectLoadTransaction } from '../../helpers/runProjectLoadTransaction';
 import { stopActiveAutoSave } from '../../helpers/stopActiveAutoSave';
 import { loadProject } from '../../loadProject';
@@ -243,7 +244,7 @@ beforeEach(async () => {
         name: 'Other',
         createdAt: 2_000_000_000_000,
     };
-    pickers.pickFiles.mockResolvedValue([new File([JSON.stringify(other)], 'other.sourdaw')]);
+    pickers.pickFiles.mockResolvedValue([await buildPortableSourdawFile(other, { name: 'other.sourdaw' })]);
     // The folder route stops at the folder pick, which it awaits only after the pre-save.
     pickers.pickDirectory.mockImplementation(() => Promise.reject(new DOMException('cancelled', 'AbortError')));
 });

@@ -11,7 +11,8 @@ export function openTrackMenu(anchor: Element): void {
 
 /**
  * Hands the keyboard to the row before the pointer opens its menu, so that closing the menu leaves it
- * there and not on a button that would take the next Space.
+ * there and not on a button that would take the next Space, and before a control that holds it is
+ * removed.
  */
 export function focusTrackRow(element: Element): void {
     element.closest<HTMLElement>('[role="row"]')?.focus({ preventScroll: true });

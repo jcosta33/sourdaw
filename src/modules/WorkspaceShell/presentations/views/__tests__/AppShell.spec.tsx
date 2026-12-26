@@ -1684,6 +1684,102 @@ describe('AppShell', () => {
             expect(screen.queryByText('Skip to content')).not.toBeInTheDocument();
         });
 
+        it('takes the shell inert, hides the skip-link, and keeps loading and global channels outside the shell while loading', () => {
+            projectState = createProjectState({ initialized: true, loading: false });
+
+            const { rerender } = render(<AppShell>Content</AppShell>);
+            expect(screen.getByTestId('app-shell')).not.toHaveAttribute('inert');
+            expect(screen.getByText('Skip to content')).toBeInTheDocument();
+            expect(screen.queryByTestId('project-loading-overlay')).not.toBeInTheDocument();
+
+            projectState = createProjectState({ initialized: true, loading: true });
+            rerender(<AppShell>Content</AppShell>);
+
+            const shell = screen.getByTestId('app-shell');
+            expect(shell).toHaveAttribute('inert');
+            expect(screen.queryByText('Skip to content')).not.toBeInTheDocument();
+            expect(screen.getByTestId('project-loading-overlay')).toBeInTheDocument();
+            expect(shell).not.toContainElement(screen.getByTestId('project-loading-overlay'));
+            expect(shell).not.toContainElement(screen.getByTestId('notification-toast'));
+            expect(shell).not.toContainElement(screen.getByTestId('confirm-dialog-host'));
+            expect(shell).not.toContainElement(screen.getByTestId('prompt-dialog-host'));
+        });
+
+        it('restores inertness, skip-link, and focus to #main-content when loading finishes with focus on body', () => {
+            projectState = createProjectState({ initialized: true, loading: true });
+
+            const { rerender } = render(<AppShell>Content</AppShell>);
+            expect(screen.getByTestId('app-shell')).toHaveAttribute('inert');
+            expect(screen.getByTestId('project-loading-overlay')).toBeInTheDocument();
+            expect(document.body).toHaveFocus();
+
+            projectState = createProjectState({ initialized: true, loading: false });
+            rerender(<AppShell>Content</AppShell>);
+
+            expect(screen.getByTestId('app-shell')).not.toHaveAttribute('inert');
+            expect(screen.queryByTestId('project-loading-overlay')).not.toBeInTheDocument();
+            expect(screen.getByText('Skip to content')).toBeInTheDocument();
+            expect(document.getElementById('main-content')).toHaveFocus();
+        });
+
+        it('does not steal focus to #main-content when loading finishes while another live element holds focus', () => {
+            projectState = createProjectState({ initialized: true, loading: true });
+
+            const { rerender } = render(<AppShell>Content</AppShell>);
+            const externalButton = document.createElement('button');
+            externalButton.textContent = 'External action';
+            document.body.appendChild(externalButton);
+            try {
+                externalButton.focus();
+                expect(externalButton).toHaveFocus();
+
+                projectState = createProjectState({ initialized: true, loading: false });
+                rerender(<AppShell>Content</AppShell>);
+
+                expect(screen.getByTestId('app-shell')).not.toHaveAttribute('inert');
+                expect(externalButton).toHaveFocus();
+                expect(document.getElementById('main-content')).not.toHaveFocus();
+            } finally {
+                externalButton.remove();
+            }
+        });
+
+        it('does not open the shortcuts dialog when ? is pressed while loading', () => {
+            projectState = createProjectState({ initialized: true, loading: true });
+
+            const { rerender } = render(<AppShell>Content</AppShell>);
+            fireEvent.keyDown(window, { key: '?' });
+            expect(screen.queryByRole('dialog', { name: 'Keyboard shortcuts' })).not.toBeInTheDocument();
+            expect(screen.getByTestId('app-shell')).toHaveAttribute('inert');
+
+            projectState = createProjectState({ initialized: true, loading: false });
+            rerender(<AppShell>Content</AppShell>);
+
+            expect(screen.queryByRole('dialog', { name: 'Keyboard shortcuts' })).not.toBeInTheDocument();
+            expect(screen.getByTestId('app-shell')).not.toHaveAttribute('inert');
+            expect(document.getElementById('main-content')).toHaveFocus();
+        });
+
+        it('keeps focus on ProjectLoadFailureOverlay Reload when loading finishes into a failure', () => {
+            projectState = createProjectState({ initialized: true, loading: true });
+            projectLoadFailureState = null;
+
+            const { rerender } = render(<AppShell>Content</AppShell>);
+            expect(screen.getByTestId('app-shell')).toHaveAttribute('inert');
+            expect(screen.getByTestId('project-loading-overlay')).toBeInTheDocument();
+            expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+
+            projectState = createProjectState({ initialized: true, loading: false });
+            projectLoadFailureState = { message: 'gone', projectName: 'Half Finished Song' };
+            rerender(<AppShell>Content</AppShell>);
+
+            const reload = screen.getByRole('button', { name: 'Reload' });
+            expect(screen.queryByTestId('project-loading-overlay')).not.toBeInTheDocument();
+            expect(screen.getByTestId('app-shell')).toHaveAttribute('inert');
+            expect(reload).toHaveFocus();
+            expect(document.getElementById('main-content')).not.toHaveFocus();
+        });
+
         it('takes the whole shell out of the tab order and the a11y tree behind the failure surface', () => {
             projectState = createProjectState({ initialized: false, loading: false });
 

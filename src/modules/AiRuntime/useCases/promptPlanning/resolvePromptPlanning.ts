@@ -23,6 +23,7 @@ import { readBriefMixIntent } from '../readBriefMixIntent';
 import { buildBriefReadings } from '../vibeRun/buildBriefReadings';
 import { describeBriefReadings } from '../vibeRun/describeBriefReadings';
 import { planBriefVibeRun } from '../vibeRun/planBriefVibeRun';
+import { readUnmatchedMixQualities } from '../vibeRun/readUnmatchedMixQualities';
 import { withProtectedTargets } from '../withProtectedTargets';
 
 import { promptPlanningResults } from './promptPlanningResults';
@@ -433,14 +434,18 @@ function resolveMetricState(
 
 function createBriefReadingsResult(input: BriefResolutionInput & { plan: BriefPlan }): IntentResult {
     const { run, plan, creativeAuthorityFields } = input;
-    const { prompt } = run.input;
+    const { prompt, context } = run.input;
     const { providerProposal } = plan;
+    const unmatchedQualities = readUnmatchedMixQualities({ prompt, context, brief: plan.brief.brief });
     const briefReadings: BriefReadingOffer = {
         catalogId: plan.mixIntent.catalogId,
         metricGoalState: plan.metricGoalState,
         readings: plan.readings,
         brief: plan.brief.brief,
     };
+    if (unmatchedQualities.length > 0) {
+        briefReadings.unmatchedQualities = unmatchedQualities;
+    }
     if (providerProposal !== null) {
         briefReadings.providerProposal = providerProposal;
     }
@@ -459,7 +464,7 @@ function createBriefReadingsResult(input: BriefResolutionInput & { plan: BriefPl
     if (providerProposal !== null) {
         result.providerProposal = providerProposal;
     }
-    result.plannedRunLines = describeBriefReadings(plan.readings);
+    result.plannedRunLines = describeBriefReadings(plan.readings, unmatchedQualities);
     result.briefReadings = briefReadings;
     return result;
 }

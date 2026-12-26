@@ -29,6 +29,7 @@ import {
     issueRelationshipFromBody,
     laneBranchName,
     parseLaneBranch,
+    parseSupersessionReceipt,
     supersessionCommentBody,
     supersessionReplacement,
     GUARD_FAILURES_DIR,
@@ -1060,8 +1061,15 @@ describe('pull-request contract', () => {
      * the contract, not the literal.
      */
     it('round-trips the supersession receipt it writes', () => {
+        const head = 'a'.repeat(40);
         expect(supersessionCommentBody(2398)).toBe('Superseded by #2398.');
         expect(supersessionReplacement(supersessionCommentBody(2398))).toBe(2398);
+        expect(parseSupersessionReceipt(supersessionCommentBody(2398))).toEqual({ replacement: 2398 });
+        expect(supersessionCommentBody(2398, head)).toBe(`Superseded by #2398 at ${head}.`);
+        expect(supersessionReplacement(supersessionCommentBody(2398, head))).toBe(2398);
+        expect(parseSupersessionReceipt(supersessionCommentBody(2398, head))).toEqual({ replacement: 2398, head });
+        expect(() => supersessionCommentBody(2398, 'not-a-sha')).toThrow(/40-hex commit SHA/);
+        expect(() => supersessionCommentBody(2398, 'A'.repeat(40))).toThrow(/40-hex commit SHA/);
     });
 
     it.each([
@@ -1072,8 +1080,13 @@ describe('pull-request contract', () => {
         ['a receipt with no terminating period', 'Superseded by #12'],
         ['a receipt naming pull request zero', 'Superseded by #0.'],
         ['a receipt naming no pull request', 'Superseded by #.'],
+        ['a head-bound receipt with a short SHA', `Superseded by #12 at ${'a'.repeat(39)}.`],
+        ['a head-bound receipt with uppercase hex', `Superseded by #12 at ${'A'.repeat(40)}.`],
+        ['a head-bound receipt with trailing text', `Superseded by #12 at ${'a'.repeat(40)}. ok`],
+        ['a head-bound receipt with non-hex characters', `Superseded by #12 at ${'g'.repeat(40)}.`],
     ])('reads no replacement out of %s', (_case, body) => {
         expect(supersessionReplacement(body)).toBeUndefined();
+        expect(parseSupersessionReceipt(body)).toBeUndefined();
     });
 
     it('rethrows the given message from fail', () => {

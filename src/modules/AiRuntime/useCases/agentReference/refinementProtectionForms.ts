@@ -1,3 +1,4 @@
+import { ALL_PROTECTION_VERB } from './protectionVerbs';
 import { refinementActionWords } from './refinementActionWords';
 import { refinementRequestReading, type ReferenceCandidate } from './refinementRequestReading';
 
@@ -56,12 +57,7 @@ const HELD_STATE_PHRASE = `(?:${refinementActionWords.protectionHeldStatePhrases
  * form opening with its verb is read before the forms opening with their object.
  */
 const PROTECTION_FORMS: readonly FormPattern[] = [
-    form(
-        new RegExp(
-            String.raw`^(?:leave|leaving|keep|keeping|preserve|preserving)\s+(.+?)\s+(?:${CLOSING_PHRASE}|${HELD_STATE_PHRASE})$`,
-            'u'
-        )
-    ),
+    form(new RegExp(String.raw`^${ALL_PROTECTION_VERB}\s+(.+?)\s+(?:${CLOSING_PHRASE}|${HELD_STATE_PHRASE})$`, 'u')),
     form(/^leaving\s+(.+?)\s+alone$/u, { leaveAlone: true }),
     form(/^leave\s+(.+?)\s+alone$/u, { leaveAlone: true, removalForm: true }),
     form(/^leave\s+(.+?)\s+be$/u, { leaveAlone: true }),
@@ -73,7 +69,7 @@ const PROTECTION_FORMS: readonly FormPattern[] = [
     form(new RegExp(String.raw`^(.+?)\s+(?:stays|stay|remains|remain)\s+${HELD_STATE_PHRASE}$`, 'u')),
     form(new RegExp(String.raw`^(.+?)\s+${HELD_STATE_PHRASE}$`, 'u'), { verblessHeld: true }),
     form(/^no\s+changes?\s+to\s+(.+)$/u),
-    form(/^(?:keep|keeping)\s+(.+)$/u, { restOnly: true }),
+    form(new RegExp(String.raw`^${ALL_PROTECTION_VERB}\s+(.+)$`, 'u'), { restOnly: true }),
     form(/^(.+?)\s+(?:stays|stay|remains|remain)$/u, { restOnly: true }),
     form(/^(?:do\s+not|don\s+t)\s+(?:change|touch)\s+(.+)$/u),
 ];

@@ -1,10 +1,10 @@
 import { type RefObject, useState } from 'react';
 
+import { useLongPress } from '#/components/daw/useLongPress';
 import { useFontRevision } from '#/components/useFontRevision';
 import { useStore } from '#/infra/store/useStore';
 import { type timeSignatureMapStore } from '#/modules/Transport/stores';
 import { getTimelineRulerGrid } from '#/modules/Transport/useCases';
-import { useLongPress } from '#/utils/UI/useLongPress';
 
 import { type Marker } from '../../models/Marker';
 import { defaultMarkerStoreState, markerStore } from '../../stores/markerStore';

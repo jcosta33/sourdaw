@@ -1278,7 +1278,7 @@ describe('buildTimelineRenderModel — clip mapping', () => {
                         clips: [clip({ id: 'c1' })],
                     },
                 ],
-                midiByClip: { c1: [note()] },
+                midiByClip: { c1: [note({})] },
             });
 
             const pad = buildTimelineRenderModel().tracks.find((track) => track.id === 'pad');

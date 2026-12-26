@@ -10,12 +10,13 @@ import {
     useState,
 } from 'react';
 
+import { useLongPress } from '#/components/daw/useLongPress';
+import { revealTimelineSpan } from '#/modules/Arrangement/useCases';
 import { executeAppAction, isAppActionCommittedError } from '#/modules/Command/useCases';
 import { chordTrackStore } from '#/modules/MIDI/stores';
 import { isMacPlatform } from '#/utils/platformCapabilities';
 import { createDragTracker } from '#/utils/UI/dragThreshold';
 import { keepFocusOnPress, releaseHeaderFocus } from '#/utils/UI/keepFocusOnPress';
-import { useLongPress } from '#/utils/UI/useLongPress';
 
 import { type LanePointerPosition, useLaneDragSession } from '../../../hooks/useLaneDragSession';
 
@@ -59,6 +60,8 @@ type ChordTrackRefs = {
     /** A menu opened by pointer only gives focus back; it takes it to nothing new. */
     menuByPointerRef: RefObject<boolean>;
     restoreAddFocusRef: RefObject<boolean>;
+    /** A removal the lane itself asked for is in flight, and it says where the focus goes. */
+    ownRemovalRef: RefObject<boolean>;
     mountedRef: RefObject<boolean>;
     pendingRef: RefObject<boolean>;
     pixelsPerBeatRef: RefObject<number>;
@@ -101,6 +104,7 @@ export const useChordTrackController = (options: ChordTrackControllerOptions): C
     const menuAnchorRef = useRef<HTMLElement | null>(null);
     const menuByPointerRef = useRef(false);
     const restoreAddFocusRef = useRef(false);
+    const ownRemovalRef = useRef(false);
     const mountedRef = useRef(true);
     const pendingRef = useRef(false);
     // A drag's move closure outlives the render that armed it; the zoom can change mid-drag.
@@ -162,6 +166,7 @@ export const useChordTrackController = (options: ChordTrackControllerOptions): C
         menuAnchorRef,
         menuByPointerRef,
         restoreAddFocusRef,
+        ownRemovalRef,
         mountedRef,
         pendingRef,
         pixelsPerBeatRef,
@@ -457,11 +462,23 @@ const isChordRowGone = (): boolean => {
     return stored !== null && !showsChordRow(stored);
 };
 
+/**
+ * Runs a write of the lane's own that may take the chord row. Should it, `onRowGone` says where the
+ * focus goes, by key or by pointer, so the leaving lane must not.
+ */
+const dispatchRemoval = (context: ChordTrackActionContext, ...write: Parameters<DispatchChordAction>): void => {
+    context.ownRemovalRef.current = true;
+    void context.dispatchAction(...write).finally(() => {
+        context.ownRemovalRef.current = false;
+    });
+};
+
 /** A removal asked by key goes on to the add key; one asked by pointer takes focus nowhere new. */
 const removeChord = (context: ChordTrackActionContext, event: ChordTrackEvent): void => {
     const byKey = !context.menuByPointerRef.current;
     const text = `Removed ${getChordEventName(event)} chord at beat ${String(event.beat)}.`;
-    void context.dispatchAction(
+    dispatchRemoval(
+        context,
         { type: 'removeChordEvent', payload: { eventId: event.id } },
         {
             onCommitted: () => {
@@ -476,6 +493,17 @@ const removeChord = (context: ChordTrackActionContext, event: ChordTrackEvent): 
             },
         }
     );
+};
+
+/** A chord an arrow moved past the edge takes the view after it, as a section does. */
+const followChord = (context: ChordTrackActionContext, beat: number, duration: number): void => {
+    revealTimelineSpan({
+        startBeat: beat,
+        endBeat: beat + duration,
+        pixelsPerBeat: context.pixelsPerBeat,
+        scrollX: context.scrollX,
+        viewWidth: context.viewportWidth > 0 ? context.viewportWidth : Infinity,
+    });
 };
 
 const handleChordKeyDown = (
@@ -500,8 +528,10 @@ const handleChordKeyDown = (
         void context.dispatchAction(
             { type: 'moveChordEvent', payload: { eventId: event.id, beat } },
             {
-                onApplied: () =>
-                    context.setActionStatus(`Moved ${getChordEventName(event)} chord to beat ${String(beat)}.`),
+                onApplied: () => {
+                    followChord(context, beat, event.duration);
+                    context.setActionStatus(`Moved ${getChordEventName(event)} chord to beat ${String(beat)}.`);
+                },
             }
         );
         return;
@@ -565,7 +595,8 @@ const deleteChordFromMenu = (context: ChordTrackActionContext): void => {
 
 /** Following switched off with no chords left takes the row, as the removal of the last chord does. */
 const toggleFollowing = (context: ChordTrackActionContext, byKey: boolean, effects?: ActionEffects): void => {
-    void context.dispatchAction(
+    dispatchRemoval(
+        context,
         { type: 'toggleChordTrack', payload: { enabled: !context.state.enabled } },
         {
             onCommitted: () => {
@@ -581,7 +612,8 @@ const toggleFollowing = (context: ChordTrackActionContext, byKey: boolean, effec
 /** A clear that takes the row is told like the removal of the last chord; else the lane says it. */
 const clearChords = (context: ChordTrackActionContext, byKey: boolean, effects?: ActionEffects): void => {
     const text = 'Removed all chords.';
-    void context.dispatchAction(
+    dispatchRemoval(
+        context,
         { type: 'clearChordTrack' },
         {
             onCommitted: () => {

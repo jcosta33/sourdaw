@@ -1,5 +1,6 @@
 import { PROJECT_REFERENCE_MASK_GLYPH } from './groundingStrategies/maskProjectReferences';
 import { protectionObjectForms, SKIP_VERBS } from './protectionObjectForms';
+import { CORE_PROTECTION_VERB } from './protectionVerbs';
 import { colonProtectionSlot } from './readColonProtectionSlot';
 import { headlessHeldCloser, INSTRUCTION_VERB_WORDS, INSTRUCTION_VERBS } from './readHeadlessHeldCloser';
 import { protectionSlotContext } from './readProtectionSlotContext';
@@ -9,7 +10,7 @@ import { refinementProtectionForms } from './refinementProtectionForms';
 /** Where an explicit protection clause sits in a request: the references it protects and how it was closed. */
 
 /** The one definition of a protection verb, shared with the clip reader so the two cannot drift apart. */
-export const PROTECTION_VERB = String.raw`(?:leave|leaving|keep|keeping|preserve|preserving|retain|retaining)`;
+export const PROTECTION_VERB = CORE_PROTECTION_VERB;
 export { INSTRUCTION_VERB_WORDS };
 
 /**

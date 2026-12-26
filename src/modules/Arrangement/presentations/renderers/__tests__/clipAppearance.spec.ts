@@ -72,11 +72,19 @@ type Gradient = { down: boolean; stops: string[]; addColorStop: (at: number, css
 
 const isBodyGradient = (ink: unknown): boolean => typeof ink === 'object' && (ink as Gradient).down;
 
+/** The CSS ink of a flat paint. Anything else fails the test. */
+const cssInk = (ink: unknown): string => {
+    if (typeof ink !== 'string') {
+        throw new TypeError(`expected a CSS ink, got ${typeof ink}`);
+    }
+    return ink;
+};
+
 function paintsOf(clip: ClipRenderModel, model: TimelineRenderModel, trackMuted: boolean, rowHeight = 80): Paint[] {
     const paints: Paint[] = [];
     const saved: number[] = [];
     const paint = (kind: Paint['kind'], ink: unknown): void => {
-        const inks = typeof ink === 'object' ? (ink as Gradient).stops : [String(ink)];
+        const inks = typeof ink === 'object' ? (ink as Gradient).stops : [cssInk(ink)];
         paints.push({ kind, inks, alpha: ctx.globalAlpha });
     };
     const ctx = {

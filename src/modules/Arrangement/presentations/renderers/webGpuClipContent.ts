@@ -206,16 +206,26 @@ type WaveformBox = { first: number; last: number; midY: number };
 /** A run of bins drawn as one quad: its edges in CSS px and its height in device px. */
 type PeakRun = { from: number; to: number; height: number };
 
+/**
+ * The least a run is drawn either side of the centre line, in device px. A quieter one keeps this
+ * height, so its quad is not lost between pixel centres, and its alpha is thinned to what it covers.
+ */
+const HAIRLINE_HALF_HEIGHT = 0.5;
+/** Coverage under one step of an 8-bit alpha shows nothing. */
+const MIN_VISIBLE_COVERAGE = 1 / 255;
+
 /** One quad for a run of bins, its height either side of the centre line. */
 function writePeak(pass: ClipPass, drawn: DrawnClip, at: WaveformBox, run: PeakRun): void {
     const { batch, dpr } = pass;
     const { box, ink, fade, veil } = drawn;
     const from = Math.max(run.from * dpr, at.first);
     const to = Math.min(run.to * dpr, at.last);
-    if (run.height > 0.5 && to > from) {
-        const top = Math.max(at.midY - run.height, box.top);
-        const bottom = Math.min(at.midY + run.height, box.bottom);
-        const alpha = fade.content * alphaUnderName(veil, from, to, NAME_VEIL_FADE_CSS_PX * dpr);
+    const coverage = Math.min(1, run.height / HAIRLINE_HALF_HEIGHT);
+    if (coverage >= MIN_VISIBLE_COVERAGE && to > from) {
+        const half = Math.max(run.height, HAIRLINE_HALF_HEIGHT);
+        const top = Math.max(at.midY - half, box.top);
+        const bottom = Math.min(at.midY + half, box.bottom);
+        const alpha = fade.content * coverage * alphaUnderName(veil, from, to, NAME_VEIL_FADE_CSS_PX * dpr);
         batch.ink(ink.content.rgba, alpha);
         setQuad(from, top, to, bottom);
         writeContent(pass, drawn, alpha);

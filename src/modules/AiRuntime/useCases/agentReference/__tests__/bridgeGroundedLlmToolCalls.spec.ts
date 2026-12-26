@@ -1829,35 +1829,329 @@ describe('section references beside a section whose name the other contains', ()
             expect(groundSectionCall(call, prompt, [CHORUS, VERSE])).toEqual(refusal(call, NEW_NAME_MISMATCH));
         });
 
-        // Only a removal takes the new forms. A rename that opens on its range, or names its section after
-        // the range, is read as main reads it, so every rename in these forms stays open under #7948.
-        it.each([
-            {
-                case: 'range-first',
-                prompt: 'From beat 16 to beat 32 rename the section Chorus to Hook',
-                call: rename('Chorus', 'Hook'),
-                sections: [CHORUS, VERSE],
-                reason: NOT_GROUNDED,
-            },
-            {
-                case: 'named after the range',
-                prompt: 'rename the section from beat 16 to beat 32 named Chorus to Hook',
-                call: rename('Chorus', 'Hook'),
-                sections: [CHORUS, VERSE],
-                reason: NAME_MISMATCH,
-            },
-            {
-                case: 'named after the range with apostrophes in an unquoted old name',
-                prompt: "rename the section from beat 16 to beat 32 named Dad's Back to Mom's Front to Hook",
-                call: rename("Dad's Back to Mom's Front", 'Hook'),
-                sections: [
-                    { id: 'section-dads-back', name: "Dad's Back", startBeat: 48, endBeat: 64 },
-                    { id: 'section-long', name: "Dad's Back to Mom's Front", startBeat: 16, endBeat: 32 },
-                ],
-                reason: NAME_MISMATCH,
-            },
-        ])('refuses a rename $case as main does', ({ prompt, call, sections, reason }) => {
-            expect(groundSectionCall(call, prompt, sections)).toEqual(refusal(call, reason));
+        // Range-first and named-after-range section renames (#8098).
+        describe('range-first and named-after-range section renames (#8098)', () => {
+            const DADS_BACK_LATER = { id: 'section-dads-back', name: "Dad's Back", startBeat: 48, endBeat: 64 };
+            const DADS_BACK_TO_MOMS_FRONT = {
+                id: 'section-long',
+                name: "Dad's Back to Mom's Front",
+                startBeat: 16,
+                endBeat: 32,
+            };
+            const DADS_BACK = { id: 'section-dads-back', name: "Dad's Back", startBeat: 16, endBeat: 32 };
+            const BACK_TO_FRONT_AT_RANGE = {
+                id: 'section-back-to-front',
+                name: 'Back to Front',
+                startBeat: 16,
+                endBeat: 32,
+            };
+            const BACK_LATER = { id: 'section-back', name: 'Back', startBeat: 48, endBeat: 64 };
+            const A_TO_B = { id: 'section-a-to-b', name: 'A to B', startBeat: 16, endBeat: 32 };
+            const CHORUS_LINE = { id: 'section-chorus-line', name: 'Chorus Line', startBeat: 48, endBeat: 64 };
+
+            it.each([
+                {
+                    prompt: 'From beat 16 to beat 32 rename the section Chorus to Hook',
+                    call: rename('Chorus', 'Hook'),
+                    sections: [CHORUS, VERSE],
+                    action: renameOf('section-chorus', 'Hook'),
+                },
+                {
+                    prompt: 'please from beat 16 to beat 32 rename the section Chorus to Hook',
+                    call: rename('Chorus', 'Hook'),
+                    sections: [CHORUS, VERSE],
+                    action: renameOf('section-chorus', 'Hook'),
+                },
+                {
+                    prompt: 'From beat 16 through beat 32 rename the section Chorus to Hook',
+                    call: rename('Chorus', 'Hook'),
+                    sections: [CHORUS, VERSE],
+                    action: renameOf('section-chorus', 'Hook'),
+                },
+                {
+                    prompt: 'From beat 16 to beat 32 rename the section Chorus as Hook',
+                    call: rename('Chorus', 'Hook'),
+                    sections: [CHORUS, VERSE],
+                    action: renameOf('section-chorus', 'Hook'),
+                },
+                {
+                    prompt: 'From beat 16 to beat 32 rename the section named Chorus to Hook',
+                    call: rename('Chorus', 'Hook'),
+                    sections: [CHORUS, VERSE],
+                    action: renameOf('section-chorus', 'Hook'),
+                },
+                {
+                    prompt: 'From beat 16 to beat 32 rename the section called Chorus to Hook',
+                    call: rename('Chorus', 'Hook'),
+                    sections: [CHORUS, VERSE],
+                    action: renameOf('section-chorus', 'Hook'),
+                },
+                {
+                    prompt: 'From beat 16 to beat 32 rename the section "Back to Front" to Hook',
+                    call: rename('Back to Front', 'Hook'),
+                    sections: [BACK_TO_FRONT_AT_RANGE, BACK_LATER],
+                    action: renameOf('section-back-to-front', 'Hook'),
+                },
+                {
+                    prompt: 'From beat 16 to beat 32 rename the section "A to B" to "C to D"',
+                    call: rename('A to B', 'C to D'),
+                    sections: [A_TO_B, VERSE],
+                    action: renameOf('section-a-to-b', 'C to D'),
+                },
+                {
+                    prompt: 'From beat 16 to beat 32 rename the section Chorus to Hook and mute Drums',
+                    call: rename('Chorus', 'Hook'),
+                    sections: [CHORUS, CHORUS_LINE],
+                    action: renameOf('section-chorus', 'Hook'),
+                },
+                {
+                    prompt: 'rename the section from beat 16 to beat 32 named Chorus to Hook',
+                    call: rename('Chorus', 'Hook'),
+                    sections: [CHORUS, VERSE],
+                    action: renameOf('section-chorus', 'Hook'),
+                },
+                {
+                    prompt: 'rename the section from beat 16 to beat 32 called Chorus to Hook',
+                    call: rename('Chorus', 'Hook'),
+                    sections: [CHORUS, VERSE],
+                    action: renameOf('section-chorus', 'Hook'),
+                },
+                {
+                    prompt: 'rename the section from beat 16 through beat 32 named Chorus to Hook',
+                    call: rename('Chorus', 'Hook'),
+                    sections: [CHORUS, VERSE],
+                    action: renameOf('section-chorus', 'Hook'),
+                },
+                {
+                    prompt: 'rename the section from beat 16 to beat 32 named Chorus as Hook',
+                    call: rename('Chorus', 'Hook'),
+                    sections: [CHORUS, VERSE],
+                    action: renameOf('section-chorus', 'Hook'),
+                },
+                {
+                    prompt: 'rename the section from beat 16 to beat 32 named "Back to Front" to Hook',
+                    call: rename('Back to Front', 'Hook'),
+                    sections: [BACK_TO_FRONT_AT_RANGE, BACK_LATER],
+                    action: renameOf('section-back-to-front', 'Hook'),
+                },
+                {
+                    prompt: 'rename the section from beat 16 to beat 32 named Chorus to "A to B"',
+                    call: rename('Chorus', 'A to B'),
+                    sections: [CHORUS, VERSE],
+                    action: renameOf('section-chorus', 'A to B'),
+                },
+                {
+                    prompt: "rename the section from beat 16 to beat 32 named Dad's Back to Hook",
+                    call: rename("Dad's Back", 'Hook'),
+                    sections: [DADS_BACK, VERSE],
+                    action: renameOf('section-dads-back', 'Hook'),
+                },
+                {
+                    prompt: 'rename the section from beat 48 to beat 64 named Chorus for Kids to Hook',
+                    call: rename('Chorus for Kids', 'Hook', 48, 64),
+                    sections: [CHORUS, CHORUS_FOR_KIDS],
+                    action: renameOf('section-chorus-for-kids', 'Hook'),
+                },
+                {
+                    prompt: 'From beat 16 to beat 32 rename the section Chorus to "Songs For You"',
+                    call: rename('Chorus', 'Songs For You'),
+                    sections: [CHORUS, VERSE],
+                    action: renameOf('section-chorus', 'Songs For You'),
+                },
+                {
+                    prompt: 'rename the section from beat 16 to beat 32 named Chorus to "Songs For You"',
+                    call: rename('Chorus', 'Songs For You'),
+                    sections: [CHORUS, VERSE],
+                    action: renameOf('section-chorus', 'Songs For You'),
+                },
+                {
+                    prompt: 'From beat 16 to beat 32 rename the section Chorus to "St. Louis"',
+                    call: rename('Chorus', 'St. Louis'),
+                    sections: [CHORUS, VERSE],
+                    action: renameOf('section-chorus', 'St. Louis'),
+                },
+                {
+                    prompt: 'rename the section from beat 16 to beat 32 named Chorus to "St. Louis"',
+                    call: rename('Chorus', 'St. Louis'),
+                    sections: [CHORUS, VERSE],
+                    action: renameOf('section-chorus', 'St. Louis'),
+                },
+            ])('grounds "$prompt"', ({ prompt, call, sections, action }) => {
+                expect(groundSectionCall(call, prompt, sections)).toEqual({ actions: [action], rejections: [] });
+            });
+
+            it.each([
+                {
+                    case: 'named after the range with apostrophes in an unquoted old name (full-name call)',
+                    prompt: "rename the section from beat 16 to beat 32 named Dad's Back to Mom's Front to Hook",
+                    call: rename("Dad's Back to Mom's Front", 'Hook'),
+                    sections: [DADS_BACK_LATER, DADS_BACK_TO_MOMS_FRONT],
+                    reason: NAME_MISMATCH,
+                },
+                {
+                    case: 'named after the range with apostrophes in an unquoted old name (short-name call)',
+                    prompt: "rename the section from beat 16 to beat 32 named Dad's Back to Mom's Front to Hook",
+                    call: rename("Dad's Back", "Mom's Front to Hook"),
+                    sections: [DADS_BACK_LATER, DADS_BACK_TO_MOMS_FRONT],
+                    reason: NAME_MISMATCH,
+                },
+                {
+                    case: 'range-first with apostrophes in an unquoted old name',
+                    prompt: "From beat 16 to beat 32 rename the section Dad's Back to Mom's Front to Hook",
+                    call: rename("Dad's Back to Mom's Front", 'Hook'),
+                    sections: [DADS_BACK_LATER, DADS_BACK_TO_MOMS_FRONT],
+                    reason: NAME_MISMATCH,
+                },
+                {
+                    case: 'truncated range-first rename before a later command',
+                    prompt: 'From beat 16 to beat 32 rename the section Chorus to, then mute Drums',
+                    call: rename('Chorus', 'Hook'),
+                    sections: [CHORUS, VERSE],
+                    reason: NAME_MISMATCH,
+                },
+                {
+                    case: 'truncated range-first rename at end',
+                    prompt: 'From beat 16 to beat 32 rename the section Chorus to',
+                    call: rename('Chorus', 'Hook'),
+                    sections: [CHORUS, VERSE],
+                    reason: NAME_MISMATCH,
+                },
+                {
+                    case: 'truncated named-after-range rename at end',
+                    prompt: 'rename the section from beat 16 to beat 32 named Chorus to',
+                    call: rename('Chorus', 'Hook'),
+                    sections: [CHORUS, VERSE],
+                    reason: NAME_MISMATCH,
+                },
+                {
+                    case: 'range-first rename with no separator',
+                    prompt: 'From beat 16 to beat 32 rename the section Chorus',
+                    call: rename('Chorus', 'Hook'),
+                    sections: [CHORUS, VERSE],
+                    reason: NAME_MISMATCH,
+                },
+                {
+                    case: 'range-first rename with two separators',
+                    prompt: 'From beat 16 to beat 32 rename the section Chorus to Hook as Bridge',
+                    call: rename('Chorus', 'Hook'),
+                    sections: [CHORUS, VERSE],
+                    reason: NAME_MISMATCH,
+                },
+                {
+                    case: 'range-first rename naming a section the project lacks',
+                    prompt: 'From beat 16 to beat 32 rename the section Bridge to Hook',
+                    call: rename('Bridge', 'Hook'),
+                    sections: [CHORUS, VERSE],
+                    reason: IN_FULL('Bridge'),
+                },
+                {
+                    case: 'named-after-range rename naming a section the project lacks',
+                    prompt: 'rename the section from beat 16 to beat 32 named Bridge to Hook',
+                    call: rename('Bridge', 'Hook'),
+                    sections: [CHORUS, VERSE],
+                    reason: IN_FULL('Bridge'),
+                },
+                {
+                    case: 'range-first rename naming a name two sections share',
+                    prompt: 'From beat 16 to beat 32 rename the section Chorus to Hook',
+                    call: rename('Chorus', 'Hook'),
+                    sections: [CHORUS, CHORUS_AGAIN],
+                    reason: IN_FULL('Chorus'),
+                },
+                {
+                    case: 'named-after-range rename naming a name two sections share',
+                    prompt: 'rename the section from beat 16 to beat 32 named Chorus to Hook',
+                    call: rename('Chorus', 'Hook'),
+                    sections: [CHORUS, CHORUS_AGAIN],
+                    reason: IN_FULL('Chorus'),
+                },
+                {
+                    case: 'range-first rename with mismatched old name',
+                    prompt: 'From beat 16 to beat 32 rename the section Chorus to Hook',
+                    call: rename('Verse', 'Hook'),
+                    sections: [CHORUS, VERSE],
+                    reason: IN_FULL('Chorus'),
+                },
+                {
+                    case: 'named-after-range rename with mismatched old name',
+                    prompt: 'rename the section from beat 16 to beat 32 named Chorus to Hook',
+                    call: rename('Verse', 'Hook'),
+                    sections: [CHORUS, VERSE],
+                    reason: IN_FULL('Chorus'),
+                },
+                {
+                    case: 'named-after-range unquoted multi-"to" name (short-name call)',
+                    prompt: 'rename the section from beat 16 to beat 32 named Back to Front to Hook',
+                    call: rename('Back', 'Front to Hook'),
+                    sections: [BACK, BACK_TO_FRONT],
+                    reason: NAME_MISMATCH,
+                },
+                {
+                    case: 'named-after-range unquoted multi-"to" name (full-name call)',
+                    prompt: 'rename the section from beat 16 to beat 32 named Back to Front to Hook',
+                    call: rename('Back to Front', 'Hook'),
+                    sections: [BACK, BACK_TO_FRONT],
+                    reason: NAME_MISMATCH,
+                },
+                {
+                    case: 'range-first unquoted multi-"to" name',
+                    prompt: 'From beat 16 to beat 32 rename the section Back to Front to Hook',
+                    call: rename('Back', 'Front to Hook'),
+                    sections: [BACK, BACK_TO_FRONT],
+                    reason: NAME_MISMATCH,
+                },
+                {
+                    case: 'named-after-range label containing rationale word refuses shorter prefix',
+                    prompt: 'rename the section from beat 16 to beat 32 named Chorus for Kids to Hook',
+                    call: rename('Chorus', 'Hook'),
+                    sections: [CHORUS, CHORUS_FOR_KIDS],
+                    reason: IN_FULL('Chorus for Kids'),
+                },
+                {
+                    case: 'range-first unquoted new name containing rationale word',
+                    prompt: 'From beat 16 to beat 32 rename the section Chorus to Songs For You',
+                    call: rename('Chorus', 'Songs For You'),
+                    sections: [CHORUS, VERSE],
+                    reason: NEW_NAME_MISMATCH,
+                },
+                {
+                    case: 'named-after-range unquoted new name containing rationale word',
+                    prompt: 'rename the section from beat 16 to beat 32 named Chorus to Songs For You',
+                    call: rename('Chorus', 'Songs For You'),
+                    sections: [CHORUS, VERSE],
+                    reason: NEW_NAME_MISMATCH,
+                },
+                {
+                    case: 'range-first unquoted new name containing a period',
+                    prompt: 'From beat 16 to beat 32 rename the section Chorus to St. Louis',
+                    call: rename('Chorus', 'St. Louis'),
+                    sections: [CHORUS, VERSE],
+                    reason: NEW_NAME_MISMATCH,
+                },
+                {
+                    case: 'named-after-range unquoted new name containing a period',
+                    prompt: 'rename the section from beat 16 to beat 32 named Chorus to St. Louis',
+                    call: rename('Chorus', 'St. Louis'),
+                    sections: [CHORUS, VERSE],
+                    reason: NEW_NAME_MISMATCH,
+                },
+                {
+                    case: 'range-first empty quoted new name',
+                    prompt: 'From beat 16 to beat 32 rename the section Chorus to ""',
+                    call: rename('Chorus', ''),
+                    sections: [CHORUS, VERSE],
+                    reason: NEW_NAME_MISMATCH,
+                },
+                {
+                    case: 'named-after-range empty quoted new name',
+                    prompt: 'rename the section from beat 16 to beat 32 named Chorus to ""',
+                    call: rename('Chorus', ''),
+                    sections: [CHORUS, VERSE],
+                    reason: NEW_NAME_MISMATCH,
+                },
+            ])('refuses a rename $case', ({ prompt, call, sections, reason }) => {
+                expect(groundSectionCall(call, prompt, sections)).toEqual(refusal(call, reason));
+            });
         });
 
         // A refusal quotes only a label the request states, never an empty one.
@@ -1935,6 +2229,330 @@ describe('section references beside a section whose name the other contains', ()
                     [CHORUS, VERSE]
                 )
             ).toEqual({ actions: [renameOf('section-chorus', 'Hook')], rejections: [] });
+        });
+
+        describe('intent-first section labels containing rationale words (#8082)', () => {
+            it('refuses a shorter prefix when the request names a longer section containing a rationale word', () => {
+                const call = removal('Chorus');
+
+                expect(
+                    groundSectionCall(call, 'remove the section named Chorus for Kids from beat 16 to beat 32', [
+                        CHORUS,
+                        CHORUS_FOR_KIDS,
+                    ])
+                ).toEqual(refusal(call, IN_FULL('Chorus for Kids')));
+            });
+
+            it('refuses the full label at a mismatched range for not resolving to one local section', () => {
+                const call = removal('Chorus for Kids');
+
+                expect(
+                    groundSectionCall(call, 'remove the section named Chorus for Kids from beat 16 to beat 32', [
+                        CHORUS,
+                        CHORUS_FOR_KIDS,
+                    ])
+                ).toEqual(refusal(call, 'Requested section does not resolve to exactly one local section'));
+            });
+
+            it('grounds the full-named section when the range matches', () => {
+                expect(
+                    groundSectionCall(
+                        removal('Chorus for Kids', 48, 64),
+                        'remove the section named Chorus for Kids from beat 48 to beat 64',
+                        [CHORUS, CHORUS_FOR_KIDS]
+                    )
+                ).toEqual({ actions: [removalOf('section-chorus-for-kids')], rejections: [] });
+            });
+
+            it('keeps grounding a shorter section before a real rationale clause and refuses the rationale as a name', () => {
+                const prompt = 'remove the section called Chorus because it is too long from beat 16 to beat 32';
+                const withRationale = removal('Chorus because it is too long');
+
+                expect(groundSectionCall(removal('Chorus'), prompt, [CHORUS, CHORUS_FOR_KIDS])).toEqual({
+                    actions: [removalOf('section-chorus')],
+                    rejections: [],
+                });
+                expect(groundSectionCall(withRationale, prompt, [CHORUS, CHORUS_FOR_KIDS])).toEqual(
+                    refusal(withRationale, NAME_MISMATCH)
+                );
+            });
+
+            it('keeps the full name containing a rationale word when a real rationale clause follows', () => {
+                const prefixCall = removal('Chorus');
+
+                expect(
+                    groundSectionCall(
+                        prefixCall,
+                        'remove the section named Chorus for Kids because it is too long from beat 16 to beat 32',
+                        [CHORUS, CHORUS_FOR_KIDS]
+                    )
+                ).toEqual(refusal(prefixCall, IN_FULL('Chorus for Kids')));
+                expect(
+                    groundSectionCall(
+                        removal('Chorus for Kids', 48, 64),
+                        'remove the section named Chorus for Kids because it is too long from beat 48 to beat 64',
+                        [CHORUS, CHORUS_FOR_KIDS]
+                    )
+                ).toEqual({ actions: [removalOf('section-chorus-for-kids')], rejections: [] });
+            });
+
+            it('refuses both prefix and full name quoting the full label when duplicate full-name sections exist', () => {
+                const sections = [
+                    CHORUS,
+                    CHORUS_FOR_KIDS,
+                    { ...CHORUS_FOR_KIDS, id: 'section-chorus-for-kids-dup', startBeat: 80, endBeat: 96 },
+                ];
+                const prompt = 'remove the section named Chorus for Kids from beat 16 to beat 32';
+                const prefixCall = removal('Chorus');
+                const fullCall = removal('Chorus for Kids');
+
+                expect(groundSectionCall(prefixCall, prompt, sections)).toEqual(
+                    refusal(prefixCall, IN_FULL('Chorus for Kids'))
+                );
+                expect(groundSectionCall(fullCall, prompt, sections)).toEqual(
+                    refusal(fullCall, IN_FULL('Chorus for Kids'))
+                );
+            });
+
+            it('refuses on startBeat when a comma before "from beat" ends the clause', () => {
+                const call = removal('Chorus');
+
+                expect(
+                    groundSectionCall(call, 'remove the section named Chorus for Kids, from beat 16 to beat 32', [
+                        CHORUS,
+                        CHORUS_FOR_KIDS,
+                    ])
+                ).toEqual(refusal(call, 'Provider value startBeat does not match the user request'));
+            });
+
+            it('keeps an unquoted section name containing both "or" and a rationale word', () => {
+                const short = { id: 'section-call-or-response', name: 'Call or Response', startBeat: 16, endBeat: 32 };
+                const long = {
+                    id: 'section-call-or-response-for-kids',
+                    name: 'Call or Response for Kids',
+                    startBeat: 48,
+                    endBeat: 64,
+                };
+                const prefixCall = removal('Call or Response');
+
+                expect(
+                    groundSectionCall(
+                        prefixCall,
+                        'remove the section named Call or Response for Kids from beat 16 to beat 32',
+                        [short, long]
+                    )
+                ).toEqual(refusal(prefixCall, IN_FULL('Call or Response for Kids')));
+                expect(
+                    groundSectionCall(
+                        removal('Call or Response for Kids', 48, 64),
+                        'remove the section named Call or Response for Kids from beat 48 to beat 64',
+                        [short, long]
+                    )
+                ).toEqual({ actions: [removalOf('section-call-or-response-for-kids')], rejections: [] });
+            });
+
+            it('refuses the shorter prefix and grounds the full name for an intent-first rename', () => {
+                const prefixCall = rename('Chorus', 'Hook');
+
+                expect(
+                    groundSectionCall(
+                        prefixCall,
+                        'rename the section named Chorus for Kids from beat 16 to beat 32 to Hook',
+                        [CHORUS, CHORUS_FOR_KIDS]
+                    )
+                ).toEqual(refusal(prefixCall, IN_FULL('Chorus for Kids')));
+                expect(
+                    groundSectionCall(
+                        rename('Chorus for Kids', 'Hook', 48, 64),
+                        'rename the section named Chorus for Kids from beat 48 to beat 64 to Hook',
+                        [CHORUS, CHORUS_FOR_KIDS]
+                    )
+                ).toEqual({ actions: [renameOf('section-chorus-for-kids', 'Hook')], rejections: [] });
+            });
+            it('does not match existing sections for an addSection label containing a rationale word', () => {
+                const addShort = { name: 'addSection', arguments: { startBeat: 80, endBeat: 96, name: 'Chorus' } };
+                const addLong = {
+                    name: 'addSection',
+                    arguments: { startBeat: 80, endBeat: 96, name: 'Chorus for Kids' },
+                };
+                const prompt = 'add a section named Chorus for Kids from beat 80 to beat 96';
+
+                expect(groundSectionCall(addShort, prompt, [CHORUS, CHORUS_FOR_KIDS])).toEqual({
+                    actions: [{ type: 'addSection', payload: { startBeat: 80, endBeat: 96, name: 'Chorus' } }],
+                    rejections: [],
+                });
+                expect(groundSectionCall(addLong, prompt, [CHORUS, CHORUS_FOR_KIDS])).toEqual(
+                    refusal(addLong, NAME_MISMATCH)
+                );
+            });
+        });
+
+        describe('renameSection newName rationale and period boundaries', () => {
+            const drums = createTrack({ id: 'track-drums', name: 'Drums' });
+            const songsForYou = { id: 'section-songs', name: 'Songs For You', startBeat: 16, endBeat: 32 };
+
+            it.each([
+                {
+                    prompt: 'rename the section Chorus from beat 16 to beat 32 to Songs For You',
+                    newName: 'Songs',
+                },
+                {
+                    prompt: 'rename the section Chorus from beat 16 to beat 32 to Songs For You',
+                    newName: 'Songs For You',
+                },
+                {
+                    prompt: 'rename the section Chorus from beat 16 to beat 32 to "Songs For You"',
+                    newName: 'Songs',
+                },
+                {
+                    prompt: 'rename the section Chorus from beat 16 to beat 32 to St. Louis',
+                    newName: 'St',
+                },
+                {
+                    prompt: 'rename the section Chorus from beat 16 to beat 32 to St. Louis',
+                    newName: 'St. Louis',
+                },
+                {
+                    prompt: 'rename the section Chorus from beat 16 to beat 32 to "St. Louis"',
+                    newName: 'St',
+                },
+                {
+                    prompt: 'rename the section Chorus from beat 16 to beat 32 to St. Louis. Mute Drums',
+                    newName: 'St',
+                    extraTracks: [drums],
+                },
+                {
+                    prompt: 'rename the section Chorus from beat 16 to beat 32 to Hook because it lands',
+                    newName: 'Hook',
+                },
+                {
+                    prompt: 'rename the section Chorus from beat 16 to beat 32 to Hook because it lands',
+                    newName: 'Hook because it lands',
+                },
+                {
+                    prompt: "rename the section Chorus from beat 16 to beat 32 to 'Chorus For You' because it lands",
+                    newName: 'Chorus For You',
+                },
+                {
+                    prompt: 'rename the section Chorus from beat 16 to beat 32 to U.S.A.',
+                    newName: 'U',
+                },
+                {
+                    prompt: 'rename the section Chorus from beat 16 to beat 32 to ""',
+                    newName: '',
+                },
+                {
+                    prompt: 'rename the section Chorus from beat 16 to beat 32 to "   "',
+                    newName: '',
+                },
+                {
+                    prompt: 'rename the section Chorus from beat 16 to beat 32 as Songs For You',
+                    newName: 'Songs',
+                },
+                {
+                    prompt: 'rename the section Chorus from beat 16 to beat 32 to St. Louis.',
+                    newName: 'St',
+                },
+                {
+                    prompt: 'rename the section Chorus from beat 16 to beat 32 to Hook, please',
+                    newName: 'Hook',
+                },
+                {
+                    prompt: 'rename the section Chorus from beat 16 to beat 32 to Hook when ready',
+                    newName: 'Hook',
+                },
+            ])('refuses "$prompt" as "$newName"', ({ prompt, newName, extraTracks = [] }) => {
+                const call = rename('Chorus', newName);
+                expect(groundSectionCall(call, prompt, [CHORUS, VERSE], extraTracks)).toEqual(
+                    refusal(call, NEW_NAME_MISMATCH)
+                );
+            });
+
+            it.each([
+                {
+                    prompt: 'rename the section Chorus from beat 16 to beat 32 to "Songs For You"',
+                    newName: 'Songs For You',
+                },
+                {
+                    prompt: "rename the section Chorus from beat 16 to beat 32 to 'Chorus For You'",
+                    newName: 'Chorus For You',
+                },
+                {
+                    prompt: 'rename the section Chorus from beat 16 to beat 32 to "St. Louis"',
+                    newName: 'St. Louis',
+                },
+                {
+                    prompt: 'rename the section Chorus from beat 16 to beat 32 to "St. Louis" and mute Drums',
+                    newName: 'St. Louis',
+                    extraTracks: [drums],
+                },
+                {
+                    prompt: 'rename the section Chorus from beat 16 to beat 32 to Hook.',
+                    newName: 'Hook',
+                },
+                {
+                    prompt: 'rename the section Chorus from beat 16 to beat 32 to Hook. Mute Drums',
+                    newName: 'Hook',
+                    extraTracks: [drums],
+                },
+                {
+                    prompt: 'rename the section Chorus from beat 16 to beat 32 to Hook and mute Drums',
+                    newName: 'Hook',
+                    extraTracks: [drums],
+                },
+                {
+                    prompt: 'rename the section Chorus from beat 16 to beat 32 to Chorus v2.1',
+                    newName: 'Chorus v2.1',
+                },
+                {
+                    prompt: 'rename the section Chorus from beat 16 to beat 32 to "Songs For You"!',
+                    newName: 'Songs For You',
+                },
+                {
+                    prompt: 'rename the section Chorus from beat 16 to beat 32 to "Songs For You"?',
+                    newName: 'Songs For You',
+                },
+                {
+                    prompt: 'rename the section Chorus from beat 16 to beat 32 as "Songs For You"',
+                    newName: 'Songs For You',
+                },
+                {
+                    prompt: 'rename the section Chorus from beat 16 to beat 32 to “Songs For You”',
+                    newName: 'Songs For You',
+                },
+                {
+                    prompt: 'rename the section Chorus from beat 16 to beat 32 to Hook, and then mute Drums',
+                    newName: 'Hook',
+                    extraTracks: [drums],
+                },
+            ])('grounds "$prompt" as "$newName"', ({ prompt, newName, extraTracks = [] }) => {
+                const call = rename('Chorus', newName);
+                expect(groundSectionCall(call, prompt, [CHORUS, VERSE], extraTracks)).toEqual({
+                    actions: [renameOf('section-chorus', newName)],
+                    rejections: [],
+                });
+            });
+
+            it('grounds a quoted old name containing a rationale word', () => {
+                const call = rename('Songs For You', 'St. Louis');
+                expect(
+                    groundSectionCall(
+                        call,
+                        'rename the section named "Songs For You" from beat 16 to beat 32 to "St. Louis"',
+                        [songsForYou, VERSE]
+                    )
+                ).toEqual({ actions: [renameOf('section-songs', 'St. Louis')], rejections: [] });
+            });
+
+            it('grounds an addSection with a quoted name containing a rationale word', () => {
+                const call = { name: 'addSection', arguments: { startBeat: 16, endBeat: 32, name: 'Songs For You' } };
+                expect(
+                    groundSectionCall(call, 'add a section named "Songs For You" from beat 16 to beat 32', [VERSE])
+                ).toEqual({
+                    actions: [{ type: 'addSection', payload: { startBeat: 16, endBeat: 32, name: 'Songs For You' } }],
+                    rejections: [],
+                });
+            });
         });
 
         it('grounds a delete of a section named after its range', () => {
