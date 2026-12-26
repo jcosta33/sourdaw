@@ -874,7 +874,7 @@
             "count": 1
         },
         "sourdaw-craft/no-control-flow-ternary": {
-            "count": 13
+            "count": 8
         },
         "sourdaw-craft/no-external-data-assertion": {
             "count": 4
@@ -883,7 +883,7 @@
             "count": 1
         },
         "sourdaw-craft/no-silent-catch": {
-            "count": 14
+            "count": 12
         },
         "sourdaw-craft/no-spread-clone-array-method": {
             "count": 4
@@ -901,7 +901,7 @@
     },
     "scripts/resourceGuardStorage.ts": {
         "sourdaw-craft/no-silent-catch": {
-            "count": 2
+            "count": 1
         }
     },
     "scripts/restampDependencyBump.ts": {
