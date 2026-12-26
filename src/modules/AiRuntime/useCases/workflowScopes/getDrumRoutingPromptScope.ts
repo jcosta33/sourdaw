@@ -84,39 +84,18 @@ function toProtectedTrack(track: ProjectContextTrack, role: string, evidence: st
     };
 }
 
-export function getDrumRoutingPromptScope(context: ProjectContext, projectRevision?: string): DrumRoutingPromptScope {
-    const buses = context.tracks.filter((track) => track.kind === 'bus' && normalizeText(track.name) === 'drum bus');
-    if (buses.length !== 1) {
-        return { status: 'invalid', reason: 'MF-01 requires exactly one existing Drum Bus' };
-    }
-    const bus = buses[0];
-    if (!bus) {
-        return { status: 'invalid', reason: 'MF-01 requires exactly one existing Drum Bus' };
-    }
-
-    const parallelReturns = context.tracks.filter((track) => {
-        const name = normalizeText(track.name);
-        return name === 'parallel compression' || name === 'parallel compression return';
-    });
-    if (parallelReturns.length !== 1) {
-        return {
-            status: 'invalid',
-            reason: 'MF-01 requires exactly one unambiguous Parallel Compression return',
-        };
-    }
-    const parallelReturn = parallelReturns[0];
-    if (!parallelReturn) {
-        return {
-            status: 'invalid',
-            reason: 'MF-01 requires exactly one unambiguous Parallel Compression return',
-        };
-    }
-
+function collectDrumRoutingCandidates(
+    context: ProjectContext,
+    busId: string,
+    parallelReturnId: string
+):
+    | { status: 'invalid'; reason: string }
+    | { status: 'ok'; candidateDrums: DrumRoutingCandidate[]; protectedNonDrums: DrumRoutingProtectedTrack[] } {
     const drumTrackIds = resolveDrumTrackIds(context);
     const candidateDrums: DrumRoutingCandidate[] = [];
     const protectedNonDrums: DrumRoutingProtectedTrack[] = [];
     for (const track of context.tracks) {
-        if (track.id === bus.id || track.id === parallelReturn.id) {
+        if (track.id === busId || track.id === parallelReturnId) {
             continue;
         }
         if (!isRoutableTrack(track)) {
@@ -148,36 +127,57 @@ export function getDrumRoutingPromptScope(context: ProjectContext, projectRevisi
             locked: false,
         });
     }
+    return { status: 'ok', candidateDrums, protectedNonDrums };
+}
+
+export function getDrumRoutingPromptScope(context: ProjectContext, projectRevision?: string): DrumRoutingPromptScope {
+    const buses = context.tracks.filter((track) => track.kind === 'bus' && normalizeText(track.name) === 'drum bus');
+    const bus = buses.length === 1 ? buses[0] : undefined;
+    if (!bus) {
+        return { status: 'invalid', reason: 'MF-01 requires exactly one existing Drum Bus' };
+    }
+    const parallelReturns = context.tracks.filter((track) => {
+        const name = normalizeText(track.name);
+        return name === 'parallel compression' || name === 'parallel compression return';
+    });
+    const parallelReturn = parallelReturns.length === 1 ? parallelReturns[0] : undefined;
+    if (!parallelReturn) {
+        return { status: 'invalid', reason: 'MF-01 requires exactly one unambiguous Parallel Compression return' };
+    }
+    const collected = collectDrumRoutingCandidates(context, bus.id, parallelReturn.id);
+    if (collected.status === 'invalid') {
+        return collected;
+    }
+    const { candidateDrums, protectedNonDrums } = collected;
     if (candidateDrums.length === 0) {
         return { status: 'invalid', reason: 'MF-01 found no unambiguous drum tracks' };
     }
-
     const targetIds = candidateDrums.filter((track) => track.currentOutputId !== bus.id).map((track) => track.id);
     const protectedReturn = toProtectedTrack(parallelReturn, 'parallel-compression-return', 'exact-protected-name');
-    const capability: DrumRoutingCapability | undefined = projectRevision
-        ? {
-              schemaVersion: 1,
-              baseRevision: projectRevision,
-              actionType: 'setTrackOutput',
-              bus: { id: bus.id, name: bus.name, kind: 'bus' },
-              candidateDrums,
-              protectedReturn,
-              protectedNonDrums,
-              allowedAction: {
-                  type: 'setTrackOutput',
-                  exactTargetIds: targetIds,
-                  outputId: bus.id,
-                  requiredPayloadKeys: ['trackId', 'outputId'],
-                  forbiddenTargetIds: [parallelReturn.id, ...protectedNonDrums.map((track) => track.id)],
-              },
-              constraints: {
-                  requireCompleteExactTargetSet: true,
-                  requireFreshConfirmation: true,
-                  preserveProtectedTracks: true,
-              },
-          }
-        : undefined;
-
+    let capability: DrumRoutingCapability | undefined;
+    if (projectRevision !== undefined) {
+        capability = {
+            schemaVersion: 1,
+            baseRevision: projectRevision,
+            actionType: 'setTrackOutput',
+            bus: { id: bus.id, name: bus.name, kind: 'bus' },
+            candidateDrums,
+            protectedReturn,
+            protectedNonDrums,
+            allowedAction: {
+                type: 'setTrackOutput',
+                exactTargetIds: targetIds,
+                outputId: bus.id,
+                requiredPayloadKeys: ['trackId', 'outputId'],
+                forbiddenTargetIds: [parallelReturn.id, ...protectedNonDrums.map((track) => track.id)],
+            },
+            constraints: {
+                requireCompleteExactTargetSet: true,
+                requireFreshConfirmation: true,
+                preserveProtectedTracks: true,
+            },
+        };
+    }
     return {
         status: 'request',
         busId: bus.id,

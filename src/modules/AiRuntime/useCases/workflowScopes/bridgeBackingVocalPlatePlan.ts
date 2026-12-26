@@ -179,19 +179,20 @@ export function bridgeBackingVocalPlatePlan({
     return {
         status: 'accepted',
         actions,
-        ...createdPlateProvenance(actions, busId, filterDeviceId, plateDeviceId, values.highPassHz),
+        ...createdPlateProvenance({ actions, busId, filterDeviceId, plateDeviceId, highPassHz: values.highPassHz }),
         renderTailSeconds: values.renderTailSeconds,
         providerKnownTargetIds: [...removableReverbIds, ...trackIds],
     };
 }
 
-function createdPlateProvenance(
-    actions: readonly RuntimeAction[],
-    busId: string,
-    filterDeviceId: string,
-    plateDeviceId: string,
-    highPassHz: number
-): Pick<Extract<BridgeBackingVocalPlatePlanResult, { status: 'accepted' }>, 'identities' | 'nativeLiteralUses'> {
+function createdPlateProvenance(input: {
+    actions: readonly RuntimeAction[];
+    busId: string;
+    filterDeviceId: string;
+    plateDeviceId: string;
+    highPassHz: number;
+}): Pick<Extract<BridgeBackingVocalPlatePlanResult, { status: 'accepted' }>, 'identities' | 'nativeLiteralUses'> {
+    const { actions, busId, filterDeviceId, plateDeviceId, highPassHz } = input;
     return {
         identities: [
             { actionType: 'createBus', actionOrdinal: 0, busId },

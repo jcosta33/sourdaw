@@ -1,6 +1,5 @@
 import { acceptsSidechainInput } from '#/modules/AudioEngine/useCases';
 import { createPunchRegionPatch } from '#/modules/Transport/useCases';
-import { canonicalJson } from '#/utils/canonicalDigest';
 import { isRecord } from '#/utils/structuralEquality';
 
 import { type ActionCommandGraph } from '../models/ActionCommandGraph';
@@ -30,12 +29,8 @@ import { getCompilerSidechainRouteDeviceAdmissions } from './batchBindings/getCo
 import { timelineEditPorts } from './batchBindings/timelineEditPorts';
 import { bridgeLlmCommandBatchValidation } from './bridgeLlmCommandBatchValidation';
 import { type ArbitraryCommandListEvidence } from './compileArbitraryCommandList';
-import { materializeTransformToolCalls } from './materializeTransformToolCalls';
 import { proposalProtection } from './proposalShape/proposalProtection';
-import {
-    type CompilerResolvedTargetOverride,
-    validateArbitraryCommandListEvidence,
-} from './validateArbitraryCommandListEvidence';
+import { type CompilerResolvedTargetOverride } from './validateArbitraryCommandListEvidence';
 import {
     bridgeSpecializedWorkflowPlan,
     type SpecializedWorkflowScopes,
@@ -49,12 +44,6 @@ const {
 } = batchLocalCreationBindings;
 
 const { countPlannedTrackCreations, getAuthorityTrackCreationBudget } = batchValidationHelpers;
-
-const EXPANDED_WORKFLOW_IDS: ReadonlySet<WorkflowCapabilityId> = new Set([
-    'shared-vocal-fx-buses',
-    'drum-render-comparison',
-    'backing-vocal-plate',
-]);
 
 export type BridgeLlmCommandBatchInput = {
     calls: readonly ToolCallResult[];
@@ -87,84 +76,6 @@ function rejection(index: number, name: string, reason: string): LlmActionReject
     return { index, name, reason };
 }
 
-function hasExactCanonicalToolCallOrder(
-    expected: readonly ToolCallResult[],
-    actual: readonly ToolCallResult[]
-): boolean {
-    return (
-        expected.length === actual.length &&
-        expected.every(
-            (call, index) =>
-                call.name === actual[index]?.name &&
-                canonicalJson(call.arguments) === canonicalJson(actual[index]?.arguments)
-        )
-    );
-}
-
-function validateTransformProof(
-    input: BridgeLlmCommandBatchInput
-): { status: 'rejected'; rejection: LlmActionRejection } | { status: 'ok'; transformCalls: ToolCallResult[] } {
-    const transformCompilations = input.transformProof?.compilations ?? [];
-    const transformCalls = materializeTransformToolCalls(transformCompilations);
-    if (
-        (input.transformProof !== undefined &&
-            (input.transformProof.revision !== input.projectRevision ||
-                input.transformProof.creativeAuthorityId !== (input.creativeAuthority?.authorityId ?? null))) ||
-        !hasExactCanonicalToolCallOrder(transformCalls, input.calls.slice(0, transformCalls.length)) ||
-        transformCompilations.some((compilation) => compilation.revision !== input.projectRevision)
-    ) {
-        return {
-            status: 'rejected',
-            rejection: rejection(0, '<batch>', 'Transform compilation does not match the captured batch and revision'),
-        };
-    }
-    return { status: 'ok', transformCalls };
-}
-
-function validateCompilerEvidence(
-    input: BridgeLlmCommandBatchInput,
-    transformCallCount: number
-):
-    | { status: 'rejected'; rejection: LlmActionRejection }
-    | {
-          status: 'ok';
-          actionCommandGraph?: ActionCommandGraph;
-          targetOverridesByCallIndex?: ReadonlyMap<number, readonly CompilerResolvedTargetOverride[]>;
-      } {
-    if (input.compilerEvidence === undefined) {
-        return { status: 'ok' };
-    }
-    const validation = validateArbitraryCommandListEvidence({
-        evidence: input.compilerEvidence,
-        calls: input.calls.slice(transformCallCount),
-        context: input.context,
-        revision: input.projectRevision,
-        creativeAuthority: input.creativeAuthority,
-    });
-    if (validation.status === 'rejected') {
-        return { status: 'rejected', rejection: rejection(0, '<batch>', validation.reason) };
-    }
-    const targetOverridesByCallIndex = new Map(
-        [...validation.targetOverridesByCallIndex.entries()].map(([index, overrides]) => [
-            index + transformCallCount,
-            overrides,
-        ])
-    );
-    const actionCommandGraph: ActionCommandGraph = {
-        dependenciesByActionIndex: [
-            ...Array.from({ length: transformCallCount }, () => [] as number[]),
-            ...validation.actionCommandGraph.dependenciesByActionIndex.map((dependencies) =>
-                dependencies.map((index) => index + transformCallCount)
-            ),
-        ],
-        batchLocalBindings: validation.actionCommandGraph.batchLocalBindings.map((binding) => ({
-            ...binding,
-            producerActionIndex: binding.producerActionIndex + transformCallCount,
-        })),
-    };
-    return { status: 'ok', actionCommandGraph, targetOverridesByCallIndex };
-}
-
 function validateCreativeAuthorityScope(
     calls: readonly ToolCallResult[],
     creativeAuthority: CreativeRequestAuthority | undefined,
@@ -181,12 +92,15 @@ function validateCreativeAuthorityScope(
     if (creativeAuthority.mode !== 'edit' || creativeAuthority.targets.length === 0) {
         return [];
     }
-    const allowedTrackIds = new Set(
-        creativeAuthority.targets.flatMap((target) => [
-            ...target.objectIds,
-            ...(target.parentTrackId !== null ? [target.parentTrackId] : []),
-        ])
-    );
+    const allowedTrackIds = new Set<string>();
+    for (const target of creativeAuthority.targets) {
+        for (const id of target.objectIds) {
+            allowedTrackIds.add(id);
+        }
+        if (target.parentTrackId !== null) {
+            allowedTrackIds.add(target.parentTrackId);
+        }
+    }
     const rejections: LlmActionRejection[] = [];
     for (const [index, call] of calls.entries()) {
         const trackId = call.arguments.trackId;
@@ -357,10 +271,14 @@ function groundAndValidateCalls(input: {
             continue;
         }
         groundedCalls.push(resolved.call);
-        const mergedDependencies = [
-            ...new Set([...(input.transformDependencyMap.get(callIndex) ?? []), ...resolved.dependencies]),
-        ].toSorted((left, right) => left - right);
-        dependenciesByActionIndex.push(mergedDependencies);
+        const mergedDeps = new Set<number>(resolved.dependencies);
+        const transformDeps = input.transformDependencyMap.get(callIndex);
+        if (transformDeps !== undefined) {
+            for (const dep of transformDeps) {
+                mergedDeps.add(dep);
+            }
+        }
+        dependenciesByActionIndex.push([...mergedDeps].toSorted((left, right) => left - right));
         const declared = input.bindingsByCallIndex.get(callIndex);
         if (declared !== undefined) {
             visibleBindings.set(declared.binding, declared);
@@ -376,6 +294,33 @@ function groundAndValidateCalls(input: {
         return { status: 'rejected', rejections: validationRejections };
     }
     return { status: 'ok', groundedCalls, prospectiveContext, dependenciesByActionIndex };
+}
+
+function checkBridgedGraphAndProtections(input: {
+    batchInput: BridgeLlmCommandBatchInput;
+    effectiveCalls: readonly ToolCallResult[];
+    bridgedActions: readonly LlmActionBridgeResult['actions'][number][];
+    compilerActionCommandGraph: ActionCommandGraph | undefined;
+}): LlmActionRejection | null {
+    const { batchInput, effectiveCalls, bridgedActions, compilerActionCommandGraph } = input;
+    if (
+        compilerActionCommandGraph !== undefined &&
+        (bridgedActions.length !== compilerActionCommandGraph.dependenciesByActionIndex.length ||
+            bridgedActions.some((action, index) => action.type !== effectiveCalls[index]?.name))
+    ) {
+        return rejection(0, '<batch>', 'Compiler action graph no longer matches the bridged command batch');
+    }
+    if (batchInput.protectionFacts !== undefined) {
+        const changed = proposalProtection.findChange(bridgedActions, batchInput.protectionFacts, batchInput.context);
+        if (changed !== null) {
+            return rejection(
+                0,
+                '<batch>',
+                `Proposal changes protected "${changed.name}" (${changed.id}), which must remain unchanged`
+            );
+        }
+    }
+    return null;
 }
 
 function finalizeBridgedBatch(input: {
@@ -410,102 +355,88 @@ function finalizeBridgedBatch(input: {
     if (bridged.rejections.length > 0) {
         return { actions: [], rejections: bridged.rejections };
     }
-    if (
-        compilerActionCommandGraph !== undefined &&
-        (bridged.actions.length !== compilerActionCommandGraph.dependenciesByActionIndex.length ||
-            bridged.actions.some((action, index) => action.type !== effectiveCalls[index]?.name))
-    ) {
-        return {
-            actions: [],
-            rejections: [rejection(0, '<batch>', 'Compiler action graph no longer matches the bridged command batch')],
-        };
+    const postCheckRejection = checkBridgedGraphAndProtections({
+        batchInput,
+        effectiveCalls,
+        bridgedActions: bridged.actions,
+        compilerActionCommandGraph,
+    });
+    if (postCheckRejection !== null) {
+        return { actions: [], rejections: [postCheckRejection] };
     }
-    if (batchInput.protectionFacts !== undefined) {
-        const changed = proposalProtection.findChange(bridged.actions, batchInput.protectionFacts, batchInput.context);
-        if (changed !== null) {
-            return {
-                actions: [],
-                rejections: [
-                    rejection(
-                        0,
-                        '<batch>',
-                        `Proposal changes protected "${changed.name}" (${changed.id}), which must remain unchanged`
-                    ),
-                ],
-            };
-        }
-    }
+    const result: BridgeLlmCommandBatchResult = {
+        actions: bridged.actions,
+        ...input.workflowScopes,
+        rejections: [],
+    };
     const hasBindings = input.bindingsByName.size > 0;
+    if (hasBindings) {
+        result.batchLocalActionIdentities = Array.from(input.bindingsByName.values(), toBatchLocalActionIdentity);
+    }
     const hasTransformGraph =
         input.transformDependencyMap.size > 0 ||
         (batchInput.transformProof !== undefined && batchInput.transformProof.compilations.length > 0);
-    const actionCommandGraph =
-        compilerActionCommandGraph ??
-        (hasBindings || hasTransformGraph
-            ? bridgeLlmCommandBatchValidation.buildBindingActionCommandGraph(
-                  input.bindingsByCallIndex,
-                  input.dependenciesByActionIndex
-              )
-            : undefined);
-    return {
-        actions: bridged.actions,
-        ...input.workflowScopes,
-        ...(hasBindings
-            ? { batchLocalActionIdentities: [...input.bindingsByName.values()].map(toBatchLocalActionIdentity) }
-            : {}),
-        ...(actionCommandGraph !== undefined ? { actionCommandGraph } : {}),
-        rejections: [],
-    };
+    if (compilerActionCommandGraph !== undefined) {
+        result.actionCommandGraph = compilerActionCommandGraph;
+    } else if (hasBindings || hasTransformGraph) {
+        result.actionCommandGraph = bridgeLlmCommandBatchValidation.buildBindingActionCommandGraph(
+            input.bindingsByCallIndex,
+            input.dependenciesByActionIndex
+        );
+    }
+    return result;
 }
 
 function toExpandedWorkflowResult(
     workflowResult: Extract<ReturnType<typeof bridgeSpecializedWorkflowPlan>, { status: 'expanded' }>
 ): BridgeLlmCommandBatchResult {
-    return {
+    const result: BridgeLlmCommandBatchResult = {
         actions: workflowResult.actions,
         batchLocalActionIdentities: workflowResult.batchLocalActionIdentities,
         providerKnownTargetIds: workflowResult.providerKnownTargetIds,
-        ...(workflowResult.appOwnedRenderTailSeconds !== undefined
-            ? { appOwnedRenderTailSeconds: workflowResult.appOwnedRenderTailSeconds }
-            : {}),
-        ...(workflowResult.nativeLiteralUses !== undefined
-            ? { nativeLiteralUses: workflowResult.nativeLiteralUses }
-            : {}),
         rejections: [],
     };
+    if (workflowResult.appOwnedRenderTailSeconds !== undefined) {
+        result.appOwnedRenderTailSeconds = workflowResult.appOwnedRenderTailSeconds;
+    }
+    if (workflowResult.nativeLiteralUses !== undefined) {
+        result.nativeLiteralUses = workflowResult.nativeLiteralUses;
+    }
+    return result;
 }
 
-function validateBatchProofs(input: BridgeLlmCommandBatchInput):
-    | { status: 'rejected'; rejection: LlmActionRejection }
+function validateEffectiveBatchAuthorities(input: {
+    effectiveCalls: readonly ToolCallResult[];
+    context: ProjectContext;
+    creativeAuthority: CreativeRequestAuthority | undefined;
+}):
+    | { status: 'rejected'; rejections: LlmActionRejection[] }
     | {
           status: 'ok';
-          actionCommandGraph?: ActionCommandGraph;
-          targetOverridesByCallIndex?: ReadonlyMap<number, readonly CompilerResolvedTargetOverride[]>;
+          bindingsByName: ReadonlyMap<string, BatchLocalCreationBinding>;
+          bindingsByCallIndex: ReadonlyMap<number, BatchLocalCreationBinding>;
       } {
-    const transformCheck = validateTransformProof(input);
-    if (transformCheck.status === 'rejected') {
-        return transformCheck;
+    const collectedBindings = collectBatchLocalCreationBindings(input.effectiveCalls, input.context);
+    if (collectedBindings.status === 'rejected') {
+        return { status: 'rejected', rejections: [collectedBindings.rejection] };
     }
-    const transformCallCount = transformCheck.transformCalls.length;
-    const compilerCheck = validateCompilerEvidence(input, transformCallCount);
-    if (compilerCheck.status === 'rejected') {
-        return compilerCheck;
+    const authorityRejections = validateCreativeAuthorityScope(
+        input.effectiveCalls,
+        input.creativeAuthority,
+        collectedBindings.bindingsByName
+    );
+    if (authorityRejections.length > 0) {
+        return { status: 'rejected', rejections: authorityRejections };
     }
-    if (
-        (compilerCheck.actionCommandGraph !== undefined || transformCallCount > 0) &&
-        input.workflowCapabilityId !== undefined &&
-        EXPANDED_WORKFLOW_IDS.has(input.workflowCapabilityId)
-    ) {
-        return {
-            status: 'rejected',
-            rejection: rejection(
-                0,
-                '<batch>',
-                'Compiler command graphs cannot enter application-expanded specialized workflows'
-            ),
-        };
+    const budgetRejection = validateCreationBudgets(input.effectiveCalls, input.creativeAuthority);
+    if (budgetRejection !== null) {
+        return { status: 'rejected', rejections: [budgetRejection] };
     }
-    return compilerCheck;
+    return {
+        status: 'ok',
+        bindingsByName: collectedBindings.bindingsByName,
+        bindingsByCallIndex: collectedBindings.bindingsByCallIndex,
+    };
 }
 
 /**
@@ -526,7 +457,7 @@ export function bridgeLlmCommandBatch(input: BridgeLlmCommandBatchInput): Bridge
         midiNoteEditClipId,
     } = input;
 
-    const proofCheck = validateBatchProofs(input);
+    const proofCheck = bridgeLlmCommandBatchValidation.validateBatchProofs(input);
     if (proofCheck.status === 'rejected') {
         return { actions: [], rejections: [proofCheck.rejection] };
     }
@@ -556,21 +487,9 @@ export function bridgeLlmCommandBatch(input: BridgeLlmCommandBatchInput): Bridge
     }
 
     const effectiveCalls = workflowResult.effectiveCalls;
-    const collectedBindings = collectBatchLocalCreationBindings(effectiveCalls, context);
-    if (collectedBindings.status === 'rejected') {
-        return { actions: [], rejections: [collectedBindings.rejection] };
-    }
-    const authorityRejections = validateCreativeAuthorityScope(
-        effectiveCalls,
-        creativeAuthority,
-        collectedBindings.bindingsByName
-    );
-    if (authorityRejections.length > 0) {
-        return { actions: [], rejections: authorityRejections };
-    }
-    const budgetRejection = validateCreationBudgets(effectiveCalls, creativeAuthority);
-    if (budgetRejection !== null) {
-        return { actions: [], rejections: [budgetRejection] };
+    const authorityCheck = validateEffectiveBatchAuthorities({ effectiveCalls, context, creativeAuthority });
+    if (authorityCheck.status === 'rejected') {
+        return { actions: [], rejections: authorityCheck.rejections };
     }
 
     const transformDependencyMap = bridgeLlmCommandBatchValidation.buildTransformDependencyMap(
@@ -579,8 +498,8 @@ export function bridgeLlmCommandBatch(input: BridgeLlmCommandBatchInput): Bridge
     const validated = groundAndValidateCalls({
         effectiveCalls,
         context,
-        bindingsByName: collectedBindings.bindingsByName,
-        bindingsByCallIndex: collectedBindings.bindingsByCallIndex,
+        bindingsByName: authorityCheck.bindingsByName,
+        bindingsByCallIndex: authorityCheck.bindingsByCallIndex,
         midiNoteEditClipId,
         transformDependencyMap,
     });
@@ -593,8 +512,8 @@ export function bridgeLlmCommandBatch(input: BridgeLlmCommandBatchInput): Bridge
         groundedCalls: validated.groundedCalls,
         prospectiveContext: validated.prospectiveContext,
         dependenciesByActionIndex: validated.dependenciesByActionIndex,
-        bindingsByName: collectedBindings.bindingsByName,
-        bindingsByCallIndex: collectedBindings.bindingsByCallIndex,
+        bindingsByName: authorityCheck.bindingsByName,
+        bindingsByCallIndex: authorityCheck.bindingsByCallIndex,
         compilerActionCommandGraph: proofCheck.actionCommandGraph,
         compilerTargetOverridesByCallIndex: proofCheck.targetOverridesByCallIndex,
         transformDependencyMap,

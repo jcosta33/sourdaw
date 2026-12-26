@@ -65,6 +65,92 @@ function buildMidiOverlapCapability(input: {
     };
 }
 
+function inspectSelectedMidiOverlapClip(input: {
+    clipId: string;
+    allClips: ReadonlyArray<{
+        clip: ProjectContext['tracks'][number]['clips'][number];
+        track: ProjectContext['tracks'][number];
+    }>;
+    tempo: number;
+}):
+    | { status: 'invalid'; reason: string }
+    | { status: 'non-midi'; protectedObject: { id: string; name: string } }
+    | {
+          status: 'midi';
+          clipSummary: MidiOverlapTransformClip;
+          protectedObjects: Array<{ id: string; name: string }>;
+          entry?: MidiOverlapTransformEntry;
+      } {
+    const matches = input.allClips.filter(({ clip }) => clip.id === input.clipId);
+    const match = matches[0];
+    if (matches.length !== 1 || !match) {
+        return {
+            status: 'invalid',
+            reason: `EX-04 selected clip identity is missing or ambiguous: ${input.clipId}`,
+        };
+    }
+
+    const { clip, track } = match;
+    if (track.kind !== 'midi' || clip.type !== 'midi') {
+        return {
+            status: 'non-midi',
+            protectedObject: { id: input.clipId, name: `${clip.name} (selected non-MIDI clip)` },
+        };
+    }
+    if (track.frozen === true || clip.locked === true) {
+        return { status: 'invalid', reason: `EX-04 selected clip is unavailable or protected: ${input.clipId}` };
+    }
+
+    const expectedNotes = getNotesForClip(input.clipId).map((note) => structuredClone(note));
+    const projected = projectShortMidiOverlapRemoval({
+        notes: expectedNotes,
+        tempo: input.tempo,
+        maximumOverlapMs: MAXIMUM_OVERLAP_MS,
+    });
+    if (!projected) {
+        return {
+            status: 'invalid',
+            reason: `EX-04 selected clip note topology is invalid or ambiguous: ${input.clipId}`,
+        };
+    }
+
+    const clipSummary: MidiOverlapTransformClip = {
+        trackId: track.id,
+        trackName: track.name,
+        clipId: input.clipId,
+        clipName: clip.name,
+        noteCount: expectedNotes.length,
+        shortOverlapCount: projected.shortenedNotes.length,
+    };
+    const protectedObjects: Array<{ id: string; name: string }> = [
+        {
+            id: `${input.clipId}:non-duration`,
+            name: `${clip.name} note starts, pitches, velocities, channels, expression, and articulations`,
+        },
+        {
+            id: `${input.clipId}:overlap-at-or-above-${String(MAXIMUM_OVERLAP_MS)}ms`,
+            name: `${clip.name} overlaps exactly at or above ${String(MAXIMUM_OVERLAP_MS)} ms`,
+        },
+    ];
+    if (projected.shortenedNotes.length === 0) {
+        protectedObjects.push({ id: input.clipId, name: `${clip.name} (no overlap strictly below 30 ms)` });
+        return { status: 'midi', clipSummary, protectedObjects };
+    }
+
+    return {
+        status: 'midi',
+        clipSummary,
+        protectedObjects,
+        entry: {
+            ...clipSummary,
+            expectedTrackFrozen: track.frozen ?? false,
+            expectedClipLocked: clip.locked ?? false,
+            expectedNotes,
+            shortenedNotes: projected.shortenedNotes,
+        },
+    };
+}
+
 export function getMidiOverlapTransformPromptScope(
     context: ProjectContext,
     projectRevision?: string
@@ -88,58 +174,19 @@ export function getMidiOverlapTransformPromptScope(
         .map(({ clip }) => ({ id: clip.id, name: `${clip.name} (unselected)` }));
 
     for (const clipId of context.selectedClipIds) {
-        const matches = allClips.filter(({ clip }) => clip.id === clipId);
-        if (matches.length !== 1) {
-            return { status: 'invalid', reason: `EX-04 selected clip identity is missing or ambiguous: ${clipId}` };
+        const result = inspectSelectedMidiOverlapClip({ clipId, allClips, tempo: context.tempo });
+        if (result.status === 'invalid') {
+            return result;
         }
-        const { clip, track } = matches[0]!;
-        if (track.kind !== 'midi' || clip.type !== 'midi') {
-            protectedObjects.push({ id: clipId, name: `${clip.name} (selected non-MIDI clip)` });
+        if (result.status === 'non-midi') {
+            protectedObjects.push(result.protectedObject);
             continue;
         }
-        if (track.frozen === true || clip.locked === true) {
-            return { status: 'invalid', reason: `EX-04 selected clip is unavailable or protected: ${clipId}` };
+        selectedClips.push(result.clipSummary);
+        protectedObjects.push(...result.protectedObjects);
+        if (result.entry) {
+            entries.push(result.entry);
         }
-        const expectedNotes = getNotesForClip(clipId).map((note) => ({ ...note }));
-        const projected = projectShortMidiOverlapRemoval({
-            notes: expectedNotes,
-            tempo: context.tempo,
-            maximumOverlapMs: MAXIMUM_OVERLAP_MS,
-        });
-        if (!projected) {
-            return {
-                status: 'invalid',
-                reason: `EX-04 selected clip note topology is invalid or ambiguous: ${clipId}`,
-            };
-        }
-        const clipSummary: MidiOverlapTransformClip = {
-            trackId: track.id,
-            trackName: track.name,
-            clipId,
-            clipName: clip.name,
-            noteCount: expectedNotes.length,
-            shortOverlapCount: projected.shortenedNotes.length,
-        };
-        selectedClips.push(clipSummary);
-        protectedObjects.push({
-            id: `${clipId}:non-duration`,
-            name: `${clip.name} note starts, pitches, velocities, channels, expression, and articulations`,
-        });
-        protectedObjects.push({
-            id: `${clipId}:overlap-at-or-above-${String(MAXIMUM_OVERLAP_MS)}ms`,
-            name: `${clip.name} overlaps exactly at or above ${String(MAXIMUM_OVERLAP_MS)} ms`,
-        });
-        if (projected.shortenedNotes.length === 0) {
-            protectedObjects.push({ id: clipId, name: `${clip.name} (no overlap strictly below 30 ms)` });
-            continue;
-        }
-        entries.push({
-            ...clipSummary,
-            expectedTrackFrozen: track.frozen ?? false,
-            expectedClipLocked: clip.locked ?? false,
-            expectedNotes,
-            shortenedNotes: projected.shortenedNotes,
-        });
     }
     if (selectedClips.length === 0) {
         return { status: 'invalid', reason: 'EX-04 requires at least one selected MIDI clip' };
@@ -148,15 +195,16 @@ export function getMidiOverlapTransformPromptScope(
         return { status: 'invalid', reason: 'EX-04 found no selected MIDI overlaps strictly below 30 ms' };
     }
 
-    const capability = projectRevision
-        ? buildMidiOverlapCapability({
-              projectRevision,
-              tempo: context.tempo,
-              selectedClips,
-              protectedObjects,
-              entries,
-          })
-        : undefined;
+    let capability: MidiOverlapTransformCapability | undefined;
+    if (projectRevision) {
+        capability = buildMidiOverlapCapability({
+            projectRevision,
+            tempo: context.tempo,
+            selectedClips,
+            protectedObjects,
+            entries,
+        });
+    }
     return {
         status: 'request',
         tempo: context.tempo,

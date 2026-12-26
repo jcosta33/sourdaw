@@ -98,7 +98,7 @@ export function getApplicationWorkflowScope(input: {
     }
     return {
         ...targetScope,
-        targetRanges: input.targetRanges.map((range) => ({ ...range })),
+        targetRanges: [...input.targetRanges],
         protectedTargetIds: getApplicationProtectedObjects(input).map((object) => object.id),
     };
 }

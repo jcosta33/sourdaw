@@ -20,25 +20,73 @@ export type SyncopatedArpeggioRequestScope = {
 
 type SyncopatedArpeggioPromptScope = { status: 'invalid'; reason: string } | SyncopatedArpeggioRequestScope;
 
+function buildSyncopatedArpeggioCapability(input: {
+    projectRevision: string;
+    track: ProjectContext['tracks'][number];
+    clip: ProjectContext['tracks'][number]['clips'][number];
+    clipId: string;
+    expectedNotes: ReturnType<typeof getNotesForClip>;
+    projection: NonNullable<ReturnType<typeof projectSyncopatedArpeggio>>;
+    protectedObjects: Array<{ id: string; name: string }>;
+}): SyncopatedArpeggioCapability {
+    return {
+        schemaVersion: 1,
+        baseRevision: input.projectRevision,
+        actionType: 'arpeggiate',
+        target: {
+            trackId: input.track.id,
+            trackName: input.track.name,
+            clipId: input.clipId,
+            clipName: input.clip.name,
+            sourceNoteCount: input.expectedNotes.length,
+            addedNoteCount: input.projection.addedNotes.length,
+            chordWindows: input.projection.chordWindows.map((window) => ({
+                ...window,
+                pitches: [...window.pitches],
+            })),
+        },
+        protectedClipIds: input.protectedObjects.map(({ id }) => id),
+        allowedAction: {
+            type: 'arpeggiate',
+            clipId: input.clipId,
+            pattern: 'up',
+            rate: 8,
+            octaves: 1,
+            gate: 50,
+            requiredPayloadKeys: ['clipId', 'pattern', 'rate', 'octaves', 'gate'],
+            forbiddenPayloadKeys: ['notes', 'noteIds', 'expectedNotes', 'addedNotes', 'mode', 'seed'],
+        },
+        constraints: {
+            requireFreshConfirmation: true,
+            requireExactSelectedClip: true,
+            addWithoutReplacingSourceNotes: true,
+            preserveAbsoluteVoicing: true,
+            preserveChordBoundaries: true,
+            rhythm: 'offbeat-eighths',
+        },
+    };
+}
+
 export function getSyncopatedArpeggioPromptScope(
     context: ProjectContext,
     projectRevision?: string
 ): SyncopatedArpeggioPromptScope {
-    if (context.selectedClipIds.length !== 1 || context.selectedClipId !== context.selectedClipIds[0]) {
+    const clipId = context.selectedClipIds[0];
+    if (context.selectedClipIds.length !== 1 || clipId === undefined || context.selectedClipId !== clipId) {
         return { status: 'invalid', reason: 'EX-07 requires exactly one selected MIDI clip' };
     }
-    const clipId = context.selectedClipIds[0];
     const matches = context.tracks.flatMap((track) =>
         track.clips.filter((clip) => clip.id === clipId).map((clip) => ({ clip, track }))
     );
-    if (matches.length !== 1) {
+    const match = matches.length === 1 ? matches[0] : undefined;
+    if (match === undefined) {
         return { status: 'invalid', reason: `EX-07 selected clip identity is missing or ambiguous: ${clipId}` };
     }
-    const { clip, track } = matches[0]!;
+    const { clip, track } = match;
     if (track.kind !== 'midi' || clip.type !== 'midi' || track.frozen === true || clip.locked === true) {
         return { status: 'invalid', reason: `EX-07 selected clip is unavailable or protected: ${clipId}` };
     }
-    const expectedNotes = getNotesForClip(clipId).map((note) => ({ ...note }));
+    const expectedNotes = structuredClone(getNotesForClip(clipId));
     const projection = projectSyncopatedArpeggio({ notes: expectedNotes });
     if (!projection) {
         return {
@@ -57,44 +105,18 @@ export function getSyncopatedArpeggioPromptScope(
             name: `${clip.name} source voicing, velocities, expression, and harmonic boundaries`,
         },
     ];
-    const capability: SyncopatedArpeggioCapability | undefined = projectRevision
-        ? {
-              schemaVersion: 1,
-              baseRevision: projectRevision,
-              actionType: 'arpeggiate',
-              target: {
-                  trackId: track.id,
-                  trackName: track.name,
-                  clipId,
-                  clipName: clip.name,
-                  sourceNoteCount: expectedNotes.length,
-                  addedNoteCount: projection.addedNotes.length,
-                  chordWindows: projection.chordWindows.map((window) => ({
-                      ...window,
-                      pitches: [...window.pitches],
-                  })),
-              },
-              protectedClipIds: protectedObjects.map(({ id }) => id),
-              allowedAction: {
-                  type: 'arpeggiate',
-                  clipId,
-                  pattern: 'up',
-                  rate: 8,
-                  octaves: 1,
-                  gate: 50,
-                  requiredPayloadKeys: ['clipId', 'pattern', 'rate', 'octaves', 'gate'],
-                  forbiddenPayloadKeys: ['notes', 'noteIds', 'expectedNotes', 'addedNotes', 'mode', 'seed'],
-              },
-              constraints: {
-                  requireFreshConfirmation: true,
-                  requireExactSelectedClip: true,
-                  addWithoutReplacingSourceNotes: true,
-                  preserveAbsoluteVoicing: true,
-                  preserveChordBoundaries: true,
-                  rhythm: 'offbeat-eighths',
-              },
-          }
-        : undefined;
+    let capability: SyncopatedArpeggioCapability | undefined;
+    if (projectRevision !== undefined) {
+        capability = buildSyncopatedArpeggioCapability({
+            projectRevision,
+            track,
+            clip,
+            clipId,
+            expectedNotes,
+            projection,
+            protectedObjects,
+        });
+    }
     return {
         status: 'request',
         trackId: track.id,

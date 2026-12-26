@@ -270,13 +270,14 @@ function composeProtectionFacts(
     });
 }
 
-function composeGroundedFields(
-    input: GroundCompiledCommandBatchInput,
-    bridged: Bridged,
-    guarded: Guarded,
-    constraints: PerceptualConstraintReading,
-    inputProtectionFacts: ProposalProtectionFacts
-): GroundedFields {
+function composeGroundedFields(args: {
+    input: GroundCompiledCommandBatchInput;
+    bridged: Bridged;
+    guarded: Guarded;
+    constraints: PerceptualConstraintReading;
+    inputProtectionFacts: ProposalProtectionFacts;
+}): GroundedFields {
+    const { input, bridged, guarded, constraints, inputProtectionFacts } = args;
     const protectionFacts = recordPerceptualConstraints(
         composeProtectionFacts(input, guarded, inputProtectionFacts),
         constraints
@@ -413,5 +414,8 @@ export function groundCompiledCommandBatch(input: GroundCompiledCommandBatchInpu
         logger.warn('[AI] Rejected LLM action batch because it edits a dimension the request excludes');
         return { status: 'rejected', rejectionReason: `Provider action rejected: ${excludedEdit.reason}` };
     }
-    return { status: 'grounded', ...composeGroundedFields(input, bridged, guarded, constraints, inputProtectionFacts) };
+    return {
+        status: 'grounded',
+        ...composeGroundedFields({ input, bridged, guarded, constraints, inputProtectionFacts }),
+    };
 }

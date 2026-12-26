@@ -26,7 +26,40 @@ function normalizeText(value: string): string {
 function findSection(context: ProjectContext, ordinal: 'one' | 'two'): ProjectContextSection | null {
     const aliases = ordinal === 'one' ? new Set(['chorus one', 'chorus 1']) : new Set(['chorus two', 'chorus 2']);
     const matches = (context.sections ?? []).filter((section) => aliases.has(normalizeText(section.name)));
-    return matches.length === 1 ? matches[0]! : null;
+    const section = matches.length === 1 ? matches[0] : undefined;
+    return section ?? null;
+}
+
+function validateArticulationClipPair(input: {
+    track: ProjectContext['tracks'][number];
+    sourceSection: ProjectContextSection;
+    targetSection: ProjectContextSection;
+    sourceClip: ProjectContext['tracks'][number]['clips'][number];
+    targetClip: ProjectContext['tracks'][number]['clips'][number];
+}): { status: 'invalid'; reason: string } | { status: 'ok'; deviceType: string } {
+    const { track, sourceSection, targetSection, sourceClip, targetClip } = input;
+    if (
+        sourceClip.startBeat - sourceSection.startBeat !== targetClip.startBeat - targetSection.startBeat ||
+        sourceClip.endBeat - sourceClip.startBeat !== targetClip.endBeat - targetClip.startBeat
+    ) {
+        return { status: 'invalid', reason: `MF-03 chorus clip timing topology differs on track ${track.id}` };
+    }
+    if (sourceClip.type !== 'midi' || targetClip.type !== 'midi') {
+        return { status: 'invalid', reason: `MF-03 requires MIDI chorus clips on track ${track.id}` };
+    }
+    if (track.frozen === true || sourceClip.locked === true || targetClip.locked === true) {
+        return { status: 'invalid', reason: `MF-03 chorus pair is frozen or locked on track ${track.id}` };
+    }
+    const articulationDevices = track.devices.filter(
+        (device) =>
+            !device.bypassed && articulationIdResolvers.read('getArticulationTransferPromptScope', device.type) !== null
+    );
+    const articulationDevice =
+        track.devices.length === 1 && articulationDevices.length === 1 ? articulationDevices[0] : undefined;
+    if (articulationDevice === undefined) {
+        return { status: 'invalid', reason: `MF-03 per-note articulation is unsupported on track ${track.id}` };
+    }
+    return { status: 'ok', deviceType: articulationDevice.type };
 }
 
 function collectTrackArticulationPair(input: {
@@ -53,31 +86,15 @@ function collectTrackArticulationPair(input: {
             protectedClipIds: [...sourceClips.map((clip) => clip.id), ...targetClips.map((clip) => clip.id)],
         };
     }
-    if (sourceClips.length !== 1 || targetClips.length !== 1) {
+    const sourceClip = sourceClips.length === 1 ? sourceClips[0] : undefined;
+    const targetClip = targetClips.length === 1 ? targetClips[0] : undefined;
+    if (sourceClip === undefined || targetClip === undefined) {
         return { status: 'invalid', reason: `MF-03 chorus clip pairing is ambiguous on track ${track.id}` };
     }
-    const sourceClip = sourceClips[0]!;
-    const targetClip = targetClips[0]!;
-    if (
-        sourceClip.startBeat - sourceSection.startBeat !== targetClip.startBeat - targetSection.startBeat ||
-        sourceClip.endBeat - sourceClip.startBeat !== targetClip.endBeat - targetClip.startBeat
-    ) {
-        return { status: 'invalid', reason: `MF-03 chorus clip timing topology differs on track ${track.id}` };
+    const validated = validateArticulationClipPair({ track, sourceSection, targetSection, sourceClip, targetClip });
+    if (validated.status === 'invalid') {
+        return validated;
     }
-    if (sourceClip.type !== 'midi' || targetClip.type !== 'midi') {
-        return { status: 'invalid', reason: `MF-03 requires MIDI chorus clips on track ${track.id}` };
-    }
-    if (track.frozen === true || sourceClip.locked === true || targetClip.locked === true) {
-        return { status: 'invalid', reason: `MF-03 chorus pair is frozen or locked on track ${track.id}` };
-    }
-    const articulationDevices = track.devices.filter(
-        (device) =>
-            !device.bypassed && articulationIdResolvers.read('getArticulationTransferPromptScope', device.type) !== null
-    );
-    if (track.devices.length !== 1 || articulationDevices.length !== 1) {
-        return { status: 'invalid', reason: `MF-03 per-note articulation is unsupported on track ${track.id}` };
-    }
-    const articulationDevice = articulationDevices[0]!;
     const notePairs = projectMidiArticulationTransfer({
         sourceNotes: getNotesForClip(sourceClip.id),
         targetNotes: getNotesForClip(targetClip.id),
@@ -85,16 +102,15 @@ function collectTrackArticulationPair(input: {
     if (!notePairs) {
         return { status: 'invalid', reason: `MF-03 note pairing is incomplete or ambiguous on track ${track.id}` };
     }
-    if (
-        notePairs.some(
-            (pair) =>
-                pair.sourceArticulation !== null &&
-                resolveMidiNoteArticulationId({
-                    deviceType: articulationDevice.type,
-                    articulation: pair.sourceArticulation,
-                }) === null
-        )
-    ) {
+    const unsupportedSource = notePairs.some(
+        (pair) =>
+            pair.sourceArticulation !== null &&
+            resolveMidiNoteArticulationId({
+                deviceType: validated.deviceType,
+                articulation: pair.sourceArticulation,
+            }) === null
+    );
+    if (unsupportedSource) {
         return { status: 'invalid', reason: `MF-03 source articulation is unsupported on track ${track.id}` };
     }
     if (notePairs.every((pair) => pair.sourceArticulation === pair.currentTargetArticulation)) {
@@ -147,27 +163,28 @@ export function getArticulationTransferPromptScope(
         sourceClipId: pair.sourceClipId,
         targetClipId: pair.targetClipId,
     }));
-    const capability: ArticulationTransferCapability | undefined = projectRevision
-        ? {
-              schemaVersion: 1,
-              baseRevision: projectRevision,
-              actionType: 'copyMidiArticulations',
-              sourceSection,
-              targetSection,
-              clipPairs,
-              protectedClipIds,
-              allowedAction: {
-                  type: 'copyMidiArticulations',
-                  exactClipPairs,
-                  requiredPayloadKeys: ['sourceClipId', 'targetClipId'],
-                  forbiddenPayloadKeys: ['pitch', 'velocity', 'startBeat', 'duration', 'articulation', 'notePairs'],
-              },
-              constraints: {
-                  requireCompleteExactClipPairSet: true,
-                  requireFreshConfirmation: true,
-                  preservePitchVelocityTimingAndExpression: true,
-              },
-          }
-        : undefined;
+    let capability: ArticulationTransferCapability | undefined;
+    if (projectRevision !== undefined) {
+        capability = {
+            schemaVersion: 1,
+            baseRevision: projectRevision,
+            actionType: 'copyMidiArticulations',
+            sourceSection,
+            targetSection,
+            clipPairs,
+            protectedClipIds,
+            allowedAction: {
+                type: 'copyMidiArticulations',
+                exactClipPairs,
+                requiredPayloadKeys: ['sourceClipId', 'targetClipId'],
+                forbiddenPayloadKeys: ['pitch', 'velocity', 'startBeat', 'duration', 'articulation', 'notePairs'],
+            },
+            constraints: {
+                requireCompleteExactClipPairSet: true,
+                requireFreshConfirmation: true,
+                preservePitchVelocityTimingAndExpression: true,
+            },
+        };
+    }
     return { status: 'request', clipPairs, protectedClipIds, capability };
 }

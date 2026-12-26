@@ -133,18 +133,14 @@ function resolveCloseDrumTargets(
     return { status: 'ok', closeDrums };
 }
 
-export function getDrumRenderComparisonPromptScope(
-    context: ProjectContext,
-    baseRevision = 'unbound'
-): DrumRenderComparisonPromptScope {
-    const reservedBusNames = new Set([normalizeText(DRUM_BUS_NAME), normalizeText(PARALLEL_BUS_NAME)]);
-    if (context.tracks.some((track) => reservedBusNames.has(normalizeText(track.name)))) {
-        return { status: 'invalid', reason: 'EX-11 requires unused Drum Bus and Parallel Compression names' };
-    }
-    if (!(context.availableDeviceTypes ?? []).some((device) => device.id === COMPRESSOR_DEVICE_TYPE)) {
-        return { status: 'invalid', reason: 'EX-11 requires the built-in Compressor device' };
-    }
-
+function classifyDrumRenderTracks(context: ProjectContext):
+    | { status: 'invalid'; reason: string }
+    | {
+          status: 'ok';
+          targetByRole: Map<DrumRoutingRole, ProjectContextTrack[]>;
+          roomTracks: ProjectContextTrack[];
+          protectedObjects: Array<{ id: string; name: string }>;
+      } {
     const targetByRole = new Map<DrumRoutingRole, ProjectContextTrack[]>();
     const roomTracks: ProjectContextTrack[] = [];
     const protectedObjects: Array<{ id: string; name: string }> = [];
@@ -170,16 +166,32 @@ export function getDrumRenderComparisonPromptScope(
         roleTracks.push(track);
         targetByRole.set(projection.role, roleTracks);
     }
+    return { status: 'ok', targetByRole, roomTracks, protectedObjects };
+}
 
-    const closeDrumsResult = resolveCloseDrumTargets(targetByRole);
+export function getDrumRenderComparisonPromptScope(
+    context: ProjectContext,
+    baseRevision = 'unbound'
+): DrumRenderComparisonPromptScope {
+    const reservedBusNames = new Set([normalizeText(DRUM_BUS_NAME), normalizeText(PARALLEL_BUS_NAME)]);
+    if (context.tracks.some((track) => reservedBusNames.has(normalizeText(track.name)))) {
+        return { status: 'invalid', reason: 'EX-11 requires unused Drum Bus and Parallel Compression names' };
+    }
+    if (!(context.availableDeviceTypes ?? []).some((device) => device.id === COMPRESSOR_DEVICE_TYPE)) {
+        return { status: 'invalid', reason: 'EX-11 requires the built-in Compressor device' };
+    }
+    const classified = classifyDrumRenderTracks(context);
+    if (classified.status === 'invalid') {
+        return classified;
+    }
+    const closeDrumsResult = resolveCloseDrumTargets(classified.targetByRole);
     if (closeDrumsResult.status === 'invalid') {
         return closeDrumsResult;
     }
-    if (roomTracks.length !== 1 || roomTracks[0]?.outputId !== 'master') {
+    const room = classified.roomTracks.length === 1 ? classified.roomTracks[0] : undefined;
+    if (!room || room.outputId !== 'master') {
         return { status: 'invalid', reason: 'EX-11 requires exactly one Drum Room routed directly to Master' };
     }
-    const room = roomTracks[0];
-
     const renderSections = RENDER_SECTION_NAMES.map((name) =>
         (context.sections ?? []).filter((section) => normalizeText(section.name) === name)
     );
@@ -197,13 +209,12 @@ export function getDrumRenderComparisonPromptScope(
     ) {
         return { status: 'invalid', reason: 'EX-11 render sections require finite positive ranges' };
     }
-
     const capability = buildDrumRenderComparisonCapability({
         baseRevision,
         closeDrums: closeDrumsResult.closeDrums,
-        protectedObjects,
+        protectedObjects: classified.protectedObjects,
         room,
         sections,
     });
-    return { status: 'request', capability, protectedObjects };
+    return { status: 'request', capability, protectedObjects: classified.protectedObjects };
 }

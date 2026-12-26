@@ -13,9 +13,8 @@ export function isComplexPrompt(normalized: string): boolean {
     if (command.length === 0) {
         return false;
     }
-    return !PRESET_ACTIONS.some((preset) =>
-        [preset.label, ...(preset.commandAliases ?? [])].some(
-            (candidate) => normalizeCommandText(candidate) === command
-        )
-    );
+    return !PRESET_ACTIONS.some((preset) => {
+        const aliases = preset.commandAliases ?? [];
+        return [preset.label, ...aliases].some((candidate) => normalizeCommandText(candidate) === command);
+    });
 }

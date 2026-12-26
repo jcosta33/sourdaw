@@ -129,6 +129,37 @@ function collectEffectSources(vocalTracks: readonly ProjectContextTrack[]): {
     return { sources, unsupportedNames };
 }
 
+function projectEffectGroupSources(
+    sources: readonly EffectSource[],
+    mixParameterId: string
+): SharedVocalFxEffectGroup['sources'] | null {
+    const projected: SharedVocalFxEffectGroup['sources'] = [];
+    for (const source of sources) {
+        const mix = source.parameters.find((parameter) => parameter.id === mixParameterId);
+        if (!mix || !Number.isFinite(mix.value) || mix.value < 0 || mix.value > 0.5) {
+            return null;
+        }
+        const dryScale = 1 - mix.value;
+        const targetGain = source.track.gain * dryScale;
+        const sendLevel = mix.value / dryScale;
+        if (!Number.isFinite(targetGain) || !Number.isFinite(sendLevel) || sendLevel < 0 || sendLevel > 1) {
+            return null;
+        }
+        projected.push({
+            trackId: source.track.id,
+            trackName: source.track.name,
+            deviceId: source.device.id,
+            deviceName: source.device.name ?? source.device.type,
+            originalGain: source.track.gain,
+            targetGain,
+            originalMix: mix.value,
+            sendLevel,
+            preFader: false as const,
+        });
+    }
+    return projected;
+}
+
 function buildEffectGroup(kind: EffectKind, allSources: readonly EffectSource[]): SharedVocalFxEffectGroup | null {
     const config = EFFECT_CONFIG[kind];
     const sources = allSources.filter((source) => classifySupportedEffect(source.device) === kind);
@@ -168,32 +199,8 @@ function buildEffectGroup(kind: EffectKind, allSources: readonly EffectSource[])
     if (!haveSharedConfiguration) {
         return null;
     }
-    const projectedSources = sources.flatMap((source) => {
-        const mix = source.parameters.find((parameter) => parameter.id === config.mixParameterId);
-        if (!mix || !Number.isFinite(mix.value) || mix.value < 0 || mix.value > 0.5) {
-            return [];
-        }
-        const dryScale = 1 - mix.value;
-        const targetGain = source.track.gain * dryScale;
-        const sendLevel = mix.value / dryScale;
-        if (!Number.isFinite(targetGain) || !Number.isFinite(sendLevel) || sendLevel < 0 || sendLevel > 1) {
-            return [];
-        }
-        return [
-            {
-                trackId: source.track.id,
-                trackName: source.track.name,
-                deviceId: source.device.id,
-                deviceName: source.device.name ?? source.device.type,
-                originalGain: source.track.gain,
-                targetGain,
-                originalMix: mix.value,
-                sendLevel,
-                preFader: false as const,
-            },
-        ];
-    });
-    if (projectedSources.length !== sources.length) {
+    const projectedSources = projectEffectGroupSources(sources, config.mixParameterId);
+    if (projectedSources === null) {
         return null;
     }
     return {
@@ -212,6 +219,36 @@ function buildEffectGroup(kind: EffectKind, allSources: readonly EffectSource[])
     };
 }
 
+function collectTrackProtections(
+    track: ProjectContextTrack,
+    isVocal: boolean,
+    removedDeviceIds: ReadonlySet<string>
+): Array<{ id: string; name: string }> {
+    const entries: Array<{ id: string; name: string }> = isVocal
+        ? [
+              { id: `${track.id}:pan`, name: `${track.name} pan ${String(track.pan)}` },
+              { id: `${track.id}:output`, name: `${track.name} output ${track.outputId ?? 'master'}` },
+              { id: `${track.id}:mute`, name: `${track.name} muted ${String(track.muted)}` },
+              { id: `${track.id}:solo`, name: `${track.name} soloed ${String(track.soloed)}` },
+          ]
+        : [{ id: track.id, name: track.name }];
+    for (const device of track.devices) {
+        if (!removedDeviceIds.has(device.id)) {
+            entries.push({ id: device.id, name: `${track.name} ${device.name ?? device.type}` });
+        }
+    }
+    for (const clip of track.clips) {
+        entries.push({ id: clip.id, name: `${track.name} ${clip.name}` });
+    }
+    for (const send of track.sends ?? []) {
+        entries.push({
+            id: `${track.id}:send:${send.busId}`,
+            name: `${track.name} send ${send.busId} level ${String(send.level)} ${send.preFader ? 'pre-fader' : 'post-fader'}`,
+        });
+    }
+    return entries;
+}
+
 function getProtectedObjects(
     context: ProjectContext,
     vocalTracks: readonly ProjectContextTrack[],
@@ -222,30 +259,7 @@ function getProtectedObjects(
         { id: 'master:gain', name: `Master gain ${String(context.masterGain)}` },
     ];
     for (const track of context.tracks) {
-        if (!vocalIds.has(track.id)) {
-            protections.push({ id: track.id, name: track.name });
-        } else {
-            protections.push(
-                { id: `${track.id}:pan`, name: `${track.name} pan ${String(track.pan)}` },
-                { id: `${track.id}:output`, name: `${track.name} output ${track.outputId ?? 'master'}` },
-                { id: `${track.id}:mute`, name: `${track.name} muted ${String(track.muted)}` },
-                { id: `${track.id}:solo`, name: `${track.name} soloed ${String(track.soloed)}` }
-            );
-        }
-        for (const device of track.devices) {
-            if (!removedDeviceIds.has(device.id)) {
-                protections.push({ id: device.id, name: `${track.name} ${device.name ?? device.type}` });
-            }
-        }
-        for (const clip of track.clips) {
-            protections.push({ id: clip.id, name: `${track.name} ${clip.name}` });
-        }
-        for (const send of track.sends ?? []) {
-            protections.push({
-                id: `${track.id}:send:${send.busId}`,
-                name: `${track.name} send ${send.busId} level ${String(send.level)} ${send.preFader ? 'pre-fader' : 'post-fader'}`,
-            });
-        }
+        protections.push(...collectTrackProtections(track, vocalIds.has(track.id), removedDeviceIds));
     }
     for (const lane of context.automationLanes ?? []) {
         if (vocalIds.has(lane.trackId)) {
@@ -291,6 +305,33 @@ function buildSharedVocalFxOrderedPlan(
     ];
 }
 
+function hasUnsafeVocalTopology(
+    context: ProjectContext,
+    vocalTracks: readonly ProjectContextTrack[],
+    sources: ReturnType<typeof collectEffectSources>['sources']
+): boolean {
+    const sourceCountByTrack = new Map<string, number>();
+    for (const source of sources) {
+        sourceCountByTrack.set(source.track.id, (sourceCountByTrack.get(source.track.id) ?? 0) + 1);
+    }
+    const unsafeTrack = vocalTracks.some((track) => {
+        const source = sources.find((candidate) => candidate.track.id === track.id);
+        return (
+            sourceCountByTrack.get(track.id) !== 1 ||
+            track.devices.at(-1)?.id !== source?.device.id ||
+            track.pan !== 0 ||
+            track.outputId !== 'master' ||
+            track.gain > 1 ||
+            (track.vcaGroupId !== null && track.vcaGroupId !== undefined) ||
+            (track.sends?.length ?? 0) > 0
+        );
+    });
+    const hasVocalAutomation = (context.automationLanes ?? []).some((lane) =>
+        vocalTracks.some((track) => track.id === lane.trackId)
+    );
+    return unsafeTrack || hasVocalAutomation;
+}
+
 export function getSharedVocalFxBusesPromptScope(
     context: ProjectContext,
     baseRevision = 'unbound'
@@ -329,26 +370,7 @@ export function getSharedVocalFxBusesPromptScope(
             reason: `EX-08 cannot preserve unsupported, bypassed, or incomplete vocal effects: ${unsupportedNames.join(', ')}`,
         };
     }
-    const sourceCountByTrack = new Map<string, number>();
-    for (const source of sources) {
-        sourceCountByTrack.set(source.track.id, (sourceCountByTrack.get(source.track.id) ?? 0) + 1);
-    }
-    const hasUnsafeSignalTopology = vocalTracks.some((track) => {
-        const source = sources.find((candidate) => candidate.track.id === track.id);
-        return (
-            sourceCountByTrack.get(track.id) !== 1 ||
-            track.devices.at(-1)?.id !== source?.device.id ||
-            track.pan !== 0 ||
-            track.outputId !== 'master' ||
-            track.gain > 1 ||
-            (track.vcaGroupId !== null && track.vcaGroupId !== undefined) ||
-            (track.sends?.length ?? 0) > 0
-        );
-    });
-    const hasVocalAutomation = (context.automationLanes ?? []).some((lane) =>
-        vocalTracks.some((track) => track.id === lane.trackId)
-    );
-    if (hasUnsafeSignalTopology || hasVocalAutomation) {
+    if (hasUnsafeVocalTopology(context, vocalTracks, sources)) {
         return {
             status: 'invalid',
             reason: 'EX-08 can preserve balance only for centered, non-VCA, unity-or-lower master-routed vocals with one tail effect and no existing sends or automation',

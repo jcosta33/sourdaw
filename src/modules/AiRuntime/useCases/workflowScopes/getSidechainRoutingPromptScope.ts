@@ -78,6 +78,66 @@ function buildSidechainCapability(input: {
     };
 }
 
+function collectTrackSidechainTargets(input: {
+    track: ProjectContextTrack;
+    sourceId: string;
+    context: ProjectContext;
+    protectedTargets: SidechainRoutingProtectedTarget[];
+    targets: SidechainRoutingTarget[];
+}): { status: 'invalid'; reason: string } | { status: 'ok' } {
+    const { track, sourceId, context, protectedTargets, targets } = input;
+    const normalizedName = normalizeText(track.name);
+    const bassRole = isRoutable(track) && BASS_PATTERN.test(normalizedName);
+    if (!bassRole) {
+        if (/\b(?:bass|kick)\b/u.test(normalizedName)) {
+            return { status: 'invalid', reason: `MF-06 track role is ambiguous: ${track.id}` };
+        }
+        addProtection(protectedTargets, { id: track.id, name: track.name, reason: 'non-bass' });
+        return { status: 'ok' };
+    }
+    if (track.frozen === true) {
+        addProtection(protectedTargets, { id: track.id, name: track.name, reason: 'frozen' });
+        return { status: 'ok' };
+    }
+    if (isLocked(track)) {
+        addProtection(protectedTargets, { id: track.id, name: track.name, reason: 'locked' });
+        return { status: 'ok' };
+    }
+    for (const device of track.devices) {
+        const capability = getSidechainTargetCapability(device.type);
+        if (!capability) {
+            addProtection(protectedTargets, {
+                id: device.id,
+                name: `${track.name} ${device.name ?? device.type}`,
+                reason: 'unsupported-device',
+            });
+            continue;
+        }
+        const existing = (context.sidechainRoutes ?? []).some(
+            (route) => route.sourceTrackId === sourceId && route.targetDeviceId === device.id
+        );
+        if (existing) {
+            addProtection(protectedTargets, {
+                id: device.id,
+                name: `${track.name} ${device.name ?? device.type}`,
+                reason: 'already-routed',
+            });
+            continue;
+        }
+        targets.push({
+            trackId: track.id,
+            trackName: track.name,
+            trackRole: 'bass',
+            roleEvidence: `canonical-name:${normalizedName}`,
+            deviceId: device.id,
+            deviceName: device.name ?? device.type,
+            deviceType: device.type,
+            targetParameterId: capability.targetParameterId,
+        });
+    }
+    return { status: 'ok' };
+}
+
 export function getSidechainRoutingPromptScope(
     context: ProjectContext,
     projectRevision?: string
@@ -85,10 +145,10 @@ export function getSidechainRoutingPromptScope(
     const kickTracks = context.tracks.filter(
         (track) => isRoutable(track) && KICK_PATTERN.test(normalizeText(track.name))
     );
-    if (kickTracks.length !== 1) {
+    const source = kickTracks.length === 1 ? kickTracks[0] : undefined;
+    if (source === undefined) {
         return { status: 'invalid', reason: 'MF-06 requires exactly one canonical Kick source' };
     }
-    const source = kickTracks[0]!;
     if (source.frozen === true || isLocked(source)) {
         return { status: 'invalid', reason: `MF-06 Kick source is protected or locked: ${source.id}` };
     }
@@ -99,54 +159,15 @@ export function getSidechainRoutingPromptScope(
         if (track.id === source.id) {
             continue;
         }
-        const normalizedName = normalizeText(track.name);
-        const bassRole = isRoutable(track) && BASS_PATTERN.test(normalizedName);
-        if (!bassRole) {
-            if (/\b(?:bass|kick)\b/u.test(normalizedName)) {
-                return { status: 'invalid', reason: `MF-06 track role is ambiguous: ${track.id}` };
-            }
-            addProtection(protectedTargets, { id: track.id, name: track.name, reason: 'non-bass' });
-            continue;
-        }
-        if (track.frozen === true) {
-            addProtection(protectedTargets, { id: track.id, name: track.name, reason: 'frozen' });
-            continue;
-        }
-        if (isLocked(track)) {
-            addProtection(protectedTargets, { id: track.id, name: track.name, reason: 'locked' });
-            continue;
-        }
-        for (const device of track.devices) {
-            const capability = getSidechainTargetCapability(device.type);
-            if (!capability) {
-                addProtection(protectedTargets, {
-                    id: device.id,
-                    name: `${track.name} ${device.name ?? device.type}`,
-                    reason: 'unsupported-device',
-                });
-                continue;
-            }
-            const existing = (context.sidechainRoutes ?? []).some(
-                (route) => route.sourceTrackId === source.id && route.targetDeviceId === device.id
-            );
-            if (existing) {
-                addProtection(protectedTargets, {
-                    id: device.id,
-                    name: `${track.name} ${device.name ?? device.type}`,
-                    reason: 'already-routed',
-                });
-                continue;
-            }
-            targets.push({
-                trackId: track.id,
-                trackName: track.name,
-                trackRole: 'bass',
-                roleEvidence: `canonical-name:${normalizedName}`,
-                deviceId: device.id,
-                deviceName: device.name ?? device.type,
-                deviceType: device.type,
-                targetParameterId: capability.targetParameterId,
-            });
+        const collected = collectTrackSidechainTargets({
+            track,
+            sourceId: source.id,
+            context,
+            protectedTargets,
+            targets,
+        });
+        if (collected.status === 'invalid') {
+            return collected;
         }
     }
     if (targets.length === 0) {
@@ -158,8 +179,9 @@ export function getSidechainRoutingPromptScope(
         targetTrackId: target.trackId,
         targetDeviceId: target.deviceId,
     }));
-    const capability = projectRevision
-        ? buildSidechainCapability({ projectRevision, source, targets, protectedTargets, routes })
-        : undefined;
+    let capability: SidechainRoutingCapability | undefined;
+    if (projectRevision !== undefined) {
+        capability = buildSidechainCapability({ projectRevision, source, targets, protectedTargets, routes });
+    }
     return { status: 'request', sourceTrackId: source.id, routes, protectedTargets, capability };
 }

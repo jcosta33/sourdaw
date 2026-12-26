@@ -50,18 +50,18 @@ function getRoleEntry(
     const matches = tracks.filter(
         (track) => (track.kind === 'audio' || track.kind === 'midi') && track.canonicalRole?.role === role
     );
-    if (matches.length !== 1) {
+    const track = matches.length === 1 ? matches[0] : undefined;
+    if (track === undefined || track.kind !== 'midi' || track.frozen === true) {
         return null;
     }
-    const track = matches[0]!;
     const clips = track.clips.filter(
         (clip) => clip.type === 'midi' && clip.startBeat === section.startBeat && clip.endBeat === section.endBeat
     );
-    if (track.kind !== 'midi' || track.frozen === true || clips.length !== 1 || clips[0]!.locked === true) {
+    const clip = clips.length === 1 ? clips[0] : undefined;
+    if (clip === undefined || clip.locked === true) {
         return null;
     }
-    const clip = clips[0]!;
-    const expectedNotes = getNotesForClip(clip.id).map((note) => ({ ...note }));
+    const expectedNotes = structuredClone(getNotesForClip(clip.id));
     if (expectedNotes.length < 2) {
         return null;
     }
@@ -73,6 +73,59 @@ function getRoleEntry(
         clipName: clip.name,
         expectedClipLocked: clip.locked ?? false,
         expectedNotes,
+    };
+}
+
+function buildDrumPreviewBranchesCapability(input: {
+    projectRevision: string;
+    activeBranch: NonNullable<ReturnType<typeof captureActiveBranchReference>>;
+    section: NonNullable<ProjectContext['sections']>[number];
+    kick: DrumPreviewRoleEntry;
+    snare: DrumPreviewRoleEntry;
+    hiHat: DrumPreviewRoleEntry;
+    protectedObjects: Array<{ id: string; name: string }>;
+}): DrumPreviewBranchesCapability {
+    return {
+        schemaVersion: 1,
+        baseRevision: input.projectRevision,
+        actionType: 'createDrumPreviewBranches',
+        sourceBranch: { branchId: input.activeBranch.activeBranchId, rootHeads: input.activeBranch.rootHeads },
+        section: { ...input.section, barCount: 8 },
+        roles: {
+            kick: {
+                trackId: input.kick.trackId,
+                clipId: input.kick.clipId,
+                noteCount: input.kick.expectedNotes.length,
+            },
+            snare: {
+                trackId: input.snare.trackId,
+                clipId: input.snare.clipId,
+                noteCount: input.snare.expectedNotes.length,
+            },
+            hiHat: {
+                trackId: input.hiHat.trackId,
+                clipId: input.hiHat.clipId,
+                noteCount: input.hiHat.expectedNotes.length,
+            },
+        },
+        recipes: ['ghost-note-pocket', 'half-time-space', 'syncopated-hats'],
+        protectedObjectIds: input.protectedObjects.map(({ id }) => id),
+        allowedAction: {
+            type: 'createDrumPreviewBranches',
+            sectionId: input.section.id,
+            candidateCount: 3,
+            varyingRoles: ['snare', 'hi-hat'],
+            requiredPayloadKeys: ['sectionId', 'candidateCount', 'varyingRoles'],
+            forbiddenPayloadKeys: ['branchIds', 'rootDocIds', 'noteIds', 'kickNotes', 'snareNotes', 'hiHatNotes'],
+        },
+        constraints: {
+            requireCompleteExactCandidateSet: true,
+            requireFreshConfirmation: true,
+            applicationAssignsBranchAndNoteIds: true,
+            preserveKickExactly: true,
+            preserveEveryUnrequestedObject: true,
+            varyOnlySnareAndHiHatProgramming: true,
+        },
     };
 }
 
@@ -91,10 +144,10 @@ export function getDrumPreviewBranchesPromptScope(
             Number.isFinite(section.endBeat) &&
             section.endBeat - section.startBeat === sectionLength
     );
-    if (sections.length !== 1) {
+    const section = sections.length === 1 ? sections[0] : undefined;
+    if (section === undefined) {
         return { status: 'invalid', reason: 'EX-05 requires exactly one unambiguous eight-bar section' };
     }
-    const section = sections[0]!;
     const kick = getRoleEntry(context.tracks, 'kick', section);
     const snare = getRoleEntry(context.tracks, 'snare', section);
     const hiHat = getRoleEntry(context.tracks, 'hi-hat', section);
@@ -112,48 +165,29 @@ export function getDrumPreviewBranchesPromptScope(
     const protectedObjects = context.tracks
         .filter((track) => !changedTrackIds.has(track.id))
         .map((track) => ({ id: track.id, name: `${track.name} (unchanged in every candidate)` }));
-    protectedObjects.push({ id: kick.clipId, name: `${kick.clipName} kick pattern (exactly preserved)` });
-    protectedObjects.push({
-        id: `${snare.trackId}:non-programming`,
-        name: `${snare.trackName} routing, devices, automation, and track state`,
-    });
-    protectedObjects.push({
-        id: `${hiHat.trackId}:non-programming`,
-        name: `${hiHat.trackName} routing, devices, automation, and track state`,
-    });
-
-    const capability: DrumPreviewBranchesCapability | undefined = projectRevision
-        ? {
-              schemaVersion: 1,
-              baseRevision: projectRevision,
-              actionType: 'createDrumPreviewBranches',
-              sourceBranch: { branchId: activeBranch.activeBranchId, rootHeads: activeBranch.rootHeads },
-              section: { ...section, barCount: 8 },
-              roles: {
-                  kick: { trackId: kick.trackId, clipId: kick.clipId, noteCount: kick.expectedNotes.length },
-                  snare: { trackId: snare.trackId, clipId: snare.clipId, noteCount: snare.expectedNotes.length },
-                  hiHat: { trackId: hiHat.trackId, clipId: hiHat.clipId, noteCount: hiHat.expectedNotes.length },
-              },
-              recipes: ['ghost-note-pocket', 'half-time-space', 'syncopated-hats'],
-              protectedObjectIds: protectedObjects.map(({ id }) => id),
-              allowedAction: {
-                  type: 'createDrumPreviewBranches',
-                  sectionId: section.id,
-                  candidateCount: 3,
-                  varyingRoles: ['snare', 'hi-hat'],
-                  requiredPayloadKeys: ['sectionId', 'candidateCount', 'varyingRoles'],
-                  forbiddenPayloadKeys: ['branchIds', 'rootDocIds', 'noteIds', 'kickNotes', 'snareNotes', 'hiHatNotes'],
-              },
-              constraints: {
-                  requireCompleteExactCandidateSet: true,
-                  requireFreshConfirmation: true,
-                  applicationAssignsBranchAndNoteIds: true,
-                  preserveKickExactly: true,
-                  preserveEveryUnrequestedObject: true,
-                  varyOnlySnareAndHiHatProgramming: true,
-              },
-          }
-        : undefined;
+    protectedObjects.push(
+        { id: kick.clipId, name: `${kick.clipName} kick pattern (exactly preserved)` },
+        {
+            id: `${snare.trackId}:non-programming`,
+            name: `${snare.trackName} routing, devices, automation, and track state`,
+        },
+        {
+            id: `${hiHat.trackId}:non-programming`,
+            name: `${hiHat.trackName} routing, devices, automation, and track state`,
+        }
+    );
+    let capability: DrumPreviewBranchesCapability | undefined;
+    if (projectRevision !== undefined) {
+        capability = buildDrumPreviewBranchesCapability({
+            projectRevision,
+            activeBranch,
+            section,
+            kick,
+            snare,
+            hiHat,
+            protectedObjects,
+        });
+    }
     return {
         status: 'request',
         sourceBranchId: activeBranch.activeBranchId,

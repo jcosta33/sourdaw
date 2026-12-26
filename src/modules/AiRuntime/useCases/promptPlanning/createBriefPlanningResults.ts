@@ -51,11 +51,14 @@ function attachBriefPerceptualConstraints(result: IntentResult, plan: BriefPlan,
         context
     );
     if (hasReading || protectedUnchanged.length > 0) {
-        result.protectionFacts = {
+        const facts: NonNullable<IntentResult['protectionFacts']> = {
             protectedUnchanged,
             protectedControls: [],
-            ...(hasReading ? { perceptualConstraints: reading } : {}),
         };
+        if (hasReading) {
+            facts.perceptualConstraints = reading;
+        }
+        result.protectionFacts = facts;
     }
 }
 

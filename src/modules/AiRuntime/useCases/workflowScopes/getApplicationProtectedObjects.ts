@@ -33,48 +33,53 @@ function readArticulationProtections(context: ProjectContext): ApplicationProtec
     ];
 }
 
+const WORKFLOW_PROTECTION_READERS: Partial<
+    Record<WorkflowCapabilityId, (context: ProjectContext) => ApplicationProtectedObject[]>
+> = {
+    'drum-routing': (context) => {
+        const scope = getDrumRoutingPromptScope(context);
+        return scope.status === 'request' ? [{ id: scope.protectedReturnId, name: scope.protectedReturnName }] : [];
+    },
+    'drum-render-comparison': (context) => {
+        const scope = getDrumRenderComparisonPromptScope(context);
+        return scope.status === 'request' ? scope.protectedObjects : [];
+    },
+    'drum-preview-branches': (context) => {
+        const scope = getDrumPreviewBranchesPromptScope(context);
+        return scope.status === 'request' ? scope.protectedObjects : [];
+    },
+    'shared-vocal-fx-buses': (context) => {
+        const scope = getSharedVocalFxBusesPromptScope(context);
+        return scope.status === 'request' ? scope.protectedObjects : [];
+    },
+    'articulation-transfer': readArticulationProtections,
+    'backing-vocal-plate': (context) => {
+        const scope = getBackingVocalPlatePromptScope(context);
+        return scope.status === 'request' ? scope.protectedObjects : [];
+    },
+    'bass-processing-copy': (context) => {
+        const scope = getBassProcessingCopyPromptScope(context);
+        return scope.status === 'request' ? scope.protectedObjects : [];
+    },
+    'midi-overlap-shortening': (context) => {
+        const scope = getMidiOverlapTransformPromptScope(context);
+        return scope.status === 'request' ? scope.protectedObjects : [];
+    },
+    'syncopated-arpeggio': (context) => {
+        const scope = getSyncopatedArpeggioPromptScope(context);
+        return scope.status === 'request' ? scope.protectedObjects : [];
+    },
+};
+
 function readWorkflowProtectedObjects(
     workflowCapabilityId: WorkflowCapabilityId | undefined,
     context: ProjectContext
 ): ApplicationProtectedObject[] {
-    switch (workflowCapabilityId) {
-        case 'drum-routing': {
-            const scope = getDrumRoutingPromptScope(context);
-            return scope.status === 'request' ? [{ id: scope.protectedReturnId, name: scope.protectedReturnName }] : [];
-        }
-        case 'drum-render-comparison': {
-            const scope = getDrumRenderComparisonPromptScope(context);
-            return scope.status === 'request' ? scope.protectedObjects : [];
-        }
-        case 'drum-preview-branches': {
-            const scope = getDrumPreviewBranchesPromptScope(context);
-            return scope.status === 'request' ? scope.protectedObjects : [];
-        }
-        case 'shared-vocal-fx-buses': {
-            const scope = getSharedVocalFxBusesPromptScope(context);
-            return scope.status === 'request' ? scope.protectedObjects : [];
-        }
-        case 'articulation-transfer':
-            return readArticulationProtections(context);
-        case 'backing-vocal-plate': {
-            const scope = getBackingVocalPlatePromptScope(context);
-            return scope.status === 'request' ? scope.protectedObjects : [];
-        }
-        case 'bass-processing-copy': {
-            const scope = getBassProcessingCopyPromptScope(context);
-            return scope.status === 'request' ? scope.protectedObjects : [];
-        }
-        case 'midi-overlap-shortening': {
-            const scope = getMidiOverlapTransformPromptScope(context);
-            return scope.status === 'request' ? scope.protectedObjects : [];
-        }
-        case 'syncopated-arpeggio': {
-            const scope = getSyncopatedArpeggioPromptScope(context);
-            return scope.status === 'request' ? scope.protectedObjects : [];
-        }
-        default:
-            return [];
+    if (workflowCapabilityId === undefined) {
+        return [];
     }
+    const reader = WORKFLOW_PROTECTION_READERS[workflowCapabilityId];
+    return reader === undefined ? [] : reader(context);
 }
 
 /**
@@ -87,21 +92,20 @@ export function getApplicationProtectedObjects(input: {
     workflowCapabilityId?: WorkflowCapabilityId;
 }): ApplicationProtectedObject[] {
     const { actions, context, workflowCapabilityId } = input;
-    const stemImportProtections = actions.some((action) => action.type === 'importStemSet')
-        ? context.tracks.map(({ id, name }) => ({ id, name }))
-        : [];
-    const sidechainScope =
-        workflowCapabilityId === 'sidechain-routing' || actions.some((action) => action.type === 'addSidechainRoute')
-            ? getSidechainRoutingPromptScope(context)
-            : null;
-    const sidechainProtections =
-        sidechainScope?.status === 'request'
-            ? sidechainScope.protectedTargets.map(({ id, name }) => ({ id, name }))
-            : [];
-    const protections = [
-        ...stemImportProtections,
-        ...sidechainProtections,
-        ...readWorkflowProtectedObjects(workflowCapabilityId, context),
-    ];
+    const protections: ApplicationProtectedObject[] = [];
+    if (actions.some((action) => action.type === 'importStemSet')) {
+        for (const track of context.tracks) {
+            protections.push({ id: track.id, name: track.name });
+        }
+    }
+    if (workflowCapabilityId === 'sidechain-routing' || actions.some((action) => action.type === 'addSidechainRoute')) {
+        const sidechainScope = getSidechainRoutingPromptScope(context);
+        if (sidechainScope.status === 'request') {
+            for (const target of sidechainScope.protectedTargets) {
+                protections.push({ id: target.id, name: target.name });
+            }
+        }
+    }
+    protections.push(...readWorkflowProtectedObjects(workflowCapabilityId, context));
     return [...new Map(protections.map((protection) => [protection.id, protection])).values()];
 }

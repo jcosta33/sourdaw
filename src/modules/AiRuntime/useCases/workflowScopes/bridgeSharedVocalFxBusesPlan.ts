@@ -134,6 +134,24 @@ function buildSourceRemovalActions(context: ProjectContext, effectGroups: GroupI
     );
 }
 
+function countExpectedGroupActions(effectGroups: GroupIdentity['group'][]): number {
+    return effectGroups.reduce((count, group) => {
+        const descriptor = getPluginById(group.deviceType);
+        if (!descriptor) {
+            return count;
+        }
+        const targets = [
+            ...group.sharedParameterValues.map(({ parameterId, value }) => ({ parameterId, value })),
+            { parameterId: group.mixParameterId, value: 1 },
+        ];
+        const changedTargets = targets.filter(({ parameterId, value }) => {
+            const parameter = descriptor.parameters.find((candidate) => candidate.id === parameterId);
+            return parameter && !Object.is(parameter.defaultValue, value);
+        }).length;
+        return count + 2 + changedTargets + group.sources.length;
+    }, 0);
+}
+
 export function bridgeSharedVocalFxBusesPlan({
     calls,
     context,
@@ -152,7 +170,6 @@ export function bridgeSharedVocalFxBusesPlan({
             reason: 'Provider plan does not match the selected shared vocal-effects workflow',
         };
     }
-
     const groupIdentities: GroupIdentity[] = scope.capability.effectGroups.map((group) => ({
         group,
         busId: `bus-ai-${crypto.randomUUID()}`,
@@ -182,24 +199,7 @@ export function bridgeSharedVocalFxBusesPlan({
             }))
         ),
     ];
-    const expectedActionCount =
-        sourceActions.length +
-        scope.capability.effectGroups.reduce((count, group) => {
-            const descriptor = getPluginById(group.deviceType);
-            if (!descriptor) {
-                return count;
-            }
-            const targets = [
-                ...group.sharedParameterValues.map(({ parameterId, value }) => ({ parameterId, value })),
-                { parameterId: group.mixParameterId, value: 1 },
-            ];
-            const changedTargets = targets.filter(({ parameterId, value }) => {
-                const parameter = descriptor.parameters.find((candidate) => candidate.id === parameterId);
-                return parameter && !Object.is(parameter.defaultValue, value);
-            }).length;
-            return count + 2 + changedTargets + group.sources.length;
-        }, 0);
-    if (actions.length !== expectedActionCount) {
+    if (actions.length !== sourceActions.length + countExpectedGroupActions(scope.capability.effectGroups)) {
         return { status: 'rejected', reason: 'EX-08 device parameter descriptors are incomplete' };
     }
     return {

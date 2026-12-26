@@ -74,6 +74,72 @@ function isDistortionDevice(device: ProjectContextTrack['devices'][number]): boo
     return /(?:^|[ -])distortion(?:[ -]|$)/u.test(normalizeText(`${device.type} ${device.name ?? ''}`));
 }
 
+function collectLayerEntries(input: {
+    layer: ProjectContextAdjustmentLayer;
+    bassTrackIds: ReadonlySet<string>;
+    sourceSection: ProjectContextSection;
+    targetSection: ProjectContextSection;
+    delta: number;
+    tracksById: ReadonlyMap<string, ProjectContextTrack>;
+}):
+    | { status: 'invalid'; reason: string }
+    | { status: 'protected'; layer: { id: string; name: string } }
+    | { status: 'entries'; entries: BassProcessingCopyPlanEntry[] } {
+    const { layer, bassTrackIds, sourceSection, targetSection, delta, tracksById } = input;
+    const sourceBounds = { startBeat: sourceSection.startBeat, endBeat: sourceSection.endBeat };
+    const targetBounds = { startBeat: targetSection.startBeat, endBeat: targetSection.endBeat };
+    const sourceRegions = layer.regions.filter((region) => regionsOverlap(region, sourceBounds));
+    const touchesSections =
+        sourceRegions.length > 0 || layer.regions.some((region) => regionsOverlap(region, targetBounds));
+    const ambiguousTrackId = layer.affectedTrackIds.find((trackId) => isUnplacedBassTrack(tracksById.get(trackId)));
+    if (touchesSections && ambiguousTrackId !== undefined) {
+        return { status: 'invalid', reason: `EX-03 track role is ambiguous: ${ambiguousTrackId}` };
+    }
+    if (sourceRegions.length === 0) {
+        return { status: 'protected', layer: { id: layer.id, name: layer.name } };
+    }
+    if (
+        sourceRegions.some(
+            (region) => region.startBeat < sourceSection.startBeat || region.endBeat > sourceSection.endBeat
+        )
+    ) {
+        return { status: 'invalid', reason: `EX-03 source region crosses Chorus One: ${layer.id}` };
+    }
+
+    const affectsBass = layer.affectedTrackIds.some((trackId) => bassTrackIds.has(trackId));
+    if (!affectsBass) {
+        return { status: 'protected', layer: { id: layer.id, name: layer.name } };
+    }
+    const bassOnly =
+        layer.affectedTrackIds.length > 0 && layer.affectedTrackIds.every((trackId) => bassTrackIds.has(trackId));
+    if (!bassOnly || !layer.enabled || !Number.isFinite(layer.mix) || layer.mix <= 0) {
+        return {
+            status: 'invalid',
+            reason: `EX-03 bass processing layer is not independently copyable: ${layer.id}`,
+        };
+    }
+
+    const entries: BassProcessingCopyPlanEntry[] = [];
+    for (const sourceRegion of sourceRegions) {
+        const targetRegion = {
+            startBeat: sourceRegion.startBeat + delta,
+            endBeat: sourceRegion.endBeat + delta,
+            blend: sourceRegion.blend,
+            fadeInBeats: sourceRegion.fadeInBeats,
+            fadeOutBeats: sourceRegion.fadeOutBeats,
+        };
+        if (
+            targetRegion.startBeat < targetSection.startBeat ||
+            targetRegion.endBeat > targetSection.endBeat ||
+            layer.regions.some((region) => regionsOverlap(region, targetBounds))
+        ) {
+            return { status: 'invalid', reason: `EX-03 target region is not empty for layer: ${layer.id}` };
+        }
+        entries.push({ layer, sourceRegion, targetRegion });
+    }
+    return { status: 'entries', entries };
+}
+
 function collectBassProcessingEntries(input: {
     context: ProjectContext;
     bassTrackIds: ReadonlySet<string>;
@@ -83,62 +149,28 @@ function collectBassProcessingEntries(input: {
     | { status: 'invalid'; reason: string }
     | { status: 'ok'; entries: BassProcessingCopyPlanEntry[]; protectedLayers: Array<{ id: string; name: string }> } {
     const { context, bassTrackIds, sourceSection, targetSection } = input;
-    const sourceBounds = { startBeat: sourceSection.startBeat, endBeat: sourceSection.endBeat };
-    const targetBounds = { startBeat: targetSection.startBeat, endBeat: targetSection.endBeat };
     const delta = targetSection.startBeat - sourceSection.startBeat;
     const entries: BassProcessingCopyPlanEntry[] = [];
     const protectedLayers: Array<{ id: string; name: string }> = [];
     const tracksById = new Map(context.tracks.map((track) => [track.id, track]));
 
     for (const layer of context.adjustmentLayers ?? []) {
-        const sourceRegions = layer.regions.filter((region) => regionsOverlap(region, sourceBounds));
-        const touchesSections =
-            sourceRegions.length > 0 || layer.regions.some((region) => regionsOverlap(region, targetBounds));
-        const ambiguousTrackId = layer.affectedTrackIds.find((trackId) => isUnplacedBassTrack(tracksById.get(trackId)));
-        if (touchesSections && ambiguousTrackId !== undefined) {
-            return { status: 'invalid', reason: `EX-03 track role is ambiguous: ${ambiguousTrackId}` };
+        const result = collectLayerEntries({
+            layer,
+            bassTrackIds,
+            sourceSection,
+            targetSection,
+            delta,
+            tracksById,
+        });
+        if (result.status === 'invalid') {
+            return result;
         }
-        if (sourceRegions.length === 0) {
-            protectedLayers.push({ id: layer.id, name: layer.name });
+        if (result.status === 'protected') {
+            protectedLayers.push(result.layer);
             continue;
         }
-        if (
-            sourceRegions.some(
-                (region) => region.startBeat < sourceSection.startBeat || region.endBeat > sourceSection.endBeat
-            )
-        ) {
-            return { status: 'invalid', reason: `EX-03 source region crosses Chorus One: ${layer.id}` };
-        }
-        const affectsBass = layer.affectedTrackIds.some((trackId) => bassTrackIds.has(trackId));
-        const bassOnly =
-            layer.affectedTrackIds.length > 0 && layer.affectedTrackIds.every((trackId) => bassTrackIds.has(trackId));
-        if (!affectsBass) {
-            protectedLayers.push({ id: layer.id, name: layer.name });
-            continue;
-        }
-        if (!bassOnly || !layer.enabled || !Number.isFinite(layer.mix) || layer.mix <= 0) {
-            return {
-                status: 'invalid',
-                reason: `EX-03 bass processing layer is not independently copyable: ${layer.id}`,
-            };
-        }
-        for (const sourceRegion of sourceRegions) {
-            const targetRegion = {
-                startBeat: sourceRegion.startBeat + delta,
-                endBeat: sourceRegion.endBeat + delta,
-                blend: sourceRegion.blend,
-                fadeInBeats: sourceRegion.fadeInBeats,
-                fadeOutBeats: sourceRegion.fadeOutBeats,
-            };
-            if (
-                targetRegion.startBeat < targetSection.startBeat ||
-                targetRegion.endBeat > targetSection.endBeat ||
-                layer.regions.some((region) => regionsOverlap(region, targetBounds))
-            ) {
-                return { status: 'invalid', reason: `EX-03 target region is not empty for layer: ${layer.id}` };
-            }
-            entries.push({ layer, sourceRegion, targetRegion });
-        }
+        entries.push(...result.entries);
     }
     return { status: 'ok', entries, protectedLayers };
 }
@@ -167,8 +199,8 @@ function buildBassProcessingCapability(input: {
             enabled: entry.layer.enabled,
             mix: entry.layer.mix,
             parameters: entry.layer.parameters.map(({ name, value, unit }) => ({ name, value, unit })),
-            sourceRegion: { ...entry.sourceRegion },
-            targetRegion: { ...entry.targetRegion },
+            sourceRegion: structuredClone(entry.sourceRegion),
+            targetRegion: structuredClone(entry.targetRegion),
         })),
         exactPlan: input.entries.map((entry) => ({ layerId: entry.layer.id, ...entry.targetRegion })),
         protectedAutomationLanes: input.protectedAutomationLanes.map((lane) => ({
@@ -177,7 +209,7 @@ function buildBassProcessingCapability(input: {
             parameterId: lane.parameterId,
             name: lane.name,
             enabled: lane.enabled,
-            points: lane.points.map((point) => ({ ...point })),
+            points: lane.points.map((point) => structuredClone(point)),
         })),
         protectedObjectIds: input.protectedObjects.map((object) => object.id),
         constraints: {
@@ -186,6 +218,30 @@ function buildBassProcessingCapability(input: {
             requireFreshConfirmation: true,
         },
     };
+}
+
+function findProtectedDistortionLanes(input: {
+    context: ProjectContext;
+    bassTracks: ProjectContextTrack[];
+    bassTrackIds: ReadonlySet<string>;
+    targetSection: ProjectContextSection;
+}): NonNullable<ProjectContext['automationLanes']> | null {
+    const distortionDeviceIds = new Set(
+        input.bassTracks.flatMap((track) => track.devices.filter(isDistortionDevice).map((device) => device.id))
+    );
+    const lanes = (input.context.automationLanes ?? []).filter((lane) => {
+        if (!input.bassTrackIds.has(lane.trackId)) {
+            return false;
+        }
+        const deviceId = lane.parameterId.split(':', 1)[0];
+        return deviceId !== undefined && distortionDeviceIds.has(deviceId);
+    });
+    const hasTargetPoint = lanes.some((lane) =>
+        lane.points.some(
+            (point) => point.beat >= input.targetSection.startBeat && point.beat <= input.targetSection.endBeat
+        )
+    );
+    return lanes.length > 0 && hasTargetPoint ? lanes : null;
 }
 
 export function getBassProcessingCopyPromptScope(
@@ -220,22 +276,13 @@ export function getBassProcessingCopyPromptScope(
         return { status: 'invalid', reason: 'EX-03 found no section-bounded bass processing to copy' };
     }
 
-    const distortionDeviceIds = new Set(
-        bassTracks.flatMap((track) => track.devices.filter(isDistortionDevice).map((device) => device.id))
-    );
-    const protectedAutomationLanes = (context.automationLanes ?? []).filter((lane) => {
-        if (!bassTrackIds.has(lane.trackId)) {
-            return false;
-        }
-        const deviceId = lane.parameterId.split(':', 1)[0];
-        return deviceId !== undefined && distortionDeviceIds.has(deviceId);
+    const protectedAutomationLanes = findProtectedDistortionLanes({
+        context,
+        bassTracks,
+        bassTrackIds,
+        targetSection,
     });
-    if (
-        protectedAutomationLanes.length === 0 ||
-        !protectedAutomationLanes.some((lane) =>
-            lane.points.some((point) => point.beat >= targetSection.startBeat && point.beat <= targetSection.endBeat)
-        )
-    ) {
+    if (!protectedAutomationLanes) {
         return { status: 'invalid', reason: 'EX-03 requires existing Chorus Two bass distortion automation' };
     }
 

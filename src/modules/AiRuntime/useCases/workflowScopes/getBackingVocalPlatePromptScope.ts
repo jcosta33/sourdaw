@@ -196,6 +196,63 @@ function buildBackingVocalPlateCapability(input: {
     };
 }
 
+function resolveBackingVocalPlateDevices(
+    context: ProjectContext
+): { status: 'invalid'; reason: string } | { status: 'ok'; plateDeviceType: string; renderTailSeconds: number } {
+    const availableDeviceTypes = new Set((context.availableDeviceTypes ?? []).map((device) => device.id));
+    if (!availableDeviceTypes.has(FILTER_DEVICE_TYPE)) {
+        return { status: 'invalid', reason: 'EX-01 requires the built-in Filter device' };
+    }
+    const plateDevice = resolveAvailableCharacterDevice(PLATE_CHARACTER);
+    if (plateDevice.status === 'unresolved') {
+        return { status: 'invalid', reason: `EX-01 requires an available plate reverb: ${plateDevice.reason}` };
+    }
+    const plateDeviceType = plateDevice.deviceType;
+    if (!availableDeviceTypes.has(plateDeviceType)) {
+        return { status: 'invalid', reason: `EX-01 plate reverb ${plateDeviceType} is not in the planner catalogue` };
+    }
+    const renderTailSeconds = getPlateRenderTailSeconds(plateDeviceType);
+    if (renderTailSeconds === null) {
+        return { status: 'invalid', reason: `EX-01 requires a bounded render-tail declaration for ${plateDeviceType}` };
+    }
+    return { status: 'ok', plateDeviceType, renderTailSeconds };
+}
+
+function resolveBackingVocalChorusSections(
+    context: ProjectContext,
+    automationLengthBeats: number
+): { status: 'invalid'; reason: string } | { status: 'ok'; chorusSections: NonNullable<ProjectContext['sections']> } {
+    const sectionClassifications = (context.sections ?? []).map((section) => ({
+        classification: classifyChorusSection(section),
+        section,
+    }));
+    const ambiguousChorusSections = sectionClassifications.filter(
+        ({ classification }) => classification === 'ambiguous'
+    );
+    if (ambiguousChorusSections.length > 0) {
+        return {
+            status: 'invalid',
+            reason: `EX-01 found unclassified chorus-like sections: ${ambiguousChorusSections
+                .map(({ section }) => section.name)
+                .join(', ')}`,
+        };
+    }
+    const classifiedChoruses = sectionClassifications.filter(({ classification }) => classification === 'chorus');
+    const chorusSections = classifiedChoruses
+        .map(({ section }) => section)
+        .toSorted((left, right) => left.startBeat - right.startBeat || left.id.localeCompare(right.id));
+    if (
+        chorusSections.length === 0 ||
+        chorusSections.some(
+            (section) =>
+                !Number.isFinite(section.startBeat) || section.endBeat - section.startBeat < automationLengthBeats
+        )
+    ) {
+        return { status: 'invalid', reason: 'EX-01 requires every chorus to span at least four complete bars' };
+    }
+    return { status: 'ok', chorusSections };
+}
+
 export function getBackingVocalPlatePromptScope(
     context: ProjectContext,
     baseRevision = 'unbound'
@@ -223,76 +280,35 @@ export function getBackingVocalPlatePromptScope(
     if (context.tracks.some((track) => normalizeText(track.name) === normalizeText(BUS_NAME))) {
         return { status: 'invalid', reason: `EX-01 bus name is already in use: ${BUS_NAME}` };
     }
-    const availableDeviceTypes = new Set((context.availableDeviceTypes ?? []).map((device) => device.id));
-    if (!availableDeviceTypes.has(FILTER_DEVICE_TYPE)) {
-        return { status: 'invalid', reason: 'EX-01 requires the built-in Filter device' };
+    const devices = resolveBackingVocalPlateDevices(context);
+    if (devices.status === 'invalid') {
+        return devices;
     }
-    const plateDevice = resolveAvailableCharacterDevice(PLATE_CHARACTER);
-    if (plateDevice.status === 'unresolved') {
-        return { status: 'invalid', reason: `EX-01 requires an available plate reverb: ${plateDevice.reason}` };
-    }
-    const plateDeviceType = plateDevice.deviceType;
-    if (!availableDeviceTypes.has(plateDeviceType)) {
-        return { status: 'invalid', reason: `EX-01 plate reverb ${plateDeviceType} is not in the planner catalogue` };
-    }
-
     const [numerator, denominator] = context.timeSignature;
     const automationLengthBeats = numerator * (4 / denominator) * AUTOMATION_TAIL_BARS;
     if (!Number.isFinite(automationLengthBeats) || automationLengthBeats <= 0) {
         return { status: 'invalid', reason: 'EX-01 requires one finite positive project time signature' };
     }
-    const sectionClassifications = (context.sections ?? []).map((section) => ({
-        classification: classifyChorusSection(section),
-        section,
-    }));
-    const ambiguousChorusSections = sectionClassifications.filter(
-        ({ classification }) => classification === 'ambiguous'
-    );
-    if (ambiguousChorusSections.length > 0) {
-        return {
-            status: 'invalid',
-            reason: `EX-01 found unclassified chorus-like sections: ${ambiguousChorusSections
-                .map(({ section }) => section.name)
-                .join(', ')}`,
-        };
+    const sections = resolveBackingVocalChorusSections(context, automationLengthBeats);
+    if (sections.status === 'invalid') {
+        return sections;
     }
-    const chorusSections = sectionClassifications
-        .filter(({ classification }) => classification === 'chorus')
-        .map(({ section }) => section)
-        .sort((left, right) => left.startBeat - right.startBeat || left.id.localeCompare(right.id));
-    if (
-        chorusSections.length === 0 ||
-        chorusSections.some(
-            (section) =>
-                !Number.isFinite(section.startBeat) || section.endBeat - section.startBeat < automationLengthBeats
-        )
-    ) {
-        return { status: 'invalid', reason: 'EX-01 requires every chorus to span at least four complete bars' };
-    }
-
     const removableReverbs = backingVocals.flatMap((track) =>
         track.devices.filter(isReverbDevice).map((device) => ({ track, device }))
     );
     if (removableReverbs.length === 0) {
         return { status: 'invalid', reason: 'EX-01 found no backing-vocal reverb device to remove' };
     }
-    const renderTailSeconds = getPlateRenderTailSeconds(plateDeviceType);
-    if (renderTailSeconds === null) {
-        return {
-            status: 'invalid',
-            reason: `EX-01 requires a bounded render-tail declaration for ${plateDeviceType}`,
-        };
-    }
     const protectedObjects = getProtectedObjects(context, backingVocals);
     const capability = buildBackingVocalPlateCapability({
         baseRevision,
         backingVocals,
-        chorusSections,
+        chorusSections: sections.chorusSections,
         protectedObjects,
         removableReverbs,
-        plateDeviceType,
+        plateDeviceType: devices.plateDeviceType,
         automationLengthBeats,
-        renderTailSeconds,
+        renderTailSeconds: devices.renderTailSeconds,
     });
-    return { status: 'request', capability, backingVocals, chorusSections, protectedObjects };
+    return { status: 'request', capability, backingVocals, chorusSections: sections.chorusSections, protectedObjects };
 }
