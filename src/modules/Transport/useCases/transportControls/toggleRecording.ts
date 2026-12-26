@@ -628,15 +628,7 @@ function beginRecordingAndMaybePlayback(anchorBeat?: number): void {
                         transportHold.firstPassContextSeconds =
                             contextSeconds + secondsBetweenBeats(changes, beat, firstPassBeat, tempo);
                     },
-                    anchorBeat !== undefined
-                        ? {
-                              countIn: true,
-                              stillRecording: () =>
-                                  recordingLifecycle.isLatestRecordingStart(startToken) &&
-                                  transportHold.endedAtContextSeconds === null &&
-                                  getTransportState()?.isRecording === true,
-                          }
-                        : undefined
+                    anchorBeat !== undefined ? { countIn: true } : undefined
                 );
                 if (transportHold.rolledAtContextSeconds === null && stillOwnsStoppedRecording()) {
                     await stopActiveRecording(stillOwnsStoppedRecording);

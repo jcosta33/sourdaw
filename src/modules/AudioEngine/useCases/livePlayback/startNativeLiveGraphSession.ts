@@ -399,6 +399,7 @@ type TopologyBatchOutcome =
           outcome: 'applied';
           result: Extract<AudioGraphApplyResult, { application: 'applied' }>;
           commands: readonly AudioGraphCommand[];
+          countInMaps?: Readonly<{ loopEnabled: boolean; admittedBatch: number }>;
       }>
     | Readonly<{ outcome: 'refused'; reason: string }>
     | Readonly<{ outcome: 'unreconciled'; reason: string }>;
@@ -430,9 +431,6 @@ async function applyTopologyBatch(input: {
     transport: NativeGraphTransport;
     backend: ReturnType<typeof createNativeLiveGraphBackend>;
     commands: readonly AudioGraphCommand[];
-    warmTransport?: Parameters<typeof rollNativeSessionTransport>[0]['transportMaps'];
-    warmTransportCurrent?: () => boolean;
-    warmTransportMapsCurrent?: () => boolean;
 }): Promise<TopologyBatchOutcome> {
     const { backend } = input;
     const session = { backend: nativeLiveGraphSession.backend, epoch: nativeLiveGraphSession.rearmEpoch };
@@ -445,14 +443,7 @@ async function applyTopologyBatch(input: {
     });
     const commands = [...projected, ...latchedPedalCommands(builtDeviceAddresses(input.commands))];
     watchNativePluginAttachments();
-    const result = await backend.apply({
-        schemaVersion: 1,
-        replaceTopology: true,
-        commands,
-        ...(input.warmTransportCurrent ? { nativeWarmTransportCurrent: input.warmTransportCurrent } : {}),
-        ...(input.warmTransportMapsCurrent ? { nativeWarmTransportMapsCurrent: input.warmTransportMapsCurrent } : {}),
-        ...(input.warmTransport ? { warmTransport: { kind: 'claim', maps: input.warmTransport } as const } : {}),
-    });
+    const result = await backend.apply({ schemaVersion: 1, replaceTopology: true, commands });
     // A batch that starts the engine takes over the plugin instances loaded
     // before there was one — reported to their devices as loaded but processing
     // no audio, and corrected nowhere else. Reported before the session
@@ -467,11 +458,28 @@ async function applyTopologyBatch(input: {
     // fence, and both `markAttachedInstances` and `spliceInstancesAttachedBy`
     // read applied answers only.
     reportAttachedPlugins(result);
+    const carriesMaps = commands.some((command) => command.kind === 'set-transport-maps');
     if (result.acceptance === 'rejected') {
+        if (carriesMaps && result.admissionUnknown) {
+            return { outcome: 'unreconciled', reason: result.reason };
+        }
         return { outcome: 'refused', reason: result.reason };
     }
     if (result.application !== 'applied') {
         return { outcome: 'unreconciled', reason: result.reason };
+    }
+    let countInMaps: { loopEnabled: boolean; admittedBatch: number } | undefined;
+    if (carriesMaps) {
+        const { loopEnabled, admittedBatch } = result;
+        if (
+            typeof loopEnabled !== 'boolean' ||
+            typeof admittedBatch !== 'number' ||
+            !Number.isSafeInteger(admittedBatch) ||
+            admittedBatch <= 0
+        ) {
+            return { outcome: 'unreconciled', reason: 'Native topology did not report its transport maps fence' };
+        }
+        countInMaps = { loopEnabled, admittedBatch };
     }
     if (result.grinderModels?.length) {
         try {
@@ -487,7 +495,7 @@ async function applyTopologyBatch(input: {
     // own fence, so a strip missing from these reports is a strip the engine no
     // longer has, and a mirror addressing one must find nothing.
     replaceNativeChains(result.reports);
-    return { outcome: 'applied', result, commands };
+    return { outcome: 'applied', result, commands, ...(countInMaps ? { countInMaps } : {}) };
 }
 
 /**
@@ -548,7 +556,7 @@ function finalRollAdmission(
     validateModel: (() => void) | undefined,
     validateInput: (() => void) | undefined,
     claim: () => void,
-    deferCountInCarrier = false
+    deferCountInCarrier: boolean
 ): Readonly<{ validate: () => void; claim: () => void }> | undefined {
     if (!validateModel && !validateInput && !deferCountInCarrier) {
         return undefined;
@@ -863,11 +871,7 @@ async function installRolledSession(input: {
         sampleRate: session.sampleRate,
         programmeEndSeconds: programmeEndSeconds(installed.programme),
         opensInputMonitor: monitorTrackIds.length > 0,
-        deferCountInCarrier: input.deferCountInCarrier,
-        warmTransportReceipt:
-            rebound.result.warmTransportReceipt?.sampleRate === session.sampleRate
-                ? rebound.result.warmTransportReceipt
-                : undefined,
+        installedCountInMaps: rebound.countInMaps,
         modelRollAdmission: finalRollAdmission(
             input.validateModelRoll,
             input.validateInputMonitor,
@@ -1001,7 +1005,7 @@ async function settleInputMonitorStart(input: {
     };
 }
 
-function countInWarmTopology(prepared: PreparedSession, session: StartNativeLiveGraphSessionInput) {
+function countInCanInstallMaps(prepared: PreparedSession, session: StartNativeLiveGraphSessionInput): boolean {
     const transport = session.transport;
     if (
         transport.kind !== 'held' ||
@@ -1020,18 +1024,13 @@ function countInWarmTopology(prepared: PreparedSession, session: StartNativeLive
                 (command.kind === 'insert-device' && isHostedPluginDevice(command.device))
         )
     ) {
-        return {};
+        return false;
     }
-    const countIn = transport.countIn;
-    return {
-        warmTransport: session.transportMaps,
-        warmTransportCurrent: countIn.stillOwnsRequest,
-        warmTransportMapsCurrent: () => countIn.mapsCurrent() && countIn.stillRecording(),
-    };
+    return true;
 }
 
 export function startNativeLiveGraphSession(
-    input: StartNativeLiveGraphSessionInput
+    request: StartNativeLiveGraphSessionInput
 ): Promise<NativeLiveGraphSessionResult> {
     invalidateNativeAuditionMonitoring();
     // Synchronously, before anything is queued: a start is the session for the
@@ -1043,20 +1042,23 @@ export function startNativeLiveGraphSession(
     const materialOwner = nativeTimelineMaterialLeases.captureOwner();
     nativeLiveGraphSession.rearmEpoch += 1;
     const startEpoch = nativeLiveGraphSession.rearmEpoch;
-    if (input.transport.kind === 'held' && input.transport.countIn) {
-        const countIn = input.transport.countIn;
-        input = {
-            ...input,
-            transport: {
-                ...input.transport,
-                countIn: {
-                    ...countIn,
-                    stillOwnsRequest: () =>
-                        nativeLiveGraphSession.rearmEpoch === startEpoch && countIn.stillOwnsRequest(),
-                },
-            },
-        };
-    }
+    const countIn = request.transport.kind === 'held' ? request.transport.countIn : undefined;
+    const input: StartNativeLiveGraphSessionInput =
+        request.transport.kind === 'held' && countIn
+            ? {
+                  ...request,
+                  transport: {
+                      ...request.transport,
+                      countIn: {
+                          ...countIn,
+                          stillOwnsRequest: () =>
+                              nativeLiveGraphSession.rearmEpoch === startEpoch &&
+                              materialOwner === nativeTimelineMaterialLeases.captureOwner() &&
+                              countIn.stillOwnsRequest(),
+                      },
+                  },
+              }
+            : request;
     const finishNativeStart = prepareHostedEffectSplices(input, nativeLiveGraphSession.rearmEpoch);
     // And the pending count with it, synchronously for the same reason: a
     // retire already queued ahead of this start would otherwise read an epoch
@@ -1068,6 +1070,10 @@ export function startNativeLiveGraphSession(
             const availability = await probeNativeGraphTransport();
             if (!availability.available) {
                 return { outcome: 'declined', reason: availability.reason };
+            }
+            const countIn = input.transport.kind === 'held' ? input.transport.countIn : undefined;
+            if (countIn && (!countIn.stillOwnsRequest() || !countIn.mapsCurrent())) {
+                return { outcome: 'declined', reason: 'Count-in projection was superseded' };
             }
             const prepared = prepareNativeSessionStart({
                 session: input,
@@ -1097,17 +1103,31 @@ export function startNativeLiveGraphSession(
                 // record — dropping it, restoring it, or replacing it with the
                 // applied batch's reports.
                 const chainsTheStartFound = captureNativeChains();
-                const warmTopology = countInWarmTopology(prepared, input);
-                const deferCountInCarrier = 'warmTransport' in warmTopology;
+                const deferCountInCarrier = countInCanInstallMaps(prepared, input);
+                const priorBackend = nativeLiveGraphSession.backend;
                 if (!deferCountInCarrier) {
                     claimInitialNativeCarriers(prepared);
                 }
-                const started = await applyTopologyBatch({
+                let started = await applyTopologyBatch({
                     transport: availability.transport,
                     backend,
-                    commands: firstCommands,
-                    ...warmTopology,
+                    commands: deferCountInCarrier
+                        ? [{ kind: 'set-transport-maps', maps: input.transportMaps }, ...firstCommands]
+                        : firstCommands,
                 });
+                if (
+                    deferCountInCarrier &&
+                    started.outcome === 'refused' &&
+                    nativeLiveGraphSession.backend === priorBackend &&
+                    countIn?.stillOwnsRequest() &&
+                    countIn.mapsCurrent()
+                ) {
+                    started = await applyTopologyBatch({
+                        transport: availability.transport,
+                        backend,
+                        commands: firstCommands,
+                    });
+                }
                 if (started.outcome !== 'applied') {
                     return await declineFirstTopology(backend, stagedMonitors, started, chainsTheStartFound);
                 }
@@ -1150,6 +1170,8 @@ export function startNativeLiveGraphSession(
                 // a caller told the session started when it threw would be worse off
                 // than one that sees the failure.
                 throw error;
+            } finally {
+                prepared.finishCountInAdmission();
             }
         } finally {
             // Exactly once per request, whichever way this start ended — a

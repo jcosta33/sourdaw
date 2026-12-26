@@ -37,7 +37,7 @@ export const startPlayback = inject({ audioEngine: AudioEngineToken })(
     ({ audioEngine }) =>
         async function startPlayback(
             onRoll?: (contextSeconds: number, beat: number) => void,
-            options?: Readonly<{ countIn: true; stillRecording: () => boolean }>
+            options?: Readonly<{ countIn: true }>
         ): Promise<void> {
             audioEngine.beginAudioPreviewIntent().release();
             try {
@@ -114,7 +114,7 @@ async function startBrowserPlayback(options: {
 
 async function startPlaybackRequest(
     onRoll?: (contextSeconds: number, beat: number) => void,
-    options?: Readonly<{ countIn: true; stillRecording: () => boolean }>
+    options?: Readonly<{ countIn: true }>
 ): Promise<void> {
     const state = getTransportState();
     if (!state) {
@@ -178,7 +178,6 @@ async function startPlaybackRequest(
     const countIn = options?.countIn
         ? {
               stillOwnsRequest: hold.stillOwnsRequest,
-              stillRecording: options.stillRecording,
               mapsCurrent: captureTransportMapsWitness(),
           }
         : undefined;

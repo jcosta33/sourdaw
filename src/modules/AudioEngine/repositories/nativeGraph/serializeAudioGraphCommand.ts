@@ -52,7 +52,6 @@ import {
     type AudioGraphParameterWrite,
     type AudioGraphLiveHold,
     type AudioGraphReleaseGrandBoulePreviewCommand,
-    type AudioGraphCommandBatch,
     type AudioGraphReleaseLiveHoldsCommand,
     type AudioGraphScheduleClipCommand,
     type AudioGraphScheduleMidiCommand,
@@ -282,7 +281,6 @@ export type NativeGraphWireBatch = Readonly<{
     schemaVersion: 1 | 2;
     correlation?: AudioGraphCorrelation;
     replaceTopology?: boolean;
-    warmTransport?: AudioGraphCommandBatch['warmTransport'];
     commands: readonly NativeGraphWireCommand[];
 }>;
 
