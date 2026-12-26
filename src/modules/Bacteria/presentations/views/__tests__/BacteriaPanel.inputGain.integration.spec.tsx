@@ -320,6 +320,86 @@ describe('Bacteria panel parameter writes', () => {
         }
     });
 
+    it('records Global Mix keyboard edits for undo and redo', async () => {
+        render(<BacteriaPanel deviceId={DEVICE_ID} />);
+        const knob = screen.getByRole('slider', { name: 'Mix' });
+        const baseline = undoDepth();
+        expect(knob).toHaveAttribute('aria-valuenow', String(DEFAULT_PATCH.mix));
+        expect(rawParameterValues()).not.toHaveProperty('mix');
+
+        fireEvent.keyDown(knob, { key: 'Home' });
+        await waitFor(() => expect(undoDepth()).toBe(baseline + 1));
+        expect(rawParameterValues()).toHaveProperty('mix', 0);
+        expect(knob).toHaveAttribute('aria-valuenow', '0');
+        expect(projectedParameterValues()).toHaveProperty('mix', 0);
+        expect(engineWrites).toHaveBeenCalledWith(TRACK_ID, DEVICE_ID, 'mix', 0);
+        expect(undoDepth()).toBe(baseline + 1);
+
+        await act(undo);
+        expect(knob).toHaveAttribute('aria-valuenow', String(DEFAULT_PATCH.mix));
+        expect(projectedParameterValues()).not.toHaveProperty('mix');
+        expect(rawParameterValues()).not.toHaveProperty('mix');
+        expect(engineWrites).toHaveBeenLastCalledWith(TRACK_ID, DEVICE_ID, 'mix', DEFAULT_PATCH.mix);
+
+        await act(redo);
+        expect(knob).toHaveAttribute('aria-valuenow', '0');
+        expect(projectedParameterValues()).toHaveProperty('mix', 0);
+        expect(rawParameterValues()).toHaveProperty('mix', 0);
+        expect(engineWrites).toHaveBeenLastCalledWith(TRACK_ID, DEVICE_ID, 'mix', 0);
+        expect(rawParameterValues()).not.toHaveProperty(INPUT);
+        expect(rawParameterValues(OTHER_DEVICE_ID)).toEqual({ [INPUT]: -6 });
+    });
+
+    it('previews, cancels and commits Mix with an explicit saved value', async () => {
+        trackStore.set({
+            tracks: [bacteriaTrack({ mix: 0.55, [INPUT]: -2 })],
+            selectedTrackId: TRACK_ID,
+            ghostClips: [],
+        });
+        render(<BacteriaPanel deviceId={DEVICE_ID} />);
+        const knob = screen.getByRole('slider', { name: 'Mix' });
+        Object.defineProperties(knob, {
+            setPointerCapture: { configurable: true, value: vi.fn() },
+            releasePointerCapture: { configurable: true, value: vi.fn() },
+        });
+        const baseline = undoDepth();
+        expect(knob).toHaveAttribute('aria-valuenow', '0.55');
+        startDrag(knob);
+        const preview = Number(knob.getAttribute('aria-valuenow'));
+        expect(preview).toBeGreaterThan(0.55);
+        expect(engineWrites).toHaveBeenLastCalledWith(TRACK_ID, DEVICE_ID, 'mix', preview);
+        expect(projectedParameterValues()).toHaveProperty('mix', 0.55);
+        expect(rawParameterValues()).toHaveProperty('mix', 0.55);
+        expect(undoDepth()).toBe(baseline);
+        fireEvent.pointerCancel(knob, { pointerId: 1 });
+        expect(knob).toHaveAttribute('aria-valuenow', '0.55');
+        expect(engineWrites).toHaveBeenLastCalledWith(TRACK_ID, DEVICE_ID, 'mix', 0.55);
+        expect(undoDepth()).toBe(baseline);
+
+        startDrag(knob);
+        const firstPreview = Number(knob.getAttribute('aria-valuenow'));
+        fireEvent.pointerMove(knob, { pointerId: 1, clientY: 50 });
+        const changed = Number(knob.getAttribute('aria-valuenow'));
+        expect(changed).toBeGreaterThan(firstPreview);
+        expect(engineWrites).toHaveBeenLastCalledWith(TRACK_ID, DEVICE_ID, 'mix', changed);
+        expect(projectedParameterValues()).toHaveProperty('mix', 0.55);
+        expect(rawParameterValues()).toHaveProperty('mix', 0.55);
+        expect(undoDepth()).toBe(baseline);
+        fireEvent.pointerUp(knob, { pointerId: 1 });
+        await waitFor(() => expect(undoDepth()).toBe(baseline + 1));
+        expect(rawParameterValues()).toHaveProperty('mix', changed);
+        expect(projectedParameterValues()).toHaveProperty('mix', changed);
+        await act(undo);
+        expect(knob).toHaveAttribute('aria-valuenow', '0.55');
+        expect(rawParameterValues()).toHaveProperty('mix', 0.55);
+        expect(engineWrites).toHaveBeenLastCalledWith(TRACK_ID, DEVICE_ID, 'mix', 0.55);
+        await act(redo);
+        expect(knob).toHaveAttribute('aria-valuenow', String(changed));
+        expect(rawParameterValues()).toHaveProperty('mix', changed);
+        expect(rawParameterValues()).toHaveProperty(INPUT, -2);
+        expect(rawParameterValues(OTHER_DEVICE_ID)).toEqual({ [INPUT]: -6 });
+    });
+
     it('previews a drag, commits it once on release, and undoes to a missing parameter', async () => {
         render(<BacteriaPanel deviceId={DEVICE_ID} />);
         const knob = inputKnob();

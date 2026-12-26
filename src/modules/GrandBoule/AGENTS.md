@@ -15,6 +15,7 @@ Public surface: `useCases/index.ts`, `stores/index.ts`, `presentations/views/ind
 
 ## Invariants & Traps
 
+- Offline session capture must include live Stretch and Bite before rendering; supplied-project capture must not inherit those session controls.
 - Threading model: Live playback executes in a dedicated Worker over SharedArrayBuffer ring buffers; offline rendering executes directly inside AudioWorklet where no real-time deadline exists.
 - wasm-bindgen glue is a realm singleton; WASM module caching and lifecycle handshakes are managed via AudioEngine's worklet init infrastructure.
 - Per-note parameter edits and morph coordinates must be sanitized and normalized before dispatching to the engine handle.
