@@ -7,9 +7,12 @@ import { DawTabStrip, getDawTabId } from '#/components/daw/DawTabStrip';
 import { Row, Stack } from '#/components/layout';
 import { Button } from '#/components/ui/button';
 import { ScrollArea } from '#/components/ui/scroll-area';
+import { useStore } from '#/infra/store/useStore';
 import { getPlatformPlugins } from '#/modules/Arrangement/useCases';
 import { decodeAudioFile } from '#/modules/AudioEngine/useCases';
 import { LibraryBrowser, LibrarySourceBpmDraftsProvider } from '#/modules/SampleLibrary/presentations/views';
+import { defaultLibraryState, libraryStore } from '#/modules/SampleLibrary/stores';
+import { searchSamples } from '#/modules/SampleLibrary/useCases';
 import { AUDIO_ACCEPT_ATTRIBUTE, isAudioFile } from '#/utils/audioFileExtensions';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
@@ -101,6 +104,18 @@ const SidebarContent = ({ style, panelActions }: SidebarProps): ReactElement => 
     };
 
     const [searchQuery, setSearchQuery] = useState('');
+    // On the Library Folders view the one field drives the library's own search, the store every
+    // other writer (the agent's searchSamples action included) also uses.
+    const libraryState = useStore(libraryStore, defaultLibraryState);
+    const isLibraryFolders = activeTab === 'library' && libSubTab === 'folders';
+    const fieldQuery = isLibraryFolders ? libraryState.searchQuery : searchQuery;
+    const handleSearchChange = (query: string): void => {
+        if (isLibraryFolders) {
+            searchSamples(query);
+            return;
+        }
+        setSearchQuery(query);
+    };
     const [userSamples, setUserSamples] = useState<UserSample[]>([]);
     const [favorites, setFavorites] = useState<Set<string>>(loadSidebarFavorites);
     const { tracks, selectedTrackId } = useTracks();
@@ -271,8 +286,8 @@ const SidebarContent = ({ style, panelActions }: SidebarProps): ReactElement => 
                 equalWidth
             />
             <DawSearchInput
-                value={searchQuery}
-                onChange={setSearchQuery}
+                value={fieldQuery}
+                onChange={handleSearchChange}
                 placeholder="Search"
                 aria-label="Search browser"
                 data-testid="browser-search"

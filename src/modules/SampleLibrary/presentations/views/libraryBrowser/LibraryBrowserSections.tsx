@@ -1,16 +1,15 @@
 import { type ReactElement } from 'react';
 
-import { ChevronLeft, ChevronRight, Folder, Search, X } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Folder } from 'lucide-react';
 
 import { LatchButton } from '#/components/daw/LatchButton';
 import { Row, Stack } from '#/components/layout';
 import { Button } from '#/components/ui/button';
-import { Input } from '#/components/ui/input';
 import { basename_from_path } from '#/utils/path-basename';
 import { FORCED_EDGE_CLASS_NAME } from '#/utils/Styles/forcedEdge';
 
 import { type LibraryRoot, type SampleRecord } from '../../../models/LibraryTypes';
-import { setActiveRoot, setCurrentFolder, setSearchQuery } from '../../../stores/libraryStore';
+import { setActiveRoot, setCurrentFolder } from '../../../stores/libraryStore';
 import { disconnectLibraryRoot } from '../../../useCases/connectFolder/disconnectLibraryRoot';
 import { rescanRoot } from '../../../useCases/connectFolder/rescanRoot';
 import { requestPermission } from '../../../useCases/requestPermission';
@@ -26,33 +25,6 @@ function rootPermissionHandler(root: LibraryRoot): (() => void) | undefined {
         };
     }
     return undefined;
-}
-
-export function LibrarySearchBar({ searchQuery }: { searchQuery: string }): ReactElement {
-    return (
-        <Row gap={1} shrink={false} className="h-7 px-2 pb-1">
-            <Search className="size-3 text-muted-foreground/40 shrink-0" />
-            <Input
-                type="text"
-                value={searchQuery}
-                onChange={(event) => setSearchQuery(event.target.value)}
-                placeholder="Search samples..."
-                variant="inline"
-                autoFocus
-            />
-            {searchQuery ? (
-                <Button
-                    variant="bare"
-                    size="bare"
-                    type="button"
-                    className="size-3 text-muted-foreground/40 hover:text-foreground"
-                    onClick={() => setSearchQuery('')}
-                >
-                    <X className="size-3" />
-                </Button>
-            ) : null}
-        </Row>
-    );
 }
 
 export function LibraryScanProgress({ scanProgress }: { scanProgress: number }): ReactElement {

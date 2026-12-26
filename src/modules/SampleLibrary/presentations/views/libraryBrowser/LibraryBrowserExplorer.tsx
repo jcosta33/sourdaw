@@ -23,7 +23,6 @@ import {
     LibraryFoldersList,
     LibraryRootsSection,
     LibraryScanProgress,
-    LibrarySearchBar,
     SpatialMapSection,
     LibraryStatusLine,
 } from './LibraryBrowserSections';
@@ -305,7 +304,6 @@ export function LibraryBrowserExplorer({ state, preview, onAddSample }: LibraryB
     // The visible rows derive from the current library snapshot and the
     // preview controller, not from values the compiler can see change.
     'use no memo';
-    const [showSearch, setShowSearch] = useState(false);
     const [showMap, setShowMap] = useState(false);
     const [activeIndex, setActiveIndex] = useState(0);
     const listRef = useRef<HTMLDivElement>(null);
@@ -334,18 +332,15 @@ export function LibraryBrowserExplorer({ state, preview, onAddSample }: LibraryB
                 <LibraryBrowserToolbar
                     title={<LibraryCrumbTitle activeRoot={activeRoot} currentFolder={currentFolder} />}
                     folderAvailable={folderAvailable}
-                    showSearch={showSearch}
                     showMap={showMap}
                     favoritesOnly={favoritesOnly}
                     onConnectFolder={() => {
                         void connectFolder();
                     }}
-                    onToggleSearch={() => setShowSearch(!showSearch)}
                     onToggleMap={() => setShowMap(!showMap)}
                     onToggleFavorites={() => setFavoritesOnly(!favoritesOnly)}
                 />
             ) : null}
-            {showSearch ? <LibrarySearchBar searchQuery={searchQuery} /> : null}
             {scanning ? <LibraryScanProgress scanProgress={scanProgress} /> : null}
             {roots.length === 0 ? (
                 <EmptyLibrary

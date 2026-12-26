@@ -10,11 +10,9 @@ function toolbar(folderAvailable: boolean) {
             title={<span>Folders</span>}
             folderAvailable={folderAvailable}
             showMap={false}
-            showSearch={false}
             favoritesOnly={false}
             onToggleMap={vi.fn()}
             onToggleFavorites={vi.fn()}
-            onToggleSearch={vi.fn()}
             onConnectFolder={connect}
         />
     );
@@ -28,6 +26,11 @@ it('explains unavailable folder access visibly and to assistive technology', () 
     expect(screen.getByText(/browser.*folder access/i)).toBeVisible();
     fireEvent.click(button);
     expect(connect).not.toHaveBeenCalled();
+});
+
+it('offers no search key: the panel search field is the one search', () => {
+    toolbar(true);
+    expect(screen.queryByRole('button', { name: 'Search library' })).not.toBeInTheDocument();
 });
 
 it('forwards a supported folder activation once', () => {

@@ -1,6 +1,6 @@
 import { useId, type ReactElement, type ReactNode } from 'react';
 
-import { Plus, Search, Star } from 'lucide-react';
+import { Plus, Star } from 'lucide-react';
 
 import { LatchButton } from '#/components/daw/LatchButton';
 import { Row } from '#/components/layout';
@@ -9,11 +9,9 @@ type LibraryBrowserToolbarProps = {
     /** The crumb row's title, on the left of the keys: "Folders", or the path inside a folder. */
     title: ReactNode;
     folderAvailable: boolean;
-    showSearch: boolean;
     showMap: boolean;
     favoritesOnly: boolean;
     onConnectFolder: () => void;
-    onToggleSearch: () => void;
     onToggleMap: () => void;
     onToggleFavorites: () => void;
 };
@@ -32,11 +30,9 @@ function SoundMapIcon(): ReactElement {
 export const LibraryBrowserToolbar = ({
     title,
     folderAvailable,
-    showSearch,
     showMap,
     favoritesOnly,
     onConnectFolder,
-    onToggleSearch,
     onToggleMap,
     onToggleFavorites,
 }: LibraryBrowserToolbarProps): ReactElement => {
@@ -46,17 +42,6 @@ export const LibraryBrowserToolbar = ({
             <Row gap={1} shrink={false} className="px-1 pb-1">
                 <div className="flex min-w-0 flex-1 items-center pr-1">{title}</div>
                 <div className="flex shrink-0 items-center gap-0.5">
-                    <LatchButton
-                        size="sm"
-                        active={showSearch}
-                        aria-label="Search library"
-                        aria-pressed={showSearch}
-                        title="Search library"
-                        className="min-w-7 before:hidden"
-                        onClick={onToggleSearch}
-                    >
-                        <Search className="size-3" aria-hidden="true" />
-                    </LatchButton>
                     <LatchButton
                         size="sm"
                         active={showMap}
