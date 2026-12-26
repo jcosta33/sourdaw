@@ -3,6 +3,7 @@ import { logger } from '#/infra/logger/appLogger';
 import { detectSmartLoopPoints } from '../repositories/crumbsBridge/detectSmartLoopPoints';
 import { crumbsSampleProjectAccess } from '../stores/crumbsSampleProjectAccess';
 import { crumbsStore, setLoopParams } from '../stores/crumbsStore';
+import { readLatestCrumbsSampleLoadSequence } from '../stores/sampleLoadGate';
 
 import { setCrumbsParamImmediate } from './crumbsParamBridge/setCrumbsParamImmediate';
 
@@ -17,6 +18,7 @@ export async function detectAndApplyLoopPoints(instanceId: string): Promise<void
         return;
     }
     const sample = state.activeSample;
+    const loadSequence = readLatestCrumbsSampleLoadSequence(instanceId);
 
     try {
         const result = await detectSmartLoopPoints(instanceId, sample.sampleId);
@@ -27,6 +29,7 @@ export async function detectAndApplyLoopPoints(instanceId: string): Promise<void
             captureOwner(instanceId) !== owner ||
             current?.activeSample !== sample ||
             current.isLoading ||
+            readLatestCrumbsSampleLoadSequence(instanceId) !== loadSequence ||
             result.endFrame > sample.frameCount
         ) {
             return;

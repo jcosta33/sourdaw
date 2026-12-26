@@ -2,11 +2,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { logger } from '#/infra/logger/appLogger';
 
-import type { SampleMeta } from '../../models/CrumbsTypes';
-
 import { crumbsStore, ensureInstance, setActiveSample, setLoading, setTune } from '../../stores/crumbsStore';
 import { configureCrumbsSampleProjectAccess } from '../configureCrumbsSampleProjectAccess';
+import { loadSampleFromPath } from '../loadSample';
 import { detectAndApplyLoopPoints } from '../smartLoopPoints';
+
+import type { SampleMeta } from '../../models/CrumbsTypes';
 
 const result = { start_frame: 100, end_frame: 5000, crossfade_length: 64, quality: 0.9 };
 const sample: SampleMeta = {
@@ -94,6 +95,27 @@ describe('smart loop native response', () => {
             expect(invoke).toHaveBeenCalledTimes(1);
         }
     );
+    it('rejects detection after an intervening sample load fails', async () => {
+        const detection = Promise.withResolvers<typeof result>();
+        const load = Promise.withResolvers<never>();
+        invoke.mockReturnValueOnce(detection.promise).mockReturnValueOnce(load.promise);
+        const pending = detectAndApplyLoopPoints('inst1');
+        const activeSample = crumbsStore.value?.inst1?.activeSample;
+        const loading = loadSampleFromPath('inst1', '/bad.wav');
+        expect(crumbsStore.value?.inst1?.isLoading).toBe(true);
+
+        load.reject(new Error('decode failed'));
+        await expect(loading).rejects.toThrow('decode failed');
+        expect(crumbsStore.value?.inst1?.isLoading).toBe(false);
+        expect(crumbsStore.value?.inst1?.activeSample).toBe(activeSample);
+
+        detection.resolve(result);
+        await pending;
+        vi.runAllTimers();
+        expect(crumbsStore.value?.inst1).toMatchObject({ loopMode: 'off', loopStart: 0, loopEnd: 1 });
+        expect(invoke.mock.calls.map(([command]) => command)).toEqual(['detect_smart_loop_points', 'load_sample']);
+    });
+
     it('accepts a delayed response after an unrelated knob change', async () => {
         const deferred = Promise.withResolvers<typeof result>();
         invoke.mockReturnValueOnce(deferred.promise);
