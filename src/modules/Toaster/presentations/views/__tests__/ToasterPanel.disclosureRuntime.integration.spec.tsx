@@ -835,7 +835,7 @@ describe('Toaster sections keep the real performance connected', () => {
                 const after = { ...replacement, data: { ...before?.data, ...replacement.data } };
                 function publishedChunk() {
                     const root = getCrdtDoc<{ tracks: { tracks: Track[] } }>('root');
-                    const published = root?.tracks?.tracks
+                    const published = root?.tracks.tracks
                         .find((item) => item.id === trackId)
                         ?.devices.find((item) => item.id === DEVICE_ID);
                     if (!published) {
@@ -955,9 +955,7 @@ describe('Toaster sections keep the real performance connected', () => {
                 });
                 render(<ToasterPanel deviceId={DEVICE_ID} />);
                 const expectedName = phase === 'post-commit' ? newPad.name : oldPad.name;
-                expect(
-                    screen.getByRole('button', { name: `Trigger ${expectedName}`, exact: true })
-                ).toBeInTheDocument();
+                expect(screen.getByRole('button', { name: `Trigger ${expectedName}` })).toBeInTheDocument();
                 expect(screen.getByTestId('toaster-pad-0')).toHaveAttribute('aria-pressed', 'true');
                 view('Pattern');
                 fireEvent.click(screen.getByRole('button', { name: '16 Levels mode' }));
