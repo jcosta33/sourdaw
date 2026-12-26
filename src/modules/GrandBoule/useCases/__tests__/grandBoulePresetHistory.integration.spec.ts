@@ -288,13 +288,10 @@ describe('Grand Boule preset history through production Command and document sto
                     )
                 ).toEqual([[TRACK_ID, DEVICE.id, expected]]);
                 expect(engineBoundary.writeNative).not.toHaveBeenCalledWith(TRACK_ID, NEIGHBOR.id, WARM_ENGINE);
-                for (const [key, value] of Object.entries(expected)) {
-                    if (ready) {
-                        expect(engineBoundary.targetSetParam).toHaveBeenCalledWith(key, value);
-                    } else {
-                        expect(engineBoundary.targetSetParam).not.toHaveBeenCalledWith(key, value);
-                    }
-                }
+                const webVoicing = Object.fromEntries(
+                    engineBoundary.targetSetParam.mock.calls.filter(([key]) => Object.hasOwn(expected, key))
+                );
+                expect(webVoicing).toEqual(ready ? expected : {});
                 for (const [key, value] of Object.entries(WARM_ENGINE)) {
                     expect(engineBoundary.neighborSetParam).not.toHaveBeenCalledWith(key, value);
                 }
