@@ -215,35 +215,7 @@ describe('prepareTempoSyncedPreview', () => {
         expect(programme?.segments[0]?.startTime).toBe(580_803 / sampleRate);
     });
 
-    it.each([
-        {
-            name: 'mid-bar change with stepped tempo',
-            markers: [{ id: 'a', beat: 5, numerator: 3, denominator: 4 }],
-            steps: [
-                { id: 'start', beat: 0, tempo: 100, curve: 'instant' as const },
-                { id: 'step', beat: 6, tempo: 120, curve: 'instant' as const },
-            ],
-        },
-        {
-            name: 'misaligned second change with stepped tempo',
-            markers: [
-                { id: 'a', beat: 4, numerator: 3, denominator: 4 },
-                { id: 'b', beat: 8, numerator: 2, denominator: 4 },
-            ],
-            steps: [
-                { id: 'start', beat: 0, tempo: 100, curve: 'instant' as const },
-                { id: 'step', beat: 6, tempo: 120, curve: 'instant' as const },
-            ],
-        },
-        {
-            name: 'unchanged marker off new grid',
-            markers: [
-                { id: 'a', beat: 4, numerator: 3, denominator: 4 },
-                { id: 'b', beat: 8, numerator: 3, denominator: 4 },
-            ],
-            steps: [],
-        },
-    ])('refuses $name in a cycle', ({ markers, steps }) => {
+    it('refuses an unchanged marker off the new grid in a stepped cycle', () => {
         transportStore.set({
             ...defaultTransportState,
             isPlaying: true,
@@ -252,11 +224,105 @@ describe('prepareTempoSyncedPreview', () => {
             loopStart: 0,
             loopEnd: 10,
         });
-        timeSignatureMapStore.set({ changes: markers });
-        publishAnchor(steps);
+        timeSignatureMapStore.set({
+            changes: [
+                { id: 'a', beat: 4, numerator: 3, denominator: 4 },
+                { id: 'b', beat: 8, numerator: 3, denominator: 4 },
+            ],
+        });
+        publishAnchor([
+            { id: 'start', beat: 0, tempo: 100, curve: 'instant' },
+            { id: 'step', beat: 6, tempo: 120, curve: 'instant' },
+        ]);
         const unavailable = vi.fn();
         expect(prepareTempoSyncedPreview(120, unavailable)?.(clock)).toBeNull();
         expect(unavailable).toHaveBeenCalledWith('looping');
+    });
+
+    it.each([
+        {
+            beat: 1.5,
+            start: 517_443,
+            lengths: [69_120, 57_600, 57_600, 92_160, 57_600, 28_800],
+            offsets: [0, 1.5, 3, 4, 6, 7.5],
+            tempos: [125, 150, 100, 125, 150, 100],
+            extent: 362_880,
+        },
+        {
+            beat: 4.5,
+            start: 514_563,
+            lengths: [57_600, 57_600, 92_160, 57_600, 57_600, 46_080],
+            offsets: [0, 1.5, 2.5, 4.5, 6, 7],
+            tempos: [150, 100, 125, 150, 100, 125],
+            extent: 368_640,
+        },
+        {
+            beat: 7.5,
+            start: 508_803,
+            lengths: [57_600, 92_160, 57_600, 57_600, 92_160, 19_200],
+            offsets: [0, 1, 3, 4.5, 5.5, 7.5],
+            tempos: [100, 125, 150, 100, 125, 150],
+            extent: 376_320,
+        },
+    ])(
+        'launches at the next shortened physical bar across tempo steps from $beat',
+        ({ beat, start, lengths, offsets, tempos, extent }) => {
+            transportStore.set({
+                ...defaultTransportState,
+                isPlaying: true,
+                tempo: 100,
+                isLooping: true,
+                loopStart: 0,
+                loopEnd: 9,
+            });
+            timeSignatureMapStore.set({ changes: [{ id: 'cut', beat: 3, numerator: 3, denominator: 4 }] });
+            playheadClockRef.beat = beat;
+            publishAnchor([
+                { id: 'start', beat: 0, tempo: 100, curve: 'instant' },
+                { id: 'first', beat: 2, tempo: 125, curve: 'instant' },
+                { id: 'second', beat: 6, tempo: 150, curve: 'instant' },
+                { id: 'excluded', beat: 9, tempo: 160, curve: 'instant' },
+            ]);
+            const programme = requireSchedule()(clock);
+            dispose = programme?.dispose;
+            expect(programme?.segments).toHaveLength(lengths.length);
+            let edge = start;
+            for (const [index, segment] of programme!.segments.entries()) {
+                expect(segment.startTime).toBe(edge / sampleRate);
+                edge += lengths[index]!;
+                expect(segment.endTime).toBe(edge / sampleRate);
+                expect(segment.sourceOffset).toBe(offsets[index]);
+                expect(segment.playbackRate).toBe(tempos[index]! / 120);
+            }
+            expect(
+                Math.round((programme!.segments.at(-1)!.endTime - programme!.segments[0].startTime) * sampleRate)
+            ).toBe(extent);
+        }
+    );
+
+    it('admits a genuine cut after an aligned meter marker with stepped tempo', () => {
+        transportStore.set({
+            ...defaultTransportState,
+            isPlaying: true,
+            tempo: 100,
+            isLooping: true,
+            loopStart: 0,
+            loopEnd: 10,
+        });
+        timeSignatureMapStore.set({
+            changes: [
+                { id: 'aligned', beat: 4, numerator: 3, denominator: 4 },
+                { id: 'cut', beat: 8, numerator: 2, denominator: 4 },
+            ],
+        });
+        playheadClockRef.beat = 7.5;
+        publishAnchor([
+            { id: 'start', beat: 0, tempo: 100, curve: 'instant' },
+            { id: 'step', beat: 6, tempo: 120, curve: 'instant' },
+        ]);
+        const programme = requireSchedule()(clock);
+        dispose = programme?.dispose;
+        expect(programme?.segments[0]?.startTime).toBe(492_003 / sampleRate);
     });
 
     it.each([
