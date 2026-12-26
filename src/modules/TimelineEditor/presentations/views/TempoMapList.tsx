@@ -9,7 +9,7 @@ import { TempoMapAddRow } from './TempoMapAddRow';
 
 export const TempoMapList = ({ time }: { time: TempoEditorState }): ReactElement => (
     <section aria-label="Tempo map editor" className="mt-2 border-t border-border pt-2">
-        <h4 className="mb-1.5 text-xs font-semibold text-foreground">Tempo Map</h4>
+        <h4 className="mb-1.5 text-xs font-semibold text-foreground">Tempo map</h4>
         {time.tempoMap.changes.length === 0 ? (
             <p className="py-2 text-center text-xs text-muted-foreground">No tempo changes</p>
         ) : (

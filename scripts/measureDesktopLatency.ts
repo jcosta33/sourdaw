@@ -83,8 +83,8 @@
  *
  * The harness pins the app's viewport to 1440×900 — `electron/main.ts`'s own
  * default window size — right after connecting, a width at which the status
- * bar shows the rate, the latency and the master-level ("Out") readouts
- * (`StatusBar.tsx`, `desktopLatencyConnect.ts`).
+ * bar shows the rate and latency readouts and the transport bar's meter shows
+ * the output level (`StatusBar.tsx`, `desktopLatencyConnect.ts`).
  *
  * Usage: `pnpm desktop:measure [--app <path>] [--seconds <n>] [--json <path>]`.
  * A number without its machine is not a measurement, so the record carries the

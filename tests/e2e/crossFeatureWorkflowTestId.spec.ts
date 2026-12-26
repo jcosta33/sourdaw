@@ -1,7 +1,7 @@
 import { type Page } from '@playwright/test';
 
 import { expect, test } from './e2eTest';
-import { launch_from_template, open_transport_settings, setupWorkspace } from './e2eUtils';
+import { launch_from_template, open_tempo_popover, open_transport_settings, setupWorkspace } from './e2eUtils';
 
 const MOD = process.platform === 'darwin' ? 'Meta' : 'Control';
 
@@ -157,11 +157,13 @@ test.describe('Cross-feature workflow — EDM template', () => {
         await expect(sip).toHaveAttribute('aria-checked', 'true');
         await settings.close();
 
+        const tempo = await open_tempo_popover(page);
         const bpm = page.getByTestId('transport-tempo-bpm').getByRole('spinbutton');
         const before = Number(await bpm.getAttribute('aria-valuenow'));
         await bpm.focus();
         await page.keyboard.press('ArrowUp');
         await expect(bpm).toHaveAttribute('aria-valuenow', String(before + 1));
+        await tempo.close();
 
         const metronome = page.getByTestId('transport-metronome');
         await metronome.click();

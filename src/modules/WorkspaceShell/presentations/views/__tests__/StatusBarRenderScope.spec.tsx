@@ -69,7 +69,7 @@ describe('StatusBar render scope', () => {
 
         expect(screen.getByText('1 undo')).toBeTruthy();
         expect(screen.getByText('Last: Detect transients')).toBeTruthy();
-        expect(screen.getByRole('status').textContent).toBe('1 clip');
+        expect(screen.getByRole('status', { name: '1 clip' }).textContent).toBe('1 clip');
         expect(live.footerRenders).toBe(rendersAfterMount);
     });
 

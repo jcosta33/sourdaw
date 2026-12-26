@@ -24,7 +24,7 @@ const TapTempoButton = ({ time, lockedHint }: { time: TempoEditorState; lockedHi
         <Tooltip>
             <TooltipTrigger asChild>
                 <Button
-                    variant="ghost"
+                    variant="default"
                     size="sm"
                     onClick={() => {
                         if (!editable) {
@@ -36,9 +36,10 @@ const TapTempoButton = ({ time, lockedHint }: { time: TempoEditorState; lockedHi
                     // It stays live during playback, the state tap tempo is most for; under a lock
                     // it is visibly unavailable without dropping keyboard focus.
                     aria-disabled={!editable || undefined}
-                    className="ml-auto aria-disabled:cursor-not-allowed aria-disabled:opacity-50 aria-disabled:hover:bg-transparent aria-disabled:hover:text-text-secondary aria-disabled:active:translate-y-0 aria-disabled:active:border-0 aria-disabled:active:[background:none] aria-disabled:active:shadow-none"
+                    // Under a lock it neither brightens nor presses in.
+                    className="ml-auto aria-disabled:cursor-not-allowed aria-disabled:opacity-50 aria-disabled:hover:daw-key aria-disabled:active:daw-key aria-disabled:hover:[--key-text:var(--color-text-secondary)] aria-disabled:active:[--key-text:var(--color-text-secondary)]"
                 >
-                    TAP
+                    Tap
                 </Button>
             </TooltipTrigger>
             <TooltipContent>{editable ? 'Tap to set tempo' : lockedHint}</TooltipContent>

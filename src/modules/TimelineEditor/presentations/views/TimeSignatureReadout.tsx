@@ -6,7 +6,9 @@ import { Row } from '#/components/layout';
 import { Button } from '#/components/ui/button';
 import { Popover, PopoverContent, PopoverTrigger } from '#/components/ui/popover';
 import { Tooltip, TooltipContent, TooltipTrigger } from '#/components/ui/tooltip';
+import { cn } from '#/utils/Styles/cn';
 
+import { NUMBER_FIELD_CLASS_NAME } from '../helpers/numberFieldClassName';
 import { type TempoEditorState } from '../hooks/useTempoEditorState';
 
 /** Numerator and denominator. Enter commits, Escape cancels, and leaving commits. */
@@ -21,7 +23,7 @@ const TimeSignatureFields = ({ time }: { time: TempoEditorState }): ReactElement
     };
 
     return (
-        <Row gap={0.5}>
+        <Row gap={1}>
             <DawCompactInput
                 type="number"
                 value={time.numValue}
@@ -33,7 +35,7 @@ const TimeSignatureFields = ({ time }: { time: TempoEditorState }): ReactElement
                 }}
                 size="micro"
                 align="center"
-                className="w-8 tabular-nums"
+                className={cn('w-8', NUMBER_FIELD_CLASS_NAME)}
                 min={1}
                 max={32}
                 autoFocus
@@ -45,7 +47,7 @@ const TimeSignatureFields = ({ time }: { time: TempoEditorState }): ReactElement
                 onChange={(event) => time.setDenValue(event.target.value)}
                 onBlur={commitWhenFocusLeaves}
                 align="center"
-                className="w-10 tabular-nums"
+                className="w-14 tabular-nums"
                 aria-label="Time signature denominator"
             >
                 <option value="2">2</option>

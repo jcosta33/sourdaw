@@ -280,46 +280,28 @@ describe.each(THEMES)('segment contrast in %s', (theme) => {
     });
 });
 
-/** The tone an element of the position readout takes, an opacity step mixed over the well. */
-function readoutTone(theme: Theme, element: Element, well: string): Painted {
-    for (const className of element.classList) {
-        const [, token, share = '100'] = /^text-(lit|text-[a-z]+)(?:\/(\d+))?$/u.exec(className) ?? [];
-        if (token !== undefined) {
-            const { color } = tokenColor(theme, `--color-${token}`);
-            return { name: className, color: mix(color, well, Number(share) / 100) };
-        }
-    }
-    throw new Error(`No readout tone among: ${element.className}`);
-}
-
 describe.each(THEMES)('transport position readout in %s', (theme) => {
-    it.each([false, true])('keeps its text and separators readable on the well (playing: %s)', (playing) => {
-        const well = tokenColor(theme, '--color-bg-panelInset');
+    it.each([false, true])('keeps its digits and dots readable on the recess floor (recording: %s)', (recording) => {
+        const floor = tokenColor(theme, '--color-recess-floor');
         cleanup();
         render(
             createElement(TransportSegmentedReadout, {
-                label: 'Bars',
                 segments: ['12', '3', '240'],
                 separators: ['.', ':'],
-                active: playing,
+                recording,
                 onClick: () => undefined,
                 ariaLabel: 'Position',
             })
         );
-        expect(screen.getByRole('button', { name: 'Position' })).toHaveClass('daw-readout-well');
-        const tone = (text: string) => readoutTone(theme, screen.getByText(text), well.color);
-        const digits = tone('12');
-        const separators = [tone('.'), tone(':')];
+        const button = screen.getByRole('button', { name: 'Position' });
+        const painted = Array.from(button.classList)
+            .map((className) => textColor(theme, className, button))
+            .filter((colour) => colour !== undefined);
 
-        expect([
-            ...[digits, tone('3'), tone('240'), tone('Bars')].flatMap((text) => shortfalls(theme, text, [well], 4.5)),
-            ...separators.flatMap((separator) => shortfalls(theme, separator, [well], 3)),
-        ]).toEqual([]);
-        for (const separator of separators) {
-            expect(contrastRatio(separator.color, well.color)).toBeLessThanOrEqual(
-                contrastRatio(digits.color, well.color)
-            );
-        }
+        // One colour for every digit and dot: none of them paints its own.
+        expect(button.querySelectorAll('[class], [style]')).toHaveLength(0);
+        expect(painted).toHaveLength(1);
+        expect(painted.flatMap((colour) => shortfalls(theme, colour, [floor], 4.5))).toEqual([]);
     });
 });
 

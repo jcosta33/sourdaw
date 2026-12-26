@@ -37,7 +37,7 @@ export const TempoBpmReadout = ({ time }: { time: TempoEditorState }): ReactElem
             <PopoverContent
                 ref={surfaceRef}
                 aria-label="Tempo"
-                className="w-[22rem]"
+                className="daw-sheet-focus w-[22rem]"
                 onOpenAutoFocus={(event) => {
                     // The tempo field's tooltip would open with focus and take the first Escape.
                     event.preventDefault();

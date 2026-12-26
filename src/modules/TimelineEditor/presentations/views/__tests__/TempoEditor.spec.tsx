@@ -297,10 +297,19 @@ describe('TempoEditor', () => {
 
     it('should call handleTapTempo when TAP is clicked', () => {
         render(<TempoEditor />);
-        const tapButton = screen.getByText('TAP');
+        const tapButton = screen.getByText('Tap');
         fireEvent.click(tapButton);
 
         expect(mockState.handleTapTempo).toHaveBeenCalled();
+    });
+
+    it('should draw Tap as a small key with the same variant and size as other keys', () => {
+        render(<TempoEditor />);
+        const tapButton = screen.getByRole('button', { name: 'Tap tempo' });
+
+        expect(tapButton).toHaveTextContent(/^Tap$/);
+        expect(tapButton).toHaveAttribute('data-variant', 'default');
+        expect(tapButton).toHaveAttribute('data-size', 'sm');
     });
 
     it('should open the Tempo popover, which holds the map, from the BPM readout', () => {

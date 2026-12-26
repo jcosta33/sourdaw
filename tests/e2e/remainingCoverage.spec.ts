@@ -73,18 +73,18 @@ test.describe('Tempo map — add a tempo change', () => {
         await launch_new_project(page);
     });
 
-    test('Toggling the tempo map reveals the editor and adding a change grows the list', async ({ page }) => {
-        const toggle = page.getByRole('button', { name: 'Toggle tempo map' });
+    test('Opening the Tempo popover reveals the editor and adding a change grows the list', async ({ page }) => {
+        const toggle = page.getByTestId('transport-tempo');
 
-        // Before: collapsed, no editor dialog.
+        // Before: collapsed, no editor.
         await expect(toggle).toHaveAttribute('aria-expanded', 'false');
-        await expect(page.getByRole('dialog', { name: 'Tempo map editor' })).toHaveCount(0);
+        await expect(page.getByRole('region', { name: 'Tempo map editor' })).toHaveCount(0);
 
         await toggle.click();
 
-        // After: expanded, dialog visible with empty state.
+        // After: expanded, editor visible with empty state.
         await expect(toggle).toHaveAttribute('aria-expanded', 'true');
-        const dialog = page.getByRole('dialog', { name: 'Tempo map editor' });
+        const dialog = page.getByRole('region', { name: 'Tempo map editor' });
         await expect(dialog).toBeVisible();
         await expect(dialog.getByText('No tempo changes')).toBeVisible();
 

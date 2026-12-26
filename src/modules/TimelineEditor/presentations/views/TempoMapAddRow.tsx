@@ -6,7 +6,9 @@ import { DawCompactInput } from '#/components/daw/DawCompactInput';
 import { DawCompactSelect } from '#/components/daw/DawCompactSelect';
 import { Row, Stack } from '#/components/layout';
 import { Button } from '#/components/ui/button';
+import { cn } from '#/utils/Styles/cn';
 
+import { NUMBER_FIELD_CLASS_NAME } from '../helpers/numberFieldClassName';
 import { type TempoEditorState } from '../hooks/useTempoEditorState';
 
 type NumberColumnProps = {
@@ -32,7 +34,7 @@ const NumberColumn = ({ id, label, value, onChange, min, max, step, name }: Numb
             onChange={(event) => onChange(event.target.value)}
             size="micro"
             align="center"
-            className="w-full tabular-nums"
+            className={cn('w-full', NUMBER_FIELD_CLASS_NAME)}
             min={min}
             max={max}
             step={step}

@@ -298,6 +298,23 @@ export async function open_browser_instrument({ page, instrument }: OpenBrowserI
     });
 }
 
+/** Opens the Tempo popover from the BPM readout unless it is open, and gives the way to close it again. */
+export async function open_tempo_popover(page: Page): Promise<{ close: () => Promise<void> }> {
+    const trigger = page.getByTestId('transport-tempo');
+    const tempo = page.getByRole('dialog', { name: 'Tempo', exact: true });
+    if ((await trigger.getAttribute('aria-expanded')) !== 'true') {
+        await trigger.click();
+    }
+    await expect(tempo).toBeVisible();
+
+    return {
+        close: async () => {
+            await trigger.click();
+            await expect(tempo).toHaveCount(0);
+        },
+    };
+}
+
 /**
  * Opens the transport settings popover unless it is open, and gives the way to close it again. It closes
  * by its own key: Escape would go to a popover opened inside it first.

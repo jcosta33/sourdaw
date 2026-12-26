@@ -7,6 +7,7 @@ import { Row } from '#/components/layout';
 import { Button } from '#/components/ui/button';
 import { cn } from '#/utils/Styles/cn';
 
+import { NUMBER_FIELD_CLASS_NAME } from '../helpers/numberFieldClassName';
 import { type TempoEditorState } from '../hooks/useTempoEditorState';
 
 type TempoChangeRowProps = {
@@ -61,7 +62,7 @@ const TempoChangeField = ({ time, change }: TempoChangeRowProps): ReactElement =
         }}
         size="micro"
         align="center"
-        className="h-5 w-14 tabular-nums"
+        className={cn('h-5 w-14', NUMBER_FIELD_CLASS_NAME)}
         min={20}
         max={999}
         step={0.1}

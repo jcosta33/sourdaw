@@ -444,7 +444,7 @@ export const TransportBar = ({ onReviewRun }: { onReviewRun: (runId: string) => 
                                     ref={moreSurfaceRef}
                                     align="end"
                                     aria-label="More transport controls"
-                                    className="transport-bar__more-surface"
+                                    className="daw-sheet-focus"
                                     // The first control's tooltip would open with focus and take the first Escape.
                                     onOpenAutoFocus={(event) => {
                                         event.preventDefault();

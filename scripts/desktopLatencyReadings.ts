@@ -98,18 +98,7 @@ export function readStatusBarInDocument(input: { selector: string }): StatusBarR
     if (footer === null) {
         throw new Error('the status bar is not in the document');
     }
-    const valueSpan = (label: string): HTMLElement => {
-        for (const row of footer.querySelectorAll('div')) {
-            const spans = row.querySelectorAll(':scope > span');
-            const first = spans[0];
-            const second = spans[1];
-            if (spans.length === 2 && first?.textContent?.trim() === label && second instanceof HTMLElement) {
-                return second;
-            }
-        }
-        throw new Error(`the status bar has no readout labelled "${label}"`);
-    };
-    // Rate and latency are drawn as bare figures, so their test ids name them.
+    // Rate, latency and level are bare figures, so their test ids name them.
     const figure = (testId: string): HTMLElement => {
         const element = footer.querySelector(`[data-testid="${testId}"]`);
         if (!(element instanceof HTMLElement)) {
@@ -121,6 +110,11 @@ export function readStatusBarInDocument(input: { selector: string }): StatusBarR
     if (engineDot === null) {
         throw new Error('the status bar has no engine dot');
     }
+    // On a wide window the output level is in the transport bar's meter and the footer has none.
+    const transportLevel = document.querySelector<HTMLElement>(
+        '[role="group"][aria-label="Output peak level"] > div:first-child > span:last-child'
+    );
+    const masterLevel = transportLevel ?? figure('status-level');
     const latency = figure('status-latency');
     const latencyTitle = latency.getAttribute('title');
     if (latencyTitle === null) {
@@ -131,7 +125,7 @@ export function readStatusBarInDocument(input: { selector: string }): StatusBarR
         latencyText: latency.textContent ?? '',
         latencyTitle,
         engineTitle: engineDot.getAttribute('title') ?? '',
-        masterLevelText: valueSpan('Out').textContent ?? '',
+        masterLevelText: masterLevel.textContent ?? '',
     };
 }
 
@@ -260,13 +254,13 @@ export function isAudibleLatencyReading(
 }
 
 /**
- * `useStatusBarMetrics.ts:275,279-283` writes `n/a`, `-∞ dB`, or `<n> dB`.
+ * The output meters write `n/a`, `−∞ dB` or `<n> dB`, with a true minus sign; a hyphen-minus is read too.
  *
  * `n/a` is not silence and must not be read as one: it means the engine has no
  * meter tap at all, so there is no level to compare against anything.
  */
 export function parseMasterLevelDb(text: string): number | null {
-    const trimmed = text.trim();
+    const trimmed = text.trim().replace('−', '-');
     if (trimmed === 'n/a') {
         return null;
     }

@@ -70,6 +70,16 @@ describe('time signature popover', () => {
         });
     });
 
+    it('draws no spinner over the numerator and leaves ArrowUp and ArrowDown to the field', () => {
+        const { numerator } = openFields();
+
+        expect(numerator).toHaveAttribute('type', 'number');
+        expect(numerator).toHaveClass('[appearance:textfield]', '[&::-webkit-inner-spin-button]:appearance-none');
+        // A prevented arrow key would stop the field stepping its own number.
+        expect(fireEvent.keyDown(numerator, { key: 'ArrowUp' })).toBe(true);
+        expect(fireEvent.keyDown(numerator, { key: 'ArrowDown' })).toBe(true);
+    });
+
     it('opens with no tooltip from a focused readout and closes on one Escape', async () => {
         render(
             <TooltipProvider>

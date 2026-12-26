@@ -78,7 +78,7 @@ async function observePlayback(page: Page, endBeat: number) {
             const deadline = performance.now() + 20_000;
             return new Promise<typeof samples>((resolve, reject) => {
                 const tick = (): void => {
-                    const position = /^Bars\s*(\d+)\s*\.\s*(\d+)\s*\.\s*(\d+)$/.exec(playhead.textContent.trim());
+                    const position = /^(\d+)\s*\.\s*(\d+)\s*\.\s*(\d+)$/.exec(playhead.textContent.trim());
                     if (!position) {
                         reject(new Error('Musical cursor is unavailable'));
                         return;
@@ -227,7 +227,7 @@ test('Mixer Master and Out show real in-clip C4 playback without consuming each 
     const meter = master.getByRole('meter', { name: 'Level meter', exact: true });
     await expect(hold).toBeVisible();
     await expect(meter).toBeAttached();
-    await expect(page.getByTestId('transport-playhead')).toHaveText(/Bars/);
+    await expect(page.getByTestId('transport-playhead')).toHaveText(/^\d+\.\d+\.\d{3}$/);
     await page.getByTestId('transport-play').click();
     const first = await observePlayback(page, music.clip.endBeat);
     assertLiveReadings(
@@ -236,7 +236,7 @@ test('Mixer Master and Out show real in-clip C4 playback without consuming each 
         music.clip.startBeat + note.startBeat + note.duration
     );
     await page.getByTestId('transport-stop').click();
-    await expect(page.getByTestId('transport-playhead')).toHaveText(/Bars1\.1\.000/);
+    await expect(page.getByTestId('transport-playhead')).toHaveText(/^1\.1\.000$/);
     await expect(meter).toHaveAttribute('aria-valuenow', '-60.0');
     await expect(hold).toHaveText(/^[+-]?\d+\.\d+$/);
     await hold.click();

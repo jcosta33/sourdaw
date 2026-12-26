@@ -99,12 +99,36 @@ describe('Tempo popover dismissal', () => {
             screen.getByRole('spinbutton', { name: 'Tempo BPM' })
         );
 
-        fireEvent.keyDown(surface ?? document.body, { key: 'Escape' });
+        // Taken by the popover: the shortcut layer leaves a prevented key alone, so nothing else is dismissed.
+        expect(fireEvent.keyDown(surface ?? document.body, { key: 'Escape' })).toBe(false);
 
         await waitFor(() => {
             expect(popover()).not.toBeInTheDocument();
             expect(trigger).toHaveFocus();
         });
+    });
+
+    it('draws no spinner over the tempo-map numbers and leaves them the arrow keys', () => {
+        openTempo();
+        const fields = [
+            screen.getByRole('spinbutton', { name: 'New tempo change beat' }),
+            screen.getByRole('spinbutton', { name: 'New tempo change BPM' }),
+            openEdit('132.45'),
+        ];
+
+        for (const field of fields) {
+            expect(field).toHaveAttribute('type', 'number');
+            expect(field).toHaveClass('[appearance:textfield]', '[&::-webkit-inner-spin-button]:appearance-none');
+            // A prevented arrow key would stop the field stepping its own number.
+            expect(fireEvent.keyDown(field, { key: 'ArrowUp' })).toBe(true);
+            expect(fireEvent.keyDown(field, { key: 'ArrowDown' })).toBe(true);
+        }
+    });
+
+    it('carries the focus outline class on the surface that opening focuses', () => {
+        openTempo();
+
+        expect(popover()).toHaveClass('daw-sheet-focus');
     });
 
     it('cancels an open tempo-change edit on the first Escape and closes on the second', async () => {
