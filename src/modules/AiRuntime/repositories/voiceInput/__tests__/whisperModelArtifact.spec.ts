@@ -1,9 +1,20 @@
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
 import { readWhisperModelArtifact, WHISPER_MODEL_ARTIFACT } from '../whisperModelArtifact';
+
+/** Every production source file of the native speech module family. */
+function readSpeechModuleFamily(): string {
+    const commands = resolve(process.cwd(), 'crates/sourdaw-native/src/commands');
+    const speechDirectory = resolve(commands, 'speech');
+    const entries = readdirSync(speechDirectory);
+    const sourceNames = entries.filter((name) => name.endsWith('.rs') && name !== 'tests.rs');
+    const sortedNames = sourceNames.sort();
+    const modules = sortedNames.map((name) => readFileSync(resolve(speechDirectory, name), 'utf8'));
+    return [readFileSync(resolve(commands, 'speech.rs'), 'utf8'), ...modules].join('\n');
+}
 
 const VALID = {
     url: 'https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-base.en.bin',
@@ -17,7 +28,7 @@ describe('whisperModelArtifact', () => {
 
         // The renderer descriptor and the native cache boundary must never
         // drift apart: the writer re-verifies against these same constants.
-        const speech = readFileSync(resolve(process.cwd(), 'crates/sourdaw-native/src/commands/speech.rs'), 'utf8');
+        const speech = readSpeechModuleFamily();
         expect(speech).toContain('a03779c86df3323075f5e796cb2ce5029f00ec8869eee3fdfb897afe36c6d002');
         expect(speech).toContain('147_964_211');
         expect(speech).toContain('ggml-base.en.bin');

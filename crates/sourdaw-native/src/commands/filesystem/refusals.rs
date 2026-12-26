@@ -13,8 +13,7 @@ use std::path::PathBuf;
 
 use crate::host::runtime_scope::RuntimeScopeRefusal;
 
-use super::MAX_FILE_IPC_BYTES;
-use super::MAX_RENDERER_PATH_BYTES;
+use super::paths::{MAX_FILE_IPC_BYTES, MAX_RENDERER_PATH_BYTES};
 
 #[derive(Debug)]
 pub enum FileRefusal {
