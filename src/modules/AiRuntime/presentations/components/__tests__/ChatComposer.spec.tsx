@@ -82,9 +82,7 @@ describe('ChatComposer', () => {
         const [, button] = screen.getAllByRole('button');
         expect(button).toHaveAttribute('data-variant', variant);
         expect(button).toHaveClass('daw-key');
-        // The shared key's radio rules name `bg-none`; they apply to no button without that role.
-        expect(button).not.toHaveAttribute('role', 'radio');
-        expect(button?.className.replaceAll(/\[&\[role=radio\][^\s]*/gu, '')).not.toMatch(/(?:^|\s|:)(?:bg|shadow)-/u);
+        expect(button?.className).not.toMatch(/(?:^|\s|:)(?:bg|shadow)-/u);
         expect(button?.classList.contains('text-muted-foreground')).toBe(muted);
     });
 });

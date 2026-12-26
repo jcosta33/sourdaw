@@ -3,7 +3,9 @@ import { describe, expect, it } from 'vitest';
 import { contrastRatio, darkDeclarations, lightDeclarations, readThemeToken, THEMES } from '../testing/themeTokens';
 
 const deviceTokensIn = (declarations: ReadonlyMap<string, string>): string[] =>
-    [...declarations.keys()].filter((name) => name.startsWith('--color-device-')).sort();
+    Array.from(declarations.keys())
+        .filter((name) => name.startsWith('--color-device-'))
+        .sort();
 
 const deviceTokens = deviceTokensIn(darkDeclarations);
 

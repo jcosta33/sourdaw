@@ -3,7 +3,8 @@ import { type FocusEvent, type KeyboardEvent, type RefObject, useState } from 'r
 import { focusWithoutTabStop } from '#/utils/UI/focusWithoutTabStop';
 
 import { type ArrangementSection } from '../../models/Marker';
-import { isTimelineSpanInView, revealTimelineSpan } from '../../useCases/revealTimelineSpan';
+import { isTimelineSpanInView } from '../../useCases/isTimelineSpanInView';
+import { revealTimelineSpan } from '../../useCases/revealTimelineSpan';
 
 import { getFocusTarget, handleHeaderItemKey } from './headerItemKeys';
 import { useItemFocus } from './useItemFocus';

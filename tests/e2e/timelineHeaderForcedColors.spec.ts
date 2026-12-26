@@ -54,7 +54,7 @@ async function readOutlines(target: Locator) {
             read('itself', element),
             read('::before', element, '::before'),
             read('::after', element, '::after'),
-            ...[...element.querySelectorAll('*')].map((child, index) =>
+            ...Array.from(element.querySelectorAll('*'), (child, index) =>
                 read(`descendant ${String(index)} <${child.tagName.toLowerCase()}>`, child)
             ),
         ];
