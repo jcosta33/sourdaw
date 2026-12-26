@@ -47,6 +47,7 @@ describe('loadTrackTemplate', () => {
             name: 'Lead Template',
             category: 'User',
             trackKind: 'midi',
+            midiFx: [],
             devices: [],
             sends: [],
             gain: 0.8,
@@ -72,6 +73,29 @@ describe('loadTrackTemplate', () => {
         expect(createTrack).not.toHaveBeenCalled();
         expect(getTrackState).not.toHaveBeenCalled();
         expect(setTrackState).not.toHaveBeenCalled();
+    });
+
+    it('copies every MIDI effect and its parameters when instantiating a template', () => {
+        const template = createTemplate({
+            midiFx: [
+                { id: 'a', name: 'Arp', type: 'arp', bypassed: false, parameterValues: { rate: 0.5 } },
+                { id: 'b', name: 'Velocity', type: 'velocity', bypassed: true, parameterValues: { offset: 0 } },
+            ],
+        });
+        trackTemplateCache.templates = [template];
+        vi.mocked(createTrack).mockReturnValue(TrackDummy.create({ kind: 'midi' }));
+        vi.mocked(getTrackState).mockReturnValue({ tracks: [], selectedTrackId: null, ghostClips: [] });
+        loadTrackTemplate(template.id);
+        const effects = vi.mocked(setTrackState).mock.calls[0]![0].tracks[0]!.midiFx;
+        expect(effects).toHaveLength(template.midiFx.length);
+        for (const [index, effect] of effects.entries()) {
+            const original = template.midiFx[index]!;
+            expect(effect).toEqual({ ...original, id: expect.stringMatching(/^midifx-/) });
+            expect(effect).not.toBe(original);
+            expect(effect.parameterValues).not.toBe(original.parameterValues);
+        }
+        effects[0]!.parameterValues.rate = 1;
+        expect(template.midiFx[0]!.parameterValues.rate).toBe(0.5);
     });
 
     it('preserves but does not instantiate a template containing a withheld device', () => {

@@ -20,8 +20,10 @@ import {
     resetCrdtProjectAuthority,
 } from '#/modules/CrdtDocument/useCases';
 
+import { type Track } from '../../../models/Track';
 import { trackStore } from '../../../stores/trackStore';
 import { ArrangementEventBus, setArrangementEventBus } from '../../../useCases/arrangementEventBus';
+import { updateMidiFxParam } from '../../../useCases/device/updateMidiFxParam';
 import { getArrangementHandlers } from '../../../useCases/getArrangementHandlers';
 import { hostedPluginProjectIdentity } from '../../../useCases/hostedPluginProjectIdentity';
 import { trackTemplateCache } from '../../../useCases/trackTemplate';
@@ -111,6 +113,7 @@ describe('loadTrackTemplate undo/redo integration', () => {
                 name: 'Lead',
                 category: 'user',
                 trackKind: 'audio',
+                midiFx: [],
                 devices: [],
                 sends: [],
                 gain: 0.8,
@@ -122,6 +125,7 @@ describe('loadTrackTemplate undo/redo integration', () => {
     });
 
     afterEach(() => {
+        localStorage.removeItem('sourdaw:track-templates');
         clearUndoHistory();
         resetActionReplayAuthority();
         clearHandlerRegistry();
@@ -129,6 +133,58 @@ describe('loadTrackTemplate undo/redo integration', () => {
         trackStore.set({ tracks: [], selectedTrackId: null, ghostClips: [] });
         configureAutomergeStoragePort(null);
         removeCrdtDoc('root');
+    });
+
+    it('persists MIDI effects across template loads and restores their identities through history', async () => {
+        localStorage.removeItem('sourdaw:track-templates');
+        trackTemplateCache.templates = null;
+        await executeAppAction({ type: 'addTrack', payload: { name: 'Source', kind: 'midi' } }, { source: 'manual' });
+        const source = trackStore.value!.tracks[0]!;
+        const midiFx: Track['midiFx'] = [
+            { id: 'source-arp', name: 'Arp', type: 'arp', bypassed: false, parameterValues: { rate: 0.5, mode: 0 } },
+            {
+                id: 'source-vel',
+                name: 'Velocity',
+                type: 'velocity',
+                bypassed: true,
+                parameterValues: { scale: 0.5, offset: 0 },
+            },
+            {
+                id: 'source-prob',
+                name: 'Probability',
+                type: 'probability',
+                bypassed: false,
+                parameterValues: { chance: 0, seed: 321 },
+            },
+        ];
+        trackStore.set({ ...trackStore.value!, tracks: [{ ...source, midiFx }] });
+        await executeAppAction(
+            { type: 'saveTrackTemplate', payload: { trackId: source.id, name: 'MIDI template', category: 'User' } },
+            { source: 'manual' }
+        );
+        const templateId = trackTemplateCache.templates!.find((template) => template.name === 'MIDI template')!.id;
+        const cached = trackTemplateCache.templates!.find((template) => template.id === templateId)!;
+        const sourceEffects = trackStore.value!.tracks[0]!.midiFx;
+        expect(cached.midiFx[0]).not.toBe(sourceEffects[0]);
+        expect(cached.midiFx[0]!.parameterValues).not.toBe(sourceEffects[0]!.parameterValues);
+        trackTemplateCache.templates = null;
+        await executeAppAction({ type: 'loadTrackTemplate', payload: { templateId } }, { source: 'manual' });
+        const first = trackStore.value!.tracks[1]!.midiFx;
+        expect(first.map(({ id: _id, ...effect }) => effect)).toEqual(midiFx.map(({ id: _id, ...effect }) => effect));
+        expect(first[0]!.parameterValues).not.toBe(trackTemplateCache.templates![0]!.midiFx[0]!.parameterValues);
+        updateMidiFxParam(trackStore.value!.tracks[1]!.id, first[0]!.id, 'rate', 0.25);
+        expect(trackStore.value!.tracks[1]!.midiFx[0]!.parameterValues.rate).toBe(0.25);
+        await executeAppAction({ type: 'loadTrackTemplate', payload: { templateId } }, { source: 'manual' });
+        const second = trackStore.value!.tracks[2]!.midiFx;
+        expect(second.map(({ id: _id, ...effect }) => effect)).toEqual(midiFx.map(({ id: _id, ...effect }) => effect));
+        expect(new Set([...midiFx, ...first, ...second].map((effect) => effect.id)).size).toBe(9);
+        updateMidiFxParam(trackStore.value!.tracks[1]!.id, first[0]!.id, 'rate', 0.5);
+        await undo();
+        await undo();
+        await redo();
+        expect(trackStore.value!.tracks[1]!.midiFx).toEqual(first);
+        await redo();
+        expect(trackStore.value!.tracks[2]!.midiFx).toEqual(second);
     });
 
     it('redoes the template load by restoring the tracks it created, so the next undo can still remove them', async () => {
@@ -191,6 +247,7 @@ describe('loadTrackTemplate undo/redo integration', () => {
                 name: 'Hosted',
                 category: 'user',
                 trackKind: 'audio',
+                midiFx: [],
                 devices: [
                     {
                         id: 'tmpl-device',
