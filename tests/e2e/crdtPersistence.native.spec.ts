@@ -39,7 +39,7 @@ async function readNotifications(page: Page): Promise<ReadonlyArray<{ message: s
     return page.evaluate(() => {
         const notifications: unknown = Reflect.get(globalThis, '__sourdawNotifications');
         if (!Array.isArray(notifications)) {
-            throw new Error('Expected the captured notifications to be an array');
+            throw new TypeError('Expected the captured notifications to be an array');
         }
         return notifications.map((notification) => {
             if (
@@ -50,7 +50,7 @@ async function readNotifications(page: Page): Promise<ReadonlyArray<{ message: s
                 !('level' in notification) ||
                 typeof notification.level !== 'string'
             ) {
-                throw new Error('Expected a captured notification with a message and level');
+                throw new TypeError('Expected a captured notification with a message and level');
             }
             return { message: notification.message, level: notification.level };
         });
