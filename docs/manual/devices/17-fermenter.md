@@ -48,7 +48,8 @@ loaded preset is marked.
 
 The window's title row shows the patch name (**Init** on a new device), with **Previous preset** and
 **Next preset**. These step through the presets that match the list's search and filters, whether the
-list is open or not. **Modified** appears when the patch differs from the one you started from.
+list is open or not. **Modified** appears when the patch differs from the one you started from. In a
+narrower window it shows as a star before the name.
 
 The same row has **Presets**, save, **Reset patch to default** (back to **Init**), and **Randomize
 patch** (a new patch named **Random**).
@@ -123,14 +124,14 @@ operator modulates another (**Additive (all)**).
 
 ### Grains
 
-| Control      | Range        | Default | What it does      |
-| ------------ | ------------ | ------- | ----------------- |
-| **Density**  | 1 to 100 /s  | 20 /s   | Grains per second |
-| **Size**     | 5 to 500 ms  | 50 ms   | Grain length      |
-| **Position** | 0 to 100%    | 0%      | Read position     |
-| **Spray**    | 0 to 100%    | 10%     | Position scatter  |
-| **Pitch**    | ±0 to ±12 st | ±0 st   | Pitch variation   |
-| **Spread**   | 0 to 100%    | 50%     | Grain pan spread  |
+| Control      | Range            | Default | What it does      |
+| ------------ | ---------------- | ------- | ----------------- |
+| **Density**  | 1 to 100 /s      | 20 /s   | Grains per second |
+| **Size**     | 5 to 500 ms      | 50 ms   | Grain length      |
+| **Position** | 0 to 100%        | 0%      | Read position     |
+| **Spray**    | 0 to 100%        | 10%     | Position scatter  |
+| **Pitch**    | ±0.0 to ±12.0 st | ±0.0 st | Pitch variation   |
+| **Spread**   | 0 to 100%        | 50%     | Grain pan spread  |
 
 ### Partials
 
@@ -186,8 +187,8 @@ envelope, LFO, and key tracking. A filter pushed into ringing by itself reads **
 
 ## Envelopes
 
-Tab **Envelopes**. **Amp** and **Filter** choose which envelope you are editing; both belong to the
-patch. The picture draws both.
+Tab **Envelopes**. **Amp** and **Filter** choose which envelope the picture's handles edit; all eight
+knobs always work. Both envelopes belong to the patch. The picture draws both.
 
 | Control     | Range        | Init Amp | Init Filter |
 | ----------- | ------------ | -------- | ----------- |
@@ -331,8 +332,8 @@ parameter's unit. A knob that the chosen macro moves shows how far it reaches.
 
 ## What is saved
 
-The patch saves with the project, per Fermenter: knobs and choices (including **Layers** **Level** /
-**Pan** and the layer count), macro positions and targets, and the patch name.
+The patch saves with the project, per Fermenter: knobs and choices (including the layer count, and
+**Level** / **Pan** of the chosen layer), macro positions and targets, and the patch name.
 
 The open tab, **Amp** / **Filter**, the preset search, category, and tag, and the **Scene Morph** dot
 are not saved with the project.
