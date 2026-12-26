@@ -40,22 +40,22 @@ export function reconcileToasterKitFromProject(
         return;
     }
 
-    applyPublishedKit(deviceId, target.trackId, kit, state?.kit, committedReplacement);
+    const previousIncrementalKit = committedReplacement ? undefined : state?.kit;
+    applyPublishedKit(deviceId, target.trackId, kit, previousIncrementalKit);
 }
 
 function applyPublishedKit(
     deviceId: string,
     trackId: string,
     kit: ToasterKit,
-    previous: ToasterKit | undefined,
-    committedReplacement: boolean
+    previousIncrementalKit: ToasterKit | undefined
 ): void {
-    if (previous && !committedReplacement) {
-        reconcileToasterRepeatLock(deviceId, previous, kit);
+    if (previousIncrementalKit) {
+        reconcileToasterRepeatLock(deviceId, previousIncrementalKit, kit);
     }
     toasterRefusalEpisodes.end(deviceId);
     markToasterKitCommitted(kit);
-    if (previous && !committedReplacement && isMasterGainOnlyChange(previous, kit)) {
+    if (previousIncrementalKit && isMasterGainOnlyChange(previousIncrementalKit, kit)) {
         loadKit(deviceId, kit);
         writeToasterKitScalar({
             trackId,
