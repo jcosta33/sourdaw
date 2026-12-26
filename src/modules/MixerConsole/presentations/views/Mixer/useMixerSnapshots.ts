@@ -13,6 +13,11 @@ import { pushUndoEntry } from '#/modules/Command/useCases';
 // Consumer-local shape: only the fields the menu reads.
 type MixerSnapshot = { id: string; name: string };
 
+// A menu item takes the focus when the pointer moves over or off it.
+const keepFocus = (event: { preventDefault: () => void }): void => {
+    event.preventDefault();
+};
+
 export const useMixerSnapshots = () => {
     const [snapshots, setSnapshots] = useState<MixerSnapshot[]>(getMixerSnapshots);
     const [renamingId, setRenamingId] = useState<string | null>(null);
@@ -71,9 +76,13 @@ export const useMixerSnapshots = () => {
         }
     };
 
+    // While a name is being typed, every menu item takes these, so only a click ends the rename.
+    const itemPointerProps = renamingId === null ? {} : { onPointerMove: keepFocus, onPointerLeave: keepFocus };
+
     return {
         snapshots,
         renamingId,
+        itemPointerProps,
         save,
         recall,
         remove,

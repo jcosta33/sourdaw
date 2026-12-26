@@ -37,10 +37,13 @@ vi.mock('#/modules/Command/useCases', async (importOriginal) => ({
     pushUndoEntry: vi.fn(),
 }));
 
-const setTracks = (soloed: boolean): void => {
-    const keys = createTrack({ id: 'keys', name: 'Keys', kind: 'audio', withoutDefaultDevice: true });
-    const bass = createTrack({ id: 'bass', name: 'Bass', kind: 'audio', withoutDefaultDevice: true });
-    trackStore.set({ tracks: [{ ...keys, soloed }, bass], selectedTrackId: null, ghostClips: [] });
+/** Three tracks, the first `soloCount` of them soloed. */
+const setTracks = (soloCount: number): void => {
+    const tracks = ['Keys', 'Bass', 'Pad'].map((name, index) => ({
+        ...createTrack({ id: name.toLowerCase(), name, kind: 'audio', withoutDefaultDevice: true }),
+        soloed: index < soloCount,
+    }));
+    trackStore.set({ tracks, selectedTrackId: null, ghostClips: [] });
 };
 
 const options = (): HTMLElement => screen.getByRole('button', { name: 'Mixer options' });
@@ -64,7 +67,7 @@ beforeEach(() => {
         { id: 'verse', name: 'Verse' },
         { id: 'chorus', name: 'Chorus' },
     ];
-    setTracks(false);
+    setTracks(0);
 });
 
 afterEach(() => {
@@ -78,14 +81,40 @@ describe('mixer solo readout', () => {
         render(<MixerDockActions />);
         expect(screen.queryByRole('button', { name: 'Clear' })).not.toBeInTheDocument();
 
-        act(() => setTracks(true));
+        act(() => setTracks(2));
 
-        expect(screen.getByText('1 soloed')).toBeInTheDocument();
+        expect(screen.getByText('2 soloed')).toBeInTheDocument();
         expect(screen.getByRole('button', { name: 'Clear' })).toBeInTheDocument();
     });
 
+    it('moves the focus to the mixer options key when the last solo ends while Clear holds it', () => {
+        setTracks(1);
+        render(<MixerDockActions />);
+        screen.getByRole('button', { name: 'Clear' }).focus();
+
+        act(() => setTracks(0));
+
+        expect(options()).toHaveFocus();
+    });
+
+    it('leaves the focus alone when the last solo ends while it is elsewhere', () => {
+        setTracks(1);
+        render(
+            <>
+                <button type="button">Elsewhere</button>
+                <MixerDockActions />
+            </>
+        );
+        const elsewhere = screen.getByRole('button', { name: 'Elsewhere' });
+        elsewhere.focus();
+
+        act(() => setTracks(0));
+
+        expect(elsewhere).toHaveFocus();
+    });
+
     it('clears the solos and leaves the focus on the mixer options key', () => {
-        setTracks(true);
+        setTracks(1);
         render(<MixerDockActions />);
 
         fireEvent.click(screen.getByRole('button', { name: 'Clear' }));
@@ -129,7 +158,7 @@ describe('mixer menu', () => {
         openMenu();
         expect(item(/^Clear All Solos/)).toHaveAttribute('aria-disabled', 'true');
 
-        act(() => setTracks(true));
+        act(() => setTracks(1));
         fireEvent.click(item(/^Clear All Solos/));
 
         expect(executeUserAppAction).toHaveBeenCalledWith({ type: 'clearSolos' });
@@ -189,7 +218,7 @@ describe('mixer snapshots', () => {
         void undo();
         expect(restoreMixerChannels).toHaveBeenCalledWith(previous);
         void redo?.();
-        expect(recallMixerSnapshot).toHaveBeenCalledTimes(2);
+        expect(recallMixerSnapshot).toHaveBeenNthCalledWith(2, 'verse');
     });
 
     it('commits a trimmed name on Enter and returns the focus to its row', () => {
@@ -246,6 +275,67 @@ describe('mixer snapshots', () => {
         expect(renameMixerSnapshot).not.toHaveBeenCalled();
         expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
         expect(item('Verse')).toHaveFocus();
+
+        fireEvent.keyDown(item('Verse'), { key: 'Escape' });
+
+        expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+        expect(renameMixerSnapshot).not.toHaveBeenCalled();
+    });
+
+    it.each([
+        { key: 'Tab', shiftKey: false },
+        { key: 'Tab', shiftKey: true },
+    ])('commits the name on Tab and stays in the menu (shift: $shiftKey)', ({ key, shiftKey }) => {
+        render(<MixerDockActions />);
+        const input = startRename();
+
+        fireEvent.change(input, { target: { value: 'Drum bus' } });
+        const leftToTheBrowser = fireEvent.keyDown(input, { key, shiftKey });
+
+        expect(leftToTheBrowser).toBe(false);
+        expect(renameMixerSnapshot).toHaveBeenCalledWith('verse', 'Drum bus');
+        expect(item('Drum bus')).toHaveFocus();
+    });
+
+    it.each(['Save Snapshot', 'New VCA Track', 'Recall Snapshot', 'Mix Health', 'Chorus'])(
+        'keeps the name field focused while the pointer crosses %s',
+        (name) => {
+            render(<MixerDockActions />);
+            const input = startRename();
+            const crossed = item(name);
+
+            fireEvent.pointerMove(crossed, { pointerType: 'mouse' });
+            fireEvent.pointerLeave(crossed, { pointerType: 'mouse' });
+
+            expect(input).toHaveFocus();
+        }
+    );
+
+    it.each([
+        { role: 'menuitemcheckbox', name: 'Sends' },
+        { role: 'menuitemradio', name: 'Wide' },
+    ])('keeps the name field focused while the pointer crosses $name', ({ role, name }) => {
+        render(<MixerDockActions />);
+        const input = startRename();
+        const crossed = screen.getByRole(role, { name });
+
+        fireEvent.pointerMove(crossed, { pointerType: 'mouse' });
+        fireEvent.pointerLeave(crossed, { pointerType: 'mouse' });
+
+        expect(input).toHaveFocus();
+    });
+
+    it('commits the trimmed name when the menu closes while it is being typed', () => {
+        render(<MixerDockActions />);
+        const input = startRename();
+        fireEvent.change(input, { target: { value: '  Drum bus ' } });
+
+        // The menu closes on window blur, which leaves the field itself untouched.
+        act(() => {
+            window.dispatchEvent(new Event('blur'));
+        });
+
+        expect(renameMixerSnapshot).toHaveBeenCalledWith('verse', 'Drum bus');
     });
 
     it('moves the focus to the next snapshot when one is deleted, then to the mixer options key', async () => {
@@ -254,11 +344,24 @@ describe('mixer snapshots', () => {
 
         fireEvent.click(item('Delete Verse'));
         expect(deleteMixerSnapshot).toHaveBeenCalledWith('verse');
+        expect(screen.queryByRole('menuitem', { name: 'Verse' })).not.toBeInTheDocument();
         expect(item('Chorus')).toHaveFocus();
 
         fireEvent.click(item('Delete Chorus'));
         expect(screen.queryByRole('menu')).not.toBeInTheDocument();
         await waitFor(() => expect(options()).toHaveFocus());
+
+        openMenu();
+        expect(screen.getByTestId('mixer-recall-snapshot')).toHaveAttribute('aria-disabled', 'true');
+    });
+
+    it('moves the focus to the snapshot above when the bottom one is deleted', () => {
+        render(<MixerDockActions />);
+        openRecall();
+
+        fireEvent.click(item('Delete Chorus'));
+
+        expect(item('Verse')).toHaveFocus();
     });
 
     // The global shortcut layer gates Delete / Backspace on closest('[role="menu"]') (#3618):

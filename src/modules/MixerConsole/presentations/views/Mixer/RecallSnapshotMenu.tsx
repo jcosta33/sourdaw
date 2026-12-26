@@ -1,4 +1,4 @@
-import { type PointerEvent, type ReactElement, useRef } from 'react';
+import { type ReactElement, useRef } from 'react';
 
 import { Pencil, Trash2 } from 'lucide-react';
 
@@ -16,18 +16,14 @@ import { type MixerSnapshotsControls } from './useMixerSnapshots';
 
 type Snapshot = MixerSnapshotsControls['snapshots'][number];
 
-// A menu item takes the focus when the pointer moves over or off it. While a name is
-// being typed that would end the rename, so the items then leave the pointer alone.
-const keepFocus = (event: PointerEvent): void => {
-    event.preventDefault();
-};
-
-const findNextRecallItem = (item: EventTarget | null): HTMLElement | null => {
+// The row below takes a deleted row's place; the bottom row has only the one above.
+const findNeighbourRecallItem = (item: EventTarget | null): HTMLElement | null => {
     if (!(item instanceof Element)) {
         return null;
     }
-    const nextRow = item.closest('[data-snapshot-row]')?.nextElementSibling;
-    return nextRow?.querySelector<HTMLElement>('[data-snapshot-recall]') ?? null;
+    const row = item.closest('[data-snapshot-row]');
+    const neighbour = row?.nextElementSibling ?? row?.previousElementSibling;
+    return neighbour?.querySelector<HTMLElement>('[data-snapshot-recall]') ?? null;
 };
 
 type SnapshotRowProps = {
@@ -50,7 +46,12 @@ const SnapshotNameInput = ({ snapshot, controls, refocusIdRef }: Omit<SnapshotRo
         onKeyDown={(event) => {
             // The menu would read typed letters as type-ahead and arrows as its own moves.
             event.stopPropagation();
-            if (event.nativeEvent.isComposing || event.key !== 'Enter') {
+            // Stopping the event also stops the menu's own hold on Tab, which would leave the menu.
+            if (event.key === 'Tab') {
+                event.preventDefault();
+            }
+            const endsRename = event.key === 'Enter' || event.key === 'Tab';
+            if (!endsRename || event.nativeEvent.isComposing) {
                 return;
             }
             event.preventDefault();
@@ -69,7 +70,6 @@ const SnapshotRow = ({ snapshot, controls, refocusIdRef, onCloseMenu }: Snapshot
         );
     }
 
-    const pointerGuard = controls.renamingId === null ? undefined : keepFocus;
     const takeFocusBack = (item: HTMLDivElement | null): void => {
         if (item && refocusIdRef.current === snapshot.id) {
             refocusIdRef.current = null;
@@ -83,8 +83,7 @@ const SnapshotRow = ({ snapshot, controls, refocusIdRef, onCloseMenu }: Snapshot
                 ref={takeFocusBack}
                 data-snapshot-recall
                 className="min-w-0 flex-1"
-                onPointerMove={pointerGuard}
-                onPointerLeave={pointerGuard}
+                {...controls.itemPointerProps}
                 onSelect={() => controls.recall(snapshot.id)}
             >
                 <span className="truncate">{snapshot.name}</span>
@@ -92,8 +91,7 @@ const SnapshotRow = ({ snapshot, controls, refocusIdRef, onCloseMenu }: Snapshot
             <DropdownMenuItem
                 aria-label={`Rename ${snapshot.name}`}
                 className="size-6 justify-center p-0 [&>svg]:size-3"
-                onPointerMove={pointerGuard}
-                onPointerLeave={pointerGuard}
+                {...controls.itemPointerProps}
                 onSelect={(event) => {
                     event.preventDefault();
                     controls.startRename(snapshot);
@@ -104,13 +102,12 @@ const SnapshotRow = ({ snapshot, controls, refocusIdRef, onCloseMenu }: Snapshot
             <DropdownMenuItem
                 aria-label={`Delete ${snapshot.name}`}
                 className="size-6 justify-center p-0 [&>svg]:size-3"
-                onPointerMove={pointerGuard}
-                onPointerLeave={pointerGuard}
+                {...controls.itemPointerProps}
                 onSelect={(event) => {
                     event.preventDefault();
-                    const nextItem = findNextRecallItem(event.currentTarget);
-                    if (nextItem) {
-                        nextItem.focus();
+                    const neighbourItem = findNeighbourRecallItem(event.currentTarget);
+                    if (neighbourItem) {
+                        neighbourItem.focus();
                     } else {
                         onCloseMenu();
                     }
@@ -132,23 +129,18 @@ export const RecallSnapshotMenu = ({ controls, onCloseMenu }: RecallSnapshotMenu
     const refocusIdRef = useRef<string | null>(null);
 
     return (
-        <DropdownMenuSub
-            onOpenChange={(open) => {
-                if (!open) {
-                    controls.commitRename();
-                }
-            }}
-        >
+        <DropdownMenuSub>
             <DropdownMenuSubTrigger
                 className="pl-8 data-[disabled]:pointer-events-none data-[disabled]:opacity-45"
                 data-testid="mixer-recall-snapshot"
                 disabled={controls.snapshots.length === 0}
+                {...controls.itemPointerProps}
             >
                 Recall Snapshot
             </DropdownMenuSubTrigger>
             <DropdownMenuPortal>
                 <DropdownMenuSubContent
-                    className="w-56"
+                    className="max-h-(--radix-dropdown-menu-content-available-height) w-56 overflow-y-auto"
                     onEscapeKeyDown={(event) => {
                         if (controls.renamingId === null) {
                             return;

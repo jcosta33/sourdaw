@@ -28,7 +28,11 @@ describe('Mixer width control', () => {
     // Covers the width control's identity formerly in mixerChannelWidthKeyboardTestId.
     it('moves the real workspace width from normal to wide', () => {
         workspaceStore.set({ ...defaultWorkspaceState, channelStripWidth: 'normal' });
+        const channel = createTrack({ id: 'keys', name: 'Keys', kind: 'audio', withoutDefaultDevice: true });
+        trackStore.set({ tracks: [channel], selectedTrackId: null, ghostClips: [] });
         renderMixerWithMenu();
+        const strip = screen.getByRole('row', { name: 'Keys channel', hidden: true });
+        expect(strip).toHaveClass('w-19');
         expect(screen.getByTestId('mixer-channel-width')).toContainElement(
             screen.getByRole('menuitemradio', { name: 'Normal', checked: true })
         );
@@ -37,6 +41,7 @@ describe('Mixer width control', () => {
 
         expect(screen.getByRole('menuitemradio', { name: 'Wide' })).toHaveAttribute('aria-checked', 'true');
         expect(workspaceStore.value?.channelStripWidth).toBe('wide');
+        expect(strip).toHaveClass('w-27');
     });
 });
 

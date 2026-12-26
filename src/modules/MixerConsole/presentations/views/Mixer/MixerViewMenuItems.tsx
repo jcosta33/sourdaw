@@ -11,14 +11,20 @@ import { setChannelStripWidth, toggleMixerSection } from '#/modules/WorkspaceShe
 
 import { useWorkspaceState } from '../../hooks/useWorkspaceState';
 
+import { type MixerSnapshotsControls } from './useMixerSnapshots';
+
 const STRIP_WIDTHS = [
     { width: 'narrow', label: 'Narrow' },
     { width: 'normal', label: 'Normal' },
     { width: 'wide', label: 'Wide' },
 ] as const;
 
+type MixerViewMenuItemsProps = {
+    itemPointerProps: MixerSnapshotsControls['itemPointerProps'];
+};
+
 /** What the strips show: the sections beside them and how wide they are. The menu stays open on these. */
-export const MixerViewMenuItems = (): ReactElement => {
+export const MixerViewMenuItems = ({ itemPointerProps }: MixerViewMenuItemsProps): ReactElement => {
     const { channelStripWidth, mixerInsertsShown, mixerSendsShown, mixerRoutingShown } = useWorkspaceState();
     const stripsLabelId = useId();
     const sections = [
@@ -35,6 +41,7 @@ export const MixerViewMenuItems = (): ReactElement => {
                     checked={shown}
                     onCheckedChange={() => toggleMixerSection(section)}
                     onSelect={(event) => event.preventDefault()}
+                    {...itemPointerProps}
                 >
                     {label}
                 </DropdownMenuCheckboxItem>
@@ -53,11 +60,13 @@ export const MixerViewMenuItems = (): ReactElement => {
                         <DropdownMenuRadioItem
                             key={width}
                             value={width}
-                            className="min-h-6 justify-center px-2 py-0.5 text-choice-idle data-[state=checked]:bg-choice-fill data-[state=checked]:text-choice data-[state=checked]:daw-forced-on [&>span]:hidden"
+                            // The checked fill covers the menu's focus fill, so focus is a line of its own.
+                            className="min-h-6 justify-center px-2 py-0.5 text-choice-idle focus:outline-solid focus:outline-1 focus:outline-ring data-[state=checked]:bg-choice-fill data-[state=checked]:text-choice data-[state=checked]:daw-forced-on [&>span]:hidden"
                             onSelect={(event) => {
                                 event.preventDefault();
                                 setChannelStripWidth(width);
                             }}
+                            {...itemPointerProps}
                         >
                             {label}
                         </DropdownMenuRadioItem>
