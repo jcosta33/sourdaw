@@ -54,6 +54,23 @@ export const PARAMETER_LEVEL_OFFLINE_AUTOMATION_EXEMPTIONS: Readonly<Record<stri
             activeLayer:
                 'class (b) structural: `active_layer` writes no DSP state — `MasterSynth::set_param` reads it only to route *subsequent* parameter writes to a layer, and `note_on_with_channel`/`render_layers` iterate `layers[..num_active_layers]` without consulting it. Binding it would also make the destination of every other scheduled lane depend on the order the schedules sit in `_paramAutomation`',
         },
+        crust: {
+            gain: 'Input gain has no offline scheduled binding; only Sat Mix is admitted.',
+            ceiling: 'Ceiling has no offline scheduled binding; its geometry changes require their own timing proof.',
+            attack: 'Manual attack has no offline scheduled binding; auto mode can override it.',
+            attackAuto: 'Attack auto mode has no offline scheduled binding.',
+            release: 'Manual release has no offline scheduled binding; auto mode can override it.',
+            releaseAuto: 'Release auto mode has no offline scheduled binding.',
+            channelLinkTransient: 'Transient channel link has no offline scheduled binding.',
+            channelLinkRelease: 'Release channel link has no offline scheduled binding.',
+            oversampling:
+                'Saturator oversampling has no offline scheduled binding; its discrete filter changes need their own proof.',
+            satEnabled: 'Saturator enable has no offline scheduled binding.',
+            satDrive: 'Saturator drive has no offline scheduled binding.',
+            deltaListen: 'Delta listen has no offline scheduled binding.',
+            scHpfFreq:
+                'Sidechain highpass frequency has no offline scheduled binding and its filter is normally disabled.',
+        },
         grinder: {
             // These 28 controls are message-port params: they are not in the
             // 11-control a-rate AudioParam contract that `GrinderNode` exposes
@@ -105,7 +122,6 @@ export const DEVICE_LEVEL_OFFLINE_AUTOMATION_EXEMPTIONS: Readonly<Record<string,
     'builtin-crumbs':
         'CrumbsNode supplies no scheduleParam — device-level class, SPEC-parameter-automation-coverage §8 (out of scope, reasoned exemption)',
     gluten: 'GlutenNode supplies no scheduleParam — device-level class, SPEC-offline-live-collapse Phase 2 AC-4',
-    crust: 'CrustNode supplies no scheduleParam — device-level class, SPEC-parameter-automation-coverage §8 (out of scope, reasoned exemption)',
     bacteria: 'BacteriaNode supplies no scheduleParam — device-level class, SPEC-offline-live-collapse Phase 2 AC-4',
     proof: 'ProofNode supplies no scheduleParam — device-level class, SPEC-offline-live-collapse Phase 2 AC-4',
 };

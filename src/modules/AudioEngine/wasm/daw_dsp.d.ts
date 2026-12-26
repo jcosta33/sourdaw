@@ -1,4 +1,4 @@
-// @wasm-bindgen-dts crate-source: sha256:b8d7a6d92a63a7036d5f1bfa109dad6b03f957afa8ee20096deb1562b9218d54
+// @wasm-bindgen-dts crate-source: sha256:7f294fe9afb18fdbdc6e599861ae532af536361cd9e9876c22ab46e67b765e84
 /* tslint:disable */
 /* eslint-disable */
 
@@ -230,6 +230,10 @@ export class CrustInstance {
      */
     get_right_ptr(): number;
     /**
+     * Preallocated per-frame saturation mix input, expressed in percent.
+     */
+    get_sat_mix_automation_ptr(): number;
+    /**
      * 1.0 when the held true-peak maximum is above the configured ceiling.
      */
     get_true_peak_exceeded(): number;
@@ -243,6 +247,10 @@ export class CrustInstance {
      * Returns a pointer to the output left buffer.
      */
     process(block_size: number): number;
+    /**
+     * Process one whole block while applying mix values from first_active onward.
+     */
+    process_with_sat_mix_automation(block_size: number, first_active: number): number;
     /**
      * Clear the held true-peak maximum behind the panel's TP reset.
      */
@@ -1232,10 +1240,12 @@ export interface InitOutput {
     readonly crustinstance_get_nan_flush_count: (a: number) => number;
     readonly crustinstance_get_output_db: (a: number) => number;
     readonly crustinstance_get_right_ptr: (a: number) => number;
+    readonly crustinstance_get_sat_mix_automation_ptr: (a: number) => number;
     readonly crustinstance_get_true_peak_exceeded: (a: number) => number;
     readonly crustinstance_get_true_peak_max: (a: number) => number;
     readonly crustinstance_new: (a: number) => number;
     readonly crustinstance_process: (a: number, b: number) => number;
+    readonly crustinstance_process_with_sat_mix_automation: (a: number, b: number, c: number) => number;
     readonly crustinstance_reset_true_peak: (a: number) => void;
     readonly crustinstance_set_param: (a: number, b: number, c: number, d: number) => void;
     readonly fermenterinstance_active_voices: (a: number) => number;
