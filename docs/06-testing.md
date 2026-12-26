@@ -789,8 +789,9 @@ within each lane through `package.json`. Other lanes may validate concurrently o
 Wrap compute-heavy agent runs with
 `pnpm guard --profile <focused|broad|extended> [--max-rss-mib <estimate>] [--require-target] -- <command>`.
 Estimate peak RAM from the
-latest observed guard peak or the nearest command; without an estimate the guard applies the
-profile ceiling, raised to the measured budget it records for known heavy scripts, and an RSS
+latest observed guard peak or the nearest command; without an estimate the guard uses the
+measured budget it records for known scripts (with a lower focused budget for a single ordinary
+Vitest spec file), or the profile ceiling otherwise, and an RSS
 kill prints the budget it applied — record a budget above the observed peak in the guard's
 `measuredScriptBudgets`, never in a note. The guard reserves that budget and waits until measured
 free RAM covers active unused headroom, the new command, and the 2 GiB system reserve. It still

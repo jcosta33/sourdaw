@@ -17,7 +17,7 @@ import {
     writeFileSync,
 } from 'node:fs';
 import { freemem, platform, totalmem } from 'node:os';
-import { basename, dirname, join, parse, posix, resolve, win32 } from 'node:path';
+import { basename, dirname, join, parse, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { locateGuardWorktree, readCustomLaneId } from './customLanePath.ts';
@@ -50,6 +50,14 @@ import {
     resolveAdmissionRoot,
     type DefaultAdmissionRootPorts,
 } from './resourceGuardAdmissionRoot.ts';
+import {
+    largestGrantableRssBytes,
+    pnpmScriptName,
+    profiles,
+    resolveDefaultMaxRssBytes,
+    resolveVitestBudgetBytes,
+    type ResourceProfile,
+} from './resourceGuardBudgets.ts';
 import { cgroupAvailableMemoryBytes, cgroupMemoryLimitBytes } from './resourceGuardCgroup.ts';
 import {
     darwinExternalBorrowers,
@@ -118,6 +126,7 @@ export {
     defaultAdmissionRoot,
     type DefaultAdmissionRootPorts,
 } from './resourceGuardAdmissionRoot.ts';
+export { pnpmScriptName, resolveDefaultMaxRssBytes, resolveVitestBudgetBytes, type ResourceProfile };
 export { parseCgroupAvailableBytes, parseCgroupLimitBytes } from './resourceGuardCgroup.ts';
 export { readGuardFailureReceipt };
 export {
@@ -135,8 +144,6 @@ function errorMessage(error: unknown): string {
 
 export const RESOURCE_SESSION_ENV = 'SOURDAW_RESOURCE_SESSION';
 const PROCESS_SESSION_ENV = 'SOURDAW_PROCESS_SESSION';
-
-export type ResourceProfile = 'focused' | 'broad' | 'extended';
 
 type LockOwner = {
     token: string;
@@ -191,9 +198,9 @@ export type GuardedCommandResult = {
     // Set when the process-tree exit or the storage release could not be proved, whatever the
     // reported reason: an operator interrupt keeps reason 'signal' but must not discharge a proof.
     cleanupUnproved?: true;
-    // Set when disk pressure refused the command before it started and the guard storage was
-    // released: nothing ran and nothing leaked, so the refusal is not a lane-stopping guard failure.
-    // Held storage is a leak and keeps its receipt.
+    // Set when disk or memory pressure refused the command before it started (and any created
+    // guard storage was released): nothing ran and nothing leaked, so the refusal is not a
+    // lane-stopping guard failure. Held storage is a leak and keeps its receipt.
     refusedBeforeStart?: true;
     cleanupEvidence?: Omit<GuardOriginalEvidence, 'reason'>;
 };
@@ -223,105 +230,6 @@ type GuardedCommandInput = {
     // Test seam for the census host (file-use proof, identity probes).
     storageHost?: Partial<StorageRecoveryHost>;
 };
-
-const profiles: Record<ResourceProfile, { maxRssBytes: number; timeoutMs: number }> = {
-    focused: { maxRssBytes: 4 * 1024 ** 3, timeoutMs: 10 * 60_000 },
-    broad: { maxRssBytes: 4 * 1024 ** 3, timeoutMs: 30 * 60_000 },
-    extended: { maxRssBytes: 4 * 1024 ** 3, timeoutMs: 60 * 60_000 },
-};
-
-// Budgets sized above peaks measured under the guard on this repository; the profile ceiling alone would kill these runs.
-const measuredScriptBudgets = new Map<string, number>([
-    // A cold private frozen install peaked at 2057 MiB under the guard.
-    ['install', 2304 * 1024 ** 2],
-    // A focused pnpm exec eslint invocation over seven files peaked at 4015 MiB.
-    ['exec', 4608 * 1024 ** 2],
-    // A dependency add peaked at 2360 MiB under the guard.
-    ['add', 3072 * 1024 ** 2],
-    // Directory lints peaked at 4528, 5787 and 6010 MiB under the guard; one was killed at 6184 MiB still climbing.
-    ['lint', 7168 * 1024 ** 2],
-    // lint:fix runs the same lint pipeline with --fix, so it carries the same budget.
-    ['lint:fix', 7168 * 1024 ** 2],
-    // A full lint (node scripts/runLint.ts --full) peaked at 6201 MiB under the guard.
-    ['lint:full', 6500 * 1024 ** 2],
-    // The agent campaign harness and acceptance corpora specs run together peaked at 6794 MiB.
-    ['test:run', 7680 * 1024 ** 2],
-    // A focused single-crate cargo:test filter peaked at about 4710 MiB under the guard.
-    ['cargo:test', 5632 * 1024 ** 2],
-    ['test:command-schema', 2 * 1024 ** 3],
-    // A guarded pnpm typecheck peaked at 4101 MiB under the guard.
-    ['typecheck', 4864 * 1024 ** 2],
-    // A guarded pnpm typecheck:test on main peaked at 8574 MiB under the guard on 2026-12-18.
-    ['typecheck:test', 10240 * 1024 ** 2],
-    // A single-worker targeted browser diagnostic peaked at 7034 MiB under the guard.
-    ['test:e2e', 8 * 1024 ** 3],
-    ['test:e2e:browser-ai-webgpu-admission', 5.5 * 1024 ** 3],
-    // A guarded pnpm deps:validate peaked at 8001 MiB phys_footprint on 2026-12-25 (RSS read 4567-5438 MiB under macOS swap).
-    ['deps:validate', 9472 * 1024 ** 2],
-]);
-
-const WINDOWS_DRIVE_PATH = /^(?:(?:\\\\|\/\/)\?[\\/])?[A-Za-z]:[\\/]/;
-const WINDOWS_UNC_PATH =
-    /^(?:\\\\|\/\/)(?:\?[\\/]UNC[\\/])?(?![.?][\\/])(?!\.\.[\\/])[^\\/]+[\\/](?!\.\.?[\\/])[^\\/]+[\\/]/i;
-const WINDOWS_PNPM_LAUNCHERS = new Set(['pnpm', 'pnpm.cmd', 'pnpm.exe']);
-
-function isPnpmLauncher(command: string): boolean {
-    if (command === 'pnpm') {
-        return true;
-    }
-    if (command.length === 0 || command.endsWith('/') || command.endsWith('\\')) {
-        return false;
-    }
-    if (WINDOWS_DRIVE_PATH.test(command) || WINDOWS_UNC_PATH.test(command)) {
-        return WINDOWS_PNPM_LAUNCHERS.has(win32.basename(command).toLowerCase());
-    }
-    if (!command.startsWith('//') && posix.isAbsolute(command)) {
-        return posix.basename(command) === 'pnpm';
-    }
-    return false;
-}
-
-export function pnpmScriptName(command: string, args: readonly string[]): string | undefined {
-    if (!isPnpmLauncher(command)) {
-        return undefined;
-    }
-    const optionsWithArgument = new Set(['-C', '--dir', '-F', '--filter', '--filter-prod', '--reporter', '--loglevel']);
-    let index = 0;
-    while (index < args.length) {
-        const arg = args[index];
-        if (arg === undefined || arg === '--') {
-            return undefined;
-        }
-        if (arg === 'run') {
-            index++;
-            continue;
-        }
-        if (optionsWithArgument.has(arg)) {
-            index += 2;
-            continue;
-        }
-        if (
-            arg.startsWith('--config.') ||
-            arg.startsWith('--filter=') ||
-            arg.startsWith('--filter-prod=') ||
-            arg.startsWith('-F=') ||
-            arg.startsWith('--dir=') ||
-            arg.startsWith('-C=') ||
-            arg.startsWith('--reporter=') ||
-            arg.startsWith('--loglevel=') ||
-            arg === '--silent' ||
-            arg === '-s' ||
-            arg === '--stream' ||
-            arg === '-w' ||
-            arg === '--workspace-root'
-        ) {
-            index++;
-            continue;
-        }
-        return arg;
-    }
-    return undefined;
-}
 
 function isCleanExit(result: GuardedCommandResult): boolean {
     return result.code === 0 && result.reason === undefined;
@@ -452,16 +360,6 @@ function observeRecoveryServer(
                 : { observed, mismatch };
         },
     };
-}
-
-export function resolveDefaultMaxRssBytes(input: {
-    profile: ResourceProfile;
-    command: string;
-    args: readonly string[];
-}): number {
-    const script = pnpmScriptName(input.command, input.args);
-    const measuredBudgetBytes = script === undefined ? undefined : measuredScriptBudgets.get(script);
-    return Math.max(profiles[input.profile].maxRssBytes, measuredBudgetBytes ?? 0);
 }
 
 const lockName = 'sourdaw-validation.lock';
@@ -856,12 +754,6 @@ export function reservationIsLive(owner: ReservationRecord, host: ProcessTreeHos
 // so no command can hold a reservation longer than two of the longest profile timeouts.
 const longestProfileTimeoutMs = Math.max(...Object.values(profiles).map((profile) => profile.timeoutMs));
 export const staleUnreadableReservationMs = longestProfileTimeoutMs * 2;
-
-// The most memory any admitted command can reserve: a profile ceiling or a measured script budget.
-const largestGrantableRssBytes = Math.max(
-    ...Object.values(profiles).map((profile) => profile.maxRssBytes),
-    ...measuredScriptBudgets.values()
-);
 
 type ReservationProbe =
     { status: 'live'; owner: ReservationRecord } | { status: 'dead' } | { status: 'unusable'; reason: string };
@@ -2159,7 +2051,7 @@ export async function runGuardedCommand(input: GuardedCommandInput): Promise<Gua
         if (ownedSession) {
             session.release();
         }
-        return {
+        const result: GuardedCommandResult = {
             code: null,
             signal: null,
             reason: 'pressure',
@@ -2173,6 +2065,10 @@ export async function runGuardedCommand(input: GuardedCommandInput): Promise<Gua
             durationMs: 0,
             cleanupEvidence: { phase: 'unavailable', run: null, process: 'not-started', storage: 'unavailable' },
         };
+        if (availableBytes !== undefined) {
+            result.refusedBeforeStart = true;
+        }
+        return result;
     }
     if (processTable() === undefined) {
         if (ownedSession) {

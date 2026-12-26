@@ -259,6 +259,7 @@ export const trustedDependencyGraphs: Record<TrustedGithubWriteCommand, readonly
         'scripts/removeLane.ts',
         'scripts/resourceGuard.ts',
         'scripts/resourceGuardAdmissionRoot.ts',
+        'scripts/resourceGuardBudgets.ts',
         'scripts/resourceGuardCgroup.ts',
         'scripts/resourceGuardDarwinFileProof.ts',
         'scripts/resourceGuardDisk.ts',
