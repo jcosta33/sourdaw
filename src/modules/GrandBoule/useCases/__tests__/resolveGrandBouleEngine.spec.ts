@@ -82,7 +82,7 @@ describe('resolveGrandBouleEngine', () => {
         expect(mocks.controls.setParam).toHaveBeenCalledWith('tone_color', 0.2);
     });
 
-    it.each(['ready controls', 'absent strip', 'unready controls'])(
+    it.each(['ready controls', 'absent strip', 'unready controls'] as const)(
         'sends clamped session voicing to the addressed native piano with %s',
         (condition) => {
             mocks.stripAvailable = condition !== 'absent strip';
@@ -103,16 +103,17 @@ describe('resolveGrandBouleEngine', () => {
             ];
             expect(mocks.writeNativeBuiltinParameters.mock.calls).toEqual(writes);
             expect(mocks.otherSetParam).not.toHaveBeenCalled();
-            if (condition === 'ready controls') {
-                expect(mocks.controls.setParam.mock.calls).toEqual([
+            const expectedWebCalls = {
+                'ready controls': [
                     ['stretch_amount', 2],
                     ['attack_bite', 0.4],
                     ['stretch_amount', 0],
                     ['attack_bite', 0],
-                ]);
-            } else {
-                expect(mocks.controls.setParam).not.toHaveBeenCalled();
-            }
+                ],
+                'absent strip': [],
+                'unready controls': [],
+            };
+            expect(mocks.controls.setParam.mock.calls).toEqual(expectedWebCalls[condition]);
         }
     );
 

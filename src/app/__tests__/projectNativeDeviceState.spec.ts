@@ -333,14 +333,11 @@ describe('projectNativeDeviceState', () => {
         });
 
         const supplied = projectNativeDeviceState({ ...input, projectOnly: true, calibration: null });
-        if (supplied !== null) {
-            expect(supplied).not.toHaveProperty('stretch_amount');
-            expect(supplied).not.toHaveProperty('attack_bite');
-            expect(supplied).not.toHaveProperty('sustain_threshold');
-            expect(supplied).not.toHaveProperty('cc_smoothing_ms');
-        } else {
-            expect(condition).toBe('chunkless');
-        }
+        expect(supplied).toEqual(condition === 'chunkless' ? null : expect.objectContaining(BALANCED_MODEL_PATCH));
+        expect(Object.keys(supplied ?? {})).not.toContain('stretch_amount');
+        expect(Object.keys(supplied ?? {})).not.toContain('attack_bite');
+        expect(Object.keys(supplied ?? {})).not.toContain('sustain_threshold');
+        expect(Object.keys(supplied ?? {})).not.toContain('cc_smoothing_ms');
     });
 
     it('answers null for a grand-boule device with no calibrated store', () => {

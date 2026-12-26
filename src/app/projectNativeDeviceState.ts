@@ -112,13 +112,10 @@ const NATIVE_DEVICE_STATE_PROJECTIONS: Record<NativeDspDeviceType, ProjectDevice
             projectOnly,
             calibration: capturedCalibration,
         });
-        const sessionPatch =
-            sessionVoicing === null
-                ? null
-                : {
-                      stretch_amount: sessionVoicing.stretchAmount,
-                      attack_bite: sessionVoicing.attackBite,
-                  };
+        let sessionPatch: { stretch_amount: number; attack_bite: number } | null = null;
+        if (sessionVoicing !== null) {
+            sessionPatch = { stretch_amount: sessionVoicing.stretchAmount, attack_bite: sessionVoicing.attackBite };
+        }
         if (deviceState === undefined) {
             if (sessionPatch === null) {
                 return calibration;
