@@ -19,7 +19,7 @@ import {
     getAutomationValueAtBeat,
     setAutomationParameterRangeResolver,
 } from '#/modules/Automation/useCases';
-import { configureCollaborationAssetOwner } from '#/modules/Collaboration/useCases';
+import { configureCollaborationAssetOwner } from '#/modules/Collaboration/ports';
 import { clearHandlerRegistry, macroStore, registerHandlerMap } from '#/modules/Command/stores';
 import {
     clearUndoHistory,

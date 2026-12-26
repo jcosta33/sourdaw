@@ -15,7 +15,7 @@ import {
     clearPendingActionConfirmations,
     pendingActionConfirmationStore,
 } from '../../stores/pendingActionConfirmationStore';
-import { tryCompoundFastPath, tryParameterizedPath, tryPresetMatch } from '../../transformers/promptParser/parsing';
+import { tryPresetMatch } from '../../transformers/promptParser/parsing';
 import { admitAnswerInterpretation } from '../admitAnswerInterpretation';
 import { orchestratePromptChatRequest } from '../agentRequestOrchestration/orchestratePromptChatRequest';
 import { agentRunLifecycle } from '../agentRunLifecycle';
@@ -64,8 +64,6 @@ vi.mock('../../transformers/promptParser/parsing', async (importOriginal) => {
     return {
         ...original,
         tryPresetMatch: vi.fn(original.tryPresetMatch),
-        tryParameterizedPath: vi.fn(original.tryParameterizedPath),
-        tryCompoundFastPath: vi.fn(original.tryCompoundFastPath),
     };
 });
 
@@ -189,8 +187,6 @@ describe('answer.respond ends a run as an answer outcome', () => {
             return `00000000-0000-0000-0000-${String(uuidCounter).padStart(12, '0')}`;
         });
         vi.mocked(tryPresetMatch).mockReturnValue([]);
-        vi.mocked(tryParameterizedPath).mockReturnValue([]);
-        vi.mocked(tryCompoundFastPath).mockReturnValue(null);
         mocks.getProjectContext.mockReturnValue(context);
         clearPendingActionConfirmations();
         clearChatMessages();

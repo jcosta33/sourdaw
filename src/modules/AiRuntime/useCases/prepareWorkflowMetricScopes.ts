@@ -1,6 +1,6 @@
 import { type WorkflowCapabilityId } from '../models/WorkflowCapability';
 
-import { type getSidechainRoutingPromptScope } from './agentReference/getSidechainRoutingPromptScope';
+import { type getSidechainRoutingPromptScope } from './workflowScopes/getSidechainRoutingPromptScope';
 
 export function prepareWorkflowMetricScopes(input: {
     sidechain: ReturnType<typeof getSidechainRoutingPromptScope> | null;

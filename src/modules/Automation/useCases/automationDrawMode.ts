@@ -18,3 +18,17 @@ export type DrawSession = {
 export const automationDrawModeState: { activeSession: DrawSession | null } = {
     activeSession: null,
 };
+
+/** Cancel any queued flush, discard pending draw state, and clear the active session. */
+export function abortActiveDrawSession(): void {
+    const activeSession = automationDrawModeState.activeSession;
+    if (activeSession === null) {
+        return;
+    }
+    if (activeSession.rafId !== null) {
+        cancelAnimationFrame(activeSession.rafId);
+        activeSession.rafId = null;
+    }
+    activeSession.pendingState = null;
+    automationDrawModeState.activeSession = null;
+}

@@ -1,5 +1,5 @@
 import { type ExternalPluginActivationStatus } from '#/modules/PluginHost/stores';
-import { resolvePluginEditorCapability } from '#/modules/PluginHost/useCases';
+import { findScannedPluginForDevice, resolvePluginEditorCapability } from '#/modules/PluginHost/useCases';
 
 import { type Device } from '../../../models/TrackViewTypes';
 
@@ -11,6 +11,7 @@ export type ExternalPluginEditorAccess = 'openable' | 'no-editor' | 'not-loaded'
 
 export type SupportedScannedPlugin = {
     id: string;
+    format: string;
     descriptor_id?: string;
     has_custom_ui?: boolean;
     capability_metadata_reason?: string;
@@ -22,16 +23,15 @@ export type SupportedScannedPlugin = {
  * formats; a device whose plugin is absent from it, or whose instance is not `active`, is `not-loaded`.
  */
 export function resolveExternalPluginEditorAccess(
-    device: Pick<Device, 'externalPluginId' | 'externalInstanceId'>,
+    device: Pick<Device, 'externalPluginId' | 'externalPluginPortableId' | 'externalInstanceId'>,
     supportedPlugins: readonly SupportedScannedPlugin[],
     activations: Readonly<Record<string, ExternalPluginActivationStatus>>
 ): ExternalPluginEditorAccess {
     const instanceId = device.externalInstanceId;
-    const pluginId = device.externalPluginId;
-    if (!instanceId || !pluginId) {
+    if (!instanceId || !device.externalPluginId) {
         return 'not-loaded';
     }
-    const scanned = supportedPlugins.find((plugin) => plugin.id === pluginId || plugin.descriptor_id === pluginId);
+    const scanned = findScannedPluginForDevice(device, supportedPlugins);
     if (!scanned || activations[instanceId]?.status !== 'active') {
         return 'not-loaded';
     }

@@ -3,38 +3,41 @@
 Yeast is a MIDI rack. It sits on a MIDI track and rewrites notes and CC before they reach an
 instrument. It does not make sound on its own.
 
-The panel is labelled **Note rack**. It opens on **Play**. The left rail heading is **Rack frame**.
+The panel header is **Rack frame** with an enabled count (`N/M enabled`), three task chips (**Phrase**,
+**Rack**, **Notes**), and the **Arp On** / **Arp Off** toggle. It opens on **Phrase**.
 
 **Type** MIDI effect · **Category** MIDI FX · **Load from** Sidebar → Effects → Yeast
 
 The Effects card reads **Arpeggiator · Chord Generator · Scale Filter**.
 
-Each Yeast device has its own rack. **Rack read** says **No processors yet** until you add processors
-from **Sprout**, **Build**, **Route**, or **Lab**. **Rack frame**, **Sprout**, **Phrase view**, and
-the selected deck stay on screen. A second Yeast on another track starts with its own empty rack
-and can keep a different chain.
+Each Yeast device has its own rack. On **Rack**, **Processor chain** says **No processors yet.**
+until you add processors from **Add processor** or click **Arp On** in the header. Switching between
+**Phrase**, **Rack**, and **Notes** changes what you see without bypassing the rack. A second Yeast
+on another track starts with its own empty rack and can keep a different chain.
 
 ## At a glance
 
-- Five decks: **Play**, **Shape**, **Build**, **Route**, **Lab**.
-- **Phrase view** shows upcoming rack output as a scrolling note picture.
-- **Arp On** adds an Arpeggiator; **Build** and **Lab** hold the rest of the chain.
+- Three task views: **Phrase**, **Rack**, **Notes** (opens on **Phrase**).
+- **Arp On** / **Arp Off** in the header adds or removes the first Arpeggiator.
+- **Rack** holds the **Processor chain** and **Add processor** chips (**Standard** and **Generative**).
+- **Notes** holds **Note activity** and the read-only **Phrase view** preview.
 - Groove extraction from a MIDI clip, with **Straight** as the no-op template.
 
 ## First moves
 
 1. Add Yeast to a MIDI track that already has an instrument after it, or add the instrument next.
-2. Click **Arp On** on **Play**, hold a chord, and start the transport.
-3. Watch **Phrase view**. If it says to select a MIDI track, select the track that holds Yeast.
-4. Open **Shape** to set **Gate**, **Swing**, and **Octaves**.
+2. Click **Arp On** in the header, hold a chord, and start the transport.
+3. On **Phrase**, set **Mode**, **Rate**, **Latch**, **Gate**, **Swing**, **Octaves**, and **Velocity**, and edit the step pattern beside them.
+4. Open **Notes** to watch **Note activity** and **Phrase view**. If it says to select a MIDI track, select the track that holds Yeast.
+5. Open **Rack** to reorder, bypass, expand, remove, or add processors.
 
 <!-- ac: SPEC-yeast/AC-001, SPEC-yeast/AC-002, SPEC-yeast/AC-018, SPEC-yeast/AC-024 -->
 
-## Phrase view
+## Phrase view (on Notes)
 
-Heading **Phrase view**. Subtitle **Read-only preview of upcoming rack output.** Pitch is up the
-picture, time runs left to right, duration is width, velocity is brightness, and probability is
-opacity. Events fade as they meet the playhead.
+Open **Notes** to see the preview. Heading **Phrase view**. Subtitle **Read-only preview of upcoming
+rack output.** Pitch is up the picture, time runs left to right, duration is width, velocity is
+brightness, and probability is opacity. Events fade as they meet the playhead.
 
 | Tile            | Shows                                                                                                |
 | --------------- | ---------------------------------------------------------------------------------------------------- |
@@ -52,84 +55,65 @@ unavailable.**, and **The Yeast runtime is unavailable.**
 
 The picture is not a control.
 
-## Play, Shape, Build, Route, Lab
+## Phrase, Rack, Notes
 
-**Rack frame** rows: **Play** / **Sprout**, **Shape** / **Drift**, **Build** / **Rack**, **Route** /
-**Notes**, **Lab** / **Mutate**. They change how much of the panel you see. They do not bypass the
-rack. The choice is this session only — it is not stored in the project.
+The header task chips (**Phrase**, **Rack**, **Notes**) change which section of the panel you see.
+They do not bypass the rack. The choice is this session only — it is not stored in the project.
 
-| Chip      | Heading           | What you get                                                  |
-| --------- | ----------------- | ------------------------------------------------------------- |
-| **Play**  | **Note flow**     | **Arp On** / **Arp Off**, **Mode**, **Rate**, **Latch**.      |
-| **Shape** | **Phrase shape**  | **Gate**, **Swing**, **Octaves**, **Velocity**.               |
-| **Build** | **Rack build**    | Full chain, **Arp Pattern**, add chips through feel tools.    |
-| **Route** | **Note activity** | **Keyboard** of sounding notes, chain, plus **CC Generator**. |
-| **Lab**   | **Pattern lab**   | Generative chips, **Pattern Editor**, **Keyboard**.           |
+| Chip       | What you get                                                                                                       |
+| ---------- | ------------------------------------------------------------------------------------------------------------------ |
+| **Phrase** | **Mode**, **Rate**, **Latch**, **Gate**, **Swing**, **Octaves**, **Velocity**, plus the **Arp** step pattern grid. |
+| **Rack**   | **Processor chain** (reorder, bypass, expand, remove) and **Add processor** (**Standard** and **Generative**).     |
+| **Notes**  | **Note activity** keyboard strip and the read-only **Phrase view** preview.                                        |
 
-Header tiles: **Flow** (how many processors), **Deck** (the chip name), **Chord** (**On** if a
-Chord Generator is in the rack).
+The header also shows `N/M enabled`, an **Error** status if the runtime reports one, and the
+**Arp On** / **Arp Off** toggle.
 
-**Sprout** adds **Arpeggiator**, **Chord Generator**, **Scale Quantizer**, **Harmonizer**,
-**Transposer**, and **Chord Memory**.
+## Phrase
 
-**Rack read** lists every processor as **Live** or **Bypass**. An empty list reads **No processors
-yet. Add one from the sprout shelf and the note lanes will wake up.**
+**Arp On** / **Arp Off** in the header adds or removes the first Arpeggiator.
 
-## Play
-
-**Arp On** / **Arp Off** adds or removes the first Arpeggiator.
-
-| Control                  | Range                                                                                     | Default     | What it does                          |
-| ------------------------ | ----------------------------------------------------------------------------------------- | ----------- | ------------------------------------- |
-| **Arp On** / **Arp Off** | those two                                                                                 | **Arp Off** | Adds or removes the first Arpeggiator |
-| **Mode**                 | **Up**, **Down**, **Up-Down**, **Down-Up**, **Random**, **Order**, **Chord**, **Pattern** | **Up**      | Arp walk                              |
-| **Rate**                 | 1 to 32, readout `1/N`                                                                    | `1/8`       | Step rate as a note denominator       |
-| **Latch**                | on / off                                                                                  | off         | Holds the chord after you release     |
+| Control                  | Range                                                                                     | Default     | What it does                                      |
+| ------------------------ | ----------------------------------------------------------------------------------------- | ----------- | ------------------------------------------------- |
+| **Arp On** / **Arp Off** | those two                                                                                 | **Arp Off** | Adds or removes the first Arpeggiator             |
+| **Mode**                 | **Up**, **Down**, **Up-Down**, **Down-Up**, **Random**, **Order**, **Chord**, **Pattern** | **Up**      | Arp walk                                          |
+| **Rate**                 | 1 to 32, readout `1/N`                                                                    | `1/8`       | Step rate as a note denominator                   |
+| **Latch**                | on / off                                                                                  | off         | Holds the chord after you release                 |
+| **Gate**                 | 0.01 to 2 ×                                                                               | 0.8 ×       | Note length as a multiple of the step             |
+| **Swing**                | 0 to 100%                                                                                 | 0%          | Shuffle on the arp                                |
+| **Octaves**              | 1 to 4                                                                                    | 1           | How many octaves the arp spans                    |
+| **Velocity**             | 1 to 127                                                                                  | 100         | Fixed velocity (see **Vel Mode** on the rack row) |
 
 > [!WARNING]
-> **Not yet active.** With **Arp Off**, **Mode**, **Rate**, and **Latch** still take a gesture and
-> do not write. Clicking **Arp On** after turning them still starts at **Up**, `1/8`, and Latch
-> off.
+> **Not yet active.** With **Arp Off**, **Mode**, **Rate**, **Latch**, **Gate**, **Swing**,
+> **Octaves**, and **Velocity** still take a gesture and do not write. Clicking **Arp On** after
+> turning them still starts at **Up**, `1/8`, Latch off, 0.8 ×, 0%, 1 octave, and Velocity 100.
 > [#2411](https://github.com/jcosta33/sourdaw/issues/2411)
 
-## Shape
-
-| Control      | Range       | Default | What it does                                      |
-| ------------ | ----------- | ------- | ------------------------------------------------- |
-| **Gate**     | 0.01 to 2 × | 0.8 ×   | Note length as a multiple of the step             |
-| **Swing**    | 0 to 100%   | 0%      | Shuffle on the arp                                |
-| **Octaves**  | 1 to 4      | 1       | How many octaves the arp spans                    |
-| **Velocity** | 1 to 127    | 100     | Fixed velocity (see **Vel Mode** on the rack row) |
-
-> [!WARNING]
-> **Not yet active.** With **Arp Off**, these four knobs still turn and do not write. **Arp On**
-> after that still starts at 0.8 ×, 0%, 1 octave, and Velocity 100.
-> [#2411](https://github.com/jcosta33/sourdaw/issues/2411)
-
-## Build
-
-Each rack row shows a number, the processor name, **↑** / **↓**, **On** / **Off**, and **✕**. Click
-the row to expand its knobs. **On** is live; **Off** is bypass.
-
-**Arp Pattern** appears when an Arpeggiator is in the rack. It binds the first Arpeggiator. Click a
-step to toggle it. Drag in the cell for velocity. Cycle octave, step type (**Note**, **Rest**,
+The **Arp** step pattern sits beside these controls on **Phrase** and binds the first Arpeggiator.
+When no Arpeggiator is in the rack, it reads **Add an Arpeggiator to program a step pattern.** Click
+a step to toggle it. Drag in the cell for velocity. Cycle octave, step type (**Note**, **Rest**,
 **Tie**, **Chord**, **Random**), and note selector (**Next**, **Previous**, **Lowest**, **Highest**,
 **Random**).
 
-Add chips on **Build** (level 3 and below): **Arpeggiator**, **Chord Generator**, **Scale
-Quantizer**, **Harmonizer**, **Transposer**, **Chord Memory**, **Note Repeater**, **Velocity**,
-**Humanizer**, **Groove**, **Note Filter**.
+## Rack
 
-## Route
+**Processor chain** lists every processor in the rack. An empty list reads **No processors yet.**
+Each row shows an expand/collapse arrow (**▶** / **▼**), the processor name (struck through when
+bypassed), **↑** / **↓**, **On** / **Off**, and **✕**. Click the row name to expand its knobs.
+**On** is live; **Off** is bypass.
 
-**Keyboard** lights sounding notes. It is not a split point.
+**Add processor** inserts processors into the chain using two chip groups:
 
-Add chips include **CC Generator**.
+- **Standard**: **+ Arpeggiator**, **+ Chord Generator**, **+ Scale Quantizer**, **+ Harmonizer**,
+  **+ Transposer**, **+ Note Repeater**, **+ Velocity**, **+ Humanizer**, **+ Groove**,
+  **+ Note Filter**, **+ CC Generator**, **+ Chord Memory**.
+- **Generative**: **+ Euclidean**, **+ Markov Chain**, **+ Mutation**.
 
-## Lab
+## Notes
 
-**Generative**: **Euclidean**, **Markov Chain**, **Mutation**. **Standard** repeats every other
-add chip. **Pattern Editor** is the same arp grid. **Keyboard** is the same sounding-note strip.
+**Note activity** shows a keyboard strip that lights sounding notes. It is not a split point.
+Below it sits **Phrase view**, the read-only preview of upcoming rack output.
 
 ## Processors
 
@@ -139,7 +123,7 @@ Expand a row to edit it. Names below are the add-chip names. Defaults are a fres
 
 | Control       | Range                             | Default     | What it does              |
 | ------------- | --------------------------------- | ----------- | ------------------------- |
-| **Mode**      | same eight as Play                | **Up**      | Walk                      |
+| **Mode**      | same eight as Phrase              | **Up**      | Walk                      |
 | **Rate**      | 1 to 32                           | 8           | Denominator               |
 | **Gate**      | 0.01 to 2                         | 0.8         | Length × step             |
 | **Swing**     | 0 to 1                            | 0           | Shuffle                   |
@@ -148,7 +132,7 @@ Expand a row to edit it. Names below are the add-chip names. Defaults are a fres
 | **Vel Mode**  | **Input**, **Fixed**, **Random**  | **Input**   | Where velocity comes from |
 | **Fixed Vel** | 1 to 127                          | 100         | Used when **Fixed**       |
 | **Restart**   | **Free**, **On Note**, **On Bar** | **On Note** | When the pattern restarts |
-| **Latch**     | (Play chip)                       | off         | Hold                      |
+| **Latch**     | (Phrase chip)                     | off         | Hold                      |
 
 ### Chord Generator
 
@@ -296,7 +280,7 @@ The row also prints **Hold notes to set states**.
 Yeast has no factory-preset drawer on this panel. The rack, processor parameters, and groove
 assignments save with the project.
 
-**Play** / **Shape** / **Build** / **Route** / **Lab** stay with this session.
+**Phrase** / **Rack** / **Notes** stay with this session.
 
 ## Automation and control
 
@@ -304,7 +288,7 @@ assignments save with the project.
 
 > [!WARNING]
 > **Not yet active.** Those four lanes remember drawn values and do not move the Arpeggiator on
-> **Play**, **Shape**, or an expanded rack row.
+> **Phrase** or an expanded rack row.
 > [#2408](https://github.com/jcosta33/sourdaw/issues/2408)
 
 Processor knobs on expanded rack rows save with the project. They are not extra lanes in that

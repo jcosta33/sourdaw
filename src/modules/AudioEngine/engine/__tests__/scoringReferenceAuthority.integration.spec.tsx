@@ -116,7 +116,18 @@ async function importRuntime() {
     const crdt = await import('#/modules/CrdtDocument/useCases');
     const tuner = await import('#/modules/Tuner/presentations/views');
     const tunerStores = await import('#/modules/Tuner/stores');
-    const audio = await import('../../useCases');
+    const { configureAudioDeviceRuntimeSink } = await import('../../useCases/configureAudioDeviceRuntimeSink');
+    const { createAudioEngine } = await import('../../useCases/engineAccess/createAudioEngine');
+    const { initEngineDeviceCollaborators } = await import('../../useCases/initEngineDeviceCollaborators');
+    const { readAudioEngine } = await import('../../useCases/engineAccess/readAudioEngine');
+    const { registerAudioEngine } = await import('../../useCases/engineAccess/audioEngineToken');
+    const audio = {
+        configureAudioDeviceRuntimeSink,
+        createAudioEngine,
+        initEngineDeviceCollaborators,
+        readAudioEngine,
+        registerAudioEngine,
+    };
     const scoring = await import('../ScoringNode');
     return {
         projections,

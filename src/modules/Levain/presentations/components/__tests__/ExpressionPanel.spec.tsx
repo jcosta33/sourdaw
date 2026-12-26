@@ -20,7 +20,7 @@ vi.mock('#/components/daw/RotaryKnob', () => ({
 describe('ExpressionPanel', () => {
     it('should render', () => {
         const patch = createDefaultPatch('violin-1');
-        const { container } = render(
+        render(
             <ExpressionPanel
                 expression={patch.expression}
                 legato={patch.legato}
@@ -28,7 +28,44 @@ describe('ExpressionPanel', () => {
                 onChangeLeg={vi.fn()}
             />
         );
-        expect(container.querySelector('canvas')).toBeTruthy();
+        expect(
+            screen.getByRole('img', { name: 'CC1 dynamics response: S-Curve, levels from pp to ff' })
+        ).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'S-Curve' })).toHaveAttribute('aria-pressed', 'true');
+        expect(screen.getByText('100ms')).toBeInTheDocument();
+    });
+
+    it('plots each selected CC1 response with its expected interior ordering', () => {
+        const patch = createDefaultPatch('violin-1');
+        const { rerender } = render(
+            <ExpressionPanel
+                expression={patch.expression}
+                legato={patch.legato}
+                onChangeExp={vi.fn()}
+                onChangeLeg={vi.fn()}
+            />
+        );
+        const readQuarterHeight = (curve: typeof patch.expression.cc1Curve, label: string): number => {
+            rerender(
+                <ExpressionPanel
+                    expression={{ ...patch.expression, cc1Curve: curve }}
+                    legato={patch.legato}
+                    onChangeExp={vi.fn()}
+                    onChangeLeg={vi.fn()}
+                />
+            );
+            const chart = screen.getByRole('img', { name: `CC1 dynamics response: ${label}, levels from pp to ff` });
+            expect(screen.getByRole('button', { name: label })).toHaveAttribute('aria-pressed', 'true');
+            const points = chart.querySelector('polyline')?.getAttribute('points');
+            const height = Number(points?.split(' ')[25]?.split(',')[1]);
+            expect(Number.isFinite(height)).toBe(true);
+            return height;
+        };
+        const linear = readQuarterHeight('linear', 'Linear');
+        const sCurve = readQuarterHeight('s-curve', 'S-Curve');
+        const logarithmic = readQuarterHeight('logarithmic', 'Logarithmic');
+        expect(logarithmic).toBeLessThan(linear);
+        expect(linear).toBeLessThan(sCurve);
     });
 
     it('forwards the chosen CC1 curve through onChangeExp when a curve chip is clicked', () => {

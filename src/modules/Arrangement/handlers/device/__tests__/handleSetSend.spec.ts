@@ -2,13 +2,15 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 import { dbToGain } from '#/utils/audioLevelLaw';
 
+import { TrackDummy } from '../../../__tests__/TrackDummy';
+import { type TrackKind } from '../../../models/Track';
 import { handleSetSend } from '../handleSetSend';
 
 const mocks = vi.hoisted(() => ({
     setSend: vi.fn(),
     getTrackStoreState: vi.fn<
         () => {
-            tracks: { id: string; kind: string; sends: { busId: string; level: number; preFader: boolean }[] }[];
+            tracks: { id: string; kind: TrackKind; sends: { busId: string; level: number; preFader: boolean }[] }[];
         } | null
     >(),
 }));
@@ -275,8 +277,8 @@ describe('handleSetSend', () => {
     describe('pre-fader tap point', () => {
         const sendState = (preFader: boolean) => ({
             tracks: [
-                { id: 't1', kind: 'audio', sends: [{ busId: 'bus-1', level: 0.5, preFader }] },
-                { id: 'bus-1', kind: 'bus', sends: [] },
+                { id: 't1', kind: 'audio' as const, sends: [{ busId: 'bus-1', level: 0.5, preFader }] },
+                { id: 'bus-1', kind: 'bus' as const, sends: [] },
             ],
         });
 
@@ -389,7 +391,89 @@ describe('handleSetSend', () => {
         });
     });
 
-    it('is undoable', () => {
+    it('is undoable and declares conflict reporting', () => {
         expect(handleSetSend.undoable).toBe(true);
+        expect(handleSetSend.canReportConflict).toBe(true);
+    });
+
+    describe('batch context describe', () => {
+        it('resolves planned track and target restored earlier in the batch without falling back to live state', () => {
+            const liveSource = TrackDummy.create({ id: 't1', kind: 'audio', sends: [] });
+            const restoredBus = TrackDummy.create({ id: 'bus-1', kind: 'bus' });
+            mocks.getTrackStoreState.mockReturnValue({ tracks: [liveSource] });
+
+            const restoreBus = {
+                type: 'restoreTrack' as const,
+                payload: {
+                    trackId: restoredBus.id,
+                    trackSnapshot: restoredBus,
+                    trackName: restoredBus.name,
+                    trackKind: restoredBus.kind,
+                    trackGain: restoredBus.gain,
+                    trackParentId: restoredBus.parentId,
+                    trackIndex: 1,
+                    wasSelected: false,
+                    routingPatches: [
+                        {
+                            trackId: 't1',
+                            expected: { outputId: 'master', sends: [] },
+                            replacement: {
+                                outputId: 'master',
+                                sends: [{ busId: 'bus-1', level: 0.3, preFader: false }],
+                            },
+                        },
+                    ],
+                    automationLaneSnapshots: [],
+                    clipSatellites: [],
+                    midiNotesByClipId: {},
+                    midiCcByClipId: {},
+                    midiPitchBendByClipId: {},
+                    takeLaneSnapshots: [],
+                    sidechainRouteSnapshots: [],
+                    ownedModulatorSnapshots: [],
+                    incomingModulationMappingSnapshots: [],
+                },
+            };
+            const setSendAction = {
+                type: 'setSend' as const,
+                payload: { trackId: 't1', busId: 'bus-1', level: 0.8 },
+            };
+
+            const desc = handleSetSend.describe(setSendAction, {
+                actions: [restoreBus, setSendAction],
+                actionIndex: 1,
+            });
+
+            expect(desc.inverseAction).toEqual({
+                type: 'setSend',
+                payload: {
+                    trackId: 't1',
+                    busId: 'bus-1',
+                    level: 0.3,
+                    preFader: false,
+                    expectedLevel: 0.8,
+                    expectedPreFader: false,
+                },
+            });
+        });
+
+        it('returns null inverseAction when an earlier removeSend removed the live send', () => {
+            const liveSource = TrackDummy.create({
+                id: 't1',
+                kind: 'audio',
+                sends: [{ busId: 'bus-1', level: 0.5, preFader: false }],
+            });
+            const liveBus = TrackDummy.create({ id: 'bus-1', kind: 'bus' });
+            mocks.getTrackStoreState.mockReturnValue({ tracks: [liveSource, liveBus] });
+
+            const actions = [
+                { type: 'removeSend', payload: { trackId: 't1', busId: 'bus-1' } } as const,
+                { type: 'setSend', payload: { trackId: 't1', busId: 'bus-1', level: 0.8 } } as const,
+            ] as const;
+
+            const desc = handleSetSend.describe(actions[1], { actions, actionIndex: 1 });
+
+            expect(desc.inverseAction).toBeNull();
+        });
     });
 });

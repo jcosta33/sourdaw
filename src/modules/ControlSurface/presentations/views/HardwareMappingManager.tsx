@@ -68,10 +68,10 @@ const HardwareMappingActions = ({
     onFileChange: (event: ChangeEvent<HTMLInputElement>) => void;
 }): ReactElement => (
     <Row gap={2}>
-        <Button type="button" variant="outline" size="sm" disabled={disabled} onClick={onExport}>
+        <Button type="button" variant="default" size="sm" disabled={disabled} onClick={onExport}>
             Export mappings
         </Button>
-        <Button type="button" variant="outline" size="sm" disabled={disabled} onClick={onImport}>
+        <Button type="button" variant="default" size="sm" disabled={disabled} onClick={onImport}>
             Import mappings
         </Button>
         <input
@@ -183,6 +183,7 @@ export const HardwareMappingManager = (): ReactElement => {
             <h3 className="text-xs font-medium text-foreground">Hardware mappings</h3>
             <p className="text-xs text-muted-foreground">Inspect and transfer this session's profile mappings.</p>
             <DawCompactSelect
+                size="md"
                 aria-label="Hardware profile"
                 value={profileId ?? ''}
                 onChange={selectProfile}

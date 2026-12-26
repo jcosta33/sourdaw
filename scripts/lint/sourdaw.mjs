@@ -894,7 +894,7 @@ function getNonModuleImporterFolder(filename) {
     return sourceFolder;
 }
 
-const moduleContractFolders = new Set(['events', 'stores', 'useCases']);
+const moduleContractFolders = new Set(['events', 'ports', 'stores', 'useCases']);
 
 /**
  * @param {string} importPath

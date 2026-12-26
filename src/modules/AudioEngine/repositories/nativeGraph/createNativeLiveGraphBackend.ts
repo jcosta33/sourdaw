@@ -287,6 +287,13 @@ function readNativeModelAdmission(
  * only when the batch itself asked for one — restating it from the request
  * would make an echo the caller can no longer distinguish from a claim.
  */
+function readOptionalLoopEnabled(value: unknown): { loopEnabled?: boolean } {
+    if (typeof value === 'boolean') {
+        return { loopEnabled: value };
+    }
+    return {};
+}
+
 function readAppliedResult(value: unknown, batch: AudioGraphCommandBatch): AudioGraphApplyResult {
     const payload = typeof value === 'object' && value !== null ? (value as Record<string, unknown>) : null;
     if (payload?.acceptance === 'rejected') {
@@ -329,6 +336,7 @@ function readAppliedResult(value: unknown, batch: AudioGraphCommandBatch): Audio
             ...correlation,
             runtimeRevision,
             ...admittedBatch,
+            ...readOptionalLoopEnabled(payload.loopEnabled),
             ...identity,
             reports,
             attachedPlugins: readAttachedPlugins(payload.attachedPlugins),
@@ -352,15 +360,28 @@ function readAppliedResult(value: unknown, batch: AudioGraphCommandBatch): Audio
     };
 }
 
-type NativeRollTransport = Readonly<{ positionSeconds: number; locate?: boolean; monitorShadowed?: boolean }>;
+type NativeRollTransport = Readonly<{
+    positionSeconds: number;
+    locate?: boolean;
+    monitorShadowed?: boolean;
+    /**
+     * Commands that ride the roll's own batch, after its `set-transport`: the
+     * engine banks them in the drain that rolls it, so they land behind every
+     * release the roll's locate owes.
+     */
+    followingCommands?: readonly AudioGraphCommand[];
+}>;
 
 function createNativeRollBatch(transport: NativeRollTransport): AudioGraphCommandBatch {
-    const { monitorShadowed, ...position } = transport;
+    const { monitorShadowed, followingCommands = [], ...position } = transport;
     const roll: AudioGraphCommand = { kind: 'set-transport', playing: true, ...position };
     if (monitorShadowed === undefined) {
-        return { schemaVersion: 1, commands: [roll] };
+        return { schemaVersion: 1, commands: [roll, ...followingCommands] };
     }
-    return { schemaVersion: 1, commands: [{ kind: 'set-monitor-shadow', shadowed: monitorShadowed }, roll] };
+    return {
+        schemaVersion: 1,
+        commands: [{ kind: 'set-monitor-shadow', shadowed: monitorShadowed }, roll, ...followingCommands],
+    };
 }
 
 function announceApplied(

@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
     markerStoreValue: {
@@ -10,6 +10,7 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock('#/modules/Arrangement/stores', async (importOriginal) => ({
+    getHeldClips: (await importOriginal<typeof import('#/modules/Arrangement/stores')>()).getHeldClips,
     sanitizeTrackSnapshot: (await importOriginal<typeof import('#/modules/Arrangement/stores')>())
         .sanitizeTrackSnapshot,
     isFrozenTrackRefusingRecording: vi.fn(() => false),
@@ -31,6 +32,7 @@ vi.mock('#/modules/Arrangement/stores', async (importOriginal) => ({
     readMusicalRange: vi.fn(),
     resolveEligibleDeviceWriteTarget: vi.fn(),
     trackStore: { value: null, subscribe: vi.fn(() => () => undefined) },
+    findActiveVcaTrack: vi.fn(),
     getTrackEligibility: vi.fn(),
     shouldCreateLiveTrackStrip: vi.fn(),
     deriveEffectiveAudibility: vi.fn(),
@@ -38,7 +40,6 @@ vi.mock('#/modules/Arrangement/stores', async (importOriginal) => ({
     vcaGroupStore: { value: null, subscribe: () => () => undefined },
     soloModeStore: { value: null, subscribe: () => () => undefined },
     deriveVcaMultiplier: vi.fn(),
-    getVcaGroupsState: vi.fn(),
     gainEnvelopeStore: { value: null, subscribe: () => () => undefined },
     warpStates: new Map(),
     getWarpState: vi.fn(),
@@ -53,9 +54,13 @@ vi.mock('#/modules/Arrangement/stores', async (importOriginal) => ({
     clampDeviceParamWrite: vi.fn(),
     takeLaneStore: { value: null, subscribe: () => () => undefined },
     activeRecordingRef: { current: [] },
+    isValidTakePlacement: vi.fn(),
+    isValidTakeRange: vi.fn(),
 }));
 
 import { describeAction } from '#/modules/Command/useCases';
+import { timeSignatureMapStore } from '#/modules/Transport/stores';
+import { type AppAction } from '#/utils/handlerContract';
 
 import { type ProjectContext } from '../../models/ProjectContext';
 import { describePlannedAction } from '../describePlannedAction';
@@ -542,5 +547,69 @@ describe('describePlannedAction', () => {
         ).toBe(
             'Disable Transport Punch In/Out until changed; armed-track playback will no longer start and stop recording at punch region beats 4–12; punch region remains beats 4–12; background capture is unchanged'
         );
+    });
+
+    describe('an added chord', () => {
+        beforeEach(() => {
+            timeSignatureMapStore.set({ changes: [] });
+        });
+
+        afterEach(() => {
+            timeSignatureMapStore.set({ changes: [] });
+        });
+
+        function addChord(
+            beat: number,
+            root: number,
+            quality: string,
+            duration?: number
+        ): Extract<AppAction, { type: 'addChordEvent' }> {
+            return { type: 'addChordEvent', payload: { beat, root, quality, duration } };
+        }
+
+        it('reads beat 0 as bar 1 and gives an omitted duration its four beats', () => {
+            const description = describePlannedAction({ action: addChord(0, 0, 'major'), context });
+
+            expect(description).toBe('Add C major chord at bar 1 (1.1.1), length 1.0.0, planned in 4/4');
+            expect(description).not.toContain('beat 0');
+        });
+
+        it('names a sharp root, a quality with a digit and a stated duration', () => {
+            expect(describePlannedAction({ action: addChord(5, 1, 'min7', 2), context })).toBe(
+                'Add C# min7 chord at bar 2 (2.2.1), length 0.2.0, planned in 4/4'
+            );
+            expect(describePlannedAction({ action: addChord(8, 6, 'dim7', 6), context })).toBe(
+                'Add F# dim7 chord at bar 3 (3.1.1), length 1.2.0, planned in 4/4'
+            );
+        });
+
+        it('counts bars in the project meter', () => {
+            expect(
+                describePlannedAction({
+                    action: addChord(6, 7, 'sus4'),
+                    context: { ...context, timeSignature: [3, 4] },
+                })
+            ).toBe('Add G sus4 chord at bar 3 (3.1.1), length 1.1.0, planned in 3/4');
+        });
+
+        it('counts bars through a meter map that changes part-way', () => {
+            timeSignatureMapStore.set({ changes: [{ id: 'three-four', beat: 8, numerator: 3, denominator: 4 }] });
+
+            expect(describePlannedAction({ action: addChord(14, 9, 'minor', 3), context })).toBe(
+                'Add A minor chord at bar 5 (5.1.1), length 1.0.0, planned in 3/4'
+            );
+            expect(describePlannedAction({ action: addChord(4, 9, 'minor'), context })).toBe(
+                'Add A minor chord at bar 2 (2.1.1), length 1.0.0, planned in 4/4'
+            );
+        });
+
+        it('follows the eighth-note ruler of 6/8 for position and length', () => {
+            expect(
+                describePlannedAction({
+                    action: addChord(4.5, 2, 'maj7'),
+                    context: { ...context, timeSignature: [6, 8] },
+                })
+            ).toBe('Add D maj7 chord at bar 2 (2.4.1), length 1.2.0, planned in 6/8');
+        });
     });
 });

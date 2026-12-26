@@ -13,11 +13,7 @@ export const DawDialogBody = ({
     children,
     ...props
 }: DawDialogBodyProps): ReactElement => (
-    <Stack
-        gap={4}
-        className={cn('bg-surface-base/40 px-4 py-4', scrollable ? 'overflow-y-auto' : '', className)}
-        {...props}
-    >
+    <Stack gap={4} className={cn('px-4 py-4', scrollable ? 'overflow-y-auto' : '', className)} {...props}>
         {children}
     </Stack>
 );

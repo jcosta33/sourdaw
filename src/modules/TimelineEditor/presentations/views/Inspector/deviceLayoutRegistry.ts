@@ -64,8 +64,6 @@ export function resolveDeviceLayout(deviceType: string): DeviceLayoutComponent |
     return null;
 }
 
-export type { DeviceParameter, Device };
-
 /** Shared filter helper used by layout components. */
 export const filterParams = (params: DeviceParameter[], ids: string[]): DeviceParameter[] =>
     params.filter((param) => ids.includes(param.id));

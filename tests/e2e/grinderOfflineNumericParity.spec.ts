@@ -242,7 +242,9 @@ for (const route of ['mixdown', 'stems', 'freeze', 'bounce'] as const) {
                 }
 
                 // Rig capture bypasses the circuit/cabinet path. After the 40 ms
-                // warmup, neural.rs multiplies the same profile signal by output_trim.
+                // warmup crossfade, the 15 Hz output DC blocker (crates/daw-dsp/src/grinder/engine.rs
+                // output_dc_block) still carries the crossfade's untrimmed dry term, so
+                // output_trim proportionality holds only once it settles.
                 // No model asset or modelJson is installed by this fixture.
                 const parameters = {
                     neuralEnabled: 1,
@@ -319,6 +321,10 @@ for (const route of ['mixdown', 'stems', 'freeze', 'bounce'] as const) {
                 const repeated = await render();
                 const ratio = 1.4 / 0.2;
                 const warmupFrames = Math.ceil(sampleRate * 0.04) + 128;
+                const outputDcBlockCutoffHz = 15;
+                // Wait 19 time constants (~0.202 s) for the 15 Hz DC blocker transient to decay below float32 epsilon.
+                const outputDcBlockSettleFrames = Math.ceil((sampleRate * 19) / (2 * Math.PI * outputDcBlockCutoffHz));
+                const steadyStateFrames = warmupFrames + outputDcBlockSettleFrames;
                 let lowEnergy = 0;
                 let highEnergy = 0;
                 let peak = 0;
@@ -338,7 +344,7 @@ for (const route of ['mixdown', 'stems', 'freeze', 'bounce'] as const) {
                         const c = repeatChannel[frame];
                         finite = finite && Number.isFinite(a) && Number.isFinite(b) && Number.isFinite(c);
                         repeatDifference = Math.max(repeatDifference, Math.abs(b - c));
-                        if (frame >= warmupFrames) {
+                        if (frame >= steadyStateFrames) {
                             lowEnergy += a * a;
                             highEnergy += b * b;
                             peak = Math.max(peak, Math.abs(b));

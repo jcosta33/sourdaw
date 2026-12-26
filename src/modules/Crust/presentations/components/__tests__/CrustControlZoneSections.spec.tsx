@@ -121,7 +121,7 @@ describe('CrustControlZone Dither', () => {
     });
 
     it('shows the output-bit-depth chips once dither is enabled and forwards clicks to setParam', () => {
-        const { setParam } = renderZone('Dither', { dither: 'tpdf24', outputBitDepth: 16 });
+        const { setParam } = renderZone('Dither', { dither: 'powr2', outputBitDepth: 16 });
 
         fireEvent.click(screen.getByRole('button', { name: '24-bit' }));
 

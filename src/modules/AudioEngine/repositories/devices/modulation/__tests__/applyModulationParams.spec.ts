@@ -297,12 +297,26 @@ describe('applyStereoWidenerParams', () => {
             { type: 'highpass', qDb: 1 },
         ];
 
+        function createWidenerWithMockContext() {
+            const ctx = createMockAudioContext();
+            const device = createStereoWidener(asBaseAudioContext(ctx));
+            // Mock nodes default to a bare shim context without baseLatency/outputLatency;
+            // bind the switch gains to `ctx` so reads observe the live mock context properties.
+            Reflect.set(device.nodes[14] ?? {}, 'context', ctx);
+            Reflect.set(device.nodes[15] ?? {}, 'context', ctx);
+            return { ctx, device };
+        }
+
         function setCurrentTime(node: AudioNode | undefined, seconds: number): void {
             Reflect.set(Reflect.get(node ?? {}, 'context'), 'currentTime', seconds);
         }
 
+        function setContextProperty(node: AudioNode | undefined, property: string, value: unknown): void {
+            Reflect.set(Reflect.get(node ?? {}, 'context'), property, value);
+        }
+
         it('builds the steep path selected, and a first write selects its path at once without a ramp', () => {
-            const device = createStereoWidener(asBaseAudioContext(createMockAudioContext()));
+            const { device } = createWidenerWithMockContext();
             const { steep, legacy } = switchGains(device);
             expect([steep.value, legacy.value]).toEqual([1, 0]);
 
@@ -313,7 +327,7 @@ describe('applyStereoWidenerParams', () => {
             expect(legacy.linearRampToValueAtTime).not.toHaveBeenCalled();
         });
 
-        /** One render quantum at the mock context's 48 kHz: how far ahead of currentTime a fade starts. */
+        /** One render quantum at the mock context's 48 kHz: minimum lead before a fade starts. */
         const QUANTUM_SECONDS = 128 / 48_000;
 
         /** The fade a toggle scheduled on a gain: the [level, time] of its last two ramp points. */
@@ -329,9 +343,58 @@ describe('applyStereoWidenerParams', () => {
             }
         }
 
-        it('crossfades a later toggle over 10 ms, a render quantum ahead, both ways, and never touches a filter', () => {
-            const device = createStereoWidener(asBaseAudioContext(createMockAudioContext()));
+        it('crossfades a later toggle over 10 ms, baseLatency ahead without outputLatency, both ways, and never touches a filter', () => {
+            const { device } = createWidenerWithMockContext();
             const { steep, legacy } = switchGains(device);
+            applyStereoWidenerParams(device, { 'width-mono-bass-steep': 1 });
+            setCurrentTime(device.nodes[14], 2);
+
+            applyStereoWidenerParams(device, { 'width-mono-bass-steep': 0 });
+
+            // Default mock baseLatency is 0.01 (> 128/48000); outputLatency (0.02) is excluded.
+            const start = 2 + 0.01;
+            expect(steep.cancelScheduledValues).toHaveBeenLastCalledWith(start);
+            expect(legacy.cancelScheduledValues).toHaveBeenLastCalledWith(start);
+            expectFade(steep, [
+                [1, start],
+                [0, start + 0.01],
+            ]);
+            expectFade(legacy, [
+                [0, start],
+                [1, start + 0.01],
+            ]);
+            expect(filterState(device)).toEqual(FILTERS);
+
+            setContextProperty(device.nodes[14], 'baseLatency', 0.04);
+            setContextProperty(device.nodes[14], 'outputLatency', 0.08);
+            setCurrentTime(device.nodes[14], 3);
+            applyStereoWidenerParams(device, { 'width-mono-bass-steep': 1 });
+
+            const back = 3 + 0.04;
+            expect(steep.cancelScheduledValues).toHaveBeenLastCalledWith(back);
+            expect(legacy.cancelScheduledValues).toHaveBeenLastCalledWith(back);
+            expectFade(steep, [
+                [0, back],
+                [1, back + 0.01],
+            ]);
+            expectFade(legacy, [
+                [1, back],
+                [0, back + 0.01],
+            ]);
+            expect(filterState(device)).toEqual(FILTERS);
+        });
+
+        it.each([
+            ['undefined (OfflineAudioContext)', undefined],
+            ['0', 0],
+            ['smaller than one quantum (0.001)', 0.001],
+            ['negative (-0.05)', -0.05],
+            ['NaN', Number.NaN],
+            ['Infinity', Number.POSITIVE_INFINITY],
+        ])('falls back to one render quantum ahead when baseLatency is %s', (_label, baseLatency) => {
+            const { device } = createWidenerWithMockContext();
+            const { steep, legacy } = switchGains(device);
+            setContextProperty(device.nodes[14], 'baseLatency', baseLatency);
             applyStereoWidenerParams(device, { 'width-mono-bass-steep': 1 });
             setCurrentTime(device.nodes[14], 2);
 
@@ -348,35 +411,20 @@ describe('applyStereoWidenerParams', () => {
                 [0, start],
                 [1, start + 0.01],
             ]);
-            expect(filterState(device)).toEqual(FILTERS);
-
-            setCurrentTime(device.nodes[14], 3);
-            applyStereoWidenerParams(device, { 'width-mono-bass-steep': 1 });
-
-            const back = 3 + QUANTUM_SECONDS;
-            expectFade(steep, [
-                [0, back],
-                [1, back + 0.01],
-            ]);
-            expectFade(legacy, [
-                [1, back],
-                [0, back + 0.01],
-            ]);
-            expect(filterState(device)).toEqual(FILTERS);
         });
 
-        it('turns a toggle during a running fade around from the level the fade has reached', () => {
-            const device = createStereoWidener(asBaseAudioContext(createMockAudioContext()));
+        it('turns a toggle during a running fade around from the level the fade has reached at currentTime + baseLatency', () => {
+            const { device } = createWidenerWithMockContext();
             const { steep, legacy } = switchGains(device);
             applyStereoWidenerParams(device, { 'width-mono-bass-steep': 1 });
             setCurrentTime(device.nodes[14], 2);
             applyStereoWidenerParams(device, { 'width-mono-bass-steep': 0 });
 
-            // Halfway through the 10 ms fade from 1 to 0 the steep gain stands at 0.5.
+            // First fade runs [2.01, 2.02]. With baseLatency = 0.01, toggling at 2.005 starts at 2.015 (midpoint 0.5).
             setCurrentTime(device.nodes[14], 2.005);
             applyStereoWidenerParams(device, { 'width-mono-bass-steep': 1 });
 
-            const start = 2.005 + QUANTUM_SECONDS;
+            const start = 2.005 + 0.01;
             expect(steep.cancelScheduledValues).toHaveBeenLastCalledWith(start);
             expectFade(steep, [
                 [0.5, start],
@@ -389,8 +437,39 @@ describe('applyStereoWidenerParams', () => {
             expect(steep.setValueAtTime).not.toHaveBeenCalled();
         });
 
+        it('clamps a toggle fade start to the previous fadeStart when baseLatency shrinks across rapid toggles', () => {
+            const { device } = createWidenerWithMockContext();
+            const { steep, legacy } = switchGains(device);
+            applyStereoWidenerParams(device, { 'width-mono-bass-steep': 1 });
+
+            setCurrentTime(device.nodes[14], 2);
+            setContextProperty(device.nodes[14], 'baseLatency', 0.01);
+            applyStereoWidenerParams(device, { 'width-mono-bass-steep': 0 });
+
+            setCurrentTime(device.nodes[14], 2.002);
+            setContextProperty(device.nodes[14], 'baseLatency', 0.04);
+            applyStereoWidenerParams(device, { 'width-mono-bass-steep': 1 });
+
+            // baseLatency shrinks so 2.005 + 0.01 (2.015) would step before Toggle 2's fadeStart (2.042).
+            setCurrentTime(device.nodes[14], 2.005);
+            setContextProperty(device.nodes[14], 'baseLatency', 0.01);
+            applyStereoWidenerParams(device, { 'width-mono-bass-steep': 0 });
+
+            const clampedStart = 2.042;
+            expect(steep.cancelScheduledValues).toHaveBeenLastCalledWith(clampedStart);
+            expect(legacy.cancelScheduledValues).toHaveBeenLastCalledWith(clampedStart);
+            expectFade(steep, [
+                [0, clampedStart],
+                [0, clampedStart + 0.01],
+            ]);
+            expectFade(legacy, [
+                [1, clampedStart],
+                [1, clampedStart + 0.01],
+            ]);
+        });
+
         it('schedules nothing when a write repeats the position the switch already holds', () => {
-            const device = createStereoWidener(asBaseAudioContext(createMockAudioContext()));
+            const { device } = createWidenerWithMockContext();
             const { steep, legacy } = switchGains(device);
             applyStereoWidenerParams(device, { 'width-mono-bass-steep': 0 });
             applyStereoWidenerParams(device, { 'width-mono-bass-steep': 0 });
@@ -401,7 +480,7 @@ describe('applyStereoWidenerParams', () => {
         });
 
         it('switches through the nodes[] fallback when namedNodes is absent', () => {
-            const base = createStereoWidener(asBaseAudioContext(createMockAudioContext()));
+            const { device: base } = createWidenerWithMockContext();
             const fallback = deviceFromNodesOnly(base.nodes);
             const { steep, legacy } = switchGains(fallback);
 
@@ -410,12 +489,12 @@ describe('applyStereoWidenerParams', () => {
 
             applyStereoWidenerParams(fallback, { 'width-mono-bass-steep': 1 });
             expectFade(steep, [
-                [0, QUANTUM_SECONDS],
-                [1, QUANTUM_SECONDS + 0.01],
+                [0, 0.01],
+                [1, 0.02],
             ]);
             expectFade(legacy, [
-                [1, QUANTUM_SECONDS],
-                [0, QUANTUM_SECONDS + 0.01],
+                [1, 0.01],
+                [0, 0.02],
             ]);
         });
 

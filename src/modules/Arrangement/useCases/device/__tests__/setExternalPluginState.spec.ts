@@ -10,6 +10,7 @@ const mocks = vi.hoisted(() => ({
     restorePluginState: vi.fn<(instanceId: string, stateChunk: string) => Promise<void>>(),
     hasUnresolvedExternalPluginRestoreFailure: vi.fn<(instanceId: string) => boolean>(),
     clearExternalPluginRestoreFailure: vi.fn<(instanceId: string) => void>(),
+    recordAcceptedExternalPluginState: vi.fn<(instanceId: string, stateChunk: string) => void>(),
 }));
 
 vi.mock('../../../repositories/track/getTrackState', () => ({ getTrackState: mocks.getTrackState }));
@@ -18,6 +19,7 @@ vi.mock('#/modules/PluginHost/useCases', () => ({
     restorePluginState: mocks.restorePluginState,
     hasUnresolvedExternalPluginRestoreFailure: mocks.hasUnresolvedExternalPluginRestoreFailure,
     clearExternalPluginRestoreFailure: mocks.clearExternalPluginRestoreFailure,
+    recordAcceptedExternalPluginState: mocks.recordAcceptedExternalPluginState,
 }));
 
 function deviceOnly(id: string, extra: Partial<Track['devices'][number]> = {}): Track['devices'][number] {
@@ -63,6 +65,28 @@ describe('setExternalPluginState', () => {
         expect(mapper({ devices: [device] } as unknown as Track).devices[0]!.externalStateChunk).toBe('captured');
         expect(mocks.restorePluginState).not.toHaveBeenCalled();
         expect(mocks.clearExternalPluginRestoreFailure).not.toHaveBeenCalled();
+    });
+
+    it.each([
+        ['no earlier value', {}],
+        ['an earlier value', { externalPluginPortableId: 'clap:com.vendor.old' }],
+    ])('writes a captured portable id after the chunk when the device has %s', (_case, stored) => {
+        const device = deviceOnly('d1', { externalInstanceId: 'inst-1', ...stored });
+        mocks.getTrackState.mockReturnValue({ tracks: [{ id: 't1', devices: [device] }] });
+
+        setExternalPluginState({
+            intent: 'capture',
+            deviceId: 'd1',
+            stateChunk: 'captured',
+            expectedInstanceId: 'inst-1',
+            expectedStateChunk: null,
+            portableId: 'clap:com.vendor.reverb',
+        });
+
+        const mapper = mocks.mapAllTracks.mock.calls[0]![0];
+        const [written] = mapper({ devices: [device] } as unknown as Track).devices;
+        expect(written?.externalPluginPortableId).toBe('clap:com.vendor.reverb');
+        expect(Object.keys(written!).slice(-2)).toEqual(['externalStateChunk', 'externalPluginPortableId']);
     });
 
     it.each([
@@ -132,6 +156,7 @@ describe('setExternalPluginState', () => {
 
         expect(mocks.restorePluginState).toHaveBeenCalledExactlyOnceWith('inst-1', 'Y2h1bms=');
         expect(mocks.clearExternalPluginRestoreFailure).toHaveBeenCalledExactlyOnceWith('inst-1');
+        expect(mocks.recordAcceptedExternalPluginState).toHaveBeenCalledExactlyOnceWith('inst-1', 'Y2h1bms=');
     });
 
     it('keeps the marker when the host rejects the replacement push', async () => {
@@ -147,6 +172,7 @@ describe('setExternalPluginState', () => {
 
         expect(mocks.restorePluginState).toHaveBeenCalledExactlyOnceWith('inst-1', 'Y2h1bms=');
         expect(mocks.clearExternalPluginRestoreFailure).not.toHaveBeenCalled();
+        expect(mocks.recordAcceptedExternalPluginState).not.toHaveBeenCalled();
     });
 
     it('does not push or clear for a device with no failed-restore marker', () => {
@@ -160,6 +186,7 @@ describe('setExternalPluginState', () => {
         expect(result.pushReplacementToHost).toBeUndefined();
         expect(mocks.restorePluginState).not.toHaveBeenCalled();
         expect(mocks.clearExternalPluginRestoreFailure).not.toHaveBeenCalled();
+        expect(mocks.recordAcceptedExternalPluginState).not.toHaveBeenCalled();
     });
 
     it('does not push or clear when the written device carries no instance', () => {

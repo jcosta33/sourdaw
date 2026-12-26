@@ -106,6 +106,87 @@ export function createLoopbackAnswerToolCalls(): NonNullable<LoopbackOpenAiProvi
     ];
 }
 
+function createLoopbackLiteralIntake(request: unknown, id: string): LoopbackToolCall {
+    if (!isRecord(request) || !Array.isArray(request.tools)) {
+        throw new Error('Proposal fixture needs advertised tools.');
+    }
+    for (const tool of request.tools) {
+        if (!isRecord(tool) || !isRecord(tool.function)) {
+            continue;
+        }
+        const definition = tool.function;
+        if (
+            definition.name !== 'selectCreativeInterpretation' ||
+            !isRecord(definition.parameters) ||
+            !isRecord(definition.parameters.properties)
+        ) {
+            continue;
+        }
+        const catalog = definition.parameters.properties.catalogId;
+        if (!isRecord(catalog) || typeof catalog.const !== 'string') {
+            continue;
+        }
+        return {
+            id,
+            name: 'selectCreativeInterpretation',
+            arguments: {
+                catalogId: catalog.const,
+                modeId: 'literal',
+                uncertainty: 'none',
+                targetCandidateIds: [],
+                editDimensionCandidateIds: [],
+                constraintCandidateIds: [],
+                creationSlotIds: [],
+                answer: null,
+                metricIntent: { kind: 'literal', uncertainty: 'none', objectives: [] },
+            },
+        };
+    }
+    throw new Error('Proposal fixture did not receive the dynamic creative intake schema.');
+}
+
+/** Dynamic literal intake, command discovery for `addTrack`, and a confirmation-requiring track batch proposal. */
+export function createLoopbackAddTracksProposalToolCalls(
+    count = 3,
+    prefix = 'loopback-add-tracks'
+): NonNullable<LoopbackOpenAiProviderOptions['toolCalls']> {
+    const commands = Array.from({ length: count }, (_unused, index) => ({
+        name: 'addTrack',
+        arguments: { name: `Audio ${String(index + 1)}`, kind: 'audio' },
+    }));
+    return [
+        (request) => createLoopbackLiteralIntake(request, `${prefix}-intake`),
+        {
+            id: `${prefix}-discover`,
+            name: 'agent_catalog_discover',
+            arguments: { category: 'command', names: ['addTrack'] },
+        },
+        {
+            id: `${prefix}-propose`,
+            name: 'command_batch_propose',
+            arguments: {
+                commands,
+                plan: {
+                    semantic: { classification: 'simple', uncertainty: [] },
+                    objective: `Create ${String(count)} audio tracks.`,
+                    constraints: [],
+                    scope: {
+                        targetIds: [],
+                        targetRanges: [],
+                        protectedTargetIds: [],
+                        protectedRanges: [],
+                    },
+                    capabilityIds: ['addTrack'],
+                    assetIds: [],
+                    alternatives: [],
+                    validationStrategy: ['Verify the created audio tracks after approval.'],
+                    stoppingConditions: ['Stop after the approved batch commits.'],
+                },
+            },
+        },
+    ];
+}
+
 export type LoopbackOpenAiProvider = {
     /** OpenAI-compatible base URL, e.g. `http://127.0.0.1:41234/v1`. */
     baseUrl: string;

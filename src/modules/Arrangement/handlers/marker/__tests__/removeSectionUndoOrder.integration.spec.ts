@@ -5,8 +5,6 @@ import { getProductionCommandHandlerMaps } from '#/app/getProductionCommandHandl
 import { Container } from '#/infra/di/Container';
 import { createEventBus } from '#/infra/events/createEventBus';
 import { configureAutomergeStoragePort } from '#/infra/store/storage/createAutomergeStorage';
-import { defaultTrackState, markerStore, scratchPadStore } from '#/modules/Arrangement/stores';
-import { setArrangementEventBus, setTrackStoreState } from '#/modules/Arrangement/useCases';
 import { clearHandlerRegistry } from '#/modules/Command/stores';
 import {
     clearUndoHistory,
@@ -29,6 +27,12 @@ import {
     type PromptPayload,
     setNotificationEventBus,
 } from '#/utils/Notification/notificationEventBus';
+
+import { markerStore } from '../../../stores/markerStore';
+import { scratchPadStore } from '../../../stores/scratchPadStore';
+import { defaultTrackState } from '../../../stores/trackStore';
+import { setArrangementEventBus } from '../../../useCases/arrangementEventBus';
+import { setTrackStoreState } from '../../../useCases/setTrackStoreState';
 
 beforeEach(() => {
     fillCommandRegisteredPorts();
@@ -173,7 +177,7 @@ describe('removeSection undo restores section order', () => {
         expect(sectionRows()).toEqual(original);
     });
 
-    it('keeps one copy of a section re-added before its removal is undone, and redoes cleanly', async () => {
+    it('refuses to undo a section removal when a collaborator re-added the same id', async () => {
         await addSections([A, B, C]);
         await executeAppAction({ type: 'removeSection', payload: { sectionId: B.id } });
         // A collaborator re-creates the same section id at the end before this undo runs.
@@ -184,13 +188,12 @@ describe('removeSection undo restores section order', () => {
         markerStore.set({ markers: [], sections: [...currentSections, B] });
         expect(sectionIds()).toEqual([A.id, C.id, B.id]);
 
-        await undo({ stepOverConflicts: false });
+        const refused = await undo({ stepOverConflicts: false });
+        expect(refused).toEqual({ headConsumed: false });
         expect(sectionIds()).toEqual([A.id, C.id, B.id]);
 
         await redo();
-        expect(sectionIds()).toEqual([A.id, C.id]);
-        await undo({ stepOverConflicts: false });
-        expect(sectionIds()).toEqual([A.id, B.id, C.id]);
+        expect(sectionIds()).toEqual([A.id, C.id, B.id]);
     });
 
     describe('after a collaborator edits the list before the undo', () => {

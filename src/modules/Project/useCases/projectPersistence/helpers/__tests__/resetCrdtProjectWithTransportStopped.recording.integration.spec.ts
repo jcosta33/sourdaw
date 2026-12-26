@@ -36,6 +36,8 @@ import { saveProjectBeforeReplacement } from '../../saveProject/saveProjectBefor
 import { resetCrdtProjectWithTransportStopped } from '../resetCrdtProjectWithTransportStopped';
 import { unsavedClosedTakes } from '../unsavedClosedTakes';
 
+import { buildPortableSourdawFile } from './buildPortableSourdawFile';
+
 beforeEach(() => {
     fillCommandRegisteredPorts();
 });
@@ -425,10 +427,32 @@ describe('replacing a project while a take is recording or closing (issue #5500)
 
     it('saves a take that lands while an imported file is read before the import switches', async () => {
         const release = pauseWhileTheCommitIsHeld();
-        const file = new File(['{}'], 'song.sourdaw');
-        vi.spyOn(file, 'text').mockImplementation(async () => {
-            await readWhileTheTakeLands(release);
-            return '{}';
+        const file = await buildPortableSourdawFile({
+            version: 2,
+            meta: {
+                projectId: 'aaaaaaaa-aaaa-8aaa-8aaa-aaaaaaaaaaaa',
+                name: 'Incoming',
+                createdAt: 1,
+                updatedAt: 1,
+                keyRoot: 0,
+                scaleName: 'major',
+                tuning: { name: '12-TET', frequencies: [] },
+            },
+            arrangement: { tracks: [] },
+        });
+        const originalSlice = file.slice.bind(file);
+        let paused = false;
+        vi.spyOn(file, 'slice').mockImplementation((start, end, contentType) => {
+            const sliced = originalSlice(start, end, contentType);
+            if (!paused) {
+                paused = true;
+                const origArrayBuffer = sliced.arrayBuffer.bind(sliced);
+                vi.spyOn(sliced, 'arrayBuffer').mockImplementation(async () => {
+                    await readWhileTheTakeLands(release);
+                    return origArrayBuffer();
+                });
+            }
+            return sliced;
         });
         mocks.pickFiles.mockResolvedValue([file]);
         mocks.replaceImportedProject.mockImplementation(async () => {
