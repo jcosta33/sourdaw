@@ -15,7 +15,7 @@ vi.mock('#/modules/Arrangement/stores', async (importOriginal) => ({
     resolveEligibleDeviceWriteTarget: mocks.resolveEligibleDeviceWriteTarget,
 }));
 
-// `getTrackStrip` is how `setPadParamImmediate` reaches the live worklet. Stubbed
+// `getTrackStrip` is how `setToasterPadParam` reaches the live worklet. Stubbed
 // to "no strip", which is the real state during an offline render: the store write
 // still happens, which is the half this spec is about.
 vi.mock('#/modules/AudioEngine/useCases', () => ({
@@ -33,7 +33,8 @@ import { getToasterPresetKit } from '../getToasterPresetKit';
 import { loadToasterKitPreset } from '../loadToasterKit';
 import { prepareOfflineToaster } from '../prepareOfflineToaster';
 import { projectToasterKitToNativePatch } from '../projectToasterKitToNativePatch';
-import { setPadParamImmediate } from '../setPadParamImmediate';
+import { cancelPendingToasterPadParams } from '../toasterParamBridge/cancelPendingToasterPadParams';
+import { setToasterPadParam } from '../toasterParamBridge/setToasterPadParam';
 import { TOASTER_ENGINE_MAP } from '../toasterEngineMap';
 import { initToasterSubscribers } from '../toasterSubscriber';
 
@@ -112,6 +113,7 @@ describe('Toaster live/offline parity', () => {
     });
 
     afterEach(() => {
+        cancelPendingToasterPadParams(DEVICE_ID);
         toasterStore.set({});
     });
 
@@ -123,7 +125,7 @@ describe('Toaster live/offline parity', () => {
      * `toasterStore` directly and produced a green mutation score against a state
      * production could not reach — at the time nothing created a store record at
      * all, so every assertion pinned an unreachable branch while reading as proof.
-     * Driving `registerToasterDevice` + `setPadParamImmediate` means the state under
+     * Driving `registerToasterDevice` + `setToasterPadParam` means the state under
      * test is the state a user editing pads actually produces.
      */
     function editPadsThroughTheLiveUseCase(): void {
@@ -131,11 +133,11 @@ describe('Toaster live/offline parity', () => {
         // Values chosen to differ from `Pad::new`'s defaults (volume 0.8, tune 0,
         // decay 0.5, tone 0.5, drive 0, sends 0) so rendering an unconfigured
         // engine cannot satisfy them. Do not tidy these towards the defaults.
-        setPadParamImmediate({ deviceId: DEVICE_ID, padIndex: 1, key: 'volume', value: 0.42 });
-        setPadParamImmediate({ deviceId: DEVICE_ID, padIndex: 1, key: 'tune', value: -7 });
-        setPadParamImmediate({ deviceId: DEVICE_ID, padIndex: 1, key: 'decay', value: 0.13 });
-        setPadParamImmediate({ deviceId: DEVICE_ID, padIndex: 1, key: 'drive', value: 6.5 });
-        setPadParamImmediate({ deviceId: DEVICE_ID, padIndex: 1, key: 'sendReverb', value: 0.77 });
+        setToasterPadParam(DEVICE_ID, 1, 'volume', 0.42);
+        setToasterPadParam(DEVICE_ID, 1, 'tune', -7);
+        setToasterPadParam(DEVICE_ID, 1, 'decay', 0.13);
+        setToasterPadParam(DEVICE_ID, 1, 'drive', 6.5);
+        setToasterPadParam(DEVICE_ID, 1, 'sendReverb', 0.77);
     }
 
     it('posts the pad edits a user made through the panel, not the engine defaults', () => {
@@ -539,7 +541,7 @@ describe('Toaster live/offline parity', () => {
 
     it('never posts a non-finite value, matching the guard ToasterNode applies live', () => {
         registerToasterDevice(DEVICE_ID);
-        setPadParamImmediate({ deviceId: DEVICE_ID, padIndex: 0, key: 'decay', value: Number.NaN });
+        setToasterPadParam(DEVICE_ID, 0, 'decay', Number.NaN);
         const { port, sent } = makeRecordingPort();
 
         prepareOfflineToaster({ deviceId: DEVICE_ID, port });
