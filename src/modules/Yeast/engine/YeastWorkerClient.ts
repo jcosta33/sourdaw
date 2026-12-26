@@ -473,7 +473,13 @@ export type YeastWorkerResult = {
     destroy: () => void;
 };
 
-export async function createYeastWorker(ctx: BaseAudioContext): Promise<YeastWorkerResult> {
+export async function createYeastWorker(
+    ctx: BaseAudioContext,
+    startupOptions: { timeoutMs?: number; signal?: AbortSignal } = {}
+): Promise<YeastWorkerResult> {
+    if (startupOptions.signal?.aborted) {
+        throw new Error('YeastWorker startup cancelled');
+    }
     const worker = new Worker(new URL('../workers/yeastWorker.ts', import.meta.url), { type: 'module' });
 
     let nextRequestId = 0;
@@ -836,6 +842,7 @@ export async function createYeastWorker(ctx: BaseAudioContext): Promise<YeastWor
             return;
         }
 
+        startupOptions.signal?.removeEventListener('abort', abortStartup);
         terminalError = input.error;
         terminalWasFailure = input.notifyTerminalHandlers;
         worker.onmessage = null;
@@ -886,6 +893,10 @@ export async function createYeastWorker(ctx: BaseAudioContext): Promise<YeastWor
                 // A failed observer cannot leave later terminal observers unnotified.
             }
         }
+    };
+
+    const abortStartup = (): void => {
+        closeClient({ error: new Error('YeastWorker startup cancelled'), notifyTerminalHandlers: false });
     };
 
     const acknowledgeReady = (): void => {
@@ -1163,14 +1174,20 @@ export async function createYeastWorker(ctx: BaseAudioContext): Promise<YeastWor
         });
 
     const startup = new Promise<void>((resolve, reject) => {
+        const timeoutMs = startupOptions.timeoutMs ?? STARTUP_TIMEOUT_MS;
         startupResolve = resolve;
         startupReject = reject;
         startupTimer = setTimeout(() => {
             closeClient({
-                error: new Error(`YeastWorker startup timed out after ${STARTUP_TIMEOUT_MS}ms`),
+                error: new Error(`YeastWorker startup timed out after ${timeoutMs}ms`),
                 notifyTerminalHandlers: true,
             });
-        }, STARTUP_TIMEOUT_MS);
+        }, timeoutMs);
+        startupOptions.signal?.addEventListener('abort', abortStartup, { once: true });
+        if (startupOptions.signal?.aborted) {
+            abortStartup();
+            return;
+        }
         try {
             worker.postMessage({
                 type: YEAST_WORKER_MESSAGE_TYPE.initialize,

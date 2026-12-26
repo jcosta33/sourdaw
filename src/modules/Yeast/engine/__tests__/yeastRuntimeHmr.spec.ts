@@ -181,12 +181,14 @@ describe('yeastRuntime HMR migration', () => {
     it('defers retained v5 Worker output notes until the channel-complete sink is installed', async () => {
         const context = {} as BaseAudioContext;
         const worker = makeWorker(context);
-        const onNotesOff = vi.fn();
+        const onNotesOff = vi.fn<(payload: Array<{ trackId: string; notes: number[] }>) => void>();
         const generation = 11;
         const projection: YeastProcessorProjection = [
             { id: 'arp-1', type: 'arpeggiator', bypassed: false, params: { rate_denom: 16 } },
         ];
-        const retainedSession: LegacyRuntimeSession = {
+        const retainedSession: Omit<LegacyRuntimeSession, 'onNotesOff'> & {
+            onNotesOff: (payload: Array<{ trackId: string; notes: number[] }>) => void;
+        } = {
             version: 5,
             context,
             node: worker,
@@ -236,6 +238,179 @@ describe('yeastRuntime HMR migration', () => {
         runtime.setYeastRuntimeOutputPanicHandler(panicOutputNotes);
 
         expect(panicOutputNotes).toHaveBeenCalledTimes(1);
+    });
+
+    it('delivers deferred v10 releases and panic from an idle retained session', async () => {
+        const pending = [
+            {
+                trackId: 'track-old',
+                noteOffs: [{ channel: 3, note: 64, noteInstanceId: 'old-voice', sampleFrame: 321 }],
+            },
+        ];
+        const retainedSession = {
+            version: 10,
+            context: null,
+            node: null,
+            nodePromise: null,
+            projection: [],
+            appliedProjection: null,
+            discontinuityEpoch: 0,
+            sourceDiscontinuityEpoch: undefined,
+            previewBindings: new Map(),
+            processTail: Promise.resolve(),
+            generation: 8,
+            projectionRevision: 0,
+            appliedProjectionRevision: 0,
+            status: 'uninitialized',
+            error: undefined,
+            onNotesOff: null,
+            pendingNotesOff: pending,
+            onOutputPanic: null,
+            pendingOutputPanic: true,
+            pendingAllNotesOff: null,
+            activeOutputNotes: new Map(),
+            activeOutputVoiceCount: 0,
+        };
+        retainedHmrState.value = retainedSession;
+        const runtime = await import('../yeastRuntime');
+        const releases = vi.fn();
+        const panic = vi.fn();
+        runtime.setYeastRuntimeNotesOffHandler(releases);
+        runtime.setYeastRuntimeNotesOffHandler(releases);
+        runtime.setYeastRuntimeOutputPanicHandler(panic);
+        runtime.setYeastRuntimeOutputPanicHandler(panic);
+        expect(releases).toHaveBeenCalledTimes(1);
+        expect(releases).toHaveBeenCalledWith(pending);
+        expect(panic).toHaveBeenCalledTimes(1);
+        expect(retainedSession.node).toBeNull();
+        expect(retainedSession.generation).toBe(8);
+    });
+
+    it('delivers a retained idle v10 panic without manufacturing releases', async () => {
+        retainedHmrState.value = {
+            version: 10,
+            context: null,
+            node: null,
+            nodePromise: null,
+            projection: [],
+            appliedProjection: null,
+            processTail: Promise.resolve(),
+            generation: 8,
+            discontinuityEpoch: 0,
+            sourceDiscontinuityEpoch: undefined,
+            projectionRevision: 0,
+            appliedProjectionRevision: 0,
+            status: 'uninitialized',
+            error: undefined,
+            onNotesOff: null,
+            pendingNotesOff: [],
+            onOutputPanic: null,
+            pendingOutputPanic: true,
+            pendingAllNotesOff: null,
+            activeOutputNotes: new Map(),
+            activeOutputVoiceCount: 0,
+            previewBindings: new Map(),
+        };
+        const runtime = await import('../yeastRuntime');
+        const releases = vi.fn();
+        const panic = vi.fn();
+        runtime.setYeastRuntimeNotesOffHandler(releases);
+        runtime.setYeastRuntimeOutputPanicHandler(panic);
+        runtime.setYeastRuntimeOutputPanicHandler(panic);
+        expect(releases).not.toHaveBeenCalled();
+        expect(panic).toHaveBeenCalledTimes(1);
+    });
+
+    it('delivers deferred v10 releases before notes collected from the retained active worker', async () => {
+        const context = {} as BaseAudioContext;
+        const worker = makeWorker(context);
+        const projection: YeastProcessorProjection = [];
+        const pending = [
+            {
+                trackId: 'track-old',
+                noteOffs: [{ channel: 3, note: 64, noteInstanceId: 'old-voice', sampleFrame: 321 }],
+            },
+        ];
+        const retainedSession = {
+            version: 10,
+            context,
+            node: worker,
+            nodePromise: null,
+            projection,
+            appliedProjection: projection,
+            discontinuityEpoch: 0,
+            sourceDiscontinuityEpoch: undefined,
+            previewBindings: new Map(),
+            processTail: Promise.resolve(),
+            generation: 8,
+            projectionRevision: 0,
+            appliedProjectionRevision: 0,
+            status: 'ready',
+            error: undefined,
+            onNotesOff: null,
+            pendingNotesOff: pending,
+            onOutputPanic: null,
+            pendingOutputPanic: true,
+            pendingAllNotesOff: null,
+            activeOutputNotes: new Map([
+                ['track-new:1:72', { generation: 8, trackId: 'track-new', channel: 1, note: 72, voiceCount: 1 }],
+            ]),
+            activeOutputVoiceCount: 1,
+        };
+        retainedHmrState.value = retainedSession;
+        const runtime = await import('../yeastRuntime');
+        const releases = vi.fn();
+        const panic = vi.fn();
+        runtime.setYeastRuntimeNotesOffHandler(releases);
+        runtime.setYeastRuntimeNotesOffHandler(releases);
+        runtime.setYeastRuntimeOutputPanicHandler(panic);
+        runtime.setYeastRuntimeOutputPanicHandler(panic);
+        expect(releases).toHaveBeenCalledTimes(1);
+        expect(releases).toHaveBeenCalledWith([
+            ...pending,
+            { trackId: 'track-new', noteOffs: [{ channel: 1, note: 72 }] },
+        ]);
+        expect(panic).toHaveBeenCalledTimes(1);
+        expect(worker.destroy).toHaveBeenCalledTimes(1);
+        expect(retainedSession.generation).toBe(9);
+    });
+
+    it('retires a retained same-version raw-only stage on reload', async () => {
+        const context = {} as BaseAudioContext;
+        const controller = new AbortController();
+        const raw = makeWorker(context);
+        const retainedSession = {
+            version: 10,
+            context,
+            node: null,
+            nodePromise: null,
+            preparedWorker: {
+                context,
+                generation: 12,
+                owner: { isCurrent: () => true, claimColdStart: () => true, allowExtendedStartup: true },
+                controller,
+                raw,
+            },
+            projection: [],
+            processTail: Promise.resolve(),
+            generation: 12,
+            projectionRevision: 0,
+            appliedProjectionRevision: 0,
+            status: 'initializing' as const,
+            error: undefined,
+            onNotesOff: null,
+            pendingAllNotesOff: null,
+            activeOutputNotes: new Map(),
+        };
+        retainedHmrState.value = retainedSession;
+
+        const runtime = await import('../yeastRuntime');
+
+        expect(controller.signal.aborted).toBe(true);
+        expect(raw.destroy).toHaveBeenCalledTimes(1);
+        expect(retainedSession.preparedWorker).toBeNull();
+        expect(retainedSession.node).toBeNull();
+        expect(runtime.getYeastRuntimeStatus()).toBe('uninitialized');
     });
 
     it('recreates a retained same-version Worker so preview listeners bind to the new module', async () => {

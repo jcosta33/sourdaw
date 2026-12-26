@@ -16472,15 +16472,6 @@
         },
         "sourdaw-craft/no-silent-catch": {
             "count": 1
-        },
-        "sourdaw-craft/no-spread-clone-array-method": {
-            "count": 1
-        },
-        "sourdaw-craft/no-useless-clone-spread": {
-            "count": 1
-        },
-        "typescript/no-non-null-assertion": {
-            "count": 2
         }
     },
     "src/modules/Yeast/handlers/__tests__/yeastUndoSessionMirror.spec.ts": {

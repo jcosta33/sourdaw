@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { projectCommittedGroove } from '#/modules/MIDI/useCases';
 import { readYeastRack } from '#/modules/Yeast/stores';
@@ -24,6 +24,9 @@ vi.mock('#/modules/Yeast/useCases', () => ({
 }));
 
 describe('processLiveYeastTrackBlock', () => {
+    beforeEach(() => {
+        vi.clearAllMocks();
+    });
     it('preserves note identity when overlapping same-pitch voices release in reverse voice order', async () => {
         vi.mocked(projectCommittedGroove).mockImplementation(({ events }) => events);
         vi.mocked(processYeastMidi).mockImplementation(({ events }) => {
@@ -243,5 +246,39 @@ describe('processLiveYeastTrackBlock', () => {
             expect.objectContaining({ pitch: 60, startBeat: 7.5, duration: 0.5, expression }),
         ]);
         expect(result?.notesByRoute.get('route-a')?.[1]).not.toHaveProperty('beatsIntoNote');
+    });
+    it('forwards the prepared ticket and omits it for ordinary blocks', async () => {
+        vi.mocked(projectCommittedGroove).mockImplementation(({ events }) => events);
+        vi.mocked(processYeastMidi).mockImplementation(({ events }) => Promise.resolve([...events]));
+        const input = {
+            context: { sampleRate: 48_000 } as BaseAudioContext,
+            rackId: 'rack-a',
+            trackId: 'track-a',
+            iterations: [
+                {
+                    routeId: 'route-a',
+                    clipId: 'clip-a',
+                    iterationStartBeat: 0,
+                    iterationEndBeat: 2,
+                    midiOffsetBeats: 0,
+                    sourceNotes: [{ id: 'note-a', pitch: 60, startBeat: 0, duration: 1, velocity: 100 }],
+                },
+            ],
+            fromBeat: 0,
+            toBeat: 0.5,
+            changes: [],
+            timeSignatureChanges: [],
+            transport: { ...defaultTransportState, tempo: 120 },
+            isCurrent: () => true,
+        };
+        const ticket = { isCurrent: () => true, claimColdStart: () => true, allowExtendedStartup: true };
+        await processLiveYeastTrackBlock(input);
+        const ordinary = vi.mocked(processYeastMidi).mock.lastCall?.[0];
+        await processLiveYeastTrackBlock({ ...input, browserPlayStartup: ticket });
+        const prepared = vi.mocked(processYeastMidi).mock.lastCall?.[0];
+        expect(ordinary).toEqual(expect.objectContaining({ rackId: 'rack-a', trackId: 'track-a' }));
+        expect(ordinary).not.toHaveProperty('browserPlayStartup');
+        expect(prepared).toEqual(expect.objectContaining({ rackId: 'rack-a', trackId: 'track-a' }));
+        expect(prepared?.browserPlayStartup).toBe(ticket);
     });
 });

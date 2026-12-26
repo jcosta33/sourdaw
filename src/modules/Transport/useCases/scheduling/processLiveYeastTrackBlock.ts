@@ -26,7 +26,7 @@ import {
 import { getBarBeatAtPosition, getTimeSignatureAtBeat, type TimeSignatureChange } from '../../models/TimeSignatureMap';
 import { type TransportState } from '../../models/TransportState';
 
-import { liveMidiProcessor, type LiveMidiProcessorEvent } from './liveMidiProcessor';
+import { liveMidiProcessor, type BrowserPlayStartup, type LiveMidiProcessorEvent } from './liveMidiProcessor';
 
 type MidiNote = MidiStoreState['notesByClipId'][string][number];
 
@@ -91,6 +91,7 @@ type ProcessLiveYeastTrackBlockInput = {
     discontinuityEpoch?: number;
     isCurrent: () => boolean;
     routeLineage?: ReadonlyMap<string, LiveYeastIteration>;
+    browserPlayStartup?: BrowserPlayStartup & { allowExtendedStartup: boolean };
 };
 
 type ProcessLiveYeastTrackBlockOutput = {
@@ -289,6 +290,17 @@ function pushLiveSegmentEvents(
     }
 }
 
+function processLiveBlock(
+    processor: ReturnType<typeof liveMidiProcessor.read>,
+    input: Parameters<typeof processor.processBlock>[0],
+    browserPlayStartup: ProcessLiveYeastTrackBlockInput['browserPlayStartup']
+) {
+    if (browserPlayStartup) {
+        input.browserPlayStartup = browserPlayStartup;
+    }
+    return processor.processBlock(input);
+}
+
 export async function processLiveYeastTrackBlock({
     context,
     rackId,
@@ -302,6 +314,7 @@ export async function processLiveYeastTrackBlock({
     discontinuityEpoch,
     isCurrent,
     routeLineage,
+    browserPlayStartup,
 }: ProcessLiveYeastTrackBlockInput): Promise<ProcessLiveYeastTrackBlockOutput | null> {
     const sampleRate = context.sampleRate;
     const tempoMap = {
@@ -476,7 +489,7 @@ export async function processLiveYeastTrackBlock({
             }
         }
 
-        const blockOutput = await processor.processBlock({
+        const blockInput: Parameters<typeof processor.processBlock>[0] = {
             context,
             rackId,
             routeId: trackId,
@@ -500,7 +513,8 @@ export async function processLiveYeastTrackBlock({
                 tempoMap,
             },
             preserveInputTrackIds: true,
-        });
+        };
+        const blockOutput = await processLiveBlock(processor, blockInput, browserPlayStartup);
         if (!isCurrent()) {
             return null;
         }

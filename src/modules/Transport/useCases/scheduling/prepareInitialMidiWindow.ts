@@ -7,6 +7,7 @@ import type { Track, trackStore } from '#/modules/Arrangement/stores';
 import type { midiStore } from '#/modules/MIDI/stores';
 import type { TransportState } from '../../models/TransportState';
 import type { tempoMapStore } from '../../stores/tempoMapStore';
+import type { BrowserPlayStartup } from './liveMidiProcessor';
 import type { SchedulerCancellation } from './schedulerCancellation';
 
 function collectEnabledBusIds(tracks: readonly Track[]): ReadonlySet<string> {
@@ -37,6 +38,7 @@ export async function prepareInitialMidiWindow(
         midiState: typeof midiStore.value;
         tempoState: typeof tempoMapStore.value;
         isCurrent: () => boolean;
+        browserPlayStartup?: BrowserPlayStartup;
     }
 ) {
     const { trackState, midiState, tempoState, isCurrent } = programme;
@@ -63,7 +65,8 @@ export async function prepareInitialMidiWindow(
                 toBeat,
                 tempoState?.changes ?? [],
                 transport,
-                { ...cancellation, isCurrent }
+                { ...cancellation, isCurrent },
+                programme.browserPlayStartup
             );
             if (!prepared || !isCurrent()) {
                 return null;

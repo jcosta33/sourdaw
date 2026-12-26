@@ -144,6 +144,58 @@ describe('processYeastMidi — Worker-only runtime', () => {
         expect(processRuntimeTransaction).toHaveBeenCalledTimes(1);
     });
 
+    it.each([
+        {
+            name: 'current success',
+            current: true,
+            reject: false,
+            expectedPitch: 64,
+            publish: 1,
+            expectedWrites: [[{ ...yeastStore.value, runtimeStatus: 'ready' }]],
+        },
+        { name: 'stale success', current: false, reject: false, expectedPitch: 64, publish: 0, expectedWrites: [] },
+        {
+            name: 'current rejection',
+            current: true,
+            reject: true,
+            expectedPitch: 60,
+            publish: 1,
+            expectedWrites: [[{ ...yeastStore.value, runtimeStatus: 'ready' }]],
+        },
+        { name: 'stale rejection', current: false, reject: true, expectedPitch: 60, publish: 0, expectedWrites: [] },
+    ])('publishes status only for $name', async ({ current, reject, expectedPitch, publish, expectedWrites }) => {
+        const pending = Promise.withResolvers<MidiEvent[] | null>();
+        processRuntimeTransaction.mockReturnValueOnce(pending.promise);
+        const events: MidiEvent[] = [{ timeSamples: 0, kind: { type: 'noteOn', channel: 0, note: 60, velocity: 96 } }];
+        const transformed: MidiEvent[] = [
+            { timeSamples: 0, kind: { type: 'noteOn', channel: 0, note: 64, velocity: 96 } },
+        ];
+        let witness = true;
+        const browserPlayStartup = { isCurrent: () => witness, claimColdStart: () => true, allowExtendedStartup: true };
+        const result = processYeastMidi({
+            context,
+            trackId: 'track-a',
+            events,
+            blockStartSamples: 0,
+            blockEndSamples: 128,
+            transport,
+            browserPlayStartup,
+        });
+        expect(processRuntimeTransaction).toHaveBeenCalledTimes(1);
+        witness = current;
+        if (reject) {
+            pending.reject(new Error('Worker failed'));
+        } else {
+            pending.resolve(transformed);
+        }
+        await expect(result).resolves.toEqual([
+            { timeSamples: 0, kind: { type: 'noteOn', channel: 0, note: expectedPitch, velocity: 96 } },
+        ]);
+        expect(runtimeStatus).toHaveBeenCalledTimes(publish);
+        expect(yeastStore.set).toHaveBeenCalledTimes(publish);
+        expect(yeastStore.set.mock.calls).toEqual(expectedWrites);
+    });
+
     it('routes an empty rack through the runtime so default-state preview is published with audible pass-through', async () => {
         yeastStore.value = { processors: [], uiLevel: 1 };
         isPreviewCaptureEnabled.mockReturnValueOnce(true);

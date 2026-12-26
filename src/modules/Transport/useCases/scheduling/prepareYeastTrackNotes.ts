@@ -25,6 +25,7 @@ import type { trackStore } from '#/modules/Arrangement/stores';
 import type { MidiStoreState } from '#/modules/MIDI/stores';
 import type { TransportState } from '../../models/TransportState';
 import type { tempoMapStore } from '../../stores/tempoMapStore';
+import type { BrowserPlayStartup } from './liveMidiProcessor';
 import type { resolveMidiWindowClips } from './resolveMidiWindowClips';
 import type { SchedulerCancellation } from './schedulerCancellation';
 
@@ -390,6 +391,13 @@ function appendGeneratedYeastNotes(
     }
 }
 
+function prepareTrackStartup({ ticket, bypassed }: { ticket: BrowserPlayStartup | undefined; bypassed: boolean }) {
+    if (!ticket) {
+        return undefined;
+    }
+    return { ...ticket, allowExtendedStartup: !bypassed };
+}
+
 export async function prepareYeastTrackNotes(
     track: SchedulerTrack,
     activeMidiClips: ReturnType<typeof resolveMidiWindowClips>,
@@ -398,7 +406,8 @@ export async function prepareYeastTrackNotes(
     toBeat: number,
     changes: NonNullable<typeof tempoMapStore.value>['changes'],
     transport: TransportState,
-    cancellation?: SchedulerCancellation
+    cancellation?: SchedulerCancellation,
+    browserPlayStartup?: BrowserPlayStartup
 ) {
     const isCurrent = cancellation?.isCurrent ?? (() => true);
     const yeastDevice = findMidiTransformDevice(track.devices);
@@ -442,6 +451,7 @@ export async function prepareYeastTrackNotes(
             discontinuityEpoch: cancellation?.discontinuityEpoch,
             isCurrent,
             routeLineage: cancellation?.yeastRouteLineage,
+            browserPlayStartup: prepareTrackStartup({ ticket: browserPlayStartup, bypassed: yeastDevice.bypassed }),
         });
         if (!yeastResult) {
             return null;
