@@ -9,7 +9,15 @@ const INSET = 2;
 
 export type WaveformPictureContext = Pick<
     CanvasRenderingContext2D,
-    'setTransform' | 'clearRect' | 'beginPath' | 'moveTo' | 'lineTo' | 'stroke' | 'strokeStyle' | 'lineWidth' | 'lineJoin'
+    | 'setTransform'
+    | 'clearRect'
+    | 'beginPath'
+    | 'moveTo'
+    | 'lineTo'
+    | 'stroke'
+    | 'strokeStyle'
+    | 'lineWidth'
+    | 'lineJoin'
 >;
 
 export type WaveformPicture = {

@@ -36,7 +36,9 @@ function categoryRank(categoryId: string): number {
 
 /** By name between two categories without a tab, so that each one's presets stay together. */
 function byCategory(first: SoundPreset, second: SoundPreset): number {
-    return categoryRank(first.category) - categoryRank(second.category) || first.category.localeCompare(second.category);
+    return (
+        categoryRank(first.category) - categoryRank(second.category) || first.category.localeCompare(second.category)
+    );
 }
 
 type PresetFilterState = {

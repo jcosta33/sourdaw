@@ -409,14 +409,22 @@ describe('PresetBrowser', () => {
 
         it.each([
             ['on from the last of a group', factoryIn('synth').at(-1)!.id, 'Next preset', factoryIn('bass')[0]!.id],
-            ['back from the first of a group', factoryIn('bass')[0]!.id, 'Previous preset', factoryIn('synth').at(-1)!.id],
+            [
+                'back from the first of a group',
+                factoryIn('bass')[0]!.id,
+                'Previous preset',
+                factoryIn('synth').at(-1)!.id,
+            ],
             ['on from the end to the start', factoryIn('guitar').at(-1)!.id, 'Next preset', factoryIn('synth')[0]!.id],
-            ['back from the start to the end', factoryIn('synth')[0]!.id, 'Previous preset', factoryIn('guitar').at(-1)!.id],
+            [
+                'back from the start to the end',
+                factoryIn('synth')[0]!.id,
+                'Previous preset',
+                factoryIn('guitar').at(-1)!.id,
+            ],
         ])('steps the shown order %s', (_where, currentPresetId, key, expected) => {
             const onStepPreset = vi.fn();
-            render(
-                <PresetBrowser {...defaultProps({ presets: FERMENTER_PRESETS, currentPresetId, onStepPreset })} />
-            );
+            render(<PresetBrowser {...defaultProps({ presets: FERMENTER_PRESETS, currentPresetId, onStepPreset })} />);
 
             fireEvent.click(screen.getByRole('button', { name: key }));
 
