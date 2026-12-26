@@ -103,8 +103,19 @@ export function withLightnessAndChroma(hex: string, lightness?: number, chroma?:
     const hue = Math.atan2(b, a);
     const level = lightness ?? ownLightness;
     const strength = chroma ?? Math.hypot(a, b);
-    const green = strength * Math.cos(hue);
-    const blue = strength * Math.sin(hue);
+    return fromOklab([level, strength * Math.cos(hue), strength * Math.sin(hue)]);
+}
+
+/** `color-mix(in oklab, top share, ground)` for two opaque colours, `share` from 0 to 1. */
+export function mixInOklab(top: string, ground: string, share: number): string {
+    const [topL, topA, topB] = oklab(top);
+    const [groundL, groundA, groundB] = oklab(ground);
+    const between = (first: number, second: number): number => first * share + second * (1 - share);
+    return fromOklab([between(topL, groundL), between(topA, groundA), between(topB, groundB)]);
+}
+
+/** The sRGB hex of an OKLab colour, channels clipped as the browser paints them. */
+function fromOklab([level, green, blue]: readonly [number, number, number]): string {
     const long = (level + 0.3963377774 * green + 0.2158037573 * blue) ** 3;
     const medium = (level - 0.1055613458 * green - 0.0638541728 * blue) ** 3;
     const short = (level - 0.0894841775 * green - 1.291485548 * blue) ** 3;
@@ -121,6 +132,18 @@ export function withLightnessAndChroma(hex: string, lightness?: number, chroma?:
             .padStart(2, '0');
     });
     return `#${channels.join('')}`;
+}
+
+/** The OKLCH hue of a colour, in degrees. */
+export function hueOf(hex: string): number {
+    const [, a, b] = oklab(hex);
+    return (Math.atan2(b, a) * 180) / Math.PI;
+}
+
+/** The OKLCH chroma of a colour: how strong it looks. */
+export function chromaOf(hex: string): number {
+    const [, a, b] = oklab(hex);
+    return Math.hypot(a, b);
 }
 
 /** Euclidean OKLab distance, times 100. */

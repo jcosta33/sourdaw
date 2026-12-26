@@ -1,7 +1,8 @@
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, it, expect, vi } from 'vitest';
 
-import { type PadState } from '../../../models/ToasterKit';
+import { createDefaultKit, type PadState } from '../../../models/ToasterKit';
+import { fromToasterKitState, toToasterKitState } from '../../../models/ToasterKitState';
 import { PadGrid } from '../PadGrid';
 
 function makePad(index: number, overrides: Partial<PadState> = {}): PadState {
@@ -39,6 +40,45 @@ describe('PadGrid (Toaster)', () => {
         const pads = Array.from({ length: 8 }, (_, index) => makePad(index));
         render(<PadGrid pads={pads} selectedIndex={0} onSelectPad={vi.fn()} onTriggerPad={vi.fn()} />);
         expect(screen.getByText('P0')).toBeTruthy();
+    });
+
+    it('draws a saved former colour as its replacement and leaves the saved kit as it was', () => {
+        const kit = createDefaultKit();
+        const saved = toToasterKitState({
+            ...kit,
+            pads: kit.pads.map((pad) => (pad.id === 0 ? { ...pad, color: '#E06060' } : pad)),
+        });
+        const stored = structuredClone(saved);
+        const loaded = fromToasterKitState(saved);
+        render(<PadGrid pads={loaded.pads} selectedIndex={0} onSelectPad={vi.fn()} onTriggerPad={vi.fn()} />);
+
+        const pad = screen.getByRole('button', { name: 'Trigger Kick' });
+        expect(pad.style.getPropertyValue('--pad')).toBe('#9d3c38');
+        expect(pad).toHaveClass('pad-tint');
+        expect(loaded.pads[0]?.color).toBe('#E06060');
+        expect(saved).toEqual(stored);
+        expect(toToasterKitState(loaded)).toEqual(stored);
+    });
+
+    it('presses a struck pad in and lights its lines from full strength until the hit ends', () => {
+        vi.useFakeTimers();
+        const animate = vi.fn(() => ({ cancel: vi.fn() }));
+        Object.defineProperty(HTMLElement.prototype, 'animate', { configurable: true, value: animate });
+        render(<PadGrid pads={[makePad(0)]} selectedIndex={0} onSelectPad={vi.fn()} onTriggerPad={vi.fn()} />);
+        const pad = screen.getByRole('button', { name: 'Trigger P0' });
+        expect(pad).not.toHaveAttribute('data-struck');
+
+        fireEvent.mouseDown(pad, { button: 0 });
+        expect(pad).toHaveAttribute('data-struck', 'true');
+        expect(animate.mock.contexts).toEqual([pad.querySelector('[data-pad-light]')]);
+        // One keyframe, so the light ends by itself at the element's own resting opacity.
+        expect(animate).toHaveBeenCalledWith([{ opacity: 1, offset: 0 }], expect.anything());
+
+        act(() => {
+            vi.runAllTimers();
+        });
+        expect(pad).not.toHaveAttribute('data-struck');
+        Reflect.deleteProperty(HTMLElement.prototype, 'animate');
     });
 
     it('should trigger a pad from the keyboard via Enter and Space', () => {
@@ -101,7 +141,7 @@ describe('PadGrid (Toaster)', () => {
             <PadGrid pads={pads} selectedIndex={0} onSelectPad={vi.fn()} onTriggerPad={onTriggerPad} />
         );
         const isFlashing = (label: RegExp): boolean =>
-            screen.getByRole('button', { name: label }).style.transform === 'scale(0.97)';
+            screen.getByRole('button', { name: label }).hasAttribute('data-struck');
         act(() => {
             fireEvent.mouseDown(screen.getByRole('button', { name: /trigger p3/i }), { button: 0 });
         });
@@ -159,9 +199,8 @@ describe('PadGrid — pad state display', () => {
 
         const pad = screen.getByRole('button', { name: `Trigger ${name}` });
         expect(pad).toHaveAttribute('title', `Trigger ${name}`);
-        expect(screen.getByText('closed')).toHaveAttribute('title', 'hihat-closed');
+        expect(screen.getByText('Closed')).toHaveAttribute('title', 'hihat-closed');
         expect(screen.getByText('C1')).toBeTruthy();
-        expect(screen.getByText('80%')).toBeTruthy();
     });
 
     it('keeps the full target name and level available in 16 Levels mode', () => {
@@ -197,12 +236,6 @@ describe('PadGrid — pad state display', () => {
         const pads = [makePad(0, { chokeGroup: 2 })];
         render(<PadGrid pads={pads} selectedIndex={0} onSelectPad={vi.fn()} onTriggerPad={vi.fn()} />);
         expect(screen.getByText('C2')).toBeTruthy();
-    });
-
-    it('shows volume percentage readout', () => {
-        const pads = [makePad(0, { volume: 0.65 })];
-        render(<PadGrid pads={pads} selectedIndex={0} onSelectPad={vi.fn()} onTriggerPad={vi.fn()} />);
-        expect(screen.getByText('65%')).toBeTruthy();
     });
 });
 

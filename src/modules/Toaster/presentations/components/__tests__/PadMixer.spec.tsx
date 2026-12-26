@@ -30,11 +30,37 @@ function makePad(index: number): PadState {
     };
 }
 
+/** The pixels of the one class on an element that starts so: `px`, `[19px]` or a step of the 4px scale. */
+function pixels(element: Element, prefix: string): number {
+    const values = Array.from(element.classList)
+        .filter((name) => name.startsWith(prefix))
+        .map((name) => name.slice(prefix.length));
+    const [value, ...others] = values;
+    const written = /^(px|\[\d+px\]|\d+(\.\d+)?)$/u.exec(value ?? '')?.[1];
+    if (written === undefined || others.length > 0) {
+        throw new Error(`no single size for "${prefix}" in "${String(element.getAttribute('class'))}"`);
+    }
+    if (written === 'px') {
+        return 1;
+    }
+    if (written.startsWith('[')) {
+        return Number.parseInt(written.slice(1), 10);
+    }
+    return Number(written) * 4;
+}
+
 describe('PadMixer', () => {
     it('should render', () => {
         const pads = Array.from({ length: 4 }, (_, index) => makePad(index));
         render(<PadMixer pads={pads} onPadParam={vi.fn()} />);
         expect(screen.getByText('P0')).toBeInTheDocument();
+    });
+
+    it('draws a strip saved with a former colour in its replacement', () => {
+        render(<PadMixer pads={[{ ...makePad(0), color: '#E06060' }]} onPadParam={vi.fn()} />);
+
+        const strip = screen.getByText('P0').closest<HTMLElement>('.pad-tint');
+        expect(strip?.style.getPropertyValue('--pad')).toBe('#9d3c38');
     });
 
     it.each([true, false])('draws mute and solo as latch keys lit by their meaning (on: %s)', (on) => {
@@ -170,9 +196,38 @@ describe('PadMixer', () => {
 
         const mute = screen.getByRole('button', { name: 'Mute P0', pressed: false });
         const solo = screen.getByRole('button', { name: 'Solo P0', pressed: false });
-        expect(mute).toHaveClass('size-6', 'text-[11px]');
-        expect(solo).toHaveClass('size-6', 'text-[11px]');
-        expect(mute.parentElement).toHaveClass('gap-0.5');
-        expect(mute.parentElement?.parentElement).toHaveClass('w-[52px]');
+        // A key is drawn smaller than it is to hit: its pseudo element reaches out past it, unclipped.
+        const target = (key: HTMLElement) => {
+            expect(key).toHaveClass(
+                'text-[11px]',
+                'relative',
+                'overflow-visible',
+                'after:absolute',
+                "after:content-['']"
+            );
+            expect(key).not.toHaveClass('overflow-hidden');
+            const width = pixels(key, 'w-');
+            const left = pixels(key, 'after:-left-');
+            const right = pixels(key, 'after:-right-');
+            const height = pixels(key, 'h-') + 2 * pixels(key, 'after:-inset-y-');
+            return { width, left, right, hit: [left + width + right, height] };
+        };
+        const muteTarget = target(mute);
+        const soloTarget = target(solo);
+        for (const side of [...muteTarget.hit, ...soloTarget.hit]) {
+            expect(side).toBeGreaterThanOrEqual(24);
+        }
+
+        // Apart from each other across the gap between the two keys, and from the next strip's across the
+        // room the narrowest strip leaves beside them.
+        const row = mute.parentElement!;
+        const gap = pixels(row, 'gap-');
+        expect(muteTarget.right + soloTarget.left).toBeLessThanOrEqual(gap);
+
+        const mixer = row.closest('.toaster-mixer')!;
+        const narrowest = Number(/minmax\((\d+)px,/u.exec(mixer.className)?.[1]);
+        expect(narrowest).toBeGreaterThanOrEqual(48);
+        const keys = muteTarget.width + gap + soloTarget.width;
+        expect(muteTarget.left + keys + soloTarget.right).toBeLessThanOrEqual(narrowest);
     });
 });

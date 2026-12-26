@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 
 import { useStore } from '#/infra/store/useStore';
+import { useStoreSelector } from '#/infra/store/useStoreSelector';
 import { defaultTrackState, trackStore } from '#/modules/Arrangement/stores';
 import { getAllTracks } from '#/modules/Arrangement/useCases';
 import { defaultGrooveTemplateState, grooveTemplateStore, type GrooveTemplateState } from '#/modules/MIDI/stores';
@@ -8,6 +9,7 @@ import { getStraightGrooveTemplateId } from '#/modules/MIDI/useCases';
 import { DEFAULT_TEMPO_BPM, transportStore } from '#/modules/Transport/stores';
 import { MAX_AUDIBLE_FREQ_HZ, MIN_AUDIBLE_FREQ_HZ } from '#/utils/audioSpectrum';
 
+import { type SixteenLevelsTarget } from '../../../models/SixteenLevelsTarget';
 import { TOASTER_PAD_COUNT, getValidMorphState, type PadState, type Pattern } from '../../../models/ToasterKit';
 import {
     getToasterViewState,
@@ -34,7 +36,6 @@ import { setMorphPosition } from '../../../useCases/setMorphPosition/setMorphPos
 import { setMorphTarget } from '../../../useCases/setMorphPosition/setMorphTarget';
 import { toggleMorph } from '../../../useCases/setMorphPosition/toggleMorph';
 import { setPadParamImmediate } from '../../../useCases/setPadParamImmediate';
-import { type SixteenLevelsTarget } from '../../../useCases/sixteenLevels';
 import { startNoteRepeat } from '../../../useCases/startNoteRepeat';
 import { startSequencer } from '../../../useCases/startSequencer';
 import { stopNoteRepeat } from '../../../useCases/stopNoteRepeat';
@@ -44,9 +45,12 @@ import { trigger16Level } from '../../../useCases/trigger16Level';
 import { triggerToasterPad } from '../../../useCases/triggerPad';
 import { useEnsureToasterDeviceFromProject } from '../../hooks/useEnsureToasterDeviceFromProject';
 
+import { getGrooveMessage } from './grooveMessage';
 import { getEffectiveTarget, type PadCapabilities } from './panelControls';
 
-export type ToasterSection = 'Kits' | 'Pad' | 'Pattern' | 'Mixer';
+export type ToasterView = 'Pattern' | 'Mixer';
+
+type KitsOpener = 'pointer' | 'keyboard';
 
 type GrooveAmountPreview = { patternId: string; value: number };
 
@@ -60,31 +64,46 @@ type GrooveViewInput = {
     grooveAmountPreview: GrooveAmountPreview | null;
 };
 
+/** What the panel redraws from. The playhead is read through `useToasterPlayhead`. */
+type ToasterPanelState = Omit<ToasterState, 'currentStep'>;
+
 type ToasterSessionView = {
     deviceId: string;
     is16Levels: boolean;
     activePadIndex: number;
     effectiveTarget: SixteenLevelsTarget;
     selectedTrackId: string | null;
-    state: ToasterState;
+    state: ToasterPanelState;
 };
 
 const TOASTER_PRESET_SUMMARIES = getToasterPresetSummaries();
 
+function isSameApartFromPlayhead(previous: ToasterPanelState, next: ToasterPanelState): boolean {
+    const nextFields = new Map(Object.entries(next));
+    return Object.entries(previous).every(
+        ([field, value]) => field === 'currentStep' || Object.is(value, nextFields.get(field))
+    );
+}
+
 function useToasterStores(deviceId: string) {
-    const instances = useStore(toasterStore, {});
     const pendingSelections = useStore(pendingPadSelectionStore, {});
-    const state = getToasterViewState(instances, pendingSelections, deviceId);
+    const state = useStoreSelector(
+        toasterStore,
+        (instances): ToasterPanelState => getToasterViewState(instances ?? {}, pendingSelections, deviceId),
+        isSameApartFromPlayhead
+    );
+    const hasInstance = useStoreSelector(toasterStore, (instances) => instances?.[deviceId] !== undefined);
     const trackState = useStore(trackStore, defaultTrackState);
     const grooveState = useStore(grooveTemplateStore, defaultGrooveTemplateState);
     const selectedTrackId = trackState.selectedTrackId;
-    useEnsureToasterDeviceFromProject(deviceId, instances, trackState);
+    useEnsureToasterDeviceFromProject(deviceId, hasInstance, trackState);
     return { state, grooveState, selectedTrackId };
 }
 
 function useToasterUiState() {
     const [presetQuery, setPresetQuery] = useState('');
-    const [section, setSection] = useState<ToasterSection>('Kits');
+    const [view, setView] = useState<ToasterView>('Pattern');
+    const [kitsOpenedBy, setKitsOpenedBy] = useState<KitsOpener | null>(null);
     const [eucHits, setEucHits] = useState(4);
     const [eucSteps, setEucSteps] = useState(16);
     const [grooveAmountPreview, setGrooveAmountPreview] = useState<GrooveAmountPreview | null>(null);
@@ -98,8 +117,11 @@ function useToasterUiState() {
     return {
         presetQuery,
         setPresetQuery,
-        section,
-        setSection,
+        view,
+        setView,
+        kitsOpenedBy,
+        isKitsOpen: kitsOpenedBy !== null,
+        setKitsOpenedBy,
         eucHits,
         setEucHits,
         eucSteps,
@@ -123,7 +145,7 @@ function useToasterUiState() {
     };
 }
 
-function selectVisiblePad(state: ToasterState): PadState | undefined {
+function selectVisiblePad(state: ToasterPanelState): PadState | undefined {
     return state.kit.pads[state.selectedPadIndex] ?? state.kit.pads[0];
 }
 
@@ -143,25 +165,6 @@ function deriveGrooveStatus(
     });
 }
 
-function getGrooveStatusMessage(status: ToasterPatternGrooveStatus): string {
-    if (status.status === 'ready') {
-        return 'The assigned groove is compatible with this pattern.';
-    }
-    if (status.status === 'unsupported') {
-        return `${status.templateName} is not supported by this pattern grid.`;
-    }
-    if (status.status === 'missing-template') {
-        return `Assigned groove ${status.templateId} is missing.`;
-    }
-    if (status.status === 'invalid-consumer') {
-        return 'This pattern has an invalid groove identity.';
-    }
-    if (status.status === 'state-unavailable') {
-        return 'Groove state is unavailable.';
-    }
-    return 'Straight timing is active; no groove is assigned.';
-}
-
 function getAssignedGroove(status: ToasterPatternGrooveStatus): { templateId: string; amount: number } {
     if (status.status === 'ready' || status.status === 'unsupported') {
         return { templateId: status.templateId, amount: status.amount };
@@ -177,10 +180,7 @@ function deriveGrooveView(input: GrooveViewInput) {
         input.activePattern !== undefined &&
         grooveStatus.status !== 'invalid-consumer' &&
         grooveStatus.status !== 'state-unavailable';
-    let grooveStatusMessage = getGrooveStatusMessage(grooveStatus);
-    if (input.grooveAssignmentFailure && input.grooveAssignmentFailure.patternId === input.activePattern?.id) {
-        grooveStatusMessage = input.grooveAssignmentFailure.message;
-    }
+    const message = getGrooveMessage(grooveStatus, input.grooveAssignmentFailure, input.activePattern?.id);
     let displayedGrooveAmount = assigned.amount;
     if (input.grooveAmountPreview && input.grooveAmountPreview.patternId === input.activePattern?.id) {
         displayedGrooveAmount = input.grooveAmountPreview.value;
@@ -191,7 +191,7 @@ function deriveGrooveView(input: GrooveViewInput) {
         canAssignGroove,
         assignedGrooveTemplateId: assigned.templateId,
         assignedGrooveAmount: assigned.amount,
-        grooveStatusMessage,
+        ...message,
         displayedGrooveAmount,
     };
 }
@@ -237,7 +237,8 @@ function useToasterSessionEffects(view: ToasterSessionView): void {
         if (padIndex >= 0 && padIndex !== state.selectedPadIndex) {
             selectPad(deviceId, padIndex);
         }
-        // The view object changes on every store notification, as the original effect did.
+        // `state` is replaced when any field but the playhead changes, so choosing
+        // another pad reruns this and snaps back to the selected track's pad.
     }, [selectedTrackId, state, deviceId]);
 }
 
@@ -253,6 +254,7 @@ type ToasterActionContext = {
     assignedGrooveTemplateId: string;
     assignedGrooveAmount: number;
     isPlaying: boolean;
+    kitName: string;
 };
 
 function toggle16Levels(context: ToasterActionContext): void {
@@ -336,11 +338,31 @@ function releasePad(context: ToasterActionContext): void {
 
 async function selectPattern(context: ToasterActionContext, patternId: string): Promise<void> {
     const committed = await selectMorphSourcePattern(context.deviceId, patternId);
-    context.ui.setMorphFailure(committed ? null : 'Could not select the pattern.');
+    // Not committed, yet chosen: there was nothing to change, or a locked project keeps the pick for the session.
+    const isThere = committed || toasterStore.value?.[context.deviceId]?.kit.activePatternId === patternId;
+    context.ui.setMorphFailure(isThere ? null : 'Could not select the pattern.');
 }
 
 function loadPreset(context: ToasterActionContext, presetId: string): void {
     void selectToasterFactoryKit(context.deviceId, presetId);
+}
+
+/** Steps through the factory kits, wrapping at both ends; a kit that is none of them starts from an end. */
+function stepKit(context: ToasterActionContext, offset: 1 | -1): void {
+    const current = TOASTER_PRESET_SUMMARIES.findIndex((preset) => preset.name === context.kitName);
+    let next = current + offset;
+    if (current < 0) {
+        next = offset > 0 ? 0 : -1;
+    }
+    const preset = TOASTER_PRESET_SUMMARIES.at(next % TOASTER_PRESET_SUMMARIES.length);
+    if (preset) {
+        loadPreset(context, preset.id);
+    }
+}
+
+function showView(context: ToasterActionContext, view: ToasterView): void {
+    context.ui.setView(view);
+    context.ui.setKitsOpenedBy(null);
 }
 
 function selectPadIndex(context: ToasterActionContext, index: number): void {
@@ -385,7 +407,16 @@ async function commitGrooveAmount(context: ToasterActionContext): Promise<void> 
         return;
     }
     context.ui.setGrooveAmountPreview(null);
+    // An amount that came back to where it began leaves the assignment, and the undo history, alone.
+    if (Math.round(preview.value * 100) === Math.round(context.assignedGrooveAmount * 100)) {
+        return;
+    }
     await assignGroove(context, context.assignedGrooveTemplateId, preview.value);
+}
+
+async function enterGrooveAmount(context: ToasterActionContext, amount: number): Promise<void> {
+    context.ui.setGrooveAmountPreview(null);
+    await assignGroove(context, context.assignedGrooveTemplateId, amount);
 }
 
 function cancelGroovePreview(context: ToasterActionContext): void {
@@ -404,7 +435,10 @@ async function selectMorphTarget(context: ToasterActionContext, targetPatternId:
 
 async function changeMorphPosition(context: ToasterActionContext, position: number): Promise<void> {
     const committed = await setMorphPosition(context.deviceId, position);
-    context.ui.setMorphFailure(committed ? null : 'Could not change morph position.');
+    // Writes queue, so a position can be asked for again before it lands; that second write is refused as no change.
+    const kit = toasterStore.value?.[context.deviceId]?.kit;
+    const isThere = committed || (kit !== undefined && getValidMorphState(kit).position === position);
+    context.ui.setMorphFailure(isThere ? null : 'Could not change morph position.');
 }
 
 async function toggleMorphPlayback(context: ToasterActionContext): Promise<void> {
@@ -444,6 +478,11 @@ function buildToasterActions(context: ToasterActionContext) {
         onPreviewGrooveAmount: (value: number) => previewGrooveAmount(context, value),
         onCommitGrooveAmount: () => commitGrooveAmount(context),
         onCancelGroovePreview: () => cancelGroovePreview(context),
+        onEnterGrooveAmount: (value: number) => enterGrooveAmount(context, value),
+        onPreviousKit: () => stepKit(context, -1),
+        onNextKit: () => stepKit(context, 1),
+        onToggleKits: (openedBy: KitsOpener) => context.ui.setKitsOpenedBy(context.ui.isKitsOpen ? null : openedBy),
+        onShowView: (view: ToasterView) => showView(context, view),
         onCopyMorphTarget: () => copyMorphTarget(context),
         onSelectMorphTarget: (targetPatternId: string | null) => selectMorphTarget(context, targetPatternId),
         onMorphPositionChange: (position: number) => changeMorphPosition(context, position),
@@ -487,6 +526,7 @@ export function useToasterPanel(deviceId: string) {
         assignedGrooveTemplateId: grooveView.assignedGrooveTemplateId,
         assignedGrooveAmount: grooveView.assignedGrooveAmount,
         isPlaying: stores.state.isPlaying,
+        kitName: stores.state.kit.name,
     });
     return {
         deviceId,
@@ -500,6 +540,7 @@ export function useToasterPanel(deviceId: string) {
         activePattern,
         morph,
         visiblePresets,
+        kitCount: TOASTER_PRESET_SUMMARIES.length,
     };
 }
 

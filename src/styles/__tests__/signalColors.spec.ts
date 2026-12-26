@@ -1,6 +1,20 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+
 import { describe, expect, it } from 'vitest';
 
-import { colorDistance, contrastRatio, mix, readThemeToken, THEMES } from '../testing/themeTokens';
+import { PAD_COLORS } from '#/utils/UI/padColors';
+
+import {
+    colorDistance,
+    contrastRatio,
+    mix,
+    mixInOklab,
+    readThemeToken,
+    THEMES,
+    type Theme,
+} from '../testing/themeTokens';
+import { PAD_LIGHT_REST, padFaces, padRowGround, padTintColour } from '../testing/toasterPadColours';
 
 const signals = ['record', 'clip', 'solo', 'mute', 'play', 'selection'].map((name) => `--color-state-${name}`);
 
@@ -47,5 +61,106 @@ describe.each(THEMES)('%s signal colours', (theme) => {
     it.each(surfaces)('keeps lit text at 4.5:1 or better on its own tint over %s', (surface) => {
         const tint = mix(token('--color-lit'), token(surface), LIT_TINT_ALPHA);
         expect(contrastRatio(token('--color-lit'), tint)).toBeGreaterThanOrEqual(4.5);
+    });
+});
+
+/** A chosen pad's edge: its line colour faded toward the pad's lower face, as the shipped rule names it. */
+function chosenPadEdge(theme: Theme, pad: string): string {
+    return padTintColour(theme, pad, '--pad-edge');
+}
+
+/** One end of a pad's face, which every pad colour shares. */
+function padFace(theme: Theme, end: 'face-top' | 'face-bottom'): string {
+    return readThemeToken(theme, `--pad-${end}`);
+}
+
+describe.each(THEMES)('%s chosen pad edge', (theme) => {
+    it.each(['face-top', 'face-bottom'] as const)("keeps at 3:1 or better against the pad's %s", (end) => {
+        for (const pad of PAD_COLORS) {
+            const ratio = contrastRatio(chosenPadEdge(theme, pad), padFace(theme, end));
+            expect(ratio, `${pad} ${end}`).toBeGreaterThanOrEqual(3);
+        }
+    });
+
+    // The edge alone shows which pad is chosen, so it keeps 3:1 and no more.
+    it('fades its weakest edge no further than it needs', () => {
+        const weakest = Math.min(
+            ...PAD_COLORS.flatMap((pad) =>
+                padFaces(theme).map((face) => contrastRatio(chosenPadEdge(theme, pad), face))
+            )
+        );
+
+        expect(weakest).toBeLessThan(3.1);
+    });
+});
+
+/** A pad's line colour, mixed as the shipped `pad-tint` rule names it. */
+function padLine(theme: Theme, pad: string): string {
+    const stylesheet = readFileSync(resolve(process.cwd(), 'src/styles/main.css'), 'utf8');
+    const block = /@utility pad-tint \{([^}]*)\}/u.exec(stylesheet)?.[1] ?? '';
+    const mixRule = /--pad-line:\s*color-mix\(in oklab, var\(--pad\) var\((--[\w-]+)\), var\((--[\w-]+)\)\);/u.exec(
+        block
+    );
+    const [, shareToken, groundToken] = mixRule ?? [];
+    if (shareToken === undefined || groundToken === undefined) {
+        throw new Error('main.css has no readable --pad-line mix');
+    }
+    const share = /^(\d+)%$/u.exec(readThemeToken(theme, shareToken))?.[1];
+    if (share === undefined) {
+        throw new Error(`${shareToken} is not a percentage`);
+    }
+    return mixInOklab(pad, readThemeToken(theme, groundToken), Number(share) / 100);
+}
+
+// The well, the inset a Crumbs pad sits on, and the faces a flat key and a raised surface show.
+const padGrounds = [
+    '--color-bg-well',
+    '--color-bg-panelInset',
+    '--color-key-bottom',
+    '--color-key-hover-bottom',
+    '--surface-raised',
+];
+
+// The strength of the wash a struck Crumbs pad draws in its line colour.
+const CRUMBS_FLASH_ALPHA = 0.4;
+
+describe.each(THEMES)('%s pad colours', (theme) => {
+    it.each(padGrounds)('keeps the line of every pad colour at 3:1 or better on %s', (ground) => {
+        for (const pad of PAD_COLORS) {
+            const ratio = contrastRatio(padLine(theme, pad), readThemeToken(theme, ground));
+            expect(ratio, `${pad} on ${ground}`).toBeGreaterThanOrEqual(3);
+        }
+    });
+
+    // A resting pad is its face with the still light over it: the bare face at each end, and under the rows of text
+    // nearest that end.
+    it.each([
+        ['face-top', ['firstLine']],
+        ['face-bottom', ['secondLine', 'foot']],
+    ] as const)('keeps the text of a resting pad at 4.5:1 or better on %s', (end, rows) => {
+        const text = readThemeToken(theme, '--color-text-primary');
+        for (const pad of PAD_COLORS) {
+            const lit = rows.map((row) => padRowGround(theme, pad, row, PAD_LIGHT_REST));
+            for (const ground of [padFace(theme, end), ...lit]) {
+                expect(contrastRatio(text, ground), `${pad} ${end}`).toBeGreaterThanOrEqual(4.5);
+            }
+        }
+    });
+
+    it('keeps the text of a flashing pad at 4.5:1 or better on its line colour', () => {
+        const text = readThemeToken(theme, '--color-surface-overlay');
+        for (const pad of PAD_COLORS) {
+            const ratio = contrastRatio(text, padLine(theme, pad));
+            expect(ratio, `${pad} line`).toBeGreaterThanOrEqual(4.5);
+        }
+    });
+
+    it('keeps the name of a struck Crumbs pad at 4.5:1 or better under its flash', () => {
+        const text = readThemeToken(theme, '--color-text-primary');
+        const ground = readThemeToken(theme, '--color-bg-panelInset');
+        for (const pad of PAD_COLORS) {
+            const flash = mix(padLine(theme, pad), ground, CRUMBS_FLASH_ALPHA);
+            expect(contrastRatio(text, flash), `${pad} flash`).toBeGreaterThanOrEqual(4.5);
+        }
     });
 });

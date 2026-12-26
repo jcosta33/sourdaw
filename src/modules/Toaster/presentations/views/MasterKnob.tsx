@@ -1,7 +1,7 @@
 import { type ReactElement, useRef, useState } from 'react';
 
-import { RotaryKnob, type GestureAuthority } from '#/components/daw/RotaryKnob';
-import { Stack } from '#/components/layout';
+import { DeviceKnob } from '#/components/daw/DeviceKnob';
+import { type GestureAuthority } from '#/components/daw/RotaryKnob';
 import { executeAppActionBatch } from '#/modules/Command/useCases';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
@@ -161,24 +161,20 @@ export const MasterKnob = ({ deviceId, value }: { deviceId: string; value: numbe
     const { preview, authority, cancel, change } = useMasterGesture(deviceId);
     const displayed = preview ?? value;
     return (
-        <Stack align="center" gap={1}>
-            <RotaryKnob
-                value={displayed}
-                onChange={change}
-                min={0}
-                max={2}
-                step={0.01}
-                defaultValue={1}
-                size="sm"
-                paramId="masterGain"
-                aria-label="Master"
-                gestureAuthority={authority}
-                onGestureCancel={cancel}
-            />
-            <div className="text-center">
-                <div className="text-[8px] uppercase tracking-[0.2em] text-muted-foreground/60">Master</div>
-                <div className="font-mono text-[9px] text-foreground/85">{Math.round(displayed * 100)}%</div>
-            </div>
-        </Stack>
+        <DeviceKnob
+            name="Master"
+            value={displayed}
+            valueText={`${Math.round(displayed * 100)}%`}
+            onChange={change}
+            min={0}
+            max={2}
+            step={0.01}
+            defaultValue={1}
+            size="panel-sm"
+            tone="toaster"
+            paramId="masterGain"
+            gestureAuthority={authority}
+            onGestureCancel={cancel}
+        />
     );
 };

@@ -83,25 +83,25 @@ describe('ToasterPanel', () => {
 
     it('should render without crashing', () => {
         render(<ToasterPanel deviceId="toaster-test" />);
-        fireEvent.click(screen.getByRole('button', { name: 'Pattern' }));
+        fireEvent.click(screen.getByRole('tab', { name: 'Pattern' }));
         expect(document.body).toBeTruthy();
     });
 
     it('should handle store state', () => {
         render(<ToasterPanel deviceId="toaster-test" />);
-        fireEvent.click(screen.getByRole('button', { name: 'Pattern' }));
+        fireEvent.click(screen.getByRole('tab', { name: 'Pattern' }));
         expect(document.body).toBeTruthy();
     });
 
     it('should render with useCase bindings', () => {
         render(<ToasterPanel deviceId="toaster-test" />);
-        fireEvent.click(screen.getByRole('button', { name: 'Pattern' }));
+        fireEvent.click(screen.getByRole('tab', { name: 'Pattern' }));
         expect(document.body).toBeTruthy();
     });
 
     it('should have interactive elements', () => {
         render(<ToasterPanel deviceId="toaster-test" />);
-        fireEvent.click(screen.getByRole('button', { name: 'Pattern' }));
+        fireEvent.click(screen.getByRole('tab', { name: 'Pattern' }));
         const buttons = screen.queryAllByRole('button');
         expect(buttons.length).toBeGreaterThanOrEqual(0);
     });
@@ -116,17 +116,12 @@ describe('ToasterPanel', () => {
         expect(mocks.selectToasterFactoryKit).toHaveBeenCalledWith('toaster-test', '808-classic');
     });
 
-    it('keeps Toast a one-shot peach action without pressed state', () => {
+    it('keeps Toast a one-shot action without pressed state', () => {
         render(<ToasterPanel deviceId="toaster-test" />);
-        fireEvent.click(screen.getByRole('button', { name: 'Pattern' }));
+        fireEvent.click(screen.getByRole('tab', { name: 'Pattern' }));
 
-        const toast = screen.getByRole('button', { name: 'Toast' });
+        const toast = screen.getByRole('button', { name: 'Toast it' });
         expect(toast).not.toHaveAttribute('aria-pressed');
-        expect(toast).toHaveClass(
-            'border-[var(--color-accent-peach)]/60',
-            'bg-[var(--color-accent-peach)]/12',
-            'text-[var(--color-accent-peach)]'
-        );
         expect(screen.getByTestId('toaster-pad-0')).toHaveAttribute('aria-pressed', 'true');
 
         fireEvent.click(toast);
@@ -137,12 +132,14 @@ describe('ToasterPanel', () => {
 
     it('tells the musician Play is session-only and To timeline is what export/native playback sees', () => {
         render(<ToasterPanel deviceId="toaster-test" />);
-        fireEvent.click(screen.getByRole('button', { name: 'Pattern' }));
-        expect(
-            screen.getByText(
-                'Play sounds the pattern live only. To timeline writes it to the arrangement for export and native playback.'
-            )
-        ).toBeInTheDocument();
+        fireEvent.click(screen.getByRole('tab', { name: 'Pattern' }));
+        const hint =
+            'Play sounds the pattern live only. To timeline writes it to the arrangement for export and native playback.';
+        for (const name of ['Play', 'To timeline']) {
+            const key = screen.getByRole('button', { name });
+            expect(key).toHaveAttribute('title', hint);
+            expect(key).toHaveAccessibleDescription(hint);
+        }
     });
 
     it('announces a committed bake warning, clears it on success, and reports refusal', async () => {
@@ -154,7 +151,7 @@ describe('ToasterPanel', () => {
             .mockResolvedValueOnce({ ok: true })
             .mockResolvedValueOnce({ ok: false, message: 'Locked project' });
         render(<ToasterPanel deviceId="toaster-test" />);
-        fireEvent.click(screen.getByRole('button', { name: 'Pattern' }));
+        fireEvent.click(screen.getByRole('tab', { name: 'Pattern' }));
         const bake = screen.getByRole('button', { name: 'To timeline' });
         fireEvent.click(bake);
         expect(await screen.findByRole('alert')).toHaveTextContent(
@@ -171,57 +168,61 @@ describe('ToasterPanel', () => {
 
     it('exposes labeled pattern groove assignment controls', () => {
         render(<ToasterPanel deviceId="toaster-test" />);
-        fireEvent.click(screen.getByRole('button', { name: 'Pattern' }));
+        fireEvent.click(screen.getByRole('tab', { name: 'Pattern' }));
 
         expect(screen.getByRole('combobox', { name: 'Pattern groove template' })).toBeEnabled();
-        expect(screen.getByRole('slider', { name: 'Pattern groove amount' })).toBeEnabled();
+        expect(screen.getByRole('spinbutton', { name: 'Pattern groove amount' })).toBeEnabled();
     });
 
     it('disables assignment controls when the pattern consumer identity is invalid', () => {
         render(<ToasterPanel deviceId="" />);
-        fireEvent.click(screen.getByRole('button', { name: 'Pattern' }));
+        fireEvent.click(screen.getByRole('tab', { name: 'Pattern' }));
 
         expect(screen.getByRole('combobox', { name: 'Pattern groove template' })).toBeDisabled();
-        expect(screen.getByRole('slider', { name: 'Pattern groove amount' })).toBeDisabled();
-        expect(screen.getByRole('status')).toHaveTextContent('This pattern has an invalid groove identity.');
+        expect(screen.getByRole('spinbutton', { name: 'Pattern groove amount' })).toBeDisabled();
+        expect(screen.getByRole('alert')).toHaveTextContent('This pattern has an invalid groove identity.');
     });
 
     it('reports a rejected assignment without throwing from the event handler', async () => {
         mocks.assignToasterPatternGroove.mockRejectedValueOnce(new Error('assignment failed'));
         render(<ToasterPanel deviceId="toaster-test" />);
-        fireEvent.click(screen.getByRole('button', { name: 'Pattern' }));
+        fireEvent.click(screen.getByRole('tab', { name: 'Pattern' }));
 
         fireEvent.change(screen.getByRole('combobox', { name: 'Pattern groove template' }), {
             target: { value: 'groove-builtin-swing-8' },
         });
 
-        expect(await screen.findByRole('status')).toHaveTextContent('Could not assign the groove.');
+        expect(await screen.findByRole('alert')).toHaveTextContent('Could not assign the groove.');
     });
 
     it('cancels a groove amount preview without committing it', () => {
         render(<ToasterPanel deviceId="toaster-test" />);
-        fireEvent.click(screen.getByRole('button', { name: 'Pattern' }));
-        const amount = screen.getByRole('slider', { name: 'Pattern groove amount' });
-        expect(amount).toHaveValue('1');
-        fireEvent.change(amount, { target: { value: '0.4' } });
-        expect(amount).toHaveValue('0.4');
-        fireEvent.pointerCancel(amount);
-        expect(amount).toHaveValue('1');
+        fireEvent.click(screen.getByRole('tab', { name: 'Pattern' }));
+        const amount = screen.getByRole('spinbutton', { name: 'Pattern groove amount' });
+        amount.setPointerCapture = vi.fn();
+        expect(amount).toHaveValue('100%');
+        fireEvent.pointerDown(amount, { button: 0, pointerId: 1, clientY: 0 });
+        fireEvent.pointerMove(amount, { buttons: 1, pointerId: 1, clientY: 120 });
+        expect(amount).toHaveValue('40%');
+        fireEvent.pointerCancel(amount, { pointerId: 1 });
+        expect(amount).toHaveValue('100%');
         fireEvent.blur(amount);
         expect(mocks.assignToasterPatternGroove).not.toHaveBeenCalled();
     });
 
     it('commits one assignment after a continuous amount drag', () => {
         render(<ToasterPanel deviceId="toaster-test" />);
-        fireEvent.click(screen.getByRole('button', { name: 'Pattern' }));
-        const amount = screen.getByRole('slider', { name: 'Pattern groove amount' });
+        fireEvent.click(screen.getByRole('tab', { name: 'Pattern' }));
+        const amount = screen.getByRole('spinbutton', { name: 'Pattern groove amount' });
+        amount.setPointerCapture = vi.fn();
 
-        fireEvent.change(amount, { target: { value: '0.8' } });
-        fireEvent.change(amount, { target: { value: '0.6' } });
-        fireEvent.change(amount, { target: { value: '0.4' } });
+        fireEvent.pointerDown(amount, { button: 0, pointerId: 1, clientY: 0 });
+        fireEvent.pointerMove(amount, { buttons: 1, pointerId: 1, clientY: 40 });
+        fireEvent.pointerMove(amount, { buttons: 1, pointerId: 1, clientY: 80 });
+        fireEvent.pointerMove(amount, { buttons: 1, pointerId: 1, clientY: 120 });
         expect(mocks.assignToasterPatternGroove).not.toHaveBeenCalled();
 
-        fireEvent.pointerUp(amount);
+        fireEvent.pointerUp(amount, { pointerId: 1 });
 
         expect(mocks.assignToasterPatternGroove).toHaveBeenCalledOnce();
         expect(mocks.assignToasterPatternGroove).toHaveBeenCalledWith({
@@ -234,25 +235,27 @@ describe('ToasterPanel', () => {
 
     it('announces straight timing when the pattern has no assignment', () => {
         render(<ToasterPanel deviceId="toaster-test" />);
-        fireEvent.click(screen.getByRole('button', { name: 'Pattern' }));
+        fireEvent.click(screen.getByRole('tab', { name: 'Pattern' }));
 
-        expect(screen.getByRole('status')).toHaveTextContent('Straight timing is active; no groove is assigned.');
+        const note = 'Straight timing is active; no groove is assigned.';
+        expect(screen.getByRole('status')).toHaveTextContent(note);
+        expect(screen.getByRole('combobox', { name: 'Pattern groove template' })).toHaveAccessibleDescription(note);
+        expect(screen.getByRole('spinbutton', { name: 'Pattern groove amount' })).toHaveAccessibleDescription(note);
     });
 
     it('keeps the mode toggles at least 24 pixels high with semantic text', () => {
         render(<ToasterPanel deviceId="toaster-test" />);
-        fireEvent.click(screen.getByRole('button', { name: 'Pattern' }));
+        fireEvent.click(screen.getByRole('tab', { name: 'Pattern' }));
 
         for (const name of ['16 Levels mode', 'Note repeat mode']) {
             const toggle = screen.getByRole('button', { name });
-            expect(toggle).toHaveClass('min-h-6');
-            expect(toggle.style.fontSize).toBe('var(--text-metadata)');
+            expect(toggle).toHaveClass('h-7', 'text-xs');
         }
     });
 
     it('toggles 16-levels enters and exits 16-levels session', () => {
         const { unmount } = render(<ToasterPanel deviceId="toaster-test" />);
-        fireEvent.click(screen.getByRole('button', { name: 'Pattern' }));
+        fireEvent.click(screen.getByRole('tab', { name: 'Pattern' }));
 
         const toggleButton = screen.getByRole('button', { name: '16 Levels mode' });
         expect(toggleButton).toHaveAttribute('aria-pressed', 'false');
@@ -284,7 +287,7 @@ describe('ToasterPanel', () => {
 
     it('toggling 16-levels triggers 16-levels target on pad click', () => {
         render(<ToasterPanel deviceId="toaster-test" />);
-        fireEvent.click(screen.getByRole('button', { name: 'Pattern' }));
+        fireEvent.click(screen.getByRole('tab', { name: 'Pattern' }));
 
         const toggleButton = screen.getByRole('button', { name: '16 Levels mode' });
         fireEvent.click(toggleButton);
@@ -302,7 +305,7 @@ describe('ToasterPanel', () => {
 
     it('toggling note repeat starts and stops note repeat', () => {
         render(<ToasterPanel deviceId="toaster-test" />);
-        fireEvent.click(screen.getByRole('button', { name: 'Pattern' }));
+        fireEvent.click(screen.getByRole('tab', { name: 'Pattern' }));
 
         const repeatButton = screen.getByRole('button', { name: 'Note repeat mode' });
         expect(repeatButton).toHaveAttribute('aria-pressed', 'false');
@@ -335,7 +338,7 @@ describe('ToasterPanel', () => {
 
     it('combines 16-levels and note repeat on pad trigger', () => {
         render(<ToasterPanel deviceId="toaster-test" />);
-        fireEvent.click(screen.getByRole('button', { name: 'Pattern' }));
+        fireEvent.click(screen.getByRole('tab', { name: 'Pattern' }));
 
         fireEvent.click(screen.getByRole('button', { name: '16 Levels mode' }));
         fireEvent.click(screen.getByRole('button', { name: 'Note repeat mode' }));
@@ -396,12 +399,12 @@ describe('ToasterPanel', () => {
 
     it('passes onSetSoundLock to StepSequencer and invokes setSoundLock', () => {
         render(<ToasterPanel deviceId="toaster-test" />);
-        fireEvent.click(screen.getByRole('button', { name: 'Pattern' }));
+        fireEvent.click(screen.getByRole('tab', { name: 'Pattern' }));
 
         const stepCell = screen.getByTestId('toaster-step-0-0');
         fireEvent.contextMenu(stepCell, { clientX: 50, clientY: 50 });
 
-        const menuOption = screen.getByRole('menuitem', { name: 'snare-808' });
+        const menuOption = screen.getByRole('menuitemradio', { name: 'Snare 808' });
         fireEvent.click(menuOption);
 
         expect(mocks.setSoundLock).toHaveBeenCalledTimes(1);
@@ -410,12 +413,12 @@ describe('ToasterPanel', () => {
 
     it('passes onSetRetrigger to StepSequencer and invokes setStepRetrigger', () => {
         render(<ToasterPanel deviceId="toaster-test" />);
-        fireEvent.click(screen.getByRole('button', { name: 'Pattern' }));
+        fireEvent.click(screen.getByRole('tab', { name: 'Pattern' }));
 
         const stepCell = screen.getByTestId('toaster-step-0-0');
         fireEvent.contextMenu(stepCell, { clientX: 50, clientY: 50 });
 
-        const ratchetOption = screen.getByRole('menuitem', { name: '2×' });
+        const ratchetOption = screen.getByRole('menuitemradio', { name: '2×' });
         fireEvent.click(ratchetOption);
 
         expect(mocks.setStepRetrigger).toHaveBeenCalledTimes(1);
@@ -424,12 +427,12 @@ describe('ToasterPanel', () => {
 
     it('passes onSetCondition to StepSequencer and invokes setStepCondition', () => {
         render(<ToasterPanel deviceId="toaster-test" />);
-        fireEvent.click(screen.getByRole('button', { name: 'Pattern' }));
+        fireEvent.click(screen.getByRole('tab', { name: 'Pattern' }));
 
         const stepCell = screen.getByTestId('toaster-step-0-0');
         fireEvent.contextMenu(stepCell, { clientX: 50, clientY: 50 });
 
-        const conditionOption = screen.getByRole('menuitem', { name: 'fill' });
+        const conditionOption = screen.getByRole('menuitemradio', { name: 'Fill' });
         fireEvent.click(conditionOption);
 
         expect(mocks.setStepCondition).toHaveBeenCalledTimes(1);
@@ -438,12 +441,12 @@ describe('ToasterPanel', () => {
 
     it('passes onSetProbability to StepSequencer and invokes setStepProbability', () => {
         render(<ToasterPanel deviceId="toaster-test" />);
-        fireEvent.click(screen.getByRole('button', { name: 'Pattern' }));
+        fireEvent.click(screen.getByRole('tab', { name: 'Pattern' }));
 
         const stepCell = screen.getByTestId('toaster-step-0-0');
         fireEvent.contextMenu(stepCell, { clientX: 50, clientY: 50 });
 
-        const probabilityOption = screen.getByRole('menuitem', { name: '50%' });
+        const probabilityOption = screen.getByRole('menuitemradio', { name: '50%' });
         fireEvent.click(probabilityOption);
 
         expect(mocks.setStepProbability).toHaveBeenCalledTimes(1);
@@ -452,36 +455,21 @@ describe('ToasterPanel', () => {
 
     it('passes onSetMicroTiming to StepSequencer and invokes setStepMicroTiming', () => {
         render(<ToasterPanel deviceId="toaster-test" />);
-        fireEvent.click(screen.getByRole('button', { name: 'Pattern' }));
+        fireEvent.click(screen.getByRole('tab', { name: 'Pattern' }));
 
         const stepCell = screen.getByTestId('toaster-step-0-0');
         fireEvent.contextMenu(stepCell, { clientX: 50, clientY: 50 });
 
-        const microTimingOption = screen.getByRole('menuitem', { name: '+25%' });
+        const microTimingOption = screen.getByRole('menuitemradio', { name: '+25%' });
         fireEvent.click(microTimingOption);
 
         expect(mocks.setStepMicroTiming).toHaveBeenCalledTimes(1);
         expect(mocks.setStepMicroTiming).toHaveBeenCalledWith('toaster-test', 0, 0, 0.25);
     });
 
-    it('applies DAW styling classes to the pattern groove amount slider', () => {
-        render(<ToasterPanel deviceId="toaster-test" />);
-        fireEvent.click(screen.getByRole('button', { name: 'Pattern' }));
-        const slider = screen.getByRole('slider', { name: 'Pattern groove amount' });
-        expect(slider).toHaveClass(
-            'h-1.5',
-            'w-full',
-            'cursor-pointer',
-            'appearance-none',
-            'rounded-lg',
-            'bg-white/10',
-            'accent-[var(--color-accent-peach)]'
-        );
-    });
-
     it('bounds and scrolls the Pattern steps region with keyboard focus support so the sticky ruler stays visible', () => {
         render(<ToasterPanel deviceId="toaster-test" />);
-        fireEvent.click(screen.getByRole('button', { name: 'Pattern' }));
+        fireEvent.click(screen.getByRole('tab', { name: 'Pattern' }));
 
         const region = screen.getByRole('region', { name: 'Pattern steps' });
         expect(region).toHaveClass('overflow-auto');

@@ -3,6 +3,8 @@
  * Plain types describing kit state — no behavior, no framework dependencies.
  */
 
+import { PAD_COLORS } from '#/utils/UI/padColors';
+
 /** Calibrate the six voices by rendered level so the crash and ride keep their levels. */
 const AUTHORED_DEFAULT_ACCENT_PAD_VOLUMES = [0.475, 0.641, 0.514, 0.514, 0.589, 0.641] as const;
 
@@ -141,25 +143,6 @@ export type ToasterKit = {
 
     macros: [number, number, number, number, number, number, number, number];
 };
-
-export const PAD_COLORS = [
-    '#E06060',
-    '#E08860',
-    '#E0B060',
-    '#B0E060',
-    '#60E080',
-    '#60C8E0',
-    '#6088E0',
-    '#8860E0',
-    '#E060B0',
-    '#E06080',
-    '#C0C060',
-    '#60E0C0',
-    '#A080E0',
-    '#E0A080',
-    '#80C0E0',
-    '#C080E0',
-];
 
 export const DEFAULT_PAD_NAMES = [
     'Kick',

@@ -1,5 +1,7 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import { describe, it, expect, vi } from 'vitest';
+
+import { stylesheetRules } from '#/styles/testing/mainStylesheetRules';
 
 import { type PadState, type Pattern, type Step } from '../../../models/ToasterKit';
 import { StepSequencer } from '../StepSequencer';
@@ -80,6 +82,22 @@ describe('StepSequencer', () => {
         expect(screen.getByText('P0')).toBeTruthy();
     });
 
+    it('draws a row saved with a former colour in its replacement', () => {
+        render(
+            <StepSequencer
+                pattern={makePattern(1, 4)}
+                pads={[{ ...makePad(0), color: '#E06060' }]}
+                currentStep={0}
+                isPlaying={false}
+                onToggleStep={() => undefined}
+                onSetVelocity={() => undefined}
+            />
+        );
+
+        const row = screen.getByText('P0').closest<HTMLElement>('.pad-tint');
+        expect(row?.style.getPropertyValue('--pad')).toBe('#9d3c38');
+    });
+
     it('should expose each step as a checkbox reflecting its active state', () => {
         const pads = [makePad(0)];
         const pattern = makePattern(1, 4);
@@ -133,11 +151,11 @@ describe('StepSequencer', () => {
         expect(onToggleStep).toHaveBeenCalledWith(0, 1);
     });
 
-    it('should surface the Alt-drag velocity gesture as a discoverable hint and per-cell tooltip', () => {
+    it('should surface the Alt-drag velocity gesture and the L key in the per-cell tooltip', () => {
         renderSeq();
-        expect(screen.getByText(/alt-drag/i)).toBeTruthy();
         const cell = screen.getAllByRole('checkbox')[0];
         expect(cell?.getAttribute('title')).toMatch(/alt-drag/i);
+        expect(cell?.getAttribute('title')).toContain('press L ');
     });
 });
 
@@ -227,6 +245,14 @@ describe('StepSequencer — pointer interaction', () => {
     });
 });
 
+function queryStepCard(): HTMLElement | null {
+    return screen.queryByRole('menu', { name: 'Step Settings' });
+}
+
+function getCardChoice(group: string, choice: string): HTMLElement {
+    return within(screen.getByRole('group', { name: group })).getByRole('menuitemradio', { name: choice });
+}
+
 describe('StepSequencer — sound locks', () => {
     it('renders sound lock badge and accessible name with ", sound lock kick-808" when step has soundLock', () => {
         const pads = [makePad(0)];
@@ -250,39 +276,38 @@ describe('StepSequencer — sound locks', () => {
         expect(badge).toHaveTextContent('kick');
     });
 
-    it.each(['hihat-closed', 'fm-kick'])(
-        'opens the sound lock menu on right-click and sets %s when selected',
-        (engine) => {
-            const onSetSoundLock = vi.fn();
-            const onToggleStep = vi.fn();
-            const pads = [makePad(0)];
-            const pattern = makePattern(1, 4);
+    it.each([
+        ['hihat-closed', 'Closed hat'],
+        ['fm-kick', 'FM kick'],
+    ])('opens the sound lock menu on right-click and sets %s when selected', (engine, choice) => {
+        const onSetSoundLock = vi.fn();
+        const onToggleStep = vi.fn();
+        const pads = [makePad(0)];
+        const pattern = makePattern(1, 4);
 
-            render(
-                <StepSequencer
-                    pattern={pattern}
-                    pads={pads}
-                    currentStep={0}
-                    isPlaying={false}
-                    onToggleStep={onToggleStep}
-                    onSetVelocity={vi.fn()}
-                    onSetSoundLock={onSetSoundLock}
-                />
-            );
+        render(
+            <StepSequencer
+                pattern={pattern}
+                pads={pads}
+                currentStep={0}
+                isPlaying={false}
+                onToggleStep={onToggleStep}
+                onSetVelocity={vi.fn()}
+                onSetSoundLock={onSetSoundLock}
+            />
+        );
 
-            const cell = screen.getAllByRole('checkbox')[1]!;
-            fireEvent.pointerDown(cell, { button: 2 });
-            fireEvent.contextMenu(cell, { clientX: 120, clientY: 240 });
+        const cell = screen.getAllByRole('checkbox')[1]!;
+        fireEvent.pointerDown(cell, { button: 2 });
+        fireEvent.contextMenu(cell, { clientX: 120, clientY: 240 });
 
-            expect(onToggleStep).not.toHaveBeenCalled();
-            expect(screen.getByText('Sound Lock Engine')).toBeInTheDocument();
-            const engineButton = screen.getByRole('menuitem', { name: engine });
-            fireEvent.click(engineButton);
+        expect(onToggleStep).not.toHaveBeenCalled();
+        expect(screen.getByRole('group', { name: 'Sound' })).toBeInTheDocument();
+        fireEvent.click(getCardChoice('Sound', choice));
 
-            expect(onSetSoundLock).toHaveBeenCalledWith(0, 1, engine);
-            expect(screen.queryByText('Sound Lock Engine')).not.toBeInTheDocument();
-        }
-    );
+        expect(onSetSoundLock).toHaveBeenCalledWith(0, 1, engine);
+        expect(queryStepCard()).not.toBeInTheDocument();
+    });
 
     it('offers all four modal locks when the kit opts into named modal voicing', () => {
         const onSetSoundLock = vi.fn();
@@ -300,10 +325,10 @@ describe('StepSequencer — sound locks', () => {
         );
 
         fireEvent.contextMenu(screen.getAllByRole('checkbox')[1]!);
-        for (const name of ['modal-tabla', 'modal-bongo', 'modal-woodblock', 'modal-metal']) {
-            expect(screen.getByRole('menuitem', { name })).toBeInTheDocument();
+        for (const name of ['Tabla', 'Bongo', 'Woodblock', 'Metal']) {
+            expect(getCardChoice('Sound', name)).toBeInTheDocument();
         }
-        fireEvent.click(screen.getByRole('menuitem', { name: 'modal-metal' }));
+        fireEvent.click(getCardChoice('Sound', 'Metal'));
 
         expect(onSetSoundLock).toHaveBeenCalledWith(0, 1, 'modal-metal');
     });
@@ -330,13 +355,14 @@ describe('StepSequencer — sound locks', () => {
         fireEvent.contextMenu(cell, { clientX: 100, clientY: 200 });
 
         expect(cell).toHaveAccessibleName(/sound lock modal-metal/i);
-        expect(screen.queryByRole('menuitem', { name: /^modal-/ })).not.toBeInTheDocument();
-        expect(screen.getByRole('menuitem', { name: 'snare-808' })).toBeInTheDocument();
-        const clearButton = screen.getByRole('menuitem', { name: 'Clear Sound Lock' });
-        fireEvent.click(clearButton);
+        expect(
+            screen.queryByRole('menuitemradio', { name: /^(Tabla|Bongo|Woodblock|Metal)$/ })
+        ).not.toBeInTheDocument();
+        expect(getCardChoice('Sound Metal', 'Snare 808')).toBeInTheDocument();
+        fireEvent.click(getCardChoice('Sound Metal', "Pad's own"));
 
         expect(onSetSoundLock).toHaveBeenCalledWith(0, 2, null);
-        expect(screen.queryByText('Sound Lock Engine')).not.toBeInTheDocument();
+        expect(queryStepCard()).not.toBeInTheDocument();
     });
 
     it('opens sound lock menu via keyboard ("l" or "L")', () => {
@@ -359,13 +385,13 @@ describe('StepSequencer — sound locks', () => {
         const cell = screen.getAllByRole('checkbox')[0]!;
         fireEvent.keyDown(cell, { key: 'l' });
 
-        expect(screen.getByText('Sound Lock Engine')).toBeInTheDocument();
-        fireEvent.click(screen.getByRole('menuitem', { name: 'cowbell' }));
+        expect(screen.getByRole('group', { name: 'Sound' })).toBeInTheDocument();
+        fireEvent.click(getCardChoice('Sound', 'Cowbell'));
         expect(onSetSoundLock).toHaveBeenCalledWith(0, 0, 'cowbell');
 
         onSetSoundLock.mockClear();
         fireEvent.keyDown(cell, { key: 'L' });
-        expect(screen.getByText('Sound Lock Engine')).toBeInTheDocument();
+        expect(screen.getByRole('group', { name: 'Sound' })).toBeInTheDocument();
     });
 
     it('renders condition badge and accessible name with ratchet and condition', () => {
@@ -403,7 +429,7 @@ describe('StepSequencer — sound locks', () => {
 
         const conditionBadge = screen.getByTestId('toaster-step-condition-0-1');
         expect(conditionBadge).toBeInTheDocument();
-        expect(conditionBadge).toHaveTextContent('fill');
+        expect(conditionBadge).toHaveTextContent(/^F$/);
 
         const normalCell = screen.getAllByRole('checkbox')[2]!;
         expect(normalCell).not.toHaveAccessibleName(/ratchet/i);
@@ -471,13 +497,12 @@ describe('StepSequencer — sound locks', () => {
         const cell = screen.getAllByRole('checkbox')[1]!;
         fireEvent.contextMenu(cell, { clientX: 100, clientY: 200 });
 
-        expect(screen.getByText('Ratchets')).toBeInTheDocument();
-        const ratchetButton = screen.getByRole('menuitem', { name: '2×' });
-        fireEvent.click(ratchetButton);
+        expect(screen.getByRole('group', { name: 'Repeat' })).toBeInTheDocument();
+        fireEvent.click(getCardChoice('Repeat', '2×'));
 
         expect(onSetRetrigger).toHaveBeenCalledTimes(1);
         expect(onSetRetrigger).toHaveBeenCalledWith(0, 1, 1);
-        expect(screen.queryByText('Ratchets')).not.toBeInTheDocument();
+        expect(queryStepCard()).not.toBeInTheDocument();
     });
 
     it('opens context menu and invokes onSetCondition when a condition option is selected', () => {
@@ -505,13 +530,12 @@ describe('StepSequencer — sound locks', () => {
         const cell = screen.getAllByRole('checkbox')[1]!;
         fireEvent.contextMenu(cell, { clientX: 100, clientY: 200 });
 
-        expect(screen.getByText('Condition')).toBeInTheDocument();
-        const conditionButton = screen.getByRole('menuitem', { name: 'fill' });
-        fireEvent.click(conditionButton);
+        expect(screen.getByRole('group', { name: 'Plays' })).toBeInTheDocument();
+        fireEvent.click(getCardChoice('Plays', 'Fill'));
 
         expect(onSetCondition).toHaveBeenCalledTimes(1);
         expect(onSetCondition).toHaveBeenCalledWith(0, 1, 'fill');
-        expect(screen.queryByText('Condition')).not.toBeInTheDocument();
+        expect(queryStepCard()).not.toBeInTheDocument();
     });
 
     it('includes probability in aria-label when step has probability < 1', () => {
@@ -561,13 +585,12 @@ describe('StepSequencer — sound locks', () => {
         const cell = screen.getAllByRole('checkbox')[1]!;
         fireEvent.contextMenu(cell, { clientX: 100, clientY: 200 });
 
-        expect(screen.getByText('Probability')).toBeInTheDocument();
-        const probButton = screen.getByRole('menuitem', { name: '50%' });
-        fireEvent.click(probButton);
+        expect(screen.getByRole('group', { name: 'Chance' })).toBeInTheDocument();
+        fireEvent.click(getCardChoice('Chance', '50%'));
 
         expect(onSetProbability).toHaveBeenCalledTimes(1);
         expect(onSetProbability).toHaveBeenCalledWith(0, 1, 0.5);
-        expect(screen.queryByText('Probability')).not.toBeInTheDocument();
+        expect(queryStepCard()).not.toBeInTheDocument();
     });
 
     it('includes micro-timing nudge in aria-label when step has microTiming !== 0 and omits it when microTiming === 0', () => {
@@ -619,18 +642,17 @@ describe('StepSequencer — sound locks', () => {
         const cell = screen.getAllByRole('checkbox')[1]!;
         fireEvent.contextMenu(cell, { clientX: 100, clientY: 200 });
 
-        expect(screen.getByText('Micro-timing')).toBeInTheDocument();
-        const optionButton = screen.getByRole('menuitem', { name: '+25%' });
-        fireEvent.click(optionButton);
+        expect(screen.getByRole('group', { name: 'Timing' })).toBeInTheDocument();
+        fireEvent.click(getCardChoice('Timing', '+25%'));
 
         expect(onSetMicroTiming).toHaveBeenCalledTimes(1);
         expect(onSetMicroTiming).toHaveBeenCalledWith(0, 1, 0.25);
-        expect(screen.queryByText('Micro-timing')).not.toBeInTheDocument();
+        expect(queryStepCard()).not.toBeInTheDocument();
     });
 });
 
 describe('StepSequencer — beat ruler, sticky header, and playback cursor', () => {
-    it('renders 16 step numbers, quarter-note beat-start markers, and alternating beat group surfaces', () => {
+    it('renders 16 step numbers and quarter-note beat-start markers', () => {
         const pads = [makePad(0), makePad(1)];
         const pattern = makePattern(2, 16);
 
@@ -650,33 +672,22 @@ describe('StepSequencer — beat ruler, sticky header, and playback cursor', () 
 
         for (let stepIndex = 0; stepIndex < 16; stepIndex += 1) {
             const rulerStep = screen.getByTestId(`toaster-ruler-step-${stepIndex}`);
-            expect(rulerStep).toHaveTextContent(String(stepIndex + 1));
+            expect(rulerStep).toHaveTextContent(new RegExp(`^${stepIndex + 1}$`));
         }
 
         const beatStarts = [0, 4, 8, 12];
         for (const stepIndex of beatStarts) {
             const rulerStep = screen.getByTestId(`toaster-ruler-step-${stepIndex}`);
             expect(rulerStep).toHaveAttribute('data-beat-start', 'true');
-            expect(rulerStep).toHaveTextContent(`B${Math.floor(stepIndex / 4) + 1}`);
         }
 
         const nonBeatStarts = [1, 2, 3, 5, 6, 7, 9, 10, 11, 13, 14, 15];
         for (const stepIndex of nonBeatStarts) {
             expect(screen.getByTestId(`toaster-ruler-step-${stepIndex}`)).not.toHaveAttribute('data-beat-start');
         }
-
-        const beat1NonStart = screen.getByTestId('toaster-ruler-step-1');
-        const beat2NonStart = screen.getByTestId('toaster-ruler-step-5');
-        const beat3NonStart = screen.getByTestId('toaster-ruler-step-9');
-        const beat4NonStart = screen.getByTestId('toaster-ruler-step-13');
-
-        expect(beat1NonStart.className).toContain('bg-surface-raised');
-        expect(beat2NonStart.className).toContain('bg-surface-well');
-        expect(beat3NonStart.className).toContain('bg-surface-raised');
-        expect(beat4NonStart.className).toContain('bg-surface-well');
     });
 
-    it('uses bar.beat labels for multi-bar patterns', () => {
+    it('numbers the steps of a multi-bar pattern straight through', () => {
         const pads = [makePad(0)];
         const pattern: Pattern = {
             id: 'pat-multi',
@@ -702,19 +713,17 @@ describe('StepSequencer — beat ruler, sticky header, and playback cursor', () 
             />
         );
 
-        expect(screen.getByTestId('toaster-ruler-step-0')).toHaveTextContent('1.1');
-        expect(screen.getByTestId('toaster-ruler-step-4')).toHaveTextContent('1.2');
-        expect(screen.getByTestId('toaster-ruler-step-8')).toHaveTextContent('1.3');
-        expect(screen.getByTestId('toaster-ruler-step-12')).toHaveTextContent('1.4');
-        expect(screen.getByTestId('toaster-ruler-step-16')).toHaveTextContent('2.1');
-        expect(screen.getByTestId('toaster-ruler-step-20')).toHaveTextContent('2.2');
-        expect(screen.getByTestId('toaster-ruler-step-24')).toHaveTextContent('2.3');
-        expect(screen.getByTestId('toaster-ruler-step-28')).toHaveTextContent('2.4');
+        for (let stepIndex = 0; stepIndex < 32; stepIndex += 1) {
+            const rulerStep = screen.getByTestId(`toaster-ruler-step-${stepIndex}`);
+            expect(rulerStep).toHaveTextContent(new RegExp(`^${stepIndex + 1}$`));
+        }
     });
 
     it('highlights the active playback cursor column across ruler, active, and inactive cells while playing', () => {
         const pads = [makePad(0), makePad(1)];
         const pattern = makePattern(2, 16);
+        // A hit outside the playing column, which must not take the playing look.
+        pattern.tracks[0]!.steps[0] = { ...baseStep, active: true, velocity: 0.85 };
         pattern.tracks[0]!.steps[12] = { ...baseStep, active: true, velocity: 0.85 };
         pattern.tracks[1]!.steps[12] = { ...baseStep, active: false };
 
@@ -729,10 +738,6 @@ describe('StepSequencer — beat ruler, sticky header, and playback cursor', () 
             />
         );
 
-        const readout = screen.getByTestId('toaster-step-readout');
-        expect(readout).toHaveTextContent('Step');
-        expect(readout).toHaveTextContent('13/16');
-
         const activeRulerStep = screen.getByTestId('toaster-ruler-step-12');
         expect(activeRulerStep).toHaveAttribute('aria-current', 'step');
         expect(activeRulerStep).toHaveAttribute('data-current', 'true');
@@ -741,12 +746,32 @@ describe('StepSequencer — beat ruler, sticky header, and playback cursor', () 
         expect(otherRulerStep).not.toHaveAttribute('aria-current');
         expect(otherRulerStep).not.toHaveAttribute('data-current');
 
-        for (const padIndex of [0, 1]) {
+        // The stylesheet draws the playing step from its attributes: the first row's hit takes a fill, the
+        // second row's empty step an edge.
+        const shipped = stylesheetRules();
+        const playingLooks = [
+            {
+                selector: ".toaster-step[aria-checked='true'][data-current]",
+                property: 'background',
+                value: 'linear-gradient(180deg, var(--color-pad-step-now-top), var(--color-pad-step-now-bottom))',
+            },
+            {
+                selector: '.toaster-step[data-current]',
+                property: 'box-shadow',
+                value: expect.stringContaining('inset 0 0 0 1px var(--color-pad-step-now-edge)'),
+            },
+        ];
+
+        for (const [padIndex, { selector, property, value }] of playingLooks.entries()) {
             const cell = screen.getByTestId(`toaster-step-${padIndex}-12`);
             expect(cell).toHaveAttribute('data-current', 'true');
-            const overlay = cell.querySelector('.border-\\[var\\(--color-accent-peach\\)\\]');
-            expect(overlay).toBeTruthy();
-            expect(cell.innerHTML).not.toContain('border-white/18');
+            expect(shipped).toContainEqual({
+                selector,
+                conditional: [],
+                declarations: expect.arrayContaining([{ property, value }]),
+            });
+            expect(cell.matches(selector)).toBe(true);
+            expect(screen.getByTestId(`toaster-step-${padIndex}-0`).matches(selector)).toBe(false);
         }
 
         rerender(
@@ -764,32 +789,35 @@ describe('StepSequencer — beat ruler, sticky header, and playback cursor', () 
         expect(document.querySelectorAll('[aria-current="step"]')).toHaveLength(0);
     });
 
-    it('keeps the sticky header containing legible edit guidance, live step readout, and ruler', () => {
+    it('lights the playing step without a fade', () => {
+        const pattern = makePattern(1, 4);
+        pattern.tracks[0]!.steps[0] = { ...baseStep, active: true };
+
+        renderSeq({ pattern, currentStep: 0, isPlaying: true });
+
+        const cell = screen.getByTestId('toaster-step-0-0');
+        expect(cell).toHaveAttribute('data-current', 'true');
+        // The hit is the cell's own fill: the stylesheet draws it from these two, as strong as the velocity.
+        expect(cell).toHaveAttribute('aria-checked', 'true');
+        expect(cell.style.getPropertyValue('--pad-step-strength')).toBe('0.8');
+        for (const part of [cell, ...cell.querySelectorAll('*')]) {
+            expect(part.getAttribute('class')).not.toMatch(/\btransition|\banimate-/);
+        }
+    });
+
+    it('keeps the ruler in the sticky header', () => {
         renderSeq({ pattern: makePattern(2, 16), currentStep: 3, isPlaying: false });
 
         const header = screen.getByTestId('toaster-step-header');
         expect(header).toHaveClass('sticky', 'top-0');
 
-        const hint = screen.getByText(/click to toggle/i);
-        expect(header).toContainElement(hint);
-        expect(hint).toHaveClass('text-text-secondary');
-        expect(hint.className).not.toContain('text-white/35');
-        expect(hint.className).not.toContain('text-[8px]');
-
-        const readout = screen.getByTestId('toaster-step-readout');
-        expect(header).toContainElement(readout);
-        expect(readout).toHaveTextContent('4/16');
-
         const ruler = screen.getByTestId('toaster-step-ruler');
         expect(header).toContainElement(ruler);
     });
 
-    it.each([20, -1])('renders a dash readout with no current step markers when currentStep is %i', (currentStep) => {
+    it.each([20, -1])('marks no current step when currentStep is %i', (currentStep) => {
         renderSeq({ pattern: makePattern(2, 16), currentStep, isPlaying: true });
 
-        const readout = screen.getByTestId('toaster-step-readout');
-        expect(readout).toHaveTextContent('Step');
-        expect(readout).toHaveTextContent('—');
         expect(document.querySelectorAll('[data-current="true"]')).toHaveLength(0);
         expect(document.querySelectorAll('[aria-current="step"]')).toHaveLength(0);
     });

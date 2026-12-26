@@ -7,7 +7,6 @@ test.describe('Toaster Level and Pan knobs', () => {
         await setupWorkspace(page);
         await launch_new_project(page);
         await open_browser_instrument({ page, instrument: 'Toaster' });
-        await page.getByRole('button', { name: 'Pad', exact: true }).click();
     });
 
     test('ArrowUp aligns Kick Level and steps Level and Pan by 0.01', async ({ page }) => {

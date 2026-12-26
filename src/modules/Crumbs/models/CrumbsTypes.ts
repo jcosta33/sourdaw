@@ -3,6 +3,8 @@
  * Plain types describing crumbs state — no behavior, no framework dependencies.
  */
 
+import { PAD_COLORS } from '#/utils/UI/padColors';
+
 export type CrumbsMode = 'quick' | 'drum' | 'slice' | 'warp' | 'record';
 
 export type LoopMode = 'off' | 'forward' | 'pingpong' | 'reverse';
@@ -145,26 +147,7 @@ export type VoiceStackParams = {
 };
 
 /** Fallback pad color used when an index falls outside {@link PAD_COLORS}. */
-export const DEFAULT_PAD_COLOR = '#E06060';
-
-export const PAD_COLORS = [
-    '#E06060',
-    '#E08860',
-    '#E0B060',
-    '#B0E060',
-    '#60E080',
-    '#60C8E0',
-    '#6088E0',
-    '#8860E0',
-    '#E060B0',
-    '#E06080',
-    '#C0C060',
-    '#60E0C0',
-    '#A080E0',
-    '#E0A080',
-    '#80C0E0',
-    '#C080E0',
-];
+export const DEFAULT_PAD_COLOR = PAD_COLORS[0];
 
 export const DEFAULT_PAD_COUNT = 16;
 export const BASE_NOTE = 36; // C2
