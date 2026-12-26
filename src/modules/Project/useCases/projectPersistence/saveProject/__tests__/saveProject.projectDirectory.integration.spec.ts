@@ -773,7 +773,10 @@ describe('project directory save and cold Recent open', () => {
         sessionStorage.clear();
         const { storageSupport } = await import('../../../../repositories/project/storageSupport');
         for (const record of await storageSupport.listIndexedDbRecords()) {
-            await storageSupport.deleteIndexedDb(String(record.key));
+            if (typeof record.key !== 'string') {
+                throw new TypeError('Expected a string key in the project IndexedDB store');
+            }
+            await storageSupport.deleteIndexedDb(record.key);
         }
         storageSupport.setCachedJson(null);
         return () => {

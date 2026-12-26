@@ -5086,6 +5086,7 @@ describe('slice-three clip actions / session-undo mirror round trips', () => {
             peer: 'none',
             restored: ['clip-a', 'clip-b', 'clip-c'],
             away: ['clip-a', 'clip-c'],
+            restoredHit: 'clip-c',
         },
         {
             name: 'middle with peer append',
@@ -5093,6 +5094,7 @@ describe('slice-three clip actions / session-undo mirror round trips', () => {
             peer: 'append',
             restored: ['clip-a', 'clip-b', 'clip-c', 'peer-tail'],
             away: ['clip-a', 'clip-c', 'peer-tail'],
+            restoredHit: 'clip-c',
         },
         {
             name: 'middle with left neighbor removed',
@@ -5100,6 +5102,7 @@ describe('slice-three clip actions / session-undo mirror round trips', () => {
             peer: 'remove-left',
             restored: ['clip-b', 'clip-c'],
             away: ['clip-c'],
+            restoredHit: 'clip-c',
         },
         {
             name: 'middle with both neighbors removed',
@@ -5107,6 +5110,7 @@ describe('slice-three clip actions / session-undo mirror round trips', () => {
             peer: 'remove-both',
             restored: ['clip-b'],
             away: [],
+            restoredHit: 'clip-b',
         },
         {
             name: 'tail with no peer',
@@ -5114,10 +5118,11 @@ describe('slice-three clip actions / session-undo mirror round trips', () => {
             peer: 'none',
             restored: ['clip-a', 'clip-b', 'clip-c'],
             away: ['clip-a', 'clip-b'],
+            restoredHit: 'clip-c',
         },
     ] as const)(
         'saved cross-track $name restores order and the real overlap hit for two cycles',
-        async ({ movedId, peer, restored, away }) => {
+        async ({ movedId, peer, restored, away, restoredHit }) => {
             timelineEditingStore.set({ ...defaultTimelineEditingState, rippleEditing: false });
             timelineViewStore.set({ scrollX: 0, scrollY: 0, pixelsPerBeat: 20, autoScrollEnabled: false });
             trackStore.set({
@@ -5177,7 +5182,7 @@ describe('slice-three clip actions / session-undo mirror round trips', () => {
                     restored
                 );
                 expect(trackStore.value?.tracks[0]?.clips.map((clip) => clip.id)).toEqual(restored);
-                expect(hitTestClipEdge(100, 20)?.clipId).toBe(restored.includes('clip-c') ? 'clip-c' : 'clip-b');
+                expect(hitTestClipEdge(100, 20)?.clipId).toBe(restoredHit);
                 expect(undoHistoryStore.value?.past).toHaveLength(0);
                 expect(undoHistoryStore.value?.future).toHaveLength(1);
                 expectValidProject();
