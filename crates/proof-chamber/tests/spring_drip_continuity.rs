@@ -19,10 +19,9 @@ fn impulse_right(rate: f32, predelay: f32, mix: f32, amplitude: f32) -> Vec<f32>
         }
         engine.process(&input, &input, BLOCK as u32);
         let right = engine.get_right_ptr();
-        for i in 0..BLOCK {
-            // SAFETY: the right output buffer contains at least BLOCK initialized samples.
-            output.push(unsafe { *right.add(i) });
-        }
+        // SAFETY: get_right_ptr returns BLOCK initialized samples, valid until the next process call.
+        let right = unsafe { std::slice::from_raw_parts(right, BLOCK) };
+        output.extend_from_slice(right);
     }
     output
 }
@@ -84,9 +83,10 @@ fn spring_retriggers_after_silence_and_reset_matches_fresh() {
                 let input = if block == 0 { &impulse } else { &silence };
                 engine.process(input, input, BLOCK as u32);
                 let right = engine.get_right_ptr();
-                for i in 0..BLOCK {
-                    // SAFETY: the output pointer spans BLOCK initialized samples.
-                    peak = peak.max(unsafe { *right.add(i) }.abs());
+                // SAFETY: get_right_ptr returns BLOCK initialized samples, valid until the next process call.
+                let right = unsafe { std::slice::from_raw_parts(right, BLOCK) };
+                for sample in right {
+                    peak = peak.max(sample.abs());
                 }
             }
             peaks.push(peak);
@@ -107,9 +107,10 @@ fn spring_retriggers_after_silence_and_reset_matches_fresh() {
         for _ in 0..((rate * 0.016) as usize / BLOCK + 1) {
             engine.process(&silence, &silence, BLOCK as u32);
             let right = engine.get_right_ptr();
-            for i in 0..BLOCK {
-                // SAFETY: the output buffer spans BLOCK initialized samples.
-                active_peak = active_peak.max(unsafe { *right.add(i) }.abs());
+            // SAFETY: get_right_ptr returns BLOCK initialized samples, valid until the next process call.
+            let right = unsafe { std::slice::from_raw_parts(right, BLOCK) };
+            for sample in right {
+                active_peak = active_peak.max(sample.abs());
             }
         }
         assert!(active_peak > 0.01);
@@ -128,9 +129,12 @@ fn spring_retriggers_after_silence_and_reset_matches_fresh() {
             fresh.process(input, input, BLOCK as u32);
             let actual = engine.get_right_ptr();
             let expected = fresh.get_right_ptr();
-            for i in 0..BLOCK {
-                // SAFETY: both output pointers span BLOCK initialized samples.
-                assert_eq!(unsafe { *actual.add(i) }, unsafe { *expected.add(i) });
+            // SAFETY: get_right_ptr returns BLOCK initialized samples, valid until engine's next process call.
+            let actual = unsafe { std::slice::from_raw_parts(actual, BLOCK) };
+            // SAFETY: get_right_ptr returns BLOCK initialized samples, valid until fresh's next process call.
+            let expected = unsafe { std::slice::from_raw_parts(expected, BLOCK) };
+            for (actual, expected) in actual.iter().zip(expected) {
+                assert_eq!(actual, expected);
             }
         }
     }
@@ -162,10 +166,11 @@ fn spring_sustained_tones_have_no_large_wet_steps() {
                 });
                 let left = engine.process(&input, &input, BLOCK as u32);
                 let right = engine.get_right_ptr();
-                for i in 0..BLOCK {
-                    // SAFETY: both pointers reference the engine's initialized block-sized outputs.
-                    let left_sample = unsafe { *left.add(i) };
-                    let right_sample = unsafe { *right.add(i) };
+                // SAFETY: process returns BLOCK initialized samples, valid until the next process call.
+                let left = unsafe { std::slice::from_raw_parts(left, BLOCK) };
+                // SAFETY: get_right_ptr returns BLOCK initialized samples, valid until the next process call.
+                let right = unsafe { std::slice::from_raw_parts(right, BLOCK) };
+                for (&left_sample, &right_sample) in left.iter().zip(right) {
                     assert!(left_sample.is_finite() && right_sample.is_finite());
                     left_output.push(left_sample);
                     right_output.push(right_sample);
