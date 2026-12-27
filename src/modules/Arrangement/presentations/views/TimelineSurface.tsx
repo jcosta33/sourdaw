@@ -31,7 +31,7 @@ import { buildTimelineRenderModel } from '../../useCases/buildTimelineRenderMode
 import { getTimelineSurfaceMinimumHeight } from '../../useCases/getTimelineSurfaceMinimumHeight';
 import { resolvePlayheadFollowScroll } from '../../useCases/resolvePlayheadFollowScroll';
 import { useTimelineInteractions } from '../hooks/useTimelineInteractions';
-import { createTimelineRenderer } from '../renderers/createTimelineRenderer';
+import { createTimelineRenderer, type TimelineRendererOptions } from '../renderers/createTimelineRenderer';
 
 import { ClipContextMenu } from './ClipContextMenu';
 import { TimelineEmptyMenu } from './TimelineEmptyMenu';
@@ -332,9 +332,10 @@ export const TimelineSurface = (): ReactElement => {
         };
 
         const initRenderer = async () => {
-            const opts = preferCanvas2dRef.current
-                ? { onDeviceLost, preferredBackend: 'canvas2d' as const }
-                : { onDeviceLost };
+            const opts: TimelineRendererOptions = { onDeviceLost };
+            if (preferCanvas2dRef.current) {
+                opts.preferredBackend = 'canvas2d';
+            }
             const renderer = await createTimelineRenderer(canvas, opts);
 
             if (disposed) {
