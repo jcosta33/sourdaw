@@ -239,7 +239,6 @@
     "src/modules/Collaboration/repositories/durableAssetIndexedDb.ts": 600,
     "src/modules/Collaboration/repositories/durableAssetOwnerHandoffLifecycle.ts": 600,
     "src/modules/Collaboration/repositories/durableAssetOwnershipLifecycle.ts": 600,
-    "src/modules/Collaboration/repositories/durableAssetPromotionRecoveryLifecycle.ts": 655,
     "src/modules/Collaboration/repositories/durableAssetStageLifecycle.ts": 600,
     "src/modules/Collaboration/useCases/assetTransfer.ts": 2371,
     "src/modules/Collaboration/useCases/automergeSync.ts": 1574,
