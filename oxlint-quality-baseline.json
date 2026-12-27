@@ -11424,11 +11424,6 @@
             "count": 1
         }
     },
-    "src/modules/ElasticAudio/useCases/elasticAudio/__tests__/markElasticDetectionComplete.spec.ts": {
-        "sourdaw-craft/no-useless-clone-spread": {
-            "count": 1
-        }
-    },
     "src/modules/ElasticAudio/useCases/elasticAudio/__tests__/openElasticEditor.spec.ts": {
         "sourdaw-craft/no-useless-clone-spread": {
             "count": 1
@@ -11472,11 +11467,6 @@
             "count": 4
         },
         "typescript/no-non-null-assertion": {
-            "count": 1
-        }
-    },
-    "src/modules/ElasticAudio/useCases/elasticAudio/setElasticSensitivity.ts": {
-        "eslint/complexity": {
             "count": 1
         }
     },
