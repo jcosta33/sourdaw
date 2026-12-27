@@ -61,6 +61,17 @@ type ProofParamAutomationSchedule = {
     lastValue: number | undefined;
 };
 
+function proofAutomationValueAtFrame(segment: ProofAutomationSegment, frame: number): number {
+    if (segment.endFrame <= segment.startFrame || frame >= segment.endFrame) {
+        return segment.endValue;
+    }
+    if (frame === segment.startFrame) {
+        return segment.startValue;
+    }
+    const fraction = (frame - segment.startFrame) / (segment.endFrame - segment.startFrame);
+    return segment.startValue + (segment.endValue - segment.startValue) * fraction;
+}
+
 /**
  * Telemetry slot geometry, mirroring `engine/telemetryAllocator.ts`. The slot
  * is read as both `Float32Array` and `Int32Array`, so its start must carry
@@ -465,13 +476,7 @@ class ProofProcessor extends AudioWorkletProcessor {
             if (!segment || frame < segment.startFrame) {
                 continue;
             }
-            let value = segment.startValue;
-            if (segment.endFrame <= segment.startFrame || frame >= segment.endFrame) {
-                value = segment.endValue;
-            } else if (frame > segment.startFrame) {
-                const fraction = (frame - segment.startFrame) / (segment.endFrame - segment.startFrame);
-                value = segment.startValue + (segment.endValue - segment.startValue) * fraction;
-            }
+            const value = proofAutomationValueAtFrame(segment, frame);
             if (value !== schedule.lastValue) {
                 inst.set_param_by_id(schedule.paramId, value);
                 schedule.lastValue = value;
