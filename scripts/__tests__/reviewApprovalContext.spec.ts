@@ -611,6 +611,11 @@ describe('real shell live review comparison', () => {
                     maxBufferBytes: 512 * 1024 * 1024,
                 }
             );
+            expect(
+                captureBytes.mock.calls.filter(
+                    ([, args]) => args[0] === 'diff' && !args.includes('--raw') && !args.includes('--numstat')
+                )
+            ).toHaveLength(1);
             captureBytes.mockImplementation((command, args, options) => {
                 if (args[0] === 'diff' && !args.includes('--raw') && !args.includes('--numstat')) {
                     throw new Error('raw capture refused');

@@ -372,6 +372,21 @@ function publicationPort(root: string, gh: (args: string[]) => string): PublishR
             expect(options).toEqual({ cwd: root, env: session.env, maxBufferBytes: 512 * 1024 * 1024 });
             return livePatch();
         }
+
+        expect(command).toBe('git');
+        expect(options?.cwd).toBe(root);
+        expect(options?.env).toEqual(session.env);
+        expect(options?.maxBufferBytes).toBe(512 * 1024 * 1024);
+        expect(Object.keys(options ?? {}).sort()).toEqual(['cwd', 'env', 'input', 'maxBufferBytes']);
+        if (args[0] === 'cat-file') {
+            expect(args).toEqual(['cat-file', '--batch']);
+            expect(options?.input).toMatch(/^(?:[0-9a-f]{40}\n)+$/u);
+            return spawnCaptureBytes(command, args, options);
+        }
+
+        expect(args.slice(0, 3)).toEqual(['-c', 'core.commitGraph=false', expect.any(String)]);
+        expect(['rev-list', 'merge-base', 'ls-tree', 'rev-parse', 'diff']).toContain(args[2]);
+        expect(options?.input).toBeUndefined();
         return spawnCaptureBytes(command, args, options);
     };
     const port = shellPort(
