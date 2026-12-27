@@ -311,13 +311,8 @@ must change, then rewrite and verify the manifest. PR CI checks committed WASM f
 `pnpm wasm:all` as a broad local fallback. Clean rebases can leave wasm stale; only
 `pnpm wasm:verify` proves freshness after generation or staging.
 
-### Agent evidence manifest and release tracked sets
+### Release tracked sets
 
-- **Agent evidence manifest**: `evidence/agent-campaign/manifest.json` pins the SHA-256 of every
-  fixture its suites read. The `Campaign fixture freshness` step is retired from pull request
-  static validation; `pnpm evidence:gate --manifest evidence/agent-campaign/manifest.json` still
-  lists stale digests and `--write` regenerates them for the remaining scripts until they are
-  retired separately.
 - **Release tracked sets**: the `gitPathspecs` of `GRAND_BOULE_RELEASE_REGISTRY` in
   `scripts/checkReleaseInventory.ts` reach outside the Grand Boule module into Transport MIDI
   scheduling, AudioEngine runtime and worklet files, and the command handler maps and argument

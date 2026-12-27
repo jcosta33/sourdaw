@@ -122,7 +122,8 @@ function applySectionAction(state: MarkerStoreState, action: AppAction): MarkerS
                 }
                 const { startBeat, endBeat } = computeResizedSectionSpan(
                     action.payload.startBeat,
-                    action.payload.endBeat
+                    action.payload.endBeat,
+                    section.endBeat - section.startBeat
                 );
                 return { ...section, startBeat, endBeat };
             }),

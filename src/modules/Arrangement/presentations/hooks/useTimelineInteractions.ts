@@ -116,7 +116,7 @@ const commitSingleClipMove = (
     return true;
 };
 
-export const useTimelineInteractions = (canvasRef: React.RefObject<HTMLCanvasElement | null>) => {
+export const useTimelineInteractions = (canvasRef: React.RefObject<HTMLCanvasElement | null>, surfaceVersion = 0) => {
     const [dragState, setDragState] = useState<DragState | null>(null);
     const [contextMenu, setContextMenu] = useState<ContextMenuState>(null);
     const pointersRef = useRef<Map<number, PointerEvent>>(new Map());
@@ -166,7 +166,7 @@ export const useTimelineInteractions = (canvasRef: React.RefObject<HTMLCanvasEle
     // (finding #57). We cache it and invalidate on resize / scroll instead.
     const canvasRectRef = useRef<DOMRect | null>(null);
 
-    useTimelineGestures(canvasRef);
+    useTimelineGestures(canvasRef, surfaceVersion);
 
     // Keep the cached rect fresh: invalidate when the canvas resizes or anything
     // scrolls (capture phase catches ancestor scroll containers too). A canvas can
@@ -177,6 +177,7 @@ export const useTimelineInteractions = (canvasRef: React.RefObject<HTMLCanvasEle
         const invalidate = (): void => {
             canvasRectRef.current = null;
         };
+        invalidate();
         const observer = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(invalidate) : null;
         if (canvas && observer) {
             observer.observe(canvas);
@@ -195,7 +196,7 @@ export const useTimelineInteractions = (canvasRef: React.RefObject<HTMLCanvasEle
             window.removeEventListener('scroll', invalidate, { capture: true });
             window.removeEventListener('resize', invalidate);
         };
-    }, [canvasRef]);
+    }, [canvasRef, surfaceVersion]);
 
     const getCanvasRect = (): DOMRect | null => {
         if (!canvasRectRef.current) {
@@ -267,6 +268,13 @@ export const useTimelineInteractions = (canvasRef: React.RefObject<HTMLCanvasEle
     useEffect(() => {
         cancelGestureRef.current = cancelActiveGesture;
     });
+
+    useEffect(() => {
+        if (surfaceVersion > 0) {
+            pointersRef.current.clear();
+            cancelGestureRef.current();
+        }
+    }, [surfaceVersion]);
 
     useEffect(() => {
         const cancel = (): boolean => cancelGestureRef.current();
