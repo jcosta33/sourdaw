@@ -184,6 +184,7 @@ const restoredMidiOwnerIdsByActionType: {
     importMidiFile: noOwnerIds,
     normalizeClip: noOwnerIds,
     relinkClipAudioSources: noOwnerIds,
+    setClipDenoiseAudio: noOwnerIds,
     reverseClip: noOwnerIds,
     restoreReversedClip: noOwnerIds,
     glueClips: noOwnerIds,

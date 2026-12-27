@@ -498,4 +498,116 @@ describe('layer region gestures against the real action path', () => {
             }
         );
     });
+
+    describe('Alt+click and Alt+drag on adjustment layer rows and regions', () => {
+        it.each(HANDLE_NAMES)('does not add a region on Alt+click on the %s', async (name) => {
+            render(<Host />);
+            const target = handles[name]();
+
+            await act(async () => {
+                fireEvent.mouseDown(target, { altKey: true, button: 0, clientX: 60 });
+                fireEvent.mouseUp(window, { button: 0, clientX: 60 });
+                fireEvent.click(target, { altKey: true, button: 0, clientX: 60 });
+            });
+
+            expect(regions()).toEqual([[4, 12, 1, 1]]);
+            expect(undoSteps()).toBe(0);
+        });
+
+        it.each([
+            { name: 'body', startX: 50, releaseX: 70, expected: [6, 14, 1, 1] },
+            { name: 'start grip', startX: 40, releaseX: 50, expected: [5, 12, 1, 1] },
+            { name: 'end grip', startX: 120, releaseX: 140, expected: [4, 14, 1, 1] },
+            { name: 'fade in', startX: 50, releaseX: 70, expected: [4, 12, 3, 1] },
+            { name: 'fade out', startX: 110, releaseX: 90, expected: [4, 12, 1, 3] },
+        ] as const)(
+            'does not add a duplicate region when Alt+dragging the $name and releasing over free space',
+            async ({ name, startX, releaseX, expected }) => {
+                render(<Host />);
+                const handle = handles[name]();
+
+                fireEvent.mouseDown(handle, { altKey: true, button: 0, clientX: startX });
+                await movePointer(releaseX);
+                await act(async () => {
+                    fireEvent.mouseUp(window, { button: 0, clientX: releaseX });
+                    fireEvent.click(screen.getByRole('row'), { altKey: true, button: 0, clientX: releaseX });
+                });
+
+                expect(regions()).toEqual([expected]);
+                expect(undoSteps()).toBe(1);
+            }
+        );
+
+        it.each(['Disable layer', 'Affected tracks', 'Remove layer'] as const)(
+            'does not add a region when Alt+clicking the %s button and releasing on the row',
+            async (buttonName) => {
+                render(<Host />);
+                const button = screen.getByRole('button', { name: buttonName });
+                const row = screen.getByRole('row');
+
+                await act(async () => {
+                    fireEvent.mouseDown(button, { altKey: true, button: 0, clientX: 200 });
+                    fireEvent.click(row, { altKey: true, button: 0, clientX: 200 });
+                });
+
+                expect(regions()).toEqual([[4, 12, 1, 1]]);
+                expect(undoSteps()).toBe(0);
+            }
+        );
+
+        it('adds a region at the pressed beat when mousedown and click beats differ on free space', async () => {
+            render(<Host />);
+            const row = screen.getByRole('row');
+
+            await act(async () => {
+                fireEvent.mouseDown(row, { altKey: true, button: 0, clientX: 200 });
+                fireEvent.click(row, { altKey: true, button: 0, clientX: 280 });
+            });
+
+            expect(regions()).toHaveLength(2);
+            expect(regions()).toContainEqual([20, 24, 0.25, 0.25]);
+            expect(undoSteps()).toBe(1);
+        });
+
+        it('adds a region at the pressed beat when Alt+click starts on free space and releases over a region', async () => {
+            render(<Host />);
+            const row = screen.getByRole('row');
+
+            await act(async () => {
+                fireEvent.mouseDown(row, { altKey: true, button: 0, clientX: 200 });
+                fireEvent.click(row, { altKey: true, button: 0, clientX: 60 });
+            });
+
+            expect(regions()).toHaveLength(2);
+            expect(regions()).toContainEqual([20, 24, 0.25, 0.25]);
+            expect(undoSteps()).toBe(1);
+        });
+
+        it.each([
+            { label: 'mousedown without Alt and click with Alt', downAlt: false, clickAlt: true },
+            { label: 'mousedown with Alt and click without Alt', downAlt: true, clickAlt: false },
+        ])('does not add a region on $label', async ({ downAlt, clickAlt }) => {
+            render(<Host />);
+            const row = screen.getByRole('row');
+
+            await act(async () => {
+                fireEvent.mouseDown(row, { altKey: downAlt, button: 0, clientX: 200 });
+                fireEvent.click(row, { altKey: clickAlt, button: 0, clientX: 200 });
+            });
+
+            expect(regions()).toEqual([[4, 12, 1, 1]]);
+            expect(undoSteps()).toBe(0);
+        });
+
+        it('does not add a region on a synthetic Alt+click directly on a region body with no mousedown', async () => {
+            render(<Host />);
+
+            await act(async () => {
+                fireEvent.click(handles.body(), { altKey: true, button: 0, clientX: 200 });
+            });
+
+            expect(regions()).toEqual([[4, 12, 1, 1]]);
+            expect(undoSteps()).toBe(0);
+        });
+    });
 });

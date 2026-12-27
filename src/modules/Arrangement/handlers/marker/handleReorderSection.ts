@@ -4,6 +4,7 @@ import { computeReorderedSectionPair, resolveSectionReorderPair } from '../../mo
 import { reorderSection } from '../../useCases/marker/sectionOperations/reorderSection';
 
 import { getPlannedMarkerState } from './getPlannedMarkerState';
+import { isReorderSectionSessionEntry } from './isMarkerSectionSessionEntry';
 
 export const handleReorderSection = createHandler<'reorderSection'>({
     canReportConflict: true,
@@ -93,4 +94,5 @@ export const handleReorderSection = createHandler<'reorderSection'>({
         };
     },
     undoable: true,
+    validateSessionEntry: isReorderSectionSessionEntry,
 });

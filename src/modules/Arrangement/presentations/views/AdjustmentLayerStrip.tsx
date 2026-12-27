@@ -65,6 +65,7 @@ import { AdjustmentLayerName } from './AdjustmentLayerName';
 import { AdjustmentRegionBand, type FadePreview } from './AdjustmentRegionBand';
 import { TimelineChromeSurface } from './TimelineChromeSurface';
 import { type AdjustmentLayerFocus, useAdjustmentLayerFocus } from './useAdjustmentLayerFocus';
+import { useLaneAltClick } from './useLaneAltClick';
 import { useWindowDrag } from './useWindowDrag';
 
 export { DEFAULT_FULL_RANGE_REGION, EMPTY_RANGE_SENTINEL } from './adjustmentLayerBands';
@@ -333,16 +334,6 @@ const AdjustmentLayerRows = ({ pixelsPerBeat, scrollX, focus, menuRef }: Adjustm
         });
     };
 
-    const handleLaneClick = (e: ReactMouseEvent<HTMLDivElement>, layer: AdjustmentLayer) => {
-        if (e.button !== 0) {
-            return;
-        }
-        if (!e.altKey) {
-            return;
-        }
-        addRegionAtBeat(layer.id, readBeatAt(e.currentTarget, e.clientX));
-    };
-
     const readBeatAt = (row: HTMLElement, clientX: number): number =>
         (clientX - row.getBoundingClientRect().left + scrollX) / pixelsPerBeat;
 
@@ -467,7 +458,8 @@ const AdjustmentLayerRows = ({ pixelsPerBeat, scrollX, focus, menuRef }: Adjustm
                             focus={focus}
                             isTabStop={layer.id === tabStopLayerId}
                             onRowFocus={() => setFocusedLayerId(layer.id)}
-                            onLaneClick={handleLaneClick}
+                            onAddRegionAtBeat={addRegionAtBeat}
+                            readBeatAt={readBeatAt}
                             onLayerContextMenu={handleLayerContextMenu}
                             onLayerLongPress={openLayerMenuAtPointer}
                             onRegionLongPress={openRegionMenu}
@@ -529,7 +521,8 @@ type AdjustmentLayerRowProps = {
     focus: AdjustmentLayerFocus;
     isTabStop: boolean;
     onRowFocus: () => void;
-    onLaneClick: (e: ReactMouseEvent<HTMLDivElement>, layer: AdjustmentLayer) => void;
+    onAddRegionAtBeat: (layerId: string, beat: number) => void;
+    readBeatAt: (row: HTMLElement, clientX: number) => number;
     onLayerContextMenu: (e: ReactMouseEvent<HTMLDivElement>, layer: AdjustmentLayer) => void;
     onLayerLongPress: (layer: AdjustmentLayer, row: HTMLElement, point: LongPressPoint) => void;
     onRegionLongPress: (layer: AdjustmentLayer, region: AdjustmentRegion, point: LongPressPoint) => void;
@@ -565,7 +558,8 @@ const AdjustmentLayerRow = ({
     focus,
     isTabStop,
     onRowFocus,
-    onLaneClick,
+    onAddRegionAtBeat,
+    readBeatAt,
     onLayerContextMenu,
     onLayerRowKeyDown,
     onRegionContextMenu,
@@ -582,6 +576,11 @@ const AdjustmentLayerRow = ({
 }: AdjustmentLayerRowProps): ReactElement => {
     const [focusedRegionId, setFocusedRegionId] = useState<string | null>(null);
     const longPress = useLongPress();
+    const laneAltClick = useLaneAltClick({
+        isFromPortal,
+        readBeatAt,
+        onAddRegionAtBeat: (beat) => onAddRegionAtBeat(layer.id, beat),
+    });
 
     const readRegionId = (target: Element): string | null =>
         target.closest('[data-region-id]')?.getAttribute('data-region-id') ?? null;
@@ -616,14 +615,12 @@ const AdjustmentLayerRow = ({
             // Forced colours drop the ring, which is a shadow, so the row keeps an outline, drawn inwards.
             className="group/layer absolute left-0 right-0 overflow-clip focus-visible:outline-hidden focus-visible:-outline-offset-2 after:pointer-events-none after:absolute after:inset-0 after:z-20 after:ring-inset after:ring-ring focus-visible:after:ring-1"
             style={{ top: yOffset, height: ROW_HEIGHT }}
-            onClick={(e) => {
-                if (!isFromPortal(e)) {
-                    onLaneClick(e, layer);
-                }
-            }}
+            onClick={laneAltClick.handleClick}
+            onMouseDown={laneAltClick.recordMouseDown}
             onPointerDown={startLongPress}
             // Ahead of the bands and grips. No long press starts on a key, so a press on one is a real one.
             onMouseDownCapture={(e) => {
+                laneAltClick.recordMouseDownCapture(e);
                 if (!isFromPortal(e) && e.target instanceof Element && !e.target.closest('[data-layer-controls]')) {
                     longPress.swallowEmulatedPress(e);
                 }

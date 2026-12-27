@@ -177,6 +177,7 @@ export const indirectMutationByActionType: {
     importMidiFile: indirectMutationRules.none,
     normalizeClip: indirectMutationRules.none,
     relinkClipAudioSources: indirectMutationRules.none,
+    setClipDenoiseAudio: indirectMutationRules.none,
     reverseClip: indirectMutationRules.none,
     restoreReversedClip: indirectMutationRules.none,
     glueClips: indirectMutationRules.none,

@@ -10,6 +10,15 @@ import {
 import { type ProjectClip, type ProjectTrack, type ProjectTrackAlternative } from '../../../stores/arrangementStore';
 import { type HydratableProjectTrack } from '../helpers/isHydratableProjectData';
 
+function copyDenoiseAudioFields(clip: SerializedProjectClip, target: ProjectClip): void {
+    if (clip.originalAudioBufferId !== undefined) {
+        target.originalAudioBufferId = clip.originalAudioBufferId;
+    }
+    if (clip.denoisedAudioBufferId !== undefined) {
+        target.denoisedAudioBufferId = clip.denoisedAudioBufferId;
+    }
+}
+
 function hydrateClip(clip: SerializedProjectClip): ProjectClip {
     const audioTimeFields: Pick<
         ProjectClip,
@@ -71,6 +80,7 @@ function hydrateClip(clip: SerializedProjectClip): ProjectClip {
         overrides: clip.overrides,
         kneadState: clip.kneadState,
     };
+    copyDenoiseAudioFields(clip, hydrated);
     if (clip.skipMicroFadeIn === true) {
         hydrated.skipMicroFadeIn = true;
     }

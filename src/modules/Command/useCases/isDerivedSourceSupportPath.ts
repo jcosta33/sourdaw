@@ -190,6 +190,7 @@ const DERIVED_SOURCE_SUPPORT_PATHS: { readonly [Type in AppActionType]: SupportP
     importMidiFile: noSupportPath,
     normalizeClip: noSupportPath,
     relinkClipAudioSources: noSupportPath,
+    setClipDenoiseAudio: noSupportPath,
     reverseClip: noSupportPath,
     restoreReversedClip: noSupportPath,
     glueClips: noSupportPath,

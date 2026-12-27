@@ -288,6 +288,7 @@ const projectClipActionByActionType: {
     normalizeClip: keepState,
     relinkClipAudioSources: projectRelink,
     reverseClip: keepState,
+    setClipDenoiseAudio: keepState,
     restoreReversedClip: keepState,
     glueClips: keepState,
     restoreClipGlueState: keepState,

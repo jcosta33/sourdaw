@@ -348,6 +348,7 @@ export const macroReplayCreateByActionType: {
     importMidiFile: notAGeneratedCreate,
     normalizeClip: notAGeneratedCreate,
     relinkClipAudioSources: notAGeneratedCreate,
+    setClipDenoiseAudio: notAGeneratedCreate,
     reverseClip: notAGeneratedCreate,
     restoreReversedClip: notAGeneratedCreate,
     glueClips: beginGlueClipsCreate,

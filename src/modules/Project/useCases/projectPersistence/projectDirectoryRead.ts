@@ -21,6 +21,26 @@ function isRecord(value: unknown): value is Record<string, unknown> {
     return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
+function asStringOrNull(value: unknown): string | null {
+    return typeof value === 'string' ? value : null;
+}
+
+function formatClipMediaBinding(
+    clip: Record<string, unknown>,
+    bufferField: 'audioBufferId' | 'bufferId'
+): string | null {
+    const values = [
+        asStringOrNull(clip[bufferField]),
+        asStringOrNull(clip.originalAudioBufferId),
+        asStringOrNull(clip.denoisedAudioBufferId),
+        asStringOrNull(clip.assetHash),
+    ];
+    if (values.every((value) => value === null)) {
+        return null;
+    }
+    return JSON.stringify(values);
+}
+
 function collectTrackMediaBindings(
     bindings: Map<string, string>,
     tracks: unknown,
@@ -45,21 +65,14 @@ function collectTrackMediaBindings(
                 return;
             }
             for (const [clipIndex, clip] of clips.entries()) {
-                if (!isRecord(clip)) {
+                const binding = isRecord(clip) ? formatClipMediaBinding(clip, bufferField) : null;
+                if (binding === null) {
                     continue;
                 }
-                const bufferId = clip[bufferField];
-                const hash = clip.assetHash;
-                if (typeof bufferId !== 'string' && typeof hash !== 'string') {
-                    continue;
-                }
-                const clipId = typeof clip.id === 'string' ? clip.id : clipIndex;
+                const clipId = isRecord(clip) && typeof clip.id === 'string' ? clip.id : clipIndex;
                 bindings.set(
                     JSON.stringify([scope, trackIndex, trackId, alternativeIndex, alternativeId, clipIndex, clipId]),
-                    JSON.stringify([
-                        typeof bufferId === 'string' ? bufferId : null,
-                        typeof hash === 'string' ? hash : null,
-                    ])
+                    binding
                 );
             }
         };
