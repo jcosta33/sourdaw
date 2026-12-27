@@ -240,6 +240,7 @@ export { saveUserPreset } from './preset/presetStorage/saveUserPreset';
 export { armTrack } from './recording/armTrack';
 export { commitRecording } from './recording/commitRecording';
 export { discardRecording } from './recording/discardRecording';
+export { placeRecordingClipStart } from './recording/placeRecordingClipStart';
 export { stageRecordingTake } from './recording/stageRecordingTake';
 export { observeRecordingPassEntry } from './recording/observeRecordingPassEntry';
 export { admitRecordingCaptureClock } from './recording/admitRecordingCaptureClock';
