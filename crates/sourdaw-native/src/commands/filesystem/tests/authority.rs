@@ -209,19 +209,34 @@ fn native_application_data_paths_share_one_directory_identity() {
         assert!(roots.contains(&cache_dir.join(APP_DIR_NAME)));
     }
 
-    for source in [
-        include_str!("../../verified_cached_model.rs"),
+    let verified_cached_model_source = include_str!("../../verified_cached_model.rs");
+    let registry_store_sources = [
         include_str!("../../../host/plugin_registry_store.rs"),
-    ] {
-        assert!(
-            source.contains(".join(APP_DIR_NAME)"),
-            "every native application-data path must join the shared identity"
-        );
+        include_str!("../../../host/plugin_registry_store/io.rs"),
+        include_str!("../../../host/plugin_registry_store/location.rs"),
+        include_str!("../../../host/plugin_registry_store/persisted.rs"),
+        include_str!("../../../host/plugin_registry_store/rescan.rs"),
+        include_str!("../../../host/plugin_registry_store/state.rs"),
+        include_str!("../../../host/plugin_registry_store/store.rs"),
+    ];
+    for source in
+        std::iter::once(verified_cached_model_source).chain(registry_store_sources.iter().copied())
+    {
         assert!(
             !source.contains(".join(\"com.sourdaw.app\")"),
             "native application-data consumers must not own the directory identity"
         );
     }
+    assert!(
+        verified_cached_model_source.contains(".join(APP_DIR_NAME)"),
+        "every native application-data path must join the shared identity"
+    );
+    assert!(
+        registry_store_sources
+            .iter()
+            .any(|source| source.contains(".join(APP_DIR_NAME)")),
+        "every native application-data path must join the shared identity"
+    );
 }
 
 #[test]

@@ -69,7 +69,6 @@ pub(super) const MAX_LATENCY_REQUERY_PASSES: u32 = 4;
 /// `_module` last — so the shared DSO (`clap_entry.deinit()` + `Library`
 /// unload) can only release after `plugin.destroy()`, `_host`, and `host_state`
 /// have all finished tearing down.
-
 pub struct ClapWrapper {
     /// Pointer to the clap_plugin struct.
     pub(super) plugin: *const clap_plugin,

@@ -12,7 +12,7 @@
  * not load a native addon or claim `parentPort`.
  */
 import { randomUUID } from 'node:crypto';
-import { readFileSync, mkdtempSync, mkdirSync, realpathSync, rmSync } from 'node:fs';
+import { readFileSync, readdirSync, mkdtempSync, mkdirSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { resolve, join } from 'node:path';
 
@@ -32,7 +32,31 @@ import {
 
 import type { NativeHost } from '../native.js';
 
-const policySource = readFileSync(resolve('crates/sourdaw-native/src/host/plugin_scan_worker.rs'), 'utf8');
+/**
+ * Every production Rust source under the scan worker's module directory, in
+ * path order. A constant or field lives in whichever responsibility module
+ * owns it, so reading the facade alone would let any of them drift.
+ */
+function readPolicySources(directory: string = 'crates/sourdaw-native/src/host/plugin_scan_worker'): string {
+    return readdirSync(resolve(directory), { withFileTypes: true })
+        .toSorted((left, right) => left.name.localeCompare(right.name))
+        .flatMap((entry) => {
+            const path = join(directory, entry.name);
+            if (entry.isDirectory()) {
+                return entry.name === 'tests' ? [] : [readPolicySources(path)];
+            }
+            if (entry.name.endsWith('.rs') && entry.name !== 'tests.rs') {
+                return [readFileSync(resolve(path), 'utf8')];
+            }
+            return [];
+        })
+        .join('\n');
+}
+
+const policySource = [
+    readFileSync(resolve('crates/sourdaw-native/src/host/plugin_scan_worker.rs'), 'utf8'),
+    readPolicySources(),
+].join('\n');
 
 const rustConstant = (name: string): string | undefined =>
     new RegExp(String.raw`pub const ${name}: &str = "([^"]+)"`, 'u').exec(policySource)?.[1];
