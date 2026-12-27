@@ -264,16 +264,14 @@ function isOrdinaryBatch(input: GroundCompiledCommandBatchInput): boolean {
 
 /**
  * The scope the chat compares with the compiled batch. The model's own scope comes back where its
- * ranges must be compared; ranges follow from the commands once nothing the model stated narrows
- * where they write.
+ * stated ranges are not admissible; otherwise the ranges the commands derive replace them.
  */
 function chooseProposalScope(
     scope: AgentRunScope,
     input: GroundCompiledCommandBatchInput,
-    bridged: Bridged,
     actions: IntentResult['actions']
 ): AgentRunScope {
-    const requestTied = isOrdinaryBatch(input) && (bridged.batchLocalActionIdentities?.length ?? 0) === 0;
+    const requestTied = isOrdinaryBatch(input);
     if (
         !areStatedRangesAdmissible({ actions, statedRanges: scope.targetRanges, requestTied, context: input.context })
     ) {
@@ -327,7 +325,7 @@ function composeGroundedFields(args: {
             ...effectiveProviderProposal,
             scope:
                 verifiedProviderProposalScope ??
-                chooseProposalScope(effectiveProviderProposal.scope, input, bridged, guarded.actions),
+                chooseProposalScope(effectiveProviderProposal.scope, input, guarded.actions),
         };
     }
     if (

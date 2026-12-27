@@ -828,16 +828,14 @@ describe('application-derived plan target ranges', () => {
             expect(bassMuted()).toBe(true);
         });
 
-        it('refuses a marker the stated range leaves out beside a track the batch creates', async () => {
-            const before = readProject();
-
-            await askAndConfirm('add a midi track named Blues Comp and add a marker at beat 16 named Chorus', {
+        it('accepts a marker the stated range leaves out beside a track the batch creates', async () => {
+            await ask('add a midi track named Blues Comp and add a marker at beat 16 named Chorus', {
                 calls: [call('addTrack', { name: 'Blues Comp', kind: 'midi', binding: 'comp' }), marker(16)],
                 targetRanges: span(0, 8),
             });
 
-            expect(lastReply()).toMatchObject({ content: SCOPE_REFUSAL_REPLY, error: SCOPE_REFUSAL });
-            expect(readProject()).toEqual(before);
+            expect(lastReply()?.error).toBeUndefined();
+            expect(proposedRanges()).toEqual([at(16)]);
         });
     });
 

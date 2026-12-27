@@ -55,6 +55,14 @@ describe('areStatedRangesAdmissible', () => {
         expect(judge([marker], at(8), true)).toBe(true);
     });
 
+    it('ties an own-beats action in an ordinary batch and compares its beats otherwise', () => {
+        const loop: AppAction = { type: 'setLoopRegion', payload: { startBeat: 0, endBeat: 4 } };
+
+        expect(judge([loop], at(0), true)).toBe(true);
+        expect(judge([loop], at(0))).toBe(false);
+        expect(judge([loop], at(0, 4))).toBe(true);
+    });
+
     it.each([
         { second: 'covered', beat: 2, admissible: true },
         { second: 'outside', beat: 8, admissible: false },

@@ -12,10 +12,7 @@ type Ranges = AgentRunScope['targetRanges'];
 type StatedRangeJudgement = {
     actions: readonly AppAction[];
     statedRanges: Ranges;
-    /**
-     * Whether this is an ordinary plain-command batch whose commands state its place, with no
-     * batch-local creation identities.
-     */
+    /** Whether this is an ordinary plain-command batch whose commands state its place. */
     requestTied: boolean;
     context: Pick<ProjectContext, 'tracks'>;
 };
@@ -68,9 +65,8 @@ function placeAction(judgement: StatedRangeJudgement, action: AppAction, actionI
     switch (placeInTime) {
         case 'request-range':
         case 'request-beats':
-            return judgement.requestTied ? 'tied' : placeCompiledBeats(judgement.actions, actionIndex);
         case 'own-beats':
-            return placeCompiledBeats(judgement.actions, actionIndex);
+            return judgement.requestTied ? 'tied' : placeCompiledBeats(judgement.actions, actionIndex);
         case 'whole-object':
             return 'timeless';
         case 'unread':
