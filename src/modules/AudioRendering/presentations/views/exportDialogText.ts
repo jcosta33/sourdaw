@@ -26,14 +26,29 @@ export const isBrowserExportUnavailable = (mode: ExportMode): boolean =>
     mode !== 'render-to-clip' && !isNativeProjectRuntimeAvailable() && !isBrowserExportAvailable();
 
 export const getExportStatusDetail = ({
+    exporting,
+    progress,
+    statusText,
     errorShown,
     browserExportUnavailable,
 }: {
+    exporting: boolean;
+    progress: number;
+    statusText: string;
     errorShown: boolean;
     browserExportUnavailable: boolean;
 }): string => {
     if (errorShown) {
         return 'Export failed';
+    }
+    if (exporting && statusText === 'Export cancelled.') {
+        return 'Cancelled';
+    }
+    if (exporting) {
+        return 'In progress';
+    }
+    if (progress === 100) {
+        return 'Complete';
     }
     if (browserExportUnavailable) {
         return 'Save File picker unavailable';

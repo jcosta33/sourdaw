@@ -91,6 +91,9 @@ export const ExportDialogStatusSection = ({
 }): ReactElement => {
     const showExportError = !session.exporting && session.progress !== 100 && session.errorText !== '';
     const exportStatusDetail = getExportStatusDetail({
+        exporting: session.exporting,
+        progress: session.progress,
+        statusText: session.statusText,
         errorShown: showExportError,
         browserExportUnavailable: view.browserExportUnavailable,
     });
