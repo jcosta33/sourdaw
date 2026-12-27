@@ -586,7 +586,8 @@ describe('unreadable stored branch integration', () => {
             store.put(damagedBytes, `branch_${seeded.branchId}`);
         });
         await expect(page.loadCrdtProject()).resolves.toBe(true);
-        const beforeStore = [...(page.unreadableStoredDocumentsStore.value ?? [])];
+        const beforeEntries = page.unreadableStoredDocumentsStore.value ?? [];
+        const beforeStore = Array.from(beforeEntries);
         expect(beforeStore).toHaveLength(1);
 
         // Peer adds a valid new branch AND deletes the damaged branch in storage.
