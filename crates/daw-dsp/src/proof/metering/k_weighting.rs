@@ -52,14 +52,23 @@ const HIGHPASS_Q: f64 = 0.5003270373238773;
 /// it.
 const MAX_PREWARP_RATIO: f64 = 0.49;
 
+/// The correctly rounded value of `tan(π * MAX_PREWARP_RATIO)` for the f64
+/// product, pinned bit-for-bit.
+///
+/// The invalid-rate fallback used to compute this during compilation. Host
+/// libm implementations disagree by one ULP there (macOS emits bit pattern
+/// `…4e12`, Linux `…4e11`), which made otherwise identical WASM builds differ.
+/// Runtime `tan` is compiled into the wasm for both hosts; this fallback is the
+/// one constant argument, so it supplies the correctly rounded value directly.
+const MAX_PREWARP_TANGENT: f64 = f64::from_bits(0x403f_d20d_5563_4e11);
+
 /// Bilinear-transform frequency parameter with frequency pre-warping,
 /// `tan(π·f0/sr)`, so the discrete corner lands on the analog one.
-fn prewarped_tangent(frequency_hz: f64, sample_rate: f64) -> f64 {
-    let ratio = if sample_rate.is_finite() && sample_rate > 0.0 {
-        (frequency_hz / sample_rate).min(MAX_PREWARP_RATIO)
-    } else {
-        MAX_PREWARP_RATIO
-    };
+pub(super) fn prewarped_tangent(frequency_hz: f64, sample_rate: f64) -> f64 {
+    if !(sample_rate.is_finite() && sample_rate > 0.0) {
+        return MAX_PREWARP_TANGENT;
+    }
+    let ratio = (frequency_hz / sample_rate).min(MAX_PREWARP_RATIO);
     (core::f64::consts::PI * ratio).tan()
 }
 
