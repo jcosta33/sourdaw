@@ -263,8 +263,9 @@ function isOrdinaryBatch(input: GroundCompiledCommandBatchInput): boolean {
 }
 
 /**
- * The scope the chat compares with the compiled batch. The model's own scope comes back where its
- * stated ranges are not admissible; otherwise the ranges the commands derive replace them.
+ * The scope the chat compares with the compiled batch. Only an ordinary plain-command batch may
+ * replace the model's stated ranges with the ranges its commands derive, and only where those
+ * stated ranges are admissible; every other batch keeps the model's scope.
  */
 function chooseProposalScope(
     scope: AgentRunScope,
@@ -272,6 +273,9 @@ function chooseProposalScope(
     actions: IntentResult['actions']
 ): AgentRunScope {
     const requestTied = isOrdinaryBatch(input);
+    if (!requestTied) {
+        return scope;
+    }
     if (
         !areStatedRangesAdmissible({ actions, statedRanges: scope.targetRanges, requestTied, context: input.context })
     ) {

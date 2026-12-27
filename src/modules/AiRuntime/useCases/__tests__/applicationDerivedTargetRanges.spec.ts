@@ -32,6 +32,8 @@ import {
 } from '../../stores/pendingActionConfirmationStore';
 import { agentRunLifecycle } from '../agentRunLifecycle';
 import { confirmPendingChatActions } from '../confirmPendingChatActions';
+import { getProjectContext } from '../getProjectContext';
+import { groundCompiledCommandBatch } from '../groundCompiledCommandBatch';
 import { sendChatMessage } from '../sendChatMessage';
 import { submitAdmittedPromptRequest } from '../submitAdmittedPromptRequest';
 
@@ -958,5 +960,37 @@ describe('application-derived plan target ranges', () => {
             expect(proposedRanges()).toEqual([]);
             expect(readProject()).toEqual(before);
         });
+    });
+
+    it('keeps the stated scope for a workflow batch instead of deriving ranges from its commands', () => {
+        const grounded = groundCompiledCommandBatch({
+            toolCalls: [marker(16)],
+            context: getProjectContext(),
+            prompt: 'add a marker at beat 16 named Chorus',
+            projectRevision: undefined,
+            workflowCapabilityId: 'stem-import-starting-mix',
+            compilerEvidence: undefined,
+            selectedCompilations: [],
+            transformCommands: [],
+            transformTargetIds: [],
+            creativeAuthority: undefined,
+            providerProposal: {
+                semantic: { classification: 'simple', uncertainty: [] },
+                objective: 'Do it.',
+                constraints: [],
+                scope: { targetIds: [], targetRanges: [], protectedTargetIds: [], protectedRanges: [] },
+                capabilityIds: [],
+                assetIds: [],
+                alternatives: [],
+                validationStrategy: [],
+                stoppingConditions: [],
+            },
+        });
+
+        expect(grounded.status).toBe('grounded');
+        if (grounded.status !== 'grounded') {
+            return;
+        }
+        expect(grounded.providerProposal?.scope.targetRanges).toEqual([]);
     });
 });
