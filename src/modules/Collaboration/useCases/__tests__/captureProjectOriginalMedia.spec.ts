@@ -74,7 +74,7 @@ function makeTransfer(ownerId: string): AssetTransfer {
     return transfer;
 }
 
-async function stagePromotedWav(transfer: AssetTransfer, bytes: Uint8Array, name: string) {
+async function stagePromotedWav(transfer: AssetTransfer, bytes: Uint8Array<ArrayBuffer>, name: string) {
     const staged = await transfer.stageLocalAsset(new Blob([bytes], { type: 'audio/wav' }), name);
     expect(transfer.promoteStagedAsset(staged.leaseId)).toBe(true);
     return staged;
