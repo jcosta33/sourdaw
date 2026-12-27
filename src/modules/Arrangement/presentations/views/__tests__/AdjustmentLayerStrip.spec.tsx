@@ -1832,6 +1832,7 @@ describe('AdjustmentLayerStrip', () => {
 
                 expect(fireEvent.keyDown(getFade('Fade in'), { key: 'ArrowRight' })).toBe(false);
                 expect(fireEvent.keyDown(getFade('Fade in'), { key: 'ArrowUp' })).toBe(false);
+                expect(fireEvent.keyDown(getFade('Fade in'), { key: 'End' })).toBe(false);
                 expect(mocks.executeUserAppAction).not.toHaveBeenCalled();
 
                 expect(fireEvent.keyDown(getFade('Fade in'), { key: 'ArrowLeft' })).toBe(false);

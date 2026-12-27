@@ -409,9 +409,13 @@ describe('layer region gestures against the real action path', () => {
                 render(<Host />);
                 const slider = handles[handleName]();
                 const isFadeIn = handleName === 'fade in';
+                const otherSlider = handles[isFadeIn ? 'fade out' : 'fade in']();
                 const expectFades = (fadeIn: number, fadeOut: number) => {
+                    const activeFade = isFadeIn ? fadeIn : fadeOut;
                     expect(regions()).toEqual([[4, 12, fadeIn, fadeOut]]);
-                    expect(slider).toHaveAttribute('aria-valuenow', String(isFadeIn ? fadeIn : fadeOut));
+                    expect(slider).toHaveAttribute('aria-valuenow', String(activeFade));
+                    expect(slider).toHaveAttribute('aria-valuetext', `${activeFade.toFixed(2)} beats`);
+                    expect(otherSlider).toHaveAttribute('aria-valuemax', String(8 - activeFade));
                 };
 
                 await press(slider, 'ArrowRight');
@@ -455,6 +459,7 @@ describe('layer region gestures against the real action path', () => {
             { name: 'fade out' as const, fadeIn: 1, fadeOut: 7, key: 'End' },
             { name: 'fade in' as const, fadeIn: 6, fadeOut: 4, key: 'ArrowRight' },
             { name: 'fade in' as const, fadeIn: 6, fadeOut: 4, key: 'ArrowUp' },
+            { name: 'fade in' as const, fadeIn: 6, fadeOut: 4, key: 'End' },
         ])('adds no undo step for $key on $name at ($fadeIn, $fadeOut)', async ({ name, fadeIn, fadeOut, key }) => {
             seedFades(fadeIn, fadeOut, 4, 12);
             render(<Host />);

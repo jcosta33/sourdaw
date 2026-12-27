@@ -195,6 +195,9 @@ export const handleRegionFadeKeyDown = (
         nextFade = 0;
     } else if (event.key === 'End' && !event.shiftKey) {
         claimKey(event);
+        if (currentFade >= maxFade) {
+            return;
+        }
         nextFade = maxFade;
     } else {
         return;
