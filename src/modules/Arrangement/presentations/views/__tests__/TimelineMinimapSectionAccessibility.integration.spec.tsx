@@ -77,6 +77,7 @@ describe('mounted minimap section descriptions follow project history', () => {
             removeSection: arrangement.removeSection,
             renameSection: arrangement.renameSection,
             resizeSection: arrangement.resizeSection,
+            restoreSectionBeats: arrangement.restoreSectionBeats,
             addTimeSignatureChange: transport.addTimeSignatureChange,
         });
         clearUndoHistory();

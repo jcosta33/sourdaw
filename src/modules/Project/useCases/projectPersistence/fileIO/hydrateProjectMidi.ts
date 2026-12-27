@@ -18,8 +18,6 @@ function hydrateProjectMidiNote(note: ProjectMidiNote): RuntimeNote {
     const hydrated: RuntimeNote = {
         ...note,
         probability: note.probability ?? 100,
-        pressure: note.pressure ?? 0,
-        pitchBend: note.pitchBend ?? 0,
     };
     if (note.expression) {
         hydrated.expression = structuredClone(note.expression);
@@ -67,6 +65,9 @@ function hydrateProjectMidiPitchBend({
     // A bend saved before bends were scoped has no mark and keeps bending every note, as it did.
     if (pb.channelScoped === true) {
         hydrated.channelScoped = true;
+    }
+    if (pb.noteStartOnly === true) {
+        hydrated.noteStartOnly = true;
     }
     return hydrated;
 }

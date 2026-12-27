@@ -51,8 +51,10 @@ function pcmData(bytes: Buffer, wav: ParsedWav): Buffer {
     return bytes.subarray(wav.dataOffset, wav.dataOffset + wav.dataLength);
 }
 
-// The fixture project's eight-second timeline at the export's 44.1 kHz.
-const EXPECTED_EXPORT_FRAMES = 8 * 44_100;
+const TONE_SECONDS = 2;
+// Whole project ends at the last clip. An imported clip spans whole beats, and the tone is exactly
+// four beats at a new project's 120 BPM, so the export is as long as the tone at 44.1 kHz.
+const EXPECTED_EXPORT_FRAMES = TONE_SECONDS * 44_100;
 
 async function expectRepeatablePcm(
     aPath: string,
@@ -93,7 +95,7 @@ async function expectRepeatablePcm(
 
 function buildToneWav(frequency: number, amplitude: number): Buffer {
     const sampleRate = 44_100;
-    const samples = Math.floor(sampleRate * 2);
+    const samples = Math.floor(sampleRate * TONE_SECONDS);
     const dataSize = samples * 2;
     const buffer = Buffer.alloc(44 + dataSize);
     buffer.write('RIFF', 0);

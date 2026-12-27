@@ -31,7 +31,7 @@ describe('applyDocumentTheme', () => {
     it('applies a live light-theme switch and reveals the application and its same-origin browser host', () => {
         document.documentElement.classList.add('dark');
         document.documentElement.style.visibility = 'hidden';
-        installThemeColor(document, '#020100');
+        installThemeColor(document, '#000000');
         const frame = document.createElement('iframe');
         document.body.append(frame);
         const childWindow = frame.contentWindow;
@@ -40,11 +40,11 @@ describe('applyDocumentTheme', () => {
         }
         childWindow.document.documentElement.classList.add('dark');
         childWindow.document.documentElement.style.visibility = 'hidden';
-        installThemeColor(childWindow.document, '#020100');
+        installThemeColor(childWindow.document, '#000000');
 
         applyDocumentTheme('light', childWindow);
 
-        expectTheme(childWindow.document, 'light', '#ded8cf');
-        expectTheme(document, 'light', '#ded8cf');
+        expectTheme(childWindow.document, 'light', '#d8d1c7');
+        expectTheme(document, 'light', '#d8d1c7');
     });
 });

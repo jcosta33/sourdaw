@@ -1,20 +1,9 @@
 import { type ComponentProps, type ReactElement } from 'react';
 
-import { cn } from '#/utils/Styles/cn';
+import { type ClosedProps } from '#/components/closedProps';
 
-type DawCompactCheckboxProps = ComponentProps<'input'>;
+type DawCompactCheckboxProps = ClosedProps<ComponentProps<'input'>>;
 
-export const DawCompactCheckbox = ({
-    className,
-    type = 'checkbox',
-    ...props
-}: DawCompactCheckboxProps): ReactElement => (
-    <input
-        type={type}
-        className={cn(
-            'size-3 rounded border border-border-soft bg-surface-inset accent-[var(--color-accent-orange)] shadow-[inset_0_1px_2px_rgba(0,0,0,0.35)]',
-            className
-        )}
-        {...props}
-    />
+export const DawCompactCheckbox = ({ type = 'checkbox', ...props }: DawCompactCheckboxProps): ReactElement => (
+    <input {...props} type={type} className="daw-choice-box" />
 );

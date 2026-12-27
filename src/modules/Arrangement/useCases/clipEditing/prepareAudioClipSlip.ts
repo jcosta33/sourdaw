@@ -134,6 +134,18 @@ function projectSlipLane(
     return next;
 }
 
+function clearMicroFadeFlagsOnSlip(afterClip: Clip, seconds: number): void {
+    if (seconds === 0) {
+        return;
+    }
+    if (Object.hasOwn(afterClip, 'skipMicroFadeIn')) {
+        delete afterClip.skipMicroFadeIn;
+    }
+    if (Object.hasOwn(afterClip, 'skipMicroFadeOut')) {
+        delete afterClip.skipMicroFadeOut;
+    }
+}
+
 /** Translate media coordinates, retaining the independent first head and repeat grid. */
 export function prepareAudioClipSlip(
     before: AudioClipSlipSnapshot,
@@ -177,6 +189,7 @@ export function prepareAudioClipSlip(
     if (source.audioLoopPassEntrySeconds !== undefined) {
         afterClip.audioLoopPassEntrySeconds = source.audioLoopPassEntrySeconds + seconds;
     }
+    clearMicroFadeFlagsOnSlip(afterClip, seconds);
     if (!Number.isFinite(seconds) || !hasExactAudioSourceFields(afterClip)) {
         return null;
     }

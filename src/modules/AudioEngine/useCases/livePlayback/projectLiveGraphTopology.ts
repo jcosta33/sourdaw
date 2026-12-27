@@ -76,13 +76,14 @@
  * a track's do.
  */
 
-import { type Track } from '#/modules/Arrangement/stores';
+import { findActiveVcaTrack, type Track } from '#/modules/Arrangement/stores';
 
 import {
     type AudioGraphCommand,
     type AudioGraphDeviceChain,
     type AudioGraphStripState,
 } from '../../models/AudioGraphBackend';
+import { buildActiveVcaTrackCommands } from '../offlineRender/buildActiveVcaTrackCommands';
 import { collectDisabledOutputSinks } from '../offlineRender/collectDisabledOutputSinks';
 import { createDisabledSinkStripCommand } from '../offlineRender/createDisabledSinkStripCommand';
 import { expandRoutingStripIds } from '../offlineRender/expandRoutingStripIds';
@@ -156,18 +157,39 @@ export type LiveGraphTopologyInput = Readonly<{
 
 function stripState(input: {
     track: Track;
+    projectTracks: readonly Track[];
     soloGatedTrackIds: ReadonlySet<string>;
     vcaMultiplierByTrackId: ReadonlyMap<string, number>;
 }): AudioGraphStripState {
-    const { track, soloGatedTrackIds, vcaMultiplierByTrackId } = input;
-    const vcaMultiplier = vcaMultiplierByTrackId.get(track.id) ?? 1;
-    return {
+    const { track, projectTracks, soloGatedTrackIds, vcaMultiplierByTrackId } = input;
+    const activeVca = findActiveVcaTrack(track.vcaGroupId, projectTracks);
+    const vcaMultiplier = activeVca ? 1 : (vcaMultiplierByTrackId.get(track.id) ?? 1);
+    const state: {
+        gain: number;
+        pan: number;
+        muted: boolean;
+        soloGated: boolean;
+        vcaMultiplier: number;
+        soloed?: boolean;
+        soloSafe?: boolean;
+        vcaId?: string | null;
+    } = {
         gain: track.gain,
         pan: track.pan,
         muted: track.muted,
         soloGated: soloGatedTrackIds.has(track.id),
         vcaMultiplier,
     };
+    if (track.soloed) {
+        state.soloed = true;
+    }
+    if (track.kind === 'master' || track.soloSafe) {
+        state.soloSafe = true;
+    }
+    if (activeVca) {
+        state.vcaId = activeVca.id;
+    }
+    return state;
 }
 
 function createStripCommand(input: {
@@ -268,6 +290,7 @@ function routingCommands(input: {
  */
 function buildTopologyStrips({
     stripTracks,
+    projectTracks,
     disabledSinks,
     soloGatedTrackIds,
     vcaMultiplierByTrackId,
@@ -275,6 +298,7 @@ function buildTopologyStrips({
     carriers,
 }: {
     stripTracks: readonly Track[];
+    projectTracks: readonly Track[];
     disabledSinks: readonly Track[];
     soloGatedTrackIds: ReadonlySet<string>;
     vcaMultiplierByTrackId: ReadonlyMap<string, number>;
@@ -282,10 +306,11 @@ function buildTopologyStrips({
     carriers: ReadonlyMap<string, StripCarrier>;
 }): readonly AudioGraphCommand[] {
     return [
+        ...buildActiveVcaTrackCommands(projectTracks, stripTracks),
         ...stripTracks.map((track) =>
             createStripCommand({
                 track,
-                state: stripState({ track, soloGatedTrackIds, vcaMultiplierByTrackId }),
+                state: stripState({ track, projectTracks, soloGatedTrackIds, vcaMultiplierByTrackId }),
                 programme,
                 carriers,
             })
@@ -359,6 +384,7 @@ export function projectLiveGraphTopology(input: LiveGraphTopologyInput): readonl
 
     const strips = buildTopologyStrips({
         stripTracks,
+        projectTracks,
         disabledSinks,
         soloGatedTrackIds,
         vcaMultiplierByTrackId,

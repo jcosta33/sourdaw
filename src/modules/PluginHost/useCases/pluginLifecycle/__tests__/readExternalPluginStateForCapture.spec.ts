@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { bytesToBase64 } from '#/utils/base64';
 
+import { acceptedExternalPluginStates } from '../acceptedExternalPluginStates';
 import { externalPluginActivationTasks } from '../externalPluginActivationTasks';
 import { externalPluginRestoreFailures } from '../externalPluginRestoreFailures';
 import { externalPluginStateCaptureAuthority } from '../externalPluginStateCaptureAuthority';
@@ -20,6 +21,7 @@ describe('readExternalPluginStateForCapture', () => {
     beforeEach(() => {
         vi.clearAllMocks();
         loadedExternalInstances.clear();
+        acceptedExternalPluginStates.clear();
         externalPluginActivationTasks.clear();
         externalPluginRestoreFailures.clear();
         externalPluginStateCaptureAuthority.invalidateAll();
@@ -84,6 +86,26 @@ describe('readExternalPluginStateForCapture', () => {
             status: 'unreadable',
             authorityToken: externalPluginStateCaptureAuthority.current(INSTANCE_ID),
         });
+    });
+
+    it('includes acceptedStateChunk only when its authority token matches the current generation', async () => {
+        const token = externalPluginStateCaptureAuthority.current(INSTANCE_ID);
+        acceptedExternalPluginStates.set(INSTANCE_ID, { stateChunk: 'c2VlZA==', authorityToken: token });
+
+        const matching = await readExternalPluginStateForCapture(INSTANCE_ID);
+        expect(matching.status).toBe('captured');
+        if (matching.status !== 'captured') {
+            throw new Error('expected captured result');
+        }
+        expect(matching.acceptedStateChunk).toBe('c2VlZA==');
+
+        acceptedExternalPluginStates.set(INSTANCE_ID, { stateChunk: 'c2VlZA==', authorityToken: Object.freeze({}) });
+        const mismatched = await readExternalPluginStateForCapture(INSTANCE_ID);
+        expect(mismatched.status).toBe('captured');
+        if (mismatched.status !== 'captured') {
+            throw new Error('expected captured result');
+        }
+        expect('acceptedStateChunk' in mismatched).toBe(false);
     });
 
     it('returns stale with the current warning token when lifecycle authority changes during the host read', async () => {

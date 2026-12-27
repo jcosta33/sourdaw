@@ -2,8 +2,10 @@
 // Re-exports only from files within this folder. See docs/architecture/03-typescript-module.md §3.3.
 
 export { ensureTrackStrips } from './ensureTrackStrips';
+export { reconcileRuntimeStripsFromProject } from './reconcileRuntimeStripsFromProject';
 export { repairRuntimeGraphFromProject } from './repairRuntimeGraphFromProject';
 export { getSchedulerTimingDiagnostics } from './getSchedulerTimingDiagnostics';
+export { getSchedulerSessionDiagnostics } from './getSchedulerSessionDiagnostics';
 export { reconcileVcaGroupRuntimeGain } from './scheduling/applyAutomation/reconcileVcaGroupRuntimeGain';
 export { reconcileVcaRuntimeGain } from './scheduling/applyAutomation/reconcileVcaRuntimeGain';
 // Published for display: the inspector follows automation playback from the value the scheduler delivered.
@@ -14,6 +16,7 @@ export { deviceRuntimeParameterWriters } from './scheduling/applyAutomation/devi
 // swing and note panic participants device modules own.
 export { liveMidiProcessor } from './scheduling/liveMidiProcessor';
 export { kitSwing } from './scheduling/kitSwing';
+export { forgetHeldSynthVoices } from './scheduling/forgetHeldSynthVoices';
 export { notePanicParticipants } from './transportControls/notePanicParticipants';
 export { resolvePlaybackNoteReceiver } from './scheduling/resolvePlaybackNoteReceiver';
 export { selectMidiNotesForLoopWindow } from './scheduling/selectMidiNotesForLoopWindow';
@@ -52,6 +55,7 @@ export { adjustTempoPoint } from './tempoMapping/operations/adjustTempoPoint';
 
 export { panicAllNotes } from './transportControls/panicAllNotes';
 export { seekPlayhead } from './transportControls/seekPlayhead';
+export { seekWouldInterruptCapture } from './transportControls/seekWouldInterruptCapture';
 export { setCountInBars } from './transportControls/setCountInBars';
 export { setLoopEnabled } from './transportControls/setLoopEnabled';
 export { setLoopRegion } from './transportControls/setLoopRegion';
@@ -61,7 +65,9 @@ export { setPunchIn } from './transportControls/setPunchIn';
 export { createPunchRegionPatch } from './transportControls/punchRegion';
 export { setPunchOut } from './transportControls/setPunchOut';
 export { setPlayback } from './transportControls/setPlayback';
+export { stopActiveRecording } from './transportControls/stopActiveRecording';
 export { stopPlayback } from './transportControls/stopPlayback';
+export { hasActiveRecording } from './transportControls/hasActiveRecording';
 export { isTransportIdle } from './transportControls/isTransportIdle';
 export { countSettledTakes } from './transportControls/countSettledTakes';
 export { waitUntilRecordingClosed } from './transportControls/waitUntilRecordingClosed';
@@ -86,6 +92,7 @@ export { defaultTransportState } from './transportQueries/helpers';
 export { getTransportState } from './transportQueries/getTransportState';
 export { getTempoMapState } from './transportQueries/getTempoMapState';
 export { resolveTempoFieldState } from './transportQueries/resolveTempoFieldState';
+export { resolveTimeSignatureFieldState } from './transportQueries/resolveTimeSignatureFieldState';
 export { getTimeSignatureAtBeat } from './transportQueries/getTimeSignatureAtBeat';
 export { getBarStartBeat } from './transportQueries/getBarStartBeat';
 export { getBarAtBeat } from './transportQueries/getBarAtBeat';
@@ -93,6 +100,7 @@ export { getTimelineRulerGrid } from './transportQueries/getTimelineRulerGrid';
 export { updateTransportState } from './transportQueries/updateTransportState';
 export { formatMusicalPosition } from './transportQueries/formatMusicalPosition';
 export { getBarNumberAtBeat } from './transportQueries/getBarNumberAtBeat';
+export { getMeterAtBeat } from './transportQueries/getMeterAtBeat';
 export { getLastBarNumberBeforeBeat } from './transportQueries/getLastBarNumberBeforeBeat';
 export { formatMusicalLength } from './transportQueries/formatMusicalLength';
 export { formatMusicalLengthParts } from './transportQueries/formatMusicalLengthParts';

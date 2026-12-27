@@ -1,4 +1,5 @@
-import { loopOriginEntry, resolveLoopedOffsetBeats } from '#/utils/clipLoopOrigin';
+import { loopOriginEntry, positiveLoopModulo, resolveLoopedOffsetBeats } from '#/utils/clipLoopOrigin';
+import { projectClipLoopExpansion } from '#/utils/clipLoopProjection';
 
 import { type Clip } from '../../models/Track';
 
@@ -31,35 +32,68 @@ type StartTrimRestoration = {
     anchorBeat?: number | null;
     audioOffsetBeats?: number | null;
     midiOffsetBeats?: number | null;
+    hasNotesBeforeOffset?: boolean;
 };
+
+function mintStartTrimLoopOriginBeat(context: Clip, hasNotesBeforeOffset: boolean | undefined): number {
+    const midiOffsetBeats = context.midiOffsetBeats ?? 0;
+    if (
+        hasNotesBeforeOffset !== true ||
+        context.type !== 'midi' ||
+        !Number.isFinite(midiOffsetBeats) ||
+        midiOffsetBeats <= 0
+    ) {
+        return context.startBeat;
+    }
+    const { loopLengthBeats } = projectClipLoopExpansion({
+        clipDurationBeats: context.endBeat - context.startBeat,
+        configuredLoopLengthBeats: context.loopLength,
+        loopEnabled: true,
+    });
+    if (!(loopLengthBeats > 0)) {
+        return context.startBeat;
+    }
+    const phase = positiveLoopModulo(midiOffsetBeats, loopLengthBeats);
+    const anchored = context.startBeat - phase;
+    return Number.isFinite(anchored) ? anchored : context.startBeat;
+}
 
 /** The clip with its head at `startBeat`, carrying the anchor the trim leaves it. */
 function withTrimmedHead(
     context: Clip,
-    startBeat: number,
-    restoreAnchorBeat: number | null | undefined,
-    restoreAudioOffsetBeats: number | null | undefined
+    options: {
+        startBeat: number;
+        restoreAnchorBeat: number | null | undefined;
+        restoreAudioOffsetBeats: number | null | undefined;
+        hasNotesBeforeOffset: boolean | undefined;
+    }
 ): Clip {
+    const { startBeat, restoreAnchorBeat, restoreAudioOffsetBeats, hasNotesBeforeOffset } = options;
     const delta = startBeat - context.startBeat;
     // A trim advances the content offset but never the loop anchor:
     // the loop window and the pass count stay anchored to the source
     // (#4988). A clip born looped gets its anchor at this first trim;
-    // an already-anchored clip keeps theirs. The mint only fires when
-    // the trim advances the head (the start moves right): the inverse
-    // leg of a pre-anchor undo entry replays `trimClipStart` at the
-    // pre-trim start — a leftward move — and anchoring there derives a
-    // negative advance whose window silences the restored head
+    // an already-anchored clip keeps theirs. When an unanchored looped
+    // MIDI clip carries a positive content offset, the anchor sits at
+    // `startBeat - phase` so the trim preserves the pre-trim phase
+    // instead of dropping notes stored before the offset (#9136). The mint
+    // only fires when the trim advances the head (the start moves right):
+    // the inverse leg of a pre-anchor undo entry replays `trimClipStart`
+    // at the pre-trim start — a leftward move — and anchoring there
+    // derives a negative advance whose window silences the restored head
     // (#5198), so a replayed entry stays anchorless at the pre-anchor
     // reading, advance zero. The key is written only when an anchor
     // results — an explicit-undefined key is a shape no clip writer
     // may leave behind (#4988).
     let restoredAnchorBeat: number | null | undefined;
-    if (restoreAnchorBeat === undefined) {
-        restoredAnchorBeat =
-            context.loopOriginBeat ??
-            (context.loopEnabled === true && startBeat >= context.startBeat ? context.startBeat : undefined);
-    } else {
+    if (restoreAnchorBeat !== undefined) {
         restoredAnchorBeat = restoreAnchorBeat;
+    } else if (context.loopOriginBeat !== undefined) {
+        restoredAnchorBeat = context.loopOriginBeat;
+    } else if (context.loopEnabled === true && startBeat >= context.startBeat) {
+        restoredAnchorBeat = mintStartTrimLoopOriginBeat(context, hasNotesBeforeOffset);
+    } else {
+        restoredAnchorBeat = undefined;
     }
     let audioOffsetBeats: number;
     if (restoreAudioOffsetBeats === undefined) {
@@ -158,7 +192,12 @@ export function planStartTrim(
     const restoreAudioOffsetBeats = normalizeTrimRestoration(restoration.audioOffsetBeats);
     const restoreMidiOffsetBeats = normalizeTrimRestoration(restoration.midiOffsetBeats);
     const startBeat = Math.max(0, newStartBeat);
-    const updated = withTrimmedHead(context, startBeat, restoreAnchorBeat, restoreAudioOffsetBeats);
+    const updated = withTrimmedHead(context, {
+        startBeat,
+        restoreAnchorBeat,
+        restoreAudioOffsetBeats,
+        hasNotesBeforeOffset: restoration.hasNotesBeforeOffset,
+    });
     let plan: StartTrimPlan | 'refused';
     if (context.type !== 'midi') {
         plan = { clip: updated, rowShiftBeats: null };

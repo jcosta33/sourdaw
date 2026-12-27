@@ -1,4 +1,4 @@
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import {
     existsSync,
     mkdirSync,
@@ -16,6 +16,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import * as githubAppIdentity from '../githubAppIdentity.ts';
 import {
+    GITHUB_HTTPS_REMOTE,
     REVIEWER_BOT_NODE_ID,
     githubAuthorizationGitEnv,
     githubChildEnv,
@@ -23,11 +24,16 @@ import {
     type GhSession,
 } from '../githubAppIdentity.ts';
 import {
+    fetchLiveBaseAndHead,
     installBundleAtomically,
     isProcessAlive,
+    isValidBranchRefName,
     parsePrepareReviewArgs,
     prepareReview,
+    readLivePullRequestBase,
     readReviewBundleContext,
+    readReviewPullRequest,
+    resolveActualBaseMergeBase,
     reviewBundlePath,
     shellPort,
     sweepStaleBundleSiblings,
@@ -66,17 +72,67 @@ function commitAll(root: string, message: string): string {
 }
 
 function pullRequest(overrides: Partial<ReviewPullRequest> = {}): ReviewPullRequest {
+    const baseRefOid = overrides.baseRefOid ?? 'basesha';
     return {
         number: 42,
         title: 'feat(vcs): add identities',
         body: 'Body text',
         headRefOid: 'headsha',
-        baseRefOid: 'basesha',
+        baseRefOid,
+        baseRefTargetOid: overrides.baseRefTargetOid ?? baseRefOid,
         headRefName: 'agent/12/work',
         baseRefName: 'main',
         state: 'OPEN',
         ...overrides,
     };
+}
+
+function livePullRequestGraphQlResponse(
+    pr: Partial<ReviewPullRequest> & {
+        baseRef?: unknown;
+        repositoryNameWithOwner?: string;
+        errors?: unknown;
+    } = {}
+): string {
+    const baseRefName = pr.baseRefName ?? 'main';
+    const baseRefOid = pr.baseRefOid ?? 'b'.repeat(40);
+    const baseRefTargetOid = pr.baseRefTargetOid ?? baseRefOid;
+    let baseRef: unknown = {
+        name: baseRefName,
+        prefix: 'refs/heads/',
+        repository: { nameWithOwner: 'jcosta33/sourdaw' },
+        target: { __typename: 'Commit', oid: baseRefTargetOid },
+    };
+    if ('baseRef' in pr) {
+        baseRef = pr.baseRef;
+    }
+    const pullRequest: Record<string, unknown> = {
+        number: pr.number ?? 42,
+        state: pr.state ?? 'OPEN',
+        headRefName: pr.headRefName ?? 'agent/12/work',
+        headRefOid: pr.headRefOid ?? 'a'.repeat(40),
+        baseRefName,
+        baseRefOid,
+        baseRef,
+    };
+    if (pr.title !== undefined) {
+        pullRequest.title = pr.title;
+    }
+    if (pr.body !== undefined) {
+        pullRequest.body = pr.body;
+    }
+    const body: Record<string, unknown> = {
+        data: {
+            repository: {
+                nameWithOwner: pr.repositoryNameWithOwner ?? 'jcosta33/sourdaw',
+                pullRequest,
+            },
+        },
+    };
+    if (pr.errors !== undefined) {
+        body.errors = pr.errors;
+    }
+    return JSON.stringify(body);
 }
 
 function fakePort(root: string) {
@@ -86,7 +142,10 @@ function fakePort(root: string) {
     const port: PrepareReviewPort = {
         primaryRoot: () => root,
         pullRequest: () => pullRequest(),
-        fetchShas: (base, head) => calls.push(`fetch:${base}:${head}`),
+        fetchBaseAndHead: (input) => {
+            calls.push(`fetch:${input.baseRefName}:${input.baseRefTargetOid}:${input.baseRefOid}:${input.headRefOid}`);
+            return input.baseRefTargetOid;
+        },
         mergeBase: (base, head) => {
             calls.push(`merge-base:${base}:${head}`);
             return 'mergebasesha';
@@ -217,10 +276,17 @@ describe('review prepare', () => {
                 root,
                 (command, args, options) => {
                     if (command === 'gh') {
-                        return JSON.stringify({ headRefOid: head, baseRefOid: base });
+                        return livePullRequestGraphQlResponse({
+                            headRefOid: head,
+                            baseRefOid: base,
+                            baseRefTargetOid: base,
+                        });
                     }
                     if (args.includes('fetch')) {
                         return '';
+                    }
+                    if (args.includes('refs/sourdaw-review-base^{commit}')) {
+                        return base;
                     }
                     return spawnCapture(command, args, {
                         ...options,
@@ -264,9 +330,14 @@ describe('review prepare', () => {
         const numstat = '1\t0\tfile\0';
         mkdirSync(join(root, '.git'));
         mkdirSync(join(root, '.gh'));
+        const baseSha = 'b'.repeat(40);
+        const headSha = 'a'.repeat(40);
         const capture = vi.spyOn(githubAppIdentity, 'spawnCapture').mockImplementation((_command, args) => {
             if (args.includes('--show-object-format')) {
                 return 'sha1';
+            }
+            if (args.includes('refs/sourdaw-review-base^{commit}')) {
+                return baseSha;
             }
             if (args[0] === 'rev-parse') {
                 return join(root, '.git');
@@ -297,13 +368,91 @@ describe('review prepare', () => {
             port.mergeBase('base', 'head');
             port.showFile('head', 'file');
             port.listDecisionFiles('head');
-            port.fetchShas('base', 'head');
+            expect(
+                port.fetchBaseAndHead({
+                    baseRefName: 'main',
+                    baseRefTargetOid: baseSha,
+                    baseRefOid: baseSha,
+                    headRefOid: headSha,
+                })
+            ).toBe(baseSha);
+            const fetchCall = capture.mock.calls.find(([, args]) => args.includes('fetch'));
+            expect(fetchCall?.[1].slice(-7)).toEqual([
+                'fetch',
+                '--no-tags',
+                '--no-write-fetch-head',
+                GITHUB_HTTPS_REMOTE,
+                'refs/heads/main:refs/sourdaw-review-base',
+                baseSha,
+                headSha,
+            ]);
             const overrides = capture.mock.calls.filter(([, , options]) => options?.maxBufferBytes !== undefined);
             expect(overrides).toHaveLength(0);
             expect(captureBytes).toHaveBeenCalledTimes(1);
         } finally {
             capture.mockRestore();
             captureBytes.mockRestore();
+            removeTempRoot(root);
+        }
+    });
+
+    it('fetches SHAs via isolated transport without auto-following an annotated tag into the shared object store', () => {
+        const root = realpathSync(mkdtempSync(join(tmpdir(), 'sourdaw-review-no-tags-')));
+        const remote = join(root, 'remote.git');
+        const writer = join(root, 'writer');
+        const local = join(root, 'local');
+        const gitDir = join(root, '.gh');
+        try {
+            mkdirSync(gitDir, { recursive: true });
+            git(root, 'init', '--bare', remote);
+            git(remote, 'config', 'uploadpack.allowAnySHA1InWant', 'true');
+            git(root, 'clone', remote, writer);
+            git(writer, 'config', 'user.email', 'review-test@example.com');
+            git(writer, 'config', 'user.name', 'Review Test');
+            git(writer, 'checkout', '-b', 'main');
+            writeFileSync(join(writer, 'base.txt'), 'base\n');
+            const baseSha = commitAll(writer, 'base');
+            git(writer, 'push', '-u', 'origin', 'main');
+            git(root, 'clone', remote, local);
+
+            writeFileSync(join(writer, 'head.txt'), 'head\n');
+            const headSha = commitAll(writer, 'head');
+            git(writer, 'tag', '-a', 'v-head', '-m', 'annotated head');
+            const tagSha = git(writer, 'rev-parse', 'refs/tags/v-head');
+            git(writer, 'push', 'origin', 'main', 'refs/tags/v-head');
+            expect(spawnSync('git', ['cat-file', '-e', headSha], { cwd: local }).status).not.toBe(0);
+            expect(spawnSync('git', ['cat-file', '-e', tagSha], { cwd: local }).status).not.toBe(0);
+
+            const realSpawnCapture = githubAppIdentity.spawnCapture;
+            const captureSpy = vi
+                .spyOn(githubAppIdentity, 'spawnCapture')
+                .mockImplementation((command, args, options) => {
+                    const rewritten = args.map((arg) => (arg === GITHUB_HTTPS_REMOTE ? remote : arg));
+                    return realSpawnCapture(command, rewritten, options);
+                });
+            try {
+                const session: GhSession = {
+                    configDir: gitDir,
+                    env: githubChildEnv(['ghs', 'fixture'].join('_'), gitDir),
+                    dispose: () => undefined,
+                };
+                const fetched = shellPort(session, local).fetchBaseAndHead({
+                    baseRefName: 'main',
+                    baseRefTargetOid: baseSha,
+                    baseRefOid: baseSha,
+                    headRefOid: headSha,
+                });
+                expect(fetched).toBe(headSha);
+            } finally {
+                captureSpy.mockRestore();
+            }
+
+            expect(spawnSync('git', ['cat-file', '-e', baseSha], { cwd: local }).status).toBe(0);
+            expect(spawnSync('git', ['cat-file', '-e', headSha], { cwd: local }).status).toBe(0);
+            expect(git(local, 'for-each-ref', 'refs/tags')).toBe('');
+            expect(git(local, 'for-each-ref', 'refs/sourdaw-review-base')).toBe('');
+            expect(spawnSync('git', ['cat-file', '-e', tagSha], { cwd: local }).status).not.toBe(0);
+        } finally {
             removeTempRoot(root);
         }
     });
@@ -542,7 +691,7 @@ describe('review prepare', () => {
         };
         try {
             prepareReview(42, port);
-            expect(calls).toContain('fetch:origin-main-tip:feature-head-sha');
+            expect(calls).toContain('fetch:main:origin-main-tip:origin-main-tip:feature-head-sha');
             expect(calls).toContain('merge-base:origin-main-tip:feature-head-sha');
             expect(calls).toContain('show:common-ancestor-sha:AGENTS.md');
             expect(calls).toContain('show:common-ancestor-sha:CLAUDE.md');
@@ -1101,6 +1250,531 @@ describe('review prepare', () => {
             expect(existsSync(liveStaging)).toBe(true);
             expect(existsSync(destination)).toBe(true);
             expect(readFileSync(join(destination, 'manifest.json'), 'utf8')).toContain('new');
+        } finally {
+            removeTempRoot(root);
+        }
+    });
+});
+
+describe('live base ref validation and merge-base resolution', () => {
+    const shaR = '1'.repeat(40);
+    const shaM = '2'.repeat(40);
+    const shaA = '3'.repeat(40);
+    const shaF = '4'.repeat(40);
+    const shaH = '5'.repeat(40);
+
+    it.each(['main', 'agent/12/work', 'release/v1.2'])('accepts valid branch name %s', (name) => {
+        expect(isValidBranchRefName(name)).toBe(true);
+    });
+
+    it.each([
+        '',
+        ' main',
+        'main ',
+        'main\n',
+        'main\x00',
+        'main\x7F',
+        'main branch',
+        '-main',
+        '/main',
+        'main/',
+        'main.',
+        'main//sub',
+        '../main',
+        'main..sub',
+        'main@{0}',
+        '@',
+        'main:refs/remotes/origin/main',
+        'main~1',
+        'main^1',
+        'main?x',
+        'main*x',
+        'main[0]',
+        'main\\sub',
+        '.hidden',
+        'foo/.bar',
+        'main.lock',
+        'foo/bar.lock',
+    ])('rejects invalid branch name %j', (name) => {
+        expect(isValidBranchRefName(name)).toBe(false);
+    });
+
+    it('requests title and body only for review PR reads and accepts stale baseRefOid with newer target', () => {
+        const calls: string[][] = [];
+        const gh = (args: string[]) => {
+            calls.push(args);
+            return livePullRequestGraphQlResponse({
+                number: 42,
+                title: 'child',
+                body: 'body text',
+                baseRefName: 'main',
+                baseRefOid: shaR,
+                baseRefTargetOid: shaA,
+                headRefOid: shaH,
+            });
+        };
+        expect(readReviewPullRequest(gh, 42)).toEqual({
+            number: 42,
+            title: 'child',
+            body: 'body text',
+            state: 'OPEN',
+            headRefName: 'agent/12/work',
+            headRefOid: shaH,
+            baseRefName: 'main',
+            baseRefOid: shaR,
+            baseRefTargetOid: shaA,
+        });
+        expect(calls[0]?.join(' ')).toContain('title body');
+
+        const base = readLivePullRequestBase(gh, 42, 'live review comparison');
+        expect(base).toEqual({
+            number: 42,
+            state: 'OPEN',
+            headRefName: 'agent/12/work',
+            headRefOid: shaH,
+            baseRefName: 'main',
+            baseRefOid: shaR,
+            baseRefTargetOid: shaA,
+        });
+        expect(calls[1]?.join(' ')).not.toContain('title');
+        expect(calls[1]?.join(' ')).not.toContain('body');
+    });
+
+    it.each([
+        ['GraphQL errors present', { errors: [{ message: 'boom' }] }, 'invalid GraphQL pull request response'],
+        ['empty GraphQL errors array', { errors: [] }, 'invalid GraphQL pull request response'],
+        ['wrong repository', { repositoryNameWithOwner: 'other/repo' }, 'repository mismatch'],
+        ['number mismatch', { number: 99 }, 'pull request number mismatch'],
+        ['empty state', { state: '' }, 'missing pull request state'],
+        ['invalid headRefOid (45-char hex)', { headRefOid: 'a'.repeat(45) }, 'invalid pull request headRefOid'],
+        ['whitespace headRefName', { headRefName: ' agent/12 ' }, 'invalid pull request headRefName'],
+        ['invalid baseRefOid (45-char hex)', { baseRefOid: 'b'.repeat(45) }, 'invalid pull request baseRefOid'],
+        ['null baseRef', { baseRef: null }, 'baseRef is unavailable'],
+        ['missing baseRef', { baseRef: undefined }, 'baseRef is unavailable'],
+        [
+            'mismatched baseRef name',
+            {
+                baseRef: {
+                    name: 'other',
+                    prefix: 'refs/heads/',
+                    repository: { nameWithOwner: 'jcosta33/sourdaw' },
+                    target: { __typename: 'Commit', oid: shaA },
+                },
+            },
+            'baseRef name mismatch',
+        ],
+        [
+            'non-branch baseRef prefix',
+            {
+                baseRef: {
+                    name: 'main',
+                    prefix: 'refs/tags/',
+                    repository: { nameWithOwner: 'jcosta33/sourdaw' },
+                    target: { __typename: 'Commit', oid: shaA },
+                },
+            },
+            'baseRef is not a branch ref',
+        ],
+        [
+            'wrong baseRef repository',
+            {
+                baseRef: {
+                    name: 'main',
+                    prefix: 'refs/heads/',
+                    repository: { nameWithOwner: 'fork/sourdaw' },
+                    target: { __typename: 'Commit', oid: shaA },
+                },
+            },
+            'baseRef repository mismatch',
+        ],
+        [
+            'non-Commit baseRef target',
+            {
+                baseRef: {
+                    name: 'main',
+                    prefix: 'refs/heads/',
+                    repository: { nameWithOwner: 'jcosta33/sourdaw' },
+                    target: { __typename: 'Tag', oid: shaA },
+                },
+            },
+            'baseRef target is not a valid commit',
+        ],
+        [
+            'invalid baseRef target oid',
+            {
+                baseRef: {
+                    name: 'main',
+                    prefix: 'refs/heads/',
+                    repository: { nameWithOwner: 'jcosta33/sourdaw' },
+                    target: { __typename: 'Commit', oid: 'not-a-sha' },
+                },
+            },
+            'baseRef target is not a valid commit',
+        ],
+        [
+            '45-char baseRef target oid',
+            {
+                baseRef: {
+                    name: 'main',
+                    prefix: 'refs/heads/',
+                    repository: { nameWithOwner: 'jcosta33/sourdaw' },
+                    target: { __typename: 'Commit', oid: 'c'.repeat(45) },
+                },
+            },
+            'baseRef target is not a valid commit',
+        ],
+        ['invalid baseRefName', { baseRefName: 'main:refs/remotes/origin/main' }, 'invalid pull request baseRefName'],
+        ['parent-traversal baseRefName', { baseRefName: '../main' }, 'invalid pull request baseRefName'],
+        ['dash-prefixed baseRefName', { baseRefName: '-main' }, 'invalid pull request baseRefName'],
+    ])('fails closed for %s', (_label, overrides, expected) => {
+        const gh = () =>
+            livePullRequestGraphQlResponse({
+                baseRefOid: shaR,
+                baseRefTargetOid: shaA,
+                headRefOid: shaH,
+                ...overrides,
+            });
+        expect(() => readLivePullRequestBase(gh, 42, 'test')).toThrow(expected);
+    });
+
+    it('fails closed in readReviewPullRequest for missing or invalid title and body', () => {
+        const missingTitle = () =>
+            livePullRequestGraphQlResponse({
+                baseRefOid: shaR,
+                baseRefTargetOid: shaA,
+                headRefOid: shaH,
+                body: 'ok',
+            });
+        expect(() => readReviewPullRequest(missingTitle, 42)).toThrow('missing pull request title');
+
+        const nonStringTitle = () =>
+            JSON.stringify({
+                data: {
+                    repository: {
+                        nameWithOwner: 'jcosta33/sourdaw',
+                        pullRequest: {
+                            number: 42,
+                            title: 123,
+                            body: 'ok',
+                            state: 'OPEN',
+                            headRefName: 'agent/12/work',
+                            headRefOid: shaH,
+                            baseRefName: 'main',
+                            baseRefOid: shaR,
+                            baseRef: {
+                                name: 'main',
+                                prefix: 'refs/heads/',
+                                repository: { nameWithOwner: 'jcosta33/sourdaw' },
+                                target: { __typename: 'Commit', oid: shaA },
+                            },
+                        },
+                    },
+                },
+            });
+        expect(() => readReviewPullRequest(nonStringTitle, 42)).toThrow('missing pull request title');
+
+        const invalidBody = () =>
+            JSON.stringify({
+                data: {
+                    repository: {
+                        nameWithOwner: 'jcosta33/sourdaw',
+                        pullRequest: {
+                            number: 42,
+                            title: 'child',
+                            body: 456,
+                            state: 'OPEN',
+                            headRefName: 'agent/12/work',
+                            headRefOid: shaH,
+                            baseRefName: 'main',
+                            baseRefOid: shaR,
+                            baseRef: {
+                                name: 'main',
+                                prefix: 'refs/heads/',
+                                repository: { nameWithOwner: 'jcosta33/sourdaw' },
+                                target: { __typename: 'Commit', oid: shaA },
+                            },
+                        },
+                    },
+                },
+            });
+        expect(() => readReviewPullRequest(invalidBody, 42)).toThrow('invalid pull request body');
+    });
+
+    it('fails closed in fetchLiveBaseAndHead for invalid ref name, invalid SHAs, and non-SHA rev-parse output', () => {
+        const root = mkdtempSync(join(tmpdir(), 'sourdaw-fetch-base-validate-'));
+        const objectsDir = join(root, 'objects');
+        mkdirSync(objectsDir, { recursive: true });
+        try {
+            const makeRepo = (revParseResult: string) => ({
+                capture: (args: string[]) => {
+                    if (args.includes('--git-path')) {
+                        return objectsDir;
+                    }
+                    if (args.includes('--show-object-format')) {
+                        return 'sha1';
+                    }
+                    if (args.includes('for-each-ref')) {
+                        return '';
+                    }
+                    if (args.includes('refs/sourdaw-review-base^{commit}')) {
+                        return revParseResult;
+                    }
+                    throw new Error(`unexpected capture: ${args.join(' ')}`);
+                },
+                run: () => undefined,
+            });
+            const credential = { token: ['ghs', 'fixture'].join('_'), helperDir: root };
+
+            expect(() =>
+                fetchLiveBaseAndHead(makeRepo(shaA), credential, {
+                    baseRefName: '../main',
+                    baseRefTargetOid: shaA,
+                    baseRefOid: shaR,
+                    headRefOid: shaH,
+                })
+            ).toThrow('invalid base branch name');
+
+            expect(() =>
+                fetchLiveBaseAndHead(makeRepo(shaA), credential, {
+                    baseRefName: 'main',
+                    baseRefTargetOid: 'a'.repeat(45),
+                    baseRefOid: shaR,
+                    headRefOid: shaH,
+                })
+            ).toThrow('invalid commit SHA for live base and head fetch');
+
+            expect(() =>
+                fetchLiveBaseAndHead(makeRepo('not-a-sha'), credential, {
+                    baseRefName: 'main',
+                    baseRefTargetOid: shaA,
+                    baseRefOid: shaR,
+                    headRefOid: shaH,
+                })
+            ).toThrow('did not resolve to a commit SHA');
+
+            expect(() =>
+                fetchLiveBaseAndHead(makeRepo('f'.repeat(45)), credential, {
+                    baseRefName: 'main',
+                    baseRefTargetOid: shaA,
+                    baseRefOid: shaR,
+                    headRefOid: shaH,
+                })
+            ).toThrow('did not resolve to a commit SHA');
+        } finally {
+            removeTempRoot(root);
+        }
+    });
+
+    it('fails closed in resolveActualBaseMergeBase for invalid ref name, empty SHA, and empty merge-base', () => {
+        expect(() =>
+            resolveActualBaseMergeBase({
+                baseRefName: '-main',
+                reportedBaseOid: shaR,
+                actualBaseOid: shaA,
+                fetchedBaseOid: shaA,
+                headOid: shaH,
+                mergeBase: () => shaM,
+            })
+        ).toThrow('invalid base branch name');
+
+        expect(() =>
+            resolveActualBaseMergeBase({
+                baseRefName: 'main',
+                reportedBaseOid: '',
+                actualBaseOid: shaA,
+                fetchedBaseOid: shaA,
+                headOid: shaH,
+                mergeBase: () => shaM,
+            })
+        ).toThrow('missing commit SHA while resolving actual base merge-base');
+
+        expect(() =>
+            resolveActualBaseMergeBase({
+                baseRefName: 'main',
+                reportedBaseOid: shaA,
+                actualBaseOid: shaA,
+                fetchedBaseOid: shaA,
+                headOid: shaH,
+                mergeBase: () => '',
+            })
+        ).toThrow('could not resolve merge-base');
+    });
+
+    it('resolves merge-base from actual base and allows unrelated fast-forward advancement', () => {
+        const mergeBase = (left: string, right: string) => {
+            if (left === shaR && right === shaA) {
+                return shaR;
+            }
+            if (left === shaA && right === shaF) {
+                return shaA;
+            }
+            if ((left === shaA || left === shaF) && right === shaH) {
+                return shaM;
+            }
+            throw new Error(`unexpected merge-base(${left}, ${right})`);
+        };
+        expect(
+            resolveActualBaseMergeBase({
+                baseRefName: 'main',
+                reportedBaseOid: shaR,
+                actualBaseOid: shaA,
+                fetchedBaseOid: shaF,
+                headOid: shaH,
+                mergeBase,
+            })
+        ).toBe(shaM);
+    });
+
+    it('refuses reported baseRefOid rollback, divergent base, non-FF fetch, and merge-base-shifting race', () => {
+        expect(() =>
+            resolveActualBaseMergeBase({
+                baseRefName: 'main',
+                reportedBaseOid: shaR,
+                actualBaseOid: shaA,
+                fetchedBaseOid: shaA,
+                headOid: shaH,
+                mergeBase: () => shaA,
+            })
+        ).toThrow('is not an ancestor of live base main');
+
+        expect(() =>
+            resolveActualBaseMergeBase({
+                baseRefName: 'main',
+                reportedBaseOid: shaR,
+                actualBaseOid: shaA,
+                fetchedBaseOid: shaA,
+                headOid: shaH,
+                mergeBase: () => shaM,
+            })
+        ).toThrow('is not an ancestor of live base main');
+
+        expect(() =>
+            resolveActualBaseMergeBase({
+                baseRefName: 'main',
+                reportedBaseOid: shaA,
+                actualBaseOid: shaA,
+                fetchedBaseOid: shaF,
+                headOid: shaH,
+                mergeBase: () => shaR,
+            })
+        ).toThrow('moved non-fast-forward');
+
+        expect(() =>
+            resolveActualBaseMergeBase({
+                baseRefName: 'main',
+                reportedBaseOid: shaA,
+                actualBaseOid: shaA,
+                fetchedBaseOid: shaF,
+                headOid: shaH,
+                mergeBase: (left, right) => {
+                    if (left === shaA && right === shaF) {
+                        return shaA;
+                    }
+                    if (left === shaA && right === shaH) {
+                        return shaR;
+                    }
+                    return shaM;
+                },
+            })
+        ).toThrow('changed merge-base');
+    });
+
+    it('bundles only authored delta when baseRefOid is stale and refuses deleted remote base branch', () => {
+        const root = realpathSync(mkdtempSync(join(tmpdir(), 'sourdaw-review-stale-base-')));
+        const remote = join(root, 'remote.git');
+        const writer = join(root, 'writer');
+        const local = join(root, 'local');
+        const gitDir = join(root, '.gh');
+        try {
+            mkdirSync(gitDir, { recursive: true });
+            git(root, 'init', '--bare', remote);
+            git(remote, 'config', 'uploadpack.allowAnySHA1InWant', 'true');
+            git(root, 'clone', remote, writer);
+            git(writer, 'config', 'user.email', 'review-test@example.com');
+            git(writer, 'config', 'user.name', 'Review Test');
+            git(writer, 'checkout', '-b', 'main');
+            writeFileSync(join(writer, 'r.txt'), 'R\n');
+            const baseR = commitAll(writer, 'R');
+            git(writer, 'push', '-u', 'origin', 'main');
+            git(root, 'clone', remote, local);
+
+            git(writer, 'checkout', '-b', 'agent/parent');
+            writeFileSync(join(writer, 'p.txt'), 'landed parent\n');
+            commitAll(writer, 'P');
+            git(writer, 'checkout', 'main');
+            git(writer, 'merge', '--no-ff', 'agent/parent', '-m', 'merge parent');
+            const baseM = git(writer, 'rev-parse', 'HEAD');
+            writeFileSync(join(writer, 'a.txt'), 'newer main\n');
+            const baseA = commitAll(writer, 'A');
+            writeFileSync(join(writer, 'f.txt'), 'unrelated main advance\n');
+            const baseF = commitAll(writer, 'F');
+            git(writer, 'push', 'origin', 'main');
+
+            git(writer, 'checkout', '-b', 'agent/child', baseR);
+            git(writer, 'merge', '--no-ff', baseM, '-m', 'reconcile M');
+            writeFileSync(join(writer, 'child.txt'), 'child delta\n');
+            const headH = commitAll(writer, 'H');
+            git(writer, 'push', 'origin', 'agent/child');
+
+            const realSpawnCapture = githubAppIdentity.spawnCapture;
+            const captureSpy = vi
+                .spyOn(githubAppIdentity, 'spawnCapture')
+                .mockImplementation((command, args, options) => {
+                    if (command === 'gh' && args.includes('graphql')) {
+                        return livePullRequestGraphQlResponse({
+                            number: 42,
+                            title: 'child delta',
+                            body: 'body',
+                            baseRefName: 'main',
+                            baseRefOid: baseR,
+                            baseRefTargetOid: baseA,
+                            headRefName: 'agent/child',
+                            headRefOid: headH,
+                        });
+                    }
+                    const rewritten = args.map((arg) => (arg === GITHUB_HTTPS_REMOTE ? remote : arg));
+                    return realSpawnCapture(command, rewritten, options);
+                });
+            try {
+                const session: GhSession = {
+                    configDir: gitDir,
+                    env: githubChildEnv(['ghs', 'fixture'].join('_'), gitDir),
+                    dispose: () => undefined,
+                };
+                const actualShell = shellPort(session, local);
+                const { port } = fakePort(local);
+                port.pullRequest = () => actualShell.pullRequest(42);
+                port.fetchBaseAndHead = actualShell.fetchBaseAndHead;
+                port.mergeBase = actualShell.mergeBase;
+                port.diff = actualShell.diff;
+                port.numstat = actualShell.numstat;
+
+                const destination = prepareReview(42, port);
+                expect(readReviewBundleContext(destination)).toMatchObject({
+                    pr: 42,
+                    baseRefName: 'main',
+                    baseSha: baseM,
+                    headSha: headH,
+                });
+                const patch = readFileSync(join(destination, 'diff.patch'), 'utf8');
+                expect(patch).toContain('child.txt');
+                expect(patch).not.toContain('p.txt');
+                expect(patch).not.toContain('a.txt');
+                expect(patch).not.toContain('f.txt');
+                expect(git(local, 'for-each-ref', 'refs/sourdaw-review-base')).toBe('');
+
+                git(remote, 'update-ref', '-d', 'refs/heads/main');
+                expect(() =>
+                    actualShell.fetchBaseAndHead({
+                        baseRefName: 'main',
+                        baseRefTargetOid: baseF,
+                        baseRefOid: baseR,
+                        headRefOid: headH,
+                    })
+                ).toThrow(/refs\/heads\/main|couldn't find remote ref/i);
+            } finally {
+                captureSpy.mockRestore();
+            }
         } finally {
             removeTempRoot(root);
         }

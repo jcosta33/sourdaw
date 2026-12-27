@@ -21,6 +21,7 @@ on:
       - pnpm-lock.yaml
       - public/wasm/manifest.json
       - rust-toolchain.toml
+      - scripts/buildWasmPackage.ts
       - scripts/gen-daw-dsp-worklet.ts
       - scripts/gen-proof-chamber-worklet.ts
       - scripts/gen-scoring-worklet.ts

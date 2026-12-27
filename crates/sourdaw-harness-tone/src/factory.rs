@@ -2,11 +2,11 @@
 //! harness tone itself.
 
 use crate::descriptor::{DESCRIPTOR, PLUGIN_ID};
+use crate::instance::Instance;
 use crate::plugin::{
     activate, deactivate, destroy, get_extension, init, on_main_thread, process, reset,
     start_processing, stop_processing,
 };
-use crate::tone::Tone;
 use clap_sys::factory::plugin_factory::clap_plugin_factory;
 use clap_sys::host::clap_host;
 use clap_sys::plugin::{clap_plugin, clap_plugin_descriptor};
@@ -55,10 +55,10 @@ unsafe extern "C" fn create_plugin(
         return ptr::null();
     }
 
-    let tone = Box::into_raw(Box::new(Tone::new()));
+    let instance = Box::into_raw(Box::new(Instance::new()));
     Box::into_raw(Box::new(clap_plugin {
         desc: &raw const DESCRIPTOR,
-        plugin_data: tone as *mut c_void,
+        plugin_data: instance as *mut c_void,
         init: Some(init),
         destroy: Some(destroy),
         activate: Some(activate),

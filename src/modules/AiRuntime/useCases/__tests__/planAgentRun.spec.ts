@@ -681,6 +681,7 @@ describe('planAgentRun', () => {
             expect(result).toEqual({
                 status: 'rejected',
                 reason: 'Provider attempted to enlarge or omit the application-owned scope.',
+                refusal: 'scope-mismatch',
             });
         });
 
@@ -701,6 +702,7 @@ describe('planAgentRun', () => {
             expect(result).toEqual({
                 status: 'rejected',
                 reason: 'Provider attempted to enlarge or omit the application-owned scope.',
+                refusal: 'scope-mismatch',
             });
         });
     });

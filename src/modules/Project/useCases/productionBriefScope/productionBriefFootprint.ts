@@ -1,6 +1,6 @@
 import { type adjustmentLayerStore, type markerStore, type trackStore } from '#/modules/Arrangement/stores';
 import { getHeldClips } from '#/modules/Arrangement/useCases';
-import { type automationStore } from '#/modules/Automation/stores';
+import { type automationStore, type modulationStore } from '#/modules/Automation/stores';
 import { type chordTrackStore } from '#/modules/MIDI/stores';
 import { type AppAction, type AppActionType } from '#/utils/handlerContract';
 
@@ -10,6 +10,7 @@ export type ProductionBriefActionFootprint = {
     readonly actions: readonly AppAction[];
     readonly adjustmentLayers: typeof adjustmentLayerStore.value;
     readonly automation: typeof automationStore.value;
+    readonly modulation: typeof modulationStore.value;
     readonly chordTrack: typeof chordTrackStore.value;
     readonly markers: typeof markerStore.value;
     readonly tracks: typeof trackStore.value;

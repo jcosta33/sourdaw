@@ -153,6 +153,7 @@
 //! counted drop.
 
 use crate::commands::crumbs::{self, CrumbsState};
+use crate::commands::engine_transport::{transport_maps_commands, TransportMapsPayload};
 use crate::commands::graph_refusals::{
     EngineNotRendering, GraphRefusal, MappingFault, QueueCapacityRefusal, ValueRefusal,
 };
@@ -190,9 +191,9 @@ use daw_engine::timeline::{
     ClapAuxReturnRoute, ClapAuxReturnRoutes, ClipFade, ClipPassScope, ClipPlacement, ClipPlayback,
     ClipWindow, DetectorPort, DetectorRoute, DetectorSourceChannel, DeviceKind, DeviceParam,
     DeviceParamTarget, InitialStripGates, RampShape, RouteTarget, TimelineBus, TimelineClip,
-    TimelineRtDiagnosticsSnapshot, TimelineTrack, AUTOMATION_QUEUE_CAPACITY,
+    TimelineRtDiagnosticsSnapshot, TimelineTrack, TimelineVca, AUTOMATION_QUEUE_CAPACITY,
     DEVICE_PARAM_QUEUE_CAPACITY, MAX_BUS_DEVICES, MAX_TIMELINE_BUSES, MAX_TIMELINE_TRACKS,
-    MAX_TRACK_CLIPS, MAX_TRACK_DEVICES, MAX_TRACK_SENDS,
+    MAX_TIMELINE_VCAS, MAX_TRACK_CLIPS, MAX_TRACK_DEVICES, MAX_TRACK_SENDS,
 };
 use daw_engine::GraphBatchError;
 use daw_plugin_host::traits::Vst3LiveAudioPortId;
@@ -520,6 +521,36 @@ pub enum GraphCommandPayload {
     #[serde(rename_all = "camelCase")]
     SetStripVcaMultiplier { track_id: String, multiplier: f64 },
     #[serde(rename_all = "camelCase")]
+    CreateVcaTrack {
+        vca_id: String,
+        #[serde(default)]
+        name: String,
+        #[serde(default)]
+        gain: Option<f64>,
+        #[serde(default)]
+        muted: bool,
+        #[serde(default)]
+        soloed: bool,
+    },
+    #[serde(rename_all = "camelCase")]
+    RemoveVcaTrack { vca_id: String },
+    #[serde(rename_all = "camelCase")]
+    SetVcaMultiplier { vca_id: String, multiplier: f64 },
+    #[serde(rename_all = "camelCase")]
+    SetVcaMute { vca_id: String, muted: bool },
+    #[serde(rename_all = "camelCase")]
+    SetVcaSolo { vca_id: String, soloed: bool },
+    #[serde(rename_all = "camelCase")]
+    SetStripVcaAssignment {
+        track_id: String,
+        #[serde(default)]
+        vca_id: Option<String>,
+    },
+    #[serde(rename_all = "camelCase")]
+    SetStripSolo { track_id: String, soloed: bool },
+    #[serde(rename_all = "camelCase")]
+    SetStripSoloSafe { track_id: String, solo_safe: bool },
+    #[serde(rename_all = "camelCase")]
     WriteParameter {
         target: StripParameterTargetPayload,
         write: ParameterWritePayload,
@@ -731,6 +762,24 @@ pub enum GraphCommandPayload {
         channel: i16,
         message: MidiChannelMessagePayload,
     },
+    /// Controller, pedal and bend state in force at a transport edge, restored
+    /// to a hosted instrument.
+    ///
+    /// Stored material, not the player's hands: it is banked by the drain and
+    /// queued at the head of the next block behind everything the drain's
+    /// edges owe, a pedal it presses is owed a lift by the next stop, locate or
+    /// loop wrap, a later live message supersedes the chase it outdates, and a
+    /// later edge in the drain drops it ([`GraphCommand::ChaseMidi`]).
+    /// Refused for any device that is not an engine-hosted plugin.
+    #[serde(rename_all = "camelCase")]
+    ChaseMidiChannel {
+        track_id: String,
+        device_id: String,
+        // Wide enough that a channel outside 0..=15 decodes and is refused by
+        // name, as `send-midi-channel` refuses one.
+        channel: i16,
+        message: MidiChannelMessagePayload,
+    },
     /// Let go the pedals and the wheel the player holds live, when input stops
     /// reaching the hosted instrument that took it.
     ///
@@ -848,6 +897,10 @@ pub enum GraphCommandPayload {
     /// at a frame.
     #[serde(rename_all = "camelCase")]
     SetMasterGain { gain: f64 },
+    /// Replace the engine's tempo map, meter map, and loop region inside the
+    /// same fenced batch as clip and MIDI replacement (#7741). Live-only.
+    #[serde(rename_all = "camelCase")]
+    SetTransportMaps { maps: TransportMapsPayload },
 }
 
 #[derive(Debug, Deserialize)]
@@ -896,6 +949,7 @@ fn grand_boule_preview_addresses(
 }
 
 pub(super) const GRAND_BOULE_PREVIEW_LIVE_ONLY: &str = "Grand Boule preview is live-only";
+pub(super) const TRANSPORT_MAPS_LIVE_ONLY: &str = "set-transport-maps is live-only";
 
 fn grand_boule_preview_generation(incarnation: &str, effect_id: usize) -> String {
     let mut hash = Sha256::new();
@@ -915,6 +969,12 @@ pub struct StripStatePayload {
     pub muted: bool,
     pub solo_gated: bool,
     pub vca_multiplier: f64,
+    #[serde(default)]
+    pub soloed: bool,
+    #[serde(default)]
+    pub solo_safe: bool,
+    #[serde(default)]
+    pub vca_id: Option<String>,
 }
 
 /// Project truth's `Device`, mirrored. `deviceState` is opaque to this
@@ -1150,6 +1210,8 @@ pub enum StripParameterTargetPayload {
     TrackSoloGate { track_id: String },
     #[serde(rename_all = "camelCase")]
     TrackSendLevel { track_id: String, bus_id: String },
+    #[serde(rename_all = "camelCase")]
+    VcaFader { vca_id: String },
 }
 
 #[derive(Debug, Deserialize)]
@@ -1275,10 +1337,11 @@ pub struct ClipPlaybackPayload {
     /// The loop passes this playback sounds on. Absent means every pass,
     /// which is what an offline render and every playback that does not meet
     /// a loop seam ask for.
-    #[serde(default)]
-    pub pass_scope: Option<ClipPassScopePayload>,
+    #[serde(default, deserialize_with = "deserialize_pass_scope")]
+    pub pass_scope: ClipPassScopePayload,
     /// The stretch of this playback that sounds, and where: a part a loop
-    /// seam cuts from it. Absent means the whole playback.
+    /// seam or an export's region end cuts from it. Absent means the whole
+    /// playback.
     #[serde(default)]
     pub window: Option<ClipWindowPayload>,
     /// The contract's gain envelope. The native wire has no envelope
@@ -1297,16 +1360,28 @@ pub struct ClipWindowPayload {
     pub to_frame: f64,
     pub at_frame: f64,
     pub sample_rate: f64,
+    /// Frames at the window's end that also ramp to zero; absent means none.
+    #[serde(default)]
+    pub closing_fade_frames: Option<f64>,
 }
 
 /// Mirror of the contract's `AudioGraphClipPassScope`; any other value fails
 /// the batch's decode rather than playing on a pass nobody asked for.
-#[derive(Debug, Clone, Copy, Deserialize, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "kebab-case")]
 pub enum ClipPassScopePayload {
+    #[default]
     EveryPass,
     EntryPass,
     AfterWrap,
+}
+
+fn deserialize_pass_scope<'de, D>(deserializer: D) -> Result<ClipPassScopePayload, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    ClipPassScopePayload::deserialize(deserializer)
+        .map_err(|err| serde::de::Error::custom(format!("passScope: {err}")))
 }
 
 impl From<ClipPassScopePayload> for ClipPassScope {
@@ -1460,6 +1535,11 @@ pub struct GraphApplyResultPayload {
     /// on every variant that carries it, refusal included.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub attached_crumbs: Option<Vec<AttachedCrumbsPayload>>,
+    /// The effective loop state after the last `set-transport-maps` in this
+    /// batch (mirrors `TransportMapsApplied::loop_enabled`). Absent when the
+    /// batch carried no `set-transport-maps`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub loop_enabled: Option<bool>,
 }
 
 /// One instance an engine start took over, as the caller reads it.
@@ -1550,6 +1630,7 @@ impl GraphApplyResultPayload {
             reports: None,
             attached_plugins: None,
             attached_crumbs: None,
+            loop_enabled: None,
         }
     }
 
@@ -1597,6 +1678,7 @@ impl GraphApplyResultPayload {
             reports: Some(reports),
             attached_plugins: Some(attached_plugins),
             attached_crumbs: None,
+            loop_enabled: None,
         }
     }
 
@@ -1621,6 +1703,7 @@ impl GraphApplyResultPayload {
             reports: Some(reports),
             attached_plugins: None,
             attached_crumbs: None,
+            loop_enabled: None,
         }
     }
 
@@ -1644,6 +1727,7 @@ impl GraphApplyResultPayload {
             reports: Some(reports),
             attached_plugins: None,
             attached_crumbs: None,
+            loop_enabled: None,
         }
     }
 }
@@ -1692,10 +1776,20 @@ impl RealizedClip {
 }
 
 #[derive(Clone, Debug)]
+struct VcaEntry {
+    native_id: usize,
+    muted: bool,
+    soloed: bool,
+}
+
+#[derive(Clone, Debug)]
 struct StripEntry {
     native_id: usize,
     kind: StripKind,
     vca_multiplier: f32,
+    soloed: bool,
+    solo_safe: bool,
+    vca_id: Option<String>,
     contributes_audio: bool,
     /// The realized insert chain, in chain order — what the strip report
     /// observes. A degraded device never enters it.
@@ -2110,6 +2204,7 @@ fn prepare_native_grinders(
 pub struct GraphRegistry {
     pub(crate) timeline_owner: Option<String>,
     strips: HashMap<String, StripEntry>,
+    vcas: HashMap<String, VcaEntry>,
     input_monitor_tracks: HashSet<usize>,
     devices: HashMap<String, DeviceEntry>,
     detector_route: Option<AdmittedDetectorRoute>,
@@ -2144,6 +2239,7 @@ impl Default for GraphRegistry {
         Self {
             timeline_owner: None,
             strips: HashMap::new(),
+            vcas: HashMap::new(),
             input_monitor_tracks: HashSet::new(),
             devices: HashMap::new(),
             detector_route: None,
@@ -2292,6 +2388,33 @@ impl GraphRegistry {
         let id = self.next_effect_id;
         self.next_effect_id += 1;
         id
+    }
+
+    fn strip_routed_to_effectively_soloed(&self, mut target: StripOutput) -> bool {
+        for _ in 0..(MAX_TIMELINE_TRACKS + MAX_TIMELINE_BUSES) {
+            let next_native = match target {
+                StripOutput::Master => return false,
+                StripOutput::Track(native_id) | StripOutput::Bus(native_id) => native_id,
+            };
+            let Some(next) = self
+                .strips
+                .values()
+                .find(|entry| entry.native_id == next_native)
+            else {
+                return false;
+            };
+            let next_soloed = next.soloed
+                || next
+                    .vca_id
+                    .as_ref()
+                    .and_then(|id| self.vcas.get(id))
+                    .is_some_and(|vca| vca.soloed);
+            if next_soloed {
+                return true;
+            }
+            target = next.output;
+        }
+        false
     }
 
     /// Whether routing `from` at `target` closes a cycle, walking outputs,
@@ -2469,8 +2592,15 @@ impl GraphRegistry {
             });
         }
 
+        let mut vcas: Vec<&VcaEntry> = self.vcas.values().collect();
+        vcas.sort_by_key(|entry| entry.native_id);
+        for vca in vcas {
+            ops.push(GraphCommand::RemoveVca(vca.native_id));
+        }
+
         self.timeline_owner = None;
         self.strips.clear();
+        self.vcas.clear();
         self.input_monitor_tracks.clear();
         self.devices.clear();
         self.detector_route = None;
@@ -2714,6 +2844,7 @@ fn proven_popped(
 struct MappedBatch {
     ops: Vec<GraphCommand>,
     reports: Vec<StripReportPayload>,
+    loop_enabled: Option<bool>,
 }
 
 // `GraphCommand` carries whole clips and has no `Debug`; tests only need
@@ -2724,6 +2855,7 @@ impl std::fmt::Debug for MappedBatch {
             .debug_struct("MappedBatch")
             .field("ops", &self.ops.len())
             .field("reports", &self.reports)
+            .field("loop_enabled", &self.loop_enabled)
             .finish()
     }
 }
@@ -3141,6 +3273,25 @@ fn build_channel_event(
     Ok(MidiNoteEvent::channel_message(channel, message))
 }
 
+/// Controllers 120 through 127 are channel mode messages; they act on the
+/// instrument rather than describe state, so a chase refuses them.
+fn refuse_chased_channel_mode(
+    event: &MidiNoteEvent,
+    command: &'static str,
+) -> Result<(), GraphRefusal> {
+    match event.message {
+        MidiChannelMessage::ControlChange { controller, .. }
+            if (120..=127).contains(&controller) =>
+        {
+            Err(GraphRefusal::ChasedChannelMode {
+                command,
+                controller: u16::from(controller),
+            })
+        }
+        _ => Ok(()),
+    }
+}
+
 /// The engine plugin id of a device the engine hosts as a plugin, refused by
 /// name for a built-in body or a sampler: raw channel messages are for the
 /// instruments that read them.
@@ -3156,6 +3307,33 @@ fn hosted_device_plugin_id(
         .get(device_id)
         .is_some_and(|device| device.origin == DeviceOrigin::Hosted);
     if !hosted {
+        return Err(GraphRefusal::NotHostedDevice {
+            command,
+            device_id: device_id.to_string(),
+        });
+    }
+    Ok(plugin_id)
+}
+
+/// The engine plugin id of a device that accepts chased channel state: any
+/// hosted plugin, or a built-in body that takes stored controllers
+/// ([`BuiltinEffectType::takes_stored_controllers`]).
+fn chase_midi_device_plugin_id(
+    registry: &GraphRegistry,
+    track_id: &str,
+    device_id: &str,
+    command: &'static str,
+) -> Result<usize, GraphRefusal> {
+    let plugin_id = midi_device_plugin_id(registry, track_id, device_id, command)?;
+    let accepts_chase = registry
+        .devices
+        .get(device_id)
+        .is_some_and(|device| match device.origin {
+            DeviceOrigin::Hosted => true,
+            DeviceOrigin::Builtin(builtin) => builtin.takes_stored_controllers(),
+            DeviceOrigin::Crumbs => false,
+        });
+    if !accepts_chase {
         return Err(GraphRefusal::NotHostedDevice {
             command,
             device_id: device_id.to_string(),
@@ -5048,7 +5226,16 @@ fn map_batch(
     let mut refusals: Vec<(usize, GraphRefusal)> = Vec::new();
     let mut budgets = QueueBudgets::seeded_from(registry);
 
+    struct CreatedStrip {
+        op_index: usize,
+        strip_id: String,
+        initial_muted: bool,
+        initial_solo_gated: bool,
+    }
+
     let mut playing = false;
+    let mut loop_enabled = None;
+    let mut created_strips: Vec<CreatedStrip> = Vec::new();
     for (index, command) in batch.commands.iter().enumerate() {
         if let GraphCommandPayload::SetTransport { playing: next, .. } = command {
             playing = *next;
@@ -5057,6 +5244,7 @@ fn map_batch(
             refusals.push((index, GraphRefusal::DetectorRequiresStopped));
             continue;
         }
+        let op_start = ops.len();
         if let Err(reason) = map_command(
             command,
             registry,
@@ -5073,6 +5261,41 @@ fn map_batch(
             &mut touched,
         ) {
             refusals.push((index, reason));
+        } else {
+            match command {
+                GraphCommandPayload::CreateTrackStrip {
+                    track_id,
+                    state,
+                    honor_muted,
+                    ..
+                } => {
+                    created_strips.push(CreatedStrip {
+                        op_index: op_start,
+                        strip_id: track_id.clone(),
+                        initial_muted: *honor_muted && state.muted,
+                        initial_solo_gated: state.solo_gated,
+                    });
+                }
+                GraphCommandPayload::CreateBusStrip {
+                    bus_id,
+                    state,
+                    honor_muted,
+                    ..
+                } => {
+                    created_strips.push(CreatedStrip {
+                        op_index: op_start,
+                        strip_id: bus_id.clone(),
+                        initial_muted: *honor_muted && state.muted,
+                        initial_solo_gated: state.solo_gated,
+                    });
+                }
+                GraphCommandPayload::SetTransportMaps { .. } => {
+                    if let Some(GraphCommand::SetLoopRegion(region)) = ops.last() {
+                        loop_enabled = Some(region.active_end().is_some());
+                    }
+                }
+                _ => {}
+            }
         }
     }
 
@@ -5081,6 +5304,35 @@ fn map_batch(
     }
 
     registry.validate_detector_arrival()?;
+
+    if !created_strips.is_empty() {
+        let any_solo =
+            registry.vcas.values().any(|v| v.soloed) || registry.strips.values().any(|s| s.soloed);
+        for created in created_strips {
+            let Some(strip) = registry.strips.get(&created.strip_id) else {
+                continue;
+            };
+            let vca = strip.vca_id.as_ref().and_then(|id| registry.vcas.get(id));
+            let settled_mute_closed = created.initial_muted || vca.is_some_and(|v| v.muted);
+            let effectively_soloed = strip.soloed || vca.is_some_and(|v| v.soloed);
+            let settled_solo_closed = if created.initial_solo_gated {
+                true
+            } else if strip.solo_safe || !any_solo {
+                false
+            } else {
+                !effectively_soloed && !registry.strip_routed_to_effectively_soloed(strip.output)
+            };
+            match ops.get_mut(created.op_index) {
+                Some(GraphCommand::AddTrack(track)) => {
+                    track.set_settled_gates(settled_mute_closed, settled_solo_closed);
+                }
+                Some(GraphCommand::AddBus(bus)) => {
+                    bus.set_settled_gates(settled_mute_closed, settled_solo_closed);
+                }
+                _ => {}
+            }
+        }
+    }
 
     registry.automation_pending = budgets.automation;
     registry.device_param_pending = budgets.device_params;
@@ -5095,7 +5347,11 @@ fn map_batch(
     // touched strip's chain really holds after everything applied, never an
     // echo of any one command's request.
     let reports = strip_reports(registry, &touched)?;
-    Ok(MappedBatch { ops, reports })
+    Ok(MappedBatch {
+        ops,
+        reports,
+        loop_enabled,
+    })
 }
 
 fn resolve_route_target(
@@ -5321,6 +5577,15 @@ fn map_command(
             if registry.track_count == MAX_TIMELINE_TRACKS {
                 return Err(GraphRefusal::TrackCapacity);
             }
+            let vca_entry = match &state.vca_id {
+                Some(vca_id) => Some(registry.vcas.get(vca_id).cloned().ok_or_else(|| {
+                    GraphRefusal::UnknownVca {
+                        command: "create-track-strip",
+                        vca_id: vca_id.clone(),
+                    }
+                })?),
+                None => None,
+            };
             let vca = finite(state.vca_multiplier, "vcaMultiplier")? as f32;
             if vca < 0.0 {
                 return Err(GraphRefusal::NegativeVcaMultiplier {
@@ -5330,16 +5595,29 @@ fn map_command(
             let gain = fader_gain(state.gain, vca)?;
             let pan = pan_position(state.pan)?;
             let native_id = registry.allocate_node_id();
+            let initial_muted = *honor_muted && state.muted;
 
             ops.push(GraphCommand::AddTrack(
                 TimelineTrack::new_with_initial_gates(
                     native_id,
                     InitialStripGates {
-                        muted: *honor_muted && state.muted,
+                        muted: initial_muted,
                         solo_gated: state.solo_gated,
                     },
                 ),
             ));
+            if let Some(vca_entry) = &vca_entry {
+                ops.push(GraphCommand::SetTrackVca(
+                    native_id,
+                    Some(vca_entry.native_id),
+                ));
+            }
+            if state.soloed {
+                ops.push(GraphCommand::SetTrackSolo(native_id, true));
+            }
+            if state.solo_safe {
+                ops.push(GraphCommand::SetTrackSoloSafe(native_id, true));
+            }
             push_automation(
                 AutomationTarget::TrackGain(native_id),
                 immediate_write(gain),
@@ -5407,6 +5685,9 @@ fn map_command(
                     native_id,
                     kind: StripKind::Track,
                     vca_multiplier: vca,
+                    soloed: state.soloed,
+                    solo_safe: state.solo_safe,
+                    vca_id: state.vca_id.clone(),
                     contributes_audio: *contributes_audio,
                     device_ids: built_device_ids,
                     clips: Arc::new(Vec::new()),
@@ -5436,6 +5717,15 @@ fn map_command(
             if registry.bus_count == MAX_TIMELINE_BUSES {
                 return Err(GraphRefusal::BusCapacity);
             }
+            let vca_entry = match &state.vca_id {
+                Some(vca_id) => Some(registry.vcas.get(vca_id).cloned().ok_or_else(|| {
+                    GraphRefusal::UnknownVca {
+                        command: "create-bus-strip",
+                        vca_id: vca_id.clone(),
+                    }
+                })?),
+                None => None,
+            };
             let vca = finite(state.vca_multiplier, "vcaMultiplier")? as f32;
             if vca < 0.0 {
                 return Err(GraphRefusal::NegativeVcaMultiplier {
@@ -5445,14 +5735,27 @@ fn map_command(
             let gain = fader_gain(state.gain, vca)?;
             let pan = pan_position(state.pan)?;
             let native_id = registry.allocate_node_id();
+            let initial_muted = *honor_muted && state.muted;
 
             ops.push(GraphCommand::AddBus(TimelineBus::new_with_initial_gates(
                 native_id,
                 InitialStripGates {
-                    muted: *honor_muted && state.muted,
+                    muted: initial_muted,
                     solo_gated: state.solo_gated,
                 },
             )));
+            if let Some(vca_entry) = &vca_entry {
+                ops.push(GraphCommand::SetBusVca(
+                    native_id,
+                    Some(vca_entry.native_id),
+                ));
+            }
+            if state.soloed {
+                ops.push(GraphCommand::SetBusSolo(native_id, true));
+            }
+            if state.solo_safe {
+                ops.push(GraphCommand::SetBusSoloSafe(native_id, true));
+            }
             push_automation(
                 AutomationTarget::BusGain(native_id),
                 immediate_write(gain),
@@ -5520,6 +5823,9 @@ fn map_command(
                     native_id,
                     kind: StripKind::Bus,
                     vca_multiplier: vca,
+                    soloed: state.soloed,
+                    solo_safe: state.solo_safe,
+                    vca_id: state.vca_id.clone(),
                     contributes_audio: *contributes_audio,
                     device_ids: built_device_ids,
                     clips: Arc::new(Vec::new()),
@@ -5969,6 +6275,173 @@ fn map_command(
             // The following raw fader replay maps through this working value.
             // No callback operation is needed until that replay is admitted.
             strip.vca_multiplier = value as f32;
+            Ok(())
+        }
+
+        GraphCommandPayload::CreateVcaTrack {
+            vca_id,
+            name: _,
+            gain,
+            muted,
+            soloed,
+        } => {
+            if registry.vcas.contains_key(vca_id) {
+                return Err(GraphRefusal::VcaExists {
+                    command: "create-vca-track",
+                    vca_id: vca_id.clone(),
+                });
+            }
+            if registry.vcas.len() == MAX_TIMELINE_VCAS {
+                return Err(GraphRefusal::VcaCapacity);
+            }
+            let initial_gain = match gain {
+                Some(value) => vca_gain_value(*value, "create-vca-track")?,
+                None => 1.0,
+            };
+            let native_id = registry.allocate_node_id();
+            ops.push(GraphCommand::AddVca(TimelineVca::with_state(
+                native_id,
+                initial_gain,
+                *muted,
+                *soloed,
+            )));
+            registry.vcas.insert(
+                vca_id.clone(),
+                VcaEntry {
+                    native_id,
+                    muted: *muted,
+                    soloed: *soloed,
+                },
+            );
+            Ok(())
+        }
+
+        GraphCommandPayload::RemoveVcaTrack { vca_id } => {
+            let vca = registry
+                .vcas
+                .remove(vca_id)
+                .ok_or_else(|| GraphRefusal::UnknownVca {
+                    command: "remove-vca-track",
+                    vca_id: vca_id.clone(),
+                })?;
+            for strip in registry.strips.values_mut() {
+                if strip.vca_id.as_deref() == Some(vca_id.as_str()) {
+                    strip.vca_id = None;
+                }
+            }
+            budgets
+                .automation
+                .remove(&AutomationTarget::VcaGain(vca.native_id));
+            ops.push(GraphCommand::RemoveVca(vca.native_id));
+            Ok(())
+        }
+
+        GraphCommandPayload::SetVcaMultiplier { vca_id, multiplier } => {
+            let value = vca_gain_value(*multiplier, "set-vca-multiplier")?;
+            let vca = registry
+                .vcas
+                .get(vca_id)
+                .ok_or_else(|| GraphRefusal::UnknownVca {
+                    command: "set-vca-multiplier",
+                    vca_id: vca_id.clone(),
+                })?;
+            budgets
+                .automation
+                .remove(&AutomationTarget::VcaGain(vca.native_id));
+            ops.push(GraphCommand::SetVcaGain(vca.native_id, value));
+            Ok(())
+        }
+
+        GraphCommandPayload::SetVcaMute { vca_id, muted } => {
+            let vca = registry
+                .vcas
+                .get_mut(vca_id)
+                .ok_or_else(|| GraphRefusal::UnknownVca {
+                    command: "set-vca-mute",
+                    vca_id: vca_id.clone(),
+                })?;
+            vca.muted = *muted;
+            ops.push(GraphCommand::SetVcaMute(vca.native_id, *muted));
+            Ok(())
+        }
+
+        GraphCommandPayload::SetVcaSolo { vca_id, soloed } => {
+            let vca = registry
+                .vcas
+                .get_mut(vca_id)
+                .ok_or_else(|| GraphRefusal::UnknownVca {
+                    command: "set-vca-solo",
+                    vca_id: vca_id.clone(),
+                })?;
+            vca.soloed = *soloed;
+            ops.push(GraphCommand::SetVcaSolo(vca.native_id, *soloed));
+            Ok(())
+        }
+
+        GraphCommandPayload::SetStripVcaAssignment { track_id, vca_id } => {
+            let native_vca_id = match vca_id {
+                Some(id) => Some(
+                    registry
+                        .vcas
+                        .get(id)
+                        .ok_or_else(|| GraphRefusal::UnknownVca {
+                            command: "set-strip-vca-assignment",
+                            vca_id: id.clone(),
+                        })?
+                        .native_id,
+                ),
+                None => None,
+            };
+            let strip =
+                registry
+                    .strips
+                    .get_mut(track_id)
+                    .ok_or_else(|| GraphRefusal::UnknownStrip {
+                        command: "set-strip-vca-assignment",
+                        strip_id: track_id.clone(),
+                    })?;
+            strip.vca_id = vca_id.clone();
+            ops.push(match strip.kind {
+                StripKind::Track => GraphCommand::SetTrackVca(strip.native_id, native_vca_id),
+                StripKind::Bus => GraphCommand::SetBusVca(strip.native_id, native_vca_id),
+            });
+            Ok(())
+        }
+
+        GraphCommandPayload::SetStripSolo { track_id, soloed } => {
+            let strip =
+                registry
+                    .strips
+                    .get_mut(track_id)
+                    .ok_or_else(|| GraphRefusal::UnknownStrip {
+                        command: "set-strip-solo",
+                        strip_id: track_id.clone(),
+                    })?;
+            strip.soloed = *soloed;
+            ops.push(match strip.kind {
+                StripKind::Track => GraphCommand::SetTrackSolo(strip.native_id, *soloed),
+                StripKind::Bus => GraphCommand::SetBusSolo(strip.native_id, *soloed),
+            });
+            Ok(())
+        }
+
+        GraphCommandPayload::SetStripSoloSafe {
+            track_id,
+            solo_safe,
+        } => {
+            let strip =
+                registry
+                    .strips
+                    .get_mut(track_id)
+                    .ok_or_else(|| GraphRefusal::UnknownStrip {
+                        command: "set-strip-solo-safe",
+                        strip_id: track_id.clone(),
+                    })?;
+            strip.solo_safe = *solo_safe;
+            ops.push(match strip.kind {
+                StripKind::Track => GraphCommand::SetTrackSoloSafe(strip.native_id, *solo_safe),
+                StripKind::Bus => GraphCommand::SetBusSoloSafe(strip.native_id, *solo_safe),
+            });
             Ok(())
         }
 
@@ -6429,6 +6902,20 @@ fn map_command(
             Ok(())
         }
 
+        GraphCommandPayload::ChaseMidiChannel {
+            track_id,
+            device_id,
+            channel,
+            message,
+        } => {
+            let plugin_id =
+                chase_midi_device_plugin_id(registry, track_id, device_id, "chase-midi-channel")?;
+            let event = build_channel_event(*channel, *message, "chase-midi-channel")?;
+            refuse_chased_channel_mode(&event, "chase-midi-channel")?;
+            ops.push(GraphCommand::ChaseMidi(plugin_id, event));
+            Ok(())
+        }
+
         GraphCommandPayload::ReleaseLiveHolds(payload) => {
             let (channels, holds) = map_release_live_holds(payload)?;
             // No budget charge, for the reason `send-midi-note` states. It
@@ -6573,7 +7060,21 @@ fn map_command(
             });
             Ok(())
         }
+
+        GraphCommandPayload::SetTransportMaps { maps } => {
+            let (map_ops, _) =
+                transport_maps_commands(maps, sample_rate).map_err(GraphRefusal::TransportMaps)?;
+            ops.extend(map_ops);
+            Ok(())
+        }
     }
+}
+
+fn vca_gain_value(value: f64, command: &'static str) -> Result<f32, GraphRefusal> {
+    if !value.is_finite() || value < 0.0 || value > f32::MAX as f64 {
+        return Err(GraphRefusal::VcaGainRange { command });
+    }
+    Ok(value as f32)
 }
 
 fn map_parameter_write(
@@ -6678,6 +7179,56 @@ fn map_parameter_write(
                 };
                 (strip, target, |value, _| send_level(value))
             }
+            StripParameterTargetPayload::VcaFader { vca_id } => {
+                let vca = registry
+                    .vcas
+                    .get(vca_id)
+                    .ok_or_else(|| GraphRefusal::UnknownVca {
+                        command: "write-parameter",
+                        vca_id: vca_id.clone(),
+                    })?;
+                let automation_write = match write {
+                    ParameterWritePayload::RampTo {
+                        value,
+                        start_time,
+                        land_time,
+                    } => {
+                        let start =
+                            seconds_to_frames(*start_time, sample_rate, "ramp-to startTime")?;
+                        let land = seconds_to_frames(*land_time, sample_rate, "ramp-to landTime")?;
+                        if land < start {
+                            return Err(GraphRefusal::RampLandsBeforeStart);
+                        }
+                        AutomationWrite::Replace(AutomationEvent {
+                            at_frame: start,
+                            duration_frames: frames_u32(land - start, "ramp-to span")?,
+                            value: vca_gain_value(*value, "write-parameter")?,
+                            shape: RampShape::Linear,
+                        })
+                    }
+                    ParameterWritePayload::Smoothed { .. } => {
+                        return Err(GraphRefusal::SmoothedWriteUnsupported);
+                    }
+                    ParameterWritePayload::Step { value, time } => {
+                        AutomationWrite::Append(AutomationEvent {
+                            at_frame: seconds_to_frames(*time, sample_rate, "step time")?,
+                            duration_frames: 0,
+                            value: vca_gain_value(*value, "write-parameter")?,
+                            shape: RampShape::Step,
+                        })
+                    }
+                    ParameterWritePayload::Hold { time } => AutomationWrite::Hold {
+                        at_frame: seconds_to_frames(*time, sample_rate, "hold time")?,
+                    },
+                };
+                return push_automation(
+                    AutomationTarget::VcaGain(vca.native_id),
+                    automation_write,
+                    budgets,
+                    ops,
+                )
+                .map_err(|reason| GraphRefusal::with_command("write-parameter", reason));
+            }
         };
 
     let automation_write = match write {
@@ -6762,7 +7313,7 @@ fn map_schedule_clip(
     // The user's rate and the material's own sample-rate conversion both read
     // as "source frames per rendered frame", so they compose by
     // multiplication into one field the engine already knows how to play.
-    let effective_rate = rate * f64::from(sample.sample_rate / sample_rate);
+    let effective_rate = (rate * f64::from(sample.sample_rate / sample_rate)) as f32;
     if !effective_rate.is_finite() || effective_rate <= 0.0 {
         return Err(GraphRefusal::ClipRateUnrenderable);
     }
@@ -6852,12 +7403,11 @@ fn map_schedule_clip(
         ClipWindow {
             parent_offset: 0,
             parent_length: length_frames,
+            closing_fade_frames: 0,
         },
     ));
 
-    let scope = playback
-        .pass_scope
-        .map_or(ClipPassScope::EveryPass, Into::into);
+    let scope = ClipPassScope::from(playback.pass_scope);
     let fade = ClipFade {
         fade_in_frames,
         fade_out_frames,
@@ -6866,18 +7416,12 @@ fn map_schedule_clip(
     let actual_playback = ClipPlayback {
         gain: gain as f32,
         fade,
-        playback_rate: effective_rate as f32,
+        playback_rate: effective_rate,
     };
     let clip_id = registry.allocate_node_id();
     let realized = RealizedClip {
         id: clip_id,
-        material: if actual_playback.playback_rate.is_finite()
-            && actual_playback.playback_rate > 0.0
-        {
-            material_identity.cloned()
-        } else {
-            None
-        },
+        material: material_identity.cloned(),
         placement,
         window,
         fade: actual_playback.fade,
@@ -6945,6 +7489,11 @@ fn windowed_placement(
     let from_frame = whole_window_frame(window.from_frame, "fromFrame")?;
     let to_frame = whole_window_frame(window.to_frame, "toFrame")?;
     let at_frame = whole_window_frame(window.at_frame, "atFrame")?;
+    let closing_fade_frames = window
+        .closing_fade_frames
+        .map(|frames| whole_window_frame(frames, "closingFadeFrames"))
+        .transpose()?
+        .unwrap_or(0);
     if from_frame >= to_frame {
         return Err(GraphRefusal::ClipWindowEmpty {
             from_frame,
@@ -6973,6 +7522,7 @@ fn windowed_placement(
         ClipWindow {
             parent_offset: from_frame,
             parent_length: parent.length_frames,
+            closing_fade_frames,
         },
     ))
 }
@@ -7936,6 +8486,7 @@ pub(super) async fn apply_live_batch(
     // reaches, this one included.
     .reporting_attached_crumbs(attached_crumbs.named_with(&attached_crumbs_this_batch));
     applied.engine_id = Some(engine_id.to_string());
+    applied.loop_enabled = mapped.loop_enabled;
     if !native_receipts.is_empty() {
         applied.grinder_models = Some(native_receipts);
     }
@@ -8173,6 +8724,15 @@ fn map_probe_batch(
     {
         return result_json(&GraphApplyResultPayload::rejected(
             "Imported native NAM is live-only; offline NAM remains gated".into(),
+        ));
+    }
+    if prior_commands
+        .iter()
+        .chain(batch.commands.iter())
+        .any(|command| matches!(command, GraphCommandPayload::SetTransportMaps { .. }))
+    {
+        return result_json(&GraphApplyResultPayload::rejected(
+            TRANSPORT_MAPS_LIVE_ONLY.into(),
         ));
     }
     let prior_len = prior_commands.len() as u64;
@@ -8674,6 +9234,13 @@ pub(crate) async fn render_graph_offline_with(
         )
     }) {
         return Err(GraphRefusal::InputMonitorLiveOnly);
+    }
+    if batch
+        .commands
+        .iter()
+        .any(|command| matches!(command, GraphCommandPayload::SetTransportMaps { .. }))
+    {
+        return Err(GraphRefusal::TransportMapsLiveOnly);
     }
     if !OFFLINE_RENDER_SAMPLE_RATES.contains(&sample_rate) {
         return Err(GraphRefusal::OfflineSampleRateOutOfRange { sample_rate });
@@ -9875,6 +10442,21 @@ mod tests {
         }
     }
 
+    #[test]
+    fn a_null_or_wrong_typed_clip_pass_scope_refuses_the_batch() {
+        for raw_scope in [json!(null), json!(123)] {
+            let mut value = clip_with_pass_scope(None);
+            value["commands"][1]["playback"]["passScope"] = raw_scope.clone();
+            let refusal = parse_batch(value)
+                .err()
+                .unwrap_or_else(|| panic!("passScope {raw_scope} must refuse"));
+            assert!(
+                refusal.to_string().contains("passScope"),
+                "passScope {raw_scope}: {refusal}"
+            );
+        }
+    }
+
     /// A faded parent playback a second long from 1 s, entering its source
     /// half a second in, with `extra` merged into it.
     fn windowed_clip_batch(extra: Value) -> Value {
@@ -9933,6 +10515,7 @@ mod tests {
             ClipWindow {
                 parent_offset: 3_000,
                 parent_length: parent.placement().length_frames,
+                closing_fade_frames: 0,
             }
         );
         // The fades, gain and rate are the parent's, rounded against the
@@ -9946,8 +10529,22 @@ mod tests {
             ClipWindow {
                 parent_offset: 0,
                 parent_length: 24_000,
+                closing_fade_frames: 0,
             }
         );
+    }
+
+    #[test]
+    fn a_window_that_states_a_closing_fade_carries_it_in_frames_beside_the_parents_playback() {
+        let parent = map_windowed_clip(json!({})).expect("the parent maps");
+        let cut = map_windowed_clip(json!({ "window": {
+            "fromFrame": 0, "toFrame": 18_000, "atFrame": 48_000, "sampleRate": 48_000,
+            "closingFadeFrames": 144 } }))
+        .expect("a window with a closing fade maps");
+
+        assert_eq!(cut.window().closing_fade_frames, 144);
+        assert_eq!(cut.placement().length_frames, 18_000);
+        assert_eq!(cut.playback(), parent.playback());
     }
 
     #[test]
@@ -9965,6 +10562,16 @@ mod tests {
             (
                 window(json!(0), json!(10), json!(1e300), json!(48_000)),
                 "window atFrame 10000000000000000000000",
+            ),
+            (
+                json!({ "window": { "fromFrame": 0, "toFrame": 10, "atFrame": 0,
+                    "sampleRate": 48_000, "closingFadeFrames": 1.5 } }),
+                "window closingFadeFrames 1.5 refused",
+            ),
+            (
+                json!({ "window": { "fromFrame": 0, "toFrame": 10, "atFrame": 0,
+                    "sampleRate": 48_000, "closingFadeFrames": -1 } }),
+                "window closingFadeFrames -1 refused",
             ),
             (
                 window(json!(10), json!(10), json!(0), json!(48_000)),
@@ -10006,6 +10613,7 @@ mod tests {
                 to_frame: 10.0,
                 at_frame,
                 sample_rate: 48_000.0,
+                closing_fade_frames: None,
             };
             assert!(matches!(
                 windowed_placement(&window, parent, false, 48_000.0),
@@ -10024,6 +10632,7 @@ mod tests {
             to_frame,
             at_frame: near_end,
             sample_rate: 48_000.0,
+            closing_fade_frames: None,
         };
         assert!(windowed_placement(&window_of(10.0), parent, false, 48_000.0).is_ok());
         assert!(matches!(
@@ -10267,6 +10876,60 @@ mod tests {
             assert!(
                 refusal.to_string().contains("unknown variant"),
                 "passScope {wire:?}: {refusal}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_clip_rate_that_overflows_or_underflows_f32_refuses_as_unrenderable() {
+        let clip_batch = |rate: f64| {
+            batch(json!([
+                { "kind": "create-track-strip", "trackId": "t1", "name": "T", "state": strip_state(1.0),
+                  "devices": [], "honorMuted": true, "contributesAudio": true },
+                { "kind": "schedule-clip", "playback": {
+                    "trackId": "t1", "source": { "sourceId": "source-a" },
+                    "startTime": 0, "sourceOffsetSeconds": 0, "durationSeconds": 1,
+                    "playbackRate": rate, "gain": 1, "fade": { "microFadeSeconds": 0 } } }
+            ]))
+        };
+
+        for (label, rate, engine_sample_rate) in [
+            ("f32 overflow", 1e300_f64, 48_000.0_f32),
+            ("f32 underflow", 1e-300_f64, 48_000.0_f32),
+            ("sample-rate-ratio f32 overflow", 3.0e38_f64, 24_000.0_f32),
+        ] {
+            let refusal = map_unbound_batch(
+                &clip_batch(rate),
+                &mut GraphRegistry::default(),
+                &sample_pool(),
+                engine_sample_rate,
+            )
+            .expect_err(&format!("{label} must refuse"));
+            assert!(
+                refusal.contains("effective rate is not renderable"),
+                "{label}: {refusal}"
+            );
+        }
+
+        for valid_rate in [1.5_f64, f32::MAX as f64] {
+            let mapped = map_unbound_batch(
+                &clip_batch(valid_rate),
+                &mut GraphRegistry::default(),
+                &sample_pool(),
+                48_000.0,
+            )
+            .unwrap_or_else(|refusal| panic!("valid rate {valid_rate} must map: {refusal}"));
+            let playback_rate = mapped
+                .ops
+                .iter()
+                .find_map(|op| match op {
+                    GraphCommand::AddClip(_, clip) => Some(clip.playback().playback_rate),
+                    _ => None,
+                })
+                .expect("the batch must add its clip");
+            assert!(
+                playback_rate.is_finite() && playback_rate > 0.0,
+                "valid rate {valid_rate} produced {playback_rate}"
             );
         }
     }
@@ -14348,6 +15011,9 @@ mod tests {
                 native_id: 1,
                 kind: StripKind::Track,
                 vca_multiplier: 1.0,
+                soloed: false,
+                solo_safe: false,
+                vca_id: None,
                 contributes_audio: true,
                 device_ids: vec![device_id.clone()],
                 clips: Arc::new(Vec::new()),
@@ -14445,6 +15111,9 @@ mod tests {
                 native_id: 1,
                 kind: StripKind::Track,
                 vca_multiplier: 1.0,
+                soloed: false,
+                solo_safe: false,
+                vca_id: None,
                 contributes_audio: true,
                 device_ids: vec![device_id.clone()],
                 clips: Arc::new(Vec::new()),
@@ -14543,6 +15212,9 @@ mod tests {
                 native_id: 1,
                 kind: StripKind::Track,
                 vca_multiplier: 1.0,
+                soloed: false,
+                solo_safe: false,
+                vca_id: None,
                 contributes_audio: true,
                 device_ids: vec![device_id.clone()],
                 clips: Arc::new(Vec::new()),
@@ -14636,6 +15308,9 @@ mod tests {
                 native_id: 1,
                 kind: StripKind::Track,
                 vca_multiplier: 1.0,
+                soloed: false,
+                solo_safe: false,
+                vca_id: None,
                 contributes_audio: true,
                 device_ids: vec![device_id.to_string()],
                 clips: Arc::new(Vec::new()),
@@ -15328,6 +16003,9 @@ mod tests {
                 native_id: 1,
                 kind: StripKind::Track,
                 vca_multiplier: 1.0,
+                soloed: false,
+                solo_safe: false,
+                vca_id: None,
                 contributes_audio: true,
                 device_ids: vec![device_id.to_string()],
                 clips: Arc::new(Vec::new()),
@@ -15702,6 +16380,9 @@ mod tests {
                 native_id: 2,
                 kind: StripKind::Track,
                 vca_multiplier: 1.0,
+                soloed: false,
+                solo_safe: false,
+                vca_id: None,
                 contributes_audio: true,
                 device_ids: Vec::new(),
                 clips: Arc::new(Vec::new()),
@@ -15843,6 +16524,9 @@ mod tests {
                 native_id: 2,
                 kind: StripKind::Track,
                 vca_multiplier: 1.0,
+                soloed: false,
+                solo_safe: false,
+                vca_id: None,
                 contributes_audio: true,
                 device_ids: Vec::new(),
                 clips: Arc::new(Vec::new()),
@@ -21691,6 +22375,9 @@ mod tests {
                 native_id: 1,
                 kind: StripKind::Track,
                 vca_multiplier: 1.0,
+                soloed: false,
+                solo_safe: false,
+                vca_id: None,
                 contributes_audio: true,
                 device_ids: vec![device_id.to_string()],
                 clips: Arc::new(Vec::new()),
@@ -21835,6 +22522,9 @@ mod tests {
                 native_id: 1,
                 kind: StripKind::Track,
                 vca_multiplier: 1.0,
+                soloed: false,
+                solo_safe: false,
+                vca_id: None,
                 contributes_audio: true,
                 device_ids: vec!["d-glu".to_string()],
                 clips: Arc::new(Vec::new()),
@@ -24021,5 +24711,1278 @@ mod tests {
                 "native offline block-step frame {frame}"
             );
         }
+    }
+
+    fn transport_maps_json(start_seconds: f64, end_seconds: f64, enabled: bool) -> Value {
+        json!({
+            "kind": "set-transport-maps",
+            "maps": {
+                "tempo": [{ "startSeconds": 0.0, "beatsPerMinute": 120.0 }],
+                "timeSignature": [{ "startSeconds": 0.0, "numerator": 4, "denominator": 4 }],
+                "loopRegion": {
+                    "enabled": enabled,
+                    "startSeconds": start_seconds,
+                    "endSeconds": end_seconds
+                }
+            }
+        })
+    }
+
+    #[test]
+    fn set_transport_maps_shares_one_fence_with_clip_and_midi_replacement() {
+        let state = AppState::default();
+        let crumbs = CrumbsState::default();
+        let (engine, mut command_rx, _adoption) =
+            daw_engine::engine_handle_for_command_capture(128).unwrap();
+        *state.engine.lock().unwrap() = Some(engine);
+
+        let samples: Arc<[f32]> = Arc::from(vec![0.25_f32; 48_000]);
+        state.timeline_samples.lock().unwrap().insert(
+            "source-a".to_string(),
+            TimelineSample {
+                left: Arc::clone(&samples),
+                right: samples,
+                sample_rate: 48_000.0,
+            },
+        );
+        let mut setup_commands = strip_with_device("d-ferm", "fermenter", json!({}))
+            .as_array()
+            .unwrap()
+            .clone();
+        setup_commands.push(json!({
+            "kind": "schedule-clip",
+            "playback": {
+                "trackId": "t1",
+                "source": { "sourceId": "source-a" },
+                "startTime": 0.0,
+                "sourceOffsetSeconds": 0.0,
+                "durationSeconds": 0.5,
+                "playbackRate": 1.0,
+                "gain": 1.0,
+                "fade": { "microFadeSeconds": 0.0 }
+            }
+        }));
+        let setup = block_on_test(apply_graph_commands(
+            json!({
+                "schemaVersion": 1,
+                "commands": setup_commands
+            }),
+            &state,
+            &crumbs,
+        ))
+        .expect("setup batch resolves");
+        assert_eq!(setup["application"], "applied", "setup refused: {setup}");
+        let setup_admitted = setup["admittedBatch"]
+            .as_u64()
+            .expect("setup batch reports admittedBatch");
+        let _ = drain_counting_fences(&mut command_rx);
+
+        let batch = json!({
+            "schemaVersion": 1,
+            "commands": [
+                transport_maps_json(1.0, 3.0, true),
+                { "kind": "clear-clips", "trackId": "t1" },
+                {
+                    "kind": "schedule-clip",
+                    "playback": {
+                        "trackId": "t1",
+                        "source": { "sourceId": "source-a" },
+                        "startTime": 1.0,
+                        "sourceOffsetSeconds": 0.0,
+                        "durationSeconds": 0.5,
+                        "playbackRate": 1.0,
+                        "gain": 1.0,
+                        "fade": { "microFadeSeconds": 0.0 }
+                    }
+                },
+                {
+                    "kind": "clear-midi",
+                    "trackId": "t1",
+                    "deviceId": "d-ferm",
+                    "fromTime": 0.0,
+                    "toTime": null
+                },
+                {
+                    "kind": "schedule-midi",
+                    "trackId": "t1",
+                    "deviceId": "d-ferm",
+                    "probabilitySeed": 1,
+                    "notes": [
+                        { "time": 1.0, "note": 60, "velocity": 100, "channel": 0, "isNoteOn": true },
+                        { "time": 1.5, "note": 60, "velocity": 0, "channel": 0, "isNoteOn": false }
+                    ]
+                }
+            ]
+        });
+
+        let applied = block_on_test(apply_graph_commands(batch, &state, &crumbs))
+            .expect("combined loop batch resolves");
+        assert_eq!(
+            applied["application"], "applied",
+            "combined refused: {applied}"
+        );
+        assert_eq!(applied["loopEnabled"], json!(true));
+        assert_eq!(applied["admittedBatch"].as_u64(), Some(setup_admitted + 1));
+
+        let mut drained = Vec::new();
+        while let Ok(command) = command_rx.pop() {
+            drained.push(command);
+        }
+        let fences = drained
+            .iter()
+            .filter(|command| matches!(command, GraphCommand::BeginBatch { .. }))
+            .count();
+        assert_eq!(fences, 1, "expected exactly one BeginBatch fence");
+
+        let maps_at = drained
+            .iter()
+            .position(|command| matches!(command, GraphCommand::SetTransportMaps(_)))
+            .expect("SetTransportMaps missing from fence");
+        let loop_at = drained
+            .iter()
+            .position(|command| matches!(command, GraphCommand::SetLoopRegion(_)))
+            .expect("SetLoopRegion missing from fence");
+        let remove_clip_at = drained
+            .iter()
+            .position(|command| matches!(command, GraphCommand::RemoveClip(_, _)))
+            .expect("RemoveClip missing from fence");
+        let clip_at = drained
+            .iter()
+            .position(|command| matches!(command, GraphCommand::AddClip(_, _)))
+            .expect("AddClip missing from fence");
+        let clear_midi_at = drained
+            .iter()
+            .position(|command| matches!(command, GraphCommand::ClearMidiNotes { .. }))
+            .expect("ClearMidiNotes missing from fence");
+        let schedule_midi_at = drained
+            .iter()
+            .position(|command| matches!(command, GraphCommand::ScheduleMidiNotes { .. }))
+            .expect("ScheduleMidiNotes missing from fence");
+
+        assert!(
+            maps_at < loop_at,
+            "SetTransportMaps must precede SetLoopRegion"
+        );
+        assert!(
+            loop_at < remove_clip_at,
+            "SetLoopRegion must precede RemoveClip"
+        );
+        assert!(remove_clip_at < clip_at, "RemoveClip must precede AddClip");
+        assert!(
+            loop_at < clear_midi_at,
+            "SetLoopRegion must precede ClearMidiNotes"
+        );
+        assert!(
+            clear_midi_at < schedule_midi_at,
+            "ClearMidiNotes must precede ScheduleMidiNotes"
+        );
+
+        let too_short_loop = block_on_test(apply_graph_commands(
+            json!({
+                "schemaVersion": 1,
+                "commands": [transport_maps_json(1.0, 1.0 + 511.0 / 48_000.0, true)]
+            }),
+            &state,
+            &crumbs,
+        ))
+        .expect("511-frame loop batch resolves");
+        assert_eq!(
+            too_short_loop["application"], "applied",
+            "511-frame loop refused: {too_short_loop}"
+        );
+        assert_eq!(too_short_loop["loopEnabled"], json!(false));
+        let _ = drain_counting_fences(&mut command_rx);
+
+        let min_loop = block_on_test(apply_graph_commands(
+            json!({
+                "schemaVersion": 1,
+                "commands": [transport_maps_json(1.0, 1.0 + 512.0 / 48_000.0, true)]
+            }),
+            &state,
+            &crumbs,
+        ))
+        .expect("512-frame loop batch resolves");
+        assert_eq!(
+            min_loop["application"], "applied",
+            "512-frame loop refused: {min_loop}"
+        );
+        assert_eq!(min_loop["loopEnabled"], json!(true));
+        let _ = drain_counting_fences(&mut command_rx);
+
+        let batches_before_invalid = state.graph.lock().unwrap().batches_sent;
+        let invalid = block_on_test(apply_graph_commands(
+            json!({
+                "schemaVersion": 1,
+                "commands": [
+                    {
+                        "kind": "set-transport-maps",
+                        "maps": {
+                            "tempo": [{ "startSeconds": 0.0, "beatsPerMinute": 0.0 }],
+                            "timeSignature": [{ "startSeconds": 0.0, "numerator": 4, "denominator": 4 }],
+                            "loopRegion": { "enabled": true, "startSeconds": 1.0, "endSeconds": 3.0 }
+                        }
+                    },
+                    { "kind": "clear-clips", "trackId": "t1" }
+                ]
+            }),
+            &state,
+            &crumbs,
+        ))
+        .expect("invalid combined batch resolves to rejection");
+        assert_eq!(invalid["acceptance"], "rejected");
+        assert_eq!(invalid["application"], "not-applied");
+        assert_eq!(drain_counting_fences(&mut command_rx), 0);
+        assert_eq!(
+            state.graph.lock().unwrap().batches_sent,
+            batches_before_invalid
+        );
+    }
+
+    #[test]
+    fn set_transport_maps_is_refused_on_offline_paths() {
+        let state = AppState::default();
+        let batch_json = json!({
+            "schemaVersion": 1,
+            "commands": [transport_maps_json(1.0, 3.0, true)]
+        });
+
+        let mapped = block_on_test(map_graph_batch(
+            json!([]),
+            batch_json.clone(),
+            48_000.0,
+            None,
+            &state,
+        ))
+        .expect("map_graph_batch resolves to rejection payload");
+        assert_eq!(mapped["acceptance"], "rejected");
+        assert_eq!(mapped["application"], "not-applied");
+        assert_eq!(
+            mapped["reason"],
+            json!(TRANSPORT_MAPS_LIVE_ONLY),
+            "expected live-only refusal reason, got: {mapped}"
+        );
+
+        let mapped_prior = block_on_test(map_graph_batch(
+            json!([transport_maps_json(1.0, 3.0, true)]),
+            json!({ "schemaVersion": 1, "commands": [track_strip("t1")] }),
+            48_000.0,
+            None,
+            &state,
+        ))
+        .expect("map_graph_batch refuses set-transport-maps in prior_commands");
+        assert_eq!(mapped_prior["acceptance"], "rejected");
+        assert_eq!(mapped_prior["application"], "not-applied");
+        assert_eq!(mapped_prior["reason"], json!(TRANSPORT_MAPS_LIVE_ONLY));
+
+        let rendered = block_on_test(render_graph_offline(
+            batch_json,
+            64,
+            48_000.0,
+            None,
+            None,
+            &NoWindowHost,
+            &state,
+        ));
+        let err = rendered.expect_err("offline render must refuse set-transport-maps");
+        assert_eq!(err, TRANSPORT_MAPS_LIVE_ONLY);
+    }
+
+    fn register_constant_sample(state: &AppState, source_id: &str, value: f32, frames: usize) {
+        let pcm: Vec<f32> = vec![value; frames * 2];
+        let mut bytes = Vec::with_capacity(pcm.len() * 4);
+        for sample in pcm {
+            bytes.extend_from_slice(&sample.to_le_bytes());
+        }
+        block_on_test(register_timeline_sample(
+            source_id.to_string(),
+            48_000.0,
+            2,
+            bytes,
+            state,
+        ))
+        .expect("register constant sample");
+    }
+
+    fn decode_interleaved_stereo(bytes: &[u8]) -> (Vec<f32>, Vec<f32>) {
+        let mut left = Vec::with_capacity(bytes.len() / 8);
+        let mut right = Vec::with_capacity(bytes.len() / 8);
+        for chunk in bytes.as_chunks::<8>().0 {
+            left.push(f32::from_le_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]));
+            right.push(f32::from_le_bytes([chunk[4], chunk[5], chunk[6], chunk[7]]));
+        }
+        (left, right)
+    }
+
+    fn schedule_clip_json(track_id: &str, clip_id: &str, source_id: &str) -> Value {
+        json!({
+            "kind": "schedule-clip",
+            "playback": {
+                "trackId": track_id,
+                "clipId": clip_id,
+                "source": { "kind": "sample", "sourceId": source_id },
+                "startTime": 0.0,
+                "sourceOffsetSeconds": 0.0,
+                "durationSeconds": 256.0 / 48_000.0,
+                "gain": 1.0,
+                "playbackRate": 1.0,
+                "fade": { "microFadeSeconds": 0.0 }
+            }
+        })
+    }
+
+    #[test]
+    fn vca_offline_unity_is_bit_identical_and_scales_post_fader_not_pre_fader() {
+        let state = AppState::default();
+        register_constant_sample(&state, "src-vca", 0.5, 256);
+
+        let base_batch = json!({
+            "schemaVersion": 1,
+            "commands": [
+                {
+                    "kind": "create-track-strip",
+                    "trackId": "t1",
+                    "name": "Lead",
+                    "state": { "gain": 0.5, "pan": 0.0, "muted": false, "soloGated": false, "vcaMultiplier": 1.0 },
+                    "devices": [],
+                    "honorMuted": true,
+                    "contributesAudio": true
+                },
+                {
+                    "kind": "create-bus-strip",
+                    "busId": "b-pre",
+                    "name": "Pre",
+                    "state": { "gain": 1.0, "pan": 0.0, "muted": false, "soloGated": false, "vcaMultiplier": 1.0 },
+                    "devices": [],
+                    "honorMuted": true,
+                    "contributesAudio": true
+                },
+                {
+                    "kind": "create-bus-strip",
+                    "busId": "b-post",
+                    "name": "Post",
+                    "state": { "gain": 1.0, "pan": 0.0, "muted": false, "soloGated": false, "vcaMultiplier": 1.0 },
+                    "devices": [],
+                    "honorMuted": true,
+                    "contributesAudio": true
+                },
+                { "kind": "add-send", "trackId": "t1", "busId": "b-pre", "tap": "pre-fader", "level": 1.0 },
+                { "kind": "add-send", "trackId": "t1", "busId": "b-post", "tap": "post-fader", "level": 1.0 },
+                schedule_clip_json("t1", "c1", "src-vca")
+            ]
+        });
+
+        let unity_vca_batch = json!({
+            "schemaVersion": 1,
+            "commands": [
+                { "kind": "create-vca-track", "vcaId": "vca-1", "name": "Drums VCA", "gain": 1.0 },
+                {
+                    "kind": "create-track-strip",
+                    "trackId": "t1",
+                    "name": "Lead",
+                    "state": { "gain": 0.5, "pan": 0.0, "muted": false, "soloGated": false, "vcaMultiplier": 1.0, "vcaId": "vca-1" },
+                    "devices": [],
+                    "honorMuted": true,
+                    "contributesAudio": true
+                },
+                {
+                    "kind": "create-bus-strip",
+                    "busId": "b-pre",
+                    "name": "Pre",
+                    "state": { "gain": 1.0, "pan": 0.0, "muted": false, "soloGated": false, "vcaMultiplier": 1.0 },
+                    "devices": [],
+                    "honorMuted": true,
+                    "contributesAudio": true
+                },
+                {
+                    "kind": "create-bus-strip",
+                    "busId": "b-post",
+                    "name": "Post",
+                    "state": { "gain": 1.0, "pan": 0.0, "muted": false, "soloGated": false, "vcaMultiplier": 1.0 },
+                    "devices": [],
+                    "honorMuted": true,
+                    "contributesAudio": true
+                },
+                { "kind": "add-send", "trackId": "t1", "busId": "b-pre", "tap": "pre-fader", "level": 1.0 },
+                { "kind": "add-send", "trackId": "t1", "busId": "b-post", "tap": "post-fader", "level": 1.0 },
+                schedule_clip_json("t1", "c1", "src-vca")
+            ]
+        });
+
+        let base_bytes = block_on_test(render_graph_offline(
+            base_batch,
+            64,
+            48_000.0,
+            None,
+            None,
+            &NoWindowHost,
+            &state,
+        ))
+        .expect("base offline render");
+        let unity_bytes = block_on_test(render_graph_offline(
+            unity_vca_batch,
+            64,
+            48_000.0,
+            None,
+            None,
+            &NoWindowHost,
+            &state,
+        ))
+        .expect("unity VCA offline render");
+        assert_eq!(base_bytes, unity_bytes, "unity VCA must be bit-identical");
+
+        // Now scale VCA to 0.5 via set-vca-multiplier and verify pre-fader stays
+        // at 0.5 while direct (0.125) and post-fader (0.125) scale -> 0.75 total.
+        let scaled_vca_batch = json!({
+            "schemaVersion": 1,
+            "commands": [
+                { "kind": "create-vca-track", "vcaId": "vca-1", "name": "Drums VCA" },
+                {
+                    "kind": "create-track-strip",
+                    "trackId": "t1",
+                    "name": "Lead",
+                    "state": { "gain": 0.5, "pan": 0.0, "muted": false, "soloGated": false, "vcaMultiplier": 1.0 },
+                    "devices": [],
+                    "honorMuted": true,
+                    "contributesAudio": true
+                },
+                {
+                    "kind": "create-bus-strip",
+                    "busId": "b-pre",
+                    "name": "Pre",
+                    "state": { "gain": 1.0, "pan": 0.0, "muted": false, "soloGated": false, "vcaMultiplier": 1.0 },
+                    "devices": [],
+                    "honorMuted": true,
+                    "contributesAudio": true
+                },
+                {
+                    "kind": "create-bus-strip",
+                    "busId": "b-post",
+                    "name": "Post",
+                    "state": { "gain": 1.0, "pan": 0.0, "muted": false, "soloGated": false, "vcaMultiplier": 1.0 },
+                    "devices": [],
+                    "honorMuted": true,
+                    "contributesAudio": true
+                },
+                { "kind": "add-send", "trackId": "t1", "busId": "b-pre", "tap": "pre-fader", "level": 1.0 },
+                { "kind": "add-send", "trackId": "t1", "busId": "b-post", "tap": "post-fader", "level": 1.0 },
+                { "kind": "set-strip-vca-assignment", "trackId": "t1", "vcaId": "vca-1" },
+                { "kind": "set-vca-multiplier", "vcaId": "vca-1", "multiplier": 0.5 },
+                schedule_clip_json("t1", "c1", "src-vca")
+            ]
+        });
+        let scaled_bytes = block_on_test(render_graph_offline(
+            scaled_vca_batch,
+            64,
+            48_000.0,
+            None,
+            None,
+            &NoWindowHost,
+            &state,
+        ))
+        .expect("scaled VCA offline render");
+        let (left, _) = decode_interleaved_stereo(&scaled_bytes);
+        // Steady-state 0.5 (pre) + 0.125 (direct) + 0.125 (post) = 0.75.
+        assert!((left[40] - 0.75).abs() < 1e-4, "got {}", left[40]);
+    }
+
+    #[test]
+    fn vca_offline_mute_solo_solo_safe_and_vca_fader_automation() {
+        let state = AppState::default();
+        register_constant_sample(&state, "src-vca-ms", 1.0, 256);
+
+        // Muted VCA starts settled at frame 0 (no leak at frame 0).
+        let muted_batch = json!({
+            "schemaVersion": 1,
+            "commands": [
+                { "kind": "create-vca-track", "vcaId": "vca-1", "muted": true },
+                {
+                    "kind": "create-track-strip",
+                    "trackId": "t1",
+                    "name": "T1",
+                    "state": { "gain": 1.0, "pan": 0.0, "muted": false, "soloGated": false, "vcaMultiplier": 1.0, "vcaId": "vca-1" },
+                    "devices": [],
+                    "honorMuted": true,
+                    "contributesAudio": true
+                },
+                schedule_clip_json("t1", "c1", "src-vca-ms")
+            ]
+        });
+        let muted_bytes = block_on_test(render_graph_offline(
+            muted_batch,
+            64,
+            48_000.0,
+            None,
+            None,
+            &NoWindowHost,
+            &state,
+        ))
+        .expect("muted VCA offline render");
+        let (muted_l, _) = decode_interleaved_stereo(&muted_bytes);
+        assert!(
+            muted_l.iter().all(|s| *s == 0.0),
+            "muted VCA must start settled at frame 0 with zero leak"
+        );
+
+        // Soloed VCA + solo-safe non-member + gated non-member + vca-fader automation.
+        let solo_auto_batch = json!({
+            "schemaVersion": 1,
+            "commands": [
+                { "kind": "create-vca-track", "vcaId": "vca-1", "gain": 0.5, "soloed": true },
+                {
+                    "kind": "create-track-strip",
+                    "trackId": "t-member",
+                    "name": "Member",
+                    "state": { "gain": 1.0, "pan": 0.0, "muted": false, "soloGated": false, "vcaMultiplier": 1.0, "vcaId": "vca-1" },
+                    "devices": [],
+                    "honorMuted": true,
+                    "contributesAudio": true
+                },
+                {
+                    "kind": "create-track-strip",
+                    "trackId": "t-other",
+                    "name": "Other",
+                    "state": { "gain": 1.0, "pan": 0.0, "muted": false, "soloGated": false, "vcaMultiplier": 1.0 },
+                    "devices": [],
+                    "honorMuted": true,
+                    "contributesAudio": true
+                },
+                {
+                    "kind": "create-track-strip",
+                    "trackId": "t-safe",
+                    "name": "Safe",
+                    "state": { "gain": 0.25, "pan": 0.0, "muted": false, "soloGated": false, "vcaMultiplier": 1.0, "soloSafe": true },
+                    "devices": [],
+                    "honorMuted": true,
+                    "contributesAudio": true
+                },
+                {
+                    "kind": "write-parameter",
+                    "target": { "kind": "vca-fader", "vcaId": "vca-1" },
+                    "write": { "shape": "step", "value": 0.25, "time": 32.0 / 48_000.0 }
+                },
+                schedule_clip_json("t-member", "c1", "src-vca-ms"),
+                schedule_clip_json("t-other", "c2", "src-vca-ms"),
+                schedule_clip_json("t-safe", "c3", "src-vca-ms")
+            ]
+        });
+        let solo_bytes = block_on_test(render_graph_offline(
+            solo_auto_batch,
+            64,
+            48_000.0,
+            None,
+            None,
+            &NoWindowHost,
+            &state,
+        ))
+        .expect("solo + vca-fader offline render");
+        let (solo_l, _) = decode_interleaved_stereo(&solo_bytes);
+        // After step at frame 32, member = 0.25, safe = 0.25, other = 0.0 -> 0.5.
+        assert!((solo_l[48] - 0.5).abs() < 1e-4, "got {}", solo_l[48]);
+    }
+
+    #[test]
+    fn vca_registry_refusals_teardown_and_atomic_rollback() {
+        let state = AppState::default();
+        let mut registry = GraphRegistry::default();
+        let samples = state.timeline_samples.lock().unwrap();
+
+        // Create VCA + track + assign + solo/solo-safe + replaceTopology teardown.
+        let batch = parse_batch(json!({
+            "schemaVersion": 1,
+            "commands": [
+                { "kind": "create-vca-track", "vcaId": "vca-1", "gain": 0.5, "muted": false, "soloed": false },
+                track_strip("t1"),
+                { "kind": "set-strip-vca-assignment", "trackId": "t1", "vcaId": "vca-1" },
+                { "kind": "set-strip-solo", "trackId": "t1", "soloed": true },
+                { "kind": "set-strip-solo-safe", "trackId": "t1", "soloSafe": false },
+                { "kind": "set-vca-mute", "vcaId": "vca-1", "muted": true },
+                { "kind": "set-vca-solo", "vcaId": "vca-1", "soloed": true }
+            ]
+        }))
+        .expect("parse VCA batch");
+        let mut hosted = HostedInstances::default();
+        let mut crumbs = AttachedCrumbs::default();
+        let mut levain = LevainBankStore::default();
+        let _mapped = map_batch(
+            &batch,
+            &mut registry,
+            &samples,
+            48_000.0,
+            &mut hosted,
+            &mut crumbs,
+            &mut levain,
+        )
+        .expect("map VCA batch");
+        assert_eq!(registry.vcas.len(), 1);
+        // VCAs must never appear in track_strip_ids.
+        assert_eq!(registry.track_strip_ids().len(), 1);
+
+        // Atomic rollback: invalid second command refuses whole batch on a
+        // working clone, leaving the committed registry untouched.
+        let bad_batch = parse_batch(json!({
+            "schemaVersion": 1,
+            "commands": [
+                { "kind": "create-vca-track", "vcaId": "vca-2", "gain": 1.0 },
+                { "kind": "set-vca-multiplier", "vcaId": "vca-missing", "multiplier": 0.5 }
+            ]
+        }))
+        .expect("parse bad batch");
+        let mut working = registry.clone();
+        let err = map_batch(
+            &bad_batch,
+            &mut working,
+            &samples,
+            48_000.0,
+            &mut hosted,
+            &mut crumbs,
+            &mut levain,
+        )
+        .expect_err("unknown VCA must refuse whole batch");
+        assert!(err.to_string().contains("unknown vca 'vca-missing'"));
+        assert!(!registry.vcas.contains_key("vca-2"));
+
+        // Negative VCA multiplier refused.
+        let neg_batch = parse_batch(json!({
+            "schemaVersion": 1,
+            "commands": [
+                { "kind": "set-vca-multiplier", "vcaId": "vca-1", "multiplier": -0.2 }
+            ]
+        }))
+        .expect("parse negative VCA batch");
+        let err = map_batch(
+            &neg_batch,
+            &mut registry,
+            &samples,
+            48_000.0,
+            &mut hosted,
+            &mut crumbs,
+            &mut levain,
+        )
+        .expect_err("negative VCA multiplier must be refused");
+        assert!(err.to_string().contains("nonnegative f32 gain"));
+
+        // Teardown via take_topology_down emits RemoveVca and clears registry.vcas.
+        let teardown_ops = registry.take_topology_down();
+        assert!(teardown_ops
+            .iter()
+            .any(|op| matches!(op, GraphCommand::RemoveVca(_))));
+        assert!(registry.vcas.is_empty());
+    }
+
+    #[test]
+    fn vca_automation_budget_sync_bus_commands_unassign_and_capacity_refusals() {
+        let state = AppState::default();
+        let samples = state.timeline_samples.lock().unwrap();
+        let mut registry = GraphRegistry::default();
+        let mut hosted = HostedInstances::default();
+        let mut crumbs = AttachedCrumbs::default();
+        let mut levain = LevainBankStore::default();
+
+        // 1. write-parameter vca-fader (step, ramp-to, hold), set-vca-multiplier clearing
+        //    automation_pending, and remove-vca-track clearing automation_pending.
+        let auto_batch = parse_batch(json!({
+            "schemaVersion": 1,
+            "commands": [
+                { "kind": "create-vca-track", "vcaId": "vca-a", "gain": 1.0 },
+                { "kind": "create-vca-track", "vcaId": "vca-b", "gain": 1.0 },
+                {
+                    "kind": "write-parameter",
+                    "target": { "kind": "vca-fader", "vcaId": "vca-a" },
+                    "write": { "shape": "step", "value": 0.5, "time": 0.0 }
+                },
+                {
+                    "kind": "write-parameter",
+                    "target": { "kind": "vca-fader", "vcaId": "vca-a" },
+                    "write": { "shape": "ramp-to", "value": 0.75, "startTime": 0.1, "landTime": 0.2 }
+                },
+                {
+                    "kind": "write-parameter",
+                    "target": { "kind": "vca-fader", "vcaId": "vca-a" },
+                    "write": { "shape": "hold", "time": 0.3 }
+                },
+                {
+                    "kind": "write-parameter",
+                    "target": { "kind": "vca-fader", "vcaId": "vca-b" },
+                    "write": { "shape": "step", "value": 0.25, "time": 0.0 }
+                }
+            ]
+        }))
+        .expect("parse vca-fader automation batch");
+        map_batch(
+            &auto_batch,
+            &mut registry,
+            &samples,
+            48_000.0,
+            &mut hosted,
+            &mut crumbs,
+            &mut levain,
+        )
+        .expect("map vca-fader automation batch");
+        let vca_a_id = registry.vcas["vca-a"].native_id;
+        let vca_b_id = registry.vcas["vca-b"].native_id;
+        assert!(registry
+            .automation_pending
+            .contains_key(&AutomationTarget::VcaGain(vca_a_id)));
+        assert!(registry
+            .automation_pending
+            .contains_key(&AutomationTarget::VcaGain(vca_b_id)));
+
+        // Smoothed write on vca-fader is refused.
+        let smoothed_batch = parse_batch(json!({
+            "schemaVersion": 1,
+            "commands": [
+                {
+                    "kind": "write-parameter",
+                    "target": { "kind": "vca-fader", "vcaId": "vca-a" },
+                    "write": { "shape": "smoothed", "value": 0.5, "time": 0.0, "timeConstantSeconds": 0.01 }
+                }
+            ]
+        }))
+        .expect("parse smoothed vca-fader batch");
+        let mut working = registry.clone();
+        assert!(map_batch(
+            &smoothed_batch,
+            &mut working,
+            &samples,
+            48_000.0,
+            &mut hosted,
+            &mut crumbs,
+            &mut levain,
+        )
+        .is_err());
+
+        // set-vca-multiplier clears pending budget for vca-a; remove-vca-track clears for vca-b.
+        let clear_batch = parse_batch(json!({
+            "schemaVersion": 1,
+            "commands": [
+                { "kind": "set-vca-multiplier", "vcaId": "vca-a", "multiplier": 0.8 },
+                { "kind": "remove-vca-track", "vcaId": "vca-b" }
+            ]
+        }))
+        .expect("parse clear batch");
+        map_batch(
+            &clear_batch,
+            &mut registry,
+            &samples,
+            48_000.0,
+            &mut hosted,
+            &mut crumbs,
+            &mut levain,
+        )
+        .expect("map clear batch");
+        assert!(!registry
+            .automation_pending
+            .contains_key(&AutomationTarget::VcaGain(vca_a_id)));
+        assert!(!registry
+            .automation_pending
+            .contains_key(&AutomationTarget::VcaGain(vca_b_id)));
+
+        // 2. Bus VCA creation/assignment/solo/solo-safe + replaceTopology teardown.
+        let bus_batch = parse_batch(json!({
+            "schemaVersion": 1,
+            "commands": [
+                {
+                    "kind": "create-bus-strip",
+                    "busId": "b1",
+                    "name": "Bus 1",
+                    "state": {
+                        "gain": 1.0,
+                        "pan": 0.0,
+                        "muted": false,
+                        "soloGated": false,
+                        "vcaMultiplier": 1.0,
+                        "soloed": false,
+                        "soloSafe": true,
+                        "vcaId": "vca-a"
+                    },
+                    "devices": [],
+                    "honorMuted": true,
+                    "contributesAudio": true
+                },
+                { "kind": "set-strip-vca-assignment", "trackId": "b1", "vcaId": null },
+                { "kind": "set-strip-vca-assignment", "trackId": "b1" },
+                { "kind": "set-strip-solo", "trackId": "b1", "soloed": true },
+                { "kind": "set-strip-solo-safe", "trackId": "b1", "soloSafe": false }
+            ]
+        }))
+        .expect("parse bus VCA batch");
+        let bus_mapped = map_batch(
+            &bus_batch,
+            &mut registry,
+            &samples,
+            48_000.0,
+            &mut hosted,
+            &mut crumbs,
+            &mut levain,
+        )
+        .expect("map bus VCA batch");
+        assert!(bus_mapped
+            .ops
+            .iter()
+            .any(|op| matches!(op, GraphCommand::SetBusVca(_, None))));
+        assert!(bus_mapped
+            .ops
+            .iter()
+            .any(|op| matches!(op, GraphCommand::SetBusSolo(_, true))));
+        assert!(bus_mapped
+            .ops
+            .iter()
+            .any(|op| matches!(op, GraphCommand::SetBusSoloSafe(_, false))));
+
+        // replaceTopology: true tears down VCAs cleanly through map_batch.
+        let replace_batch = parse_batch(json!({
+            "schemaVersion": 1,
+            "replaceTopology": true,
+            "commands": []
+        }))
+        .expect("parse replaceTopology batch");
+        let replace_mapped = map_batch(
+            &replace_batch,
+            &mut registry,
+            &samples,
+            48_000.0,
+            &mut hosted,
+            &mut crumbs,
+            &mut levain,
+        )
+        .expect("map replaceTopology batch");
+        assert!(replace_mapped
+            .ops
+            .iter()
+            .any(|op| matches!(op, GraphCommand::RemoveVca(id) if *id == vca_a_id)));
+        assert!(registry.vcas.is_empty());
+
+        // 3. VcaExists, VcaCapacity (MAX_TIMELINE_VCAS), and gain range refusals.
+        let mut cap_commands = Vec::with_capacity(MAX_TIMELINE_VCAS);
+        for index in 0..MAX_TIMELINE_VCAS {
+            cap_commands.push(json!({
+                "kind": "create-vca-track",
+                "vcaId": format!("vca-{index}")
+            }));
+        }
+        let cap_batch = parse_batch(json!({
+            "schemaVersion": 1,
+            "commands": cap_commands
+        }))
+        .expect("parse capacity batch");
+        map_batch(
+            &cap_batch,
+            &mut registry,
+            &samples,
+            48_000.0,
+            &mut hosted,
+            &mut crumbs,
+            &mut levain,
+        )
+        .expect("fill VCA capacity");
+
+        for (bad_cmd, expected_substr) in [
+            (
+                json!({ "kind": "create-vca-track", "vcaId": "vca-0" }),
+                "already exists",
+            ),
+            (
+                json!({ "kind": "create-vca-track", "vcaId": "vca-overflow" }),
+                "maximum of",
+            ),
+            (
+                json!({ "kind": "create-vca-track", "vcaId": "vca-neg", "gain": -0.1 }),
+                "nonnegative f32 gain",
+            ),
+            (
+                json!({ "kind": "create-vca-track", "vcaId": "vca-huge", "gain": f64::MAX }),
+                "nonnegative f32 gain",
+            ),
+        ] {
+            let mut test_reg = if expected_substr.contains("nonnegative") {
+                GraphRegistry::default()
+            } else {
+                registry.clone()
+            };
+            let batch = parse_batch(json!({
+                "schemaVersion": 1,
+                "commands": [bad_cmd]
+            }))
+            .expect("parse refusal batch");
+            let err = map_batch(
+                &batch,
+                &mut test_reg,
+                &samples,
+                48_000.0,
+                &mut hosted,
+                &mut crumbs,
+                &mut levain,
+            )
+            .expect_err("expected refusal");
+            assert!(
+                err.to_string().contains(expected_substr),
+                "expected '{expected_substr}' in '{err}'"
+            );
+        }
+
+        // 4. Offline render: unassigning from muted VCA via null/omitted vcaId restores PCM,
+        //    and Strip A soloed: true settles Strip B closed at frame 0 (no leak).
+        drop(samples);
+        register_constant_sample(&state, "src-vca-r1", 0.5, 256);
+        let unassign_batch = json!({
+            "schemaVersion": 1,
+            "commands": [
+                { "kind": "create-vca-track", "vcaId": "vca-m", "muted": true },
+                {
+                    "kind": "create-track-strip",
+                    "trackId": "t1",
+                    "name": "T1",
+                    "state": { "gain": 1.0, "pan": 0.0, "muted": false, "soloGated": false, "vcaMultiplier": 1.0, "vcaId": "vca-m" },
+                    "devices": [],
+                    "honorMuted": true,
+                    "contributesAudio": true
+                },
+                { "kind": "set-strip-vca-assignment", "trackId": "t1", "vcaId": null },
+                schedule_clip_json("t1", "c1", "src-vca-r1")
+            ]
+        });
+        let unassign_bytes = block_on_test(render_graph_offline(
+            unassign_batch,
+            256,
+            48_000.0,
+            None,
+            None,
+            &NoWindowHost,
+            &state,
+        ))
+        .expect("unassign from muted VCA offline render");
+        let (unassign_l, _) = decode_interleaved_stereo(&unassign_bytes);
+        assert!(
+            (unassign_l[0] - 0.5).abs() < 1e-6,
+            "unassigning from muted VCA via null must settle open at frame 0 with no fade-in ramp, got {}",
+            unassign_l[0]
+        );
+
+        let strip_solo_settle_batch = json!({
+            "schemaVersion": 1,
+            "commands": [
+                {
+                    "kind": "create-track-strip",
+                    "trackId": "t-solo",
+                    "name": "Solo",
+                    "state": { "gain": 1.0, "pan": 0.0, "muted": false, "soloGated": false, "vcaMultiplier": 1.0, "soloed": true },
+                    "devices": [],
+                    "honorMuted": true,
+                    "contributesAudio": true
+                },
+                {
+                    "kind": "create-track-strip",
+                    "trackId": "t-other",
+                    "name": "Other",
+                    "state": { "gain": 1.0, "pan": 0.0, "muted": false, "soloGated": false, "vcaMultiplier": 1.0 },
+                    "devices": [],
+                    "honorMuted": true,
+                    "contributesAudio": true
+                },
+                schedule_clip_json("t-other", "c-other", "src-vca-r1")
+            ]
+        });
+        let settled_bytes = block_on_test(render_graph_offline(
+            strip_solo_settle_batch,
+            64,
+            48_000.0,
+            None,
+            None,
+            &NoWindowHost,
+            &state,
+        ))
+        .expect("strip-solo settled offline render");
+        let (settled_l, _) = decode_interleaved_stereo(&settled_bytes);
+        assert!(
+            settled_l.iter().all(|sample| *sample == 0.0),
+            "Strip B created after Strip A soloed: true must start settled closed at frame 0"
+        );
+    }
+
+    #[test]
+    fn vca_offline_map_batch_post_pass_settles_solo_gates_regardless_of_command_order() {
+        let state = AppState::default();
+        register_constant_sample(&state, "src-vca-order", 0.5, 256);
+
+        // 1. Unsoloed strip created BEFORE a soloed strip in the same batch: zero frame-0 leak.
+        let unsoloed_before_solo_strip = json!({
+            "schemaVersion": 1,
+            "commands": [
+                {
+                    "kind": "create-track-strip",
+                    "trackId": "t-other",
+                    "name": "Other",
+                    "state": { "gain": 1.0, "pan": 0.0, "muted": false, "soloGated": false, "vcaMultiplier": 1.0 },
+                    "devices": [],
+                    "honorMuted": true,
+                    "contributesAudio": true
+                },
+                {
+                    "kind": "create-track-strip",
+                    "trackId": "t-solo",
+                    "name": "Solo",
+                    "state": { "gain": 1.0, "pan": 0.0, "muted": false, "soloGated": false, "vcaMultiplier": 1.0, "soloed": true },
+                    "devices": [],
+                    "honorMuted": true,
+                    "contributesAudio": true
+                },
+                schedule_clip_json("t-other", "c-other", "src-vca-order")
+            ]
+        });
+        let bytes = block_on_test(render_graph_offline(
+            unsoloed_before_solo_strip,
+            64,
+            48_000.0,
+            None,
+            None,
+            &NoWindowHost,
+            &state,
+        ))
+        .expect("unsoloed-before-solo-strip offline render");
+        let (left, _) = decode_interleaved_stereo(&bytes);
+        assert!(
+            left.iter().all(|sample| *sample == 0.0),
+            "unsoloed strip created before soloed strip must have zero frame-0 leak, got {:?}",
+            &left[..8]
+        );
+
+        // 2. Unsoloed strip created BEFORE a soloed VCA in the same batch: zero frame-0 leak.
+        let unsoloed_before_solo_vca = json!({
+            "schemaVersion": 1,
+            "commands": [
+                {
+                    "kind": "create-track-strip",
+                    "trackId": "t-other",
+                    "name": "Other",
+                    "state": { "gain": 1.0, "pan": 0.0, "muted": false, "soloGated": false, "vcaMultiplier": 1.0 },
+                    "devices": [],
+                    "honorMuted": true,
+                    "contributesAudio": true
+                },
+                { "kind": "create-vca-track", "vcaId": "vca-1", "soloed": true },
+                schedule_clip_json("t-other", "c-other", "src-vca-order")
+            ]
+        });
+        let bytes = block_on_test(render_graph_offline(
+            unsoloed_before_solo_vca,
+            64,
+            48_000.0,
+            None,
+            None,
+            &NoWindowHost,
+            &state,
+        ))
+        .expect("unsoloed-before-solo-vca offline render");
+        let (left, _) = decode_interleaved_stereo(&bytes);
+        assert!(
+            left.iter().all(|sample| *sample == 0.0),
+            "unsoloed strip created before soloed VCA must have zero frame-0 leak, got {:?}",
+            &left[..8]
+        );
+
+        // 3. Track created after a soloed bus and routed to it via set-track-output later
+        //    in the same batch: frame 0 must already be at full 0.5 (no fade-in ramp!).
+        let fed_to_solo_bus = json!({
+            "schemaVersion": 1,
+            "commands": [
+                {
+                    "kind": "create-bus-strip",
+                    "busId": "b-solo",
+                    "name": "Solo Bus",
+                    "state": { "gain": 1.0, "pan": 0.0, "muted": false, "soloGated": false, "vcaMultiplier": 1.0, "soloed": true },
+                    "devices": [],
+                    "honorMuted": true,
+                    "contributesAudio": true
+                },
+                {
+                    "kind": "create-track-strip",
+                    "trackId": "t-fed",
+                    "name": "Fed",
+                    "state": { "gain": 1.0, "pan": 0.0, "muted": false, "soloGated": false, "vcaMultiplier": 1.0 },
+                    "devices": [],
+                    "honorMuted": true,
+                    "contributesAudio": true
+                },
+                {
+                    "kind": "set-track-output",
+                    "trackId": "t-fed",
+                    "target": { "kind": "bus", "busId": "b-solo" }
+                },
+                schedule_clip_json("t-fed", "c-fed", "src-vca-order")
+            ]
+        });
+        let bytes = block_on_test(render_graph_offline(
+            fed_to_solo_bus,
+            64,
+            48_000.0,
+            None,
+            None,
+            &NoWindowHost,
+            &state,
+        ))
+        .expect("fed-to-solo-bus offline render");
+        let (left, _) = decode_interleaved_stereo(&bytes);
+        assert!(
+            (left[0] - 0.5).abs() < 1e-6,
+            "track routed to soloed bus must start open at full amplitude on frame 0, got {}",
+            left[0]
+        );
+
+        // 4. Track created after a VCA-soloed bus and routed to it via set-track-output:
+        //    frame 0 must already be at full 0.5 (no fade-in ramp!).
+        let fed_to_vca_solo_bus = json!({
+            "schemaVersion": 1,
+            "commands": [
+                { "kind": "create-vca-track", "vcaId": "vca-bus", "soloed": true },
+                {
+                    "kind": "create-bus-strip",
+                    "busId": "b-vca",
+                    "name": "VCA Solo Bus",
+                    "state": { "gain": 1.0, "pan": 0.0, "muted": false, "soloGated": false, "vcaMultiplier": 1.0, "vcaId": "vca-bus" },
+                    "devices": [],
+                    "honorMuted": true,
+                    "contributesAudio": true
+                },
+                {
+                    "kind": "create-track-strip",
+                    "trackId": "t-fed",
+                    "name": "Fed",
+                    "state": { "gain": 1.0, "pan": 0.0, "muted": false, "soloGated": false, "vcaMultiplier": 1.0 },
+                    "devices": [],
+                    "honorMuted": true,
+                    "contributesAudio": true
+                },
+                {
+                    "kind": "set-track-output",
+                    "trackId": "t-fed",
+                    "target": { "kind": "bus", "busId": "b-vca" }
+                },
+                schedule_clip_json("t-fed", "c-fed", "src-vca-order")
+            ]
+        });
+        let bytes = block_on_test(render_graph_offline(
+            fed_to_vca_solo_bus,
+            64,
+            48_000.0,
+            None,
+            None,
+            &NoWindowHost,
+            &state,
+        ))
+        .expect("fed-to-vca-solo-bus offline render");
+        let (left, _) = decode_interleaved_stereo(&bytes);
+        assert!(
+            (left[0] - 0.5).abs() < 1e-6,
+            "track routed to VCA-soloed bus must start open at full amplitude on frame 0, got {}",
+            left[0]
+        );
+
+        // 5. Strip created BEFORE set-strip-vca-assignment to a muted VCA in the same
+        //    batch: zero frame-0 leak.
+        let assign_muted_vca = json!({
+            "schemaVersion": 1,
+            "commands": [
+                { "kind": "create-vca-track", "vcaId": "vca-m", "muted": true },
+                {
+                    "kind": "create-track-strip",
+                    "trackId": "t1",
+                    "name": "T1",
+                    "state": { "gain": 1.0, "pan": 0.0, "muted": false, "soloGated": false, "vcaMultiplier": 1.0 },
+                    "devices": [],
+                    "honorMuted": true,
+                    "contributesAudio": true
+                },
+                { "kind": "set-strip-vca-assignment", "trackId": "t1", "vcaId": "vca-m" },
+                schedule_clip_json("t1", "c1", "src-vca-order")
+            ]
+        });
+        let bytes = block_on_test(render_graph_offline(
+            assign_muted_vca,
+            64,
+            48_000.0,
+            None,
+            None,
+            &NoWindowHost,
+            &state,
+        ))
+        .expect("late-assign muted VCA offline render");
+        let (left, _) = decode_interleaved_stereo(&bytes);
+        assert!(
+            left.iter().all(|sample| *sample == 0.0),
+            "strip assigned to muted VCA later in batch must have zero frame-0 leak, got {:?}",
+            &left[..8]
+        );
+
+        // 6. Strip created on an unmuted VCA followed by set-vca-mute(true) in the same
+        //    batch: zero frame-0 leak.
+        let mute_vca_after_create = json!({
+            "schemaVersion": 1,
+            "commands": [
+                { "kind": "create-vca-track", "vcaId": "vca-m", "muted": false },
+                {
+                    "kind": "create-track-strip",
+                    "trackId": "t1",
+                    "name": "T1",
+                    "state": { "gain": 1.0, "pan": 0.0, "muted": false, "soloGated": false, "vcaMultiplier": 1.0, "vcaId": "vca-m" },
+                    "devices": [],
+                    "honorMuted": true,
+                    "contributesAudio": true
+                },
+                { "kind": "set-vca-mute", "vcaId": "vca-m", "muted": true },
+                schedule_clip_json("t1", "c1", "src-vca-order")
+            ]
+        });
+        let bytes = block_on_test(render_graph_offline(
+            mute_vca_after_create,
+            64,
+            48_000.0,
+            None,
+            None,
+            &NoWindowHost,
+            &state,
+        ))
+        .expect("late set-vca-mute offline render");
+        let (left, _) = decode_interleaved_stereo(&bytes);
+        assert!(
+            left.iter().all(|sample| *sample == 0.0),
+            "strip on VCA muted later in batch must have zero frame-0 leak, got {:?}",
+            &left[..8]
+        );
+
+        // 7. Strip created on a muted VCA followed by remove-vca-track in the same batch:
+        //    frame 0 must already be at full 0.5 (no fade-in ramp!).
+        let remove_muted_vca = json!({
+            "schemaVersion": 1,
+            "commands": [
+                { "kind": "create-vca-track", "vcaId": "vca-m", "muted": true },
+                {
+                    "kind": "create-track-strip",
+                    "trackId": "t1",
+                    "name": "T1",
+                    "state": { "gain": 1.0, "pan": 0.0, "muted": false, "soloGated": false, "vcaMultiplier": 1.0, "vcaId": "vca-m" },
+                    "devices": [],
+                    "honorMuted": true,
+                    "contributesAudio": true
+                },
+                { "kind": "remove-vca-track", "vcaId": "vca-m" },
+                schedule_clip_json("t1", "c1", "src-vca-order")
+            ]
+        });
+        let bytes = block_on_test(render_graph_offline(
+            remove_muted_vca,
+            64,
+            48_000.0,
+            None,
+            None,
+            &NoWindowHost,
+            &state,
+        ))
+        .expect("remove muted VCA in same batch offline render");
+        let (left, _) = decode_interleaved_stereo(&bytes);
+        assert!(
+            (left[0] - 0.5).abs() < 1e-6,
+            "strip whose muted VCA was removed in same batch must start open at full amplitude on frame 0, got {}",
+            left[0]
+        );
     }
 }
