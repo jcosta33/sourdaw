@@ -30,6 +30,35 @@ const mockState = {
     startTimeSigEdit: vi.fn(),
     commitTimeSig: vi.fn(),
     cancelTimeSigEdit: vi.fn(),
+    timeSignatureField: {
+        numerator: 4,
+        denominator: 4,
+        baseNumerator: 4,
+        baseDenominator: 4,
+        changeBeat: null as number | null,
+        editTarget: 'base' as 'base' | 'event',
+        differsFromBase: false,
+        hasBeatZeroOverride: false,
+    },
+    timeSigEditTarget: null as
+        | {
+              kind: 'event';
+              beat: number;
+              initialNumerator: number;
+              initialDenominator: number;
+              baseNumerator: number;
+              baseDenominator: number;
+          }
+        | {
+              kind: 'base';
+              initialNumerator: number;
+              initialDenominator: number;
+              hasBeatZeroOverride: boolean;
+          }
+        | null,
+    timeSigEditorRef: { current: null },
+    timeSigPanelRef: { current: null },
+    timeSigPanelPosition: { top: 0, left: 0 },
     mapPanelRef: { current: null },
     newBeat: '',
     setNewBeat: vi.fn(),
@@ -111,6 +140,18 @@ describe('TempoEditor', () => {
         mockState.editingTimeSig = false;
         mockState.numValue = '4';
         mockState.denValue = '4';
+        mockState.timeSignatureField = {
+            numerator: 4,
+            denominator: 4,
+            baseNumerator: 4,
+            baseDenominator: 4,
+            changeBeat: null,
+            editTarget: 'base',
+            differsFromBase: false,
+            hasBeatZeroOverride: false,
+        };
+        mockState.timeSigEditTarget = null;
+        mockState.timeSigPanelPosition = { top: 0, left: 0 };
         mockState.editingChangeId = null;
         mockState.editingChangeTempo = '';
         mockState.newBeat = '';
@@ -355,6 +396,70 @@ describe('TempoEditor', () => {
         render(<TempoEditor />);
         fireEvent.blur(screen.getByLabelText('Time signature denominator'));
         expect(mockState.commitTimeSig).toHaveBeenCalledTimes(1);
+    });
+
+    it('should render the active event meter with foreground styling and event aria-label without widening the button', () => {
+        mockState.timeSignatureField = {
+            numerator: 6,
+            denominator: 8,
+            baseNumerator: 4,
+            baseDenominator: 4,
+            changeBeat: 148,
+            editTarget: 'event',
+            differsFromBase: true,
+            hasBeatZeroOverride: true,
+        };
+        render(<TempoEditor />);
+
+        const button = screen.getByTestId('transport-time-signature');
+        expect(button).toHaveClass('px-2', 'py-0.5');
+        expect(button).toHaveAttribute(
+            'aria-label',
+            'Time signature: 6/8 (event at beat 148, project base 4/4). Click to edit.'
+        );
+        expect(screen.getByText('6/8')).toHaveClass('text-foreground');
+        expect(
+            screen.getByText('Active meter at the playhead (event at beat 148; project base 4/4). Click to edit.')
+        ).toBeInTheDocument();
+    });
+
+    it('should show the portaled event scope note linked via aria-describedby when editing a meter event', () => {
+        mockState.editingTimeSig = true;
+        mockState.numValue = '6';
+        mockState.denValue = '8';
+        mockState.timeSigEditTarget = {
+            kind: 'event',
+            beat: 148,
+            initialNumerator: 6,
+            initialDenominator: 8,
+            baseNumerator: 4,
+            baseDenominator: 4,
+        };
+        render(<TempoEditor />);
+
+        const note = screen.getByTestId('transport-time-signature-scope');
+        expect(note).toHaveClass('pointer-events-none');
+        expect(note).toHaveTextContent('Meter event · beat 148');
+        expect(note).toHaveTextContent('Updates this event only. Project base is 4/4.');
+        expect(screen.getByLabelText('Time signature numerator')).toHaveAccessibleDescription(/Meter event · beat 148/);
+        expect(screen.getByLabelText('Time signature denominator')).toHaveAccessibleDescription(
+            /Meter event · beat 148/
+        );
+    });
+
+    it('should show the project base scope note and beat-0 override warning when editing base meter', () => {
+        mockState.editingTimeSig = true;
+        mockState.timeSigEditTarget = {
+            kind: 'base',
+            initialNumerator: 4,
+            initialDenominator: 4,
+            hasBeatZeroOverride: true,
+        };
+        render(<TempoEditor />);
+
+        const note = screen.getByTestId('transport-time-signature-scope');
+        expect(note).toHaveTextContent('Project base meter');
+        expect(note).toHaveTextContent('A meter event at beat 0 currently overrides it.');
     });
 
     it('should render "No tempo changes" when the map is open and empty', () => {

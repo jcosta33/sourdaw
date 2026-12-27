@@ -3,8 +3,14 @@ import { type RefObject, useEffect, useLayoutEffect, useRef, useState } from 're
 import { useStore } from '#/infra/store/useStore';
 import { executeUserAppAction } from '#/modules/Command/useCases';
 import { playheadPositionRef, tempoMapStore, transportStore, type TransportState } from '#/modules/Transport/stores';
-import { resolveTempoFieldState } from '#/modules/Transport/useCases';
+import { resolveTempoFieldState, resolveTimeSignatureFieldState } from '#/modules/Transport/useCases';
 
+import {
+    computeFloatingPanelPosition,
+    type TimeSigEditTarget,
+    useTimeSignatureEditorState,
+    useTimeSignatureMapState,
+} from './useTimeSignatureEditorState';
 import { useTransportState } from './useTransportState';
 
 type TempoCurve = 'instant' | 'linear';
@@ -25,7 +31,6 @@ const defaultTempoMapState: TempoMapViewState = { changes: [] };
 /** What double-click reset restores the transport's *base* tempo to. */
 const DEFAULT_BASE_TEMPO = 120;
 const TEMPO_MAP_PANEL_WIDTH = 22 * 16;
-const VIEWPORT_EDGE_GAP = 12;
 
 const useTempoMapState = (): TempoMapViewState => {
     return useStore<TempoMapViewState>(tempoMapStore, defaultTempoMapState);
@@ -63,6 +68,11 @@ export type TempoEditorState = {
     tempoField: ReturnType<typeof resolveTempoFieldState>;
 
     // Time signature editing
+    timeSignatureField: ReturnType<typeof resolveTimeSignatureFieldState>;
+    timeSigEditTarget: TimeSigEditTarget | null;
+    timeSigEditorRef: RefObject<HTMLDivElement | null>;
+    timeSigPanelRef: RefObject<HTMLDivElement | null>;
+    timeSigPanelPosition: { top: number; left: number };
     editingTimeSig: boolean;
     numValue: string;
     denValue: string;
@@ -108,6 +118,7 @@ export type TempoEditorState = {
 export const useTempoEditorState = (): TempoEditorState => {
     const transport = useTransportState();
     const tempoMap = useTempoMapState();
+    const timeSignatureMap = useTimeSignatureMapState();
     const hasTransportState = useHasTransportState();
 
     const [livePlayheadBeat, setLivePlayheadBeat] = useState(0);
@@ -122,6 +133,12 @@ export const useTempoEditorState = (): TempoEditorState => {
         beat,
         defaultTempo: transport.tempo,
         hasTransportState,
+    });
+    const timeSignatureField = resolveTimeSignatureFieldState({
+        changes: timeSignatureMap.changes,
+        beat,
+        defaultNumerator: transport.timeSignatureNumerator,
+        defaultDenominator: transport.timeSignatureDenominator,
     });
 
     /**
@@ -144,12 +161,20 @@ export const useTempoEditorState = (): TempoEditorState => {
             return undefined;
         }
 
-        const resolveAt = (atBeat: number): ReturnType<typeof resolveTempoFieldState> => {
+        const resolveTempoAt = (atBeat: number): ReturnType<typeof resolveTempoFieldState> => {
             return resolveTempoFieldState({
                 changes: tempoMap.changes,
                 beat: atBeat,
                 defaultTempo: transport.tempo,
                 hasTransportState,
+            });
+        };
+        const resolveMeterAt = (atBeat: number): ReturnType<typeof resolveTimeSignatureFieldState> => {
+            return resolveTimeSignatureFieldState({
+                changes: timeSignatureMap.changes,
+                beat: atBeat,
+                defaultNumerator: transport.timeSignatureNumerator,
+                defaultDenominator: transport.timeSignatureDenominator,
             });
         };
 
@@ -159,13 +184,22 @@ export const useTempoEditorState = (): TempoEditorState => {
                 if (nextBeat === previousBeat) {
                     return previousBeat;
                 }
-                const previousField = resolveAt(previousBeat);
-                const nextField = resolveAt(nextBeat);
-                const readoutUnchanged =
+                const previousField = resolveTempoAt(previousBeat);
+                const nextField = resolveTempoAt(nextBeat);
+                const previousMeter = resolveMeterAt(previousBeat);
+                const nextMeter = resolveMeterAt(nextBeat);
+                const tempoUnchanged =
                     previousField.tempoChangeId === nextField.tempoChangeId &&
                     previousField.editable === nextField.editable &&
                     toDisplayedTempo(previousField.tempo) === toDisplayedTempo(nextField.tempo);
-                if (readoutUnchanged) {
+                const meterUnchanged =
+                    previousMeter.numerator === nextMeter.numerator &&
+                    previousMeter.denominator === nextMeter.denominator &&
+                    previousMeter.changeBeat === nextMeter.changeBeat &&
+                    previousMeter.editTarget === nextMeter.editTarget &&
+                    previousMeter.differsFromBase === nextMeter.differsFromBase &&
+                    previousMeter.hasBeatZeroOverride === nextMeter.hasBeatZeroOverride;
+                if (tempoUnchanged && meterUnchanged) {
                     return previousBeat;
                 }
                 return nextBeat;
@@ -186,11 +220,24 @@ export const useTempoEditorState = (): TempoEditorState => {
         };
         frame = requestAnimationFrame(loop);
         return () => cancelAnimationFrame(frame);
-    }, [transport.isPlaying, transport.tempo, tempoMap.changes, hasTransportState]);
+    }, [
+        transport.isPlaying,
+        transport.tempo,
+        transport.timeSignatureNumerator,
+        transport.timeSignatureDenominator,
+        tempoMap.changes,
+        timeSignatureMap.changes,
+        hasTransportState,
+    ]);
 
-    const [editingTimeSig, setEditingTimeSig] = useState(false);
-    const [numValue, setNumValue] = useState('');
-    const [denValue, setDenValue] = useState('');
+    const timeSig = useTimeSignatureEditorState({
+        isPlaying: transport.isPlaying,
+        playheadPosition: transport.playheadPosition,
+        timeSignatureNumerator: transport.timeSignatureNumerator,
+        timeSignatureDenominator: transport.timeSignatureDenominator,
+        changes: timeSignatureMap.changes,
+    });
+    const { editingTimeSig, cancelTimeSigEdit } = timeSig;
     /**
      * Tap tempo averages the intervals between recent taps, so the train has to
      * describe one continuous intent. Editing the tempo map between taps changes
@@ -231,7 +278,7 @@ export const useTempoEditorState = (): TempoEditorState => {
             event.stopPropagation();
             if (editingChangeId !== null || editingTimeSig) {
                 setEditingChangeId(null);
-                setEditingTimeSig(false);
+                cancelTimeSigEdit();
                 return;
             }
             setMapOpen(false);
@@ -243,7 +290,7 @@ export const useTempoEditorState = (): TempoEditorState => {
             document.removeEventListener('mousedown', handleClickOutside);
             window.removeEventListener('keydown', handleEscape, true);
         };
-    }, [mapOpen, editingChangeId, editingTimeSig]);
+    }, [mapOpen, editingChangeId, editingTimeSig, cancelTimeSigEdit]);
 
     useLayoutEffect(() => {
         if (!mapOpen) {
@@ -257,17 +304,7 @@ export const useTempoEditorState = (): TempoEditorState => {
                 return;
             }
 
-            const panelWidth = Math.min(TEMPO_MAP_PANEL_WIDTH, window.innerWidth - VIEWPORT_EDGE_GAP * 2);
-            setMapPanelPosition({
-                top: Math.min(
-                    Math.max(VIEWPORT_EDGE_GAP, triggerRect.bottom + 4),
-                    Math.max(VIEWPORT_EDGE_GAP, window.innerHeight - panelRect.height - VIEWPORT_EDGE_GAP)
-                ),
-                left: Math.min(
-                    Math.max(VIEWPORT_EDGE_GAP, triggerRect.left),
-                    window.innerWidth - panelWidth - VIEWPORT_EDGE_GAP
-                ),
-            });
+            setMapPanelPosition(computeFloatingPanelPosition(triggerRect, panelRect, TEMPO_MAP_PANEL_WIDTH));
         };
 
         updatePanelPosition();
@@ -297,30 +334,6 @@ export const useTempoEditorState = (): TempoEditorState => {
         }
         setNewBeat(String(Math.max(0, Math.round(playheadBeat * 100) / 100)));
         setMapOpen(true);
-    };
-
-    const startTimeSigEdit = (): void => {
-        setNumValue(String(transport.timeSignatureNumerator));
-        setDenValue(String(transport.timeSignatureDenominator));
-        setEditingTimeSig(true);
-    };
-
-    const commitTimeSig = (): void => {
-        const num = parseInt(numValue, 10);
-        const den = parseInt(denValue, 10);
-        // Mirrors `handleAddTempoChange`'s guard below: a bad `parseInt` (empty
-        // field, stray text) must not reach `executeAppAction` as NaN — the old
-        // `numerator < 1 || numerator > 32` range check silently passes NaN
-        // through since both comparisons are false against it.
-        if (isNaN(num) || isNaN(den) || num < 1 || num > 32) {
-            return;
-        }
-        void executeUserAppAction({ type: 'setTimeSignature', payload: { numerator: num, denominator: den } });
-        setEditingTimeSig(false);
-    };
-
-    const cancelTimeSigEdit = (): void => {
-        setEditingTimeSig(false);
     };
 
     const handleAddTempoChange = (): void => {
@@ -461,14 +474,8 @@ export const useTempoEditorState = (): TempoEditorState => {
         transport,
         tempoMap,
         tempoField,
-        editingTimeSig,
-        numValue,
-        denValue,
-        setNumValue,
-        setDenValue,
-        startTimeSigEdit,
-        commitTimeSig,
-        cancelTimeSigEdit,
+        timeSignatureField,
+        ...timeSig,
         mapOpen,
         setMapOpen: openTempoMapPanel,
         mapTriggerRef,

@@ -1,0 +1,141 @@
+import { describe, expect, it } from 'vitest';
+
+import { resolveTimeSignatureFieldState } from '../resolveTimeSignatureFieldState';
+
+import type { TimeSignatureChange } from '../../../models/TimeSignatureMap';
+
+const NEBULA_DRIFT_CHANGES: readonly TimeSignatureChange[] = [
+    { id: 'ts-0', beat: 0, numerator: 4, denominator: 4 },
+    { id: 'ts-148', beat: 148, numerator: 6, denominator: 8 },
+    { id: 'ts-160', beat: 160, numerator: 4, denominator: 4 },
+];
+
+describe('resolveTimeSignatureFieldState', () => {
+    it('returns the project base meter when the time signature map is empty', () => {
+        expect(
+            resolveTimeSignatureFieldState({
+                changes: [],
+                beat: 12,
+                defaultNumerator: 4,
+                defaultDenominator: 4,
+            })
+        ).toEqual({
+            numerator: 4,
+            denominator: 4,
+            baseNumerator: 4,
+            baseDenominator: 4,
+            changeBeat: null,
+            editTarget: 'base',
+            differsFromBase: false,
+            hasBeatZeroOverride: false,
+        });
+    });
+
+    it.each([
+        {
+            label: 'just before the 6/8 event (beat 147.99)',
+            beat: 147.99,
+            expected: {
+                numerator: 4,
+                denominator: 4,
+                baseNumerator: 4,
+                baseDenominator: 4,
+                changeBeat: null,
+                editTarget: 'base' as const,
+                differsFromBase: false,
+                hasBeatZeroOverride: true,
+            },
+        },
+        {
+            label: 'exactly at the 6/8 event (beat 148)',
+            beat: 148,
+            expected: {
+                numerator: 6,
+                denominator: 8,
+                baseNumerator: 4,
+                baseDenominator: 4,
+                changeBeat: 148,
+                editTarget: 'event' as const,
+                differsFromBase: true,
+                hasBeatZeroOverride: true,
+            },
+        },
+        {
+            label: 'inside the 6/8 section (beat 153.5)',
+            beat: 153.5,
+            expected: {
+                numerator: 6,
+                denominator: 8,
+                baseNumerator: 4,
+                baseDenominator: 4,
+                changeBeat: 148,
+                editTarget: 'event' as const,
+                differsFromBase: true,
+                hasBeatZeroOverride: true,
+            },
+        },
+        {
+            label: 'at the return to 4/4 (beat 160)',
+            beat: 160,
+            expected: {
+                numerator: 4,
+                denominator: 4,
+                baseNumerator: 4,
+                baseDenominator: 4,
+                changeBeat: 160,
+                editTarget: 'event' as const,
+                differsFromBase: false,
+                hasBeatZeroOverride: true,
+            },
+        },
+    ])('resolves Nebula Drift meter $label', ({ beat, expected }) => {
+        expect(
+            resolveTimeSignatureFieldState({
+                changes: NEBULA_DRIFT_CHANGES,
+                beat,
+                defaultNumerator: 4,
+                defaultDenominator: 4,
+            })
+        ).toEqual(expected);
+    });
+
+    it('treats a beat-0 override as base-target while flagging differsFromBase and hasBeatZeroOverride', () => {
+        expect(
+            resolveTimeSignatureFieldState({
+                changes: [{ id: 'ts-0', beat: 0, numerator: 3, denominator: 4 }],
+                beat: 8,
+                defaultNumerator: 4,
+                defaultDenominator: 4,
+            })
+        ).toEqual({
+            numerator: 3,
+            denominator: 4,
+            baseNumerator: 4,
+            baseDenominator: 4,
+            changeBeat: null,
+            editTarget: 'base',
+            differsFromBase: true,
+            hasBeatZeroOverride: true,
+        });
+    });
+
+    it('targets a mid-project event even when its meter matches the project base', () => {
+        expect(
+            resolveTimeSignatureFieldState({
+                changes: [{ id: 'ts-160', beat: 160, numerator: 4, denominator: 4 }],
+                beat: 164,
+                defaultNumerator: 4,
+                defaultDenominator: 4,
+            })
+        ).toEqual({
+            numerator: 4,
+            denominator: 4,
+            baseNumerator: 4,
+            baseDenominator: 4,
+            changeBeat: 160,
+            editTarget: 'event',
+            differsFromBase: false,
+            hasBeatZeroOverride: false,
+        });
+    });
+});
