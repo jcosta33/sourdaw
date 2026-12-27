@@ -107,14 +107,24 @@ const isBrowserExportUnavailable = (mode: ExportMode): boolean =>
     mode !== 'render-to-clip' && !isNativeProjectRuntimeAvailable() && !isBrowserExportAvailable();
 
 const getExportStatusDetail = ({
+    exporting,
+    complete,
     errorShown,
     browserExportUnavailable,
 }: {
+    exporting: boolean;
+    complete: boolean;
     errorShown: boolean;
     browserExportUnavailable: boolean;
 }): string => {
     if (errorShown) {
         return 'Export failed';
+    }
+    if (exporting) {
+        return 'In progress';
+    }
+    if (complete) {
+        return 'Complete';
     }
     if (browserExportUnavailable) {
         return 'Save File picker unavailable';
@@ -1029,7 +1039,12 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
     // failure message wraps to several lines and needs the slot to grow, so the
     // container drops to min-height exactly when this error branch renders.
     const showExportError = !exporting && progress !== 100 && errorText !== '';
-    const exportStatusDetail = getExportStatusDetail({ errorShown: showExportError, browserExportUnavailable });
+    const exportStatusDetail = getExportStatusDetail({
+        exporting,
+        complete: progress === 100,
+        errorShown: showExportError,
+        browserExportUnavailable,
+    });
     // The name beside a box that can't be used goes quiet; the tick is the value and keeps its own colour.
     const optionNameClassName = exporting ? 'text-label-unavailable' : undefined;
 
