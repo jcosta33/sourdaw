@@ -400,7 +400,9 @@ describe('a looped clip repeats when its end is dragged out', () => {
             await run({ type: 'trimClipStart', payload: { clipId: CLIP_ID, newStartBeat: 8 } });
             expect(readClip().startBeat).toBe(8);
             const state = midiStore.value!;
-            const added = { id: 'note-added', pitch: 67, startBeat: 2, duration: 1 / 3, velocity: 80 };
+            // The trim wrapped the offset to 0 and shifted the rows by -4, so the
+            // anchored window now covers stored beats [-4, 0).
+            const added = { id: 'note-added', pitch: 67, startBeat: -2, duration: 1 / 3, velocity: 80 };
             midiStore.set({
                 ...state,
                 notesByClipId: { [CLIP_ID]: [...state.notesByClipId[CLIP_ID]!, added] },
