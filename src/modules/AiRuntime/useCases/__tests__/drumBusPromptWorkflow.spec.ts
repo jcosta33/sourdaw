@@ -31,6 +31,7 @@ import {
     commandTrackDefaultsPort,
     configureCommandBatchIdempotency,
     getVersionedCommandBatchIdempotentReplay,
+    parseVersionedCommandBatchEnvelope,
     redo,
     resetActionReplayAuthority,
     setActionHistoryMetadataPort,
@@ -1876,7 +1877,13 @@ describe('drum bus prompt workflow', () => {
         expect(getAgentSectionRenderArtifacts()).toEqual([]);
     });
 
-    it('aborts the whole EX-11 batch when a routed target changes after confirmation', async () => {
+    /**
+     * `beforeEach` wires `failProjectInspection` on `agentProjectInspectionPort`,
+     * so `inspectAgentProjectDivergence` answers `ambiguous-same-object` for any
+     * settled post-proposal revision change (including an edit to an unrelated
+     * track such as `Bass DI`).
+     */
+    it('aborts the whole EX-11 batch with ambiguous-same-object divergence when project inspection fails after a post-proposal change', async () => {
         setEx11Project();
         useEx11WebLlmFixture();
         await sendChatMessage(EX11_PROMPT);
@@ -1904,6 +1911,87 @@ describe('drum bus prompt workflow', () => {
             throw new Error(`Expected invalidated confirmation, received ${result.status}`);
         }
         expect(result.reason).toBe(AMBIGUOUS_SAME_OBJECT_DIVERGENCE_REASON);
+        expect(trackStore.value?.tracks).toEqual(collaboratorState);
+        expect(trackStore.value?.tracks.some((track) => track.name === 'Drum Bus')).toBe(false);
+        expect(getAgentSectionRenderArtifacts()).toEqual([]);
+        expect(runtimeMocks.renderOffline).not.toHaveBeenCalled();
+        expect(undoStore.value?.past).toEqual([]);
+    });
+
+    it('revalidates and requests reapproval for EX-11 when an unrelated track is renamed with project inspection configured', async () => {
+        setEx11Project();
+        agentProjectInspectionPort.setProvider(captureAgentProjectInspectionState);
+        useEx11WebLlmFixture();
+        await sendChatMessage(EX11_PROMPT);
+        const confirmation = getPendingActionConfirmation(
+            chatStore.value?.messages.find((message) => message.pendingActionConfirmationId)
+                ?.pendingActionConfirmationId ?? ''
+        );
+        if (!confirmation) {
+            throw new Error('Expected EX-11 confirmation');
+        }
+        trackStore.set({
+            tracks: (trackStore.value?.tracks ?? []).map((track) =>
+                track.id === 'track-bass' ? { ...track, name: 'Bass DI Renamed' } : track
+            ),
+            selectedTrackId: null,
+            ghostClips: [],
+        });
+        flushFixtureStorageOwner('tracks');
+        const collaboratorState = structuredClone(trackStore.value?.tracks ?? []);
+
+        const result = await confirmPendingChatActions({ confirmationId: confirmation.id });
+
+        expect(result).toEqual({
+            status: 'reapproval_required',
+            divergence: {
+                kind: 'non-overlapping',
+                mayReapply: true,
+                repairCandidates: [],
+                targetIds: [],
+            },
+        });
+        expect(trackStore.value?.tracks).toEqual(collaboratorState);
+        expect(trackStore.value?.tracks.some((track) => track.name === 'Drum Bus')).toBe(false);
+        expect(getAgentSectionRenderArtifacts()).toEqual([]);
+        expect(runtimeMocks.renderOffline).not.toHaveBeenCalled();
+        expect(undoStore.value?.past).toEqual([]);
+    });
+
+    it('invalidates EX-11 naming only the changed routed target when project inspection is configured', async () => {
+        setEx11Project();
+        agentProjectInspectionPort.setProvider(captureAgentProjectInspectionState);
+        useEx11WebLlmFixture();
+        await sendChatMessage(EX11_PROMPT);
+        const confirmation = getPendingActionConfirmation(
+            chatStore.value?.messages.find((message) => message.pendingActionConfirmationId)
+                ?.pendingActionConfirmationId ?? ''
+        );
+        if (!confirmation) {
+            throw new Error('Expected EX-11 confirmation');
+        }
+        trackStore.set({
+            tracks: (trackStore.value?.tracks ?? []).map((track) =>
+                track.id === 'track-snare' ? { ...track, outputId: 'track-bass' } : track
+            ),
+            selectedTrackId: null,
+            ghostClips: [],
+        });
+        flushFixtureStorageOwner('tracks');
+        const collaboratorState = structuredClone(trackStore.value?.tracks ?? []);
+
+        const result = await confirmPendingChatActions({ confirmationId: confirmation.id });
+
+        expect(result).toEqual({
+            status: 'invalidated',
+            reason: AMBIGUOUS_SAME_OBJECT_DIVERGENCE_REASON,
+            divergence: {
+                kind: 'ambiguous-same-object',
+                mayReapply: false,
+                repairCandidates: [{ kind: 'review-ambiguous-target', targetIds: ['track-snare'] }],
+                targetIds: ['track-snare'],
+            },
+        });
         expect(trackStore.value?.tracks).toEqual(collaboratorState);
         expect(trackStore.value?.tracks.some((track) => track.name === 'Drum Bus')).toBe(false);
         expect(getAgentSectionRenderArtifacts()).toEqual([]);
@@ -4715,14 +4803,11 @@ describe('drum bus prompt workflow', () => {
     );
 
     /**
-     * Settling the collaborator's write is what makes this deterministic, and it
-     * is also what the confirmation gate reads: `captureProjectRevision` folds
-     * any settled mutation into the revision, and the batch is refused there
-     * before a single command is revalidated. The exact generic project-changed
-     * reason asserted below is the proof of that — the divergence-classified
-     * refusal carries a different message. So the route conflict is realistic
-     * setup, not the cause, and what this pins is the revision gate refusing the
-     * whole batch atomically. Any settled post-proposal mutation lands here.
+     * `commandProjectDivergencePort` is wired to `inspectAgentProjectDivergence`,
+     * and `beforeEach` wires `agentProjectInspectionPort` to `failProjectInspection`.
+     * Any settled post-proposal change (including this collaborator route) therefore
+     * returns `ambiguous-same-object` (`AMBIGUOUS_SAME_OBJECT_DIVERGENCE_REASON`)
+     * without revalidating individual commands or naming only changed targets.
      */
     it('refuses EX-06 routing atomically when the project changes after the proposal, leaving no receipt or runtime prefix', async () => {
         setMf06Project();
@@ -4760,6 +4845,81 @@ describe('drum bus prompt workflow', () => {
             (message) => message.pendingActionConfirmationId === confirmation?.id
         );
         expect(terminalMessage?.content).toContain(AMBIGUOUS_SAME_OBJECT_DIVERGENCE_REASON);
+    });
+
+    /**
+     * #2883 decision: `handleAddSidechainRoute`'s `canReapplyAfterDivergence`
+     * (`hasCompleteSnapshot`) preserves conservative refusal for incomplete or
+     * invalid snapshots (`handleAddSidechainRoute.spec.ts` covers blank `routeId`,
+     * empty `targetDeviceId`, and non-finite `gain`). Contrary to the earlier
+     * #2883 premise, `routeId` is NOT absent from the compiled proposal
+     * envelope: `migrateLegacyAppActionToVersionedCommandEnvelope` runs
+     * `materializeCommandHandlerArguments` -> `resolveRoute`, so
+     * `commandBatch.serialized` carries a materialized `routeId`,
+     * `targetDeviceId`, `targetParameterId`, and `gain` even though raw
+     * `confirmation.actions` still omits `routeId`. With
+     * `captureAgentProjectInspectionState` configured, renaming
+     * `track-bass-synth` therefore classifies as `compatible-same-object`
+     * (`mayReapply: true`) and requests reapproval instead of failing closed.
+     */
+    it('requests reapproval as compatible-same-object for MF-06 when project inspection is configured because proposal compilation materializes routeId', async () => {
+        setMf06Project();
+        agentProjectInspectionPort.setProvider(captureAgentProjectInspectionState);
+        useMf06WebLlmFixture();
+        await sendChatMessage(MF06_PROMPT);
+        const confirmation = getPendingActionConfirmation(
+            chatStore.value?.messages.find((message) => message.pendingActionConfirmationId)
+                ?.pendingActionConfirmationId ?? ''
+        );
+        if (!confirmation) {
+            throw new Error('Expected MF-06 confirmation');
+        }
+        const sidechainActions = confirmation.actions.filter((action) => action.type === 'addSidechainRoute');
+        expect(sidechainActions.length).toBeGreaterThan(0);
+        expect(sidechainActions.every((action) => action.payload.routeId === undefined)).toBe(true);
+        const commandBatch = confirmation.approvalSnapshot.commandBatch;
+        if (!commandBatch) {
+            throw new Error('Expected compiled MF-06 command batch');
+        }
+        const parsedBatch = parseVersionedCommandBatchEnvelope(commandBatch.serialized, commandBatch.authority);
+        if (parsedBatch.status !== 'valid') {
+            throw new Error(`Expected valid MF-06 command batch envelope: ${parsedBatch.reason}`);
+        }
+        const compiledSidechainCommands = parsedBatch.envelope.commands.filter(
+            (command) => command.operation === 'addSidechainRoute'
+        );
+        expect(compiledSidechainCommands).toHaveLength(sidechainActions.length);
+        expect(
+            compiledSidechainCommands.every(
+                (command) =>
+                    typeof command.arguments.routeId === 'string' && command.arguments.routeId.startsWith('sidechain-')
+            )
+        ).toBe(true);
+        trackStore.set({
+            tracks: (trackStore.value?.tracks ?? []).map((track) =>
+                track.id === 'track-bass-synth' ? { ...track, name: 'Bass Synth Renamed' } : track
+            ),
+            selectedTrackId: null,
+            ghostClips: [],
+        });
+        flushFixtureStorageOwner('tracks');
+        const collaboratorTracks = structuredClone(trackStore.value?.tracks ?? []);
+
+        const result = await confirmPendingChatActions({ confirmationId: confirmation.id });
+
+        expect(result).toEqual({
+            status: 'reapproval_required',
+            divergence: {
+                kind: 'compatible-same-object',
+                mayReapply: true,
+                repairCandidates: [],
+                targetIds: ['track-bass-synth'],
+            },
+        });
+        expect(trackStore.value?.tracks).toEqual(collaboratorTracks);
+        expect(sidechainStore.value?.routes).toEqual([]);
+        expect(runtimeMocks.wireSidechainRoute).not.toHaveBeenCalled();
+        expect(undoStore.value?.past).toEqual([]);
     });
 
     it('normalizes a reversed hosted MF-06 plan to the app-owned WebLLM action order', async () => {
@@ -4937,7 +5097,7 @@ describe('drum bus prompt workflow', () => {
         });
     });
 
-    /** Same revision-gate contract as the EX-06 case, over the MF-06 batch. */
+    /** Same fail-closed inspection-failure divergence behavior as the EX-06 case, over the MF-06 batch. */
     it('refuses the whole MF-06 batch before runtime when the project changes after the proposal', async () => {
         setMf06Project();
         useMf06WebLlmFixture();
