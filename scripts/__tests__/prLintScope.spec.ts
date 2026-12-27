@@ -1,3 +1,4 @@
+import '@typescript-eslint/parser'; // Warm the lazy parser planPrLint's body proof requires: cold ~1.4s vs ~0.08s pre-warmed on shared hosts.
 import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -12,7 +13,7 @@ const PRODUCT = 'src/helpers/score.ts';
 const UNIT_SPEC = 'src/helpers/__tests__/score.spec.ts';
 const BEFORE = 'export function score(value: number): number { return value + 1; }\n';
 const AFTER = BEFORE.replace('+ 1', '+ 2');
-// Synchronous Git fixture and planner child-process work can exceed Vitest's 5000 ms default on shared CI runners.
+// Hosted CI ran all 31 tests in 5581 ms; shared-host Git fixtures plus parser load are the wall-clock risk.
 const GIT_PLANNER_CASE_TIMEOUT_MS = 30_000;
 const roots: string[] = [];
 
