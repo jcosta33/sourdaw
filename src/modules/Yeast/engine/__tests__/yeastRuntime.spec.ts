@@ -770,12 +770,105 @@ describe('yeastRuntime', () => {
             ]);
         });
         await runtime.sendYeastRuntimeAllNotesOff(256);
-        expect(releases).toHaveBeenCalledWith([
+        expect(releases).toHaveBeenCalledExactlyOnceWith([
             { trackId: 'track-a', noteOffs: [{ channel: 0, note: 60, noteInstanceId: 'a', sampleFrame: 256 }] },
         ]);
         runtime.destroyYeastRuntime();
+        expect(releases).toHaveBeenCalledTimes(1);
         expect(panic).not.toHaveBeenCalled();
-        expect(releases).toHaveBeenCalledTimes(2);
+    });
+
+    it('does not forward worker note-offs for never-delivered or anonymous speculative voices', async () => {
+        const runtime = await loadRuntime();
+        const context = {} as BaseAudioContext;
+        const node = makeNode(context);
+        const releases = vi.fn();
+        const panic = vi.fn();
+        createNode.mockResolvedValueOnce(node);
+        await runtime.ensureYeastRuntime({ context, projection: projectionA });
+        runtime.setYeastRuntimeNotesOffHandler(releases);
+        runtime.setYeastRuntimeOutputPanicHandler(panic);
+
+        node.processBlock.mockResolvedValueOnce([
+            {
+                timeSamples: 1,
+                trackId: 'track-a',
+                noteInstanceId: 'kept',
+                kind: { type: 'noteOn', channel: 0, note: 60, velocity: 100 },
+            },
+        ]);
+        await runtime.processYeastRuntimeTransaction(makeRuntimeBlockInput(context));
+        node.emitNotesOff([
+            {
+                trackId: 'track-a',
+                noteOffs: [
+                    { channel: 0, note: 60, noteInstanceId: 'never-delivered' },
+                    { channel: 0, note: 60 },
+                ],
+            },
+        ]);
+        expect(releases).not.toHaveBeenCalled();
+
+        node.emitNotesOff([
+            {
+                trackId: 'track-a',
+                noteOffs: [{ channel: 0, note: 60, noteInstanceId: 'kept', sampleFrame: 32 }],
+            },
+        ]);
+        expect(releases).toHaveBeenCalledExactlyOnceWith([
+            { trackId: 'track-a', noteOffs: [{ channel: 0, note: 60, noteInstanceId: 'kept', sampleFrame: 32 }] },
+        ]);
+        runtime.destroyYeastRuntime();
+        expect(releases).toHaveBeenCalledTimes(1);
+        expect(panic).not.toHaveBeenCalled();
+    });
+
+    it('consumes one active anonymous voice per worker note-off', async () => {
+        const runtime = await loadRuntime();
+        const context = {} as BaseAudioContext;
+        const node = makeNode(context);
+        const releases = vi.fn();
+        const panic = vi.fn();
+        createNode.mockResolvedValueOnce(node);
+        await runtime.ensureYeastRuntime({ context, projection: projectionA });
+        runtime.setYeastRuntimeNotesOffHandler(releases);
+        runtime.setYeastRuntimeOutputPanicHandler(panic);
+
+        node.processBlock.mockResolvedValueOnce([
+            {
+                timeSamples: 1,
+                trackId: 'track-a',
+                kind: { type: 'noteOn', channel: 0, note: 60, velocity: 100 },
+            },
+            {
+                timeSamples: 2,
+                trackId: 'track-a',
+                kind: { type: 'noteOn', channel: 0, note: 60, velocity: 100 },
+            },
+        ]);
+        await runtime.processYeastRuntimeTransaction(makeRuntimeBlockInput(context));
+        node.emitNotesOff([
+            {
+                trackId: 'track-a',
+                noteOffs: [
+                    { channel: 0, note: 60, sampleFrame: 10 },
+                    { channel: 0, note: 60, sampleFrame: 11 },
+                    { channel: 0, note: 60, sampleFrame: 12 },
+                ],
+            },
+        ]);
+        expect(releases).toHaveBeenCalledExactlyOnceWith([
+            {
+                trackId: 'track-a',
+                noteOffs: [
+                    { channel: 0, note: 60, sampleFrame: 10 },
+                    { channel: 0, note: 60, sampleFrame: 11 },
+                ],
+            },
+        ]);
+        runtime.destroyYeastRuntime();
+        expect(releases).toHaveBeenCalledTimes(1);
+        expect(panic).not.toHaveBeenCalled();
     });
 
     it('defers residual release until the panic ACK and flushes it once when the sink is installed', async () => {
@@ -868,6 +961,65 @@ describe('yeastRuntime', () => {
         const replacement = makeNode(context);
         createNode.mockResolvedValueOnce(replacement);
         await expect(runtime.processYeastRuntimeTransaction(makeRuntimeBlockInput(context))).resolves.toEqual([]);
+        expect(runtime.getYeastRuntimeStatus()).toBe('ready');
+    });
+
+    it('retries a ticket transaction once when its skipped cold admission outlived a same-context generation', async () => {
+        const runtime = await loadRuntime();
+        const context = {} as BaseAudioContext;
+        const firstNode = makeNode(context);
+        const secondNode = makeNode(context);
+        const firstProjection = deferred<void>();
+        const projectionStarted = deferred<void>();
+        const processed: MidiEvent[] = [
+            { timeSamples: 0, kind: { type: 'noteOn', channel: 0, note: 67, velocity: 100 } },
+        ];
+        firstNode.setProjection.mockImplementationOnce(() => {
+            projectionStarted.resolve();
+            return firstProjection.promise;
+        });
+        secondNode.processBlock.mockResolvedValueOnce(processed);
+        createNode.mockResolvedValueOnce(firstNode).mockResolvedValueOnce(secondNode);
+        let firstCurrent = true;
+        const firstTicket = {
+            isCurrent: () => firstCurrent,
+            claimColdStart: () => true,
+            allowExtendedStartup: true,
+        };
+        const first = runtime.processYeastRuntimeTransaction({
+            ...makeRuntimeBlockInput(context),
+            browserPlayStartup: firstTicket,
+        });
+        await projectionStarted.promise;
+        firstCurrent = false;
+
+        let secondClaimed = false;
+        const secondTicket = {
+            isCurrent: () => true,
+            claimColdStart: vi.fn(() => {
+                if (secondClaimed) {
+                    return false;
+                }
+                secondClaimed = true;
+                return true;
+            }),
+            allowExtendedStartup: true,
+        };
+        const second = runtime.processYeastRuntimeTransaction({
+            ...makeRuntimeBlockInput(context),
+            browserPlayStartup: secondTicket,
+        });
+        firstProjection.resolve();
+
+        await expect(first).resolves.toBeNull();
+        await expect(second).resolves.toEqual(processed);
+        expect(firstNode.destroy).toHaveBeenCalledTimes(1);
+        expect(secondNode.destroy).not.toHaveBeenCalled();
+        expect(createNode).toHaveBeenCalledTimes(2);
+        expect(createNode.mock.calls[1]![1]).toEqual(expect.objectContaining({ timeoutMs: 250 }));
+        expect(secondTicket.claimColdStart).toHaveBeenCalledTimes(1);
+        expect(firstNode.processBlock).not.toHaveBeenCalled();
+        expect(secondNode.processBlock).toHaveBeenCalledTimes(1);
         expect(runtime.getYeastRuntimeStatus()).toBe('ready');
     });
 
@@ -2003,6 +2155,116 @@ describe('yeastRuntime', () => {
         expect(node.setProjection).toHaveBeenCalledTimes(2);
         expect(calls).toEqual(['projection:arp-1', 'block', 'block', 'projection:filter-1', 'block', 'block']);
     });
+
+    it.each(['transaction', 'applyYeastRuntimeProjection'] as const)(
+        'releases only residual accepted voices after a topology-changing projection (%s)',
+        async (path) => {
+            const runtime = await loadRuntime();
+            const context = {} as BaseAudioContext;
+            const node = makeNode(context);
+            const releases = vi.fn();
+            const panic = vi.fn();
+            createNode.mockResolvedValueOnce(node);
+            await runtime.ensureYeastRuntime({ context, projection: projectionA });
+            runtime.setYeastRuntimeNotesOffHandler(releases);
+            runtime.setYeastRuntimeOutputPanicHandler(panic);
+
+            node.processBlock.mockResolvedValueOnce([
+                {
+                    timeSamples: 1,
+                    trackId: 'track-a',
+                    noteInstanceId: 'a',
+                    kind: { type: 'noteOn', channel: 0, note: 60, velocity: 100 },
+                },
+                {
+                    timeSamples: 2,
+                    trackId: 'track-a',
+                    noteInstanceId: 'b',
+                    kind: { type: 'noteOn', channel: 0, note: 60, velocity: 100 },
+                },
+            ]);
+            await runtime.processYeastRuntimeTransaction(makeRuntimeBlockInput(context));
+            node.processBlock.mockResolvedValueOnce([
+                {
+                    timeSamples: 128,
+                    trackId: 'track-a',
+                    noteInstanceId: 'b',
+                    kind: { type: 'noteOff', channel: 0, note: 60 },
+                },
+            ]);
+            await runtime.processYeastRuntimeTransaction(makeRuntimeBlockInput(context));
+
+            node.setProjection.mockImplementationOnce(() => {
+                node.emitNotesOff([
+                    {
+                        trackId: 'track-a',
+                        noteOffs: [{ channel: 0, note: 60, noteInstanceId: 'b', sampleFrame: 256 }],
+                    },
+                ]);
+                return Promise.resolve();
+            });
+            if (path === 'transaction') {
+                await runtime.processYeastRuntimeTransaction({
+                    ...makeRuntimeBlockInput(context),
+                    projection: projectionB,
+                });
+            } else {
+                await runtime.applyYeastRuntimeProjection(projectionB);
+            }
+
+            expect(releases).toHaveBeenCalledExactlyOnceWith([
+                { trackId: 'track-a', noteOffs: [{ channel: 0, note: 60, noteInstanceId: 'a' }] },
+            ]);
+            runtime.destroyYeastRuntime();
+            expect(releases).toHaveBeenCalledTimes(1);
+            expect(panic).not.toHaveBeenCalled();
+        }
+    );
+
+    it.each(['transaction', 'applyYeastRuntimeProjection'] as const)(
+        'keeps accepted voices when a projection only changes parameters (%s)',
+        async (path) => {
+            const runtime = await loadRuntime();
+            const context = {} as BaseAudioContext;
+            const node = makeNode(context);
+            const releases = vi.fn();
+            const panic = vi.fn();
+            createNode.mockResolvedValueOnce(node);
+            await runtime.ensureYeastRuntime({ context, projection: projectionA });
+            runtime.setYeastRuntimeNotesOffHandler(releases);
+            runtime.setYeastRuntimeOutputPanicHandler(panic);
+
+            node.processBlock.mockResolvedValueOnce([
+                {
+                    timeSamples: 1,
+                    trackId: 'track-a',
+                    noteInstanceId: 'kept',
+                    kind: { type: 'noteOn', channel: 0, note: 60, velocity: 100 },
+                },
+            ]);
+            await runtime.processYeastRuntimeTransaction(makeRuntimeBlockInput(context));
+            const parameterProjection: YeastProcessorProjection = projectionA.map((processor) => ({
+                ...processor,
+                params: { ...processor.params, rate_denom: 16 },
+            }));
+            if (path === 'transaction') {
+                await runtime.processYeastRuntimeTransaction({
+                    ...makeRuntimeBlockInput(context),
+                    projection: parameterProjection,
+                });
+            } else {
+                await runtime.applyYeastRuntimeProjection(parameterProjection);
+            }
+
+            expect(node.setProjection).toHaveBeenLastCalledWith(parameterProjection);
+            expect(releases).not.toHaveBeenCalled();
+            runtime.destroyYeastRuntime();
+            expect(releases).toHaveBeenCalledExactlyOnceWith([
+                { trackId: 'track-a', noteOffs: [{ channel: 0, note: 60, noteInstanceId: 'kept' }] },
+            ]);
+            expect(panic).not.toHaveBeenCalled();
+        }
+    );
 
     it('orders dynamic projection, command, and panic behind an in-flight block', async () => {
         const runtime = await loadRuntime();

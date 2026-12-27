@@ -131,16 +131,17 @@ export function settleRuntimeOutputNotes(session: OutputNoteState, generation: n
     }
 }
 
-function releaseOutputVoice(session: OutputNoteState, key: string, generation: number): void {
+function releaseOutputVoice(session: OutputNoteState, key: string, generation: number): boolean {
     const activeNote = session.activeOutputNotes.get(key);
     if (activeNote?.generation !== generation) {
-        return;
+        return false;
     }
     activeNote.voiceCount -= 1;
     session.activeOutputVoiceCount = Math.max(0, session.activeOutputVoiceCount - 1);
     if (activeNote.voiceCount === 0) {
         session.activeOutputNotes.delete(key);
     }
+    return true;
 }
 
 function attackOutputVoice(session: OutputNoteState, key: string, note: Omit<ActiveOutputNote, 'voiceCount'>): void {
@@ -189,16 +190,29 @@ export function recordWorkerNotesOff(
     session: OutputNoteState,
     notesOff: readonly YeastNotesOffPayload[],
     generation: number
-): void {
+): YeastNotesOffPayload[] {
+    const consumedPayloads: YeastNotesOffPayload[] = [];
     if (session.generation !== generation) {
-        return;
+        return consumedPayloads;
     }
     for (const payload of notesOff) {
+        const consumedNoteOffs: YeastNotesOffPayload['noteOffs'] = [];
         for (const noteOff of payload.noteOffs) {
             const key = activeOutputNoteKey(payload.trackId, noteOff.channel, noteOff.note, noteOff.noteInstanceId);
-            releaseOutputVoice(session, key, generation);
+            if (releaseOutputVoice(session, key, generation)) {
+                consumedNoteOffs.push(noteOff);
+            }
+        }
+        if (consumedNoteOffs.length === 0) {
+            continue;
+        }
+        if (consumedNoteOffs.length === payload.noteOffs.length) {
+            consumedPayloads.push(payload);
+        } else {
+            consumedPayloads.push({ trackId: payload.trackId, noteOffs: consumedNoteOffs });
         }
     }
+    return consumedPayloads;
 }
 
 type StaleReleaseCollection = {
