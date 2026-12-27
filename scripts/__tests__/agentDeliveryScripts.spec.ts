@@ -123,6 +123,9 @@ function runGit(repository: string, args: string[]): string {
     const env = { ...process.env };
     delete env.GIT_DIR;
     delete env.GIT_WORK_TREE;
+    // A trusted-delivery shell exports GIT_NO_REPLACE_OBJECTS=1. These fixtures need Git's
+    // replacement view to prove the production readers ignore it.
+    delete env.GIT_NO_REPLACE_OBJECTS;
     return execFileSync('git', args, { cwd: repository, env, encoding: 'utf8' }).trim();
 }
 
@@ -4124,7 +4127,7 @@ try {
                 encoding: 'utf8',
                 input: JSON.stringify({ version: 1, receiptId: 'IC_replacement' }),
             }).trim();
-            const realGit = execFileSync('which', ['git'], { encoding: 'utf8' }).trim();
+            const realGit = execFileSync('/usr/bin/which', ['git'], { encoding: 'utf8' }).trim();
             const wrapperPath = join(wrapperRoot, 'git');
             writeFileSync(
                 wrapperPath,
