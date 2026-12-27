@@ -1,7 +1,7 @@
+import { collaborationAssetOwnership } from '../../ports/collaborationAssetOwner';
 import { PeerConnectionManager } from '../../repositories/peerConnection';
 import { AssetTransfer } from '../assetTransfer';
 
-import { collaborationAssetOwnership } from './getCollaborationAssetOwnerId';
 import { sessionRuntimePrimitives as runtime } from './sessionManagement';
 
 let projectTransfer: { ownerId: string; transfer: AssetTransfer } | null = null;

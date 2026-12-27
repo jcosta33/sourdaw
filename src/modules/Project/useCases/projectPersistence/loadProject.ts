@@ -18,6 +18,7 @@ import {
 } from '#/modules/CrdtDocument/useCases';
 import { migrateAbsoluteMidiNotes, readLegacyChordTrackMigration } from '#/modules/MIDI/useCases';
 
+import { projectOriginalMediaPort } from '../../ports/projectOriginalMediaPort';
 import {
     projectDirectoryBinding,
     type ProjectDirectoryBinding,
@@ -31,6 +32,7 @@ import { setAutoSaveHandle } from './helpers/autoSaveHandle';
 import { collectTrackStateAudioBufferIds } from './helpers/collectTrackStateAudioBufferIds';
 import { loadIncomingProjectSource, type PreparedDirectoryAudio } from './helpers/loadIncomingProjectSource';
 import { markProjectDurabilityPending } from './helpers/markProjectDurabilityPending';
+import { migrateLoadedLegacyVcaGroups } from './helpers/migrateLoadedLegacyVcaGroups';
 import {
     type OutgoingProjectDisposition,
     type ReplacedProject,
@@ -41,7 +43,6 @@ import { stopActiveAutoSave } from './helpers/stopActiveAutoSave';
 import { verifyAudioBufferReferences } from './helpers/verifyAudioBufferReferences';
 import { migrateActiveProjectIdentity } from './migrateActiveProjectIdentity';
 import { prepareProjectDirectoryRead, type PreparedProjectDirectoryRead } from './projectDirectoryRead';
-import { projectOriginalMediaPort } from './projectOriginalMediaPort';
 import { readProjectIdentityTransitionDependencies } from './readProjectIdentityTransitionDependencies';
 import { whenProjectIdentityTransitionDependenciesConfigured } from './whenProjectIdentityTransitionDependenciesConfigured';
 
@@ -127,6 +128,7 @@ async function hydrateLoadedProject({
             projectCrdtToStores({ resetProjections: true });
             migrateAbsoluteMidiNotes();
             migrateTrimmedClipPassTakes();
+            migrateLoadedLegacyVcaGroups();
 
             // Buffers that failed to resolve out of IndexedDB are simply absent from
             // the cache — nothing above throws for them. Scan the hydrated track

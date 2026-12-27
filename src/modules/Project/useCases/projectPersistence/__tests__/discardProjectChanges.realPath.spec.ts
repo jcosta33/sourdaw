@@ -49,6 +49,7 @@ vi.mock('#/utils/Notification/notifyUser', () => ({ notifyUser: vi.fn() }));
 vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
     const actual = await importOriginal<typeof import('#/modules/AudioEngine/useCases')>();
     return {
+        setTrackVcaMultiplier: vi.fn(),
         isNativeProgrammeOutputOwned: () => false,
         requestNativeLiveClipMove: vi.fn(),
         ensureAudioEngineInitialized: vi.fn<() => Promise<void>>().mockResolvedValue(undefined),
@@ -127,6 +128,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         getCompensationDelay: vi.fn(),
         getDefaultBendRangeSemitones: vi.fn(),
         getDeviceChainTailSeconds: vi.fn(),
+        getFrozenTrackPrintedLatency: vi.fn(() => 0),
         getEngineState: vi.fn(),
         getFactoryDrumKitByIndex: vi.fn(),
         getRuntimeGraphRevision: vi.fn(),
@@ -165,6 +167,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
     };
 });
 vi.mock('#/modules/Command/useCases', () => ({
+    isAppActionConflictError: vi.fn(() => false),
     commitUndoEntry: vi.fn(),
     createUndoEntry: vi.fn(),
     reconcileSessionUndoForProject: vi.fn(() => {
@@ -240,6 +243,8 @@ vi.mock('#/modules/PluginHost/useCases', async (importOriginal) => {
     return {
         refreshExternalPluginTails: vi.fn(async () => {}),
         isFaustModule: actual.isFaustModule,
+        findScannedPluginForDevice: actual.findScannedPluginForDevice,
+        buildPortablePluginId: actual.buildPortablePluginId,
         isSupportedPluginFormat: actual.isSupportedPluginFormat,
         compileFaustDSP: actual.compileFaustDSP,
         createFaustNode: actual.createFaustNode,
@@ -257,6 +262,8 @@ vi.mock('#/modules/PluginHost/useCases', async (importOriginal) => {
         settleProjectSwitchPluginTeardown: vi.fn(),
         readExternalPluginStatesBeforeEngineRetire: vi.fn(),
         activateExternalPlugin: vi.fn(),
+        reconcileExternalPluginState: vi.fn(() => Promise.resolve('not-loaded' as const)),
+        recordAcceptedExternalPluginState: vi.fn(),
         clearExternalPluginRestoreFailure: vi.fn(),
         findSupportedPlugin: vi.fn(),
         hasUnresolvedExternalPluginRestoreFailure: vi.fn(() => false),
@@ -615,6 +622,26 @@ describe('discardProjectChanges real load path', () => {
             expect(projectStore.value?.name).not.toBe('Saved song');
             expect(resetCrdtProject).not.toHaveBeenCalled();
             expect(newer.activate()).toBe(true);
+        });
+
+        it('reports discard failure when superseded after authority switch before compaction', async () => {
+            vi.mocked(readNamedProjectJson).mockResolvedValue(savedProject);
+            let newer: ReturnType<typeof runProjectLoadTransaction> | undefined;
+            vi.mocked(writeProjectJson).mockImplementationOnce(async () => {
+                newer = runProjectLoadTransaction();
+                await expect(newer.prepare()).resolves.toBe(true);
+            });
+
+            try {
+                await expect(discardProjectChanges()).resolves.toBe(false);
+                expect(compactProject).not.toHaveBeenCalled();
+                expect(notifyUser).toHaveBeenCalledWith(
+                    'Could not restore the last saved project state. Your changes were not discarded.',
+                    'error'
+                );
+            } finally {
+                newer?.abandon();
+            }
         });
     });
 });

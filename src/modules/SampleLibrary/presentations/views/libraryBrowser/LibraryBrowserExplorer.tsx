@@ -1,0 +1,383 @@
+import { type ReactElement, type RefObject, useRef, useState } from 'react';
+
+import { Stack } from '#/components/layout';
+import { notifyUser } from '#/utils/Notification/notifyUser';
+
+import { type LibraryRoot, type SampleRecord } from '../../../models/LibraryTypes';
+import { setFavoritesOnly, setSearchQuery, type LibraryState } from '../../../stores/libraryStore';
+import { canConnectFolder } from '../../../useCases/connectFolder/canConnectFolder';
+import { connectFolder } from '../../../useCases/connectFolder/connectFolder';
+import { findSimilarSamples } from '../../../useCases/findSimilarSamples';
+import { isNativeSampleLibraryRuntimeAvailable } from '../../../useCases/isNativeSampleLibraryRuntimeAvailable';
+import { toggleFavorite } from '../../../useCases/toggleFavorite';
+import { LibraryAuditionControls } from '../../components/LibraryAuditionControls';
+import { LibraryBrowserToolbar } from '../../components/LibraryBrowserToolbar';
+import { SampleRow } from '../../components/SampleRow';
+import { type LibraryPreview } from '../libraryPreviewTypes';
+import { startSampleDrag } from '../startSampleDrag';
+
+import { buildFileCountIndex, deriveVisibleLibraryEntries, type VisibleLibraryEntries } from './catalog';
+import {
+    EmptyLibrary,
+    LibraryBreadcrumb,
+    LibraryFoldersList,
+    LibraryRootsSection,
+    LibraryScanProgress,
+    LibrarySearchBar,
+    SpatialMapSection,
+    LibraryStatusLine,
+} from './LibraryBrowserSections';
+import { useLibraryBrowserPreview, type LibraryBrowserPreviewController } from './useLibraryBrowserPreview';
+
+export type AddSamplePlacement = (sample: { id: string; name: string; path: string; libraryRootId: string }) => void;
+
+type LibraryBrowserExplorerProps = {
+    state: LibraryState;
+    preview: LibraryPreview;
+    onAddSample?: AddSamplePlacement;
+};
+
+function handleFindSimilarSample(sample: SampleRecord): void {
+    const result = findSimilarSamples(sample.id);
+    if (result.status === 'unavailable') {
+        notifyUser(`Similarity analysis is not available for "${sample.displayName}" yet.`, 'warning');
+        return;
+    }
+    if (result.sampleIds.length === 0) {
+        notifyUser(`No similar samples found for "${sample.displayName}".`, 'info');
+        return;
+    }
+    setSearchQuery(`similar:${sample.id}`);
+}
+
+function createAddToTrackHandler(sample: SampleRecord, onAddSample?: AddSamplePlacement): (() => void) | undefined {
+    if (!onAddSample) {
+        return undefined;
+    }
+    return () => {
+        onAddSample({
+            id: sample.id,
+            name: sample.displayName,
+            path: sample.relativePath,
+            libraryRootId: sample.libraryRootId,
+        });
+    };
+}
+
+function LibraryAuditionSection({
+    preview,
+    candidate,
+    previewController,
+}: {
+    preview: LibraryPreview;
+    candidate: SampleRecord | undefined;
+    previewController: LibraryBrowserPreviewController;
+}): ReactElement {
+    const handleSyncChange = (enabled: boolean): void => {
+        previewController.handleStopPreview();
+        previewController.setSyncToProjectTempo(enabled);
+    };
+    const handleSourceBpmChange = (sampleId: string, draft: string): void => {
+        if (candidate?.id === sampleId) {
+            previewController.writeSourceBpm(candidate, draft);
+        }
+    };
+    return (
+        <LibraryAuditionControls
+            auditionOutput={previewController.auditionOutput}
+            gain={preview.gain}
+            onGainChange={preview.setGain}
+            candidate={candidate}
+            syncToProjectTempo={previewController.syncToProjectTempo}
+            sourceBpm={previewController.sourceBpmDraft(candidate)}
+            sourceBpmStatus={previewController.sourceBpmStatus(candidate)}
+            onSyncChange={handleSyncChange}
+            onSourceBpmChange={handleSourceBpmChange}
+        />
+    );
+}
+
+type LibrarySampleListProps = {
+    shownFiles: SampleRecord[];
+    listCursor: number;
+    listRef: RefObject<HTMLDivElement | null>;
+    setActiveIndex: (index: number) => void;
+    previewController: LibraryBrowserPreviewController;
+    syncToProjectTempo: boolean;
+    showBrowserDecodeWarnings: boolean;
+    onAddSample?: AddSamplePlacement;
+};
+
+type LibrarySampleRowProps = {
+    sample: SampleRecord;
+    index: number;
+    listCursor: number;
+    syncToProjectTempo: boolean;
+    showBrowserDecodeWarnings: boolean;
+    previewController: LibraryBrowserPreviewController;
+    setActiveIndex: (index: number) => void;
+    onAddSample?: AddSamplePlacement;
+    onKeyDown: (event: React.KeyboardEvent) => void;
+};
+
+function LibrarySampleRow({
+    sample,
+    index,
+    listCursor,
+    syncToProjectTempo,
+    showBrowserDecodeWarnings,
+    previewController,
+    setActiveIndex,
+    onAddSample,
+    onKeyDown,
+}: LibrarySampleRowProps): ReactElement {
+    const handleClick = (): void => {
+        setActiveIndex(index);
+        if (previewController.isAuditioning(sample.id)) {
+            previewController.handleStopPreview();
+            return;
+        }
+        void previewController.playSample(sample);
+    };
+    return (
+        <SampleRow
+            sample={sample}
+            isPlaying={previewController.isAuditioning(sample.id)}
+            sourceBpmStatus={previewController.sourceBpmStatus(sample)}
+            onFocus={syncToProjectTempo ? () => setActiveIndex(index) : undefined}
+            actionTabIndex={syncToProjectTempo && index !== listCursor ? -1 : undefined}
+            showBrowserDecodeWarnings={showBrowserDecodeWarnings}
+            tabIndex={index === listCursor ? 0 : -1}
+            onKeyDown={onKeyDown}
+            onPlay={() => {
+                void previewController.playSample(sample);
+            }}
+            onStop={previewController.handleStopPreview}
+            onToggleFavorite={() => {
+                void toggleFavorite(sample.id);
+            }}
+            onFindSimilar={() => handleFindSimilarSample(sample)}
+            onAddToTrack={createAddToTrackHandler(sample, onAddSample)}
+            onDragStart={(event) => {
+                startSampleDrag(event, sample, syncToProjectTempo, previewController.readSourceBpm(sample));
+            }}
+            onClick={handleClick}
+        />
+    );
+}
+
+function LibrarySampleList({
+    shownFiles,
+    listCursor,
+    listRef,
+    setActiveIndex,
+    previewController,
+    syncToProjectTempo,
+    showBrowserDecodeWarnings,
+    onAddSample,
+}: LibrarySampleListProps): ReactElement {
+    const moveListFocus = (next: number): void => {
+        const clamped = Math.max(0, Math.min(shownFiles.length - 1, next));
+        setActiveIndex(clamped);
+        const options = listRef.current?.querySelectorAll<HTMLElement>('[role="option"]');
+        options?.[clamped]?.focus();
+    };
+    const handleOptionKeyDown =
+        (index: number) =>
+        (event: React.KeyboardEvent): void => {
+            if (event.key === 'ArrowDown') {
+                event.preventDefault();
+                moveListFocus(index + 1);
+                return;
+            }
+            if (event.key === 'ArrowUp') {
+                event.preventDefault();
+                moveListFocus(index - 1);
+                return;
+            }
+            if (event.key === 'Home') {
+                event.preventDefault();
+                moveListFocus(0);
+                return;
+            }
+            if (event.key === 'End') {
+                event.preventDefault();
+                moveListFocus(shownFiles.length - 1);
+            }
+        };
+
+    return (
+        <div ref={listRef} role="listbox" aria-label="Samples" aria-orientation="vertical" className="@container">
+            {shownFiles.map((sample, index) => (
+                <LibrarySampleRow
+                    key={sample.id}
+                    sample={sample}
+                    index={index}
+                    listCursor={listCursor}
+                    syncToProjectTempo={syncToProjectTempo}
+                    showBrowserDecodeWarnings={showBrowserDecodeWarnings}
+                    previewController={previewController}
+                    setActiveIndex={setActiveIndex}
+                    onAddSample={onAddSample}
+                    onKeyDown={handleOptionKeyDown(index)}
+                />
+            ))}
+        </div>
+    );
+}
+
+type ActiveLibraryPanelProps = {
+    activeRoot: LibraryRoot;
+    rootSamples: SampleRecord[];
+    visible: VisibleLibraryEntries;
+    shownFiles: SampleRecord[];
+    fileCountIndex: Map<string, number>;
+    listCursor: number;
+    auditionCandidate: SampleRecord | undefined;
+    searchQuery: string;
+    currentFolder: string | null;
+    showMap: boolean;
+    showBrowserDecodeWarnings: boolean;
+    preview: LibraryPreview;
+    previewController: LibraryBrowserPreviewController;
+    listRef: RefObject<HTMLDivElement | null>;
+    setActiveIndex: (index: number) => void;
+    onAddSample?: AddSamplePlacement;
+};
+
+function ActiveLibraryPanel({
+    activeRoot,
+    rootSamples,
+    visible,
+    shownFiles,
+    fileCountIndex,
+    listCursor,
+    auditionCandidate,
+    searchQuery,
+    currentFolder,
+    showMap,
+    showBrowserDecodeWarnings,
+    preview,
+    previewController,
+    listRef,
+    setActiveIndex,
+    onAddSample,
+}: ActiveLibraryPanelProps): ReactElement {
+    return (
+        <Stack grow className="overflow-hidden">
+            {showMap ? (
+                <SpatialMapSection
+                    rootSamples={rootSamples}
+                    onPlaySample={(sample) => {
+                        void previewController.playSample(sample);
+                    }}
+                />
+            ) : null}
+            {currentFolder ? <LibraryBreadcrumb rootName={activeRoot.name} currentFolder={currentFolder} /> : null}
+            <LibraryStatusLine
+                searchQuery={searchQuery}
+                fileCount={visible.files.length}
+                subfolderCount={visible.subfolders.length}
+            />
+            <LibraryAuditionSection
+                preview={preview}
+                candidate={auditionCandidate}
+                previewController={previewController}
+            />
+            <div className="flex-1 overflow-y-auto px-1">
+                <LibraryFoldersList subfolders={visible.subfolders} fileCountIndex={fileCountIndex} />
+                <LibrarySampleList
+                    shownFiles={shownFiles}
+                    listCursor={listCursor}
+                    listRef={listRef}
+                    setActiveIndex={setActiveIndex}
+                    previewController={previewController}
+                    syncToProjectTempo={previewController.syncToProjectTempo}
+                    showBrowserDecodeWarnings={showBrowserDecodeWarnings}
+                    onAddSample={onAddSample}
+                />
+                {visible.files.length > 500 ? (
+                    <div className="text-center py-2 text-[9px] text-muted-foreground/40">
+                        Showing first 500 of {visible.files.length} files
+                    </div>
+                ) : null}
+            </div>
+        </Stack>
+    );
+}
+
+export function LibraryBrowserExplorer({ state, preview, onAddSample }: LibraryBrowserExplorerProps): ReactElement {
+    // The visible rows derive from the current library snapshot and the
+    // preview controller, not from values the compiler can see change.
+    'use no memo';
+    const [showSearch, setShowSearch] = useState(false);
+    const [showMap, setShowMap] = useState(false);
+    const [activeIndex, setActiveIndex] = useState(0);
+    const listRef = useRef<HTMLDivElement>(null);
+
+    const { roots, samples, currentFolder, searchQuery, favoritesOnly, scanning, scanProgress, activeRootId } = state;
+    const activeRoot = roots.find((root) => root.id === activeRootId);
+    const rootSamples = activeRootId ? samples.filter((sample) => sample.libraryRootId === activeRootId) : [];
+    const visible = deriveVisibleLibraryEntries({ rootSamples, currentFolder, searchQuery, favoritesOnly });
+    const shownFiles = visible.files.slice(0, 500);
+    const listCursor = Math.min(activeIndex, Math.max(0, shownFiles.length - 1));
+    const auditionCandidate = shownFiles[listCursor];
+    const nativeRuntimeAvailable = isNativeSampleLibraryRuntimeAvailable();
+    const previewController = useLibraryBrowserPreview({
+        preview,
+        roots,
+        shownFiles,
+        setActiveIndex,
+        nativeRuntimeAvailable,
+    });
+    const fileCountIndex = buildFileCountIndex(activeRootId ? state.folderTrees[activeRootId] : undefined);
+    const folderAvailable = canConnectFolder();
+
+    return (
+        <Stack className="h-full">
+            <LibraryBrowserToolbar
+                folderAvailable={folderAvailable}
+                showSearch={showSearch}
+                showMap={showMap}
+                favoritesOnly={favoritesOnly}
+                onConnectFolder={() => {
+                    void connectFolder();
+                }}
+                onToggleSearch={() => setShowSearch(!showSearch)}
+                onToggleMap={() => setShowMap(!showMap)}
+                onToggleFavorites={() => setFavoritesOnly(!favoritesOnly)}
+            />
+            {showSearch ? <LibrarySearchBar searchQuery={searchQuery} /> : null}
+            {scanning ? <LibraryScanProgress scanProgress={scanProgress} /> : null}
+            {roots.length === 0 ? (
+                <EmptyLibrary
+                    folderAvailable={folderAvailable}
+                    onConnectFolder={() => {
+                        void connectFolder();
+                    }}
+                />
+            ) : null}
+            {roots.length > 0 ? <LibraryRootsSection roots={roots} activeRootId={activeRootId} /> : null}
+            {activeRoot ? (
+                <ActiveLibraryPanel
+                    activeRoot={activeRoot}
+                    rootSamples={rootSamples}
+                    visible={visible}
+                    shownFiles={shownFiles}
+                    fileCountIndex={fileCountIndex}
+                    listCursor={listCursor}
+                    auditionCandidate={auditionCandidate}
+                    searchQuery={searchQuery}
+                    currentFolder={currentFolder}
+                    showMap={showMap}
+                    showBrowserDecodeWarnings={!nativeRuntimeAvailable}
+                    preview={preview}
+                    previewController={previewController}
+                    listRef={listRef}
+                    setActiveIndex={setActiveIndex}
+                    onAddSample={onAddSample}
+                />
+            ) : null}
+        </Stack>
+    );
+}

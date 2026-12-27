@@ -18,6 +18,8 @@ vi.mock('../../../repositories/track/updateTrack', () => ({
 
 vi.mock('#/modules/PluginHost/useCases', () => ({
     findSupportedPlugin: mocks.findSupportedPlugin,
+    buildPortablePluginId: (plugin: { format: string; descriptor_id?: string }) =>
+        plugin.descriptor_id ? `${plugin.format}:${plugin.descriptor_id}` : undefined,
 }));
 
 describe('addExternalDevice', () => {
@@ -54,6 +56,23 @@ describe('addExternalDevice', () => {
             externalPluginId: 'plugin-1',
         });
         expect(mocks.updateTrack).toHaveBeenCalledWith('audio-1', expect.any(Function));
+    });
+
+    it('gives a new device the portable id of the scanned plugin', () => {
+        mocks.findSupportedPlugin.mockReturnValue({
+            id: 'plugin-1',
+            format: 'clap',
+            descriptor_id: 'com.vendor.reverb',
+        });
+
+        expect(addExternalDevice('audio-1', 'plugin-1', 'Plugin')).toHaveProperty(
+            'externalPluginPortableId',
+            'clap:com.vendor.reverb'
+        );
+    });
+
+    it('writes no portable id for a plugin scanned without a descriptor id', () => {
+        expect(addExternalDevice('audio-1', 'plugin-1', 'Plugin')).not.toHaveProperty('externalPluginPortableId');
     });
 
     it('generates distinct native instance ids for plugins added in the same millisecond', () => {

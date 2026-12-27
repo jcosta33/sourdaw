@@ -243,6 +243,11 @@ export const executableAppActionEffectsByType = {
         scope: 'target',
         noteFields: ['velocity'],
     },
+    // The chord track is one project-wide harmony lane; it sounds nothing itself but steers chord-follow tracks.
+    addChordEvent: {
+        dimensions: ['midi-content'],
+        scope: 'project',
+    },
     renameTrack: {
         dimensions: ['arrangement'],
         scope: 'target',
@@ -433,22 +438,9 @@ export const executableAppActionEffectsByType = {
         dimensions: ['master'],
         scope: 'project',
     },
-    setVcaGain: {
-        dimensions: ['processing'],
-        scope: 'descendants',
-    },
-    createVcaGroup: {
-        dimensions: ['routing'],
-        scope: 'dependents',
-        creates: ['vca-group'],
-    },
-    assignToVca: {
+    setTrackVca: {
         dimensions: ['routing', 'processing'],
         scope: 'dependents',
-    },
-    removeFromVca: {
-        dimensions: ['routing', 'processing'],
-        scope: 'target',
     },
     // A device that makes a dormant folder track live also spins up live strips for its descendant tracks.
     addDevice: {

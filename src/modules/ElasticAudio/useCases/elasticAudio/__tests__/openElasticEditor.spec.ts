@@ -16,27 +16,26 @@ describe('openElasticEditor', () => {
         expect(elasticAudioStore.value?.openClipId).toBe('clip-123');
     });
 
-    it('resets detected flag and selectedMarkerIds', () => {
+    it('resets selectedMarkerIds', () => {
         elasticAudioStore.set({
             ...defaultElasticAudioState,
-            detected: true,
             selectedMarkerIds: ['a', 'b'],
         });
         openElasticEditor('clip-1');
-        const state = elasticAudioStore.value;
-        expect(state?.detected).toBe(false);
-        expect(state?.selectedMarkerIds).toEqual([]);
+        expect(elasticAudioStore.value?.selectedMarkerIds).toEqual([]);
     });
 
-    it('preserves the tool and the user preference when switching clips', () => {
+    it('preserves the tool, redetectingClipId, and user preference when switching clips', () => {
         preferencesStore.trySet({ ...defaultPreferences, elasticTransientSensitivity: 0.8 });
         elasticAudioStore.set({
             ...defaultElasticAudioState,
             tool: 'add-marker',
+            redetectingClipId: 'clip-1',
         });
-        openElasticEditor('clip-1');
+        openElasticEditor('clip-2');
         const state = elasticAudioStore.value;
         expect(state?.tool).toBe('add-marker');
+        expect(state?.redetectingClipId).toBe('clip-1');
         expect(preferencesStore.value?.elasticTransientSensitivity).toBe(0.8);
     });
 });

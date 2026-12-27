@@ -1,0 +1,550 @@
+{
+    "runtimeModuleLoads": [
+        {
+            "file": "tests/e2e/admitLoopbackProvider.ts",
+            "specifier": "/src/modules/AiRuntime/useCases/cloudApiManagement/configureCloudProvider.ts"
+        },
+        {
+            "file": "tests/e2e/admitLoopbackProvider.ts",
+            "specifier": "/src/modules/AiRuntime/useCases/llmOrchestration/backendResolution/setAiBackendPreference.ts"
+        },
+        {
+            "file": "tests/e2e/agentMixingRequest.spec.ts",
+            "specifier": "/src/modules/AiRuntime/useCases/metricGoalStateCodec.ts"
+        },
+        {
+            "file": "tests/e2e/agentMixingRequest.spec.ts",
+            "specifier": "/src/modules/AudioEngine/repositories/createWebAudioEngine.ts"
+        },
+        {
+            "file": "tests/e2e/agentVibeRun.spec.ts",
+            "specifier": "/src/modules/AiRuntime/stores/chatStore.ts"
+        },
+        {
+            "file": "tests/e2e/aiProviderToolAuthority.spec.ts",
+            "specifier": "/src/modules/AiRuntime/stores/chatStore.ts"
+        },
+        {
+            "file": "tests/e2e/audioOwnership.native.spec.ts",
+            "specifier": "/src/modules/Project/repositories/project/readNamedProjectJson.ts"
+        },
+        {
+            "file": "tests/e2e/audioOwnership.native.spec.ts",
+            "specifier": "/src/modules/Project/useCases/createFreshProjectMetadata.ts"
+        },
+        {
+            "file": "tests/e2e/audioOwnership.native.spec.ts",
+            "specifier": "/src/modules/Project/useCases/projectPersistence/helpers/isHydratableProjectData.ts"
+        },
+        {
+            "file": "tests/e2e/audioOwnership.native.spec.ts",
+            "specifier": "/src/modules/Project/useCases/projectPersistence/helpers/resetModuleStoresToDefault.ts"
+        },
+        {
+            "file": "tests/e2e/audioOwnership.native.spec.ts",
+            "specifier": "/src/modules/Project/useCases/projectPersistence/saveProject/saveProject.ts"
+        },
+        {
+            "file": "tests/e2e/browserDisplayScale.spec.ts",
+            "specifier": "/src/modules/Project/useCases/recentProjects/helpers.ts"
+        },
+        {
+            "file": "tests/e2e/builtinDeviceAutomationOffline.spec.ts",
+            "specifier": "/src/modules/Arrangement/useCases/clampDeviceParameterValue.ts"
+        },
+        {
+            "file": "tests/e2e/builtinDeviceAutomationOffline.spec.ts",
+            "specifier": "/src/modules/Arrangement/useCases/isDeviceParameterAutomatable.ts"
+        },
+        {
+            "file": "tests/e2e/builtinDeviceAutomationOffline.spec.ts",
+            "specifier": "/src/modules/Arrangement/useCases/quantiseDeviceParameterValue.ts"
+        },
+        {
+            "file": "tests/e2e/builtinDeviceAutomationOffline.spec.ts",
+            "specifier": "/src/modules/AudioEngine/repositories/deviceStrategy/WebAudioDeviceStrategy.ts"
+        },
+        {
+            "file": "tests/e2e/builtinDeviceAutomationOffline.spec.ts",
+            "specifier": "/src/modules/AudioEngine/repositories/offlineScheduler/automationScheduling.ts"
+        },
+        {
+            "file": "tests/e2e/builtinDeviceAutomationOffline.spec.ts",
+            "specifier": "/src/modules/Automation/useCases/automation/getAutomationLaneCeiling.ts"
+        },
+        {
+            "file": "tests/e2e/compressorAutoMakeupRender.spec.ts",
+            "specifier": "/src/modules/Arrangement/models/StoredDeviceParameterMigration.ts"
+        },
+        {
+            "file": "tests/e2e/compressorAutoMakeupRender.spec.ts",
+            "specifier": "/src/modules/Arrangement/useCases/clampDeviceParameterValue.ts"
+        },
+        {
+            "file": "tests/e2e/compressorAutoMakeupRender.spec.ts",
+            "specifier": "/src/modules/Arrangement/useCases/isDeviceParameterAutomatable.ts"
+        },
+        {
+            "file": "tests/e2e/compressorAutoMakeupRender.spec.ts",
+            "specifier": "/src/modules/Arrangement/useCases/quantiseDeviceParameterValue.ts"
+        },
+        {
+            "file": "tests/e2e/compressorAutoMakeupRender.spec.ts",
+            "specifier": "/src/modules/AudioEngine/repositories/deviceStrategy/WebAudioDeviceStrategy.ts"
+        },
+        {
+            "file": "tests/e2e/compressorAutoMakeupRender.spec.ts",
+            "specifier": "/src/modules/AudioEngine/repositories/offlineScheduler/automationScheduling.ts"
+        },
+        {
+            "file": "tests/e2e/compressorAutoMakeupRender.spec.ts",
+            "specifier": "/src/modules/Automation/useCases/automation/getAutomationLaneCeiling.ts"
+        },
+        {
+            "file": "tests/e2e/controlledRecipesEffect.spec.ts",
+            "specifier": "/src/modules/AiRuntime/useCases/expandMixRecipe.ts"
+        },
+        {
+            "file": "tests/e2e/controlledRecipesEffect.spec.ts",
+            "specifier": "/src/modules/AiRuntime/useCases/getProjectContext.ts"
+        },
+        {
+            "file": "tests/e2e/controlledRecipesEffect.spec.ts",
+            "specifier": "/src/modules/Arrangement/useCases/device/getAddedDeviceParameterValues.ts"
+        },
+        {
+            "file": "tests/e2e/controlledRecipesEffect.spec.ts",
+            "specifier": "/src/modules/AudioAnalysis/useCases/measureAgentObjectiveBuffer.ts"
+        },
+        {
+            "file": "tests/e2e/controlledRecipesEffect.spec.ts",
+            "specifier": "/src/modules/AudioEngine/repositories/deviceStrategy/WebAudioDeviceStrategy.ts"
+        },
+        {
+            "file": "tests/e2e/crdtPersistence.native.spec.ts",
+            "specifier": "/src/modules/CrdtDocument/models/CrdtRootLineage.ts"
+        },
+        {
+            "file": "tests/e2e/crdtPersistence.native.spec.ts",
+            "specifier": "/src/modules/CrdtDocument/repositories/automergeRepository.ts"
+        },
+        {
+            "file": "tests/e2e/crdtPersistence.native.spec.ts",
+            "specifier": "/src/modules/CrdtDocument/useCases/compactProject.ts"
+        },
+        {
+            "file": "tests/e2e/crdtPersistence.native.spec.ts",
+            "specifier": "/src/modules/CrdtDocument/useCases/loadCrdtProject.ts"
+        },
+        {
+            "file": "tests/e2e/crdtPersistence.native.spec.ts",
+            "specifier": "/src/modules/CrdtDocument/useCases/resetCrdtProjectAuthority.ts"
+        },
+        {
+            "file": "tests/e2e/crdtPersistence.native.spec.ts",
+            "specifier": "/src/modules/CrdtDocument/useCases/runCrdtPersistenceOperation.ts"
+        },
+        {
+            "file": "tests/e2e/elasticTransientWorkerPerformance.spec.ts",
+            "specifier": "/src/modules/Project/stores/projectStore.ts"
+        },
+        {
+            "file": "tests/e2e/grinderOfflineNumericParity.spec.ts",
+            "specifier": "/src/modules/AudioEngine/repositories/deviceStrategy/NativeDspDeviceStrategy.ts"
+        },
+        {
+            "file": "tests/e2e/grinderStackedLstmAdmission.spec.ts",
+            "specifier": "/src/modules/AudioEngine/wasm/daw_dsp.js"
+        },
+        {
+            "file": "tests/e2e/inactive-folder-pcm.spec.ts",
+            "specifier": "/src/modules/Arrangement/stores/timelineViewStore.ts"
+        },
+        {
+            "file": "tests/e2e/inactive-folder-pcm.spec.ts",
+            "specifier": "/src/modules/Arrangement/stores/trackStore.ts"
+        },
+        {
+            "file": "tests/e2e/inactive-folder-pcm.spec.ts",
+            "specifier": "/src/modules/AudioEngine/stores/audioBufferCache.ts"
+        },
+        {
+            "file": "tests/e2e/inactive-folder-pcm.spec.ts",
+            "specifier": "/src/modules/CrdtDocument/models/CrdtRootLineage.ts"
+        },
+        {
+            "file": "tests/e2e/inactive-folder-pcm.spec.ts",
+            "specifier": "/src/modules/Project/stores/arrangementStore.ts"
+        },
+        {
+            "file": "tests/e2e/inactive-folder-pcm.spec.ts",
+            "specifier": "/src/modules/Project/stores/projectStore.ts"
+        },
+        {
+            "file": "tests/e2e/inactive-folder-pcm.spec.ts",
+            "specifier": "/src/modules/Project/useCases/arrangement/duplicateArrangement.ts"
+        },
+        {
+            "file": "tests/e2e/inactive-folder-pcm.spec.ts",
+            "specifier": "/src/modules/Transport/stores/tempoMapStore.ts"
+        },
+        {
+            "file": "tests/e2e/inactive-folder-pcm.spec.ts",
+            "specifier": "/src/modules/Transport/stores/transportStore.ts"
+        },
+        {
+            "file": "tests/e2e/limiterAutoMakeupRender.spec.ts",
+            "specifier": "/src/modules/Arrangement/models/StoredDeviceParameterMigration.ts"
+        },
+        {
+            "file": "tests/e2e/limiterAutoMakeupRender.spec.ts",
+            "specifier": "/src/modules/Arrangement/useCases/clampDeviceParameterValue.ts"
+        },
+        {
+            "file": "tests/e2e/limiterAutoMakeupRender.spec.ts",
+            "specifier": "/src/modules/Arrangement/useCases/isDeviceParameterAutomatable.ts"
+        },
+        {
+            "file": "tests/e2e/limiterAutoMakeupRender.spec.ts",
+            "specifier": "/src/modules/Arrangement/useCases/quantiseDeviceParameterValue.ts"
+        },
+        {
+            "file": "tests/e2e/limiterAutoMakeupRender.spec.ts",
+            "specifier": "/src/modules/AudioEngine/repositories/deviceStrategy/WebAudioDeviceStrategy.ts"
+        },
+        {
+            "file": "tests/e2e/limiterAutoMakeupRender.spec.ts",
+            "specifier": "/src/modules/AudioEngine/repositories/devices/dynamics/makeCeilingClipCurve.ts"
+        },
+        {
+            "file": "tests/e2e/limiterAutoMakeupRender.spec.ts",
+            "specifier": "/src/modules/AudioEngine/repositories/offlineScheduler/automationScheduling.ts"
+        },
+        {
+            "file": "tests/e2e/limiterAutoMakeupRender.spec.ts",
+            "specifier": "/src/modules/Automation/useCases/automation/getAutomationLaneCeiling.ts"
+        },
+        {
+            "file": "tests/e2e/loopStationFirstPassAcceptance.spec.ts",
+            "specifier": "/src/modules/AudioEngine/models/RecordingRingProtocol.ts"
+        },
+        {
+            "file": "tests/e2e/loopStationFirstPassAcceptance.spec.ts",
+            "specifier": "/src/modules/AudioEngine/repositories/createWebAudioEngine.ts"
+        },
+        {
+            "file": "tests/e2e/metricGoalAdmission.spec.ts",
+            "specifier": "/src/modules/AiRuntime/stores/chatStore.ts"
+        },
+        {
+            "file": "tests/e2e/midiCycleTakeAcceptance.spec.ts",
+            "specifier": "/src/modules/Arrangement/stores/takeLaneStore.ts"
+        },
+        {
+            "file": "tests/e2e/midiCycleTakeAcceptance.spec.ts",
+            "specifier": "/src/modules/Arrangement/stores/trackStore.ts"
+        },
+        {
+            "file": "tests/e2e/midiCycleTakeAcceptance.spec.ts",
+            "specifier": "/src/modules/MIDI/stores/midiStore.ts"
+        },
+        {
+            "file": "tests/e2e/midiCycleTakeAcceptance.spec.ts",
+            "specifier": "/src/modules/Project/repositories/project/readNamedProjectJson.ts"
+        },
+        {
+            "file": "tests/e2e/midiCycleTakeAcceptance.spec.ts",
+            "specifier": "/src/modules/Project/stores/projectStore.ts"
+        },
+        {
+            "file": "tests/e2e/midiCycleTakeAcceptance.spec.ts",
+            "specifier": "/src/modules/Project/useCases/projectPersistence/fileIO/applyImportedProjectData.ts"
+        },
+        {
+            "file": "tests/e2e/midiCycleTakeAcceptance.spec.ts",
+            "specifier": "/src/modules/Project/useCases/projectPersistence/helpers/isHydratableProjectData.ts"
+        },
+        {
+            "file": "tests/e2e/midiCycleTakeAcceptance.spec.ts",
+            "specifier": "/src/modules/Project/useCases/recentProjects/loadRecentProject.ts"
+        },
+        {
+            "file": "tests/e2e/midiCycleTakeAcceptance.spec.ts",
+            "specifier": "/src/modules/Transport/stores/playheadClockRef.ts"
+        },
+        {
+            "file": "tests/e2e/midiCycleTakeAcceptance.spec.ts",
+            "specifier": "/src/modules/Transport/stores/playheadWrapCountRef.ts"
+        },
+        {
+            "file": "tests/e2e/modulationHaloInteraction.spec.ts",
+            "specifier": "/src/modules/Automation/useCases/modulation/applyModulation.ts"
+        },
+        {
+            "file": "tests/e2e/modulationHaloInteraction.spec.ts",
+            "specifier": "/src/modules/Automation/useCases/modulation/resolveModulationBinding.ts"
+        },
+        {
+            "file": "tests/e2e/modulationHaloInteraction.spec.ts",
+            "specifier": "/src/modules/Project/useCases/projectPersistence/fileIO/applyImportedProjectData.ts"
+        },
+        {
+            "file": "tests/e2e/modulationHaloInteraction.spec.ts",
+            "specifier": "/src/modules/Project/useCases/projectPersistence/fileIO/buildProjectData.ts"
+        },
+        {
+            "file": "tests/e2e/monoModulationInput.spec.ts",
+            "specifier": "/src/modules/AudioEngine/repositories/devices/modulation/applyAutoPanParams.ts"
+        },
+        {
+            "file": "tests/e2e/monoModulationInput.spec.ts",
+            "specifier": "/src/modules/AudioEngine/repositories/devices/modulation/applyStereoWidenerParams.ts"
+        },
+        {
+            "file": "tests/e2e/monoModulationInput.spec.ts",
+            "specifier": "/src/modules/AudioEngine/repositories/devices/modulation/createAutoPan.ts"
+        },
+        {
+            "file": "tests/e2e/monoModulationInput.spec.ts",
+            "specifier": "/src/modules/AudioEngine/repositories/devices/modulation/createStereoWidener.ts"
+        },
+        {
+            "file": "tests/e2e/offlineFaustNoteTiming.spec.ts",
+            "specifier": "/src/modules/AudioEngine/repositories/deviceStrategy/FaustDeviceStrategy.ts"
+        },
+        {
+            "file": "tests/e2e/offlineFaustNoteTiming.spec.ts",
+            "specifier": "/src/modules/AudioEngine/repositories/faustDeviceFactory.ts"
+        },
+        {
+            "file": "tests/e2e/offlineFaustNoteTiming.spec.ts",
+            "specifier": "/src/modules/AudioEngine/useCases/offlineRender/renderInSegments.ts"
+        },
+        {
+            "file": "tests/e2e/offlineFaustNoteTiming.spec.ts",
+            "specifier": "/src/modules/PluginHost/useCases/faustEngine/builtinDSP.ts"
+        },
+        {
+            "file": "tests/e2e/offlineFaustNoteTiming.spec.ts",
+            "specifier": "/src/modules/PluginHost/useCases/faustEngine/compileEffectFreeFaustPolyDsp.ts"
+        },
+        {
+            "file": "tests/e2e/offlineFaustNoteTiming.spec.ts",
+            "specifier": "/src/modules/PluginHost/useCases/faustEngine/compileFaustDSP.ts"
+        },
+        {
+            "file": "tests/e2e/offlineFaustNoteTiming.spec.ts",
+            "specifier": "/src/modules/PluginHost/useCases/faustEngine/compilerEngine.ts"
+        },
+        {
+            "file": "tests/e2e/offlineFaustNoteTiming.spec.ts",
+            "specifier": "/src/modules/PluginHost/useCases/faustEngine/createFaustNode.ts"
+        },
+        {
+            "file": "tests/e2e/offlineFaustNoteTiming.spec.ts",
+            "specifier": "/src/modules/PluginHost/useCases/faustEngine/dsp/rhodes.dsp?raw"
+        },
+        {
+            "file": "tests/e2e/offlineFaustNoteTiming.spec.ts",
+            "specifier": "/src/modules/PluginHost/useCases/faustEngine/isFaustInstrumentModule.ts"
+        },
+        {
+            "file": "tests/e2e/pianoRollDockAcceptance.spec.ts",
+            "specifier": "/src/modules/WorkspaceShell/stores/workspaceStore.ts"
+        },
+        {
+            "file": "tests/e2e/punchLoopTakeAcceptance.spec.ts",
+            "specifier": "/src/modules/Arrangement/stores/takeLaneStore.ts"
+        },
+        {
+            "file": "tests/e2e/punchLoopTakeAcceptance.spec.ts",
+            "specifier": "/src/modules/Arrangement/stores/trackStore.ts"
+        },
+        {
+            "file": "tests/e2e/punchLoopTakeAcceptance.spec.ts",
+            "specifier": "/src/modules/Arrangement/useCases/resolveComping.ts"
+        },
+        {
+            "file": "tests/e2e/punchLoopTakeAcceptance.spec.ts",
+            "specifier": "/src/modules/AudioEngine/repositories/audioRecorder/recordingSession.ts"
+        },
+        {
+            "file": "tests/e2e/punchLoopTakeAcceptance.spec.ts",
+            "specifier": "/src/modules/AudioEngine/stores/audioBufferCache.ts"
+        },
+        {
+            "file": "tests/e2e/punchLoopTakeAcceptance.spec.ts",
+            "specifier": "/src/modules/MIDI/stores/midiStore.ts"
+        },
+        {
+            "file": "tests/e2e/punchLoopTakeAcceptance.spec.ts",
+            "specifier": "/src/modules/Project/stores/projectStore.ts"
+        },
+        {
+            "file": "tests/e2e/punchLoopTakeAcceptance.spec.ts",
+            "specifier": "/src/modules/Transport/stores/captureGestureBeat.ts"
+        },
+        {
+            "file": "tests/e2e/punchLoopTakeAcceptance.spec.ts",
+            "specifier": "/src/modules/Transport/stores/playheadClockRef.ts"
+        },
+        {
+            "file": "tests/e2e/punchLoopTakeAcceptance.spec.ts",
+            "specifier": "/src/modules/Transport/stores/playheadWrapCountRef.ts"
+        },
+        {
+            "file": "tests/e2e/punchLoopTakeAcceptance.spec.ts",
+            "specifier": "/src/modules/Transport/stores/transportStore.ts"
+        },
+        {
+            "file": "tests/e2e/punchRecordingClockWitness.ts",
+            "specifier": "/src/modules/Transport/stores/captureGestureBeat.ts"
+        },
+        {
+            "file": "tests/e2e/punchRecordingClockWitness.ts",
+            "specifier": "/src/modules/Transport/stores/playheadClockRef.ts"
+        },
+        {
+            "file": "tests/e2e/punchRecordingClockWitness.ts",
+            "specifier": "/src/modules/Transport/stores/playheadWrapCountRef.ts"
+        },
+        {
+            "file": "tests/e2e/punchRecordingClockWitness.ts",
+            "specifier": "/src/modules/Transport/stores/transportStore.ts"
+        },
+        {
+            "file": "tests/e2e/recording-folder-reopen.spec.ts",
+            "specifier": "/src/modules/Arrangement/stores/timelineViewStore.ts"
+        },
+        {
+            "file": "tests/e2e/recording-folder-reopen.spec.ts",
+            "specifier": "/src/modules/Arrangement/stores/trackStore.ts"
+        },
+        {
+            "file": "tests/e2e/recording-folder-reopen.spec.ts",
+            "specifier": "/src/modules/AudioEngine/stores/audioBufferCache.ts"
+        },
+        {
+            "file": "tests/e2e/recording-folder-reopen.spec.ts",
+            "specifier": "/src/modules/CrdtDocument/models/CrdtRootLineage.ts"
+        },
+        {
+            "file": "tests/e2e/recording-folder-reopen.spec.ts",
+            "specifier": "/src/modules/CrdtDocument/useCases/prepareExternalProjectDocument.ts"
+        },
+        {
+            "file": "tests/e2e/recording-folder-reopen.spec.ts",
+            "specifier": "/src/modules/Project/repositories/project/projectDirectory.ts"
+        },
+        {
+            "file": "tests/e2e/recording-folder-reopen.spec.ts",
+            "specifier": "/src/modules/Project/repositories/project/projectDirectoryBinding.ts"
+        },
+        {
+            "file": "tests/e2e/recording-folder-reopen.spec.ts",
+            "specifier": "/src/modules/Project/stores/projectStore.ts"
+        },
+        {
+            "file": "tests/e2e/recording-folder-reopen.spec.ts",
+            "specifier": "/src/modules/Transport/stores/tempoMapStore.ts"
+        },
+        {
+            "file": "tests/e2e/recording-folder-reopen.spec.ts",
+            "specifier": "/src/modules/Transport/stores/transportStore.ts"
+        },
+        {
+            "file": "tests/e2e/smoke.spec.ts",
+            "specifier": "/src/modules/CrdtDocument/models/CrdtRootLineage.ts"
+        },
+        {
+            "file": "tests/e2e/smoke.spec.ts",
+            "specifier": "/src/modules/Project/repositories/project/projectDirectory.ts"
+        },
+        {
+            "file": "tests/e2e/smoke.spec.ts",
+            "specifier": "/src/modules/Project/repositories/project/projectDirectoryBinding.ts"
+        },
+        {
+            "file": "tests/e2e/spatialPannerArrangementTestId.spec.ts",
+            "specifier": "/src/modules/Project/useCases/arrangement/createArrangement.ts"
+        },
+        {
+            "file": "tests/e2e/tempoSourceTimeAcceptance.spec.ts",
+            "specifier": "/src/modules/Arrangement/presentations/renderers/audioWaveformSpan.ts"
+        },
+        {
+            "file": "tests/e2e/tempoSourceTimeAcceptance.spec.ts",
+            "specifier": "/src/modules/Arrangement/stores/takeLaneStore.ts"
+        },
+        {
+            "file": "tests/e2e/tempoSourceTimeAcceptance.spec.ts",
+            "specifier": "/src/modules/Arrangement/stores/timelineViewStore.ts"
+        },
+        {
+            "file": "tests/e2e/tempoSourceTimeAcceptance.spec.ts",
+            "specifier": "/src/modules/Arrangement/stores/trackStore.ts"
+        },
+        {
+            "file": "tests/e2e/tempoSourceTimeAcceptance.spec.ts",
+            "specifier": "/src/modules/Arrangement/useCases/buildTimelineRenderModel.ts"
+        },
+        {
+            "file": "tests/e2e/tempoSourceTimeAcceptance.spec.ts",
+            "specifier": "/src/modules/AudioEngine/stores/audioBufferCache.ts"
+        },
+        {
+            "file": "tests/e2e/tempoSourceTimeAcceptance.spec.ts",
+            "specifier": "/src/modules/Command/stores/undoStore.ts"
+        },
+        {
+            "file": "tests/e2e/tempoSourceTimeAcceptance.spec.ts",
+            "specifier": "/src/modules/Project/stores/projectStore.ts"
+        },
+        {
+            "file": "tests/e2e/tempoSourceTimeAcceptance.spec.ts",
+            "specifier": "/src/modules/Transport/stores/tempoMapStore.ts"
+        },
+        {
+            "file": "tests/e2e/transientShaperEffect.spec.ts",
+            "specifier": "/src/modules/AudioEngine/engine/TransientShaperNode.ts"
+        },
+        {
+            "file": "tests/e2e/transientShaperEffect.spec.ts",
+            "specifier": "/src/modules/AudioEngine/repositories/deviceStrategy/NativeDspDeviceStrategy.ts"
+        }
+    ],
+    "typeImportExpressions": [
+        {
+            "file": "tests/e2e/agentMixingRequest.spec.ts",
+            "specifier": "../../src/modules/AiRuntime/useCases/metricGoalStateCodec"
+        },
+        {
+            "file": "tests/e2e/agentMixingRequest.spec.ts",
+            "specifier": "../../src/modules/AudioEngine/repositories/createWebAudioEngine"
+        },
+        {
+            "file": "tests/e2e/agentVibeRun.spec.ts",
+            "specifier": "../../src/modules/AiRuntime/stores/chatStore"
+        },
+        {
+            "file": "tests/e2e/grinderOfflineNumericParity.spec.ts",
+            "specifier": "../../src/modules/AudioEngine/repositories/deviceStrategy/NativeDspDeviceStrategy"
+        },
+        {
+            "file": "tests/e2e/loopStationFirstPassAcceptance.spec.ts",
+            "specifier": "../../src/modules/AudioEngine/models/RecordingRingProtocol"
+        },
+        {
+            "file": "tests/e2e/loopStationFirstPassAcceptance.spec.ts",
+            "specifier": "../../src/modules/AudioEngine/repositories/createWebAudioEngine"
+        },
+        {
+            "file": "tests/e2e/metricGoalAdmission.spec.ts",
+            "specifier": "../../src/modules/AiRuntime/stores/chatStore"
+        },
+        {
+            "file": "tests/e2e/midiCycleTakeAcceptance.spec.ts",
+            "specifier": "../../src/modules/Project/models/ProjectData"
+        }
+    ]
+}

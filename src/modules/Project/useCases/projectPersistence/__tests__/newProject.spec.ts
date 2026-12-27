@@ -30,8 +30,10 @@ import {
     startCrdtAutoSave,
 } from '#/modules/CrdtDocument/useCases';
 import { ensureTrackStrips, stopPlayback } from '#/modules/Transport/useCases';
+import { notifyUser } from '#/utils/Notification/notifyUser';
 
 import { isCanonicalProjectId } from '../../../models/ProjectData';
+import { projectDirectoryBinding } from '../../../repositories/project/projectDirectoryBinding';
 import { removeProjectJson } from '../../../repositories/project/removeProjectJson';
 import { projectLoadFailureStore } from '../../../stores/projectLoadFailureStore';
 import { defaultProjectStoreState, projectStore } from '../../../stores/projectStore';
@@ -211,6 +213,8 @@ vi.mock('#/modules/Command/useCases', async (importOriginal) => {
 vi.mock('../../../repositories/project/removeProjectJson', () => ({
     removeProjectJson: vi.fn(),
 }));
+
+vi.mock('#/utils/Notification/notifyUser', () => ({ notifyUser: vi.fn() }));
 
 describe('newProject injectable', () => {
     beforeEach(() => {
@@ -647,6 +651,24 @@ describe('newProject injectable', () => {
         expect(projectStore.value).toMatchObject({ name: 'Existing Project', loading: false, initialized: true });
     });
 
+    it('bails before teardown when its caller withdraws it during stopPlayback', async () => {
+        const playbackStop = createDeferred<void>();
+        let isStillChosen = true;
+        vi.mocked(stopPlayback).mockReturnValueOnce(playbackStop.promise);
+
+        const activation = newProject('Withdrawn Project', { shouldProceed: () => isStillChosen });
+        await vi.waitFor(() => expect(stopPlayback).toHaveBeenCalledOnce());
+        isStillChosen = false;
+        playbackStop.resolve(undefined);
+
+        await expect(activation).resolves.toBe(false);
+        expect(resetAudioGraph).not.toHaveBeenCalled();
+        expect(pluginHostMocks.unloadPluginsBeforeProjectSwitch).not.toHaveBeenCalled();
+        expect(pluginHostMocks.unloadPlugin).not.toHaveBeenCalled();
+        expect(resetCrdtProject).not.toHaveBeenCalled();
+        expect(projectStore.value).toMatchObject({ name: 'Existing Project', loading: false, initialized: true });
+    });
+
     it('hands the reset a switch check that reads its caller withdrawal', async () => {
         let isStillChosen = true;
         resetMocks.resetCrdtProject.mockImplementationOnce(
@@ -927,6 +949,20 @@ describe('newProject injectable', () => {
         // included: an unsettled marker is what the next boot would have to
         // classify, and what would refuse the session's next reset.
         expect(resetMocks.finalize).toHaveBeenCalledOnce();
+    });
+
+    it('opens the new project and warns when the previous folder cannot be forgotten', async () => {
+        mockCreatedMaster();
+        vi.spyOn(projectDirectoryBinding, 'clearLastProjectDirectoryBinding').mockRejectedValueOnce(
+            new Error('IndexedDB unavailable')
+        );
+
+        await expect(newProject('Test')).resolves.toBe(true);
+
+        expect(notifyUser).toHaveBeenCalledExactlyOnceWith(
+            'New project opened, but this browser could not update its startup folder.',
+            'warning'
+        );
     });
 
     /**

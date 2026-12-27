@@ -23,6 +23,7 @@ const fixture = vi.hoisted(() => ({
     midiReady: true,
 }));
 const buffer = vi.hoisted(() => ({ duration: 16 }));
+const compensationCalls = vi.hoisted(() => [] as { trackId: string; pass: object | undefined }[]);
 const emitted = vi.hoisted(() => [] as SourceWithFade[]);
 const windows = vi.hoisted(() => [] as { from: number; to: number; anchor: number }[]);
 vi.mock('#/modules/Arrangement/stores', () => ({
@@ -49,7 +50,10 @@ vi.mock('#/modules/MIDI/stores', () => ({
 }));
 vi.mock('#/modules/AudioEngine/useCases', () => ({
     getCachedAudioBuffer: () => buffer,
-    getCompensationDelay: () => fixture.compensationSeconds,
+    getCompensationDelay: (trackId: string, _omit?: unknown, _hosted?: unknown, pass?: object) => {
+        compensationCalls.push({ trackId, pass });
+        return fixture.compensationSeconds;
+    },
 }));
 vi.mock('../../scheduling/scheduleFrozenTrack', () => ({ scheduleFrozenTrack: vi.fn() }));
 vi.mock('../../scheduling/scheduleAudioClips', () => ({
@@ -124,6 +128,7 @@ beforeEach(() => {
     fixture.advancePerEmit = 0;
     fixture.compensationSeconds = 0;
     fixture.midiReady = true;
+    compensationCalls.length = 0;
     emitted.length = 0;
     windows.length = 0;
     fixture.tracks = [
@@ -139,6 +144,29 @@ beforeEach(() => {
     ];
 });
 describe('loop buffer work and lifetime ownership', () => {
+    it('shares compensation within a programme read and refreshes on the next refill', () => {
+        fixture.tracks.push({ ...fixture.tracks[0]!, id: 'second', clips: [] });
+        fixture.compensationSeconds = 0.25;
+        const owner = make();
+        owner.refill(input());
+        const first = compensationCalls.filter((call) => call.pass !== undefined);
+        expect(first.slice(0, 2).map((call) => call.trackId)).toEqual(['track', 'second']);
+        expect(first[0]!.pass).toBe(first[1]!.pass);
+        expect(emitted[0]!.scheduledStartTime).toBe(10.25);
+        const previous = emitted[0]!;
+
+        compensationCalls.length = 0;
+        fixture.compensationSeconds = 0.5;
+        fixture.time = 10.1;
+        owner.refill(input(0.25, 10.1, 0.2));
+        const second = compensationCalls.filter((call) => call.pass !== undefined);
+        expect(second.slice(0, 2).map((call) => call.trackId)).toEqual(['track', 'second']);
+        expect(second[0]!.pass).toBe(second[1]!.pass);
+        expect(second[0]!.pass).not.toBe(first[0]!.pass);
+        expect(previous.stop).toHaveBeenLastCalledWith(10.1);
+        expect(emitted.at(-1)!.scheduledStartTime).toBe(windows.at(-1)!.anchor + 0.5);
+    });
+
     it('excludes a disabled unmuted audio track from loop-audio playback, while scheduling an enabled one', () => {
         fixture.tracks[0]!.disabled = true;
 

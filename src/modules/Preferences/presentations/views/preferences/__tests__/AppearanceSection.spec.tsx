@@ -37,7 +37,7 @@ describe('AppearanceSection', () => {
     beforeEach(() => {
         document.documentElement.classList.remove('dark', 'light');
         document.documentElement.style.colorScheme = '';
-        document.head.innerHTML = '<meta name="theme-color" content="#020100" />';
+        document.head.innerHTML = '<meta name="theme-color" content="#000000" />';
     });
 
     it('marks the active theme button as selected', () => {
@@ -45,7 +45,7 @@ describe('AppearanceSection', () => {
 
         expect(screen.getByRole('button', { name: /dark/i })).toHaveAttribute('aria-pressed', 'true');
         expect(screen.getByRole('button', { name: /system/i })).toHaveAttribute('aria-pressed', 'false');
-        expect(screen.getByRole('button', { name: /light/i })).toHaveAttribute('data-variant', 'outline');
+        expect(screen.getByRole('button', { name: /light/i })).toHaveAttribute('aria-pressed', 'false');
     });
 
     it('lets the user return to system appearance', () => {

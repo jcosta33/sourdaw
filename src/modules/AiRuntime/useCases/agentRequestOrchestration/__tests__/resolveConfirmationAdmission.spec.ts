@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { clearHandlerRegistry, registerHandlerMap } from '#/modules/Command/stores';
 import {
     compileVersionedCommandBatchEnvelope,
     createVerifiedBatchReceipt,
@@ -7,7 +8,7 @@ import {
     parseVersionedCommandBatchEnvelope,
     serializeVersionedCommandEnvelope,
 } from '#/modules/Command/useCases';
-import { type AppAction } from '#/utils/handlerContract';
+import { type ActionHandler, type AppAction } from '#/utils/handlerContract';
 
 import { type SemanticCommandListMatchSelectorRecord } from '../../../models/SemanticCommandList';
 import { type PendingAppActionConfirmation } from '../../../stores/pendingActionConfirmationStore';
@@ -26,6 +27,7 @@ const mocks = vi.hoisted(() => ({
     getReplay: vi.fn(),
     invalidateForDivergence: vi.fn(),
     invalidateForProjectChange: vi.fn(),
+    failApprovalPreflight: vi.fn(),
     failRetryProof: vi.fn(),
     failUnreadableEvidence: vi.fn(),
     reboundApproval: vi.fn(),
@@ -64,6 +66,7 @@ vi.mock('../../compileAgentRiskApproval', () => ({ compileAgentRiskApproval: moc
 vi.mock('../../getProjectContext', () => ({ getProjectContext: vi.fn() }));
 vi.mock('../confirmationTerminalSettlement', () => ({
     confirmationTerminalSettlement: {
+        failApprovalPreflight: mocks.failApprovalPreflight,
         failSectionRenderRetryProof: mocks.failRetryProof,
         failUnreadableCommitEvidence: mocks.failUnreadableEvidence,
         invalidateForDivergence: mocks.invalidateForDivergence,
@@ -182,6 +185,7 @@ beforeEach(() => {
     mocks.revision.mockReturnValue('revision-1');
     mocks.revisionMatchesLive.mockReturnValue(true);
     mocks.admitRetry.mockReturnValue({ status: 'ineligible' });
+    mocks.failApprovalPreflight.mockResolvedValue({ status: 'failed', reason: 'retired action refused' });
     mocks.failRetryProof.mockReturnValue({ status: 'failed', reason: 'retry proof mismatch' });
     mocks.compileApproval.mockReturnValue({ approval: 'rebound' });
     mocks.failUnreadableEvidence.mockReturnValue({ status: 'failed', reason: 'unreadable evidence' });
@@ -629,5 +633,124 @@ describe('resolveConfirmationAdmission', () => {
                 recoveringPendingEffects: false,
             })
         ).toEqual({ status: 'handled', result: { status: 'not_pending', currentStatus: 'proposed' } });
+    });
+
+    it('refuses a proposed confirmation with a retired action in actions even when the project revision drifted', async () => {
+        const retiredAction: AppAction = {
+            type: 'bounceSelection',
+            payload: { trackId: 'track-a', startBeat: 0, endBeat: 4 },
+        };
+        const baseConfirmation = createConfirmation({ commandBatch: createBatch() });
+        const confirmation: PendingAppActionConfirmation = {
+            ...baseConfirmation,
+            actions: [retiredAction],
+            approvalSnapshot: {
+                ...baseConfirmation.approvalSnapshot,
+                actions: [retiredAction],
+            },
+        };
+        const expectedReason =
+            'This proposal contains an action the AI agent can no longer propose or execute: bounceSelection.';
+        mocks.getConfirmation.mockReturnValue(confirmation);
+        mocks.revision.mockReturnValue('revision-2');
+        mocks.revisionMatchesLive.mockReturnValue(false);
+
+        await expect(
+            confirmationAdmission.resolveConfirmationAdmission({ confirmationId: confirmation.id })
+        ).resolves.toEqual({ status: 'handled', result: { status: 'failed', reason: 'retired action refused' } });
+        expect(mocks.failApprovalPreflight).toHaveBeenCalledWith(confirmation, expectedReason, 'authorization');
+        expect(mocks.refreshBatch).not.toHaveBeenCalled();
+        expect(mocks.reboundApproval).not.toHaveBeenCalled();
+    });
+
+    it('refuses a proposed confirmation whose actions are valid but whose commandBatch holds a retired operation', async () => {
+        registerHandlerMap({
+            setCompRegion: {
+                validate: () => true,
+                validateMaterializedCommandArguments: () => true,
+                canReapplyAfterDivergence: () => true,
+                requiresAbortCompensation: false,
+                execute: () => ({ status: 'written' as const }),
+                describe: () => ({ label: 'Set comp region', inverseAction: null }),
+                undoable: true,
+            } satisfies ActionHandler<Extract<AppAction, { type: 'setCompRegion' }>>,
+        });
+        try {
+            const retiredCommand = createVersionedCommandEnvelope({
+                action: {
+                    type: 'setCompRegion',
+                    payload: { trackId: 'track-a', takeId: 'take-a', startBeat: 0, endBeat: 4 },
+                },
+                availableDeviceVersions: {},
+                expectedEffect: 'Set comp region.',
+                normalizedProjectRevision: 'revision-1',
+                objectReferences: [
+                    { argument: 'trackId', id: 'track-a', scope: 'stable' },
+                    { argument: 'takeId', id: 'take-a', scope: 'stable' },
+                ],
+                parameterUnits: [
+                    { argument: 'startBeat', unit: 'beats' },
+                    { argument: 'endBeat', unit: 'beats' },
+                ],
+                reason: 'Stored retired comp region.',
+                time: [
+                    { argument: 'startBeat', domain: 'musical', unit: 'beats', value: 0 },
+                    { argument: 'endBeat', domain: 'musical', unit: 'beats', value: 4 },
+                ],
+            });
+            const retiredBatch = compileVersionedCommandBatchEnvelope({
+                runId: 'run-1',
+                batchId: 'batch-retired',
+                projectId: 'project-1',
+                baseRevision: 'revision-1',
+                intent: 'Set comp region',
+                commands: [serializeVersionedCommandEnvelope(retiredCommand)],
+            });
+            const confirmation = createConfirmation({ commandBatch: retiredBatch });
+            const expectedReason =
+                'This proposal contains an action the AI agent can no longer propose or execute: setCompRegion.';
+            mocks.getConfirmation.mockReturnValue(confirmation);
+            mocks.revision.mockReturnValue('revision-2');
+            mocks.revisionMatchesLive.mockReturnValue(false);
+
+            await expect(
+                confirmationAdmission.resolveConfirmationAdmission({ confirmationId: confirmation.id })
+            ).resolves.toEqual({ status: 'handled', result: { status: 'failed', reason: 'retired action refused' } });
+            expect(mocks.failApprovalPreflight).toHaveBeenCalledWith(confirmation, expectedReason, 'authorization');
+            expect(mocks.refreshBatch).not.toHaveBeenCalled();
+            expect(mocks.reboundApproval).not.toHaveBeenCalled();
+        } finally {
+            clearHandlerRegistry();
+        }
+    });
+
+    it('does not refuse a retired action when a prior verified batch receipt already exists', async () => {
+        const retiredAction: AppAction = {
+            type: 'bounceSelection',
+            payload: { trackId: 'track-a', startBeat: 0, endBeat: 4 },
+        };
+        const commandBatch = createBatch();
+        const durableReceipt = createReceipt(commandBatch);
+        const baseConfirmation = createConfirmation({ commandBatch });
+        const confirmation: PendingAppActionConfirmation = {
+            ...baseConfirmation,
+            actions: [retiredAction],
+            approvalSnapshot: {
+                ...baseConfirmation.approvalSnapshot,
+                actions: [retiredAction],
+            },
+        };
+        mocks.getConfirmation.mockReturnValue(confirmation);
+        mocks.getReplay.mockResolvedValue(durableReceipt);
+
+        await expect(
+            confirmationAdmission.resolveConfirmationAdmission({ confirmationId: confirmation.id })
+        ).resolves.toEqual({
+            status: 'ready',
+            confirmation,
+            priorVerifiedBatchReceipt: durableReceipt,
+            recoveringPendingEffects: false,
+        });
+        expect(mocks.failApprovalPreflight).not.toHaveBeenCalled();
     });
 });

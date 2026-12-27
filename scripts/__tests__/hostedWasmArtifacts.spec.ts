@@ -59,6 +59,7 @@ describe('hosted WASM package selection', () => {
 
     it.each([
         '.cargo/config.toml',
+        'scripts/buildWasmPackage.ts',
         'scripts/hostedWasmArtifacts.ts',
         'scripts/hostedWasmSourceContext.ts',
         'scripts/hostedWasmZip.ts',

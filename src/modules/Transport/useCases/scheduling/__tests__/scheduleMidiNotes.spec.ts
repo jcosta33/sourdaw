@@ -400,6 +400,7 @@ describe('scheduleMidiNotes', () => {
         schedulerSession.pendingSeam = {
             seamAudioTime: 10.1,
             destinationBeat: 4,
+            endBeat: 12,
             anchorAudioTime: 10,
             anchorPosition: 11.9,
         };

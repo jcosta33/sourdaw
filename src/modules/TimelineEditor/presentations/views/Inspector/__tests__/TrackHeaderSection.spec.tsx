@@ -74,9 +74,9 @@ vi.mock('#/components/ui/button', () => ({
     ),
 }));
 
-vi.mock('../../../components/Inspector/InsetPanel', () => ({
-    InsetPanel: ({ children, className }: { children: React.ReactNode; className?: string }) => (
-        <div data-testid="inset-panel" className={className}>
+vi.mock('../../../components/Inspector/SurfaceCard', () => ({
+    SurfaceCard: ({ children, className }: { children: React.ReactNode; className?: string }) => (
+        <div data-testid="surface-card" className={className}>
             {children}
         </div>
     ),
@@ -138,7 +138,7 @@ describe('TrackHeaderSection', () => {
 
     it('should render without crashing', () => {
         render(<TrackHeaderSection track={mockTrack} />);
-        expect(screen.getByTestId('inset-panel')).toBeInTheDocument();
+        expect(screen.getByTestId('surface-card')).toBeInTheDocument();
     });
 
     it('should display track name', () => {
@@ -173,6 +173,13 @@ describe('TrackHeaderSection', () => {
     it('should not render freeze button for folder tracks', () => {
         const folderTrack = { ...mockTrack, kind: 'folder' as const };
         render(<TrackHeaderSection track={folderTrack} />);
+        expect(screen.queryByText(/Freeze|Unfreeze/i)).not.toBeInTheDocument();
+    });
+
+    it('renders uppercase VCA kind and omits freeze controls for vca tracks', () => {
+        const vcaTrack = { ...mockTrack, kind: 'vca' as const };
+        render(<TrackHeaderSection track={vcaTrack} />);
+        expect(screen.getByText('VCA')).toBeInTheDocument();
         expect(screen.queryByText(/Freeze|Unfreeze/i)).not.toBeInTheDocument();
     });
 

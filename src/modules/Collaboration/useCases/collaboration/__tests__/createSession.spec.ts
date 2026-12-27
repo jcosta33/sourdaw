@@ -27,7 +27,7 @@ const loggerMock = vi.hoisted(() => ({ warn: vi.fn() }));
 
 vi.mock('../sessionManagement', () => ({ sessionRuntimePrimitives: mockRuntime }));
 vi.mock('#/infra/logger/appLogger', () => ({ logger: { warn: loggerMock.warn } }));
-vi.mock('../getCollaborationAssetOwnerId', () => ({
+vi.mock('../../../ports/collaborationAssetOwner', () => ({
     collaborationAssetOwnership: { getOwnerId: () => 'project-owner-1' },
 }));
 
