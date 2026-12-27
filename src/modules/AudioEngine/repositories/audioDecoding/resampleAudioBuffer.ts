@@ -123,10 +123,11 @@ export async function resampleAudioBuffer(input: ResampleAudioBufferInput): Prom
 
     const inputRate = buffer.sampleRate;
     const inputLength = buffer.length;
-    const outputLength = Math.max(1, resampledFrameCount(inputLength, inputRate, targetSampleRate));
-    if (!Number.isSafeInteger(outputLength)) {
+    const rawOutputLength = resampledFrameCount(inputLength, inputRate, targetSampleRate);
+    if (!Number.isSafeInteger(rawOutputLength) || rawOutputLength < 0) {
         throw new TypeError('Resampled audio buffer exceeds the frame limit.');
     }
+    const outputLength = Math.max(1, rawOutputLength);
 
     const channelCount = buffer.numberOfChannels;
     const outputBuffer = createBuffer(channelCount, outputLength, targetSampleRate);

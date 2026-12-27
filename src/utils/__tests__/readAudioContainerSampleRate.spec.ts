@@ -356,9 +356,18 @@ describe('readAudioContainerSampleRate', () => {
     });
 
     it('rejects FLAC-in-Ogg whose first packet ends before the embedded STREAMINFO', () => {
-        const firstPage = makeOggPage(concatBytes(new Uint8Array([0x7f]), ascii('FLAC'), new Uint8Array([1, 0, 0, 1])));
-        const secondPage = makeOggPage(makeFlac(88200));
-        expect(readAudioContainerSampleRate(concatBytes(firstPage, secondPage))).toBeNull();
+        const packet1 = concatBytes(new Uint8Array([0x7f]), ascii('FLAC'), new Uint8Array([1, 0, 0, 1]));
+        const packet2 = makeFlac(88200);
+        const header = concatBytes(
+            ascii('OggS'),
+            new Uint8Array([0, 0x02]), // version 0, BOS
+            new Uint8Array(8), // granule pos
+            u32le(1), // serial
+            u32le(0), // page seq
+            u32le(0), // crc
+            new Uint8Array([2, packet1.length, packet2.length])
+        );
+        expect(readAudioContainerSampleRate(concatBytes(header, packet1, packet2))).toBeNull();
     });
 
     it('reads sample rate from an ID3v2-tagged FLAC file', () => {

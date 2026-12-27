@@ -259,6 +259,24 @@ describe('resampleAudioBuffer', () => {
         expect(out8k.sampleRate).toBe(8_000);
     });
 
+    it('throws TypeError instead of clamping when computed output length is negative or non-finite', async () => {
+        const input = MockAudioBuffer.create(1, 100, 44_100);
+        await expect(
+            resampleAudioBuffer({
+                buffer: input,
+                targetSampleRate: -48_000,
+                createBuffer: MockAudioBuffer.create,
+            })
+        ).rejects.toThrow(TypeError);
+        await expect(
+            resampleAudioBuffer({
+                buffer: input,
+                targetSampleRate: Number.NEGATIVE_INFINITY,
+                createBuffer: MockAudioBuffer.create,
+            })
+        ).rejects.toThrow(TypeError);
+    });
+
     it('sanitizes NaN and Infinity input samples to finite output', async () => {
         const input = makeToneBuffer(44_100, 1000, 1, 0.1);
         const data = input.getChannelData(0);
