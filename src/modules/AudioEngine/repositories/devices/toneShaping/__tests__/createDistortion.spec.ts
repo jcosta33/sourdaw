@@ -18,7 +18,7 @@ function namedNode(device: OfflineDeviceNode, name: string): AudioNode {
 function shaper(node: AudioNode): WaveShaperNode {
     const candidate = node as Partial<WaveShaperNode>;
     if (typeof candidate.oversample !== 'string' || !(candidate.curve instanceof Float32Array)) {
-        throw new Error('Expected a WaveShaperNode');
+        throw new TypeError('Expected a WaveShaperNode');
     }
     return candidate as WaveShaperNode;
 }
