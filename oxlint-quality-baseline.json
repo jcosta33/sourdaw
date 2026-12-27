@@ -8267,14 +8267,6 @@
             "count": 1
         }
     },
-    "src/modules/AudioEngine/worklets/levainProcessor.ts": {
-        "eslint/complexity": {
-            "count": 4
-        },
-        "eslint/max-lines-per-function": {
-            "count": 1
-        }
-    },
     "src/modules/AudioEngine/worklets/meteringProcessor.ts": {
         "eslint/complexity": {
             "count": 1
@@ -9422,29 +9414,6 @@
         },
         "typescript/no-non-null-assertion": {
             "count": 1
-        }
-    },
-    "src/modules/Collaboration/repositories/durableAssetPromotionRecoveryLifecycle.ts": {
-        "eslint/complexity": {
-            "count": 2
-        },
-        "eslint/max-lines-per-function": {
-            "count": 2
-        },
-        "eslint/max-params": {
-            "count": 1
-        },
-        "sourdaw-craft/no-conditional-empty-spread": {
-            "count": 1
-        },
-        "sourdaw-craft/no-control-flow-ternary": {
-            "count": 4
-        },
-        "sourdaw-craft/no-silent-catch": {
-            "count": 6
-        },
-        "sourdaw-craft/no-useless-clone-spread": {
-            "count": 3
         }
     },
     "src/modules/Collaboration/repositories/durableAssetReceiptRetention.ts": {
@@ -12081,20 +12050,6 @@
             "count": 1
         },
         "eslint/max-lines-per-function": {
-            "count": 1
-        }
-    },
-    "src/modules/Levain/repositories/sampleLoader/loadInstrumentFromManifest.ts": {
-        "eslint/complexity": {
-            "count": 3
-        },
-        "eslint/max-lines-per-function": {
-            "count": 3
-        },
-        "eslint/max-params": {
-            "count": 4
-        },
-        "sourdaw-craft/no-silent-catch": {
             "count": 1
         }
     },
