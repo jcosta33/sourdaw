@@ -111,8 +111,12 @@ guard retains the output tail by default; `--show-output` prints it in full.
 ## Checks
 
 Run exact affected tests and format owned changes. Never guess broader scope for shared
-code. Let CI do its job: do not waste local resources on checks it will run. Inspect
-those results, including boundaries on cross-module changes.
+code. Name exact affected test files or a filtered Rust test; shared code alone never
+justifies widening the run. Let CI do its job: do not waste local resources on checks it
+will run. Inspect those results, including boundaries on cross-module changes. Never
+verify in watch mode. Start a server only when needed, use at most two test workers and
+one for Playwright, and run local browser, build or measurement diagnostics only for an
+explicit targeted debugging need.
 Follow the
 [generation rules](.agents/skills/delivery-orchestration/references/delivery-checks.md#generated-artifacts-before-publication).
 Never hide failures with unsafe casts, suppressions, weakened tests or baseline edits.
@@ -167,7 +171,9 @@ Verify the receipt, tracker outcome and [cleanup](.agents/skills/delivery-orches
 
 Keep private scratch work outside checkouts in the artifact workspace on the primary
 checkout's drive: `<root>/.agents/artifacts/sourdaw/`, where `<root>` is the home directory
-when it is on that drive and otherwise the drive's mount point.
+when it is on that drive and otherwise the drive's mount point. If the primary checkout is
+itself the mount point, ask the owner for a directory on that drive outside the checkout.
+Never fall back to another drive.
 Use [GitHub issues](.agents/skills/delivery-orchestration/references/lane-publication.md#issue-filing-and-reconciliation)
 for future work. Limit manual corrections to the [allowed operations](.agents/skills/delivery-orchestration/references/trust-boundary.md#identities-and-permissions).
 The tracker is public. Record durable decisions in `.agents/decisions/` and its ledger.
