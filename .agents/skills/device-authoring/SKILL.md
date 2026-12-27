@@ -12,7 +12,7 @@ description: >-
 
 ## Purpose
 
-A built-in device is one identity spread over a descriptor, a Rust engine, an engine node, a worklet processor, an offline path and a panel. A change that reaches only some layers ships a control that looks alive and is not. When adding a device or modifying the WASM pipeline, read [docs/architecture/08-device-authoring.md](../../../docs/architecture/08-device-authoring.md) and [docs/architecture/07-wasm-dsp-pipeline.md](../../../docs/architecture/07-wasm-dsp-pipeline.md). This skill holds the rules and the traps; it does not repeat them.
+A built-in device is one identity spread over a descriptor, a Rust engine, an engine node, a worklet processor, an offline path and a panel. A change that reaches only some layers ships a control that looks alive and is not. The touch map and rules below cover every layer you must change.
 
 ## Touch map
 
@@ -35,6 +35,23 @@ A built-in device is one identity spread over a descriptor, a Rust engine, an en
 | Panel gate                                      | `PANELLED_DEVICE_TYPES` in `src/modules/WorkspaceShell/useCases/panels/devicePanels/showDevicePanelForType.ts`            |
 | Stylesheet                                      | `<device>-faceplate`, `-window`, `-tab-active` if tabbed, in `src/styles/main.css`                                        |
 | Handler map, only if the device owns AppActions | `src/app/getProductionCommandHandlerMaps.ts`                                                                              |
+
+## State and loading
+
+- Multi-instance device state is keyed by `deviceId`: `createStore<Record<string, DeviceState>>`.
+  The patch store is a public read contract; all writes go through the module's own use cases or
+  `executeAppAction`. Keep high-frequency meter data (~60 Hz) in a separate telemetry store, never
+  the patch store: rewriting the patch map at meter rate churns persistence and undo (Gluten uses
+  `glutenStore` and `glutenMeterStore`).
+- Public WASM URLs are fetched and compiled once on the main thread through `fetchWasmModule`; the
+  first request revalidates the HTTP cache while the in-memory promise still performs one request
+  and compilation per runtime URL. Each acquisition holds a short-lived version lease: aborting the
+  request or failing host construction releases it, while a successful handoff commits one URL per
+  generated-glue bundle to the `AudioContext`. wasm-bindgen initialization is a realm singleton:
+  mixing bundle versions fails explicitly, and a version change requires a fresh context. Each
+  admitted `AudioWorkletNode` receives the structured-cloneable `WebAssembly.Module` in
+  `processorOptions` and calls `initSync({ module: wasmModule })`; the shared handshake is
+  `src/infra/audioWorklet/workletInitShared.ts`.
 
 ## Core rules
 
@@ -101,6 +118,5 @@ Settle these in the lane before publishing, per [delivery-orchestration "Before 
 
 ## References
 
-- When adding a device or modifying the WASM pipeline, read [docs/architecture/08-device-authoring.md](../../../docs/architecture/08-device-authoring.md) and [docs/architecture/07-wasm-dsp-pipeline.md](../../../docs/architecture/07-wasm-dsp-pipeline.md).
 - [src/modules/AudioEngine/AGENTS.md](../../../src/modules/AudioEngine/AGENTS.md), [src/modules/Arrangement/AGENTS.md](../../../src/modules/Arrangement/AGENTS.md), [crates/daw-dsp/AGENTS.md](../../../crates/daw-dsp/AGENTS.md)
 - Related skills: `web-audio-engine`, `plugin-hosting`, `ui-patterns`, `testing-file-layout`
