@@ -7,11 +7,9 @@ import {
 } from '#/helpers/__tests__/nativePreparationWorker';
 import { Container } from '#/infra/di/Container';
 import { createControlledLockManager } from '#/infra/testing/createControlledLockManager';
-import { defaultTrackState } from '#/modules/Arrangement/stores';
-import { macroStore } from '#/modules/Command/stores';
-import { clearHandlerRegistry, registerHandlerMap } from '#/modules/Command/stores';
+import { defaultTrackState, trackStore } from '#/modules/Arrangement/stores';
+import { clearHandlerRegistry, macroStore, registerHandlerMap } from '#/modules/Command/stores';
 import { clearUndoHistory, resetActionReplayAuthority, setActionHistoryMetadataPort } from '#/modules/Command/useCases';
-import { trackStore } from '#/modules/Arrangement/stores';
 
 const mocks = vi.hoisted(() => ({
     notifyUser: vi.fn<(message: string, level?: 'info' | 'success' | 'warning' | 'error') => Promise<void>>(),
@@ -223,8 +221,11 @@ describe('renderToClip autosave durability', () => {
                 queueMicrotask(() => {
                     try {
                         tx.abort();
-                    } catch {
-                        // Already finished: the transaction is not the one being aborted.
+                    } catch (error) {
+                        // A transaction that already aborted or completed throws InvalidStateError on abort.
+                        if (!(error instanceof DOMException)) {
+                            throw error;
+                        }
                     }
                 });
             }
