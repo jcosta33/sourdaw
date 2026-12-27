@@ -20,8 +20,8 @@ import { unionProtectedObjects } from '../transformers/unionProtectedObjects';
 
 import { captureMidiNoteEditGuard } from './actionStateGuards/captureMidiNoteEditGuard';
 import { type MaterializeActionStateGuardsOptions } from './actionStateGuards/MaterializationState';
-import { materializeBatchLocalActionIdentities } from './batchBindings/materializeBatchLocalActionIdentities';
 import { areStatedRangesAdmissible } from './areStatedRangesAdmissible';
+import { materializeBatchLocalActionIdentities } from './batchBindings/materializeBatchLocalActionIdentities';
 import { bridgeLlmCommandBatch } from './bridgeLlmCommandBatch';
 import { checkMidiNoteEditAuthority } from './checkMidiNoteEditAuthority';
 import { type ArbitraryCommandListEvidence } from './compileArbitraryCommandList';
@@ -273,9 +273,10 @@ function chooseProposalScope(
     bridged: Bridged,
     actions: IntentResult['actions']
 ): AgentRunScope {
-    const requestTied =
-        isOrdinaryBatch(input) && (bridged.batchLocalActionIdentities?.length ?? 0) === 0;
-    if (!areStatedRangesAdmissible({ actions, statedRanges: scope.targetRanges, requestTied, context: input.context })) {
+    const requestTied = isOrdinaryBatch(input) && (bridged.batchLocalActionIdentities?.length ?? 0) === 0;
+    if (
+        !areStatedRangesAdmissible({ actions, statedRanges: scope.targetRanges, requestTied, context: input.context })
+    ) {
         return scope;
     }
     return { ...scope, targetRanges: getPlannedActionTargetRanges(actions) };

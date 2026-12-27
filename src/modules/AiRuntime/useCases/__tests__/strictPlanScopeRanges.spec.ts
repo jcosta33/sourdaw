@@ -35,7 +35,6 @@ import {
     configureAiWorkflowCommandPreflightFixture,
     resetAiWorkflowCommandPreflightFixture,
 } from './aiWorkflowCommandPreflightFixture';
-import { literalMetricIntakeTurn } from './metricGoalWorkflowFixture';
 
 type WireRequest = { body: string; onBodyChunk: (chunk: Uint8Array) => void };
 
@@ -93,6 +92,7 @@ function proposalArguments(scope: { targetRanges: unknown; protectedRanges: unkn
         list: null,
         compiledCallIds: null,
         refines: null,
+        constraints: null,
         plan: {
             semantic: { classification: 'simple', uncertainty: ['not certain'] },
             objective: 'Add three chords.',
@@ -135,11 +135,6 @@ function scriptProvider(proposal: ReturnType<typeof proposalArguments>): { confo
         turn += 1;
         let calls: { name: string; arguments: unknown }[];
         if (turn === 1) {
-            calls = literalMetricIntakeTurn(first.content, body.tools).map((call) => ({
-                name: call.name,
-                arguments: call.arguments,
-            }));
-        } else if (turn === 2) {
             calls = [{ name: 'agent.catalog.discover', arguments: { category: 'command', names: ['addChordEvent'] } }];
         } else {
             const wireName = encodeWireToolName('command.batch.propose');

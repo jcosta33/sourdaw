@@ -16,7 +16,10 @@ const context = {
     tracks: [{ id: 'track-bass', clips: [clip('clip-verse', 0, 16), clip('clip-hook', 16, 32)] }],
 } as unknown as Pick<ProjectContext, 'tracks'>;
 
-const mute: AppAction = { type: 'muteTrack', payload: { trackId: 'track-bass', muted: true } };
+const mute: AppAction = {
+    type: 'muteTrack',
+    payload: { trackId: 'track-bass', muted: true, expectedMuted: false },
+};
 const marker: AppAction = { type: 'addMarker', payload: { beat: 16, name: 'Chorus' } };
 const transpose: AppAction = { type: 'transposeNotes', payload: { clipId: 'clip-verse', semitones: 12 } };
 const nudge: AppAction = { type: 'nudgeClip', payload: { clipId: 'clip-verse', beats: 8 } };
@@ -92,13 +95,13 @@ describe('areStatedRangesAdmissible for clip and note edits', () => {
     const edits: readonly AppAction[] = [
         notesAt(1),
         { type: 'addClip', payload: { id: 'clip-new', ...newSpan } },
-        { type: 'drawClip', payload: { ...newSpan, type: 'midi' } },
+        { type: 'drawClip', payload: { ...newSpan, type: 'midi', ripple: false } },
         {
             type: 'duplicateClipAt',
             payload: { clipId: 'clip-verse', destinationTrackId: 'track-bass', startBeat: 32 },
         },
         { type: 'moveClip', payload: moveTo },
-        { type: 'moveClips', payload: { moves: [moveTo] } },
+        { type: 'moveClips', payload: { moves: [moveTo], ripple: false } },
         nudge,
         { type: 'trimClipStart', payload: { clipId: 'clip-verse', newStartBeat: 8 } },
         { type: 'trimClipEnd', payload: { clipId: 'clip-verse', newEndBeat: 8 } },

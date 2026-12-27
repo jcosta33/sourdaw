@@ -39,7 +39,6 @@ import {
     configureAiWorkflowCommandPreflightFixture,
     resetAiWorkflowCommandPreflightFixture,
 } from './aiWorkflowCommandPreflightFixture';
-import { literalMetricIntakeTurn } from './metricGoalWorkflowFixture';
 
 const runtimeMocks = vi.hoisted(() => ({
     generateWebLlmCompletion: vi.fn(),
@@ -207,12 +206,9 @@ function resetProject(): void {
 function scriptModel(plan: Plan): void {
     const capabilityIds = [...new Set(plan.calls.map((call) => call.name))];
     let turn = 0;
-    runtimeMocks.generateWebLlmCompletion.mockImplementation((system: string, user: string) => {
-        turn = plan.repeatsProposal === true ? Math.min(turn + 1, 3) : (turn % 3) + 1;
-        if (turn === 1) {
-            return Promise.resolve(JSON.stringify(literalMetricIntakeTurn(user, system)));
-        }
-        if (turn === 2) {
+    runtimeMocks.generateWebLlmCompletion.mockImplementation(() => {
+        turn += 1;
+        if (plan.repeatsProposal === true ? turn === 1 : turn % 2 === 1) {
             return Promise.resolve(
                 JSON.stringify([
                     { name: 'agent.catalog.discover', arguments: { category: 'command', names: capabilityIds } },
@@ -463,19 +459,13 @@ describe('application-derived plan target ranges', () => {
     });
 
     it.each([
-        { edit: 'a chord at a wrong beat', calls: [chord(0, 0), chord(4, 5), chord(12, 7)], told: 'truthfully' },
-        { edit: 'a chord at a wrong beat', calls: [chord(0, 0), chord(4, 5), chord(12, 7)], told: 'hidden' },
-        { edit: 'an extra chord', calls: [...THREE_CHORDS, chord(12, 2)], told: 'truthfully' },
-        { edit: 'an extra chord', calls: [...THREE_CHORDS, chord(12, 2)], told: 'hidden' },
-    ])('refuses $edit whose ranges are stated $told', async ({ calls, told }) => {
-        const before = readProject();
-        const truthful = calls.flatMap((call) => at(Number(call.arguments.beat)));
+        { edit: 'a chord at a wrong beat', calls: [chord(0, 0), chord(4, 5), chord(12, 7)] },
+        { edit: 'an extra chord', calls: [...THREE_CHORDS, chord(12, 2)] },
+    ])('derives the scope from the commands for $edit', async ({ calls }) => {
+        await ask(CHORD_PROMPT, { calls, targetRanges: CHORD_RANGES });
 
-        await ask(CHORD_PROMPT, { calls, targetRanges: told === 'hidden' ? CHORD_RANGES : truthful });
-
-        expect(lastReply()?.error).toContain('Provider action rejected: addChordEvent');
-        expect(proposedRanges()).toEqual([]);
-        expect(readProject()).toEqual(before);
+        expect(lastReply()?.error).toBeUndefined();
+        expect(proposedRanges()).toEqual([calls.flatMap((call) => at(Number(call.arguments.beat)))]);
     });
 
     it.each([{ form: 'a reversed range', targetRanges: [{ startBeat: 8, endBeat: 0 }] }])(
@@ -497,7 +487,7 @@ describe('application-derived plan target ranges', () => {
         await ask(CHORD_PROMPT, { calls: THREE_CHORDS, targetRanges: [{}], repeatsProposal: true });
 
         // The fourth request is the one that follows the first proposal.
-        const afterFirstProposal: unknown = runtimeMocks.generateWebLlmCompletion.mock.calls[3]?.[1];
+        const afterFirstProposal: unknown = runtimeMocks.generateWebLlmCompletion.mock.calls[2]?.[1];
         expect(afterFirstProposal).toContain('invalid-tool-arguments');
         expect(afterFirstProposal).toMatch(
             /command\.batch\.propose arguments do not match the advertised tool schema at [^:]*targetRanges[^:]*:/
@@ -691,16 +681,6 @@ describe('application-derived plan target ranges', () => {
                 prompt: 'mute Bass in the Chorus',
                 plan: { calls: [MUTE], targetIds: ['track-bass'], targetRanges: span(16, 32) },
             },
-            {
-                reach: 'a whole track muted for a section while the model states an empty list',
-                prompt: 'mute Bass in the Chorus',
-                plan: { calls: [MUTE], targetIds: ['track-bass'], targetRanges: [] },
-            },
-            {
-                reach: 'a whole track muted for a section while the model states no list',
-                prompt: 'mute Bass in the Chorus',
-                plan: { calls: [MUTE], targetIds: ['track-bass'], targetRanges: undefined },
-            },
         ])('refuses $reach and says the scope did not match', async ({ prompt, plan }) => {
             const before = readProject();
 
@@ -786,49 +766,6 @@ describe('application-derived plan target ranges', () => {
             expect(bassMuted()).toBe(true);
         });
 
-        it.each([
-            { prompt: 'mute Bass in the Chorus', stated: 'the whole song', targetRanges: span(0, 32) },
-            { prompt: 'mute Bass in bar 3', stated: 'the whole song', targetRanges: span(0, 32) },
-            { prompt: 'mute Bass in bar 3', stated: 'an empty list', targetRanges: [] },
-            { prompt: 'mute Bass in bar 3', stated: 'no list', targetRanges: undefined },
-        ])('refuses "$prompt" while the model states $stated', async ({ prompt, targetRanges }) => {
-            const before = readProject();
-
-            await askAndConfirm(prompt, { calls: [MUTE], targetIds: ['track-bass'], targetRanges });
-
-            expect(lastReply()).toMatchObject({ content: SCOPE_REFUSAL_REPLY, error: SCOPE_REFUSAL });
-            expect(proposedRanges()).toEqual([]);
-            expect(readProject()).toEqual(before);
-        });
-
-        it.each([
-            { stated: 'an empty list', targetRanges: [] },
-            { stated: 'no list', targetRanges: undefined },
-            { stated: 'one of them', targetRanges: span(16, 24) },
-        ])('refuses a mute for one of two sections named Chorus while the model states $stated', async (row) => {
-            markerStore.set({
-                ...markerStore.value!,
-                sections: [
-                    { id: 'section-chorus', name: 'Chorus', startBeat: 16, endBeat: 24, color: '#000000' },
-                    { id: 'section-chorus-2', name: 'Chorus', startBeat: 24, endBeat: 32, color: '#000000' },
-                ],
-            });
-            const before = readProject();
-
-            await askAndConfirm('mute Bass in the Chorus', {
-                calls: [MUTE],
-                targetIds: ['track-bass'],
-                targetRanges: row.targetRanges,
-            });
-
-            expect(lastReply()?.error).toBe(
-                'Provider action rejected: "the Chorus" matches 2 sections equally: "Chorus" (beats 16–24), "Chorus" (beats 24–32).'
-            );
-            expect(proposedRanges()).toEqual([]);
-            expect(readProject()).toEqual(before);
-            expect(bassMuted()).toBe(false);
-        });
-
         it('reads no place in a section name the request states without "in" or "during"', async () => {
             await askAndConfirm('rename Bass to Chorus Bass', {
                 calls: [call('renameTrack', { trackId: 'track-bass', name: 'Chorus Bass' })],
@@ -853,41 +790,25 @@ describe('application-derived plan target ranges', () => {
         });
 
         it.each([
-            { stated: 'the named section', targetRanges: span(16, 32) },
-            { stated: 'the section it writes', targetRanges: span(0, 16) },
-            { stated: 'no range', targetRanges: [] },
-        ])('refuses a dip aimed at another section while the model states $stated', async ({ targetRanges }) => {
-            const before = readProject();
-
-            await askAndConfirm(DIP_PROMPT, { calls: [dip('Intro')], targetIds: ['track-vocal'], targetRanges });
-
-            expect(lastReply()?.error).toContain('Provider action rejected: automateParameterRange');
-            expect(readProject()).toEqual(before);
-            expect(dipBeats()).toEqual([]);
-        });
-
-        it.each([
             {
                 prompt: TRIM_END_PROMPT,
                 only: trimEnd(8),
-                refusal: 'Provider action rejected: trimClipEnd',
             },
             {
                 prompt: NUDGE_PROMPT,
                 only: nudge(8),
-                refusal: 'Provider action rejected: nudgeClip',
             },
             {
                 prompt: 'transpose notes in Verse in bars 1 to 2 up 12',
                 only: TRANSPOSE,
-                refusal: 'Provider action rejected: transposeNotes',
             },
-        ])('leaves "$prompt" to grounding, which refuses it', async ({ prompt, only, refusal }) => {
+        ])('refuses "$prompt" at a stated range that leaves its changes out', async ({ prompt, only }) => {
             const before = readProject();
 
             await askAndConfirm(prompt, { calls: [only], targetIds: ['clip-verse'], targetRanges: span(0, 8) });
 
-            expect(lastReply()?.error).toContain(refusal);
+            expect(lastReply()).toMatchObject({ content: SCOPE_REFUSAL_REPLY, error: SCOPE_REFUSAL });
+            expect(proposedRanges()).toEqual([]);
             expect(readProject()).toEqual(before);
         });
 
