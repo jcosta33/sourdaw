@@ -28,7 +28,7 @@ function getTimeSigPresentation(control: TimeSignatureControlState): TimeSigPres
 
     if (!control.hasTransportState) {
         return {
-            ariaLabel: `Time signature: ${meterText}. Click to edit.`,
+            ariaLabel: `Time signature: ${meterText} (transport state not loaded yet).`,
             tooltip: 'The transport state has not loaded yet.',
             isReadOnly: true,
         };

@@ -691,6 +691,28 @@ describe('useTempoEditorState', () => {
             expect(mockExecuteAppAction).not.toHaveBeenCalled();
         });
 
+        it('refuses commitTimeSig when transport state becomes unavailable mid-edit', () => {
+            const { result, rerender } = renderHook(() => useTempoEditorState());
+
+            act(() => {
+                result.current.timeSignatureControl.startTimeSigEdit();
+            });
+            act(() => {
+                result.current.timeSignatureControl.setNumValue('5');
+                result.current.timeSignatureControl.setDenValue('8');
+            });
+
+            mockTransportState = null;
+            rerender();
+
+            act(() => {
+                result.current.timeSignatureControl.commitTimeSig();
+            });
+
+            expect(mockExecuteAppAction).not.toHaveBeenCalled();
+            expect(result.current.timeSignatureControl.editingTimeSig).toBe(true);
+        });
+
         it('refuses startTimeSigEdit on a mid-bar meter event', () => {
             mockTransportState = {
                 ...baseTransportState,

@@ -478,6 +478,7 @@ describe('TempoEditor', () => {
 
         const button = screen.getByTestId('transport-time-signature');
         expect(button).toHaveAttribute('aria-disabled', 'true');
+        expect(button).toHaveAttribute('aria-label', 'Time signature: 4/4 (transport state not loaded yet).');
         expect(screen.getByText('The transport state has not loaded yet.')).toBeInTheDocument();
 
         fireEvent.click(button);

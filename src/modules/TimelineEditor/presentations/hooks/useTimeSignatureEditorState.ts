@@ -123,27 +123,12 @@ function useAnchoredFloatingPosition(isOpen: boolean, maxPanelWidth: number) {
     const panelElementRef = useRef<HTMLDivElement | null>(null);
     const [position, setPosition] = useState({ top: 0, left: 0 });
 
-    const syncPanelPosition = (): void => {
-        const triggerRect = editorElementRef.current?.getBoundingClientRect();
-        const panelRect = panelElementRef.current?.getBoundingClientRect();
-        if (!triggerRect || !panelRect) {
-            return;
-        }
-        setPosition(computeFloatingPanelPosition(triggerRect, panelRect, maxPanelWidth));
-    };
-
     const setEditorElement = (element: HTMLDivElement | null): void => {
         editorElementRef.current = element;
-        if (element !== null) {
-            syncPanelPosition();
-        }
     };
 
     const setPanelElement = (element: HTMLDivElement | null): void => {
         panelElementRef.current = element;
-        if (element !== null) {
-            syncPanelPosition();
-        }
     };
 
     useLayoutEffect(() => {
@@ -156,8 +141,10 @@ function useAnchoredFloatingPosition(isOpen: boolean, maxPanelWidth: number) {
             if (!triggerRect || !panelRect) {
                 return;
             }
-            setPosition(computeFloatingPanelPosition(triggerRect, panelRect, maxPanelWidth));
+            const next = computeFloatingPanelPosition(triggerRect, panelRect, maxPanelWidth);
+            setPosition((previous) => (previous.top === next.top && previous.left === next.left ? previous : next));
         };
+        updatePanelPosition();
         window.addEventListener('resize', updatePanelPosition);
         return () => window.removeEventListener('resize', updatePanelPosition);
     }, [isOpen, maxPanelWidth]);

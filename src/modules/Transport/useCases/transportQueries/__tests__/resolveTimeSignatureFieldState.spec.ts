@@ -194,6 +194,30 @@ describe('resolveTimeSignatureFieldState', () => {
         }
     );
 
+    it('falls back to beat 0 for negative infinity even when the beat-0 change differs from default', () => {
+        expect(
+            resolveTimeSignatureFieldState({
+                changes: [
+                    { id: 'ts-0', beat: 0, numerator: 3, denominator: 4 },
+                    { id: 'ts-16', beat: 16, numerator: 6, denominator: 8 },
+                ],
+                beat: Number.NEGATIVE_INFINITY,
+                defaultNumerator: 4,
+                defaultDenominator: 4,
+            })
+        ).toEqual({
+            numerator: 3,
+            denominator: 4,
+            baseNumerator: 4,
+            baseDenominator: 4,
+            changeBeat: null,
+            editTarget: 'base',
+            isMidBarEvent: false,
+            differsFromBase: true,
+            hasBeatZeroOverride: true,
+        });
+    });
+
     it('treats a sub-epsilon beat change as the base target', () => {
         expect(
             resolveTimeSignatureFieldState({
