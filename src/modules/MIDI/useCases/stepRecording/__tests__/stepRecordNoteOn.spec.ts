@@ -7,6 +7,7 @@ import { clearUndoHistory, redo, undo } from '#/modules/Command/useCases';
 import { type MidiNote } from '../../../models/MidiNote';
 import { midiStore } from '../../../stores/midiStore';
 import { stepRecordStore } from '../../../stores/stepRecordStore';
+import { setPianoRollGridSnap } from '../../setPianoRollGridSnap';
 import { stepRecordNoteOff } from '../stepRecordNoteOff';
 import { stepRecordNoteOn } from '../stepRecordNoteOn';
 
@@ -43,12 +44,12 @@ function unrelatedClipNotes(): MidiNote[] {
 }
 
 function activateStepRecording(): void {
+    setPianoRollGridSnap(0.5);
     stepRecordStore.set(
         makeStepRecordState({
             active: true,
             clipId: CLIP_ID,
             currentBeat: 4,
-            stepSize: 0.5,
             advanceOnNoteOff: true,
         })
     );
@@ -147,6 +148,33 @@ describe('stepRecordNoteOn undo registration', () => {
 
         expect(currentClipNotes()).toEqual(chord);
         expect(unrelatedClipNotes()).toHaveLength(1);
+    });
+
+    it.each([0.5, 0.125, 1])('makes a note one Snap of %s beats long and advances by it on release', (gridSnap) => {
+        activateStepRecording();
+        setPianoRollGridSnap(gridSnap);
+
+        stepRecordNoteOn(60);
+        stepRecordNoteOff(60);
+
+        expect(currentClipNotes()).toMatchObject([{ startBeat: 4, duration: gridSnap }]);
+        expect(stepRecordStore.value?.currentBeat).toBe(4 + gridSnap);
+    });
+
+    it('follows a Snap changed between two entered notes', () => {
+        activateStepRecording();
+
+        stepRecordNoteOn(60);
+        stepRecordNoteOff(60);
+        setPianoRollGridSnap(0.125);
+        stepRecordNoteOn(62);
+        stepRecordNoteOff(62);
+
+        expect(currentClipNotes()).toMatchObject([
+            { startBeat: 4, duration: 0.5 },
+            { startBeat: 4.5, duration: 0.125 },
+        ]);
+        expect(stepRecordStore.value?.currentBeat).toBe(4.625);
     });
 
     it('produces no note and no undo entry when step recording is inactive', () => {

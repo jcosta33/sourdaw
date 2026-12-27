@@ -1,6 +1,7 @@
 import { describe, it, expect, vi } from 'vitest';
 
 import { type Device } from '../../../models/TrackViewTypes';
+import { prepareOfflineWorkletPlans } from '../../offlineScheduler/prepareOfflineWorkletPlans';
 import { NativeDspDeviceStrategy, createNativeDspStrategy } from '../NativeDspDeviceStrategy';
 
 // --- factory tests: mock every engine node creator + predicate so the device-
@@ -35,8 +36,18 @@ const { creators } = vi.hoisted(() => {
             (_ctx?: BaseAudioContext, _wasmUrl?: string, _onFault?: (message: string) => void) =>
                 Promise.resolve(nodeMock)
         ),
-        createCrustNode: vi.fn((_ctx?: BaseAudioContext, _wasmUrl?: string, _onFault?: (message: string) => void) =>
-            Promise.resolve(nodeMock)
+        createCrustNode: vi.fn(
+            (
+                _ctx: BaseAudioContext,
+                _url?: string,
+                _signal?: AbortSignal,
+                _target?: unknown,
+                _onFault?: (message: string) => void,
+                _registerOfflinePlan?: (
+                    node: AudioWorkletNode,
+                    admit: (signal: AbortSignal) => Promise<void>
+                ) => () => void
+            ) => Promise.resolve(nodeMock)
         ),
         createKneadNode: vi.fn(() => Promise.resolve(nodeMock)),
     };
@@ -536,8 +547,59 @@ describe('createNativeDspStrategy factory dispatch', () => {
         await rejection;
     });
 
+    it('registers Crust’s offline plan and rejects unhealthy renders', async () => {
+        class FakeOfflineContext {}
+        vi.stubGlobal('OfflineAudioContext', FakeOfflineContext);
+        try {
+            const offline = new FakeOfflineContext() as OfflineAudioContext;
+            const requestLatencySamples = vi
+                .fn()
+                .mockResolvedValueOnce(64)
+                .mockRejectedValueOnce(new Error('faulted Crust engine'));
+            const node = { workletNode: {} as AudioWorkletNode, ready: Promise.resolve({}), requestLatencySamples };
+            creators.createCrustNode.mockResolvedValueOnce(node);
+
+            const strategy = await createNativeDspStrategy(offline, {
+                id: 'offline-crust',
+                name: 'Crust',
+                type: 'crust',
+                bypassed: false,
+                parameterValues: {},
+            });
+            expect(creators.createCrustNode).toHaveBeenLastCalledWith(
+                offline,
+                undefined,
+                undefined,
+                undefined,
+                expect.any(Function),
+                expect.any(Function)
+            );
+            const [, , , , report, register] = creators.createCrustNode.mock.lastCall ?? [];
+            if (!report || !register || !strategy.runtimeHealthCheck) {
+                throw new Error('Missing offline Crust admission or fault handling');
+            }
+            const admit = vi.fn().mockResolvedValue(undefined);
+            const unregister = register(node.workletNode, admit);
+            const preparation = prepareOfflineWorkletPlans(offline, {
+                isCancelled: () => false,
+                createCancelError: () => new Error('Bounce cancelled'),
+            });
+            expect(preparation).toBeInstanceOf(Promise);
+            await preparation;
+            expect(admit).toHaveBeenCalledExactlyOnceWith(expect.any(AbortSignal));
+            unregister();
+
+            expect(strategy.offlineLatencySamples).toBe(64);
+            await expect(strategy.runtimeHealthCheck()).rejects.toThrow('faulted Crust engine');
+            const failure = expect(strategy.runtimeFailure).rejects.toThrow('Crust processor crashed');
+            report('Crust processor crashed');
+            await failure;
+        } finally {
+            vi.unstubAllGlobals();
+        }
+    });
+
     it.each([
-        ['crust', 'createCrustNode'],
         ['dutch-oven', 'createProofChamberNode'],
         ['native-scoring', 'createScoringNode'],
         ['knead', 'createKneadNode'],

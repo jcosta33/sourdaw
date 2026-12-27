@@ -2619,7 +2619,7 @@ describe('flattenComp', () => {
         ]);
     });
 
-    it('flattens (1e-12, 1e-9] trailing repeats losslessly with matching pre/post controls and notes alongside [0.3, 0.9) decimal loops', () => {
+    it('flattens (4e-11, 1e-9] trailing repeats losslessly with matching pre/post controls and notes alongside [0.3, 0.9) decimal loops', () => {
         const trailingSubToleranceClip = ClipDummy.create({
             id: 'midi-trailing-phantom-host',
             trackId: TRACK_ID,

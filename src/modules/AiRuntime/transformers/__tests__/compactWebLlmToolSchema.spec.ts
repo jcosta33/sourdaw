@@ -3,31 +3,14 @@ import { describe, expect, it } from 'vitest';
 import { registerDeviceEnginePorts } from '#/app/registerDeviceEnginePorts';
 
 import { ANALYSIS_MEASURE_MAX_TARGETS } from '../../models/AnalysisMeasureLimits';
-import { createAnswerInterpretationToolSchema } from '../../models/AnswerInterpretation';
 import { COMMAND_BATCH_DECLINE_MAX_QUESTIONS } from '../../models/CommandBatchDecline';
 import { type ToolSchema } from '../../models/ToolDefinitions';
-import { buildAgentContext } from '../../useCases/buildAgentContext';
-import { createPlanningInterpretationToolSchema } from '../../useCases/createPlanningInterpretationToolSchema';
 import { getPlanningProviderToolSchemas } from '../../useCases/getPlanningProviderToolSchemas';
-import { getProjectContext } from '../../useCases/getProjectContext';
-import { prepareAnswerInterpretationCatalog } from '../../useCases/prepareAnswerInterpretationCatalog';
-import { prepareCreativeInterpretationCatalog } from '../../useCases/prepareCreativeInterpretationCatalog';
 import { matchesJsonSchema } from '../../validators/matchesJsonSchema';
 import { compactWebLlmToolSchema, compactWebLlmToolSchemas } from '../compactWebLlmToolSchema';
 import { serializeWebLlmToolPlanningPrompt } from '../serializeWebLlmToolPlanningPrompt';
 
 registerDeviceEnginePorts();
-
-function jointInterpretationSchema(): ToolSchema {
-    const context = getProjectContext();
-    const prompt = 'Describe the project';
-    const projectRevision = 'revision';
-    return createPlanningInterpretationToolSchema({
-        creative: prepareCreativeInterpretationCatalog({ prompt, context, projectRevision }),
-        answer: prepareAnswerInterpretationCatalog({ prompt, context, projectRevision }),
-        binding: buildAgentContext({ fixedPolicy: 'policy', prompt, context, projectRevision }).planningBinding,
-    });
-}
 
 type SchemaPath = readonly (string | number)[];
 
@@ -118,17 +101,7 @@ function sharedCompactedParameters(name: string): Record<string, unknown> {
 }
 
 function allPlanningTools(): ToolSchema[] {
-    return [
-        ...getPlanningProviderToolSchemas(),
-        jointInterpretationSchema(),
-        createAnswerInterpretationToolSchema(
-            prepareAnswerInterpretationCatalog({
-                prompt: 'Describe the project',
-                context: getProjectContext(),
-                projectRevision: 'revision',
-            })
-        ),
-    ];
+    return [...getPlanningProviderToolSchemas()];
 }
 
 function occurrences(text: string, fragment: string): number {
@@ -302,17 +275,7 @@ describe('compactWebLlmToolSchema', () => {
     // Red when any tool description is dropped or shortened: a description holds rules the schema
     // cannot state, such as "return this call alone" and "pass the returned callId in compiledCallIds".
     it('keeps the whole description of every planning tool', () => {
-        for (const tool of [
-            ...getPlanningProviderToolSchemas(),
-            jointInterpretationSchema(),
-            createAnswerInterpretationToolSchema(
-                prepareAnswerInterpretationCatalog({
-                    prompt: 'Describe the project',
-                    context: getProjectContext(),
-                    projectRevision: 'revision',
-                })
-            ),
-        ]) {
+        for (const tool of allPlanningTools()) {
             expect(
                 compactWebLlmToolSchema(tool).function.description,
                 `${tool.function.name} keeps its description`
@@ -392,17 +355,7 @@ describe('compactWebLlmToolSchema', () => {
     it('keeps every description, validity keyword, required list, enum, const and combinator of every planning tool', () => {
         const dropped: string[] = [];
         let checked = 0;
-        for (const tool of [
-            ...getPlanningProviderToolSchemas(),
-            jointInterpretationSchema(),
-            createAnswerInterpretationToolSchema(
-                prepareAnswerInterpretationCatalog({
-                    prompt: 'Describe the project',
-                    context: getProjectContext(),
-                    projectRevision: 'revision',
-                })
-            ),
-        ]) {
+        for (const tool of allPlanningTools()) {
             const compacted = compactWebLlmToolSchema(tool).function.parameters;
             for (const fact of collectFacts(tool.function.parameters, [])) {
                 checked += 1;
@@ -412,7 +365,7 @@ describe('compactWebLlmToolSchema', () => {
             }
         }
 
-        expect(checked).toBeGreaterThan(450);
+        expect(checked).toBeGreaterThan(300);
         expect(dropped).toEqual([]);
     });
 
@@ -433,7 +386,7 @@ describe('compactWebLlmToolSchema', () => {
             }
         }
 
-        expect(checked).toBeGreaterThan(450);
+        expect(checked).toBeGreaterThan(300);
         expect(dropped).toEqual([]);
     });
 

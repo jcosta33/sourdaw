@@ -1,9 +1,11 @@
 import { formatTimestamp } from './dsp';
 
 import type { ListenReport } from './analyze';
+import type { SecondsWindow } from './beatWindow';
 import type { ReportEvent, ScenarioExpectation, SeamWindow } from './scenarioTypes';
 
 type ReportExpectation = Extract<ScenarioExpectation, { kind: 'report' }>;
+type SeamReport = ReportExpectation & { aroundSeam: SeamWindow };
 
 /** A listed instant event: when it happened and how far it stood above its local context. */
 export type LevelledEvent = { timeSeconds: number; ratioDb: number };
@@ -38,12 +40,43 @@ function crossCheck(position: number, seam: SeamWindow, events: ReferenceEvents[
     return `export hits near ${position.toFixed(3)} s: ${listed}${truncated}`;
 }
 
+/** Lists the events inside a span of project beats; like a seam report it never passes or fails. */
+export function describeBeatReport(
+    expectation: ReportExpectation,
+    report: ListenReport,
+    window: SecondsWindow
+): ReportCheck {
+    const head = `${expectation.id}: INFORMATIONAL:`;
+    if (!window.ok) {
+        return { message: `${head} ${window.reason}`, timestamps: [] };
+    }
+    const metrics = report[expectation.event];
+    const inside = metrics.events.filter((entry) => entry.timeSeconds >= window.from && entry.timeSeconds <= window.to);
+    const scope = `${formatTimestamp(window.from)}-${formatTimestamp(window.to)} (predicted beat window)`;
+    const short = window.to > report.durationSeconds ? '; the window reaches past the captured audio' : '';
+    const isTruncated = metrics.count > metrics.events.length;
+    const truncated = isTruncated ? '; event list truncated' : '';
+    const label = LABELS[expectation.event];
+    if (inside.length === 0 && isTruncated) {
+        const unproven = 'absence is unproven because the event list is truncated';
+        return { message: `${head} no listed events fall within ${scope}${short}; ${unproven}`, timestamps: [] };
+    }
+    if (inside.length === 0) {
+        return { message: `${head} no ${label} within ${scope}${short}`, timestamps: [] };
+    }
+    const items = inside.map((entry) => `${entry.timeSeconds.toFixed(3)} s (${entry.ratioDb.toFixed(1)} dB)`);
+    return {
+        message: `${head} ${inside.length} ${label} within ${scope}: ${items.join('; ')}${short}${truncated}`,
+        timestamps: inside.map((entry) => entry.timeSeconds),
+    };
+}
+
 /**
  * Lists a seam window's events for a person to cross-check. It never passes or fails: on dense,
  * non-deterministic material the detector cannot tell a defect from content (see `checkDemoDiscontinuities`).
  */
 export function describeReport(
-    expectation: ReportExpectation,
+    expectation: SeamReport,
     report: ListenReport,
     playStartSeconds: number | undefined,
     referenceEvents: ReferenceEvents | undefined

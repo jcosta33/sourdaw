@@ -1,0 +1,205 @@
+import { type ReactElement } from 'react';
+
+import { Bot, RotateCw } from 'lucide-react';
+
+import { Stack } from '#/components/layout';
+import { Button } from '#/components/ui/button';
+
+import { type ChatState } from '../../../models/Chat';
+import { type AgentRunPendingEffectRecoveryProjection } from '../../../stores/selectAgentRunPendingEffectRecoveries';
+import { type PreparedStemImportManualRepairProjection } from '../../../stores/selectPreparedStemImportManualRepairs';
+import { type selectRetainedSectionRenderManualReviews } from '../../../useCases/selectRetainedSectionRenderManualReviews';
+import { RetainedSectionRenderManualReview } from '../RetainedSectionRenderManualReview';
+
+import { ChatMessageItem } from './ChatMessageItem';
+import { type ChatPanelController } from './useChatPanelController';
+
+type RetainedReview = ReturnType<typeof selectRetainedSectionRenderManualReviews>[number];
+
+export type ChatThreadProps = Pick<
+    ChatPanelController,
+    | 'handleConfirmPendingActions'
+    | 'handleCancelPendingActions'
+    | 'handleProposeSuggestion'
+    | 'handleStopRun'
+    | 'handleRecoverPendingEffects'
+    | 'setRetainedReviewStatusMessage'
+    | 'retainedPreviewCoordinator'
+    | 'messagesEndRef'
+> & {
+    chatState: ChatState;
+    pendingEffectContinuations: AgentRunPendingEffectRecoveryProjection[];
+    preparedStemManualRepairs: PreparedStemImportManualRepairProjection[];
+    retainedSectionRenderManualReviews: RetainedReview[];
+};
+
+function ChatEmptyState(): ReactElement {
+    return (
+        <Stack align="center" justify="center" className="h-full text-center px-6 opacity-60">
+            <Bot className="size-8 mx-auto mb-3 text-muted-foreground" />
+            <h3 className="text-sm font-medium text-foreground mb-1">The kitchen is quiet</h3>
+            <p className="text-xs text-muted-foreground">
+                Say something to get the dough rising. Ask about music production, navigating this DAW, or analyzing
+                your project.
+            </p>
+        </Stack>
+    );
+}
+
+function isRenderOnlyManualReview(
+    continuation: AgentRunPendingEffectRecoveryProjection,
+    retainedReviews: readonly RetainedReview[]
+): boolean {
+    if (continuation.recovery !== 'manual-repair') {
+        return false;
+    }
+    if (continuation.effects.length === 0) {
+        return false;
+    }
+    if (
+        !continuation.effects.every(
+            (effect) => effect.kind === 'external-effect' && effect.operation === 'renderProjectSections'
+        )
+    ) {
+        return false;
+    }
+    return retainedReviews.some(
+        (review) => review.binding.runId === continuation.runId && review.binding.batchId === continuation.batchId
+    );
+}
+
+function getRecoveryDescription(manualRepairRequired: boolean): string {
+    if (manualRepairRequired) {
+        return 'At least one external effect cannot be retried exactly. Inspect its retained details and repair it manually; the project mutation will not replay.';
+    }
+    return 'Reconcile every receipt-bound external effect without replaying project actions.';
+}
+
+function PendingEffectRecoveryCard({
+    continuation,
+    retainedReviews,
+    isGenerating,
+    onRecover,
+}: {
+    continuation: AgentRunPendingEffectRecoveryProjection;
+    retainedReviews: readonly RetainedReview[];
+    isGenerating: boolean;
+    onRecover: (runId: string, batchId: string) => void;
+}): ReactElement | null {
+    const manualRepairRequired = continuation.recovery === 'manual-repair';
+    if (isRenderOnlyManualReview(continuation, retainedReviews)) {
+        return null;
+    }
+    const recoveryDescription = getRecoveryDescription(manualRepairRequired);
+    return (
+        <div
+            key={`${continuation.runId}:${continuation.batchId}`}
+            className="rounded-lg border border-edge-sheet bg-amber-500/10 px-3 py-2.5 text-xs"
+        >
+            <p className="font-medium text-foreground">Committed project change has pending effects</p>
+            <p className="mt-1 text-muted-foreground">{recoveryDescription}</p>
+            <ul
+                className="mt-2 space-y-1 text-muted-foreground"
+                aria-label={`Pending effects for batch ${continuation.batchId}`}
+            >
+                {continuation.effects.map((effect) => (
+                    <li key={effect.commandId}>
+                        <span className="font-medium text-foreground">{effect.operation}</span>
+                        {`: ${effect.reason}`}
+                    </li>
+                ))}
+            </ul>
+            {continuation.lastError ? <p className="mt-1 text-destructive">{continuation.lastError}</p> : null}
+            {manualRepairRequired ? (
+                <p className="mt-2 font-medium text-destructive">Manual repair required</p>
+            ) : (
+                <Button
+                    size="xs"
+                    variant="default"
+                    className="mt-2 h-7 gap-1.5 text-[11px]"
+                    disabled={isGenerating}
+                    onClick={() => onRecover(continuation.runId, continuation.batchId)}
+                >
+                    <RotateCw className="size-3" />
+                    Reconcile pending effects
+                </Button>
+            )}
+        </div>
+    );
+}
+
+function PreparedStemRepairNotice({ recovery }: { recovery: PreparedStemImportManualRepairProjection }): ReactElement {
+    return (
+        <div
+            key={`${recovery.runId}:${recovery.batchId}:prepared-stems`}
+            className="rounded-lg border border-edge-sheet bg-destructive/10 px-3 py-2.5 text-xs"
+        >
+            <p className="font-medium text-foreground">Prepared stem import requires manual repair</p>
+            <p className="mt-1 text-muted-foreground">{recovery.reason}</p>
+            <p className="mt-2 text-muted-foreground">Retained media: {recovery.audioBufferIds.join(', ')}</p>
+        </div>
+    );
+}
+
+export function ChatThread({
+    chatState,
+    pendingEffectContinuations,
+    preparedStemManualRepairs,
+    retainedSectionRenderManualReviews,
+    handleConfirmPendingActions,
+    handleCancelPendingActions,
+    handleProposeSuggestion,
+    handleStopRun,
+    handleRecoverPendingEffects,
+    setRetainedReviewStatusMessage,
+    retainedPreviewCoordinator,
+    messagesEndRef,
+}: ChatThreadProps): ReactElement {
+    if (
+        chatState.messages.length === 0 &&
+        pendingEffectContinuations.length === 0 &&
+        preparedStemManualRepairs.length === 0 &&
+        retainedSectionRenderManualReviews.length === 0
+    ) {
+        return <ChatEmptyState />;
+    }
+    return (
+        <Stack className="w-full gap-5">
+            {chatState.messages.map((msg) => (
+                <ChatMessageItem
+                    key={msg.id}
+                    msg={msg}
+                    isGenerating={chatState.isGenerating}
+                    onConfirmPendingActions={handleConfirmPendingActions}
+                    onCancelPendingActions={handleCancelPendingActions}
+                    onProposeSuggestion={handleProposeSuggestion}
+                    onStopRun={handleStopRun}
+                />
+            ))}
+            {pendingEffectContinuations.map((continuation) => (
+                <PendingEffectRecoveryCard
+                    key={`${continuation.runId}:${continuation.batchId}`}
+                    continuation={continuation}
+                    retainedReviews={retainedSectionRenderManualReviews}
+                    isGenerating={chatState.isGenerating}
+                    onRecover={handleRecoverPendingEffects}
+                />
+            ))}
+            {retainedSectionRenderManualReviews.map((review) => (
+                <RetainedSectionRenderManualReview
+                    key={`${review.binding.runId}:${review.binding.batchId}`}
+                    review={review}
+                    onStatus={setRetainedReviewStatusMessage}
+                    previewCoordinator={retainedPreviewCoordinator}
+                />
+            ))}
+            {preparedStemManualRepairs.map((recovery) => (
+                <PreparedStemRepairNotice
+                    key={`${recovery.runId}:${recovery.batchId}:prepared-stems`}
+                    recovery={recovery}
+                />
+            ))}
+            <div ref={messagesEndRef} className="h-2 w-full shrink-0" />
+        </Stack>
+    );
+}

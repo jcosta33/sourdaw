@@ -14,7 +14,7 @@ type UndoRedoButtonsProps = {
 
 export const UndoRedoButtons = ({ canUndo, canRedo }: UndoRedoButtonsProps): ReactElement => {
     return (
-        <DawTransportCluster className="px-0.5" role="group" aria-label="Undo/Redo">
+        <DawTransportCluster role="group" aria-label="Undo/Redo">
             <Tooltip>
                 <TooltipTrigger asChild>
                     <Button

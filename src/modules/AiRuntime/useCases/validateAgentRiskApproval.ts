@@ -10,6 +10,7 @@ import {
 import { COMMAND_BATCH_PROJECT_IDENTITY_STALE_REASON, compileAgentRiskApproval } from './compileAgentRiskApproval';
 import { evaluateMetricGoalAdmission } from './evaluateMetricGoalAdmission';
 import { metricGoalStateCodec } from './metricGoalStateCodec';
+import { readRetiredRuntimeActionRefusal } from './readRetiredRuntimeActionRefusal';
 
 type ValidateAgentRiskApprovalInput = {
     approval: ReturnType<typeof compileAgentRiskApproval>;
@@ -42,23 +43,46 @@ function metricGoalOrProofChanged(
     );
 }
 
+function isCorruptSerializedMetricGoalState(
+    serializedGoals: string | null,
+    state: ReturnType<typeof metricGoalStateCodec>
+): boolean {
+    return serializedGoals !== null && serializedGoals.length > 0 && state === null;
+}
+
+function belongsToAnotherScheduledBatch(
+    pending: PendingAppActionConfirmation | undefined,
+    run: AgentRun | undefined,
+    state: ReturnType<typeof metricGoalStateCodec>
+): boolean {
+    if (state?.binding === undefined || state.binding === null) {
+        return false;
+    }
+    const schedulePosition = state.binding.schedulePosition;
+    const pendingMismatch =
+        pending?.approvalSnapshot.batchPosition !== undefined &&
+        pending.approvalSnapshot.batchPosition.index !== schedulePosition;
+    const runMismatch = run?.plan?.batchSchedule !== undefined && run.plan.batchSchedule.position !== schedulePosition;
+    return pendingMismatch || runMismatch;
+}
+
 function readStoredMetricGoalState(
     pending: PendingAppActionConfirmation | undefined,
     serializedGoals: string | null
 ): LiveMetricGoalBinding {
     const state = metricGoalStateCodec(serializedGoals);
+    if (isCorruptSerializedMetricGoalState(serializedGoals, state)) {
+        return {
+            status: 'invalid',
+            reason: 'The persisted metric goal verification record is unreadable.',
+            stale: false,
+        };
+    }
     const run = agentRunStore.value?.runs.find((candidate) => candidate.runId === state?.binding?.runId);
     if (metricGoalOrProofChanged(pending, run, serializedGoals)) {
         return { status: 'invalid', reason: 'The metric goal or proof changed after approval.', stale: true };
     }
-    if (
-        state?.binding !== undefined &&
-        state?.binding !== null &&
-        ((pending?.approvalSnapshot.batchPosition !== undefined &&
-            pending.approvalSnapshot.batchPosition.index !== state.binding.schedulePosition) ||
-            (run?.plan?.batchSchedule !== undefined &&
-                run.plan.batchSchedule.position !== state.binding.schedulePosition))
-    ) {
+    if (belongsToAnotherScheduledBatch(pending, run, state)) {
         return { status: 'invalid', reason: 'The metric goal proof belongs to another scheduled batch.', stale: true };
     }
     return { status: 'valid', state, serializedGoals };
@@ -90,9 +114,21 @@ function readLiveMetricGoalBinding(input: ValidateAgentRiskApprovalInput): LiveM
     return readStoredMetricGoalState(pending, serializedGoals);
 }
 
-export function validateAgentRiskApproval(input: ValidateAgentRiskApprovalInput): AgentRiskApprovalValidation {
+function readInitialApprovalRefusal(input: ValidateAgentRiskApprovalInput): AgentRiskApprovalValidation | null {
+    const retiredActionRefusal = readRetiredRuntimeActionRefusal({ commandBatch: input.commandBatch });
+    if (retiredActionRefusal !== null) {
+        return { status: 'invalid', reason: retiredActionRefusal, stale: false };
+    }
     if (input.currentRevision !== input.approval.sourceRevision) {
         return { status: 'invalid', reason: 'The approved source revision is stale.', stale: true };
+    }
+    return null;
+}
+
+export function validateAgentRiskApproval(input: ValidateAgentRiskApprovalInput): AgentRiskApprovalValidation {
+    const initialRefusal = readInitialApprovalRefusal(input);
+    if (initialRefusal !== null) {
+        return initialRefusal;
     }
     const liveBinding = readLiveMetricGoalBinding(input);
     if (liveBinding.status === 'invalid') {

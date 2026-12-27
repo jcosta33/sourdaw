@@ -65,7 +65,7 @@ function context(parts: Partial<ProjectContext> = {}): ProjectContext {
 }
 
 const section = (id: string, name: string) => ({ id, name, startBeat: 0, endBeat: 16 });
-const vcaGroup = (id: string, name: string) => ({ id, name, gain: 1, muted: false, trackIds: ['vocal'] });
+const vcaTrack = (id: string, name: string) => track(id, name, { kind: 'vca' });
 const adjustmentLayer = (id: string, name: string) => ({
     id,
     name,
@@ -94,8 +94,8 @@ describe('maskTrackReferences', () => {
             'make the vocal fuller after ##########',
         ],
         [
-            'a VCA group name',
-            context({ vcaGroups: [vcaGroup('vca-1', 'Loud Group')] }),
+            'a VCA track name',
+            context({ tracks: [track('lead', 'Lead'), vcaTrack('vca-1', 'Loud Group')] }),
             'balance the vocal against Loud Group',
             'balance the vocal against ##########',
         ],
@@ -204,8 +204,8 @@ describe('maskTrackReferences', () => {
             'add a plate reverb after #########',
         ],
         [
-            'a VCA group named like the kind word',
-            context({ vcaGroups: [vcaGroup('vca-1', 'Group')] }),
+            'a VCA track named like the kind word',
+            context({ tracks: [track('lead', 'Lead'), vcaTrack('vca-1', 'Group')] }),
             'group the drums',
             'group the drums',
         ],
@@ -220,7 +220,6 @@ describe('maskTrackReferences', () => {
             context({
                 sections: [section('section-9', 'Verse')],
                 markers: [{ id: 'marker-9', name: 'Drop', beat: 8 }],
-                vcaGroups: [vcaGroup('vca-9', 'Strings')],
                 adjustmentLayers: [adjustmentLayer('layer-9', 'Sweep')],
                 tracks: [
                     track('vocal', 'Vocal', {
@@ -228,6 +227,7 @@ describe('maskTrackReferences', () => {
                         devices: [device('device-9', 'reverb')],
                         alternativeClipIds: ['alt-9'],
                     }),
+                    vcaTrack('vca-9', 'Strings'),
                 ],
             }),
             'section-9 marker-9 vca-9 layer-9 clip-9 device-9 alt-9 vocal',

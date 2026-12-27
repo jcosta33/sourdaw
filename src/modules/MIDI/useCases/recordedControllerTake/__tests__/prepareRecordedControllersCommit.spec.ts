@@ -361,7 +361,7 @@ describe('commitRecording preparedCommitClipIds cleanup on refusal or abort', ()
         trackStore.set({ ...trackStore.value!, tracks: [] });
         const result = await handler.execute(action);
 
-        expect(result).toEqual({ status: 'no-write' });
+        expect(result).toEqual({ status: 'conflict', reason: `Track "${TRACK_ID}" does not exist` });
         expect(state.preparedCommitClipIds.has(provisional.id)).toBe(false);
     });
 });

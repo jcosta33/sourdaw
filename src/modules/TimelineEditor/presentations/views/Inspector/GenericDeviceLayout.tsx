@@ -160,8 +160,8 @@ const CollapsibleSection = ({
     const [open, setOpen] = useState(defaultOpen);
 
     return (
-        <Stack gap={2}>
-            <DawHeaderBand compact className="rounded-sm hover:bg-surface-raised/50">
+        <div>
+            <DawHeaderBand compact placement="inPanel" className="rounded-sm hover:bg-surface-raised/50">
                 <Row
                     as="button"
                     type="button"
@@ -180,7 +180,7 @@ const CollapsibleSection = ({
                 </Row>
             </DawHeaderBand>
             {open ? children : null}
-        </Stack>
+        </div>
     );
 };
 

@@ -67,6 +67,7 @@ vi.mock('electron', () => ({
     app: {
         isPackaged: false,
         getAppPath: () => '/app',
+        commandLine: { getSwitchValue: () => '' },
         setPath: (name: string, path: string) => state.order.push(`${name}:${path}`),
         requestSingleInstanceLock: () => {
             state.order.push('request-lock');

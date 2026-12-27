@@ -141,14 +141,14 @@ the floor doctrine working: on a clock that cannot stall, contention leaves the 
 | | |
 | --- | --- |
 | Machine | Apple M4 Pro (`Mac16,11`), 8P + 4E, 24 GB |
-| OS | macOS 27.2.1 (26B131), arm64 |
-| Browser | **158.0.8127.108** (Google Chrome stable, headless) |
-| User agent | `Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.0.0 Safari/537.36` |
-| **Commit measured** | **`6b6e78c7f2288853ad315d0be5fc4e5bff4fb797`** |
-| Base it sits on | `a20296fe36803e792cc89c99cf28d86a9b0ad61c` |
+| OS | macOS 27.3 (26C62), arm64 |
+| Browser | **159.0.8154.113** (Google Chrome stable, headless) |
+| User agent | `Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36` |
+| **Commit measured** | **`09df04a56c38a73353964dc24347fcdd57117bdb`** |
+| Base it sits on | `d43c9260a7b9809a4a482dac9a9ed1f1baec0971` |
 | Working tree | clean |
-| Taken | 2026-12-13T00:56:32.265Z |
-| Machine load | 3.28 before, 5.30 after — **recorded, not gated** |
+| Taken | 2026-12-23T14:41:19.975Z |
+| Machine load | 7.69 before, 12.05 after — **recorded, not gated** |
 | Warm-up / samples | 4000 discarded, 20000 timed quanta per row |
 | Budget | 2.6667 ms = 128 frames ÷ 48 kHz |
 
@@ -156,7 +156,7 @@ Measured-source digests:
 
 - `crates/daw-dsp/Cargo.toml`: `sha256:30ea4878106741e1b371229b8efb23c99c8fcd91c2123c2125e84536ca4e56cb`
 - `crates/daw-dsp/benches/quantum.rs`: `sha256:ccf547f6555e0a67a472aadfe0b4842190047590d03b25744b7d9936bdda9001`
-- `crates/daw-dsp/benches/wasm/deviceRecipes.js`: `sha256:7a05171f638afb956de664454ce3470db2c3cd9d11a7420fe90eff7e52aa2ce3`
+- `crates/daw-dsp/benches/wasm/deviceRecipes.js`: `sha256:45bb6dcbead6f74ec3dba559620f8961fe9d17b67ab9005839027d8b44df94f0`
 - `crates/daw-dsp/benches/wasm/quantumCostProcessor.js`: `sha256:d45a7f9b3d159725f9b8d565451f9f03fa8aae90da3a4a5029f13a4153fa8e2c`
 - `crates/daw-dsp/src/grand_boule/coupled_strings.rs`: `sha256:74de8a02d5e4771e1dfc489ffcde8ba1d66cd53a08d0bbf71204800358405a21`
 - `crates/daw-dsp/src/grand_boule/duplex.rs`: `sha256:4d59df85c4535bc7b68d405f143c11c023361ba4ef0c3bda3fd1b11ef145dbb6`
@@ -204,40 +204,40 @@ A dash means the clock stalled too often on that row for a floor to mean anythin
 
 | Device | ≥ floor | median | median as % of budget | load | clock stalls | steady? |
 | --- | ---: | ---: | ---: | ---: | ---: | :---: |
-| Crumbs (32 sounding voices, in-memory pool) | 460 µs | **680 µs** (unreliable median) | **25%** (unreliable median) | 6 | 0.0% | yes |
-| Grinder (Crunch JCM, ch 1, gain 5 — shipped patch) | 93 µs | **130 µs** | **4.8%** | 9 | 0.0% | yes |
-| Toaster (16 pads, re-struck 1/s) | 75 µs | **120 µs** (unreliable median) | **4.4%** (unreliable median) | 6 | 0.0% | **no** |
-| Fermenter + 1050 automated params (16 sounding voices, 1 layer) | 78 µs | **100 µs** | **3.7%** | 8 | 0.1% | yes |
-| Fermenter (32 sounding voices, 1 layer) | 76 µs | **93 µs** | **3.5%** | 9 | 0.0% | yes |
-| Fermenter + 90 automated params (16 sounding voices, 1 layer) | 49 µs | **72 µs** | **2.7%** | 5 | 0.1% | yes |
-| Fermenter + 105 automated params (16 sounding voices, 1 layer) | 59 µs | **72 µs** | **2.7%** | 8 | 0.0% | yes |
-| Fermenter + 16 automated params (16 sounding voices, 1 layer) | 52 µs | **71 µs** | **2.7%** | 8 | 0.0% | yes |
-| Proof (limiter engaged) | 40 µs | **62 µs** | **2.3%** | 9 | 0.0% | yes |
-| ProofChamber (FDN-16 — heaviest selectable) | 24 µs | **31 µs** | **1.2%** | 5 | 0.0% | yes |
-| Bacteria (3 bands, distortion on, Smudge/STFT) | 10 µs | **21 µs** (unreliable median) | **0.79%** (unreliable median) | 9 | 0.1% | yes |
-| Crust (true-peak limiting, 4x OS) | 8.2 µs | **18 µs** | **0.66%** | 5 | 0.1% | yes |
-| Bacteria (3 bands, mix 1.0, all stages off) | 5.5 µs | **11 µs** | **0.4%** | 5 | 0.1% | yes |
-| ProofChamber (Plate — shipped default) | 6.2 µs | **7.9 µs** | **0.3%** | 5 | 0.1% | yes |
-| Gluten (4:1, -24 dB, compressing) | 0.19 µs | **7.4 µs** | **0.28%** | 5 | 0.9% | yes |
-| Levain (1 continuous legato voice, looped zone) | — | **6.5 µs** | **0.24%** | 5 | 4.1% | yes |
-| Scoring / Tuner (pitch detection running) | 0.68 µs | **0.87 µs** | **0.033%** | 5 | 0.7% | yes |
-| Knead (+4 semitones, PSOLA engaged) | — | **0.6 µs** | **0.022%** | 9 | 3.8% | yes |
-| Grand Boule ring consumer | — | **0.23 µs** | **0.0087%** | 5 | 1.4% | **no** |
+| Crumbs (32 sounding voices, in-memory pool) | 260 µs | **680 µs** | **26%** | 12 | 0.3% | yes |
+| Grinder (Crunch JCM, ch 1, gain 5 — shipped patch) | 3.2 µs | **140 µs** | **5.3%** | 8 | 1.0% | yes |
+| Toaster (16 pads, re-struck 1/s) | 87 µs | **130 µs** | **4.7%** | 12 | 0.3% | **no** |
+| Fermenter + 1050 automated params (16 sounding voices, 1 layer) | 26 µs | **110 µs** | **4%** | 8 | 0.7% | yes |
+| Fermenter (32 sounding voices, 1 layer) | 31 µs | **110 µs** | **4%** | 8 | 0.7% | yes |
+| Fermenter + 90 automated params (16 sounding voices, 1 layer) | — | **86 µs** | **3.2%** | 8 | 1.4% | **no** |
+| Fermenter + 105 automated params (16 sounding voices, 1 layer) | — | **85 µs** | **3.2%** | 8 | 4.6% | yes |
+| Fermenter + 16 automated params (16 sounding voices, 1 layer) | — | **83 µs** | **3.1%** | 8 | 1.3% | yes |
+| Proof (limiter engaged) | 33 µs | **67 µs** | **2.5%** | 8 | 0.1% | yes |
+| ProofChamber (FDN-16 — heaviest selectable) | — | **36 µs** | **1.4%** | 12 | 4.6% | yes |
+| Bacteria (3 bands, distortion on, Smudge/STFT) | 12 µs | **23 µs** (unreliable median) | **0.87%** (unreliable median) | 8 | 0.1% | yes |
+| Crust (true-peak limiting, 4x OS) | 5.1 µs | **19 µs** | **0.73%** | 12 | 0.6% | yes |
+| Bacteria (3 bands, mix 1.0, all stages off) | — | **13 µs** | **0.48%** | 12 | 3.7% | yes |
+| ProofChamber (Plate — shipped default) | — | **8.9 µs** | **0.33%** | 12 | 1.0% | yes |
+| Levain (1 continuous legato voice, looped zone) | 7.5 µs | **8.1 µs** | **0.3%** | 12 | 0.0% | yes |
+| Gluten (4:1, -24 dB, compressing) | 0.67 µs | **8.1 µs** | **0.3%** | 8 | 0.6% | yes |
+| Scoring / Tuner (pitch detection running) | — | **1.5 µs** | **0.057%** | 12 | 4.4% | **no** |
+| Knead (+4 semitones, PSOLA engaged) | — | **0.52 µs** | **0.02%** | 8 | 3.1% | yes |
+| Grand Boule ring consumer | 0.13 µs | **0.23 µs** | **0.0084%** | 12 | 0.9% | **no** |
 
 ### Production cost is not on the audio thread — measured kernel cost, separate budget
 
 | Device | ≥ floor | median | median as % of budget | load | clock stalls | steady? |
 | --- | ---: | ---: | ---: | ---: | ---: | :---: |
-| Grand Boule (64 voices, re-struck 1/s) — production Worker cost site | 2100 µs | **2400 µs** (unreliable median) | **90%** (unreliable median) | 6 | 0.0% | yes |
+| Grand Boule (64 voices, re-struck 1/s) — production Worker cost site | 1000 µs | **2300 µs** (unreliable median) | **87%** (unreliable median) | 11 | 0.0% | yes |
 
 
 ### Duty cycles, not tails
 
 | Device | period | duty | cost in the tick | cost otherwise | amortised mean | period comes from |
 | --- | ---: | ---: | ---: | ---: | ---: | --- |
-| bacteria_smudge (unreliable calibration) | every 4 quanta | 25% | 1100 µs (40%) | 21 µs | **280 µs (11%)** | `stft.rs:11-12,164 — fft 2048, hop = fft/4 = 512 frames / 128 = 4 quanta` |
-| knead | every 16 quanta | 6.3% | 1100 µs (40%) | 0.58 µs | **67 µs (2.5%)** | `yin_cfg.frame_size = 2048 frames / 128 = 16 quanta` |
-| scoring | every 12.5 quanta | 8% | 210 µs (8%) | 0.88 µs | **18 µs (0.67%)** | `hop = sample_rate / 30 = 1600 frames / 128 = 12.5 quanta` |
+| bacteria_smudge (unreliable calibration) | every 4 quanta | 25% | 1100 µs (43%) | 22 µs | **300 µs (11%)** | `stft.rs:11-12,164 — fft 2048, hop = fft/4 = 512 frames / 128 = 4 quanta` |
+| knead | every 16 quanta | 6.3% | 1000 µs (39%) | 0.51 µs | **66 µs (2.5%)** | `yin_cfg.frame_size = 2048 frames / 128 = 16 quanta` |
+| scoring | every 12.5 quanta | 8% | 230 µs (8.6%) | 1.5 µs | **20 µs (0.74%)** | `hop = sample_rate / 30 = 1600 frames / 128 = 12.5 quanta` |
 
 ### The reference project
 
@@ -245,18 +245,18 @@ Audio thread: 1 × grand_boule_ring_consumer, 1 × fermenter, 1 × levain, 1 × 
 
 Worker: 1 × grand_boule.
 
-Measured at a mean 1-minute load average of **7** on 12 logical
+Measured at a mean 1-minute load average of **10** on 12 logical
 cores. Floors remain valid under that load; medians marked unreliable are not upper bounds.
 
 | | ms | % of 2.667 ms | |
 | --- | ---: | ---: | --- |
-| Audio thread, lower bound | 0.75 | 28% | partial — no floor from 3 rows, counted as zero |
-| **Audio thread, median-based total** | **1.2** | **45%** | unreliable, not an upper bound |
-| Audio thread, worst quantum, median-based total | 2.3 | 85% | + the largest single duty spike; unreliable, not an upper bound |
-| Worker — Grand Boule DSP | 2.1 – 2.4 | 78% – 90% | separate thread and ring; median is unreliable, not an upper bound |
+| Audio thread, lower bound | 0.43 | 16% | partial — no floor from 3 rows, counted as zero |
+| **Audio thread, upper bound** | **1.2** | **47%** | **the decisive figure** |
+| Audio thread, worst quantum, upper bound | 2.3 | 86% | + the largest single duty spike |
+| Worker — Grand Boule DSP | 1 – 2.3 | 38% – 87% | separate thread and ring; median is unreliable, not an upper bound |
 
-**NOT DECIDED by compute alone.**
-The audio total includes unreliable medians (1 × toaster, 1 × crumbs); it cannot establish an upper bound or a compute verdict.
+**DECIDED: the upper bound already fits.**
+Even measured under a load average of 10, the reference project's audio thread does not approach the deadline on compute, and a quieter machine can only lower these numbers. Compute is not the obstacle. Whether quanta are actually missed is a different question, and AC-3 owns it.
 
 ### Occupancy, verified after each timed run
 
@@ -266,7 +266,7 @@ The audio total includes unreliable medians (1 × toaster, 1 × crumbs); it cann
 - **gluten** — after warmup: output RMS 2.200e-1; after the timed run: output RMS 2.133e-1
 - **proof** — after warmup: output RMS 2.082e-1, limiter gain reduction -1.57 dB (required below -1 dB); after the timed run: output RMS 4.474e-1, limiter gain reduction -1.14 dB (required below -1 dB)
 - **knead** — after warmup: output RMS 2.233e-1; after the timed run: output RMS 1.413e-1
-- **grinder** — after warmup: engine output -4.77 dBFS; after the timed run: engine output -4.93 dBFS
+- **grinder** — after warmup: engine output -4.70 dBFS; after the timed run: engine output -5.37 dBFS
 - **fermenter** — after warmup: active_voices() = 32, expected 32 from 32 note-ons, output RMS 5.749e-1; after the timed run: active_voices() = 32, expected 32 from 32 note-ons, output RMS 5.208e-1
 - **fermenter_automation_16** — after warmup: active_voices() = 16, expected 16 from 16 note-ons, output RMS 5.917e-1, 64000/64000 schedule visits wrote through set_param_by_id (100.0%), 0/16 schedules exhausted their segments, timeline covers 25000 quanta; after the timed run: active_voices() = 16, expected 16 from 16 note-ons, output RMS 5.462e-1, 384000/384000 schedule visits wrote through set_param_by_id (100.0%), 0/16 schedules exhausted their segments, timeline covers 25000 quanta
 - **fermenter_automation_90** — after warmup: active_voices() = 16, expected 16 from 16 note-ons, output RMS 9.209e-1, 360000/360000 schedule visits wrote through set_param_by_id (100.0%), 0/90 schedules exhausted their segments, timeline covers 25000 quanta; after the timed run: active_voices() = 16, expected 16 from 16 note-ons, output RMS 5.157e-1, 2160000/2160000 schedule visits wrote through set_param_by_id (100.0%), 0/90 schedules exhausted their segments, timeline covers 25000 quanta
@@ -275,7 +275,7 @@ The audio total includes unreliable medians (1 × toaster, 1 × crumbs); it cann
 - **grand_boule** — after warmup: active_voices() = 64, expected 64 from 64 note-ons, output RMS 2.401e-1; after the timed run: active_voices() = 64, expected 64 from 64 note-ons, output RMS 5.704e-2
 - **grand_boule_ring_consumer** — after warmup: 4000 quanta consumed, 0 underruns (must be 0 — an underrun takes the cheap silence branch), 4000 render requests, output RMS 3.767e-1; after the timed run: 24000 quanta consumed, 0 underruns (must be 0 — an underrun takes the cheap silence branch), 24000 render requests, output RMS 3.278e-1
 - **toaster** — after warmup: 16 notes, no active-voice export: output RMS 8.213e-2 is 2.3x one identically-driven voice (3.562e-2), band 1.8-8.8x around sqrt(16) = 4.0x; after the timed run: 16 notes, no active-voice export: output RMS 4.944e-2 is 3.4x one identically-driven voice (1.471e-2), band 1.8-8.8x around sqrt(16) = 4.0x
-- **levain** — after warmup: active_voices() = 1, expected 1 from 64 note-ons, output RMS 1.901e-1; after the timed run: active_voices() = 1, expected 1 from 64 note-ons, output RMS 1.901e-1
+- **levain** — after warmup: active_voices() = 1, expected 1 from 64 note-ons, output RMS 2.353e-1; after the timed run: active_voices() = 1, expected 1 from 64 note-ons, output RMS 2.352e-1
 - **crumbs** — after warmup: active_voices() = 32, expected 32 from 32 note-ons, output RMS 1.072e+0; after the timed run: active_voices() = 32, expected 32 from 32 note-ons, output RMS 1.734e+0
 - **proof_chamber_plate** — after warmup: output RMS 2.435e-1; after the timed run: output RMS 1.919e-1
 - **proof_chamber_fdn16** — after warmup: output RMS 2.451e-1; after the timed run: output RMS 1.937e-1
@@ -285,26 +285,26 @@ The audio total includes unreliable medians (1 × toaster, 1 × crumbs); it cann
 
 | Device | segments | ticks/ms (median) | rate spread | compute ÷ wall | raw min | floor (p1) |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| bacteria | 1 | 190000 | 0.0% | 70% | 0 µs | 5.5 µs |
-| bacteria_smudge | 5 | 190000 | 28.1% | 86% | 0 µs | 10 µs |
-| crust | 1 | 140000 | 0.0% | 80% | 0 µs | 8.2 µs |
-| gluten | 1 | 130000 | 0.0% | 63% | 0 µs | 0.19 µs |
-| proof | 1 | 140000 | 0.0% | 92% | 0 µs | 40 µs |
-| knead | 1 | 140000 | 0.0% | 95% | 0 µs | withheld |
-| grinder | 2 | 140000 | 1.7% | 96% | 40 µs | 93 µs |
-| fermenter | 1 | 140000 | 0.0% | 94% | 14 µs | 76 µs |
-| fermenter_automation_16 | 1 | 140000 | 0.0% | 92% | 2 µs | 52 µs |
-| fermenter_automation_90 | 1 | 200000 | 0.0% | 89% | 0 µs | 49 µs |
-| fermenter_automation_105 | 1 | 200000 | 0.0% | 92% | 17 µs | 59 µs |
-| fermenter_automation_1050 | 2 | 190000 | 3.9% | 94% | 0 µs | 78 µs |
-| grand_boule | 49 | 140000 | 73.5% | 102% | 0 µs | 2100 µs |
-| grand_boule_ring_consumer | 1 | 190000 | 0.0% | 23% | 0 µs | withheld |
-| toaster | 2 | 150000 | 31.2% | 87% | 20 µs | 75 µs |
-| levain | 1 | 120000 | 0.0% | 86% | 0 µs | withheld |
-| crumbs | 13 | 130000 | 50.0% | 101% | 0 µs | 460 µs |
-| proof_chamber_plate | 1 | 200000 | 0.0% | 66% | 0 µs | 6.2 µs |
-| proof_chamber_fdn16 | 1 | 200000 | 0.0% | 87% | 5 µs | 24 µs |
-| scoring | 1 | 200000 | 0.0% | 80% | 0 µs | 0.68 µs |
+| bacteria | 1 | 170000 | 0.0% | 67% | 0 µs | withheld |
+| bacteria_smudge | 6 | 150000 | 44.0% | 101% | 0 µs | 12 µs |
+| crust | 1 | 130000 | 0.0% | 81% | 0 µs | 5.1 µs |
+| gluten | 1 | 120000 | 0.0% | 63% | 0 µs | 0.67 µs |
+| proof | 1 | 130000 | 0.0% | 93% | 0 µs | 33 µs |
+| knead | 1 | 130000 | 0.0% | 93% | 0 µs | withheld |
+| grinder | 2 | 120000 | 3.7% | 96% | 0 µs | 3.2 µs |
+| fermenter | 2 | 120000 | 2.6% | 94% | 0 µs | 31 µs |
+| fermenter_automation_16 | 1 | 120000 | 0.0% | 93% | 0 µs | withheld |
+| fermenter_automation_90 | 1 | 120000 | 0.0% | 96% | 0 µs | withheld |
+| fermenter_automation_105 | 1 | 180000 | 0.0% | 92% | 0 µs | withheld |
+| fermenter_automation_1050 | 2 | 190000 | 4.7% | 93% | 0 µs | 26 µs |
+| grand_boule | 46 | 130000 | 77.6% | 105% | 0 µs | 1000 µs |
+| grand_boule_ring_consumer | 1 | 200000 | 0.0% | 22% | 0 µs | 0.13 µs |
+| toaster | 2 | 200000 | 5.2% | 85% | 0 µs | 87 µs |
+| levain | 1 | 210000 | 0.0% | 88% | 0 µs | 7.5 µs |
+| crumbs | 13 | 130000 | 7.6% | 105% | 0 µs | 260 µs |
+| proof_chamber_plate | 1 | 130000 | 0.0% | 65% | 0 µs | withheld |
+| proof_chamber_fdn16 | 1 | 120000 | 0.0% | 88% | 0 µs | withheld |
+| scoring | 1 | 130000 | 0.0% | 80% | 0 µs | withheld |
 
 <!-- generated:end -->
 

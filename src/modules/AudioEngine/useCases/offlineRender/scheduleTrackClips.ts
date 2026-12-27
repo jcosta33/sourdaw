@@ -10,7 +10,7 @@ import {
 import { defaultTransportState, type TempoMapStoreState, transportStore } from '#/modules/Transport/stores';
 import { automationSlewTickSecondsForGrain } from '#/utils/automationSlew';
 import { MICRO_FADE_SECONDS } from '#/utils/clipFadeScheduleClamp';
-import { isBeatInEnabledClipLoopWindow, resolveClipLoopPassGrid } from '#/utils/clipLoopOrigin';
+import { resolveClipLoopPassGrid } from '#/utils/clipLoopOrigin';
 import { projectClipLoopExpansion } from '#/utils/clipLoopProjection';
 import { PITCH_BEND_MAX, PITCH_BEND_MIN } from '#/utils/midiData';
 import { offlineDeterministicSum } from '#/utils/offlineDeterministicSum';
@@ -47,7 +47,6 @@ import { type DeviceNodeEntry, buildDeviceChain } from '../buildDeviceChain';
 import { hasPadOutputHost } from '../deviceCapabilities/hasPadOutputHost';
 import { hostsPadOutputs } from '../deviceCapabilities/hostsPadOutputs';
 import { isMidiTransformDevice } from '../deviceCapabilities/isMidiTransformDevice';
-import { getCompensationDelay } from '../latencyCompensation/compensation/getCompensationDelay';
 import { type LatencyCompensationInput } from '../latencyCompensation/compensation/LatencyCompensationInput';
 import { getDefaultBendRangeSemitones } from '../noteExpression/getDefaultBendRangeSemitones';
 import { projectNoteExpressionCurves } from '../noteExpression/projectNoteExpressionCurves';
@@ -55,21 +54,33 @@ import { builtinSynthVoice } from '../scheduling/builtinSynthVoice';
 
 import { type captureOfflineSchedulingInput } from './captureOfflineSchedulingInput';
 import { YIELD_EVERY_N_NOTES } from './constants';
+import { createOfflineDeviceAutomationLaw } from './createOfflineDeviceAutomationLaw';
+import { createOfflineSynthAutomation } from './createOfflineSynthAutomation';
 import { createOfflineVoiceLeaf } from './createOfflineVoiceLeaf';
 import { deferOfflineVoiceCreation } from './deferOfflineVoiceCreation';
 import { drivesTrackMixer } from './drivesTrackMixer';
 import { getSourceOccurrenceOffset } from './getSourceOccurrenceOffset';
+import { type PedalMove } from './heldPedalLifts';
+import { liftPedalsHeldAt } from './liftPedalsHeldAt';
 import { type OfflineRenderSessionSource } from './OfflineRenderSource';
 import { projectOfflineAudioClipPlaybacks } from './projectOfflineAudioClipPlaybacks';
-import { projectOfflineYeastTrackNotes } from './projectOfflineYeastTrackNotes';
 import { readPlayedFrozenBufferId } from './readPlayedFrozenBufferId';
 import { renderTempoTimeline } from './renderTempoTimeline';
 import { resolveTrackClipsWithComping, type ResolvedClip } from './resolveTrackClipsWithComping';
+import { resolveTrackCompensationDelay } from './resolveTrackCompensationDelay';
 import { scheduleOfflineClipSource } from './scheduleOfflineClipSource';
+import { scheduleOfflineFrozenBuffer } from './scheduleOfflineFrozenBuffer';
+import { scheduleOfflineYeastSourceTracks } from './scheduleOfflineYeastSourceTracks';
 import { selectedFrozenControllerRows } from './selectedFrozenControllerRows';
 import { selectedMidiWindows } from './selectedMidiWindows';
 import { selectOfflineNoteReceiver } from './selectOfflineNoteReceiver';
-import { type OfflineScheduleTally, type PendingNoteWorkletEvent, type PendingWorkletEvent } from './types';
+import {
+    type OfflineScheduleTally,
+    type PendingControlWorkletEvent,
+    type PendingNoteWorkletEvent,
+    type PendingWorkletEvent,
+    type ScheduledMidiNote,
+} from './types';
 import { yieldToMain } from './yieldToMain';
 
 /**
@@ -136,6 +147,17 @@ export type ScheduleTrackClipsInput = {
     sendAutomationParams?: ReadonlyMap<string, AudioParam>;
     destination: AudioNode;
     durationSeconds: number;
+    /**
+     * Render-time seconds after which no new event starts (the region's musical
+     * end, before the tail, which only carries decay), before this strip's
+     * latency compensation. A note held across it is released there.
+     *
+     * The exports (mixdown and stems) pass it. Freeze, bounce and the other
+     * subgraph renders omit it, which leaves the strip unbounded: the tracks
+     * feeding their target play on past the target's end and still shape its
+     * tail.
+     */
+    regionEndSeconds?: number;
     defaultTempo: number;
     changes: TempoMapStoreState['changes'];
     projections: OfflineProjectionDependencies;
@@ -177,6 +199,8 @@ export type ScheduleTrackClipsInput = {
     tally?: OfflineScheduleTally;
     /** Render-time boundary after which scheduled sources belong to the returned buffer. */
     tallyStartSeconds?: number;
+    /** Pre-roll seconds added to allow built-in dynamics compressors to settle before beat 0. */
+    warmupDelaySeconds?: number;
     /**
      * The only cancellation this scheduler observes. The process-wide export
      * flag belongs to the callers that began an export scope: a freeze or
@@ -200,6 +224,11 @@ function readCompensationInput(
     return captured?.latency ?? latency;
 }
 
+/** A render with no region has no end for its material to reach. */
+function resolveRegionBoundSeconds(regionEndSeconds: number | undefined): number {
+    return regionEndSeconds ?? Number.POSITIVE_INFINITY;
+}
+
 export async function scheduleTrackClips({
     captured,
     latency,
@@ -213,6 +242,7 @@ export async function scheduleTrackClips({
     sendAutomationParams,
     destination,
     durationSeconds,
+    regionEndSeconds,
     defaultTempo,
     changes,
     projections,
@@ -227,6 +257,7 @@ export async function scheduleTrackClips({
     includeMixerAutomation = true,
     tally,
     tallyStartSeconds = 0,
+    warmupDelaySeconds,
     abortSignal,
     scheduleFrame,
 }: ScheduleTrackClipsInput): Promise<void> {
@@ -268,50 +299,45 @@ export async function scheduleTrackClips({
     const tempoTimeline = renderTempoTimeline(projectBeatToSeconds, resolveClipTempo);
     const regionStartSec = projectBeatToSeconds(regionStartBeat);
     const compensationInput = readCompensationInput(captured, latency);
-    const compensationDelay = getCompensationDelay(track.id, undefined, undefined, compensationInput);
+    const compensationDelay = resolveTrackCompensationDelay(track.id, compensationInput, warmupDelaySeconds);
+    const regionBoundSeconds = resolveRegionBoundSeconds(regionEndSeconds);
+    // Where the region ends for this strip's delayed material.
+    const delayedRegionEndSeconds = regionBoundSeconds + compensationDelay;
 
     const allAutomationLanes = captured?.automationLanes ?? automationStore.value?.lanes ?? [];
+    const takeLanes = captured?.takeLanes;
     const buffers = captured?.buffers ?? audioBufferCache;
     const parameterLaw = captured?.deviceParameterLaw ?? offlineDeviceParameterLawState;
     const automationLanes = includeMixerAutomation
         ? allAutomationLanes
         : allAutomationLanes.filter((lane) => !drivesTrackMixer(lane, track.id));
+    // Arrangement's own law, injected at the composition root — the audio engine may not import it (see
+    // `offlineDeviceParameterLawState`). Device lanes and the built-in synth's lanes share it.
+    const deviceParameterLaw = createOfflineDeviceAutomationLaw(track.devices, parameterLaw);
     let deviceEntries: DeviceNodeEntry[] = [];
 
     const playedFrozenBufferId = readPlayedFrozenBufferId(track);
     if (playedFrozenBufferId !== null) {
         const frozenBuf = buffers.get(playedFrozenBufferId);
         if (frozenBuf) {
-            // Frozen buffers render from the track's earliest clip startBeat
-            // (scheduleFrozenTrack), not from timeline 0 — anchor the source
-            // the same way: region exports start (regionStart - trackStart)
-            // into the buffer; regions starting before the track content
-            // start the buffer later at offset 0.
-            const trackStartBeat = track.clips.length > 0 ? Math.min(...track.clips.map((clip) => clip.startBeat)) : 0;
-            const trackStartSec = projectPpqEndpoints({
-                startPpq: trackStartBeat,
-                endPpq: trackStartBeat,
+            scheduleOfflineFrozenBuffer({
+                offlineCtx,
+                track,
+                frozenBuffer: frozenBuf,
+                destinationNode: trackPreFaderTap ?? trackGainNode,
+                regionStartSec,
+                regionEndSeconds,
                 defaultTempo,
-                sampleRate: offlineCtx.sampleRate,
                 changes,
-            }).startSeconds;
-            const when = Math.max(0, trackStartSec - regionStartSec);
-            const bufferOffset = Math.max(0, regionStartSec - trackStartSec);
-            const remaining = frozenBuf.duration - bufferOffset;
-            if (remaining > 0) {
-                const source = offlineCtx.createBufferSource();
-                source.buffer = frozenBuf;
-                // The device chain is in the samples, so trackInputNode stays
-                // bypassed — but the buffer enters at the pre-fader tap, as
-                // live replay does (#4591): the tap sits upstream of every
-                // pre-fader send, so the buses keep their feed, and of the
-                // fader, so the direct path is unchanged.
-                source.connect(trackPreFaderTap ?? trackGainNode);
-                source.start(when, bufferOffset, remaining);
-                if (when + remaining > tallyStartSeconds) {
-                    tally?.scheduledBuffers.push(frozenBuf);
-                }
-            }
+                projectPpqEndpoints,
+                compensationInput,
+                allTracks,
+                takeLanes,
+                tempoTimeline,
+                warmupDelaySeconds,
+                tally,
+                tallyStartSeconds,
+            });
         } else {
             onWarning?.(
                 `Track "${track.name}" is frozen but its frozen buffer is missing and will be silent in the export. ` +
@@ -378,30 +404,7 @@ export async function scheduleTrackClips({
                     transportStore.value?.scheduleGrainMs ??
                     defaultTransportState.scheduleGrainMs
             ),
-            // Arrangement's own law, injected at the composition root — the audio
-            // engine may not import it (see `offlineDeviceParameterLawState`).
-            deviceParameterLaw: {
-                acceptsAutomation: ({ deviceId, deviceType, parameterId }) => {
-                    const isAutomatable = parameterLaw.isAutomatable;
-                    if (!isAutomatable) {
-                        return false;
-                    }
-                    const device = track.devices.find((candidate) => candidate.id === deviceId);
-                    if (!device || device.parameterValues[parameterId] === undefined) {
-                        return false;
-                    }
-                    return isAutomatable({ deviceType, paramId: parameterId });
-                },
-                clampValue: ({ deviceType, paramId, value }) =>
-                    parameterLaw.clampValue?.({ deviceType, paramId, value }) ?? value,
-                // The declared *type*, applied to the emitted value only. Without
-                // it the bounce rendered the slew's continuous filter state for a
-                // parameter the monitor delivers as an integer — a lane on
-                // `bacteria/bitDepth` played 16, 14, 13, 12 and bounced 14.4,
-                // 13.44, 12.864.
-                quantiseValue: ({ deviceType, paramId, value }) =>
-                    parameterLaw.quantiseValue?.({ deviceType, paramId, value }) ?? value,
-            },
+            deviceParameterLaw,
             regionStartSeconds: regionStartSec,
             regionStartBeat,
             projectBeatToSeconds,
@@ -429,7 +432,7 @@ export async function scheduleTrackClips({
     }
 
     const clipsToProcess: { clip: ResolvedClip; padIndex: number; sourceTrack: Track }[] = [];
-    for (const clip of resolveTrackClipsWithComping(track.id, track.clips, captured?.takeLanes, tempoTimeline)) {
+    for (const clip of resolveTrackClipsWithComping(track.id, track.clips, takeLanes, tempoTimeline)) {
         clipsToProcess.push({ clip, padIndex: -1, sourceTrack: track });
     }
 
@@ -463,37 +466,11 @@ export async function scheduleTrackClips({
             if (!childTrack || (honorMuted && childTrack.muted) || childTrack.disabled) {
                 continue;
             }
-            const childClips = resolveTrackClipsWithComping(
-                childTrack.id,
-                childTrack.clips,
-                captured?.takeLanes,
-                tempoTimeline
-            );
+            const childClips = resolveTrackClipsWithComping(childTrack.id, childTrack.clips, takeLanes, tempoTimeline);
             clipsToProcess.push(...childClips.map((clip) => ({ clip, padIndex: index, sourceTrack: childTrack })));
         }
     }
 
-    type ScheduledMidiNote = {
-        id: string;
-        pitch: number;
-        velocity: number;
-        startSamples: number;
-        endSamples: number;
-        toasterPadIndex: number;
-        articulationId?: number;
-        channel?: number;
-        pressure?: number;
-        slide?: number;
-        pitchBend?: number;
-        pitchBendRangeSemitones?: number;
-        /** The note's projected start, from which its recorded expression curves are placed. */
-        startBeat: number;
-        /** How far into the note `startBeat` is when a clip cut took its head off; the curves count from the note's start. */
-        beatsIntoNote?: number;
-        recordedOwnBendBeat?: number;
-        expression?: NonNullable<Parameters<typeof projectNoteExpressionCurves>[0]['note']['expression']>;
-        clipGain: number;
-    };
     /** The clamped MPE a note carries, in the wire units project truth stores. */
     type ScheduledMpe = {
         pressure?: number;
@@ -550,6 +527,20 @@ export async function scheduleTrackClips({
     const drumKit = receivesOnDrumKit && !kitDef ? resolveDrumKit(track.devices) : null;
     const drumKitGain = resolveDrumKitOutputGain(track.devices);
     const synthParams = drumKit || kitDef || instrumentControls ? null : voice.getSynthParamsFromDevices(track.devices);
+    const followSynthNote = createOfflineSynthAutomation({
+        track,
+        lanes: automationLanes,
+        params: synthParams,
+        includeAutomation,
+        deviceParameterLaw,
+        evaluateAutomationValue,
+        beatAtSecondsFromAnchor,
+        changes,
+        defaultTempo,
+        regionStartSeconds: regionStartSec,
+        compensationDelaySeconds: compensationDelay,
+        sampleRate: offlineCtx.sampleRate,
+    });
     function projectPitch({
         pitch,
         referenceBeat,
@@ -572,6 +563,7 @@ export async function scheduleTrackClips({
     // instrument whose engine honours a stored controller carries one.
     const dispatchControl = instrumentEntry?.strategy.controlChange;
     const workletControlEvents: { time: number; controller: number; value: number; atClipClose: boolean }[] = [];
+    const droppedControlMoves: PedalMove[] = [];
     let noteCount = 0;
 
     function getScheduledArticulationId(articulation: string | undefined): number | undefined {
@@ -697,9 +689,10 @@ export async function scheduleTrackClips({
             const rawStartSec = note.startSamples / offlineCtx.sampleRate + compensationDelay;
             const rawEndSec = note.endSamples / offlineCtx.sampleRate + compensationDelay;
             const startTime = Math.max(0, rawStartSec - regionStartSec);
-            const endTime = Math.min(durationSeconds, rawEndSec - regionStartSec);
+            // A note held across the region end is released there, as the live loop seam releases it.
+            const endTime = Math.min(durationSeconds, delayedRegionEndSeconds, rawEndSec - regionStartSec);
             const duration = endTime - startTime;
-            if (startTime >= durationSeconds || duration <= 0) {
+            if (startTime >= durationSeconds || startTime >= delayedRegionEndSeconds || duration <= 0) {
                 continue;
             }
 
@@ -796,20 +789,42 @@ export async function scheduleTrackClips({
                 );
             } else {
                 const mpe = resolveScheduledMpe(note);
-                createVoiceNear(startTime, () =>
-                    voice.scheduleNoteOffline(
-                        offlineCtx,
-                        createOfflineVoiceLeaf(offlineCtx, trackInputNode),
-                        note.pitch,
+                const followed = followSynthNote(note.startBeat, note.endBeat);
+                createVoiceNear(startTime, () => {
+                    const leaf = createOfflineVoiceLeaf(offlineCtx, trackInputNode);
+                    const connectSum = offlineDeterministicSum(offlineCtx).connect;
+                    const synthSettings = synthParams!;
+                    if (!followed) {
+                        voice.scheduleNoteOffline(
+                            offlineCtx,
+                            leaf,
+                            note.pitch,
+                            startTime,
+                            duration,
+                            note.velocity,
+                            synthSettings,
+                            mpe,
+                            note.clipGain,
+                            connectSum
+                        );
+                        return;
+                    }
+                    const { advance } = voice.scheduleAutomatedNote({
+                        ctx: offlineCtx,
+                        destination: leaf,
+                        pitch: note.pitch,
                         startTime,
                         duration,
-                        note.velocity,
-                        synthParams!,
+                        velocity: note.velocity,
+                        params: synthSettings,
                         mpe,
-                        note.clipGain,
-                        offlineDeterministicSum(offlineCtx).connect
-                    )
-                );
+                        clipGain: note.clipGain,
+                        connectSum,
+                        followedParams: followed.followedParams,
+                    });
+                    // Nothing changes under a render, so the whole note is written at once, release included.
+                    advance({ valueAt: followed.valueAt, untilTime: Number.POSITIVE_INFINITY });
+                });
             }
 
             noteCount++;
@@ -825,197 +840,26 @@ export async function scheduleTrackClips({
         }
     }
 
-    const yeastSourceTracks = new Map<string, Track>();
-    if (processYeastMidi && !isToasterChild) {
-        for (const { sourceTrack } of clipsToProcess) {
-            if (
-                sourceTrack.kind === 'midi' &&
-                sourceTrack.devices.some((device) => isMidiTransformDevice(device.type))
-            ) {
-                yeastSourceTracks.set(sourceTrack.id, sourceTrack);
-            }
-        }
-    }
-    for (const yeastSourceTrack of yeastSourceTracks.values()) {
-        checkCallerAbort();
-        if (!processYeastMidi) {
-            break;
-        }
-        const iterations: Parameters<typeof projectOfflineYeastTrackNotes>[0]['iterations'][number][] = [];
-        for (const { clip, padIndex, sourceTrack } of clipsToProcess) {
-            if (sourceTrack.id !== yeastSourceTrack.id) {
-                continue;
-            }
-            if (clip.type !== 'midi' || clip.muted || clip.endBeat <= regionStartBeat) {
-                continue;
-            }
-            const frozenSource = clip.midiTakeSource;
-            const sourceNotes = frozenSource
-                ? []
-                : selectMidiNotesForRecordingPass(midi.notesByClipId[clip.id] ?? [], clip.midiTakeRecordingPassIndex);
-            const clipVisualLength = clip.endBeat - clip.startBeat;
-            if (clipVisualLength <= 0) {
-                continue;
-            }
-            const loopProjection = projectClipLoopExpansion({
-                clipDurationBeats: clipVisualLength,
-                configuredLoopLengthBeats: clip.loopLength,
-                loopEnabled: clip.loopEnabled ?? false,
-            });
-            const loopLength = loopProjection.loopLengthBeats;
-            // A frozen take repeats on its own grid; every other looping clip
-            // passes on the seams its loop anchor laid down.
-            const loopPassGrid = resolveClipLoopPassGrid({
-                startBeat: clip.startBeat,
-                endBeat: clip.endBeat,
-                loopOriginBeat: clip.loopOriginBeat,
-                loopEnabled: !frozenSource && (clip.loopEnabled ?? false),
-                loopLengthBeats: loopLength,
-                iterationCount: loopProjection.iterationCount,
-            });
-            const sourceOccurrenceOffset =
-                getSourceOccurrenceOffset({
-                    sourceStartBeat: clip.sourceStartBeat,
-                    segmentStartBeat: clip.startBeat,
-                    loopLength,
-                    loopEnabled: clip.loopEnabled ?? false,
-                }) + loopPassGrid.passesAheadOfAnchor;
-            const frozenRepeats = frozenSource
-                ? frozenMidiTakeRepeats(frozenSource, clip, clip.startBeat, clip.endBeat)
-                : [];
-            const firstIteration = frozenRepeats[0]?.absoluteOccurrenceIndex ?? 0;
-            const iterationCount = frozenSource ? firstIteration + frozenRepeats.length : loopPassGrid.passCount;
-            const loopEnabled = clip.loopEnabled ?? false;
-            const midiOffsetBeats = clip.midiOffsetBeats ?? 0;
-            for (let iteration = firstIteration; iteration < iterationCount; iteration++) {
-                checkCallerAbort();
-                // A frozen take counts its occurrences on its own grid, as live does.
-                const absoluteOccurrenceIndex = sourceOccurrenceOffset + iteration;
-                if (frozenSource) {
-                    const frozenRepeat = frozenRepeats[iteration - firstIteration];
-                    if (!frozenRepeat) {
-                        throw new Error('Invalid frozen MIDI take repeat');
-                    }
-                    const window = projectFrozenMidiTakeWindow({
-                        source: frozenSource,
-                        fragment: clip,
-                        recordingPassIndex: clip.midiTakeRecordingPassIndex,
-                        absoluteOccurrenceIndex: iteration,
-                        fromBeat: clip.startBeat,
-                        toBeat: clip.endBeat,
-                    });
-                    if (!window) {
-                        throw new Error('Invalid frozen MIDI take window');
-                    }
-                    const passStart = frozenRepeat.startBeat;
-                    const passEnd = frozenRepeat.endBeat;
-                    iterations.push({
-                        sourceNotes: applyTrackMidiFx({
-                            midiFx: yeastSourceTrack.midiFx,
-                            notes: window.notes,
-                            clip,
-                            projectProbabilitySeed: midi.probabilitySeed,
-                            absoluteOccurrenceIndex,
-                            selectProbability: selectMidiEventProbability,
-                        })
-                            .filter((note) =>
-                                selectMidiEventProbability({
-                                    projectProbabilitySeed: midi.probabilitySeed,
-                                    clipId: frozenSource.sourceClipId,
-                                    eventId: note.id,
-                                    absoluteOccurrenceIndex,
-                                    probabilityPercent: note.probability ?? 100,
-                                })
-                            )
-                            .map((note) => ({ ...note, startBeat: note.startBeat - passStart })),
-                        clipId: frozenSource.sourceClipId,
-                        clipStartBeat: clip.startBeat,
-                        clipEndBeat: Math.min(clip.endBeat, passEnd),
-                        iterationStartBeat: passStart,
-                        loopLengthBeats: frozenRepeat.strideBeats,
-                        midiOffsetBeats: 0,
-                        loopEnabled: false,
-                        toasterPadIndex: padIndex,
-                        clipGain: clip.gain,
-                    });
-                    continue;
-                }
-                iterations.push({
-                    // #5198 — the loop window owns membership on the row's
-                    // stored figure before the rack ever sees it: a row past
-                    // the trimmed region end, or stored at or past an
-                    // anchorless loop's length, must stay silent, and a
-                    // generator must never be fed it as pass input.
-                    sourceNotes: applyTrackMidiFx({
-                        midiFx: yeastSourceTrack.midiFx,
-                        notes: sourceNotes,
-                        clip,
-                        projectProbabilitySeed: midi.probabilitySeed,
-                        absoluteOccurrenceIndex,
-                        selectProbability: selectMidiEventProbability,
-                    }).filter(
-                        (note) =>
-                            isBeatInEnabledClipLoopWindow({
-                                relativeBeat: note.startBeat - midiOffsetBeats,
-                                startBeat: clip.startBeat,
-                                loopOriginBeat: clip.loopOriginBeat,
-                                loopLengthBeats: loopLength,
-                                loopEnabled,
-                            }) &&
-                            selectMidiEventProbability({
-                                projectProbabilitySeed: midi.probabilitySeed,
-                                clipId: clip.id,
-                                eventId: note.id,
-                                absoluteOccurrenceIndex,
-                                probabilityPercent: note.probability ?? 100,
-                            })
-                    ),
-                    clipId: clip.id,
-                    clipStartBeat: clip.startBeat,
-                    clipEndBeat: clip.endBeat,
-                    iterationStartBeat: loopPassGrid.firstPassStartBeat + iteration * loopLength,
-                    loopLengthBeats: loopLength,
-                    midiOffsetBeats,
-                    loopEnabled,
-                    // The same anchor pair the filter above read: the Yeast
-                    // chain's own gates re-assert membership on the stored
-                    // figure downstream, and they cannot evaluate the anchored
-                    // window without it (#5198 review).
-                    loopOriginBeat: clip.loopOriginBeat,
-                    toasterPadIndex: padIndex,
-                    clipGain: clip.gain,
-                });
-            }
-        }
-        if (iterations.length > 0) {
-            const scheduledNotes = projectOfflineYeastTrackNotes({
-                trackId: yeastSourceTrack.id,
-                iterations,
-                sampleRate: offlineCtx.sampleRate,
-                blockStartSamples: Math.floor(regionStartSec * offlineCtx.sampleRate),
-                blockEndSamples: Math.ceil((regionStartSec + durationSeconds) * offlineCtx.sampleRate),
-                defaultTempo,
-                changes,
-                projectMidiEvents,
-                projectPpqEndpoints,
-                processYeastMidi,
-                projectPitch,
-            });
-            await scheduleMidiNoteBatch(
-                scheduledNotes.map((note) => {
-                    if (note.toasterPadIndex < 0) {
-                        return note;
-                    }
-                    const endpoints = projectNoteEndpoints(note.startBeat, note.endBeat, note.toasterPadIndex);
-                    return {
-                        ...note,
-                        startSamples: endpoints.startSamples,
-                        endSamples: endpoints.endSamples,
-                    };
-                })
-            );
-        }
-    }
+    await scheduleOfflineYeastSourceTracks({
+        clipsToProcess,
+        midi,
+        processYeastMidi,
+        isToasterChild: Boolean(isToasterChild),
+        checkCallerAbort,
+        regionStartBeat,
+        regionStartSec,
+        durationSeconds,
+        regionBoundSeconds,
+        defaultTempo,
+        changes,
+        sampleRate: offlineCtx.sampleRate,
+        selectMidiEventProbability,
+        projectMidiEvents,
+        projectPpqEndpoints,
+        projectPitch,
+        projectNoteEndpoints,
+        scheduleMidiNoteBatch,
+    });
 
     for (const { clip, padIndex: toasterPadIndex, sourceTrack } of clipsToProcess) {
         checkCallerAbort();
@@ -1094,7 +938,8 @@ export async function scheduleTrackClips({
                         continue;
                     }
                     const time = Math.max(0, startSamples / offlineCtx.sampleRate + compensationDelay - regionStartSec);
-                    if (time >= durationSeconds) {
+                    if (time >= durationSeconds || time >= delayedRegionEndSeconds) {
+                        droppedControlMoves.push({ time, controller: controller.controller, value: controller.value });
                         continue;
                     }
                     clipControlEvents.push({ time, controller: controller.controller, value: controller.value });
@@ -1199,6 +1044,7 @@ export async function scheduleTrackClips({
                         pitchBend: note.pitchBend,
                         pitchBendRangeSemitones: note.pitchBendRangeSemitones,
                         startBeat: note.startBeat,
+                        endBeat: note.startBeat + note.duration,
                         beatsIntoNote: note.beatsIntoNote,
                         recordedOwnBendBeat:
                             'recordedOwnBendBeat' in note && typeof note.recordedOwnBendBeat === 'number'
@@ -1231,6 +1077,7 @@ export async function scheduleTrackClips({
                 regionStartBeat,
                 regionStartSec,
                 durationSeconds,
+                regionEndSeconds,
                 compensationDelay,
                 projectBeatToSeconds,
                 resolveTempoAtBeat: resolveClipTempo,
@@ -1246,6 +1093,7 @@ export async function scheduleTrackClips({
                     startSec: playback.startSec,
                     bufferOffsetSec: playback.bufferOffsetSec,
                     playDuration: playback.playDuration,
+                    cutAfterSec: playback.cutAfterSec,
                     playbackRate: playback.playbackRate,
                     clipGainValue: playback.clipGainValue,
                     envelope: playback.envelope,
@@ -1261,12 +1109,16 @@ export async function scheduleTrackClips({
     }
 
     if (dispatchControl && pendingWorkletEvents) {
-        for (const { atClipClose, ...event } of workletControlEvents) {
-            pendingWorkletEvents.push({
-                type: atClipClose ? 'closing-control' : 'control',
-                dispatch: dispatchControl,
-                ...event,
-            });
+        const controlEvents = workletControlEvents.map(({ atClipClose, ...event }): PendingControlWorkletEvent => {
+            return { type: atClipClose ? 'closing-control' : 'control', dispatch: dispatchControl, ...event };
+        });
+        if (delayedRegionEndSeconds < durationSeconds) {
+            controlEvents.push(
+                ...liftPedalsHeldAt(controlEvents, droppedControlMoves, delayedRegionEndSeconds, dispatchControl)
+            );
+        }
+        for (const controlEvent of controlEvents) {
+            pendingWorkletEvents.push(controlEvent);
         }
     }
 

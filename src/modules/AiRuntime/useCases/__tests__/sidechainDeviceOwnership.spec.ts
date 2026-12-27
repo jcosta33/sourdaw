@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { type ProjectContext } from '../../models/ProjectContext';
-import { bridgeGroundedLlmToolCalls } from '../agentReference/bridgeGroundedLlmToolCalls';
+import { bridgeLlmCommandBatch } from '../bridgeLlmCommandBatch';
 import { compileArbitraryCommandList } from '../compileArbitraryCommandList';
 import { validateArbitraryCommandListEvidence } from '../validateArbitraryCommandListEvidence';
 
@@ -123,12 +123,11 @@ describe('sidechain device ownership', () => {
         }
 
         expect(
-            bridgeGroundedLlmToolCalls({
+            bridgeLlmCommandBatch({
                 calls: compiled.compilerEvidence.commands,
                 compilerEvidence: compiled.compilerEvidence,
                 context,
                 projectRevision: 'revision-sidechain-device-ownership',
-                prompt: 'add sidechain from Kick to Bass',
             })
         ).toEqual({
             actions: [
@@ -147,7 +146,7 @@ describe('sidechain device ownership', () => {
     });
 
     it('rejects an explicit sidechain device without compiler evidence', () => {
-        const result = bridgeGroundedLlmToolCalls({
+        const result = bridgeLlmCommandBatch({
             calls: [
                 {
                     name: 'addSidechainRoute',
@@ -159,7 +158,6 @@ describe('sidechain device ownership', () => {
                 },
             ],
             context,
-            prompt: 'add sidechain from Kick to Bass',
         });
 
         expect(result.actions).toEqual([]);
@@ -208,12 +206,11 @@ describe('sidechain device ownership', () => {
             reason: 'Structured command compiler evidence direct targets are invalid.',
         });
         expect(
-            bridgeGroundedLlmToolCalls({
+            bridgeLlmCommandBatch({
                 calls: commands,
                 compilerEvidence: evidence,
                 context,
                 projectRevision: 'revision-sidechain-device-ownership',
-                prompt: 'add sidechain from Kick to Bass',
             })
         ).toEqual({
             actions: [],

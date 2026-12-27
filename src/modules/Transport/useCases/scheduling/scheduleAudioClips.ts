@@ -30,6 +30,7 @@ import { schedulerSession } from '../playheadScheduler/schedulerSession';
 import { gainNodePool } from './audioClipSchedulingState';
 import { disposeAudioClipScheduling } from './disposeAudioClipScheduling';
 import { projectAudioClipFadeSchedule } from './projectAudioClipFadeSchedule';
+import { resolveScheduledMicroFades } from './resolveScheduledMicroFades';
 import { scheduleFrozenTrack } from './scheduleFrozenTrack';
 
 function collectEnabledBusIds(tracks: readonly Track[]): ReadonlySet<string> {
@@ -122,6 +123,12 @@ function partProgramme(part: ResolvedAudioPart) {
         part.gain,
         part.fadeInBeats,
         part.fadeOutBeats,
+        part.skipMicroFadeIn,
+        part.skipMicroFadeOut,
+        part.fadeInStartGain,
+        part.fadeInEndGain,
+        part.fadeOutStartGain,
+        part.fadeOutEndGain,
     ];
     if (!envelope) {
         return { source, envelope: null };
@@ -467,9 +474,6 @@ function emitAudioPart(
     for (let iter = startIteration; iter < endIteration; iter++) {
         const iterOffsetBeats = iter * loopLen;
         const iterStartBeat = clip.startBeat + iterOffsetBeats;
-        if (iterStartBeat >= clip.endBeat) {
-            break;
-        }
         const scheduledIterationKey = loopEnabled ? `${clipKey}:${String(iter)}` : clipKey;
         if (scheduledAudioClipsSet.has(scheduledIterationKey)) {
             if (isSinglePass) {
@@ -491,7 +495,7 @@ function emitAudioPart(
         const iterDurationBeats = Math.min(loopLen, remainingBeats);
 
         const isFirstIter = iter === 0;
-        const isLastIter = iter === maxIterations - 1 || iterStartBeat + loopLen >= clip.endBeat;
+        const isLastIter = iter === maxIterations - 1;
         const needsMicroFadeIn = isFirstIter && clip.fadeInBeats === 0;
         const needsMicroFadeOut = isLastIter && clip.fadeOutBeats === 0;
 
@@ -563,12 +567,14 @@ function emitAudioPart(
                 // Resolve the legacy fade-out read after the floor reads, before
                 // any start can advance the clock. Envelope clocks stay below.
                 let fadeInEndTime: number | null = null;
+                let fadeIn: { startGain?: number; endGain?: number } | undefined;
                 if (isFirstIter && clip.fadeInBeats > 0) {
                     fadeInEndTime =
                         iterStartTime +
                         secondsBetweenBeats(changes, iterStartBeat, iterStartBeat + clip.fadeInBeats, transport.tempo);
+                    fadeIn = { startGain: clip.fadeInStartGain, endGain: clip.fadeInEndGain };
                 }
-                let fadeOut: { endTime: number; duration: number } | null = null;
+                let fadeOut: { endTime: number; duration: number; startGain?: number; endGain?: number } | null = null;
                 if (isLastIter && clip.fadeOutBeats > 0) {
                     fadeOut = {
                         endTime: beatToAudioTime(clip.endBeat),
@@ -578,17 +584,28 @@ function emitAudioPart(
                             clip.endBeat,
                             transport.tempo
                         ),
+                        startGain: clip.fadeOutStartGain,
+                        endGain: clip.fadeOutEndGain,
                     };
                 }
+                const firstPlan = plans[0]!;
+                const microFades = resolveScheduledMicroFades({
+                    clip,
+                    firstPlan,
+                    now,
+                    isSinglePass,
+                    needsMicroFadeIn,
+                    needsMicroFadeOut,
+                });
                 fadeSchedule = projectAudioClipFadeSchedule({
-                    first: plans[0]!,
+                    first: firstPlan,
                     last: plans[plans.length - 1]!,
                     now,
                     clipGain,
                     fadeInEndTime,
+                    fadeIn,
                     fadeOut,
-                    microFadeIn: needsMicroFadeIn,
-                    microFadeOut: needsMicroFadeOut,
+                    ...microFades,
                 });
                 // Only this acquired FREE fade node is reset. Cancel its entire
                 // former timeline: intrinsic gain cannot override a pooled unity event.

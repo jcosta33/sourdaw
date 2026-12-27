@@ -363,11 +363,13 @@ describe('persistent runtime identity and failure boundaries', () => {
             } else {
                 const oldStrip = readAudioEngine().getTrackStrip(track.id);
                 readAudioEngine().removeTrackStrip(track.id);
-                expect(projectTrackToLiveStrip({ trackId: track.id })).toMatchObject({
-                    acceptance: 'accepted',
-                    application: 'applied',
-                });
-                expect(readAudioEngine().getTrackStrip(track.id)).not.toBe(oldStrip);
+                const rebuilt = projectTrackToLiveStrip({ trackId: track.id });
+                if (rebuilt?.acceptance !== 'accepted' || rebuilt.application !== 'applied') {
+                    throw new Error(`Expected ABA strip rebuild to apply, got ${JSON.stringify(rebuilt)}`);
+                }
+                if (readAudioEngine().getTrackStrip(track.id) === oldStrip) {
+                    throw new Error('Expected ABA strip rebuild to replace the strip instance');
+                }
             }
             expect(readAudioEngine().applyRuntimeGraphDelta(delta)).toMatchObject({
                 acceptance: 'rejected',
@@ -548,5 +550,250 @@ describe('Fermenter sparse project controls with a Yeast device', () => {
         );
         expect(currentTrack().devices.map((device) => device.id)).toEqual(['fermenter', 'yeast']);
         expect(readAudioEngine().getTrackStrip(track.id)?.deviceNodes[0]?.parameterIds).toEqual(['foreign-parameter']);
+    });
+});
+
+function seedYeastTrack(warm: boolean): { track: Track; yeast: Device } {
+    const track = createTrack({ id: 'midi', name: 'MIDI', kind: 'midi', withoutDefaultDevice: true });
+    const synth: Device = {
+        id: 'synth',
+        name: 'Synth',
+        type: 'builtin-synth',
+        bypassed: false,
+        parameterValues: {},
+    };
+    track.devices = warm ? [synth, eq('eq')] : [synth];
+    trackStore.set({ tracks: [track], selectedTrackId: track.id });
+    flushAutomergeStorageWrites();
+    if (warm) {
+        const projected = projectTrackToLiveStrip({ trackId: track.id });
+        if (projected?.acceptance !== 'accepted' || projected.application !== 'applied') {
+            throw new Error(`Expected warm MIDI strip initialization, got ${JSON.stringify(projected)}`);
+        }
+        if (liveIds().join(',') !== 'eq') {
+            throw new Error(`Expected warm MIDI strip to contain only eq, got ${liveIds().join(',')}`);
+        }
+    } else if (readAudioEngine().getTrackStrip(track.id) !== undefined) {
+        throw new Error('Expected cold MIDI track to have no live strip');
+    }
+    clearUndoHistory();
+    removed.mockClear();
+    vi.mocked(mirrorDeviceChainDelta).mockClear();
+    const yeast: Device = {
+        id: 'yeast',
+        name: 'Yeast',
+        type: 'yeast',
+        bypassed: false,
+        parameterValues: { chance: 0.75 },
+        deviceState: { version: 1, data: { preset: 'custom-yeast' } },
+    };
+    return { track: structuredClone(currentTrack()), yeast };
+}
+
+describe('Yeast project-only mutations through registered actions', () => {
+    it.each([false, true])(
+        'adds, removes, undoes, and redoes Yeast on a MIDI track with live strip %s',
+        async (warm) => {
+            const { track, yeast } = seedYeastTrack(warm);
+            const expectedWebAudio = runtimeGraphTopology.createWebAudioNode(track);
+            const expectedLiveIds = warm ? ['eq'] : [];
+            const expectedProjectIds = warm ? ['synth', 'eq'] : ['synth'];
+
+            await expect(
+                executeAppAction({
+                    type: 'addDevice',
+                    payload: { trackId: track.id, deviceId: yeast.id, deviceType: 'yeast' },
+                })
+            ).resolves.toBeUndefined();
+            expect(currentTrack().devices.map((device) => device.id)).toEqual([...expectedProjectIds, 'yeast']);
+            expect(runtimeGraphTopology.createWebAudioNode(currentTrack())).toEqual(expectedWebAudio);
+            expect(liveIds()).toEqual(expectedLiveIds);
+            expect(
+                vi
+                    .mocked(mirrorDeviceChainDelta)
+                    .mock.calls.at(-1)?.[0]
+                    .after.devices.map((device) => device.id)
+            ).toEqual([...expectedProjectIds, 'yeast']);
+
+            await undo();
+            expect(currentTrack().devices.map((device) => device.id)).toEqual(expectedProjectIds);
+            expect(liveIds()).toEqual(expectedLiveIds);
+
+            await redo();
+            expect(currentTrack().devices.map((device) => device.id)).toEqual([...expectedProjectIds, 'yeast']);
+            expect(liveIds()).toEqual(expectedLiveIds);
+
+            const current = currentTrack();
+            trackStore.set({
+                tracks: [
+                    {
+                        ...current,
+                        devices: current.devices.map((device) =>
+                            device.id === 'yeast' ? { ...device, deviceState: yeast.deviceState } : device
+                        ),
+                    },
+                ],
+                selectedTrackId: current.id,
+            });
+            flushAutomergeStorageWrites();
+            vi.mocked(mirrorDeviceChainDelta).mockClear();
+
+            await expect(
+                executeAppAction({ type: 'removeDevice', payload: { deviceId: 'yeast' } })
+            ).resolves.toBeUndefined();
+            expect(currentTrack().devices.map((device) => device.id)).toEqual(expectedProjectIds);
+            expect(liveIds()).toEqual(expectedLiveIds);
+            expect(
+                vi
+                    .mocked(mirrorDeviceChainDelta)
+                    .mock.calls.at(-1)?.[0]
+                    .after.devices.map((device) => device.id)
+            ).toEqual(expectedProjectIds);
+
+            await undo();
+            expect(currentTrack().devices.map((device) => device.id)).toEqual([...expectedProjectIds, 'yeast']);
+            expect(currentTrack().devices.find((device) => device.id === 'yeast')?.deviceState).toEqual(
+                yeast.deviceState
+            );
+            expect(liveIds()).toEqual(expectedLiveIds);
+
+            await redo();
+            expect(currentTrack().devices.map((device) => device.id)).toEqual(expectedProjectIds);
+            expect(liveIds()).toEqual(expectedLiveIds);
+        }
+    );
+
+    it('reorders Yeast and reorders a non-Yeast device past Yeast with Undo and Redo', async () => {
+        const { track } = seedYeastTrack(true);
+        await expect(
+            executeAppAction({
+                type: 'addDevice',
+                payload: { trackId: track.id, deviceId: 'yeast', deviceType: 'yeast' },
+            })
+        ).resolves.toBeUndefined();
+        expect(currentTrack().devices.map((device) => device.id)).toEqual(['synth', 'eq', 'yeast']);
+        clearUndoHistory();
+        vi.mocked(mirrorDeviceChainDelta).mockClear();
+
+        const moveYeast = compileReorderDevicesAction(track.id, 'yeast', 'synth');
+        if (!moveYeast) {
+            throw new Error('Expected a legal reorder moving Yeast');
+        }
+        await expect(executeAppAction(moveYeast)).resolves.toBeUndefined();
+        expect(currentTrack().devices.map((device) => device.id)).toEqual(['yeast', 'synth', 'eq']);
+        expect(liveIds()).toEqual(['eq']);
+        expect(
+            vi
+                .mocked(mirrorDeviceChainDelta)
+                .mock.calls.at(-1)?.[0]
+                .after.devices.map((device) => device.id)
+        ).toEqual(['yeast', 'synth', 'eq']);
+
+        await undo();
+        expect(currentTrack().devices.map((device) => device.id)).toEqual(['synth', 'eq', 'yeast']);
+        await redo();
+        expect(currentTrack().devices.map((device) => device.id)).toEqual(['yeast', 'synth', 'eq']);
+
+        const moveEqPastYeast = compileReorderDevicesAction(track.id, 'eq', 'yeast');
+        if (!moveEqPastYeast) {
+            throw new Error('Expected a legal reorder moving EQ past Yeast');
+        }
+        await expect(executeAppAction(moveEqPastYeast)).resolves.toBeUndefined();
+        expect(currentTrack().devices.map((device) => device.id)).toEqual(['eq', 'yeast', 'synth']);
+        expect(liveIds()).toEqual(['eq']);
+        await undo();
+        expect(currentTrack().devices.map((device) => device.id)).toEqual(['yeast', 'synth', 'eq']);
+        await redo();
+        expect(currentTrack().devices.map((device) => device.id)).toEqual(['eq', 'yeast', 'synth']);
+
+        const moveSynthToStart = compileReorderDevicesAction(track.id, 'synth', 'eq');
+        if (!moveSynthToStart) {
+            throw new Error('Expected a legal reorder moving Synth past Yeast');
+        }
+        await expect(executeAppAction(moveSynthToStart)).resolves.toBeUndefined();
+        expect(currentTrack().devices.map((device) => device.id)).toEqual(['synth', 'eq', 'yeast']);
+        await undo();
+        expect(currentTrack().devices.map((device) => device.id)).toEqual(['eq', 'yeast', 'synth']);
+    });
+
+    it('rejects Yeast add/remove when the live strip diverges and keeps Web Audio mismatches strict', async () => {
+        const { track } = seedYeastTrack(true);
+        const node = readAudioEngine().getTrackStrip(track.id)?.deviceNodes[0];
+        if (!node) {
+            throw new Error('Expected initialized EQ node');
+        }
+        node.parameterIds = ['foreign-parameter'];
+
+        const addFailure: unknown = await executeAppAction({
+            type: 'addDevice',
+            payload: { trackId: track.id, deviceId: 'yeast', deviceType: 'yeast' },
+        }).then(
+            () => {
+                throw new Error('Expected committed runtime failure on add');
+            },
+            (error: unknown) => error
+        );
+        expect(addFailure).toMatchObject({ name: 'AppActionCommittedError' });
+        if (!(addFailure instanceof Error) || !(addFailure.cause instanceof AggregateError)) {
+            throw new TypeError('Expected aggregate post-commit failure on add');
+        }
+        expect(addFailure.cause.errors).toEqual(
+            expect.arrayContaining([
+                expect.objectContaining({
+                    name: 'RuntimeDeviceDeltaPostCommitError',
+                    outcome: {
+                        acceptance: 'rejected',
+                        application: 'not-applied',
+                        reason: 'Live source strip does not match the compiled device-chain delta',
+                    },
+                }),
+            ])
+        );
+        expect(mirrorDeviceChainDelta).not.toHaveBeenCalled();
+
+        const removeFailure: unknown = await executeAppAction({
+            type: 'removeDevice',
+            payload: { deviceId: 'yeast' },
+        }).then(
+            () => {
+                throw new Error('Expected committed runtime failure on remove');
+            },
+            (error: unknown) => error
+        );
+        expect(removeFailure).toMatchObject({ name: 'AppActionCommittedError' });
+        if (!(removeFailure instanceof Error) || !(removeFailure.cause instanceof AggregateError)) {
+            throw new TypeError('Expected aggregate post-commit failure on remove');
+        }
+        expect(removeFailure.cause.errors).toEqual(
+            expect.arrayContaining([
+                expect.objectContaining({
+                    message: expect.stringContaining(
+                        'Live source strip does not match the compiled device-chain delta'
+                    ),
+                    cause: expect.objectContaining({
+                        message: 'Live source strip does not match the compiled device-chain delta',
+                    }),
+                }),
+            ])
+        );
+        expect(mirrorDeviceChainDelta).not.toHaveBeenCalled();
+
+        const mismatchDelta = {
+            schemaVersion: 1,
+            command: 'replace-track-device-chain' as const,
+            correlation: {
+                appRevision: readAudioEngine().getRuntimeGraphRevision(),
+                projectRevision: captureProjectRevision(),
+            },
+            operation: 'remove-device' as const,
+            before: runtimeGraphTopology.createWebAudioNode(currentTrack()),
+            after: runtimeGraphTopology.createWebAudioNode(currentTrack()),
+            parameters: [],
+        };
+        expect(readAudioEngine().applyRuntimeGraphDelta(mismatchDelta)).toMatchObject({
+            acceptance: 'rejected',
+            application: 'not-applied',
+            reason: expect.stringContaining('does not match'),
+        });
     });
 });
