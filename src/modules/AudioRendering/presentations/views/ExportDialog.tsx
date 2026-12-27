@@ -820,12 +820,13 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
             // ── ACTUAL PROCESS ORCHESTRATION ──
             if (mode === 'render-to-clip') {
                 setStatusText('Rendering clip…');
+                const renderSampleRate = audioContextSnapshot?.sampleRate ?? 48_000;
                 const rtcWarnings = new Set<string>();
                 const buffer = await renderOffline({
                     durationBeats,
                     startBeat,
                     tailSeconds: tail,
-                    sampleRate: canonicalSampleRate,
+                    sampleRate: renderSampleRate,
                     onProgress: whileNotCancelled((frac: number) => {
                         const barPct = frac * 100;
                         setProgress(barPct);
