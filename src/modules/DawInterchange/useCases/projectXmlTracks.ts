@@ -1,3 +1,4 @@
+import { parseDawProjectTrackColor } from './dawProjectColor';
 import { DAW_PROJECT_XML_TAGS } from './dawProjectXmlTagNames';
 import { projectXmlWarnings, type ParseContext } from './projectXmlWarnings';
 
@@ -179,10 +180,6 @@ function readTrackDetails(track: XmlQuery): string[] {
     if (track.attr('loaded') !== null && !track.attrBool('loaded', true)) {
         trackDetails.push('inactive track state');
     }
-    const rawColor = track.attr('color');
-    if (rawColor && !rawColor.startsWith('#')) {
-        trackDetails.push('track color');
-    }
     if (hasUnsupportedTrackContentTypes(readTrackContentTypes(track))) {
         trackDetails.push('track content type');
     }
@@ -207,6 +204,10 @@ function parseTrack(
 
     const kind = classifyTrackKind(track, context, trackName);
     const trackDetails = readTrackDetails(track);
+    const colorInfo = parseDawProjectTrackColor(track.attr('color'), pickFallbackColor(index));
+    if (!colorInfo.supported) {
+        trackDetails.push('track color');
+    }
     if (trackDetails.length > 0) {
         projectXmlWarnings.warn(context, track, {
             kind: 'unsupported-element',
@@ -217,8 +218,7 @@ function parseTrack(
         });
     }
     const channelInfo = parseChannelInfo(track.child(CHANNEL), context, trackName, kind);
-    const colorAttr = track.attr('color');
-    const color = colorAttr && colorAttr.startsWith('#') ? colorAttr : pickFallbackColor(index);
+    const color = colorInfo.color;
 
     const parsed: DawProjectParsedTrack = {
         id: stableId,

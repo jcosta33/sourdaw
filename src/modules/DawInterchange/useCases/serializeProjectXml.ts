@@ -2,6 +2,7 @@ import { clampFaderGain } from '#/utils/audioLevelLaw';
 import { deduplicateTrackIds } from '#/utils/deduplicateTrackIds';
 import { breakTrackParentCycles } from '#/utils/trackParentCycles';
 
+import { serializeDawProjectTrackColor } from './dawProjectColor';
 import { DAW_PROJECT_XML_TAGS } from './dawProjectXmlTagNames';
 import { type ProjectClip, type ProjectData, type ProjectMidiNote, type ProjectTrack } from './projectDataContract';
 
@@ -180,7 +181,7 @@ function renderTrackNode(node: TrackTreeNode, indent: string, ancestors: Set<Tra
         const { track, children } = node;
         const parts: string[] = [];
         parts.push(
-            `${indent}<${TRACK} id="${escapeXml(track.id)}" name="${escapeXml(track.name)}" contentType="${contentTypeForKind(track.kind)}"${typeAttributeForKind(track.kind)} color="${escapeXml(track.color || '#64748b')}">`
+            `${indent}<${TRACK} id="${escapeXml(track.id)}" name="${escapeXml(track.name)}" contentType="${contentTypeForKind(track.kind)}"${typeAttributeForKind(track.kind)} color="${escapeXml(serializeDawProjectTrackColor(track.color))}">`
         );
         parts.push(renderChannelXml(track, `${indent}    `));
         for (const child of children) {
