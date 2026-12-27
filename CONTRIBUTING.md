@@ -19,7 +19,7 @@ Run only checks that can fail because of the files you changed. Examples:
 
 - Markdown or other formatting: `pnpm format <changed-files>`
 - A focused test: `pnpm guard --profile focused -- pnpm test:run <file-or-narrow-directory>`
-- E2E code: `pnpm guard --profile broad -- pnpm test:e2e <spec>`
+- E2E code: the nightly owns the E2E suite.
 - Rust code: `pnpm guard --profile focused -- pnpm cargo:test --package <crate> <filter>` and
   `pnpm cargo:fmt --package <crate>`
 

@@ -464,9 +464,6 @@
     "scripts/__tests__/trustedGithubWriteBootstrap.spec.ts": {
         "sourdaw-craft/no-silent-catch": {
             "count": 1
-        },
-        "vitest/no-conditional-expect": {
-            "count": 3
         }
     },
     "scripts/__tests__/tsconfigProjectCoverage.spec.ts": {
@@ -1105,11 +1102,6 @@
             "count": 1
         }
     },
-    "src/components/daw/DawTabStrip.tsx": {
-        "eslint/max-lines-per-function": {
-            "count": 1
-        }
-    },
     "src/components/daw/Fader.tsx": {
         "eslint/complexity": {
             "count": 2
@@ -1129,7 +1121,7 @@
             "count": 1
         },
         "sourdaw-craft/no-control-flow-ternary": {
-            "count": 2
+            "count": 1
         },
         "sourdaw-craft/no-silent-catch": {
             "count": 1
@@ -1691,14 +1683,6 @@
             "count": 2
         }
     },
-    "src/modules/AiRuntime/presentations/views/ChatPanel.tsx": {
-        "eslint/complexity": {
-            "count": 2
-        },
-        "eslint/max-lines-per-function": {
-            "count": 2
-        }
-    },
     "src/modules/AiRuntime/presentations/views/GenerativeAiPanel.tsx": {
         "eslint/max-lines-per-function": {
             "count": 1
@@ -2077,52 +2061,12 @@
             "count": 1
         }
     },
-    "src/modules/AiRuntime/stores/agentRunStore.ts": {
-        "eslint/complexity": {
-            "count": 22
-        },
-        "eslint/max-depth": {
-            "count": 1
-        },
-        "eslint/max-lines-per-function": {
-            "count": 7
-        },
-        "sourdaw-craft/no-conditional-empty-spread": {
-            "count": 22
-        },
-        "sourdaw-craft/no-control-flow-ternary": {
-            "count": 29
-        },
-        "sourdaw-craft/no-useless-clone-spread": {
-            "count": 1
-        },
-        "typescript/no-non-null-assertion": {
-            "count": 5
-        }
-    },
     "src/modules/AiRuntime/stores/aiActionHistoryStore.ts": {
         "eslint/complexity": {
             "count": 1
         },
         "sourdaw-craft/no-conditional-empty-spread": {
             "count": 1
-        }
-    },
-    "src/modules/AiRuntime/stores/pendingActionConfirmationStore.ts": {
-        "eslint/complexity": {
-            "count": 1
-        },
-        "eslint/max-lines-per-function": {
-            "count": 1
-        },
-        "sourdaw-craft/no-conditional-empty-spread": {
-            "count": 4
-        },
-        "sourdaw-craft/no-spread-clone-array-method": {
-            "count": 1
-        },
-        "sourdaw-craft/no-useless-clone-spread": {
-            "count": 2
         }
     },
     "src/modules/AiRuntime/stores/selectAgentRunPendingEffectRecoveries.ts": {
@@ -3068,7 +3012,7 @@
     },
     "src/modules/AiRuntime/useCases/agentRequestOrchestration/orchestratePromptChatRequest.ts": {
         "eslint/complexity": {
-            "count": 3
+            "count": 2
         },
         "eslint/max-lines-per-function": {
             "count": 4
@@ -3201,29 +3145,6 @@
             "count": 4
         }
     },
-    "src/modules/AiRuntime/useCases/agentRunLifecycle.ts": {
-        "eslint/complexity": {
-            "count": 5
-        },
-        "eslint/max-lines-per-function": {
-            "count": 3
-        },
-        "sourdaw-craft/no-conditional-empty-spread": {
-            "count": 2
-        },
-        "sourdaw-craft/no-control-flow-ternary": {
-            "count": 29
-        },
-        "sourdaw-craft/no-silent-catch": {
-            "count": 2
-        },
-        "sourdaw-craft/no-useless-clone-spread": {
-            "count": 5
-        },
-        "typescript/no-non-null-assertion": {
-            "count": 18
-        }
-    },
     "src/modules/AiRuntime/useCases/agentToolCatalog.ts": {
         "eslint/max-lines-per-function": {
             "count": 1
@@ -3255,48 +3176,8 @@
             "count": 1
         }
     },
-    "src/modules/AiRuntime/useCases/applicationOwnedToolLoop.ts": {
-        "eslint/complexity": {
-            "count": 3
-        },
-        "eslint/max-lines-per-function": {
-            "count": 2
-        },
-        "eslint/max-params": {
-            "count": 2
-        },
-        "sourdaw-craft/no-conditional-empty-spread": {
-            "count": 6
-        },
-        "sourdaw-craft/no-control-flow-ternary": {
-            "count": 3
-        },
-        "typescript/no-non-null-assertion": {
-            "count": 2
-        }
-    },
     "src/modules/AiRuntime/useCases/bindMetricGoalsToBatch.ts": {
         "eslint/complexity": {
-            "count": 1
-        }
-    },
-    "src/modules/AiRuntime/useCases/buildAgentContext.ts": {
-        "eslint/complexity": {
-            "count": 3
-        },
-        "eslint/max-lines-per-function": {
-            "count": 2
-        },
-        "eslint/max-params": {
-            "count": 1
-        },
-        "sourdaw-craft/no-conditional-empty-spread": {
-            "count": 24
-        },
-        "sourdaw-craft/no-control-flow-ternary": {
-            "count": 12
-        },
-        "typescript/no-non-null-assertion": {
             "count": 1
         }
     },
@@ -6531,11 +6412,8 @@
         }
     },
     "src/modules/AudioAnalysis/useCases/referenceMixComparison/analyzeMix/measureProgramAudio.ts": {
-        "eslint/complexity": {
-            "count": 1
-        },
         "typescript/no-non-null-assertion": {
-            "count": 7
+            "count": 3
         }
     },
     "src/modules/AudioAnalysis/useCases/referenceMixComparison/compareMixes.ts": {
@@ -8100,13 +7978,13 @@
             "count": 2
         },
         "eslint/max-depth": {
-            "count": 5
+            "count": 3
         },
         "eslint/max-lines-per-function": {
             "count": 2
         },
         "sourdaw-craft/no-control-flow-ternary": {
-            "count": 12
+            "count": 10
         },
         "typescript/no-non-null-assertion": {
             "count": 2
@@ -8614,14 +8492,6 @@
         },
         "eslint/max-lines-per-function": {
             "count": 1
-        }
-    },
-    "src/modules/Automation/presentations/views/ModulationMatrix.tsx": {
-        "eslint/complexity": {
-            "count": 1
-        },
-        "eslint/max-lines-per-function": {
-            "count": 4
         }
     },
     "src/modules/Automation/services/__tests__/automationCurveConformance.spec.ts": {
@@ -10074,23 +9944,6 @@
             "count": 5
         }
     },
-    "src/modules/Command/useCases/executeAppActionBatch.ts": {
-        "eslint/complexity": {
-            "count": 5
-        },
-        "eslint/max-lines-per-function": {
-            "count": 3
-        },
-        "eslint/max-params": {
-            "count": 2
-        },
-        "sourdaw-craft/no-conditional-empty-spread": {
-            "count": 5
-        },
-        "sourdaw-craft/no-control-flow-ternary": {
-            "count": 6
-        }
-    },
     "src/modules/Command/useCases/executeVersionedCommandBatch.ts": {
         "eslint/complexity": {
             "count": 1
@@ -10100,26 +9953,6 @@
         },
         "sourdaw-craft/no-control-flow-ternary": {
             "count": 1
-        },
-        "typescript/no-non-null-assertion": {
-            "count": 1
-        }
-    },
-    "src/modules/Command/useCases/executeVersionedCommandBatchEnvelope.ts": {
-        "eslint/complexity": {
-            "count": 1
-        },
-        "eslint/max-depth": {
-            "count": 1
-        },
-        "eslint/max-lines-per-function": {
-            "count": 1
-        },
-        "sourdaw-craft/no-control-flow-ternary": {
-            "count": 2
-        },
-        "sourdaw-craft/no-silent-catch": {
-            "count": 5
         },
         "typescript/no-non-null-assertion": {
             "count": 1
@@ -11237,11 +11070,6 @@
             "count": 2
         }
     },
-    "src/modules/ElasticAudio/presentations/views/ElasticEditorPanel.tsx": {
-        "eslint/max-lines-per-function": {
-            "count": 1
-        }
-    },
     "src/modules/ElasticAudio/presentations/views/__tests__/ElasticEditorPanel.spec.tsx": {
         "vitest/no-conditional-expect": {
             "count": 13
@@ -11749,26 +11577,6 @@
             "count": 1
         }
     },
-    "src/modules/GrandBoule/presentations/components/PianoModel3D.tsx": {
-        "eslint/complexity": {
-            "count": 2
-        },
-        "eslint/max-lines-per-function": {
-            "count": 3
-        },
-        "eslint/max-params": {
-            "count": 3
-        },
-        "sourdaw-craft/no-control-flow-ternary": {
-            "count": 2
-        },
-        "sourdaw-craft/no-silent-catch": {
-            "count": 1
-        },
-        "typescript/no-non-null-assertion": {
-            "count": 8
-        }
-    },
     "src/modules/GrandBoule/presentations/components/SpectralWaterfall.tsx": {
         "eslint/complexity": {
             "count": 1
@@ -11789,11 +11597,6 @@
         },
         "typescript/no-non-null-assertion": {
             "count": 9
-        }
-    },
-    "src/modules/GrandBoule/presentations/views/GrandBoulePanel.tsx": {
-        "eslint/max-lines-per-function": {
-            "count": 1
         }
     },
     "src/modules/GrandBoule/presentations/views/__tests__/GrandBoulePanel.spec.tsx": {
@@ -13308,11 +13111,6 @@
             "count": 2
         }
     },
-    "src/modules/Project/presentations/views/__tests__/recentMenuSwitchAfterBootRestore.integration.spec.tsx": {
-        "sourdaw-craft/no-fixed-test-sleep": {
-            "count": 1
-        }
-    },
     "src/modules/Project/repositories/nativeFileDialog/helpers.ts": {
         "typescript/no-non-null-assertion": {
             "count": 1
@@ -13679,9 +13477,6 @@
         }
     },
     "src/modules/Project/useCases/projectPersistence/openProjectDirectoryFromPicker.ts": {
-        "eslint/complexity": {
-            "count": 1
-        },
         "sourdaw-craft/no-silent-catch": {
             "count": 1
         }
@@ -13876,26 +13671,6 @@
             "count": 2
         }
     },
-    "src/modules/Proof/presentations/components/ProofEqCurve.tsx": {
-        "eslint/complexity": {
-            "count": 2
-        },
-        "eslint/max-lines-per-function": {
-            "count": 2
-        },
-        "eslint/max-params": {
-            "count": 1
-        },
-        "sourdaw-craft/no-control-flow-ternary": {
-            "count": 2
-        },
-        "sourdaw-craft/no-silent-catch": {
-            "count": 1
-        },
-        "typescript/no-non-null-assertion": {
-            "count": 16
-        }
-    },
     "src/modules/Proof/presentations/components/ProofEqSection.tsx": {
         "eslint/max-lines-per-function": {
             "count": 2
@@ -14055,20 +13830,6 @@
         },
         "typescript/no-non-null-assertion": {
             "count": 7
-        }
-    },
-    "src/modules/ProofChamber/presentations/views/ProofChamberPanel.tsx": {
-        "eslint/complexity": {
-            "count": 2
-        },
-        "eslint/max-lines-per-function": {
-            "count": 1
-        },
-        "sourdaw-craft/no-complex-ternary-branch": {
-            "count": 5
-        },
-        "sourdaw-craft/no-useless-clone-spread": {
-            "count": 1
         }
     },
     "src/modules/ProofChamber/presentations/views/__tests__/ProofChamberPanel.spec.tsx": {
@@ -15291,7 +15052,7 @@
             "count": 1
         },
         "typescript/no-non-null-assertion": {
-            "count": 4
+            "count": 3
         }
     },
     "src/modules/Transport/useCases/scheduling/applyAutomation/restoreAutomationBaseValue.ts": {
@@ -15636,7 +15397,7 @@
     },
     "src/modules/Tuner/presentations/views/TunerPanel.tsx": {
         "eslint/complexity": {
-            "count": 2
+            "count": 1
         },
         "eslint/max-lines-per-function": {
             "count": 4
@@ -15667,11 +15428,6 @@
         }
     },
     "src/modules/WorkspaceShell/presentations/components/AlphaNoticeDialog.tsx": {
-        "eslint/max-lines-per-function": {
-            "count": 1
-        }
-    },
-    "src/modules/WorkspaceShell/presentations/components/FloatingDevicePanel.tsx": {
         "eslint/max-lines-per-function": {
             "count": 1
         }

@@ -918,6 +918,23 @@ impl LevainEngine {
             zones = self.resolve_note_zones(art, note, velocity);
         }
 
+        // The articulation the patch selects for the channel can itself name a
+        // layer the loaded bank does not ship: the woodwinds defaults offer
+        // Legato (16) and the shipped Flutes bank declares only Sustain (0)
+        // and Staccato (8). Every note-on lookup for such a selection is
+        // empty and the sine fallback is disabled on a committed bank, so the
+        // note produced no voice and no sound. Degrade to the bank's playable
+        // default, Sustain, only when the selected layer has no zones at all:
+        // an articulation the bank ships keeps its own zones.
+        let sustain = ArticulationType::Sustain as ArticulationId;
+        if zones.is_none()
+            && self.articulation.current != sustain
+            && !self.zone_map.has_articulation(self.articulation.current)
+        {
+            art = sustain;
+            zones = self.resolve_note_zones(art, note, velocity);
+        }
+
         let Some(zones) = zones else {
             // No samples loaded — use fallback sine tone so the instrument isn't silent.
             self.fallback.note_on(note, gain);
