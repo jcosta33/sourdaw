@@ -1642,11 +1642,7 @@ describe('exportStems', () => {
             expect(sumLeaf).toBeDefined();
             expect(sumLeaf!.gain.value).toBe(1);
             expect(sumLeaf!.connect).toHaveBeenCalledWith(busStrip!.inputNode, 0, 0);
-            expect(guitarStrip!.outputNode.connect).not.toHaveBeenCalledWith(
-                busContext!.ctx.destination,
-                expect.anything(),
-                expect.anything()
-            );
+            expect(reachesNode(guitarStrip!.outputNode, busContext!.ctx.destination)).toBe(false);
 
             const guitarBusSchedule = offlineRenderMocks.scheduleTrackClips.mock.calls
                 .map(
@@ -1824,7 +1820,7 @@ describe('exportStems', () => {
                 disabled: false,
                 muted: false,
                 outputId: 'bus-1',
-                sends: [{ busId: 'bus-1', level: 0.4, preFader: false }],
+                sends: [],
                 devices: [],
                 clips: [],
                 freezeState: { status: 'unfrozen' },
@@ -1835,7 +1831,7 @@ describe('exportStems', () => {
                 kind: 'bus',
                 disabled: false,
                 muted: false,
-                outputId: 'bus-2',
+                outputId: 'hw_out',
                 sends: [{ busId: 'bus-2', level: 0.5, preFader: false }],
                 devices: [],
                 clips: [],
@@ -1864,7 +1860,12 @@ describe('exportStems', () => {
             const bus1Strip = bus2Context!.strips.get('bus-1')!;
             const bus2Strip = bus2Context!.strips.get('bus-2')!;
             expect(reachesNode(trackAStrip.outputNode, bus1Strip.inputNode)).toBe(true);
-            expect(reachesNode(bus1Strip.outputNode, bus2Strip.inputNode)).toBe(true);
+            const bus1SendGain = bus1Strip.outputNode.connect.mock.calls[0]?.[0] as FakeGainNode | undefined;
+            expect(bus1SendGain).toBeDefined();
+            expect(bus1SendGain!.gain.value).toBe(0.5);
+            expect(reachesNode(bus1SendGain!, bus2Strip.inputNode)).toBe(true);
+            expect(reachesNode(trackAStrip.outputNode, bus2Context!.ctx.destination)).toBe(false);
+            expect(reachesNode(bus1Strip.outputNode, bus2Context!.ctx.destination)).toBe(false);
         });
 
         it('applies asymmetric send route delay when rendering a bus stem with latent devices', async () => {
@@ -2099,7 +2100,7 @@ describe('exportStems', () => {
                 clips: [],
                 freezeState: { status: 'unfrozen' },
             };
-            const padChild = {
+            const snarePad = {
                 id: 'snare-pad',
                 name: 'Snare',
                 kind: 'midi',
@@ -2109,8 +2110,34 @@ describe('exportStems', () => {
                 outputId: 'hw_out',
                 sends: [{ busId: 'snare-verb', level: 0.5, preFader: false }],
                 devices: [],
-                clips: [{ id: 'snare-clip' }],
+                clips: [{ id: 'snare-clip', startBeat: 2, endBeat: 4 }],
                 freezeState: { status: 'unfrozen' },
+            };
+            const kickPad = {
+                id: 'kick-pad',
+                name: 'Kick',
+                kind: 'midi',
+                parentId: 'toaster-parent',
+                disabled: false,
+                muted: false,
+                outputId: 'hw_out',
+                sends: [],
+                devices: [],
+                clips: [{ id: 'kick-clip', startBeat: 0, endBeat: 2 }],
+                freezeState: { status: 'unfrozen' },
+            };
+            const hatPad = {
+                id: 'hat-pad',
+                name: 'Hat',
+                kind: 'midi',
+                parentId: 'toaster-parent',
+                disabled: false,
+                muted: false,
+                outputId: 'hw_out',
+                sends: [{ busId: 'snare-verb', level: 0.3, preFader: false }],
+                devices: [],
+                clips: [{ id: 'hat-clip', startBeat: 4, endBeat: 8 }],
+                freezeState: { status: 'frozen', frozenBufferId: 'buf-hat' },
             };
             const snareVerb = {
                 id: 'snare-verb',
@@ -2125,7 +2152,7 @@ describe('exportStems', () => {
                 clips: [],
                 freezeState: { status: 'unfrozen' },
             };
-            const allTracks = [toasterParent, padChild, snareVerb];
+            const allTracks = [toasterParent, snarePad, kickPad, hatPad, snareVerb];
             offlineRenderMocks.resolveRenderContext.mockReturnValue(createRenderContext(allTracks));
             const contexts = primeStemRoutingRender();
             const snapshots: Array<{
@@ -2154,17 +2181,147 @@ describe('exportStems', () => {
             }
 
             const busContext = contexts.find((entry) => entry.strips.has('snare-verb'));
-            expect([...busContext!.strips.keys()].sort()).toEqual(['snare-pad', 'snare-verb', 'toaster-parent']);
+            expect([...busContext!.strips.keys()].sort()).toEqual([
+                'hat-pad',
+                'snare-pad',
+                'snare-verb',
+                'toaster-parent',
+            ]);
             const busSnapshot = snapshots.find((entry) => entry.stripIds.includes('snare-verb'));
             expect(busSnapshot).toEqual({
                 tracks: allTracks,
-                stripIds: ['snare-pad', 'snare-verb', 'toaster-parent'],
-                deviceEntryTrackIds: ['snare-pad', 'snare-verb', 'toaster-parent'],
+                stripIds: ['hat-pad', 'snare-pad', 'snare-verb', 'toaster-parent'],
+                deviceEntryTrackIds: ['hat-pad', 'snare-pad', 'snare-verb', 'toaster-parent'],
             });
-            const padSchedule = offlineRenderMocks.scheduleTrackClips.mock.calls
-                .map((call) => call[0] as { offlineCtx: object; track: { id: string; clips: unknown[] } })
-                .find((arg) => arg.offlineCtx === busContext!.ctx && arg.track.id === 'snare-pad');
-            expect(padSchedule?.track.clips).toEqual([]);
+
+            const busSchedules = offlineRenderMocks.scheduleTrackClips.mock.calls
+                .map(
+                    (call) =>
+                        call[0] as {
+                            offlineCtx: object;
+                            track: { id: string; clips: unknown[] };
+                            allTracks?: Array<{ id: string; clips: unknown[] }>;
+                        }
+                )
+                .filter((arg) => arg.offlineCtx === busContext!.ctx);
+            const parentSchedule = busSchedules.find((arg) => arg.track.id === 'toaster-parent');
+            expect(parentSchedule?.allTracks?.find((t) => t.id === 'kick-pad')?.clips).toEqual([]);
+            expect(parentSchedule?.allTracks?.find((t) => t.id === 'hat-pad')?.clips).toEqual([]);
+            expect(parentSchedule?.allTracks?.find((t) => t.id === 'snare-pad')?.clips).toEqual(snarePad.clips);
+
+            const snareSchedule = busSchedules.find((arg) => arg.track.id === 'snare-pad');
+            const hatSchedule = busSchedules.find((arg) => arg.track.id === 'hat-pad');
+            expect(snareSchedule?.track.clips).toEqual(snarePad.clips);
+            expect(hatSchedule?.track.clips).toEqual(hatPad.clips);
+        });
+
+        it('adds dynamics warmup frames and schedules warmupDelaySeconds when only an auxiliary feeder carries a compressor', async () => {
+            const sampleRate = 48_000;
+            const contextLengthsByObj = new WeakMap<object, number>();
+            const contextByObj = new WeakMap<object, FakeStemGraph>();
+            const contexts: FakeStemGraph[] = [];
+            class StubAudioBuffer {
+                readonly length: number;
+                readonly sampleRate: number;
+                readonly numberOfChannels: number;
+                private readonly channels: Float32Array[];
+
+                constructor({ length, sampleRate: rate, numberOfChannels = 2 }: AudioBufferOptions) {
+                    this.length = length;
+                    this.sampleRate = rate;
+                    this.numberOfChannels = numberOfChannels;
+                    this.channels = Array.from({ length: numberOfChannels }, () => new Float32Array(length));
+                }
+
+                getChannelData(channel: number) {
+                    return this.channels[channel]!;
+                }
+
+                copyToChannel(source: Float32Array, channel: number) {
+                    this.channels[channel]!.set(source);
+                }
+            }
+            vi.stubGlobal('AudioBuffer', StubAudioBuffer);
+            vi.stubGlobal(
+                'OfflineAudioContext',
+                vi.fn(function OfflineContext(_channels: number, length: number, rate: number) {
+                    const ctx = {
+                        sampleRate: rate,
+                        destination: { id: 'destination' },
+                        createGain: () => makeGain(1),
+                    };
+                    contextLengthsByObj.set(ctx, length);
+                    const graph: FakeStemGraph = { ctx, strips: new Map() };
+                    contexts.push(graph);
+                    contextByObj.set(ctx, graph);
+                    return ctx;
+                })
+            );
+            offlineRenderMocks.buildDeviceChain.mockResolvedValue([]);
+            offlineRenderMocks.createOfflineTrackStrip.mockImplementation((ctx: object, track: { id: string }) => {
+                const strip = {
+                    inputNode: makeGain(1),
+                    preFaderTap: makeGain(1),
+                    faderNode: makeGain(1),
+                    postFaderGain: makeGain(1),
+                    panNode: {},
+                    outputNode: makeGain(1),
+                    deviceEntries: [],
+                };
+                contextByObj.get(ctx)?.strips.set(track.id, strip);
+                return Promise.resolve(strip);
+            });
+            offlineRenderMocks.renderWithTimeout.mockImplementation(() => {
+                const lastCtx = contexts.at(-1)!.ctx;
+                return Promise.resolve(
+                    new StubAudioBuffer({
+                        length: contextLengthsByObj.get(lastCtx)!,
+                        numberOfChannels: 2,
+                        sampleRate,
+                    })
+                );
+            });
+
+            const feeder = createTrack({
+                id: 'comp-feeder',
+                name: 'Comp Feeder',
+                kind: 'audio',
+                withoutDefaultDevice: true,
+            });
+            feeder.sends = [{ busId: 'dry-bus', level: 0.7, preFader: false }];
+            feeder.devices = [
+                {
+                    id: 'feeder-comp',
+                    name: 'Feeder Comp',
+                    type: 'builtin-compressor',
+                    bypassed: false,
+                    parameterValues: {},
+                },
+            ];
+            const dryBus = createTrack({
+                id: 'dry-bus',
+                name: 'Dry Bus',
+                kind: 'bus',
+                withoutDefaultDevice: true,
+            });
+            offlineRenderMocks.resolveRenderContext.mockReturnValue(createRenderContext([feeder, dryBus]));
+            trackStore.set({ tracks: [feeder, dryBus], selectedTrackId: null, ghostClips: [] });
+
+            try {
+                await exportStems({ durationBeats: 4, sampleRate });
+            } finally {
+                trackStore.set({ tracks: [], selectedTrackId: null, ghostClips: [] });
+            }
+
+            const busContext = contexts.find((entry) => entry.strips.has('dry-bus'))!;
+            const expectedWarmupFrames = Math.round(0.1 * sampleRate);
+            expect(contextLengthsByObj.get(busContext.ctx)).toBeGreaterThanOrEqual(sampleRate + expectedWarmupFrames);
+
+            const busSchedules = offlineRenderMocks.scheduleTrackClips.mock.calls
+                .map((call) => call[0] as { offlineCtx: object; track: { id: string }; warmupDelaySeconds?: number })
+                .filter((arg) => arg.offlineCtx === busContext.ctx);
+            expect(busSchedules.find((arg) => arg.track.id === 'dry-bus')?.warmupDelaySeconds).toBe(0.1);
+            expect(busSchedules.find((arg) => arg.track.id === 'comp-feeder')?.warmupDelaySeconds).toBe(0.1);
         });
     });
 });

@@ -71,28 +71,14 @@ function resolveStemAuxAllTracks<
         freezeState?: { status: string };
         clips?: unknown[];
     },
->(projectTracks: readonly TTrack[], auxiliaryHasToasterPad: boolean): readonly TTrack[] {
-    if (!auxiliaryHasToasterPad) {
-        return projectTracks;
-    }
+>(projectTracks: readonly TTrack[], allStemTrackIds: ReadonlySet<string>): readonly TTrack[] {
     return projectTracks.map((candidate) => {
-        if (candidate.freezeState?.status === 'frozen' && resolveToasterPadBinding(projectTracks, candidate.id)) {
+        const isToasterPad = Boolean(resolveToasterPadBinding(projectTracks, candidate.id));
+        if (isToasterPad && (candidate.freezeState?.status === 'frozen' || !allStemTrackIds.has(candidate.id))) {
             return { ...candidate, clips: [] };
         }
         return candidate;
     });
-}
-
-function resolveScheduledAuxTrack<TTrack extends { id: string; clips?: unknown[] }>(
-    auxTrack: TTrack,
-    projectTracks: Parameters<typeof resolveToasterPadBinding>[0],
-    allStemTrackIds: ReadonlySet<string>
-): TTrack {
-    const padBinding = resolveToasterPadBinding(projectTracks, auxTrack.id);
-    if (padBinding && allStemTrackIds.has(padBinding.toasterParentTrackId)) {
-        return { ...auxTrack, clips: [] };
-    }
-    return auxTrack;
 }
 
 function wireStemToasterPadRoutes({
@@ -435,14 +421,13 @@ export const exportStems: ExportStemsFn = async function exportStems(
                 }
 
                 const allStemTrackIds = new Set(allStemTracks.map((candidate) => candidate.id));
-                const auxAllTracks = resolveStemAuxAllTracks(tracks.tracks, auxiliaryHasToasterPad);
+                const auxAllTracks = resolveStemAuxAllTracks(tracks.tracks, allStemTrackIds);
                 for (const auxTrack of stemGraph.auxiliaryTracks) {
                     const auxStrip = trackStripsById.get(auxTrack.id)!;
-                    const scheduledAuxTrack = resolveScheduledAuxTrack(auxTrack, tracks.tracks, allStemTrackIds);
                     await scheduleTrackClips({
                         latency,
                         offlineCtx,
-                        track: scheduledAuxTrack,
+                        track: auxTrack,
                         midi,
                         trackInputNode: auxStrip.inputNode,
                         trackPreFaderTap: auxStrip.preFaderTap,

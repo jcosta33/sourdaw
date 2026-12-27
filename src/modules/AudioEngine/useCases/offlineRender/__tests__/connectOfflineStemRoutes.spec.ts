@@ -241,5 +241,27 @@ describe('connectOfflineStemRoutes', () => {
         expect(delays).toHaveLength(2);
         expect(delays[0]!.delayTime.value).toBeCloseTo(288 / sampleRate, 10);
         expect(delays[1]!.delayTime.value).toBeCloseTo(288 / sampleRate, 10);
+
+        const [outputTarget, fastSendGain, slowSendGain] = trackR.outputNode.connect.mock.calls.map(
+            (call) => call[0] as FakeGain | FakeDelay
+        );
+        expect(outputTarget).toBe(delays[0]);
+        const outputSumLeaf = delays[0]!.connect.mock.calls[0]?.[0] as FakeGain;
+        expect(outputSumLeaf.connect).toHaveBeenCalledWith(fastBus.inputNode, 0, 0);
+
+        expect((fastSendGain as FakeGain).gain.value).toBe(0.8);
+        expect((fastSendGain as FakeGain).connect).toHaveBeenCalledWith(delays[1]);
+        const fastSendSumLeaf = delays[1]!.connect.mock.calls[0]?.[0] as FakeGain;
+        expect(fastSendSumLeaf.gain.value).toBe(1);
+        expect(fastSendSumLeaf.connect).toHaveBeenCalledTimes(1);
+        const fastBusTreeNode = fastSendSumLeaf.connect.mock.calls[0]?.[0] as FakeGain;
+        expect(fastBusTreeNode.connect).toHaveBeenCalledWith(fastBus.inputNode, 0, 0);
+
+        expect((slowSendGain as FakeGain).gain.value).toBe(0.8);
+        const slowSendSumLeaf = (slowSendGain as FakeGain).connect.mock.calls[0]?.[0] as FakeGain;
+        expect(slowSendSumLeaf.gain.value).toBe(1);
+        expect(slowSendSumLeaf).not.toBe(delays[0]);
+        expect(slowSendSumLeaf).not.toBe(delays[1]);
+        expect(slowSendSumLeaf.connect).toHaveBeenCalledWith(slowBus.inputNode, 0, 0);
     });
 });
