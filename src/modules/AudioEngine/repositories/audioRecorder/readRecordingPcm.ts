@@ -9,7 +9,6 @@ type BackingOwner = Pick<RecordingSession, 'tempFile'>;
 const STOP_PCM_READ_BYTES = 256 * 1024;
 const RIFF_HEADER_BYTES = 12;
 const CHUNK_HEADER_BYTES = 8;
-const MAX_RIFF_SIZE = 0xffff_ffff;
 const TAG_RIFF = 0x52494646;
 const TAG_WAVE = 0x57415645;
 const TAG_FMT = 0x666d7420;
@@ -89,7 +88,13 @@ async function readBacking(
     context: AudioContext,
     ownsSession: () => boolean
 ): Promise<AudioBuffer | null> {
-    if (!Number.isSafeInteger(prefixFrames) || prefixFrames < 0 || prefixFrames > frameCount) {
+    if (
+        !Number.isSafeInteger(frameCount) ||
+        frameCount < 0 ||
+        !Number.isSafeInteger(prefixFrames) ||
+        prefixFrames < 0 ||
+        prefixFrames > frameCount
+    ) {
         throw new Error('Requested PCM is outside the finalized recording');
     }
     const root = await navigator.storage.getDirectory();
@@ -208,7 +213,7 @@ function validateRiffHeader(riff: DataView, fileSize: number): void {
         throw new Error('Finalized recording WAV has an invalid RIFF/WAVE header');
     }
     const riffSize = riff.getUint32(4, true);
-    if (riffSize < 4 || riffSize > MAX_RIFF_SIZE || riffSize + 8 !== fileSize) {
+    if (riffSize < 4 || riffSize + 8 !== fileSize) {
         throw new Error('Finalized recording backing has an unexpected byte length');
     }
 }

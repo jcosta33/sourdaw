@@ -324,7 +324,7 @@ describe('readRecordingPcm', () => {
                 makeAudioContext(),
                 () => true
             )
-        ).rejects.toThrow();
+        ).rejects.toThrow(/invalid RIFF\/WAVE header/);
     });
 
     it('reads only prefixFrames when fewer than frameCount are requested', async () => {
@@ -367,7 +367,79 @@ describe('readRecordingPcm', () => {
         expect(recordingTempFilesBeingRead.has('rec-tmp-lost-owner.pcm')).toBe(false);
     });
 
-    it('rejects out-of-range prefixFrames before reading storage', async () => {
+    it('reads a chunk header and body that straddle byte 58', async () => {
+        // 12 (RIFF) + 18 (JUNK: 8 hdr + 10 body) + 26 (fmt 18) = 56 -> fact header (8 bytes) straddles 58.
+        const junk = chunk(TAG_JUNK, new Uint8Array(10));
+        const bytes = buildWav([junk, fmtChunk({ size: 18 }), factChunk(2), chunk(TAG_DATA, pcmBytes([0.25, -0.5]))]);
+        const storage = installStorage(bytes);
+        const buffer = await readRecordingPcm(
+            { tempFile: 'rec-tmp-straddle.pcm' },
+            { frameCount: 2, sampleRate: 48_000, channelCount: 1 },
+            makeAudioContext(),
+            () => true
+        );
+        expect(Array.from(buffer!.getChannelData(0))).toEqual([0.25, -0.5]);
+        expect(storage.arrayBuffer).not.toHaveBeenCalled();
+
+        // 12 (RIFF) + 10 (JUNK: 8 hdr + 2 body) + 26 (fmt 18) + 8 (fact hdr) = 56 -> fact body (4 bytes) straddles 58.
+        const bodyStraddle = buildWav([
+            chunk(TAG_JUNK, new Uint8Array(2)),
+            fmtChunk({ size: 18 }),
+            factChunk(2),
+            chunk(TAG_DATA, pcmBytes([0.75, -0.25])),
+        ]);
+        const bodyStorage = installStorage(bodyStraddle);
+        const bodyBuffer = await readRecordingPcm(
+            { tempFile: 'rec-tmp-body-straddle.pcm' },
+            { frameCount: 2, sampleRate: 48_000, channelCount: 1 },
+            makeAudioContext(),
+            () => true
+        );
+        expect(Array.from(bodyBuffer!.getChannelData(0))).toEqual([0.75, -0.25]);
+        expect(bodyStorage.arrayBuffer).not.toHaveBeenCalled();
+    });
+
+    it('accepts a zero-length unknown chunk', async () => {
+        const bytes = buildWav([
+            fmtChunk({ size: 18 }),
+            chunk(TAG_JUNK, new Uint8Array(0)),
+            factChunk(2),
+            chunk(TAG_DATA, pcmBytes([0.5, -0.25])),
+        ]);
+        installStorage(bytes);
+        const buffer = await readRecordingPcm(
+            { tempFile: 'rec-tmp-zero-junk.pcm' },
+            { frameCount: 2, sampleRate: 48_000, channelCount: 1 },
+            makeAudioContext(),
+            () => true
+        );
+        expect(Array.from(buffer!.getChannelData(0))).toEqual([0.5, -0.25]);
+    });
+
+    it('reads multi-window PCM (> 256 KiB) from a legacy 44-byte float WAV', async () => {
+        const frameCount = 65_600;
+        const samples = Array.from({ length: frameCount }, (_, index) => (index % 17) / 16 - 0.5);
+        const bytes = buildStandardWav(samples, 1, 48_000, { legacy44: true });
+        const storage = installStorage(bytes);
+        const buffer = await readRecordingPcm(
+            { tempFile: 'rec-tmp-legacy-multi.pcm' },
+            { frameCount, sampleRate: 48_000, channelCount: 1 },
+            makeAudioContext(),
+            () => true
+        );
+        expect(buffer?.length).toBe(frameCount);
+        expect(buffer?.getChannelData(0)[0]).toBeCloseTo(samples[0]!, 6);
+        expect(buffer?.getChannelData(0)[65_536]).toBeCloseTo(samples[65_536]!, 6);
+        expect(buffer?.getChannelData(0)[frameCount - 1]).toBeCloseTo(samples[frameCount - 1]!, 6);
+        expect(storage.sliceCalls).toEqual([
+            [0, 58],
+            [44, 44 + 262_144],
+            [44 + 262_144, bytes.byteLength],
+        ]);
+        expect(storage.arrayBuffer).not.toHaveBeenCalled();
+    });
+
+    it('rejects out-of-range prefixFrames and fractional frameCount before reading storage', async () => {
         const storage = installStorage(buildStandardWav([0.25], 1));
         await expect(
             readRecordingPcm(
@@ -378,119 +450,183 @@ describe('readRecordingPcm', () => {
             )
         ).rejects.toThrow(/outside the finalized recording/);
         expect(storage.sliceCalls).toEqual([]);
+
+        const legacyStorage = installStorage(buildWav([fmtChunk({ size: 16 }), chunk(TAG_DATA, new Uint8Array(6))]));
+        await expect(
+            readRecordingPcm(
+                { tempFile: 'rec-tmp-fractional-frames.pcm' },
+                { frameCount: 1.5, sampleRate: 48_000, channelCount: 1, prefixFrames: 1 },
+                makeAudioContext(),
+                () => true
+            )
+        ).rejects.toThrow(/outside the finalized recording/);
+        expect(legacyStorage.sliceCalls).toEqual([]);
     });
 
-    it.each<[string, Uint8Array, 1 | 2, number]>([
-        ['truncated shorter than 12 bytes', new Uint8Array(11), 1, 0],
-        ['truncated chunk header', buildWav([new Uint8Array([0x66, 0x6d, 0x74, 0x20, 0x10, 0])]), 1, 0],
+    it.each<[string, Uint8Array, 1 | 2, number, RegExp]>([
+        ['truncated shorter than 12 bytes', new Uint8Array(11), 1, 0, /shorter than a RIFF header/],
+        [
+            'truncated chunk header',
+            buildWav([new Uint8Array([0x66, 0x6d, 0x74, 0x20, 0x10, 0])]),
+            1,
+            0,
+            /truncated chunk header/,
+        ],
         [
             'bad RIFF tag',
             buildWav([fmtChunk(), factChunk(1), chunk(TAG_DATA, pcmBytes([0]))], { riffTag: 0x58494646 }),
             1,
             1,
+            /invalid RIFF\/WAVE header/,
         ],
         [
             'bad WAVE tag',
             buildWav([fmtChunk(), factChunk(1), chunk(TAG_DATA, pcmBytes([0]))], { waveTag: 0x58415645 }),
             1,
             1,
+            /invalid RIFF\/WAVE header/,
         ],
-        ['riffSize less than 4', buildWav([], { riffSize: 3 }), 1, 0],
+        ['riffSize less than 4', buildWav([], { riffSize: 3 }), 1, 0, /unexpected byte length/],
         [
             'riffSize mismatch',
             buildWav([fmtChunk(), factChunk(1), chunk(TAG_DATA, pcmBytes([0]))], { riffSize: 999 }),
             1,
             1,
+            /unexpected byte length/,
         ],
-        ['duplicate fmt chunk', buildWav([fmtChunk(), fmtChunk(), factChunk(1), chunk(TAG_DATA, pcmBytes([0]))]), 1, 1],
+        [
+            'duplicate fmt chunk',
+            buildWav([fmtChunk(), fmtChunk(), factChunk(1), chunk(TAG_DATA, pcmBytes([0]))]),
+            1,
+            1,
+            /duplicate fmt chunks/,
+        ],
         [
             'unsupported fmt size 14',
             buildWav([fmtChunk({ size: 14 }), factChunk(1), chunk(TAG_DATA, pcmBytes([0]))]),
             1,
             1,
+            /unsupported fmt chunk size/,
         ],
         [
             'unsupported fmt size 20',
             buildWav([fmtChunk({ size: 20 }), factChunk(1), chunk(TAG_DATA, pcmBytes([0]))]),
             1,
             1,
+            /unsupported fmt chunk size/,
         ],
         [
             'non-float wFormatTag',
             buildWav([fmtChunk({ formatTag: 1 }), factChunk(1), chunk(TAG_DATA, pcmBytes([0]))]),
             1,
             1,
+            /format does not match capture metadata/,
         ],
         [
             'wrong bit depth',
             buildWav([fmtChunk({ bitsPerSample: 24 }), factChunk(1), chunk(TAG_DATA, pcmBytes([0]))]),
             1,
             1,
+            /format does not match capture metadata/,
         ],
         [
             'wrong channel count',
             buildWav([fmtChunk({ channelCount: 2 }), factChunk(1), chunk(TAG_DATA, pcmBytes([0, 0]))]),
             1,
             1,
+            /format does not match capture metadata/,
         ],
         [
             'wrong sample rate',
             buildWav([fmtChunk({ sampleRate: 44_100 }), factChunk(1), chunk(TAG_DATA, pcmBytes([0]))]),
             1,
             1,
+            /format does not match capture metadata/,
         ],
         [
             'wrong blockAlign',
             buildWav([fmtChunk({ blockAlign: 8 }), factChunk(1), chunk(TAG_DATA, pcmBytes([0]))]),
             1,
             1,
+            /format does not match capture metadata/,
         ],
         [
             'wrong byteRate',
             buildWav([fmtChunk({ byteRate: 1234 }), factChunk(1), chunk(TAG_DATA, pcmBytes([0]))]),
             1,
             1,
+            /format does not match capture metadata/,
         ],
         [
             'non-zero cbSize',
             buildWav([fmtChunk({ size: 18, cbSize: 2 }), factChunk(1), chunk(TAG_DATA, pcmBytes([0]))]),
             1,
             1,
+            /unsupported fmt extension size/,
         ],
-        ['missing fact with fmt size 18', buildWav([fmtChunk({ size: 18 }), chunk(TAG_DATA, pcmBytes([0]))]), 1, 1],
+        [
+            'missing fact with fmt size 18',
+            buildWav([fmtChunk({ size: 18 }), chunk(TAG_DATA, pcmBytes([0]))]),
+            1,
+            1,
+            /missing its fact chunk/,
+        ],
+        [
+            'legacy fmt 16 with mismatched fact chunk',
+            buildWav([fmtChunk({ size: 16 }), factChunk(2), chunk(TAG_DATA, pcmBytes([0]))]),
+            1,
+            1,
+            /fact frame count does not match capture metadata/,
+        ],
         [
             'duplicate fact chunk',
             buildWav([fmtChunk(), factChunk(1), factChunk(1), chunk(TAG_DATA, pcmBytes([0]))]),
             1,
             1,
+            /duplicate fact chunks/,
         ],
         [
             'fact chunk size not 4',
             buildWav([fmtChunk(), chunk(TAG_FACT, new Uint8Array(8)), chunk(TAG_DATA, pcmBytes([0]))]),
             1,
             1,
+            /unsupported fact chunk size/,
         ],
         [
             'mono fact dwSampleLength mismatch',
             buildWav([fmtChunk(), factChunk(2), chunk(TAG_DATA, pcmBytes([0]))]),
             1,
             1,
+            /fact frame count does not match capture metadata/,
         ],
         [
             'stereo fact holds totalSamples instead of frames',
             buildWav([fmtChunk({ channelCount: 2 }), factChunk(4), chunk(TAG_DATA, pcmBytes([0, 0, 0, 0]))]),
             2,
             2,
+            /fact frame count does not match capture metadata/,
         ],
-        ['data before fmt', buildWav([chunk(TAG_DATA, pcmBytes([0])), fmtChunk(), factChunk(1)]), 1, 1],
-        ['missing data chunk', buildWav([fmtChunk(), factChunk(1)]), 1, 1],
-        ['data size mismatch', buildWav([fmtChunk(), factChunk(2), chunk(TAG_DATA, pcmBytes([0, 0]))]), 1, 1],
-        ['trailing bytes after data', concatBytes([buildStandardWav([0], 1).slice(0, 62), new Uint8Array([0])]), 1, 1],
+        [
+            'data before fmt',
+            buildWav([chunk(TAG_DATA, pcmBytes([0])), fmtChunk(), factChunk(1)]),
+            1,
+            1,
+            /data chunk preceded its fmt chunk/,
+        ],
+        ['missing data chunk', buildWav([fmtChunk(), factChunk(1)]), 1, 1, /missing its data chunk/],
+        [
+            'data size mismatch',
+            buildWav([fmtChunk(), factChunk(1), chunk(TAG_DATA, pcmBytes([0, 0]))]),
+            1,
+            1,
+            /unexpected byte length/,
+        ],
         [
             'trailing chunk after data',
             buildWav([fmtChunk(), factChunk(1), chunk(TAG_DATA, pcmBytes([0])), chunk(TAG_JUNK, new Uint8Array(2))]),
             1,
             1,
+            /trailing bytes after its data chunk/,
         ],
         [
             'missing odd-chunk pad byte',
@@ -502,6 +638,14 @@ describe('readRecordingPcm', () => {
             ]),
             1,
             1,
+            /extends beyond the backing file/,
+        ],
+        [
+            'trailing odd-sized JUNK chunk at EOF missing pad byte',
+            buildWav([chunk(TAG_JUNK, new Uint8Array([1, 2, 3]), { pad: false })]),
+            1,
+            0,
+            /extends beyond the backing file/,
         ],
         [
             'huge unknown chunk size past EOF',
@@ -513,8 +657,21 @@ describe('readRecordingPcm', () => {
             ]),
             1,
             1,
+            /extends beyond the backing file/,
         ],
-    ])('rejects %s', async (_label, bytes, channelCount, frameCount) => {
+        [
+            'max uint32 unknown chunk size',
+            buildWav([
+                concatBytes([tag(TAG_JUNK), u32le(0xffff_ffff)]),
+                fmtChunk(),
+                factChunk(1),
+                chunk(TAG_DATA, pcmBytes([0])),
+            ]),
+            1,
+            1,
+            /extends beyond the backing file/,
+        ],
+    ])('rejects %s', async (_label, bytes, channelCount, frameCount, expectedError) => {
         const storage = installStorage(bytes);
         await expect(
             readRecordingPcm(
@@ -523,7 +680,7 @@ describe('readRecordingPcm', () => {
                 makeAudioContext(),
                 () => true
             )
-        ).rejects.toThrow();
+        ).rejects.toThrow(expectedError);
         expect(storage.arrayBuffer).not.toHaveBeenCalled();
     });
 
@@ -539,7 +696,7 @@ describe('readRecordingPcm', () => {
                 makeAudioContext(),
                 () => true
             )
-        ).rejects.toThrow();
+        ).rejects.toThrow(/trailing bytes after its data chunk/);
     });
 
     it('rejects an incomplete header slice read', async () => {
@@ -554,6 +711,6 @@ describe('readRecordingPcm', () => {
                 makeAudioContext(),
                 () => true
             )
-        ).rejects.toThrow();
+        ).rejects.toThrow(/incomplete slice/);
     });
 });
