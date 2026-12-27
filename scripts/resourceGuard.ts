@@ -1248,16 +1248,11 @@ export async function runGuardedCommand(input: GuardedCommandInput): Promise<Gua
             session.release();
         }
     };
-    const unavailable: GuardedCommandResult['cleanupEvidence'] = {
-        phase: 'unavailable',
-        run: null,
-        process: 'not-started',
-        storage: 'unavailable',
-    };
+    const unavailable = { phase: 'unavailable', run: null, process: 'not-started', storage: 'unavailable' } as const;
     const earlyResult = (
         reason: NonNullable<GuardedCommandResult['reason']>,
         output: string,
-        evidence = unavailable
+        evidence: GuardedCommandResult['cleanupEvidence'] = unavailable
     ): GuardedCommandResult => ({
         code: null,
         signal: null,
@@ -1464,10 +1459,11 @@ export async function runGuardedCommand(input: GuardedCommandInput): Promise<Gua
     let hostSamplerFailures = 0;
     let lastHostPressureSample = 0;
     const snapshotGroup = (pid: number | undefined): GroupSnapshot => {
+        if (pid === undefined) {
+            return { status: 'unavailable' };
+        }
         try {
-            return pid === undefined
-                ? { status: 'unavailable' }
-                : (input.processSnapshot ?? captureProcessGroupSnapshot)(pid);
+            return (input.processSnapshot ?? captureProcessGroupSnapshot)(pid);
         } catch {
             return { status: 'unavailable' };
         }
