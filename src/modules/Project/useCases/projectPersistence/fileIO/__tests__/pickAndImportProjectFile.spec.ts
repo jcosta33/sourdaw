@@ -458,6 +458,10 @@ describe('pickAndImportProjectFile', () => {
             mismatchCase: 'unavailable hash overlapping media key',
             causeMessage: 'Project original media archive has an invalid unavailable hash',
         },
+        {
+            mismatchCase: 'different hash with equal asset count',
+            causeMessage: 'Project archive originals differ from its clip references',
+        },
     ])(
         'rejects a legacy archive with $mismatchCase before restore or replacement',
         async ({ mismatchCase, causeMessage }) => {
@@ -486,6 +490,12 @@ describe('pickAndImportProjectFile', () => {
                     break;
                 case 'unavailable hash overlapping media key':
                     originalMediaPayload = { ...originalMediaArchive, unavailable: [hash] };
+                    break;
+                case 'different hash with equal asset count':
+                    originalMediaPayload = {
+                        ...originalMediaArchive,
+                        assets: [{ hash: extraHash, bytes: originalMediaArchive.assets[0]!.bytes }],
+                    };
                     break;
                 default:
                     throw new Error(`Unknown mismatch case: ${mismatchCase}`);

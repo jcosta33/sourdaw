@@ -26,8 +26,7 @@ type PreparedProjectImport = {
     decodedAudioBuffers?: ApplyImportedProjectDataInput['decodedAudioBuffers'];
     decodedDurabilitySources?: ApplyImportedProjectDataInput['decodedDurabilitySources'];
     decodedFreezeProjectIds?: ApplyImportedProjectDataInput['decodedFreezeProjectIds'];
-    originalProjectId?: string;
-    originalHashes: string[];
+    originals: { projectId: string; hashes: readonly string[] } | null;
     unresolvedAudioCount: number;
     unresolvedOriginalCount: number;
 };
@@ -69,7 +68,7 @@ function notifyUnresolvedReferences(unresolvedAudioCount: number, unresolvedOrig
 
 async function activateImportedOriginals(
     projectId: string,
-    hashes: string[],
+    hashes: readonly string[],
     isStillChosen: () => boolean
 ): Promise<void> {
     if (hashes.length === 0) {
@@ -133,8 +132,7 @@ async function readPortableImport(
         decodedAudioBuffers: bundle.decodedAudioBuffers,
         decodedDurabilitySources: bundle.decodedDurabilitySources,
         decodedFreezeProjectIds: bundle.decodedFreezeProjectIds,
-        originalProjectId: bundle.manifest.projectId,
-        originalHashes: [...bundle.originalMedia.keys()],
+        originals: { projectId: bundle.manifest.projectId, hashes: [...bundle.originalMedia.keys()] },
         unresolvedAudioCount: bundle.unresolvedReferenceBufferIds.length,
         unresolvedOriginalCount: bundle.unresolvedReferenceOriginals.length,
     };
@@ -155,23 +153,97 @@ async function readLegacyImport(
     // Normalize once before matching the archive: a version-1 file mints its project identity
     // here, and restore, apply and activate must all own originals under that same identity.
     const normalized = normalizeLegacyProjectData(parsed);
-    let projectId: string | undefined;
+    let originals: PreparedProjectImport['originals'] = null;
     if (archive) {
-        projectId = requireMatchingArchiveProjectId(normalized, archive);
+        const projectId = requireMatchingArchiveProjectId(normalized, archive);
         await projectOriginalMediaPort.restore(projectId, archive.media, isStillChosen);
         if (!isStillChosen()) {
             transaction.abandon();
             return null;
         }
+        originals = { projectId, hashes: [...archive.media.keys()] };
     }
 
     return {
         data: normalized,
-        originalProjectId: projectId,
-        originalHashes: archive ? [...archive.media.keys()] : [],
+        originals,
         unresolvedAudioCount: 0,
         unresolvedOriginalCount: 0,
     };
+}
+
+function hasZipHeader(header: Uint8Array): boolean {
+    // Portable bundles start with a `PK` ZIP local header; pre-#9581 exports are flat JSON.
+    return header.byteLength >= 2 && header[0] === 0x50 && header[1] === 0x4b;
+}
+
+async function readProjectImportSource(
+    file: File,
+    isStillChosen: () => boolean,
+    transaction: ProjectLoadTransaction
+): Promise<PreparedProjectImport | null> {
+    const header = new Uint8Array(await file.slice(0, 4).arrayBuffer());
+    if (hasZipHeader(header)) {
+        return readPortableImport(file, isStillChosen, transaction);
+    }
+    return readLegacyImport(file, isStillChosen, transaction);
+}
+
+async function executeProjectImport(input: {
+    file: File;
+    outgoingProject: NonNullable<ApplyImportedProjectDataInput['outgoingProject']>;
+    isStillChosen: () => boolean;
+    transaction: ProjectLoadTransaction;
+}): Promise<boolean> {
+    let applied = false;
+
+    try {
+        const prepared = await readProjectImportSource(input.file, input.isStillChosen, input.transaction);
+        if (!prepared) {
+            return false;
+        }
+
+        const imported = await applyImportedProjectData({
+            data: prepared.data,
+            decodedAudioBuffers: prepared.decodedAudioBuffers,
+            decodedDurabilitySources: prepared.decodedDurabilitySources,
+            decodedFreezeProjectIds: prepared.decodedFreezeProjectIds,
+            outgoingProject: input.outgoingProject,
+            shouldProceed: input.isStillChosen,
+            transaction: input.transaction,
+        });
+        if (!imported) {
+            // A withdrawn import kept the open project, which is what the user chose.
+            if (!input.isStillChosen()) {
+                return false;
+            }
+            if (projectLoadFailureStore.value) {
+                return false;
+            }
+            notifyUser('Invalid project file format', 'error');
+            return false;
+        }
+        applied = true;
+        if (prepared.originals) {
+            await activateImportedOriginals(
+                prepared.originals.projectId,
+                prepared.originals.hashes,
+                input.isStillChosen
+            );
+        }
+        notifyUnresolvedReferences(prepared.unresolvedAudioCount, prepared.unresolvedOriginalCount);
+        return true;
+    } catch (error) {
+        if (!applied) {
+            input.transaction.abandon();
+        }
+        if (!input.isStillChosen()) {
+            return false;
+        }
+        notifyUser('Failed to read project file', 'error');
+        logger.error(new Error('Import error', { cause: error }));
+        return false;
+    }
 }
 
 export async function pickAndImportProjectFile(): Promise<boolean> {
@@ -199,63 +271,10 @@ export async function pickAndImportProjectFile(): Promise<boolean> {
     }
 
     const transaction = runProjectLoadTransaction();
-    let applied = false;
-
-    try {
-        const file = paths[0];
-        if (!file) {
-            transaction.abandon();
-            return false;
-        }
-        // Portable bundles are ZIP archives starting with a `PK` local file header;
-        // pre-#9581 exports are flat JSON and never start with `PK`.
-        const header = new Uint8Array(await file.slice(0, 4).arrayBuffer());
-        const isPortableZip = header.length >= 2 && header[0] === 0x50 && header[1] === 0x4b;
-        let prepared: PreparedProjectImport | null;
-        if (isPortableZip) {
-            prepared = await readPortableImport(file, isStillChosen, transaction);
-        } else {
-            prepared = await readLegacyImport(file, isStillChosen, transaction);
-        }
-        if (!prepared) {
-            return false;
-        }
-
-        const imported = await applyImportedProjectData({
-            data: prepared.data,
-            decodedAudioBuffers: prepared.decodedAudioBuffers,
-            decodedDurabilitySources: prepared.decodedDurabilitySources,
-            decodedFreezeProjectIds: prepared.decodedFreezeProjectIds,
-            outgoingProject,
-            shouldProceed: isStillChosen,
-            transaction,
-        });
-        if (!imported) {
-            // A withdrawn import kept the open project, which is what the user chose.
-            if (!isStillChosen()) {
-                return false;
-            }
-            if (projectLoadFailureStore.value) {
-                return false;
-            }
-            notifyUser('Invalid project file format', 'error');
-            return false;
-        }
-        applied = true;
-        if (prepared.originalProjectId !== undefined) {
-            await activateImportedOriginals(prepared.originalProjectId, prepared.originalHashes, isStillChosen);
-        }
-        notifyUnresolvedReferences(prepared.unresolvedAudioCount, prepared.unresolvedOriginalCount);
-        return true;
-    } catch (error) {
-        if (!applied) {
-            transaction.abandon();
-        }
-        if (!isStillChosen()) {
-            return false;
-        }
-        notifyUser('Failed to read project file', 'error');
-        logger.error(new Error('Import error', { cause: error }));
+    const file = paths[0];
+    if (!file) {
+        transaction.abandon();
         return false;
     }
+    return executeProjectImport({ file, outgoingProject, isStillChosen, transaction });
 }
