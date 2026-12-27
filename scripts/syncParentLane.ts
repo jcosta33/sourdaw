@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { mkdirSync, realpathSync } from 'node:fs';
+import { mkdirSync, readFileSync, realpathSync } from 'node:fs';
 import { isAbsolute, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -22,7 +22,13 @@ import {
     historicalRecord as object,
 } from './laneStackForkMarkers.ts';
 import { fail, PR_STATE } from './prContract.ts';
-import { isAncestorCommit, parsePublishWorktrees, resolveAuthorLane, trustedPublishRuntime } from './publishLane.ts';
+import {
+    isAncestorCommit,
+    parsePublishWorktrees,
+    resolveAuthorLane,
+    trustedPublishRuntime,
+    type TrustedPublishRuntime,
+} from './publishLane.ts';
 import { runSharedConfigWrite, sharedConfigWriteEnv } from './sharedGitConfig.ts';
 import {
     assertStackAcyclic,
@@ -539,6 +545,47 @@ export function syncParentShellPort(input: {
     };
 }
 
+export type SyncParentLauncherBindingIo = {
+    realpath: (path: string) => string;
+    readFile: (path: string) => string;
+    authorizationEnv: () => NodeJS.ProcessEnv;
+    originMainBlob: typeof originMainBlob;
+    assertExecutingBlob: typeof assertTrustedExecutingBlob;
+};
+
+const productionSyncParentLauncherBindingIo: SyncParentLauncherBindingIo = {
+    realpath: realpathSync,
+    readFile: (path) => readFileSync(path, 'utf8'),
+    authorizationEnv: githubAuthorizationGitEnv,
+    originMainBlob,
+    assertExecutingBlob: assertTrustedExecutingBlob,
+};
+
+export function bindSyncParentLauncher(
+    runtime: TrustedPublishRuntime,
+    io: SyncParentLauncherBindingIo = productionSyncParentLauncherBindingIo
+): NodeJS.ProcessEnv {
+    const cwd = process.cwd();
+    if (io.realpath(cwd) !== io.realpath(runtime.primaryRoot)) {
+        fail('lane:sync-parent requires the protected primary checkout');
+    }
+    const authorizationEnv = io.authorizationEnv();
+    const executingFile = fileURLToPath(import.meta.url);
+    io.assertExecutingBlob(
+        'scripts/syncParentLane.ts',
+        executingFile,
+        io.originMainBlob(
+            'scripts/syncParentLane.ts',
+            runtime.primaryRoot,
+            authorizationEnv,
+            runtime.gitPath,
+            runtime.originCommit
+        ),
+        io.readFile(executingFile)
+    );
+    return authorizationEnv;
+}
+
 export async function runSyncParentCli(args: string[]): Promise<number> {
     if (args.length === 1 && args[0] === '--help') {
         console.log(SYNC_PARENT_USAGE);
@@ -547,15 +594,7 @@ export async function runSyncParentCli(args: string[]): Promise<number> {
     const parsed = parseSyncParentArgs(args);
     const lanePath = parsed.lane;
     const runtime = trustedPublishRuntime();
-    if (realpathSync(process.cwd()) !== realpathSync(runtime.primaryRoot)) {
-        fail('lane:sync-parent requires the protected primary checkout');
-    }
-    const env = githubAuthorizationGitEnv();
-    assertTrustedExecutingBlob(
-        'scripts/syncParentLane.ts',
-        fileURLToPath(import.meta.url),
-        originMainBlob('scripts/syncParentLane.ts', runtime.primaryRoot, env, runtime.gitPath, runtime.originCommit)
-    );
+    const env = bindSyncParentLauncher(runtime);
     const trees = parsePublishWorktrees(
         spawnCapture(runtime.gitPath, ['worktree', 'list', '--porcelain', '-z'], { cwd: runtime.primaryRoot, env })
     );
