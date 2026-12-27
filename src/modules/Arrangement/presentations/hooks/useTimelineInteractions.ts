@@ -60,7 +60,7 @@ import {
     tryPaintSubLane,
     paintAutoDragPoint,
 } from '../helpers/timelineTools';
-import { previewEndTrimLoopLength } from '../helpers/trimEndPreview';
+import { previewEndTrimPosition } from '../helpers/trimEndPreview';
 import { previewAudioSource, resolveTrimStartPreviewPosition } from '../helpers/trimStartPreview';
 
 import { useTimelineFileDrop } from './useTimelineFileDrop';
@@ -732,9 +732,7 @@ export const useTimelineInteractions = (canvasRef: React.RefObject<HTMLCanvasEle
             if (preview) {
                 const orig = preview.originals.get(dragState.clipId);
                 if (orig) {
-                    // The loop length the commit will write, so the preview repeats as it will (#8996).
-                    const loopLength = previewEndTrimLoopLength(trimmedClip, newEnd);
-                    preview.positions.set(dragState.clipId, { ...orig, endBeat: newEnd, loopLength });
+                    preview.positions.set(dragState.clipId, previewEndTrimPosition(orig, trimmedClip, newEnd));
                     previewDirtyFlag.value = true;
                 }
             }
@@ -806,7 +804,6 @@ export const useTimelineInteractions = (canvasRef: React.RefObject<HTMLCanvasEle
                         trackId: destination.id,
                         startBeat,
                         endBeat: startBeat + duration,
-                        // The commit moves the loop anchor with the clip, and the drawing reads it.
                         ...shiftLoopOriginEntry(orig, startBeat - orig.startBeat),
                     });
                 };

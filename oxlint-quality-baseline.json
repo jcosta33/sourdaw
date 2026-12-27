@@ -4044,7 +4044,7 @@
     },
     "src/modules/Arrangement/handlers/clip/handleSetClipLoop.ts": {
         "sourdaw-craft/no-control-flow-ternary": {
-            "count": 3
+            "count": 2
         }
     },
     "src/modules/Arrangement/handlers/clip/handleSetClipLoopLength.ts": {
@@ -4088,11 +4088,6 @@
     },
     "src/modules/Arrangement/handlers/clip/validateClipReplacementSessionEntries.ts": {
         "eslint/complexity": {
-            "count": 1
-        }
-    },
-    "src/modules/Arrangement/handlers/clipStretch/handleFitClipToBeats.ts": {
-        "sourdaw-craft/no-control-flow-ternary": {
             "count": 1
         }
     },

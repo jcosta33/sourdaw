@@ -666,13 +666,13 @@ describe('a looped clip repeats when its end is dragged out', () => {
             expect(heardNotes()).toEqual(heardExtended);
         });
 
-        it('keeps anchoring on the old head when the start is trimmed in', async () => {
+        it('anchors a rightward trim at the old head minus the content phase so notes before the offset stay in the loop window', async () => {
             seedOffsetClip(1);
             await trimEnd(20);
 
             await trimStart(9);
 
-            expect(readClip()).toMatchObject({ loopOriginBeat: 8, midiOffsetBeats: 2 });
+            expect(readClip()).toMatchObject({ loopOriginBeat: 7, midiOffsetBeats: 2 });
         });
     });
 

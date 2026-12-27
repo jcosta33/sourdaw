@@ -1,13 +1,18 @@
 /**
- * The loop length an end-drag previews, from the clip law the commit writes, so
+ * The position an end-drag previews, from the clip law the commit writes, so
  * the drawing repeats as the release will (#8996).
  */
 import { type Clip } from '../../models/Track';
+import { type ClipPreviewPosition } from '../../stores/clipDragPreviewRef';
 import { planEndTrim } from '../../useCases/clipEditing/planEndTrim';
 
-export function previewEndTrimLoopLength(clip: Clip | undefined, newEndBeat: number): number | undefined {
+export function previewEndTrimPosition(
+    orig: ClipPreviewPosition,
+    clip: Clip | undefined,
+    newEndBeat: number
+): ClipPreviewPosition {
     if (!clip) {
-        return undefined;
+        return { ...orig, endBeat: newEndBeat, loopLength: undefined };
     }
-    return planEndTrim(clip, newEndBeat)?.loopLength;
+    return { ...orig, endBeat: newEndBeat, loopLength: planEndTrim(clip, newEndBeat)?.loopLength };
 }
