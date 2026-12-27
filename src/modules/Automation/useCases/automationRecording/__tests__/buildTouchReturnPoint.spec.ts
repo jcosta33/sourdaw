@@ -94,17 +94,19 @@ describe('buildTouchReturnPoint', () => {
         }
     });
 
-    it('carries the shaped families their tension and stair count', () => {
+    it('does not invent a rebased shaped curve inside its segment', () => {
         const exponential: AutomationPoint = { ...point(0, 0.2, 'exponential'), tension: 0.4 };
-        expect(buildTouchReturnPoint([exponential, point(12, 0.8)], 3)).toMatchObject({
-            curve: 'exponential',
-            tension: 0.4,
-        });
+        expect(buildTouchReturnPoint([exponential, point(12, 0.8)], 3)).toBeNull();
 
         const stairs: AutomationPoint = { ...point(0, 0.2, 'stairs'), stairSteps: 7 };
-        expect(buildTouchReturnPoint([stairs, point(12, 0.8)], 3)).toMatchObject({
-            curve: 'stairs',
-            stairSteps: 7,
+        expect(buildTouchReturnPoint([stairs, point(12, 0.8)], 3)).toBeNull();
+    });
+
+    it('keeps the old shape when the return lands exactly on its point', () => {
+        const exponential: AutomationPoint = { ...point(0, 0.2, 'exponential'), tension: 0.4 };
+        expect(buildTouchReturnPoint([exponential, point(12, 0.8)], 0)).toMatchObject({
+            curve: 'exponential',
+            tension: 0.4,
         });
     });
 });

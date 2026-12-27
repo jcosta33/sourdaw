@@ -15,9 +15,9 @@ import { sampleStoredLaneCurve } from '../../services/sampleStoredLaneCurve';
  * `linear` and `step` are exact (a line re-anchored on its own value is the
  * same line; a step holds the value its old point held), and `bezier` carries
  * the de Casteljau right half, the same exact-continuation law the clip split
- * uses. The other shaped families keep their curve, tension and stairs count;
- * their law is a function of the segment fraction, so re-basing the remaining
- * span cannot reproduce their interior shape exactly (#4078).
+ * uses. The other shaped families are a function of the segment fraction, so
+ * re-basing the remaining span cannot reproduce their interior shape exactly
+ * (#4078); no return point is invented inside their segment.
  *
  * Beat before the first old point holds that point's value, so the return
  * point draws a flat segment up to it; past the last old point it holds the
@@ -63,6 +63,13 @@ export function buildTouchReturnPoint(
             cp1: rightHalf.cp1,
             cp2: rightHalf.cp2,
         };
+    }
+
+    if (returnBeat > start.beat && start.curve !== 'linear' && start.curve !== 'step') {
+        // Re-basing an exponential, s-curve, smooth or stairs segment on the
+        // shortened span draws a different curve inside a region the gesture
+        // never touched (#4078). Keep the lane's existing behavior there.
+        return null;
     }
 
     const point: AutomationPoint = {
