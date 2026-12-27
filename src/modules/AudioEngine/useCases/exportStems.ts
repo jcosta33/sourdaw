@@ -95,6 +95,35 @@ function resolveScheduledAuxTrack<TTrack extends { id: string; clips?: unknown[]
     return auxTrack;
 }
 
+function wireStemToasterPadRoutes({
+    auxiliaryHasToasterPad,
+    groupedPads,
+    groupedTopology,
+    projectTracks,
+    trackStripsById,
+    deviceEntriesByTrack,
+    destination,
+    sum,
+}: {
+    auxiliaryHasToasterPad: boolean;
+    groupedPads: readonly { id: string }[];
+    groupedTopology: Parameters<typeof connectOfflineToasterPadRoutes>[0]['tracks'];
+    projectTracks: Parameters<typeof connectOfflineToasterPadRoutes>[0]['tracks'];
+    trackStripsById: ReadonlyMap<string, OfflineTrackStrip>;
+    deviceEntriesByTrack: ReadonlyMap<string, DeviceNodeEntry[]>;
+    destination: AudioNode;
+    sum: ReturnType<typeof offlineDeterministicSum>;
+}): void {
+    if (auxiliaryHasToasterPad) {
+        connectOfflineToasterPadRoutes({ tracks: projectTracks, trackStripsById, deviceEntriesByTrack });
+    } else if (groupedPads.length > 0) {
+        connectOfflineToasterPadRoutes({ tracks: groupedTopology, trackStripsById, deviceEntriesByTrack });
+    }
+    if (groupedPads.length > 0) {
+        connectOfflinePadOutputs(groupedPads, trackStripsById, destination, sum);
+    }
+}
+
 export const exportStems: ExportStemsFn = async function exportStems(
     optsOrBeats: OfflineRenderOptions | number,
     maybeSampleRate?: number
@@ -313,9 +342,10 @@ export const exportStems: ExportStemsFn = async function exportStems(
                     honorMuted: boolean
                 ) => {
                     for (const candidate of targets) {
-                        const stripTrack = honorMuted
-                            ? { ...candidate, muted: isTrackMutedWithVca(candidate, tracks.tracks) }
-                            : candidate;
+                        let stripTrack = candidate;
+                        if (honorMuted) {
+                            stripTrack = { ...candidate, muted: isTrackMutedWithVca(candidate, tracks.tracks) };
+                        }
                         const built = await createOfflineTrackStrip(offlineCtx, stripTrack, {
                             honorMuted,
                             vcaMultiplier: deriveVcaMultiplier({
@@ -338,39 +368,30 @@ export const exportStems: ExportStemsFn = async function exportStems(
                 const auxiliaryHasToasterPad = stemGraph.auxiliaryTracks.some((candidate) =>
                     Boolean(resolveToasterPadBinding(tracks.tracks, candidate.id))
                 );
-                if (auxiliaryHasToasterPad) {
-                    connectOfflineToasterPadRoutes({
-                        tracks: tracks.tracks,
-                        trackStripsById,
-                        deviceEntriesByTrack,
-                    });
-                } else if (groupedPads.length > 0) {
-                    connectOfflineToasterPadRoutes({
-                        tracks: groupedTopology,
-                        trackStripsById,
-                        deviceEntriesByTrack,
-                    });
-                }
-                if (groupedPads.length > 0) {
-                    connectOfflinePadOutputs(groupedPads, trackStripsById, strip.inputNode, sum);
-                }
+                wireStemToasterPadRoutes({
+                    auxiliaryHasToasterPad,
+                    groupedPads,
+                    groupedTopology,
+                    projectTracks: tracks.tracks,
+                    trackStripsById,
+                    deviceEntriesByTrack,
+                    destination: strip.inputNode,
+                    sum,
+                });
                 connectOfflineOutputWithRouteDelay(offlineCtx, track.id, strip.outputNode, { latency, sum });
 
                 // Auxiliary feeders (sends, output-routed submix sources, feeder Toaster parents)
                 // and FX-9 sidechain keys honor mute/VCA mute and never connect to destination.
                 await buildStemStrips(stemGraph.auxiliaryTracks, true);
-                let sendAutomationParamsByTrack = new Map<string, ReadonlyMap<string, AudioParam>>();
-                if (stemGraph.auxiliaryTracks.length > 0) {
-                    sendAutomationParamsByTrack = connectOfflineStemRoutes({
-                        offlineCtx,
-                        auxiliaryTracks: stemGraph.auxiliaryTracks,
-                        trackStripsById,
-                        busTrackIds,
-                        groupedPadIds: new Set(groupedPads.map((pad) => pad.id)),
-                        latency,
-                        sum,
-                    });
-                }
+                const sendAutomationParamsByTrack = connectOfflineStemRoutes({
+                    offlineCtx,
+                    auxiliaryTracks: stemGraph.auxiliaryTracks,
+                    trackStripsById,
+                    busTrackIds,
+                    groupedPadIds: new Set(groupedPads.map((pad) => pad.id)),
+                    latency,
+                    sum,
+                });
                 if (stemGraph.sidechainRoutes.length > 0) {
                     connectOfflineSidechainRoutes({
                         offlineCtx,
