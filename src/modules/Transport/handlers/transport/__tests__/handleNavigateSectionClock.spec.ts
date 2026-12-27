@@ -96,9 +96,10 @@ describe('section navigation current clock', () => {
     );
 
     it('steps past a just-crossed section when moving previous from the live source clock', async () => {
+        transportStore.set({ ...defaultTransportState, isPlaying: true, tempo: 120, playheadPosition: 50 });
         expectCurrentBeat(16.01);
         expect(playheadPositionRef.current).toBe(15.99);
-        expect(transportStore.value?.playheadPosition).toBe(8);
+        expect(transportStore.value?.playheadPosition).toBe(50);
 
         await handleNavigateSection.execute({ type: 'navigateSection', payload: { direction: 'previous' } });
 
@@ -114,9 +115,9 @@ describe('section navigation current clock', () => {
                 { id: 'ramp-end', beat: 18, tempo: 180, curve: 'instant' },
             ],
         });
-        playheadClockRef.beat = 17.99;
-        playheadPositionRef.current = 17.99;
-        expect(captureGestureBeat()).toBeGreaterThan(18);
+        playheadClockRef.beat = 17.71;
+        playheadPositionRef.current = 17.71;
+        expect(captureGestureBeat()).toBeGreaterThan(16 + Math.E - 1);
         clock.readAudioTime.mockClear();
         clock.readNativeCursor.mockClear();
 

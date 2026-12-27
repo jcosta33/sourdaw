@@ -172,6 +172,7 @@ describe('handleNavigateSection', () => {
 
     it.each([
         { playhead: 17.5, target: 4 },
+        { playhead: 17.85, target: 16 },
         { playhead: 18, target: 16 },
     ])(
         'integrates a linear tempo ramp for the previous-section grace window from beat $playhead',
