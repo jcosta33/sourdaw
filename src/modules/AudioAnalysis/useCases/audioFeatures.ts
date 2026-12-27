@@ -17,6 +17,7 @@ import { getCachedAudioBuffer } from '#/modules/AudioEngine/useCases';
 export type AudioFeatures = {
     rms: number;
     energy: number;
+    /** Spectral centroid in Hz (brightness) */
     spectralCentroid: number;
     spectralFlatness: number;
     spectralRolloff: number;
@@ -99,6 +100,11 @@ export function extractFeatures(audioBufferId: string, options: AnalysisOptions 
         // Float32Array(bufferSize) per iteration (§70.1). At bufferSize=2048
         // and ~50% overlap that was ~1.5k allocations per second of audio.
         const window = new Float32Array(bufferSize);
+        // Meyda's spectralCentroid is a magnitude-weighted FFT bin index, so
+        // convert it to Hz with the bin width of this call's sample rate and
+        // FFT size. Non-finite bin indices (e.g. NaN on silent windows) stay
+        // non-finite and are skipped by `summarizeFeatures`.
+        const binWidthHz = buffer.sampleRate / bufferSize;
 
         for (let offset = 0; offset + bufferSize <= data.length; offset += hopSize) {
             window.set(data.subarray(offset, offset + bufferSize));
@@ -122,7 +128,7 @@ export function extractFeatures(audioBufferId: string, options: AnalysisOptions 
                 frames.push({
                     rms: (features.rms as number) ?? 0,
                     energy: (features.energy as number) ?? 0,
-                    spectralCentroid: (features.spectralCentroid as number) ?? 0,
+                    spectralCentroid: ((features.spectralCentroid as number) ?? 0) * binWidthHz,
                     spectralFlatness: (features.spectralFlatness as number) ?? 0,
                     spectralRolloff: (features.spectralRolloff as number) ?? 0,
                     zcr: (features.zcr as number) ?? 0,
