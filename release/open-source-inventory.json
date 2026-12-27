@@ -2483,6 +2483,11 @@
         },
         {
             "surface": "project-source",
+            "file": "scripts/sessionBoard.ts",
+            "value": "https://github.com/users/jcosta33/projects/"
+        },
+        {
+            "surface": "project-source",
             "file": "scripts/setupPnpm.ts",
             "value": "https://registry.npmjs.org/"
         },
