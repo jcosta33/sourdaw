@@ -10,12 +10,27 @@ import { pickFiles } from '../../fileDialog';
 import { collectProjectAllBufferIds } from '../helpers/collectProjectAllBufferIds';
 import { collectProjectOriginalHashes } from '../helpers/collectProjectOriginalHashes';
 import { isHydratableProjectData, type HydratableProjectData } from '../helpers/isHydratableProjectData';
-import { runProjectLoadTransaction } from '../helpers/runProjectLoadTransaction';
+import { normalizeLegacyProjectData } from '../helpers/normalizeLegacyProjectData';
+import { runProjectLoadTransaction, type ProjectLoadTransaction } from '../helpers/runProjectLoadTransaction';
 import { pendingProjectReplacements } from '../pendingProjectReplacements';
 import { owesSaveBeforeReplacement } from '../saveProject/owesSaveBeforeReplacement';
 import { saveProjectBeforeReplacement } from '../saveProject/saveProjectBeforeReplacement';
 
 import { applyImportedProjectData } from './applyImportedProjectData';
+import { readProjectOriginalMediaArchive } from './readProjectOriginalMediaArchive';
+
+type ApplyImportedProjectDataInput = Parameters<typeof applyImportedProjectData>[0];
+
+type PreparedProjectImport = {
+    data: unknown;
+    decodedAudioBuffers?: ApplyImportedProjectDataInput['decodedAudioBuffers'];
+    decodedDurabilitySources?: ApplyImportedProjectDataInput['decodedDurabilitySources'];
+    decodedFreezeProjectIds?: ApplyImportedProjectDataInput['decodedFreezeProjectIds'];
+    originalProjectId?: string;
+    originalHashes: string[];
+    unresolvedAudioCount: number;
+    unresolvedOriginalCount: number;
+};
 
 function validatePortableSnapshot(
     raw: unknown,
@@ -74,6 +89,91 @@ async function activateImportedOriginals(
     }
 }
 
+function requireMatchingArchiveProjectId(
+    data: unknown,
+    archive: NonNullable<ReturnType<typeof readProjectOriginalMediaArchive>>
+): string {
+    if (!isHydratableProjectData(data) || !data.meta.projectId) {
+        throw new Error('Project archive has no stable identity');
+    }
+    const expected = new Set(collectProjectOriginalHashes(data));
+    const described = new Set([...archive.media.keys(), ...archive.unavailable]);
+    if (expected.size !== described.size || [...expected].some((hash) => !described.has(hash))) {
+        throw new Error('Project archive originals differ from its clip references');
+    }
+    return data.meta.projectId;
+}
+
+async function readPortableImport(
+    file: File,
+    isStillChosen: () => boolean,
+    transaction: ProjectLoadTransaction
+): Promise<PreparedProjectImport | null> {
+    const audioContext = getAudioContext();
+    const bundle = await readPortableProjectBundle(blobToRandomAccessZipSource(file), {
+        createAudioBuffer: (numberOfChannels, length, sampleRate) =>
+            audioContext.createBuffer(numberOfChannels, length, sampleRate),
+        validateSnapshot: validatePortableSnapshot,
+        shouldContinue: isStillChosen,
+    });
+    if (!isStillChosen()) {
+        transaction.abandon();
+        return null;
+    }
+    if (bundle.originalMedia.size > 0) {
+        await projectOriginalMediaPort.restore(bundle.manifest.projectId, bundle.originalMedia, isStillChosen);
+        if (!isStillChosen()) {
+            transaction.abandon();
+            return null;
+        }
+    }
+
+    return {
+        data: bundle.data,
+        decodedAudioBuffers: bundle.decodedAudioBuffers,
+        decodedDurabilitySources: bundle.decodedDurabilitySources,
+        decodedFreezeProjectIds: bundle.decodedFreezeProjectIds,
+        originalProjectId: bundle.manifest.projectId,
+        originalHashes: [...bundle.originalMedia.keys()],
+        unresolvedAudioCount: bundle.unresolvedReferenceBufferIds.length,
+        unresolvedOriginalCount: bundle.unresolvedReferenceOriginals.length,
+    };
+}
+
+async function readLegacyImport(
+    file: File,
+    isStillChosen: () => boolean,
+    transaction: ProjectLoadTransaction
+): Promise<PreparedProjectImport | null> {
+    const content = await file.text();
+    if (!isStillChosen()) {
+        transaction.abandon();
+        return null;
+    }
+    const parsed: unknown = JSON.parse(content);
+    const archive = readProjectOriginalMediaArchive(parsed);
+    // Normalize once before matching the archive: a version-1 file mints its project identity
+    // here, and restore, apply and activate must all own originals under that same identity.
+    const normalized = normalizeLegacyProjectData(parsed);
+    let projectId: string | undefined;
+    if (archive) {
+        projectId = requireMatchingArchiveProjectId(normalized, archive);
+        await projectOriginalMediaPort.restore(projectId, archive.media, isStillChosen);
+        if (!isStillChosen()) {
+            transaction.abandon();
+            return null;
+        }
+    }
+
+    return {
+        data: normalized,
+        originalProjectId: projectId,
+        originalHashes: archive ? [...archive.media.keys()] : [],
+        unresolvedAudioCount: 0,
+        unresolvedOriginalCount: 0,
+    };
+}
+
 export async function pickAndImportProjectFile(): Promise<boolean> {
     const paths = await pickFiles({
         multiple: false,
@@ -107,30 +207,25 @@ export async function pickAndImportProjectFile(): Promise<boolean> {
             transaction.abandon();
             return false;
         }
-        const audioContext = getAudioContext();
-        const bundle = await readPortableProjectBundle(blobToRandomAccessZipSource(file), {
-            createAudioBuffer: (numberOfChannels, length, sampleRate) =>
-                audioContext.createBuffer(numberOfChannels, length, sampleRate),
-            validateSnapshot: validatePortableSnapshot,
-            shouldContinue: isStillChosen,
-        });
-        if (!isStillChosen()) {
-            transaction.abandon();
-            return false;
+        // Portable bundles are ZIP archives starting with a `PK` local file header;
+        // pre-#9581 exports are flat JSON and never start with `PK`.
+        const header = new Uint8Array(await file.slice(0, 4).arrayBuffer());
+        const isPortableZip = header.length >= 2 && header[0] === 0x50 && header[1] === 0x4b;
+        let prepared: PreparedProjectImport | null;
+        if (isPortableZip) {
+            prepared = await readPortableImport(file, isStillChosen, transaction);
+        } else {
+            prepared = await readLegacyImport(file, isStillChosen, transaction);
         }
-        if (bundle.originalMedia.size > 0) {
-            await projectOriginalMediaPort.restore(bundle.manifest.projectId, bundle.originalMedia, isStillChosen);
-            if (!isStillChosen()) {
-                transaction.abandon();
-                return false;
-            }
+        if (!prepared) {
+            return false;
         }
 
         const imported = await applyImportedProjectData({
-            data: bundle.data,
-            decodedAudioBuffers: bundle.decodedAudioBuffers,
-            decodedDurabilitySources: bundle.decodedDurabilitySources,
-            decodedFreezeProjectIds: bundle.decodedFreezeProjectIds,
+            data: prepared.data,
+            decodedAudioBuffers: prepared.decodedAudioBuffers,
+            decodedDurabilitySources: prepared.decodedDurabilitySources,
+            decodedFreezeProjectIds: prepared.decodedFreezeProjectIds,
             outgoingProject,
             shouldProceed: isStillChosen,
             transaction,
@@ -147,11 +242,10 @@ export async function pickAndImportProjectFile(): Promise<boolean> {
             return false;
         }
         applied = true;
-        await activateImportedOriginals(bundle.manifest.projectId, [...bundle.originalMedia.keys()], isStillChosen);
-        notifyUnresolvedReferences(
-            bundle.unresolvedReferenceBufferIds.length,
-            bundle.unresolvedReferenceOriginals.length
-        );
+        if (prepared.originalProjectId !== undefined) {
+            await activateImportedOriginals(prepared.originalProjectId, prepared.originalHashes, isStillChosen);
+        }
+        notifyUnresolvedReferences(prepared.unresolvedAudioCount, prepared.unresolvedOriginalCount);
         return true;
     } catch (error) {
         if (!applied) {
