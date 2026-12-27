@@ -1,7 +1,5 @@
 import { CHORD_QUALITIES, MIN_CHORD_DURATION_BEATS } from '#/utils/chordVocabulary';
 
-import { CHORD_QUALITY_PHRASES, PITCH_CLASS_NAMES } from './chordNameWords';
-
 import type { ExecutableAppActionDescriptor } from './sharedDescriptorParts';
 
 /**
@@ -18,12 +16,6 @@ export const chordTrackDescriptors = [
         intentPhrases: ['add chord event'],
         selectionPhrases: ['add chord', 'add a chord', 'insert chord', 'insert a chord', 'place a chord'],
         targetRules: [],
-        valueRules: [
-            { argument: 'root', kind: 'pitch-class', names: PITCH_CLASS_NAMES },
-            { argument: 'quality', kind: 'chord-quality', phrases: CHORD_QUALITY_PHRASES },
-            { argument: 'beat', kind: 'chord-beat' },
-            { argument: 'duration', kind: 'chord-length' },
-        ],
         parameters: {
             properties: {
                 beat: { type: 'number', minimum: 0, description: 'Chord start in beats (bar 1 = beat 0)' },
