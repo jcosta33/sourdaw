@@ -15,7 +15,7 @@ import { dirname, join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { readWasmPackageMetadata, validateWasmPackageMetadata } from '../verify-wasm-artifacts';
-import { wasmArtifacts, type WasmManifest } from '../wasm-artifacts';
+import { wasmArtifacts } from '../wasm-artifacts';
 
 const fixtureRoots: string[] = [];
 const generatedSchema = '0123456789abcdef';
@@ -116,13 +116,15 @@ describe('WASM integrity after a pure crate-source edit', () => {
         expect(verify(root).status).toBe(0);
         const manifestBefore = readFileSync(join(root, 'public/wasm/manifest.json'), 'utf8');
         const declarationsBefore = Object.fromEntries(
-            wasmArtifacts.packages.flatMap((spec) =>
-                spec.declarations
-                    ? [spec.declarations.public, spec.declarations.publicBg, spec.declarations.src].map(
-                          (path) => [path, readFileSync(join(root, path), 'utf8')] as const
-                      )
-                    : []
-            )
+            wasmArtifacts.packages.flatMap((spec) => {
+                if (spec.declarations === undefined) {
+                    return [];
+                }
+                const declarations = spec.declarations;
+                return [declarations.public, declarations.publicBg, declarations.src].map(
+                    (path) => [path, readFileSync(join(root, path), 'utf8')] as const
+                );
+            })
         );
 
         appendFileSync(join(root, 'crates/scoring/src/lib.rs'), '\n// pure source comment edit\n');
@@ -160,9 +162,10 @@ describe('WASM integrity after a pure crate-source edit', () => {
     it('still fails a wasm-bindgen schema mismatch', () => {
         const root = createVerifyFixture();
         const manifestPath = join(root, 'public/wasm/manifest.json');
-        const manifest = JSON.parse(readFileSync(manifestPath, 'utf8')) as WasmManifest;
-        manifest.packages.scoring!.schemaHash = '0000000000000000';
-        writeFileSync(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`);
+        const manifestText = readFileSync(manifestPath, 'utf8');
+        const tampered = manifestText.replaceAll(/"schemaHash": "[0-9a-f]{16}"/gu, '"schemaHash": "0000000000000000"');
+        expect(tampered).not.toBe(manifestText);
+        writeFileSync(manifestPath, tampered);
 
         const result = verify(root);
         expect(result.status).not.toBe(0);

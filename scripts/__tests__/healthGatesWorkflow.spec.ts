@@ -984,20 +984,27 @@ print('fixture passed')
                     env: { ...process.env, PULL_REQUEST: 'true', RESULTS: results },
                     encoding: 'utf8',
                 }).status;
-            const base = JSON.parse(makeValidationResults()) as Record<
-                string,
-                { result: string; outputs?: Record<string, string> }
-            >;
+            const base = toObject(JSON.parse(makeValidationResults()), 'validation results');
             expect(runGate(JSON.stringify(base))).toBe(0);
             const required = structuredClone(base);
-            required.decide!.outputs!.wasm = 'true';
-            required['wasm-freshness']!.result = 'success';
+            const requiredDecide = toObject(required.decide, 'required decide result');
+            const requiredOutputs = toObject(requiredDecide.outputs, 'required decide outputs');
+            requiredOutputs.wasm = 'true';
+            requiredDecide.outputs = requiredOutputs;
+            required.decide = requiredDecide;
+            required['wasm-freshness'] = { result: 'success' };
             expect(runGate(JSON.stringify(required))).toBe(0);
             const skippedRequired = structuredClone(required);
-            skippedRequired['wasm-freshness']!.result = 'skipped';
+            skippedRequired['wasm-freshness'] = {
+                ...toObject(skippedRequired['wasm-freshness'], 'required wasm result'),
+                result: 'skipped',
+            };
             expect(runGate(JSON.stringify(skippedRequired))).not.toBe(0);
             const unselectedSuccess = structuredClone(base);
-            unselectedSuccess['wasm-freshness']!.result = 'success';
+            unselectedSuccess['wasm-freshness'] = {
+                ...toObject(unselectedSuccess['wasm-freshness'], 'baseline wasm result'),
+                result: 'success',
+            };
             expect(runGate(JSON.stringify(unselectedSuccess))).not.toBe(0);
 
             const resolveScope = toArray(decide.steps, 'decide steps')

@@ -48,7 +48,7 @@ export function staleWasmArtifacts(input: {
             owners.set(artifact, id);
         }
     }
-    return [...new Set(input.changedPaths)]
+    return Array.from(new Set(input.changedPaths))
         .map((path) => ({ packageId: owners.get(path) ?? null, path }))
         .sort((left, right) => left.path.localeCompare(right.path));
 }
@@ -59,17 +59,20 @@ export function formatStaleWasmArtifacts(
     headSha: string
 ): string {
     const hostedSupported = selected.every((id) => hostedWasmSupportedIds.some((supported) => supported === id));
-    const routes = hostedSupported
-        ? [
-              'The sanctioned route is the Hosted WASM artifacts workflow and its verified qualified artifact, or a',
-              'local rebuild with the matching `pnpm wasm:*` script followed by `pnpm wasm:manifest`. Commit the',
-              'regenerated files and re-run `pnpm wasm:verify`.',
-          ]
-        : [
-              'The Hosted WASM artifacts workflow cannot build daw-wasm-decoder; rebuild with the matching local',
-              '`pnpm wasm:*` script followed by `pnpm wasm:manifest`. Commit the regenerated files and re-run',
-              '`pnpm wasm:verify`. The hosted workflow covers only daw-dsp, proof-chamber and scoring.',
-          ];
+    const routes: string[] = [];
+    if (hostedSupported) {
+        routes.push(
+            'The sanctioned route is the Hosted WASM artifacts workflow and its verified qualified artifact, or a',
+            'local rebuild with the matching `pnpm wasm:*` script followed by `pnpm wasm:manifest`. Commit the',
+            'regenerated files and re-run `pnpm wasm:verify`.'
+        );
+    } else {
+        routes.push(
+            'The Hosted WASM artifacts workflow cannot build daw-wasm-decoder; rebuild with the matching local',
+            '`pnpm wasm:*` script followed by `pnpm wasm:manifest`. Commit the regenerated files and re-run',
+            '`pnpm wasm:verify`. The hosted workflow covers only daw-dsp, proof-chamber and scoring.'
+        );
+    }
     const lines = [
         `✗ WASM artifacts are stale after rebuilding ${selected.join(', ')} from ${headSha}:`,
         ...stale.map(({ packageId, path }) => `  • ${packageId === null ? path : `${packageId}: ${path}`}`),

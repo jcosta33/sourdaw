@@ -320,7 +320,7 @@ function gitClosureTree(root: string, revision: string): WasmClosureTree {
         },
         rustSources(relDir) {
             const prefix = `${relDir}/`;
-            return [...objects().keys()].filter((path) => path.startsWith(prefix) && path.endsWith('.rs'));
+            return Array.from(objects().keys()).filter((path) => path.startsWith(prefix) && path.endsWith('.rs'));
         },
     };
 }
