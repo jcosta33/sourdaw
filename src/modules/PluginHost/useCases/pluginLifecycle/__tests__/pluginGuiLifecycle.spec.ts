@@ -81,7 +81,46 @@ describe('plugin editor open state', () => {
 
         reportGuiClosed?.({ instance_id: 'inst-1' });
 
-        expect(pluginGuiStore.value?.byInstanceId['inst-1']).toEqual({ isOpen: false });
+        await vi.waitFor(() => {
+            expect(pluginGuiStore.value?.byInstanceId['inst-1']).toEqual({ isOpen: false });
+        });
+    });
+
+    /**
+     * The open's answer can still be on its way back when the user closes the
+     * window it describes. That late completion must not mark the editor open
+     * over the OS-close report: both are operations on the same editor, and the
+     * report was issued after the open.
+     */
+    it('keeps a late open answer from marking an editor the OS already closed as open', async () => {
+        const openArrival = Promise.withResolvers<PluginGuiInfo>();
+        mocks.openGuiRepo.mockReturnValue(openArrival.promise);
+
+        const opening = openPluginGui('inst-1');
+        reportGuiClosed?.({ instance_id: 'inst-1' });
+        openArrival.resolve(openedGui);
+        await opening;
+
+        await vi.waitFor(() => {
+            expect(pluginGuiStore.value?.byInstanceId['inst-1']).toEqual({ isOpen: false });
+        });
+    });
+
+    /**
+     * The close report must not outlast a reopen the user issued after it.
+     */
+    it('lets a reopen issued after the OS close be the last word', async () => {
+        const openArrival = Promise.withResolvers<PluginGuiInfo>();
+        mocks.openGuiRepo.mockReturnValueOnce(openArrival.promise);
+
+        const opening = openPluginGui('inst-1');
+        reportGuiClosed?.({ instance_id: 'inst-1' });
+        const reopening = openPluginGui('inst-1');
+        openArrival.resolve(openedGui);
+        await opening;
+        await reopening;
+
+        expect(pluginGuiStore.value?.byInstanceId['inst-1']).toEqual({ isOpen: true });
     });
 
     it('leaves other instances alone when one editor is closed by the OS', async () => {
@@ -90,6 +129,9 @@ describe('plugin editor open state', () => {
 
         reportGuiClosed?.({ instance_id: 'inst-1' });
 
+        await vi.waitFor(() => {
+            expect(pluginGuiStore.value?.byInstanceId['inst-1']).toEqual({ isOpen: false });
+        });
         expect(pluginGuiStore.value?.byInstanceId['inst-2']).toEqual({ isOpen: true });
     });
 

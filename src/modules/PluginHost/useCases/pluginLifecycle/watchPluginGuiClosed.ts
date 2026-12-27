@@ -3,6 +3,7 @@ import { logger } from '#/infra/logger/appLogger';
 import { onPluginGuiClosed } from '../../repositories/pluginBridge/onPluginGuiClosed';
 
 import { recordPluginGuiState } from './pluginGuiState';
+import { serializePluginLifecycle } from './serializePluginLifecycle';
 
 /**
  * The single live subscription, or `null` when none is running. Held as the
@@ -25,7 +26,15 @@ export function watchPluginGuiClosed(): void {
     }
 
     subscription = onPluginGuiClosed((closed) => {
-        recordPluginGuiState(closed.instance_id, { isOpen: false });
+        // The open's answer can still be on its way back when the user closes
+        // the window it describes. Its completion records is_open from that
+        // answer, so an unserialized report would let the late answer mark the
+        // editor open again. Go through the instance's lifecycle queue: the
+        // report is an operation on the same editor, so it lands after any open
+        // already admitted for it, while a reopen issued later still wins.
+        void serializePluginLifecycle(closed.instance_id, async () => {
+            recordPluginGuiState(closed.instance_id, { isOpen: false });
+        });
     }).catch((error: unknown) => {
         subscription = null;
         logger.warn(`Failed to subscribe to native plugin editor closes: ${String(error)}`);
