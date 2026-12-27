@@ -533,9 +533,197 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 50
     steps:
+      - name: Start checkout observation
+        if: ${{ github.event_name == 'pull_request' && github.run_attempt == 1 }}
+        continue-on-error: true
+        timeout-minutes: 1
+        shell: bash
+        run: |
+          set -eu
+          observer="$RUNNER_TEMP/lint-checkout-observation"
+          mkdir -m 700 "$observer"
+          export OBSERVER_DIR="$observer"
+          python3 - <<'PYOBSERVER'
+          import json
+          import os
+          from pathlib import Path
+          import re
+          import signal
+          import time
+
+          root = Path(os.environ['OBSERVER_DIR'])
+          workspace = Path(os.environ['GITHUB_WORKSPACE']).resolve()
+          proc = Path('/proc')
+          roles = {'git': 'git', 'git-remote-http': 'remote', 'git-index-pack': 'index'}
+          states = {'01': 'established', '02': 'syn_sent', '03': 'syn_recv', '04': 'fin_wait1',
+                    '05': 'fin_wait2', '06': 'time_wait', '07': 'closed', '08': 'close_wait',
+                    '09': 'last_ack', '0A': 'listen', '0B': 'closing', '0C': 'new_syn_recv'}
+
+          def socket_inodes(entry):
+              result = set()
+              for fd in (entry / 'fd').iterdir():
+                  match = re.fullmatch(r'socket:\[(\d+)\]', os.readlink(fd))
+                  if match:
+                      result.add(match.group(1))
+              return result
+
+          def sample(elapsed):
+              counts = {'git': 0, 'remote': 0, 'index': 0}
+              inodes = set()
+              remote_identities = []
+              tcp_available = True
+              try:
+                  for entry in proc.iterdir():
+                      if not entry.name.isdecimal():
+                          continue
+                      try:
+                          role = roles.get((entry / 'comm').read_text().strip())
+                      except FileNotFoundError:
+                          continue
+                      if role is None:
+                          continue
+                      try:
+                          identity = (entry / 'stat').read_text().rsplit(')', 1)[1].split()[19]
+                          cwd = (entry / 'cwd').resolve(strict=True)
+                          if cwd != workspace and workspace not in cwd.parents:
+                              continue
+                          counts[role] += 1
+                          if role == 'remote':
+                              try:
+                                  owned = socket_inodes(entry)
+                                  inodes.update(owned)
+                                  remote_identities.append((entry, identity, cwd, owned))
+                              except OSError:
+                                  tcp_available = False
+                          if (entry / 'stat').read_text().rsplit(')', 1)[1].split()[19] != identity:
+                              raise ValueError('identity changed')
+                      except FileNotFoundError:
+                          raise ValueError('candidate disappeared')
+              except (OSError, ValueError, IndexError):
+                  counts = 'unavailable'
+                  tcp_available = False
+              sockets = []
+              try:
+                  if not tcp_available:
+                      raise ValueError('uncertain attribution')
+                  for table in ('tcp', 'tcp6'):
+                      for line in (proc / 'net' / table).read_text().splitlines()[1:]:
+                          fields = line.split()
+                          if fields[9] not in inodes:
+                              continue
+                          state = states.get(fields[3])
+                          if state is None:
+                              raise ValueError('unknown state')
+                          sent, received = fields[4].split(':')
+                          sockets.append({'state': state, 'send_queue_bytes': int(sent, 16),
+                                          'receive_queue_bytes': int(received, 16)})
+                  if len(sockets) != len(inodes) or len(sockets) > 64:
+                      raise ValueError('unattributed socket')
+                  for entry, identity, cwd, owned in remote_identities:
+                      if ((entry / 'stat').read_text().rsplit(')', 1)[1].split()[19] != identity or
+                              (entry / 'cwd').resolve(strict=True) != cwd or socket_inodes(entry) != owned):
+                          raise ValueError('remote process changed')
+              except (OSError, ValueError, IndexError):
+                  sockets = 'unavailable'
+              try:
+                  pack = workspace / '.git' / 'objects' / 'pack'
+                  if not pack.is_dir():
+                      raise ValueError('pack directory unavailable')
+                  pack_bytes = sum(path.stat().st_size for path in pack.glob('tmp_pack_*')
+                                   if path.is_file() and not path.is_symlink())
+              except (OSError, ValueError):
+                  pack_bytes = 'unavailable'
+              return {'elapsed_seconds': elapsed, 'roles': counts, 'sockets': sockets, 'pack_bytes': pack_bytes}
+
+          if os.fork():
+              deadline = time.monotonic() + 5
+              while time.monotonic() < deadline and not (root / 'ready').exists():
+                  time.sleep(0.05)
+              if not (root / 'ready').exists():
+                  raise SystemExit(1)
+              raise SystemExit(0)
+          signal.alarm(570)
+          with open(os.devnull, 'r+') as null:
+              for fd in (0, 1, 2):
+                  os.dup2(null.fileno(), fd)
+          start = time.monotonic()
+          (root / 'ready').touch()
+          with (root / 'samples.jsonl').open('w') as output:
+              for elapsed in (90, 180, 360, 540):
+                  while time.monotonic() - start < elapsed:
+                      if (root / 'stop').exists():
+                          (root / 'done').touch()
+                          os._exit(0)
+                      time.sleep(0.25)
+                  output.write(json.dumps(sample(elapsed), separators=(',', ':')) + '\n')
+                  output.flush()
+          (root / 'done').touch()
+          PYOBSERVER
+
       - name: Checkout
         timeout-minutes: 10
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Report checkout observation
+        if: ${{ !cancelled() && github.event_name == 'pull_request' && github.run_attempt == 1 }}
+        continue-on-error: true
+        timeout-minutes: 1
+        shell: bash
+        run: |
+          set -eu
+          observer="$RUNNER_TEMP/lint-checkout-observation"
+          if [ ! -d "$observer" ]; then
+            echo 'checkout observation unavailable'
+            exit 0
+          fi
+          touch "$observer/stop"
+          for attempt in {1..50}; do
+            [ ! -f "$observer/done" ] || break
+            sleep 0.1
+          done
+          if [ ! -f "$observer/done" ]; then
+            echo 'checkout observation unavailable'
+            exit 0
+          fi
+          python3 - "$observer/samples.jsonl" <<'PYREPORT'
+          import json
+          import sys
+
+          states = {'established', 'syn_sent', 'syn_recv', 'fin_wait1', 'fin_wait2', 'time_wait',
+                    'closed', 'close_wait', 'last_ack', 'listen', 'closing', 'new_syn_recv'}
+          def number(value):
+              return type(value) is int and 0 <= value <= 2**63 - 1
+          try:
+              with open(sys.argv[1]) as source:
+                  rows = [json.loads(line) for line in source]
+              if len(rows) > 4:
+                  raise ValueError('too many samples')
+              if not rows:
+                  print('checkout observation stopped before first sample')
+              for row in rows:
+                  if set(row) != {'elapsed_seconds', 'roles', 'sockets', 'pack_bytes'}:
+                      raise ValueError('invalid sample')
+                  if row['elapsed_seconds'] not in (90, 180, 360, 540):
+                      raise ValueError('invalid elapsed time')
+                  roles = row['roles']
+                  sockets = row['sockets']
+                  if roles != 'unavailable' and (set(roles) != {'git', 'remote', 'index'} or
+                                                  not all(number(value) for value in roles.values())):
+                      raise ValueError('invalid roles')
+                  if row['pack_bytes'] != 'unavailable' and not number(row['pack_bytes']):
+                      raise ValueError('invalid pack counter')
+                  if sockets != 'unavailable':
+                      if not isinstance(sockets, list) or len(sockets) > 64:
+                          raise ValueError('invalid sockets')
+                      for socket in sockets:
+                          if set(socket) != {'state', 'send_queue_bytes', 'receive_queue_bytes'} or socket['state'] not in states:
+                              raise ValueError('invalid socket')
+                          if not number(socket['send_queue_bytes']) or not number(socket['receive_queue_bytes']):
+                              raise ValueError('invalid queue')
+                  print(json.dumps(row))
+          except (OSError, ValueError, TypeError, KeyError):
+              print('checkout observation unavailable')
+          PYREPORT
 
       # Verify the selected native pnpm before exposing its executable.
       # Keep setup ahead of Node's pnpm store cache; use npm/pnpm acquisition

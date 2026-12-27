@@ -3,6 +3,7 @@ import { clearUndoHistory } from '#/modules/Command/useCases';
 import { stopPlayback } from '#/modules/Transport/useCases';
 
 import { type ArrangementSnapshot, arrangementStore } from '../../stores/arrangementStore';
+import { isProjectLoadSettled } from '../projectPersistence/helpers/isProjectLoadSettled';
 import { projectLoadEpoch } from '../projectPersistence/helpers/runProjectLoadTransaction';
 import { verifyAudioBufferReferences } from '../projectPersistence/helpers/verifyAudioBufferReferences';
 import { markDirty } from '../projectPersistence/saveProject/markDirty';
@@ -29,10 +30,28 @@ function collectArrangementBufferIds(snapshot: ArrangementSnapshot): string[] {
     return [...ids];
 }
 
+function findSwitchTarget(
+    id: string,
+    request: number,
+    sourceEpoch: number,
+    sourceArrangementId: string
+): ArrangementSnapshot | undefined {
+    const state = arrangementStore.value;
+    if (
+        !isProjectLoadSettled() ||
+        request !== latestSwitchRequest ||
+        sourceEpoch !== projectLoadEpoch.current ||
+        state?.activeArrangementId !== sourceArrangementId
+    ) {
+        return undefined;
+    }
+    return state.arrangements.find((arrangement) => arrangement.id === id);
+}
+
 export async function switchArrangement(id: string): Promise<void> {
     const request = ++latestSwitchRequest;
     const state = arrangementStore.value;
-    if (!state || state.activeArrangementId === id) {
+    if (!state || !isProjectLoadSettled() || state.activeArrangementId === id) {
         return;
     }
 
@@ -48,15 +67,8 @@ export async function switchArrangement(id: string): Promise<void> {
         bufferIds: collectArrangementBufferIds(target),
         shouldContinue: () => request === latestSwitchRequest,
     });
-    const currentState = arrangementStore.value;
-    const currentTarget = currentState?.arrangements.find((arrangement) => arrangement.id === id);
-    if (
-        !preparedBuffers ||
-        request !== latestSwitchRequest ||
-        sourceProjectLoadEpoch !== projectLoadEpoch.current ||
-        currentState?.activeArrangementId !== sourceArrangementId ||
-        !currentTarget
-    ) {
+    const currentTarget = findSwitchTarget(id, request, sourceProjectLoadEpoch, sourceArrangementId);
+    if (!preparedBuffers || !currentTarget) {
         preparedBuffers?.cancel();
         return;
     }
@@ -69,14 +81,8 @@ export async function switchArrangement(id: string): Promise<void> {
         throw error;
     }
 
-    const currentStateAfterStop = arrangementStore.value;
-    const currentTargetAfterStop = currentStateAfterStop?.arrangements.find((arrangement) => arrangement.id === id);
-    if (
-        request !== latestSwitchRequest ||
-        sourceProjectLoadEpoch !== projectLoadEpoch.current ||
-        currentStateAfterStop?.activeArrangementId !== sourceArrangementId ||
-        !currentTargetAfterStop
-    ) {
+    const currentTargetAfterStop = findSwitchTarget(id, request, sourceProjectLoadEpoch, sourceArrangementId);
+    if (!currentTargetAfterStop) {
         preparedBuffers.cancel();
         return;
     }

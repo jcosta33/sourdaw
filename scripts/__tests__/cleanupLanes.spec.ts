@@ -1944,6 +1944,305 @@ describe('complete lane activity proof', () => {
     const catalog = `p${process.pid}\0\nfcwd\0tDIR\0n/repo\0\n`;
     const capture = (command: string) => (command === 'ps' ? `${process.pid} ${uid} S` : catalog);
 
+    describe('PID reuse after a missed process', () => {
+        it.each(['defunct', 'gone'] as const)(
+            'detects a holder reusing a cataloged PID after a %s predecessor',
+            (predecessor) => {
+                const cataloged = 900001;
+                const missed = 900002;
+                const kill = vi.spyOn(process, 'kill').mockImplementation((pid, signal) => {
+                    if (signal !== 0 || pid !== missed) {
+                        throw new Error('unexpected process inspection');
+                    }
+                    if (predecessor === 'gone') {
+                        throw Object.assign(new Error('gone'), { code: 'ESRCH' });
+                    }
+                    return true;
+                });
+                let broad = 0;
+                const platform = Object.getOwnPropertyDescriptor(process, 'platform');
+                Object.defineProperty(process, 'platform', { value: 'darwin', configurable: true });
+                const shell = {
+                    capture: (command: string, args: string[]) => {
+                        if (command === 'ps' && args[1]?.includes('lstart=')) {
+                            return `${process.pid} ${uid} S Sat Jan  1 00:00:00 2000\n${cataloged} ${uid} S Sat Jan  1 00:00:00 2000${predecessor === 'defunct' ? `\n${missed} ${uid} Z Sat Jan  1 00:00:00 2000` : ''}`;
+                        }
+                        if (command === 'ps') {
+                            return `${process.pid} ${uid} S\n${cataloged} ${uid} S\n${missed} ${uid} ${predecessor === 'defunct' ? 'Z' : 'S'}`;
+                        }
+                        if (args.includes('-p')) {
+                            return '';
+                        }
+                        broad += 1;
+                        return broad === 1
+                            ? `${catalog}p${cataloged}\0\nfcwd\0tDIR\0n/repo\0\n`
+                            : `${catalog}p${cataloged}\0\nfcwd\0tDIR\0n/repo/lane\0\n`;
+                    },
+                };
+                try {
+                    expect(laneIsActive('/repo/lane', shell)).toBe(true);
+                } finally {
+                    kill.mockRestore();
+                    if (platform !== undefined) {
+                        Object.defineProperty(process, 'platform', platform);
+                    }
+                }
+            }
+        );
+    });
+    it('detects a formerly defunct PID returning as a lane holder', () => {
+        const recycled = 900003;
+        let samples = 0;
+        const platform = Object.getOwnPropertyDescriptor(process, 'platform');
+        Object.defineProperty(process, 'platform', { value: 'darwin', configurable: true });
+        const shell = {
+            capture: (command: string, args: string[]) => {
+                if (command === 'ps' && args[1]?.includes('lstart=')) {
+                    samples += 1;
+                    return `${process.pid} ${uid} S Sat Jan  1 00:00:00 2000\n${recycled} ${uid} S Sat Jan  1 00:00:00 2000`;
+                }
+                if (command === 'ps') {
+                    samples += 1;
+                    return `${process.pid} ${uid} S\n${recycled} ${uid} ${samples <= 2 ? 'Z' : 'S'}`;
+                }
+                if (args.includes('-p')) {
+                    return `p${recycled}\0\nfcwd\0tDIR\0n/repo/lane\0\n`;
+                }
+                return samples <= 2 ? catalog : `${catalog}p${recycled}\0\nfcwd\0tDIR\0n/repo/lane\0\n`;
+            },
+        };
+        const kill = vi.spyOn(process, 'kill').mockImplementation((pid, signal) => {
+            if (pid !== recycled || signal !== 0) {
+                throw new Error('unexpected process inspection');
+            }
+            return true;
+        });
+        try {
+            expect(laneIsActive('/repo/lane', shell)).toBe(true);
+        } finally {
+            kill.mockRestore();
+            if (platform !== undefined) {
+                Object.defineProperty(process, 'platform', platform);
+            }
+        }
+    });
+    it('detects a holder that replaces a clean scoped successor', () => {
+        const missed = 900004;
+        const successor = 900005;
+        let samples = 0;
+        let identities = 0;
+        let scopes = 0;
+        const platform = Object.getOwnPropertyDescriptor(process, 'platform');
+        Object.defineProperty(process, 'platform', { value: 'darwin', configurable: true });
+        const shell = {
+            capture: (command: string, args: string[]) => {
+                if (command === 'ps' && args[1]?.includes('lstart=')) {
+                    identities += 1;
+                    const birth = identities <= 2 ? 'Sat Jan  1 00:00:00 2000' : 'Sun Jan  2 00:00:00 2000';
+                    return `${process.pid} ${uid} S Sat Jan  1 00:00:00 2000\n${missed} ${uid} Z Sat Jan  1 00:00:00 2000\n${successor} ${uid} S ${birth}`;
+                }
+                if (command === 'ps') {
+                    samples += 1;
+                    return `${process.pid} ${uid} S\n${missed} ${uid} Z${samples >= 3 ? `\n${successor} ${uid} S` : ''}`;
+                }
+                if (args.includes('-p')) {
+                    scopes += 1;
+                    const path = scopes === 1 ? '/repo' : '/repo/lane';
+                    return `p${successor}\0\nfcwd\0tDIR\0n${path}\0\n`;
+                }
+                return catalog;
+            },
+        };
+        const kill = vi.spyOn(process, 'kill').mockImplementation((pid, signal) => {
+            if (pid !== successor || signal !== 0) {
+                throw new Error('unexpected process inspection');
+            }
+            return true;
+        });
+        try {
+            expect(laneIsActive('/repo/lane', shell)).toBe(true);
+        } finally {
+            kill.mockRestore();
+            if (platform !== undefined) {
+                Object.defineProperty(process, 'platform', platform);
+            }
+        }
+    });
+    it.each([
+        { name: 'invalid calendar', birth: 'Sat Feb 30 00:00:00 2000' },
+        { name: 'same-second identity', birth: 'Sat Jan  1 00:00:00 2000' },
+    ])('refuses a fresh census with $name', ({ birth }) => {
+        const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2000-01-01T00:00:00.000Z'));
+        const platform = Object.getOwnPropertyDescriptor(process, 'platform');
+        Object.defineProperty(process, 'platform', { value: 'darwin', configurable: true });
+        const shell = {
+            capture: (command: string, args: string[]) => {
+                if (command === 'ps' && args[1]?.includes('lstart=')) {
+                    return `${process.pid} ${uid} S Sat Jan  1 00:00:00 2000\n900006 ${uid} Z ${birth}`;
+                }
+                if (command === 'ps') {
+                    return `${process.pid} ${uid} S\n900006 ${uid} Z`;
+                }
+                return catalog;
+            },
+        };
+        try {
+            expect(() => laneIsActive('/repo/lane', shell)).toThrow(
+                /^open-file inspection has an uncovered successor process$/
+            );
+        } finally {
+            clock.mockRestore();
+            if (platform !== undefined) {
+                Object.defineProperty(process, 'platform', platform);
+            }
+        }
+    });
+    it.each([
+        ['new live process', false],
+        ['same-second live process', new Error('open-file inspection has an uncovered successor process')],
+        ['reappearing holder', true],
+    ] as const)('revalidates whole-user coverage for a %s', (scenario, expected) => {
+        const terminal = 900010;
+        const old = 900011;
+        const arrival = 900012;
+        const birth = 'Sat Jan  1 00:00:00 2000';
+        const now = Date.parse('2000-01-02T00:00:00.000Z');
+        const clock = vi.spyOn(Date, 'now').mockReturnValue(now);
+        const platform = Object.getOwnPropertyDescriptor(process, 'platform');
+        Object.defineProperty(process, 'platform', { value: 'darwin', configurable: true });
+        let identityReads = 0;
+        const row = (pid: number, stat: string, started = birth) => `${pid} ${uid} ${stat} ${started}`;
+        const entry = (pid: number, path: string) => `p${pid}\0\nfcwd\0tDIR\0n${path}\0\n`;
+        const shell = {
+            capture: (command: string, args: string[]) => {
+                if (command === 'ps' && args[1]?.includes('lstart=')) {
+                    identityReads += 1;
+                    const rows = [row(process.pid, 'S'), row(terminal, 'Z')];
+                    if (scenario !== 'reappearing holder' || identityReads !== 2) {
+                        rows.push(row(old, 'S'));
+                    }
+                    if (identityReads >= 2) {
+                        const started = scenario === 'same-second live process' ? 'Sun Jan  2 00:00:00 2000' : birth;
+                        rows.push(row(arrival, 'S', started));
+                    }
+                    return rows.join('\n');
+                }
+                if (command === 'ps') {
+                    return `${process.pid} ${uid} S\n${terminal} ${uid} Z\n${old} ${uid} S`;
+                }
+                if (args.includes('-p')) {
+                    const selected = (args[args.indexOf('-p') + 1] ?? '').split(',').map(Number);
+                    return selected
+                        .map((pid) =>
+                            entry(pid, scenario === 'reappearing holder' && pid === old ? '/repo/lane' : '/repo')
+                        )
+                        .join('');
+                }
+                return `${catalog}${entry(old, '/repo')}`;
+            },
+        };
+        try {
+            let observed: boolean | Error;
+            try {
+                observed = laneIsActive('/repo/lane', shell);
+            } catch (error) {
+                if (!(error instanceof Error)) {
+                    throw error;
+                }
+                observed = error;
+            }
+            expect(observed).toEqual(expected);
+        } finally {
+            clock.mockRestore();
+            if (platform !== undefined) {
+                Object.defineProperty(process, 'platform', platform);
+            }
+        }
+    });
+    it('detects a held heir after an unproved young process disappears', () => {
+        const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2000-01-02T00:00:00.000Z'));
+        const platform = Object.getOwnPropertyDescriptor(process, 'platform');
+        Object.defineProperty(process, 'platform', { value: 'darwin', configurable: true });
+        let identities = 0;
+        const row = (pid: number, stat: string, birth: string) => `${pid} ${uid} ${stat} ${birth}`;
+        const shell = {
+            capture: (command: string, args: string[]) => {
+                if (command === 'ps' && args[1]?.includes('lstart=')) {
+                    identities += 1;
+                    const rows = [
+                        row(process.pid, 'S', 'Sat Jan  1 00:00:00 2000'),
+                        row(900020, 'Z', 'Sat Jan  1 00:00:00 2000'),
+                    ];
+                    if (identities === 2) {
+                        rows.push(row(900021, 'S', 'Sun Jan  2 00:00:00 2000'));
+                    }
+                    if (identities >= 4) {
+                        rows.push(row(900022, 'S', 'Sun Jan  2 00:00:00 2000'));
+                    }
+                    return rows.join('\n');
+                }
+                if (command === 'ps') {
+                    return `${process.pid} ${uid} S\n900020 ${uid} Z`;
+                }
+                if (args.includes('-p')) {
+                    const selected = args[args.indexOf('-p') + 1];
+                    const path = selected === '900022' ? '/repo/lane' : '/repo';
+                    return `p${selected}\0\nfcwd\0tDIR\0n${path}\0\n`;
+                }
+                return catalog;
+            },
+        };
+        try {
+            expect(laneIsActive('/repo/lane', shell)).toBe(true);
+        } finally {
+            clock.mockRestore();
+            if (platform !== undefined) {
+                Object.defineProperty(process, 'platform', platform);
+            }
+        }
+    });
+    it.each(['stable same-UID inspector', 'former inspector PID reused holder'] as const)('handles %s', (scenario) => {
+        const platform = Object.getOwnPropertyDescriptor(process, 'platform');
+        Object.defineProperty(process, 'platform', { value: 'darwin', configurable: true });
+        const oldBirth = 'Sat Jan  1 00:00:00 2000';
+        const inspectorBirth = 'Sun Jan  2 00:00:00 2000';
+        const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2000-01-02T00:00:00.000Z'));
+        let reads = 0;
+        const capture: ShellRunner['capture'] = (command, args, options) => {
+            if (command === 'ps' && args[1]?.includes('lstart=')) {
+                const inspector = 900101 + reads++;
+                options?.onInspectorPid?.(inspector);
+                const rows = [
+                    `${process.pid} ${uid} S ${oldBirth}`,
+                    `900100 ${uid} Z ${oldBirth}`,
+                    `${inspector} ${uid} S ${inspectorBirth}`,
+                ];
+                if (scenario === 'former inspector PID reused holder' && reads > 1) {
+                    rows.push(`900101 ${uid} S ${inspectorBirth}`);
+                }
+                return rows.join('\n');
+            }
+            if (command === 'ps') {
+                return `${process.pid} ${uid} S\n900100 ${uid} Z`;
+            }
+            if (args.includes('-p')) {
+                const selected = args[args.indexOf('-p') + 1];
+                if (scenario !== 'former inspector PID reused holder' || selected !== '900101') {
+                    throw new Error('unexpected scoped inspection');
+                }
+                return `p900101\0\nfcwd\0tDIR\0n/repo/lane\0\n`;
+            }
+            return catalog;
+        };
+        try {
+            expect(laneIsActive('/repo/lane', { capture })).toBe(scenario === 'former inspector PID reused holder');
+        } finally {
+            clock.mockRestore();
+            if (platform !== undefined) {
+                Object.defineProperty(process, 'platform', platform);
+            }
+        }
+    });
     it('refuses a successful but incomplete catalog omitting a live process', () => {
         expect(() =>
             laneIsActive('/repo/lane', {
@@ -2011,16 +2310,24 @@ describe('complete lane activity proof', () => {
         const replay = (
             catalogs: string[],
             processes: (sample: number) => string = () => live,
-            targeted: ShellRunner['capture'] = () => ''
+            targeted: ShellRunner['capture'] = () => '',
+            identities: (sample: number) => string = processes
         ) => {
             let lsofCalls = 0;
             let psCalls = 0;
+            let identityCalls = 0;
             const selections: string[] = [];
             const psArgs: string[][] = [];
             const shell = {
                 capture: (command: string, args: string[], options?: Parameters<ShellRunner['capture']>[2]) => {
                     if (command === 'ps') {
                         psArgs.push(args);
+                        if (args[1]?.includes('lstart=')) {
+                            return identities(identityCalls++)
+                                .split('\n')
+                                .map((line) => `${line} Sat Jan  1 00:00:00 2000`)
+                                .join('\n');
+                        }
                         return processes(psCalls++);
                     }
                     if (args.includes('-p')) {
@@ -2063,11 +2370,16 @@ describe('complete lane activity proof', () => {
         it('throws the uncovered-successor refusal unchanged after the bound', () => {
             const gone = spawnSync(process.execPath, ['-e', '']).pid;
             const withGone = `${process.pid} ${uid} S\n${gone} ${uid} S`;
-            const census = replay([self], (sample) => (sample % 3 === 2 ? live : withGone));
+            const census = replay(
+                [self],
+                (sample) => (process.platform === 'darwin' || sample % 3 !== 2 ? withGone : live),
+                undefined,
+                () => live
+            );
             expect(() => laneIsActive('/repo/lane', census.shell)).toThrow(
                 /^open-file inspection has an uncovered successor process$/
             );
-            expect(census.lsofCalls()).toBe(CENSUS_ATTEMPTS);
+            expect(census.lsofCalls()).toBe(CENSUS_ATTEMPTS * (process.platform === 'darwin' ? 2 : 1));
         });
         it('does not retry an unreadable process sample', () => {
             const census = replay([self], () => 'unreadable');
@@ -2088,7 +2400,7 @@ describe('complete lane activity proof', () => {
             const defunct = `${process.pid} ${uid} S\n${process.ppid} ${uid} ${stat}`;
             const census = replay([self], () => defunct);
             expect(laneIsActive('/repo/lane', census.shell)).toBe(false);
-            expect(census.lsofCalls()).toBe(1);
+            expect(census.lsofCalls()).toBe(process.platform === 'darwin' ? 2 : 1);
             expect(census.selections()).toEqual([]);
         });
         it.each(['S', 'R', 'T', 'D', '?', '?+'])('still refuses a live (%s) omitted process', (stat) => {
@@ -2109,16 +2421,21 @@ describe('complete lane activity proof', () => {
             const gone = spawnSync(process.execPath, ['-e', '']).pid;
             const before = `${process.pid} ${uid} S\n${gone} ${uid} S`;
             const after = `${process.pid} ${uid} S\n${gone} ${uid} Z`;
-            const census = replay([self], (sample) => {
-                const phase = sample % 3;
-                if (phase === 0) {
-                    return before;
-                }
-                if (phase === 1) {
-                    return after;
-                }
-                return live;
-            });
+            const census = replay(
+                [self],
+                (sample) => {
+                    const phase = sample % (process.platform === 'darwin' ? 2 : 3);
+                    if (phase === 0) {
+                        return before;
+                    }
+                    if (phase === 1) {
+                        return after;
+                    }
+                    return live;
+                },
+                undefined,
+                () => live
+            );
             expect(() => laneIsActive('/repo/lane', census.shell)).toThrow(
                 /^open-file inspection has an uncovered successor process$/
             );
@@ -2168,12 +2485,31 @@ describe('complete lane activity proof', () => {
                 try {
                     const [chunk] = await once(parentProc.stdout, 'data', { signal: AbortSignal.timeout(5_000) });
                     const zombiePid = Number(String(chunk).trim());
-                    await vi.waitFor(() => {
-                        const stat = execFileSync('ps', ['-p', String(zombiePid), '-o', 'stat='], {
-                            encoding: 'utf8',
-                        }).trim();
-                        expect(stat.startsWith('Z')).toBe(true);
-                    });
+                    await vi.waitFor(
+                        () => {
+                            const stat = execFileSync('ps', ['-p', String(zombiePid), '-o', 'stat='], {
+                                encoding: 'utf8',
+                            }).trim();
+                            expect(stat.startsWith('Z')).toBe(true);
+                            expect(parentProc.pid).toBeDefined();
+                            const births = nativeCapture(
+                                'ps',
+                                ['-o', 'lstart=', '-p', `${parentProc.pid},${zombiePid}`],
+                                {
+                                    processClock: 'utc',
+                                }
+                            )
+                                .trim()
+                                .split('\n');
+                            expect(births).toHaveLength(2);
+                            for (const birth of births) {
+                                const timestamp = Date.parse(`${birth.trim()} UTC`);
+                                expect(Number.isFinite(timestamp)).toBe(true);
+                                expect(timestamp).toBeLessThan(Math.floor(Date.now() / 1000) * 1000);
+                            }
+                        },
+                        { timeout: 5_000 }
+                    );
                     expect(laneIsActive(lane, { capture: nativeCapture })).toBe(false);
                 } finally {
                     if (
@@ -2267,7 +2603,12 @@ describe('complete lane activity proof', () => {
             it('inspects a live successor of a missed process instead of refusing it', () => {
                 const gone = spawnSync(process.execPath, ['-e', '']).pid;
                 const withGone = `${process.pid} ${uid} S\n${gone} ${uid} S`;
-                const census = replay([self], (sample) => (sample === 2 ? live : withGone), answer(parent));
+                const census = replay(
+                    [self],
+                    (sample) => (sample === 2 ? live : withGone),
+                    answer(parent),
+                    () => live
+                );
                 expect(laneIsActive('/repo/lane', census.shell)).toBe(false);
                 expect(census.selections()).toEqual([String(process.ppid)]);
             });
@@ -2281,10 +2622,11 @@ describe('complete lane activity proof', () => {
                         () => {
                             orphan.stop();
                             return '';
-                        }
+                        },
+                        () => alone
                     );
                     expect(laneIsActive('/repo/lane', census.shell)).toBe(false);
-                    expect(census.lsofCalls()).toBe(1);
+                    expect(census.lsofCalls()).toBe(process.platform === 'darwin' ? 2 : 1);
                     expect(census.selections()).toEqual([String(orphan.pid)]);
                 } finally {
                     orphan.stop();
@@ -2296,11 +2638,12 @@ describe('complete lane activity proof', () => {
                     const omitted = `${process.pid} ${uid} S\n${orphan.pid} ${uid} S`;
                     const census = replay(
                         [self],
-                        (sample) => [alone, omitted, live][sample % 3] ?? '',
+                        (sample) => [alone, omitted, live][sample % (process.platform === 'darwin' ? 2 : 3)] ?? '',
                         () => {
                             orphan.stop();
                             return '';
-                        }
+                        },
+                        () => live
                     );
                     expect(() => laneIsActive('/repo/lane', census.shell)).toThrow(
                         /^open-file inspection has an uncovered successor process$/

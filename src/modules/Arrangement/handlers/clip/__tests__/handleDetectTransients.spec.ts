@@ -29,12 +29,15 @@ import { trackStore } from '../../../stores/trackStore';
 import { removeWarpState, setWarpState } from '../../../stores/warpStates';
 import { handleDetectTransients, transientStateMatches } from '../handleDetectTransients';
 
-const mocks = vi.hoisted(() => ({ detect: vi.fn(), notice: vi.fn() }));
+const mocks = vi.hoisted(() => ({ detect: vi.fn(), notice: vi.fn(), bounceOffer: vi.fn() }));
 vi.mock('#/modules/ElasticAudio/useCases', async (importOriginal) => ({
     ...(await importOriginal<typeof import('#/modules/ElasticAudio/useCases')>()),
     detectTransientsForClip: mocks.detect,
 }));
 vi.mock('#/utils/Notification/notifyUser', () => ({ notifyUser: mocks.notice }));
+vi.mock('../../../useCases/freezeBounce/createTransientDetectionBounceOffer', () => ({
+    createTransientDetectionBounceOffer: mocks.bounceOffer,
+}));
 
 function changedMarkerField(key: string): boolean | string | number {
     if (key === 'locked') {
@@ -67,9 +70,55 @@ describe('Arrangement Detect owns async admission and notification', () => {
         expect(mocks.detect).toHaveBeenCalledWith('clip-1', sensitivity ?? 0.82, undefined, expect.any(Function));
         fail?.({ status: 'failed', code: 'analysis-failed' });
         const sentence = "Transient detection can't finish: the audio analysis failed. Try again.";
-        expect(await result).toEqual({ status: 'conflict', reason: sentence });
+        expect(await result).toEqual({ status: 'conflict', reason: sentence, reported: true });
         expect(mocks.notice).toHaveBeenCalledExactlyOnceWith(sentence, 'error');
         expect(handleDetectTransients.undoable).toBe(true);
+    });
+
+    it('marks source-too-large failure as reported after notifying once', async () => {
+        const bounceAction = {
+            label: 'Bounce to new track',
+            isValid: () => true,
+            execute: vi.fn().mockResolvedValue(true),
+            staleMessage: 'Stale.',
+            refusedMessage: 'Refused.',
+            successMessage: 'Success.',
+            failureMessage: 'Failed.',
+        };
+        mocks.bounceOffer.mockReturnValueOnce({ kind: 'offered', action: bounceAction });
+        mocks.detect.mockResolvedValueOnce({
+            status: 'failed',
+            code: 'source-too-large',
+            sourceSeconds: 150,
+            limitSeconds: 90,
+        });
+        const action = { type: 'detectTransients' as const, payload: { clipId: 'clip-1' } };
+        handleDetectTransients.describe(action);
+
+        const result = await handleDetectTransients.execute(action);
+
+        expect(result).toMatchObject({ status: 'conflict', reported: true });
+        const reason = result && 'reason' in result ? result.reason : undefined;
+        expect(reason).toContain('2:30');
+        expect(reason).toContain('1:30');
+        expect(reason).not.toContain('detectTransients');
+        expect(mocks.bounceOffer).toHaveBeenCalledExactlyOnceWith('clip-1');
+        expect(mocks.notice).toHaveBeenCalledExactlyOnceWith(reason, 'error', bounceAction);
+    });
+
+    it('leaves cancelled detection conflict unreported and does not notify', async () => {
+        mocks.detect.mockResolvedValueOnce({ status: 'failed', code: 'cancelled' });
+        const action = { type: 'detectTransients' as const, payload: { clipId: 'clip-1' } };
+        handleDetectTransients.describe(action);
+
+        const result = await handleDetectTransients.execute(action);
+
+        expect(result).toEqual({
+            status: 'conflict',
+            reason: 'Transient detection was cancelled or its source changed',
+        });
+        expect(result && 'reported' in result ? result.reported : undefined).toBeUndefined();
+        expect(mocks.notice).not.toHaveBeenCalled();
     });
 });
 

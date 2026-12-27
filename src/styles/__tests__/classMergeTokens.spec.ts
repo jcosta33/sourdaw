@@ -54,6 +54,7 @@ const tokensWithoutMerging = [
     '--timeline-clip-body-top-weight',
     '--timeline-clip-body-bottom-weight',
     '--timeline-clip-handle-alpha',
+    '--master-bar-quiet-alpha',
 ];
 
 const tokenClasses = namespaces.flatMap(({ namespace, utility, stockPeer, beside }) => {

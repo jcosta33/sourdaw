@@ -47,6 +47,14 @@ const renderHeader = (onAddChord?: (opener: HTMLElement | null) => void) =>
         </TooltipProvider>
     );
 
+const band = (): Element => {
+    const element = screen.getByRole('button', { name: 'Add track' }).closest('.group\\/band');
+    if (!element) {
+        throw new Error('expected the band');
+    }
+    return element;
+};
+
 // Radix DropdownMenu triggers open on pointerdown.
 const openMenu = (name: string): void => {
     fireEvent.pointerDown(screen.getByRole('button', { name }), { pointerId: 1, button: 0 });
@@ -462,20 +470,50 @@ describe('TrackListHeader', () => {
     });
 
     describe('the title under the options key in a narrow column', () => {
-        const NARROW = '@max-[188px]/track-band:';
-        const HIDDEN_TITLE = `${NARROW}opacity-0`;
-        const REVEAL_TRIGGERS = ['group-hover/band:', 'group-focus-within/band:', '[@media(hover:none)]:'];
+        const HIDDEN_TITLE = '@max-[188px]/track-band:opacity-0';
         const title = () => screen.getByText('Tracks');
         const options = () => screen.getByRole('button', { name: /^Track options/ });
+        const originalMatchMedia = window.matchMedia;
 
-        it('gives way on every trigger that shows the key at rest', () => {
+        /** A screen with nothing to hover with. */
+        const withoutHover = (query: string): MediaQueryList => ({
+            matches: query === '(hover: none)',
+            media: query,
+            onchange: null,
+            addListener: () => {},
+            removeListener: () => {},
+            addEventListener: () => {},
+            removeEventListener: () => {},
+            dispatchEvent: () => false,
+        });
+
+        afterEach(() => {
+            window.matchMedia = originalMatchMedia;
+        });
+
+        it.each([
+            { trigger: 'the pointer over the band', reveal: () => fireEvent.pointerEnter(band()) },
+            {
+                trigger: 'the keyboard’s focus on a key',
+                reveal: () => act(() => screen.getByRole('button', { name: 'Add track' }).focus()),
+            },
+        ])('gives way with $trigger, which shows the key at rest', ({ reveal }) => {
+            renderHeader();
+            expect(options()).toHaveClass('opacity-0');
+            expect(title()).not.toHaveClass(HIDDEN_TITLE);
+
+            reveal();
+
+            expect(options()).toHaveClass('opacity-100');
+            expect(title()).toHaveClass(HIDDEN_TITLE);
+        });
+
+        it('gives way where there is no hover, where the key always shows', () => {
+            window.matchMedia = withoutHover;
             renderHeader();
 
-            for (const trigger of REVEAL_TRIGGERS) {
-                expect(options()).toHaveClass(`${trigger}opacity-100`);
-                expect(title()).toHaveClass(`${NARROW}${trigger}opacity-0`);
-            }
-            expect(title()).not.toHaveClass(HIDDEN_TITLE);
+            expect(options()).toHaveClass('opacity-100');
+            expect(title()).toHaveClass(HIDDEN_TITLE);
         });
 
         it.each([
@@ -501,7 +539,83 @@ describe('TrackListHeader', () => {
             expect(title()).toHaveClass(HIDDEN_TITLE);
 
             fireEvent.keyDown(screen.getByRole('menu'), { key: 'Escape' });
-            await vi.waitFor(() => expect(title()).not.toHaveClass(HIDDEN_TITLE));
+            // Escape hands the keyboard's focus back to the key, which holds it in sight until it leaves.
+            await vi.waitFor(() => expect(key).toHaveFocus());
+            act(() => key.blur());
+            expect(title()).not.toHaveClass(HIDDEN_TITLE);
+        });
+    });
+
+    describe('the options key after the focus reaches the master', () => {
+        const options = () => screen.getByRole('button', { name: 'Track options' });
+        const renderWithMaster = (): HTMLElement => {
+            const master = normalizeTrack({ id: 'master-1', name: 'Master', kind: 'master' });
+            vi.mocked(useTracks).mockReturnValue({ tracks: [master], selectedTrackId: null });
+            renderHeader();
+            return screen.getByRole('button', { name: 'Master' });
+        };
+
+        it('goes when the pointer leaves after a mouse press', () => {
+            const master = renderWithMaster();
+            // jsdom calls every focus visible; a browser does not call the one a press leaves so.
+            const matches = master.matches.bind(master);
+            vi.spyOn(master, 'matches').mockImplementation(
+                (selector) => selector !== ':focus-visible' && matches(selector)
+            );
+
+            fireEvent.pointerEnter(band());
+            act(() => master.focus());
+            fireEvent.click(master);
+            expect(options()).toHaveClass('opacity-100');
+            fireEvent.pointerLeave(band());
+
+            expect(master).toHaveFocus();
+            expect(options()).toHaveClass('opacity-0');
+        });
+
+        it('stays out of sight when Space is pressed on the focus a press left on the master', () => {
+            const master = renderWithMaster();
+            const matches = master.matches.bind(master);
+            vi.spyOn(master, 'matches').mockImplementation(
+                (selector) => selector !== ':focus-visible' && matches(selector)
+            );
+            fireEvent.pointerEnter(band());
+            act(() => master.focus());
+            fireEvent.pointerLeave(band());
+
+            fireEvent.keyDown(master, { key: ' ' });
+
+            expect(master).toHaveFocus();
+            expect(options()).toHaveClass('opacity-0');
+        });
+
+        it('stays while it has the focus itself, visible or not, until that focus leaves', () => {
+            renderWithMaster();
+            const key = options();
+            const matches = key.matches.bind(key);
+            vi.spyOn(key, 'matches').mockImplementation(
+                (selector) => selector !== ':focus-visible' && matches(selector)
+            );
+
+            act(() => key.focus());
+            fireEvent.pointerEnter(band());
+            fireEvent.pointerLeave(band());
+            expect(key).toHaveClass('opacity-100');
+
+            act(() => key.blur());
+            expect(key).toHaveClass('opacity-0');
+        });
+
+        it('stays while the focus came by the keyboard, and goes when that focus leaves', () => {
+            const master = renderWithMaster();
+
+            act(() => master.focus());
+            fireEvent.pointerEnter(band());
+            fireEvent.pointerLeave(band());
+            expect(options()).toHaveClass('opacity-100');
+
+            act(() => master.blur());
+            expect(options()).toHaveClass('opacity-0');
         });
     });
 

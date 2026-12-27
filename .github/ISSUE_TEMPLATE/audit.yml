@@ -8,7 +8,7 @@ body:
       value: |
         Observe. Prove. No fixes, target states, or requirements. Secrets stay in the artifact workspace (`AGENTS.md`, Artifacts).
 
-        File a Bug for every Blocker and Major (Task if a Spec already owns it). Attach those as sub-issues.
+        File a Bug for every Blocker and Major (Task if a Spec already owns it). Attach those as sub-issues. Audit has no default descriptive label: file via `pnpm issue:file audit ... --label <descriptive-label>` rather than submitting unlabeled in GitHub.
 
   - type: dropdown
     id: scope

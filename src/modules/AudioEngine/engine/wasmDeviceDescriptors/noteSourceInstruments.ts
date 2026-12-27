@@ -149,9 +149,6 @@ function createFermenterLoadingControls(
         setParam: (name, value) => {
             state.pendingParams.push([name, value]);
         },
-        setPatch: (patch) => {
-            state.pendingPatch = patch;
-        },
         setBypass: () => {},
         destroy: () => {},
     };
@@ -173,7 +170,6 @@ export const fermenterDescriptor: WasmDeviceDescriptor = {
         const placeholder = loadingBypassNode(context, deviceId, deviceType);
         const state: FermenterLoadState = {
             pendingParams: [],
-            pendingPatch: null,
             runtimeFailureMessage: null,
             publishedNode: null,
             runtimeFailureHandled: false,
@@ -191,10 +187,8 @@ export const fermenterDescriptor: WasmDeviceDescriptor = {
                 publishedNode.fermenterControls.ready = false;
             }
             state.pendingParams.length = 0;
-            state.pendingPatch = null;
             if (placeholder.fermenterControls) {
                 placeholder.fermenterControls.setParam = () => {};
-                placeholder.fermenterControls.setPatch = () => {};
             }
             const replaced = replaceRuntimeFailure?.(publishedNode, placeholder) === true;
             try {

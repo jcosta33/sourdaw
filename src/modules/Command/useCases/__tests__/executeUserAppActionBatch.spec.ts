@@ -185,4 +185,25 @@ describe('executeUserAppActionBatch', () => {
         await expect(executeUserAppActionBatch(sampleBatch)).rejects.toBe(error);
         expect(notifyUser).not.toHaveBeenCalled();
     });
+
+    it('stays quiet when a conflicted batch result is already reported', async () => {
+        vi.mocked(executeAppActionBatch).mockResolvedValueOnce({
+            status: 'conflicted',
+            reason: 'Already shown to the user.',
+            actions: [],
+            reported: true,
+        });
+
+        await expect(executeUserAppActionBatch(sampleBatch)).resolves.toBeUndefined();
+        expect(notifyUser).not.toHaveBeenCalled();
+    });
+
+    it('stays quiet when a thrown AppActionConflictError is already reported', async () => {
+        vi.mocked(executeAppActionBatch).mockRejectedValueOnce(
+            new AppActionConflictError('detectTransients', 'Already shown to the user.', { reported: true })
+        );
+
+        await expect(executeUserAppActionBatch(sampleBatch)).resolves.toBeUndefined();
+        expect(notifyUser).not.toHaveBeenCalled();
+    });
 });

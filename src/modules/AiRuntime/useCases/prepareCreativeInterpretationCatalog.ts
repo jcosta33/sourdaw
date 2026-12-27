@@ -312,7 +312,7 @@ export function prepareCreativeInterpretationCatalog(input: {
         dimension,
     }));
     const constraints = collectConstraints(context);
-    const protectedIds = readBriefProtectedTrackIds(context);
+    const protectedIds = readBriefProtectedTrackIds(context, { expandProjectWide: false });
 
     const candidates = collectRequestTargets(trimmedPrompt, context, protectedIds);
     const targets = withoutProtectedTargets(candidates, protectedIds, context);

@@ -57,9 +57,6 @@ export type SectionBarMenuState =
 type SectionBarMenuProps = {
     menu: SectionBarMenuState;
     menuRef: RefObject<HTMLDivElement | null>;
-    /** Unread: `timelineDarkLines.spec.tsx`, which may not be edited yet, still passes these two. */
-    sectionIndex?: number;
-    sectionCount?: number;
     shownColor: string | undefined;
     onClose: () => void;
     onRename: (sectionId: string, fromKeyboard: boolean) => void;

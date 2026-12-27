@@ -1144,6 +1144,25 @@ button.daw-key-quiet:disabled:is([data-variant='default'], [data-variant='ghost'
     [role='row'][data-drop-target] {
         border-top-color: Highlight;
     }
+
+    /* The master's key over the track list shows selection and focus as a row does. */
+    [data-master-display][aria-pressed='true'] {
+        outline: 2px solid Highlight;
+        outline-offset: -2px;
+    }
+
+    [data-master-display]:focus-visible::before {
+        content: '';
+        position: absolute;
+        inset: 0;
+        pointer-events: none;
+        outline: 2px dashed CanvasText;
+        outline-offset: -2px;
+    }
+
+    [data-master-display][aria-pressed='true']:focus-visible::before {
+        inset: 2px;
+    }
 }
 
 @container track-header (max-width: 196px) {

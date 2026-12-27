@@ -27,13 +27,13 @@ import { nativeRecordingEntry } from './nativeRecordingEntry';
 import { opensPunchIn } from './opensPunchIn';
 import { reconcileRetiredPunchWindow } from './reconcileRetiredPunchWindow';
 import { schedulerSession } from './schedulerSession';
-import { stageLoopWrapTakes } from './stageLoopWrapTakes';
 import {
     type SchedulerRecordingOutcome,
     type SchedulerRuntime,
     type SchedulerTickContext,
     type SchedulerTrack,
 } from './schedulerSessionContext';
+import { stageLoopWrapTakes } from './stageLoopWrapTakes';
 
 type RecordingClip = ReturnType<typeof startRecording>[number];
 type AudioRecordingTrack = SchedulerTrack;

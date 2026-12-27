@@ -145,7 +145,7 @@ frequencies.
 | **Penalty** | How far short-term loudness exceeds the Target, in dB |
 | Waveform | Input, output, reduction, and the Target line when there is one |
 | **ST** / **TP** (on Mission control) | Short-term LUFS and held true peak |
-| **Output** L / R / **GR** | Output level and gain reduction |
+| **Output** Peak / **GR** | Pooled processed sample peak in dBFS and gain reduction |
 | Loudness | Integrated LUFS against the Target, plus **ST**, **MOM**, and **LRA** |
 | **TP max** | Held true-peak maximum, with **Clear** or **Clip** |
 

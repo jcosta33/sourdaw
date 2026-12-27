@@ -9,7 +9,6 @@ import { type WasmDeviceCreateDeps, waitForDeviceReady } from '../wasmDeviceDesc
 
 export type FermenterLoadState = {
     pendingParams: Array<[string, number | number[]]>;
-    pendingPatch: Record<string, unknown> | null;
     runtimeFailureMessage: string | null;
     publishedNode: BuiltinDeviceNode | null;
     runtimeFailureHandled: boolean;
@@ -72,9 +71,6 @@ export async function publishFermenterResult(
     }
     for (const [name, value] of state.pendingParams) {
         result.setParam(name, value);
-    }
-    if (state.pendingPatch) {
-        result.setPatch(state.pendingPatch);
     }
     let releaseTelemetry = () => {};
     let destroyed = false;

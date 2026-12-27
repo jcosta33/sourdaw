@@ -150,41 +150,54 @@ function reconcileCompletedMidiWindow(
     retireSupersededMidiMedia([track], runtime.ctx, media.audio, media.frozen, media.sources);
 }
 
-function stageWindowBoundaryTakes(context: WindowEmissionContext): void {
-    const { runtime, tick } = context;
-    runtime.captureClock.observe(tick.current, runtime.readCapture());
-    if (tick.browserCapture && !tick.openedRecording) {
-        for (const entry of tick.completedAudioSeamsBeforeJump) {
-            stageUnstagedSeamAudioTakes({ current: tick.current, seam: entry, planned: false });
-        }
+function stageUnstagedAudioSeamsBeforeSoundedMidi(tick: SchedulerTickContext): void {
+    if (!tick.browserCapture || tick.openedRecording) {
+        return;
+    }
+    for (const entry of tick.completedAudioSeamsBeforeJump) {
+        stageUnstagedSeamAudioTakes({ current: tick.current, seam: entry, planned: false });
     }
     // A cutover or mid-window recording start can leave an already scheduled
     // browser seam with no audio pass take yet. Give each unstaged recording
     // clip its planned audio pass exactly once.
-    if (tick.browserCapture && !tick.seam && schedulerSession.pendingSeam) {
-        stageUnstagedSeamAudioTakes({ current: tick.current, seam: schedulerSession.pendingSeam, planned: true });
+    if (tick.seam || !schedulerSession.pendingSeam) {
+        return;
     }
-    if (!tick.openedRecording && getOwnedRecordingClipIds().length > 0 && tick.soundedMidiSeams.length > 0) {
-        const laterClosedAfterSounded =
-            (tick.capturedJumpBoundary !== null ? 1 : 0) +
-            (tick.lateWrap && tick.lateWrapSeamAudioTime !== null && tick.capturedJumpBoundary === null
-                ? tick.lateWrapSeams
-                : 0);
-        for (const [index, entry] of tick.soundedMidiSeams.entries()) {
-            schedulerTickRecording.stageLoopWrapTakes(
-                tick.current,
-                entry.seamAudioTime,
-                {
-                    startBeat: entry.startBeat,
-                    endBeat: entry.endBeat,
-                    nextPassStartBeat: entry.nextPassStartBeat,
-                    laterClosedPasses: laterClosedAfterSounded + (tick.soundedMidiSeams.length - 1 - index),
-                },
-                'midi'
-            );
-        }
+    stageUnstagedSeamAudioTakes({ current: tick.current, seam: schedulerSession.pendingSeam, planned: true });
+}
+
+function laterClosedSeamPasses(tick: SchedulerTickContext): number {
+    if (tick.capturedJumpBoundary !== null) {
+        return 1;
     }
-    soundedLoopSeamRef.current = null;
+    if (!tick.lateWrap || tick.lateWrapSeamAudioTime === null) {
+        return 0;
+    }
+    return tick.lateWrapSeams;
+}
+
+function stageSoundedMidiSeamTakes(tick: SchedulerTickContext): void {
+    if (tick.openedRecording || getOwnedRecordingClipIds().length === 0 || tick.soundedMidiSeams.length === 0) {
+        return;
+    }
+    const laterClosedAfterSounded = laterClosedSeamPasses(tick);
+    for (const [index, entry] of tick.soundedMidiSeams.entries()) {
+        schedulerTickRecording.stageLoopWrapTakes(
+            tick.current,
+            entry.seamAudioTime,
+            {
+                startBeat: entry.startBeat,
+                endBeat: entry.endBeat,
+                nextPassStartBeat: entry.nextPassStartBeat,
+                laterClosedPasses: laterClosedAfterSounded + (tick.soundedMidiSeams.length - 1 - index),
+            },
+            'midi'
+        );
+    }
+}
+
+function stageCapturedBoundaries(context: WindowEmissionContext): void {
+    const { tick } = context;
     if (tick.capturedJumpBoundary !== null) {
         schedulerTickRecording.stageLoopWrapTakes(
             tick.current,
@@ -199,6 +212,15 @@ function stageWindowBoundaryTakes(context: WindowEmissionContext): void {
     if (tick.capturedEditBoundary !== null) {
         schedulerTickRecording.stageLoopWrapTakes(tick.current, tick.now, tick.capturedEditBoundary, 'audio');
     }
+}
+
+function stageWindowBoundaryTakes(context: WindowEmissionContext): void {
+    const { runtime, tick } = context;
+    runtime.captureClock.observe(tick.current, runtime.readCapture());
+    stageUnstagedAudioSeamsBeforeSoundedMidi(tick);
+    stageSoundedMidiSeamTakes(tick);
+    soundedLoopSeamRef.current = null;
+    stageCapturedBoundaries(context);
 }
 
 function stageLateWrapPassTakes(context: WindowEmissionContext, wrappedPassStartBeat: number): void {

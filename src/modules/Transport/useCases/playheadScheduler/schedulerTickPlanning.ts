@@ -17,19 +17,19 @@ import { advanceSchedulerDiscontinuityEpoch } from './advanceSchedulerDiscontinu
 import { beatAtSecondsFromAnchor } from './beatAtSecondsFromAnchor';
 import { getOwnedRecordingClipIds } from './getOwnedRecordingClipIds';
 import { loopSignatureOf } from './loopSignatureOf';
-import { planFollowActionRelocation } from './schedulerFollowActionPlanning';
 import { projectLoopSeamWindow, SCHEDULE_AHEAD_SECONDS } from './projectLoopSeamWindow';
 import { readNativeEngineCursorBeats } from './readNativeEngineCursorBeats';
-import { recordSoundedMidiSeam } from './schedulerSoundedMidiSeam';
+import { planFollowActionRelocation } from './schedulerFollowActionPlanning';
 import { schedulerLookAheadBeats } from './schedulerLookAheadBeats';
 import { schedulerSession, stopActiveSources } from './schedulerSession';
-import { stageUnstagedSeamAudioTakes } from './stageUnstagedSeamAudioTakes';
 import {
     type SchedulerPendingSeam,
     type SchedulerRuntime,
     type SchedulerTickContext,
     type SchedulerTickPlanningState as PlanningState,
 } from './schedulerSessionContext';
+import { recordSoundedMidiSeam } from './schedulerSoundedMidiSeam';
+import { stageUnstagedSeamAudioTakes } from './stageUnstagedSeamAudioTakes';
 
 function positiveModulo(value: number, divisor: number): number {
     return ((value % divisor) + divisor) % divisor;
