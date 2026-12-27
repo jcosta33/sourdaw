@@ -258,6 +258,7 @@ export const commandBatchEffectByActionType: { readonly [Type in AppActionType]:
     importMidiFile: NONE,
     normalizeClip: NONE,
     relinkClipAudioSources: NONE,
+    setClipDenoiseAudio: NONE,
     reverseClip: NONE,
     restoreReversedClip: NONE,
     glueClips: {
