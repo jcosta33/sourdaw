@@ -114,11 +114,8 @@ describe('buildGuardedVitestArgs', () => {
     it('prefixes leading-dash spec paths with ./ without inserting -- after run', () => {
         const argv = buildGuardedVitestArgs('/repo/scripts/resourceGuard.ts', ['-edge.spec.ts']);
         expect(argv.slice(-2)).toEqual(['run', './-edge.spec.ts']);
-
-        const separatorIndex = argv.indexOf('--');
-        const command = argv[separatorIndex + 1] ?? '';
-        const args = argv.slice(separatorIndex + 2);
-        expect(resolveDefaultMaxRssBytes({ profile: 'focused', command, args })).toBe(3072 * 1024 ** 2);
+        const runIndex = argv.indexOf('run');
+        expect(argv.slice(runIndex + 1)).not.toContain('--');
     });
 });
 
