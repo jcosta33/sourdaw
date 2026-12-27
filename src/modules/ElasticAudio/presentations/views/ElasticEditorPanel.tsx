@@ -6,7 +6,7 @@ import { readTempoAtBeat, type TempoSourceClock } from '#/modules/Transport/stor
 import { cancelTransientDetection } from '../../useCases/elasticAudio/cancelTransientDetection';
 import { resolveAudibleSourceSpans } from '../../useCases/elasticAudio/resolveAudibleSourceSpans';
 
-import { createElasticEditorActions } from './elasticEditorActions';
+import { useElasticEditorActions } from './elasticEditorActions';
 import { resolveClipSourceTempo } from './elasticEditorPanelModel';
 import { ElasticEditorPanelView } from './ElasticEditorPanelView';
 import { type DrawArgs, drawWaveform } from './elasticEditorWaveform';
@@ -20,6 +20,10 @@ type ElasticEditorWaveformHookInput = {
     source: ElasticEditorPanelSource;
     view: ElasticEditorPanelViewState;
 };
+
+function invalidateDetectRequest(request: { current: number }): void {
+    request.current += 1;
+}
 
 function useElasticEditorWaveform({ source, view }: ElasticEditorWaveformHookInput): void {
     const { clipId, warpState, clip, tempo, tempoMapChanges } = source;
@@ -75,7 +79,21 @@ function useElasticEditorWaveform({ source, view }: ElasticEditorWaveformHookInp
             canvas?.removeEventListener('contextlost', invalidate);
             canvas?.removeEventListener('contextrestored', restore);
         };
-    }, [clipId, zoom, warpState, beatWidth, viewScrollLeft, clip, tempo, tempoMapChanges, sourceFrameKey]);
+    }, [
+        clipId,
+        zoom,
+        warpState,
+        beatWidth,
+        viewScrollLeft,
+        clip,
+        tempo,
+        tempoMapChanges,
+        sourceFrameKey,
+        canvasRef,
+        containerRef,
+        previousDrawingRef,
+        scrolledToWindowRef,
+    ]);
 }
 
 export const ElasticEditorPanel = (): ReactElement => {
@@ -86,7 +104,7 @@ export const ElasticEditorPanel = (): ReactElement => {
     useEffect(() => {
         setDetectionStatus('');
         return () => {
-            detectRequest.current++;
+            invalidateDetectRequest(detectRequest);
             if (source.clipId) {
                 cancelTransientDetection(source.clipId);
             }
@@ -95,7 +113,7 @@ export const ElasticEditorPanel = (): ReactElement => {
 
     useElasticEditorWaveform({ source, view });
 
-    const actions = createElasticEditorActions({
+    const actions = useElasticEditorActions({
         ...source,
         ...view,
         setDetectionStatus,

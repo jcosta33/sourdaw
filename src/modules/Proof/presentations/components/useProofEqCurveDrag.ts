@@ -1,6 +1,7 @@
 import {
     type KeyboardEvent as ReactKeyboardEvent,
     type PointerEvent as ReactPointerEvent,
+    useDebugValue,
     useEffect,
     useLayoutEffect,
     useRef,
@@ -374,8 +375,8 @@ function createDragContext(options: ProofEqCurveDragOptions): DragContext {
     };
 }
 
-function createDragHandlers(contextRef: { current: DragContext | null }): ProofEqCurveDragHandlers {
-    return {
+function useDragHandlers(contextRef: { current: DragContext | null }): ProofEqCurveDragHandlers {
+    const handlers: ProofEqCurveDragHandlers = {
         handlePointerDown: (event) => {
             const context = contextRef.current;
             if (context !== null) {
@@ -407,6 +408,8 @@ function createDragHandlers(contextRef: { current: DragContext | null }): ProofE
             }
         },
     };
+    useDebugValue(handlers);
+    return handlers;
 }
 
 export function useProofEqCurveDrag(options: ProofEqCurveDragOptions): ProofEqCurveDragHandlers {
@@ -468,5 +471,5 @@ export function useProofEqCurveDrag(options: ProofEqCurveDragOptions): ProofEqCu
         };
     }, []);
 
-    return createDragHandlers(contextRef);
+    return useDragHandlers(contextRef);
 }

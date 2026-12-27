@@ -5,6 +5,7 @@ import {
     type PointerEvent,
     type SetStateAction,
     type UIEvent,
+    useDebugValue,
 } from 'react';
 
 import {
@@ -232,8 +233,8 @@ function reportScroll(context: ElasticEditorActionsContext, event: UIEvent<HTMLD
     context.setViewScrollLeft((event.target as HTMLDivElement).scrollLeft);
 }
 
-export function createElasticEditorActions(context: ElasticEditorActionsContext): ElasticEditorActions {
-    return {
+export function useElasticEditorActions(context: ElasticEditorActionsContext): ElasticEditorActions {
+    const actions: ElasticEditorActions = {
         onPanelKeyDown: (event) => handlePanelKeyDown(context, event),
         onDetect: () => beginDetect(context),
         onQuantize: () => {
@@ -257,4 +258,6 @@ export function createElasticEditorActions(context: ElasticEditorActionsContext)
         onContextMenu: (event) => event.preventDefault(),
         onScroll: (event) => reportScroll(context, event),
     };
+    useDebugValue(actions);
+    return actions;
 }

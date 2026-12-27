@@ -26,6 +26,7 @@ export const ElasticEditorPanelView = ({
     if (clip === null || clip.type !== 'audio') {
         return null;
     }
+    const { containerRef, canvasRef } = view;
     const counts = countMarkers(source.warpState.markers);
     const hasDetectedMarkers = source.storedWarpState.markers.some((marker) => marker.origin === 'transient-auto');
     const quantizeDisabled = !hasDetectedMarkers || source.elasticState.redetectingClipId === source.clipId;
@@ -54,9 +55,9 @@ export const ElasticEditorPanelView = ({
                 zoom={view.zoom}
                 onZoomChange={view.setZoom}
             />
-            <div ref={view.containerRef} className="relative flex-1 overflow-auto" onScroll={actions.onScroll}>
+            <div ref={containerRef} className="relative flex-1 overflow-auto" onScroll={actions.onScroll}>
                 <canvas
-                    ref={view.canvasRef}
+                    ref={canvasRef}
                     className="cursor-crosshair outline-none focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-border-focus"
                     tabIndex={0}
                     aria-label="Elastic waveform canvas"
