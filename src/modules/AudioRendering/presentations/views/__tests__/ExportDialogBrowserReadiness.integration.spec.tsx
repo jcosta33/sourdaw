@@ -147,4 +147,30 @@ describe('ExportDialog browser export readiness', () => {
         await waitFor(() => expect(screen.getByText('Complete')).toBeVisible());
         expect(screen.queryByText('Ready in browser')).not.toBeInTheDocument();
     });
+
+    it('shows Cancelled status detail during the post-cancel window instead of In progress', async () => {
+        vi.stubGlobal('showSaveFilePicker', vi.fn());
+        let resolveRender: ((buffer: AudioBuffer) => void) | undefined;
+        renderOfflineMock.mockImplementation(
+            () =>
+                new Promise<AudioBuffer>((resolve) => {
+                    resolveRender = resolve;
+                })
+        );
+
+        render(<ExportDialog open onClose={() => {}} />);
+
+        fireEvent.click(screen.getByRole('button', { name: /^Render to clip/ }));
+        fireEvent.click(screen.getByTestId('export-start'));
+
+        await waitFor(() => expect(screen.getByText('In progress')).toBeVisible());
+
+        fireEvent.click(screen.getByRole('button', { name: 'Cancel export' }));
+        resolveRender!({} as AudioBuffer);
+
+        await waitFor(() => expect(screen.getByText('Cancelled')).toBeVisible());
+        expect(screen.getByText('Export cancelled.')).toBeVisible();
+        expect(screen.queryByText('In progress')).not.toBeInTheDocument();
+        expect(screen.queryByText('Ready in browser')).not.toBeInTheDocument();
+    });
 });

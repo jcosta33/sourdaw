@@ -107,11 +107,13 @@ const isBrowserExportUnavailable = (mode: ExportMode): boolean =>
     mode !== 'render-to-clip' && !isNativeProjectRuntimeAvailable() && !isBrowserExportAvailable();
 
 const getExportStatusDetail = ({
+    cancelled,
     exporting,
     complete,
     errorShown,
     browserExportUnavailable,
 }: {
+    cancelled: boolean;
     exporting: boolean;
     complete: boolean;
     errorShown: boolean;
@@ -119,6 +121,9 @@ const getExportStatusDetail = ({
 }): string => {
     if (errorShown) {
         return 'Export failed';
+    }
+    if (cancelled) {
+        return 'Cancelled';
     }
     if (exporting) {
         return 'In progress';
@@ -1040,6 +1045,7 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
     // container drops to min-height exactly when this error branch renders.
     const showExportError = !exporting && progress !== 100 && errorText !== '';
     const exportStatusDetail = getExportStatusDetail({
+        cancelled: exporting && statusText === 'Export cancelled.',
         exporting,
         complete: progress === 100,
         errorShown: showExportError,
