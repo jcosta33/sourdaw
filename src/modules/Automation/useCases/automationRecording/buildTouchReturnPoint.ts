@@ -21,18 +21,21 @@ function blocksSmoothReturn(
     start: AutomationPoint,
     previous: AutomationPoint | undefined,
     next: AutomationPoint | undefined,
-    returnBeat: number
+    returnValue: number
 ): boolean {
     // Smooth reads the point before its segment's anchor, so inserting a point
     // here would move a neighbour: the smooth segment ending at the insertion
     // beat (its next point), one starting there, or the following smooth one
     // (its previous point). #4078: leave smooth outside this return. An exact
-    // landing restores the old value, so a following smooth segment keeps the
-    // same previous-point input.
-    if (previous?.curve === 'smooth' || start.curve === 'smooth') {
+    // landing restores the old value. A neighbour whose value stays the same
+    // reads the same spline, as the range writer's smooth guard already does.
+    if (start.curve === 'smooth') {
         return true;
     }
-    return returnBeat !== start.beat && next?.curve === 'smooth';
+    if (previous?.curve === 'smooth' && returnValue !== (next?.value ?? start.value)) {
+        return true;
+    }
+    return next?.curve === 'smooth' && returnValue !== start.value;
 }
 
 function continueInsideSegment(
@@ -68,6 +71,36 @@ function continueInsideSegment(
     }
 
     return pointWithShape(start, returnBeat, sampleStoredLaneCurve(lanePoints, start.value, returnBeat));
+}
+
+function returnFromSegment(
+    lanePoints: readonly AutomationPoint[],
+    start: AutomationPoint,
+    next: AutomationPoint | undefined,
+    previous: AutomationPoint | undefined,
+    returnBeat: number
+): AutomationPoint | null {
+    if (start.curve === 'smooth') {
+        return null;
+    }
+
+    let candidate: AutomationPoint;
+    if (returnBeat === start.beat) {
+        candidate = pointWithShape(start, returnBeat, start.value);
+    } else if (next === undefined) {
+        candidate = { beat: returnBeat, value: start.value, curve: 'linear', tension: 0 };
+    } else {
+        const continued = continueInsideSegment(lanePoints, start, next, returnBeat);
+        if (continued === null) {
+            return null;
+        }
+        candidate = continued;
+    }
+
+    if (blocksSmoothReturn(start, previous, next, candidate.value)) {
+        return null;
+    }
+    return candidate;
 }
 
 /**
@@ -110,15 +143,5 @@ export function buildTouchReturnPoint(
     }
     const next = lanePoints[segmentIndex + 1];
     const previous = lanePoints[segmentIndex - 1];
-    if (blocksSmoothReturn(start, previous, next, returnBeat)) {
-        return null;
-    }
-    if (returnBeat === start.beat) {
-        return pointWithShape(start, returnBeat, start.value);
-    }
-    if (next === undefined) {
-        return { beat: returnBeat, value: start.value, curve: 'linear', tension: 0 };
-    }
-
-    return continueInsideSegment(lanePoints, start, next, returnBeat);
+    return returnFromSegment(lanePoints, start, next, previous, returnBeat);
 }

@@ -55,6 +55,14 @@ export type RecordingSession = {
      * gesture's first value and used only when the gesture ends.
      */
     gestureBaseline?: AutomationPoint[];
+    /** Whether the current gesture began in Touch, even if the track mode changed since. */
+    touchGesture?: boolean;
+    /**
+     * The lane's points as the pre-gesture baseline plus this gesture's own
+     * flushed earlier laps should have left them. A different tail means
+     * someone else edited it, so the gesture must not replace that tail.
+     */
+    gestureExpectedPoints?: AutomationPoint[];
     /**
      * True once the gesture has been carried across a loop wrap. Its earlier
      * lap's points are then in the lane beyond the eventual release beat; the

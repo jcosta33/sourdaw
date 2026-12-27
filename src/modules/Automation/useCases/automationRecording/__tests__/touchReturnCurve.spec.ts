@@ -166,6 +166,57 @@ describe('a Touch ride returns to the pre-existing lane', () => {
         expect(getAutomationValueAtBeat(LANE_ID, 8)).toBeCloseTo(0.8, 10);
     });
 
+    it('keeps a concurrent tail edit when a loop-held Touch gesture releases', () => {
+        seedProject([
+            { beat: 0, value: 0.2, curve: 'step', tension: 0 },
+            { beat: 8, value: 0.8, curve: 'linear', tension: 0 },
+        ]);
+        startAutomationRecording();
+        recordAutomationValue(TRACK_ID, 'gain', 0.8, 1);
+        recordAutomationValue(TRACK_ID, 'gain', 0.8, 3.9);
+        recordAutomationValue(TRACK_ID, 'gain', 0.8, 0.1);
+        recordAutomationValue(TRACK_ID, 'gain', 0.8, 1);
+        recordAutomationValue(TRACK_ID, 'gain', 0.8, 2);
+
+        const state = automationStore.value!;
+        const peerPoint: AutomationPoint = { beat: 9, value: 0.95, curve: 'linear', tension: 0 };
+        automationStore.set({
+            lanes: state.lanes.map((lane) =>
+                lane.id === LANE_ID ? { ...lane, points: [...lane.points, peerPoint] } : lane
+            ),
+        });
+
+        releaseTouchAutomation(TRACK_ID, 'gain');
+
+        expect(storedLanePoints().some((point) => point.beat === 9 && point.value === 0.95)).toBe(true);
+    });
+
+    it('restores a loop-held Touch after the track switches to Read before stop', () => {
+        seedProject([
+            { beat: 0, value: 0.2, curve: 'step', tension: 0 },
+            { beat: 8, value: 0.8, curve: 'linear', tension: 0 },
+        ]);
+        startAutomationRecording();
+        recordAutomationValue(TRACK_ID, 'gain', 0.8, 1);
+        recordAutomationValue(TRACK_ID, 'gain', 0.8, 3.9);
+        recordAutomationValue(TRACK_ID, 'gain', 0.8, 0.1);
+        recordAutomationValue(TRACK_ID, 'gain', 0.8, 1);
+        recordAutomationValue(TRACK_ID, 'gain', 0.8, 2);
+
+        const state = trackStore.value!;
+        trackStore.set({
+            ...state,
+            tracks: state.tracks.map((track) =>
+                track.id === TRACK_ID ? { ...track, automationMode: 'read' as const } : track
+            ),
+        });
+        stopAutomationRecording();
+
+        expect(getAutomationValueAtBeat(LANE_ID, 2.5)).toBeCloseTo(0.2, 10);
+        expect(getAutomationValueAtBeat(LANE_ID, 3.9)).toBeCloseTo(0.2, 10);
+        expect(getAutomationValueAtBeat(LANE_ID, 8)).toBeCloseTo(0.8, 10);
+    });
+
     it('does not let a sampled spline overshoot raise a legacy gain lane ceiling', () => {
         seedProject([
             {

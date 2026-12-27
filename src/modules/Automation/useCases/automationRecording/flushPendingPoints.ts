@@ -1,20 +1,16 @@
-import { trackStore } from '#/modules/Arrangement/stores';
 import { boundAutomationLaneValue } from '#/utils/automationLaneBound';
 
 import { type AutomationLane, type AutomationPoint } from '../../models/Automation';
 import { automationStore } from '../../stores/automationStore';
-import { batchAddAutomationPoints } from '../automation/batchAddAutomationPoints';
+import { DEFAULT_BEAT_MERGE_EPSILON, batchAddAutomationPoints } from '../automation/batchAddAutomationPoints';
 import { getAutomationLaneCeiling } from '../automation/getAutomationLaneCeiling';
+import { mergeAutomationPointBatch } from '../automation/mergeAutomationPointBatch';
 import { simplifyGesturePoints } from '../automation/simplifyGesturePoints';
 
 import { buildTouchReturnPoint } from './buildTouchReturnPoint';
 import { captureLaneBaseline } from './captureLaneBaseline';
 import { findLaneId } from './findLaneId';
 import { type RecordingSession, activeRecording, pendingOwners, pendingPoints } from './recordingSessionState';
-
-function isTouchRecording(trackId: string): boolean {
-    return trackStore.value?.tracks.find((track) => track.id === trackId)?.automationMode === 'touch';
-}
 
 function segmentCeiling(lane: AutomationLane, firstValue: number, secondValue: number): number {
     return boundAutomationLaneValue({
@@ -41,6 +37,56 @@ function wouldRaiseSegmentCeiling(lane: AutomationLane, returnBeat: number, retu
     return segmentCeiling(lane, returnValue, afterValue) > segmentCeiling(lane, before.value, afterValue);
 }
 
+function sameControlPoint(left: AutomationPoint['cp1'], right: AutomationPoint['cp1']): boolean {
+    return left?.x === right?.x && left?.y === right?.y;
+}
+
+function samePoint(left: AutomationPoint, right: AutomationPoint): boolean {
+    return (
+        left.beat === right.beat &&
+        left.value === right.value &&
+        left.curve === right.curve &&
+        left.tension === right.tension &&
+        left.stairSteps === right.stairSteps &&
+        sameControlPoint(left.cp1, right.cp1) &&
+        sameControlPoint(left.cp2, right.cp2)
+    );
+}
+
+function sameTail(
+    actual: readonly AutomationPoint[],
+    expected: readonly AutomationPoint[],
+    returnBeat: number
+): boolean {
+    const actualTail = actual.filter((point) => point.beat > returnBeat);
+    const expectedTail = expected.filter((point) => point.beat > returnBeat);
+    return (
+        actualTail.length === expectedTail.length &&
+        actualTail.every((point, index) => {
+            const expectedPoint = expectedTail[index];
+            return expectedPoint !== undefined && samePoint(point, expectedPoint);
+        })
+    );
+}
+
+function expectedAfterGesture(
+    session: RecordingSession,
+    thinned: readonly AutomationPoint[]
+): AutomationPoint[] | undefined {
+    const expected = session.gestureExpectedPoints;
+    if (expected === undefined) {
+        return undefined;
+    }
+    return mergeAutomationPointBatch(expected, thinned, DEFAULT_BEAT_MERGE_EPSILON) ?? expected;
+}
+
+function advanceGestureExpectation(session: RecordingSession, thinned: readonly AutomationPoint[]): void {
+    if (session.touchGesture !== true) {
+        return;
+    }
+    session.gestureExpectedPoints = expectedAfterGesture(session, thinned);
+}
+
 function restoreBaselineTail(laneId: string, baseline: readonly AutomationPoint[], returnBeat: number): void {
     const state = automationStore.value;
     if (!state) {
@@ -63,7 +109,7 @@ function restoreBaselineTail(laneId: string, baseline: readonly AutomationPoint[
 }
 
 function addTouchReturnPoint(laneId: string, session: RecordingSession, thinned: readonly AutomationPoint[]): void {
-    if (!isTouchRecording(session.trackId)) {
+    if (session.touchGesture !== true) {
         return;
     }
     const lastThinned = thinned[thinned.length - 1];
@@ -77,10 +123,13 @@ function addTouchReturnPoint(laneId: string, session: RecordingSession, thinned:
 
     const baseline = session.gestureBaseline ?? lane.points;
     if (session.touchSpannedLoop) {
-        // The earlier lap's samples lie beyond the release beat on the timeline.
-        // They belong to the gesture that is ending, so restore the lane they
-        // covered to the pre-gesture curve before deciding on the return.
-        restoreBaselineTail(laneId, baseline, lastThinned.beat);
+        // Restore only if the tail is still exactly what this gesture's own
+        // earlier laps produced. Someone else's edit is newer than the
+        // pre-gesture baseline and must not be replaced by it.
+        const expected = expectedAfterGesture(session, thinned);
+        if (expected !== undefined && sameTail(lane.points, expected, lastThinned.beat)) {
+            restoreBaselineTail(laneId, baseline, lastThinned.beat);
+        }
         session.touchSpannedLoop = false;
     }
     const reconciledLane = automationStore.value?.lanes.find((candidate) => candidate.id === laneId) ?? lane;
@@ -123,6 +172,10 @@ export function flushPendingPoints(key: string, returnToCurve = false): void {
     if (returnToCurve) {
         addTouchReturnPoint(laneId, session, thinned);
         session.gestureBaseline = undefined;
+        session.gestureExpectedPoints = undefined;
+        session.touchGesture = undefined;
+    } else {
+        advanceGestureExpectation(session, thinned);
     }
     pendingPoints.set(key, []);
     pendingOwners.set(key, []);
