@@ -2217,6 +2217,81 @@ describe('exportStems', () => {
             expect(hatSchedule?.track.clips).toEqual(hatPad.clips);
         });
 
+        it('passes unstripped project tracks as allTracks for a frozen auxiliary Toaster parent while keeping auxAllTracks when unfrozen', async () => {
+            const frozenParent = {
+                id: 'toaster-parent',
+                name: 'Drums',
+                kind: 'folder',
+                parentId: null,
+                disabled: false,
+                muted: false,
+                outputId: 'hw_out',
+                sends: [],
+                devices: [{ id: 'toaster-1', type: 'toaster', bypassed: false }],
+                clips: [{ id: 'parent-clip', startBeat: 0, endBeat: 2 }],
+                freezeState: { status: 'frozen', frozenBufferId: 'buf-parent' },
+            };
+            const snarePad = {
+                id: 'snare-pad',
+                name: 'Snare',
+                kind: 'midi',
+                parentId: 'toaster-parent',
+                disabled: false,
+                muted: false,
+                outputId: 'hw_out',
+                sends: [{ busId: 'snare-verb', level: 0.5, preFader: false }],
+                devices: [],
+                clips: [{ id: 'snare-clip', startBeat: 2, endBeat: 4 }],
+                freezeState: { status: 'unfrozen' },
+            };
+            const kickPad = {
+                id: 'kick-pad',
+                name: 'Kick',
+                kind: 'midi',
+                parentId: 'toaster-parent',
+                disabled: false,
+                muted: false,
+                outputId: 'hw_out',
+                sends: [],
+                devices: [],
+                clips: [{ id: 'kick-clip', startBeat: 4, endBeat: 8 }],
+                freezeState: { status: 'unfrozen' },
+            };
+            const snareVerb = {
+                id: 'snare-verb',
+                name: 'Snare Verb',
+                kind: 'bus',
+                parentId: null,
+                disabled: false,
+                muted: false,
+                outputId: 'hw_out',
+                sends: [],
+                devices: [],
+                clips: [],
+                freezeState: { status: 'unfrozen' },
+            };
+            const allTracks = [frozenParent, snarePad, kickPad, snareVerb];
+            offlineRenderMocks.resolveRenderContext.mockReturnValue(createRenderContext(allTracks));
+            const contexts = primeStemRoutingRender();
+
+            await exportStems(4);
+
+            const busContext = contexts.find((entry) => entry.strips.has('snare-verb'));
+            const busSchedules = offlineRenderMocks.scheduleTrackClips.mock.calls
+                .map(
+                    (call) =>
+                        call[0] as {
+                            offlineCtx: object;
+                            track: { id: string };
+                            allTracks?: Array<{ id: string; clips: unknown[] }>;
+                        }
+                )
+                .filter((arg) => arg.offlineCtx === busContext!.ctx);
+            const parentSchedule = busSchedules.find((arg) => arg.track.id === 'toaster-parent');
+            expect(parentSchedule?.allTracks).toBe(allTracks);
+            expect(parentSchedule?.allTracks?.find((t) => t.id === 'kick-pad')?.clips).toEqual(kickPad.clips);
+        });
+
         it('adds dynamics warmup frames and schedules warmupDelaySeconds when only an auxiliary feeder carries a compressor', async () => {
             const sampleRate = 48_000;
             const contextLengthsByObj = new WeakMap<object, number>();

@@ -1,12 +1,14 @@
-import { type Track } from '#/modules/Arrangement/stores';
+import { type TakeLaneStoreState, type Track } from '#/modules/Arrangement/stores';
 import { type TempoMapStoreState } from '#/modules/Transport/stores';
 import { MICRO_FADE_SECONDS } from '#/utils/clipFadeScheduleClamp';
 
 import { type OfflinePpqEndpointProjector } from '../../repositories/offlineScheduler/offlinePpqEndpointProjectorState';
 import { hasPadOutputHost } from '../deviceCapabilities/hasPadOutputHost';
 import { type LatencyCompensationInput } from '../latencyCompensation/compensation/LatencyCompensationInput';
+import { type ResolutionTempoTimeline } from '../livePlayback/liveTempoTimeline';
 
 import { getFrozenTrackPrintedLatency } from './getFrozenTrackPrintedLatency';
+import { resolveTrackClipsWithComping } from './resolveTrackClipsWithComping';
 import { type OfflineScheduleTally } from './types';
 
 // Matches `projectOfflineAudioClipPlaybacks.ts`.
@@ -32,14 +34,26 @@ function resolvePrintedLatencySeconds(
     return shift;
 }
 
+function resolveCandidateClips(
+    candidate: Track,
+    takeLanes: TakeLaneStoreState | null | undefined,
+    tempoTimeline: ResolutionTempoTimeline | undefined
+): Track['clips'] {
+    if (!tempoTimeline) {
+        return candidate.clips;
+    }
+    return resolveTrackClipsWithComping(candidate.id, candidate.clips, takeLanes, tempoTimeline);
+}
+
 function collectAudibleClips(
     track: Track,
     allTracks: ReadonlyArray<Track> | undefined,
-    honorMuted: boolean
+    takeLanes: TakeLaneStoreState | null | undefined,
+    tempoTimeline: ResolutionTempoTimeline | undefined
 ): Track['clips'] {
     const audibleClips: Track['clips'] = [];
-    for (const clip of track.clips) {
-        if (!clip.muted) {
+    for (const clip of resolveCandidateClips(track, takeLanes, tempoTimeline)) {
+        if (!clip.muted && clip.endBeat > clip.startBeat) {
             audibleClips.push(clip);
         }
     }
@@ -49,11 +63,8 @@ function collectAudibleClips(
             if (child.parentId !== track.id || child.disabled) {
                 continue;
             }
-            if (honorMuted && child.muted) {
-                continue;
-            }
-            for (const clip of child.clips) {
-                if (!clip.muted) {
+            for (const clip of resolveCandidateClips(child, takeLanes, tempoTimeline)) {
+                if (!clip.muted && clip.endBeat > clip.startBeat) {
                     audibleClips.push(clip);
                 }
             }
@@ -76,7 +87,8 @@ function resolveFrozenBufferCut(input: {
     projectPpqEndpoints: OfflinePpqEndpointProjector;
     compensationInput: LatencyCompensationInput | undefined;
     allTracks: ReadonlyArray<Track> | undefined;
-    honorMuted: boolean;
+    takeLanes: TakeLaneStoreState | null | undefined;
+    tempoTimeline: ResolutionTempoTimeline | undefined;
 }): FrozenBufferCut {
     const {
         track,
@@ -91,14 +103,15 @@ function resolveFrozenBufferCut(input: {
         projectPpqEndpoints,
         compensationInput,
         allTracks,
-        honorMuted,
+        takeLanes,
+        tempoTimeline,
     } = input;
 
     if (regionEndSeconds === undefined || !Number.isFinite(regionEndSeconds)) {
         return { kind: 'uncut' };
     }
 
-    const audibleClips = collectAudibleClips(track, allTracks, honorMuted);
+    const audibleClips = collectAudibleClips(track, allTracks, takeLanes, tempoTimeline);
     if (audibleClips.length === 0) {
         return track.clips.length === 0 ? { kind: 'uncut' } : { kind: 'skip' };
     }
@@ -170,7 +183,8 @@ type ScheduleOfflineFrozenBufferInput = {
     projectPpqEndpoints: OfflinePpqEndpointProjector;
     compensationInput?: LatencyCompensationInput;
     allTracks?: ReadonlyArray<Track>;
-    honorMuted?: boolean;
+    takeLanes?: TakeLaneStoreState | null;
+    tempoTimeline?: ResolutionTempoTimeline;
     warmupDelaySeconds?: number;
     tally?: OfflineScheduleTally;
     tallyStartSeconds: number;
@@ -189,9 +203,9 @@ type ScheduleOfflineFrozenBufferInput = {
  * in-region material (shifted by the buffer's `printedLatencySeconds`, or the
  * frame-quantized legacy fallback from `getFrozenTrackPrintedLatency`) and any
  * pure decay tail past the region end. When audible content extends past the
- * region end, playback stops at the earlier of `regionEnd` or the first
- * post-region clip start (plus `printedLatencySeconds`) with a closing
- * `MICRO_FADE_SECONDS` ramp.
+ * region end, playback stops at `regionEnd` if an audible clip straddles it,
+ * or at the earliest post-region clip start when a gap follows `regionEnd`
+ * (plus `printedLatencySeconds`), with a closing `MICRO_FADE_SECONDS` ramp.
  */
 export function scheduleOfflineFrozenBuffer(input: ScheduleOfflineFrozenBufferInput): void {
     const {
@@ -206,7 +220,8 @@ export function scheduleOfflineFrozenBuffer(input: ScheduleOfflineFrozenBufferIn
         projectPpqEndpoints,
         compensationInput,
         allTracks,
-        honorMuted = true,
+        takeLanes,
+        tempoTimeline,
         warmupDelaySeconds = 0,
         tally,
         tallyStartSeconds,
@@ -239,7 +254,8 @@ export function scheduleOfflineFrozenBuffer(input: ScheduleOfflineFrozenBufferIn
         projectPpqEndpoints,
         compensationInput,
         allTracks,
-        honorMuted,
+        takeLanes,
+        tempoTimeline,
     });
     if (cut.kind === 'skip') {
         return;

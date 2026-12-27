@@ -442,7 +442,7 @@ export const exportStems: ExportStemsFn = async function exportStems(
                         projections,
                         onWarning,
                         pendingWorkletEvents,
-                        allTracks: auxAllTracks,
+                        allTracks: auxTrack.freezeState.status === 'frozen' ? tracks.tracks : auxAllTracks,
                         deviceEntriesByTrack,
                         honorMuted: true,
                         regionStartBeat: 0,

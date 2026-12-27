@@ -860,6 +860,72 @@ describe('scheduleTrackClips — frozen tracks', () => {
         expect(onWarning).toHaveBeenCalledWith(expect.stringContaining('frozen but its frozen buffer is missing'));
         expect(onWarning).toHaveBeenCalledWith(expect.stringContaining('Pad'));
     });
+
+    it('forwards latency compensationInput and allTracks to scheduleOfflineFrozenBuffer', async () => {
+        const sampleRate = 48_000;
+        const deviceLatencyMs = 20;
+        const expectedLatency = Math.round((deviceLatencyMs / 1000) * sampleRate) / sampleRate;
+        const frozenBuffer = makeBuffer(10);
+        mocks.audioBufferCache.get.mockImplementation((id) => (id === 'frozen-buf' ? frozenBuffer : undefined));
+        const { ctx, sources } = makeRecordingOfflineCtx();
+        const parent = TrackDummy.create({
+            id: 'toaster-parent',
+            devices: [{ id: 'toaster-1', name: 'Toaster', type: 'toaster', bypassed: false, parameterValues: {} }],
+            freezeState: { status: 'frozen', frozenBufferId: 'frozen-buf' },
+            clips: [makeAudioClip({ id: 'parent-clip', trackId: 'toaster-parent', startBeat: 0, endBeat: 2 })],
+        });
+        const child = TrackDummy.create({
+            id: 'toaster-child',
+            parentId: 'toaster-parent',
+            devices: [{ id: 'dev-1', name: 'Grinder', type: 'grinder', bypassed: false, parameterValues: {} }],
+            clips: [makeAudioClip({ id: 'child-clip', trackId: 'toaster-child', startBeat: 2, endBeat: 8 })],
+        });
+        const parentWithLatency = {
+            ...parent,
+            devices: [
+                ...parent.devices,
+                { id: 'dev-parent', name: 'Grinder', type: 'grinder', bypassed: false, parameterValues: {} },
+            ],
+        };
+
+        await scheduleTrackClips({
+            latency: {
+                tracks: [parentWithLatency, child],
+                routes: [],
+                deviceLatencyMs: new Map([
+                    ['dev-parent', deviceLatencyMs],
+                    ['dev-1', 0],
+                ]),
+            },
+            offlineCtx: ctx,
+            track: parentWithLatency,
+            midi: emptyMidi,
+            trackInputNode: { connect: vi.fn() } as unknown as GainNode,
+            trackGainNode: { connect: vi.fn() } as unknown as GainNode,
+            trackPanNode: { connect: vi.fn() } as unknown as StereoPannerNode,
+            destination: { connect: vi.fn() } as unknown as AudioNode,
+            durationSeconds: 60,
+            regionEndSeconds: 4,
+            defaultTempo: 60,
+            changes: [],
+            projections: {
+                projectMidiEvents,
+                projectPpqEndpoints,
+                resolveTempoAtBeat,
+                processYeastMidi: null,
+                selectMidiEventProbability: () => true,
+                projectChordPitch: ({ pitch }) => pitch,
+                evaluateAutomationValue: null,
+            },
+            pendingWorkletEvents: [],
+            allTracks: [parentWithLatency, child],
+            deviceEntriesByTrack: new Map([[parentWithLatency.id, []]]),
+            regionStartBeat: 0,
+        });
+
+        expect(sources).toHaveLength(1);
+        expect(sources[0]!.start).toHaveBeenCalledWith(0, 0, 4 + expectedLatency);
+    });
 });
 
 // Comping (take-lane) resolution: resolveTrackClipsWithComping expands a track's

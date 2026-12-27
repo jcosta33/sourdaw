@@ -1,9 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { trackStore, type Track } from '#/modules/Arrangement/stores';
-import { projectPpqEndpoints } from '#/modules/Transport/useCases';
+import { type TakeLaneStoreState, trackStore, type Track } from '#/modules/Arrangement/stores';
+import { projectPpqEndpoints, resolveTempoAtBeat } from '#/modules/Transport/useCases';
 import { MICRO_FADE_SECONDS } from '#/utils/clipFadeScheduleClamp';
 
+import { renderTempoTimeline } from '../renderTempoTimeline';
 import { scheduleOfflineFrozenBuffer } from '../scheduleOfflineFrozenBuffer';
 import { type OfflineScheduleTally } from '../types';
 
@@ -575,7 +576,6 @@ describe('scheduleOfflineFrozenBuffer', () => {
             changes: [],
             projectPpqEndpoints,
             allTracks: [parent, child],
-            honorMuted: true,
             tallyStartSeconds: 0,
         });
 
@@ -583,5 +583,372 @@ describe('scheduleOfflineFrozenBuffer', () => {
         expect(sources[0]!.start).toHaveBeenCalledWith(0, 0, 4 + printedLatencySeconds);
         expect(gains).toHaveLength(1);
         expect(gains[0]!.gain.linearRampToValueAtTime).toHaveBeenCalledWith(0, 4 + printedLatencySeconds);
+    });
+
+    it('still cuts a frozen Toaster parent for a muted child track because freeze renders honorMuted: false', () => {
+        const { ctx, destination, sources, gains } = makeOfflineCtx();
+        const frozenBuffer = makeBuffer(10);
+        const printedLatencySeconds = 0.02;
+        const parent = makeTrack({
+            id: 'toaster-parent',
+            clips: [makeClip({ id: 'parent-clip', trackId: 'toaster-parent', startBeat: 0, endBeat: 2 })],
+            devices: [{ id: 'toaster-1', name: 'Toaster', type: 'toaster', bypassed: false, parameterValues: {} }],
+            freezeState: {
+                status: 'frozen',
+                frozenBufferId: 'frozen-buf',
+                renderSettings: makeFreezeRenderSettings({ printedLatencySeconds }),
+            },
+        });
+        const mutedChild = makeTrack({
+            id: 'toaster-muted-child',
+            parentId: 'toaster-parent',
+            muted: true,
+            frozen: false,
+            freezeState: { status: 'unfrozen' },
+            clips: [makeClip({ id: 'child-clip', trackId: 'toaster-muted-child', startBeat: 2, endBeat: 8 })],
+        });
+
+        scheduleOfflineFrozenBuffer({
+            offlineCtx: ctx,
+            track: parent,
+            frozenBuffer,
+            destinationNode: destination,
+            regionStartSec: 0,
+            regionEndSeconds: 4,
+            defaultTempo: 60,
+            changes: [],
+            projectPpqEndpoints,
+            allTracks: [parent, mutedChild],
+            tallyStartSeconds: 0,
+        });
+
+        expect(sources).toHaveLength(1);
+        expect(sources[0]!.start).toHaveBeenCalledWith(0, 0, 4 + printedLatencySeconds);
+        expect(gains).toHaveLength(1);
+        expect(gains[0]!.gain.linearRampToValueAtTime).toHaveBeenCalledWith(0, 4 + printedLatencySeconds);
+    });
+
+    it('ignores unrelated tracks, disabled children, and muted child clips on a frozen Toaster parent', () => {
+        const { ctx, destination, sources, gains } = makeOfflineCtx();
+        const frozenBuffer = makeBuffer(10);
+        const parent = makeTrack({
+            id: 'toaster-parent',
+            clips: [makeClip({ id: 'parent-clip', trackId: 'toaster-parent', startBeat: 0, endBeat: 2 })],
+            devices: [{ id: 'toaster-1', name: 'Toaster', type: 'toaster', bypassed: false, parameterValues: {} }],
+            freezeState: {
+                status: 'frozen',
+                frozenBufferId: 'frozen-buf',
+                renderSettings: makeFreezeRenderSettings({ printedLatencySeconds: 0.02 }),
+            },
+        });
+        const unrelated = makeTrack({
+            id: 'other-track',
+            parentId: null,
+            frozen: false,
+            freezeState: { status: 'unfrozen' },
+            clips: [makeClip({ id: 'other-clip', trackId: 'other-track', startBeat: 2, endBeat: 8 })],
+        });
+        const disabledChild = makeTrack({
+            id: 'disabled-child',
+            parentId: 'toaster-parent',
+            disabled: true,
+            frozen: false,
+            freezeState: { status: 'unfrozen' },
+            clips: [makeClip({ id: 'disabled-clip', trackId: 'disabled-child', startBeat: 2, endBeat: 8 })],
+        });
+        const mutedClipChild = makeTrack({
+            id: 'muted-clip-child',
+            parentId: 'toaster-parent',
+            frozen: false,
+            freezeState: { status: 'unfrozen' },
+            clips: [
+                makeClip({
+                    id: 'muted-child-clip',
+                    trackId: 'muted-clip-child',
+                    startBeat: 2,
+                    endBeat: 8,
+                    muted: true,
+                }),
+            ],
+        });
+
+        scheduleOfflineFrozenBuffer({
+            offlineCtx: ctx,
+            track: parent,
+            frozenBuffer,
+            destinationNode: destination,
+            regionStartSec: 0,
+            regionEndSeconds: 4,
+            defaultTempo: 60,
+            changes: [],
+            projectPpqEndpoints,
+            allTracks: [parent, unrelated, disabledChild, mutedClipChild],
+            tallyStartSeconds: 0,
+        });
+
+        expect(sources).toHaveLength(1);
+        expect(sources[0]!.connect).toHaveBeenCalledWith(destination);
+        expect(sources[0]!.start).toHaveBeenCalledWith(0, 0, 10);
+        expect(gains).toHaveLength(0);
+    });
+
+    it('preserves full decay tail when comping leaves a silent hole past regionEnd', () => {
+        const { ctx, destination, sources, gains } = makeOfflineCtx();
+        const frozenBuffer = makeBuffer(10);
+        const track = makeTrack({
+            clips: [makeClip({ id: 'c1', startBeat: 0, endBeat: 8 })],
+            freezeState: {
+                status: 'frozen',
+                frozenBufferId: 'frozen-buf',
+                renderSettings: makeFreezeRenderSettings({ printedLatencySeconds: 0.02 }),
+            },
+        });
+        const takeLanes: TakeLaneStoreState = {
+            lanes: [
+                {
+                    id: 'lane-1',
+                    trackId: track.id,
+                    takes: [],
+                    activeCompRegions: [{ startBeat: 4, endBeat: 8, takeId: 'missing-take' }],
+                },
+            ],
+        };
+        const tempoTimeline = renderTempoTimeline(
+            (beat) =>
+                projectPpqEndpoints({
+                    startPpq: beat,
+                    endPpq: beat,
+                    defaultTempo: 60,
+                    sampleRate: ctx.sampleRate,
+                    changes: [],
+                }).startSeconds,
+            (beat) => resolveTempoAtBeat({ changes: [], beat, defaultTempo: 60 })
+        );
+
+        scheduleOfflineFrozenBuffer({
+            offlineCtx: ctx,
+            track,
+            frozenBuffer,
+            destinationNode: destination,
+            regionStartSec: 0,
+            regionEndSeconds: 4,
+            defaultTempo: 60,
+            changes: [],
+            projectPpqEndpoints,
+            takeLanes,
+            tempoTimeline,
+            tallyStartSeconds: 0,
+        });
+
+        expect(sources).toHaveLength(1);
+        expect(sources[0]!.connect).toHaveBeenCalledWith(destination);
+        expect(sources[0]!.start).toHaveBeenCalledWith(0, 0, 10);
+        expect(gains).toHaveLength(0);
+    });
+
+    it('ignores zero-length clips inside the region when deciding whether to schedule', () => {
+        const { ctx, destination, sources, gains } = makeOfflineCtx();
+        const frozenBuffer = makeBuffer(10);
+        const track = makeTrack({
+            clips: [
+                makeClip({ id: 'zero', startBeat: 1, endBeat: 1 }),
+                makeClip({ id: 'post', startBeat: 4, endBeat: 8 }),
+            ],
+            freezeState: {
+                status: 'frozen',
+                frozenBufferId: 'frozen-buf',
+                renderSettings: makeFreezeRenderSettings({ printedLatencySeconds: 0.02 }),
+            },
+        });
+
+        scheduleOfflineFrozenBuffer({
+            offlineCtx: ctx,
+            track,
+            frozenBuffer,
+            destinationNode: destination,
+            regionStartSec: 0,
+            regionEndSeconds: 4,
+            defaultTempo: 60,
+            changes: [],
+            projectPpqEndpoints,
+            tallyStartSeconds: 0,
+        });
+
+        expect(sources).toHaveLength(0);
+        expect(gains).toHaveLength(0);
+    });
+
+    it('skips when all clips are muted, but leaves empty-clip frozen stubs uncut', () => {
+        const mutedRun = makeOfflineCtx();
+        const frozenBuffer = makeBuffer(6);
+        scheduleOfflineFrozenBuffer({
+            offlineCtx: mutedRun.ctx,
+            track: makeTrack({
+                clips: [makeClip({ id: 'm1', startBeat: 0, endBeat: 4, muted: true })],
+            }),
+            frozenBuffer,
+            destinationNode: mutedRun.destination,
+            regionStartSec: 0,
+            regionEndSeconds: 4,
+            defaultTempo: 60,
+            changes: [],
+            projectPpqEndpoints,
+            tallyStartSeconds: 0,
+        });
+        expect(mutedRun.sources).toHaveLength(0);
+        expect(mutedRun.gains).toHaveLength(0);
+
+        const emptyRun = makeOfflineCtx();
+        scheduleOfflineFrozenBuffer({
+            offlineCtx: emptyRun.ctx,
+            track: makeTrack({ clips: [] }),
+            frozenBuffer,
+            destinationNode: emptyRun.destination,
+            regionStartSec: 0,
+            regionEndSeconds: 4,
+            defaultTempo: 60,
+            changes: [],
+            projectPpqEndpoints,
+            tallyStartSeconds: 0,
+        });
+        expect(emptyRun.sources).toHaveLength(1);
+        expect(emptyRun.sources[0]!.connect).toHaveBeenCalledWith(emptyRun.destination);
+        expect(emptyRun.sources[0]!.start).toHaveBeenCalledWith(0, 0, 6);
+        expect(emptyRun.gains).toHaveLength(0);
+    });
+
+    it('honors explicit printedLatencySeconds: 0 and falls back on negative printedLatencySeconds', () => {
+        const sampleRate = 48_000;
+        const deviceLatencyMs = 20;
+        const expectedFallback = Math.round((deviceLatencyMs / 1000) * sampleRate) / sampleRate;
+        const device = { id: 'dev-1', name: 'Grinder', type: 'grinder', bypassed: false, parameterValues: {} };
+
+        const zeroRun = makeOfflineCtx(sampleRate);
+        const zeroTrack = makeTrack({
+            clips: [makeClip({ startBeat: 0, endBeat: 8 })],
+            devices: [device],
+            freezeState: {
+                status: 'frozen',
+                frozenBufferId: 'frozen-buf',
+                renderSettings: makeFreezeRenderSettings({ sampleRate, printedLatencySeconds: 0 }),
+            },
+        });
+        scheduleOfflineFrozenBuffer({
+            offlineCtx: zeroRun.ctx,
+            track: zeroTrack,
+            frozenBuffer: makeBuffer(10, sampleRate),
+            destinationNode: zeroRun.destination,
+            regionStartSec: 0,
+            regionEndSeconds: 4,
+            defaultTempo: 60,
+            changes: [],
+            projectPpqEndpoints,
+            compensationInput: {
+                tracks: [zeroTrack],
+                routes: [],
+                deviceLatencyMs: new Map([['dev-1', deviceLatencyMs]]),
+            },
+            tallyStartSeconds: 0,
+        });
+        expect(zeroRun.sources[0]!.start).toHaveBeenCalledWith(0, 0, 4);
+
+        const negativeRun = makeOfflineCtx(sampleRate);
+        const negativeTrack = makeTrack({
+            clips: [makeClip({ startBeat: 0, endBeat: 8 })],
+            devices: [device],
+            freezeState: {
+                status: 'frozen',
+                frozenBufferId: 'frozen-buf',
+                renderSettings: makeFreezeRenderSettings({ sampleRate, printedLatencySeconds: -0.05 }),
+            },
+        });
+        scheduleOfflineFrozenBuffer({
+            offlineCtx: negativeRun.ctx,
+            track: negativeTrack,
+            frozenBuffer: makeBuffer(10, sampleRate),
+            destinationNode: negativeRun.destination,
+            regionStartSec: 0,
+            regionEndSeconds: 4,
+            defaultTempo: 60,
+            changes: [],
+            projectPpqEndpoints,
+            compensationInput: {
+                tracks: [negativeTrack],
+                routes: [],
+                deviceLatencyMs: new Map([['dev-1', deviceLatencyMs]]),
+            },
+            tallyStartSeconds: 0,
+        });
+        expect(negativeRun.sources[0]!.start).toHaveBeenCalledWith(0, 0, 4 + expectedFallback);
+    });
+
+    it('clamps closing fade start to when when playDuration is shorter than MICRO_FADE_SECONDS', () => {
+        const { ctx, destination, sources, gains } = makeOfflineCtx();
+        const frozenBuffer = makeBuffer(10);
+        const warmupDelaySeconds = 0.05;
+        const playDuration = 0.001;
+        const track = makeTrack({
+            clips: [makeClip({ startBeat: 0, endBeat: 8 })],
+            freezeState: {
+                status: 'frozen',
+                frozenBufferId: 'frozen-buf',
+                renderSettings: makeFreezeRenderSettings({ printedLatencySeconds: 0 }),
+            },
+        });
+
+        // regionStartSec 3.999 -> bufferOffset 3.999, regionEndSeconds 0.001 -> cutBufferSec 4.0, playDuration 0.001.
+        scheduleOfflineFrozenBuffer({
+            offlineCtx: ctx,
+            track,
+            frozenBuffer,
+            destinationNode: destination,
+            regionStartSec: 3.999,
+            regionEndSeconds: playDuration,
+            defaultTempo: 60,
+            changes: [],
+            projectPpqEndpoints,
+            warmupDelaySeconds,
+            tallyStartSeconds: 0,
+        });
+
+        expect(sources).toHaveLength(1);
+        expect(sources[0]!.start).toHaveBeenCalledWith(warmupDelaySeconds, 3.999, expect.closeTo(playDuration, 10));
+        expect(gains).toHaveLength(1);
+        expect(gains[0]!.gain.setValueAtTime).toHaveBeenCalledWith(1, warmupDelaySeconds);
+        expect(gains[0]!.gain.linearRampToValueAtTime).toHaveBeenCalledWith(
+            0,
+            expect.closeTo(warmupDelaySeconds + playDuration, 10)
+        );
+    });
+
+    it('leaves tally.scheduledBuffers empty when cutEndSec does not exceed tallyStartSeconds', () => {
+        const { ctx, destination, sources } = makeOfflineCtx();
+        const frozenBuffer = makeBuffer(10);
+        const tally = makeTally();
+        const track = makeTrack({
+            clips: [makeClip({ startBeat: 0, endBeat: 8 })],
+            freezeState: {
+                status: 'frozen',
+                frozenBufferId: 'frozen-buf',
+                renderSettings: makeFreezeRenderSettings({ printedLatencySeconds: 0 }),
+            },
+        });
+
+        scheduleOfflineFrozenBuffer({
+            offlineCtx: ctx,
+            track,
+            frozenBuffer,
+            destinationNode: destination,
+            regionStartSec: 0,
+            regionEndSeconds: 4,
+            defaultTempo: 60,
+            changes: [],
+            projectPpqEndpoints,
+            tally,
+            tallyStartSeconds: 4,
+        });
+
+        expect(sources).toHaveLength(1);
+        expect(tally.scheduledBuffers).toEqual([]);
     });
 });
