@@ -180,11 +180,6 @@
       "count": 1
     }
   },
-  "src/modules/Automation/presentations/views/ModulationMatrix.tsx": {
-    "no-void": {
-      "count": 4
-    }
-  },
   "src/modules/Bacteria/presentations/components/BezierLfoEditor.tsx": {
     "@eslint-react/exhaustive-deps": {
       "count": 1
