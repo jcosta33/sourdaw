@@ -17,7 +17,7 @@ type AudioUpdate =
       };
 
 /** `null` removes the file id rather than storing an empty one. */
-function withFileId<T extends { fileId?: string }>(clip: T, fileId: string | null) {
+function withFileId<ClipLike extends { fileId?: string }>(clip: ClipLike, fileId: string | null) {
     if (fileId === null) {
         const { fileId: _previous, ...withoutFile } = clip;
         return withoutFile;
@@ -25,13 +25,13 @@ function withFileId<T extends { fileId?: string }>(clip: T, fileId: string | nul
     return { ...clip, fileId };
 }
 
-function withoutAssetHash<T extends { assetHash?: string }>(clip: T) {
+function withoutAssetHash<ClipLike extends { assetHash?: string }>(clip: ClipLike) {
     const { assetHash: _previous, ...unhashed } = clip;
     return unhashed;
 }
 
 /** `null` removes the hash; absent leaves the clip's own. */
-function withAssetHash<T extends { assetHash?: string }>(clip: T, assetHash: string | null | undefined) {
+function withAssetHash<ClipLike extends { assetHash?: string }>(clip: ClipLike, assetHash: string | null | undefined) {
     if (assetHash === undefined) {
         return clip;
     }
