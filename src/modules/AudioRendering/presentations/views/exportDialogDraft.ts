@@ -1,6 +1,6 @@
 import { deriveEffectiveAudibility, type SoloMode, type Track } from '#/modules/Arrangement/stores';
 import { getPluginById } from '#/modules/Arrangement/useCases';
-import { getAudioContext, getAutoDetectedTailSeconds } from '#/modules/AudioEngine/useCases';
+import { getAudioContext, getAutoDetectedTailSeconds, shouldCreateOfflineStrip } from '#/modules/AudioEngine/useCases';
 import { type AutomationLane } from '#/modules/Automation/stores';
 
 import { type DeliveryPreset, type DeliverySettings } from '../../models/DeliveryTarget';
@@ -115,18 +115,32 @@ export const withChannelsSetting = (settings: DeliverySettings, channels: string
     channels: channels === '1' ? 1 : 2,
 });
 
-// Audibility comes from Arrangement's read model, the same one the offline mixdown
-// and tail estimator consume, so PFL solo and VCA mute are never re-derived here.
-const resolveAudibleTrackIds = (tracks: readonly Track[], soloMode: SoloMode): ReadonlySet<string> => {
-    const renderableTracks = tracks.filter((track) => !track.disabled);
-    const { audibleByTrackId } = deriveEffectiveAudibility({
+// Mirrors the offline mixdown's scheduled tracks (resolveOfflineMixAudibility):
+// audible sources plus non-solo-gated muted tracks whose pre-fader cue sends feed
+// a live bus. Audibility itself comes from Arrangement's read model.
+const resolveMixdownContributingTrackIds = (tracks: readonly Track[], soloMode: SoloMode): ReadonlySet<string> => {
+    const renderableTracks = tracks.filter((track) => !track.disabled && shouldCreateOfflineStrip(track));
+    const stripTrackIds = new Set(
+        renderableTracks
+            .filter((track) => tracks.filter((candidate) => candidate.id === track.id).length === 1)
+            .map((track) => track.id)
+    );
+    const { audibleByTrackId, soloGatedByTrackId } = deriveEffectiveAudibility({
         tracks,
         soloMode,
-        stripTrackIds: new Set(renderableTracks.map((track) => track.id)),
+        stripTrackIds,
     });
-    return new Set(
+    const busTrackIds = new Set(renderableTracks.filter((track) => track.kind === 'bus').map((track) => track.id));
+    const sourceTrackIds = new Set(
         renderableTracks.filter((track) => audibleByTrackId.get(track.id) ?? !track.muted).map((track) => track.id)
     );
+    const contributing = renderableTracks.filter(
+        (track) =>
+            sourceTrackIds.has(track.id) ||
+            (!(soloGatedByTrackId.get(track.id) ?? false) &&
+                track.sends.some((send) => send.preFader && busTrackIds.has(send.busId)))
+    );
+    return new Set(contributing.map((track) => track.id));
 };
 
 // A whole-project print of unchanged material must not grow each time a previous
@@ -134,12 +148,14 @@ const resolveAudibleTrackIds = (tracks: readonly Track[], soloMode: SoloMode): R
 const resolveProjectEndBeat = (
     input: Pick<ExportRangeContext, 'honorMuted' | 'soloMode'> & { tracks: readonly Track[] }
 ): number => {
-    const audibleTrackIds = input.honorMuted ? resolveAudibleTrackIds(input.tracks, input.soloMode) : null;
+    const contributingTrackIds = input.honorMuted
+        ? resolveMixdownContributingTrackIds(input.tracks, input.soloMode)
+        : null;
+    const rangeTracks = contributingTrackIds
+        ? input.tracks.filter((track) => contributingTrackIds.has(track.id))
+        : input.tracks.filter((track) => !track.disabled);
     let endBeat: number | null = null;
-    for (const track of input.tracks) {
-        if (audibleTrackIds && !audibleTrackIds.has(track.id)) {
-            continue;
-        }
+    for (const track of rangeTracks) {
         for (const clip of track.clips) {
             // The offline scheduler skips muted clips in every export mode.
             if (clip.muted) {

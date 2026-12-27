@@ -44,10 +44,11 @@ type TestClip = {
 type TestTrack = {
     id: string;
     name: string;
-    kind: 'audio';
+    kind: Track['kind'];
     clips: TestClip[];
     muted?: boolean;
     disabled?: boolean;
+    sends?: Track['sends'];
     freezeState?: Track['freezeState'];
 };
 
@@ -381,6 +382,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         findPadOutputHost: actual.findPadOutputHost,
         hasPadOutputHost: actual.hasPadOutputHost,
         hostsPadOutputs: actual.hostsPadOutputs,
+        shouldCreateOfflineStrip: actual.shouldCreateOfflineStrip,
         findMidiTransformDevice: actual.findMidiTransformDevice,
         isMidiTransformDevice: actual.isMidiTransformDevice,
         commitPitchEdit: vi.fn(),
@@ -700,7 +702,7 @@ function setProjectClips(clips: TestClip[]): void {
 
 function setProjectTracks(tracks: TestTrack[]): void {
     mocks.trackStore.value = {
-        tracks,
+        tracks: tracks.map((track) => ({ ...track, sends: track.sends ?? [] })),
         selectedTrackId: tracks[0]?.id ?? null,
         ghostClips: [],
     };
@@ -1975,6 +1977,39 @@ describe('ExportDialog', () => {
 
             expect(mocks.renderOffline).toHaveBeenCalledWith(
                 expect.objectContaining({ startBeat: 0, durationBeats: 16 })
+            );
+        });
+
+        it('keeps a muted track with a pre-fader bus send in the whole-project end when mute is honored', async () => {
+            // A muted track's direct output is silenced by postFaderGain, but its
+            // pre-fader send still feeds the bus, so its clip still sounds to beat 32.
+            setProjectTracks([
+                {
+                    id: 'source-track',
+                    name: 'Source',
+                    kind: 'audio',
+                    clips: [createClip({ id: 'source-clip', endBeat: 16 })],
+                },
+                {
+                    id: 'cue-source-track',
+                    name: 'Cue source',
+                    kind: 'audio',
+                    muted: true,
+                    sends: [{ busId: 'bus-1', level: 1, preFader: true }],
+                    clips: [createClip({ id: 'cue-source-clip', endBeat: 32 })],
+                },
+                {
+                    id: 'bus-1',
+                    name: 'Bus 1',
+                    kind: 'bus',
+                    clips: [],
+                },
+            ]);
+
+            await exportWithoutTail(/mixdown \(whole loaf\)/i, 'Export mixdown');
+
+            expect(mocks.renderOffline).toHaveBeenCalledWith(
+                expect.objectContaining({ startBeat: 0, durationBeats: 32 })
             );
         });
 
