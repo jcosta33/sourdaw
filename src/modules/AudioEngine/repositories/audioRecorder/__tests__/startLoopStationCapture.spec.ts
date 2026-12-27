@@ -134,16 +134,49 @@ function backingName(index: number): string {
     return init.tempFile;
 }
 
-function makeBacking(sampleCount: number): ArrayBuffer {
-    return new ArrayBuffer(WAV_HEADER_BYTES + sampleCount * Float32Array.BYTES_PER_ELEMENT);
+function writeFloat32WavHeader(target: Uint8Array, frameCount: number, channelCount: 1 | 2, sampleRate = 48000): void {
+    const view = new DataView(target.buffer, target.byteOffset, WAV_HEADER_BYTES);
+    const frameBytes = channelCount * Float32Array.BYTES_PER_ELEMENT;
+    const dataBytes = frameCount * frameBytes;
+    view.setUint32(0, 0x52494646, false); // "RIFF"
+    view.setUint32(4, WAV_HEADER_BYTES - 8 + dataBytes, true);
+    view.setUint32(8, 0x57415645, false); // "WAVE"
+    view.setUint32(12, 0x666d7420, false); // "fmt "
+    view.setUint32(16, 18, true);
+    view.setUint16(20, 3, true); // IEEE float
+    view.setUint16(22, channelCount, true);
+    view.setUint32(24, sampleRate, true);
+    view.setUint32(28, sampleRate * frameBytes, true);
+    view.setUint16(32, frameBytes, true);
+    view.setUint16(34, 32, true);
+    view.setUint16(36, 0, true); // cbSize
+    view.setUint32(38, 0x66616374, false); // "fact"
+    view.setUint32(42, 4, true);
+    view.setUint32(46, frameCount, true);
+    view.setUint32(50, 0x64617461, false); // "data"
+    view.setUint32(54, dataBytes, true);
+}
+
+function makeBacking(sampleCount: number, channelCount: 1 | 2 = 1): ArrayBuffer {
+    const backing = new ArrayBuffer(WAV_HEADER_BYTES + sampleCount * Float32Array.BYTES_PER_ELEMENT);
+    const headerCount = Math.floor(sampleCount / channelCount);
+    writeFloat32WavHeader(new Uint8Array(backing), headerCount, channelCount);
+    return backing;
+}
+
+function writeBackingPcm(backing: ArrayBuffer, samples: ArrayLike<number>): void {
+    const view = new DataView(backing, WAV_HEADER_BYTES);
+    for (let index = 0; index < samples.length; index++) {
+        view.setFloat32(index * Float32Array.BYTES_PER_ELEMENT, samples[index]!, true);
+    }
 }
 
 function complete(
     index: number,
     frame: number,
     sampleCount: number,
-    channelCount: number,
-    backing = makeBacking(sampleCount)
+    channelCount: 1 | 2,
+    backing = makeBacking(sampleCount, channelCount)
 ): void {
     backings.set(backingName(index), backing);
     nodes[index]!.port.emit({ type: 'stopped', publishedSampleCount: sampleCount });
@@ -333,8 +366,8 @@ describe('startLoopStationCapture', () => {
             nodes[0]!.port.publish(120, 12);
             slot.stop(124);
             expect(nodes[0]!.port.postMessage).toHaveBeenLastCalledWith({ type: 'stop', endFrame: 124 });
-            const backing = makeBacking(12);
-            new Float32Array(backing, WAV_HEADER_BYTES).set([1, -1, 2, -2, 3, -3, 4, -4, 5, -5, 6, -6]);
+            const backing = makeBacking(12, 2);
+            writeBackingPcm(backing, [1, -1, 2, -2, 3, -3, 4, -4, 5, -5, 6, -6]);
             complete(0, 120, 12, 2, backing);
 
             const result = await slot.terminal;
@@ -345,7 +378,10 @@ describe('startLoopStationCapture', () => {
             expect(result.buffer.length).toBe(4);
             expect(Array.from(result.buffer.getChannelData(0))).toEqual([1, 2, 3, 4]);
             expect(Array.from(result.buffer.getChannelData(1))).toEqual([-1, -2, -3, -4]);
-            expect(readWindow.mock.calls.map(([, from, to]) => [from, to])).toEqual([[44, 76]]);
+            expect(readWindow.mock.calls.map(([, from, to]) => [from, to])).toEqual([
+                [0, WAV_HEADER_BYTES],
+                [WAV_HEADER_BYTES, WAV_HEADER_BYTES + 32],
+            ]);
         }
     );
 
@@ -443,12 +479,12 @@ describe('startLoopStationCapture', () => {
         const slot = startSlot('bounded');
         await vi.advanceTimersByTimeAsync(0);
         const frames = 65_673;
-        const backing = makeBacking(frames * 2);
+        const backing = makeBacking(frames * 2, 2);
         const markers = [0, 32767, 32768, 65535, 65536, 65672];
-        const pcm = new Float32Array(backing, WAV_HEADER_BYTES);
+        const pcm = new DataView(backing, WAV_HEADER_BYTES);
         for (const [index, frame] of markers.entries()) {
-            pcm[frame * 2] = (index + 1) / 8;
-            pcm[frame * 2 + 1] = -(index + 2) / 16;
+            pcm.setFloat32(frame * 8, (index + 1) / 8, true);
+            pcm.setFloat32(frame * 8 + 4, -(index + 2) / 16, true);
         }
         workers[0]!.emit({ type: 'ready' });
         nodes[0]!.port.publish(123, frames * 2);
@@ -468,11 +504,12 @@ describe('startLoopStationCapture', () => {
             [2, 3, 4, 5, 6, 7].map((i) => -i / 16)
         );
         expect(readWindow.mock.calls.map(([, start, end]) => [start, end, end - start])).toEqual([
-            [44, 262188, 262144],
-            [262188, 524332, 262144],
-            [524332, 525428, 1096],
+            [0, 58, 58],
+            [58, 262202, 262144],
+            [262202, 524346, 262144],
+            [524346, 525442, 1096],
         ]);
-        expect(readWindow.mock.calls[2]![2]).toBe(backing.byteLength);
+        expect(readWindow.mock.calls[3]![2]).toBe(backing.byteLength);
         expect(getFileHandle).toHaveBeenCalledTimes(1);
         expect(removeEntry).toHaveBeenCalledTimes(1);
     });
@@ -483,9 +520,14 @@ describe('startLoopStationCapture', () => {
             const pendingRead = Promise.withResolvers<ArrayBuffer>();
             const readStarted = Promise.withResolvers<void>();
             getUserMedia.mockResolvedValueOnce(makeStream(2).stream).mockResolvedValueOnce(makeStream(2).stream);
-            readWindow.mockImplementationOnce(() => {
-                readStarted.resolve();
-                return pendingRead.promise;
+            let heldPcm = false;
+            readWindow.mockImplementation((_name, start, end, bytes) => {
+                if (!heldPcm && start === WAV_HEADER_BYTES) {
+                    heldPcm = true;
+                    readStarted.resolve();
+                    return pendingRead.promise;
+                }
+                return Promise.resolve(bytes.slice(start, end));
             });
             const slot = startSlot('slot');
             await vi.advanceTimersByTimeAsync(0);
@@ -497,7 +539,7 @@ describe('startLoopStationCapture', () => {
             complete(0, 100, frames * 2, 2);
             await readStarted.promise;
             expect(recordingTempFilesBeingRead.has(name)).toBe(true);
-            expect(readWindow).toHaveBeenCalledTimes(1);
+            expect(readWindow.mock.calls.filter(([, start]) => start >= WAV_HEADER_BYTES)).toHaveLength(1);
             workers[0]!.emit({
                 type: 'finalized',
                 sampleZeroContextFrame: 100,
@@ -530,7 +572,7 @@ describe('startLoopStationCapture', () => {
             pendingRead.resolve(new ArrayBuffer(262144));
             await vi.waitFor(() => expect(removeEntry).toHaveBeenCalledWith(name));
             expect(removeEntry.mock.calls.map(([backing]) => backing)).toEqual([successorName, name]);
-            expect(readWindow).toHaveBeenCalledTimes(2);
+            expect(readWindow.mock.calls.filter(([, start]) => start >= WAV_HEADER_BYTES)).toHaveLength(2);
             expect(recordingTempFilesBeingRead.has(name)).toBe(false);
             await expect(slot.terminal).resolves.toBe(retired);
             expect(workers[0]!.terminate).toHaveBeenCalledTimes(1);
@@ -565,19 +607,27 @@ describe('startLoopStationCapture', () => {
     it.each(['backing', 'window'] as const)('refuses a truncated %s without delivering PCM', async (kind) => {
         getUserMedia.mockResolvedValueOnce(makeStream(2).stream);
         if (kind === 'window') {
-            readWindow.mockImplementationOnce((_name, start, end, file) => Promise.resolve(file.slice(start, end - 4)));
+            readWindow.mockImplementation((_name, start, end, file) =>
+                Promise.resolve(file.slice(start, start === WAV_HEADER_BYTES ? end - 4 : end))
+            );
         }
         const slot = startSlot('truncated');
         await vi.advanceTimersByTimeAsync(0);
         workers[0]!.emit({ type: 'ready' });
         nodes[0]!.port.publish(100, 8);
         slot.stop();
-        complete(0, 100, 8, 2, makeBacking(kind === 'backing' ? 7 : 8));
+        let backing = makeBacking(8, 2);
+        if (kind === 'backing') {
+            backing = backing.slice(0, WAV_HEADER_BYTES + 7 * Float32Array.BYTES_PER_ELEMENT);
+        }
+        complete(0, 100, 8, 2, backing);
         await expect(slot.terminal).resolves.toMatchObject({
             kind: 'failed',
             reason: 'Could not read the recorded PCM.',
         });
-        expect(readWindow).toHaveBeenCalledTimes(kind === 'window' ? 1 : 0);
+        expect(readWindow.mock.calls.filter(([, start]) => start >= WAV_HEADER_BYTES)).toHaveLength(
+            kind === 'window' ? 1 : 0
+        );
         expect(removeEntry).toHaveBeenCalledTimes(1);
     });
 
