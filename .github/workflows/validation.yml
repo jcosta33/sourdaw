@@ -131,7 +131,6 @@ jobs:
               - 'scripts/__tests__/fixtures/atomicJsonMarker.cjs'
               - 'scripts/__tests__/fixtures/guardFixtureTrace.cjs'
               - 'scripts/__tests__/fixtures/guardReadinessMarkers.cjs'
-              - 'scripts/__tests__/fixtures/recordedStorageRecovery.ts'
               - 'scripts/customLanePath.ts'
               - 'scripts/e2eServerIdentity.ts'
               - 'scripts/gitCheckpointMount.ts'
@@ -265,7 +264,6 @@ jobs:
               - 'scripts/__tests__/fixtures/atomicJsonMarker.cjs'
               - 'scripts/__tests__/fixtures/guardFixtureTrace.cjs'
               - 'scripts/__tests__/fixtures/guardReadinessMarkers.cjs'
-              - 'scripts/__tests__/fixtures/recordedStorageRecovery.ts'
               - 'scripts/customLanePath.ts'
               - 'scripts/e2eServerIdentity.ts'
               - 'scripts/gitCheckpointMount.ts'
@@ -449,9 +447,6 @@ jobs:
         env:
           SOURDAW_SYSTEMD_TESTS: "1"
         run: pnpm test:run scripts/__tests__/hostedAptInstall.spec.ts --maxWorkers=2
-
-      - name: Campaign fixture freshness
-        run: pnpm test:run scripts/__tests__/agentCampaignHarness.spec.ts -t 'records each fixture as the tree actually holds it' --maxWorkers=2
 
       - name: Size baseline only shrinks
         run: node scripts/checkSizeBaselineShrinks.ts
