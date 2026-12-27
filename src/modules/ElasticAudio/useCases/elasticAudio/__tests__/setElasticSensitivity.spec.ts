@@ -301,6 +301,7 @@ describe('setElasticSensitivity', () => {
         });
         const pending = setElasticSensitivity(0.8);
         unsubscribe();
+        expect(elasticAudioStore.value?.redetectingClipId).toBeNull();
         await vi.advanceTimersByTimeAsync(150);
         await expect(pending).resolves.toBeUndefined();
         expect(mocks.execute).not.toHaveBeenCalled();
@@ -417,6 +418,7 @@ describe('setElasticSensitivity', () => {
         const second = setElasticSensitivity(0.9);
         expect(second).toBe(first);
         await expect(second).resolves.toBeUndefined();
+        expect(elasticAudioStore.value?.redetectingClipId).toBeNull();
         expect(preferencesStore.value?.elasticTransientSensitivity).toBe(0.9);
         expect(mocks.execute).not.toHaveBeenCalled();
         expect(logger.error).toHaveBeenCalledWith(
@@ -515,8 +517,15 @@ describe('setElasticSensitivity', () => {
         expect(mocks.notify).toHaveBeenCalledExactlyOnceWith('Transient detection failed. Try again.', 'error');
         expect(elasticAudioStore.value?.redetectingClipId).toBeNull();
         const fresh = setElasticSensitivity(0.4);
+        expect(elasticAudioStore.value?.redetectingClipId).toBe('clip-1');
         await vi.advanceTimersByTimeAsync(150);
         await fresh;
+        expect(mocks.execute).toHaveBeenCalledTimes(2);
+        expect(mocks.execute).toHaveBeenLastCalledWith(
+            { type: 'detectTransients', payload: { clipId: 'clip-1', sensitivity: 0.4 } },
+            expect.objectContaining({ signal: expect.any(AbortSignal), onCommitted: expect.any(Function) })
+        );
+        expect(mocks.notify).toHaveBeenCalledTimes(1);
         expect(elasticAudioStore.value?.redetectingClipId).toBeNull();
         expect(vi.getTimerCount()).toBe(0);
     });
@@ -593,8 +602,15 @@ describe('setElasticSensitivity', () => {
         expect(logger.error).toHaveBeenCalledWith(failure);
         expect(elasticAudioStore.value?.redetectingClipId).toBeNull();
         const fresh = setElasticSensitivity(0.4);
+        expect(elasticAudioStore.value?.redetectingClipId).toBe('clip-1');
         await vi.advanceTimersByTimeAsync(150);
         await fresh;
+        expect(mocks.execute).toHaveBeenCalledTimes(2);
+        expect(mocks.execute).toHaveBeenLastCalledWith(
+            { type: 'detectTransients', payload: { clipId: 'clip-1', sensitivity: 0.4 } },
+            expect.objectContaining({ signal: expect.any(AbortSignal), onCommitted: expect.any(Function) })
+        );
+        expect(mocks.notify).toHaveBeenCalledTimes(1);
         expect(elasticAudioStore.value?.redetectingClipId).toBeNull();
     });
 
@@ -666,6 +682,7 @@ describe('setElasticSensitivity', () => {
         const controller = new AbortController();
         const request = setElasticSensitivity(0.82, controller.signal);
         controller.abort();
+        expect(elasticAudioStore.value?.redetectingClipId).toBeNull();
         await vi.advanceTimersByTimeAsync(150);
         await expect(request).resolves.toBeUndefined();
         expect(mocks.execute).not.toHaveBeenCalled();

@@ -1478,6 +1478,7 @@ test('saved 82 sensitivity seeds first Worker Detect on a new clip after complet
             })
         )
         .toBeNull();
+    await expect(page.getByTestId('elastic-quantize-button')).toBeEnabled();
     // setupWorkspace's page-local init script clears storage at navigation. A new Page
     // receives only the viewport context script, so its literal reload preserves real settings.
     const reloaded = await page.context().newPage();

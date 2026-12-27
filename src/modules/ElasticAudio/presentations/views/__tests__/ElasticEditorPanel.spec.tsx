@@ -2249,6 +2249,20 @@ describe('ElasticEditorPanel', () => {
         expect(screen.getByTestId('elastic-quantize-button')).toBeDisabled();
     });
 
+    it('enables the Quantize button when a transient-auto marker follows a user marker', () => {
+        mocks.warpStates.set('c1', {
+            enabled: true,
+            markers: [
+                { id: 'm1', originalBeat: 1, warpedBeat: 1, origin: 'user' },
+                { id: 'm2', originalBeat: 2, warpedBeat: 2, origin: 'transient-auto' },
+            ],
+            stretchMode: 'phase-vocoder',
+            originalTempo: null,
+        });
+        render(<ElasticEditorPanel />);
+        expect(screen.getByTestId('elastic-quantize-button')).toBeEnabled();
+    });
+
     it('disables the Quantize button while the shown clip is re-detecting', () => {
         mocks.elasticStoreValue = {
             openClipId: 'c1',

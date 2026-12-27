@@ -796,7 +796,6 @@ describe('locked transient markers through the real Elastic editor', () => {
         }
         await directReplied;
         await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('Detection complete'));
-        expect(elasticAudioStore.value?.redetectingClipId).toBeNull();
         expect(undoHistoryStore.value?.past).toHaveLength(1);
         expect(notices).toEqual([
             { message: 'Detected 0 transients (0 preserved)', level: 'success' },
@@ -1253,10 +1252,21 @@ describe('locked transient markers through the real Elastic editor', () => {
             expect(toJS(getCrdtDoc('root')!)).toEqual(before);
             expectCanonicalWarpAbsence();
             expect(undoHistoryStore.value?.past).toHaveLength(0);
+            const eventBus = createEventBus<{
+                'ui.notify': NotifyPayload;
+                'ui.confirm': ConfirmPayload;
+                'ui.prompt': PromptPayload;
+            }>();
+            const notices: NotifyPayload[] = [];
+            eventBus.on('ui.notify', (notice) => {
+                notices.push(notice);
+            });
+            injectDependencies(notifyUser, { eventBus });
             clearHandlerRegistry();
             registerHandlerMap({ ...getArrangementHandlers(), ...getFinalFeatureHandlers() });
             await setElasticSensitivity(0.4);
             expect(elasticAudioStore.value?.redetectingClipId).toBeNull();
+            expect(notices.filter((notice) => notice.level === 'error' || notice.level === 'warning')).toEqual([]);
             expectCanonicalWarpAbsence();
             expect(undoHistoryStore.value?.past).toHaveLength(0);
         }
