@@ -45,11 +45,13 @@ use sourdaw_harness_fx::{
 use std::cell::RefCell;
 use std::env;
 use std::ffi::OsString;
+use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{mpsc, Mutex, OnceLock};
 use std::thread::{self, ThreadId};
+use std::time::{Duration, Instant, SystemTime};
 
 const LIVE_RATE: f64 = 48_000.0;
 const EXPORT_RATE: f64 = 44_100.0;
@@ -76,13 +78,20 @@ enum Format {
 
 static CDYLIB_PATH: OnceLock<PathBuf> = OnceLock::new();
 
-/// The cdylib `sourdaw-harness-fx` builds, resolved through Cargo's supported
-/// `--message-format=json-render-diagnostics` artifact stream and cached once
-/// per test process.
+/// The private snapshot of the built cdylib this process tests against,
+/// cached once per test process. Concurrent inner `cargo build` runs refresh
+/// Cargo's top-level cdylib link non-atomically, so tests copy the resolved
+/// artifact into their own immutable temp snapshot instead of reading or
+/// loading Cargo's shared link after other processes may replace it.
 fn built_cdylib_path() -> &'static Path {
     CDYLIB_PATH.get_or_init(discover_built_cdylib).as_path()
 }
 
+/// Resolves the built cdylib through Cargo's JSON artifact stream and copies
+/// it once into a private per-process temp snapshot. Relocate Cargo's target
+/// dir with the `CARGO_TARGET_DIR` environment variable (inherited by the inner
+/// build); Cargo does not propagate an outer `--target-dir` CLI flag to test
+/// processes.
 fn discover_built_cdylib() -> PathBuf {
     let cargo = env::var_os("CARGO").unwrap_or_else(|| OsString::from(env!("CARGO")));
     let manifest_path = std::fs::canonicalize(
@@ -114,8 +123,54 @@ fn discover_built_cdylib() -> PathBuf {
 
     let stdout = String::from_utf8(output.stdout)
         .expect("cargo --message-format=json-render-diagnostics stdout should be valid UTF-8");
-    parse_cdylib_artifact_from_cargo_json(&stdout, &manifest_path, cdylib_file_name())
-        .expect("could not resolve the built harness-fx cdylib from cargo JSON")
+    let cargo_artifact_path =
+        parse_cdylib_artifact_from_cargo_json(&stdout, &manifest_path, cdylib_file_name())
+            .expect("could not resolve the built harness-fx cdylib from cargo JSON");
+    snapshot_cdylib(&cargo_artifact_path)
+}
+
+fn snapshot_cdylib(cargo_artifact_path: &Path) -> PathBuf {
+    let unique_nanos = SystemTime::now()
+        .duration_since(SystemTime::UNIX_EPOCH)
+        .expect("the system clock should be after the unix epoch")
+        .as_nanos();
+    let dir = env::temp_dir().join(format!(
+        "sourdaw-harness-fx-snapshot-{}-{unique_nanos}",
+        std::process::id()
+    ));
+    fs::create_dir_all(&dir).expect("the snapshot directory should be created");
+    let snapshot_path = dir.join(cdylib_file_name());
+
+    let start = Instant::now();
+    let deadline = Duration::from_secs(10);
+    let copy_result: Result<(), String> = loop {
+        match fs::copy(cargo_artifact_path, &snapshot_path) {
+            Ok(_) => break Ok(()),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                if start.elapsed() >= deadline {
+                    break Err(format!(
+                        "timed out after {deadline:?} copying cdylib snapshot from {cargo_artifact_path:?} to {snapshot_path:?}: {error}"
+                    ));
+                }
+                std::thread::sleep(Duration::from_millis(25));
+            }
+            Err(error) => {
+                break Err(format!(
+                    "failed to copy cdylib snapshot from {cargo_artifact_path:?} to {snapshot_path:?}: {error}"
+                ));
+            }
+        }
+    };
+    copy_result.expect("the cdylib snapshot copy should succeed");
+
+    let length = fs::metadata(&snapshot_path)
+        .expect("the snapshot metadata should resolve")
+        .len();
+    assert!(
+        length > 0,
+        "the snapshot cdylib must not be empty: {snapshot_path:?}"
+    );
+    snapshot_path
 }
 
 fn parse_cdylib_artifact_from_cargo_json(
@@ -5785,6 +5840,31 @@ mod cargo_json_artifact_tests {
 
     const MANIFEST: &str = "/workspace/crates/sourdaw-harness-fx/Cargo.toml";
     const OTHER_MANIFEST: &str = "/workspace/crates/other-crate/Cargo.toml";
+
+    #[test]
+    fn cdylib_path_is_a_private_existing_snapshot() {
+        let first = built_cdylib_path();
+        let second = built_cdylib_path();
+        assert_eq!(first, second, "the snapshot path should be cached once");
+
+        assert!(first.exists(), "the snapshot should exist: {first:?}");
+        let length = first
+            .metadata()
+            .expect("the snapshot metadata should resolve")
+            .len();
+        assert!(length > 0, "the snapshot should not be empty: {first:?}");
+
+        let parent_name = first
+            .parent()
+            .and_then(Path::file_name)
+            .and_then(|name| name.to_str())
+            .expect("the snapshot parent directory should have a utf8 name");
+        assert!(
+            parent_name.starts_with("sourdaw-harness-fx-snapshot-"),
+            "the snapshot should live in its own private directory, found {first:?}"
+        );
+        std::fs::read(first).expect("the snapshot bytes should be readable");
+    }
 
     #[test]
     fn resolves_cdylib_from_dependency_and_rlib_stream() {
