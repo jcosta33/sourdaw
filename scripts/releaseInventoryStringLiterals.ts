@@ -1,4 +1,47 @@
-export function stringLiterals(contents: string): string[] {
+import { extname } from 'node:path';
+
+import ts from 'typescript';
+
+function scriptKindForPath(sourcePath: string): ts.ScriptKind | undefined {
+    switch (extname(sourcePath).toLowerCase()) {
+        case '.ts':
+        case '.mts':
+        case '.cts':
+            return ts.ScriptKind.TS;
+        case '.tsx':
+            return ts.ScriptKind.TSX;
+        case '.js':
+        case '.mjs':
+        case '.cjs':
+            return ts.ScriptKind.JS;
+        case '.jsx':
+            return ts.ScriptKind.JSX;
+        default:
+            return undefined;
+    }
+}
+
+function regularExpressionEnds(contents: string, sourcePath: string, scriptKind: ts.ScriptKind): Map<number, number> {
+    const sourceFile = ts.createSourceFile(sourcePath, contents, ts.ScriptTarget.Latest, false, scriptKind);
+    const ends = new Map<number, number>();
+
+    function visit(node: ts.Node): void {
+        if (ts.isRegularExpressionLiteral(node)) {
+            ends.set(node.getStart(sourceFile), node.getEnd());
+        }
+        ts.forEachChild(node, visit);
+    }
+
+    visit(sourceFile);
+    return ends;
+}
+
+export function stringLiterals(contents: string, sourcePath = 'source.ts'): string[] {
+    const scriptKind = scriptKindForPath(sourcePath);
+    const regularExpressionEndByStart =
+        scriptKind === undefined || !contents.includes('/')
+            ? new Map<number, number>()
+            : regularExpressionEnds(contents, sourcePath, scriptKind);
     const values: string[] = [];
     for (let index = 0; index < contents.length; index += 1) {
         const character = contents[index]!;
@@ -23,6 +66,10 @@ export function stringLiterals(contents: string): string[] {
             if (index === -1) {
                 break;
             }
+            continue;
+        }
+        if (character === '/' && regularExpressionEndByStart.has(index)) {
+            index = regularExpressionEndByStart.get(index)! - 1;
             continue;
         }
         if (character !== "'" && character !== '"' && character !== '`') {
