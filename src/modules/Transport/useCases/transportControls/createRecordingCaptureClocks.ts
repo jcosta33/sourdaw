@@ -64,15 +64,51 @@ function noteDiscontinuityRelocation(clock: CaptureClock, relocation: CaptureRel
     }
 }
 
+function isAtOrBeforeCaptureTimestamp(
+    atContextSeconds: number,
+    targetContextSeconds: number,
+    ...alsoComparedOperands: number[]
+): boolean {
+    const tolerance =
+        Number.EPSILON *
+        4 *
+        Math.max(
+            1,
+            Math.abs(atContextSeconds),
+            Math.abs(targetContextSeconds),
+            ...alsoComparedOperands.map((operand) => Math.abs(operand))
+        );
+    return atContextSeconds <= targetContextSeconds + tolerance;
+}
+
+/**
+ * True when `atContextSeconds` is at or before the latency-adjusted sample-zero
+ * cutoff. Capture-clock timestamps cross float64 addition and subtraction (for
+ * example `50.2 + 0.2 / 2` vs `50.4 - 0.1`), so the comparison allows four ULPs
+ * at the operands' scale.
+ */
+export function isAtOrBeforeCaptureCutoff(
+    atContextSeconds: number,
+    sampleZeroContextSeconds: number,
+    latencySeconds: number
+): boolean {
+    return isAtOrBeforeCaptureTimestamp(
+        atContextSeconds,
+        sampleZeroContextSeconds - latencySeconds,
+        sampleZeroContextSeconds,
+        latencySeconds
+    );
+}
+
 function isRelocationEffectiveAt(
     relocation: CaptureRelocation,
     sampleZeroContextSeconds: number,
     latencySeconds: number
 ): boolean {
     if (relocation.effectiveFromContextSeconds !== undefined) {
-        return relocation.effectiveFromContextSeconds <= sampleZeroContextSeconds;
+        return isAtOrBeforeCaptureTimestamp(relocation.effectiveFromContextSeconds, sampleZeroContextSeconds);
     }
-    return relocation.contextSeconds <= sampleZeroContextSeconds - latencySeconds;
+    return isAtOrBeforeCaptureCutoff(relocation.contextSeconds, sampleZeroContextSeconds, latencySeconds);
 }
 
 function freezeCaptureClock(
@@ -82,7 +118,6 @@ function freezeCaptureClock(
 ): void {
     clock.sampleZeroContextSeconds = sampleZeroContextSeconds;
     clock.admitFirst(sampleZeroContextSeconds, sourceDurationSeconds);
-    const discontinuityCutoff = sampleZeroContextSeconds - clock.latencySeconds;
     for (const pending of clock.pendingRelocations) {
         if (
             isRelocationEffectiveAt(pending, sampleZeroContextSeconds, clock.latencySeconds) &&
@@ -90,7 +125,7 @@ function freezeCaptureClock(
         ) {
             clock.relocation = pending;
         }
-        if (pending.contextSeconds <= discontinuityCutoff) {
+        if (isAtOrBeforeCaptureCutoff(pending.contextSeconds, sampleZeroContextSeconds, clock.latencySeconds)) {
             noteDiscontinuityRelocation(clock, pending);
         }
     }
