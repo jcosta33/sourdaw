@@ -286,7 +286,7 @@ class FakeObjectStore {
     }
 
     getAll(): FakeRequest<unknown[]> {
-        return this.request(() => [...this.currentEntries().values()].map(cloneValue));
+        return this.request(() => Array.from(this.currentEntries().values(), cloneValue));
     }
 
     getAllKeys(): FakeRequest<IDBValidKey[]> {
@@ -301,7 +301,7 @@ class FakeObjectStore {
         return {
             getAll: (key?: IDBValidKey) =>
                 this.request(() =>
-                    [...this.currentEntries().values()]
+                    Array.from(this.currentEntries().values())
                         .filter((value) => indexMatches(definition, value, key))
                         .map((value) => cloneValue(value))
                 ),
@@ -538,7 +538,8 @@ export function installMultiDatabaseIndexedDb(): InstallMultiDatabaseIndexedDbRe
                     const previousKeyPaths = new Map(database.keyPathsByStore);
                     const previousStores = new Map(database.stores);
                     const previousIndexes = new Map(
-                        [...database.indexesByStore].map(
+                        Array.from(
+                            database.indexesByStore,
                             ([storeName, indexes]) => [storeName, new Map(indexes)] as const
                         )
                     );
