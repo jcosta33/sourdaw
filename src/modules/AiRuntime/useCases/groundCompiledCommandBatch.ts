@@ -258,7 +258,7 @@ function isOrdinaryBatch(input: GroundCompiledCommandBatchInput): boolean {
         input.selectedCompilations.length === 0 &&
         input.transformCommands.length === 0 &&
         input.creativeAuthority === undefined &&
-        input.workflowCapabilityId === undefined
+        resolveEffectiveWorkflowCapabilityId(input) === undefined
     );
 }
 

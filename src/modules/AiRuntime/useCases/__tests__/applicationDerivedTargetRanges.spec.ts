@@ -993,4 +993,37 @@ describe('application-derived plan target ranges', () => {
         }
         expect(grounded.providerProposal?.scope.targetRanges).toEqual([]);
     });
+
+    it('refuses a whole-arrangement stated scope for a sidechain batch the resolver scopes as a workflow', async () => {
+        const kick = storeTrack('track-kick', 'Kick', 'audio', []);
+        const bass = storeTrack('track-bass', 'Bass', 'midi', [
+            midiClip('clip-verse', 'Verse', 0, 16),
+            midiClip('clip-hook', 'Hook', 16, 32),
+        ]);
+        bass.devices = [
+            {
+                id: 'device-bass-compressor',
+                name: 'Bass Compressor',
+                type: 'builtin-sidechain-compressor',
+                bypassed: false,
+                parameterValues: {},
+            },
+        ];
+        trackStore.set({ tracks: [kick, bass], selectedTrackId: null, ghostClips: [] });
+
+        await ask('connect the Kick to the Bass compressor sidechain input', {
+            calls: [
+                call('addSidechainRoute', {
+                    sourceTrackId: 'track-kick',
+                    targetTrackId: 'track-bass',
+                    targetDeviceId: 'device-bass-compressor',
+                }),
+            ],
+            targetIds: ['track-kick', 'track-bass', 'device-bass-compressor'],
+            targetRanges: span(0, 32),
+        });
+
+        expect(lastReply()).toMatchObject({ content: SCOPE_REFUSAL_REPLY, error: SCOPE_REFUSAL });
+        expect(proposedRanges()).toEqual([]);
+    });
 });
