@@ -262,6 +262,8 @@ export const GOVERNANCE_TRANSITION_PATHS = [
     'scripts/reviewerModelDiversity.ts',
     'scripts/rulesetHardening.ts',
     'scripts/savedProjectStatePaths.ts',
+    'scripts/sessionBoard.ts',
+    'scripts/sessionBoardGithub.ts',
     'scripts/stackedLanes.ts',
     'scripts/supersedePullRequest.ts',
     'scripts/supersedePullRequestGh.ts',
