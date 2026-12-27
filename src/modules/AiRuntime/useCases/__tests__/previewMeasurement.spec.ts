@@ -911,7 +911,7 @@ describe('analysis.measure of a proposal preview', () => {
                 id: 'drums-clip',
                 trackId: 'drums',
                 name: 'Take',
-                type: clipType ?? 'audio',
+                type: clipType === 'midi' ? 'midi' : 'audio',
                 audioBufferId: 'drums-buffer',
                 startBeat: 0,
                 endBeat: 4,
