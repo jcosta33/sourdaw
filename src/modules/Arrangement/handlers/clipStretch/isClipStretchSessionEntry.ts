@@ -89,6 +89,10 @@ function readStretchCore(snapshot: ClipStretchStateSnapshot) {
     return { startBeat, endBeat, mode, ratio };
 }
 
+function hasStretchLoopFields(snapshot: ClipStretchStateSnapshot): boolean {
+    return SNAPSHOT_LOOP_KEYS.some((key) => Object.hasOwn(snapshot, key));
+}
+
 /** The loop fields a stretch changes must scale from the previous snapshot by its duration factor. */
 function stretchLoopTransitionValid(previous: ClipStretchStateSnapshot, next: ClipStretchStateSnapshot): boolean {
     const previousKeys = SNAPSHOT_LOOP_KEYS.filter((key) => previous[key] !== undefined);
@@ -172,7 +176,12 @@ export function isSetClipStretchModeSessionEntry(entry: HandlerSessionActionEntr
         return false;
     }
     const pair = extractStretchPair(entry, payload.clipId);
-    if (!pair || pair.previous.mode.value === payload.mode) {
+    if (
+        !pair ||
+        pair.previous.mode.value === payload.mode ||
+        hasStretchLoopFields(pair.previous) ||
+        hasStretchLoopFields(pair.next)
+    ) {
         return false;
     }
     return valuesEqual(pair.next, { ...pair.previous, mode: { present: true, value: payload.mode } });

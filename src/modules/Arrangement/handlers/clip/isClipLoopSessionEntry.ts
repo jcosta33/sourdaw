@@ -102,6 +102,33 @@ function isLoopAnchorTransitionValid(
     );
 }
 
+/**
+ * A loop length is recorded only when enabling writes one into a clip that had
+ * none. No other toggle changes it, so snapshots carrying it must describe
+ * exactly that enable; a disable cannot smuggle a length back.
+ */
+function isLoopLengthTransitionValid(
+    enabled: boolean,
+    next: ClipLoopStateSnapshot,
+    previous: ClipLoopStateSnapshot
+): boolean {
+    const previousHasLength = Object.hasOwn(previous, 'loopLength');
+    const nextHasLength = Object.hasOwn(next, 'loopLength');
+    if (!previousHasLength && !nextHasLength) {
+        return true;
+    }
+    return (
+        previousHasLength &&
+        nextHasLength &&
+        enabled &&
+        next.enabled &&
+        !previous.enabled &&
+        previous.loopLength === null &&
+        typeof next.loopLength === 'number' &&
+        next.loopLength > 0
+    );
+}
+
 export function isSetClipLoopSessionEntry(entry: HandlerSessionActionEntry): boolean {
     if (
         entry.action.type !== 'setClipLoop' ||
@@ -119,7 +146,8 @@ export function isSetClipLoopSessionEntry(entry: HandlerSessionActionEntry): boo
     }
     return (
         loopRestorePairMatches(clipId, inverse, redo) &&
-        isLoopAnchorTransitionValid(enabled, inverse.expected, inverse.replacement)
+        isLoopAnchorTransitionValid(enabled, inverse.expected, inverse.replacement) &&
+        isLoopLengthTransitionValid(enabled, inverse.expected, inverse.replacement)
     );
 }
 

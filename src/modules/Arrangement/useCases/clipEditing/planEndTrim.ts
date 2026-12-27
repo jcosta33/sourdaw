@@ -62,13 +62,17 @@ function holdsLoopFields(clip: Clip, { loopLength, loopOriginBeat }: ClipLoopFie
     return holdsLoopAnchorBeat(clip.loopOriginBeat, loopOriginBeat);
 }
 
-/** Writes each recorded field onto `clip`. A persisted `1e999` decodes as Infinity: corrupted, not restored. */
+/**
+ * Writes each recorded field onto `clip`. A persisted `1e999` decodes as Infinity:
+ * corrupted, not restored. A loop length also has to be usable; a recorded zero
+ * or negative value is ignored rather than stored.
+ */
 function writeLoopFields(clip: Clip, fields: ClipLoopFieldsSnapshot): void {
     for (const key of ['loopLength', 'loopOriginBeat'] as const) {
         const value = fields[key];
         if (value === null) {
             delete clip[key];
-        } else if (value !== undefined && Number.isFinite(value)) {
+        } else if (value !== undefined && Number.isFinite(value) && (key !== 'loopLength' || value > 0)) {
             clip[key] = value;
         }
     }

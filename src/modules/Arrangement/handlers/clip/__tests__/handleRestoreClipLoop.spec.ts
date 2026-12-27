@@ -134,6 +134,46 @@ describe('handleRestoreClipLoop — isNoop', () => {
             })
         ).toBe(false);
     });
+
+    it('returns false when a recorded replacement loop length differs from the clip', () => {
+        setClip({ id: 'c1', loopEnabled: true, loopLength: 4 });
+        expect(
+            handleRestoreClipLoop.isNoop!({
+                type: 'restoreClipLoop',
+                payload: {
+                    clipId: 'c1',
+                    expected: { present: true, enabled: true, loopLength: 4 },
+                    replacement: { present: true, enabled: true, loopLength: 8 },
+                },
+            })
+        ).toBe(false);
+    });
+
+    it('returns true only when the clip holds the recorded replacement loop length', () => {
+        setClip({ id: 'c1', loopEnabled: true, loopLength: 8 });
+        expect(
+            handleRestoreClipLoop.isNoop!({
+                type: 'restoreClipLoop',
+                payload: {
+                    clipId: 'c1',
+                    expected: { present: true, enabled: true, loopLength: 4 },
+                    replacement: { present: true, enabled: true, loopLength: 8 },
+                },
+            })
+        ).toBe(true);
+
+        setClip({ id: 'c1', loopEnabled: true });
+        expect(
+            handleRestoreClipLoop.isNoop!({
+                type: 'restoreClipLoop',
+                payload: {
+                    clipId: 'c1',
+                    expected: { present: true, enabled: true, loopLength: 8 },
+                    replacement: { present: true, enabled: true, loopLength: null },
+                },
+            })
+        ).toBe(true);
+    });
 });
 
 describe('handleRestoreClipLoop — describe', () => {
