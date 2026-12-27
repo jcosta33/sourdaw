@@ -895,18 +895,9 @@ describe('RotaryKnob active drag gesture marker (#9359)', () => {
         'disabled',
         'gestureOwnerChange',
         'unmount',
-        'gestureAuthorityTakeover',
     ] as const)('marks a drag active until %s', (exitPath) => {
-        const authority = createProtocolAuthority();
         const { container, rerender, unmount } = render(
-            <RotaryKnob
-                value={50}
-                onChange={vi.fn()}
-                min={0}
-                max={100}
-                gestureOwner="owner-a"
-                gestureAuthority={exitPath === 'gestureAuthorityTakeover' ? authority : undefined}
-            />
+            <RotaryKnob value={50} onChange={vi.fn()} min={0} max={100} gestureOwner="owner-a" />
         );
         const root = getRoot(container);
 
@@ -935,18 +926,38 @@ describe('RotaryKnob active drag gesture marker (#9359)', () => {
             rerender(<RotaryKnob value={50} onChange={vi.fn()} min={0} max={100} gestureOwner="owner-a" disabled />);
         } else if (exitPath === 'gestureOwnerChange') {
             rerender(<RotaryKnob value={50} onChange={vi.fn()} min={0} max={100} gestureOwner="owner-b" />);
-        } else if (exitPath === 'unmount') {
+        } else {
             unmount();
-        } else if (exitPath === 'gestureAuthorityTakeover') {
-            const { container: secondContainer } = render(
-                <RotaryKnob value={50} onChange={vi.fn()} min={0} max={100} gestureAuthority={authority} />
-            );
-            const secondRoot = getRoot(secondContainer);
-            fireEvent.pointerDown(secondRoot, { button: 0, pointerId: 2, clientY: 100 });
-            expect(isDragGestureActive()).toBe(true);
-            fireEvent.pointerUp(secondRoot, { pointerId: 2 });
         }
 
+        expect(isDragGestureActive()).toBe(false);
+    });
+
+    it('marks a drag active until gestureAuthority takeover', () => {
+        const authority = createProtocolAuthority();
+        const { container } = render(
+            <>
+                <RotaryKnob value={50} onChange={vi.fn()} min={0} max={100} gestureAuthority={authority} />
+                <RotaryKnob value={50} onChange={vi.fn()} min={0} max={100} gestureAuthority={authority} />
+            </>
+        );
+        const [firstRoot, secondRoot] = Array.from(container.querySelectorAll<HTMLElement>('.cursor-ns-resize'));
+        if (!firstRoot || !secondRoot) {
+            throw new Error('Expected both rotary controls');
+        }
+        installPointerCaptureSpy(firstRoot);
+        installPointerCaptureSpy(secondRoot);
+
+        expect(isDragGestureActive()).toBe(false);
+        fireEvent.pointerDown(firstRoot, { button: 0, pointerId: 1, clientY: 100 });
+        expect(isDragGestureActive()).toBe(true);
+        fireEvent.pointerMove(firstRoot, { pointerId: 1, clientY: 80 });
+        expect(isDragGestureActive()).toBe(true);
+
+        fireEvent.pointerDown(secondRoot, { button: 0, pointerId: 2, clientY: 100 });
+        expect(document.documentElement).toHaveAttribute('data-drag-gesture-active', '1');
+
+        fireEvent.pointerUp(secondRoot, { pointerId: 2 });
         expect(isDragGestureActive()).toBe(false);
     });
 
