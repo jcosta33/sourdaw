@@ -8,8 +8,8 @@ import {
     type LeaseRecord,
     type PromotionRecoveryRecord,
 } from './durableAssetIndexedDb';
-import { createDurableAssetRecoveryComparison, type RecoveryDisposition } from './durableAssetRecoveryComparison';
 import { createDurableAssetRecordAccess } from './durableAssetRecordAccess';
+import { createDurableAssetRecoveryComparison, type RecoveryDisposition } from './durableAssetRecoveryComparison';
 import {
     type DurableAssetCommitProof,
     type DurableAssetFailure,
@@ -17,6 +17,15 @@ import {
 } from './durableAssetRepositoryContract';
 
 const records = createDurableAssetRecordAccess();
+const comparison = createDurableAssetRecoveryComparison();
+const {
+    bindingsAreContained,
+    getPromotionState,
+    getRecoveryDisposition,
+    haveSameBindings,
+    haveSameCommitProof,
+    normalizeBindings,
+} = comparison;
 
 type PromotionRecoveryClaimRecord = Extract<PromotionRecoveryRecord, { disposition: 'promote' }>;
 
@@ -211,181 +220,174 @@ function buildPreparedRecoveryRecord(
 }
 
 /** Own durable promotion and cleanup claim compatibility and preparation. */
+function isSameClaim(recovery: PromotionRecoveryRecord, context: ClaimContext): boolean {
+    if (recovery.recoveryId !== context.recoveryId) {
+        return false;
+    }
+    if (recovery.ownerId !== context.ownerId) {
+        return false;
+    }
+    if (getRecoveryDisposition(recovery) !== context.disposition) {
+        return false;
+    }
+    if (!haveSameBindings(recovery.bindings, context.normalized)) {
+        return false;
+    }
+    if (context.disposition !== 'promote') {
+        return true;
+    }
+    return haveSameCommitProof(recovery.commitProof, context.commitProof);
+}
+
+function canReplaceCleanupWithPromotion(recovery: PromotionRecoveryRecord, context: ClaimContext): boolean {
+    if (context.disposition !== 'promote') {
+        return false;
+    }
+    if (getRecoveryDisposition(recovery) !== 'release') {
+        return false;
+    }
+    if (recovery.ownerId !== context.ownerId) {
+        return false;
+    }
+    if (haveSameBindings(recovery.bindings, context.normalized)) {
+        return true;
+    }
+    if (recovery.recoveryKind !== 'default-release') {
+        return false;
+    }
+    return bindingsAreContained(recovery.bindings, context.normalized);
+}
+
+function canReplaceDefaultCleanup(recovery: PromotionRecoveryRecord, context: ClaimContext): boolean {
+    if (context.disposition !== 'release') {
+        return false;
+    }
+    if (recovery.recoveryKind !== 'default-release') {
+        return false;
+    }
+    if (recovery.ownerId !== context.ownerId) {
+        return false;
+    }
+    return bindingsAreContained(recovery.bindings, context.normalized);
+}
+
+function canReplacePreparedPromotion(recovery: PromotionRecoveryRecord, context: ClaimContext): boolean {
+    if (!context.allowPromotionToCleanup) {
+        return false;
+    }
+    if (context.disposition !== 'release') {
+        return false;
+    }
+    if (recovery.recoveryId !== context.recoveryId) {
+        return false;
+    }
+    if (getRecoveryDisposition(recovery) !== 'promote') {
+        return false;
+    }
+    if (getPromotionState(recovery) !== 'prepared') {
+        return false;
+    }
+    if (recovery.ownerId !== context.ownerId) {
+        return false;
+    }
+    return haveSameBindings(recovery.bindings, context.normalized);
+}
+
+function canReplaceClaim(recovery: PromotionRecoveryRecord, context: ClaimContext): boolean {
+    if (canReplaceCleanupWithPromotion(recovery, context)) {
+        return true;
+    }
+    if (canReplaceDefaultCleanup(recovery, context)) {
+        return true;
+    }
+    return canReplacePreparedPromotion(recovery, context);
+}
+
+function evaluateClaims(
+    indexedRecoveries: Map<string, PromotionRecoveryRecord>,
+    context: ClaimContext
+): ClaimEvaluation | DurableAssetFailure {
+    let promotionState: 'prepared' | 'committed' = 'prepared';
+    const removedRecoveryIds: string[] = [];
+    for (const recovery of indexedRecoveries.values()) {
+        if (isSameClaim(recovery, context)) {
+            if (context.disposition === 'promote' && getPromotionState(recovery) === 'committed') {
+                promotionState = 'committed';
+            }
+            continue;
+        }
+        if (!canReplaceClaim(recovery, context)) {
+            return { status: 'failed', reason: 'owner-handoff-conflict' };
+        }
+        if (recovery.recoveryId !== context.recoveryId) {
+            removedRecoveryIds.push(recovery.recoveryId);
+        }
+    }
+    return { promotionState, removedRecoveryIds };
+}
+
+async function prepareRecovery(ownerId: string, request: PreparationRequest) {
+    const { recoveryId, bindings, disposition, allowPromotionToCleanup = false, commitProof } = request;
+    if (recoveryId.length === 0) {
+        throw new Error('Durable asset recovery identity is required');
+    }
+    const normalized = normalizeBindings(bindings);
+    if ('status' in normalized) {
+        return normalized;
+    }
+    const context: ClaimContext = {
+        recoveryId,
+        ownerId,
+        normalized,
+        disposition,
+        allowPromotionToCleanup,
+        commitProof,
+    };
+    const database = await records.openDurableAssetDatabase();
+    const transaction = database.transaction([ASSET_STORE, LEASE_STORE, PROMOTION_RECOVERY_STORE], 'readwrite');
+    const completion = records.awaitTransaction(transaction);
+    const assetStore = transaction.objectStore(ASSET_STORE);
+    const leaseStore = transaction.objectStore(LEASE_STORE);
+    const recoveryStore = transaction.objectStore(PROMOTION_RECOVERY_STORE);
+    const values = await Promise.all([
+        records.readStoredValue(recoveryStore, recoveryId),
+        ...normalized.map((binding) => records.readStoredValue(leaseStore, binding.leaseId)),
+        ...normalized.map((binding) => records.readStoredValue(assetStore, binding.expectedHash)),
+        ...normalized.map((binding) =>
+            records.readIndexedValues(recoveryStore, PROMOTION_RECOVERY_LEASE_INDEX, binding.leaseId)
+        ),
+    ]);
+    const preparationRecords: PreparationRecords = {
+        existing: values[0],
+        leaseValues: values.slice(1, normalized.length + 1),
+        assetValues: values.slice(normalized.length + 1, normalized.length * 2 + 1),
+        indexedRecoveryValues: values.slice(normalized.length * 2 + 1),
+    };
+    const indexedRecoveries = validatePreparationRecords(context, preparationRecords);
+    if ('status' in indexedRecoveries) {
+        return abortPreparation(transaction, completion, indexedRecoveries.reason);
+    }
+    const evaluation = evaluateClaims(indexedRecoveries, context);
+    if ('status' in evaluation) {
+        return abortPreparation(transaction, completion, evaluation.reason);
+    }
+    for (const removedRecoveryId of evaluation.removedRecoveryIds) {
+        recoveryStore.delete(removedRecoveryId);
+    }
+    let preparedAt: number;
+    if (records.isPromotionRecoveryRecord(preparationRecords.existing)) {
+        preparedAt = preparationRecords.existing.preparedAt;
+    } else {
+        preparedAt = Date.now();
+    }
+    const recoveryRecord = buildPreparedRecoveryRecord(context, evaluation.promotionState, preparedAt);
+    recoveryStore.put(recoveryRecord);
+    await completion;
+    return { status: 'prepared' as const, recoveryId, ownerId };
+}
+
 export function createDurableAssetPromotionRecoveryClaim(ownerId: string) {
-    const {
-        bindingsAreContained,
-        getPromotionState,
-        getRecoveryDisposition,
-        haveSameBindings,
-        haveSameCommitProof,
-        normalizeBindings,
-    } = createDurableAssetRecoveryComparison();
-
-    function isSameClaim(recovery: PromotionRecoveryRecord, context: ClaimContext): boolean {
-        if (recovery.recoveryId !== context.recoveryId) {
-            return false;
-        }
-        if (recovery.ownerId !== context.ownerId) {
-            return false;
-        }
-        if (getRecoveryDisposition(recovery) !== context.disposition) {
-            return false;
-        }
-        if (!haveSameBindings(recovery.bindings, context.normalized)) {
-            return false;
-        }
-        if (context.disposition !== 'promote') {
-            return true;
-        }
-        return haveSameCommitProof(recovery.commitProof, context.commitProof);
-    }
-
-    function canReplaceCleanupWithPromotion(recovery: PromotionRecoveryRecord, context: ClaimContext): boolean {
-        if (context.disposition !== 'promote') {
-            return false;
-        }
-        if (getRecoveryDisposition(recovery) !== 'release') {
-            return false;
-        }
-        if (recovery.ownerId !== context.ownerId) {
-            return false;
-        }
-        if (haveSameBindings(recovery.bindings, context.normalized)) {
-            return true;
-        }
-        if (recovery.recoveryKind !== 'default-release') {
-            return false;
-        }
-        return bindingsAreContained(recovery.bindings, context.normalized);
-    }
-
-    function canReplaceDefaultCleanup(recovery: PromotionRecoveryRecord, context: ClaimContext): boolean {
-        if (context.disposition !== 'release') {
-            return false;
-        }
-        if (recovery.recoveryKind !== 'default-release') {
-            return false;
-        }
-        if (recovery.ownerId !== context.ownerId) {
-            return false;
-        }
-        return bindingsAreContained(recovery.bindings, context.normalized);
-    }
-
-    function canReplacePreparedPromotion(recovery: PromotionRecoveryRecord, context: ClaimContext): boolean {
-        if (!context.allowPromotionToCleanup) {
-            return false;
-        }
-        if (context.disposition !== 'release') {
-            return false;
-        }
-        if (recovery.recoveryId !== context.recoveryId) {
-            return false;
-        }
-        if (getRecoveryDisposition(recovery) !== 'promote') {
-            return false;
-        }
-        if (getPromotionState(recovery) !== 'prepared') {
-            return false;
-        }
-        if (recovery.ownerId !== context.ownerId) {
-            return false;
-        }
-        return haveSameBindings(recovery.bindings, context.normalized);
-    }
-
-    function canReplaceClaim(recovery: PromotionRecoveryRecord, context: ClaimContext): boolean {
-        if (canReplaceCleanupWithPromotion(recovery, context)) {
-            return true;
-        }
-        if (canReplaceDefaultCleanup(recovery, context)) {
-            return true;
-        }
-        return canReplacePreparedPromotion(recovery, context);
-    }
-
-    function evaluateClaims(
-        indexedRecoveries: Map<string, PromotionRecoveryRecord>,
-        context: ClaimContext
-    ): ClaimEvaluation | DurableAssetFailure {
-        let promotionState: 'prepared' | 'committed' = 'prepared';
-        const removedRecoveryIds: string[] = [];
-        for (const recovery of indexedRecoveries.values()) {
-            if (isSameClaim(recovery, context)) {
-                if (context.disposition === 'promote' && getPromotionState(recovery) === 'committed') {
-                    promotionState = 'committed';
-                }
-                continue;
-            }
-            if (!canReplaceClaim(recovery, context)) {
-                return { status: 'failed', reason: 'owner-handoff-conflict' };
-            }
-            if (recovery.recoveryId !== context.recoveryId) {
-                removedRecoveryIds.push(recovery.recoveryId);
-            }
-        }
-        return { promotionState, removedRecoveryIds };
-    }
-
-    async function prepareRecovery(request: PreparationRequest) {
-        const { recoveryId, bindings, disposition, allowPromotionToCleanup = false, commitProof } = request;
-        if (recoveryId.length === 0) {
-            throw new Error('Durable asset recovery identity is required');
-        }
-        const normalized = normalizeBindings(bindings);
-        if ('status' in normalized) {
-            return normalized;
-        }
-        const context: ClaimContext = {
-            recoveryId,
-            ownerId,
-            normalized,
-            disposition,
-            allowPromotionToCleanup,
-            commitProof,
-        };
-        const database = await records.openDurableAssetDatabase();
-        const transaction = database.transaction([ASSET_STORE, LEASE_STORE, PROMOTION_RECOVERY_STORE], 'readwrite');
-        const completion = records.awaitTransaction(transaction);
-        const assetStore = transaction.objectStore(ASSET_STORE);
-        const leaseStore = transaction.objectStore(LEASE_STORE);
-        const recoveryStore = transaction.objectStore(PROMOTION_RECOVERY_STORE);
-        const values = await Promise.all([
-            records.readStoredValue(recoveryStore, recoveryId),
-            ...normalized.map((binding) => records.readStoredValue(leaseStore, binding.leaseId)),
-            ...normalized.map((binding) => records.readStoredValue(assetStore, binding.expectedHash)),
-            ...normalized.map((binding) =>
-                records.readIndexedValues(recoveryStore, PROMOTION_RECOVERY_LEASE_INDEX, binding.leaseId)
-            ),
-        ]);
-        const preparationRecords: PreparationRecords = {
-            existing: values[0],
-            leaseValues: values.slice(1, normalized.length + 1),
-            assetValues: values.slice(normalized.length + 1, normalized.length * 2 + 1),
-            indexedRecoveryValues: values.slice(normalized.length * 2 + 1),
-        };
-        const indexedRecoveries = validatePreparationRecords(context, preparationRecords);
-        if ('status' in indexedRecoveries) {
-            return abortPreparation(transaction, completion, indexedRecoveries.reason);
-        }
-        const evaluation = evaluateClaims(indexedRecoveries, context);
-        if ('status' in evaluation) {
-            return abortPreparation(transaction, completion, evaluation.reason);
-        }
-        for (const removedRecoveryId of evaluation.removedRecoveryIds) {
-            recoveryStore.delete(removedRecoveryId);
-        }
-        let preparedAt: number;
-        if (records.isPromotionRecoveryRecord(preparationRecords.existing)) {
-            preparedAt = preparationRecords.existing.preparedAt;
-        } else {
-            preparedAt = Date.now();
-        }
-        const recoveryRecord = buildPreparedRecoveryRecord(context, evaluation.promotionState, preparedAt);
-        recoveryStore.put(recoveryRecord);
-        await completion;
-        return { status: 'prepared' as const, recoveryId, ownerId };
-    }
-
-    return { prepareRecovery };
+    return {
+        prepareRecovery: (request: PreparationRequest) => prepareRecovery(ownerId, request),
+    };
 }
