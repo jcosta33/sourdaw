@@ -772,20 +772,18 @@ autofixes to owned files. Run `format:full` only on explicit request.
 Use the pinned `pnpm exec ast-grep run` for read-only structural searches.
 Rewrite modes are forbidden.
 
-| Command                                                                      | Purpose                                                                                                                               |
-| ---------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
-| `pnpm test:watch`                                                            | Vitest watch mode for active development                                                                                              |
-| `pnpm guard --profile focused -- pnpm test:run <target>`                     | Focused local run; pass the exact changed spec. Nightly owns the full unit matrix                                                     |
-| `pnpm test:coverage`                                                         | Full Vitest coverage run; Nightly owns routine repository-wide coverage validation                                                    |
-| `pnpm guard --profile broad -- pnpm test:e2e <spec>`                         | Focused local run of the exact affected specs; PR CI runs no E2E. Bare command runs the full suite and is for explicit debugging only |
-| `pnpm guard --profile focused -- pnpm cargo:test --package <crate> <filter>` | Run affected Rust tests in debug mode                                                                                                 |
+| Command                                                                      | Purpose                                                                                                            |
+| ---------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
+| `pnpm test:watch`                                                            | Vitest watch mode for active development                                                                           |
+| `pnpm guard --profile focused -- pnpm test:run <target>`                     | Focused local run; pass the exact changed spec.                                                                    |
+| `pnpm test:coverage`                                                         | Full Vitest coverage run.                                                                                          |
+| `pnpm guard --profile broad -- pnpm test:e2e <spec>`                         | Focused local run of the exact affected specs. Bare command runs the full suite and is for explicit debugging only |
+| `pnpm guard --profile focused -- pnpm cargo:test --package <crate> <filter>` | Run affected Rust tests in debug mode                                                                              |
 
 Run only checks affected by the changed files. Keep local verification focused on tests and
-formatting; PR CI owns lint, TypeScript typechecks, module boundaries, barrel-mock coverage,
-builds and the hosted Rust suite, and Nightly owns the complete application unit suite and unit
-coverage. Use PR CI for those results and Nightly for unit coverage; run a broader check locally
-only for an explicit, targeted debugging need. Run checks sequentially
-within each lane through `package.json`. Other lanes may validate concurrently only when the guard admits them.
+formatting; run a broader check locally only for an explicit, targeted debugging need. Run
+checks sequentially within each lane through `package.json`. Other lanes may validate
+concurrently only when the guard admits them.
 Wrap compute-heavy agent runs with
 `pnpm guard --profile <focused|broad|extended> [--max-rss-mib <estimate>] [--require-target] -- <command>`.
 Estimate peak RAM from the
@@ -1045,7 +1043,7 @@ recorded cwd and receipt ownership still come from the stopped lane.
 
 Vitest config is in `vite.config.ts` (`test` and `test.coverage` blocks). Global setup is `src/setupTests.ts`, which loads `@testing-library/jest-dom`. Coverage uses `@vitest/coverage-istanbul`.
 
-CI owns lint and all TypeScript typechecks, including the spec-inclusive `tsconfig.json` check. Do not run lint or typecheck commands locally; use the pull request's CI results as their verification evidence. When you touch a spec, dummy factory, or model shape mirrored by fixtures, keep fixtures aligned with the real types and never silence errors with `any` or `@ts-expect-error`.
+When you touch a spec, dummy factory, or model shape mirrored by fixtures, keep fixtures aligned with the real types and never silence errors with `any` or `@ts-expect-error`.
 
 ---
 

@@ -21,7 +21,7 @@ Public surface: `useCases/index.ts`, `stores/index.ts`.
 
 ## Verification
 
-Nightly owns the complete unit suite and its coverage; PR CI owns the broader crate suites. Locally run only the exact changed spec or filtered Rust test.
+Locally run only the exact changed spec or filtered Rust test.
 
 - `pnpm guard --profile focused -- pnpm test:run <changed-spec>`
 - PR CI checks module boundaries; inspect that result after cross-module changes.

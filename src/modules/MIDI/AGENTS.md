@@ -30,7 +30,7 @@ Public surface: `useCases/index.ts`, `stores/index.ts`, `events/index.ts` (the M
 
 ## Verification
 
-Nightly owns the complete unit suite and its coverage; PR CI owns the broader crate suites. Locally run only the exact changed spec or filtered Rust test.
+Locally run only the exact changed spec or filtered Rust test.
 
 ```bash
 pnpm guard --profile focused -- pnpm test:run <changed-spec>
