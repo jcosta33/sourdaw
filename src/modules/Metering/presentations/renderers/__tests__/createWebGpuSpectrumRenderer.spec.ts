@@ -362,7 +362,7 @@ describe('createWebGpuSpectrumRenderer', () => {
         handles.getCurrentTexture.mockClear();
 
         rejectDeviceLost(new Error('device lost rejected'));
-        await lost.catch(() => undefined);
+        await expect(lost).rejects.toThrow('device lost rejected');
 
         expect(onDeviceLost).toHaveBeenCalledOnce();
 
