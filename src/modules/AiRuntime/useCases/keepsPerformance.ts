@@ -37,8 +37,10 @@ const MATERIAL_IN_PLACE_OPERATIONS: ReadonlySet<string> = new Set([
     'renameClip',
     'renameSection',
     'renameTrack',
+    'selectTake',
     'setClipFade',
     'setClipGain',
+    'splitClip',
 ] satisfies AppActionType[]);
 
 function keepsOperationPerformance(operation: string): boolean {

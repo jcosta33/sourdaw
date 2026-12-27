@@ -25,8 +25,10 @@ describe('whether a batch keeps the performance', () => {
         'renameClip',
         'renameSection',
         'renameTrack',
+        'selectTake',
         'setClipFade',
         'setClipGain',
+        'splitClip',
     ])('holds for %s, which leaves the material in place', (operation) => {
         expect(keepsPerformance([operation])).toBe(true);
     });
@@ -43,7 +45,6 @@ describe('whether a batch keeps the performance', () => {
         ['a start trim', ['trimClipStart']],
         ['a content slip', ['slipClipContent']],
         ['a clip duplicate', ['duplicateClip']],
-        ['a clip split', ['splitClip']],
         ['a stretch', ['setClipStretchRatio']],
         ['a track removal', ['removeTrack']],
         ['a track reorder', ['reorderTrack']],

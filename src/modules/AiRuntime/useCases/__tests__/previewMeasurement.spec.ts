@@ -889,19 +889,29 @@ describe('analysis.measure of a proposal preview', () => {
             ],
             observed: 41.18,
         },
+        // An isolated preview has no undo-owned audio source proof, so the clip it splits is MIDI.
+        {
+            edit: 'a level cut beside a split MIDI clip on the frames that count in the baseline',
+            actions: [
+                { type: 'setDeviceParameter', payload: { deviceId: DRUMS_GAIN_ID, paramId: 'gain-level', value: -3 } },
+                { type: 'splitClip', payload: { clipId: 'drums-clip', beat: 2 } },
+            ],
+            observed: 41.18,
+            clipType: 'midi',
+        },
         {
             edit: 'a moved clip on its own frames',
             actions: [{ type: 'moveClip', payload: { clipId: 'drums-clip', trackId: 'drums', startBeat: 1 } }],
             observed: 40.62,
         },
-    ] satisfies { edit: string; actions: AppAction[]; observed: number }[])(
+    ] satisfies { edit: string; actions: AppAction[]; observed: number; clipType?: 'audio' | 'midi' }[])(
         'reads the dynamic range of $edit',
-        async ({ actions, observed }) => {
+        async ({ actions, observed, clipType }) => {
             const clip = {
                 id: 'drums-clip',
                 trackId: 'drums',
                 name: 'Take',
-                type: 'audio' as const,
+                type: clipType ?? 'audio',
                 audioBufferId: 'drums-buffer',
                 startBeat: 0,
                 endBeat: 4,
