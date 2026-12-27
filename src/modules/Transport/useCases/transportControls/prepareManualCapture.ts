@@ -1,6 +1,7 @@
 import { placeRecordingClipStart } from '#/modules/Arrangement/useCases';
 
 import { getTempoAtBeat, samplesToBeat, secondsBetweenBeats, type TempoChange } from '../../models/TempoMap';
+import { isAtOrBeforeCaptureCutoff } from '../../services/captureClockCutoff';
 
 import { type createRecordingCaptureClocks } from './createRecordingCaptureClocks';
 import { trimPreRollHead } from './trimPreRollHead';
@@ -33,9 +34,10 @@ function hasSampleZeroCrossedDiscontinuity(
     if (rolledAtContextSeconds === null) {
         return false;
     }
-    const targetContextSeconds = sampleZeroContextSeconds - captureClock.latencySeconds;
     return captureClock.discontinuityAtContextSeconds.some(
-        (at) => at > rolledAtContextSeconds && at <= targetContextSeconds
+        (at) =>
+            at > rolledAtContextSeconds &&
+            isAtOrBeforeCaptureCutoff(at, sampleZeroContextSeconds, captureClock.latencySeconds)
     );
 }
 
