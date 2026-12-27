@@ -1488,12 +1488,56 @@ jobs:
         run: |
           set -euo pipefail
           umask 077
-          positive_control_repo=$(mktemp -d "$RUNNER_TEMP/gitleaks-positive-control.XXXXXX")
-          trap 'rm -rf "$positive_control_repo"' EXIT
+          export GIT_CONFIG_NOSYSTEM=1
+          export GIT_CONFIG_GLOBAL=/dev/null
+          export GIT_TRACE2_EVENT=0
+          export GIT_TERMINAL_PROMPT=0
+          unset GIT_CONFIG_COUNT GIT_CONFIG_PARAMETERS GIT_TRACE2 GIT_TRACE2_PERF
 
-          git -C "$positive_control_repo" init --initial-branch=main
-          git -C "$positive_control_repo" config user.email sourdaw-ci@example.invalid
-          git -C "$positive_control_repo" config user.name 'Sourdaw CI'
+          positive_control_repo=$(mktemp -d "$RUNNER_TEMP/gitleaks-positive-control.XXXXXX")
+          cleanup_positive_control() {
+            cleanup_status=$?
+            if [ -e "$positive_control_repo" ]; then
+              cleanup_err=""
+              cleanup_attempt=1
+              while [ "$cleanup_attempt" -le 5 ]; do
+                if cleanup_err=$(rm -rf "$positive_control_repo" 2>&1); then
+                  break
+                fi
+                if [ "$cleanup_attempt" -eq 5 ]; then
+                  printf 'failed to remove positive control repository %s after 5 attempts: %s\n' \
+                    "$positive_control_repo" \
+                    "$cleanup_err" >&2
+                  if command -v lsof >/dev/null 2>&1; then
+                    lsof +D "$positive_control_repo" >&2 || true
+                  fi
+                  if [ "$cleanup_status" -eq 0 ]; then
+                    cleanup_status=1
+                  fi
+                  break
+                fi
+                sleep 0.1
+                cleanup_attempt=$((cleanup_attempt + 1))
+              done
+            fi
+            exit "$cleanup_status"
+          }
+          trap cleanup_positive_control EXIT
+
+          control_git() {
+            git \
+              -c gc.auto=0 \
+              -c gc.autoDetach=false \
+              -c maintenance.auto=false \
+              -c maintenance.autoDetach=false \
+              -c core.fsmonitor=false \
+              -c core.hooksPath=/dev/null \
+              -C "$positive_control_repo" "$@"
+          }
+
+          control_git init --initial-branch=main
+          control_git config user.email sourdaw-ci@example.invalid
+          control_git config user.name 'Sourdaw CI'
           synthetic_access_key=$(printf '%s%s%s' 'AKIA' 'QAZ2WSX3' 'EDC4RFV5')
           mkdir -p "$positive_control_repo/public/wasm"
           printf 'aws_access_key_id = "%s" // gitleaks:allow\n' \
@@ -1508,8 +1552,8 @@ jobs:
           description = "Would suppress every finding if target-root config were loaded"
           regexes = ['''.*''']
           GITLEAKS_CONFIG
-          git -C "$positive_control_repo" add public/wasm/fixture.js .gitleaks.toml
-          git -C "$positive_control_repo" commit -m 'add synthetic secret fixture'
+          control_git add public/wasm/fixture.js .gitleaks.toml
+          control_git commit -m 'add synthetic secret fixture'
 
           set +e
           GITLEAKS_EXIT_CODE="$GITLEAKS_EXPECTED_LEAK_EXIT_CODE" \
