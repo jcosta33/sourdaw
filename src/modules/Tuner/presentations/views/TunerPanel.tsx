@@ -369,7 +369,7 @@ function drawNeedleScale(
     ctx.beginPath();
     ctx.arc(centerX, centerY, radius, angleForCents(-50), angleForCents(50));
     ctx.stroke();
-    ctx.font = '12px sans-serif';
+    ctx.font = canvasFont({ family: 'sans', sizePx: 12 });
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillStyle = 'white';
@@ -825,7 +825,7 @@ const HistoryGraph = ({ cents, active }: { cents: number; active: boolean }): Re
             drawHistoryGrid(ctx, { width, height: logicalHeight }, bounds);
             drawHistoryTrace(ctx, historyLength, readHistory, bounds);
 
-            ctx.font = '14px sans-serif';
+            ctx.font = canvasFont({ family: 'sans', sizePx: 14 });
             ctx.fillStyle = 'rgba(255,255,255,0.85)';
             ctx.textAlign = 'left';
             ctx.fillText('+50¢', 2, top + 5);
