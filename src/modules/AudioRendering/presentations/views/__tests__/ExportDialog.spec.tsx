@@ -1920,7 +1920,7 @@ describe('ExportDialog', () => {
             // 16 beats (8 s at 120 BPM) plus the 2 s minimum tail: detection finds
             // 0.3 s, which the 2 s floor raises to 2 s on every pass.
             mocks.getAutoDetectedTailSeconds.mockReturnValue({ seconds: 0.3, uncappedSeconds: 0.3, clamped: false });
-            vi.mocked(renderToClip).mockReturnValue({
+            vi.mocked(renderToClip).mockResolvedValue({
                 trackId: 'print-track-1',
                 clipId: 'print-clip-1',
                 audioBufferId: 'print-buffer-1',

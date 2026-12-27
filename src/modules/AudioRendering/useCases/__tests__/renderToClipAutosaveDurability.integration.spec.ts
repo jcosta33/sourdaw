@@ -45,7 +45,10 @@ function createPcmBuffer(length: number, sampleRate = 48_000, seed = 0.25): Audi
 function readCommittedBufferRow(bufferId: string): Promise<unknown> {
     return new Promise((resolve, reject) => {
         const openRequest = indexedDB.open('sourdaw-audio');
-        openRequest.onerror = () => reject(openRequest.error);
+        openRequest.onerror = () => {
+            const reason = openRequest.error;
+            reject(reason instanceof Error ? reason : new Error('IndexedDB open failed'));
+        };
         openRequest.onsuccess = () => {
             const database = openRequest.result;
             if (!database.objectStoreNames.contains('buffers')) {
@@ -56,7 +59,8 @@ function readCommittedBufferRow(bufferId: string): Promise<unknown> {
             const request = database.transaction('buffers', 'readonly').objectStore('buffers').get(bufferId);
             request.onerror = () => {
                 database.close();
-                reject(request.error);
+                const reason = request.error;
+                reject(reason instanceof Error ? reason : new Error('IndexedDB read failed'));
             };
             request.onsuccess = () => {
                 database.close();
@@ -215,7 +219,7 @@ describe('renderToClip autosave durability', () => {
                 abortFirstAudioWrite &&
                 this.name === 'sourdaw-audio' &&
                 mode === 'readwrite' &&
-                scope.includes('buffers')
+                Array.from(scope).includes('buffers')
             ) {
                 abortFirstAudioWrite = false;
                 queueMicrotask(() => {
