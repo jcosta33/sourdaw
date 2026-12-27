@@ -464,9 +464,6 @@
     "scripts/__tests__/trustedGithubWriteBootstrap.spec.ts": {
         "sourdaw-craft/no-silent-catch": {
             "count": 1
-        },
-        "vitest/no-conditional-expect": {
-            "count": 3
         }
     },
     "scripts/__tests__/tsconfigProjectCoverage.spec.ts": {

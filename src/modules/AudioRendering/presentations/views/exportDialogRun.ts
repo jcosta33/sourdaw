@@ -220,9 +220,11 @@ const prepareAudioSources = async (run: ExportRunContext): Promise<void> => {
 
 const prepareRenderPlan = (run: ExportRunContext): void => {
     const tracks = trackStore.value?.tracks ?? [];
+    const soloMode = soloModeStore.value?.soloMode ?? defaultSoloModeState.soloMode;
+    const honorMuted = run.input.draft.mode !== 'stems';
     const snapshot: TailDetectionSnapshot = {
         tracks,
-        soloMode: soloModeStore.value?.soloMode ?? defaultSoloModeState.soloMode,
+        soloMode,
         automationLanes: automationStore.value?.lanes ?? [],
         hostedTailSamplesByInstanceId: (externalPluginTailStore.value ?? defaultExternalPluginTailState)
             .tailSamplesByInstanceId,
@@ -231,6 +233,8 @@ const prepareRenderPlan = (run: ExportRunContext): void => {
     const { startBeat, durationBeats } = resolveExportRange({
         range: run.input.draft.range,
         tracks,
+        honorMuted,
+        soloMode,
         loopAvailable: run.input.rangeView.loopAvailable,
         loopStart: run.input.rangeView.loopStart,
         loopEnd: run.input.rangeView.loopEnd,
@@ -242,7 +246,7 @@ const prepareRenderPlan = (run: ExportRunContext): void => {
     run.tail = resolveEffectiveTailSeconds({
         autoTail: run.input.draft.autoTail,
         tailSeconds: run.input.draft.tailSeconds,
-        honorMuted: run.input.draft.mode !== 'stems',
+        honorMuted,
         snapshot,
     });
 };
