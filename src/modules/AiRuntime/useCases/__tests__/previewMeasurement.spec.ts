@@ -17,6 +17,7 @@ import {
     setArrangementEventBus,
 } from '#/modules/Arrangement/useCases';
 import * as audioAnalysisUseCases from '#/modules/AudioAnalysis/useCases';
+import { removeTrackStrip } from '#/modules/AudioEngine/useCases';
 import { agentMeasurementArtifactStore } from '#/modules/AudioRendering/stores';
 import * as audioRenderingUseCases from '#/modules/AudioRendering/useCases';
 import {
@@ -24,7 +25,6 @@ import {
     getAgentAuditionPair,
     retainAgentAuditionPair,
 } from '#/modules/AudioRendering/useCases';
-import { removeTrackStrip } from '#/modules/AudioEngine/useCases';
 import { getAutomationHandlers } from '#/modules/Automation/useCases';
 import { clearHandlerRegistry, registerHandlerMap, undoHistoryStore } from '#/modules/Command/stores';
 import {
