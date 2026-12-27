@@ -966,15 +966,16 @@ describe('analysis.measure of a proposal preview', () => {
         };
         trackStore.set({
             ...trackStore.value!,
-            tracks: (trackStore.value?.tracks ?? []).map((track) =>
-                track.id === 'drums'
-                    ? {
-                          ...track,
-                          clips: [clip],
-                          devices: withLevain ? [...track.devices, levainDevice()] : track.devices,
-                      }
-                    : track
-            ),
+            tracks: (trackStore.value?.tracks ?? []).map((track) => {
+                if (track.id !== 'drums') {
+                    return track;
+                }
+                const devices = [...track.devices];
+                if (withLevain) {
+                    devices.push(levainDevice());
+                }
+                return { ...track, clips: [clip], devices };
+            }),
         });
         flushAutomergeStorageWrites();
         const sungAtStart = fadingPhraseInNoise(0, -75);
