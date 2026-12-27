@@ -60,6 +60,7 @@ export const handleScaleAllVelocities = createHandler<'scaleAllVelocities'>({
     },
     validate: (action, context) => findScaleAllVelocitiesRefusal(action, context) === null,
     validationRefusalReason: findScaleAllVelocitiesRefusal,
+    compensationRefusalReason: findScaleAllVelocitiesRefusal,
     describe: (action, context) => prepareScaleAllVelocities(action, context).description,
     isNoop: (action, context) => prepareScaleAllVelocities(action, context).isNoop,
     validateSessionEntry: (entry) => {
