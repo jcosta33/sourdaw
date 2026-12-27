@@ -8501,7 +8501,7 @@
     },
     "src/modules/AudioRendering/repositories/audioEncoders/createDeliveryPcmSource.ts": {
         "typescript/no-non-null-assertion": {
-            "count": 6
+            "count": 4
         }
     },
     "src/modules/AudioRendering/repositories/audioEncoders/createIncrementalMd5.ts": {
