@@ -2151,4 +2151,33 @@ describe('validateActionPayload / PAYLOAD_VALIDATORS', () => {
             expect(admitsMoveClips({ moves, ripple: false, extra: true })).toBe(false);
         });
     });
+
+    describe('drawClip', () => {
+        const placement = {
+            trackId: 'track-1',
+            startBeat: 28,
+            endBeat: 32,
+            name: 'Verse',
+            type: 'audio',
+        };
+        const valid = { ...placement, ripple: false };
+
+        function admitsDrawClip(payload: unknown): boolean {
+            const guard = PAYLOAD_VALIDATORS.drawClip;
+            if (guard === 'unchecked') {
+                throw new Error('Expected drawClip to carry a payload guard');
+            }
+            return guard(payload);
+        }
+
+        it('accepts a clip placement with ripple: false', () => {
+            expect(admitsDrawClip(valid)).toBe(true);
+        });
+
+        it('rejects missing ripple, ripple: true, or extra keys', () => {
+            expect(admitsDrawClip(placement)).toBe(false);
+            expect(admitsDrawClip({ ...valid, ripple: true })).toBe(false);
+            expect(admitsDrawClip({ ...valid, extra: true })).toBe(false);
+        });
+    });
 });
