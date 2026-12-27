@@ -26,6 +26,22 @@ function hasExactKeys(value: Record<string, unknown>, keys: readonly string[]): 
     return ownKeys.length === keys.length && keys.every((key) => Object.hasOwn(value, key));
 }
 
+function isOptionalLoopAnchor(value: Record<string, unknown>): boolean {
+    if (!Object.hasOwn(value, 'loopOriginBeat')) {
+        return true;
+    }
+    const anchor = value.loopOriginBeat;
+    return anchor === null || (typeof anchor === 'number' && Number.isFinite(anchor));
+}
+
+function isOptionalLoopLength(value: Record<string, unknown>): boolean {
+    if (!Object.hasOwn(value, 'loopLength')) {
+        return true;
+    }
+    const length = value.loopLength;
+    return length === null || (typeof length === 'number' && Number.isFinite(length) && length > 0);
+}
+
 function isClipLoopState(value: unknown): value is ClipLoopStateSnapshot {
     if (!isRecord(value)) {
         return false;
@@ -37,19 +53,7 @@ function isClipLoopState(value: unknown): value is ClipLoopStateSnapshot {
     if (!value.present && value.enabled) {
         return false;
     }
-    if (Object.hasOwn(value, 'loopOriginBeat')) {
-        const anchor = value.loopOriginBeat;
-        if (anchor !== null && !(typeof anchor === 'number' && Number.isFinite(anchor))) {
-            return false;
-        }
-    }
-    if (Object.hasOwn(value, 'loopLength')) {
-        const length = value.loopLength;
-        if (length !== null && !(typeof length === 'number' && Number.isFinite(length) && length > 0)) {
-            return false;
-        }
-    }
-    return true;
+    return isOptionalLoopAnchor(value) && isOptionalLoopLength(value);
 }
 
 export function isRestoreClipLoopPayload(payload: unknown): payload is {

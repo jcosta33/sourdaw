@@ -53,6 +53,19 @@ function isStretchRatioField(value: unknown): boolean {
     return value.present || value.value === 1;
 }
 
+function hasValidOptionalStretchLoopFields(value: Record<string, unknown>): boolean {
+    for (const key of SNAPSHOT_LOOP_KEYS) {
+        if (!Object.hasOwn(value, key)) {
+            continue;
+        }
+        const field = value[key];
+        if (!isFiniteNumber(field) || (key === 'loopLength' && field <= 0)) {
+            return false;
+        }
+    }
+    return true;
+}
+
 function isClipStretchStateSnapshot(value: unknown): value is ClipStretchStateSnapshot {
     if (!isRecord(value)) {
         return false;
@@ -67,18 +80,10 @@ function isClipStretchStateSnapshot(value: unknown): value is ClipStretchStateSn
     if (!isFiniteNumber(value.startBeat) || !isFiniteNumber(value.endBeat)) {
         return false;
     }
-    for (const key of SNAPSHOT_LOOP_KEYS) {
-        if (!Object.hasOwn(value, key)) {
-            continue;
-        }
-        const field = value[key];
-        if (!isFiniteNumber(field) || (key === 'loopLength' && field <= 0)) {
-            return false;
-        }
-    }
     return (
         value.startBeat >= 0 &&
         value.endBeat > value.startBeat &&
+        hasValidOptionalStretchLoopFields(value) &&
         isStretchModeField(value.mode) &&
         isStretchRatioField(value.ratio)
     );
@@ -225,6 +230,18 @@ export function isSetClipStretchRatioSessionEntry(entry: HandlerSessionActionEnt
     );
 }
 
+function matchesExpectedFitTransition(
+    previous: ClipStretchStateSnapshot,
+    next: ClipStretchStateSnapshot,
+    expectedNext: ClipStretchStateSnapshot
+): boolean {
+    return (
+        !valuesEqual(previous, expectedNext) &&
+        valuesEqual(readStretchCore(next), expectedNext) &&
+        stretchLoopTransitionValid(previous, next)
+    );
+}
+
 export function isFitClipToBeatsSessionEntry(entry: HandlerSessionActionEntry): boolean {
     if (entry.action.type !== 'fitClipToBeats') {
         return false;
@@ -255,9 +272,5 @@ export function isFitClipToBeatsSessionEntry(entry: HandlerSessionActionEntry): 
         mode: expectedMode,
         ratio: { present: true, value: ratio },
     };
-    return (
-        !valuesEqual(previous, expectedNext) &&
-        valuesEqual(readStretchCore(next), expectedNext) &&
-        stretchLoopTransitionValid(previous, next)
-    );
+    return matchesExpectedFitTransition(previous, next, expectedNext);
 }
