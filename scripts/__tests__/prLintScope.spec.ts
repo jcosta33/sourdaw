@@ -75,6 +75,7 @@ describe('PR product lint scope', () => {
             checkout: fixture.checkout,
             firstParent: fixture.firstParent,
             diff: `M\0${PRODUCT}\0M\0${UNIT_SPEC}\0`,
+            diffSummary: [],
         });
         expect(fixture.plan()).toEqual({ mode: 'files', checkout: fixture.checkout, files: [UNIT_SPEC, PRODUCT] });
 

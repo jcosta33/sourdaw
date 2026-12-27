@@ -1,0 +1,201 @@
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+
+import {
+    EXISTING_RUNNER_EXCLUDED_UNIT_SPECS,
+    openAffectedUnitGraph,
+    readAffectedUnitEngineVersions,
+    type AffectedUnitGraph,
+} from '../prAffectedUnitGraph';
+
+const ALIAS_SPEC = 'src/specs/alias.spec.ts';
+const BARREL_SPEC = 'src/specs/barrel.spec.ts';
+const DYNAMIC_SPEC = 'src/specs/dynamic.spec.ts';
+const GLOB_SPEC = 'src/specs/glob.spec.ts';
+const MOCK_SPEC = 'src/specs/mock.spec.ts';
+const TYPE_ONLY_SPEC = 'src/specs/typeOnly.spec.ts';
+const BASELINE_SPEC = 'src/specs/unmockedBaseline.spec.ts';
+const EXCLUDED_SPEC = 'src/modules/Arrangement/stores/__tests__/deviceWriteBoundaryClosure.spec.ts';
+const ELIGIBLE_SPECS = [
+    ALIAS_SPEC,
+    BARREL_SPEC,
+    DYNAMIC_SPEC,
+    GLOB_SPEC,
+    MOCK_SPEC,
+    TYPE_ONLY_SPEC,
+    BASELINE_SPEC,
+].sort();
+
+const FIXTURE_FILES: Record<string, string> = {
+    'vite.config.mjs': [
+        "import { fileURLToPath } from 'node:url';",
+        'export default {',
+        "    resolve: { alias: [{ find: '#', replacement: fileURLToPath(new URL('./src', import.meta.url)) }] },",
+        '    test: {',
+        '        globals: true,',
+        "        environment: 'node',",
+        "        include: ['src/**/*.spec.ts', 'scripts/**/*.spec.ts', 'electron/**/*.spec.ts', '.agents/**/*.spec.ts'],",
+        '        watch: false,',
+        '    },',
+        '};',
+        '',
+    ].join('\n'),
+    'src/aliasTarget.ts': 'export const aliasValue = 1;\n',
+    'src/internal/leaf.ts': 'export const leaf = 2;\n',
+    'src/leafTypes.ts': 'export type LeafShape = { leaf: number };\n',
+    'src/barrel.ts': "export { leaf } from './internal/leaf';\nexport type { LeafShape } from './leafTypes';\n",
+    'src/dynamicTarget.ts': 'export const dynamicValue = 3;\n',
+    'src/typeOnly.ts': 'export const runtimeValue = 4;\nexport type Shape = { value: number };\n',
+    'src/globbed/hit.ts': 'export const globHit = 4;\n',
+    'src/mocked.ts': 'export const mockedValue = 5;\n',
+    'src/mockedConsumer.ts': "import { mockedValue } from './mocked';\nexport const usedValue = mockedValue;\n",
+    'src/other.ts': 'export const otherValue = 6;\n',
+    'src/unreferenced.ts': 'export const unreferenced = 7;\n',
+    [ALIAS_SPEC]: [
+        "import { aliasValue } from '#/aliasTarget';",
+        "it('resolves the configured alias', () => { expect(aliasValue).toBe(1); });",
+        '',
+    ].join('\n'),
+    [BARREL_SPEC]: [
+        "import { leaf } from '../barrel';",
+        "it('reads through the re-export chain', () => { expect(leaf).toBe(2); });",
+        '',
+    ].join('\n'),
+    [DYNAMIC_SPEC]: [
+        "it('loads a literal dynamic import', async () => {",
+        "    const loaded = await import('../dynamicTarget');",
+        '    expect(loaded.dynamicValue).toBe(3);',
+        '});',
+        '',
+    ].join('\n'),
+    [GLOB_SPEC]: [
+        "const loaders = import.meta.glob('../globbed/*.ts');",
+        "it('expands import.meta.glob', async () => {",
+        "    expect(Object.keys(loaders)).toEqual(['../globbed/hit.ts']);",
+        "    const loaded = await loaders['../globbed/hit.ts']!();",
+        '    expect((loaded as { globHit: number }).globHit).toBe(4);',
+        '});',
+        '',
+    ].join('\n'),
+    [MOCK_SPEC]: [
+        "vi.mock('../mocked', () => ({ mockedValue: 5 }));",
+        "import { usedValue } from '../mockedConsumer';",
+        "it('observes the mocked module', () => { expect(usedValue).toBe(5); });",
+        '',
+    ].join('\n'),
+    [TYPE_ONLY_SPEC]: [
+        "import type { Shape } from '../typeOnly';",
+        "it('erases a type-only import', () => {",
+        '    const shape: Shape = { value: 4 };',
+        '    expect(shape.value).toBe(4);',
+        '});',
+        '',
+    ].join('\n'),
+    [BASELINE_SPEC]: [
+        "import { otherValue } from '../other';",
+        "it('imports an unrelated baseline module', () => { expect(otherValue).toBe(6); });",
+        '',
+    ].join('\n'),
+    [EXCLUDED_SPEC]: "it('is owned by the existing static runner', () => { expect(1).toBe(1); });\n",
+    'scripts/__tests__/decoy.spec.ts': [
+        "import { aliasValue } from '../../src/aliasTarget';",
+        "it('is a non-v1 scripts decoy', () => { expect(aliasValue).toBe(1); });",
+        '',
+    ].join('\n'),
+    'electron/decoy.spec.ts': [
+        "import { aliasValue } from '../src/aliasTarget';",
+        "it('is a non-v1 electron decoy', () => { expect(aliasValue).toBe(1); });",
+        '',
+    ].join('\n'),
+    '.agents/decoy.spec.ts': [
+        "import { aliasValue } from '../src/aliasTarget';",
+        "it('is a non-v1 agent-tree decoy', () => { expect(aliasValue).toBe(1); });",
+        '',
+    ].join('\n'),
+};
+
+const folders: string[] = [];
+
+function writeFixture(root: string): void {
+    for (const [path, source] of Object.entries(FIXTURE_FILES)) {
+        mkdirSync(dirname(join(root, path)), { recursive: true });
+        writeFileSync(join(root, path), source);
+    }
+}
+
+describe('affected unit graph adapter', () => {
+    let root = '';
+    let graph: AffectedUnitGraph | undefined;
+
+    beforeAll(async () => {
+        root = mkdtempSync(join(tmpdir(), 'pr-affected-unit-graph-'));
+        folders.push(root);
+        writeFixture(root);
+        graph = await openAffectedUnitGraph(root);
+    }, 120_000);
+
+    afterAll(async () => {
+        if (graph !== undefined) {
+            await graph.close();
+        }
+        for (const folder of folders.splice(0)) {
+            rmSync(folder, { recursive: true, force: true });
+        }
+    }, 30_000);
+
+    function activeGraph(): AffectedUnitGraph {
+        if (graph === undefined) {
+            throw new Error('graph fixture is not initialized');
+        }
+        return graph;
+    }
+
+    it('collects only the v1 src unit specs and records engine versions', () => {
+        const current = activeGraph();
+        expect(current.totalUnitSpecs).toBe(ELIGIBLE_SPECS.length);
+        expect(current.unitSpecs).toEqual(ELIGIBLE_SPECS);
+        expect(EXISTING_RUNNER_EXCLUDED_UNIT_SPECS).toContain(EXCLUDED_SPEC);
+        expect(current.unitSpecs).not.toContain(EXCLUDED_SPEC);
+        expect(current.unitSpecs.some((path) => path.startsWith('scripts/'))).toBe(false);
+        expect(current.unitSpecs.some((path) => path.startsWith('electron/'))).toBe(false);
+        expect(current.unitSpecs.some((path) => path.startsWith('.agents/'))).toBe(false);
+        expect(current.engineVersions).toEqual(readAffectedUnitEngineVersions());
+    });
+
+    it('selects alias and barrel dependents through the resolved runtime graph', async () => {
+        const current = activeGraph();
+        expect(await current.selectForPath('src/aliasTarget.ts')).toEqual([ALIAS_SPEC]);
+        expect(await current.selectForPath('src/internal/leaf.ts')).toEqual([BARREL_SPEC]);
+        expect(await current.selectForPath('src/barrel.ts')).toEqual([BARREL_SPEC]);
+        expect(await current.selectForPaths(['src/aliasTarget.ts', 'src/internal/leaf.ts'])).toEqual([
+            ALIAS_SPEC,
+            BARREL_SPEC,
+        ]);
+        expect(await current.selectForPath(ALIAS_SPEC)).toEqual([ALIAS_SPEC]);
+    }, 60_000);
+
+    it('selects literal dynamic imports and import.meta.glob expansions', async () => {
+        const current = activeGraph();
+        expect(await current.selectForPath('src/dynamicTarget.ts')).toEqual([DYNAMIC_SPEC]);
+        expect(await current.selectForPath('src/globbed/hit.ts')).toEqual([GLOB_SPEC]);
+    }, 30_000);
+
+    it('does not select type-only edges and prunes a mocked module target', async () => {
+        const current = activeGraph();
+        expect(await current.selectForPath('src/typeOnly.ts')).toEqual([]);
+        expect(await current.selectForPath('src/leafTypes.ts')).toEqual([]);
+        expect(await current.selectForPath('src/mocked.ts')).toEqual([]);
+        expect(await current.selectForPath('src/mockedConsumer.ts')).toEqual([MOCK_SPEC]);
+        expect(await current.selectForPath(TYPE_ONLY_SPEC)).toContain(TYPE_ONLY_SPEC);
+    }, 30_000);
+
+    it('returns an empty set for an unreferenced source and a filtered-out excluded spec', async () => {
+        const current = activeGraph();
+        expect(await current.selectForPath('src/unreferenced.ts')).toEqual([]);
+        expect(await current.selectForPath(EXCLUDED_SPEC)).toEqual([]);
+        expect(await current.selectForPath('src/other.ts')).toEqual([BASELINE_SPEC]);
+    }, 30_000);
+});

@@ -825,6 +825,59 @@ jobs:
       - name: Run script suite
         run: pnpm test:run scripts --exclude='**/releaseProof.spec.ts' --exclude='**/agentDeliveryScripts.spec.ts' --exclude='**/resourceGuardStorage.spec.ts' --exclude='**/resourceGuard.spec.ts' --exclude='**/resourceGuardShowOutput.spec.ts'
 
+  # Shadow planning only: this job records an affected-unit plan and runs no unit tests.
+  # It stays out of validation-gate.needs and the gate assertion while in shadow, so it cannot
+  # block a merge. Nightly remains the complete unit-suite and coverage authority.
+  affected-unit:
+    name: Affected unit selection (shadow)
+    needs: decide
+    if: needs.decide.outputs.web == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up pnpm
+        uses: ./.github/actions/setup-pnpm
+        with:
+          package_json_file: package.json
+
+      - name: Set up Node
+        timeout-minutes: 3
+        continue-on-error: true
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Download validation scope manifest
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: pr-validation-scope
+          path: .
+
+      - name: Plan affected unit selection (shadow)
+        id: plan
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: node scripts/prAffectedUnitPlan.ts plan
+
+      - name: Upload affected unit plan manifest
+        if: ${{ always() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: pr-affected-unit-scope
+          path: pr-affected-unit-scope.json
+          if-no-files-found: error
+          retention-days: 7
+
   build:
     name: Production build
     needs: decide

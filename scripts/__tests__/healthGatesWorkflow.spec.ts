@@ -261,7 +261,21 @@ function assertNoContinueOnError(workflows: WorkflowSnapshot, actions: readonly 
     }
 }
 
-function assertValidationGateSummary(validationWorkflow: unknown): string {
+type ValidationShadowJob = { id: string; name: string };
+
+/**
+ * Shadow-only validation jobs that plan or measure without gating. Each named job must exist,
+ * keep its exact check name, and stay OUT of validation-gate.needs until it is promoted; the
+ * gate's jq key list never mentions it. Every other validation job must stay in needs.
+ */
+const VALIDATION_SHADOW_JOBS: readonly ValidationShadowJob[] = [
+    { id: 'affected-unit', name: 'Affected unit selection (shadow)' },
+];
+
+function assertValidationGateSummary(
+    validationWorkflow: unknown,
+    shadowJobs: readonly ValidationShadowJob[] = VALIDATION_SHADOW_JOBS
+): string {
     const workflow = toObject(validationWorkflow, 'validation.yml');
     const jobs = toObject(workflow.jobs, 'validation.yml jobs');
     const gate = toObject(jobs['validation-gate'], 'validation.yml validation-gate');
@@ -269,8 +283,29 @@ function assertValidationGateSummary(validationWorkflow: unknown): string {
         throw new Error('validation.yml validation-gate must run with if: ${{ !cancelled() }}');
     }
     const needs = toArray(gate.needs, 'validation.yml validation-gate needs');
-    for (const jobId of Object.keys(jobs)) {
+    const shadowById = new Map(shadowJobs.map((shadow) => [shadow.id, shadow]));
+    for (const shadow of shadowJobs) {
+        if (jobs[shadow.id] === undefined) {
+            throw new Error(`validation.yml shadow job ${shadow.id} is missing from the workflow`);
+        }
+    }
+    for (const [jobId, rawJob] of Object.entries(jobs)) {
         if (jobId === 'validation-gate') {
+            continue;
+        }
+        const shadow = shadowById.get(jobId);
+        if (shadow !== undefined) {
+            const job = toObject(rawJob, `validation.yml shadow job ${jobId}`);
+            if (job.name !== shadow.name) {
+                throw new Error(
+                    `validation.yml shadow job ${jobId} must keep its named check ${JSON.stringify(shadow.name)}`
+                );
+            }
+            if (needs.includes(jobId)) {
+                throw new Error(
+                    `validation.yml validation-gate must NOT require shadow job ${jobId} while it is shadow-only`
+                );
+            }
             continue;
         }
         if (!needs.includes(jobId)) {
@@ -1311,6 +1346,44 @@ print('fixture passed')
             );
             setJob(droppedValidationNeed, 'validation.yml', 'validation-gate', validationGate);
             expect(() => assertValidationGateSummary(droppedValidationNeed['validation.yml'])).toThrow('lint');
+        });
+
+        it('allows only the named shadow job outside validation-gate needs and fails when the exemption is removed', () => {
+            const validationGateRun = assertValidationGateSummary(workflows['validation.yml']);
+            expect(validationGateRun).not.toContain('affected-unit');
+            const gate = getJob(workflows, 'validation.yml', 'validation-gate');
+            expect(toArray(gate.needs, 'validation-gate needs')).not.toContain('affected-unit');
+            const shadow = getJob(workflows, 'validation.yml', 'affected-unit');
+            expect(shadow.name).toBe('Affected unit selection (shadow)');
+
+            const promoted = cloneWorkflows(workflows);
+            const promotedGate = getJob(promoted, 'validation.yml', 'validation-gate');
+            promotedGate.needs = [...toArray(promotedGate.needs, 'validation-gate needs'), 'affected-unit'];
+            setJob(promoted, 'validation.yml', 'validation-gate', promotedGate);
+            expect(() => assertValidationGateSummary(promoted['validation.yml'])).toThrow(
+                'must NOT require shadow job affected-unit'
+            );
+
+            const renamed = cloneWorkflows(workflows);
+            const renamedShadow = getJob(renamed, 'validation.yml', 'affected-unit');
+            renamedShadow.name = 'Affected unit selection';
+            setJob(renamed, 'validation.yml', 'affected-unit', renamedShadow);
+            expect(() => assertValidationGateSummary(renamed['validation.yml'])).toThrow('named check');
+
+            const unregistered = cloneWorkflows(workflows);
+            setJob(unregistered, 'validation.yml', 'another-shadow', {
+                name: 'Another shadow',
+                needs: 'decide',
+                'runs-on': 'ubuntu-latest',
+                steps: [],
+            });
+            expect(() => assertValidationGateSummary(unregistered['validation.yml'])).toThrow(
+                'must require another-shadow'
+            );
+
+            expect(() => assertValidationGateSummary(workflows['validation.yml'], [])).toThrow(
+                'must require affected-unit'
+            );
         });
     });
 
