@@ -166,33 +166,11 @@ async function completeChatAnswer(page: Page, provider: LoopbackOpenAiProvider):
         .filter({ hasText: 'The project has' })
         .waitFor({ state: 'visible', timeout: STEP_TIMEOUT_MS });
 
-    const [firstBody, intakeBody, secondBody] = provider.completionRequests;
-    if (
-        provider.completionRequests.length !== 3 ||
-        firstBody === undefined ||
-        intakeBody === undefined ||
-        secondBody === undefined
-    ) {
-        throw new Error(`expected three tool-planning requests, saw ${String(provider.completionRequests.length)}`);
+    const [firstBody, secondBody] = provider.completionRequests;
+    if (provider.completionRequests.length !== 2 || firstBody === undefined || secondBody === undefined) {
+        throw new Error(`expected two tool-planning requests, saw ${String(provider.completionRequests.length)}`);
     }
     const first = JSON.parse(firstBody) as { model: string; tools: Array<{ function: { name: string } }> };
-    const intake = JSON.parse(intakeBody) as {
-        messages: Array<{ role: string; tool_call_id?: string; content: string }>;
-    };
-    const intakeReceipt = intake.messages.find(
-        (message) => message.role === 'tool' && message.tool_call_id === 'loopback-intake'
-    );
-    if (intakeReceipt === undefined) {
-        throw new Error('missing dynamic intake receipt');
-    }
-    const admitted = JSON.parse(intakeReceipt.content) as { callId: string; toolName: string; status: string };
-    if (
-        admitted.callId !== 'loopback-intake' ||
-        admitted.toolName !== 'selectAnswerInterpretation' ||
-        admitted.status !== 'success'
-    ) {
-        throw new Error('missing successful correlated dynamic intake receipt');
-    }
     const second = JSON.parse(secondBody) as {
         model: string;
         tools: Array<{ function: { name: string } }>;
@@ -204,7 +182,7 @@ async function completeChatAnswer(page: Page, provider: LoopbackOpenAiProvider):
     if (
         first.model !== provider.model ||
         second.model !== provider.model ||
-        !first.tools.some((tool) => tool.function.name === 'selectAnswerInterpretation') ||
+        !first.tools.some((tool) => tool.function.name === 'project_query') ||
         !second.tools.some((tool) => tool.function.name === 'answer_respond') ||
         receipt === undefined
     ) {

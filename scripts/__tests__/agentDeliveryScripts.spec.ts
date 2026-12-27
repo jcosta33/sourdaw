@@ -8,6 +8,7 @@ import {
     mkdtempSync,
     readFileSync,
     realpathSync,
+    renameSync,
     rmSync,
     writeFileSync,
 } from 'node:fs';
@@ -16,7 +17,7 @@ import { delimiter, dirname, join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { pathToFileURL } from 'node:url';
 
-import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { parseDocument } from 'yaml';
 
 import { runAcceptReviewCli } from '../acceptReview.ts';
@@ -3692,13 +3693,127 @@ describe('package scripts and gitignore', () => {
 
         try {
             const values = await contendForDeliveryLock(root);
-            expect(values.filter((value) => value === 'entered')).toHaveLength(1);
-            expect(
-                values.filter((value) => value.startsWith('refused:PR #2495 is already being delivered'))
-            ).toHaveLength(1);
+            expect(values).toHaveLength(2);
+            expect(values).toEqual(
+                expect.arrayContaining([
+                    'entered',
+                    expect.stringMatching(/^refused:PR #2495 is already being delivered by process [1-9]\d*$/u),
+                ])
+            );
             expect(deliveryLockExists(root, 2495)).toBe(false);
         } finally {
             restorePs();
+            removeTemporaryDirectory(root);
+        }
+    }, 30_000);
+
+    it('waits for an in-flight git ref lockfile before reporting delivery-lock contention', async () => {
+        const root = mkdtempSync(join(tmpdir(), 'sourdaw-delivery-lock-ref-timeout-'));
+        let child: ReturnType<typeof spawn> | undefined;
+        let closed: Promise<[number | null, NodeJS.Signals | null]> | undefined;
+
+        try {
+            initializeDeliveryLockRepository(root);
+
+            const cleanEnv: NodeJS.ProcessEnv = Object.fromEntries(
+                Object.entries(process.env).filter(([key]) => key !== 'GIT_DIR' && key !== 'GIT_WORK_TREE')
+            );
+            const ownerOid = execFileSync('git', ['hash-object', '-w', '--stdin'], {
+                cwd: root,
+                env: cleanEnv,
+                encoding: 'utf8',
+                input: JSON.stringify({
+                    version: 1,
+                    pid: 99999,
+                    token: '00000000-0000-4000-8000-000000000001',
+                }),
+            }).trim();
+            const refPath = join(root, '.git', 'refs', 'sourdaw', 'delivery', 'pr-2495');
+            const lockFilePath = `${refPath}.lock`;
+            mkdirSync(dirname(refPath), { recursive: true });
+            writeFileSync(lockFilePath, `${ownerOid}\n`);
+
+            const markerPath = join(root, 'ps-lstart-called');
+            const quotedMarkerPath = markerPath.replaceAll("'", "'\\''");
+            const psExecutable = join(root, 'ps');
+            writeFileSync(
+                psExecutable,
+                [
+                    '#!/bin/sh',
+                    'if [ "$2" = "pgid=" ]; then',
+                    '    printf "%s\\n" "$4"',
+                    'elif [ "$2" = "lstart=" ]; then',
+                    `    : > '${quotedMarkerPath}'`,
+                    '    printf "%s\\n" "owner-process-start"',
+                    'else',
+                    '    printf "%s\\n" "owner-process-start"',
+                    'fi',
+                    '',
+                ].join('\n')
+            );
+            chmodSync(psExecutable, 0o700);
+
+            const moduleUrl = pathToFileURL(join(import.meta.dirname, '../deliverPullRequest.ts')).href;
+            const tsxImport = import.meta.resolve('tsx');
+            const repositoryRoot = join(import.meta.dirname, '..', '..');
+            const childSource = `
+import { withPullRequestDeliveryLock } from ${JSON.stringify(moduleUrl)};
+
+try {
+    await withPullRequestDeliveryLock(${JSON.stringify(root)}, 2495, async () => {
+        console.log('entered');
+    });
+} catch (error) {
+    console.log('refused:' + (error instanceof Error ? error.message : String(error)));
+}
+`;
+            const childEnv = { ...cleanEnv, SOURDAW_TRUSTED_PS_PATH: psExecutable };
+            const spawned = spawn(
+                process.execPath,
+                ['--no-warnings', '--import', tsxImport, '--input-type=module', '--eval', childSource],
+                {
+                    cwd: repositoryRoot,
+                    env: childEnv,
+                    stdio: ['ignore', 'pipe', 'pipe'],
+                }
+            );
+            child = spawned;
+            const stdout: string[] = [];
+            const stderr: string[] = [];
+            spawned.stdout.setEncoding('utf8');
+            spawned.stderr.setEncoding('utf8');
+            spawned.stdout.on('data', (chunk: string) => stdout.push(chunk));
+            spawned.stderr.on('data', (chunk: string) => stderr.push(chunk));
+            closed = once(spawned, 'close') as Promise<[number | null, NodeJS.Signals | null]>;
+
+            await vi.waitFor(
+                () => {
+                    if (!existsSync(markerPath)) {
+                        throw new Error('waiting for ps lstart= marker');
+                    }
+                },
+                { timeout: 10_000, interval: 5 }
+            );
+            // oxlint-disable-next-line sourdaw-craft/no-fixed-test-sleep -- Hold pr-2495.lock past Git's 100 ms default core.filesRefLockTimeout so pre-fix code fails.
+            await new Promise((resolve) => setTimeout(resolve, 400));
+            renameSync(lockFilePath, refPath);
+
+            const [code] = await closed;
+            const lines = stdout
+                .join('')
+                .split('\n')
+                .map((line) => line.trim())
+                .filter((line) => line !== '');
+            expect(code, stderr.join('')).toBe(0);
+            expect(stderr.join('').trim()).toBe('');
+            expect(lines).toEqual(['refused:PR #2495 is already being delivered by process 99999']);
+        } finally {
+            if (child !== undefined && child.exitCode === null && child.signalCode === null) {
+                child.kill();
+            }
+            if (closed !== undefined) {
+                await Promise.allSettled([closed]);
+            }
             removeTemporaryDirectory(root);
         }
     }, 30_000);

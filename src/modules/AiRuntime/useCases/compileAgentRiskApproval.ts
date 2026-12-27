@@ -33,6 +33,35 @@ function getLocalActorId(): string {
     return collaborationStore.value?.localPeerId ?? 'standalone';
 }
 
+type AdmittedRiskPolicy = Exclude<ReturnType<typeof getAgentActionRiskPolicy>, { decision: 'reject' }>;
+
+function escalatePolicyForMetricGoals(
+    policy: AdmittedRiskPolicy,
+    metricGoalState: string | null | undefined,
+    commandBatch: PendingCommandBatch
+): AdmittedRiskPolicy {
+    const decodedState = metricGoalStateCodec(metricGoalState);
+    if (typeof metricGoalState === 'string' && metricGoalState.length > 0 && decodedState === null) {
+        return {
+            ...policy,
+            decision: 'confirm',
+            reasons: [...policy.reasons, 'The persisted metric goal verification record is unreadable.'],
+        };
+    }
+    const metricAdmission = evaluateMetricGoalAdmission({
+        state: decodedState,
+        commandBatch,
+    });
+    if (metricAdmission.status === 'blocked') {
+        return {
+            ...policy,
+            decision: 'confirm',
+            reasons: [...policy.reasons, metricAdmission.reason ?? 'Metric goal verification is required.'],
+        };
+    }
+    return policy;
+}
+
 export function compileAgentRiskApproval(input: CompileAgentRiskApprovalInput) {
     const parsed = parseVersionedCommandBatchEnvelope(input.commandBatch.serialized, input.commandBatch.authority);
     if (parsed.status === 'invalid') {
@@ -89,17 +118,7 @@ export function compileAgentRiskApproval(input: CompileAgentRiskApprovalInput) {
             reasons: [...registryPolicy.reasons, 'The planning workflow requires explicit confirmation.'],
         };
     }
-    const metricAdmission = evaluateMetricGoalAdmission({
-        state: metricGoalStateCodec(input.metricGoalState),
-        commandBatch: input.commandBatch,
-    });
-    if (metricAdmission.status === 'blocked') {
-        policy = {
-            ...policy,
-            decision: 'confirm',
-            reasons: [...policy.reasons, metricAdmission.reason ?? 'Metric goal verification is required.'],
-        };
-    }
+    policy = escalatePolicyForMetricGoals(policy, input.metricGoalState, input.commandBatch);
     // Optional only for decoding legacy approval snapshots; omission never authorizes a fresh write.
     const metricFields: { metricGoalState?: string | null } = { metricGoalState: input.metricGoalState ?? null };
     // Recorded so revalidation recompiles with the input this compilation used: the decision alone cannot

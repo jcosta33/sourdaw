@@ -195,6 +195,7 @@ function classifyTickChange(state: PlanningState): void {
 }
 
 function adoptEditedTempo(state: PlanningState): void {
+    // Pending input adopts the effective epoch and its tempo snapshot.
     const epochBeat = state.soundedSeamBeat ?? playheadClockRef.beat;
     if (state.browserCapture) {
         recordingLifecycle.observeCaptureClock(
@@ -202,7 +203,11 @@ function adoptEditedTempo(state: PlanningState): void {
             state.soundedSeamBeat === null ? playheadClockRef.audioTimeSeconds : state.now,
             true,
             state.now,
-            secondsBetweenBeats(state.changes, 0, epochBeat, state.current.tempo)
+            secondsBetweenBeats(state.changes, 0, epochBeat, state.current.tempo),
+            undefined,
+            undefined,
+            undefined,
+            { changes: structuredClone(state.changes), defaultTempo: state.current.tempo }
         );
     }
 }

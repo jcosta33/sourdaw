@@ -13,7 +13,6 @@ import {
     BRIEF_REVISION,
     DRUMS_ID,
     VOCAL_ID,
-    briefIntake,
     cardContent,
     editBrief,
     liveBriefRevision,
@@ -183,7 +182,7 @@ async function ask(
     prompt = AMBIGUOUS_PROMPT,
     constraints?: unknown
 ): Promise<{ card: Confirmation; providerTurns: () => number }> {
-    const requests = scriptPlanningTurns([briefIntake, compileTurn(mixIntent, constraints), proposeBrief]);
+    const requests = scriptPlanningTurns([compileTurn(mixIntent, constraints), proposeBrief]);
     await sendChatMessage(prompt);
     return { card: requireOnlyProposedCard(), providerTurns: () => requests.length };
 }
@@ -279,7 +278,7 @@ describe('a brief request whose characters admit more than one reading', () => {
         expect(card.approvalSnapshot.batchPosition).toBeUndefined();
         expect(audio.renderTrackSubgraphOffline).not.toHaveBeenCalled();
         expect(audio.renderOffline).not.toHaveBeenCalled();
-        expect(providerTurns()).toBe(3);
+        expect(providerTurns()).toBe(2);
         expect(liveBriefRevision()).toBe(BRIEF_REVISION);
         const content = cardContent(card);
         for (const { name, requestedDescriptors } of alternatives) {
@@ -384,7 +383,7 @@ describe('a brief request whose characters admit more than one reading', () => {
         expect(audio.renderOffline).not.toHaveBeenCalled();
         expect(audio.renderOfflineInput).not.toHaveBeenCalled();
         // The brief turn is the only provider traffic: intake, compile, propose.
-        expect(providerTurns()).toBe(3);
+        expect(providerTurns()).toBe(2);
         const consumed = agentRunLifecycle.get(card.runId)?.budgets.consumed ?? {};
         expect(consumed.maxRenderJobs ?? 0).toBe(0);
         expect(consumed.localAnalysis ?? 0).toBe(0);
@@ -433,7 +432,6 @@ describe('a single selection whose characters oppose', () => {
             context: getProjectContext(),
             sourceRunId: runId,
             isBriefOffered: true,
-            isBriefRequested: () => true,
         });
     }
 
@@ -672,7 +670,6 @@ describe('the rules a reading list must meet', () => {
             context: getProjectContext(),
             sourceRunId,
             isBriefOffered: true,
-            isBriefRequested: () => true,
         });
     }
 
