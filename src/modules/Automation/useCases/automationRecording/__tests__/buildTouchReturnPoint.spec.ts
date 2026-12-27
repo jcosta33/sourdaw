@@ -3,7 +3,8 @@ import { describe, expect, it } from 'vitest';
 import { evaluateAutomationCurve } from '#/utils/automationCurve';
 
 import { type AutomationPoint } from '../../../models/Automation';
-import { buildTouchReturnPoint, wouldDisturbSmoothNeighbour } from '../buildTouchReturnPoint';
+import { buildTouchReturnPoint } from '../buildTouchReturnPoint';
+import { wouldDisturbSmoothNeighbour } from '../touchReturnSmoothGuard';
 
 function point(beat: number, value: number, curve: AutomationPoint['curve'] = 'linear'): AutomationPoint {
     return { beat, value, curve, tension: 0 };

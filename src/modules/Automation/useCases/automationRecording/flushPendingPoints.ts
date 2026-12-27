@@ -7,10 +7,11 @@ import { getAutomationLaneCeiling } from '../automation/getAutomationLaneCeiling
 import { mergeAutomationPointBatch } from '../automation/mergeAutomationPointBatch';
 import { simplifyGesturePoints } from '../automation/simplifyGesturePoints';
 
-import { buildTouchReturnPoint, wouldDisturbSmoothNeighbour } from './buildTouchReturnPoint';
+import { buildTouchReturnPoint } from './buildTouchReturnPoint';
 import { captureLaneBaseline } from './captureLaneBaseline';
 import { findLaneId } from './findLaneId';
 import { type RecordingSession, activeRecording, pendingOwners, pendingPoints } from './recordingSessionState';
+import { wouldDisturbSmoothNeighbour } from './touchReturnSmoothGuard';
 
 function segmentCeiling(lane: AutomationLane, firstValue: number, secondValue: number): number {
     return boundAutomationLaneValue({
