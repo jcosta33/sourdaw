@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { getArrangementHandlers } from '#/modules/Arrangement/useCases';
 import { clearHandlerRegistry, registerHandlerMap } from '#/modules/Command/stores';
+import { getTransportHandlers } from '#/modules/Transport/useCases';
 import { type AppAction } from '#/utils/handlerContract';
 
 import { type AgentRunScope } from '../../models/AgentRun';
@@ -56,6 +57,7 @@ describe('areStatedRangesAdmissible', () => {
     });
 
     it('ties an own-beats action in an ordinary batch and compares its beats otherwise', () => {
+        registerHandlerMap(getTransportHandlers());
         const loop: AppAction = { type: 'setLoopRegion', payload: { startBeat: 0, endBeat: 4 } };
 
         expect(judge([loop], at(0), true)).toBe(true);
