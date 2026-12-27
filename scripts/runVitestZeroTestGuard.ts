@@ -370,6 +370,27 @@ function retainFailures(progress: string, cwd: string, report: VitestJsonReport)
     );
 }
 
+function isAbnormalTermination(result: VitestOutcome): boolean {
+    return (
+        !result.exitObserved ||
+        result.code === null ||
+        result.signal !== null ||
+        result.error !== undefined ||
+        result.code >= 128
+    );
+}
+
+function retainFailureDiagnostics(progress: string | undefined, cwd: string, report: VitestJsonReport): void {
+    if (progress === undefined) {
+        return;
+    }
+    try {
+        retainFailures(progress, cwd, report);
+    } catch {
+        console.error('vitest failure diagnostics could not be retained');
+    }
+}
+
 export async function runZeroTestGuard(options: ZeroTestGuardOptions): Promise<number> {
     const directory = mkdtempSync(join(tmpdir(), 'sourdaw-vitest-json-'));
     const jsonPath = join(directory, 'report.json');
@@ -421,21 +442,11 @@ export async function runZeroTestGuard(options: ZeroTestGuardOptions): Promise<n
             );
             return vitestStatus === 0 ? 1 : vitestStatus;
         }
-        if (
-            !result.exitObserved ||
-            result.code === null ||
-            result.signal !== null ||
-            result.error !== undefined ||
-            result.code >= 128
-        ) {
+        if (isAbnormalTermination(result)) {
             console.error(`vitest zero-test guard: child terminated abnormally (${formatVitestTermination(result)})`);
         }
-        if (vitestStatus !== 0 && progress !== undefined) {
-            try {
-                retainFailures(progress, options.cwd, report);
-            } catch {
-                console.error('vitest failure diagnostics could not be retained');
-            }
+        if (vitestStatus !== 0) {
+            retainFailureDiagnostics(progress, options.cwd, report);
         }
         const silent = silentZeroCollectedFiles(report);
         if (silent.length > 0) {
