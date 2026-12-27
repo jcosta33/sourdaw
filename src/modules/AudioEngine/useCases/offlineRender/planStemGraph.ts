@@ -32,6 +32,58 @@ export type PlanStemGraphOutput<TTrack extends StemGraphTrack> = {
     sidechainRoutes: StemSidechainRoute[];
 };
 
+function isEligibleStrip(track: StemGraphTrack | undefined): track is StemGraphTrack {
+    return track !== undefined && !track.disabled && shouldCreateLiveTrackStrip(track, hostsPadOutputs);
+}
+
+function feedsTrack(candidate: StemGraphTrack, target: StemGraphTrack): boolean {
+    if (candidate.outputId === target.id) {
+        return true;
+    }
+    return target.kind === 'bus' && Boolean(candidate.sends?.some((send) => send.busId === target.id));
+}
+
+function collectAudioFeeders<TTrack extends StemGraphTrack>(
+    currentTrack: TTrack,
+    allTracks: readonly TTrack[],
+    enqueueAuxiliary: (candidate: TTrack) => void
+): void {
+    for (const candidate of allTracks) {
+        if (candidate.id === currentTrack.id || !isEligibleStrip(candidate)) {
+            continue;
+        }
+        if (feedsTrack(candidate, currentTrack)) {
+            enqueueAuxiliary(candidate);
+        }
+    }
+}
+
+function collectSidechainKeys<TTrack extends StemGraphTrack>(
+    currentTrack: TTrack,
+    sidechainRoutes: readonly StemSidechainRoute[],
+    tracksById: ReadonlyMap<string, TTrack>,
+    stemSidechainRoutes: StemSidechainRoute[],
+    enqueueAuxiliary: (candidate: TTrack) => void
+): void {
+    for (const route of sidechainRoutes) {
+        if (route.targetTrackId !== currentTrack.id) {
+            continue;
+        }
+        const targetDevice = currentTrack.devices.find(
+            (device) => device.id === route.targetDeviceId && !device.bypassed
+        );
+        if (!targetDevice || !acceptsSidechainInput(targetDevice.type)) {
+            continue;
+        }
+        const sourceTrack = tracksById.get(route.sourceTrackId);
+        if (!sourceTrack || !isEligibleStrip(sourceTrack)) {
+            continue;
+        }
+        stemSidechainRoutes.push(route);
+        enqueueAuxiliary(sourceTrack);
+    }
+}
+
 /**
  * Resolve every upstream auxiliary track required to render a stem with the
  * same signal that reaches it in the mix: output-routed feeders, bus sends,
@@ -49,10 +101,7 @@ export function planStemGraph<TTrack extends StemGraphTrack>({
     const stemSidechainRoutes: StemSidechainRoute[] = [];
     const plannedTrackIds = new Set(stemTrackIds);
     const pendingTrackIds = [...stemTrackIds];
-    const tracksById = new Map<string, TTrack>();
-    for (const track of allTracks) {
-        tracksById.set(track.id, track);
-    }
+    const tracksById = new Map(allTracks.map((track) => [track.id, track]));
     const bindingTracks = allTracks.map((track) => ({
         id: track.id,
         parentId: track.parentId ?? null,
@@ -69,53 +118,20 @@ export function planStemGraph<TTrack extends StemGraphTrack>({
     }
 
     for (let index = 0; index < pendingTrackIds.length; index++) {
-        const currentTrackId = pendingTrackIds[index]!;
-        const currentTrack = tracksById.get(currentTrackId);
+        const currentTrack = tracksById.get(pendingTrackIds[index]!);
         if (!currentTrack) {
             continue;
         }
 
-        for (const candidate of allTracks) {
-            if (
-                candidate.id === currentTrackId ||
-                candidate.disabled ||
-                !shouldCreateLiveTrackStrip(candidate, hostsPadOutputs)
-            ) {
-                continue;
-            }
-            const feedsByOutput = candidate.outputId === currentTrackId;
-            const feedsBySend =
-                currentTrack.kind === 'bus' && Boolean(candidate.sends?.some((send) => send.busId === currentTrackId));
-            if (feedsByOutput || feedsBySend) {
-                enqueueAuxiliary(candidate);
-            }
+        collectAudioFeeders(currentTrack, allTracks, enqueueAuxiliary);
+
+        const binding = resolveToasterPadBinding(bindingTracks, currentTrack.id);
+        const parentTrack = binding ? tracksById.get(binding.toasterParentTrackId) : undefined;
+        if (parentTrack && isEligibleStrip(parentTrack)) {
+            enqueueAuxiliary(parentTrack);
         }
 
-        const binding = resolveToasterPadBinding(bindingTracks, currentTrackId);
-        if (binding) {
-            const parentTrack = tracksById.get(binding.toasterParentTrackId);
-            if (parentTrack && !parentTrack.disabled && shouldCreateLiveTrackStrip(parentTrack, hostsPadOutputs)) {
-                enqueueAuxiliary(parentTrack);
-            }
-        }
-
-        for (const route of sidechainRoutes) {
-            if (route.targetTrackId !== currentTrackId) {
-                continue;
-            }
-            const targetDevice = currentTrack.devices.find(
-                (device) => device.id === route.targetDeviceId && !device.bypassed
-            );
-            if (!targetDevice || !acceptsSidechainInput(targetDevice.type)) {
-                continue;
-            }
-            const sourceTrack = tracksById.get(route.sourceTrackId);
-            if (!sourceTrack || sourceTrack.disabled || !shouldCreateLiveTrackStrip(sourceTrack, hostsPadOutputs)) {
-                continue;
-            }
-            stemSidechainRoutes.push(route);
-            enqueueAuxiliary(sourceTrack);
-        }
+        collectSidechainKeys(currentTrack, sidechainRoutes, tracksById, stemSidechainRoutes, enqueueAuxiliary);
     }
 
     return { auxiliaryTracks, sidechainRoutes: stemSidechainRoutes };
