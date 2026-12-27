@@ -21,7 +21,7 @@ function buildSpacePresetActions(deviceId: string, nextParams: ProofChamberEngin
     const actions: AppAction[] = [
         {
             type: 'setDeviceParameter',
-            payload: { deviceId, paramId: 'algorithm', value: ALGORITHM_MAP[nextParams.algorithm] ?? 0 },
+            payload: { deviceId, paramId: 'algorithm', value: ALGORITHM_MAP[nextParams.algorithm] },
         },
     ];
 

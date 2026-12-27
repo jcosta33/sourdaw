@@ -32,7 +32,7 @@ import { selectProofChamberSpace } from './selectProofChamberSpace';
 function useProofChamberPanelSource(deviceId: string) {
     const storeState = useStore(chamberStore, { activeInstanceId: null, instances: {} });
     const trackState = useStore(trackStore, defaultTrackState);
-    const params = storeState?.instances?.[deviceId]?.engineState ?? DEFAULT_PARAMS;
+    const params = storeState.instances[deviceId]?.engineState ?? DEFAULT_PARAMS;
     const projectDevice = trackState.tracks.flatMap((track) => track.devices).find((device) => device.id === deviceId);
     const projectParameterValues = projectDevice?.parameterValues;
     const projectDeviceState = projectDevice?.deviceState;
@@ -83,7 +83,7 @@ function selectProofChamberAlgorithm(deviceId: string, next: ProofChamberAlgorit
 
     void executeUserAppAction({
         type: 'setDeviceParameter',
-        payload: { deviceId, paramId: 'algorithm', value: ALGORITHM_MAP[next] ?? 0 },
+        payload: { deviceId, paramId: 'algorithm', value: ALGORITHM_MAP[next] },
     });
 }
 

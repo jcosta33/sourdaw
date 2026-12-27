@@ -70,7 +70,7 @@ function buildProgram(gl: WebGL2RenderingContext): WebGLProgram | null {
     if (vs === null || fs === null) {
         return null;
     }
-    const prog = gl.createProgram();
+    const prog: WebGLProgram | null = gl.createProgram();
     if (prog === null) {
         return null;
     }

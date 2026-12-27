@@ -42,8 +42,8 @@ function ElasticTargetGroup({ clipName, trackName }: { clipName: string; trackNa
             gap={1.5}
             className="max-w-64 basis-24 grow text-[10px]"
             role="group"
-            aria-label={`Editing ${clipName} on ${trackName}`}
-            title={`${clipName} on ${trackName}`}
+            aria-label={`Editing ${clipName} on ${String(trackName)}`}
+            title={`${clipName} on ${String(trackName)}`}
             data-testid="elastic-editor-target"
         >
             <span className="truncate text-foreground">{clipName}</span>

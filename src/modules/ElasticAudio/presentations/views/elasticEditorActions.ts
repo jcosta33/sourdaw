@@ -197,7 +197,7 @@ function pointerMove(context: ElasticEditorActionsContext, event: PointerEvent<H
     context.didDragRef.current = true;
     const x = getCanvasX(context, event);
     const beatRaw = Math.max(0, x / context.beatWidth);
-    const beat = drag.ctrlKey || event.ctrlKey ? snapToGrid(beatRaw, context.snapValue ?? 1) : beatRaw;
+    const beat = drag.ctrlKey || event.ctrlKey ? snapToGrid(beatRaw, context.snapValue) : beatRaw;
     const movesOriginal = drag.altKey || event.altKey;
     if (movesOriginal) {
         context.markerDrag.move(drag.markerId, { originalBeat: beat });
