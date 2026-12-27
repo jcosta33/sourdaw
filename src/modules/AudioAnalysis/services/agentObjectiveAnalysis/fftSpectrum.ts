@@ -1,10 +1,14 @@
+import FFT from 'fft.js';
+
 /**
- * Pure TypeScript iterative Cooley-Tukey radix-2 FFT with Hann windowing.
+ * Hann-windowed FFT over one frame of real audio samples, with its own DC mean
+ * removed over real samples before the window is applied.
  *
- * Uses a bounded module-level lookup table for power-of-two Hann windows up to
- * 16384 samples (never mutates `Meyda` singletons). Computes the one-sided
- * magnitude spectrum (length `fftSize / 2 + 1`) for a frame of real samples
- * with per-frame DC mean removal over real samples and Hann windowing.
+ * A measurement pass creates one workspace for its FFT size and reuses its
+ * windowed input and complex output for every frame, so the size's twiddle
+ * table is built once per pass rather than once per frame. Each call returns a
+ * one-sided magnitude spectrum (length `fftSize / 2 + 1`). Nothing here reads
+ * or writes a Meyda singleton.
  */
 
 const MAX_CACHED_WINDOW_LENGTH = 16384;
@@ -40,67 +44,30 @@ function getHannWindow(length: number): Float64Array {
     return buildHannWindow(length);
 }
 
-function bitReversePermute(real: Float64Array, imag: Float64Array): void {
-    const n = real.length;
-    let j = 0;
-    for (let i = 1; i < n; i++) {
-        let bit = n >> 1;
-        while ((j & bit) !== 0) {
-            j ^= bit;
-            bit >>= 1;
-        }
-        j ^= bit;
+/** The part of the library instance this module uses. */
+type RealFft = {
+    readonly realTransform: (out: Float64Array, data: Float64Array) => void;
+};
 
-        if (i < j) {
-            const tmpR = real[i] ?? 0;
-            real[i] = real[j] ?? 0;
-            real[j] = tmpR;
+/**
+ * Scratch owned by one measurement pass. The same instance is called frame
+ * after frame, sequentially; it holds no results between calls.
+ */
+export type FrameMagnitudeSpectrumWorkspace = {
+    readonly fft: RealFft;
+    readonly windowed: Float64Array;
+    readonly complex: Float64Array;
+};
 
-            const tmpI = imag[i] ?? 0;
-            imag[i] = imag[j] ?? 0;
-            imag[j] = tmpI;
-        }
+export function createFrameMagnitudeSpectrumWorkspace(fftSize: number): FrameMagnitudeSpectrumWorkspace {
+    if (!isPowerOfTwo(fftSize)) {
+        throw new RangeError(`fftSize must be a power of two >= 2, received ${fftSize}`);
     }
-}
-
-function runRadix2FftInPlace(real: Float64Array, imag: Float64Array): void {
-    const n = real.length;
-    bitReversePermute(real, imag);
-
-    for (let size = 2; size <= n; size <<= 1) {
-        const halfSize = size >> 1;
-        const angleStep = (-2 * Math.PI) / size;
-        const wStepR = Math.cos(angleStep);
-        const wStepI = Math.sin(angleStep);
-
-        for (let start = 0; start < n; start += size) {
-            let wR = 1;
-            let wI = 0;
-
-            for (let k = 0; k < halfSize; k++) {
-                const evenIndex = start + k;
-                const oddIndex = evenIndex + halfSize;
-
-                const oddR = real[oddIndex] ?? 0;
-                const oddI = imag[oddIndex] ?? 0;
-
-                const tR = wR * oddR - wI * oddI;
-                const tI = wR * oddI + wI * oddR;
-
-                const evenR = real[evenIndex] ?? 0;
-                const evenI = imag[evenIndex] ?? 0;
-
-                real[evenIndex] = evenR + tR;
-                imag[evenIndex] = evenI + tI;
-                real[oddIndex] = evenR - tR;
-                imag[oddIndex] = evenI - tI;
-
-                const nextWR = wR * wStepR - wI * wStepI;
-                wI = wR * wStepI + wI * wStepR;
-                wR = nextWR;
-            }
-        }
-    }
+    return {
+        fft: new FFT(fftSize),
+        windowed: new Float64Array(fftSize),
+        complex: new Float64Array(fftSize * 2),
+    };
 }
 
 export type ComputeFrameMagnitudeSpectrumInput = {
@@ -110,7 +77,30 @@ export type ComputeFrameMagnitudeSpectrumInput = {
     readonly fftSize: number;
 };
 
-function computeFiniteMean(channel: Float32Array, validStart: number, validEnd: number): number {
+/**
+ * Fills the workspace's windowed input from `[offset, offset + windowLength)`
+ * (zero-padding outside the channel), transforms it, and returns the number of
+ * magnitude bins `workspace.complex` holds, or `null` when the frame reads no
+ * samples at all.
+ */
+function transformFrame(
+    { channel, offset, windowLength, fftSize }: ComputeFrameMagnitudeSpectrumInput,
+    workspace: FrameMagnitudeSpectrumWorkspace
+): number | null {
+    if (workspace.windowed.length !== fftSize) {
+        throw new RangeError(`Expected a workspace for FFT size ${fftSize}`);
+    }
+    const effectiveWindow = Math.min(windowLength, fftSize);
+    if (effectiveWindow <= 0) {
+        return null;
+    }
+    const validStart = Math.max(0, offset);
+    const validEnd = Math.min(channel.length, offset + effectiveWindow);
+    const validCount = validEnd - validStart;
+    if (validCount <= 0) {
+        return null;
+    }
+
     let sum = 0;
     for (let index = validStart; index < validEnd; index++) {
         const sample = channel[index] ?? 0;
@@ -118,37 +108,27 @@ function computeFiniteMean(channel: Float32Array, validStart: number, validEnd: 
             sum += sample;
         }
     }
-    return sum / (validEnd - validStart);
+    const mean = sum / validCount;
+
+    const window = getHannWindow(effectiveWindow);
+    const windowed = workspace.windowed;
+    windowed.fill(0);
+    const windowOffset = validStart - offset;
+    for (let index = 0; index < validCount; index++) {
+        const sample = channel[validStart + index] ?? 0;
+        const finite = Number.isFinite(sample) ? sample : 0;
+        windowed[windowOffset + index] = (finite - mean) * (window[windowOffset + index] ?? 0);
+    }
+
+    workspace.fft.realTransform(workspace.complex, windowed);
+    return (fftSize >> 1) + 1;
 }
 
-type FillWindowedRealInput = {
-    readonly channel: Float32Array;
-    readonly offset: number;
-    readonly validStart: number;
-    readonly validCount: number;
-    readonly effectiveWindow: number;
-    readonly mean: number;
-    readonly fftSize: number;
-};
-
-function fillWindowedReal({
-    channel,
-    offset,
-    validStart,
-    validCount,
-    effectiveWindow,
-    mean,
-    fftSize,
-}: FillWindowedRealInput): Float64Array {
-    const real = new Float64Array(fftSize);
-    const window = getHannWindow(effectiveWindow);
-    const windowOffset = validStart - offset;
-    for (let i = 0; i < validCount; i++) {
-        const raw = channel[validStart + i] ?? 0;
-        const finite = Number.isFinite(raw) ? raw : 0;
-        real[windowOffset + i] = (finite - mean) * (window[windowOffset + i] ?? 0);
-    }
-    return real;
+function finiteMagnitude(spectrum: Float64Array, bin: number): number {
+    const real = spectrum[2 * bin] ?? 0;
+    const imaginary = spectrum[2 * bin + 1] ?? 0;
+    const magnitude = Math.sqrt(real * real + imaginary * imaginary);
+    return Number.isFinite(magnitude) ? magnitude : 0;
 }
 
 /**
@@ -160,35 +140,41 @@ function fillWindowedReal({
  * `[0, channel.length)`. The full `windowLength` Hann window is applied at its
  * aligned position so COLA-overlapping frames weight every sample uniformly.
  */
-export function computeFrameMagnitudeSpectrum({
-    channel,
-    offset,
-    windowLength,
-    fftSize,
-}: ComputeFrameMagnitudeSpectrumInput): Float64Array {
-    if (!isPowerOfTwo(fftSize)) {
-        throw new RangeError(`fftSize must be a power of two >= 2, received ${fftSize}`);
-    }
-
+export function computeFrameMagnitudeSpectrum(
+    input: ComputeFrameMagnitudeSpectrumInput,
+    workspace: FrameMagnitudeSpectrumWorkspace
+): Float64Array {
+    const { fftSize } = input;
     const binCount = (fftSize >> 1) + 1;
     const magnitudes = new Float64Array(binCount);
-    const effectiveWindow = Math.min(windowLength, fftSize);
-    const validStart = Math.max(0, offset);
-    const validEnd = Math.min(channel.length, offset + effectiveWindow);
-    const validCount = validEnd - validStart;
-    if (effectiveWindow <= 0 || validCount <= 0) {
+    if (transformFrame(input, workspace) === null) {
         return magnitudes;
     }
-
-    const mean = computeFiniteMean(channel, validStart, validEnd);
-    const real = fillWindowedReal({ channel, offset, validStart, validCount, effectiveWindow, mean, fftSize });
-    const imag = new Float64Array(fftSize);
-    runRadix2FftInPlace(real, imag);
-
     for (let bin = 0; bin < binCount; bin++) {
-        const mag = Math.hypot(real[bin] ?? 0, imag[bin] ?? 0);
-        magnitudes[bin] = Number.isFinite(mag) ? mag : 0;
+        magnitudes[bin] = finiteMagnitude(workspace.complex, bin);
     }
-
     return magnitudes;
+}
+
+/**
+ * Adds the frame's magnitude spectrum into `target` (length `fftSize / 2 + 1`)
+ * and returns the total magnitude it added, so a caller that only needs the
+ * summed spectrum does not allocate a per-channel spectrum.
+ */
+export function addFrameMagnitudeSpectrum(
+    target: Float64Array,
+    input: ComputeFrameMagnitudeSpectrumInput,
+    workspace: FrameMagnitudeSpectrumWorkspace
+): number {
+    const binCount = (input.fftSize >> 1) + 1;
+    let total = 0;
+    if (transformFrame(input, workspace) === null) {
+        return total;
+    }
+    for (let bin = 0; bin < binCount; bin++) {
+        const magnitude = finiteMagnitude(workspace.complex, bin);
+        target[bin] = (target[bin] ?? 0) + magnitude;
+        total += magnitude;
+    }
+    return total;
 }
