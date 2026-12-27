@@ -7,7 +7,7 @@ Generation fails when configured records are missing or inconsistent.
 
 Source graph digests:
 - Cargo.lock sha256:32019bdda9fc1d4353453aea6fe5142bd17819c087c12bdf6d8ce50ea018c532
-- pnpm-lock.yaml sha256:a0124fb2d7c9c253ecb32e344abe20ac16f6e531e696c5f8969c248959a89d3c
+- pnpm-lock.yaml sha256:4c2fe79f042983ff8c5e138bcd21f1cff52d1d8fa9ee76f53bf386981255431c
 - server/package-lock.json sha256:a94654faf2322892cd82b403a21b97fe3d8c88df091e1724c685bc6217eb6550
 
 Package inventory: 360 npm, 322 Cargo

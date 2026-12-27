@@ -4,7 +4,7 @@ import {
     type CrossTrackMaskingResult,
 } from '../../models/RelationalMixDiagnosticsTypes';
 
-import { computeFrameMagnitudeSpectrum } from './fftSpectrum';
+import { computeFrameMagnitudeSpectrum, createFrameMagnitudeSpectrumWorkspace } from './fftSpectrum';
 import { hannEnergySum } from './hannWindowEnergy';
 import { readRenderChannels } from './readRenderChannels';
 import { type BandBinRange, buildThirdOctaveBinRanges, ISO_THIRD_OCTAVE_BANDS } from './thirdOctaveBands';
@@ -107,6 +107,7 @@ function computeTrackBandEnvelopes({
     }
 
     const nyquistBin = windowSize >> 1;
+    const workspace = createFrameMagnitudeSpectrumWorkspace(windowSize);
 
     for (let frameIndex = 0; frameIndex < frameCount; frameIndex++) {
         const frameTimeSec = frameTimesSec[frameIndex] ?? 0;
@@ -122,12 +123,15 @@ function computeTrackBandEnvelopes({
         const frameScale = 1 / (windowSize * windowEnergy * channels.length);
 
         for (const channel of channels) {
-            const spectrum = computeFrameMagnitudeSpectrum({
-                channel,
-                offset,
-                windowLength: validLength,
-                fftSize: windowSize,
-            });
+            const spectrum = computeFrameMagnitudeSpectrum(
+                {
+                    channel,
+                    offset,
+                    windowLength: validLength,
+                    fftSize: windowSize,
+                },
+                workspace
+            );
             accumulateFrameBands({ spectrum, envelopes, bandBinRanges, frameIndex, frameScale, nyquistBin });
         }
     }

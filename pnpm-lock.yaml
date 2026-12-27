@@ -233,6 +233,9 @@ importers:
       fflate:
         specifier: ^0.8.3
         version: 0.8.3
+      fft.js:
+        specifier: ^4.0.4
+        version: 4.0.4
       lucide-react:
         specifier: ^1.73.0
         version: 1.73.0(@types/react@19.3.0)(react@19.3.1)

@@ -1,12 +1,16 @@
 import { FREQUENCY_RANGES, type FrequencyBand } from '../../models/MixComparisonTypes';
 
-import { computeFrameMagnitudeSpectrum } from './fftSpectrum';
+import {
+    addFrameMagnitudeSpectrum,
+    createFrameMagnitudeSpectrumWorkspace,
+    type FrameMagnitudeSpectrumWorkspace,
+} from './fftSpectrum';
 
 /**
  * Spectral centroid, rolloff and per-band energy of a render.
  *
- * Uses an 8192-point Hann-windowed multi-frame radix-2 FFT (~5.86 Hz bin
- * spacing at 48 kHz) that never mutates `Meyda` singletons.
+ * Uses an 8192-point Hann-windowed multi-frame FFT (~5.86 Hz bin spacing at
+ * 48 kHz) that never mutates `Meyda` singletons.
  *
  * Every frame is measured from the elementwise sum of the per-channel amplitude
  * spectra. Channel 0 alone describes half a stereo render — a hard-panned tone
@@ -88,26 +92,24 @@ function frameLayout(length: number): { readonly offsets: readonly number[]; rea
     return { offsets, windowLength: SPECTRUM_FRAME };
 }
 
-/** The summed amplitude spectrum of one frame across all channels. */
+/** Sums one frame's per-channel amplitude spectra into `summed` and returns their total. */
 function sumChannelSpectra(
     channels: readonly Float32Array[],
     offset: number,
-    windowLength: number
-): Float64Array | null {
-    let summed: Float64Array | null = null;
+    windowLength: number,
+    workspace: FrameMagnitudeSpectrumWorkspace,
+    summed: Float64Array
+): number | null {
+    summed.fill(0);
+    let total = 0;
     for (const channel of channels) {
-        const spectrum = computeFrameMagnitudeSpectrum({
-            channel,
-            offset,
-            windowLength,
-            fftSize: SPECTRUM_FRAME,
-        });
-        summed ??= new Float64Array(spectrum.length);
-        for (let bin = 0; bin < summed.length; bin++) {
-            summed[bin] = (summed[bin] ?? 0) + (spectrum[bin] ?? 0);
-        }
+        total += addFrameMagnitudeSpectrum(
+            summed,
+            { channel, offset, windowLength, fftSize: SPECTRUM_FRAME },
+            workspace
+        );
     }
-    return summed;
+    return Number.isFinite(total) && total > 0 ? total : null;
 }
 
 function amplitudeTotal(spectrum: Float64Array): number {
@@ -129,13 +131,14 @@ function accumulateFrame(
         fallbackAmplitude: new Float64Array(frame.length),
         energy: new Float64Array(frame.length),
     };
+    const { interiorAmplitude, fallbackAmplitude, energy } = running;
     for (let bin = 0; bin < frame.length; bin++) {
         const amplitude = frame[bin] ?? 0;
         if (isInterior) {
-            running.interiorAmplitude[bin] = (running.interiorAmplitude[bin] ?? 0) + amplitude;
+            interiorAmplitude[bin] = (interiorAmplitude[bin] ?? 0) + amplitude;
         }
-        running.fallbackAmplitude[bin] = (running.fallbackAmplitude[bin] ?? 0) + amplitude;
-        running.energy[bin] = (running.energy[bin] ?? 0) + amplitude ** 2;
+        fallbackAmplitude[bin] = (fallbackAmplitude[bin] ?? 0) + amplitude;
+        energy[bin] = (energy[bin] ?? 0) + amplitude * amplitude;
     }
     return running;
 }
@@ -225,19 +228,17 @@ export function measureRenderSpectrum({
     }
 
     const { offsets, windowLength } = frameLayout(length);
+    const workspace = createFrameMagnitudeSpectrumWorkspace(SPECTRUM_FRAME);
+    const summed = new Float64Array((SPECTRUM_FRAME >> 1) + 1);
     let accumulated: SpectrumAccumulation | null = null;
 
     for (const offset of offsets) {
-        const spectrum = sumChannelSpectra(channels, offset, windowLength);
-        if (!spectrum) {
-            continue;
-        }
-        const amplitudeSum = amplitudeTotal(spectrum);
-        if (!Number.isFinite(amplitudeSum) || amplitudeSum <= 0) {
+        const total = sumChannelSpectra(channels, offset, windowLength, workspace, summed);
+        if (total === null) {
             continue;
         }
         const isInterior = offset >= 0 && offset + windowLength <= length;
-        accumulated = accumulateFrame(accumulated, spectrum, isInterior);
+        accumulated = accumulateFrame(accumulated, summed, isInterior);
     }
 
     if (!accumulated) {
