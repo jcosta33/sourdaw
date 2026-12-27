@@ -57,6 +57,7 @@ import {
 } from '#/modules/CrdtDocument/useCases';
 import { midiStore } from '#/modules/MIDI/stores';
 import {
+    getChordTrackHandlers,
     getMidiGrooveHandlers,
     getMidiNoteTransformHandlers,
     isValidMidiTimeStateRestorePlan,
@@ -357,6 +358,7 @@ describe('handleKeydown deleteSelection integration (issue #3627)', () => {
                 getAudioRenderingHandlers(),
                 getAutomationHandlers(),
                 getDrumPreviewBranchHandlers({ canMutateBranchMetadata: () => true }),
+                getChordTrackHandlers(),
                 getMidiNoteTransformHandlers(),
                 getMidiGrooveHandlers(),
                 getProjectHandlers(),
