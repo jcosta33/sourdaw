@@ -290,16 +290,11 @@ function formatSpecList(specs: readonly string[]): string {
     return `${visible} (+${specs.length - REFUSAL_SPEC_LIMIT} more)`;
 }
 
-function failureReasonLabel(status: 'merge-conflict' | 'install-failed' | 'specs-failed'): string {
-    switch (status) {
-        case 'merge-conflict':
-            return 'conflicted while merging onto current origin/main';
-        case 'install-failed':
-            return 'failed offline dependency install on merged origin/main';
-        case 'specs-failed':
-            return 'failed Vitest spec verification on merged origin/main';
-    }
-}
+const FAILURE_REASON_LABELS: Record<'merge-conflict' | 'install-failed' | 'specs-failed', string> = {
+    'merge-conflict': 'conflicted while merging onto current origin/main',
+    'install-failed': 'failed offline dependency install on merged origin/main',
+    'specs-failed': 'failed Vitest spec verification on merged origin/main',
+};
 
 export function validateStaleBaseSpecs(
     pullRequest: { number: number; headRefOid: string },
@@ -322,7 +317,7 @@ export function validateStaleBaseSpecs(
         case 'install-failed':
         case 'specs-failed':
             fail(
-                `PR #${pullRequest.number} stale-base spec guard ${failureReasonLabel(result.status)} ` +
+                `PR #${pullRequest.number} stale-base spec guard ${FAILURE_REASON_LABELS[result.status]} ` +
                     `(origin/main ${result.mainOid}, merge-base ${result.mergeBase}, ` +
                     `specs: ${formatSpecList(result.specs)}). ` +
                     `Detail: ${result.detail}\n` +
