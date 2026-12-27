@@ -7,7 +7,7 @@ import { getAutomationLaneCeiling } from '../automation/getAutomationLaneCeiling
 import { mergeAutomationPointBatch } from '../automation/mergeAutomationPointBatch';
 import { simplifyGesturePoints } from '../automation/simplifyGesturePoints';
 
-import { buildTouchReturnPoint } from './buildTouchReturnPoint';
+import { buildTouchReturnPoint, wouldDisturbSmoothNeighbour } from './buildTouchReturnPoint';
 import { captureLaneBaseline } from './captureLaneBaseline';
 import { findLaneId } from './findLaneId';
 import { type RecordingSession, activeRecording, pendingOwners, pendingPoints } from './recordingSessionState';
@@ -35,6 +35,13 @@ function wouldRaiseSegmentCeiling(lane: AutomationLane, returnBeat: number, retu
     const after = lane.points[beforeIndex + 1];
     const afterValue = after?.value ?? before.value;
     return segmentCeiling(lane, returnValue, afterValue) > segmentCeiling(lane, before.value, afterValue);
+}
+
+function canPlaceReturnPoint(lane: AutomationLane, returnPoint: AutomationPoint): boolean {
+    if (wouldRaiseSegmentCeiling(lane, returnPoint.beat, returnPoint.value)) {
+        return false;
+    }
+    return !wouldDisturbSmoothNeighbour(lane.points, returnPoint);
 }
 
 function sameControlPoint(left: AutomationPoint['cp1'], right: AutomationPoint['cp1']): boolean {
@@ -144,7 +151,7 @@ function addTouchReturnPoint(laneId: string, session: RecordingSession, thinned:
     const reconciledLane = automationStore.value?.lanes.find((candidate) => candidate.id === laneId) ?? lane;
     const baseline = session.gestureBaseline ?? lane.points;
     const returnPoint = buildTouchReturnPoint(baseline, lastThinned.beat);
-    if (returnPoint !== null && !wouldRaiseSegmentCeiling(reconciledLane, lastThinned.beat, returnPoint.value)) {
+    if (returnPoint !== null && canPlaceReturnPoint(reconciledLane, returnPoint)) {
         // Zero merge epsilon: the return point is the hard step back to the old
         // curve at the last captured beat. It must follow that recorded point in
         // the tied-point order, not replace it.

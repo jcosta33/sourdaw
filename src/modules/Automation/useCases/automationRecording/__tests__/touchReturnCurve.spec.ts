@@ -321,4 +321,29 @@ describe('a Touch ride returns to the pre-existing lane', () => {
         expect(getAutomationValueAtBeat(LANE_ID, 6)).toBeCloseTo(1.1, 10);
         expect(getAutomationValueAtBeat(LANE_ID, 6)).toBeLessThanOrEqual(1.2);
     });
+
+    it('returns to a linear old segment ending at a final smooth point', () => {
+        seedProject([
+            { beat: 0, value: 0.2, curve: 'linear', tension: 0 },
+            { beat: 8, value: 0.8, curve: 'smooth', tension: 0.2 },
+        ]);
+
+        recordShortRide();
+        releaseTouchAutomation(TRACK_ID, 'gain');
+
+        expect(getAutomationValueAtBeat(LANE_ID, 6)).toBeCloseTo(0.65, 10);
+    });
+
+    it('judges a preceding smooth segment beside the recorded sample after it', () => {
+        seedProject([
+            { beat: 0, value: 0.4, curve: 'smooth', tension: 0.2 },
+            { beat: 4, value: 0.4, curve: 'linear', tension: 0 },
+            { beat: 8, value: 1, curve: 'linear', tension: 0 },
+        ]);
+        startAutomationRecording();
+        recordAutomationValue(TRACK_ID, 'gain', 0.9, 6);
+        releaseTouchAutomation(TRACK_ID, 'gain');
+
+        expect(getAutomationValueAtBeat(LANE_ID, 7)).toBeCloseTo(0.85, 10);
+    });
 });

@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { evaluateAutomationCurve } from '#/utils/automationCurve';
 
 import { type AutomationPoint } from '../../../models/Automation';
-import { buildTouchReturnPoint } from '../buildTouchReturnPoint';
+import { buildTouchReturnPoint, wouldDisturbSmoothNeighbour } from '../buildTouchReturnPoint';
 
 function point(beat: number, value: number, curve: AutomationPoint['curve'] = 'linear'): AutomationPoint {
     return { beat, value, curve, tension: 0 };
@@ -129,12 +129,18 @@ describe('buildTouchReturnPoint', () => {
         expect(buildTouchReturnPoint([smoothAtStart, point(12, 0.8)], 0)).toBeNull();
 
         const smoothNext: AutomationPoint = { ...point(4, 1, 'smooth'), tension: 0.2 };
-        expect(buildTouchReturnPoint([point(0, 0.2), smoothNext, point(8, 0)], 2)).toBeNull();
+        const oldLane = [point(0, 0.2), smoothNext, point(8, 0)];
+        const candidate = buildTouchReturnPoint(oldLane, 2)!;
+        expect(candidate).toMatchObject({ beat: 2, curve: 'linear' });
+        expect(candidate.value).toBeCloseTo(0.6, 10);
+        expect(wouldDisturbSmoothNeighbour(oldLane, candidate)).toBe(true);
     });
 
     it('declines when the smooth segment ending at the return would change its next point', () => {
         const oldLane: AutomationPoint[] = [{ ...point(0, 0.4, 'smooth'), tension: 0.2 }, point(4, 0.4), point(8, 1)];
-        expect(buildTouchReturnPoint(oldLane, 6)).toBeNull();
+        const candidate = buildTouchReturnPoint(oldLane, 6)!;
+        expect(candidate).toMatchObject({ beat: 6, value: 0.7, curve: 'linear' });
+        expect(wouldDisturbSmoothNeighbour(oldLane, candidate)).toBe(true);
     });
 
     it('allows a return whose smooth neighbours keep the value they read', () => {
@@ -143,7 +149,9 @@ describe('buildTouchReturnPoint', () => {
             point(4, 0.4),
             point(8, 0.4),
         ];
-        expect(buildTouchReturnPoint(previousSmooth, 6)).toMatchObject({ beat: 6, value: 0.4, curve: 'linear' });
+        const previousReturn = buildTouchReturnPoint(previousSmooth, 6)!;
+        expect(previousReturn).toMatchObject({ beat: 6, value: 0.4, curve: 'linear' });
+        expect(wouldDisturbSmoothNeighbour(previousSmooth, previousReturn)).toBe(false);
 
         const nextSmooth: AutomationPoint[] = [
             point(0, 0.2),
@@ -151,12 +159,16 @@ describe('buildTouchReturnPoint', () => {
             { ...point(8, 0.4, 'smooth'), tension: 0.2 },
             point(12, 0.1),
         ];
-        expect(buildTouchReturnPoint(nextSmooth, 6)).toMatchObject({ beat: 6, value: 0.4, curve: 'linear' });
+        const nextReturn = buildTouchReturnPoint(nextSmooth, 6)!;
+        expect(nextReturn).toMatchObject({ beat: 6, value: 0.4, curve: 'linear' });
+        expect(wouldDisturbSmoothNeighbour(nextSmooth, nextReturn)).toBe(false);
     });
 
     it('allows an exact landing at a final point preceded by a smooth segment', () => {
         const oldLane: AutomationPoint[] = [{ ...point(0, 1, 'smooth'), tension: 0.2 }, point(4, 1)];
-        expect(buildTouchReturnPoint(oldLane, 4)).toMatchObject({ beat: 4, value: 1, curve: 'linear' });
+        const candidate = buildTouchReturnPoint(oldLane, 4)!;
+        expect(candidate).toMatchObject({ beat: 4, value: 1, curve: 'linear' });
+        expect(wouldDisturbSmoothNeighbour(oldLane, candidate)).toBe(false);
     });
 
     it('allows an exact landing whose following smooth segment keeps its input', () => {
@@ -166,6 +178,23 @@ describe('buildTouchReturnPoint', () => {
             { ...point(8, 1, 'smooth'), tension: 0.2 },
             point(12, 0.1),
         ];
-        expect(buildTouchReturnPoint(oldLane, 4)).toEqual(oldLane[1]);
+        const candidate = buildTouchReturnPoint(oldLane, 4)!;
+        expect(candidate).toEqual(oldLane[1]);
+        expect(wouldDisturbSmoothNeighbour(oldLane, candidate)).toBe(false);
+    });
+
+    it('allows a linear return whose old segment ends at a final smooth point', () => {
+        const oldLane: AutomationPoint[] = [point(0, 0.2), { ...point(8, 0.8, 'smooth'), tension: 0.2 }];
+        const candidate = buildTouchReturnPoint(oldLane, 6)!;
+        expect(candidate).toMatchObject({ beat: 6, curve: 'linear' });
+        expect(candidate.value).toBeCloseTo(0.65, 10);
+        expect(wouldDisturbSmoothNeighbour(oldLane, candidate)).toBe(false);
+    });
+
+    it('judges a preceding smooth segment against the recorded sample after it', () => {
+        const oldLane: AutomationPoint[] = [{ ...point(0, 0.4, 'smooth'), tension: 0.2 }, point(4, 0.4), point(8, 1)];
+        const candidate = buildTouchReturnPoint(oldLane, 6)!;
+        const recordedLane = [oldLane[0]!, oldLane[1]!, point(6, 0.9), oldLane[2]!];
+        expect(wouldDisturbSmoothNeighbour(recordedLane, candidate)).toBe(false);
     });
 });
