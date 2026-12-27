@@ -715,6 +715,27 @@ describe('DawTabStrip overflow affordance', () => {
         expect(focusSelectedTab).toHaveBeenCalledWith({ preventScroll: true });
     });
 
+    it('keeps the scroll at the end when a focused scroll affordance becomes hidden', async () => {
+        const metrics = mockScrollMetrics({ scrollWidth: 600, clientWidth: 300, scrollLeft: 0 });
+        const positions: Record<string, [number, number]> = { Alpha: [10, 70] };
+        mockTabPositions(positions);
+        renderStrip();
+        const scrollRight = screen.getByLabelText('Scroll tabs right');
+        await waitFor(() => expect(scrollRight).toHaveAttribute('tabindex', '0'));
+        scrollRight.focus();
+        expect(scrollRight).toHaveFocus();
+
+        // Keyboard scrolling reaches the end: the selected tab has left the viewport.
+        positions.Alpha = [-280, -200];
+        metrics.scrollWidth = 300;
+        metrics.scrollLeft = 300;
+        fireEvent.scroll(screen.getByRole('tablist'));
+
+        await waitFor(() => expect(scrollRight).toHaveAttribute('tabindex', '-1'));
+        await waitFor(() => expect(tab('Alpha')).toHaveFocus());
+        expect(metrics.scrollLeft).toBe(300);
+    });
+
     it('moves focus to the first tab when the active id is absent and a focused scroll affordance becomes hidden', async () => {
         const metrics = mockScrollMetrics({ scrollWidth: 600, clientWidth: 300, scrollLeft: 0 });
         renderStrip({ activeId: 'missing' });

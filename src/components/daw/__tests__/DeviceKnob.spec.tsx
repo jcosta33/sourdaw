@@ -79,6 +79,7 @@ describe('DeviceKnob', () => {
         for (const text of ['Ratio', '4.0:1']) {
             expect(screen.getByText(text)).toHaveClass('text-text-tertiary');
             expect(screen.getByText(text)).not.toHaveClass('opacity-45');
+            expect(screen.getByText(text).className).not.toMatch(/\bopacity-\d/);
         }
         expect(screen.getByText('4.0:1')).not.toHaveClass('text-text-primary');
         // The wrapper stays undimmed, so the knob is not dimmed twice.
@@ -105,6 +106,7 @@ describe('DeviceKnob', () => {
             expect(screen.getByText(text)).toHaveClass('text-text-tertiary');
             expect(screen.getByText(text)).not.toHaveClass('text-text-primary');
             expect(screen.getByText(text)).not.toHaveClass('opacity-45');
+            expect(screen.getByText(text).className).not.toMatch(/\bopacity-\d/);
         }
         expect(knob().parentElement).not.toHaveClass('opacity-45');
     });
@@ -121,6 +123,7 @@ describe('DeviceKnob', () => {
             expect(screen.getByText(text)).toHaveClass('text-text-tertiary');
             expect(screen.getByText(text)).not.toHaveClass('text-text-primary');
             expect(screen.getByText(text)).not.toHaveClass('opacity-45');
+            expect(screen.getByText(text).className).not.toMatch(/\bopacity-\d/);
         }
     });
 

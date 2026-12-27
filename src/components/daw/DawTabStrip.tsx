@@ -315,9 +315,17 @@ const ScrollEdgeButton = ({ direction, visible, scrollRef }: ScrollEdgeButtonPro
         if (visible || document.activeElement !== buttonRef.current) {
             return;
         }
+        const scroller = scrollRef.current;
+        if (!scroller) {
+            return;
+        }
         // The affordance hides when the strip reaches this end; focusing the selected tab must not
-        // scroll it back into view and undo the scroll that reached the end.
-        scrollRef.current?.querySelector<HTMLElement>('[role="tab"][tabindex="0"]')?.focus({ preventScroll: true });
+        // scroll it back into view and undo the scroll that reached the end. The programmatic focus
+        // still matches :focus-visible and runs the tab's keyboard focus reveal, so restore this
+        // scroll position after the handoff.
+        const scrollLeft = scroller.scrollLeft;
+        scroller.querySelector<HTMLElement>('[role="tab"][tabindex="0"]')?.focus({ preventScroll: true });
+        scroller.scrollLeft = scrollLeft;
     }, [scrollRef, visible]);
 
     return (
