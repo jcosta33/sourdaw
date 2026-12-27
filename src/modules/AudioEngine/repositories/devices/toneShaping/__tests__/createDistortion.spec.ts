@@ -7,6 +7,10 @@ import { createDistortion } from '../createDistortion';
 
 type ConnectedNode = AudioNode & { connectedTo: AudioNode[] };
 
+function connections(node: AudioNode): AudioNode[] {
+    return (node as unknown as ConnectedNode).connectedTo;
+}
+
 function namedNode(device: OfflineDeviceNode, name: string): AudioNode {
     const node = device.namedNodes?.[name];
     if (!node) {
@@ -51,10 +55,10 @@ describe('createDistortion oversampled dry/wet alignment', () => {
         const dry = namedNode(device, 'dry');
         const dryTrim = namedNode(device, 'dryTrim');
         const dryRestore = namedNode(device, 'dryRestore');
-        expect((dry as ConnectedNode).connectedTo).toContain(dryTrim);
-        expect((dryTrim as ConnectedNode).connectedTo).toContain(dryShaper);
-        expect((dryShaper as ConnectedNode).connectedTo).toContain(dryRestore);
-        expect((dryRestore as ConnectedNode).connectedTo).toContain(device.outputNode);
+        expect(connections(dry)).toContain(dryTrim);
+        expect(connections(dryTrim)).toContain(dryShaper);
+        expect(connections(dryShaper)).toContain(dryRestore);
+        expect(connections(dryRestore)).toContain(device.outputNode);
     });
 
     it('gives the dry shaper and identity curve, so it carries latency without shaping', () => {
