@@ -1776,6 +1776,24 @@ describe('handleRestoreTrack', () => {
                 );
             });
 
+            it.each([
+                ['removeAllTracks', { type: 'removeAllTracks', payload: {} }],
+                ['discardCreatedTrack', { type: 'discardCreatedTrack', payload: { trackId: survivor.id } }],
+                ['discardCreatedTracks', { type: 'discardCreatedTracks', payload: { trackIds: [survivor.id] } }],
+            ] as const)('validates and executes a batch restoring a track freed by an earlier %s', (_label, prefix) => {
+                const trackIds = trackStoreThroughWrites();
+                const action: Parameters<NonNullable<typeof handleRestoreTracks.validate>>[0] = {
+                    type: 'restoreTracks',
+                    payload: { restores: [groupedRow(survivor.id, survivorClipId)] },
+                };
+                const context = { actions: [prefix, action], actionIndex: 1 };
+
+                expect(handleRestoreTracks.validate?.(action, context)).toBe(true);
+                mocks.setTrackState({ tracks: [], selectedTrackId: null, ghostClips: [] });
+                expect(handleRestoreTracks.execute(action, context)).toMatchObject({ status: 'written' });
+                expect(trackIds()).toEqual([survivor.id]);
+            });
+
             it('rejects a snapshot id an earlier batch action introduced', () => {
                 trackStoreThroughWrites();
                 const action: Parameters<NonNullable<typeof handleRestoreTracks.validate>>[0] = {

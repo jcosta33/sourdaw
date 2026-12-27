@@ -285,6 +285,20 @@ function applyTrackPresencePrefixAction(
         occupiedByTrack.delete(prior.payload.trackId);
         return true;
     }
+    if (prior.type === 'discardCreatedTracks') {
+        for (const trackId of prior.payload.trackIds) {
+            presentTrackIds.delete(trackId);
+            occupiedByTrack.delete(trackId);
+        }
+        return true;
+    }
+    if (prior.type === 'discardImportedStemSet') {
+        for (const trackId of [prior.payload.folderId, ...prior.payload.stemTrackIds]) {
+            presentTrackIds.delete(trackId);
+            occupiedByTrack.delete(trackId);
+        }
+        return true;
+    }
     if (prior.type === 'removeAllTracks') {
         presentTrackIds.clear();
         occupiedByTrack.clear();
