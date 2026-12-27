@@ -72,6 +72,7 @@ function placeAction(judgement: StatedRangeJudgement, action: AppAction, actionI
         case 'unread':
             return 'unreadable';
     }
+    return 'unreadable';
 }
 
 function placeCompiledBeats(actions: readonly AppAction[], actionIndex: number): Placement {
