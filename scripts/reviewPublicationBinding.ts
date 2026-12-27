@@ -22,6 +22,7 @@ import { changedReviewPaths } from './reviewDiffSummary.ts';
 import { REVIEW_DOSSIER_FORMAT, appendReviewDossierEvents, parseReviewDossier } from './reviewDossier.ts';
 import { serializeReviewDossier } from './reviewDossierChain.ts';
 import { buildReviewDossier, persistedReviewDossier } from './reviewDossierPublication.ts';
+import { authorMatchedReviewerModels } from './reviewerModelDiversity.ts';
 import {
     acceptedFindings,
     completedStances,
@@ -43,6 +44,7 @@ import { assertReviewDrawFloor, assertReviewEvidenceClaimsSafe } from './reviewS
 import type { PublishReviewPort } from './publishReview.ts';
 import type { ReviewState } from './pullRequestReviewState.ts';
 import type { DeliveryAuthorization, ReviewDocument } from './reviewDocumentParser.ts';
+import type { AuthorshipLabel } from './reviewerModelDiversity.ts';
 
 export const REVIEW_RISK_PLAN_NAME = 'risk-plan.json';
 /**
@@ -232,6 +234,8 @@ type DossierPublicationContext = {
     bundle: string;
     document: ReviewDocument;
     port: PublishReviewPort;
+    /** The live pull request's authorship fences; admission and the dossier read this same set. */
+    authorLabels?: readonly AuthorshipLabel[];
     freshAdmission?: (base: string | undefined) => void;
     roundBundle?: string;
     general?: boolean;
@@ -283,6 +287,14 @@ export function readReviewDossierBuildInput(
     assertReviewEvidenceClaimsSafe(input.document);
     const dossierRead = readBundleFile(input.port, join(input.roundBundle ?? input.bundle, REVIEW_DOSSIER_NAME));
     logIgnoredCallerDocuments(input.roundBundle ?? input.bundle, dossierRead, input.port);
+    const modelExhaustion = input.document.modelExhaustion;
+    let authorMatchedModels: readonly string[] | undefined;
+    if (modelExhaustion !== undefined && input.authorLabels !== undefined) {
+        const matched = authorMatchedReviewerModels(input.document, input.authorLabels);
+        if (matched.size > 0 && input.port.sameModelBlindSessionsPolicy?.(plan.baseSha) !== true) {
+            authorMatchedModels = [...matched];
+        }
+    }
     return {
         plan,
         persisted: dossierRead.present ? dossierRead.value : undefined,
@@ -290,6 +302,8 @@ export function readReviewDossierBuildInput(
         evidence: input.document.evidence?.claims ?? [],
         comments: input.document.comments,
         recommendation: input.document.event === 'APPROVE' ? 'approve' : 'request-changes',
+        modelExhaustion,
+        authorMatchedModels,
     };
 }
 
