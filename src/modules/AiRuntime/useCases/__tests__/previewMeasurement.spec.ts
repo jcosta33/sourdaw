@@ -961,7 +961,7 @@ describe('analysis.measure of a proposal preview', () => {
                 turn: 1,
                 projectRevision: revision,
                 sections: context.sections ?? [],
-                preview: { ...previewDependencies(revision), preparedBatch: parsed.envelope },
+                preview: { ...previewDependencies(), preparedBatch: parsed.envelope },
             });
 
             expect(read.receipt.error).toBeNull();
