@@ -593,7 +593,7 @@ function bisectRampSegment(
         upperBeat = Number.isFinite(baseBeat + step) ? Math.min(nextBeat, baseBeat + step) : nextBeat;
     }
     for (let iteration = 0; iteration < 64; iteration++) {
-        const midpoint = (lowerBeat + upperBeat) / 2;
+        const midpoint = lowerBeat + (upperBeat - lowerBeat) / 2;
         if (midpoint === lowerBeat || midpoint === upperBeat) {
             const lowerErr = Math.abs(secondsAt(lowerBeat) - targetSeconds);
             const upperErr = Math.abs(secondsAt(upperBeat) - targetSeconds);
@@ -605,7 +605,7 @@ function bisectRampSegment(
             upperBeat = midpoint;
         }
     }
-    return (lowerBeat + upperBeat) / 2;
+    return lowerBeat + (upperBeat - lowerBeat) / 2;
 }
 
 function invertFromZeroTable(
@@ -663,6 +663,15 @@ function tryInvertSortedChanges(sortedChanges: readonly TempoChange[], targetSec
     return invertFromZeroTable(table, firstChange.beat === 0 ? firstChange.beat : undefined, targetSeconds);
 }
 
+function hasOnlyPositiveFiniteTempos(sortedChanges: readonly TempoChange[], defaultTempo: number): boolean {
+    if (sortedChanges.length === 0) {
+        return isPositiveFinite(defaultTempo);
+    }
+    // A non-empty map never reads `defaultTempo`; every segment's start tempo
+    // comes from a change or is interpolated between two positive tempos.
+    return sortedChanges.every((change) => isPositiveFinite(change.tempo));
+}
+
 function bisectSamplesToBeat(
     sortedChanges: readonly TempoChange[],
     targetSeconds: number,
@@ -674,6 +683,13 @@ function bisectSamplesToBeat(
         ) {
             return change.beat;
         }
+    }
+
+    // Bisection assumes seconds grow strictly with beat. A non-positive or
+    // non-finite tempo breaks that monotonicity and would spin the bracketing
+    // loop forever; report an undefined position as NaN instead.
+    if (!hasOnlyPositiveFiniteTempos(sortedChanges, defaultTempo)) {
+        return Number.NaN;
     }
 
     let lowerBeat = targetSeconds < 0 ? -1 : 0;
@@ -689,7 +705,7 @@ function bisectSamplesToBeat(
     }
 
     for (let iteration = 0; iteration < 64; iteration++) {
-        const midpoint = (lowerBeat + upperBeat) / 2;
+        const midpoint = lowerBeat + (upperBeat - lowerBeat) / 2;
         const midpointSeconds = secondsAcrossSortedTempoRange(sortedChanges, 0, midpoint, defaultTempo);
         if (midpointSeconds < targetSeconds) {
             lowerBeat = midpoint;
@@ -697,7 +713,7 @@ function bisectSamplesToBeat(
             upperBeat = midpoint;
         }
     }
-    return (lowerBeat + upperBeat) / 2;
+    return lowerBeat + (upperBeat - lowerBeat) / 2;
 }
 
 export function samplesToBeat(
