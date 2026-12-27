@@ -946,7 +946,7 @@ function publishTrackedProcesses(session: ResourceSession, tree: ProcessTreeStat
 
 export function availableMemoryBytes(): number | undefined {
     if (platform() === 'darwin') {
-        const result = spawnSync('memory_pressure', ['-Q'], { encoding: 'utf8' });
+        const result = spawnSync('/usr/bin/memory_pressure', ['-Q'], { encoding: 'utf8' });
         const match = /System-wide memory free percentage:\s*(\d+)%/.exec(`${result.stdout}\n${result.stderr}`);
         if (result.status === 0 && match?.[1] !== undefined) {
             return totalmem() * (Number(match[1]) / 100);

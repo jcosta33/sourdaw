@@ -1857,3 +1857,49 @@ describe('trustedSnapshotEnv', () => {
         );
     });
 });
+
+describe('resolveTrustedLauncherBinding pnpmPath', () => {
+    function makeLauncherFixture(includePnpm: boolean): { root: string; bin: string; pnpmPath?: string } {
+        const root = realpathSync(mkdtempSync(join(tmpdir(), 'sourdaw-launcher-pnpm-')));
+        const bin = join(root, 'bin');
+        mkdirSync(bin);
+        const realGit = resolveTrustedExecutable('git');
+        spawnSync(realGit, ['init', '--quiet'], { cwd: root, encoding: 'utf8' });
+        symlinkSync(realGit, join(bin, 'git'));
+        for (const name of ['gh', 'ps']) {
+            const executable = join(bin, name);
+            writeFileSync(executable, '#!/bin/sh\nexit 0\n');
+            chmodSync(executable, 0o755);
+        }
+        if (!includePnpm) {
+            return { root, bin };
+        }
+        const pnpmDir = join(root, 'pnpm-cellar');
+        mkdirSync(pnpmDir);
+        const pnpmPath = join(pnpmDir, 'pnpm');
+        writeFileSync(pnpmPath, '#!/bin/sh\nexit 0\n');
+        chmodSync(pnpmPath, 0o755);
+        symlinkSync(pnpmPath, join(bin, 'pnpm'));
+        return { root, bin, pnpmPath: realpathSync(pnpmPath) };
+    }
+
+    it('resolves pnpmPath to realpath when pnpm is executable on PATH', () => {
+        const fixture = makeLauncherFixture(true);
+        try {
+            const binding = resolveTrustedLauncherBinding(fixture.root, { PATH: fixture.bin }, 'deliver', 'darwin');
+            expect(binding.pnpmPath).toBe(fixture.pnpmPath);
+        } finally {
+            rmSync(fixture.root, { recursive: true, force: true });
+        }
+    });
+
+    it('leaves pnpmPath undefined when pnpm is absent from PATH', () => {
+        const fixture = makeLauncherFixture(false);
+        try {
+            const binding = resolveTrustedLauncherBinding(fixture.root, { PATH: fixture.bin }, 'deliver', 'darwin');
+            expect(binding.pnpmPath).toBeUndefined();
+        } finally {
+            rmSync(fixture.root, { recursive: true, force: true });
+        }
+    });
+});
