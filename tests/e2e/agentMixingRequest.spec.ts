@@ -1854,6 +1854,13 @@ test('auditions one genuine retained measured request before Confirm without pro
             if (receipt === undefined || receipt.origin !== undefined) {
                 throw new Error('The retained preview proof is not the planner measurement receipt.');
             }
+            if (
+                receipts?.some(
+                    (entry) => entry.toolName === 'analysis.measure' && entry.origin === 'application-verification'
+                )
+            ) {
+                throw new Error('The retained planner preview was re-measured as an application verification.');
+            }
             return { id: current.id };
         });
         expect(await projectTruth(page)).toEqual(beforeRequest);
