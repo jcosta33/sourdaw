@@ -26,9 +26,16 @@ export type ExportableAudioBuffer = {
     readChannelSlice: (channel: number, startFrame: number, frameCount: number) => Float32Array | Promise<Float32Array>;
 };
 
+/** A resident buffer and its freeze owner, taken synchronously when an export opened. */
+export type CapturedResidentAudioBuffer = {
+    buffer: AudioBuffer;
+    owner: { freezeProjectId: number | undefined } | undefined;
+};
+
 type CaptureAudioBuffersForExportDeps = {
     ids: string[];
     cache: ReadonlyMap<string, AudioBuffer>;
+    capturedResidentBuffers: ReadonlyMap<string, CapturedResidentAudioBuffer>;
     residentFreezeProjectIdById: ReadonlyMap<string, number | undefined>;
     openDb: () => Promise<IDBDatabase>;
     refreshAccessTime: (id: string) => void;
@@ -197,6 +204,7 @@ async function readEvictedBuffersForExport(input: {
 export async function captureAudioBuffersForExport({
     ids,
     cache,
+    capturedResidentBuffers,
     residentFreezeProjectIdById,
     openDb,
     refreshAccessTime,
@@ -210,13 +218,16 @@ export async function captureAudioBuffersForExport({
         if (temporaryIds.has(id)) {
             continue;
         }
-        const buffer = cache.get(id);
+        const captured = capturedResidentBuffers.get(id);
+        const buffer = captured?.buffer ?? cache.get(id);
         if (!buffer) {
             continue;
         }
         refreshAccessTime(id);
         let freezeProjectId = metadataById.get(id)?.freezeProjectId;
-        if (residentFreezeProjectIdById.has(id)) {
+        if (captured?.owner) {
+            freezeProjectId = captured.owner.freezeProjectId;
+        } else if (residentFreezeProjectIdById.has(id)) {
             freezeProjectId = residentFreezeProjectIdById.get(id);
         }
         result[id] = createResidentReader(buffer, freezeProjectId);

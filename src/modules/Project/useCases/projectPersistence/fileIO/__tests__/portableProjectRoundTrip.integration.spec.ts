@@ -435,7 +435,10 @@ describe('portableProjectRoundTrip integration', () => {
         await exportProjectFile();
 
         expect(capturedFile.blob).not.toBeNull();
-        expect(notifyUser).toHaveBeenCalledWith(expect.stringContaining('Project exported successfully'), 'info');
+        expect(notifyUser).toHaveBeenCalledWith(
+            expect.stringContaining('Project exported to "Portable_Round_Trip.sourdaw"'),
+            'info'
+        );
 
         const zip = await readRandomAccessZip(blobToRandomAccessZipSource(capturedFile.blob!));
         expect(zip.entryOrder.at(-1)).toBe('manifest.json');
