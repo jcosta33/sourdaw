@@ -531,10 +531,11 @@ async function persistRemovalWithDistinctOwners(grouped = false) {
     if (grouped) {
         trackStore.set({
             ...trackStore.value!,
-            tracks: trackStore.value!.tracks.map((track) => ({
-                ...track,
-                clips: [...track.clips, createClipFixture('clip-c', 8, 12)],
-            })),
+            tracks: trackStore.value!.tracks.map((track) =>
+                track.id === TRACK_ID
+                    ? { ...track, clips: [...track.clips, createClipFixture('clip-c', 8, 12)] }
+                    : track
+            ),
         });
     }
     for (const [clipId, gainDb, warpedBeat] of [

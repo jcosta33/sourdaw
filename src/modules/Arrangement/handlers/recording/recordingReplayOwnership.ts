@@ -8,6 +8,11 @@ import { getTrackStoreState } from '../../useCases/getTrackStoreState';
 type DiscardRecordingAction = Extract<AppAction, { type: 'discardRecording' }>;
 type RestoreRecordingAction = Extract<AppAction, { type: 'restoreRecording' }>;
 
+type RecordingOccurrenceTrack = {
+    readonly id: unknown;
+    readonly clips: readonly unknown[];
+};
+
 function originalRecordingOwner(action: DiscardRecordingAction): string | null {
     const entry = readUndoEntryForInverse(action);
     if (entry?.action.type !== 'commitRecording' || entry.redoAction?.type !== 'restoreRecording') {
@@ -21,32 +26,18 @@ function originalRecordingOwner(action: DiscardRecordingAction): string | null {
     return original.trackId;
 }
 
-/** The removal use case retires globally, so every occurrence must be authenticated. */
-export function recordingDiscardOwnerMatches(
-    action: DiscardRecordingAction,
-    context?: HandlerValidationContext
+function hasExactlyOneOwnedRecordingOccurrence(
+    tracks: readonly RecordingOccurrenceTrack[],
+    clipId: string,
+    owner: string
 ): boolean {
-    if (context?.executionMode === 'isolated-preview') {
-        return false;
-    }
-    const owner = originalRecordingOwner(action);
-    if (owner === null) {
-        return false;
-    }
-    const snapshot = getCrdtDoc('root')?.tracks;
-    if (!isRecord(snapshot) || !Array.isArray(snapshot.tracks)) {
-        return false;
-    }
     let occurrences = 0;
-    for (const track of snapshot.tracks) {
-        if (!isRecord(track) || !Array.isArray(track.clips)) {
-            return false;
-        }
+    for (const track of tracks) {
         for (const clip of track.clips) {
             if (!isRecord(clip)) {
                 return false;
             }
-            if (clip.id !== action.payload.clipId) {
+            if (clip.id !== clipId) {
                 continue;
             }
             if (track.id !== owner || clip.trackId !== owner) {
@@ -56,6 +47,47 @@ export function recordingDiscardOwnerMatches(
         }
     }
     return occurrences === 1;
+}
+
+function rawTracksHaveExactlyOneOwnedRecordingOccurrence(clipId: string, owner: string): boolean {
+    const snapshot = getCrdtDoc('root')?.tracks;
+    if (!isRecord(snapshot) || !Array.isArray(snapshot.tracks)) {
+        return false;
+    }
+    const tracks: RecordingOccurrenceTrack[] = [];
+    for (const track of snapshot.tracks) {
+        if (!isRecord(track)) {
+            return false;
+        }
+        if (!Object.hasOwn(track, 'clips')) {
+            tracks.push({ id: track.id, clips: [] });
+            continue;
+        }
+        if (!Array.isArray(track.clips)) {
+            return false;
+        }
+        tracks.push({ id: track.id, clips: track.clips });
+    }
+    return hasExactlyOneOwnedRecordingOccurrence(tracks, clipId, owner);
+}
+
+/** The removal use case retires globally, so every occurrence must be authenticated. */
+export function recordingDiscardOwnerMatches(
+    action: DiscardRecordingAction,
+    context?: HandlerValidationContext
+): boolean {
+    if (context?.executionMode === 'isolated-preview') {
+        return false;
+    }
+    const owner = originalRecordingOwner(action);
+    const state = getTrackStoreState();
+    if (owner === null || !state) {
+        return false;
+    }
+    if (!hasExactlyOneOwnedRecordingOccurrence(state.tracks, action.payload.clipId, owner)) {
+        return false;
+    }
+    return rawTracksHaveExactlyOneOwnedRecordingOccurrence(action.payload.clipId, owner);
 }
 
 /** The typed redo captures its destination; no active owner may be overwritten. */
