@@ -42,11 +42,13 @@ async function importRuntime() {
     const { clearRuntimeCachedAudioBuffers } = await import('../../clearRuntimeCachedAudioBuffers');
     const { ensureCachedAudioBuffersDurable } = await import('../../ensureCachedAudioBuffersDurable');
     const { prepareCachedAudioBuffersFromIdb } = await import('../../prepareCachedAudioBuffersFromIdb');
+    const { resolveTrackClipsWithComping } = await import('../../offlineRender/resolveTrackClipsWithComping');
     const audio = {
         cacheAudioBuffer,
         clearRuntimeCachedAudioBuffers,
         ensureCachedAudioBuffersDurable,
         prepareCachedAudioBuffersFromIdb,
+        resolveTrackClipsWithComping,
     };
     const cache = await import('../../../stores/audioBufferCache');
     const dsp = await import('../../../wasm/daw_dsp.js');

@@ -78,7 +78,7 @@ describe('executeUserAppAction', () => {
             },
         });
 
-        expect(notifyUser).toHaveBeenCalledExactlyOnceWith(reason, 'warning');
+        expect(notifyUser).toHaveBeenCalledExactlyOnceWith(`Commit pitch edit was refused: ${reason}`, 'warning');
     });
 
     it('names the protected target when a locked clip or frozen track refused the action', async () => {

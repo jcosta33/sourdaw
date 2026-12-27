@@ -60,6 +60,7 @@ import { ClipDummy } from '../../../__tests__/ClipDummy';
 import { TrackDummy } from '../../../__tests__/TrackDummy';
 import { type Clip } from '../../../models/Track';
 import { trackStore } from '../../../stores/trackStore';
+import { findClipWriteRefusal } from '../../../useCases/findClipWriteRefusal';
 import { getArrangementHandlers } from '../../../useCases/getArrangementHandlers';
 import { readUndoHistoryAudioBufferIds } from '../../../useCases/readUndoHistoryAudioBufferIds';
 import { updateKneadClipAudio } from '../../../useCases/updateKneadClipAudio';
@@ -326,6 +327,7 @@ describe('reverseClip session mirror round-trip', () => {
         kneadClipOperations.configure({
             updateAudio: updateKneadClipAudio,
             updateState: updateKneadClipState,
+            findWriteRefusal: findClipWriteRefusal,
             captureRootIdentity: captureProjectRootIdentity,
         });
         setActionHistoryMetadataPort(noActionHistoryMetadataPort);

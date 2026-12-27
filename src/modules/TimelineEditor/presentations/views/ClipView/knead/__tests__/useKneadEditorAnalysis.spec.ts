@@ -53,6 +53,7 @@ let currentRootIdentity = 'test-root';
 const clipOperations = {
     updateAudio: () => true,
     updateState: () => true,
+    findWriteRefusal: () => null,
     captureRootIdentity: () => currentRootIdentity,
 };
 
