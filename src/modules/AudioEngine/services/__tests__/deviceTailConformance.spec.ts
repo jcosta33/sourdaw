@@ -93,6 +93,9 @@ function citedParameterIds(tail: NonNullable<ReturnType<typeof getPluginById>>['
     if (tail.kind === 'decaySeconds' || tail.kind === 'mappedDecaySeconds') {
         return [tail.parameterId, ...(tail.predelayMsParameterId === undefined ? [] : [tail.predelayMsParameterId])];
     }
+    if (tail.kind === 'mappedFeedbackLoop') {
+        return [tail.feedbackParameterId, tail.frequencyParameterId];
+    }
     if (tail.kind === 'parallel') {
         return tail.tails.flatMap(citedParameterIds);
     }
@@ -208,6 +211,10 @@ const OFF_GRAPH_TAIL_ATTESTATION: Record<string, { file: string; consumes: strin
     'faust-morphing-synth': {
         file: 'src/modules/Synth/useCases/dsp/morphing-synth.dsp',
         consumes: 'hslider("release"',
+    },
+    'faust-physical-model-string': {
+        file: 'src/modules/Synth/useCases/dsp/physical-model-string.dsp',
+        consumes: ['hslider("damping"', 'hslider("freq"'],
     },
     // `ampRelease` on the descriptor reaches the engine as snake_case.
     fermenter: { file: 'crates/daw-dsp/src/fermenter/layer.rs', consumes: '"amp_release"' },
@@ -396,6 +403,15 @@ describe('device tail declarations — descriptor/estimator conformance', () => 
         // A device that quietly loses its declaration — as the synth variants
         // did — reads as "no tail" and is truncated on export.
         expect(unaccounted).toEqual([]);
+    });
+
+    it('pins the additive and physical-string render tails the DSP actually produces', () => {
+        expect(tailForDevice('faust-additive-synth')).toBe(0.5);
+
+        // Feedback is 0.99 - 0.15 * damping and one loop takes 1 / freq seconds.
+        // At the defaults that is 0.1767 s; at damping 0 and 20 Hz it is 34.366 s.
+        expect(tailForDevice('faust-physical-model-string')).toBeCloseTo(0.1767, 4);
+        expect(tailForDevice('faust-physical-model-string', { damping: 0, freq: 20 })).toBeCloseTo(34.366, 3);
     });
 
     it('propagates the base declaration to every generated synth variant', () => {

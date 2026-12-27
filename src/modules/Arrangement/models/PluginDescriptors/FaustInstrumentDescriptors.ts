@@ -248,6 +248,16 @@ const FAUST_INSTRUMENT_DESCRIPTOR_DATA: PluginDescriptor[] = [
         format: 'builtin',
         category: 'instrument',
         hasCustomUI: false,
+        tail: {
+            kind: 'mappedFeedbackLoop',
+            feedbackParameterId: 'damping',
+            defaultFeedbackControlValue: 0.5,
+            feedbackAtZero: 0.99,
+            feedbackPerUnit: -0.15,
+            maxFeedback: 0.99,
+            frequencyParameterId: 'freq',
+            defaultFrequency: 440,
+        },
         parameters: [
             fp('damping', 'faust-physical-model-string', 'Damping', 0, 1, 0.5),
             fp('excitation', 'faust-physical-model-string', 'Excitation', 0, 1, 0.8),

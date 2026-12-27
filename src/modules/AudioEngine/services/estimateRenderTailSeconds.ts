@@ -47,6 +47,16 @@ export type TailDeclarationLike =
           defaultLoopSeconds: number;
       }
     | {
+          kind: 'mappedFeedbackLoop';
+          feedbackParameterId: string;
+          defaultFeedbackControlValue: number;
+          feedbackAtZero: number;
+          feedbackPerUnit: number;
+          maxFeedback: number;
+          frequencyParameterId: string;
+          defaultFrequency: number;
+      }
+    | {
           kind: 'stateFeedbackLoop';
           feedbackPath: readonly string[];
           defaultFeedback: number;
@@ -165,6 +175,22 @@ function evaluateFeedbackLoop(
     });
 }
 
+function evaluateMappedFeedbackLoop(
+    device: DeviceLike,
+    tail: Extract<TailDeclarationLike, { kind: 'mappedFeedbackLoop' }>
+): number {
+    const frequency = readParameter(device, tail.frequencyParameterId, tail.defaultFrequency);
+    if (frequency <= 0) {
+        return 0;
+    }
+    const control = readParameter(device, tail.feedbackParameterId, tail.defaultFeedbackControlValue);
+    return feedbackTailSeconds({
+        feedback: tail.feedbackAtZero + tail.feedbackPerUnit * control,
+        maxFeedback: tail.maxFeedback,
+        loopSeconds: 1 / frequency,
+    });
+}
+
 function evaluateStateFeedbackLoop(
     device: DeviceLike,
     tail: Extract<TailDeclarationLike, { kind: 'stateFeedbackLoop' }>
@@ -223,6 +249,10 @@ function evaluateDeclaration(device: DeviceLike, tail: TailDeclarationLike): num
 
     if (tail.kind === 'stateFeedbackLoop') {
         return evaluateStateFeedbackLoop(device, tail);
+    }
+
+    if (tail.kind === 'mappedFeedbackLoop') {
+        return evaluateMappedFeedbackLoop(device, tail);
     }
 
     if (tail.kind === 'fixed') {

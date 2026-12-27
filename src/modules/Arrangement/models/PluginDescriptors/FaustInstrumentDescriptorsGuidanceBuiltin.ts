@@ -53,7 +53,7 @@ export const ACID_BASS_303_PARAMETER_GUIDANCE: Readonly<Record<string, DevicePar
             'resonance sets the peak at this corner; envmod adds the accent envelope and lfo_depth adds the LFO swing to this base.',
         ],
         [
-            'The descriptor declares log knob scaling, so a small move near the bottom of the range travels much farther than the same move near the top; high resonance can then self-oscillate.',
+            'The descriptor declares log knob scaling, so equal knob travel gives equal ratios and a small move changes the value less near the bottom than near the top; high resonance can then self-oscillate.',
         ],
         noExternalModulation
     ),
@@ -128,14 +128,14 @@ export const ACID_BASS_303_PARAMETER_GUIDANCE: Readonly<Record<string, DevicePar
     ),
     gate: parameterGuidance(
         'Per-voice filter-accent and amplitude trigger',
-        'Opens (1) and releases (0) both the accent envelope and the fixed amplitude envelope.',
+        'Starts (1) the accent attack and the fixed amplitude envelope; gate 0 releases only the amplitude envelope.',
         0,
         0,
         [
-            'Writing gate 0 starts the fixed 0.05 s amplitude release and the accent contour; decay sets how fast the accent falls.',
+            'Writing gate 0 starts the fixed 0.05 s amplitude release; the accent started at gate 1 decays over decay whether or not gate stays high.',
         ],
         [
-            'Writing gate 1 reopens every allocated voice at once, including voices already released, until a later gate 0 write.',
+            'Writing gate 1 retriggers both envelopes on every allocated voice, including voices already released, and the amplitude holds at sustain until a later gate 0 write.',
         ],
         noExternalModulation
     ),
@@ -294,7 +294,7 @@ export const MINIMOOG_LEAD_PARAMETER_GUIDANCE: Readonly<Record<string, DevicePar
     ),
     freq: parameterGuidance(
         'Per-voice note frequency',
-        'Sets the pitch of the three saws and the ladder filter; each note-on overwrites it with the played MIDI pitch.',
+        'Sets the pitch of the three sawtooth oscillators; each note-on overwrites it with the played MIDI pitch.',
         27.5,
         4186,
         ['glide smooths changes to freq; detune and lfo adjust the frequencies the saws receive.'],

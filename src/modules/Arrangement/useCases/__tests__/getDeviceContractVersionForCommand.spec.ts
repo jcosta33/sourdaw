@@ -109,11 +109,11 @@ const BASELINE_DESCRIPTOR_VERSION_PINS: Readonly<Record<string, string>> = {
     // Supersaw Unison declares the gain control note velocity writes (#4991).
     'faust-supersaw-unison': 'descriptor-v1:521524c5',
     // The remaining shipped Faust instrument families declare their compiled controls (#9746).
-    'faust-minimoog-lead': 'descriptor-v1:20ff2c47',
-    'faust-acid-bass-303': 'descriptor-v1:e16d3307',
+    'faust-minimoog-lead': 'descriptor-v1:7b877247',
+    'faust-acid-bass-303': 'descriptor-v1:7beb99a4',
     'faust-morphing-synth': 'descriptor-v1:d38a11bc',
     'faust-additive-synth': 'descriptor-v1:47b3a452',
-    'faust-physical-model-string': 'descriptor-v1:cde8125d',
+    'faust-physical-model-string': 'descriptor-v1:6a8f22f8',
     'builtin-synth-mellotron': 'descriptor-v1:71cf9d31',
     'builtin-synth-strings': 'descriptor-v1:11f074db',
     'builtin-synth-808bass': 'descriptor-v1:274a35d6',

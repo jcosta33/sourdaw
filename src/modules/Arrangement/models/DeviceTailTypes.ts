@@ -61,6 +61,22 @@ export type DeviceTailDeclaration =
           defaultLoopSeconds: number;
       }
     /**
+     * A feedback loop whose coefficient is a linear map of one control and
+     * whose loop time is the reciprocal of a frequency control. The
+     * physical-model string uses it for feedback `0.99 - 0.15 * damping` and
+     * a delay of one period at `freq`.
+     */
+    | {
+          kind: 'mappedFeedbackLoop';
+          feedbackParameterId: string;
+          defaultFeedbackControlValue: number;
+          feedbackAtZero: number;
+          feedbackPerUnit: number;
+          maxFeedback: number;
+          frequencyParameterId: string;
+          defaultFrequency: number;
+      }
+    /**
      * A feedback loop whose controls live in the device's opaque state chunk
      * rather than the generic automation parameter map. Paths are data-only so
      * the descriptor stays serialisable and the evaluator remains device-neutral.
