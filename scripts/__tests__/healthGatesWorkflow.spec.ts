@@ -1692,4 +1692,182 @@ print('fixture passed')
             ).toThrow('GIT_CONFIG entry 1');
         });
     });
+
+    describe('Static validation checkout bounds', () => {
+        const assertStaticValidationCheckoutBounds = (targetWorkflows: WorkflowSnapshot): void => {
+            const job = getJob(targetWorkflows, 'validation.yml', 'static');
+            const jobTimeout = job['timeout-minutes'];
+            if (typeof jobTimeout !== 'number' || !Number.isInteger(jobTimeout) || jobTimeout <= 0 || jobTimeout > 20) {
+                throw new Error('Types and contracts job timeout-minutes must not exceed 20');
+            }
+            const steps = toArray(job.steps, 'static steps').map((step) => toObject(step, 'step'));
+            const checkout = steps.find((step) => step.name === 'Checkout');
+            if (!checkout) {
+                throw new Error('validation.yml static must define Checkout');
+            }
+            if (typeof checkout.uses !== 'string' || !/^actions\/checkout@[0-9a-f]{40}$/.test(checkout.uses)) {
+                throw new Error('Types and contracts Checkout must use a pinned actions/checkout SHA');
+            }
+            if (checkout['continue-on-error'] !== undefined) {
+                throw new Error('Types and contracts Checkout must not set continue-on-error');
+            }
+            const timeout = checkout['timeout-minutes'];
+            if (typeof timeout !== 'number' || !Number.isInteger(timeout) || timeout <= 0 || timeout >= 5) {
+                throw new Error('Types and contracts Checkout timeout-minutes must be an integer between 1 and 4');
+            }
+            const checkoutWith = toObject(checkout.with, 'Types and contracts Checkout with');
+            if (checkoutWith['fetch-depth'] !== 0) {
+                throw new Error('Types and contracts Checkout must keep fetch-depth: 0');
+            }
+            if (checkoutWith.ref !== '${{ github.sha }}') {
+                throw new Error('Types and contracts Checkout must keep ref: ${{ github.sha }}');
+            }
+            const env = toObject(checkout.env, 'Types and contracts Checkout env');
+            if (env.GIT_CONFIG_COUNT !== '2') {
+                throw new Error('Types and contracts Checkout must set GIT_CONFIG_COUNT to "2"');
+            }
+            const gitConfig = new Map<string, string>();
+            for (const index of ['0', '1']) {
+                const key = env[`GIT_CONFIG_KEY_${index}`];
+                const value = env[`GIT_CONFIG_VALUE_${index}`];
+                if (typeof key !== 'string' || typeof value !== 'string') {
+                    throw new TypeError(`Types and contracts Checkout GIT_CONFIG entry ${index} must be strings`);
+                }
+                gitConfig.set(key, value);
+            }
+            if (gitConfig.get('http.lowSpeedLimit') !== '1000' || gitConfig.get('http.lowSpeedTime') !== '60') {
+                throw new Error('Types and contracts Checkout must abort low-speed fetches (1000 bytes/s for 60s)');
+            }
+        };
+
+        const mutateStaticCheckout = (mutate: (step: JsonObject) => void): WorkflowSnapshot => {
+            const cloned = cloneWorkflows(workflows);
+            const job = getJob(cloned, 'validation.yml', 'static');
+            const steps = toArray(job.steps, 'static steps').map((step) => toObject(step, 'step'));
+            const index = steps.findIndex((step) => step.name === 'Checkout');
+            if (index < 0) {
+                throw new Error('missing Types and contracts Checkout');
+            }
+            const step = toObject(steps[index], 'Checkout');
+            mutate(step);
+            steps[index] = step;
+            job.steps = steps;
+            setJob(cloned, 'validation.yml', 'static', job);
+            return cloned;
+        };
+
+        const mutateStaticJob = (mutate: (job: JsonObject) => void): WorkflowSnapshot => {
+            const cloned = cloneWorkflows(workflows);
+            const job = getJob(cloned, 'validation.yml', 'static');
+            mutate(job);
+            setJob(cloned, 'validation.yml', 'static', job);
+            return cloned;
+        };
+
+        it('bounds Types and contracts Checkout with a 4-minute timeout and low-speed abort config', () => {
+            expect(() => assertStaticValidationCheckoutBounds(workflows)).not.toThrow();
+        });
+
+        it('rejects missing or widened timeout-minutes, continue-on-error, unpinned action, and missing or altered low-speed config', () => {
+            expect(() =>
+                assertStaticValidationCheckoutBounds(
+                    mutateStaticCheckout((step) => {
+                        delete step['timeout-minutes'];
+                    })
+                )
+            ).toThrow('timeout-minutes');
+
+            expect(() =>
+                assertStaticValidationCheckoutBounds(
+                    mutateStaticCheckout((step) => {
+                        step['timeout-minutes'] = 5;
+                    })
+                )
+            ).toThrow('timeout-minutes');
+
+            expect(() =>
+                assertStaticValidationCheckoutBounds(
+                    mutateStaticCheckout((step) => {
+                        step['continue-on-error'] = true;
+                    })
+                )
+            ).toThrow('continue-on-error');
+
+            expect(() =>
+                assertStaticValidationCheckoutBounds(
+                    mutateStaticCheckout((step) => {
+                        step.uses = 'actions/checkout@v7';
+                    })
+                )
+            ).toThrow('pinned actions/checkout SHA');
+
+            expect(() =>
+                assertStaticValidationCheckoutBounds(
+                    mutateStaticCheckout((step) => {
+                        const env = toObject(step.env, 'env');
+                        env.GIT_CONFIG_COUNT = '1';
+                        step.env = env;
+                    })
+                )
+            ).toThrow('GIT_CONFIG_COUNT');
+
+            expect(() =>
+                assertStaticValidationCheckoutBounds(
+                    mutateStaticCheckout((step) => {
+                        const env = toObject(step.env, 'env');
+                        env.GIT_CONFIG_VALUE_0 = '0';
+                        step.env = env;
+                    })
+                )
+            ).toThrow('low-speed');
+
+            expect(() =>
+                assertStaticValidationCheckoutBounds(
+                    mutateStaticCheckout((step) => {
+                        const env = toObject(step.env, 'env');
+                        delete env.GIT_CONFIG_KEY_1;
+                        step.env = env;
+                    })
+                )
+            ).toThrow('GIT_CONFIG entry 1');
+        });
+
+        it('rejects a missing or widened job timeout and altered immutable provenance inputs', () => {
+            expect(() =>
+                assertStaticValidationCheckoutBounds(
+                    mutateStaticJob((job) => {
+                        delete job['timeout-minutes'];
+                    })
+                )
+            ).toThrow('job timeout-minutes');
+
+            expect(() =>
+                assertStaticValidationCheckoutBounds(
+                    mutateStaticJob((job) => {
+                        job['timeout-minutes'] = 25;
+                    })
+                )
+            ).toThrow('job timeout-minutes');
+
+            expect(() =>
+                assertStaticValidationCheckoutBounds(
+                    mutateStaticCheckout((step) => {
+                        const checkoutWith = toObject(step.with, 'with');
+                        checkoutWith['fetch-depth'] = 1;
+                        step.with = checkoutWith;
+                    })
+                )
+            ).toThrow('fetch-depth');
+
+            expect(() =>
+                assertStaticValidationCheckoutBounds(
+                    mutateStaticCheckout((step) => {
+                        const checkoutWith = toObject(step.with, 'with');
+                        checkoutWith.ref = 'refs/heads/main';
+                        step.with = checkoutWith;
+                    })
+                )
+            ).toThrow('ref');
+        });
+    });
 });
