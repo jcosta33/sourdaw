@@ -48,6 +48,7 @@ import { capturePersistenceIncrementals } from './capturePersistenceIncrementals
 import { parseCrdtBundleSync } from './parseCrdtBundleSync';
 import { requestProspectiveMutation } from './prospectiveMutationWorkerClient';
 import { retainsActiveFrontier } from './retainsActiveFrontier';
+import { settleMergedDuplicateClipIds } from './settleMergedDuplicateClipIds';
 
 type AnyDoc = Record<string, unknown>;
 
@@ -1018,7 +1019,7 @@ class AutomergeRepository {
         this.captureBeforeMutation(id, snapshotTransaction);
         if (!isNewDocument) {
             const local = this.docs.get(id)!;
-            const merged = merge(local, incoming);
+            const merged = settleMergedDuplicateClipIds(merge(local, incoming));
             this.docs.set(id, merged);
         } else {
             this.docs.set(id, incoming);
@@ -1652,7 +1653,7 @@ class AutomergeRepository {
                     // compacted output (the worker's save→load exists only because
                     // a live WASM Doc cannot cross postMessage). mergeRemoteDoc
                     // relies on the same property.
-                    this.docs.set(id, merge(local, incoming));
+                    this.docs.set(id, settleMergedDuplicateClipIds(merge(local, incoming)));
                     result.mergedDocIds.push(id);
                 } else {
                     this.docs.set(id, incoming);

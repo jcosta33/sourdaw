@@ -7,6 +7,7 @@ import {
 import { type CrdtEntityIdentityByField } from '#/infra/store/storage/reconcileCrdtSlot';
 import { hasValidAudioSourceState } from '#/utils/audioSourceTime';
 import { copyPartialFadeEndpoints } from '#/utils/clipFadeEnvelope';
+import { deduplicateClipIds } from '#/utils/deduplicateClipIds';
 import { deduplicateTrackIds } from '#/utils/deduplicateTrackIds';
 import { readPortablePluginId } from '#/utils/readPortablePluginId';
 import { valuesEqual } from '#/utils/structuralEquality';
@@ -833,11 +834,8 @@ export function decodeTrackSnapshot(value: unknown): Track | null {
 }
 
 function normalize_tracks(value: unknown): Track[] {
-    if (!Array.isArray(value)) {
-        return [];
-    }
-
-    return breakTrackParentCycles(deduplicateTrackIds(value.map(normalize_track_row).filter(is_not_null)));
+    const rows = Array.isArray(value) ? value.map(normalize_track_row).filter(is_not_null) : [];
+    return deduplicateClipIds(breakTrackParentCycles(deduplicateTrackIds(rows)));
 }
 
 export function sanitizeTrackSnapshot(value: unknown): TrackSnapshotState {

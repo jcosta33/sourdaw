@@ -30,6 +30,7 @@
 import {
     type Doc,
     type Heads,
+    change,
     free,
     getChangesSince,
     getHeads,
@@ -40,6 +41,8 @@ import {
     save,
 } from '@automerge/automerge';
 
+import { applyDuplicateHeldClipResolutionsToDraft } from '../models/ApplyDuplicateHeldClipResolutionsToDraft';
+import { findDocumentDuplicateHeldClipResolutions } from '../models/FindDocumentDuplicateHeldClipResolutions';
 import { type EncodedIncrementalFrames, type IncrementalEncodingInput } from '../models/IncrementalPersistenceEncoding';
 
 import { inspectCheckpointRootMedia } from './checkpointRootMedia';
@@ -246,7 +249,14 @@ function processMerge(
         const incomingDoc = load<AnyDoc>(bytes);
         const local = docs.get(id);
         if (local) {
-            docs.set(id, merge(local, incomingDoc));
+            let merged = merge(local, incomingDoc);
+            const resolutions = findDocumentDuplicateHeldClipResolutions(merged);
+            if (resolutions) {
+                merged = change(merged, (draft) => {
+                    applyDuplicateHeldClipResolutionsToDraft(draft, resolutions);
+                });
+            }
+            docs.set(id, merged);
             mergedDocIds.push(id);
         } else {
             docs.set(id, incomingDoc);

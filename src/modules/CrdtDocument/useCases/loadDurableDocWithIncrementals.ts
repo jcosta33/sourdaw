@@ -10,6 +10,7 @@ import {
 import { type DocId, type DocumentBundle } from '../models/CrdtDocumentTypes';
 import { compareIncrementalKeys } from '../repositories/crdtPersistence/compareIncrementalKeys';
 import { concatPersistenceBytes } from '../repositories/crdtPersistence/concatPersistenceBytes';
+import { settleMergedDuplicateClipIds } from '../repositories/settleMergedDuplicateClipIds';
 
 import { haveSameHeads } from './haveSameHeads';
 
@@ -61,7 +62,7 @@ function mergeWithDurableDoc(
     }
 
     const durableHeads = getHeads(durable.doc).map(String);
-    const mergedDoc = mergeDocs(cloneDoc(durable.doc), cloneDoc(localRoot));
+    const mergedDoc = settleMergedDuplicateClipIds(mergeDocs(cloneDoc(durable.doc), cloneDoc(localRoot)));
     const mergedHeads = getHeads(mergedDoc).map(String);
     return {
         mergedDoc,
