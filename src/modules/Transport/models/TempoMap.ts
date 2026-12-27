@@ -663,50 +663,33 @@ function tryInvertSortedChanges(sortedChanges: readonly TempoChange[], targetSec
     return invertFromZeroTable(table, firstChange.beat === 0 ? firstChange.beat : undefined, targetSeconds);
 }
 
-function hasOnlyPositiveFiniteTempos(sortedChanges: readonly TempoChange[], defaultTempo: number): boolean {
-    if (sortedChanges.length === 0) {
-        return isPositiveFinite(defaultTempo);
-    }
-    // A non-empty map never reads `defaultTempo`; every segment's start tempo
-    // comes from a change or is interpolated between two positive tempos.
-    return sortedChanges.every((change) => isPositiveFinite(change.tempo));
-}
-
-function bisectSamplesToBeat(
-    sortedChanges: readonly TempoChange[],
-    targetSeconds: number,
-    defaultTempo: number
-): number {
-    for (const change of sortedChanges) {
-        if (
-            Math.abs(secondsAcrossSortedTempoRange(sortedChanges, 0, change.beat, defaultTempo) - targetSeconds) < 1e-12
-        ) {
+function bisectFromZero(changes: readonly TempoChange[], targetSeconds: number, defaultTempo: number): number {
+    for (const change of changes) {
+        if (Math.abs(secondsAcrossSortedTempoRange(changes, 0, change.beat, defaultTempo) - targetSeconds) < 1e-12) {
             return change.beat;
         }
     }
 
-    // Bisection assumes seconds grow strictly with beat. A non-positive or
-    // non-finite tempo breaks that monotonicity and would spin the bracketing
-    // loop forever; report an undefined position as NaN instead.
-    if (!hasOnlyPositiveFiniteTempos(sortedChanges, defaultTempo)) {
+    // Non-positive or non-finite tempos break monotonicity; report NaN.
+    if (changes.length ? changes.some((change) => !isPositiveFinite(change.tempo)) : !isPositiveFinite(defaultTempo)) {
         return Number.NaN;
     }
 
     let lowerBeat = targetSeconds < 0 ? -1 : 0;
     let upperBeat = targetSeconds < 0 ? 0 : 1;
     if (targetSeconds < 0) {
-        while (secondsAcrossSortedTempoRange(sortedChanges, 0, lowerBeat, defaultTempo) > targetSeconds) {
+        while (secondsAcrossSortedTempoRange(changes, 0, lowerBeat, defaultTempo) > targetSeconds) {
             lowerBeat *= 2;
         }
     } else {
-        while (secondsAcrossSortedTempoRange(sortedChanges, 0, upperBeat, defaultTempo) < targetSeconds) {
+        while (secondsAcrossSortedTempoRange(changes, 0, upperBeat, defaultTempo) < targetSeconds) {
             upperBeat *= 2;
         }
     }
 
     for (let iteration = 0; iteration < 64; iteration++) {
         const midpoint = lowerBeat + (upperBeat - lowerBeat) / 2;
-        const midpointSeconds = secondsAcrossSortedTempoRange(sortedChanges, 0, midpoint, defaultTempo);
+        const midpointSeconds = secondsAcrossSortedTempoRange(changes, 0, midpoint, defaultTempo);
         if (midpointSeconds < targetSeconds) {
             lowerBeat = midpoint;
         } else {
@@ -729,14 +712,11 @@ export function samplesToBeat(
     if (!Number.isFinite(targetSeconds)) {
         return targetSeconds;
     }
-    const sortedChanges = sortTempoChanges(changes);
-    if (sortedChanges.length === 0 && isPositiveFinite(defaultTempo)) {
+    const ordered = sortTempoChanges(changes);
+    if (ordered.length === 0 && isPositiveFinite(defaultTempo)) {
         return targetSeconds / (60 / defaultTempo);
     }
-    return (
-        tryInvertSortedChanges(sortedChanges, targetSeconds) ??
-        bisectSamplesToBeat(sortedChanges, targetSeconds, defaultTempo)
-    );
+    return tryInvertSortedChanges(ordered, targetSeconds) ?? bisectFromZero(ordered, targetSeconds, defaultTempo);
 }
 
 export function splitRangeAtTempoChanges(
