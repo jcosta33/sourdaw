@@ -47,48 +47,57 @@ export const TrackAlternativesSection = ({ track }: TrackAlternativesSectionProp
                 }
             />
             <div className="grid grid-cols-1 @md:grid-cols-2 gap-2">
-                {track.alternatives.map((alt) => (
-                    <ChoiceCard
-                        key={alt.id}
-                        className="flex flex-col justify-center"
-                        selection="pick-one"
-                        selected={alt.id === track.activeAlternativeId}
-                        onClick={() => {
-                            if (alt.id !== track.activeAlternativeId) {
-                                void executeUserAppAction({
-                                    type: 'switchTrackAlternative',
-                                    payload: { trackId: track.id, alternativeId: alt.id },
-                                });
-                            }
-                        }}
-                    >
-                        <Row justify="between" className="w-full">
-                            <span className="truncate text-xs font-medium">{alt.name}</span>
-                            <Row gap={0.5} shrink={false}>
-                                <DawMicroBadge className="mr-1">
-                                    {getAlternativeClips(track, alt).length}c
-                                </DawMicroBadge>
-                                {track.alternatives.length > 1 ? (
-                                    <Button
-                                        variant="ghost"
-                                        size="icon-xs"
-                                        className="h-6 w-6"
-                                        onClick={(event) => {
-                                            event.stopPropagation();
-                                            void executeUserAppAction({
-                                                type: 'deleteTrackAlternative',
-                                                payload: { trackId: track.id, alternativeId: alt.id },
-                                            });
-                                        }}
-                                        aria-label={`Delete ${alt.name}`}
-                                    >
-                                        <Trash2 className="size-3 text-muted-foreground" />
-                                    </Button>
-                                ) : null}
+                {track.alternatives.map((alt) => {
+                    const isActive = alt.id === track.activeAlternativeId;
+                    return (
+                        <ChoiceCard
+                            key={alt.id}
+                            className="relative flex flex-col justify-center"
+                            selection="pick-one"
+                            selected={isActive}
+                            onClick={() => {
+                                if (!isActive) {
+                                    void executeUserAppAction({
+                                        type: 'switchTrackAlternative',
+                                        payload: { trackId: track.id, alternativeId: alt.id },
+                                    });
+                                }
+                            }}
+                        >
+                            <button
+                                type="button"
+                                className="absolute inset-0 z-0 cursor-pointer rounded-md outline-none focus-visible:outline-hidden focus-visible:ring-1 focus-visible:ring-ring focus-visible:ring-offset-0"
+                                aria-label={`Switch to ${alt.name}`}
+                                aria-current={isActive ? 'true' : undefined}
+                            />
+                            <Row justify="between" className="w-full pointer-events-none">
+                                <span className="truncate text-xs font-medium">{alt.name}</span>
+                                <Row gap={0.5} shrink={false}>
+                                    <DawMicroBadge className="mr-1">
+                                        {getAlternativeClips(track, alt).length}c
+                                    </DawMicroBadge>
+                                    {track.alternatives.length > 1 ? (
+                                        <Button
+                                            variant="ghost"
+                                            size="icon-xs"
+                                            className="relative z-10 h-6 w-6 pointer-events-auto"
+                                            onClick={(event) => {
+                                                event.stopPropagation();
+                                                void executeUserAppAction({
+                                                    type: 'deleteTrackAlternative',
+                                                    payload: { trackId: track.id, alternativeId: alt.id },
+                                                });
+                                            }}
+                                            aria-label={`Delete ${alt.name}`}
+                                        >
+                                            <Trash2 className="size-3 text-muted-foreground" />
+                                        </Button>
+                                    ) : null}
+                                </Row>
                             </Row>
-                        </Row>
-                    </ChoiceCard>
-                ))}
+                        </ChoiceCard>
+                    );
+                })}
             </div>
         </div>
     );
