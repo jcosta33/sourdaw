@@ -1,4 +1,4 @@
-// @wasm-bindgen-dts crate-source: sha256:1481eeca87943fdc045a818fc484ef5708f333621570dc31dfe83d936f85d071
+// @wasm-bindgen-dts crate-source: sha256:eaf0ab427fd4efb812684c52f92898fd1efbc97e0cc1616b6b96e8e84cbf4230
 /* tslint:disable */
 /* eslint-disable */
 export const memory: WebAssembly.Memory;
@@ -60,12 +60,10 @@ export const crustinstance_get_lufs_short_term: (a: number) => number;
 export const crustinstance_get_nan_flush_count: (a: number) => number;
 export const crustinstance_get_output_db: (a: number) => number;
 export const crustinstance_get_right_ptr: (a: number) => number;
-export const crustinstance_get_sat_mix_automation_ptr: (a: number) => number;
 export const crustinstance_get_true_peak_exceeded: (a: number) => number;
 export const crustinstance_get_true_peak_max: (a: number) => number;
 export const crustinstance_new: (a: number) => number;
 export const crustinstance_process: (a: number, b: number) => number;
-export const crustinstance_process_with_sat_mix_automation: (a: number, b: number, c: number) => number;
 export const crustinstance_reset_true_peak: (a: number) => void;
 export const crustinstance_set_param: (a: number, b: number, c: number, d: number) => void;
 export const fermenterinstance_active_voices: (a: number) => number;

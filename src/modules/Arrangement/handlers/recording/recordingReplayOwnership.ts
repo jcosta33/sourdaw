@@ -1,10 +1,17 @@
 import { readUndoEntryForInverse } from '#/modules/Command/useCases';
+import { getCrdtDoc } from '#/modules/CrdtDocument/useCases';
 import { type AppAction, type HandlerValidationContext } from '#/utils/handlerContract';
+import { isRecord } from '#/utils/structuralEquality';
 
 import { getTrackStoreState } from '../../useCases/getTrackStoreState';
 
 type DiscardRecordingAction = Extract<AppAction, { type: 'discardRecording' }>;
 type RestoreRecordingAction = Extract<AppAction, { type: 'restoreRecording' }>;
+
+type RecordingOccurrenceTrack = {
+    readonly id: unknown;
+    readonly clips: readonly unknown[];
+};
 
 function originalRecordingOwner(action: DiscardRecordingAction): string | null {
     const entry = readUndoEntryForInverse(action);
@@ -17,6 +24,51 @@ function originalRecordingOwner(action: DiscardRecordingAction): string | null {
         return null;
     }
     return original.trackId;
+}
+
+function hasExactlyOneOwnedRecordingOccurrence(
+    tracks: readonly RecordingOccurrenceTrack[],
+    clipId: string,
+    owner: string
+): boolean {
+    let occurrences = 0;
+    for (const track of tracks) {
+        for (const clip of track.clips) {
+            if (!isRecord(clip)) {
+                return false;
+            }
+            if (clip.id !== clipId) {
+                continue;
+            }
+            if (track.id !== owner || clip.trackId !== owner) {
+                return false;
+            }
+            occurrences += 1;
+        }
+    }
+    return occurrences === 1;
+}
+
+function rawTracksHaveExactlyOneOwnedRecordingOccurrence(clipId: string, owner: string): boolean {
+    const snapshot = getCrdtDoc('root')?.tracks;
+    if (!isRecord(snapshot) || !Array.isArray(snapshot.tracks)) {
+        return false;
+    }
+    const tracks: RecordingOccurrenceTrack[] = [];
+    for (const track of snapshot.tracks) {
+        if (!isRecord(track)) {
+            return false;
+        }
+        if (!Object.hasOwn(track, 'clips')) {
+            tracks.push({ id: track.id, clips: [] });
+            continue;
+        }
+        if (!Array.isArray(track.clips)) {
+            return false;
+        }
+        tracks.push({ id: track.id, clips: track.clips });
+    }
+    return hasExactlyOneOwnedRecordingOccurrence(tracks, clipId, owner);
 }
 
 /** The removal use case retires globally, so every occurrence must be authenticated. */
@@ -32,19 +84,10 @@ export function recordingDiscardOwnerMatches(
     if (owner === null || !state) {
         return false;
     }
-    let occurrences = 0;
-    for (const track of state.tracks) {
-        for (const clip of track.clips) {
-            if (clip.id !== action.payload.clipId) {
-                continue;
-            }
-            if (track.id !== owner || clip.trackId !== owner) {
-                return false;
-            }
-            occurrences += 1;
-        }
+    if (!hasExactlyOneOwnedRecordingOccurrence(state.tracks, action.payload.clipId, owner)) {
+        return false;
     }
-    return occurrences === 1;
+    return rawTracksHaveExactlyOneOwnedRecordingOccurrence(action.payload.clipId, owner);
 }
 
 /** The typed redo captures its destination; no active owner may be overwritten. */

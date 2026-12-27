@@ -3,6 +3,7 @@ import { createNativeRecordingCaptureClock, type startAudioRecording } from '#/m
 import { captureProjectRootIdentity } from '#/modules/CrdtDocument/useCases';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
+import { isAtOrBeforeCaptureCutoff, isAtOrBeforeCaptureTimestamp } from '../../services/captureClockCutoff';
 import { playheadClockRef } from '../../stores/playheadClockRef';
 import { nativeRecordingEntry } from '../playheadScheduler/nativeRecordingEntry';
 import { schedulerSession } from '../playheadScheduler/schedulerSession';
@@ -70,9 +71,9 @@ function isRelocationEffectiveAt(
     latencySeconds: number
 ): boolean {
     if (relocation.effectiveFromContextSeconds !== undefined) {
-        return relocation.effectiveFromContextSeconds <= sampleZeroContextSeconds;
+        return isAtOrBeforeCaptureTimestamp(relocation.effectiveFromContextSeconds, sampleZeroContextSeconds);
     }
-    return relocation.contextSeconds <= sampleZeroContextSeconds - latencySeconds;
+    return isAtOrBeforeCaptureCutoff(relocation.contextSeconds, sampleZeroContextSeconds, latencySeconds);
 }
 
 function freezeCaptureClock(
@@ -82,7 +83,6 @@ function freezeCaptureClock(
 ): void {
     clock.sampleZeroContextSeconds = sampleZeroContextSeconds;
     clock.admitFirst(sampleZeroContextSeconds, sourceDurationSeconds);
-    const discontinuityCutoff = sampleZeroContextSeconds - clock.latencySeconds;
     for (const pending of clock.pendingRelocations) {
         if (
             isRelocationEffectiveAt(pending, sampleZeroContextSeconds, clock.latencySeconds) &&
@@ -90,7 +90,7 @@ function freezeCaptureClock(
         ) {
             clock.relocation = pending;
         }
-        if (pending.contextSeconds <= discontinuityCutoff) {
+        if (isAtOrBeforeCaptureCutoff(pending.contextSeconds, sampleZeroContextSeconds, clock.latencySeconds)) {
             noteDiscontinuityRelocation(clock, pending);
         }
     }
