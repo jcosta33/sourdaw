@@ -198,4 +198,17 @@ describe('buildTouchReturnPoint', () => {
         const recordedLane = [oldLane[0]!, oldLane[1]!, point(6, 0.9), oldLane[2]!];
         expect(wouldDisturbSmoothNeighbour(recordedLane, candidate)).toBe(false);
     });
+
+    it('declines a post-merge smooth return whose recorded sample would change its input', () => {
+        const oldLane: AutomationPoint[] = [
+            point(0, 0.2),
+            point(4, 0.4),
+            { ...point(8, 0.4, 'smooth'), tension: 0 },
+            point(12, 0.4),
+        ];
+        const candidate = buildTouchReturnPoint(oldLane, 6)!;
+        const recordedLane = [...oldLane.slice(0, 2), point(6, 0.9), ...oldLane.slice(2)];
+        expect(candidate.value).toBeCloseTo(0.4, 10);
+        expect(wouldDisturbSmoothNeighbour(recordedLane, candidate)).toBe(true);
+    });
 });

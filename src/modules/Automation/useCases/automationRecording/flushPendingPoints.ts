@@ -52,6 +52,7 @@ function sameControlPoint(left: AutomationPoint['cp1'], right: AutomationPoint['
 function samePoint(left: AutomationPoint, right: AutomationPoint): boolean {
     return (
         left.beat === right.beat &&
+        left.id === right.id &&
         left.value === right.value &&
         left.curve === right.curve &&
         left.tension === right.tension &&

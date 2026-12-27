@@ -191,6 +191,35 @@ describe('a Touch ride returns to the pre-existing lane', () => {
         expect(storedLanePoints().some((point) => point.beat === 9 && point.value === 0.95)).toBe(true);
     });
 
+    it('keeps an id-only concurrent tail edit when a loop-held Touch gesture releases', () => {
+        seedProject([
+            { beat: 0, value: 0.2, curve: 'step', tension: 0 },
+            { beat: 8, value: 0.8, curve: 'linear', tension: 0 },
+        ]);
+        startAutomationRecording();
+        recordAutomationValue(TRACK_ID, 'gain', 0.8, 1);
+        recordAutomationValue(TRACK_ID, 'gain', 0.8, 3.9);
+        recordAutomationValue(TRACK_ID, 'gain', 0.8, 0.1);
+        recordAutomationValue(TRACK_ID, 'gain', 0.8, 1);
+        recordAutomationValue(TRACK_ID, 'gain', 0.8, 2);
+
+        const state = automationStore.value!;
+        automationStore.set({
+            lanes: state.lanes.map((lane) =>
+                lane.id === LANE_ID
+                    ? {
+                          ...lane,
+                          points: lane.points.map((point) => (point.beat === 8 ? { ...point, id: 'peer-8' } : point)),
+                      }
+                    : lane
+            ),
+        });
+
+        releaseTouchAutomation(TRACK_ID, 'gain');
+
+        expect(storedLanePoints().find((point) => point.beat === 8)?.id).toBe('peer-8');
+    });
+
     it('restores a loop-held Touch after the track switches to Read before stop', () => {
         seedProject([
             { beat: 0, value: 0.2, curve: 'step', tension: 0 },
@@ -345,5 +374,20 @@ describe('a Touch ride returns to the pre-existing lane', () => {
         releaseTouchAutomation(TRACK_ID, 'gain');
 
         expect(getAutomationValueAtBeat(LANE_ID, 7)).toBeCloseTo(0.85, 10);
+    });
+
+    it('declines a post-merge smooth return whose recorded sample would change its input', () => {
+        seedProject([
+            { beat: 0, value: 0.2, curve: 'linear', tension: 0 },
+            { beat: 4, value: 0.4, curve: 'linear', tension: 0 },
+            { beat: 8, value: 0.4, curve: 'smooth', tension: 0 },
+            { beat: 12, value: 0.4, curve: 'linear', tension: 0 },
+        ]);
+        startAutomationRecording();
+        recordAutomationValue(TRACK_ID, 'gain', 0.9, 6);
+        releaseTouchAutomation(TRACK_ID, 'gain');
+
+        expect(storedLanePoints().filter((point) => point.beat === 6)).toHaveLength(1);
+        expect(getAutomationValueAtBeat(LANE_ID, 7)).toBeCloseTo(0.65, 10);
     });
 });
