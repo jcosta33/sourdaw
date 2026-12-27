@@ -356,8 +356,14 @@ describe('crdtPersistence repository', () => {
 
             expect(mockStore.put).toHaveBeenCalledWith(new Uint8Array([9, 8]), 'branch_damaged');
             expect(mockStore.put).toHaveBeenCalledWith(badObj, 'branch_obj');
-            expect(mockStore.put.mock.calls.some(([, key]) => key === 'branch_replaced:incremental:1-0')).toBe(false);
-            expect(mockStore.put.mock.calls.some(([, key]) => key === 'root:incremental:1-0')).toBe(false);
+            expect(
+                mockStore.put.mock.calls.some(
+                    ([, key]: [unknown, unknown]) => key === 'branch_replaced:incremental:1-0'
+                )
+            ).toBe(false);
+            expect(mockStore.put.mock.calls.some(([, key]: [unknown, unknown]) => key === 'root:incremental:1-0')).toBe(
+                false
+            );
         });
 
         it('drops preserved unreadable records when a new project epoch replaces the project', async () => {
@@ -385,7 +391,9 @@ describe('crdtPersistence repository', () => {
             mockTx.oncomplete();
             await expect(promise).resolves.toMatchObject({ status: 'committed' });
 
-            expect(mockStore.put.mock.calls.some(([, key]) => key === 'branch_damaged')).toBe(false);
+            expect(mockStore.put.mock.calls.some(([, key]: [unknown, unknown]) => key === 'branch_damaged')).toBe(
+                false
+            );
         });
 
         it('returns unreadable records on conflict snapshots instead of throwing on non-root bad values', async () => {
