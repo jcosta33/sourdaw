@@ -1716,16 +1716,26 @@ test('auditions one genuine retained measured request before Confirm without pro
                                 {
                                     id: 'gain-1',
                                     name: 'setDeviceParameter',
-                                    arguments: {
-                                        deviceId: subjects.deviceId,
-                                        paramId: 'gain-level',
-                                        value: 20 * Math.log10(0.5) + 1,
+                                    arguments: { paramId: 'gain-level', value: 20 * Math.log10(0.5) + 1 },
+                                    selector: {
+                                        targetArgument: 'deviceId',
+                                        entity: 'device',
+                                        where: { name: 'Gain', type: 'builtin-gain', trackId: subjects.drumsId },
+                                        excludeIds: [subjects.trimId],
+                                        quantity: { unit: 'targets', exactly: 1 },
                                     },
                                 },
                                 {
                                     id: 'gain-2',
                                     name: 'setDeviceParameter',
-                                    arguments: { deviceId: subjects.trimId, paramId: 'gain-level', value: -1 },
+                                    arguments: { paramId: 'gain-level', value: -1 },
+                                    selector: {
+                                        targetArgument: 'deviceId',
+                                        entity: 'device',
+                                        where: { name: 'Gain', type: 'builtin-gain', trackId: subjects.drumsId },
+                                        excludeIds: [subjects.deviceId],
+                                        quantity: { unit: 'targets', exactly: 1 },
+                                    },
                                 },
                             ],
                         },
@@ -1807,10 +1817,8 @@ test('auditions one genuine retained measured request before Confirm without pro
         await page.getByRole('button', { name: 'Review in Agent' }).click();
         const confirm = page.getByRole('button', { name: 'Confirm agent actions' });
         await expect(confirm).toBeVisible();
-        await expect(confirm).toBeDisabled();
+        await expect(confirm).toBeEnabled();
         expect(await projectTruth(page)).toEqual(beforeRequest);
-        await page.getByRole('button', { name: 'Re-preview agent actions', exact: true }).click();
-        await expect(confirm).toBeEnabled({ timeout: 60_000 });
         const comparison = page.getByRole('region', { name: 'Measured audio comparison' });
         await expect(comparison).toHaveCount(1);
         await expect(comparison.getByRole('button', { name: 'Baseline', exact: true })).toBeEnabled();
@@ -1821,19 +1829,12 @@ test('auditions one genuine retained measured request before Confirm without pro
                 (entry) => entry.status === 'proposed'
             );
             if (current === undefined) {
-                throw new Error('Missing real re-preview confirmation.');
+                throw new Error('Missing real retained measured confirmation.');
             }
             const receipts = stores.agentRunStore.value?.runs.find((run) => run.runId === current.runId)?.plan
                 ?.applicationToolReceipts;
-            if (
-                !receipts?.some(
-                    (entry) =>
-                        entry.status === 'success' &&
-                        entry.toolName === 'analysis.measure' &&
-                        entry.origin === 'application-verification'
-                )
-            ) {
-                throw new Error('No genuine application preview receipt.');
+            if (!receipts?.some((entry) => entry.status === 'success' && entry.toolName === 'analysis.measure')) {
+                throw new Error('No successful analysis.measure receipt for the retained preview.');
             }
             return { id: current.id };
         });
@@ -2072,10 +2073,7 @@ test('auditions one genuine retained measured request before Confirm without pro
         await expect.poll(levels).toEqual([0, 0]);
         expect((await projectTruth(page)).pcm).toEqual(beforeAudition.pcm);
         expect(provider.failures).toEqual([]);
-        expect(provider.requests).toHaveLength(4);
-        expect(JSON.parse(provider.completionRequests[3] ?? 'null') as unknown).toMatchObject({
-            tool_choice: 'required',
-        });
+        expect(provider.requests).toHaveLength(2);
         expect(egress).toEqual([]);
         expect(JSON.stringify(provider.requests)).not.toMatch(
             /channelData|baselineIntegratedLoudness|previewIntegratedLoudness/
