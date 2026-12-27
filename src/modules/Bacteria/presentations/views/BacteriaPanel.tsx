@@ -457,7 +457,7 @@ const PlayHero = ({ deviceId, state }: { deviceId: string; state: BacteriaState 
                                 {snapshot.name}
                             </span>
                             <BChip
-                                className={`focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-border-focus ${
+                                className={`focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-offset-2 focus-visible:outline-border-focus ${
                                     populated
                                         ? 'border-[var(--color-accent-mint)]/60 bg-[var(--color-accent-mint)]/12 text-[var(--color-accent-mint)]'
                                         : ''
