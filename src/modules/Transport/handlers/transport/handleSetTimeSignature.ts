@@ -1,6 +1,8 @@
 import { createHandler } from '#/utils/createHandler';
 
+import { getTimeSignatureAtBeat } from '../../models/TimeSignatureMap';
 import { setTimeSignature } from '../../useCases/setTimeSignature';
+import { getTimeSignatureChanges } from '../../useCases/timeSignatureChanges/getTimeSignatureChanges';
 import { getTransportState } from '../../useCases/transportQueries/getTransportState';
 
 import {
@@ -10,12 +12,17 @@ import {
 
 type TimeSignature = { numerator: number; denominator: number };
 
-function readCurrentTimeSignature(): TimeSignature | null {
+function readEffectiveStartingTimeSignature(): TimeSignature | null {
     const state = getTransportState();
     if (!state) {
         return null;
     }
-    return { numerator: state.timeSignatureNumerator, denominator: state.timeSignatureDenominator };
+    return getTimeSignatureAtBeat(
+        getTimeSignatureChanges(),
+        0,
+        state.timeSignatureNumerator,
+        state.timeSignatureDenominator
+    );
 }
 
 function matchesExpectedTimeSignature(
@@ -42,7 +49,7 @@ export const handleSetTimeSignature = createHandler<'setTimeSignature'>({
         if (action.payload.expectedNumerator === undefined && action.payload.expectedDenominator === undefined) {
             return true;
         }
-        const current = readCurrentTimeSignature();
+        const current = readEffectiveStartingTimeSignature();
         if (!current) {
             return false;
         }
@@ -50,7 +57,7 @@ export const handleSetTimeSignature = createHandler<'setTimeSignature'>({
         return matchesExpectedTimeSignature(projected, action.payload);
     },
     execute: (action) => {
-        const current = readCurrentTimeSignature();
+        const current = readEffectiveStartingTimeSignature();
         if (!matchesExpectedTimeSignature(current, action.payload)) {
             return { status: 'conflict' };
         }
@@ -64,7 +71,7 @@ export const handleSetTimeSignature = createHandler<'setTimeSignature'>({
         return { status: 'written' };
     },
     isNoop: (action) => {
-        const current = readCurrentTimeSignature();
+        const current = readEffectiveStartingTimeSignature();
         if (!matchesExpectedTimeSignature(current, action.payload)) {
             return false;
         }
@@ -72,7 +79,7 @@ export const handleSetTimeSignature = createHandler<'setTimeSignature'>({
     },
     describe: (action, context) => {
         const label = `Set time signature ${action.payload.numerator}/${action.payload.denominator}`;
-        const current = readCurrentTimeSignature();
+        const current = readEffectiveStartingTimeSignature();
         if (!current || !isValidTimeSignature(action.payload.numerator, action.payload.denominator)) {
             return { label, inverseAction: null };
         }
