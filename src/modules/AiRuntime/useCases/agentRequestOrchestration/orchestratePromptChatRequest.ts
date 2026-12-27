@@ -5,7 +5,6 @@ import {
     settlePendingProjectWritesAndCaptureRevision,
 } from '#/modules/CrdtDocument/useCases';
 
-import { AgentPlanScopeMismatchError } from '../../errors/AgentPlanScopeMismatchError';
 import { AiProposalInvalidatedError } from '../../errors/AiProposalInvalidatedError';
 import { isAiRuntimeConfigurationChangedError } from '../../errors/AiRuntimeConfigurationChangedError';
 import { createAiRuntimeError } from '../../errors/AiRuntimeError';
@@ -51,6 +50,7 @@ import { recordAgentProviderUsage } from '../recordAgentProviderUsage';
 import { settledProjectContentMatches } from '../settledProjectContentMatches';
 import { preparedStemImportResources } from '../stemImport/registerPreparedStemImportResources';
 
+import { readPromptFailureContent } from './agentPromptFailureContent';
 import { appendAnswerChatMessages } from './appendAnswerChatMessages';
 import { describeChatConfirmation } from './describeChatConfirmation';
 import { describeInitialMeasurementProgress } from './describeInitialMeasurementProgress';
@@ -979,18 +979,11 @@ async function mapPromptFailure(input: {
     const failureContentWithWarning = settlementWarning
         ? `${failureContent}\n\n_${settlementWarning}_`
         : failureContent;
-    let promptAssistantFailureContent = 'Failed to execute prompt command.';
-    if (configurationChanged) {
-        promptAssistantFailureContent = 'Prompt cancelled because the AI configuration changed.';
-    } else {
-        if (error instanceof AgentPlanScopeMismatchError) {
-            promptAssistantFailureContent =
-                "Command not executed: the plan's stated scope did not match its commands. Nothing was changed.";
-        }
-        if (settlementWarning) {
-            promptAssistantFailureContent = `${promptAssistantFailureContent}\n\n_${settlementWarning}_`;
-        }
-    }
+    const promptAssistantFailureContent = readPromptFailureContent({
+        error,
+        configurationChanged,
+        settlementWarning,
+    });
     if (state.assistantMessageId) {
         updateChatMessage(state.assistantMessageId, {
             isStreaming: false,
