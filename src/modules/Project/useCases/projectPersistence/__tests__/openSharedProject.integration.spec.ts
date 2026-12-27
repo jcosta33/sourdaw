@@ -14,14 +14,16 @@ import {
     settleNativePreparationWorkers,
 } from '#/helpers/__tests__/nativePreparationWorker';
 import { createControlledLockManager } from '#/infra/testing/createControlledLockManager';
+import { branchStore } from '#/modules/CrdtDocument/stores';
 
+import { branchListFixture } from '../../../__tests__/branchListFixture';
 import { RECENT_PROJECTS_KEY } from '../../../models/ProjectData';
 
 type FolderLink = { projectId: string; recentKey: string; root: { name: string } };
 
 const mocks = vi.hoisted(() => ({
     notifyUser: vi.fn<(message: string, level: string) => void>(),
-    confirmUser: vi.fn<() => Promise<boolean>>(),
+    confirmUser: vi.fn<(options: { title?: string; message?: string; confirmLabel?: string }) => Promise<boolean>>(),
     leaveCollaborationSession: vi.fn<() => Promise<void>>(),
     openProjectDirectory: vi.fn(),
     failWriteOf: null as ((key: string) => boolean) | null,
@@ -896,6 +898,36 @@ describe('openSharedProject', () => {
             'Joining stopped because your project changed while the shared project was opening. Your project is still open.',
             'warning'
         );
+    });
+
+    it('asks again for a branch added after approval, and keeps every branch on Cancel', async () => {
+        const { document } = await createHostThenOwn();
+        branchStore.set(branchListFixture('Idea'));
+        mocks.confirmUser.mockResolvedValueOnce(true).mockResolvedValueOnce(false);
+        const rootBefore = runtime.crdt.captureProjectRootIdentity();
+        mocks.beforeFolderClear = async () => {
+            const state = branchStore.value!;
+            branchStore.set({
+                ...state,
+                branches: [
+                    ...state.branches,
+                    { ...state.branches[1]!, branchId: 'late', name: 'Late', rootDocId: 'branch_late' },
+                ],
+            });
+        };
+
+        expect(await join(document)).toBe('failed');
+
+        expect(mocks.confirmUser).toHaveBeenCalledTimes(2);
+        expect(mocks.confirmUser.mock.calls[0]?.[0].title).toBe('Leave "Own" and delete 1 branch?');
+        expect(mocks.confirmUser.mock.calls[1]?.[0]).toMatchObject({
+            title: 'Leave "Own" and delete 2 branches?',
+            confirmLabel: 'Delete Branches',
+        });
+        expect(mocks.confirmUser.mock.calls[1]?.[0].message).toContain('"Idea" and "Late" will be deleted.');
+        expect(openName()).toBe('Own');
+        expect(branchStore.value?.branches.map(({ name }) => name)).toEqual(['Main', 'Idea', 'Late']);
+        expect(runtime.crdt.captureProjectRootIdentity()).toBe(rootBefore);
     });
 
     it('removes the folder links of the shared project, so its Save reaches no old folder', async () => {

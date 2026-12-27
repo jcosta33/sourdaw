@@ -16,9 +16,19 @@ import { openSharedProject } from '../openSharedProject';
 import { markDirty } from '../saveProject/markDirty';
 
 const mocks = vi.hoisted(() => ({
+    events: [] as string[],
     notifyUser: vi.fn(),
+    confirmBranchLoss: vi.fn<() => Promise<'leave' | 'stay'>>(),
     loadProject: vi.fn<(input: { shouldProceed?: () => boolean }) => Promise<boolean>>(),
     packageRootDocument: vi.fn(),
+    saveProjectBeforeReplacement:
+        vi.fn<
+            (options?: {
+                shouldContinue?: () => boolean;
+                branchLossAlreadyApproved?: boolean;
+            }) => Promise<'save-closed-takes'>
+        >(),
+    stopPlayback: vi.fn<() => Promise<void>>(),
 }));
 
 vi.mock('#/utils/Notification/notifyUser', () => ({ notifyUser: mocks.notifyUser }));
@@ -29,12 +39,13 @@ vi.mock('#/modules/CrdtDocument/useCases', () => ({
 vi.mock('#/modules/Transport/useCases', () => ({
     countSettledTakes: () => 0,
     isTransportIdle: () => true,
-    stopPlayback: () => Promise.resolve(),
+    stopPlayback: mocks.stopPlayback,
 }));
 vi.mock('../loadProject', () => ({ loadProject: mocks.loadProject }));
 vi.mock('../saveProject/saveProjectBeforeReplacement', () => ({
-    saveProjectBeforeReplacement: () => Promise.resolve('save-closed-takes'),
+    saveProjectBeforeReplacement: mocks.saveProjectBeforeReplacement,
 }));
+vi.mock('../saveProject/confirmBranchLoss', () => ({ confirmBranchLoss: mocks.confirmBranchLoss }));
 vi.mock('../helpers/keepOwnSavedVersion', () => ({
     keepOwnSavedVersion: () => Promise.resolve({ status: 'none' }),
 }));
@@ -62,6 +73,19 @@ const initialBranches = branchStore.value;
 /** The user's own project, open and listed in Recent as its save leaves it. */
 beforeEach(() => {
     vi.clearAllMocks();
+    mocks.events.length = 0;
+    mocks.confirmBranchLoss.mockImplementation(() => {
+        mocks.events.push('ask-branches');
+        return Promise.resolve('leave');
+    });
+    mocks.stopPlayback.mockImplementation(() => {
+        mocks.events.push('stop-playback');
+        return Promise.resolve();
+    });
+    mocks.saveProjectBeforeReplacement.mockImplementation(() => {
+        mocks.events.push('save');
+        return Promise.resolve('save-closed-takes');
+    });
     retainedProjectTransition.commitAuthority();
     branchStore.set(initialBranches);
     projectLoadFailureStore.set(null);
@@ -102,25 +126,39 @@ describe('openSharedProject when the load does not happen', () => {
 });
 
 /** `loadProject` stands in for the load up to the switch, where it asks whether to go on. */
-describe('openSharedProject when work lands between the save and the switch', () => {
-    it('stays when a branch was made', async () => {
-        mocks.loadProject.mockImplementation(({ shouldProceed }) => {
-            const state = branchStore.value!;
-            const main = state.branches[0]!;
-            const idea = { ...main, branchId: 'idea', name: 'Idea', rootDocId: 'branch_idea' };
-            branchStore.set({ ...state, branches: [main, idea] });
-            return Promise.resolve(shouldProceed?.() ?? true);
-        });
+describe('openSharedProject when leaving deletes the open project branches', () => {
+    it('asks before stopping playback or saving, and stays quietly on Cancel', async () => {
+        const branches = branchStore.value;
+        const project = projectStore.value;
+        mocks.confirmBranchLoss.mockResolvedValueOnce('stay');
 
         expect(await join()).toBe('stayed');
 
-        expect(mocks.notifyUser).toHaveBeenCalledOnce();
-        expect(mocks.notifyUser).toHaveBeenCalledWith(
-            expect.stringContaining('Joining would delete the other branches of "Own".'),
-            'warning'
-        );
+        expect(mocks.confirmBranchLoss).toHaveBeenCalledOnce();
+        expect(mocks.events).toEqual(['ask-branches']);
+        expect(mocks.stopPlayback).not.toHaveBeenCalled();
+        expect(mocks.saveProjectBeforeReplacement).not.toHaveBeenCalled();
+        expect(mocks.notifyUser).not.toHaveBeenCalled();
+        expect(branchStore.value).toBe(branches);
+        expect(projectStore.value).toBe(project);
     });
 
+    it('asks once, then stops and saves, when the branch loss is approved', async () => {
+        mocks.loadProject.mockResolvedValue(true);
+
+        expect(await join()).toBe('opened');
+
+        expect(mocks.confirmBranchLoss).toHaveBeenCalledOnce();
+        expect(mocks.events).toEqual(['ask-branches', 'stop-playback', 'save']);
+        expect(mocks.saveProjectBeforeReplacement).toHaveBeenCalledWith({
+            shouldContinue: expect.any(Function),
+            branchLossAlreadyApproved: true,
+        });
+    });
+});
+
+/** `loadProject` stands in for the load up to the switch, where it asks whether to go on. */
+describe('openSharedProject when work lands between the save and the switch', () => {
     it('stays when an edit is made while the project reads as loading', async () => {
         mocks.loadProject.mockImplementation(({ shouldProceed }) => {
             retainedProjectTransition.claimLoading(projectStore.value!, { loading: true });

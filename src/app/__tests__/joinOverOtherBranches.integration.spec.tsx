@@ -1,6 +1,7 @@
 /**
- * Joining a session over a project that has other branches (#9081): the join is refused, and
- * every branch still opens after a restart.
+ * Joining a session over a project that has other branches (#9081): the join asks before it
+ * deletes them. Cancel keeps every branch and they still open after a restart; agreeing saves
+ * the own project and joins.
  *
  * Composed here because the branches are made and opened through CrdtDocument's branch dialog.
  */
@@ -16,7 +17,7 @@ import { createControlledLockManager } from '#/infra/testing/createControlledLoc
 
 const mocks = vi.hoisted(() => ({
     notifyUser: vi.fn<(message: string, level: string) => void>(),
-    confirmUser: vi.fn<() => Promise<boolean>>(),
+    confirmUser: vi.fn<(options: { title?: string; message?: string; confirmLabel?: string }) => Promise<boolean>>(),
 }));
 
 vi.mock('#/utils/Notification/notifyUser', () => ({ notifyUser: mocks.notifyUser }));
@@ -33,6 +34,7 @@ async function boot() {
         arrangement,
         arrangementStores,
         transport,
+        transportStores,
         collaborationPorts,
         audio,
         automerge,
@@ -47,6 +49,7 @@ async function boot() {
         import('#/modules/Arrangement/useCases'),
         import('#/modules/Arrangement/stores'),
         import('#/modules/Transport/useCases'),
+        import('#/modules/Transport/stores'),
         import('#/modules/Collaboration/ports'),
         import('#/modules/AudioEngine/useCases'),
         import('@automerge/automerge'),
@@ -104,6 +107,7 @@ async function boot() {
         crdt,
         command,
         arrangementStores,
+        transportStores,
         automerge,
         storage,
         BranchManagerDialog,
@@ -272,45 +276,100 @@ describe('joining a session over a project with other branches', () => {
         }
     });
 
-    // Longer than the default: the case loads the whole app once more.
-    it('refuses to join over other branches, and both open after a restart', { timeout: 60_000 }, async () => {
-        const document = await createHostThenOwn();
-        await runtime.crdt.whenBranchStateSettled();
-        const forkId = await forkInDialog('Idea');
-        await addTrack('Fork track');
-        // Write what autosave is still waiting to, so that nothing but the join can change storage.
-        window.dispatchEvent(new Event('pagehide'));
-        await runtime.crdt.persistCrdtProject();
-        const before = await readStoredDocuments();
-        // Only what the join says counts.
-        mocks.notifyUser.mockClear();
+    it(
+        'asks about the branches before changing anything, and Cancel keeps both branches',
+        { timeout: 60_000 },
+        async () => {
+            const document = await createHostThenOwn();
+            await runtime.crdt.whenBranchStateSettled();
+            const forkId = await forkInDialog('Idea');
+            await addTrack('Fork track');
+            // Write what autosave is still waiting to, so that nothing but the join can change storage.
+            window.dispatchEvent(new Event('pagehide'));
+            await runtime.crdt.persistCrdtProject();
+            const project = runtime.projectStores.projectStore.value;
+            if (!project) {
+                throw new Error('Expected the open project');
+            }
+            runtime.projectStores.projectStore.set({ ...project, dirty: true });
+            const transport = runtime.transportStores.transportStore.value;
+            if (!transport) {
+                throw new Error('Expected the transport');
+            }
+            runtime.transportStores.transportStore.set({ ...transport, isPlaying: true });
+            const branches = runtime.branchStore.value;
+            const rootIdentity = runtime.crdt.captureProjectRootIdentity();
+            const recent = runtime.project.getRecentProjects();
+            const before = await readStoredDocuments();
+            // Only what the join says counts.
+            mocks.notifyUser.mockClear();
 
-        expect(await runtime.project.openSharedProject({ document, shouldContinue: () => true })).toBe('stayed');
+            expect(await runtime.project.openSharedProject({ document, shouldContinue: () => true })).toBe('stayed');
 
-        expect(mocks.notifyUser).toHaveBeenCalledOnce();
-        expect(mocks.notifyUser).toHaveBeenCalledWith(
-            expect.stringContaining('Joining would delete the other branches of "Own".'),
-            'warning'
-        );
-        expect(runtime.branchStore.value?.branches.map((branch) => branch.name)).toEqual(['Main', 'Idea']);
-        expect(trackNames()).toContain('Fork track');
-        expect(before).toBeDefined();
-        expect(await readStoredDocuments()).toEqual(before);
-
-        await restart();
-        expect(runtime.projectStores.projectStore.value?.name).toBe('Own');
-        expect(trackNames()).toContain('Fork track');
-        const dialog = openBranchDialog();
-        try {
-            await switchInDialog('Main', 'main', () => {
-                expect(trackNames()).toContain('Own track');
-                expect(trackNames()).not.toContain('Fork track');
+            expect(mocks.confirmUser).toHaveBeenCalledOnce();
+            expect(mocks.confirmUser.mock.calls[0]?.[0]).toMatchObject({
+                title: 'Leave "Own" and delete 1 branch?',
+                confirmLabel: 'Delete Branch',
             });
-            await switchInDialog('Idea', forkId, () => {
-                expect(trackNames()).toContain('Fork track');
-            });
-        } finally {
-            dialog.unmount();
+            expect(mocks.confirmUser.mock.calls[0]?.[0]?.message).toContain('"Main" will be deleted.');
+            expect(mocks.notifyUser).not.toHaveBeenCalled();
+            expect(runtime.branchStore.value?.branches.map((branch) => branch.name)).toEqual(['Main', 'Idea']);
+            expect(trackNames()).toContain('Fork track');
+            expect(trackNames()).not.toContain('Host track');
+            expect(runtime.projectStores.projectStore.value?.dirty).toBe(true);
+            expect(runtime.transportStores.transportStore.value?.isPlaying).toBe(true);
+            expect(runtime.branchStore.value).toEqual(branches);
+            expect(runtime.crdt.captureProjectRootIdentity()).toBe(rootIdentity);
+            expect(runtime.project.getRecentProjects()).toEqual(recent);
+            expect(before).toBeDefined();
+            expect(await readStoredDocuments()).toEqual(before);
+
+            await restart();
+            expect(runtime.projectStores.projectStore.value?.name).toBe('Own');
+            expect(trackNames()).toContain('Fork track');
+            const dialog = openBranchDialog();
+            try {
+                await switchInDialog('Main', 'main', () => {
+                    expect(trackNames()).toContain('Own track');
+                    expect(trackNames()).not.toContain('Fork track');
+                });
+                await switchInDialog('Idea', forkId, () => {
+                    expect(trackNames()).toContain('Fork track');
+                });
+            } finally {
+                dialog.unmount();
+            }
         }
-    });
+    );
+
+    it(
+        'joins after the user agrees to delete the branches, and keeps their own saved project',
+        { timeout: 60_000 },
+        async () => {
+            const document = await createHostThenOwn();
+            await runtime.crdt.whenBranchStateSettled();
+            await forkInDialog('Idea');
+            await addTrack('Fork track');
+            window.dispatchEvent(new Event('pagehide'));
+            await runtime.crdt.persistCrdtProject();
+            const ownKey = runtime.project.getProjectSnapshotKey(
+                runtime.projectStores.projectStore.value?.createdAt ?? 0
+            );
+            mocks.confirmUser.mockReset().mockResolvedValue(true);
+            mocks.notifyUser.mockReset();
+
+            expect(await runtime.project.openSharedProject({ document, shouldContinue: () => true })).toBe('opened');
+
+            expect(mocks.confirmUser).toHaveBeenCalledOnce();
+            expect(mocks.confirmUser.mock.calls[0]?.[0]?.title).toBe('Leave "Own" and delete 1 branch?');
+            expect(runtime.projectStores.projectStore.value?.name).toBe('Host');
+            expect(trackNames()).toContain('Host track');
+            expect(trackNames()).not.toContain('Fork track');
+
+            expect(runtime.project.getRecentProjects().some((entry) => entry.key === ownKey)).toBe(true);
+            expect(await runtime.project.loadRecentProject(ownKey)).toBe('committed');
+            expect(runtime.projectStores.projectStore.value?.name).toBe('Own');
+            expect(trackNames()).toContain('Fork track');
+        }
+    );
 });

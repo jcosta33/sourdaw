@@ -2,8 +2,6 @@ import { countSettledTakes, isTransportIdle } from '#/modules/Transport/useCases
 
 import { projectStore } from '../../../stores/projectStore';
 
-import { hasOtherBranches } from './hasOtherBranches';
-import { otherBranchesNotice } from './otherBranchesNotice';
 import { type OutgoingProjectDisposition } from './replaceCrdtProjectWithTransportStopped';
 import { retainedProjectTransition } from './retainedProjectTransition';
 
@@ -28,14 +26,11 @@ export function watchOutgoingProject(takesAtSave: number, outgoingProject: Outgo
     }
 
     return {
-        isUnchanged: (): boolean => !hasLaterTake() && !hasOtherBranches() && !hasLaterEdit(),
+        isUnchanged: (): boolean => !hasLaterTake() && !hasLaterEdit(),
         /** Why the join must tell the user it stopped, or null when nothing here stopped it. */
         stopNotice: (): string | null => {
             if (hasLaterTake()) {
                 return 'Joining stopped because a recording finished while the shared project was opening. Your project is still open.';
-            }
-            if (hasOtherBranches()) {
-                return otherBranchesNotice();
             }
             if (edited) {
                 return 'Joining stopped because your project changed while the shared project was opening. Your project is still open.';

@@ -18,6 +18,11 @@ type SaveProjectBeforeReplacementOptions = {
     shouldContinue?: () => boolean;
     targetRecentKey?: string;
     targetRecentProjectId?: string;
+    /**
+     * True when the route already asked about leaving the open project's branches before calling
+     * this pre-save. A branch added since is still asked about before the reset switches.
+     */
+    branchLossAlreadyApproved?: boolean;
 };
 
 /**
@@ -116,8 +121,9 @@ export async function saveProjectBeforeReplacement({
     shouldContinue,
     targetRecentKey,
     targetRecentProjectId,
+    branchLossAlreadyApproved = false,
 }: SaveProjectBeforeReplacementOptions = {}): Promise<PreReplacementDisposition> {
-    if ((await confirmBranchLoss({ shouldContinue })) === 'stay') {
+    if (!branchLossAlreadyApproved && (await confirmBranchLoss({ shouldContinue })) === 'stay') {
         return 'stay';
     }
     if (isCollidingDistinctRecent(targetRecentKey, targetRecentProjectId)) {

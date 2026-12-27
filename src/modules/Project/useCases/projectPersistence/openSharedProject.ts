@@ -11,15 +11,14 @@ import { getRecentProjects } from '../recentProjects/helpers';
 import { getProjectSnapshotKey } from './getProjectSnapshotKey';
 import { detachSharedProjectFolder } from './helpers/detachSharedProjectFolder';
 import { discardKeptVersion } from './helpers/discardKeptVersion';
-import { hasOtherBranches } from './helpers/hasOtherBranches';
 import { isSameAsOpenProject } from './helpers/isSameAsOpenProject';
 import { keepOwnSavedVersion, type KeptOwnVersion } from './helpers/keepOwnSavedVersion';
-import { otherBranchesNotice } from './helpers/otherBranchesNotice';
 import { runProjectLoadTransaction, type ProjectLoadTransaction } from './helpers/runProjectLoadTransaction';
 import { watchOutgoingProject } from './helpers/watchOutgoingProject';
 import { loadProject } from './loadProject';
 import { pendingProjectReplacements } from './pendingProjectReplacements';
 import { type PreparedProjectDirectoryRead } from './projectDirectoryRead';
+import { confirmBranchLoss } from './saveProject/confirmBranchLoss';
 import { saveProjectBeforeReplacement } from './saveProject/saveProjectBeforeReplacement';
 
 /** `opened-without-saving`: the save failed and the user chose to leave their project unsaved. */
@@ -159,8 +158,9 @@ async function prepareOutgoingProject(
     sharedCreatedAt: number,
     isStillWanted: () => boolean
 ): Promise<PreparedOutgoingProject> {
-    if (hasOtherBranches()) {
-        notifyUser(otherBranchesNotice(), 'warning');
+    // Ask before stopping playback or saving: #9167's Cancel leaves the open project, its branches,
+    // its unsaved mark and playback as they were.
+    if ((await confirmBranchLoss({ shouldContinue: isStillWanted })) === 'stay') {
         return { outcome: 'stayed' };
     }
     // A take in progress is finished here, so the save below keeps it in the user's own project.
@@ -169,7 +169,10 @@ async function prepareOutgoingProject(
         return { outcome: 'superseded' };
     }
     const takesAtSave = countSettledTakes();
-    const outgoingProject = await saveProjectBeforeReplacement({ shouldContinue: isStillWanted });
+    const outgoingProject = await saveProjectBeforeReplacement({
+        shouldContinue: isStillWanted,
+        branchLossAlreadyApproved: true,
+    });
     if (!isStillWanted()) {
         return { outcome: 'superseded' };
     }
