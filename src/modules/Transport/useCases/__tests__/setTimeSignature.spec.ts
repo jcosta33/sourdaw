@@ -15,7 +15,7 @@ describe('setTimeSignature', () => {
     });
 
     it('should ignore invalid numerator or denominator', () => {
-        vi.mocked(getTransportState).mockReturnValue({ ...defaultTransportState });
+        vi.mocked(getTransportState).mockReturnValue(defaultTransportState);
         timeSignatureMapStore.set({
             changes: [{ id: 'ts-0', beat: 0, numerator: 4, denominator: 4 }],
         });
@@ -30,7 +30,7 @@ describe('setTimeSignature', () => {
     it('should reject a NaN numerator instead of writing it through', () => {
         // `numerator < 1 || numerator > 32` is false for NaN — both comparisons
         // are false — so a bad upstream `parseInt` used to reach the store.
-        vi.mocked(getTransportState).mockReturnValue({ ...defaultTransportState });
+        vi.mocked(getTransportState).mockReturnValue(defaultTransportState);
 
         setTimeSignature(NaN, 4);
 
@@ -38,7 +38,7 @@ describe('setTimeSignature', () => {
     });
 
     it('should reject a non-integer numerator', () => {
-        vi.mocked(getTransportState).mockReturnValue({ ...defaultTransportState });
+        vi.mocked(getTransportState).mockReturnValue(defaultTransportState);
 
         setTimeSignature(4.5, 4);
 
@@ -46,7 +46,7 @@ describe('setTimeSignature', () => {
     });
 
     it('should update numerator and denominator when valid', () => {
-        vi.mocked(getTransportState).mockReturnValue({ ...defaultTransportState });
+        vi.mocked(getTransportState).mockReturnValue(defaultTransportState);
 
         setTimeSignature(6, 8);
 
@@ -57,7 +57,7 @@ describe('setTimeSignature', () => {
     });
 
     it('should align an existing beat-0 change in place and leave later changes untouched', () => {
-        vi.mocked(getTransportState).mockReturnValue({ ...defaultTransportState });
+        vi.mocked(getTransportState).mockReturnValue(defaultTransportState);
         timeSignatureMapStore.set({
             changes: [
                 { id: 'ts-0', beat: 0, numerator: 4, denominator: 4 },
@@ -76,7 +76,7 @@ describe('setTimeSignature', () => {
     });
 
     it('should not add a beat-0 change when the map has none', () => {
-        vi.mocked(getTransportState).mockReturnValue({ ...defaultTransportState });
+        vi.mocked(getTransportState).mockReturnValue(defaultTransportState);
         timeSignatureMapStore.set({
             changes: [
                 { id: 'ts-148', beat: 148, numerator: 6, denominator: 8 },

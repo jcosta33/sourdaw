@@ -106,7 +106,7 @@ describe('setTimeSignature updates a beat-0 meter event to the new project start
         registerHandlerMap(getTransportHandlers());
         setNotificationEventBus(createEventBus<NotificationEvents>());
         clearUndoHistory();
-        transportStore.set({ ...defaultTransportState });
+        transportStore.set(defaultTransportState);
         timeSignatureMapStore.set({ changes: [] });
         flushAutomergeStorageWrites();
     });
