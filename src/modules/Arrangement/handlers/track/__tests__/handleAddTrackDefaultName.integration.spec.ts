@@ -1,13 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { getProductionCommandHandlerMaps } from '#/app/getProductionCommandHandlerMaps';
 import { initInputMonitoringProjectAccess } from '#/app/initInputMonitoringProjectAccess';
 import { Container } from '#/infra/di/Container';
 import { createEventBus } from '#/infra/events/createEventBus';
 import * as automergeStorage from '#/infra/store/storage/createAutomergeStorage';
-import { defaultTrackState, trackStore } from '#/modules/Arrangement/stores';
-import { createTrack, setArrangementEventBus, setTrackStoreState } from '#/modules/Arrangement/useCases';
 import { clearHandlerRegistry } from '#/modules/Command/stores';
 import {
     captureUndoHistory,
@@ -31,6 +30,11 @@ import {
     transactSnapshot,
 } from '#/modules/CrdtDocument/useCases';
 import { type AppAction } from '#/utils/handlerContract';
+
+import { defaultTrackState, trackStore } from '../../../stores/trackStore';
+import { setArrangementEventBus } from '../../../useCases/arrangementEventBus';
+import { createTrack } from '../../../useCases/createTrack';
+import { setTrackStoreState } from '../../../useCases/setTrackStoreState';
 
 beforeEach(() => {
     fillCommandRegisteredPorts();
@@ -61,6 +65,7 @@ function seedTracks(tracks: ReturnType<typeof createTrack>[]): void {
 describe('addTrack default names', () => {
     beforeEach(() => {
         Container.clear();
+        fillAudioEngineToken();
         // Restoring a removed track rearms its committed input monitoring.
         initInputMonitoringProjectAccess();
         setArrangementEventBus(createEventBus<ArrangementTrackEvents>());

@@ -1,9 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { createNoopAudioDeviceRuntimeSink } from '#/helpers/__tests__/audioDeviceRuntimeSink.mock';
 import { type Track, type TrackStoreState } from '#/modules/Arrangement/stores';
 import { LEGACY_MIDI_PROBABILITY_SEED, type MidiStoreState } from '#/modules/MIDI/stores';
 import { type TransportState } from '#/modules/Transport/stores';
 
+import { configureAudioDeviceRuntimeSink } from '../configureAudioDeviceRuntimeSink';
 import { checkCancel } from '../offlineRender/checkCancel';
 import { cancelExport } from '../offlineRender/exportCancellation';
 import { exportCancellationState } from '../offlineRender/exportCancellationState';
@@ -30,7 +32,11 @@ const mocks = vi.hoisted(() => ({
     schedulePendingSuspends: vi.fn(),
 }));
 
-vi.mock('#/modules/Routing/stores', () => ({ sidechainStore: mocks.sidechainStore }));
+vi.mock('#/modules/Routing/stores', () => ({
+    sidechainStore: mocks.sidechainStore,
+    getClapAuxReturns: () => [],
+    readPersistedClapAuxReturn: () => undefined,
+}));
 vi.mock('../offlineRender/resolveRenderContext', () => ({ resolveRenderContext: mocks.resolveRenderContext }));
 vi.mock('../offlineRender/createOfflineTrackStrip', () => ({
     createOfflineTrackStrip: mocks.createOfflineTrackStrip,
@@ -97,6 +103,7 @@ function makeStrip(trackId = 'track-1'): OfflineTrackStrip {
         inputNode: makeNode() as unknown as GainNode,
         preFaderTap: makeNode() as unknown as GainNode,
         faderNode: makeNode() as unknown as GainNode,
+        vcaGainNode: makeNode() as unknown as GainNode,
         postFaderGain: makeNode() as unknown as GainNode,
         panNode: { connect: vi.fn(), pan: { value: 0 } } as unknown as StereoPannerNode,
         outputNode: makeNode() as unknown as GainNode,
@@ -148,6 +155,7 @@ function makeContext(): OfflineRenderContext {
         changes: [],
         startBeat: 0,
         durationSeconds: DURATION_SECONDS,
+        regionEndSeconds: DURATION_SECONDS,
         tailSeconds: 0,
         projectMidiEvents: ({ events }) => events,
         selectMidiEventProbability: () => true,
@@ -183,6 +191,7 @@ async function reachCheckpoint(seconds: number): Promise<void> {
 describe('renderOffline — cancelling an in-flight render', () => {
     beforeEach(() => {
         vi.clearAllMocks();
+        configureAudioDeviceRuntimeSink(createNoopAudioDeviceRuntimeSink());
         exportCancellationState.cancelFlag = false;
         exportCancellationState.renderLock = null;
         SuspendableOfflineContext.latest = null;

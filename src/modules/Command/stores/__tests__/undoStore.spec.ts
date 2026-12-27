@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from 'vitest';
 
 import { getMidiNoteTransformHandlers } from '#/modules/MIDI/useCases';
 
@@ -72,6 +72,54 @@ describe('deferred boot session restore', () => {
         pending.subject.reconcileUndoStoreForProject('saved-project', () => 'saved-root');
         expect(pending.validateEntry).toHaveBeenCalledOnce();
         expect(pending.subject.undoStore.value?.past.map((entry) => entry.id)).toEqual(['saved-tempo']);
+    });
+
+    it('hydrates the captured bytes even when the stored mirror changes before reconcile', async () => {
+        const pending = await pendingRestore();
+        sessionStorage.setItem(
+            UNDO_SESSION_KEY,
+            JSON.stringify({ past: [], future: [], projectId: 'saved-project', witness: 'saved-root' })
+        );
+        pending.installDocument();
+        pending.subject.reconcileUndoStoreForProject('saved-project', () => 'saved-root');
+        expect(pending.subject.undoStore.value?.past.map((entry) => entry.id)).toEqual(['saved-tempo']);
+    });
+
+    it('keeps live history usable when session storage refuses access', async () => {
+        vi.resetModules();
+        const get = vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
+            throw new Error('denied');
+        });
+        const set = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+            throw new Error('denied');
+        });
+        const remove = vi.spyOn(Storage.prototype, 'removeItem').mockImplementation(() => {
+            throw new Error('denied');
+        });
+        try {
+            const subject = await import('../undoStore');
+            subject.hydrateUndoStoreFromSession([], true);
+            subject.reconcileUndoStoreForProject('live-project', () => 'live-root');
+            const entry = {
+                id: 'live',
+                kind: 'callback' as const,
+                label: 'Live',
+                timestamp: 1,
+                source: 'manual' as const,
+                undo: () => {},
+                redo: () => {},
+            };
+            subject.pushUndo(entry);
+            await flushPersistence();
+            expect(get).toHaveBeenCalledWith(UNDO_SESSION_KEY);
+            expect(set).toHaveBeenCalledWith(UNDO_SESSION_KEY, expect.any(String));
+            expect(remove).toHaveBeenCalledWith(UNDO_SESSION_KEY);
+            expect(subject.undoStore.value?.past).toEqual([entry]);
+        } finally {
+            get.mockRestore();
+            set.mockRestore();
+            remove.mockRestore();
+        }
     });
 
     it.each([
@@ -225,6 +273,11 @@ function stubQuotaLimitedSessionStorage() {
 }
 
 describe('undoStore / pushUndo', () => {
+    // The first load of the Arrangement graph can outlast a case limit on a busy machine.
+    beforeAll(async () => {
+        await import('#/modules/Arrangement/useCases');
+    }, 180_000);
+
     beforeEach(() => {
         sessionStorage.removeItem(UNDO_SESSION_KEY);
     });

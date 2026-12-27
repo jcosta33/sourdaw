@@ -9,6 +9,7 @@ export { commandProjectDivergencePort } from './commandProjectDivergencePort';
 export { commandBatchPreflightPort } from './commandBatchPreflightPort';
 export { commandBatchPreviewPort } from './commandBatchPreviewPort';
 export { commandRuntimeRepairPort } from './commandRuntimeRepairPort';
+export { undoRecordingSettlementPort } from './undoRecordingSettlementPort';
 export { undoReplayPreparationPort } from './undoReplayPreparationPort';
 export { configureCommandBatchIdempotency } from './configureCommandBatchIdempotency';
 export { canExecuteCommandBatchEffects } from './canExecuteCommandBatchEffects';
@@ -54,6 +55,7 @@ export { getExecutableAppActionGroundingRules } from './getExecutableAppActionGr
 export { getExecutableCommandRegistrations } from './getExecutableCommandRegistrations';
 export { getExecutableAppActionEffect } from './executableAppActionEffects';
 export { isExecutableAppActionType } from './executableAppActionRegistry';
+export { isProviderWithheldAppActionType } from './isProviderWithheldAppActionType';
 export { registerProductionCommandHandlers } from './registerProductionCommandHandlers';
 export { getVersionedCommandSemanticFingerprint } from './getVersionedCommandSemanticFingerprint';
 export { getVersionedCommandArgumentsDigest } from './getVersionedCommandArgumentsDigest';
@@ -71,8 +73,10 @@ export { generateGroupId } from './generateGroupId';
 
 export { executeAppAction } from './executeAppAction';
 export { executeUserAppAction } from './executeUserAppAction';
+export { executeUserAppActionBatch } from './executeUserAppActionBatch';
 export { createUserAppActionRefusalEpisodes } from './createUserAppActionRefusalEpisodes';
 export { describeAppActionRefusal } from './describeAppActionRefusal';
+export { formatCommandConflictForUser } from './formatCommandConflictForUser';
 export { executeAppActionBatch } from './executeAppActionBatch';
 export { executeVersionedCommandEnvelope } from './executeVersionedCommandEnvelope';
 export { executeVersionedCommandBatch } from './executeVersionedCommandBatch';
@@ -105,6 +109,7 @@ export { stopMacroRecording } from './macro/recording/stopMacroRecording';
 export { macroCoreReads } from './macro/macroCoreReads';
 
 export { undo } from './undo';
+export { UNDO_CONFLICT } from './undoResult';
 export { readUndoEntryForInverse } from './readUndoEntryForInverse';
 export { redo } from './redo';
 export { REDO_NOT_APPLIED } from './redoResult';

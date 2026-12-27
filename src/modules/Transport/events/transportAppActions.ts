@@ -93,10 +93,33 @@ export type TransportAppAction =
       }
     | { type: 'toggleLoop'; payload?: undefined }
     | { type: 'toggleMetronome'; payload?: undefined }
-    | { type: 'setMetronomeVolume'; payload: { volume?: number; volumeDb?: number; deltaDb?: number } }
+    | {
+          type: 'setMetronomeVolume';
+          payload: {
+              volume?: number;
+              volumeDb?: number;
+              deltaDb?: number;
+              /** Internal compare-and-swap guard. AiRuntime payload validation rejects this field. */
+              expectedVolume?: number;
+          };
+      }
     | { type: 'setLoopRegion'; payload: { startBeat: number; endBeat: number } }
-    | { type: 'setLoopEnabled'; payload: { enabled: boolean } }
-    | { type: 'setMetronomeEnabled'; payload: { enabled: boolean } }
+    | {
+          type: 'setLoopEnabled';
+          payload: {
+              enabled: boolean;
+              /** Internal compare-and-swap guard. AiRuntime payload validation rejects this field. */
+              expectedEnabled?: boolean;
+          };
+      }
+    | {
+          type: 'setMetronomeEnabled';
+          payload: {
+              enabled: boolean;
+              /** Internal compare-and-swap guard. AiRuntime payload validation rejects this field. */
+              expectedEnabled?: boolean;
+          };
+      }
     | {
           type: 'restoreLoopRegion';
           payload: {
@@ -126,12 +149,44 @@ export type TransportAppAction =
           };
       }
     | { type: 'togglePunch'; payload?: undefined }
-    | { type: 'toggleCountIn'; payload?: undefined }
-    | { type: 'setCountInBars'; payload: { bars: number } }
-    | { type: 'togglePreRoll'; payload?: undefined }
-    | { type: 'setPreRollBars'; payload: { bars: number } }
+    | {
+          type: 'toggleCountIn';
+          /**
+           * An action with no payload flips the live state, and `describe` pins the flip into the action. A payload
+           * must state `enabled`, the wanted state. `expectedEnabled` is the internal compare-and-swap guard that
+           * AiRuntime payload validation rejects.
+           */
+          payload?: { enabled: boolean; expectedEnabled?: boolean };
+      }
+    | {
+          type: 'setCountInBars';
+          /** `expectedBars` is the internal compare-and-swap guard that AiRuntime payload validation rejects. */
+          payload: { bars: number; expectedBars?: number };
+      }
+    | {
+          type: 'togglePreRoll';
+          /**
+           * An action with no payload flips the live state, and `describe` pins the flip into the action. A payload
+           * must state `enabled`, the wanted state. `expectedEnabled` is the internal compare-and-swap guard that
+           * AiRuntime payload validation rejects.
+           */
+          payload?: { enabled: boolean; expectedEnabled?: boolean };
+      }
+    | {
+          type: 'setPreRollBars';
+          /** `expectedBars` is the internal compare-and-swap guard that AiRuntime payload validation rejects. */
+          payload: { bars: number; expectedBars?: number };
+      }
     | { type: 'addTimeSignatureChange'; payload: { beat: number; numerator: number; denominator: number } }
-    | { type: 'removeTimeSignatureChange'; payload: { beat: number } };
+    | { type: 'removeTimeSignatureChange'; payload: { beat: number } }
+    | {
+          /** Internal compare-and-swap replay action: the whole meter-change list before and after an edit. */
+          type: 'restoreTimeSignatureChanges';
+          payload: {
+              expected: readonly { id: string; beat: number; numerator: number; denominator: number }[];
+              replacement: readonly { id: string; beat: number; numerator: number; denominator: number }[];
+          };
+      };
 
 declare module '#/utils/handlerContract' {
     // eslint-disable-next-line @typescript-eslint/consistent-type-definitions -- declaration-merging target: a type alias cannot merge

@@ -95,6 +95,12 @@ async function observeEditor(dialog: Locator, row: DeviceObservation, instanceId
     const body = dialog.getByTestId('floating-device-panel-body');
     if (row.device === 'Levain') {
         await exactButton(body, 'Browse instruments').click();
+    } else if (row.device === 'Toaster') {
+        const sections = body.getByRole('group', { name: 'Toaster sections', exact: true });
+        await exactButton(sections, 'Pattern').click();
+    } else if (row.device === 'Gluten') {
+        const sections = body.getByRole('group', { name: 'Gluten editor sections', exact: true });
+        await exactButton(sections, 'Presets').click();
     }
     const control = renderedControl(body, row);
     if (row.device === 'Crumbs') {
@@ -107,7 +113,7 @@ async function observeEditor(dialog: Locator, row: DeviceObservation, instanceId
     }
     await control.waitFor({ state: 'visible' });
     if (row.device === 'Toaster') {
-        assert.equal(await control.getAttribute('id'), `toaster-view-${instanceId}`);
+        assert.equal(await control.getAttribute('id'), `toaster-morph-target-${instanceId}`);
     }
 }
 
@@ -134,7 +140,7 @@ async function openFromBrowser(
     return { opener, instanceId };
 }
 
-async function observeDevice(browser: Locator, inspector: Locator, row: DeviceObservation): Promise<void> {
+export async function observeDevice(browser: Locator, inspector: Locator, row: DeviceObservation): Promise<void> {
     const page = browser.page();
     const cards = devicesNamed(inspector, row.dialog);
     const dialog = deviceEditor(page, row.dialog);
@@ -177,8 +183,10 @@ export async function addEffectTrack(page: Page): Promise<void> {
 
 export async function observeProofInstance(page: Page, dialog: Locator, id: string): Promise<void> {
     await observeShell(page, dialog);
-    const depth = dialog.getByRole('group', { name: 'Effect control detail', exact: true });
-    await exactButton(depth, 'route').press('Enter');
+    const sections = dialog.getByRole('group', { name: 'Proof editor sections', exact: true });
+    const signalChain = exactButton(sections, 'Signal Chain');
+    await signalChain.press('Enter');
+    await signalChain.and(page.locator(':focus')).waitFor({ state: 'visible' });
     const chain = dialog.getByRole('group', { name: 'Signal Chain Order', exact: true });
     await chain.waitFor({ state: 'visible' });
     assert.equal(await chain.getAttribute('aria-labelledby'), `${id}-chain-order-label`);

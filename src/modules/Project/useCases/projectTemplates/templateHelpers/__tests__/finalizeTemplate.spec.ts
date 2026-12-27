@@ -33,6 +33,9 @@ vi.mock('#/modules/Arrangement/useCases', async (importOriginal) => ({
 vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
     const actual = await importOriginal<typeof import('#/modules/AudioEngine/useCases')>();
     return {
+        setTrackVcaMultiplier: vi.fn(),
+        isNativeProgrammeOutputOwned: () => false,
+        requestNativeLiveClipMove: vi.fn(),
         resolveStoredControllerHosting: actual.resolveStoredControllerHosting,
         engineSampleRateOf: vi.fn((): number | null => null),
         acceptsSidechainInput: actual.acceptsSidechainInput,
@@ -84,7 +87,8 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         analyzePitchForClip: vi.fn(),
         applyNoteExpression: vi.fn(),
         applyRuntimeGraphDelta: vi.fn(),
-        audioEngine: {},
+        AudioEngineToken: {},
+        readAudioEngine: vi.fn(),
         cacheAudioBuffer: vi.fn(),
         cancelPendingAudioBufferImport: mocks.cancelPendingAudioBufferImport,
         clearReportedLatency: vi.fn(),
@@ -100,6 +104,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         getCompensationDelay: vi.fn(),
         getDefaultBendRangeSemitones: vi.fn(),
         getDeviceChainTailSeconds: vi.fn(),
+        getFrozenTrackPrintedLatency: vi.fn(() => 0),
         getFactoryDrumKitByIndex: vi.fn(),
         getRuntimeGraphRevision: vi.fn(),
         getTrackStrip: vi.fn(),
@@ -124,6 +129,9 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         updateMidiFxBypass: vi.fn(),
         updateMidiFxParam: vi.fn(),
         isDeviceCarriedByNativeSession: () => false,
+        sendNativeLiveMidiChannel: () => Promise.resolve(true),
+        releaseNativeLiveHolds: () => Promise.resolve(),
+        discardNativeLiveHoldReleases: () => Promise.resolve(),
         sendNativeLiveMidiControl: () => Promise.resolve(true),
         sendNativeLiveMidiNote: () => Promise.resolve(true),
     };
@@ -145,8 +153,8 @@ vi.mock('#/modules/Routing/useCases', () => ({
 }));
 vi.mock('#/modules/Transport/useCases', () => ({ ensureTrackStrips: mocks.ensureTrackStrips }));
 vi.mock('../../../demoProjects/demoUtils/syncArrangement', () => ({ syncArrangement: mocks.syncArrangement }));
-vi.mock('../../../projectPersistence/projectIdentityTransitionDependencies', () => ({
-    projectIdentityTransitionDependencies: { leaveCollaborationSession: mocks.leaveCollaborationSession },
+vi.mock('../../../projectPersistence/readProjectIdentityTransitionDependencies', () => ({
+    readProjectIdentityTransitionDependencies: () => ({ leaveCollaborationSession: mocks.leaveCollaborationSession }),
 }));
 vi.mock('../../../projectPersistence/whenProjectIdentityTransitionDependenciesConfigured', () => ({
     whenProjectIdentityTransitionDependenciesConfigured: mocks.whenProjectIdentityTransitionDependenciesConfigured,

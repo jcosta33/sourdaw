@@ -77,6 +77,7 @@
  * own graph to the rest of a runtime does so on its own type, beside this one.
  */
 
+import { type EngineTransportMaps } from './EngineTransportMaps';
 import { type RuntimeGraphCorrelation } from './RuntimeGraphDelta';
 import { type Device } from './TrackViewTypes';
 
@@ -141,6 +142,12 @@ export type AudioGraphStripState = Readonly<{
     soloGated: boolean;
     /** The track's VCA group master as a plain multiplier; `1` outside a group. */
     vcaMultiplier: number;
+    /** Whether the strip itself is soloed. */
+    soloed?: boolean;
+    /** Whether the strip is solo-safe (immune to solo-in-place gating). */
+    soloSafe?: boolean;
+    /** Controlling canonical VCA track id, when assigned to an active `kind === 'vca'` track. */
+    vcaId?: string | null;
 }>;
 
 /**
@@ -223,7 +230,9 @@ export type AudioGraphStripParameterTarget =
     /** The pre-fader gate: `0` silences, `1` opens. */
     | Readonly<{ kind: 'track-solo-gate'; trackId: AudioGraphStripId }>
     /** Stored linear send level, clamped to `[0, 1]`. */
-    | Readonly<{ kind: 'track-send-level'; trackId: AudioGraphStripId; busId: AudioGraphStripId }>;
+    | Readonly<{ kind: 'track-send-level'; trackId: AudioGraphStripId; busId: AudioGraphStripId }>
+    /** Stored linear VCA gain multiplier applied post-fader to assigned strips. */
+    | Readonly<{ kind: 'vca-fader'; vcaId: string }>;
 
 /**
  * A device's own parameter, in the device's units.
@@ -395,11 +404,11 @@ export type AudioGraphClipPlayback = Readonly<{
     passScope?: AudioGraphClipPassScope;
     /**
      * The stretch of this playback that sounds, and where. Absent means the
-     * whole playback, which is what every producer but the loop seam split
-     * sends. A windowed playback states the parent's own fields unchanged, so
-     * the engine reads its fades, source and gain at the window's position
-     * inside the parent. Only the native engine plays one; the Web Audio
-     * carrier refuses it.
+     * whole playback, which is what every producer sends but the loop seam
+     * split and the desktop export at a region end. A windowed playback states
+     * the parent's own fields unchanged, so the engine reads its fades, source
+     * and gain at the window's position inside the parent. Only the native
+     * engine plays one; the Web Audio carrier refuses it.
      */
     window?: AudioGraphClipWindow;
 }>;
@@ -415,6 +424,12 @@ export type AudioGraphClipWindow = Readonly<{
     atFrame: number;
     /** The engine rate the frames are counted at; the engine refuses any other. */
     sampleRate: number;
+    /**
+     * Frames at the window's end over which its level also ramps linearly to
+     * zero, on top of the parent's fades; held to the window's length. Absent
+     * means none, which is what a loop seam cut sends.
+     */
+    closingFadeFrames?: number;
 }>;
 
 /**
@@ -522,6 +537,16 @@ export type AudioGraphSetTrackInputMonitoringCommand = Readonly<{
     enabled: boolean;
 }>;
 
+export type AudioGraphClapAuxReturnCommand =
+    | Readonly<{
+          kind: 'connect-clap-aux-return';
+          sourceTrackId: string;
+          busId: string;
+          source: Readonly<{ deviceId: string; instanceId: string; portId: number; layoutWitness: string }>;
+      }>
+    | Readonly<{ kind: 'disconnect-clap-aux-return'; busId?: never; engineIncarnation?: never }>
+    | Readonly<{ kind: 'disconnect-clap-aux-return'; busId: string; engineIncarnation: string }>;
+
 export type AudioGraphReleaseTrackInputCarrierCommand = Readonly<{
     kind: 'release-track-input-carrier';
     trackId: AudioGraphStripId;
@@ -588,6 +613,56 @@ export type AudioGraphSetStripVcaMultiplierCommand = Readonly<{
     kind: 'set-strip-vca-multiplier';
     trackId: AudioGraphStripId;
     multiplier: number;
+}>;
+
+export type AudioGraphCreateVcaTrackCommand = Readonly<{
+    kind: 'create-vca-track';
+    vcaId: string;
+    name?: string;
+    gain?: number;
+    muted?: boolean;
+    soloed?: boolean;
+}>;
+
+export type AudioGraphRemoveVcaTrackCommand = Readonly<{
+    kind: 'remove-vca-track';
+    vcaId: string;
+}>;
+
+export type AudioGraphSetVcaMultiplierCommand = Readonly<{
+    kind: 'set-vca-multiplier';
+    vcaId: string;
+    multiplier: number;
+}>;
+
+export type AudioGraphSetVcaMuteCommand = Readonly<{
+    kind: 'set-vca-mute';
+    vcaId: string;
+    muted: boolean;
+}>;
+
+export type AudioGraphSetVcaSoloCommand = Readonly<{
+    kind: 'set-vca-solo';
+    vcaId: string;
+    soloed: boolean;
+}>;
+
+export type AudioGraphSetStripVcaAssignmentCommand = Readonly<{
+    kind: 'set-strip-vca-assignment';
+    trackId: AudioGraphStripId;
+    vcaId: string | null;
+}>;
+
+export type AudioGraphSetStripSoloCommand = Readonly<{
+    kind: 'set-strip-solo';
+    trackId: AudioGraphStripId;
+    soloed: boolean;
+}>;
+
+export type AudioGraphSetStripSoloSafeCommand = Readonly<{
+    kind: 'set-strip-solo-safe';
+    trackId: AudioGraphStripId;
+    soloSafe: boolean;
 }>;
 
 /**
@@ -830,6 +905,81 @@ export type AudioGraphSendMidiNoteCommand = Readonly<{
     isNoteOn: boolean;
 }>;
 
+/**
+ * One channel voice message the player sent, passed through to a hosted
+ * instrument (#7685): a control change (any controller, RPN and NRPN selects,
+ * data entry and channel-mode messages included, as the wire bytes), a pitch
+ * bend, or channel pressure.
+ *
+ * MIDI thru. It reaches the plugin at the head of the first block the backend
+ * renders after this batch is applied, playing or stopped, and merges with the
+ * stored messages the transport plays rather than taking over from them: a live
+ * message lands at the block head and a stored one at its own frame, so the
+ * last one to reach the instrument wins. A pedal it presses is the player's
+ * foot, never tracked as stored, so no stop, locate or loop wrap lifts it, and
+ * no edge moves a bend, pressure or controller it set. The renderer stops
+ * sending to a session it parks, which carries no live input until the next
+ * Play.
+ *
+ * Only a device the backend hosts as a plugin takes it; a built-in body voices
+ * keys alone and is refused, as is a channel the wire has no room for.
+ */
+export type AudioGraphSendMidiChannelCommand = Readonly<{
+    kind: 'send-midi-channel';
+    target: AudioGraphDeviceTarget;
+    /** `0` through `15`. */
+    channel: number;
+    message: AudioGraphMidiChannelMessage;
+}>;
+
+/**
+ * The controller, pedal and bend state in force where a transport edge lands,
+ * restored to a hosted instrument (#7685).
+ *
+ * Queued at the head of the next block like {@link AudioGraphSendMidiChannelCommand},
+ * but it is stored material, not the player's hands: a pedal it presses is owed
+ * a lift by the next stop, locate or loop wrap, as one a stored message pressed
+ * is. It rides the batch that moves the transport, right after its
+ * `set-transport`: a play start's roll (`rollNativeSessionTransport`, folded at
+ * the position the roll's final admission lands on) or a locate's own batch
+ * (`repositionNativeLiveGraphSession`), both from `entryChaseCommands`. The
+ * engine banks it in the drain that moves the playhead, behind the lifts that
+ * move owes, so a stored message the store delivers from the new position
+ * afterwards is not overwritten by it; the note arm that follows chases
+ * nothing. Refused for a device that is not a hosted plugin.
+ */
+export type AudioGraphChaseMidiChannelCommand = Readonly<{
+    kind: 'chase-midi-channel';
+    target: AudioGraphDeviceTarget;
+    /** `0` through `15`. */
+    channel: number;
+    message: AudioGraphMidiChannelMessage;
+}>;
+
+/** A hold the player can have on a hosted instrument: a pedal, or the pitch wheel. */
+export type AudioGraphLiveHold = 'sustain' | 'sostenuto' | 'soft' | 'wheel';
+
+/**
+ * Let go the pedals and the wheel the player holds live, when input stops
+ * reaching the hosted instrument that took it (#7685).
+ *
+ * The engine answers from its own record of what the player holds: it lifts a
+ * pedal the player holds or put down (unless stored playback holds it too, when
+ * only the player's claim ends) and recentres a wheel the player left bent. A
+ * live message sent after it supersedes it, in order. It is idempotent: sent
+ * twice, or where nothing is held, it does nothing.
+ *
+ * It names no track or device, because live input reaches exactly one target at
+ * a time. `channel` absent means all sixteen; `holds` absent means all four, and
+ * an empty list is refused.
+ */
+export type AudioGraphReleaseLiveHoldsCommand = Readonly<{
+    kind: 'release-live-holds';
+    /** `0` through `15`. */
+    channel?: number;
+    holds?: readonly AudioGraphLiveHold[];
+}>;
+
 /** One realized native Grand Boule body. Its generation is supplied by the live engine. */
 export type AudioGraphGrandBoulePreviewTarget = Readonly<{
     deviceId: string;
@@ -978,10 +1128,21 @@ export type AudioGraphSetMasterGainCommand = Readonly<{
     gain: number;
 }>;
 
+/**
+ * Replace the live engine's tempo map, time-signature map, and loop region
+ * inside the same fenced batch as clip and MIDI replacement (#7741).
+ * Live-only: offline backends refuse this command.
+ */
+export type AudioGraphSetTransportMapsCommand = Readonly<{
+    kind: 'set-transport-maps';
+    maps: EngineTransportMaps;
+}>;
+
 export type AudioGraphCommand =
     | AudioGraphCreateTrackStripCommand
     | AudioGraphCreateBusStripCommand
     | AudioGraphSetTrackOutputCommand
+    | AudioGraphClapAuxReturnCommand
     | AudioGraphSetTrackInputMonitoringCommand
     | AudioGraphReleaseTrackInputCarrierCommand
     | AudioGraphAddSendCommand
@@ -991,6 +1152,14 @@ export type AudioGraphCommand =
     | AudioGraphWriteParameterCommand
     | AudioGraphWriteDeviceParameterCommand
     | AudioGraphSetStripVcaMultiplierCommand
+    | AudioGraphCreateVcaTrackCommand
+    | AudioGraphRemoveVcaTrackCommand
+    | AudioGraphSetVcaMultiplierCommand
+    | AudioGraphSetVcaMuteCommand
+    | AudioGraphSetVcaSoloCommand
+    | AudioGraphSetStripVcaAssignmentCommand
+    | AudioGraphSetStripSoloCommand
+    | AudioGraphSetStripSoloSafeCommand
     | AudioGraphSetDeviceParametersCommand
     | AudioGraphSetGrinderModelCommand
     | AudioGraphSetDeviceBypassCommand
@@ -999,11 +1168,15 @@ export type AudioGraphCommand =
     | AudioGraphClearClipsCommand
     | AudioGraphScheduleMidiCommand
     | AudioGraphSendMidiNoteCommand
+    | AudioGraphSendMidiChannelCommand
+    | AudioGraphChaseMidiChannelCommand
+    | AudioGraphReleaseLiveHoldsCommand
     | AudioGraphStartGrandBoulePreviewCommand
     | AudioGraphReleaseGrandBoulePreviewCommand
     | AudioGraphSendMidiControlCommand
     | AudioGraphClearMidiCommand
     | AudioGraphSetTransportCommand
+    | AudioGraphSetTransportMapsCommand
     | AudioGraphSetMonitorShadowCommand
     | AudioGraphSetMasterGainCommand;
 
@@ -1029,6 +1202,8 @@ export type AudioGraphCorrelation = RuntimeGraphCorrelation;
  */
 export type AudioGraphCommandBatch = Readonly<{
     schemaVersion: 1;
+    /** In-memory final admission proof for a rolling clip move; never serialized. */
+    nativeLiveClipMoveAdmission?: () => void;
     /** Native runtime residency authority, never serialized project truth. */
     timelineLease?: string;
     correlation?: AudioGraphCorrelation;
@@ -1139,6 +1314,8 @@ export type AudioGraphApplyResult =
     | (Readonly<{
           acceptance: 'rejected';
           application: 'not-applied';
+          /** The transport may have admitted the batch before its reply failed. */
+          admissionUnknown?: true;
           reason: string;
       }> &
           AudioGraphCallAttachedCrumbs)
@@ -1159,6 +1336,8 @@ export type AudioGraphApplyResult =
            * applied.
            */
           admittedBatch?: number;
+          /** Effective loop state echoed by the engine when the batch carried `set-transport-maps`. */
+          loopEnabled?: boolean;
           /** Same native handle as admittedBatch; absent on legacy or unavailable witnesses. */
           engineIncarnation?: string;
           engineId?: string;

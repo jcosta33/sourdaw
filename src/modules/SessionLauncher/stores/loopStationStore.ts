@@ -25,6 +25,8 @@ export type LoopLayer = {
     layerIndex: number;
     /** When this layer was recorded */
     recordedAt: string;
+    /** This layer has been mixed into the resident loop PCM. */
+    mixedOverdub?: true;
     /** Whether this layer is muted */
     muted: boolean;
     /** Volume level (0-1) */
@@ -43,8 +45,9 @@ export type LoopSlot = {
     state: LoopSlotState;
     /** Loop duration in beats (set after first recording) */
     lengthBeats: number;
-    /** Resident cache identity for the committed first pass. */
+    /** Resident cache identity for the committed loop. */
     audioBufferId?: string;
+    overdubHistory?: 'undo' | 'redo' | 'pending';
     /** Overdub layers */
     layers: LoopLayer[];
     /** Number of times the loop has repeated */

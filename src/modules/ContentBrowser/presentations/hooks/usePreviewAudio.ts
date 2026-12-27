@@ -2,11 +2,11 @@ import { type RefObject, useState, useRef, useEffect } from 'react';
 
 import { logger } from '#/infra/logger/appLogger';
 import {
-    audioEngine,
     beginAudioPreviewIntent,
     getAudioContext,
     playAudioBufferPreview,
     playAudioPreviewTone,
+    readAudioEngine,
 } from '#/modules/AudioEngine/useCases';
 import { auditionOutputStore } from '#/modules/ControlRoom/stores';
 import { prepareTempoSyncedPreview } from '#/modules/Transport/useCases';
@@ -54,8 +54,7 @@ type SidebarPreviewHandle = PreviewHandle & {
 
 const SYNC_UNAVAILABLE_MESSAGES: Record<Parameters<Parameters<typeof prepareTempoSyncedPreview>[1]>[0], string> = {
     stopped: 'Start project playback to audition in Sync mode.',
-    looping:
-        'Sync audition needs a reachable bar and constant meter. Start playback before the loop ends and use constant tempo or instant tempo changes.',
+    looping: 'Sync audition needs a reachable bar. Align meter changes to bar lines and use instant tempo changes.',
     'native-output': 'Sync audition needs Web Audio playback. Use Raw audition with native playback.',
     clock: 'The playback clock is changing. Play the sample again once playback is steady.',
     'timing-changed': 'Project timing changed. Play the sample again to sync it to the new timing.',
@@ -445,6 +444,7 @@ export const usePreviewAudio = (): SidebarPreviewHandle => {
         let route: 'cue' | undefined;
         if (auditionOutputStore.value === 'cue') {
             const original = owner.intent;
+            const audioEngine = readAudioEngine();
             if (!audioEngine.admitCuePreview(original)) {
                 retireRequest(state, owner.request);
                 return null;

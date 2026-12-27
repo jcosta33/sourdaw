@@ -1,14 +1,14 @@
 name: Spec
 description: Decided intent, as acceptance criteria. Not trivial work.
 title: "spec(scope): "
-labels: ["status:tracking", "project:features"]
+labels: ["tracking"]
 body:
   - type: markdown
     attributes:
       value: |
         File when every blocking choice is resolved. Secrets stay in the artifact workspace (`AGENTS.md`, Artifacts).
 
-        Slices are Tasks. After create, add `priority:P*`.
+        Slices are Tasks. After create, add `priority:P*`. Spec has no default descriptive label: file via `pnpm issue:file spec ... --label <descriptive-label>` rather than submitting unlabeled in GitHub.
 
   - type: dropdown
     id: scope

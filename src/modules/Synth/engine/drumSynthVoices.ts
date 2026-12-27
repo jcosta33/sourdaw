@@ -15,13 +15,24 @@
 import { MAX_MIDI_DATA_7BIT } from '#/utils/midiData';
 
 import { type DrumVoiceType } from '../models/DrumSynthTypes';
+import { type OfflineSumConnector } from '../models/OfflineSumConnector';
+
+import { fillSeededNoise, NOISE_STREAM_SEEDS } from './fillSeededNoise';
 
 // Disconnect every node in a voice's graph once its longest-running source
 // ends, mirroring the built-in synth scheduler's `onended` teardown discipline. Without
 // this, stopped 808 nodes stay connected to `dest` until GC collects them; on a
 // dense pattern that lets AudioNodes accumulate. `disconnect` on an
 // already-disconnected node throws, so each call is guarded.
-function disconnectOnEnded(lastSource: AudioScheduledSourceNode, nodes: AudioNode[]): void {
+//
+// Skip on OfflineAudioContext: asynchronous main-thread `onended` fires at a
+// varying render quantum while the offline render thread advances, cutting
+// ringing filter tails (such as Cowbell and Clave). Offline contexts and all
+// their nodes are discarded after `startRendering()`.
+function disconnectOnEnded(ctx: BaseAudioContext, lastSource: AudioScheduledSourceNode, nodes: AudioNode[]): void {
+    if (typeof OfflineAudioContext !== 'undefined' && ctx instanceof OfflineAudioContext) {
+        return;
+    }
     lastSource.onended = () => {
         for (const node of nodes) {
             try {
@@ -33,30 +44,28 @@ function disconnectOnEnded(lastSource: AudioScheduledSourceNode, nodes: AudioNod
     };
 }
 
-// §157.1 — Cache noise buffers per (ctx, durationSec) so we don't allocate
-// and re-seed a Float32Array on every drum note. The buffer content is
-// white noise; reusing the same buffer for multiple voices is perceptually
-// indistinguishable from a fresh one because each BufferSource starts at
-// a different point in time.
-const noiseBufferCache = new WeakMap<BaseAudioContext, Map<number, AudioBuffer>>();
+// §157.1 — Cache noise buffers per (ctx, seed, durationSec) so we don't
+// allocate and refill a Float32Array on every drum note. The content is seeded
+// white noise (see `fillSeededNoise`), so every context holds the same
+// samples. Each voice owns its seed, so voices stay uncorrelated; notes of one
+// voice reuse its buffer by design, as every source plays from offset 0.
+const noiseBufferCache = new WeakMap<BaseAudioContext, Map<string, AudioBuffer>>();
 
-function createNoiseBuffer(ctx: BaseAudioContext, durationSec: number): AudioBuffer {
+function createNoiseBuffer(ctx: BaseAudioContext, durationSec: number, seed: number): AudioBuffer {
     let ctxMap = noiseBufferCache.get(ctx);
     if (!ctxMap) {
         ctxMap = new Map();
         noiseBufferCache.set(ctx, ctxMap);
     }
-    const existing = ctxMap.get(durationSec);
+    const key = `${seed}:${durationSec}`;
+    const existing = ctxMap.get(key);
     if (existing) {
         return existing;
     }
     const length = Math.ceil(ctx.sampleRate * durationSec);
     const buffer = ctx.createBuffer(1, length, ctx.sampleRate);
-    const data = buffer.getChannelData(0);
-    for (let i = 0; i < length; i++) {
-        data[i] = Math.random() * 2 - 1;
-    }
-    ctxMap.set(durationSec, buffer);
+    fillSeededNoise(buffer.getChannelData(0), seed);
+    ctxMap.set(key, buffer);
     return buffer;
 }
 
@@ -81,8 +90,9 @@ function schedule808Kick(
 
     const shaper = ctx.createWaveShaper();
     const curve = new Float32Array(256);
-    for (let i = 0; i < 256; i++) {
-        const x = i / 128 - 1;
+    const lastIndex = curve.length - 1;
+    for (let i = 0; i < curve.length; i++) {
+        const x = (2 * i - lastIndex) / lastIndex;
         curve[i] = ((Math.PI + 3) * x) / (Math.PI + 3 * Math.abs(x));
     }
     shaper.curve = curve;
@@ -94,7 +104,7 @@ function schedule808Kick(
 
     osc.start(startTime);
     osc.stop(startTime + 0.9);
-    disconnectOnEnded(osc, [osc, shaper, gain]);
+    disconnectOnEnded(ctx, osc, [osc, shaper, gain]);
 }
 
 function schedule808Snare(
@@ -119,9 +129,9 @@ function schedule808Snare(
     bodyGain.connect(dest);
     bodyOsc.start(startTime);
     bodyOsc.stop(startTime + 0.2);
-    disconnectOnEnded(bodyOsc, [bodyOsc, bodyGain]);
+    disconnectOnEnded(ctx, bodyOsc, [bodyOsc, bodyGain]);
 
-    const noiseBuffer = createNoiseBuffer(ctx, 0.3);
+    const noiseBuffer = createNoiseBuffer(ctx, 0.3, NOISE_STREAM_SEEDS.snare);
     const noise = ctx.createBufferSource();
     noise.buffer = noiseBuffer;
 
@@ -138,7 +148,7 @@ function schedule808Snare(
     noiseGain.connect(dest);
     noise.start(startTime);
     noise.stop(startTime + 0.3);
-    disconnectOnEnded(noise, [noise, noiseFilter, noiseGain]);
+    disconnectOnEnded(ctx, noise, [noise, noiseFilter, noiseGain]);
 }
 
 function schedule808Clap(
@@ -146,15 +156,23 @@ function schedule808Clap(
     dest: AudioNode,
     startTime: number,
     velocity: number,
-    outputGain: number
+    outputGain: number,
+    connectSum?: OfflineSumConnector
 ): void {
     const vel = velocity / MAX_MIDI_DATA_7BIT;
-    const noiseBuffer = createNoiseBuffer(ctx, 0.4);
+    const noiseBuffer = createNoiseBuffer(ctx, 0.4, NOISE_STREAM_SEEDS.clap);
 
     const filter = ctx.createBiquadFilter();
     filter.type = 'bandpass';
     filter.frequency.value = 2500;
     filter.Q.value = 3;
+    const connectToFilter = (source: AudioNode): void => {
+        if (connectSum) {
+            connectSum(source, filter);
+        } else {
+            source.connect(filter);
+        }
+    };
 
     const burstTimes = [0, 0.015, 0.03];
     for (const offset of burstTimes) {
@@ -165,10 +183,10 @@ function schedule808Clap(
         env.gain.linearRampToValueAtTime(vel * 0.6 * outputGain, startTime + offset + 0.001);
         env.gain.exponentialRampToValueAtTime(0.001 * outputGain, startTime + offset + 0.02);
         noise.connect(env);
-        env.connect(filter);
+        connectToFilter(env);
         noise.start(startTime + offset);
         noise.stop(startTime + offset + 0.03);
-        disconnectOnEnded(noise, [noise, env]);
+        disconnectOnEnded(ctx, noise, [noise, env]);
     }
 
     const tailNoise = ctx.createBufferSource();
@@ -177,13 +195,13 @@ function schedule808Clap(
     tailEnv.gain.setValueAtTime(vel * 0.5 * outputGain, startTime + 0.04);
     tailEnv.gain.exponentialRampToValueAtTime(0.001 * outputGain, startTime + 0.3);
     tailNoise.connect(tailEnv);
-    tailEnv.connect(filter);
+    connectToFilter(tailEnv);
     tailNoise.start(startTime + 0.04);
     tailNoise.stop(startTime + 0.35);
 
     filter.connect(dest);
     // tailNoise is the last source to end; tear down the shared filter with it.
-    disconnectOnEnded(tailNoise, [tailNoise, tailEnv, filter]);
+    disconnectOnEnded(ctx, tailNoise, [tailNoise, tailEnv, filter]);
 }
 
 function schedule808HiHat(
@@ -192,7 +210,8 @@ function schedule808HiHat(
     startTime: number,
     velocity: number,
     outputGain: number,
-    isOpen: boolean
+    isOpen: boolean,
+    connectSum?: OfflineSumConnector
 ): void {
     const vel = velocity / MAX_MIDI_DATA_7BIT;
     const decayTime = isOpen ? 0.4 : 0.06;
@@ -207,7 +226,11 @@ function schedule808HiHat(
         const osc = ctx.createOscillator();
         osc.type = 'square';
         osc.frequency.value = freq;
-        osc.connect(oscGain);
+        if (connectSum) {
+            connectSum(osc, oscGain);
+        } else {
+            osc.connect(oscGain);
+        }
         osc.start(startTime);
         osc.stop(startTime + decayTime + 0.01);
         oscillators.push(osc);
@@ -226,7 +249,7 @@ function schedule808HiHat(
     hpf.connect(bpf);
     bpf.connect(dest);
     // All oscillators stop together; tear the graph down on the last one's end.
-    disconnectOnEnded(oscillators[oscillators.length - 1]!, [...oscillators, oscGain, hpf, bpf]);
+    disconnectOnEnded(ctx, oscillators[oscillators.length - 1]!, [...oscillators, oscGain, hpf, bpf]);
 }
 
 function schedule808Tom(
@@ -258,7 +281,7 @@ function schedule808Tom(
     gain.connect(dest);
     osc.start(startTime);
     osc.stop(startTime + 0.35);
-    disconnectOnEnded(osc, [osc, gain]);
+    disconnectOnEnded(ctx, osc, [osc, gain]);
 }
 
 function schedule808Cowbell(
@@ -294,7 +317,7 @@ function schedule808Cowbell(
 
     bpf.connect(envGain);
     envGain.connect(dest);
-    disconnectOnEnded(oscillators[oscillators.length - 1]!, [...oscillators, bpf, envGain]);
+    disconnectOnEnded(ctx, oscillators[oscillators.length - 1]!, [...oscillators, bpf, envGain]);
 }
 
 function schedule808Rimshot(
@@ -318,9 +341,9 @@ function schedule808Rimshot(
     bodyGain.connect(dest);
     osc.start(startTime);
     osc.stop(startTime + 0.04);
-    disconnectOnEnded(osc, [osc, bodyGain]);
+    disconnectOnEnded(ctx, osc, [osc, bodyGain]);
 
-    const noiseBuffer = createNoiseBuffer(ctx, 0.05);
+    const noiseBuffer = createNoiseBuffer(ctx, 0.05, NOISE_STREAM_SEEDS.rimshot);
     const noise = ctx.createBufferSource();
     noise.buffer = noiseBuffer;
     const hpf = ctx.createBiquadFilter();
@@ -334,7 +357,7 @@ function schedule808Rimshot(
     nGain.connect(dest);
     noise.start(startTime);
     noise.stop(startTime + 0.05);
-    disconnectOnEnded(noise, [noise, hpf, nGain]);
+    disconnectOnEnded(ctx, noise, [noise, hpf, nGain]);
 }
 
 function schedule808Conga(
@@ -362,7 +385,7 @@ function schedule808Conga(
     gain.connect(dest);
     osc.start(startTime);
     osc.stop(startTime + 0.25);
-    disconnectOnEnded(osc, [osc, gain]);
+    disconnectOnEnded(ctx, osc, [osc, gain]);
 }
 
 function schedule808Maracas(
@@ -373,7 +396,7 @@ function schedule808Maracas(
     outputGain: number
 ): void {
     const vel = velocity / MAX_MIDI_DATA_7BIT;
-    const noiseBuffer = createNoiseBuffer(ctx, 0.1);
+    const noiseBuffer = createNoiseBuffer(ctx, 0.1, NOISE_STREAM_SEEDS.maracas);
     const noise = ctx.createBufferSource();
     noise.buffer = noiseBuffer;
 
@@ -390,7 +413,7 @@ function schedule808Maracas(
     gain.connect(dest);
     noise.start(startTime);
     noise.stop(startTime + 0.1);
-    disconnectOnEnded(noise, [noise, hpf, gain]);
+    disconnectOnEnded(ctx, noise, [noise, hpf, gain]);
 }
 
 function schedule808Clave(
@@ -419,7 +442,7 @@ function schedule808Clave(
     gain.connect(dest);
     osc.start(startTime);
     osc.stop(startTime + 0.05);
-    disconnectOnEnded(osc, [osc, bpf, gain]);
+    disconnectOnEnded(ctx, osc, [osc, bpf, gain]);
 }
 
 /**
@@ -431,7 +454,8 @@ export function scheduleDrumVoice(
     voiceType: DrumVoiceType,
     startTime: number,
     velocity: number,
-    outputGain = 1
+    outputGain = 1,
+    connectSum?: OfflineSumConnector
 ): void {
     switch (voiceType) {
         case 'kick':
@@ -441,13 +465,13 @@ export function scheduleDrumVoice(
             schedule808Snare(ctx, dest, startTime, velocity, outputGain);
             break;
         case 'clap':
-            schedule808Clap(ctx, dest, startTime, velocity, outputGain);
+            schedule808Clap(ctx, dest, startTime, velocity, outputGain, connectSum);
             break;
         case 'closed-hh':
-            schedule808HiHat(ctx, dest, startTime, velocity, outputGain, false);
+            schedule808HiHat(ctx, dest, startTime, velocity, outputGain, false, connectSum);
             break;
         case 'open-hh':
-            schedule808HiHat(ctx, dest, startTime, velocity, outputGain, true);
+            schedule808HiHat(ctx, dest, startTime, velocity, outputGain, true, connectSum);
             break;
         case 'tom-low':
             schedule808Tom(ctx, dest, startTime, velocity, outputGain, 'low');

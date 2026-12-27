@@ -1,13 +1,23 @@
-export type AutomationParameterRangeResolver = (input: {
+export type AutomationParameterTarget = {
     trackId: string;
     parameterTargetId: string;
-}) => { minValue: number; maxValue: number } | null;
+};
+
+export type AutomationParameterRangeResolver = (
+    input: AutomationParameterTarget
+) => { minValue: number; maxValue: number } | null;
+export type AutomationParameterUnavailableReasonResolver = (input: AutomationParameterTarget) => string | null;
 
 let registeredResolver: AutomationParameterRangeResolver | null = null;
+let registeredUnavailableReasonResolver: AutomationParameterUnavailableReasonResolver | null = null;
 
 /** Stores the implementation; a later fill replaces an earlier one. */
-export function setAutomationParameterRangeResolver(resolver: AutomationParameterRangeResolver): void {
+export function setAutomationParameterRangeResolver(
+    resolver: AutomationParameterRangeResolver,
+    unavailableReasonResolver: AutomationParameterUnavailableReasonResolver
+): void {
     registeredResolver = resolver;
+    registeredUnavailableReasonResolver = unavailableReasonResolver;
 }
 
 /**
@@ -22,5 +32,17 @@ export const automationParameterRangePort = {
             );
         }
         return registeredResolver;
+    },
+};
+
+/** The explicit owner-authored reason for a target that cannot be automated. */
+export const automationParameterUnavailableReasonPort = {
+    read(): AutomationParameterUnavailableReasonResolver {
+        if (registeredUnavailableReasonResolver === null) {
+            throw new Error(
+                'automationParameterUnavailableReasonPort.read: the automation unavailable-reason resolver is not registered; call setAutomationParameterRangeResolver() from #/app/bootstrap'
+            );
+        }
+        return registeredUnavailableReasonResolver;
     },
 };

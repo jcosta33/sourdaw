@@ -24,14 +24,22 @@ vi.mock('../captureEventBeat', () => ({
     captureEventPositionAt: () => ({ beat: 6, passIndex: 0 }),
 }));
 
+const engine_double = vi.hoisted(() => ({
+    context: { currentTime: 2, sampleRate: 48_000, baseLatency: 0, outputLatency: 0 },
+}));
+
 vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => ({
     resolveStoredControllerHosting: (await importOriginal<typeof import('#/modules/AudioEngine/useCases')>())
         .resolveStoredControllerHosting,
     builtinSynthVoice: { read: vi.fn() },
-    audioEngine: { context: { currentTime: 2, sampleRate: 48_000, baseLatency: 0, outputLatency: 0 } },
+    AudioEngineToken: engine_double,
+    readAudioEngine: () => engine_double,
     getCompensationDelay: () => 0,
     getFactoryDrumKitByIndex: () => null,
     isDeviceCarriedByNativeSession: () => false,
+    sendNativeLiveMidiChannel: async () => true,
+    releaseNativeLiveHolds: async () => undefined,
+    discardNativeLiveHoldReleases: async () => undefined,
     sendNativeLiveMidiControl: async () => true,
     sendNativeLiveMidiNote: async () => true,
     takesCarriedNativeNotes: vi.fn(() => false),
@@ -97,7 +105,7 @@ describe('setMpeEnabled', () => {
 
             fn(true);
 
-            expect(recordedRows()).toEqual([{ value: 4096, beat: 2, channel: 0 }]);
+            expect(recordedRows()).toEqual([{ value: 4096, beat: 2, channel: 0, noteStartOnly: true }]);
         });
 
         it('records a centred master where MPE is switched on over another channel’s off-centre wheel', () => {
@@ -107,7 +115,7 @@ describe('setMpeEnabled', () => {
 
             fn(true);
 
-            expect(recordedRows()).toEqual([{ value: 0, beat: 2, channel: 0 }]);
+            expect(recordedRows()).toEqual([{ value: 0, beat: 2, channel: 0, noteStartOnly: true }]);
         });
 
         it('records nothing where MPE is switched on with every wheel centred', () => {
@@ -139,9 +147,9 @@ describe('setMpeEnabled', () => {
             fn(false);
 
             expect(recordedRows()).toEqual([
-                { value: 0, beat: 2, channel: 0 },
-                { value: 4096, beat: 2, channel: 0, channelScoped: true },
-                { value: -1024, beat: 2, channel: 2, channelScoped: true },
+                { value: 0, beat: 2, channel: 0, noteStartOnly: true },
+                { value: 4096, beat: 2, channel: 0, channelScoped: true, noteStartOnly: true },
+                { value: -1024, beat: 2, channel: 2, channelScoped: true, noteStartOnly: true },
             ]);
         });
 

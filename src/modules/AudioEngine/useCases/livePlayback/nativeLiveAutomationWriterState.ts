@@ -44,6 +44,7 @@
 import { type Track } from '#/modules/Arrangement/stores';
 
 import {
+    type AudioGraphAddSendCommand,
     type AudioGraphBackend,
     type AudioGraphParameterTarget,
     type AudioGraphParameterWrite,
@@ -154,12 +155,24 @@ type AutomationSpan = Readonly<{
     clipsAtEnd: boolean;
     wrapsOverhang: boolean;
 }>;
-type StripValues = Readonly<{ multiplier: number; gain: number; muted: boolean; soloGated: boolean }>;
+type StripValues = Readonly<{
+    multiplier: number;
+    gain: number;
+    muted: boolean;
+    soloGated: boolean;
+    soloed?: boolean;
+    soloSafe?: boolean;
+    vcaId?: string | null;
+}>;
+export type LiveVcaValues = Readonly<{ name: string; gain: number; muted: boolean; soloed: boolean }>;
+type SendLevels = ReadonlyMap<AudioGraphAddSendCommand, number>;
 type InputProjection = Readonly<{
     revision: number;
     reference: LiveAutomationWriterTarget[];
     loop: LiveAutomationWriterTarget[] | null;
     strips: ReadonlyMap<string, StripValues>;
+    vcas?: ReadonlyMap<string, LiveVcaValues>;
+    sendLevels: SendLevels;
 }>;
 
 export type LiveAutomationWriterPass = {
@@ -181,14 +194,23 @@ export type LiveAutomationWriterPass = {
         loopSpan: AutomationSpan | null;
         reference: LiveAutomationWriterTarget[];
         strips: ReadonlyMap<string, StripValues>;
+        vcas?: ReadonlyMap<string, LiveVcaValues>;
         readTargets: (span: AutomationSpan) => LiveAutomationWriterTarget[];
         readStrips: () => ReadonlyMap<string, StripValues>;
+        readVcas?: () => ReadonlyMap<string, LiveVcaValues>;
+        sendLevels: SendLevels;
+        readSendLevels: () => SendLevels;
         pending: InputProjection | null;
         inheritedHolds: readonly AudioGraphParameterTarget[];
         /** Submitted controls may land after re-arm, even when their values have reverted. */
         inheritedStripControls?: readonly Readonly<{
             trackId: string;
-            control: 'multiplier' | 'muted' | 'soloGated';
+            control: 'multiplier' | 'muted' | 'soloGated' | 'vcaId' | 'soloed' | 'soloSafe';
+        }>[];
+        /** Submitted VCA controls may land after re-arm, even when their values have reverted. */
+        inheritedVcaControls?: readonly Readonly<{
+            vcaId: string;
+            control: 'gain' | 'muted' | 'soloed';
         }>[];
         observers: (() => void)[];
     };
@@ -203,6 +225,8 @@ export type LiveAutomationWriterPass = {
      * one of them answers.
      */
     stripTracks: readonly Track[];
+    /** The startup batch's send addresses and taps, retained across re-arms. */
+    installedSends?: readonly AudioGraphAddSendCommand[];
     sampleRate: number;
     /** Where the session's programme ends, on the engine clock. */
     programmeEndSeconds: number;
@@ -301,12 +325,15 @@ export const nativeLiveAutomationWriter: {
      * disarm clears it: an arm has already re-read everything the request was
      * about, and a disarm ends the world whose fence the request names.
      */
+    /** The live engine's exact applied VCA table, preserved across re-arms on the same backend. */
+    appliedVcas: Map<string, LiveVcaValues> | null;
     pendingRearm: Readonly<{ provenAfterBatch: number | null }> | null;
 } = {
     epoch: 0,
     inFlightEpoch: null,
     pass: null,
     reportedExclusions: null,
+    appliedVcas: null,
     pendingRearm: null,
 };
 

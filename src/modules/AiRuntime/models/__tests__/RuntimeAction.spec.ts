@@ -199,7 +199,6 @@ const PREVIOUS_RUNTIME_ACTION_TYPES = [
     'addCvOutput',
     'addNotes',
     'addYeastProcessor',
-    'assignToVca',
     'autoOrganizeProject',
     'captureScratchPad',
     'clearAllMidiMappings',
@@ -215,7 +214,6 @@ const PREVIOUS_RUNTIME_ACTION_TYPES = [
     'createCompGroup',
     'createPatternInstance',
     'createProjectVersion',
-    'createVcaGroup',
     'createVersionBranch',
     'deleteMacro',
     'deleteTrackTemplate',
@@ -238,7 +236,6 @@ const PREVIOUS_RUNTIME_ACTION_TYPES = [
     'quantizeTransients',
     'redo',
     'removeChordEvent',
-    'removeFromVca',
     'removeYeastProcessor',
     'reorderYeastProcessor',
     'restoreAutomationLanePoints',
@@ -249,8 +246,8 @@ const PREVIOUS_RUNTIME_ACTION_TYPES = [
     'searchSamples',
     'setControlSurface',
     'setMidiOutput',
+    'setTrackVca',
     'setRaveBlend',
-    'setVcaGain',
     'setWarpAlgorithm',
     'setWarpPitchShift',
     'setYeastArpPattern',
@@ -284,6 +281,7 @@ const RETIRED_RUNTIME_ACTION_TYPES = [
     'generateMelody',
     'generateChordProgression',
     'zoomTracksVertical',
+    'createCompGroup',
     'removeAllTracks',
     'setTrackInput',
     'autoOrganizeProject',
@@ -327,6 +325,7 @@ const RETIRED_RUNTIME_ACTION_TYPES = [
     'audioToMidi',
     'autoFixMix',
     'enableWarping',
+    'removeChordEvent',
     'createFolder',
     'groupTracks',
     'ungroupTracks',
@@ -337,6 +336,8 @@ const RETIRED_RUNTIME_ACTION_TYPES = [
     'setMidiOutput',
     'clearMidiOutput',
     'createAdjustmentLayer',
+    'freezeTrack',
+    'flattenTrack',
 ] as const;
 
 describe('RuntimeAction', () => {
@@ -382,7 +383,7 @@ describe('RuntimeAction', () => {
             }
         }
 
-        expect(RUNTIME_ACTION_TYPES).toHaveLength(197);
+        expect(RUNTIME_ACTION_TYPES).toHaveLength(190);
         expect(new Set(RUNTIME_ACTION_TYPES).size).toBe(RUNTIME_ACTION_TYPES.length);
         expect(RUNTIME_ACTION_TYPES).not.toContain('replayGeneratedMidi');
         expect(RUNTIME_ACTION_TYPES).not.toContain('stemSeparate');
@@ -390,7 +391,7 @@ describe('RuntimeAction', () => {
         expect(RUNTIME_ACTION_TYPES).toContain('automateParameterRange');
         expect(RUNTIME_ACTION_TYPES).toContain('renderProjectSections');
         expect(RUNTIME_ACTION_TYPES).toContain('editMidiNotes');
-        expect(digest >>> 0).toBe(1_722_673_894);
+        expect(digest >>> 0).toBe(3162858690);
     });
 
     it('derives initiating payloads without exposing command-owned replay fields', () => {
@@ -425,7 +426,7 @@ describe('RuntimeAction', () => {
             { type: 'transposeNotes', payload: { clipId: 'clip-1', semitones: 7 } },
             { type: 'scaleAutomation', payload: { laneId: 'lane-1', factor: 1.5 } },
             { type: 'stretchAutomation', payload: { laneId: 'lane-1', factor: 2 } },
-            { type: 'createVcaGroup', payload: { name: 'Band', trackIds: ['track-1'] } },
+            { type: 'setTrackVca', payload: { trackId: 'track-1', vcaTrackId: 'vca-1' } },
             { type: 'createCollabSession', payload: { name: 'Mix review' } },
             { type: 'lockClip', payload: { clipId: 'clip-1', locked: true } },
             { type: 'muteClip', payload: { clipId: 'clip-1', muted: true } },
@@ -467,7 +468,7 @@ describe('RuntimeAction', () => {
             'transposeNotes',
             'scaleAutomation',
             'stretchAutomation',
-            'createVcaGroup',
+            'setTrackVca',
             'createCollabSession',
             'lockClip',
             'muteClip',
@@ -512,7 +513,7 @@ describe('RuntimeAction', () => {
         expectTypeOf<PayloadHasKey<'createDrumPreviewBranches', 'expectedDocuments'>>().toEqualTypeOf<false>();
         expectTypeOf<PayloadHasKey<'scaleAutomation', 'anchor'>>().toEqualTypeOf<false>();
         expectTypeOf<PayloadHasKey<'stretchAutomation', 'anchorBeat'>>().toEqualTypeOf<false>();
-        expectTypeOf<PayloadHasKey<'createVcaGroup', 'vcaGroupId'>>().toEqualTypeOf<false>();
+        expectTypeOf<PayloadHasKey<'setTrackVca', 'expectedVcaTrackId'>>().toEqualTypeOf<false>();
         expectTypeOf<RuntimeAddNotesNoteHasId>().toEqualTypeOf<false>();
         expectTypeOf<EmptyCollabSessionPayloadAllowed>().toEqualTypeOf<false>();
         expectTypeOf<PayloadHasKey<'lockClip', 'expectedLocked'>>().toEqualTypeOf<false>();

@@ -1,4 +1,5 @@
 use super::{DeviceHarness, DEVICE_CHANNELS};
+use crate::offline::OfflineRenderer;
 use crate::playback_windows::{
     PlaybackCompletionError, PlaybackReadError, PlaybackWindowReader, PlaybackWindowRequest,
     PLAYBACK_WINDOW_FRAMES, PLAYBACK_WINDOW_SLOTS,
@@ -471,6 +472,7 @@ fn late_window_obeys_clip_window_gain_fade_and_pass_scope() {
         .with_window(ClipWindow {
             parent_offset: 2,
             parent_length: 16,
+            closing_fade_frames: 0,
         })
         .unwrap()
         .with_pass_scope(ClipPassScope::AfterWrap);
@@ -499,4 +501,133 @@ fn late_window_obeys_clip_window_gain_fade_and_pass_scope() {
         expected.into_iter().chain([[0.0; 2]; 2]),
     );
     assert_eq!(reader.diagnostics().underruns, 1);
+}
+
+#[test]
+fn late_window_closes_a_cut_clip_over_the_last_frames_of_its_window() {
+    let mut harness = DeviceHarness::new();
+    let (clip, mut reader) = new_clip(place(8), 30, REVISION);
+    let clip = clip
+        .with_window(ClipWindow {
+            parent_offset: 2,
+            parent_length: 16,
+            closing_fade_frames: 4,
+        })
+        .unwrap();
+    harness.send(GraphCommand::AddTrack(TimelineTrack::new(TRACK)));
+    harness.send(GraphCommand::AddClip(TRACK, clip));
+    play(&mut harness, true);
+    silence(&callback(&mut harness, 4, 4, 0));
+    let ready = request(&mut reader);
+    fill(&mut reader, ready, sequence);
+
+    let expected = [(6, 1.0), (7, 0.75), (8, 0.5), (9, 0.25)]
+        .map(|(source, level)| sequence(source).map(|sample| sample * level));
+    assert_pcm(&callback(&mut harness, 4, 8, 0), expected);
+}
+
+#[test]
+fn windowed_clip_matches_resident_offline_print() {
+    const BLOCK: usize = 128;
+    const TOTAL: usize = 768;
+    const START: u64 = 11;
+    const LENGTH: u64 = 600;
+    let offset = PAGE - 173;
+    let source_frames = PAGE + 700;
+    let placement = ClipPlacement {
+        start_frame: START,
+        source_offset_frames: offset,
+        length_frames: LENGTH,
+    };
+    let playback = ClipPlayback::at_gain(0.5);
+    let (clip, mut reader) =
+        TimelineClip::new_windowed(CLIP, placement, playback, REVISION, source_frames).unwrap();
+    let mut live = DeviceHarness::new();
+    live.send(GraphCommand::AddTrack(TimelineTrack::new(TRACK)));
+    live.send(GraphCommand::AddClip(TRACK, clip));
+    live.send(GraphCommand::SetLoopRegion(LoopRegion {
+        enabled: true,
+        start_frame: 0,
+        end_frame: 1024,
+    }));
+    live.send(GraphCommand::SeekFrames(1024 - BLOCK as u64));
+    play(&mut live, true);
+    // The callback ends on the wrap and requests the next pass without
+    // consuming any of the passage measured below.
+    silence(&callback(&mut live, BLOCK, 0, 1));
+    let first = request(&mut reader);
+    let second = request(&mut reader);
+    assert_eq!((first.start_frame, second.start_frame), (0, PAGE));
+    fill(&mut reader, first, sequence);
+    fill(&mut reader, second, sequence);
+    assert!(reader.next_request().is_none());
+    let mut output = Vec::with_capacity(TOTAL * DEVICE_CHANNELS);
+    for block in 1..=TOTAL / BLOCK {
+        output.extend(callback(&mut live, BLOCK, (block * BLOCK) as u64, 1));
+    }
+    assert_eq!(output.len(), TOTAL * 2);
+    assert_eq!(reader.diagnostics().underruns, 0);
+    assert_eq!(reader.diagnostics().outstanding_reads, 0);
+    assert!(reader.next_request().is_none());
+    let (left, right): (Vec<_>, Vec<_>) = (0..source_frames)
+        .map(|frame| {
+            let [left, right] = sequence(frame);
+            (left, right)
+        })
+        .unzip();
+    let mut offline = OfflineRenderer::new(48_000.0, 4);
+    for command in [
+        GraphCommand::AddTrack(TimelineTrack::new(TRACK)),
+        GraphCommand::AddClip(
+            TRACK,
+            TimelineClip::new(CLIP, left.into(), right.into(), placement, playback),
+        ),
+        GraphCommand::SetTransport(TransportState {
+            is_playing: true,
+            ..TransportState::default()
+        }),
+    ] {
+        offline.push(command).expect("offline command batch fits");
+    }
+    let (left, right) = offline.render(TOTAL);
+    assert_eq!((left.len(), right.len()), (TOTAL, TOTAL));
+    assert_eq!(offline.transport_position().playhead_frame, TOTAL as u64);
+    // Hand-derived markers establish placement and channel identity independent
+    // of the comparison, including both sides of the page seam and the trim.
+    for (frame, source) in [
+        (START, offset),
+        (START + 172, PAGE - 1),
+        (START + 173, PAGE),
+        (START + LENGTH - 1, offset + LENGTH - 1),
+    ] {
+        let code = source % 16_381;
+        let expected = [
+            (code + 1) as f32 / 65536.0,
+            -((2 * code + 3) as f32) / 65536.0,
+        ];
+        assert_eq!(
+            [output[frame as usize * 2], output[frame as usize * 2 + 1]],
+            expected,
+            "marker at frame {frame}"
+        );
+        assert_ne!(expected[0], 0.0);
+        assert_ne!(expected[1], 0.0);
+    }
+    assert_eq!(
+        &output[(START as usize - 1) * 2..START as usize * 2],
+        &[0.0, 0.0]
+    );
+    assert_eq!(
+        &output[(START + LENGTH) as usize * 2..(START + LENGTH) as usize * 2 + 2],
+        &[0.0, 0.0]
+    );
+    for frame in 0..TOTAL {
+        for (channel, expected) in [left[frame], right[frame]].into_iter().enumerate() {
+            assert_eq!(
+                output[frame * 2 + channel].to_bits(),
+                expected.to_bits(),
+                "frame {frame}, channel {channel}"
+            );
+        }
+    }
 }

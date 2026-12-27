@@ -1,12 +1,13 @@
 import { inject } from '#/infra/di/inject';
 
 import { type AudioPreviewIntent } from '../models/AudioPreviewIntent';
-import { audioEngine } from '../repositories/createWebAudioEngine';
+
+import { AudioEngineToken } from './engineAccess/audioEngineToken';
 
 type AudioPreviewTonePlayback = { stop: () => void; ready: Promise<void> };
 
 /** Sound a preview tone under the gesture that admitted it; null when the intent no longer holds. */
-export const playAudioPreviewTone = inject({ audioEngine })(
+export const playAudioPreviewTone = inject({ audioEngine: AudioEngineToken })(
     ({ audioEngine }) =>
         function playAudioPreviewTone(
             frequency: number,

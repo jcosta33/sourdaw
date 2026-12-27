@@ -1,3 +1,5 @@
+import { nextWorkletFrame, type WorkletFrameClock } from '#/infra/audioWorklet/workletFrameClock';
+
 import {
     GRINDER_PARAMETER_TIME_CONSTANT,
     type GrinderTimedParameterControl,
@@ -17,7 +19,8 @@ export class GrinderPresetAutomation {
 
     constructor(
         private readonly tickets: GrinderTimedParameterControl | null,
-        private readonly stride: number
+        private readonly stride: number,
+        private readonly clock: WorkletFrameClock
     ) {
         // One sample of the exponential AudioParam setTargetAtTime transition.
         this.coefficient = 1 - Math.exp(-1 / (sampleRate * GRINDER_PARAMETER_TIME_CONSTANT));
@@ -28,7 +31,7 @@ export class GrinderPresetAutomation {
     }
 
     adopt(ordinal: number, value: number): void {
-        this.installedFrames[ordinal] = currentFrame;
+        this.installedFrames[ordinal] = nextWorkletFrame(this.clock, currentFrame);
         this.setTarget(ordinal, value);
     }
 

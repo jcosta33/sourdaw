@@ -13,7 +13,7 @@ import {
     getStraightGrooveTemplateId,
 } from '#/modules/MIDI/useCases';
 
-import { createProjectId, CURRENT_PROJECT_VERSION } from '../../../models/ProjectData';
+import { createProjectId, CANONICAL_PROJECT_ID_VERSION } from '../../../models/ProjectData';
 
 type UnknownRecord = Record<string, unknown>;
 
@@ -27,7 +27,7 @@ function migrateVersion1ProjectIdentity(value: unknown): unknown {
     }
     return {
         ...value,
-        version: CURRENT_PROJECT_VERSION,
+        version: CANONICAL_PROJECT_ID_VERSION,
         meta: {
             ...value.meta,
             projectId: createProjectId(),

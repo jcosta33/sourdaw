@@ -1,5 +1,4 @@
 import { addDeviceChain } from '../templateHelpers/addDeviceChain';
-import { addMarkers } from '../templateHelpers/addMarkers';
 import { addSections } from '../templateHelpers/addSections';
 import { addSend } from '../templateHelpers/addSend';
 import { createAudioTrack } from '../templateHelpers/createAudioTrack';
@@ -329,12 +328,6 @@ export async function createLofiTemplate(): Promise<void> {
         { startBeat: 8, endBeat: 32, name: 'Loop A', color: 'oklch(0.40 0.07 200)' },
         { startBeat: 32, endBeat: 56, name: 'Loop B', color: 'oklch(0.40 0.08 150)' },
         { startBeat: 56, endBeat: totalBeats, name: 'Outro', color: 'oklch(0.38 0.08 270)' },
-    ]);
-    addMarkers([
-        { beat: 0, name: 'Intro' },
-        { beat: 8, name: 'Loop A' },
-        { beat: 32, name: 'Loop B' },
-        { beat: 56, name: 'Outro' },
     ]);
 
     setMasterChain(masterTrack, 'lofi');

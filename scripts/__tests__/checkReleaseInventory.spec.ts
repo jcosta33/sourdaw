@@ -106,6 +106,9 @@ const ddspModelEnforcementPaths = [
     'src/modules/BrowserAi/repositories/withDdspInstrumentLock.ts',
     'src/modules/BrowserAi/workers/modelStorageWorker.ts',
     'src/modules/BrowserAi/workers/modelStorageWorkerRuntime.ts',
+    'src/modules/BrowserAi/workers/modelStorage/locks.ts',
+    'src/modules/BrowserAi/workers/modelStorage/reads.ts',
+    'src/modules/BrowserAi/workers/modelStorage/writes.ts',
     'src/infra/release/modelReleaseAdmission.ts',
     'src/modules/BrowserAi/models/DdspInstrumentCatalog.ts',
     'src/modules/BrowserAi/presentations/views/ModelManagerPanel.tsx',
@@ -121,7 +124,7 @@ const WEBLLM_LEGAL_PATH_PREFIX = 'public/legal/';
 // The v0_2_87 libraries introduce the publisher-named TVM → TIRx → FFI chain.
 // Pin the independently reviewed paths, separate source buckets, source mapping
 // and exact legal bytes, including the shared notice's updated attribution.
-const WEBLLM_LEGAL_CLOSURE_DIGEST = 'a2eef27a896dc18f84c0494426bc6a103df4a09a53193218fa8c8ab1ee01fe02';
+const WEBLLM_LEGAL_CLOSURE_DIGEST = '6296dba50cd0e4d6dac46813305deedabf39f96bf6e0c2b5b30c8b0cbddb056c';
 const APACHE_TVM_COMMIT = 'e345029cedf0be76a087fcad9c89a97bed4f7204';
 const TVM_TIRX_COMMIT = '198a04573ea44e060c1087c8223cf082c64a6c03';
 const TVM_FFI_COMMIT = '6628c464e3b824d09c9cf65ac0c6c24f973f6d56';
@@ -4384,6 +4387,91 @@ describe('release inventory', () => {
 
             writeFileSync(join(root, TRADEMARK_NOTICE_PATH), 'changed');
             expect(trademarkReleaseInventoryContract(root).digests).not.toEqual(before.digests);
+        } finally {
+            removeTemporaryDirectory(root);
+        }
+    });
+
+    it('rejects an app import through a shipped worklet helper', () => {
+        const root = mkdtempSync(join(tmpdir(), 'sourdaw-worklet-helper-'));
+        const worklets = join(root, 'public/audio/worklets');
+        mkdirSync(join(worklets, 'nested'), { recursive: true });
+        writeFileSync(join(worklets, 'sidechain-compressor-processor.js'), "import './nested/helper.js';");
+        writeFileSync(join(worklets, 'nested/helper.js'), "export * from '../../../../src/app/escape.js';");
+
+        try {
+            expect(() => audioWorkletReleaseInventoryContract(root)).toThrow(/nested\/helper\.js.*src\/app/);
+        } finally {
+            removeTemporaryDirectory(root);
+        }
+    });
+
+    it('discovers isolated worklet sources and ignores comments and strings', () => {
+        const root = mkdtempSync(join(tmpdir(), 'sourdaw-worklet-clean-'));
+        const worklets = join(root, 'public/audio/worklets');
+        mkdirSync(join(worklets, 'nested'), { recursive: true });
+        writeFileSync(
+            join(worklets, 'sidechain-compressor-processor.js'),
+            "import './nested/helper.mjs';\n// import('bad');\nconst text = \"import('bad')\";"
+        );
+        writeFileSync(join(worklets, 'nested/helper.mjs'), "export * from '../future.js';");
+        writeFileSync(join(worklets, 'future.js'), "import './nested/helper.mjs';");
+        try {
+            const surface = audioWorkletReleaseInventoryContract(root);
+            expect(surface.paths).toEqual([
+                'public/audio/worklets/future.js',
+                'public/audio/worklets/nested/helper.mjs',
+                'public/audio/worklets/sidechain-compressor-processor.js',
+            ]);
+            expect(surface.sources).toEqual(surface.paths);
+            expect(surface.digests).toHaveLength(3);
+        } finally {
+            removeTemporaryDirectory(root);
+        }
+    });
+
+    it.each([
+        ['const broken = ;', /invalid JavaScript/],
+        ["import './missing.js';", /missing\.js/],
+        ["import './helper';", /helper/],
+        ["import 'package';", /package/],
+        ["import './helper.js?raw';", /helper\.js\?raw/],
+        ["import('x');", /dynamic import/],
+        ['function load(name) { return import(name); }', /dynamic import/],
+    ])('rejects unsupported worklet dependency %s', (source, diagnostic) => {
+        const root = mkdtempSync(join(tmpdir(), 'sourdaw-worklet-invalid-'));
+        const worklets = join(root, 'public/audio/worklets');
+        mkdirSync(worklets, { recursive: true });
+        writeFileSync(join(worklets, 'processor.js'), source);
+        try {
+            expect(() => audioWorkletReleaseInventoryContract(root)).toThrow(diagnostic);
+        } finally {
+            removeTemporaryDirectory(root);
+        }
+    });
+
+    it('rejects an unexpected served worklet extension', () => {
+        const root = mkdtempSync(join(tmpdir(), 'sourdaw-worklet-extension-'));
+        const worklets = join(root, 'public/audio/worklets');
+        mkdirSync(worklets, { recursive: true });
+        writeFileSync(join(worklets, 'processor.js'), 'export {};');
+        writeFileSync(join(worklets, 'additional.cjs'), "import('/src/app/escape.js');");
+        try {
+            expect(() => audioWorkletReleaseInventoryContract(root)).toThrow(/additional\.cjs/);
+        } finally {
+            removeTemporaryDirectory(root);
+        }
+    });
+
+    it('rejects a symlinked worklet helper', () => {
+        const root = mkdtempSync(join(tmpdir(), 'sourdaw-worklet-link-'));
+        const worklets = join(root, 'public/audio/worklets');
+        mkdirSync(worklets, { recursive: true });
+        writeFileSync(join(worklets, 'processor.js'), "import './helper.js';");
+        writeFileSync(join(root, 'outside.js'), 'export {};');
+        symlinkSync(join(root, 'outside.js'), join(worklets, 'helper.js'));
+        try {
+            expect(() => audioWorkletReleaseInventoryContract(root)).toThrow(/symlink.*helper\.js/);
         } finally {
             removeTemporaryDirectory(root);
         }

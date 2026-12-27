@@ -1,6 +1,5 @@
 import {
     isExecutableAppActionType,
-    type ExecutableAppActionDirectionalIntent,
     type ExecutableAppActionMutationIdentityRule,
     type ExecutableAppActionTargetRule,
     type ExecutableAppActionValueRule,
@@ -10,8 +9,6 @@ import { getExecutableCommandRegistration } from './getExecutableCommandRegistra
 type ExecutableAppActionGroundingRules = {
     actionType: string;
     intentPhrases: readonly string[];
-    levelIntentPhrases?: readonly string[];
-    directionalIntent?: ExecutableAppActionDirectionalIntent;
     targetRules: readonly ExecutableAppActionTargetRule[];
     mutationIdempotent: boolean;
     mutationIdentityRules: readonly ExecutableAppActionMutationIdentityRule[];
@@ -31,11 +28,5 @@ export function getExecutableAppActionGroundingRules(actionType: string): Execut
         mutationIdentityRules: registration.mutationIdentityRules,
         valueRules: registration.valueRules,
     };
-    if (registration.levelIntentPhrases.length > 0) {
-        groundingRules.levelIntentPhrases = registration.levelIntentPhrases;
-    }
-    if (registration.directionalIntent) {
-        groundingRules.directionalIntent = registration.directionalIntent;
-    }
     return structuredClone(groundingRules);
 }

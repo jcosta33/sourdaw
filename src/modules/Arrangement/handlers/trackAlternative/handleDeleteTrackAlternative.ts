@@ -111,14 +111,80 @@ function resolveEligibleDeletionTarget(trackId: string, alternativeId: unknown):
     return { state, targetTrack, filteredAlternatives };
 }
 
+function resolveFallbackAlternative(
+    target: EligibleDeletionTarget,
+    fallbackAlternativeId: string | undefined,
+    guarded: boolean
+): TrackAlternative | null {
+    const { state, targetTrack, filteredAlternatives } = target;
+    let requestedFallback: TrackAlternative | undefined;
+    if (fallbackAlternativeId) {
+        requestedFallback = filteredAlternatives.find((alternative) => alternative.id === fallbackAlternativeId);
+    }
+    if (guarded && fallbackAlternativeId !== undefined && !requestedFallback) {
+        return null;
+    }
+    const fallbackAlternative = requestedFallback ?? filteredAlternatives[0];
+    if (
+        !fallbackAlternative ||
+        !isPromotableRuntimeClipCollection({
+            value: fallbackAlternative.clips,
+            targetTrackId: targetTrack.id,
+            tracks: state.tracks,
+            source: { kind: 'alternative', trackId: targetTrack.id, alternativeId: fallbackAlternative.id },
+        })
+    ) {
+        return null;
+    }
+    return fallbackAlternative;
+}
+
+function findDeleteRefusal(action: {
+    payload: {
+        trackId: string;
+        alternativeId: string;
+        fallbackAlternativeId?: string;
+        expectedActiveAlternativeId?: string;
+    };
+}): string | null {
+    const { trackId, alternativeId, fallbackAlternativeId, expectedActiveAlternativeId } = action.payload;
+    const target = resolveEligibleDeletionTarget(trackId, alternativeId);
+    if (!target) {
+        return `Alternative "${alternativeId}" cannot be deleted on track "${trackId}"`;
+    }
+    const guarded = expectedActiveAlternativeId !== undefined;
+    if (guarded && target.targetTrack.activeAlternativeId !== expectedActiveAlternativeId) {
+        return `Track "${trackId}" active alternative has changed`;
+    }
+    if (
+        target.targetTrack.activeAlternativeId === alternativeId &&
+        resolveFallbackAlternative(target, fallbackAlternativeId, guarded) === null
+    ) {
+        return `Track "${trackId}" has no valid fallback alternative`;
+    }
+    return null;
+}
+
 export const handleDeleteTrackAlternative = createHandler<'deleteTrackAlternative'>({
+    canReportConflict: true,
+    canReapplyAfterDivergence: (action) =>
+        typeof action.payload.expectedActiveAlternativeId === 'string' &&
+        action.payload.expectedActiveAlternativeId.length > 0,
+    validate: (action) => findDeleteRefusal(action) === null,
+    validationRefusalReason: findDeleteRefusal,
+    compensationRefusalReason: findDeleteRefusal,
     execute: (action) => {
-        const { trackId, alternativeId } = action.payload;
+        const { trackId, alternativeId, expectedActiveAlternativeId, fallbackAlternativeId } = action.payload;
+        const guarded = expectedActiveAlternativeId !== undefined;
+        const refuse = () => (guarded ? ({ status: 'conflict' } as const) : toHandlerExecutionResult(false));
         const target = resolveEligibleDeletionTarget(trackId, alternativeId);
         if (!target) {
-            return toHandlerExecutionResult(false);
+            return refuse();
         }
         const { state, targetTrack, filteredAlternatives } = target;
+        if (guarded && targetTrack.activeAlternativeId !== expectedActiveAlternativeId) {
+            return { status: 'conflict' };
+        }
 
         let updatedTrack: Track = {
             ...targetTrack,
@@ -128,20 +194,9 @@ export const handleDeleteTrackAlternative = createHandler<'deleteTrackAlternativ
         if (targetTrack.activeAlternativeId === alternativeId) {
             // Undo of createTrackAlternative passes fallbackAlternativeId so the
             // pre-create active alternative is restored, not the first in list.
-            const requestedFallback = action.payload.fallbackAlternativeId
-                ? filteredAlternatives.find((alternative) => alternative.id === action.payload.fallbackAlternativeId)
-                : undefined;
-            const fallbackAlternative = requestedFallback ?? filteredAlternatives[0];
-            if (
-                !fallbackAlternative ||
-                !isPromotableRuntimeClipCollection({
-                    value: fallbackAlternative.clips,
-                    targetTrackId: targetTrack.id,
-                    tracks: state.tracks,
-                    source: { kind: 'alternative', trackId: targetTrack.id, alternativeId: fallbackAlternative.id },
-                })
-            ) {
-                return toHandlerExecutionResult(false);
+            const fallbackAlternative = resolveFallbackAlternative(target, fallbackAlternativeId, guarded);
+            if (!fallbackAlternative) {
+                return refuse();
             }
             updatedTrack = {
                 ...updatedTrack,
@@ -158,7 +213,7 @@ export const handleDeleteTrackAlternative = createHandler<'deleteTrackAlternativ
         const retiredClips = captureRetiredClips(retiredClipIds);
         const clearedClips = settledRetiredClips(retiredClipIds, []);
         if (!applyRetiredClipLanes(retiredClips, clearedClips)) {
-            return toHandlerExecutionResult(false);
+            return refuse();
         }
         setTrackStoreState({ ...state, tracks: tracksAfter });
         applyRetiredClipRows(retiredClips, clearedClips);

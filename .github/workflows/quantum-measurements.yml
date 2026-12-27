@@ -64,15 +64,30 @@ jobs:
       MEASUREMENT_RUN_ID: ${{ github.run_id }}
       MEASUREMENT_RUN_ATTEMPT: ${{ github.run_attempt }}
     steps:
+      - name: Checkout workflow control
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          path: control
+          fetch-depth: 1
+          persist-credentials: false
+          sparse-checkout: |
+            /.github/actions/setup-pnpm/**
+            /scripts/setupPnpm.ts
+          sparse-checkout-cone-mode: false
+
       - name: Checkout source head
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.event.pull_request.head.sha }}
+          path: source
           fetch-depth: 0
           persist-credentials: false
 
       - name: Set up pnpm
-        uses: ./.github/actions/setup-pnpm
+        uses: ./control/.github/actions/setup-pnpm
+        with:
+          package_json_file: source/package.json
 
       - name: Set up Node
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
@@ -80,6 +95,7 @@ jobs:
           node-version: 26.13.1
 
       - name: Install dependencies
+        working-directory: source
         run: pnpm install --frozen-lockfile --ignore-scripts
 
       # Playwright installs the Chrome channel by running
@@ -110,13 +126,16 @@ jobs:
       # One root install owns its full process lifetime under the 5m deadline.
       - name: Install Google Chrome
         timeout-minutes: 20
+        working-directory: source
         run: |
           sudo env "PATH=$PATH" bash scripts/aptWithoutMicrosoftFeed.sh --deadline 5m -- node_modules/.bin/playwright install --force chrome
 
       - name: Verify committed WASM artifacts
+        working-directory: source
         run: pnpm wasm:verify
 
       - name: Verify exact clean source
+        working-directory: source
         shell: bash
         run: |
           set -euo pipefail
@@ -125,18 +144,22 @@ jobs:
           test -z "$(git status --porcelain --untracked-files=normal)"
 
       - name: Run full browser measurement
+        working-directory: source
         shell: bash
         run: |
           set -euo pipefail
           node crates/daw-dsp/benches/wasm/run.mjs --json crates/daw-dsp/benches/quantum-cost-table.json 2>&1 | tee "$RUNNER_TEMP/quantum-measurement.log"
 
       - name: Render measurement table
+        working-directory: source
         run: node crates/daw-dsp/benches/wasm/renderTable.mjs
 
       - name: Verify generated table
+        working-directory: source
         run: node crates/daw-dsp/benches/wasm/renderTable.mjs --check
 
       - name: Verify measurement admission
+        working-directory: source
         run: |
           node --input-type=module <<'NODE'
           // assertWholeEngineQuantumCapability is deliberately absent here. This
@@ -160,6 +183,7 @@ jobs:
           NODE
 
       - name: Assemble qualified artifact
+        working-directory: source
         env:
           ARTIFACT_DIRECTORY: ${{ runner.temp }}/qualified-quantum-measurement
         run: |

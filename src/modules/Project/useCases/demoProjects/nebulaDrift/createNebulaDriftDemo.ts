@@ -13,12 +13,7 @@
  * Toaster folder + pad tracks use **muted oklch** strip/clip colors (not the kit’s bright PAD_COLORS).
  */
 import { assertReleaseAdmittedDevices } from '#/infra/release/deviceReleaseAdmission';
-import {
-    createTrack,
-    projectTrackToLiveStrip,
-    restoreMarkerSnapshot,
-    setTrackState,
-} from '#/modules/Arrangement/useCases';
+import { createTrack, projectTrackToLiveStrip, restoreMarkerSnapshot } from '#/modules/Arrangement/useCases';
 import { waitForDevices } from '#/modules/AudioEngine/useCases';
 import { createAutomationLane, restoreAutomationSnapshot } from '#/modules/Automation/useCases';
 import { addChordEvent, replaceChordTrackState, setMidiStoreState } from '#/modules/MIDI/useCases';
@@ -41,6 +36,8 @@ import { applyPreset } from '../demoUtils/applyPreset';
 import { createMidiClip } from '../demoUtils/createMidiClip';
 import { note } from '../demoUtils/note';
 import { syncArrangement } from '../demoUtils/syncArrangement';
+
+import { seedNebulaToasterState } from './seedNebulaToasterState';
 
 import type { MidiNote } from '../../../models/DemoProjectTypes';
 
@@ -197,10 +194,10 @@ export function demo5_NebulaDrift(): void {
         },
     ];
 
-    const defaultPadNames = templateDeviceContent.read('createNebulaDriftDemo').defaultPadNames();
+    const toasterPadNames = templateDeviceContent.read('createNebulaDriftDemo').toasterPadNames();
     const toasterPadTracks = Array.from({ length: 16 }, (_, index) => {
         const child = createTrack({
-            name: defaultPadNames[index] ?? `Pad ${index + 1}`,
+            name: toasterPadNames[index] ?? `Pad ${index + 1}`,
             kind: 'midi',
             parentId: toasterFolder.id,
         });
@@ -1246,7 +1243,7 @@ export function demo5_NebulaDrift(): void {
                 continue;
             }
             const [st, en] = toasterSegRanges[state]!;
-            const padName = defaultPadNames[padIdx] ?? `Pad ${padIdx + 1}`;
+            const padName = toasterPadNames[padIdx] ?? `Pad ${padIdx + 1}`;
             const context = createMidiClip(time.id, `${padName} · ${toasterSegLabels[state]}`, st, en, time.color);
             list.push(context);
             toasterNotesByClipId[context.id] = arr;
@@ -1350,7 +1347,7 @@ export function demo5_NebulaDrift(): void {
     ];
 
     assertReleaseAdmittedDevices(tracks);
-    setTrackState({ tracks, selectedTrackId: tLeadMoog.id });
+    const committedTracks = seedNebulaToasterState(tracks, toasterFolder, tLeadMoog.id);
 
     const notesByClipId: Record<string, MidiNote[]> = {
         [cSub.id]: subN,
@@ -2319,7 +2316,7 @@ export function demo5_NebulaDrift(): void {
         addSidechainRoute(toasterPadTracks[0]!.id, tBassGroove.id, reeseSidechainDev.id, 'sc-comp-threshold');
     }
 
-    syncArrangement(tracks);
+    syncArrangement(committedTracks);
 
     projectTrackToLiveStrip({ trackId: toasterFolder.id });
 

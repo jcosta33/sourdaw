@@ -1,25 +1,35 @@
 import { describe, it, expect } from 'vitest';
 
+import { nextUp } from '#/helpers/__tests__/floatSteps';
+
 import {
     SEND_MIN_DB,
     FADER_HEADROOM_DB,
     FADER_MAX_GAIN,
     clampFaderGain,
+    CLIP_GAIN_LAW,
+    CLIP_MAX_GAIN,
     dbToGain,
+    describeLinearCeilingRefusal,
     faderPositionToValue,
     faderValueToPosition,
     formatGainDb,
     fromStereoPan,
     gainLaneLevelLaw,
     gainToDb,
+    type LevelArgument,
+    type LevelLaw,
     levelToSendPosition,
     METER_FLOOR_DB,
     PAN_SCALE_MAX,
     resolveLevelArgument,
     resolveLevelFields,
+    SEND_LEVEL_LAW,
     TRACK_FADER_LAW,
     sendPositionToLevel,
     toStereoPan,
+    VCA_LEVEL_LAW,
+    VCA_MAX_GAIN,
 } from '../audioLevelLaw';
 
 describe('dbToGain', () => {
@@ -269,6 +279,136 @@ describe('METER_FLOOR_DB', () => {
         expect(METER_FLOOR_DB).toBe(-60);
         expect(METER_FLOOR_DB).toBe(SEND_MIN_DB);
     });
+});
+
+describe('refusal reason keeps the value and the bound distinct', () => {
+    it.each<{ name: string; argument: LevelArgument; law: LevelLaw; reason: string }>([
+        {
+            name: 'a clear overshoot reads at one decimal',
+            argument: { absoluteDb: 9.5 },
+            law: TRACK_FADER_LAW,
+            reason: "9.5 dB is above this control's ceiling of 6.0 dB.",
+        },
+        {
+            name: 'a fader gain of 2 shows two decimals',
+            argument: { absoluteDb: gainToDb(2) },
+            law: TRACK_FADER_LAW,
+            reason: "6.02 dB is above this control's ceiling of 6.0 dB.",
+        },
+        {
+            name: 'a clip gain just past 2 shows three decimals',
+            argument: { absoluteDb: gainToDb(2.001) },
+            law: CLIP_GAIN_LAW,
+            reason: "6.025 dB is above this control's ceiling of 6.02 dB.",
+        },
+        {
+            name: 'a send just past unity shows three decimals',
+            argument: { absoluteDb: gainToDb(1.0001) },
+            law: SEND_LEVEL_LAW,
+            reason: "0.001 dB is above this control's ceiling of 0.0 dB.",
+        },
+        {
+            name: 'a send indistinguishable from the ceiling names it as just above',
+            argument: { absoluteDb: 0.0003 },
+            law: SEND_LEVEL_LAW,
+            reason: "A level just above this control's ceiling of 0.0 dB.",
+        },
+        {
+            name: 'a clip gain that differs from its ceiling at one decimal still states the ceiling at two',
+            argument: { absoluteDb: gainToDb(2.01) },
+            law: CLIP_GAIN_LAW,
+            reason: "6.1 dB is above this control's ceiling of 6.02 dB.",
+        },
+        {
+            name: 'a clip gain just past its ceiling reads beyond the ceiling shown rounded down',
+            argument: { absoluteDb: 6.0207 },
+            law: CLIP_GAIN_LAW,
+            reason: "6.021 dB is above this control's ceiling of 6.02 dB.",
+        },
+        {
+            name: 'a fader indistinguishable from the floor names it as just below',
+            argument: { absoluteDb: -60.0003 },
+            law: TRACK_FADER_LAW,
+            reason: "A level just below this control's floor of -60.0 dB.",
+        },
+        {
+            name: 'a fader whose two-decimal text collides with the floor shows three decimals',
+            argument: { absoluteDb: -60.004 },
+            law: TRACK_FADER_LAW,
+            reason: "-60.004 dB is below this control's floor of -60.0 dB.",
+        },
+        {
+            name: 'a ceiling whose nearest rounding lies above it is shown rounded down',
+            argument: { absoluteDb: 6.03 },
+            law: { floorDb: SEND_MIN_DB, ceilingDb: 6.0249, unity: 1 },
+            reason: "6.03 dB is above this control's ceiling of 6.024 dB.",
+        },
+        {
+            name: 'a floor whose nearest rounding lies below it is shown rounded up',
+            argument: { absoluteDb: -60.01 },
+            law: { floorDb: -59.9949, ceilingDb: 6, unity: 1 },
+            reason: "-60.0 dB is below this control's floor of -59.994 dB.",
+        },
+        {
+            name: 'a fader whose one-decimal text collides with the floor shows two decimals',
+            argument: { absoluteDb: -60.04 },
+            law: TRACK_FADER_LAW,
+            reason: "-60.04 dB is below this control's floor of -60.0 dB.",
+        },
+    ])('$name', ({ argument, law, reason }) => {
+        expect(resolveLevelArgument(argument, 0.8, law)).toEqual({ ok: false, reason });
+    });
+
+    it('admits a level exactly at the ceiling or the floor', () => {
+        expect(resolveLevelArgument({ absoluteDb: TRACK_FADER_LAW.ceilingDb }, 0.8, TRACK_FADER_LAW).ok).toBe(true);
+        expect(resolveLevelArgument({ absoluteDb: TRACK_FADER_LAW.floorDb }, 0.8, TRACK_FADER_LAW).ok).toBe(true);
+    });
+});
+
+describe('describeLinearCeilingRefusal', () => {
+    it.each([
+        {
+            name: 'one ulp above the fader maximum, which reads as the ceiling at every precision',
+            linear: nextUp(FADER_MAX_GAIN),
+            reason: "A level just above this control's ceiling of 6.0 dB.",
+        },
+        {
+            name: 'a hundredth above the fader maximum',
+            linear: FADER_MAX_GAIN + 0.01,
+            reason: "6.04 dB is above this control's ceiling of 6.0 dB.",
+        },
+        {
+            name: 'a clear overshoot',
+            linear: 3,
+            reason: "9.5 dB is above this control's ceiling of 6.0 dB.",
+        },
+    ])('names the ceiling for $name', ({ linear, reason }) => {
+        expect(linear).toBeGreaterThan(FADER_MAX_GAIN);
+        expect(describeLinearCeilingRefusal(linear, TRACK_FADER_LAW)).toBe(reason);
+    });
+
+    it.each([
+        {
+            name: 'one ulp above the clip maximum',
+            linear: nextUp(CLIP_MAX_GAIN),
+            law: CLIP_GAIN_LAW,
+            maxGain: CLIP_MAX_GAIN,
+        },
+        {
+            name: 'one ulp above the VCA maximum',
+            linear: nextUp(VCA_MAX_GAIN),
+            law: VCA_LEVEL_LAW,
+            maxGain: VCA_MAX_GAIN,
+        },
+    ])(
+        'names a ceiling that is not a whole tenth rounded toward the admitted side for $name',
+        ({ linear, law, maxGain }) => {
+            expect(linear).toBeGreaterThan(maxGain);
+            expect(describeLinearCeilingRefusal(linear, law)).toBe(
+                "6.021 dB is above this control's ceiling of 6.02 dB."
+            );
+        }
+    );
 });
 
 describe('relative level identity', () => {

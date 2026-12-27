@@ -3,11 +3,10 @@ import { describe, it, expect, vi, beforeEach, afterEach, type Mock } from 'vite
 import { logger } from '#/infra/logger/appLogger';
 
 import { createMockAudioContext, type MockAudioContext } from '../../../../helpers/__tests__/audioContext.mock';
-
 import {
     createAudioEngineTopologyTestHarness as createAudioEngine,
     type AudioEngineTopologyTestHarness,
-} from './createAudioEngineTopologyTestHarness';
+} from '../../useCases/__tests__/createAudioEngineTopologyTestHarness';
 
 import type { BuiltinDeviceNode, SendNode } from '../../models/AudioEngineState';
 
@@ -32,6 +31,7 @@ vi.mock('../../engine/TrackNode', () => ({
             preFaderTap: ReturnType<typeof makeNode>;
             analyserNode: ReturnType<typeof makeNode>;
             carrierGate: ReturnType<typeof makeNode>;
+            postFaderSendGate: ReturnType<typeof makeNode>;
             preFaderSendGate: ReturnType<typeof makeNode>;
             meterNode: ReturnType<typeof makeNode> | null;
             deviceNodes: unknown[];
@@ -100,6 +100,7 @@ vi.mock('../../engine/TrackNode', () => ({
                 preFaderTap: makeNode(),
                 analyserNode: makeNode(),
                 carrierGate: makeNode(),
+                postFaderSendGate: makeNode(),
                 preFaderSendGate: makeNode(),
                 meterNode: makeNode(),
                 deviceNodes: [],
@@ -378,15 +379,15 @@ describe('createWebAudioEngine — residual branch coverage', () => {
             } as never);
             engine.wireSidechainRoute('rebuild-src', 'sc-tgt', 'sc-dev');
 
-            vi.mocked(srcStrip.carrierGate.connect).mockClear();
+            vi.mocked(srcStrip.postFaderSendGate.connect).mockClear();
             vi.mocked(srcStrip.analyserNode.connect).mockClear();
             vi.mocked(otherStrip.preFaderSendGate.connect).mockClear();
 
             getMockTrackNode(engine, 'rebuild-src').rebuildChain();
 
-            // The matching post-fader send re-attached from the carrier gate,
+            // The matching post-fader send re-attached from the post-fader send gate,
             // and the sidechain key from the ungated analyser.
-            expect(srcStrip.carrierGate.connect).toHaveBeenCalled();
+            expect(srcStrip.postFaderSendGate.connect).toHaveBeenCalled();
             expect(srcStrip.analyserNode.connect).toHaveBeenCalled();
             // The other track's pre-fader send gate was NOT re-attached here.
             expect(otherStrip.preFaderSendGate.connect).not.toHaveBeenCalled();
@@ -562,19 +563,19 @@ describe('createWebAudioEngine — residual branch coverage', () => {
             }
         });
 
-        it('selects the post-fader tap (carrierGate) when toggling pre → post', () => {
+        it('selects the post-fader tap (postFaderSendGate) when toggling pre → post', () => {
             vi.useFakeTimers();
             try {
                 const strip = engine.ensureTrackStrip('psrc');
                 engine.setSend('psrc', 'busP', 0.5, true); // pre first
-                vi.mocked(strip.carrierGate.connect).mockClear();
+                vi.mocked(strip.postFaderSendGate.connect).mockClear();
                 vi.mocked(strip.preFaderSendGate.connect).mockClear();
 
                 engine.setSend('psrc', 'busP', 0.5, false); // toggle to post
 
-                // The new tap is the post-fader carrierGate (the false arm of
-                // `preFader ? preFaderSendGate : carrierGate`).
-                expect(strip.carrierGate.connect).toHaveBeenCalled();
+                // The new tap is the post-fader send gate (the false arm of
+                // `preFader ? preFaderSendGate : postFaderSendGate`).
+                expect(strip.postFaderSendGate.connect).toHaveBeenCalled();
                 expect(strip.preFaderSendGate.connect).not.toHaveBeenCalled();
             } finally {
                 vi.useRealTimers();

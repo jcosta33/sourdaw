@@ -127,6 +127,18 @@ const PALETTES: Record<string, TemplatePalette> = {
             bass: 'rgba(55, 48, 163, 0.95)',
         },
     },
+    'demo-concrete-pulse': {
+        background: 'rgba(249, 115, 22, 0.06)',
+        grid: 'rgba(249, 115, 22, 0.2)',
+        accent: 'rgba(253, 186, 116, 0.95)',
+        voices: {
+            kick: 'rgba(234, 88, 12, 0.95)',
+            hat: 'rgba(253, 224, 71, 0.85)',
+            bass: 'rgba(190, 24, 93, 0.9)',
+            lead: 'rgba(45, 212, 191, 0.9)',
+            chord: 'rgba(168, 85, 247, 0.75)',
+        },
+    },
 };
 
 const FALLBACK_PALETTE: TemplatePalette = {

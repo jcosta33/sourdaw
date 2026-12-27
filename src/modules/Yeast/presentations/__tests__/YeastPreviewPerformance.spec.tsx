@@ -1,10 +1,10 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import { createYeastPreviewPresenter } from '../createYeastPreviewPresenter';
+import { createYeastPreviewPresenter } from '../helpers/previews/createYeastPreviewPresenter';
 
 import { createPreviewEvent, createPreviewSnapshot } from './yeastPreviewFixtures';
 
-import type { YeastPreviewFeedback } from '../YeastPreviewTypes';
+import type { YeastPreviewFeedback } from '../helpers/previews/YeastPreviewTypes';
 
 const FRAME_INTERVAL_MS = 1000 / 60;
 const SAMPLE_INTERVAL_MS = 1000 / 30;
@@ -172,6 +172,43 @@ describe('Yeast preview performance', () => {
         expect(feedback).toHaveBeenLastCalledWith(
             expect.objectContaining({ visibleEvents: 512, droppedVisualEvents: 1 })
         );
+    });
+
+    it('cancels pending animation and silence work on disposal', () => {
+        const clock = createControlledClock();
+        const render = vi.fn();
+        const dispose = vi.fn();
+        const feedback = vi.fn();
+        const requestFrame = vi.fn(clock.requestFrame);
+        const cancelFrame = vi.fn(clock.cancel);
+        const setTimer = vi.fn(clock.setTimer);
+        const clearTimer = vi.fn(clock.cancel);
+        const presenter = createYeastPreviewPresenter({
+            renderer: { backend: 'canvas2d', render, resize: vi.fn(), dispose },
+            requestFrame,
+            cancelFrame,
+            setTimer,
+            clearTimer,
+            now: clock.now,
+            readPlayheadBeat: () => 0,
+            onFeedback: feedback,
+        });
+
+        presenter.acceptSnapshot(createPreviewSnapshot([createPreviewEvent()]), 0);
+        expect(requestFrame).toHaveBeenCalledOnce();
+        expect(setTimer).toHaveBeenCalledOnce();
+        const frameHandle = requestFrame.mock.results[0]?.value;
+        const timerHandle = setTimer.mock.results[0]?.value;
+        expect(frameHandle).toBeDefined();
+        expect(timerHandle).toBeDefined();
+        presenter.dispose();
+        expect(cancelFrame).toHaveBeenCalledExactlyOnceWith(frameHandle);
+        expect(clearTimer).toHaveBeenCalledExactlyOnceWith(timerHandle);
+        clock.advanceTo(1000);
+
+        expect(dispose).toHaveBeenCalledOnce();
+        expect(render).not.toHaveBeenCalled();
+        expect(feedback).not.toHaveBeenCalled();
     });
 
     it('clears scope-local work and metrics before publishing a blank frame', () => {

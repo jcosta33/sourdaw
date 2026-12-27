@@ -1,8 +1,8 @@
 import { render, screen, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
+import { executeUserAppAction } from '#/modules/Command/useCases';
 import { defaultTransportState } from '#/modules/Transport/stores';
-import { setPunchIn, setPunchOut } from '#/modules/Transport/useCases';
 
 import { definePunchRegion } from '../../../useCases/punchRecording/definePunchRegion';
 import { setPostRoll } from '../../../useCases/punchRecording/setPostRoll';
@@ -26,10 +26,10 @@ vi.mock('../../../useCases/punchRecording/setPreRoll', () => ({
 vi.mock('../../../useCases/punchRecording/setPostRoll', () => ({
     setPostRoll: vi.fn(),
 }));
-vi.mock('#/modules/Transport/useCases', async () => {
-    const actual = await vi.importActual<typeof import('#/modules/Transport/useCases')>('#/modules/Transport/useCases');
-    return { ...actual, setPunchIn: vi.fn(), setPunchOut: vi.fn() };
-});
+vi.mock('#/modules/Command/useCases', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('#/modules/Command/useCases')>()),
+    executeUserAppAction: vi.fn(),
+}));
 
 // useStore returns the defaultValue arg when no real store is wired. We hijack it
 // to return seeded punch + transport state so computed render values are real.
@@ -112,7 +112,7 @@ describe('PunchRecordingControls', () => {
             const input = screen.getByLabelText('Punch-in beat') as HTMLInputElement;
             fireEvent.change(input, { target: { value: '8.5' } });
             fireEvent.blur(input);
-            expect(setPunchIn).toHaveBeenCalledWith(8.5);
+            expect(executeUserAppAction).toHaveBeenCalledWith({ type: 'setPunchIn', payload: { beat: 8.5 } });
         });
 
         it('commits the Out field to setPunchOut on Enter', () => {
@@ -120,7 +120,7 @@ describe('PunchRecordingControls', () => {
             const input = screen.getByLabelText('Punch-out beat') as HTMLInputElement;
             fireEvent.change(input, { target: { value: '24' } });
             fireEvent.keyDown(input, { key: 'Enter' });
-            expect(setPunchOut).toHaveBeenCalledWith(24);
+            expect(executeUserAppAction).toHaveBeenCalledWith({ type: 'setPunchOut', payload: { beat: 24 } });
         });
 
         it('clamps a below-min value to the min (0) on commit for the In field', () => {
@@ -128,7 +128,7 @@ describe('PunchRecordingControls', () => {
             const input = screen.getByLabelText('Punch-in beat') as HTMLInputElement;
             fireEvent.change(input, { target: { value: '-10' } });
             fireEvent.blur(input);
-            expect(setPunchIn).toHaveBeenCalledWith(0);
+            expect(executeUserAppAction).toHaveBeenCalledWith({ type: 'setPunchIn', payload: { beat: 0 } });
         });
 
         it('falls back to the min when the value is non-numeric', () => {
@@ -136,7 +136,7 @@ describe('PunchRecordingControls', () => {
             const input = screen.getByLabelText('Punch-in beat') as HTMLInputElement;
             fireEvent.change(input, { target: { value: 'abc' } });
             fireEvent.blur(input);
-            expect(setPunchIn).toHaveBeenCalledWith(0);
+            expect(executeUserAppAction).toHaveBeenCalledWith({ type: 'setPunchIn', payload: { beat: 0 } });
         });
 
         it('commits the Pre field to setPreRoll and Post to setPostRoll', () => {

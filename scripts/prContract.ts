@@ -15,6 +15,32 @@ import {
 } from 'node:fs';
 import { isAbsolute, join, relative, resolve, sep } from 'node:path';
 
+import {
+    GUARD_FAILURES_DIR,
+    guardFailureReceiptPath,
+    parseGuardFailureReceipt,
+    type GuardFailureReceipt,
+} from './guardFailureReceipt.ts';
+
+export {
+    GUARD_FAILURES_DIR,
+    guardFailureReceiptPath,
+    isGuardFailureReason,
+    parseGuardFailureReceipt,
+    type GuardFailureReason,
+    type GuardFailureReceipt,
+    type GuardOriginalEvidence,
+} from './guardFailureReceipt.ts';
+
+/** Journal digests retain historical hexadecimal values and tag general-review values. */
+export function isReviewPublicationDigest(value: unknown, allowUppercase = false): value is string {
+    if (typeof value !== 'string') {
+        return false;
+    }
+    const digest = value.startsWith('general-v1:') ? value.slice('general-v1:'.length) : value;
+    return (allowUppercase ? /^[0-9a-f]{64}$/iu : /^[0-9a-f]{64}$/u).test(digest);
+}
+
 /**
  * The conventional-commit types a change may carry. One list serves three readers: the pull-request
  * title pattern, the type segment of a lane branch, and `lane:open --type`. `style` is deliberately
@@ -182,20 +208,18 @@ export const REQUIRED_BODY_HEADINGS = [
     '### 📌 Related issues & additional notes',
 ] as const;
 
-/**
- * The Screenshots heading every body carried before the template dropped it. Agents never attached
- * one, so it only ever held `None.`; it is no longer composed, but bodies published before the drop
- * still carry it and a later `lane:publish` reads their sections back.
- */
+/** Retired Screenshots heading kept only to read and bound legacy bodies during recomposition. */
 const RETIRED_SCREENSHOTS_HEADING = '### 🖼️ Screenshots';
 
-/**
- * Every heading that ends the section above it: the template's own plus the retired Screenshots
- * one. Without the retired heading, an older body's How-to-test span would run on into
- * `### 🖼️ Screenshots\nNone.`, so an empty How-to-test section would read as full and pass the
- * emptiness check, and the section read back for re-composition would carry the retired block.
- */
-const SECTION_BOUNDARY_HEADINGS = [...REQUIRED_BODY_HEADINGS, RETIRED_SCREENSHOTS_HEADING] as const;
+/** Pre-rename Related heading accepted once when reading legacy bodies; writes stay canonical. */
+const LEGACY_RELATED_HEADING = '### 📌 Related tickets & additional notes';
+
+/** Every heading that ends the section above it, including retired and pre-rename headings. */
+const SECTION_BOUNDARY_HEADINGS = [
+    ...REQUIRED_BODY_HEADINGS,
+    RETIRED_SCREENSHOTS_HEADING,
+    LEGACY_RELATED_HEADING,
+] as const;
 
 export const PULL_REQUEST_BODY_BYTE_LIMIT = 4_000;
 
@@ -336,25 +360,6 @@ export type CanonicalIssueReference = {
     relationship: IssueRelationship;
 };
 
-export type DeliveryReceiptPayload = {
-    schemaVersion?: 1 | 2;
-    pullRequest: number;
-    head: string;
-    bodySha256: string;
-    closingIssue?: number;
-    ciAdmissionMode?: 'advisory' | 'required';
-    observedCiState?:
-        | 'successful'
-        | 'failed'
-        | 'pending'
-        | 'absent'
-        | 'skipped'
-        | 'cancelled'
-        | 'unstable'
-        | 'malformed'
-        | 'unavailable';
-};
-
 /**
  * A closing keyword followed by `#N`, `owner/repo#N`, or a full GitHub issue or pull-request URL;
  * GitHub links and closes on the URL form as well, so detection must see it to fail closed.
@@ -365,15 +370,6 @@ const CLOSING_RELATIONSHIP_PATTERN =
     /^(?:close(?:s|d)?|fix(?:es|ed)?|resolve(?:s|d)?):?\s+(?:#([1-9][0-9]*)|([\w.-]+\/[\w.-]+)#([1-9][0-9]*))$/i;
 const RELATED_RELATIONSHIP_PATTERN = /^Related #([1-9][0-9]*)$/;
 const CANONICAL_CLOSING_RELATIONSHIP_PATTERN = /^Closes (?:#([1-9][0-9]*)|([\w.-]+\/[\w.-]+)#([1-9][0-9]*))$/;
-const DELIVERY_RECEIPT_NAMESPACE = 'sourdaw-delivery-receipt:';
-const DELIVERY_RECEIPT_MARKER_PREFIX = `<!-- ${DELIVERY_RECEIPT_NAMESPACE}`;
-const DELIVERY_RECEIPT_V1_PREFIX = '<!-- sourdaw-delivery-receipt:v1';
-const DELIVERY_RECEIPT_V1_PATTERN =
-    /^<!-- sourdaw-delivery-receipt:v1\npull-request: ([1-9][0-9]*)\nhead: ([A-Za-z0-9._-]{1,128})\nbody-sha256: ([0-9a-f]{64})\nclosing-issue: (none|[1-9][0-9]*)\n-->$/;
-const DELIVERY_RECEIPT_V2_PREFIX = '<!-- sourdaw-delivery-receipt:v2';
-const DELIVERY_RECEIPT_V2_PATTERN =
-    /^<!-- sourdaw-delivery-receipt:v2\npull-request: ([1-9][0-9]*)\nhead: ([A-Za-z0-9._-]{1,128})\nbody-sha256: ([0-9a-f]{64})\nclosing-issue: (none|[1-9][0-9]*)(?:\nci-admission-mode: (advisory|required)(?:\nobserved-ci-state: (successful|failed|pending|absent|skipped|cancelled|unstable|malformed|unavailable))?)?\n-->$/;
-
 type ClosingReference = { issue: string; repository?: string };
 type IssueReference = ClosingReference & { label: 'Closes' | 'Related' };
 
@@ -439,41 +435,142 @@ function assertIssueClosingReferences(
     }
 }
 
-/**
- * The heading's pre-rename spelling. Bodies published before the Related-issues rename still carry
- * it, and `lane:publish` must read their sections to recompose them under the canonical heading —
- * reading accepts the legacy spelling exactly once, while everything written stays canonical.
- */
-const LEGACY_RELATED_HEADING = '### 📌 Related tickets & additional notes';
-
-function relatedTicketLines(body: string): string[] {
+function relatedSectionContent(body: string): string {
     const heading = REQUIRED_BODY_HEADINGS.at(-1);
     if (heading === undefined) {
         fail('pull-request body must contain exactly one Related issues section');
     }
     const legacyCount = body.split(LEGACY_RELATED_HEADING).length - 1;
     const headingIndex = body.indexOf(heading);
+    let contentStart: number;
     if (headingIndex >= 0) {
         if (headingIndex !== body.lastIndexOf(heading) || legacyCount > 0) {
             fail('pull-request body must contain exactly one Related issues section');
         }
+        contentStart = headingIndex + heading.length;
     } else {
         const legacyIndex = body.indexOf(LEGACY_RELATED_HEADING);
         if (legacyIndex < 0 || legacyIndex !== body.lastIndexOf(LEGACY_RELATED_HEADING)) {
             fail('pull-request body must contain exactly one Related issues section');
         }
-        return sectionLinesAfter(body, legacyIndex, LEGACY_RELATED_HEADING);
+        contentStart = legacyIndex + LEGACY_RELATED_HEADING.length;
     }
-    return sectionLinesAfter(body, headingIndex, heading);
+    if (sectionContentEnd(body, contentStart) < body.length) {
+        fail('pull-request body contains unsupported content after Related issues section');
+    }
+    return body.slice(contentStart);
 }
 
-function sectionLinesAfter(body: string, headingIndex: number, heading: string): string[] {
-    return body
-        .slice(headingIndex + heading.length)
+function relatedTicketLines(body: string): string[] {
+    return relatedSectionContent(body)
         .trim()
         .split(/\r?\n/)
         .map((line) => line.trim())
         .filter((line) => line !== '');
+}
+
+function trimBlankEdgeLines(lines: string[]): string[] {
+    let start = 0;
+    while (start < lines.length && (lines[start]?.trim() ?? '') === '') {
+        start += 1;
+    }
+    let end = lines.length;
+    while (end > start && (lines[end - 1]?.trim() ?? '') === '') {
+        end -= 1;
+    }
+    return lines.slice(start, end);
+}
+
+function nextCodeFence(trimmed: string, active: string | undefined): string | undefined {
+    if (active === undefined) {
+        const open = /^(?:(`{3,})(?!.*`)|(~{3,}))/.exec(trimmed);
+        return open?.[1] ?? open?.[2];
+    }
+    const close = /^(`{3,}|~{3,})$/.exec(trimmed)?.[1];
+    if (close !== undefined && close[0] === active[0] && close.length >= active.length) {
+        return undefined;
+    }
+    return active;
+}
+
+function isStrippedRelationshipLine(trimmedLine: string, issue: number, repository: string | undefined): boolean {
+    if (RELATED_RELATIONSHIP_PATTERN.test(trimmedLine)) {
+        return true;
+    }
+    const closing = CLOSING_RELATIONSHIP_PATTERN.exec(trimmedLine);
+    if (closing === null) {
+        return false;
+    }
+    return referencesIssue({ repository: closing[2], issue: closing[1] ?? closing[3] ?? '' }, issue, repository);
+}
+
+function assertSupportedLegacyStructure(body: string): void {
+    const present = SECTION_BOUNDARY_HEADINGS.map((heading) => ({ heading, index: body.indexOf(heading) })).filter(
+        (entry) => entry.index >= 0
+    );
+    const earliest = present.sort((a, b) => a.index - b.index)[0];
+    if (earliest !== undefined && earliest.index > 0 && body.slice(0, earliest.index).trim() !== '') {
+        fail(
+            `existing pull-request body contains unsupported preamble before ${earliest.heading}; ` +
+                'move it into a section or PR comment before retrying'
+        );
+    }
+    const screenshotsIndex = body.indexOf(RETIRED_SCREENSHOTS_HEADING);
+    if (screenshotsIndex < 0) {
+        return;
+    }
+    const contentStart = screenshotsIndex + RETIRED_SCREENSHOTS_HEADING.length;
+    if (body.includes(RETIRED_SCREENSHOTS_HEADING, contentStart)) {
+        fail(`existing pull-request body duplicates: ${RETIRED_SCREENSHOTS_HEADING}`);
+    }
+    const content = body.slice(contentStart, sectionContentEnd(body, contentStart)).trim();
+    if (content !== '' && content.toLowerCase() !== NO_RELATED_TICKETS.toLowerCase()) {
+        fail(
+            `existing pull-request body has content under retired ${RETIRED_SCREENSHOTS_HEADING}; ` +
+                'move it into --test or a PR comment before retrying'
+        );
+    }
+}
+
+export function additionalNotesFromBody(
+    body: string,
+    issue: number | undefined,
+    repository?: string
+): string | undefined {
+    assertSupportedLegacyStructure(body);
+    const kept: string[] = [];
+    let afterStripped = false;
+    let seenNonEmptyLine = false;
+    let codeFence: string | undefined;
+    for (const line of relatedSectionContent(body).split(/\r?\n/)) {
+        const trimmed = line.trim();
+        const updatedFence = nextCodeFence(trimmed, codeFence);
+        const insideFence = updatedFence !== codeFence || codeFence !== undefined;
+        codeFence = updatedFence;
+        let shouldStrip = false;
+        if (!insideFence) {
+            if (issue === undefined) {
+                shouldStrip = !seenNonEmptyLine && trimmed === NO_RELATED_TICKETS;
+            } else {
+                shouldStrip = isStrippedRelationshipLine(trimmed, issue, repository);
+            }
+        }
+        if (trimmed !== '') {
+            seenNonEmptyLine = true;
+        }
+        if (shouldStrip) {
+            afterStripped = true;
+            continue;
+        }
+        if (trimmed === '' && afterStripped && (kept.at(-1)?.trim() ?? '') === '') {
+            afterStripped = false;
+            continue;
+        }
+        kept.push(line);
+        afterStripped = false;
+    }
+    const notes = trimBlankEdgeLines(kept);
+    return notes.length === 0 ? undefined : notes.join('\n');
 }
 
 export function canonicalIssueReferenceFromBody(body: string, repository: string): CanonicalIssueReference | undefined {
@@ -517,127 +614,6 @@ export function canonicalIssueReferenceFromBody(body: string, repository: string
     }
     assertIssueClosingReferences(body, issue, reference.relationship, repository);
     return { issue, relationship: reference.relationship };
-}
-
-export function composeDeliveryReceipt(payload: DeliveryReceiptPayload): string {
-    const schemaVersion = payload.schemaVersion ?? 2;
-    assertSafeIssueNumber(payload.pullRequest, 'delivery receipt pull request');
-    if (!/^[A-Za-z0-9._-]{1,128}$/.test(payload.head)) {
-        fail('delivery receipt head is invalid');
-    }
-    if (!/^[0-9a-f]{64}$/.test(payload.bodySha256)) {
-        fail('delivery receipt body digest is invalid');
-    }
-    if (payload.closingIssue !== undefined) {
-        assertSafeIssueNumber(payload.closingIssue, 'delivery receipt closing issue');
-    }
-
-    if (schemaVersion === 1) {
-        if (payload.ciAdmissionMode !== undefined || payload.observedCiState !== undefined) {
-            fail('delivery receipt v1 cannot carry CI metadata');
-        }
-        return [
-            DELIVERY_RECEIPT_V1_PREFIX,
-            `pull-request: ${payload.pullRequest}`,
-            `head: ${payload.head}`,
-            `body-sha256: ${payload.bodySha256}`,
-            `closing-issue: ${payload.closingIssue === undefined ? 'none' : String(payload.closingIssue)}`,
-            '-->',
-        ].join('\n');
-    }
-
-    if (payload.ciAdmissionMode === undefined && payload.observedCiState !== undefined) {
-        fail('delivery receipt observed CI state requires an admission mode');
-    }
-    if (payload.ciAdmissionMode === 'advisory' && payload.observedCiState === undefined) {
-        fail('delivery receipt advisory mode requires an observed CI state');
-    }
-    if (payload.ciAdmissionMode === 'required' && payload.observedCiState !== undefined) {
-        fail('delivery receipt required mode cannot carry an advisory CI state');
-    }
-
-    const visibleLines = [
-        `Delivery receipt for PR #${payload.pullRequest}.`,
-        '',
-        `- Head: \`${payload.head}\``,
-        `- Pull request body SHA-256: \`${payload.bodySha256}\``,
-        `- Closing issue: ${payload.closingIssue === undefined ? 'None.' : `#${payload.closingIssue}`}`,
-        ...(payload.ciAdmissionMode === undefined ? [] : [`- CI admission: ${payload.ciAdmissionMode}`]),
-        ...(payload.ciAdmissionMode === 'advisory' ? [`- Observed CI state: ${payload.observedCiState}`] : []),
-        '',
-    ];
-    const hiddenLines = [
-        DELIVERY_RECEIPT_V2_PREFIX,
-        `pull-request: ${payload.pullRequest}`,
-        `head: ${payload.head}`,
-        `body-sha256: ${payload.bodySha256}`,
-        `closing-issue: ${payload.closingIssue === undefined ? 'none' : String(payload.closingIssue)}`,
-        ...(payload.ciAdmissionMode === undefined ? [] : [`ci-admission-mode: ${payload.ciAdmissionMode}`]),
-        ...(payload.ciAdmissionMode === 'advisory' ? [`observed-ci-state: ${payload.observedCiState}`] : []),
-        '-->',
-    ];
-    return [...visibleLines, ...hiddenLines].join('\n');
-}
-
-export function parseDeliveryReceipt(body: string): DeliveryReceiptPayload | undefined {
-    if (body.startsWith(DELIVERY_RECEIPT_V1_PREFIX)) {
-        const match = DELIVERY_RECEIPT_V1_PATTERN.exec(body);
-        if (match === null) {
-            fail('invalid delivery receipt');
-        }
-        const pullRequest = Number(match[1]);
-        const head = match[2] ?? '';
-        const bodySha256 = match[3] ?? '';
-        const rawClosingIssue = match[4];
-        const closingIssue = rawClosingIssue === 'none' ? undefined : Number(rawClosingIssue);
-        const payload = { schemaVersion: 1 as const, pullRequest, head, bodySha256, closingIssue };
-        if (composeDeliveryReceipt(payload) !== body) {
-            fail('non-canonical delivery receipt');
-        }
-        return payload;
-    }
-
-    const reservedNamespaceIndex = body.indexOf(DELIVERY_RECEIPT_NAMESPACE);
-    if (reservedNamespaceIndex < 0) {
-        return undefined;
-    }
-
-    const reservedMarkerIndex = body.indexOf(DELIVERY_RECEIPT_MARKER_PREFIX);
-    const receiptIndex = body.indexOf(DELIVERY_RECEIPT_V2_PREFIX);
-    if (receiptIndex < 0 || reservedMarkerIndex !== receiptIndex) {
-        fail('unsupported delivery receipt');
-    }
-    const hiddenReceipt = body.slice(receiptIndex);
-    const match = DELIVERY_RECEIPT_V2_PATTERN.exec(hiddenReceipt);
-    if (match === null) {
-        fail('invalid delivery receipt');
-    }
-    const pullRequest = Number(match[1]);
-    const head = match[2] ?? '';
-    const bodySha256 = match[3] ?? '';
-    const rawClosingIssue = match[4];
-    const ciAdmissionMode = match[5] as DeliveryReceiptPayload['ciAdmissionMode'];
-    const observedCiState = match[6] as DeliveryReceiptPayload['observedCiState'];
-    const closingIssue = rawClosingIssue === 'none' ? undefined : Number(rawClosingIssue);
-    const payload = {
-        schemaVersion: 2 as const,
-        pullRequest,
-        head,
-        bodySha256,
-        closingIssue,
-        ...(ciAdmissionMode === undefined ? {} : { ciAdmissionMode }),
-        ...(observedCiState === undefined ? {} : { observedCiState }),
-    };
-    if (composeDeliveryReceipt(payload) !== body) {
-        fail('non-canonical delivery receipt');
-    }
-    return payload;
-}
-
-function assertSafeIssueNumber(value: number, label: string): void {
-    if (!Number.isSafeInteger(value) || value <= 0) {
-        fail(`${label} must be a safe positive integer`);
-    }
 }
 
 /** The relationship lines that name `issue`, ignoring lines that relate the body to other issues. */
@@ -691,18 +667,24 @@ export function composePublishBody(
     title: string,
     summary: string,
     testInstructions: string,
-    relationship: IssueRelationship = 'closes'
+    relationship: IssueRelationship = 'closes',
+    additionalNotes?: string
 ): string {
-    const what = summary.trim();
+    const what = summary.replaceAll('\r\n', '\n').trim();
     if (what === '') {
         fail('pull-request What section is empty');
     }
-    const howToTest = testInstructions.trim();
+    const howToTest = testInstructions.replaceAll('\r\n', '\n').trim();
     if (howToTest === '') {
         fail('pull-request How to test instructions are empty');
     }
     const relatedTickets =
         issue === undefined ? NO_RELATED_TICKETS : `${relationship === 'closes' ? 'Closes' : 'Related'} #${issue}`;
+    let notes = '';
+    if (additionalNotes !== undefined) {
+        notes = trimBlankEdgeLines(additionalNotes.split(/\r?\n/)).join('\n');
+    }
+    const relatedSection = notes === '' ? relatedTickets : `${relatedTickets}\n\n${notes}`;
     const body = `### 🎯 What does this PR do?
 ${what}
 
@@ -710,13 +692,22 @@ ${what}
 ${howToTest}
 
 ### 📌 Related issues & additional notes
-${relatedTickets}
+${relatedSection}
 `;
+    const byteLength = Buffer.byteLength(body, 'utf8');
+    if (notes !== '' && byteLength > PULL_REQUEST_BODY_BYTE_LIMIT) {
+        fail(
+            `pull-request body exceeds ${PULL_REQUEST_BODY_BYTE_LIMIT} bytes (${byteLength} bytes) while preserving ` +
+                'existing Related issues & additional notes; shorten --summary/--test or move lengthy notes into ' +
+                'a PR comment and trim the PR body before retrying'
+        );
+    }
     assertPullRequestBody(body, 'pull-request body', title);
     assertIssueClosingReferences(body, issue, issue === undefined ? undefined : relationship);
     if (issue !== undefined && !body.includes(`${relationship === 'closes' ? 'Closes' : 'Related'} #${issue}`)) {
         fail(`pull-request body is missing ${relationship === 'closes' ? 'Closes' : 'Related'} #<issue-number>`);
     }
+    canonicalIssueReferenceFromBody(body, '');
     return body;
 }
 
@@ -754,25 +745,28 @@ export function laneBranchName(type: LaneChangeType, issue: number | undefined, 
     return branch;
 }
 
-/**
- * The supersession receipt. `pr:supersede` writes exactly this comment as the author bot before it
- * closes the old pull request, and `lane:remove` reads it back to tell a superseded lane from an
- * abandoned one. Both sides go through this pair, so the receipt is one contract rather than two
- * string literals that drift apart.
- */
-export function supersessionCommentBody(replacement: number): string {
-    return `Superseded by #${replacement}.`;
+/** Shared supersession receipt contract written by `pr:supersede` and read by removal and pruning. */
+export type ParsedSupersessionReceipt = { replacement: number; head?: string };
+export function supersessionCommentBody(replacement: number, head?: string): string {
+    if (head === undefined) {
+        return `Superseded by #${replacement}.`;
+    }
+    if (!/^[0-9a-f]{40}$/.test(head)) {
+        fail(`supersession receipt head ${head} must be a 40-hex commit SHA`);
+    }
+    return `Superseded by #${replacement} at ${head}.`;
 }
-
-const SUPERSESSION_COMMENT_PATTERN = /^Superseded by #([1-9][0-9]*)\.$/;
-
-export function supersessionReplacement(body: string): number | undefined {
-    const captured = SUPERSESSION_COMMENT_PATTERN.exec(body)?.[1];
-    if (captured === undefined) {
+const SUPERSESSION_COMMENT_PATTERN = /^Superseded by #([1-9][0-9]*)(?: at ([0-9a-f]{40}))?\.$/;
+export function parseSupersessionReceipt(body: string): ParsedSupersessionReceipt | undefined {
+    const match = SUPERSESSION_COMMENT_PATTERN.exec(body);
+    const replacement = match?.[1] === undefined ? Number.NaN : Number(match[1]);
+    if (!Number.isSafeInteger(replacement) || replacement <= 0) {
         return undefined;
     }
-    const replacement = Number(captured);
-    return Number.isSafeInteger(replacement) && replacement > 0 ? replacement : undefined;
+    return match?.[2] === undefined ? { replacement } : { replacement, head: match[2] };
+}
+export function supersessionReplacement(body: string): number | undefined {
+    return parseSupersessionReceipt(body)?.replacement;
 }
 
 export type ReviewCommentContent = {
@@ -836,134 +830,6 @@ export function composeReviewCommentBody(content: ReviewCommentContent, context 
     return body;
 }
 
-export const GUARD_FAILURES_DIR = '.agents/guard-failures';
-export type GuardFailureReason = 'leak' | 'memory' | 'monitor' | 'pressure' | 'timeout';
-
-export type GuardFailureReceipt = {
-    version: 1;
-    lane: string;
-    branch: string;
-    headSha: string;
-    failedAt: string;
-    reason: GuardFailureReason;
-    command: string;
-    args: string[];
-    cwd?: string;
-    // The final storage census of a leak, so a stopped lane can be triaged from its receipt.
-    census?: string;
-    profile: string;
-    peakRssBytes: number;
-    maxRssBytes: number;
-    durationMs: number;
-};
-
-const GUARD_FAILURE_REASONS = new Set<GuardFailureReason>(['leak', 'memory', 'monitor', 'pressure', 'timeout']);
-
-export function isGuardFailureReason(value: unknown): value is GuardFailureReason {
-    return typeof value === 'string' && GUARD_FAILURE_REASONS.has(value as GuardFailureReason);
-}
-
-export function parseGuardFailureReceipt(raw: string, label = 'guard-failure receipt'): GuardFailureReceipt {
-    let parsed: unknown;
-    try {
-        parsed = JSON.parse(raw);
-    } catch {
-        fail(`${label} is not valid JSON`);
-    }
-    if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
-        fail(`${label} must be a JSON object`);
-    }
-    const candidate = parsed as Record<string, unknown>;
-    if (candidate.version !== 1) {
-        fail(`${label} version must be 1`);
-    }
-    if (!isGuardFailureReason(candidate.reason)) {
-        fail(`${label} reason is invalid`);
-    }
-    if (typeof candidate.lane !== 'string' || candidate.lane.trim() === '') {
-        fail(`${label} lane is invalid`);
-    }
-    if (typeof candidate.branch !== 'string' || candidate.branch.trim() === '') {
-        fail(`${label} branch is invalid`);
-    }
-    if (typeof candidate.headSha !== 'string' || !/^[0-9a-f]{40}$/i.test(candidate.headSha)) {
-        fail(`${label} headSha must be a 40-character hex commit SHA`);
-    }
-    if (typeof candidate.failedAt !== 'string' || candidate.failedAt.trim() === '') {
-        fail(`${label} failedAt is invalid`);
-    }
-    if (typeof candidate.command !== 'string' || candidate.command.trim() === '') {
-        fail(`${label} command is invalid`);
-    }
-    if (!Array.isArray(candidate.args) || !candidate.args.every((arg) => typeof arg === 'string')) {
-        fail(`${label} args must be an array of strings`);
-    }
-    if (candidate.cwd !== undefined && (typeof candidate.cwd !== 'string' || !isAbsolute(candidate.cwd))) {
-        fail(`${label} cwd must be an absolute path`);
-    }
-    if (candidate.census !== undefined && typeof candidate.census !== 'string') {
-        fail(`${label} census must be a string`);
-    }
-    if (typeof candidate.profile !== 'string' || candidate.profile.trim() === '') {
-        fail(`${label} profile is invalid`);
-    }
-    if (
-        typeof candidate.peakRssBytes !== 'number' ||
-        !Number.isFinite(candidate.peakRssBytes) ||
-        candidate.peakRssBytes < 0
-    ) {
-        fail(`${label} peakRssBytes must be a non-negative number`);
-    }
-    if (
-        typeof candidate.maxRssBytes !== 'number' ||
-        !Number.isFinite(candidate.maxRssBytes) ||
-        candidate.maxRssBytes < 0
-    ) {
-        fail(`${label} maxRssBytes must be a non-negative number`);
-    }
-    if (
-        typeof candidate.durationMs !== 'number' ||
-        !Number.isFinite(candidate.durationMs) ||
-        candidate.durationMs < 0
-    ) {
-        fail(`${label} durationMs must be a non-negative number`);
-    }
-    return {
-        version: 1,
-        lane: candidate.lane,
-        branch: candidate.branch,
-        headSha: candidate.headSha,
-        failedAt: candidate.failedAt,
-        reason: candidate.reason,
-        command: candidate.command,
-        args: candidate.args,
-        ...(candidate.cwd === undefined ? {} : { cwd: candidate.cwd }),
-        ...(candidate.census === undefined ? {} : { census: candidate.census }),
-        profile: candidate.profile,
-        peakRssBytes: candidate.peakRssBytes,
-        maxRssBytes: candidate.maxRssBytes,
-        durationMs: candidate.durationMs,
-    };
-}
-
-export function guardFailureReceiptPath(primaryRoot: string, laneName: string): string {
-    return join(primaryRoot, GUARD_FAILURES_DIR, `${laneName}.json`);
-}
-
-export function readGuardFailureReceipt(primaryRoot: string, laneName: string): GuardFailureReceipt | undefined {
-    const receiptPath = guardFailureReceiptPath(primaryRoot, laneName);
-    let content: string;
-    try {
-        content = readFileSync(receiptPath, 'utf8');
-    } catch (error: unknown) {
-        if (typeof error === 'object' && error !== null && 'code' in error && error.code === 'ENOENT') {
-            return undefined;
-        }
-        throw error;
-    }
-    return parseGuardFailureReceipt(content, receiptPath);
-}
-
 export function canonicalPath(path: string, resolveExisting: (path: string) => string): string {
     const absolute = resolve(path);
     try {
@@ -986,7 +852,6 @@ export type AdoptedPullRequest = {
     authorId: string;
     branch: string;
     base: string;
-    baseHead: string;
     head: string;
 };
 export type LaneAdoption = {
@@ -1007,12 +872,13 @@ export type LaneAdoptionIntent = {
     head: string;
 };
 
-function adoptionObject(value: unknown, keys: string[]): Record<string, unknown> {
+function adoptionObject(value: unknown, requiredKeys: string[], optionalKeys: string[] = []): Record<string, unknown> {
     if (value === null || typeof value !== 'object' || Array.isArray(value)) {
         fail('invalid present adoption object');
     }
     const row = value as Record<string, unknown>;
-    if (Object.keys(row).length !== keys.length || keys.some((key) => !Object.hasOwn(row, key))) {
+    const allowed = new Set([...requiredKeys, ...optionalKeys]);
+    if (requiredKeys.some((key) => !Object.hasOwn(row, key)) || Object.keys(row).some((key) => !allowed.has(key))) {
         fail('unexpected present adoption fields');
     }
     return row;
@@ -1034,13 +900,20 @@ function adoptionRef(value: unknown): string {
     return ref;
 }
 export function parseAdoptedPullRequest(value: unknown): AdoptedPullRequest {
-    const row = adoptionObject(value, ['number', 'id', 'repository', 'authorId', 'branch', 'base', 'baseHead', 'head']);
+    const row = adoptionObject(
+        value,
+        ['number', 'id', 'repository', 'authorId', 'branch', 'base', 'head'],
+        ['baseHead']
+    );
     if (typeof row.number !== 'number' || !Number.isSafeInteger(row.number) || row.number < 1) {
         fail('invalid adopted pull request number');
     }
     const branch = adoptionRef(row.branch);
     if (!isLaneBranch(branch)) {
         fail('adoption requires a conforming existing lane branch');
+    }
+    if (Object.hasOwn(row, 'baseHead')) {
+        adoptionText(row.baseHead, ADOPTION_SHA);
     }
     return {
         number: row.number,
@@ -1049,7 +922,6 @@ export function parseAdoptedPullRequest(value: unknown): AdoptedPullRequest {
         authorId: adoptionText(row.authorId, /^BOT_[A-Za-z0-9_-]{1,180}$/),
         branch,
         base: adoptionRef(row.base),
-        baseHead: adoptionText(row.baseHead, ADOPTION_SHA),
         head: adoptionText(row.head, ADOPTION_SHA),
     };
 }
@@ -1240,7 +1112,6 @@ export function observeAdoptedPullRequest(
             branch: row.head.ref,
             head: row.head.sha,
             base: row.base.ref,
-            baseHead: '0'.repeat(40),
         });
     };
     const first = readCore();
@@ -1282,19 +1153,27 @@ export function observeAdoptedPullRequest(
         return adoptionText(row.object.sha, ADOPTION_SHA);
     };
     const head = liveRef(first.branch);
-    const baseHead = liveRef(first.base);
+    liveRef(first.base);
     const last = readCore();
     if (JSON.stringify(first) !== JSON.stringify(last) || head !== first.head) {
         fail('adopted pull request moved during observation');
     }
-    return { ...first, baseHead };
+    return first;
 }
 export function assertAdoptedPullRequest(
     current: AdoptedPullRequest,
     expected: AdoptedPullRequest,
     head: string
 ): void {
-    if (JSON.stringify({ ...current, head }) !== JSON.stringify({ ...expected, head }) || current.head !== head) {
+    if (
+        current.number !== expected.number ||
+        current.id !== expected.id ||
+        current.repository !== expected.repository ||
+        current.authorId !== expected.authorId ||
+        current.branch !== expected.branch ||
+        current.base !== expected.base ||
+        current.head !== head
+    ) {
         fail('adopted pull request identity, base, ref or head changed');
     }
 }
@@ -1334,12 +1213,32 @@ function readGuardFailureEvidence(path: string): string {
         throw error;
     }
     try {
-        if (!fstatSync(fd).isFile()) {
+        const descriptor = fstatSync(fd);
+        const current = lstatSync(path);
+        if (
+            !descriptor.isFile() ||
+            !current.isFile() ||
+            current.isSymbolicLink() ||
+            descriptor.dev !== current.dev ||
+            descriptor.ino !== current.ino
+        ) {
             fail('guard failure evidence is redirected');
         }
         return readFileSync(fd, 'utf8');
     } finally {
         closeSync(fd);
+    }
+}
+
+export function readGuardFailureReceipt(primaryRoot: string, laneName: string): GuardFailureReceipt | undefined {
+    const path = guardFailureReceiptPath(primaryRoot, laneName);
+    try {
+        return parseGuardFailureReceipt(readGuardFailureEvidence(path), path);
+    } catch (error) {
+        if (error instanceof Error && 'code' in error && error.code === 'ENOENT') {
+            return undefined;
+        }
+        throw error;
     }
 }
 

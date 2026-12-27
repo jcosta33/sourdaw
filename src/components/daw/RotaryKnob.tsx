@@ -9,6 +9,10 @@ import {
 } from 'react';
 
 import { cn } from '#/utils/Styles/cn';
+import { beginDragGesture } from '#/utils/UI/activeDragGesture';
+
+import { buildBipolarArc, buildUnipolarArc } from './knobArc';
+import { KNOB_SIZES, type KnobSize } from './knobSizes';
 
 type Tone =
     | 'neutral'
@@ -22,21 +26,27 @@ type Tone =
     | 'rose'
     | 'indigo'
     | 'sage'
-    | 'copper';
+    | 'copper'
+    | 'gluten'
+    | 'fermenter'
+    | 'toaster';
 
 const TONE_COLORS: Record<Tone, string> = {
-    neutral: 'rgba(255, 255, 255, 0.5)',
-    amber: 'rgba(196, 170, 95, 0.62)',
-    cyan: 'rgba(127, 184, 196, 0.62)',
-    peach: 'rgba(201, 160, 122, 0.62)',
-    lavender: 'rgba(168, 155, 196, 0.62)',
-    mint: 'rgba(125, 184, 160, 0.62)',
-    steel: 'rgba(106, 138, 168, 0.62)',
-    danger: 'rgba(192, 96, 96, 0.62)',
-    rose: 'rgba(192, 96, 112, 0.62)',
-    indigo: 'rgba(74, 96, 160, 0.62)',
-    sage: 'rgba(138, 168, 138, 0.62)',
-    copper: 'rgba(184, 136, 104, 0.62)',
+    neutral: 'var(--color-text-tertiary)',
+    amber: 'var(--color-accent-amber)',
+    cyan: 'var(--color-accent-cyan)',
+    peach: 'var(--color-accent-peach)',
+    lavender: 'var(--color-accent-lavender)',
+    mint: 'var(--color-accent-mint)',
+    steel: 'var(--color-accent-steel)',
+    danger: 'var(--color-state-danger)',
+    rose: 'var(--color-accent-rose)',
+    indigo: 'var(--color-accent-indigo)',
+    sage: 'var(--color-accent-sage)',
+    copper: 'var(--color-accent-copper)',
+    gluten: 'var(--color-device-gluten)',
+    fermenter: 'var(--color-device-fermenter)',
+    toaster: 'var(--color-device-toaster)',
 };
 
 type ModulationHalo = {
@@ -66,12 +76,16 @@ export type RotaryKnobProps = {
     defaultValue?: number;
     bipolar?: boolean;
     scale?: 'linear' | 'log';
-    size?: 'sm' | 'md' | 'lg' | 'xl';
+    size?: KnobSize;
     className?: string;
     /** Label rendered below the knob. When set, the component expands its min-width to prevent label overlap. */
     label?: string;
     /** Explicit accessible name for contexts where the visible label is owned by surrounding markup. */
     'aria-label'?: string;
+    /** The value in words, with its unit, for a screen reader to say in place of the number. */
+    'aria-valuetext'?: string;
+    /** Id of the text that describes the control, such as why it is disabled. */
+    'aria-describedby'?: string;
     /**
      * Refuse manual value entry while still showing the current value.
      *
@@ -84,6 +98,8 @@ export type RotaryKnobProps = {
      * lane may still be writing it.
      */
     disabled?: boolean;
+    /** Fade the dial alone, for a control with no effect right now. It can still be set unless also `disabled`. */
+    dimmed?: boolean;
     /**
      * Hover/description text on the control itself.
      *
@@ -115,11 +131,20 @@ export type RotaryKnobProps = {
 
 export type RotaryKnobComponent = (props: RotaryKnobProps) => ReactElement;
 
-const SIZES = { sm: 24, md: 32, lg: 40, xl: 72 } as const;
+/** How far inside the cap the pointer starts, clear of the copper rim. */
+const POINTER_INSET = 2;
+
+/** The root's cursor, and the fade of a disabled knob whose dial does not already carry it. */
+function rootStateClassName({ disabled, dimmed }: { disabled: boolean; dimmed: boolean }): string {
+    if (!disabled) {
+        return 'cursor-ns-resize';
+    }
+    return cn('cursor-not-allowed', !dimmed && 'opacity-45');
+}
 
 /**
  * RotaryKnob
- * Skeuomorphic metallic dome with conic value arc.
+ * A domed metal cap with a copper rim, inside a ring that lights as the value arc.
  * Vertical drag sets value. Shift for fine control. Double-click resets.
  *
  * Performance: dragging state is tracked via refs, not React state,
@@ -148,20 +173,24 @@ export const RotaryKnob = ({
     gestureAuthority,
     onGestureCancel,
     'aria-label': ariaLabel,
+    'aria-valuetext': ariaValueText,
+    'aria-describedby': ariaDescribedBy,
     disabled = false,
+    dimmed = false,
     title,
 }: RotaryKnobProps): ReactElement => {
     // Derive sensible defaults from range when not explicitly provided
     const step = stepProp ?? Math.max(0.001, (max - min) / 200);
     const fineStep = fineStepProp ?? step / 10;
     const draggingRef = useRef(false);
+    const endDragGestureRef = useRef<(() => void) | null>(null);
     const activePointerIdRef = useRef<number | null>(null);
-    const startY = useRef(0);
-    const startValue = useRef(value);
-    const currentValue = useRef(value);
+    const startYRef = useRef(0);
+    const startValueRef = useRef(value);
+    const currentValueRef = useRef(value);
     const hasEmittedTransientRef = useRef(false);
     const rootRef = useRef<HTMLDivElement>(null);
-    const px = SIZES[size];
+    const { px, ring: ringPx, pointer } = KNOB_SIZES[size];
     const onChangeRef = useRef(onChange);
     const onGestureCancelRef = useRef(onGestureCancel);
     const gestureOwnerAtStartRef = useRef<string | number | undefined>(gestureOwner);
@@ -186,6 +215,8 @@ export const RotaryKnob = ({
         draggingRef.current = false;
         activePointerIdRef.current = null;
         gestureOwnerAtStartRef.current = undefined;
+        endDragGestureRef.current?.();
+        endDragGestureRef.current = null;
         rootRef.current?.removeAttribute('data-dragging');
         releasePointerCapture(pointerId);
     };
@@ -245,7 +276,7 @@ export const RotaryKnob = ({
             }
 
             const ownsCurrentGesture = ownsGesture();
-            const gestureValue = currentValue.current;
+            const gestureValue = currentValueRef.current;
             clearDragState();
             // Re-seed from the prop before committing. An owner that clamps the
             // requested value — linked macros hitting a group rail — stops moving
@@ -255,12 +286,12 @@ export const RotaryKnob = ({
             // rail and every later arrow keystroke is spent walking back down to
             // it. A render that does follow the commit overwrites this again
             // with the value the owner actually accepted.
-            currentValue.current = value;
+            currentValueRef.current = value;
             // The commit that closes the gesture. Emitted whenever the gesture
             // sent at least one transient sample, not when the final value differs
             // from the start: a drag that moves away and returns to its start
             // value still drove the engine through transients and must still settle
-            // project truth, even though `currentValue` lands back on the value the
+            // project truth, even though `currentValueRef` lands back on the value the
             // gesture began from. A bare click on the knob emits no transient and
             // remains silent.
             if (ownsCurrentGesture && hasEmittedTransientRef.current) {
@@ -280,7 +311,7 @@ export const RotaryKnob = ({
     // rail on every move.
     useLayoutEffect(() => {
         if (!draggingRef.current) {
-            currentValue.current = value;
+            currentValueRef.current = value;
         }
     });
 
@@ -353,10 +384,11 @@ export const RotaryKnob = ({
         draggingRef.current = true;
         hasEmittedTransientRef.current = false;
         gestureOwnerAtStartRef.current = gestureToken;
-        startY.current = event.clientY;
-        startValue.current = value;
-        currentValue.current = value;
+        startYRef.current = event.clientY;
+        startValueRef.current = value;
+        currentValueRef.current = value;
         rootRef.current?.setAttribute('data-dragging', '');
+        endDragGestureRef.current = beginDragGesture();
     };
 
     const normalized =
@@ -372,12 +404,12 @@ export const RotaryKnob = ({
             cancelDragRef.current();
             return;
         }
-        const deltaY = startY.current - event.clientY;
+        const deltaY = startYRef.current - event.clientY;
         const sweepPx = 150;
 
         let raw: number;
         if (scale === 'log' && min > 0) {
-            const startNorm = (Math.log(startValue.current) - Math.log(min)) / (Math.log(max) - Math.log(min));
+            const startNorm = (Math.log(startValueRef.current) - Math.log(min)) / (Math.log(max) - Math.log(min));
             let sensitivityNorm = 1 / sweepPx;
             if (event.shiftKey) {
                 sensitivityNorm *= 0.1;
@@ -389,15 +421,15 @@ export const RotaryKnob = ({
             if (event.shiftKey) {
                 sensitivity *= 0.1;
             }
-            raw = startValue.current + deltaY * sensitivity;
+            raw = startValueRef.current + deltaY * sensitivity;
         }
 
         const currentStep = event.shiftKey ? fineStep : step;
         const clamped = quantize(raw, currentStep);
-        if (Object.is(clamped, currentValue.current)) {
+        if (Object.is(clamped, currentValueRef.current)) {
             return;
         }
-        currentValue.current = clamped;
+        currentValueRef.current = clamped;
         hasEmittedTransientRef.current = true;
         onChangeRef.current(clamped, true);
     };
@@ -417,7 +449,7 @@ export const RotaryKnob = ({
 
         event.preventDefault();
         const currentStep = Math.max(Number.EPSILON, event.shiftKey ? fineStep : step);
-        const liveValue = currentValue.current;
+        const liveValue = currentValueRef.current;
         let nextValue: number;
         if (isHome) {
             nextValue = clamp(min);
@@ -438,7 +470,7 @@ export const RotaryKnob = ({
                 return;
             }
         }
-        currentValue.current = nextValue;
+        currentValueRef.current = nextValue;
         onChangeRef.current(nextValue, false);
     };
 
@@ -463,9 +495,7 @@ export const RotaryKnob = ({
     // Conic arc gradient for the value ring
     const arcAngleDeg = normalized * 270;
     const arcColor = TONE_COLORS[tone];
-    const arcBg = bipolar
-        ? buildBipolarArc(normalized, arcColor)
-        : `conic-gradient(from 225deg, ${arcColor} 0deg, ${arcColor} ${arcAngleDeg}deg, transparent ${arcAngleDeg}deg, transparent 270deg, transparent 270deg)`;
+    const arcBg = bipolar ? buildBipolarArc(normalized, arcColor) : buildUnipolarArc(normalized, arcColor);
     const accessibleName = ariaLabel ?? label ?? paramId ?? 'Parameter control';
     const ariaValue = Math.max(min, Math.min(max, value));
     const handleFocusLoss = (): void => {
@@ -481,11 +511,13 @@ export const RotaryKnob = ({
             aria-valuemin={min}
             aria-valuemax={max}
             aria-valuenow={ariaValue}
+            aria-valuetext={ariaValueText}
+            aria-describedby={ariaDescribedBy}
             aria-disabled={disabled || undefined}
             title={title}
             className={cn(
-                'group/knob relative flex flex-col items-center select-none touch-none outline-none focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-border-focus',
-                disabled ? 'cursor-not-allowed opacity-45' : 'cursor-ns-resize',
+                'relative flex flex-col items-center select-none touch-none outline-none focus-visible:outline-hidden focus-visible:ring-1 focus-visible:ring-border-focus',
+                rootStateClassName({ disabled, dimmed }),
                 label && 'min-w-fit',
                 className
             )}
@@ -505,23 +537,13 @@ export const RotaryKnob = ({
             {isMapped && !isLearning ? (
                 <div className="absolute top-0 right-0 size-2 rounded-full bg-[var(--color-accent-lavender)]/80 pointer-events-none z-10" />
             ) : null}
-            {/* Outer bezel (well) */}
+            {/* The well: its own background is the value arc */}
             <div
-                className={cn(
-                    'relative rounded-full bg-bg-panelInset flex items-center justify-center p-[2px] channel-inset'
-                )}
-                style={{ width: px, height: px }}
+                // A dimmed knob fades here and not on the root, disabled or not: its focus ring, label and MIDI
+                // marks keep their strength.
+                className={cn('relative rounded-full', dimmed && 'opacity-45')}
+                style={{ width: px, height: px, background: arcBg }}
             >
-                {/* Value arc ring */}
-                <div
-                    className="absolute inset-0 rounded-full pointer-events-none"
-                    style={{
-                        background: arcBg,
-                        mask: 'radial-gradient(circle, transparent 55%, black 57%)',
-                        WebkitMask: 'radial-gradient(circle, transparent 55%, black 57%)',
-                    }}
-                />
-
                 {/* R-C1: Modulation halo arcs — one layer per connected modulator */}
                 {modulations?.map((mod, index) => {
                     const sweepDeg = Math.min(270, Math.abs(mod.amount * 270));
@@ -548,49 +570,25 @@ export const RotaryKnob = ({
                     );
                 })}
 
-                {/* Metallic dome cap — no CSS transition on transform for instant response */}
+                <div className="daw-knob-cap pointer-events-none absolute rounded-full" style={{ inset: ringPx }} />
+                {/* Only the pointer turns. No CSS transition on transform, for instant response. */}
                 <div
-                    className={cn(
-                        'relative h-full w-full rounded-full border border-border-soft transition-[filter,box-shadow] group-hover/knob:brightness-[1.03]'
-                    )}
-                    style={{
-                        background:
-                            'radial-gradient(ellipse 60% 40% at 45% 32%, rgba(255,255,255,0.18) 0%, transparent 65%), radial-gradient(circle at 50% 40%, #474747 0%, #323232 36%, #1e1e1e 78%, #1a1a1a 100%)',
-                        boxShadow:
-                            'inset 0 1px 0 rgba(255,255,255,0.09), inset 0 -1px 0 rgba(0,0,0,0.28), 0 1px 3px rgba(0,0,0,0.6)',
-                        transform: `rotate(${rotation}deg)`,
-                    }}
+                    className="pointer-events-none absolute rounded-full"
+                    style={{ inset: ringPx + POINTER_INSET, transform: `rotate(${rotation}deg)` }}
                 >
-                    {/* Position indicator line */}
                     <div
-                        className="absolute left-1/2 -translate-x-1/2 rounded-full"
+                        className="absolute top-0 left-1/2 -translate-x-1/2 bg-cap-pointer forced-colors:bg-[CanvasText]"
                         style={{
-                            top: '12%',
-                            width: px >= 72 ? 3 : 2,
-                            height: px >= 72 ? '25%' : '28%',
-                            background: 'linear-gradient(180deg, #ccc 0%, #888 100%)',
-                            boxShadow: '0 0 2px rgba(255,255,255,0.15)',
+                            width: pointer.width,
+                            height: pointer.length,
                         }}
                     />
                 </div>
             </div>
             {label ? (
-                <span className="mt-0.5 whitespace-nowrap text-[7px] leading-none tracking-[0.12em] text-text-tertiary uppercase">
-                    {label}
-                </span>
+                // The 9px line keeps the knob the height it was with a smaller label and a 2px gap.
+                <span className="whitespace-nowrap text-[11px] leading-[9px] text-text-tertiary">{label}</span>
             ) : null}
         </div>
     );
 };
-
-/** Build a bipolar conic arc that fills outward from center (50% = 135deg from start) */
-function buildBipolarArc(normalized: number, color: string): string {
-    const centerDeg = 135; // 50% of 270° sweep
-    const valueDeg = normalized * 270;
-    if (valueDeg >= centerDeg) {
-        // Fill from center to value (clockwise)
-        return `conic-gradient(from 225deg, transparent 0deg, transparent ${centerDeg}deg, ${color} ${centerDeg}deg, ${color} ${valueDeg}deg, transparent ${valueDeg}deg)`;
-    }
-    // Fill from value to center (counter-clockwise visual)
-    return `conic-gradient(from 225deg, transparent 0deg, transparent ${valueDeg}deg, ${color} ${valueDeg}deg, ${color} ${centerDeg}deg, transparent ${centerDeg}deg)`;
-}

@@ -107,6 +107,7 @@ async function revertActionImpl(entryId: string): RevertActionOutput {
         await runPreparedUndoReplay({ actions: [claim.inverseAction] }, () =>
             executeAppAction(claim.inverseAction, {
                 undoEntryId: entryId,
+                replaysRecordedAction: true,
                 source: entry.source,
                 groupLabel: `Reverted: ${entry.label}`,
                 onCommitted: discardRedoFuture,

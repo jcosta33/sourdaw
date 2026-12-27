@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 
 import { registerDeviceEnginePorts } from '#/app/registerDeviceEnginePorts';
+import { createNoopAudioDeviceRuntimeSink } from '#/helpers/__tests__/audioDeviceRuntimeSink.mock';
 import {
     type Track,
     type TrackStoreState,
@@ -27,6 +28,7 @@ import {
 import { FADER_MAX_GAIN } from '#/utils/audioLevelLaw';
 
 import { setAudioDeviceRuntimeSink } from '../../engine/audioDeviceRuntimeSink';
+import { registeredParameterChase } from '../../ports/registeredParameterChase';
 import { MAX_OFFLINE_FRAMES } from '../../repositories/clampRenderFrameCount';
 import { withNativeTimelineMaterialTransport } from '../../repositories/nativeGraph/__tests__/withNativeTimelineMaterialTransport';
 import { type NativeGraphTransport } from '../../repositories/nativeGraph/nativeGraphTransport';
@@ -147,6 +149,13 @@ vi.mock('../../stores/audioBufferCache', () => ({
     },
 }));
 vi.mock('#/modules/Routing/stores', () => ({
+    clapAuxReturnKey: () => 'null',
+    getClapAuxReturns: () => [],
+    readPersistedClapAuxReturn: () => undefined,
+    isClapAuxReturn: vi.fn(() => false),
+    isPersistedClapAuxReturn: () => false,
+    readClapAuxReturn: () => null,
+    readClapAuxReturnWitness: vi.fn(() => undefined),
     sidechainStore: mocks.sidechainStore,
 }));
 vi.mock('../offlineRender/createWebAudioOfflineBackend', async (importOriginal) => {
@@ -210,6 +219,13 @@ vi.mock('../offlineRender/renderWithTimeout', () => ({
 vi.mock('../offlineRender/webCompensationHeadFrames', () => ({
     webCompensationHeadFrames: () => 0,
 }));
+vi.mock('../offlineRender/resolveDynamicsWarmupFrameCount', async (importOriginal) => {
+    const actual = await importOriginal<typeof import('../offlineRender/resolveDynamicsWarmupFrameCount')>();
+    return {
+        ...actual,
+        resolveDynamicsWarmupFrameCount: () => 0,
+    };
+});
 
 function makeParam() {
     return {
@@ -243,6 +259,30 @@ class SnapshotAudioBuffer {
     }
 }
 
+/** Whether a direct connect or a connector's unity-gain tree leads to `destination`. */
+function connectsThroughGains(source: unknown, destination: unknown): boolean {
+    const seen = new Set<object>();
+    const stack: unknown[] = [source];
+    while (stack.length > 0) {
+        const current = stack.pop();
+        if (current === destination) {
+            return true;
+        }
+        if (!current || typeof current !== 'object' || seen.has(current)) {
+            continue;
+        }
+        seen.add(current);
+        const calls = (current as { connect?: { mock?: { calls?: unknown[][] } } }).connect?.mock?.calls;
+        if (!Array.isArray(calls)) {
+            continue;
+        }
+        for (const call of calls) {
+            stack.push(call[0]);
+        }
+    }
+    return false;
+}
+
 const sources: {
     buffer: AudioBuffer | null;
     playbackRate: ReturnType<typeof makeParam>;
@@ -253,6 +293,7 @@ const sources: {
 type FakeGain = {
     gain: ReturnType<typeof makeParam>;
     connect: ReturnType<typeof vi.fn>;
+    disconnect: ReturnType<typeof vi.fn>;
 };
 
 type FakeDelay = {
@@ -303,7 +344,7 @@ class FakeOfflineAudioContext {
     }
 
     createGain(): FakeGain {
-        const gain: FakeGain = { gain: makeParam(), connect: vi.fn() };
+        const gain: FakeGain = { gain: makeParam(), connect: vi.fn(), disconnect: vi.fn() };
         this.gains.push(gain);
         return gain;
     }
@@ -322,6 +363,7 @@ function makeStrip(trackId = 'track-1'): OfflineTrackStrip {
         inputNode: makeNode() as unknown as GainNode,
         preFaderTap: makeNode() as unknown as GainNode,
         faderNode: makeNode() as unknown as GainNode,
+        vcaGainNode: makeNode() as unknown as GainNode,
         postFaderGain: makeNode() as unknown as GainNode,
         panNode: { connect: vi.fn(), pan: { ...makeParam(), value: 0 } } as unknown as StereoPannerNode,
         outputNode: makeNode() as unknown as GainNode,
@@ -330,7 +372,10 @@ function makeStrip(trackId = 'track-1'): OfflineTrackStrip {
 }
 
 function makeContext(overrides?: Partial<OfflineRenderContext>): OfflineRenderContext {
+    // No tail: the region runs as long as the render unless a case says otherwise.
+    const regionEndSeconds = overrides?.regionEndSeconds ?? overrides?.durationSeconds ?? 2;
     return {
+        regionEndSeconds,
         tracks: { tracks: [] } as unknown as TrackStoreState,
         midi: emptyMidi,
         transport: { masterGain: 50 } as TransportState,
@@ -388,6 +433,7 @@ const TEMPO_MAP_CASES: readonly {
 
 describe('renderOffline — graph construction and lifecycle', () => {
     beforeEach(() => {
+        setAudioDeviceRuntimeSink(createNoopAudioDeviceRuntimeSink());
         vi.clearAllMocks();
         createdContexts.length = 0;
         sources.length = 0;
@@ -515,7 +561,7 @@ describe('renderOffline — graph construction and lifecycle', () => {
         await rendering;
 
         expect(strips.get('source')!.faderNode.gain.value).toBe(0.4);
-        expect(strips.get('source')!.outputNode.connect).toHaveBeenCalledWith(strips.get('return')!.inputNode);
+        expect(connectsThroughGains(strips.get('source')!.outputNode, strips.get('return')!.inputNode)).toBe(true);
     });
 
     it('schedules captured PCM, comping offsets, envelopes and automation after live inputs change', async () => {
@@ -867,6 +913,7 @@ describe('renderOffline — graph construction and lifecycle', () => {
     it('constructs an alternate document with its own tempo and automation without borrowing live project state', async () => {
         mocks.realContext = true;
         configureOfflinePpqEndpointProjection({ project: projectPpqEndpoints, resolveTempoAtBeat });
+        registeredParameterChase.fill(() => []);
         configureOfflineMidiEventProjection({
             createProjector: createGrooveMidiEventProjector,
             createChordPitchProjector,
@@ -919,7 +966,6 @@ describe('renderOffline — graph construction and lifecycle', () => {
             takeLanes: null,
             gainEnvelopes: {},
             sidechainRoutes: [],
-            vcaGroups: [],
             grooveTemplates: null,
             chordTrack: null,
             yeastProcessorsByDevice: {},
@@ -976,6 +1022,7 @@ describe('renderOffline — graph construction and lifecycle', () => {
         async ({ changes, secondsAtBeatSix }) => {
             mocks.realContext = true;
             configureOfflinePpqEndpointProjection({ project: projectPpqEndpoints, resolveTempoAtBeat });
+            registeredParameterChase.fill(() => []);
             configureOfflineMidiEventProjection({
                 createProjector: createGrooveMidiEventProjector,
                 createChordPitchProjector,
@@ -1034,7 +1081,6 @@ describe('renderOffline — graph construction and lifecycle', () => {
                 takeLanes: null,
                 gainEnvelopes: {},
                 sidechainRoutes: [],
-                vcaGroups: [],
                 grooveTemplates: null,
                 chordTrack: null,
                 yeastProcessorsByDevice: {},
@@ -1144,6 +1190,7 @@ describe('renderOffline — graph construction and lifecycle', () => {
         );
         const rows = [{ sourceId: 0, targetParam: 1, amount: 0.9 }];
         setAudioDeviceRuntimeSink({
+            ...createNoopAudioDeviceRuntimeSink(),
             nativeModAssignments: ({ deviceType, deviceState }) => {
                 expect(deviceType).toBe('bacteria');
                 expect(deviceState).toEqual({ version: 1, data: {} });
@@ -1154,7 +1201,7 @@ describe('renderOffline — graph construction and lifecycle', () => {
             const captured = captureOfflineRenderInput({ durationBeats: 1, sampleRate: 48_000 });
             expect(captured.nativeDevices.get('device-a')).toEqual(expect.objectContaining({ modAssignments: rows }));
         } finally {
-            setAudioDeviceRuntimeSink({});
+            setAudioDeviceRuntimeSink(createNoopAudioDeviceRuntimeSink());
         }
     });
 
@@ -1230,15 +1277,15 @@ describe('renderOffline — graph construction and lifecycle', () => {
 
         const masterGain = createdContexts[0]!.gains[0]!;
 
-        expect(stripsByTrack.get('t-hw')!.outputNode.connect).toHaveBeenCalledWith(masterGain);
-        expect(stripsByTrack.get('bus-1')!.outputNode.connect).toHaveBeenCalledWith(masterGain);
-        expect(stripsByTrack.get('t-bus')!.outputNode.connect).toHaveBeenCalledWith(
-            stripsByTrack.get('bus-1')!.inputNode
-        );
-        expect(stripsByTrack.get('t-chain')!.outputNode.connect).toHaveBeenCalledWith(
-            stripsByTrack.get('t-hw')!.inputNode
-        );
-        expect(stripsByTrack.get('t-orphan')!.outputNode.connect).toHaveBeenCalledWith(masterGain);
+        expect(connectsThroughGains(stripsByTrack.get('t-hw')!.outputNode, masterGain)).toBe(true);
+        expect(connectsThroughGains(stripsByTrack.get('bus-1')!.outputNode, masterGain)).toBe(true);
+        expect(
+            connectsThroughGains(stripsByTrack.get('t-bus')!.outputNode, stripsByTrack.get('bus-1')!.inputNode)
+        ).toBe(true);
+        expect(
+            connectsThroughGains(stripsByTrack.get('t-chain')!.outputNode, stripsByTrack.get('t-hw')!.inputNode)
+        ).toBe(true);
+        expect(connectsThroughGains(stripsByTrack.get('t-orphan')!.outputNode, masterGain)).toBe(true);
     });
 
     it('routes a Toaster pad into its child strip and removes the duplicate parent dry copy', async () => {
@@ -1256,6 +1303,7 @@ describe('renderOffline — graph construction and lifecycle', () => {
         );
         mocks.createOfflineTrackStrip.mockImplementation((_ctx: OfflineAudioContext, track: Track) => {
             const strip = makeStrip(track.id);
+            Object.assign(strip.inputNode as unknown as object, { context: _ctx });
             if (track.id === parent.id) {
                 const audioNode = {} as AudioNode;
                 const node: DeviceNodeEntry['node'] = {
@@ -1286,11 +1334,13 @@ describe('renderOffline — graph construction and lifecycle', () => {
 
         await renderOffline(4);
 
-        expect(connectPadOutput).toHaveBeenCalledWith(0, stripsByTrack.get(child.id)!.inputNode);
+        const padLeaf = connectPadOutput.mock.calls[0]?.[1] as unknown as FakeGain;
+        expect(padLeaf.gain.value).toBe(1);
+        expect(connectsThroughGains(padLeaf, stripsByTrack.get(child.id)!.inputNode)).toBe(true);
         expect(setPadDryRouted).toHaveBeenCalledWith(0, true);
-        expect(stripsByTrack.get(child.id)!.outputNode.connect).toHaveBeenCalledWith(
-            stripsByTrack.get(parent.id)!.inputNode
-        );
+        expect(
+            connectsThroughGains(stripsByTrack.get(child.id)!.outputNode, stripsByTrack.get(parent.id)!.inputNode)
+        ).toBe(true);
     });
 
     it('loads and wires a persisted sidechain route into compressor input one', async () => {
@@ -1374,7 +1424,9 @@ describe('renderOffline — graph construction and lifecycle', () => {
         expect(keyDelay.delayTime.value).toBeCloseTo(0.006, 9);
         expect(stripsByTrack.get(kick.id)!.outputNode.connect).toHaveBeenCalledWith(keyDelay);
         expect(keyDelay.connect).toHaveBeenCalledWith(routeGain);
-        expect(routeGain.connect).toHaveBeenCalledWith(sidechainInput, 0, 1);
+        const routeLeaf = vi.mocked(routeGain.connect).mock.calls[0]![0] as FakeGain;
+        expect(routeLeaf.gain.value).toBe(1);
+        expect(routeLeaf.connect).toHaveBeenCalledWith(sidechainInput, 0, 1);
     });
 
     it('wires a persisted sidechain key into the compressor input exactly once (no double-wire)', async () => {
@@ -1521,22 +1573,21 @@ describe('renderOffline — graph construction and lifecycle', () => {
         await renderOffline(4);
 
         const senderStrip = stripsByTrack.get('t-send')!;
-        // Two send gains created (unknown bus creates none): master, send, send.
-        expect(createdContexts[0]!.gains).toHaveLength(3);
-        const preFaderSendGain = createdContexts[0]!.gains[1]!;
-        const postFaderSendGain = createdContexts[0]!.gains[2]!;
+        const preFaderSendGain = vi.mocked(senderStrip.preFaderTap.connect).mock.calls[0]![0] as unknown as FakeGain;
+        const postFaderSendGain = createdContexts[0]!.gains.filter((gain) => gain.gain.value === 0.4);
+        expect(postFaderSendGain).toHaveLength(1);
 
         expect(preFaderSendGain.gain.value).toBe(1); // clamped from 2
         expect(senderStrip.preFaderTap.connect).toHaveBeenCalledWith(preFaderSendGain);
-        expect(preFaderSendGain.connect).toHaveBeenCalledWith(stripsByTrack.get('device-bus')!.inputNode);
+        expect(connectsThroughGains(preFaderSendGain, stripsByTrack.get('device-bus')!.inputNode)).toBe(true);
 
-        expect(postFaderSendGain.gain.value).toBe(0.4);
-        expect(senderStrip.outputNode.connect).toHaveBeenCalledWith(postFaderSendGain);
-        expect(postFaderSendGain.connect).toHaveBeenCalledWith(stripsByTrack.get('ordinary-bus')!.inputNode);
+        expect(postFaderSendGain[0]!.gain.value).toBe(0.4);
+        expect(senderStrip.outputNode.connect).toHaveBeenCalledWith(postFaderSendGain[0]);
+        expect(connectsThroughGains(postFaderSendGain[0], stripsByTrack.get('ordinary-bus')!.inputNode)).toBe(true);
 
         const senderSchedule = mocks.scheduleTrackClips.mock.calls.find(([input]) => input.track.id === sender.id)?.[0];
         expect(senderSchedule?.sendAutomationParams?.get('send:device-bus')).toBe(preFaderSendGain.gain);
-        expect(senderSchedule?.sendAutomationParams?.get('send:ordinary-bus')).toBe(postFaderSendGain.gain);
+        expect(senderSchedule?.sendAutomationParams?.get('send:ordinary-bus')).toBe(postFaderSendGain[0]!.gain);
         expect(senderSchedule?.sendAutomationParams?.has('send:missing-bus')).toBe(false);
     });
 

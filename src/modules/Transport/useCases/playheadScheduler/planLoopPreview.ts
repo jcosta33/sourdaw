@@ -47,12 +47,41 @@ function validCycleInput(input: LoopPlan): boolean {
 type Span = { fromBeat: number; toBeat: number; tempo: number };
 type Cycle = { tempo: number; firstBar: number; spans: Span[] };
 
+function validCycleMeter(input: LoopPlan, constantTempo: boolean): boolean {
+    const { meterChanges, loopStart, loopEnd, numerator, denominator } = input;
+    const markers = meterChanges
+        .filter((change) => change.beat > loopStart && change.beat < loopEnd)
+        .sort((a, b) => a.beat - b.beat);
+    const initial = getTimeSignatureSegmentAtBeat(meterChanges, loopStart, numerator, denominator);
+    let outgoing = { startBeat: initial.startBeat, numerator: initial.numerator, denominator: initial.denominator };
+    for (const [index, marker] of markers.entries()) {
+        if (markers[index + 1]?.beat === marker.beat) {
+            continue;
+        }
+        const opensOutgoingBar = getBarAtBeat(
+            [],
+            marker.beat - outgoing.startBeat,
+            outgoing.numerator,
+            outgoing.denominator
+        ).opensBar;
+        const changesMeter = marker.numerator !== outgoing.numerator || marker.denominator !== outgoing.denominator;
+        if (!opensOutgoingBar && !(constantTempo && changesMeter)) {
+            return false;
+        }
+        outgoing = {
+            startBeat: marker.beat,
+            numerator: marker.numerator,
+            denominator: marker.denominator,
+        };
+    }
+    return true;
+}
+
 function readCycle(input: LoopPlan): Cycle | null {
     const { changes, meterChanges, tempo, numerator, denominator, loopStart, loopEnd } = input;
     if (!validCycleInput(input)) {
         return null;
     }
-    const meter = getTimeSignatureSegmentAtBeat(meterChanges, loopStart, numerator, denominator);
     const firstBar = readNextPhysicalBarBoundary({ beat: loopStart, includeCurrent: true });
     const endsOnBar = getBarAtBeat(
         meterChanges.filter((change) => change.beat < loopEnd),
@@ -60,19 +89,14 @@ function readCycle(input: LoopPlan): Cycle | null {
         numerator,
         denominator
     ).opensBar;
-    const compatibleMarkers = meterChanges
-        .filter((change) => change.beat > loopStart && change.beat < loopEnd)
-        .every(
-            (change) =>
-                change.numerator === meter.numerator &&
-                change.denominator === meter.denominator &&
-                getBarAtBeat([], change.beat - meter.startBeat, meter.numerator, meter.denominator).opensBar
-        );
     const cutsAtEnd = meterChanges.some((change) => change.beat === loopEnd) && !endsOnBar;
-    if (firstBar === null || firstBar >= loopEnd || cutsAtEnd || !compatibleMarkers) {
+    if (firstBar === null || firstBar >= loopEnd || cutsAtEnd) {
         return null;
     }
     const constantTempo = getConstantTempoInRange(changes, loopStart, loopEnd, tempo);
+    if (!validCycleMeter(input, constantTempo !== null)) {
+        return null;
+    }
     if (constantTempo !== null) {
         return {
             tempo: constantTempo,

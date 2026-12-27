@@ -5,9 +5,9 @@ import {
     PROJECT_XML_ENTRY_NAME,
     PROJECT_XML_ENTRY_PATH,
 } from '../models/DawProjectEntryNames';
+import { extractDawProjectZipEntries } from '../repositories/extractDawProjectZipEntries';
 
 import { DAW_PROJECT_ZIP_LIMITS } from './dawProjectZipLimits';
-import { extractDawProjectZipEntries } from './extractDawProjectZipEntries';
 
 export type DawProjectZipContents = {
     projectXml: string;
@@ -17,12 +17,14 @@ export type DawProjectZipContents = {
 
 const textDecoder = new TextDecoder('utf-8');
 
-export async function readDawProjectZip(buffer: ArrayBuffer): Promise<DawProjectZipContents> {
+export async function readDawProjectZip(buffer: ArrayBuffer, signal?: AbortSignal): Promise<DawProjectZipContents> {
     rejectOversizedArchive(buffer);
+    signal?.throwIfAborted();
 
     const header = await extractDawProjectZipEntries({
         bytes: copyArchiveBytes(buffer),
         phase: 'header',
+        signal,
         restrictLimits: DAW_PROJECT_ZIP_LIMITS,
     });
 
@@ -42,9 +44,11 @@ export async function readDawProjectZip(buffer: ArrayBuffer): Promise<DawProject
         projectXml: decodeUtf8(projectEntry),
         metadataXml: metadataEntry ? decodeUtf8(metadataEntry) : null,
         readAudioAssets: async () => {
+            signal?.throwIfAborted();
             const audio = await extractDawProjectZipEntries({
                 bytes: copyArchiveBytes(buffer),
                 phase: 'audio',
+                signal,
                 restrictLimits: DAW_PROJECT_ZIP_LIMITS,
             });
             return new Map(Object.entries(audio.entries));

@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { DEFAULT_PATCH, type GlutenPatch, type GlutenTopology } from '../../../models/GlutenPatch';
@@ -24,15 +24,6 @@ import { GlutenPanel } from '../GlutenPanel';
  * measures the output, so the census these gates read is a measurement rather
  * than a reading of the Rust.
  *
- * ## Why the controls are located structurally rather than by role name
- *
- * Every knob on this panel draws its visible label as a sibling `div`, so
- * before this change `RotaryKnob` fell back to naming all eighteen of them
- * "Parameter control". Locating by accessible name would therefore have made
- * this file's first run fail on the *name*, not on the gate, and a
- * reproduction has to fail for the reason it is about. The names are fixed
- * here too and guarded separately below, at which point both locators work;
- * this one stays structural so the two failures never merge.
  */
 
 vi.mock('#/infra/store/useStore', () => ({
@@ -54,36 +45,21 @@ const DEVICE_ID = 'gluten-gating-device';
 
 let MOCKED_INSTANCES: Record<string, GlutenState> = {};
 
-function renderPanel(patch: Partial<GlutenPatch>): void {
+function renderPanel(patch: Partial<GlutenPatch>) {
     MOCKED_INSTANCES = {
-        [DEVICE_ID]: { patch: { ...DEFAULT_PATCH, ...patch }, uiLevel: 5 },
+        [DEVICE_ID]: { patch: { ...DEFAULT_PATCH, ...patch }, uiLevel: 1 },
     };
-    render(<GlutenPanel deviceId={DEVICE_ID} />);
+    return render(<GlutenPanel deviceId={DEVICE_ID} />);
 }
 
-/**
- * The `role="slider"` element belonging to the knob whose printed label is
- * `label`.
- *
- * Walks up from the leaf that prints the label to the cell that also holds the
- * knob. No class name is read: the house rule forbids asserting on styling
- * hooks, and a class-based locator would also survive the very refactor that
- * would break this.
- */
-function knobFor(label: string): HTMLElement {
-    const leaf = [...document.querySelectorAll('div')].find(
-        (node) => node.children.length === 0 && node.textContent === label
-    );
-    if (leaf === undefined) {
-        throw new Error(`No knob labelled "${label}" is rendered.`);
-    }
+function openSection(name: string): void {
+    const sections = within(screen.getByRole('group', { name: 'Gluten editor sections' }));
+    fireEvent.click(sections.getByRole('button', { name }));
+    expect(screen.getByRole('region', { name })).toBeVisible();
+}
 
-    const cell = leaf.parentElement?.parentElement;
-    const slider = cell?.querySelector('[role="slider"]');
-    if (!(slider instanceof HTMLElement)) {
-        throw new TypeError(`The knob labelled "${label}" has no slider element.`);
-    }
-    return slider;
+function knobFor(label: string): HTMLElement {
+    return screen.getByRole('slider', { name: label });
 }
 
 /** The chip button whose visible text is `label`. */
@@ -121,6 +97,7 @@ describe('Gluten topology control gating', () => {
         it('does not write when a refused OS chip is clicked', () => {
             renderPanel({ topology: 'vca' });
 
+            openSection('Advanced');
             fireEvent.click(chipFor('4×'));
 
             expect(setParam).not.toHaveBeenCalled();
@@ -194,18 +171,12 @@ describe('Gluten topology control gating', () => {
         it('changes only the topology, leaving broader saved values available when VCA returns', () => {
             renderPanel({ topology: 'vca', ratio: 20, attack: 250 });
 
-            fireEvent.click(screen.getByRole('button', { name: /FET Snap/i }));
+            const topology = within(screen.getByRole('group', { name: 'Primary topology' }));
+            fireEvent.click(topology.getByRole('button', { name: 'FET' }));
 
             expect(setParam).toHaveBeenCalledTimes(1);
             expect(setParam).toHaveBeenCalledWith('gluten-gating-device', 'topology', 'fet');
         });
-    });
-
-    it('names every knob after its printed label', () => {
-        renderPanel({ topology: 'diode' });
-
-        expect(screen.getByRole('slider', { name: 'Release' })).toBe(knobFor('Release'));
-        expect(screen.getByRole('slider', { name: 'Attack' })).toBe(knobFor('Attack'));
     });
 });
 
@@ -291,6 +262,7 @@ describe('every censused control is actually refused on the screen', () => {
         expect(censused.size, `${gap.topology} must have at least one row to sweep`).toBeGreaterThan(0);
 
         for (const [paramKey, locate] of Object.entries(CONTROL_LOCATORS)) {
+            openSection(controlSection(paramKey));
             const expectedInert = censused.has(paramKey);
             for (const element of locate()) {
                 expect(
@@ -313,6 +285,7 @@ describe('every censused control is actually refused on the screen', () => {
         renderPanel({ topology, scEqGain: 6 });
 
         for (const paramKey of DETECTOR_CONTROLS) {
+            openSection(controlSection(paramKey));
             for (const element of CONTROL_LOCATORS[paramKey]!()) {
                 expect(element.getAttribute('aria-disabled'), `${paramKey} on ${topology}`).toBeNull();
             }
@@ -334,10 +307,24 @@ const DETECTOR_CONTROLS = [
     'thrust',
 ] as const;
 
+function controlSection(param: string): string {
+    if (param === 'oversampling') {
+        return 'Advanced';
+    }
+    if (param === 'thrust') {
+        return 'Detector';
+    }
+    if (DETECTOR_CONTROLS.some((control) => control === param)) {
+        return 'Sidechain';
+    }
+    return 'Dynamics';
+}
+
 describe('a control switched off by another control says so too', () => {
     it('refuses Link under Dual mono', () => {
         renderPanel({ topology: 'diode', stereoMode: 'dual-mono', scEqGain: 6 });
 
+        openSection('Routing');
         const link = knobFor('Link');
         expect(link.getAttribute('aria-disabled')).toBe('true');
         expect(link.getAttribute('title') ?? '').toContain('Choose Stereo, Mid or Side');
@@ -346,6 +333,7 @@ describe('a control switched off by another control says so too', () => {
     it('leaves Link live in an ordinary stereo mode', () => {
         renderPanel({ topology: 'diode', stereoMode: 'stereo', scEqGain: 6 });
 
+        openSection('Routing');
         expect(knobFor('Link').getAttribute('aria-disabled')).toBeNull();
     });
 
@@ -363,6 +351,7 @@ describe('a control switched off by another control says so too', () => {
     it('refuses the SC EQ frequency and width while the bell is flat', () => {
         renderPanel({ topology: 'diode', scEqGain: 0 });
 
+        openSection('Sidechain');
         for (const label of ['SC EQ', 'EQ Q']) {
             const knob = knobFor(label);
             expect(knob.getAttribute('aria-disabled'), label).toBe('true');
@@ -381,6 +370,7 @@ describe('the Character card follows the DSP, not the selector', () => {
         // screen with no way to reach it.
         renderPanel({ topology: 'vca', blendTopology: 'diode', blendAmount: 0.5 });
 
+        openSection('Advanced');
         expect(chipFor('Recovery 3').getAttribute('aria-disabled')).toBeNull();
         expect(screen.getByText('Primary — VCA')).toBeTruthy();
         expect(screen.getByText('Stage two — Diode')).toBeTruthy();
@@ -393,22 +383,26 @@ describe('the Character card follows the DSP, not the selector', () => {
         // knob across the threshold.
         renderPanel({ topology: 'vca', blendTopology: 'diode', blendAmount: 0 });
 
+        openSection('Advanced');
         const recovery = chipFor('Recovery 3');
         expect(recovery.getAttribute('aria-disabled')).toBe('true');
         expect(recovery.getAttribute('title') ?? '').toContain('Raise Stage 2 above 0%');
     });
 
-    it('does not move a control across the engagement threshold', () => {
-        // The layout claim, asserted as a claim about the layout: the same
-        // controls are present on both sides of `blendAmount > 0.001`.
-        renderPanel({ topology: 'vca', blendTopology: 'diode', blendAmount: 0.001 });
-        const belowCount = screen.queryAllByRole('button').length;
+    it('keeps the same Recovery controls mounted when Stage 2 crosses zero engagement', () => {
+        const patch = { topology: 'vca', blendTopology: 'diode', blendAmount: 0.001 } as const;
+        const { rerender } = renderPanel(patch);
+        openSection('Advanced');
+        const recovery = chipFor('Recovery 3');
+        expect(recovery).toHaveAttribute('aria-disabled', 'true');
 
-        cleanup();
-        renderPanel({ topology: 'vca', blendTopology: 'diode', blendAmount: 0.002 });
+        MOCKED_INSTANCES = {
+            [DEVICE_ID]: { patch: { ...DEFAULT_PATCH, ...patch, blendAmount: 0.002 }, uiLevel: 1 },
+        };
+        rerender(<GlutenPanel deviceId={DEVICE_ID} />);
 
-        expect(screen.queryAllByRole('button').length).toBe(belowCount);
-        expect(chipFor('Recovery 3').getAttribute('aria-disabled')).toBeNull();
+        expect(chipFor('Recovery 3')).toBe(recovery);
+        expect(recovery).not.toHaveAttribute('aria-disabled');
     });
 
     it('shows one unheaded block when Stage two names the primary', () => {
@@ -416,6 +410,8 @@ describe('the Character card follows the DSP, not the selector', () => {
         // into when the primary is Opto.
         renderPanel({ topology: 'opto', blendTopology: 'opto' });
 
+        openSection('Advanced');
+        expect(chipFor('Compress')).toBeVisible();
         expect(screen.queryByText('Primary — Opto')).toBeNull();
         expect(screen.queryByText('Recovery 3')).toBeNull();
     });
@@ -425,10 +421,11 @@ describe('the Stage-two chooser shows the state its reason names', () => {
     it('renders all four topologies and refuses the primary’s own chip', () => {
         renderPanel({ topology: 'opto', blendTopology: 'opto' });
 
+        const stageTwo = within(screen.getByRole('region', { name: 'Stage two' }));
         for (const label of ['VCA', 'FET', 'Diode']) {
-            expect(chipFor(label).getAttribute('aria-disabled'), label).toBeNull();
+            expect(stageTwo.getByRole('button', { name: label }).getAttribute('aria-disabled'), label).toBeNull();
         }
-        const own = chipFor('Opto');
+        const own = stageTwo.getByRole('button', { name: 'Opto' });
         expect(own.getAttribute('aria-disabled')).toBe('true');
         expect(own.getAttribute('title') ?? '').toContain('already the primary topology');
     });
@@ -440,19 +437,19 @@ describe('a refused control’s reason is readable without a pointer', () => {
         // only channel. The card line is the same information on the page.
         renderPanel({ topology: 'diode', scEqGain: 6, blendTopology: 'vca' });
 
-        // One line per card that has refused controls, so several cards carry
-        // one at once — the Clamp card's is the one that names Knee.
-        const lines = screen.getAllByText(/inert here/).map((node) => node.textContent);
-        const clampLine = lines.find((line) => line.includes('Knee')) ?? '';
-
-        expect(clampLine, `no card line named Knee; lines were ${JSON.stringify(lines)}`).toContain('Release');
-        expect(clampLine).toContain('Select VCA');
+        const primary = within(screen.getByRole('region', { name: 'Compressor controls' }));
+        const reason = primary.getByText(/inert here/);
+        expect(reason).toBeVisible();
+        expect(reason).toHaveTextContent('Knee');
+        expect(reason).toHaveTextContent('Release');
+        expect(reason).toHaveTextContent('Select VCA');
     });
 
-    it('leaves the card description alone when nothing in it is refused', () => {
+    it('shows no refusal in the fully live primary card', () => {
         renderPanel({ topology: 'vca', scEqGain: 6, blendTopology: 'opto' });
 
-        // The Clamp card is wholly live on the VCA.
-        expect(screen.getByText('Threshold, ratio, and timing stay front and center.')).toBeTruthy();
+        const primary = within(screen.getByRole('region', { name: 'Compressor controls' }));
+        expect(primary.getByRole('slider', { name: 'Knee' })).not.toHaveAttribute('aria-disabled');
+        expect(primary.queryByText(/inert here/)).toBeNull();
     });
 });

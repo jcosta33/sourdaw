@@ -1,8 +1,12 @@
 import { renderHook, act } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
+import { loopStationCapturePort } from '#/modules/Transport/ports';
 import { defaultTransportState, tempoMapStore, transportStore } from '#/modules/Transport/stores';
+import { resolveClipLoopPassGrid } from '#/utils/clipLoopOrigin';
+import { projectClipLoopExpansion } from '#/utils/clipLoopProjection';
 
+import { forEachMidiNoteRect, resolveMidiPitchWindow } from '../../../models/InlineMidiGeometry';
 import { clipDragPreviewRef } from '../../../stores/clipDragPreviewRef';
 import { useTimelineInteractions } from '../useTimelineInteractions';
 
@@ -67,7 +71,14 @@ const mocks = vi.hoisted(
         workspaceStoreValue: MockStoreBox;
         clipSelectionStoreValue: MockStoreBox;
         trackStoreValue: MockStoreBox;
-        midiStoreValue: MockStoreBox;
+        midiStoreValue: {
+            value: {
+                notesByClipId: Record<
+                    string,
+                    Array<{ id: string; pitch: number; startBeat: number; duration: number; velocity: number }>
+                >;
+            };
+        };
         preferencesStoreValue: MockStoreBox;
         inlineMidiNotePreviewRef: { current: unknown };
     } => ({
@@ -242,6 +253,10 @@ vi.mock('#/modules/Command/useCases', async (importOriginal) => ({
     executeUserAppAction: mocks.executeUserAppAction,
     pushUndoEntry: mocks.pushUndoEntry,
 }));
+vi.mock('#/modules/MIDI/useCases', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('#/modules/MIDI/useCases')>()),
+    getNotesForClip: (clipId: string) => mocks.midiStoreValue.value.notesByClipId[clipId] ?? [],
+}));
 vi.mock('#/modules/MIDI/stores', async () => {
     // Keep real validation and sanitation for the Project consumers reached
     // through this graph. The mocked store remains the interaction seam.
@@ -249,6 +264,7 @@ vi.mock('#/modules/MIDI/stores', async () => {
         frozenMidiTakeOccurrenceOriginBeat,
         frozenMidiTakeRepeatAt,
         frozenMidiTakeRepeats,
+        frozenMidiTakeSourceBeat,
         isFrozenMidiTakeSource,
         isValidMidiProbabilitySeed,
         isValidMidiNoteExpression,
@@ -261,6 +277,7 @@ vi.mock('#/modules/MIDI/stores', async () => {
         frozenMidiTakeOccurrenceOriginBeat,
         frozenMidiTakeRepeatAt,
         frozenMidiTakeRepeats,
+        frozenMidiTakeSourceBeat,
         isFrozenMidiTakeSource,
         isValidMidiProbabilitySeed,
         isValidMidiNoteExpression,
@@ -334,6 +351,7 @@ describe('useTimelineInteractions', () => {
 
     beforeEach(() => {
         vi.clearAllMocks();
+        loopStationCapturePort.configure({ isRecordingEngaged: () => false });
         canvas = document.createElement('canvas');
         vi.spyOn(canvas, 'getBoundingClientRect').mockReturnValue({ left: 0, top: 0, width: 1000, height: 500 } as any);
         canvasRef = { current: canvas };
@@ -379,6 +397,30 @@ describe('useTimelineInteractions', () => {
         expect(mocks.setPlayheadFromClick).toHaveBeenCalledWith(10);
     });
 
+    it.each(['pointerenter', 'pointerdown', 'dragenter'])(
+        'reads where the canvas stands anew at %s, since it can move without a resize or a scroll',
+        (arrival) => {
+            const { result } = renderHook(() => useTimelineInteractions(canvasRef as any));
+            const press = () => {
+                act(() => {
+                    result.current.handleMouseDown({ button: 0, clientX: 10, clientY: 40 } as any);
+                });
+                return mocks.hitTestTrack.mock.lastCall;
+            };
+            expect(press()).toEqual([40]);
+
+            vi.mocked(canvas.getBoundingClientRect).mockReturnValue({
+                left: 0,
+                top: 11,
+                width: 1000,
+                height: 500,
+            } as any);
+            canvas.dispatchEvent(new Event(arrival));
+
+            expect(press()).toEqual([29]);
+        }
+    );
+
     it('opens context menu on right click', () => {
         const { result } = renderHook(() => useTimelineInteractions(canvasRef as any));
 
@@ -417,10 +459,8 @@ describe('useTimelineInteractions', () => {
         });
 
         expect(result.current.rubberBand).toEqual({
-            startX: 10,
-            startY: 10,
-            endX: 50,
-            endY: 50,
+            start: { beat: 0.1, contentY: 10 },
+            end: { x: 50, y: 50 },
         });
     });
 
@@ -451,7 +491,7 @@ describe('useTimelineInteractions', () => {
         });
 
         act(() => {
-            result.current.handleMouseUp({ clientX: 250, clientY: 80 } as any);
+            result.current.handleMouseUp({ button: 0, clientX: 250, clientY: 80 } as any);
         });
 
         expect(mocks.inlineMidiNotePreviewRef.current).toBeNull();
@@ -485,7 +525,7 @@ describe('useTimelineInteractions', () => {
 
         act(() => {
             result.current.handleMouseDown({ button: 0, clientX: 100, clientY: 100 } as any);
-            result.current.handleMouseUp({ clientX: 100, clientY: 100 } as any);
+            result.current.handleMouseUp({ button: 0, clientX: 100, clientY: 100 } as any);
         });
 
         expect(mocks.commitInlineAutomationPaint).toHaveBeenCalledTimes(1);
@@ -543,7 +583,7 @@ describe('useTimelineInteractions', () => {
             result.current.handleMouseMove({ clientX: releaseClientX, clientY: 20 } as any);
         });
         act(() => {
-            result.current.handleMouseUp({ clientX: releaseClientX, clientY: 20 } as any);
+            result.current.handleMouseUp({ button: 0, clientX: releaseClientX, clientY: 20 } as any);
         });
     };
 
@@ -632,6 +672,377 @@ describe('useTimelineInteractions', () => {
             });
         }
     );
+
+    describe('trim-start preview loop anchoring (#9343)', () => {
+        const dragLeftEdge = (
+            clip: Record<string, unknown>,
+            notes: Array<{ id: string; pitch: number; startBeat: number; duration: number; velocity: number }>,
+            targetBeats: number[]
+        ) => {
+            const clipId = clip.id as string;
+            const startBeat = clip.startBeat as number;
+            const endBeat = clip.endBeat as number;
+            mocks.trackStoreValue.value = { tracks: [{ id: 'track-1', clips: [clip] }] };
+            mocks.midiStoreValue.value = { notesByClipId: { [clipId]: notes } };
+            mocks.hitTestClip.mockReturnValue({ clipId, trackId: 'track-1' });
+            mocks.hitTestClipEdge.mockReturnValue({ edge: 'left' });
+            mocks.beginClipDrag.mockReturnValue({
+                clipId,
+                sourceTrackId: 'track-1',
+                startBeat,
+                endBeat,
+                offsetBeat: 0,
+                mode: 'trim-start',
+            });
+            const { result } = renderHook(() => useTimelineInteractions(canvasRef));
+            act(() => {
+                result.current.handleMouseDown({ button: 0, clientX: startBeat * 100, clientY: 20 } as any);
+            });
+            return targetBeats.map((beat) => {
+                act(() => {
+                    result.current.handleMouseMove({ clientX: beat * 100, clientY: 20 } as any);
+                });
+                return clipDragPreviewRef.current?.positions.get(clipId);
+            });
+        };
+
+        const collectDrawnNotes = (
+            previewClip: {
+                startBeat: number;
+                endBeat: number;
+                loopEnabled?: boolean;
+                loopLength?: number;
+                loopOriginBeat?: number;
+                midiOffsetBeats?: number;
+                midiNotes: Array<{ id: string; pitch: number; startBeat: number; duration: number }>;
+            },
+            ppb = 50
+        ) => {
+            const frame = {
+                x: previewClip.startBeat * ppb,
+                width: (previewClip.endBeat - previewClip.startBeat) * ppb,
+                contentTop: 2,
+                contentHeight: 76,
+            };
+            const window = resolveMidiPitchWindow(previewClip.midiNotes, true, frame.contentHeight);
+            const rects: Array<{ id: string; start: number; width: number }> = [];
+            forEachMidiNoteRect(previewClip, frame, window, { inline: true }, (note, { x, width }) => {
+                rects.push({ id: note.id, start: x / ppb, width: width / ppb });
+            });
+            return rects.sort((a, b) => a.start - b.start);
+        };
+
+        it('mints loopOriginBeat during an unanchored looped MIDI trim-start drag so out-of-loop notes stay hidden and seams align', () => {
+            const clip = {
+                id: 'clip-9343',
+                trackId: 'track-1',
+                type: 'midi',
+                startBeat: 0,
+                endBeat: 16,
+                loopEnabled: true,
+                loopLength: 4,
+                midiOffsetBeats: 0,
+            };
+            const notes = [
+                { id: 'n0', pitch: 60, startBeat: 0, duration: 0.25, velocity: 100 },
+                { id: 'n4', pitch: 62, startBeat: 4, duration: 0.25, velocity: 100 },
+                { id: 'n4eps', pitch: 64, startBeat: 4.0001, duration: 0.25, velocity: 100 },
+                { id: 'n4half', pitch: 65, startBeat: 4.5, duration: 0.25, velocity: 100 },
+                { id: 'n8', pitch: 67, startBeat: 8, duration: 0.25, velocity: 100 },
+            ];
+
+            const [pos] = dragLeftEdge(clip, notes, [9]);
+
+            expect(pos).toMatchObject({ startBeat: 9, midiOffsetBeats: 9, loopOriginBeat: 0 });
+            const merged = { ...clip, ...pos!, midiNotes: notes };
+            expect(collectDrawnNotes(merged)).toEqual([{ id: 'n0', start: 12, width: 0.25 }]);
+
+            const expansion = projectClipLoopExpansion({
+                clipDurationBeats: merged.endBeat - merged.startBeat,
+                configuredLoopLengthBeats: merged.loopLength,
+                loopEnabled: merged.loopEnabled,
+            });
+            const grid = resolveClipLoopPassGrid({
+                startBeat: merged.startBeat,
+                endBeat: merged.endBeat,
+                loopOriginBeat: merged.loopOriginBeat,
+                loopEnabled: merged.loopEnabled,
+                loopLengthBeats: expansion.loopLengthBeats,
+                iterationCount: expansion.iterationCount,
+            });
+            expect(grid.firstPassStartBeat).toBe(8);
+        });
+
+        it('mints startBeat - phase when an unanchored looped MIDI clip has a positive offset and notes before that offset', () => {
+            const clip = {
+                id: 'clip-pre-offset',
+                trackId: 'track-1',
+                type: 'midi',
+                startBeat: 8,
+                endBeat: 16,
+                loopEnabled: true,
+                loopLength: 4,
+                midiOffsetBeats: 3,
+            };
+            const notes = [
+                { id: 'n0', pitch: 60, startBeat: 0, duration: 0.25, velocity: 100 },
+                { id: 'n1', pitch: 61, startBeat: 1, duration: 0.25, velocity: 100 },
+                { id: 'n2', pitch: 62, startBeat: 2, duration: 0.25, velocity: 100 },
+                { id: 'n3', pitch: 63, startBeat: 3, duration: 0.25, velocity: 100 },
+            ];
+
+            const [pos] = dragLeftEdge(clip, notes, [9]);
+
+            expect(pos).toMatchObject({ startBeat: 9, midiOffsetBeats: 4, loopOriginBeat: 5 });
+            const drawn = collectDrawnNotes({ ...clip, ...pos!, midiNotes: notes });
+            expect(drawn.map((rect) => [rect.id, rect.start])).toEqual([
+                ['n0', 9],
+                ['n1', 10],
+                ['n2', 11],
+                ['n3', 12],
+                ['n0', 13],
+                ['n1', 14],
+                ['n2', 15],
+            ]);
+        });
+
+        it('clears the previewed loopOriginBeat when dragging an unanchored looped MIDI clip right then back left of its start', () => {
+            const clip = {
+                id: 'clip-back-left',
+                trackId: 'track-1',
+                type: 'midi',
+                startBeat: 4,
+                endBeat: 16,
+                loopEnabled: true,
+                loopLength: 4,
+                midiOffsetBeats: 0,
+            };
+
+            const [rightPos, leftPos] = dragLeftEdge(clip, [], [9, 2]);
+
+            expect(rightPos?.loopOriginBeat).toBe(4);
+            expect(leftPos).toBeDefined();
+            expect(Object.hasOwn(leftPos!, 'loopOriginBeat')).toBe(false);
+        });
+
+        it('preserves an already-anchored looped MIDI clip loopOriginBeat during trim-start drag', () => {
+            const clip = {
+                id: 'clip-anchored',
+                trackId: 'track-1',
+                type: 'midi',
+                startBeat: 0,
+                endBeat: 16,
+                loopEnabled: true,
+                loopLength: 4,
+                loopOriginBeat: 0,
+                midiOffsetBeats: 0,
+            };
+
+            const [pos] = dragLeftEdge(clip, [], [9]);
+
+            expect(pos).toMatchObject({ startBeat: 9, midiOffsetBeats: 9, loopOriginBeat: 0 });
+        });
+
+        it('splits a sustained note at the anchored seam (12) instead of the unanchored seam (13) during preview', () => {
+            const clip = {
+                id: 'clip-sustain',
+                trackId: 'track-1',
+                type: 'midi',
+                startBeat: 0,
+                endBeat: 16,
+                loopEnabled: true,
+                loopLength: 4,
+                midiOffsetBeats: 0,
+            };
+            const notes = [{ id: 'sustain', pitch: 60, startBeat: 0, duration: 1.5, velocity: 100 }];
+
+            const [pos] = dragLeftEdge(clip, notes, [9]);
+
+            expect(pos).toMatchObject({ startBeat: 9, midiOffsetBeats: 9, loopOriginBeat: 0 });
+            expect(collectDrawnNotes({ ...clip, ...pos!, midiNotes: notes })).toEqual([
+                { id: 'sustain', start: 9, width: 0.5 },
+                { id: 'sustain', start: 12, width: 1.5 },
+            ]);
+        });
+
+        it('leaves loopOriginBeat absent on a zero-delta trim-start preview matching mouse-up commit skip', () => {
+            const clip = {
+                id: 'clip-zero-delta',
+                trackId: 'track-1',
+                type: 'midi',
+                startBeat: 8,
+                endBeat: 16,
+                loopEnabled: true,
+                loopLength: 4,
+                midiOffsetBeats: 3,
+            };
+            const notes = [
+                { id: 'n0', pitch: 60, startBeat: 0, duration: 0.25, velocity: 100 },
+                { id: 'n1', pitch: 61, startBeat: 1, duration: 0.25, velocity: 100 },
+                { id: 'n2', pitch: 62, startBeat: 2, duration: 0.25, velocity: 100 },
+                { id: 'n3', pitch: 63, startBeat: 3, duration: 0.25, velocity: 100 },
+            ];
+
+            const [pos] = dragLeftEdge(clip, notes, [8]);
+
+            expect(pos).toBeDefined();
+            expect(Object.hasOwn(pos!, 'loopOriginBeat')).toBe(false);
+            const expansion = projectClipLoopExpansion({
+                clipDurationBeats: pos!.endBeat - pos!.startBeat,
+                configuredLoopLengthBeats: pos!.loopLength,
+                loopEnabled: clip.loopEnabled,
+            });
+            const grid = resolveClipLoopPassGrid({
+                startBeat: pos!.startBeat,
+                endBeat: pos!.endBeat,
+                loopOriginBeat: pos!.loopOriginBeat,
+                loopEnabled: clip.loopEnabled,
+                loopLengthBeats: expansion.loopLengthBeats,
+                iterationCount: expansion.iterationCount,
+            });
+            expect(grid.firstPassStartBeat).toBe(8);
+        });
+
+        it('leaves the preview position unchanged when planStartTrim refuses a MIDI clip with non-finite offset', () => {
+            const clip = {
+                id: 'clip-non-finite',
+                trackId: 'track-1',
+                type: 'midi',
+                startBeat: 0,
+                endBeat: 16,
+                loopEnabled: true,
+                loopLength: 4,
+                audioOffsetBeats: Number.POSITIVE_INFINITY,
+                midiOffsetBeats: 0,
+            };
+
+            const [pos] = dragLeftEdge(clip, [], [4]);
+
+            expect(pos).toMatchObject({ startBeat: 0, endBeat: 16 });
+        });
+    });
+
+    it('slip preview on an anchored looped MIDI clip rotates both midiOffsetBeats and loopOriginBeat', () => {
+        mocks.trackStoreValue.value = {
+            tracks: [
+                {
+                    id: 'track-1',
+                    clips: [
+                        {
+                            id: 'clip-1',
+                            trackId: 'track-1',
+                            type: 'midi',
+                            startBeat: 8,
+                            endBeat: 16,
+                            loopEnabled: true,
+                            loopLength: 4,
+                            loopOriginBeat: 8,
+                            midiOffsetBeats: 0,
+                        },
+                    ],
+                },
+            ],
+        };
+        mocks.hitTestClip.mockReturnValue({ clipId: 'clip-1', trackId: 'track-1' });
+        mocks.hitTestClipEdge.mockReturnValue({ edge: 'body' });
+        const { result } = renderHook(() => useTimelineInteractions(canvasRef));
+
+        act(() => {
+            result.current.handleMouseDown({
+                button: 0,
+                ctrlKey: true,
+                shiftKey: true,
+                clientX: 800,
+                clientY: 20,
+            } as any);
+        });
+        act(() => {
+            // Drag left by 100px (1 beat at 100 px/beat) -> offset -1 -> wrapped 3, loopOriginBeat 5.
+            result.current.handleMouseMove({ clientX: 700, clientY: 20 } as any);
+        });
+
+        expect(clipDragPreviewRef.current?.positions.get('clip-1')).toMatchObject({
+            midiOffsetBeats: 3,
+            loopOriginBeat: 5,
+        });
+    });
+
+    it('slip preview on an unanchored looped MIDI clip omits loopOriginBeat and isolates audio slips', () => {
+        mocks.trackStoreValue.value = {
+            tracks: [
+                {
+                    id: 'track-1',
+                    clips: [
+                        {
+                            id: 'clip-u',
+                            trackId: 'track-1',
+                            type: 'midi',
+                            startBeat: 8,
+                            endBeat: 16,
+                            loopEnabled: true,
+                            loopLength: 4,
+                            midiOffsetBeats: 0,
+                        },
+                        {
+                            id: 'clip-a',
+                            trackId: 'track-1',
+                            type: 'audio',
+                            startBeat: 0,
+                            endBeat: 8,
+                            audioOffsetBeats: 1,
+                        },
+                    ],
+                },
+            ],
+        };
+        mocks.hitTestClip.mockReturnValue({ clipId: 'clip-u', trackId: 'track-1' });
+        mocks.hitTestClipEdge.mockReturnValue({ edge: 'body' });
+        const { result, unmount } = renderHook(() => useTimelineInteractions(canvasRef));
+
+        act(() => {
+            result.current.handleMouseDown({
+                button: 0,
+                ctrlKey: true,
+                shiftKey: true,
+                clientX: 800,
+                clientY: 20,
+            } as any);
+        });
+        act(() => {
+            result.current.handleMouseMove({ clientX: 700, clientY: 20 } as any);
+        });
+
+        const readPreviewPosition = (clipId: string) => clipDragPreviewRef.current?.positions.get(clipId);
+        const midiPos = readPreviewPosition('clip-u');
+        expect(midiPos?.midiOffsetBeats).toBe(3);
+        if (!midiPos) {
+            throw new Error('Expected MIDI slip preview');
+        }
+        expect(Object.hasOwn(midiPos, 'loopOriginBeat')).toBe(false);
+        unmount();
+
+        clipDragPreviewRef.current = null;
+        mocks.hitTestClip.mockReturnValue({ clipId: 'clip-a', trackId: 'track-1' });
+        const audioHook = renderHook(() => useTimelineInteractions(canvasRef));
+        act(() => {
+            audioHook.result.current.handleMouseDown({
+                button: 0,
+                ctrlKey: true,
+                shiftKey: true,
+                clientX: 200,
+                clientY: 20,
+            } as any);
+        });
+        act(() => {
+            audioHook.result.current.handleMouseMove({ clientX: 300, clientY: 20 } as any);
+        });
+        const audioPos = readPreviewPosition('clip-a');
+        expect(audioPos?.audioSlipOffsetBeats).toBe(2);
+        if (!audioPos) {
+            throw new Error('Expected audio slip preview');
+        }
+        expect(Object.hasOwn(audioPos, 'loopOriginBeat')).toBe(false);
+    });
 
     const pointer = (pointerId: number, clientX: number, clientY: number) =>
         ({ pointerId, clientX, clientY, nativeEvent: { clientX, clientY } }) as any;
@@ -858,7 +1269,7 @@ describe('useTimelineInteractions', () => {
             result.current.handleMouseDown({ button: 0, clientX: 200, clientY: 50 } as any);
         });
         act(() => {
-            result.current.handleMouseUp({ clientX: 500, clientY: 50 } as any);
+            result.current.handleMouseUp({ button: 0, clientX: 500, clientY: 50 } as any);
         });
 
         // startBeat 2, endBeat ceil(5.0)=5 → length max(1, 3) = 3. The gesture
@@ -896,7 +1307,7 @@ describe('useTimelineInteractions', () => {
             result.current.handleMouseDown({ button: 0, clientX: 200, clientY: 50 } as any);
         });
         act(() => {
-            result.current.handleMouseUp({ clientX: 500, clientY: 50 } as any);
+            result.current.handleMouseUp({ button: 0, clientX: 500, clientY: 50 } as any);
         });
 
         expect(mocks.executeUserAppAction).toHaveBeenCalledWith({
@@ -930,7 +1341,7 @@ describe('useTimelineInteractions', () => {
 
         act(() => {
             result.current.handleMouseDown({ button: 0, clientX: 200, clientY: 50 } as any);
-            result.current.handleMouseUp({ clientX: 500, clientY: 50 } as any);
+            result.current.handleMouseUp({ button: 0, clientX: 500, clientY: 50 } as any);
         });
 
         expect(mocks.executeUserAppAction).toHaveBeenCalledWith(
@@ -952,7 +1363,7 @@ describe('useTimelineInteractions', () => {
 
         act(() => {
             result.current.handleMouseDown({ button: 0, clientX: 200, clientY: 50 } as any);
-            result.current.handleMouseUp({ clientX: 500, clientY: 50 } as any);
+            result.current.handleMouseUp({ button: 0, clientX: 500, clientY: 50 } as any);
         });
 
         expect(mocks.executeUserAppAction).toHaveBeenCalledOnce();
@@ -985,7 +1396,7 @@ describe('useTimelineInteractions', () => {
             result.current.handleMouseMove({ clientX: 250, clientY: 50 } as any);
         });
         act(() => {
-            result.current.handleMouseUp({ clientX: 250, clientY: 50 } as any);
+            result.current.handleMouseUp({ button: 0, clientX: 250, clientY: 50 } as any);
         });
 
         // 150px / 100ppb = 1.5 beats delta → new offset 1.5, dispatched to the
@@ -1034,7 +1445,7 @@ describe('useTimelineInteractions', () => {
                     shiftKey: true,
                 } as any)
             );
-            act(() => result.current.handleMouseUp({ clientX: 100, clientY: 50 } as any));
+            act(() => result.current.handleMouseUp({ button: 0, clientX: 100, clientY: 50 } as any));
             expect(mocks.executeUserAppAction).not.toHaveBeenCalled();
             act(() =>
                 result.current.handleMouseDown({
@@ -1051,7 +1462,7 @@ describe('useTimelineInteractions', () => {
                 endBeat: 4,
                 audioSlipOffsetBeats: expect.closeTo(-0.05),
             });
-            act(() => result.current.handleMouseUp({ clientX: 120, clientY: 50 } as any));
+            act(() => result.current.handleMouseUp({ button: 0, clientX: 120, clientY: 50 } as any));
             expect(mocks.executeUserAppAction).toHaveBeenCalledWith({
                 type: 'slipClipContent',
                 payload: { clipId: 'c1', clipType: 'audio', offset: expect.closeTo(-0.05) },
@@ -1084,7 +1495,7 @@ describe('useTimelineInteractions', () => {
             } as any);
         });
         act(() => {
-            result.current.handleMouseUp({ clientX: 100, clientY: 50 } as any);
+            result.current.handleMouseUp({ button: 0, clientX: 100, clientY: 50 } as any);
         });
 
         expect(mocks.slipClipContent).not.toHaveBeenCalled();
@@ -1125,7 +1536,7 @@ describe('useTimelineInteractions', () => {
             result.current.handleMouseMove({ clientX: 300, clientY: 120 } as any);
         });
         act(() => {
-            result.current.handleMouseUp({ clientX: 300, clientY: 120 } as any);
+            result.current.handleMouseUp({ button: 0, clientX: 300, clientY: 120 } as any);
         });
 
         // Release at x=300 → beat 3: the dispatch carries the exact previewed
@@ -1158,7 +1569,7 @@ describe('useTimelineInteractions', () => {
             result.current.handleMouseDown({ button: 0, clientX: 0, clientY: 20 } as any);
         });
         act(() => {
-            result.current.handleMouseUp({ clientX: 0, clientY: 20 } as any);
+            result.current.handleMouseUp({ button: 0, clientX: 0, clientY: 20 } as any);
         });
 
         expect(mocks.executeUserAppAction).not.toHaveBeenCalled();
@@ -1219,7 +1630,7 @@ describe('useTimelineInteractions', () => {
             result.current.handleMouseMove({ clientX: 300, clientY: 120 } as any);
         });
         act(() => {
-            result.current.handleMouseUp({ clientX: 300, clientY: 120 } as any);
+            result.current.handleMouseUp({ button: 0, clientX: 300, clientY: 120 } as any);
         });
 
         // One registered moveClips dispatch carries the whole group gesture;
@@ -1266,7 +1677,7 @@ describe('useTimelineInteractions', () => {
             result.current.handleMouseMove({ clientX: 300, clientY: 20 } as any);
         });
         act(() => {
-            result.current.handleMouseUp({ clientX: 300, clientY: 20 } as any);
+            result.current.handleMouseUp({ button: 0, clientX: 300, clientY: 20 } as any);
         });
 
         expect(mocks.executeUserAppAction).toHaveBeenCalledOnce();
@@ -1301,9 +1712,12 @@ describe('useTimelineInteractions', () => {
             result.current.handleMouseMove({ clientX: 400, clientY: 50 } as any);
         });
         // The rubber-band state must be live before mouse-up consumes it.
-        expect(result.current.rubberBand).toMatchObject({ startX: 0, startY: 10, endX: 400, endY: 50 });
+        expect(result.current.rubberBand).toEqual({
+            start: { beat: 0, contentY: 10 },
+            end: { x: 400, y: 50 },
+        });
         act(() => {
-            result.current.handleMouseUp({ clientX: 400, clientY: 50 } as any);
+            result.current.handleMouseUp({ button: 0, clientX: 400, clientY: 50 } as any);
         });
 
         expect(mocks.setClipSelection).toHaveBeenCalledWith(['c1']);
@@ -1329,9 +1743,12 @@ describe('useTimelineInteractions', () => {
         act(() => {
             result.current.handleMouseMove({ clientX: 400, clientY: 50 } as any);
         });
-        expect(result.current.rubberBand).toMatchObject({ startX: 0, startY: 10, endX: 400, endY: 50 });
+        expect(result.current.rubberBand).toEqual({
+            start: { beat: 0, contentY: 10 },
+            end: { x: 400, y: 50 },
+        });
         act(() => {
-            result.current.handleMouseUp({ clientX: 400, clientY: 50 } as any);
+            result.current.handleMouseUp({ button: 0, clientX: 400, clientY: 50 } as any);
         });
 
         expect(mocks.setMarqueeSelection).toHaveBeenCalledWith(expect.objectContaining({ trackIds: ['t1'] }));
@@ -1348,7 +1765,7 @@ describe('useTimelineInteractions', () => {
 
         act(() => {
             result.current.handleMouseDown({ button: 0, clientX: 10, clientY: 10 } as any);
-            result.current.handleMouseUp({ clientX: 10, clientY: 10 } as any);
+            result.current.handleMouseUp({ button: 0, clientX: 10, clientY: 10 } as any);
         });
 
         expect(mocks.setMarqueeSelection).toHaveBeenCalledWith(null);
@@ -1390,7 +1807,7 @@ describe('useTimelineInteractions', () => {
             result.current.handleMouseMove({ clientX: 250, clientY: 50 } as any);
         });
         act(() => {
-            result.current.handleMouseUp({ clientX: 250, clientY: 50 } as any);
+            result.current.handleMouseUp({ button: 0, clientX: 250, clientY: 50 } as any);
         });
 
         // 150px / 100ppb = 1.5 beats from a base offset of 0.
@@ -1420,7 +1837,7 @@ describe('useTimelineInteractions', () => {
             result.current.handleMouseMove({ clientX: 200, clientY: 50 } as any);
         });
         act(() => {
-            result.current.handleMouseUp({ clientX: 200, clientY: 50 } as any);
+            result.current.handleMouseUp({ button: 0, clientX: 200, clientY: 50 } as any);
         });
 
         // 100px / 100ppb = 1.0 beats from a base offset of 0.
@@ -1546,7 +1963,7 @@ describe('useTimelineInteractions', () => {
             expect(clipDragPreviewRef.current?.positions.get('c1')?.endBeat).toBeCloseTo(6, 9);
 
             act(() => {
-                result.current.handleMouseUp({ clientX: 1000, clientY: 20 } as any);
+                result.current.handleMouseUp({ button: 0, clientX: 1000, clientY: 20 } as any);
             });
 
             expect(mocks.executeUserAppAction).toHaveBeenCalledOnce();
@@ -1657,7 +2074,7 @@ describe('useTimelineInteractions', () => {
             result.current.handleMouseMove({ clientX: 300, clientY: 120 } as any);
         });
         act(() => {
-            result.current.handleMouseUp({ clientX: 300, clientY: 120 } as any);
+            result.current.handleMouseUp({ button: 0, clientX: 300, clientY: 120 } as any);
         });
 
         // Only c1 (which has an original) enters the dispatch; c2 is skipped silently.
@@ -1723,7 +2140,7 @@ describe('useTimelineInteractions', () => {
             result.current.handleMouseMove({ clientX: 200, clientY: 20 } as any);
         });
         act(() => {
-            result.current.handleMouseUp({ clientX: 200, clientY: 20 } as any);
+            result.current.handleMouseUp({ button: 0, clientX: 200, clientY: 20 } as any);
         });
 
         // The gesture carries intent only: the handler plans the ripple move,

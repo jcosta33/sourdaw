@@ -54,9 +54,16 @@
  */
 
 import { logger } from '#/infra/logger/appLogger';
+import { clapAuxReturnKey, readClapAuxReturn, readClapAuxReturnWitness } from '#/modules/Routing/stores';
 
 import { type EngineTransportPosition } from '../../models/EngineTransportPosition';
 import { getEngineTransportPosition } from '../../repositories/engineTransport/getEngineTransportPosition';
+import {
+    invalidatedClapAuxReturnReason,
+    nativeClapAuxReturnStatusStore,
+    readNativeClapAuxReturnStatus,
+    setNativeClapAuxReturnStatus,
+} from '../../stores/nativeClapAuxReturnStatusStore';
 
 import { nativeLiveAutomationWriter } from './nativeLiveAutomationWriterState';
 import { nativeLiveMidiWriter } from './nativeLiveMidiWriterState';
@@ -118,12 +125,52 @@ function takePendingRearm(writerEpoch: number, positionSeconds: number): number 
  * pump behind it stands down on the claim the arm is holding rather than
  * stacking a second batch on the same notes.
  */
-function takePendingMidiRearm(writerEpoch: number, positionSeconds: number): number {
-    if (!nativeLiveMidiWriter.pendingRearm || nativeLiveMidiWriter.epoch !== writerEpoch) {
+function takePendingMidiRearm(writerEpoch: number, positionSeconds: number, loopWraps: number): number {
+    if (
+        !nativeLiveMidiWriter.pendingRearm ||
+        nativeLiveMidiWriter.epoch !== writerEpoch ||
+        nativeLiveMidiWriter.loopBatchInFlight
+    ) {
         return writerEpoch;
     }
-    void rearmNativeLiveMidiWriterInPlace({ positionSeconds });
+    void rearmNativeLiveMidiWriterInPlace({ positionSeconds, loopWraps });
     return nativeLiveMidiWriter.epoch;
+}
+
+function ownsClapAuxReturnStatus(
+    busId: string,
+    status: NonNullable<ReturnType<typeof readNativeClapAuxReturnStatus>>
+): boolean {
+    return (
+        status === readNativeClapAuxReturnStatus(busId) &&
+        status.witness !== undefined &&
+        status.witness === readClapAuxReturnWitness(status.route) &&
+        clapAuxReturnKey(status.route) === clapAuxReturnKey(readClapAuxReturn(busId))
+    );
+}
+
+function publishClapAuxReturnInvalidation(
+    reading: EngineTransportPosition,
+    auxiliary: typeof nativeClapAuxReturnStatusStore.value
+): void {
+    if (!reading.running) {
+        return;
+    }
+    for (const [busId, readiness] of Object.entries(reading.clapAuxReturnReadiness ?? {})) {
+        if (readiness !== 'activation-invalidated') {
+            continue;
+        }
+        const status = readNativeClapAuxReturnStatus(busId, auxiliary);
+        if (
+            status?.active &&
+            status.admission &&
+            reading.engineIncarnation === status.admission.engineIncarnation &&
+            reading.batchesApplied >= status.admission.batchesApplied &&
+            ownsClapAuxReturnStatus(busId, status)
+        ) {
+            setNativeClapAuxReturnStatus(busId, { ...status, active: false, reason: invalidatedClapAuxReturnReason });
+        }
+    }
 }
 
 /** Ask the engine where it is, unless this run's previous ask is unanswered. */
@@ -145,6 +192,7 @@ export function pollNativeEnginePlayheadOnce(): void {
         return;
     }
     nativeEnginePlayheadFeed.inFlightEpoch = epoch;
+    const auxiliary = nativeClapAuxReturnStatusStore.value;
     const sentSeconds = performance.now() / 1000;
     void getEngineTransportPosition()
         .then((reading) => {
@@ -154,6 +202,7 @@ export function pollNativeEnginePlayheadOnce(): void {
             if (nativeEnginePlayheadFeed.epoch !== epoch || !nativeEnginePlayheadFeed.running) {
                 return;
             }
+            publishClapAuxReturnInvalidation(reading, auxiliary);
             nativeEnginePlayheadFeed.reading = reading;
             nativeRecordingCaptureClockState.observe(reading, sentSeconds, performance.now() / 1000);
             // Before the stopped-transport return below, deliberately. A tuner
@@ -184,7 +233,7 @@ export function pollNativeEnginePlayheadOnce(): void {
             void pumpNativeLiveMidiWriter({
                 positionSeconds: reading.positionSeconds,
                 loopWraps: reading.loopWraps,
-                writerEpoch: takePendingMidiRearm(midiWriterEpoch, reading.positionSeconds),
+                writerEpoch: takePendingMidiRearm(midiWriterEpoch, reading.positionSeconds, reading.loopWraps),
             });
         })
         .catch((error: unknown) => {

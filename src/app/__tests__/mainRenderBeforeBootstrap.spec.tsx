@@ -91,6 +91,7 @@ vi.mock('../registerSupportingServicePorts', () => ({ registerSupportingServiceP
 vi.mock('../registerKernelPorts', () => ({ registerKernelPorts: vi.fn() }));
 vi.mock('../registerLiveMidiInputPorts', () => ({ registerLiveMidiInputPorts: vi.fn() }));
 vi.mock('../initAudioBufferCacheAccess', () => ({ initAudioBufferCacheAccess: vi.fn() }));
+vi.mock('../configureDeviceRuntimeSink', () => ({ configureDeviceRuntimeSink: vi.fn() }));
 
 vi.mock('#/styles/main.css', () => ({
     __esModule: true,
@@ -146,7 +147,7 @@ vi.mock('#/modules/Command/useCases', () => ({
 }));
 
 vi.mock('#/modules/SampleLibrary/useCases', () => ({
-    restoreLibrary: vi.fn().mockResolvedValue(undefined),
+    restoreLibrary: vi.fn().mockResolvedValue('restored'),
     seedFactoryLibrary: vi.fn().mockResolvedValue(undefined),
 }));
 

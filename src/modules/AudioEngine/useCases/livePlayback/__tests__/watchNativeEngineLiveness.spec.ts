@@ -137,7 +137,7 @@ describe('startNativeEngineLivenessWatch / stopNativeEngineLivenessWatch', () =>
 
         expect(backend.apply).toHaveBeenCalledWith({
             schemaVersion: 1,
-            commands: [{ kind: 'set-transport', playing: false, positionSeconds: 0 }],
+            commands: [{ kind: 'release-live-holds' }, { kind: 'set-transport', playing: false, positionSeconds: 0 }],
         });
         expect(backend.dispose).toHaveBeenCalledTimes(1);
         expect(nativeLiveGraphSession.orphanedBackend).toBeNull();

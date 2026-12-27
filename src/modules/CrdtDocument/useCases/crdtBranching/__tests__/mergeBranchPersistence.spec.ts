@@ -34,7 +34,8 @@ vi.mock('#/infra/store/storage/createAutomergeStorage', async (importOriginal) =
     ...(await importOriginal<typeof import('#/infra/store/storage/createAutomergeStorage')>()),
     flushAutomergeStorageWrites: vi.fn(),
 }));
-vi.mock('../../../stores/branchStore', () => ({
+vi.mock('../../../stores/branchStore', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('../../../stores/branchStore')>()),
     get branchStore() {
         return { value: mocks.branchState, set: vi.fn() };
     },

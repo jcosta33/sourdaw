@@ -14,8 +14,15 @@ const recent = vi.hoisted(() => ({ getRecentProjects: vi.fn() }));
 const snapshot = vi.hoisted(() => ({ readNamedProjectJson: vi.fn() }));
 const load = vi.hoisted(() => ({ loadRecentProject: vi.fn() }));
 const create = vi.hoisted(() => ({ newProject: vi.fn() }));
-const crdt = vi.hoisted(() => ({ compactProject: vi.fn(), captureProjectIdentity: vi.fn(() => 'identity-1') }));
+const crdt = vi.hoisted(() => ({
+    compactProject: vi.fn(),
+    captureProjectIdentity: vi.fn(() => 'identity-1'),
+    captureProjectRootIdentity: vi.fn(() => 'root-identity-1'),
+    getBranchesLostOnReplacement:
+        vi.fn<() => ReturnType<typeof import('#/modules/CrdtDocument/useCases').getBranchesLostOnReplacement>>(),
+}));
 const notifications = vi.hoisted(() => ({ notifyUser: vi.fn() }));
+const confirmation = vi.hoisted(() => ({ confirmUser: vi.fn() }));
 const transitionAuthority = vi.hoisted(() => ({ current: true }));
 
 vi.mock('../../../stores/projectStore', () => ({
@@ -38,9 +45,11 @@ vi.mock('../captureProjectTransitionAuthority', () => ({
 vi.mock('#/modules/CrdtDocument/useCases', () => ({
     compactProject: crdt.compactProject,
     captureProjectIdentity: crdt.captureProjectIdentity,
-    captureProjectRootIdentity: vi.fn(() => 'fixture-root'),
+    captureProjectRootIdentity: crdt.captureProjectRootIdentity,
+    getBranchesLostOnReplacement: crdt.getBranchesLostOnReplacement,
     getCrdtDoc: vi.fn(),
 }));
+vi.mock('#/utils/Notification/confirmUser', () => confirmation);
 vi.mock('#/utils/Notification/notifyUser', () => notifications);
 
 describe('discardProjectChanges', () => {
@@ -58,8 +67,34 @@ describe('discardProjectChanges', () => {
         crdt.compactProject.mockReset();
         crdt.captureProjectIdentity.mockReset();
         crdt.captureProjectIdentity.mockReturnValue('identity-1');
+        crdt.captureProjectRootIdentity.mockReset();
+        crdt.captureProjectRootIdentity.mockReturnValue('root-identity-1');
+        crdt.getBranchesLostOnReplacement.mockReset();
+        crdt.getBranchesLostOnReplacement.mockReturnValue({ lost: [], kept: { branchId: 'main', name: 'Main' } });
+        confirmation.confirmUser.mockReset();
         notifications.notifyUser.mockClear();
         transitionAuthority.current = true;
+    });
+
+    it('names the open fork as also returning to the last save before it discards', async () => {
+        recent.getRecentProjects.mockReturnValue([]);
+        crdt.getBranchesLostOnReplacement.mockReturnValue({
+            lost: [{ branchId: 'main', name: 'Main' }],
+            kept: { branchId: 'idea', name: 'Idea' },
+        });
+        confirmation.confirmUser.mockResolvedValue(false);
+
+        await expect(discardProjectChanges()).resolves.toBe(false);
+
+        expect(confirmation.confirmUser).toHaveBeenCalledExactlyOnceWith(
+            expect.objectContaining({
+                message: expect.stringContaining(
+                    'Anything in "Idea" that isn\'t in the project\'s last save will be lost too, ' +
+                        'and that save may be from another branch. To keep it, cancel and save.'
+                ),
+            })
+        );
+        expect(snapshot.readNamedProjectJson).not.toHaveBeenCalled();
     });
 
     it('restores an orphaned named snapshot without consulting the recent-project index as authority', async () => {
@@ -107,7 +142,7 @@ describe('discardProjectChanges', () => {
         expect(state.project?.dirty).toBe(true);
     });
 
-    it('fails closed when the document identity moves without republishing the project', async () => {
+    it('fails closed when the root project document identity moves without republishing the project', async () => {
         let resolveSnapshot: ((value: string | null) => void) | undefined;
         recent.getRecentProjects.mockReturnValue([]);
         snapshot.readNamedProjectJson.mockImplementation(
@@ -118,14 +153,35 @@ describe('discardProjectChanges', () => {
         );
 
         const discard = discardProjectChanges();
-        // A project switch replaces the document set without touching the
-        // open project's store object, so only the document identity shows it.
-        crdt.captureProjectIdentity.mockReturnValue('identity-after-switch');
+        // A project switch replaces the installed root document without
+        // touching the open project's store object, so only the root document
+        // identity shows it.
+        crdt.captureProjectRootIdentity.mockReturnValue('root-identity-after-switch');
         resolveSnapshot?.('{"version":2}');
 
         await expect(discard).resolves.toBe(false);
         expect(load.loadRecentProject).not.toHaveBeenCalled();
         expect(create.newProject).not.toHaveBeenCalled();
+    });
+
+    it('ignores a document-set identity move that leaves the root project document installed', async () => {
+        recent.getRecentProjects.mockReturnValue([]);
+        snapshot.readNamedProjectJson.mockResolvedValue('{"version":2}');
+        load.loadRecentProject.mockImplementation(
+            async (_key: string, options: { readonly shouldProceed?: () => boolean }) => {
+                // A branch document arriving moves the whole document-set epoch,
+                // not the installed root project document.
+                crdt.captureProjectIdentity.mockReturnValue('identity-after-branch-document');
+                if (options.shouldProceed?.() === false) {
+                    return 'aborted';
+                }
+                state.project = { ...state.project!, dirty: false };
+                return 'committed';
+            }
+        );
+
+        await expect(discardProjectChanges()).resolves.toBe(true);
+        expect(load.loadRecentProject).toHaveBeenCalledOnce();
     });
 
     it('carries discard authority through the deferred recent-project read before it can replace project truth', async () => {
@@ -157,7 +213,7 @@ describe('discardProjectChanges', () => {
 
         const discard = discardProjectChanges();
         await vi.waitFor(() => expect(load.loadRecentProject).toHaveBeenCalledTimes(1));
-        crdt.captureProjectIdentity.mockReturnValue('identity-after-switch');
+        crdt.captureProjectRootIdentity.mockReturnValue('root-identity-after-switch');
         resolveSecondRead?.();
 
         await expect(discard).resolves.toBe(false);

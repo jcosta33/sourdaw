@@ -9,8 +9,6 @@ import { createSeededRandom, generateSeed } from '#/utils/SeededRandom/SeededRan
 // AiGeneration style unions.
 import type { ChordProgressionStyle, ChordVoicing } from '../../models/GenerationStyles';
 
-export type { ChordProgressionStyle, ChordVoicing };
-
 /**
  * Exhaustiveness guard for `switch` statements over a discriminated union:
  * reaching it is a type error, so a newly added voicing/rhythm fails the build

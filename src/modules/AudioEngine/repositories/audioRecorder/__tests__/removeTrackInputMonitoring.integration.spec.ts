@@ -2,6 +2,7 @@ import { change, clone, toJS } from '@automerge/automerge';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDispatchRegisteredPorts';
+import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 import { initInputMonitoringProjectAccess } from '#/app/initInputMonitoringProjectAccess';
 import { logger } from '#/infra/logger/appLogger';
 import {
@@ -20,13 +21,6 @@ import {
     toggleInputMonitoring,
     setArrangementEventBus,
 } from '#/modules/Arrangement/useCases';
-import {
-    rearmCommittedTrackInputMonitoring,
-    reconcileAutoInputMonitoring,
-    startInputMonitoring,
-    stopInputMonitoring,
-    syncAutoInputMonitoring,
-} from '#/modules/AudioEngine/useCases';
 import { clearHandlerRegistry, registerHandlerMap, undoHistoryStore } from '#/modules/Command/stores';
 import { clearUndoHistory, executeAppAction, redo, undo } from '#/modules/Command/useCases';
 import {
@@ -40,6 +34,12 @@ import {
 } from '#/modules/CrdtDocument/useCases';
 import { defaultTransportState, transportStore } from '#/modules/Transport/stores';
 
+import { type AudioEngine } from '../../../models/AudioEngineState';
+import { rearmCommittedTrackInputMonitoring } from '../../../useCases/audioRecorder/rearmCommittedTrackInputMonitoring';
+import { reconcileAutoInputMonitoring } from '../../../useCases/audioRecorder/reconcileAutoInputMonitoring';
+import { startInputMonitoring } from '../../../useCases/audioRecorder/startInputMonitoring';
+import { stopInputMonitoring } from '../../../useCases/audioRecorder/stopInputMonitoring';
+import { syncAutoInputMonitoring } from '../../../useCases/audioRecorder/syncAutoInputMonitoring';
 import { inputMonitoringSession } from '../inputMonitoringSession';
 import { stopInputMonitoring as stopRuntimeInputMonitoring } from '../stopInputMonitoring';
 
@@ -49,6 +49,7 @@ const engine = vi.hoisted(() => ({
     removeTrackStrip: vi.fn(),
     initializeTrackStripFromSnapshot: vi.fn(),
     setTrackGain: vi.fn(),
+    setTrackVcaMultiplier: vi.fn(),
     setTrackPan: vi.fn(),
     setTrackMute: vi.fn(),
     setTrackSoloGate: vi.fn(),
@@ -56,20 +57,18 @@ const engine = vi.hoisted(() => ({
 
 const getUserMedia = vi.fn<() => Promise<{ getTracks: () => Array<{ stop: () => void }> }>>();
 
-vi.mock('../../createWebAudioEngine', () => ({
-    audioEngine: {
-        context: { createMediaStreamSource: engine.createMediaStreamSource },
-        ensureTrackStrip: engine.ensureTrackStrip,
-        initializeTrackStripFromSnapshot: engine.initializeTrackStripFromSnapshot,
-        setTrackGain: engine.setTrackGain,
-        setTrackPan: engine.setTrackPan,
-        setTrackMute: engine.setTrackMute,
-        setTrackSoloGate: engine.setTrackSoloGate,
-        getRuntimeGraphRevision: () => 0,
-    },
-}));
-vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => ({
-    ...(await importOriginal<typeof import('#/modules/AudioEngine/useCases')>()),
+const audioEngine = {
+    context: { createMediaStreamSource: engine.createMediaStreamSource },
+    ensureTrackStrip: engine.ensureTrackStrip,
+    initializeTrackStripFromSnapshot: engine.initializeTrackStripFromSnapshot,
+    setTrackGain: engine.setTrackGain,
+    setTrackVcaMultiplier: engine.setTrackVcaMultiplier,
+    setTrackPan: engine.setTrackPan,
+    setTrackMute: engine.setTrackMute,
+    setTrackSoloGate: engine.setTrackSoloGate,
+    getRuntimeGraphRevision: () => 0,
+} as unknown as AudioEngine;
+vi.mock('../../../useCases/engineAccess/removeTrackStrip', () => ({
     removeTrackStrip: engine.removeTrackStrip,
 }));
 
@@ -163,6 +162,7 @@ describe('track deletion releases the input monitor at Command commit', () => {
     }
 
     beforeEach(() => {
+        fillAudioEngineToken(audioEngine);
         fillActionDispatchRegisteredPorts();
         configureAutomergeStoragePort(null);
         stopInputMonitoring();
@@ -2090,14 +2090,14 @@ describe('track deletion releases the input monitor at Command commit', () => {
                 .mockReturnValue(successor.request);
             failAfterPublication = ambiguous;
             const restore = undo();
-            let completion: Promise<unknown>;
             if (ambiguous) {
-                completion = expect(restore).rejects.toThrow();
+                await Promise.all([
+                    requestStarted,
+                    expect(restore).rejects.toMatchObject({ name: 'AppActionCommittedError' }),
+                ]);
             } else {
-                completion = expect(restore).resolves.toEqual({ headConsumed: true });
+                await Promise.all([requestStarted, expect(restore).resolves.toEqual({ headConsumed: true })]);
             }
-            await requestStarted;
-            await completion;
             failAfterPublication = false;
             expect(monitorOwners()).toEqual(['a']);
             mutateCrdtDoc({

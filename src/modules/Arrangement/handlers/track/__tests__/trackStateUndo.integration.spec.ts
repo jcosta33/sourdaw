@@ -13,7 +13,9 @@ vi.mock('../../../useCases/freezeBounce/renderOffline', () => ({
 }));
 
 import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
+import { createNoopAudioDeviceRuntimeSink } from '#/helpers/__tests__/audioDeviceRuntimeSink.mock';
 import { configureAutomergeStoragePort } from '#/infra/store/storage/createAutomergeStorage';
+import { configureAudioDeviceRuntimeSink } from '#/modules/AudioEngine/useCases';
 import { clearHandlerRegistry, macroStore, registerHandlerMap, undoStore } from '#/modules/Command/stores';
 import {
     clearUndoHistory,
@@ -24,13 +26,14 @@ import {
     undo,
 } from '#/modules/Command/useCases';
 import {
+    captureProjectRootIdentity,
     createCrdtDoc,
     registerCrdtStorageRuntime,
     removeCrdtDoc,
     resetCrdtProjectAuthority,
 } from '#/modules/CrdtDocument/useCases';
 import { defaultKneadState, kneadStore } from '#/modules/Knead/stores';
-import { updateClipKneadState } from '#/modules/Knead/useCases';
+import { kneadClipOperations, updateClipKneadState } from '#/modules/Knead/useCases';
 import { LEGACY_MIDI_PROBABILITY_SEED, midiStore } from '#/modules/MIDI/stores';
 import { type AppAction } from '#/utils/handlerContract';
 
@@ -40,10 +43,20 @@ import { readClipSatelliteEntry, writeClipSatelliteEntry } from '../../../stores
 import { clipSelectionStore, defaultClipSelectionState } from '../../../stores/clipSelectionStore';
 import { takeLaneStore } from '../../../stores/takeLaneStore';
 import { trackStore } from '../../../stores/trackStore';
+import { findClipWriteRefusal } from '../../../useCases/findClipWriteRefusal';
 import { getArrangementHandlers } from '../../../useCases/getArrangementHandlers';
+import { updateKneadClipAudio } from '../../../useCases/updateKneadClipAudio';
+import { updateKneadClipState } from '../../../useCases/updateKneadClipState';
 
 beforeEach(() => {
     fillCommandRegisteredPorts();
+    kneadClipOperations.configure({
+        updateAudio: updateKneadClipAudio,
+        updateState: updateKneadClipState,
+        findWriteRefusal: findClipWriteRefusal,
+        captureRootIdentity: captureProjectRootIdentity,
+    });
+    configureAudioDeviceRuntimeSink(createNoopAudioDeviceRuntimeSink());
 });
 
 // `disableTrack` and the solo-safe path drive the live engine strip, which jsdom's
@@ -52,6 +65,11 @@ beforeEach(() => {
 vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
     const actual = await importOriginal<typeof import('#/modules/AudioEngine/useCases')>();
     return {
+        isNativeProgrammeOutputOwned: () => false,
+        setTrackVcaMultiplier: vi.fn(),
+        requestNativeLiveClipMove: vi.fn(),
+        clearParkedNativeClapAuxReturn: vi.fn<() => Promise<void>>().mockResolvedValue(undefined),
+        configureAudioDeviceRuntimeSink: actual.configureAudioDeviceRuntimeSink,
         resolveStoredControllerHosting: actual.resolveStoredControllerHosting,
         engineSampleRateOf: vi.fn((): number | null => null),
         getSidechainTargetCapability: actual.getSidechainTargetCapability,
@@ -79,7 +97,8 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         analyzePitchForClip: vi.fn(),
         applyNoteExpression: vi.fn(),
         applyRuntimeGraphDelta: vi.fn(),
-        audioEngine: {},
+        AudioEngineToken: {},
+        readAudioEngine: vi.fn(),
         cacheAudioBuffer: vi.fn(),
         clearReportedLatency: vi.fn(),
         createRuntimeGraphTopologyFingerprint: vi.fn(),
@@ -92,6 +111,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         getCompensationDelay: vi.fn(),
         getDefaultBendRangeSemitones: vi.fn(),
         getDeviceChainTailSeconds: vi.fn(),
+        getFrozenTrackPrintedLatency: actual.getFrozenTrackPrintedLatency,
         getEngineState: vi.fn(),
         getFactoryDrumKitByIndex: vi.fn(),
         getMasterAnalyser: vi.fn(() => null),
@@ -123,6 +143,9 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         updateDeviceParam: vi.fn(),
         wireSidechainRoute: vi.fn(),
         isDeviceCarriedByNativeSession: () => false,
+        sendNativeLiveMidiChannel: () => Promise.resolve(true),
+        releaseNativeLiveHolds: () => Promise.resolve(),
+        discardNativeLiveHoldReleases: () => Promise.resolve(),
         sendNativeLiveMidiControl: () => Promise.resolve(true),
         sendNativeLiveMidiNote: () => Promise.resolve(true),
         isBuiltinSynthDevice: actual.isBuiltinSynthDevice,
@@ -954,7 +977,9 @@ describe('track-state guarded undo integration', () => {
         };
 
         it('conflicts rather than overwriting a take re-frozen after the unfreeze, and reverts nothing', async () => {
-            await run({ type: 'disableTrack', payload: { trackId: 'track-1', disabled: true } });
+            // Manual `soloTrack` stays intentionally unflagged (`soloTrack.ts`), whereas
+            // `disableTrack` now unwinds through conflict-capable `restoreTrackDisabled` (#2881).
+            await run({ type: 'soloTrack', payload: { trackId: 'track-1', soloed: true } });
             divergeTrack('track-1', frozenState);
             await run({ type: 'unfreezeTrack', payload: { trackId: 'track-1' } });
             divergeTrack('track-1', reFrozenState);
@@ -971,17 +996,17 @@ describe('track-state guarded undo integration', () => {
                 freezeState: { freezeId: 'freeze-9' },
             });
 
-            // The older `disableTrack` edit is not reverted in its place. Reaching past
+            // The older manual `soloTrack` edit is not reverted in its place. Reaching past
             // a blocked entry means replaying an inverse that may not be able to refuse
             // a write against the diverged document, which would clobber the very change
             // that caused the conflict. The history beneath stays blocked while the
             // divergence stands; see #2881.
-            expect(track('track-1')?.disabled).toBe(true);
+            expect(track('track-1')?.soloed).toBe(true);
 
             // Retrying while the divergence stands does not skip the failed inverse
             // either: the conflicted entry stays at the top of history for retry.
             await undo();
-            expect(track('track-1')?.disabled).toBe(true);
+            expect(track('track-1')?.soloed).toBe(true);
         });
 
         it('keeps a conflicted entry undoable once the divergence that blocked it is gone', async () => {

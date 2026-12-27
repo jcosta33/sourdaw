@@ -1,13 +1,17 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 
 import {
+    RECORDING_RING_CONTROL_BYTES,
+    RECORDING_RING_CONTROL_INTS,
+    RECORDING_RING_SEQUENCE_INDEX,
+} from '#/infra/audioWorklet/recordingRingLayout';
+
+import { acquireRingChunk } from '../../models/RecordingRingChunk';
+import {
     beginRecordingRingWrite,
     clearRecordingSampleZeroContextFrame,
     completeRecordingRingWrite,
     publishInvalidRecordingInput,
-    RECORDING_RING_CONTROL_BYTES,
-    RECORDING_RING_CONTROL_INTS,
-    RECORDING_RING_SEQUENCE_INDEX,
     storeRecordingSampleCount,
     storeRecordingSampleZeroContextFrame,
 } from '../../models/RecordingRingProtocol';
@@ -17,8 +21,8 @@ import { MAX_MONO_FLOAT32_RIFF_SAMPLES, WAV_HEADER_BYTES } from '../../models/Re
  * Tests for the recording OPFS worker.
  *
  * Two concerns are covered through the worker's public surface:
- *   1. WAV header reservation — the 44-byte header must NOT clobber the first
- *      samples of audio (prior-audit #6). PCM begins at byte 44; the header is
+ *   1. WAV header reservation — the 58-byte header must NOT clobber the first
+ *      samples of audio (prior-audit #6). PCM begins at byte 58; the header is
  *      patched in place on stop.
  *   2. The exported pure helpers (`buildWavHeader`, `acquireRingChunk`) that the
  *      drain/stop paths are built from.
@@ -164,7 +168,7 @@ async function loadActualProducer(): Promise<typeof import('../../worklets/recor
     return writeRingRelease;
 }
 
-type AcquireResult = ReturnType<WorkerModule['acquireRingChunk']>;
+type AcquireResult = ReturnType<typeof acquireRingChunk>;
 type OkAcquireResult = Extract<AcquireResult, { status: 'ok' }>;
 
 /** Narrow an acquire result to its `ok` variant, failing the test otherwise. */
@@ -179,6 +183,12 @@ function expectOkRead(result: AcquireResult): OkAcquireResult {
 function chunkSamples(chunk: Uint8Array<ArrayBuffer>): number[] {
     const floats = new Float32Array(chunk.buffer, chunk.byteOffset, chunk.byteLength / 4);
     return Array.from(floats);
+}
+
+/** Copy PCM bytes into a fresh aligned buffer so unaligned WAV offsets (58) read safely. */
+function readFloatPcm(bytes: Uint8Array, offset: number, length?: number): Float32Array {
+    const end = length === undefined ? bytes.byteLength : offset + length * Float32Array.BYTES_PER_ELEMENT;
+    return new Float32Array(bytes.slice(offset, end).buffer);
 }
 
 /** Wait for `postMessage` to emit a message of the given type. */
@@ -422,7 +432,7 @@ describe('recordingWorker temp-file isolation', () => {
             releaseAHeaderPatch?.();
             const aFinalized = await waitForIsolatedWorker(a, 'finalized');
             const aBytes = directory.entries.get('rec-tmp-worker-a.pcm')!;
-            expect(Array.from(new Float32Array(aBytes.buffer, WAV_HEADER_BYTES))).toEqual([0.125, -0.25]);
+            expect(Array.from(readFloatPcm(aBytes, WAV_HEADER_BYTES))).toEqual([0.125, -0.25]);
             expect(aFinalized).toEqual({
                 type: 'finalized',
                 channelCount: 1,
@@ -436,7 +446,7 @@ describe('recordingWorker temp-file isolation', () => {
             releaseBHeaderPatch?.();
             const bFinalized = await waitForIsolatedWorker(b, 'finalized');
             const bBytes = directory.entries.get('rec-tmp-worker-b.pcm')!;
-            expect(Array.from(new Float32Array(bBytes.buffer, WAV_HEADER_BYTES))).toEqual([0.75, -1]);
+            expect(Array.from(readFloatPcm(bBytes, WAV_HEADER_BYTES))).toEqual([0.75, -1]);
             expect(bFinalized).toEqual({
                 type: 'finalized',
                 channelCount: 1,
@@ -457,33 +467,53 @@ describe('buildWavHeader', () => {
         await loadWorker();
     });
 
-    it('lays out a valid 44-byte mono float WAV header', () => {
+    it('lays out a valid 58-byte mono float WAV header with a fact chunk', () => {
         const header = mod.buildWavHeader(100, 48000);
+        expect(WAV_HEADER_BYTES).toBe(58);
         expect(header.byteLength).toBe(WAV_HEADER_BYTES);
         const view = new DataView(header);
         expect(view.getUint32(0, false)).toBe(0x52494646); // RIFF
-        expect(view.getUint32(4, true)).toBe(36 + 100 * 4); // chunk size
+        expect(view.getUint32(4, true)).toBe(50 + 100 * 4); // chunk size
         expect(view.getUint32(8, false)).toBe(0x57415645); // WAVE
+        expect(view.getUint32(12, false)).toBe(0x666d7420); // "fmt "
+        expect(view.getUint32(16, true)).toBe(18); // extended float fmt size
         expect(view.getUint16(20, true)).toBe(3); // IEEE float
         expect(view.getUint16(22, true)).toBe(1); // mono
         expect(view.getUint32(24, true)).toBe(48000); // sample rate
-        expect(view.getUint32(40, true)).toBe(100 * 4); // data size
+        expect(view.getUint32(28, true)).toBe(48000 * 4); // byte rate
+        expect(view.getUint16(32, true)).toBe(4); // block align
+        expect(view.getUint16(34, true)).toBe(32); // bits per sample
+        expect(view.getUint16(36, true)).toBe(0); // cbSize
+        expect(view.getUint32(38, false)).toBe(0x66616374); // "fact"
+        expect(view.getUint32(42, true)).toBe(4); // fact chunk size
+        expect(view.getUint32(46, true)).toBe(100); // dwSampleLength (frames per channel)
+        expect(view.getUint32(50, false)).toBe(0x64617461); // "data"
+        expect(view.getUint32(54, true)).toBe(100 * 4); // data size
     });
 
-    it('writes stereo IEEE-float format without doubling the interleaved sample count', () => {
+    it('writes stereo IEEE-float format with per-channel frame count in fact', () => {
         const view = new DataView(mod.buildWavHeader(514, 48000, 2));
+        expect(view.getUint32(4, true)).toBe(50 + 2056);
+        expect(view.getUint32(16, true)).toBe(18);
         expect(view.getUint16(22, true)).toBe(2);
         expect(view.getUint32(28, true)).toBe(384000);
         expect(view.getUint16(32, true)).toBe(8);
-        expect(view.getUint32(40, true)).toBe(2056);
+        expect(view.getUint16(36, true)).toBe(0);
+        expect(view.getUint32(38, false)).toBe(0x66616374); // "fact"
+        expect(view.getUint32(42, true)).toBe(4);
+        expect(view.getUint32(46, true)).toBe(257); // frames per channel, not 514 interleaved samples
+        expect(view.getUint32(50, false)).toBe(0x64617461); // "data"
+        expect(view.getUint32(54, true)).toBe(2056);
         expect(() => mod.buildWavHeader(513, 48000, 2)).toThrow(RangeError);
     });
 
     it('accepts the largest representable mono float32 RIFF and rejects the next sample', () => {
+        expect(MAX_MONO_FLOAT32_RIFF_SAMPLES).toBe(1_073_741_811);
         const header = mod.buildWavHeader(MAX_MONO_FLOAT32_RIFF_SAMPLES, 48000);
         const view = new DataView(header);
-        expect(view.getUint32(4, true)).toBe(0xffff_fffc);
-        expect(view.getUint32(40, true)).toBe(0xffff_ffd8);
+        expect(view.getUint32(4, true)).toBe(0xffff_fffe);
+        expect(view.getUint32(46, true)).toBe(MAX_MONO_FLOAT32_RIFF_SAMPLES);
+        expect(view.getUint32(54, true)).toBe(0xffff_ffcc);
         expect(() => mod.buildWavHeader(MAX_MONO_FLOAT32_RIFF_SAMPLES + 1, 48000)).toThrow(RangeError);
         expect(mod.canAppendWavSamples(MAX_MONO_FLOAT32_RIFF_SAMPLES - 1, 1)).toBe(true);
         expect(mod.canAppendWavSamples(MAX_MONO_FLOAT32_RIFF_SAMPLES, 1)).toBe(false);
@@ -493,8 +523,17 @@ describe('buildWavHeader', () => {
 });
 
 describe('acquireRingChunk', () => {
-    beforeEach(async () => {
-        await loadWorker();
+    it('keeps an independent live read bounded while preserving the ordered cursor', () => {
+        const ring = new Float32Array([1, 2, 3, 4, 5, 6, 7, 8]);
+        const control = new Int32Array(RECORDING_RING_CONTROL_INTS);
+        publishCount(control, 8, 900);
+        const first = expectOkRead(acquireRingChunk(ring, control, 0, 4));
+        expect(chunkSamples(first.chunk)).toEqual([1, 2, 3, 4]);
+        expect(first.nextReadHead).toBe(4);
+        expect(first.sampleZeroContextFrame).toBe(900);
+        const second = expectOkRead(acquireRingChunk(ring, control, first.nextReadHead, 4));
+        expect(chunkSamples(second.chunk)).toEqual([5, 6, 7, 8]);
+        expect(second.nextReadHead).toBe(8);
     });
 
     it('reads published samples after an acquire load of the head, handling wrap-around', () => {
@@ -509,7 +548,7 @@ describe('acquireRingChunk', () => {
 
         // The reader already drained 0–3; the remaining interval 4–5 starts
         // inside surviving history and reads the wrapped slots 0–1.
-        const { chunk, nextReadHead, sampleZeroContextFrame } = expectOkRead(mod.acquireRingChunk(ring, control, 4));
+        const { chunk, nextReadHead, sampleZeroContextFrame } = expectOkRead(acquireRingChunk(ring, control, 4));
         expect(nextReadHead).toBe(6);
         expect(sampleZeroContextFrame).toBe(17);
         // The chunk is a byte view over a fresh ArrayBuffer; reinterpret as floats.
@@ -522,7 +561,7 @@ describe('acquireRingChunk', () => {
         ring[1] = 2;
         publishCount(control, 2);
 
-        const { chunk } = expectOkRead(mod.acquireRingChunk(ring, control, 0));
+        const { chunk } = expectOkRead(acquireRingChunk(ring, control, 0));
         // FileSystemWritableFileStream rejects SharedArrayBuffer-backed views; the
         // chunk's backing buffer must be a plain, owned ArrayBuffer.
         expect(chunk.buffer).toBeInstanceOf(ArrayBuffer);
@@ -532,7 +571,7 @@ describe('acquireRingChunk', () => {
     it('returns an empty chunk when nothing new is published', () => {
         const { control, ring } = makeRing(4);
         publishCount(control, 3);
-        const { chunk, nextReadHead, sampleZeroContextFrame } = expectOkRead(mod.acquireRingChunk(ring, control, 3));
+        const { chunk, nextReadHead, sampleZeroContextFrame } = expectOkRead(acquireRingChunk(ring, control, 3));
         expect(chunk.length).toBe(0);
         expect(nextReadHead).toBe(3);
         expect(sampleZeroContextFrame).toBe(17);
@@ -549,7 +588,7 @@ describe('acquireRingChunk', () => {
         ring[3] = 3;
         publishCount(control, 5);
 
-        const result = mod.acquireRingChunk(ring, control, 0);
+        const result = acquireRingChunk(ring, control, 0);
         expect(result.status).toBe('overrun');
         if (result.status !== 'overrun') {
             throw new Error('expected the overrun variant');
@@ -568,7 +607,7 @@ describe('acquireRingChunk', () => {
         }
         publishCount(control, capacity + 128);
 
-        const result = mod.acquireRingChunk(ring, control, 0);
+        const result = acquireRingChunk(ring, control, 0);
         // The defect returned all 524416 "samples" modulo capacity — 524288 of
         // them duplicated newer PCM, with the first sample reading `capacity`.
         expect(result.status).toBe('overrun');
@@ -584,7 +623,7 @@ describe('acquireRingChunk', () => {
 
         // writeHead - capacity = 2: the oldest surviving sample. Exactly at the
         // boundary is NOT an overrun — the full surviving history is readable.
-        const { chunk, nextReadHead } = expectOkRead(mod.acquireRingChunk(ring, control, 2));
+        const { chunk, nextReadHead } = expectOkRead(acquireRingChunk(ring, control, 2));
         expect(nextReadHead).toBe(6);
         expect(chunkSamples(chunk)).toEqual([2, 3, 4, 5]);
     });
@@ -597,7 +636,7 @@ describe('acquireRingChunk', () => {
             ring[(signedRead + index) % ring.length] = signedSamples[index]!;
         }
         publishCount(control, signedRead + signedSamples.length);
-        const signed = expectOkRead(mod.acquireRingChunk(ring, control, signedRead));
+        const signed = expectOkRead(acquireRingChunk(ring, control, signedRead));
         expect(chunkSamples(signed.chunk)).toEqual(signedSamples);
 
         const unsignedRead = 0x1_0000_0000 - 2;
@@ -606,7 +645,7 @@ describe('acquireRingChunk', () => {
             ring[(unsignedRead + index) % ring.length] = unsignedSamples[index]!;
         }
         publishCount(control, unsignedRead + unsignedSamples.length);
-        const unsigned = expectOkRead(mod.acquireRingChunk(ring, control, unsignedRead));
+        const unsigned = expectOkRead(acquireRingChunk(ring, control, unsignedRead));
         expect(unsigned.nextReadHead).toBe(0x1_0000_0000 + 2);
         expect(chunkSamples(unsigned.chunk)).toEqual(unsignedSamples);
     });
@@ -622,7 +661,7 @@ describe('acquireRingChunk', () => {
         const afterFirst = writeRingRelease(ring, control, firstHead, firstBlock, 145);
         const afterSecond = writeRingRelease(ring, control, afterFirst, secondBlock, 273);
 
-        const copied = expectOkRead(mod.acquireRingChunk(ring, control, firstHead));
+        const copied = expectOkRead(acquireRingChunk(ring, control, firstHead));
         expect(copied.nextReadHead).toBe(afterSecond);
         expect(chunkSamples(copied.chunk)).toEqual([...firstBlock, ...secondBlock]);
     });
@@ -644,13 +683,13 @@ describe('acquireRingChunk', () => {
             boundaryHead
         );
         expect(afterFirst).toBe(2_147_483_649);
-        const first = expectOkRead(mod.acquireRingChunk(ring, control, boundaryHead));
+        const first = expectOkRead(acquireRingChunk(ring, control, boundaryHead));
         expect(first.nextReadHead).toBe(afterFirst);
         expect(chunkSamples(first.chunk)).toEqual([0.125, -0.25, 0.5, -1]);
 
         // Repeated post-wrap production and acquisition keeps serving exact PCM.
         const afterSecond = writeRingRelease(ring, control, afterFirst, Float32Array.from([0.75, -0.875]), afterFirst);
-        const second = expectOkRead(mod.acquireRingChunk(ring, control, afterFirst));
+        const second = expectOkRead(acquireRingChunk(ring, control, afterFirst));
         expect(second.nextReadHead).toBe(afterSecond);
         expect(chunkSamples(second.chunk)).toEqual([0.75, -0.875]);
     });
@@ -668,7 +707,7 @@ describe('acquireRingChunk', () => {
         const after = writeRingRelease(ring, control, head, block, head);
         expect(after).toBe(head + block.length);
 
-        const copied = expectOkRead(mod.acquireRingChunk(ring, control, head));
+        const copied = expectOkRead(acquireRingChunk(ring, control, head));
         expect(copied.nextReadHead).toBe(after);
         expect(chunkSamples(copied.chunk)).toEqual(Array.from(block));
     });
@@ -677,7 +716,7 @@ describe('acquireRingChunk', () => {
         const { control, ring } = makeRing(8);
         publishCount(control, 2 * 0x1_0000_0000 + 3);
 
-        const result = mod.acquireRingChunk(ring, control, 3);
+        const result = acquireRingChunk(ring, control, 3);
 
         expect(result).toEqual({ status: 'overrun', currentWrite: 2 * 0x1_0000_0000 + 3 });
     });
@@ -703,13 +742,13 @@ describe('acquireRingChunk', () => {
             },
         });
 
-        const duringWrite = mod.acquireRingChunk(observedRing, control, 4);
+        const duringWrite = acquireRingChunk(observedRing, control, 4);
         expect(duringWrite).toEqual({ status: 'retry' });
         expect('chunk' in duringWrite).toBe(false);
 
         storeRecordingSampleCount(control, 17);
         completeRecordingRingWrite(control);
-        expect(mod.acquireRingChunk(ring, control, 4)).toEqual({ status: 'overrun', currentWrite: 17 });
+        expect(acquireRingChunk(ring, control, 4)).toEqual({ status: 'overrun', currentWrite: 17 });
     });
 
     it('compares the cumulative count when the stable sequence value is unchanged', () => {
@@ -730,7 +769,7 @@ describe('acquireRingChunk', () => {
             },
         });
 
-        expect(mod.acquireRingChunk(observedRing, control, 4)).toEqual({ status: 'retry' });
+        expect(acquireRingChunk(observedRing, control, 4)).toEqual({ status: 'retry' });
         expect(Atomics.load(control, RECORDING_RING_SEQUENCE_INDEX)).toBe(0);
     });
 
@@ -750,22 +789,22 @@ describe('acquireRingChunk', () => {
             },
         });
 
-        expect(mod.acquireRingChunk(observedRing, control, 0)).toEqual({ status: 'retry' });
+        expect(acquireRingChunk(observedRing, control, 0)).toEqual({ status: 'retry' });
     });
 
     it('rejects invalid reader and publication counts as protocol errors', () => {
         const { control, ring } = makeRing(8);
         Atomics.store(control, 2, 0x20_0000);
 
-        expect(mod.acquireRingChunk(ring, control, 0)).toEqual({ status: 'protocol-error' });
-        expect(mod.acquireRingChunk(ring, control, -1)).toEqual({ status: 'protocol-error' });
+        expect(acquireRingChunk(ring, control, 0)).toEqual({ status: 'protocol-error' });
+        expect(acquireRingChunk(ring, control, -1)).toEqual({ status: 'protocol-error' });
     });
 
     it('rejects nonempty publication without a sample-zero receipt', () => {
         const { control, ring } = makeRing(8);
         storeRecordingSampleCount(control, 1);
 
-        expect(mod.acquireRingChunk(ring, control, 0)).toEqual({ status: 'protocol-error' });
+        expect(acquireRingChunk(ring, control, 0)).toEqual({ status: 'protocol-error' });
     });
 });
 
@@ -784,6 +823,18 @@ describe('recordingWorker ring overrun drop policy', () => {
         publishCount(control, 6);
         return sab;
     }
+
+    it('reports denied storage acquisition without ready or finalized output', async () => {
+        (navigator as unknown as { storage: unknown }).storage = {
+            getDirectory: () => Promise.reject(new DOMException('denied', 'SecurityError')),
+        };
+        const { sab } = makeRing(4);
+        sendToWorker({ type: 'init', sab, sampleRate: 48000, tempFile: 'rec-tmp-denied.pcm' });
+
+        const error = await waitFor('error');
+        expect(String(error.message)).toMatch(/denied/i);
+        expect(messages.some((message) => message.type === 'ready' || message.type === 'finalized')).toBe(false);
+    });
 
     it('abandons the take when a poll drain discovers the overrun', async () => {
         sendToWorker({ type: 'init', sab: lappedRingSab(), sampleRate: 48000, tempFile: 'rec-tmp-take.pcm' });
@@ -850,10 +901,11 @@ describe('recordingWorker ring overrun drop policy', () => {
         const wav = new DataView(bytes.buffer, bytes.byteOffset, WAV_HEADER_BYTES);
         expect(wav.getUint16(22, true)).toBe(2);
         expect(wav.getUint16(32, true)).toBe(8);
-        expect(wav.getUint32(40, true)).toBe(16);
-        expect(Array.from(new Float32Array(bytes.buffer, bytes.byteOffset + WAV_HEADER_BYTES))).toEqual([
-            0.25, -0.5, 0.125, -0.75,
-        ]);
+        expect(wav.getUint32(38, false)).toBe(0x66616374); // "fact"
+        expect(wav.getUint32(46, true)).toBe(2); // 2 stereo frames
+        expect(wav.getUint32(50, false)).toBe(0x64617461); // "data"
+        expect(wav.getUint32(54, true)).toBe(16);
+        expect(Array.from(readFloatPcm(bytes, WAV_HEADER_BYTES))).toEqual([0.25, -0.5, 0.125, -0.75]);
     });
 
     it('rejects a partial stereo publication before finalizing a backing', async () => {
@@ -943,8 +995,8 @@ describe('recordingWorker ring overrun drop policy', () => {
         expect(messages.filter((message) => message.type === 'finalized')).toHaveLength(1);
         const { bytes } = fakeDir.handle.store;
         expect(bytes.byteLength).toBe(WAV_HEADER_BYTES + 4 * Float32Array.BYTES_PER_ELEMENT);
-        expect(new DataView(bytes.buffer).getUint32(40, true)).toBe(4 * Float32Array.BYTES_PER_ELEMENT);
-        const pcm = new Float32Array(bytes.buffer, WAV_HEADER_BYTES, 4);
+        expect(new DataView(bytes.buffer).getUint32(54, true)).toBe(4 * Float32Array.BYTES_PER_ELEMENT);
+        const pcm = readFloatPcm(bytes, WAV_HEADER_BYTES, 4);
         expect(Array.from(pcm)).toEqual([0.25, -0.5, 0.75, -1]);
     });
 
@@ -987,7 +1039,7 @@ describe('recordingWorker ring overrun drop policy', () => {
         await new Promise((resolve) => setTimeout(resolve, 60));
         sendToWorker({ type: 'stop', expectedFinalSampleCount: 4 });
         await waitFor('finalized');
-        const pcm = new Float32Array(fakeDir.handle.store.bytes.buffer, WAV_HEADER_BYTES, 4);
+        const pcm = readFloatPcm(fakeDir.handle.store.bytes, WAV_HEADER_BYTES, 4);
         expect(Array.from(pcm)).toEqual([100, 101, 102, 103]);
     });
 
@@ -1085,13 +1137,13 @@ describe('recordingWorker WAV header does not clobber the first samples', () => 
         vi.useRealTimers();
     });
 
-    it('reserves the header slot so PCM begins at byte 44 and survives the stop-time patch', async () => {
+    it('reserves the header slot so PCM begins at byte 58 and survives the stop-time patch', async () => {
         const sampleRate = 48000;
         // 64 ring slots is plenty for the 20 samples we publish.
         const { sab, control, ring } = makeRing(64);
 
-        // Distinct, easily-checked PCM so a clobber of the first 11 samples
-        // (44 bytes / 4) is unmistakable. 20 samples > 11, per the task.
+        // Distinct, easily-checked PCM so a clobber of the first 15 samples
+        // (ceil(58 bytes / 4)) is unmistakable. 20 samples > 15.
         const samples = Array.from({ length: 20 }, (_, i) => (i + 1) / 100);
         for (let i = 0; i < samples.length; i++) {
             ring[i] = samples[i]!;
@@ -1110,11 +1162,15 @@ describe('recordingWorker WAV header does not clobber the first samples', () => 
         const { bytes } = fakeDir.handle.store;
         const { buffer } = bytes;
 
-        // Header occupies the first 44 bytes.
+        // Header occupies the first 58 bytes.
         expect(bytes.length).toBe(WAV_HEADER_BYTES + samples.length * 4);
         const headerView = new DataView(buffer, 0, WAV_HEADER_BYTES);
         expect(headerView.getUint32(0, false)).toBe(0x52494646); // RIFF
-        expect(headerView.getUint32(40, true)).toBe(samples.length * 4); // data size
+        expect(headerView.getUint32(4, true)).toBe(50 + samples.length * 4); // chunk size
+        expect(headerView.getUint32(38, false)).toBe(0x66616374); // "fact"
+        expect(headerView.getUint32(46, true)).toBe(samples.length); // dwSampleLength
+        expect(headerView.getUint32(50, false)).toBe(0x64617461); // "data"
+        expect(headerView.getUint32(54, true)).toBe(samples.length * 4); // data size
         expect(finalized).toEqual({
             type: 'finalized',
             channelCount: 1,
@@ -1123,9 +1179,9 @@ describe('recordingWorker WAV header does not clobber the first samples', () => 
             sampleRate,
         });
 
-        // PCM payload begins at byte 44 — the FIRST sample must be intact, not
+        // PCM payload begins at byte 58 — the FIRST sample must be intact, not
         // overwritten by the header (this is the regression).
-        const pcm = new Float32Array(buffer, WAV_HEADER_BYTES, samples.length);
+        const pcm = readFloatPcm(bytes, WAV_HEADER_BYTES, samples.length);
         for (let i = 0; i < samples.length; i++) {
             expect(pcm[i]).toBeCloseTo(samples[i]!, 5);
         }

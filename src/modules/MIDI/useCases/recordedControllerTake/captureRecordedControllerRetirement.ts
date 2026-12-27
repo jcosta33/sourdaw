@@ -30,6 +30,10 @@ export function captureRecordedControllerRetirement(clipId: string, createOwner 
         if (buffer && successor) {
             buffer.cc.splice(0, successor.cc);
             buffer.pitchBend.splice(0, successor.pitchBend);
+            if (successor.declared) {
+                const { insertedIds } = successor.declared;
+                buffer.cc = buffer.cc.filter((row) => !insertedIds.has(row.id));
+            }
         } else {
             state.buffers.delete(clipId);
         }
