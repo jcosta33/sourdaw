@@ -27,8 +27,10 @@ function fixture(script: string, native = false) {
     if (native) {
         const source = join(directory, 'helper.c');
         writeFileSync(source, script);
+        // The trusted delivery snapshot narrows PATH on Darwin; keep the PATH lookup elsewhere.
+        const compiler = process.platform === 'darwin' ? '/usr/bin/cc' : 'cc';
         const build = spawnSync(
-            'cc',
+            compiler,
             ['-Wall', '-Wextra', '-Werror', '-fblocks', '-I', join(process.cwd(), 'scripts'), source, '-o', helper],
             { timeout: 10_000 }
         );
