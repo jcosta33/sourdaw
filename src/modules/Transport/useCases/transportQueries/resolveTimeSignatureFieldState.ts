@@ -1,5 +1,5 @@
 import { BEAT_EPSILON } from '../../models/TempoMap';
-import { getTimeSignatureSegmentAtBeat, type TimeSignatureChange } from '../../models/TimeSignatureMap';
+import { getBarAtBeat, getTimeSignatureSegmentAtBeat, type TimeSignatureChange } from '../../models/TimeSignatureMap';
 
 type ResolveTimeSignatureFieldStateInput = {
     changes: readonly TimeSignatureChange[];
@@ -17,6 +17,7 @@ type ResolveTimeSignatureFieldStateOutput = {
     baseDenominator: number;
     changeBeat: number | null;
     editTarget: TimeSignatureEditTargetKind;
+    isMidBarEvent: boolean;
     differsFromBase: boolean;
     hasBeatZeroOverride: boolean;
 };
@@ -24,13 +25,17 @@ type ResolveTimeSignatureFieldStateOutput = {
 export function resolveTimeSignatureFieldState(
     input: ResolveTimeSignatureFieldStateInput
 ): ResolveTimeSignatureFieldStateOutput {
+    const safeBeat = Number.isFinite(input.beat) ? input.beat : 0;
     const segment = getTimeSignatureSegmentAtBeat(
         input.changes,
-        input.beat,
+        safeBeat,
         input.defaultNumerator,
         input.defaultDenominator
     );
     const isEventTarget = segment.startBeat > BEAT_EPSILON;
+    const isMidBarEvent =
+        isEventTarget &&
+        !getBarAtBeat(input.changes, segment.startBeat, input.defaultNumerator, input.defaultDenominator).opensBar;
     const hasBeatZeroOverride = input.changes.some((change) => Math.abs(change.beat) <= BEAT_EPSILON);
 
     return {
@@ -40,6 +45,7 @@ export function resolveTimeSignatureFieldState(
         baseDenominator: input.defaultDenominator,
         changeBeat: isEventTarget ? segment.startBeat : null,
         editTarget: isEventTarget ? 'event' : 'base',
+        isMidBarEvent,
         differsFromBase:
             segment.numerator !== input.defaultNumerator || segment.denominator !== input.defaultDenominator,
         hasBeatZeroOverride,

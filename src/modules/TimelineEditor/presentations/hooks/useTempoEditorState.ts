@@ -7,7 +7,7 @@ import { resolveTempoFieldState, resolveTimeSignatureFieldState } from '#/module
 
 import {
     computeFloatingPanelPosition,
-    type TimeSigEditTarget,
+    type TimeSignatureControlState,
     useTimeSignatureEditorState,
     useTimeSignatureMapState,
 } from './useTimeSignatureEditorState';
@@ -68,19 +68,7 @@ export type TempoEditorState = {
     tempoField: ReturnType<typeof resolveTempoFieldState>;
 
     // Time signature editing
-    timeSignatureField: ReturnType<typeof resolveTimeSignatureFieldState>;
-    timeSigEditTarget: TimeSigEditTarget | null;
-    timeSigEditorRef: RefObject<HTMLDivElement | null>;
-    timeSigPanelRef: RefObject<HTMLDivElement | null>;
-    timeSigPanelPosition: { top: number; left: number };
-    editingTimeSig: boolean;
-    numValue: string;
-    denValue: string;
-    setNumValue: (v: string) => void;
-    setDenValue: (v: string) => void;
-    startTimeSigEdit: () => void;
-    commitTimeSig: () => void;
-    cancelTimeSigEdit: () => void;
+    timeSignatureControl: TimeSignatureControlState;
 
     // Tempo map panel
     mapOpen: boolean;
@@ -197,6 +185,7 @@ export const useTempoEditorState = (): TempoEditorState => {
                     previousMeter.denominator === nextMeter.denominator &&
                     previousMeter.changeBeat === nextMeter.changeBeat &&
                     previousMeter.editTarget === nextMeter.editTarget &&
+                    previousMeter.isMidBarEvent === nextMeter.isMidBarEvent &&
                     previousMeter.differsFromBase === nextMeter.differsFromBase &&
                     previousMeter.hasBeatZeroOverride === nextMeter.hasBeatZeroOverride;
                 if (tempoUnchanged && meterUnchanged) {
@@ -230,14 +219,16 @@ export const useTempoEditorState = (): TempoEditorState => {
         hasTransportState,
     ]);
 
-    const timeSig = useTimeSignatureEditorState({
+    const timeSignatureControl = useTimeSignatureEditorState({
         isPlaying: transport.isPlaying,
         playheadPosition: transport.playheadPosition,
         timeSignatureNumerator: transport.timeSignatureNumerator,
         timeSignatureDenominator: transport.timeSignatureDenominator,
         changes: timeSignatureMap.changes,
+        hasTransportState,
+        timeSignatureField,
     });
-    const { editingTimeSig, cancelTimeSigEdit } = timeSig;
+    const { editingTimeSig, cancelTimeSigEdit } = timeSignatureControl;
     /**
      * Tap tempo averages the intervals between recent taps, so the train has to
      * describe one continuous intent. Editing the tempo map between taps changes
@@ -474,8 +465,7 @@ export const useTempoEditorState = (): TempoEditorState => {
         transport,
         tempoMap,
         tempoField,
-        timeSignatureField,
-        ...timeSig,
+        timeSignatureControl,
         mapOpen,
         setMapOpen: openTempoMapPanel,
         mapTriggerRef,

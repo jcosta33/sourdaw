@@ -12,10 +12,10 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '#/components/ui/tooltip
 import { cn } from '#/utils/Styles/cn';
 
 import { useTempoEditorState } from '../hooks/useTempoEditorState';
+import { TimeSignatureControl } from './TimeSignatureControl';
 
 const TEMPO_FIELD_DESCRIPTION_ID = 'tempo-field-description';
 const TEMPO_FIELD_LABEL = 'Tempo BPM';
-const TIME_SIG_SCOPE_DESCRIPTION_ID = 'time-signature-scope-description';
 
 export const TempoEditor = (): ReactElement => {
     const time = useTempoEditorState();
@@ -53,16 +53,6 @@ export const TempoEditor = (): ReactElement => {
         tempoFieldStatus = 'Tempo field locked: the transport state has not loaded yet.';
     }
     const tempoFieldDescription = tempoField.governedByMap || tempoField.lockReason !== null ? tempoFieldHint : '';
-    const activeTimeSig = time.timeSignatureField;
-    let timeSigAriaLabel = `Time signature: ${activeTimeSig.numerator}/${activeTimeSig.denominator}. Click to edit.`;
-    let timeSigTooltip = 'Click to edit time signature';
-    if (activeTimeSig.editTarget === 'event' && activeTimeSig.changeBeat !== null) {
-        timeSigAriaLabel = `Time signature: ${activeTimeSig.numerator}/${activeTimeSig.denominator} (event at beat ${activeTimeSig.changeBeat}, project base ${activeTimeSig.baseNumerator}/${activeTimeSig.baseDenominator}). Click to edit.`;
-        timeSigTooltip = `Active meter at the playhead (event at beat ${activeTimeSig.changeBeat}; project base ${activeTimeSig.baseNumerator}/${activeTimeSig.baseDenominator}). Click to edit.`;
-    } else if (activeTimeSig.differsFromBase) {
-        timeSigAriaLabel = `Time signature: ${activeTimeSig.numerator}/${activeTimeSig.denominator} (project base ${activeTimeSig.baseNumerator}/${activeTimeSig.baseDenominator}). Click to edit.`;
-        timeSigTooltip = `Active meter at the playhead (project base ${activeTimeSig.baseNumerator}/${activeTimeSig.baseDenominator}). Click to edit.`;
-    }
 
     return (
         <Row gap={2} className="daw-readout-well relative h-8 shrink-0 rounded-sm px-2">
@@ -158,113 +148,7 @@ export const TempoEditor = (): ReactElement => {
                 </TooltipTrigger>
                 <TooltipContent>{tempoField.editable ? 'Tap to set tempo' : tempoFieldHint}</TooltipContent>
             </Tooltip>
-            {time.editingTimeSig ? (
-                <div ref={time.timeSigEditorRef} className="inline-flex items-center">
-                    <Row gap={0.5}>
-                        <DawCompactInput
-                            type="number"
-                            value={time.numValue}
-                            onChange={(event) => time.setNumValue(event.target.value)}
-                            onKeyDown={(event) => {
-                                if (event.nativeEvent.isComposing) {
-                                    return;
-                                }
-                                if (event.key === 'Enter') {
-                                    time.commitTimeSig();
-                                }
-                                if (event.key === 'Escape') {
-                                    time.cancelTimeSigEdit();
-                                }
-                            }}
-                            size="micro"
-                            align="center"
-                            monospace
-                            className="w-8"
-                            min={1}
-                            max={32}
-                            autoFocus
-                            aria-label="Time signature numerator"
-                            aria-describedby={TIME_SIG_SCOPE_DESCRIPTION_ID}
-                        />
-                        <span className="text-xs text-muted-foreground">/</span>
-                        <DawCompactSelect
-                            value={time.denValue}
-                            onChange={(event) => time.setDenValue(event.target.value)}
-                            onBlur={time.commitTimeSig}
-                            align="center"
-                            className="w-10 font-mono"
-                            aria-label="Time signature denominator"
-                            aria-describedby={TIME_SIG_SCOPE_DESCRIPTION_ID}
-                        >
-                            <option value="2">2</option>
-                            <option value="4">4</option>
-                            <option value="8">8</option>
-                            <option value="16">16</option>
-                        </DawCompactSelect>
-                    </Row>
-                </div>
-            ) : (
-                <Tooltip>
-                    <TooltipTrigger asChild>
-                        <Button
-                            variant="ghost"
-                            size="sm"
-                            onClick={time.startTimeSigEdit}
-                            aria-label={timeSigAriaLabel}
-                            data-testid="transport-time-signature"
-                            className="px-2 py-0.5"
-                        >
-                            <span
-                                className={cn(
-                                    'text-lg font-mono font-medium',
-                                    activeTimeSig.differsFromBase ? 'text-foreground' : 'text-muted-foreground'
-                                )}
-                            >
-                                {activeTimeSig.numerator}/{activeTimeSig.denominator}
-                            </span>
-                        </Button>
-                    </TooltipTrigger>
-                    <TooltipContent>{timeSigTooltip}</TooltipContent>
-                </Tooltip>
-            )}
-            {time.editingTimeSig
-                ? createPortal(
-                      <div
-                          ref={time.timeSigPanelRef}
-                          id={TIME_SIG_SCOPE_DESCRIPTION_ID}
-                          role="note"
-                          aria-label="Time signature edit scope"
-                          data-testid="transport-time-signature-scope"
-                          className="daw-floating-surface pointer-events-none fixed z-50 w-56 rounded-lg px-2.5 py-1.5 text-[11px] leading-snug"
-                          style={{
-                              ...time.timeSigPanelPosition,
-                              maxWidth: 'min(14rem, calc(100vw - 1.5rem))',
-                          }}
-                      >
-                          {time.timeSigEditTarget?.kind === 'event' ? (
-                              <>
-                                  <div className="font-semibold text-foreground">
-                                      Meter event · beat {time.timeSigEditTarget.beat}
-                                  </div>
-                                  <div className="text-muted-foreground">
-                                      Updates this event only. Project base is {time.timeSigEditTarget.baseNumerator}/
-                                      {time.timeSigEditTarget.baseDenominator}.
-                                  </div>
-                              </>
-                          ) : (
-                              <>
-                                  <div className="font-semibold text-foreground">Project base meter</div>
-                                  <div className="text-muted-foreground">
-                                      {time.timeSigEditTarget?.hasBeatZeroOverride
-                                          ? 'Updates the project starting meter. A meter event at beat 0 currently overrides it.'
-                                          : 'Updates the project-wide starting time signature.'}
-                                  </div>
-                              </>
-                          )}
-                      </div>,
-                      document.body
-                  )
-                : null}
+            <TimeSignatureControl control={time.timeSignatureControl} />
             {time.mapOpen
                 ? createPortal(
                       <div

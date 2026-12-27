@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from 'react';
+import { useLayoutEffect, useState } from 'react';
 
 import { useStore } from '#/infra/store/useStore';
 import { executeUserAppAction } from '#/modules/Command/useCases';
@@ -12,7 +12,7 @@ type TimeSignatureChangeView = {
     denominator: number;
 };
 
-export type TimeSignatureMapViewState = {
+type TimeSignatureMapViewState = {
     changes: TimeSignatureChangeView[];
 };
 
@@ -35,6 +35,7 @@ export type TimeSigEditTarget =
 const defaultTimeSignatureMapState: TimeSignatureMapViewState = { changes: [] };
 const TIME_SIG_PANEL_WIDTH = 14 * 16;
 const VIEWPORT_EDGE_GAP = 12;
+const VALID_TIME_SIGNATURE_DENOMINATORS = [2, 4, 8, 16];
 
 export function computeFloatingPanelPosition(
     triggerRect: DOMRect,
@@ -58,15 +59,17 @@ export const useTimeSignatureMapState = (): TimeSignatureMapViewState => {
     return useStore<TimeSignatureMapViewState>(timeSignatureMapStore, defaultTimeSignatureMapState);
 };
 
+type ActiveMeter = ReturnType<typeof resolveTimeSignatureFieldState>;
+
 type UseTimeSignatureEditorStateInput = {
     isPlaying: boolean;
     playheadPosition: number;
     timeSignatureNumerator: number;
     timeSignatureDenominator: number;
     changes: readonly TimeSignatureChangeView[];
+    hasTransportState: boolean;
+    timeSignatureField: ActiveMeter;
 };
-
-type ActiveMeter = ReturnType<typeof resolveTimeSignatureFieldState>;
 
 function buildTimeSigEditTarget(activeMeter: ActiveMeter): TimeSigEditTarget {
     if (activeMeter.editTarget === 'event' && activeMeter.changeBeat !== null) {
@@ -88,11 +91,14 @@ function buildTimeSigEditTarget(activeMeter: ActiveMeter): TimeSigEditTarget {
 }
 
 function parseTimeSigValues(numValue: string, denValue: string): { num: number; den: number } | null {
-    const num = parseInt(numValue, 10);
-    const den = parseInt(denValue, 10);
-    // Mirrors `handleAddTempoChange`'s guard: a bad `parseInt` (empty field,
-    // stray text) must not reach `executeAppAction` as NaN.
-    if (isNaN(num) || isNaN(den) || num < 1 || num > 32) {
+    const trimmedNum = numValue.trim();
+    const trimmedDen = denValue.trim();
+    if (!/^\d+$/.test(trimmedNum) || !/^\d+$/.test(trimmedDen)) {
+        return null;
+    }
+    const num = Number(trimmedNum);
+    const den = Number(trimmedDen);
+    if (num < 1 || num > 32 || !VALID_TIME_SIGNATURE_DENOMINATORS.includes(den)) {
         return null;
     }
     return { num, den };
@@ -115,30 +121,30 @@ function dispatchTimeSigCommit(target: TimeSigEditTarget | null, num: number, de
 export const useTimeSignatureEditorState = (input: UseTimeSignatureEditorStateInput) => {
     const [editingTimeSig, setEditingTimeSig] = useState(false);
     const [timeSigEditTarget, setTimeSigEditTarget] = useState<TimeSigEditTarget | null>(null);
-    const timeSigEditorRef = useRef<HTMLDivElement>(null);
-    const timeSigPanelRef = useRef<HTMLDivElement>(null);
+    const [timeSigEditorElement, setTimeSigEditorElement] = useState<HTMLDivElement | null>(null);
+    const [timeSigPanelElement, setTimeSigPanelElement] = useState<HTMLDivElement | null>(null);
     const [timeSigPanelPosition, setTimeSigPanelPosition] = useState({ top: 0, left: 0 });
     const [numValue, setNumValue] = useState('');
     const [denValue, setDenValue] = useState('');
 
     useLayoutEffect(() => {
-        if (!editingTimeSig) {
+        if (!editingTimeSig || timeSigEditorElement === null || timeSigPanelElement === null) {
             return undefined;
         }
         const updatePanelPosition = (): void => {
-            const triggerRect = timeSigEditorRef.current?.getBoundingClientRect();
-            const panelRect = timeSigPanelRef.current?.getBoundingClientRect();
-            if (!triggerRect || !panelRect) {
-                return;
-            }
+            const triggerRect = timeSigEditorElement.getBoundingClientRect();
+            const panelRect = timeSigPanelElement.getBoundingClientRect();
             setTimeSigPanelPosition(computeFloatingPanelPosition(triggerRect, panelRect, TIME_SIG_PANEL_WIDTH));
         };
         updatePanelPosition();
         window.addEventListener('resize', updatePanelPosition);
         return () => window.removeEventListener('resize', updatePanelPosition);
-    }, [editingTimeSig]);
+    }, [editingTimeSig, timeSigEditorElement, timeSigPanelElement]);
 
     const startTimeSigEdit = (): void => {
+        if (!input.hasTransportState) {
+            return;
+        }
         const playheadBeat = input.isPlaying ? playheadPositionRef.current : input.playheadPosition;
         const activeMeter = resolveTimeSignatureFieldState({
             changes: input.changes,
@@ -146,6 +152,9 @@ export const useTimeSignatureEditorState = (input: UseTimeSignatureEditorStateIn
             defaultNumerator: input.timeSignatureNumerator,
             defaultDenominator: input.timeSignatureDenominator,
         });
+        if (activeMeter.isMidBarEvent) {
+            return;
+        }
         setNumValue(String(activeMeter.numerator));
         setDenValue(String(activeMeter.denominator));
         setTimeSigEditTarget(buildTimeSigEditTarget(activeMeter));
@@ -153,6 +162,9 @@ export const useTimeSignatureEditorState = (input: UseTimeSignatureEditorStateIn
     };
 
     const commitTimeSig = (): void => {
+        if (!input.hasTransportState) {
+            return;
+        }
         const parsed = parseTimeSigValues(numValue, denValue);
         if (parsed === null) {
             return;
@@ -168,9 +180,11 @@ export const useTimeSignatureEditorState = (input: UseTimeSignatureEditorStateIn
     };
 
     return {
+        timeSignatureField: input.timeSignatureField,
+        hasTransportState: input.hasTransportState,
         timeSigEditTarget,
-        timeSigEditorRef,
-        timeSigPanelRef,
+        setTimeSigEditorElement,
+        setTimeSigPanelElement,
         timeSigPanelPosition,
         editingTimeSig,
         numValue,
@@ -182,3 +196,5 @@ export const useTimeSignatureEditorState = (input: UseTimeSignatureEditorStateIn
         cancelTimeSigEdit,
     };
 };
+
+export type TimeSignatureControlState = ReturnType<typeof useTimeSignatureEditorState>;

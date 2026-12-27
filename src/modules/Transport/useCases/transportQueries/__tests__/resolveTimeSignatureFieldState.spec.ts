@@ -26,6 +26,7 @@ describe('resolveTimeSignatureFieldState', () => {
             baseDenominator: 4,
             changeBeat: null,
             editTarget: 'base',
+            isMidBarEvent: false,
             differsFromBase: false,
             hasBeatZeroOverride: false,
         });
@@ -42,6 +43,7 @@ describe('resolveTimeSignatureFieldState', () => {
                 baseDenominator: 4,
                 changeBeat: null,
                 editTarget: 'base' as const,
+                isMidBarEvent: false,
                 differsFromBase: false,
                 hasBeatZeroOverride: true,
             },
@@ -56,6 +58,7 @@ describe('resolveTimeSignatureFieldState', () => {
                 baseDenominator: 4,
                 changeBeat: 148,
                 editTarget: 'event' as const,
+                isMidBarEvent: false,
                 differsFromBase: true,
                 hasBeatZeroOverride: true,
             },
@@ -70,6 +73,7 @@ describe('resolveTimeSignatureFieldState', () => {
                 baseDenominator: 4,
                 changeBeat: 148,
                 editTarget: 'event' as const,
+                isMidBarEvent: false,
                 differsFromBase: true,
                 hasBeatZeroOverride: true,
             },
@@ -84,6 +88,7 @@ describe('resolveTimeSignatureFieldState', () => {
                 baseDenominator: 4,
                 changeBeat: 160,
                 editTarget: 'event' as const,
+                isMidBarEvent: false,
                 differsFromBase: false,
                 hasBeatZeroOverride: true,
             },
@@ -114,6 +119,7 @@ describe('resolveTimeSignatureFieldState', () => {
             baseDenominator: 4,
             changeBeat: null,
             editTarget: 'base',
+            isMidBarEvent: false,
             differsFromBase: true,
             hasBeatZeroOverride: true,
         });
@@ -134,8 +140,78 @@ describe('resolveTimeSignatureFieldState', () => {
             baseDenominator: 4,
             changeBeat: 160,
             editTarget: 'event',
+            isMidBarEvent: false,
             differsFromBase: false,
             hasBeatZeroOverride: false,
+        });
+    });
+
+    it('flags a mid-bar meter event as read-only', () => {
+        expect(
+            resolveTimeSignatureFieldState({
+                changes: [
+                    { id: 'ts-0', beat: 0, numerator: 4, denominator: 4 },
+                    { id: 'ts-5', beat: 5, numerator: 3, denominator: 4 },
+                ],
+                beat: 5,
+                defaultNumerator: 4,
+                defaultDenominator: 4,
+            })
+        ).toEqual({
+            numerator: 3,
+            denominator: 4,
+            baseNumerator: 4,
+            baseDenominator: 4,
+            changeBeat: 5,
+            editTarget: 'event',
+            isMidBarEvent: true,
+            differsFromBase: true,
+            hasBeatZeroOverride: true,
+        });
+    });
+
+    it.each([Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY])(
+        'falls back to beat 0 for non-finite beat %s',
+        (beat) => {
+            expect(
+                resolveTimeSignatureFieldState({
+                    changes: NEBULA_DRIFT_CHANGES,
+                    beat,
+                    defaultNumerator: 4,
+                    defaultDenominator: 4,
+                })
+            ).toEqual({
+                numerator: 4,
+                denominator: 4,
+                baseNumerator: 4,
+                baseDenominator: 4,
+                changeBeat: null,
+                editTarget: 'base',
+                isMidBarEvent: false,
+                differsFromBase: false,
+                hasBeatZeroOverride: true,
+            });
+        }
+    );
+
+    it('treats a sub-epsilon beat change as the base target', () => {
+        expect(
+            resolveTimeSignatureFieldState({
+                changes: [{ id: 'ts-tiny', beat: 1e-7, numerator: 3, denominator: 4 }],
+                beat: 4,
+                defaultNumerator: 4,
+                defaultDenominator: 4,
+            })
+        ).toEqual({
+            numerator: 3,
+            denominator: 4,
+            baseNumerator: 4,
+            baseDenominator: 4,
+            changeBeat: null,
+            editTarget: 'base',
+            isMidBarEvent: false,
+            differsFromBase: true,
+            hasBeatZeroOverride: true,
         });
     });
 });
