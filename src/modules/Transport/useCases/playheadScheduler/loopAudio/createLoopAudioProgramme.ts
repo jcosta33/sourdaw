@@ -39,6 +39,12 @@ const CLIP_FIELDS = [
     'gain',
     'fadeInBeats',
     'fadeOutBeats',
+    'skipMicroFadeIn',
+    'skipMicroFadeOut',
+    'fadeInStartGain',
+    'fadeInEndGain',
+    'fadeOutStartGain',
+    'fadeOutEndGain',
 ] as const;
 
 function readProgramme(state: LoopAudioScheduleState, transport: TransportState) {
@@ -55,17 +61,15 @@ function readProgramme(state: LoopAudioScheduleState, transport: TransportState)
     const cached = new Map<string, AudioBuffer | null>();
     let available = true;
     let hasMaterial = false;
+    const livePass = { livePass: true } as const;
     const view = eligible.map((track) => {
         const frozen = track.freezeState.status === 'frozen' ? track.freezeState.frozenBufferId : undefined;
         let parts: ReturnType<typeof resolveClipsWithComping> = [];
         if (!frozen) {
-            parts = resolveClipsWithComping(track.id, track.clips).filter(
-                (part) =>
-                    part.type === 'audio' &&
-                    !part.muted &&
-                    part.startBeat < transport.loopEnd &&
-                    part.endBeat > Math.min(state.anchor?.beat ?? transport.loopStart, transport.loopStart)
-            );
+            parts = resolveClipsWithComping(track.id, track.clips, {
+                fromBeat: Math.min(state.anchor?.beat ?? transport.loopStart, transport.loopStart),
+                toBeat: transport.loopEnd,
+            }).filter((part) => part.type === 'audio' && !part.muted);
         }
         const media = frozen ? [frozen] : parts.flatMap((part) => (part.audioBufferId ? [part.audioBufferId] : []));
         for (const bufferId of media) {
@@ -76,9 +80,10 @@ function readProgramme(state: LoopAudioScheduleState, transport: TransportState)
         }
         let compensation: number;
         if (frozen) {
-            compensation = track.freezeState.compensationSeconds ?? getCompensationDelay(track.id);
+            compensation =
+                track.freezeState.compensationSeconds ?? getCompensationDelay(track.id, undefined, undefined, livePass);
         } else {
-            compensation = getCompensationDelay(track.id);
+            compensation = getCompensationDelay(track.id, undefined, undefined, livePass);
         }
         return {
             id: track.id,

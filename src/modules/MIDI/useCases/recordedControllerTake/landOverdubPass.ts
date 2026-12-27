@@ -1,48 +1,22 @@
-import { logger } from '#/infra/logger/appLogger';
 import { executeAppAction } from '#/modules/Command/useCases';
 
 import { type OverdubControllerRowsSnapshot } from '../../events/midiAppActions';
 import { pendingOverdubLandings } from '../../repositories/webMidi/pendingOverdubLandings';
-import {
-    type RecordedControllerBuffer,
-    recordedControllerTakeState,
-} from '../../repositories/webMidi/recordedControllerTakeState';
+import { recordedControllerTakeState } from '../../repositories/webMidi/recordedControllerTakeState';
 
-import { declareRegisteredStateInBuffer } from './declareRegisteredStateInBuffer';
-import { planOverdubControllers } from './planOverdubControllers';
-import { type RecordedClipSpan } from './planRecordedControllers';
-
-/** One clip an overdub pass recorded into, with the buffer the pass took off the take state. */
-export type DetachedOverdubClip = {
-    clip: RecordedClipSpan;
-    buffer: RecordedControllerBuffer;
-};
-
-function planPass(pass: readonly DetachedOverdubClip[]): OverdubControllerRowsSnapshot[] {
-    const clips: OverdubControllerRowsSnapshot[] = [];
-    for (const { clip, buffer } of pass) {
-        declareRegisteredStateInBuffer({
-            clipId: clip.id,
-            buffer,
-            takeStart: { cc: 0, pitchBend: 0 },
-            seedRows: [],
-        });
-        const rows = planOverdubControllers({ clip, buffer });
-        if (rows.cc.length > 0 || rows.pitchBend.length > 0) {
-            clips.push({ clipId: clip.id, cc: rows.cc, pitchBend: rows.pitchBend });
-        }
-    }
-    return clips;
-}
+import { type DetachedOverdubClip } from './detachPendingOverdubPass';
+import { planOverdubPass } from './planOverdubPass';
+import { reportOverdubPassFailure } from './reportOverdubPassFailure';
 
 async function land(pass: readonly DetachedOverdubClip[]): Promise<void> {
+    let clips: OverdubControllerRowsSnapshot[] | null = null;
     try {
-        const clips = planPass(pass);
+        clips = planOverdubPass(pass);
         if (clips.length > 0) {
             await executeAppAction({ type: 'appendOverdubControllers', payload: { clips } });
         }
     } catch (error: unknown) {
-        logger.warn('[MIDI] Recording the overdub controllers failed:', error);
+        reportOverdubPassFailure(pass, clips, error);
     }
 }
 
@@ -57,7 +31,7 @@ async function land(pass: readonly DetachedOverdubClip[]): Promise<void> {
  * waits behind the snapshot transaction queue, and an earlier pass that is
  * refused must leave no trace in the declarations of the next.
  *
- * A refused or failed pass is logged and dropped rather than thrown: the
+ * A refused or failed pass is logged, reported to the musician, and dropped rather than thrown: the
  * caller is the transport stop, and a controller fault must not cost the
  * musician the notes of the take. The returned promise never rejects.
  */

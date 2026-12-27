@@ -1181,11 +1181,14 @@ describe('playhead scheduler tick', () => {
             emitSchedulerTick(worker);
             await Promise.resolve();
             await Promise.resolve();
+            expect(schedulerSession.tickInFlight).toBe(true);
+            expect(vi.mocked(scheduleMidiNotes)).toHaveBeenCalledOnce();
 
             stopPlayheadScheduler();
             releaseMidi!();
-            await Promise.resolve();
-            await Promise.resolve();
+            // Teardown clears tickInFlight, so drain the macrotask queue: the
+            // resolved MIDI continuation and every deeper await run before this returns.
+            await setImmediate();
 
             expect(vi.mocked(scheduleAudioClips)).not.toHaveBeenCalled();
             expect(vi.mocked(applyVcaGains)).not.toHaveBeenCalled();

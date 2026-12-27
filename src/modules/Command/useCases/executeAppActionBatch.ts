@@ -19,7 +19,11 @@ import {
     type HandlerValidationContext,
 } from '#/utils/handlerContract';
 
-import { AppActionBlockedError, AppActionConflictError } from '../errors/AppActionExecutionError';
+import {
+    AppActionBlockedError,
+    AppActionConflictError,
+    createHandlerConflictError,
+} from '../errors/AppActionExecutionError';
 import { undoEntryStoresCommandIdByActionType } from '../models/UndoEntryCommandIdPolicy';
 import { type VersionedCommandEnvelope, type VersionedCommandReceipt } from '../models/VersionedCommandEnvelope';
 import {
@@ -57,6 +61,7 @@ import { recordedHistoryExecutionContext } from './recordedHistoryExecutionConte
 import { registerHandlerCommitValidation } from './registerHandlerCommitValidation';
 import { rollbackAbortedActions } from './rollbackAbortedActions';
 import { traceAppAction } from './traceAppAction';
+import { withBatchRestoreTracks } from './withBatchRestoreTracks';
 
 type ExecutedBatchAction = {
     action: AppAction;
@@ -109,12 +114,12 @@ type ExecuteAppActionBatchResult =
           reason: string;
           actions: [];
           failureKind?: 'verification';
-          /** With `conflicted`: a handler refused for a transient runtime state, not a diverged document (`AppActionBlockedError`). */
+          /** `blocked`: transient runtime refusal; `reported`: handler already notified the user. */
           blocked?: true;
+          reported?: true;
       };
 
 type ExecuteAppActionBatchOptions = ExecuteOptions & {
-    /** Original history identities in replay execution order. */
     undoEntryIds?: readonly string[];
     authorizeFirstHandler?: () => string | null;
     commandEnvelopes?: readonly VersionedCommandEnvelope[];
@@ -126,10 +131,7 @@ type ExecuteAppActionBatchOptions = ExecuteOptions & {
         actions: readonly ExecutedBatchAction[];
         pendingEffects: readonly PendingPostCommitEffect[];
     }) => void;
-    /**
-     * Reports the caller's own action objects — never the canonical clones — in committed order, so
-     * an observer that correlates a commit back to what it dispatched can do so by identity.
-     */
+    /** Reports the caller's own action objects (never the canonical clones) in committed order. */
     onCommitted?: (actions: readonly AppAction[]) => void;
     /** Some document state published, but the transaction is ambiguous. Runs before reconciliation. */
     onAmbiguousCommit?: () => void;
@@ -337,11 +339,12 @@ async function executeRuntimeAction(
     authorizeFirstHandler: (() => string | null) | undefined,
     signal: AbortSignal | undefined,
     onDeferredEffectAttempt: ExecuteOptions['onDeferredEffectAttempt'] | undefined,
-    workOwner: ExecuteOptions['workOwner'] | undefined
+    workOwner: ExecuteOptions['workOwner'] | undefined,
+    undoEntryIds: readonly string[] | undefined
 ): Promise<ExecuteAppActionBatchResult> {
     try {
         assertExecutionAuthorized(shouldExecute);
-        if (prepared.handler.isNoop?.(prepared.action)) {
+        if (prepared.handler.isNoop?.(prepared.action, recordedHistoryExecutionContext(undoEntryIds))) {
             return { status: 'no-op', actions: [] };
         }
         const approvalFailure = authorizeFirstHandler?.() ?? null;
@@ -361,11 +364,11 @@ async function executeRuntimeAction(
             return { status: 'no-op', actions: [] };
         }
         if (result?.status === 'conflict') {
-            return {
-                status: 'conflicted',
-                reason: `Action conflicts with current project state: ${prepared.action.type}`,
-                actions: [],
-            };
+            const reason = `Action conflicts with current project state: ${prepared.action.type}`;
+            return conflictedBatchResult(
+                createHandlerConflictError(prepared.action.type, { ...result, blocked: false }),
+                reason
+            );
         }
 
         const actions = [createExecutedBatchAction(prepared)];
@@ -426,7 +429,7 @@ async function executePreparedBatch(
     try {
         for (const [actionIndex, prepared] of preparedActions.entries()) {
             assertExecutionAuthorized(shouldExecute);
-            if (prepared.handler.isNoop?.(prepared.action)) {
+            if (prepared.handler.isNoop?.(prepared.action, replayContext)) {
                 continue;
             }
             if (!approvalConsumed) {
@@ -453,7 +456,7 @@ async function executePreparedBatch(
             prepared.commitValidation = result?.commitValidation ?? null;
             if (result?.status === 'no-write' || result?.status === 'conflict') {
                 attemptedActions.pop();
-                throw handlerRefusalError(prepared.action.type, result);
+                throw createHandlerConflictError(prepared.action.type, result);
             }
             prepared.afterCommit = result?.afterCommit ?? null;
             prepared.afterAmbiguousCommit = result?.afterAmbiguousCommit ?? null;
@@ -469,20 +472,19 @@ async function executePreparedBatch(
     }
 }
 
-/** A handler refusal is a blocked conflict only when the handler said it reflects transient runtime state. */
-function handlerRefusalError(actionType: string, result: HandlerExecutionResult): AppActionConflictError {
-    if (result.blocked === true) {
-        return new AppActionBlockedError(actionType, result.reason);
-    }
-    return new AppActionConflictError(actionType, result.reason);
-}
-
-/** A conflict keeps `blocked` only when a handler refused for a transient runtime state. */
 function conflictedBatchResult(error: unknown, reason: string): ExecuteAppActionBatchResult {
+    const result: ExecuteAppActionBatchResult & { status: 'conflicted' } = {
+        status: 'conflicted',
+        reason,
+        actions: [],
+    };
     if (error instanceof AppActionBlockedError) {
-        return { status: 'conflicted', reason, actions: [], blocked: true };
+        result.blocked = true;
     }
-    return { status: 'conflicted', reason, actions: [] };
+    if (error instanceof AppActionConflictError && error.reported) {
+        result.reported = true;
+    }
+    return result;
 }
 
 function rollbackAttemptedBatch(
@@ -585,7 +587,7 @@ function recordCommittedBatch(
         inverseAction: AppAction | null;
         undoEntry: ReturnType<typeof createUndoEntry>;
     }> = [];
-    for (const prepared of historyActions) {
+    for (const [preparedIndex, prepared] of historyActions.entries()) {
         const { action, description, envelope, handler } = prepared;
         if (!description) {
             throw new Error(`Missing history description for ${action.type}`);
@@ -593,20 +595,13 @@ function recordCommittedBatch(
 
         const entryId = envelope.commandId;
         const historyGroupId = handler.batchExecution === 'singleton' ? undefined : options?.groupId;
-        let inverseAction = description.inverseAction ?? null;
-        if (
-            inverseAction?.type === 'restoreTrack' &&
-            historyGroupId === stableHistoryGroupId &&
-            batchRestoreTracks.length > 1
-        ) {
-            inverseAction = {
-                ...inverseAction,
-                payload: {
-                    ...inverseAction.payload,
-                    batchRestoreTracks,
-                },
-            };
-        }
+        let inverseAction = withBatchRestoreTracks(description.inverseAction ?? null, {
+            historyGroupId,
+            stableHistoryGroupId,
+            preparedIndex,
+            historyActions,
+            batchRestoreTracks,
+        });
         if (inverseAction?.type === 'restoreDevice' && historyGroupId === stableHistoryGroupId) {
             const restoreDeviceTrackId = inverseAction.payload.trackId;
             const siblingDevices = batchRestoreDevices.filter(
@@ -690,6 +685,7 @@ export const executeAppActionBatch: ExecuteAppActionBatch = inject({ logger })(
                     admissionMaterializedActions.push(undefined);
                     continue;
                 }
+                const suppliedEnvelope = options?.commandEnvelopes?.[actionIndex];
                 try {
                     admissionMaterializedActions.push({
                         action: materializeCommandHandlerArguments(action, handler, {
@@ -704,6 +700,7 @@ export const executeAppActionBatch: ExecuteAppActionBatch = inject({ logger })(
                             ...(recordedRedos.get(action) !== undefined
                                 ? { recordedRedo: recordedRedos.get(action) }
                                 : {}),
+                            hasCommandEnvelope: suppliedEnvelope !== undefined,
                         }),
                         handler,
                     });
@@ -792,6 +789,7 @@ export const executeAppActionBatch: ExecuteAppActionBatch = inject({ logger })(
                             ...(recordedRedos.get(requestedAction) !== undefined
                                 ? { recordedRedo: recordedRedos.get(requestedAction) }
                                 : {}),
+                            hasCommandEnvelope: suppliedEnvelope !== undefined,
                         });
                     }
                     if (
@@ -842,18 +840,18 @@ export const executeAppActionBatch: ExecuteAppActionBatch = inject({ logger })(
                 const { applicationAssignedIds, handler, suppliedEnvelope } = canonicalized;
                 const action = canonicalized.action;
                 let description: HandlerDescribeResult | null;
+                let context: HandlerValidationContext = {
+                    actions: canonicalActions,
+                    actionIndex: index,
+                    signal,
+                };
+                const recordedRedo = recordedRedos.get(canonicalized.requestedAction);
+                if (recordedRedo) {
+                    context = { ...context, recordedRedo };
+                }
                 try {
                     description = null;
                     if (handler.undoable || handler.executionKind === 'runtime') {
-                        let context: HandlerValidationContext = {
-                            actions: canonicalActions,
-                            actionIndex: index,
-                            signal,
-                        };
-                        const recordedRedo = recordedRedos.get(canonicalized.requestedAction);
-                        if (recordedRedo) {
-                            context = { ...context, recordedRedo };
-                        }
                         description = handler.describe(action, context);
                     }
                 } catch (error) {
@@ -867,13 +865,19 @@ export const executeAppActionBatch: ExecuteAppActionBatch = inject({ logger })(
                     options?.requireCompensation &&
                     handler.executionKind !== 'runtime' &&
                     !description?.inverseAction &&
-                    !handler.isNoop?.(action)
+                    !handler.isNoop?.(action, {
+                        ...recordedHistoryExecutionContext(undoEntryIds),
+                        actions: canonicalActions,
+                        actionIndex: index,
+                        signal,
+                    })
                 ) {
-                    return {
-                        status: 'rejected',
-                        reason: `Action is not compensable inside an atomic batch: ${action.type}`,
-                        actions: [],
-                    };
+                    const refusal = handler.compensationRefusalReason?.(action, context);
+                    let reason = `Action is not compensable inside an atomic batch: ${action.type}`;
+                    if (refusal) {
+                        reason = describeCommandConflict(action.type, refusal);
+                    }
+                    return { status: 'rejected', reason, actions: [] };
                 }
                 if (options?.requireCompensation && description?.inverseAction) {
                     const inverseHandler = getCommandHandler(description.inverseAction);
@@ -966,7 +970,8 @@ export const executeAppActionBatch: ExecuteAppActionBatch = inject({ logger })(
                     options?.authorizeFirstHandler,
                     options?.signal,
                     options?.onDeferredEffectAttempt,
-                    options?.workOwner
+                    options?.workOwner,
+                    options?.undoEntryIds
                 );
             }
 

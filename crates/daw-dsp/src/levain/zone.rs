@@ -14,6 +14,9 @@ use super::LEVAIN_ZONE_TABLE_CHUNK_ENTRIES;
 
 /// Number of velocity buckets for the LUT (128 / 8 = 16 buckets).
 const VEL_BUCKETS: usize = 16;
+// The high offset bit tags a two-word wire reference for primary note-on only;
+// raw CC1 and release lookups treat it as empty.
+const FALLBACK_ALIAS: u32 = 1 << 31;
 const VEL_BUCKET_SIZE: u8 = 8;
 
 /// Maximum zones in the arena.
@@ -54,6 +57,7 @@ pub struct ZoneSpan {
     pub mic: MicId,
     pub key: KeyRange,
     pub vel: VelRange,
+    pub is_release: bool,
 }
 
 impl From<&Zone> for ZoneSpan {
@@ -64,6 +68,7 @@ impl From<&Zone> for ZoneSpan {
             mic: zone.mic,
             key: zone.key,
             vel: zone.vel,
+            is_release: zone.is_release,
         }
     }
 }
@@ -109,11 +114,21 @@ pub fn build_zone_tables(
     num_articulations: usize,
     num_mics: usize,
 ) -> Result<ZoneTables, ZoneMapBuildError> {
+    build_zone_tables_with_velocity_fallback(zones, num_articulations, num_mics, false)
+}
+
+pub fn build_zone_tables_with_velocity_fallback(
+    zones: impl IntoIterator<Item = ZoneSpan>,
+    num_articulations: usize,
+    num_mics: usize,
+    velocity_fallback: bool,
+) -> Result<ZoneTables, ZoneMapBuildError> {
     let (lut_size, _) = zone_table_sizes(num_articulations, num_mics)?;
     let mut lut = vec![ZoneListRef::default(); lut_size];
 
     // Collect zone IDs per LUT slot.
     let mut buckets: Vec<Vec<ZoneId>> = vec![Vec::new(); lut_size];
+    let mut attacks = velocity_fallback.then(|| vec![Vec::new(); lut_size]);
 
     for zone in zones {
         let art = zone.articulation as usize;
@@ -130,37 +145,81 @@ pub fn build_zone_tables(
                 let idx = ((art * num_mics + mic) * 128 + note as usize) * VEL_BUCKETS + vb;
                 if idx < buckets.len() {
                     buckets[idx].push(zone.id);
+                    if let (Some(attacks), false) = (&mut attacks, zone.is_release) {
+                        attacks[idx].push(zone.id);
+                    }
                 }
             }
         }
     }
 
-    // Flatten buckets into the arena.
     let mut arena = Vec::new();
-    for (i, bucket) in buckets.iter().enumerate() {
-        if bucket.is_empty() {
-            lut[i] = ZoneListRef {
-                offset: 0,
-                count: 0,
-            };
-        } else {
-            let count = u16::try_from(bucket.len())
-                .map_err(|_| ZoneMapBuildError::ZoneListCapacityExceeded)?;
-            let next_arena_len = arena
-                .len()
-                .checked_add(bucket.len())
-                .ok_or(ZoneMapBuildError::ArenaCapacityExceeded)?;
-            if next_arena_len > MAX_ZONE_ARENA {
-                return Err(ZoneMapBuildError::ArenaCapacityExceeded);
-            }
-            let offset =
-                u32::try_from(arena.len()).map_err(|_| ZoneMapBuildError::ArenaCapacityExceeded)?;
-            arena.extend_from_slice(bucket);
-            lut[i] = ZoneListRef { offset, count };
+    for (entry, bucket) in lut.iter_mut().zip(&buckets) {
+        if !bucket.is_empty() {
+            *entry = append_zone_list(&mut arena, bucket)?;
         }
     }
-
+    if let Some(attacks) = attacks {
+        fill_velocity_gaps(&mut lut, &mut arena, &buckets, &attacks)?;
+    }
     Ok(ZoneTables { lut, arena })
+}
+
+fn append_zone_list(
+    arena: &mut Vec<ZoneId>,
+    zones: &[ZoneId],
+) -> Result<ZoneListRef, ZoneMapBuildError> {
+    let count =
+        u16::try_from(zones.len()).map_err(|_| ZoneMapBuildError::ZoneListCapacityExceeded)?;
+    let end = arena
+        .len()
+        .checked_add(zones.len())
+        .ok_or(ZoneMapBuildError::ArenaCapacityExceeded)?;
+    if end > MAX_ZONE_ARENA {
+        return Err(ZoneMapBuildError::ArenaCapacityExceeded);
+    }
+    let offset =
+        u32::try_from(arena.len()).map_err(|_| ZoneMapBuildError::ArenaCapacityExceeded)?;
+    arena.extend_from_slice(zones);
+    Ok(ZoneListRef { offset, count })
+}
+
+fn fill_velocity_gaps(
+    lut: &mut [ZoneListRef],
+    arena: &mut Vec<ZoneId>,
+    buckets: &[Vec<ZoneId>],
+    attacks: &[Vec<ZoneId>],
+) -> Result<(), ZoneMapBuildError> {
+    for group in (0..lut.len()).step_by(VEL_BUCKETS) {
+        let mut filtered: [Option<ZoneListRef>; VEL_BUCKETS] = [None; VEL_BUCKETS];
+        for bucket in 0..VEL_BUCKETS {
+            let idx = group + bucket;
+            if !buckets[idx].is_empty() {
+                continue;
+            }
+            let Some(source) = (0..VEL_BUCKETS)
+                .filter(|&other| !attacks[group + other].is_empty())
+                .min_by_key(|&other| (other.abs_diff(bucket), other))
+            else {
+                continue;
+            };
+            let source_idx = group + source;
+            let reference = if let Some(reference) = filtered[source] {
+                reference
+            } else if attacks[source_idx].len() == buckets[source_idx].len() {
+                lut[source_idx]
+            } else {
+                let reference = append_zone_list(arena, &attacks[source_idx])?;
+                filtered[source] = Some(reference);
+                reference
+            };
+            lut[idx] = ZoneListRef {
+                offset: reference.offset | FALLBACK_ALIAS,
+                count: reference.count,
+            };
+        }
+    }
+    Ok(())
 }
 
 /// Zone tables arriving in bounded chunks for a staged bank, into storage
@@ -247,7 +306,7 @@ impl ZoneTableStaging {
         }
         let arena_entries = self.arena_entries;
         let fits = |pair: &[u32; 2]| {
-            let (offset, count) = (pair[0] as usize, pair[1] as usize);
+            let (offset, count) = ((pair[0] & !FALLBACK_ALIAS) as usize, pair[1] as usize);
             count <= usize::from(u16::MAX) && offset.saturating_add(count) <= arena_entries
         };
         if !words.as_chunks::<2>().0.iter().all(fits) {
@@ -468,11 +527,21 @@ impl ZoneMap {
         num_articulations: usize,
         num_mics: usize,
     ) -> Result<(), ZoneMapBuildError> {
+        self.build_lut_with_velocity_fallback(num_articulations, num_mics, false)
+    }
+
+    pub fn build_lut_with_velocity_fallback(
+        &mut self,
+        num_articulations: usize,
+        num_mics: usize,
+        velocity_fallback: bool,
+    ) -> Result<(), ZoneMapBuildError> {
         let (_, rr_counter_count) = zone_table_sizes(num_articulations, num_mics)?;
-        let tables = build_zone_tables(
+        let tables = build_zone_tables_with_velocity_fallback(
             self.zones.iter().map(ZoneSpan::from),
             num_articulations,
             num_mics,
+            velocity_fallback,
         )?;
 
         self.num_articulations = num_articulations;
@@ -515,31 +584,57 @@ impl ZoneMap {
         note: u8,
         velocity: u8,
     ) -> &[ZoneId] {
+        self.lookup_inner(articulation, mic, note, velocity, false)
+    }
+
+    /// Note-on lookup also accepts precomputed velocity-gap aliases.
+    #[inline]
+    pub fn lookup_note_on(
+        &self,
+        articulation: ArticulationId,
+        mic: MicId,
+        note: u8,
+        velocity: u8,
+    ) -> &[ZoneId] {
+        self.lookup_inner(
+            articulation,
+            mic,
+            note,
+            velocity,
+            velocity != 0 && note < 128 && velocity < 128,
+        )
+    }
+
+    #[inline]
+    fn lookup_inner(
+        &self,
+        articulation: ArticulationId,
+        mic: MicId,
+        note: u8,
+        velocity: u8,
+        allow_alias: bool,
+    ) -> &[ZoneId] {
         let art = articulation as usize;
-        let mic_idx = mic as usize;
-        let vb = (velocity / VEL_BUCKET_SIZE) as usize;
-
-        if art >= self.num_articulations || mic_idx >= self.num_mics {
+        let mic = mic as usize;
+        if art >= self.num_articulations || mic >= self.num_mics {
             return &[];
         }
-
-        let idx = self.lut_index(art, mic_idx, note as usize, vb);
-        if idx >= self.lut.len() {
+        let idx = self.lut_index(
+            art,
+            mic,
+            note as usize,
+            (velocity / VEL_BUCKET_SIZE) as usize,
+        );
+        let Some(entry) = self.lut.get(idx) else {
+            return &[];
+        };
+        if !allow_alias && entry.offset & FALLBACK_ALIAS != 0 {
             return &[];
         }
-
-        let list_ref = self.lut[idx];
-        if list_ref.count == 0 {
-            return &[];
-        }
-
-        let start = list_ref.offset as usize;
-        let end = start + list_ref.count as usize;
-        if end <= self.arena.len() {
-            &self.arena[start..end]
-        } else {
-            &[]
-        }
+        let start = (entry.offset & !FALLBACK_ALIAS) as usize;
+        self.arena
+            .get(start..start + entry.count as usize)
+            .unwrap_or(&[])
     }
 
     /// The round-robin ordinal the next note on (articulation, note) plays,
@@ -608,6 +703,37 @@ impl Default for ZoneMap {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn velocity_fallback_preserves_raw_and_uses_nearest_attack() {
+        let span = |id, lo, release| ZoneSpan {
+            id,
+            articulation: 0,
+            mic: 0,
+            key: KeyRange { lo: 60, hi: 60 },
+            vel: VelRange { lo, hi: lo + 7 },
+            is_release: release,
+        };
+        let zones = [
+            span(0, 16, false),
+            span(1, 16, false),
+            span(2, 48, false),
+            span(3, 32, true),
+            span(4, 16, true),
+        ];
+        let mut tables = build_zone_tables_with_velocity_fallback(zones, 1, 1, true).unwrap();
+        let mut map = ZoneMap::new();
+        map.swap_tables(1, 1, &mut tables.lut, &mut tables.arena, &mut vec![0; 128]);
+        assert_eq!(map.lookup(0, 0, 60, 16), &[0, 1, 4]);
+        assert_eq!(map.lookup_note_on(0, 0, 60, 24), &[0, 1]);
+        assert!(map.lookup(0, 0, 60, 24).is_empty());
+        assert_eq!(map.lookup_note_on(0, 0, 60, 32), &[3]);
+        assert_eq!(map.lookup(0, 0, 60, 32), &[3]);
+        assert_eq!(map.lookup_note_on(0, 0, 60, 40), &[2]);
+        assert!(map.lookup_note_on(0, 0, 60, 0).is_empty());
+        assert!(map.lookup_note_on(0, 0, 61, 24).is_empty());
+        assert!(map.lookup_note_on(0, 0, 59, 152).is_empty());
+    }
 
     fn wide_zone(id: ZoneId) -> Zone {
         Zone {

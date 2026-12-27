@@ -11,7 +11,7 @@ import {
 } from '../../models/AgentObjectiveAnalysisTypes';
 
 import { measureRenderLevels, RENDER_SILENCE_LINEAR, type RenderLevelReadings } from './measureRenderLevels';
-import { measureRenderSpectrum, SPECTRUM_FRAME } from './measureRenderSpectrum';
+import { measureRenderSpectrum, MIN_SPECTRUM_FRAME } from './measureRenderSpectrum';
 import { measureRenderStereo } from './measureRenderStereo';
 
 /**
@@ -206,7 +206,7 @@ function spectrumMissingReason(silent: boolean, length: number): AgentObjectiveM
     if (silent) {
         return 'silent';
     }
-    return length < SPECTRUM_FRAME ? 'too-short' : 'silent';
+    return length < MIN_SPECTRUM_FRAME ? 'too-short' : 'silent';
 }
 
 function buildSpectralEntries(context: RenderMeasurementContext): MetricEntries<SpectralMetricId> {

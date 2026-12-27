@@ -1,4 +1,5 @@
 import { type CreativeRequestAuthority } from '../models/CreativeInterpretation';
+import { type ProjectContext } from '../models/ProjectContext';
 import { type SemanticCommandListItem } from '../models/SemanticCommandList';
 import { isMidiNoteEditProposal } from '../transformers/isMidiNoteEditProposal';
 
@@ -9,6 +10,7 @@ export function admitSelectiveMidiEdit(input: {
     callCount: number;
     proof?: Parameters<typeof checkMidiNoteEditAuthority>[0]['proof'];
     authority?: CreativeRequestAuthority;
+    context?: ProjectContext;
     revision: string;
 }): { status: 'accepted'; clipId?: string } | { status: 'rejected'; reason: string } {
     const editItem = input.items.find((item) => item.name === 'editMidiNotes');
@@ -26,6 +28,7 @@ export function admitSelectiveMidiEdit(input: {
             call: editItem,
             proof: input.proof,
             authority: input.authority,
+            context: input.context,
             revision: input.revision,
         });
         if (admission !== null) {

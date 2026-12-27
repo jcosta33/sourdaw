@@ -1,6 +1,12 @@
-import { describe, expect, it } from 'vitest';
+import { from } from '@automerge/automerge';
+import { afterEach, describe, expect, it } from 'vitest';
 
-import { isSameProcessorSnapshot, isSameSnapshot } from '../rackState';
+import { configureAutomergeStoragePort } from '#/infra/store/storage/createAutomergeStorage';
+import { trackStore } from '#/modules/Arrangement/stores';
+import { createTrack } from '#/modules/Arrangement/useCases';
+
+import { setActiveYeastDevice, yeastStore } from '../../stores/yeastStore';
+import { bindFreshRackDevice, isSameProcessorSnapshot, isSameSnapshot } from '../rackState';
 
 describe('isSameSnapshot', () => {
     it('accepts reordered processor and arp parameter keys', () => {
@@ -35,5 +41,74 @@ describe('isSameProcessorSnapshot', () => {
                 { id: 'processor-1', type: 'groove', name: 'Groove', bypassed: false, params: { amount: 0.75 } }
             )
         ).toBe(false);
+    });
+});
+
+describe('bindFreshRackDevice', () => {
+    const TRACK_ID = 'track-1';
+    const DEVICE_ID = 'yeast-1';
+
+    function seedActiveYeastDevice(): void {
+        const doc = from({});
+        configureAutomergeStoragePort({
+            getDoc: () => doc,
+            getSemanticMessage: () => undefined,
+            hasDoc: () => true,
+            mutateDoc: () => {},
+        });
+        trackStore.set({
+            tracks: [
+                {
+                    ...createTrack({
+                        id: TRACK_ID,
+                        initialAlternativeId: `alt-${TRACK_ID}`,
+                        name: TRACK_ID,
+                        kind: 'midi',
+                        withoutDefaultDevice: true,
+                    }),
+                    devices: [{ id: DEVICE_ID, name: 'Yeast', type: 'yeast', bypassed: false, parameterValues: {} }],
+                },
+            ],
+            selectedTrackId: TRACK_ID,
+            ghostClips: [],
+        });
+        yeastStore.hydrate();
+        setActiveYeastDevice(DEVICE_ID);
+    }
+
+    afterEach(() => {
+        configureAutomergeStoragePort(null);
+        setActiveYeastDevice(null);
+        trackStore.set({ tracks: [], selectedTrackId: null, ghostClips: [] });
+    });
+
+    it('skips binding when a command envelope is supplied', () => {
+        seedActiveYeastDevice();
+        const payload: { deviceId?: string } = {};
+
+        bindFreshRackDevice(payload, { actions: [], actionIndex: 0, hasCommandEnvelope: true });
+
+        expect(payload.deviceId).toBeUndefined();
+    });
+
+    it('binds the active project device when hasCommandEnvelope is omitted or false', () => {
+        seedActiveYeastDevice();
+        const omitted: { deviceId?: string } = {};
+        const explicitFalse: { deviceId?: string } = {};
+
+        bindFreshRackDevice(omitted, undefined);
+        bindFreshRackDevice(explicitFalse, { actions: [], actionIndex: 0, hasCommandEnvelope: false });
+
+        expect(omitted.deviceId).toBe(DEVICE_ID);
+        expect(explicitFalse.deviceId).toBe(DEVICE_ID);
+    });
+
+    it('leaves an already-supplied deviceId unchanged', () => {
+        seedActiveYeastDevice();
+        const payload: { deviceId?: string } = { deviceId: 'other-yeast' };
+
+        bindFreshRackDevice(payload, { actions: [], actionIndex: 0 });
+
+        expect(payload.deviceId).toBe('other-yeast');
     });
 });

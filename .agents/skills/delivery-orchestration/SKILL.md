@@ -9,7 +9,7 @@ description: >-
 ## Purpose
 
 Follow this path from claim to cleanup. Root [AGENTS.md](../../../AGENTS.md) governs ownership,
-checks, identities and review. Fix a script refusal at its named cause and retry through the
+checks, delivery and review. Fix a script refusal at its named cause and retry through the
 same route.
 
 ## Command reference
@@ -20,8 +20,9 @@ same route.
 
 Run these commands from the protected primary checkout:
 
-- Lane and tracker writes — `lane:publish`, `lane:sync-parent`, `issue:claim`, `issue:reconcile`,
-  `branch:prune`, `pr:supersede`, `pr:retire`.
+- Lane and tracker writes — `lane:publish`, `lane:sync-parent`, `issue:claim`, `issue:release`,
+  `issue:migrate-status`, `issue:handback`, `issue:reconcile`, `branch:prune`, `pr:supersede`, `pr:retire`.
+- Session boards — `session-board` creates, lists, adds to and retires one session's board.
 - Review and delivery — `review:publish`, `review:publish:recover`, `review:repair`,
   `review:confirm`, `review:shadow-status`, `deliver`.
 - Release and ruleset — `release:cut` and `ruleset:harden`, which plans without `--apply`.
@@ -32,10 +33,21 @@ It refuses another working directory with
 `trusted GitHub writes must be launched from the protected primary checkout`.
 [Launcher trust boundary](references/trust-boundary.md)
 
+Check the [identity and manual write limits](references/trust-boundary.md#identities-and-permissions)
+before any GitHub write. Read-only `gh` is available for live evidence.
+
 Run `review:prepare` from the protected primary too. It runs outside the launcher, checks only its
 own relative-import closure against `origin/main` after imports evaluate, and reads reviewer
 credentials after the check. When the primary check fails, report the blocker.
 [Bundle preparation](references/review-records.md#review-bundles-and-publication)
+
+### Session boards
+
+A session board is a user-owned GitHub Project scoped to one orchestrator session. Its membership
+is not a claim and the board is not workflow truth: native Issue.status stays canonical for real
+issues, while a draft's Project Status is its only state. Use `pnpm session-board` from the
+protected primary for the board lifecycle; `issue:claim`, `issue:release` and `issue:handback`
+apply only to real issues. [Session boards](references/session-boards.md)
 
 ## Delivery path
 
@@ -48,17 +60,21 @@ credentials after the check. When the primary check fails, report the blocker.
    author's actual model. For a host-selected location, add `--path <absolute-checkout-path>`
    and attach the printed checkout. Omitting the option uses `.agents/worktrees/`. The command
    opens the lane from `origin/main` and stamps author identity.
-   For a dependent lane add `--stack-on <absolute-parent-lane>`.
+   Stack only on a clean, committed, owned parent in this repository. Add
+   `--stack-on <absolute-parent-lane>`. Publish the parent first and verify the combined
+   outcome on the final synchronized head before main-only delivery.
    If opening prints a guidance warning, read the instructions at the named lane revision before proceeding.
-3. For an issue-bound lane, run `pnpm issue:claim <issue>` from the primary. Verify the claim
+3. For an issue-bound lane, run `pnpm issue:claim <issue>` from the primary. Only an open issue
+   whose native status is Todo is claimable; a successful claim elects one claim comment and sets
+   the native status to In progress. No status labels or boards are involved. Verify the claim
    succeeds before assigning work. For an issueless change, the lane and early PR establish the
-   claim. Follow root [tracker requirements](../../../AGENTS.md#artifacts) for longer work.
+   claim. Follow [tracker requirements](references/lane-publication.md#issue-filing-and-reconciliation) for longer work.
 
 [Claim refusals](references/lane-publication.md#issue-claims) · [Stack procedure](references/lane-publication.md#stack-synchronization)
 
 ### b. Author the change
 
-Use an owned lane and checkpoint commits as required by root [Worktrees](../../../AGENTS.md#worktrees).
+Follow [lane setup and checkpoints](references/lane-operations.md#author-lane-setup) in your owned lane.
 Satisfy the native PR requirements in [step d](#d-publish).
 
 ### c. Before publishing
@@ -88,6 +104,9 @@ Only test-only changes name specs. [Titles, body rules and refusals](references/
 
 ### e. Start CI observation
 
+Inspect the live [ruleset](references/delivery-checks.md#ruleset-and-shadow-status). For CI
+changes, enforce [workflow separation](references/delivery-checks.md#workflow-separation).
+
 Use one observer per PR for the published head. Check `gh pr view <pr> --json headRefOid,mergeable`.
 Wait out `UNKNOWN`, and resolve `CONFLICTING` in your lane and publish before waiting for a run.
 Start [the review round](#f-review-round) while CI runs. Continue independent work in other ready
@@ -111,8 +130,12 @@ nested references at that same revision. Use the bundle's `diff.patch` and
 
 Obtain one fresh independent general review of the complete published diff at the fixed head.
 The reviewer is independent of the author and earlier reviewers. Examine relevant code, material
-risks and tests, report concrete findings or none, and state verification and limits. A changed head
-needs a fresh review. Follow the governing revision when it predates this policy.
+risks and tests, report concrete findings or none, and state verification and limits. Do not start
+the review without the requirements list that the [Reviewer brief](#reviewer-brief) describes. A
+changed head needs a fresh review. The reviewer App verifies the public record and its bindings.
+Disclose material failed, skipped or incomplete verification. For a blocker found after
+approval, get a fresh independent review and use the [same-head follow-up](references/review-records.md#review-bundles-and-publication).
+Follow the governing revision when it predates this policy.
 
 ### g. Validate findings
 
@@ -136,7 +159,7 @@ when the broader outcome was unobserved.
 ### i. Before any APPROVE publish
 
 - Require `SUCCESS` for the whole exact-head `Health gates` workflow, `MERGEABLE` and
-  zero unresolved threads, including CodeQL. Use [repair](#k-repair) to clear eligible findings.
+  zero unresolved threads. Use [repair](#k-repair) to clear eligible findings.
 - Confirm CI and the completed review round in [step f](#f-review-round) bind the same live head
   and the round meets the pinned Review policy. Keep the compact body within 600 Unicode code points.
 
@@ -208,6 +231,15 @@ and verifies the receipt before the squash merge.
 
 ### Recovering a blocked Gate
 
+Attribute unexplained failures to the change or a named pre-existing defect.
+A pass on retry, including an infrastructure retry, leaves the failure unresolved.
+Investigate vanished failures as defects in timing, ordering, isolation, state or
+environment. Fix them, start a repair lane or file them with evidence. Name the
+repair owner and verify how the blocked owner will learn that the fix landed.
+
+GitHub can count a later green `Gate`, but `deliver` refuses a head with any
+failed non-draft `health-gates.yml` attempt. Publish a genuine repair on a new head.
+
 When a required check fails because of a filed defect, preserve the original evidence with the
 owning issue: the run URL and attempt, full head SHA, failed check and matrix shard, relevant failure
 excerpt, and any retained artifacts. Keep that failed run attached to the original head. A matching
@@ -230,8 +262,13 @@ it to obtain green. Diagnostic retries never replace the original failure or aut
 
 ### m. After delivery
 
-- If the validated PR body has a canonical closing target, verify that issue closed as completed
-  and its board item reads Done. A `--relates` issue stays open. An issueless PR skips this step.
+Use native proof before removal. Strand abandoned work to preserve its tip. If cleanup
+is blocked, hand off the lane path, tip, branch if present and blocker to an accepting owner.
+
+- If the validated PR body has a canonical closing target, verify that issue closed as completed.
+  A `--relates` issue stays open. After native cleanup, follow
+  [issue handback](references/lane-publication.md#issue-filing-and-reconciliation) for the original claim.
+  An issueless PR skips this step.
 - Delivery attempts lane cleanup after receipt and tracker writes and release of its lock. If
   cleanup is pending, run `pnpm lane:cleanup --status`; the scheduled worker retries. Manual
   removal is `pnpm lane:remove <path>` from outside the lane.
@@ -257,8 +294,23 @@ After repair, follow [step k](#k-repair), including a fresh review on the new he
 
 ### Reviewer brief
 
-Provide the exact head, bundle, request and governing contract. Ask the independent reviewer to
-examine the complete published diff and report findings, observed verification and limitations.
+Provide the exact head, bundle, request, governing contract and the list of requirements the pull
+request is meant to fulfil. The request alone is not enough. State each requirement as a checkable
+result, in neutral words, with its source (issue, owner's request, approved design or contract).
+Add what must stay unchanged and what is out of scope. If a requirement changed during the work,
+give the current one. Without this list the review does not start: whoever is responsible for
+delivery writes it first from the issue, the request and the PR text.
+
+Requirements are not a verdict. To keep the review independent, leave earlier reviews, findings,
+verdicts, repairs and the author's own assessment out of the brief, including any the PR text
+repeats. The bundle and the PR can hold these too: tell the reviewer not to read earlier review
+records (`review.json`, `dossier.json`, `after-approval/`) in this or any other bundle, or the PR's
+reviews and comments, and to treat `pr.md` as the author's claims, not as proof.
+
+Ask the independent reviewer to examine the complete published diff and judge it against every
+requirement: met, not met or not verifiable, with evidence. An unmet requirement is a finding. The
+list does not narrow the review, so ask for faults outside it too. The reviewer reports findings,
+observed verification and limitations.
 
 ## Freeze
 

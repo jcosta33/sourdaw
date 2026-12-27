@@ -1,14 +1,97 @@
-import { useState, type ReactElement } from 'react';
+import { useState, type ReactElement, type ReactNode } from 'react';
 
+import { Plus } from 'lucide-react';
+
+import { BipolarSlider } from '#/components/ui/bipolar-slider';
+import { Button } from '#/components/ui/button';
+import { Input } from '#/components/ui/input';
+import { Slider } from '#/components/ui/slider';
+import { Switch } from '#/components/ui/switch';
 import tokenSource from '#/styles/tokens.css?raw';
 import { FADER_MAX_GAIN, formatGainDb } from '#/utils/audioLevelLaw';
 
+import { DawCompactCheckbox } from './DawCompactCheckbox';
 import { DawDisplaySurface } from './DawDisplaySurface';
+import { DawKeySlot } from './DawKeySlot';
 import { DawMeterBar } from './DawMeterBar';
+import { DawPluginChip } from './DawPluginChip';
+import { DawPluginLed } from './DawPluginLed';
 import { DawPluginToggle } from './DawPluginToggle';
+import { DawSwatchRow } from './DawSwatchRow';
+import { DawTransportCluster } from './DawTransportCluster';
 import { Fader } from './Fader';
+import { LatchButton } from './LatchButton';
 import { LED } from './LED';
+import { MechanicalSwitch } from './MechanicalSwitch';
+import { MixerStripValue } from './MixerStripValue';
 import { RotaryKnob } from './RotaryKnob';
+import { ValueField } from './ValueField';
+
+const KNOB_TONES = [
+    'neutral',
+    'amber',
+    'cyan',
+    'peach',
+    'lavender',
+    'mint',
+    'steel',
+    'danger',
+    'rose',
+    'indigo',
+    'sage',
+    'copper',
+] as const;
+// The readout lamps have no steel tone.
+const LED_TONES = [
+    'neutral',
+    'amber',
+    'cyan',
+    'peach',
+    'lavender',
+    'mint',
+    'danger',
+    'rose',
+    'indigo',
+    'sage',
+    'copper',
+] as const;
+const KNOB_SIZES = ['sm', 'md', 'lg', 'xl'] as const;
+const BUTTON_VARIANTS = ['default', 'primary', 'ghost', 'destructive', 'ghost-danger', 'link'] as const;
+const BUTTON_SIZES = ['xs', 'sm', 'default'] as const;
+const SLOT_CHOICES = ['Left', 'Centre', 'Right'] as const;
+const SWATCHES = [
+    { value: 'var(--color-text-primary)', label: 'Text colour' },
+    { value: 'var(--color-bg-app)', label: 'App colour' },
+    { value: 'var(--color-accent-amber)', label: 'Amber' },
+    { value: 'var(--color-accent-indigo)', label: 'Indigo' },
+] as const;
+const ICON_SIZES = ['icon-xs', 'icon-sm', 'icon-transport', 'icon-wide', 'icon'] as const;
+const LATCH_SIZES = [
+    { size: 'xs', label: 'XS' },
+    { size: 'sm', label: 'SM' },
+    { size: 'md', label: 'MD' },
+    { size: 'lg', label: 'LG' },
+    { size: 'icon', label: 'IC' },
+    { size: 'icon-sm', label: 'S' },
+] as const;
+/** The drawn keys of the transport bar, shown at their sizes before the bar uses them. */
+const TRANSPORT_LATCHES = [
+    { size: 'transport', label: 'Rec' },
+    { size: 'transport-play', label: 'Play' },
+    { size: 'transport-toggle', label: 'Loop' },
+] as const;
+const LATCH_ROWS = [
+    { row: 'Latch sizes', sizes: LATCH_SIZES },
+    { row: 'Transport latches', sizes: TRANSPORT_LATCHES },
+];
+const LATCH_VARIANTS = ['lit', 'solo', 'mute', 'record', 'play', 'primary'] as const;
+const LIT_LATCHES = [
+    { variant: 'solo', label: 'S', name: 'Latched solo' },
+    { variant: 'mute', label: 'M', name: 'Latched mute' },
+    { variant: 'record', label: 'R', name: 'Latched record' },
+    { variant: 'play', label: 'O', name: 'Latched monitor' },
+] as const;
+const CHIP_SHAPES = ['pill', 'soft'] as const;
 
 type DesignToken = { name: string; darkValue: string | undefined; lightValue: string | undefined };
 
@@ -39,7 +122,7 @@ function readDesignTokens(source: string): DesignToken[] {
 
 const DEFAULT_DESIGN_TOKENS = readDesignTokens(tokenSource);
 
-function GallerySection({ title, children }: { title: string; children: ReactElement | ReactElement[] }): ReactElement {
+function GallerySection({ title, children }: { title: string; children: ReactNode }): ReactElement {
     const headingId = `control-gallery-${title.toLowerCase().replaceAll(' ', '-')}`;
     return (
         <section aria-labelledby={headingId} className="rounded-md border border-border bg-bg-panel p-4">
@@ -62,6 +145,26 @@ function KnobGallery(): ReactElement {
                 </div>
                 <RotaryKnob value={0.35} onChange={() => {}} min={0} max={1} label="Learning" isLearning />
                 <RotaryKnob value={0.8} onChange={() => {}} min={0} max={1} label="Mapped" isMapped />
+                <RotaryKnob
+                    value={0.5}
+                    onChange={() => {}}
+                    min={0}
+                    max={1}
+                    label="Modulated"
+                    modulations={[{ id: 'gallery-lfo', amount: 0.25, color: 'var(--color-accent-lavender)' }]}
+                />
+                <RotaryKnob value={-0.4} onChange={() => {}} min={-1} max={1} label="Bipolar" bipolar />
+                <RotaryKnob value={0.6} onChange={() => {}} min={0} max={1} label="Disabled" disabled />
+            </div>
+            <div className="flex flex-wrap items-end gap-4">
+                {KNOB_SIZES.map((size) => (
+                    <RotaryKnob key={size} value={0.6} onChange={() => {}} min={0} max={1} label={size} size={size} />
+                ))}
+            </div>
+            <div className="flex flex-wrap items-end gap-4">
+                {KNOB_TONES.map((tone) => (
+                    <RotaryKnob key={tone} value={0.7} onChange={() => {}} min={0} max={1} label={tone} tone={tone} />
+                ))}
             </div>
         </GallerySection>
     );
@@ -121,6 +224,274 @@ function ToggleGallery(): ReactElement {
     );
 }
 
+const CHOICE_BOX_STATES = [
+    { state: 'Unchecked', checked: false, disabled: false },
+    { state: 'Checked', checked: true, disabled: false },
+    { state: 'Disabled', checked: false, disabled: true },
+    { state: 'Disabled checked', checked: true, disabled: true },
+] as const;
+
+function markMixed(node: HTMLInputElement | null): void {
+    if (node) {
+        node.indeterminate = true;
+    }
+}
+
+function ChoiceBoxGallery(): ReactElement {
+    return (
+        <GallerySection title="Checkbox and radio">
+            {(['checkbox', 'radio'] as const).map((type) => (
+                <div key={type} className="flex flex-wrap items-center gap-4 text-[11px] text-text-secondary">
+                    {CHOICE_BOX_STATES.map(({ state, checked, disabled }) => (
+                        <label key={state} className="flex items-center gap-1.5">
+                            <DawCompactCheckbox
+                                type={type}
+                                name={disabled ? undefined : `gallery-${type}`}
+                                defaultChecked={checked}
+                                disabled={disabled}
+                            />
+                            {`${state} ${type}`}
+                        </label>
+                    ))}
+                    {type === 'checkbox' ? (
+                        <label className="flex items-center gap-1.5" htmlFor="gallery-mixed-checkbox">
+                            <DawCompactCheckbox id="gallery-mixed-checkbox" ref={markMixed} />
+                            Mixed checkbox
+                        </label>
+                    ) : null}
+                </div>
+            ))}
+        </GallerySection>
+    );
+}
+
+function ButtonGallery(): ReactElement {
+    return (
+        <GallerySection title="Button">
+            {BUTTON_VARIANTS.map((variant) => (
+                <div key={variant} className="flex items-center gap-2">
+                    <Button variant={variant}>{variant}</Button>
+                    <Button variant={variant} aria-pressed>
+                        {variant} on
+                    </Button>
+                    <Button variant={variant} disabled>
+                        {variant} disabled
+                    </Button>
+                </div>
+            ))}
+            <div className="flex items-center gap-2">
+                {BUTTON_SIZES.map((size) => (
+                    <Button key={size} size={size}>
+                        size {size}
+                    </Button>
+                ))}
+                {ICON_SIZES.map((size) => (
+                    <Button key={size} size={size} aria-label={`size ${size}`} title={`size ${size}`}>
+                        <Plus />
+                    </Button>
+                ))}
+            </div>
+            <p className="text-[11px] text-text-secondary">
+                A downloaded model stays in storage until you{' '}
+                <Button variant="link" size="inline">
+                    remove it
+                </Button>
+                .
+            </p>
+        </GallerySection>
+    );
+}
+
+function KeySlotGallery(): ReactElement {
+    const [choice, setChoice] = useState<string>('Left');
+    return (
+        <GallerySection title="Key slot">
+            {[false, true].map((fullWidth) => (
+                <DawKeySlot
+                    key={String(fullWidth)}
+                    fullWidth={fullWidth}
+                    role="group"
+                    aria-label={fullWidth ? 'Full width slot' : 'Fitted slot'}
+                >
+                    {SLOT_CHOICES.map((label) => (
+                        <Button
+                            key={label}
+                            variant="segment"
+                            size="sm"
+                            aria-pressed={choice === label}
+                            disabled={label === 'Right'}
+                            onClick={() => setChoice(label)}
+                        >
+                            {label}
+                        </Button>
+                    ))}
+                </DawKeySlot>
+            ))}
+        </GallerySection>
+    );
+}
+
+function RowGallery(): ReactElement {
+    return (
+        <GallerySection title="Row">
+            <div className="flex w-64 flex-col gap-1">
+                <Button variant="row">Row at rest</Button>
+                <Button variant="row" aria-current="true">
+                    Row selected
+                </Button>
+                <Button variant="row">
+                    <span className="flex flex-col">
+                        <span>Two-line row</span>
+                        <span className="text-[11px] text-text-secondary">A second line of detail</span>
+                    </span>
+                </Button>
+                <Button variant="row" disabled>
+                    Row disabled
+                </Button>
+            </div>
+        </GallerySection>
+    );
+}
+
+function InlineInputGallery(): ReactElement {
+    return (
+        <GallerySection title="Inline input">
+            <Input variant="inline" aria-label="Gallery inline input" defaultValue="Rename me" />
+            <Input variant="inline" aria-label="Gallery invalid inline input" defaultValue="Invalid" aria-invalid />
+            <Input variant="inline" aria-label="Gallery disabled inline input" defaultValue="Disabled" disabled />
+        </GallerySection>
+    );
+}
+
+function SwatchGallery(): ReactElement {
+    const [lightChoice, setLightChoice] = useState('var(--color-text-primary)');
+    const [darkChoice, setDarkChoice] = useState('var(--color-bg-app)');
+    return (
+        <GallerySection title="Swatch row">
+            <DawSwatchRow colors={SWATCHES} value={lightChoice} onChange={setLightChoice} />
+            <DawSwatchRow colors={SWATCHES} value={darkChoice} onChange={setDarkChoice} />
+        </GallerySection>
+    );
+}
+
+function LatchGallery(): ReactElement {
+    return (
+        <GallerySection title="Latch button">
+            {/* The four meanings lit side by side, with the labels the app gives them, to compare their colours. */}
+            <div role="group" aria-label="Lit latches" className="flex items-center gap-2">
+                {LIT_LATCHES.map(({ variant, label, name }) => (
+                    <LatchButton key={variant} variant={variant} size="icon-sm" active aria-pressed aria-label={name}>
+                        {label}
+                    </LatchButton>
+                ))}
+            </div>
+            {LATCH_ROWS.map(({ row, sizes }) => (
+                <div key={row} role="group" aria-label={row} className="flex items-center gap-2">
+                    {sizes.map(({ size, label }) => (
+                        <LatchButton key={size} size={size} title={`size ${size}`}>
+                            {label}
+                        </LatchButton>
+                    ))}
+                </div>
+            ))}
+            {LATCH_VARIANTS.map((variant) => (
+                <div key={variant} className="flex items-center gap-2">
+                    <LatchButton variant={variant}>{variant}</LatchButton>
+                    <LatchButton variant={variant} active aria-pressed>
+                        {variant} on
+                    </LatchButton>
+                    <LatchButton variant={variant} disabled>
+                        {variant} disabled
+                    </LatchButton>
+                </div>
+            ))}
+        </GallerySection>
+    );
+}
+
+function ChipGallery(): ReactElement {
+    return (
+        <GallerySection title="Chip">
+            {CHIP_SHAPES.map((shape) => (
+                <div key={shape} className="flex flex-wrap items-center gap-2">
+                    {KNOB_TONES.map((tone) => (
+                        <DawPluginChip key={tone} shape={shape} tone={tone} active>
+                            {tone}
+                        </DawPluginChip>
+                    ))}
+                </div>
+            ))}
+            <div className="flex items-center gap-2">
+                <DawPluginChip active={false}>rest</DawPluginChip>
+                <DawPluginChip disabled>unavailable</DawPluginChip>
+                <DawPluginChip aria-disabled title="Inert in this mode.">
+                    inert
+                </DawPluginChip>
+                <DawPluginToggle pressed={false} offLabel="Bypass off" />
+                <DawPluginToggle pressed tone="amber" onLabel="Bypass on" />
+            </div>
+        </GallerySection>
+    );
+}
+
+function SwitchGallery(): ReactElement {
+    const [checked, setChecked] = useState(true);
+    return (
+        <GallerySection title="Switch">
+            <Switch checked={checked} onCheckedChange={setChecked} aria-label="Gallery switch" />
+            <Switch checked={false} onCheckedChange={() => {}} aria-label="Gallery switch off" />
+            <Switch checked onCheckedChange={() => {}} aria-label="Gallery switch on" />
+            <Switch checked onCheckedChange={() => {}} aria-label="Gallery switch disabled" disabled />
+            <Switch checked={false} onCheckedChange={() => {}} aria-label="Gallery switch off disabled" disabled />
+            <MechanicalSwitch checked={checked} onChange={setChecked} size="sm" label="Small" />
+            <MechanicalSwitch checked={false} onChange={() => {}} label="Medium" />
+            <MechanicalSwitch checked onChange={() => {}} size="lg" label="Large" />
+        </GallerySection>
+    );
+}
+
+function SliderGallery(): ReactElement {
+    const [level, setLevel] = useState([40]);
+    const [pan, setPan] = useState(0);
+    return (
+        <GallerySection title="Slider">
+            <Slider className="w-48" value={level} onValueChange={setLevel} aria-label="Gallery level slider" />
+            <Slider className="w-48" value={[60]} disabled aria-label="Gallery disabled slider" />
+            <Slider orientation="vertical" value={[70]} aria-label="Gallery vertical slider" />
+            <div className="w-48">
+                <BipolarSlider value={pan} onValueChange={setPan} min={-1} max={1} label="Pan" />
+            </div>
+        </GallerySection>
+    );
+}
+
+function ReadoutGallery(): ReactElement {
+    const [value, setValue] = useState(12);
+    return (
+        <GallerySection title="Readout">
+            <ValueField value={value} onChange={setValue} unit=" ms" label="Delay" />
+            <ValueField value={3} onChange={() => {}} readOnly ariaLabel="Gallery read-only value" />
+            <MixerStripValue>-6.0 dB</MixerStripValue>
+            <MixerStripValue size="sm">-12.0</MixerStripValue>
+            {LED_TONES.map((tone) => (
+                <DawPluginLed key={tone} tone={tone}>
+                    {tone}
+                </DawPluginLed>
+            ))}
+            <DawTransportCluster tone="strip">
+                <Button variant="default" size="sm">
+                    Strip cluster
+                </Button>
+            </DawTransportCluster>
+            <DawTransportCluster tone="well">
+                <Button variant="default" size="sm">
+                    Well cluster
+                </Button>
+            </DawTransportCluster>
+        </GallerySection>
+    );
+}
+
 function LedGallery(): ReactElement {
     return (
         <GallerySection title="LED">
@@ -136,6 +507,11 @@ function LedGallery(): ReactElement {
                 <LED on variant="red" />
                 <span>Clipping</span>
             </div>
+            <LED on variant="amber" size="sm" />
+            <LED on variant="cyan" size="lg" />
+            <LED on={false} variant="mint" />
+            <LED on={false} variant="amber" />
+            <LED on={false} variant="red" />
         </GallerySection>
     );
 }
@@ -154,6 +530,8 @@ function MeterGallery(): ReactElement {
                 >
                     <DawMeterBar value={meter} />
                 </div>
+                <DawMeterBar value={meter} size="sm" />
+                <DawMeterBar value={meter} fillClassName="bg-lit" />
                 <div className="flex gap-2">
                     {[22, 68, 100].map((level) => (
                         <button
@@ -233,6 +611,17 @@ export function ControlGallery({ tokenCss = tokenSource }: { tokenCss?: string }
                 <KnobGallery />
                 <FaderGallery />
                 <ToggleGallery />
+                <ChoiceBoxGallery />
+                <ButtonGallery />
+                <KeySlotGallery />
+                <RowGallery />
+                <InlineInputGallery />
+                <SwatchGallery />
+                <LatchGallery />
+                <ChipGallery />
+                <SwitchGallery />
+                <SliderGallery />
+                <ReadoutGallery />
                 <LedGallery />
                 <MeterGallery />
                 <DisplayGallery />

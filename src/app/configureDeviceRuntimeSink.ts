@@ -47,7 +47,8 @@ export function configureDeviceRuntimeSink(): void {
             const captured = captureOfflineDeviceSetup(device, source);
             const deviceId = device.id;
             const deviceType = device.type;
-            return ({ port, signal }) => prepareOfflineDeviceSetup({ deviceId, deviceType, captured, port, signal });
+            return ({ port, applyPatch, signal }) =>
+                prepareOfflineDeviceSetup({ deviceId, deviceType, captured, port, applyPatch, signal });
         },
         // The live/offline-via-native mirror of the row above: a device's
         // `deviceState` never crosses the wire to the native engine, so this is

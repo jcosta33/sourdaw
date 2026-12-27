@@ -172,7 +172,7 @@ describe.each<PinMode>(['unpinned', 'pinned'])('duplicating a track that holds a
         }
         await executeAppAction({
             type: 'setYeastProcessorParam',
-            payload: { processorId: copyProcessorId, paramId: 'rate_denom', value: 4 },
+            payload: { processorId: copyProcessorId, paramId: 'rate_denom', value: 4, deviceId: copyDeviceId },
         });
         flushAutomergeStorageWrites();
 

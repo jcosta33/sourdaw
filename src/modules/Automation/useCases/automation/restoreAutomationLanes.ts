@@ -1,7 +1,10 @@
+import { resolveCapturedInsertionIndex } from '#/utils/resolveCapturedInsertionIndex';
+
 import { type AutomationLane } from '../../models/Automation';
 import { is_exact_automation_lane, automationStore } from '../../stores/automationStore';
 
-export function restoreAutomationLanes(laneSnapshots: readonly unknown[]): void {
+/** Puts lanes back beside their `capturedLaneOrder` neighbours, or at the end without one. */
+export function restoreAutomationLanes(laneSnapshots: readonly unknown[], capturedLaneOrder?: readonly string[]): void {
     if (laneSnapshots.length === 0) {
         return;
     }
@@ -31,5 +34,10 @@ export function restoreAutomationLanes(laneSnapshots: readonly unknown[]): void 
         return;
     }
 
-    automationStore.set({ lanes: [...state.lanes, ...lanesToRestore] });
+    const lanes = [...state.lanes];
+    for (const lane of lanesToRestore) {
+        const laneIds = lanes.map((candidate) => candidate.id);
+        lanes.splice(resolveCapturedInsertionIndex(laneIds, lane.id, capturedLaneOrder), 0, lane);
+    }
+    automationStore.set({ lanes });
 }

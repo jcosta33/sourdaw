@@ -1,9 +1,9 @@
-import { type ClipGainEnvelope, getEnvelope } from '../../stores/gainEnvelopeStore';
+import { type ClipGainEnvelope, type GainEnvelopeStoreState, getEnvelope } from '../../stores/gainEnvelopeStore';
 
 export type { ClipGainEnvelope };
 
-export function getClipGainEnvelope(clipId: string): ClipGainEnvelope {
-    const envelope = getEnvelope(clipId);
+export function getClipGainEnvelope(clipId: string, envelopes?: GainEnvelopeStoreState['envelopes']): ClipGainEnvelope {
+    const envelope = envelopes ? envelopes[clipId] : getEnvelope(clipId);
     if (envelope) {
         return envelope;
     }

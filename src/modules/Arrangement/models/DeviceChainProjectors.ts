@@ -6,6 +6,7 @@ import { projectCapturedDevicePatch, projectCapturedDevicePatchWithMetadata } fr
 import { clampDeviceParameterValue } from './DeviceParameterLaw';
 import { type PluginDescriptor } from './DeviceParameterTypes';
 import { type DevicePatchState } from './DevicePatchState';
+import { applyLinkedParameterWrites, planLinkedParameterWrites } from './LinkedParameterWrites';
 import { type Device } from './Track';
 
 type AddDeviceAction = Extract<AppAction, { type: 'addDevice' }>;
@@ -165,10 +166,19 @@ export function projectDeviceWrite(
         device.deviceState = structuredClone(action.payload.state);
         return;
     }
-    const { paramId, value, deleteParameter } = action.payload;
+    const { paramId, value, deleteParameter, linkedValues } = action.payload;
+    const clamped = clampDeviceParameterValue({ deviceType: device.type, paramId, value });
+    const linked = planLinkedParameterWrites({
+        device,
+        paramId,
+        value: clamped,
+        deleteParameter,
+        replay: linkedValues,
+    });
     if (deleteParameter) {
         delete device.parameterValues[paramId];
-        return;
+    } else {
+        device.parameterValues[paramId] = clamped;
     }
-    device.parameterValues[paramId] = clampDeviceParameterValue({ deviceType: device.type, paramId, value });
+    applyLinkedParameterWrites(device.parameterValues, linked);
 }

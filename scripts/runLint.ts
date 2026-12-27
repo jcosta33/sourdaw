@@ -3,7 +3,7 @@
 import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { matchesGlob, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import ts from 'typescript';
 
@@ -48,14 +48,20 @@ export function parseArgs(args: string[]): Options {
     return { files, fix, full };
 }
 
-const ESLINT_HEAP_MIB = 6_144;
+const ESLINT_HEAP_MIB = 8_192;
 const HEAP_FLAG = /--max[-_]old[-_]space[-_]size(?:=|\s+)(\d+)/;
+const PEAK_HEAP_PRELOAD = pathToFileURL(resolve(import.meta.dirname, 'lint/reportPeakHeap.mjs')).href;
 
 /**
  * A cold `--cache` eslint run holds the whole type-aware program in one process
  * and needs more heap than Node's default gives it on a small machine, so the
  * run aborts with an OOM mark-compact failure instead of reporting lint results
  * — a crash a caller tells from a pass only by reading the output.
+ * A single-process full lint (SOURDAW_LINT_CONCURRENCY=off) exhausted the
+ * previous 6144 MiB ceiling in CI (job 156971988586), so the default ceiling
+ * is 8192 MiB (#8927). That ran out too, because TypeScript kept every linted
+ * file's token lists alive in the shared typed program (#9031);
+ * `scripts/lint/releasingTypeScriptParser.mjs` releases them.
  *
  * An ancestor that already set `--max-old-space-size` is obeyed rather than
  * overridden. `pnpm guard` is such an ancestor, and V8 honours the last
@@ -67,11 +73,9 @@ const HEAP_FLAG = /--max[-_]old[-_]space[-_]size(?:=|\s+)(\d+)/;
  */
 export function eslintEnvironment(source: NodeJS.ProcessEnv, fix = false): NodeJS.ProcessEnv {
     const current = source.NODE_OPTIONS ?? '';
-    const environment = { ...source, SOURDAW_LINT_COFIX: fix ? '1' : '0' };
-    if (HEAP_FLAG.test(current)) {
-        return environment;
-    }
-    return { ...environment, NODE_OPTIONS: `${current} --max-old-space-size=${ESLINT_HEAP_MIB}`.trim() };
+    const heap = HEAP_FLAG.test(current) ? [] : [`--max-old-space-size=${ESLINT_HEAP_MIB}`];
+    const nodeOptions = [current, ...heap, `--import=${PEAK_HEAP_PRELOAD}`].join(' ').trim();
+    return { ...source, SOURDAW_LINT_COFIX: fix ? '1' : '0', NODE_OPTIONS: nodeOptions };
 }
 
 /**
@@ -143,6 +147,31 @@ export function buildOxlintArgv(
     ];
 }
 
+type SpawnOutcome = {
+    error?: Error | undefined;
+    signal?: NodeJS.Signals | null | undefined;
+    status?: number | null | undefined;
+};
+
+export function formatSpawnOutcome(result: SpawnOutcome): string {
+    const details: string[] = [];
+    if (result.error !== undefined) {
+        details.push(`error: ${result.error.message}`);
+    }
+    if (result.signal !== null && result.signal !== undefined) {
+        details.push(`signal: ${result.signal} (sender unknown)`);
+    }
+    if (result.status !== null && result.status !== undefined) {
+        details.push(`status: ${String(result.status)}`);
+    } else if (result.status === null) {
+        details.push('status: null');
+    }
+    if (details.length === 0) {
+        return '';
+    }
+    return ` (${details.join(', ')})`;
+}
+
 export function ensureServerDependencies(
     targets: string[],
     rootDir: string = process.cwd(),
@@ -156,8 +185,8 @@ export function ensureServerDependencies(
                 stdio: 'inherit',
                 cwd: rootDir,
             });
-            if (result.status !== 0) {
-                throw new Error('failed to install server dependencies for linting');
+            if (result.error !== undefined || result.status !== 0) {
+                throw new Error(`failed to install server dependencies for linting${formatSpawnOutcome(result)}`);
             }
             return true;
         }
@@ -172,10 +201,10 @@ function runStep(label: string, args: string[], env: NodeJS.ProcessEnv = process
     const outcome = result.error === undefined && result.status === 0 ? 'passed' : 'failed';
     console.log(`lint: ${label} ${outcome} (${Math.round(performance.now() - started)} ms)`);
     if (result.error !== undefined) {
-        throw new Error(`${label} failed to start: ${result.error.message}`);
+        throw new Error(`${label} failed to start${formatSpawnOutcome(result)}`);
     }
     if (result.status !== 0) {
-        throw new Error(`${label} failed`);
+        throw new Error(`${label} failed${formatSpawnOutcome(result)}`);
     }
 }
 
@@ -192,7 +221,14 @@ export const FULL_ESLINT_PASSES: readonly EslintPass[] = [
     {
         label: 'eslint',
         cacheGroup: undefined,
-        targets: ['src/**/*.{ts,tsx}', 'scripts/**/*.ts', 'electron/**/*.ts', 'scripts/lint/sourdaw.mjs'],
+        targets: [
+            'src/**/*.{ts,tsx}',
+            'scripts/**/*.ts',
+            'electron/**/*.ts',
+            'scripts/lint/releasingTypeScriptParser.mjs',
+            'scripts/lint/reportPeakHeap.mjs',
+            'scripts/lint/sourdaw.mjs',
+        ],
     },
     { label: 'eslint e2e-server', cacheGroup: 'e2e-server', targets: ['tests/e2e/**/*.ts', 'server/**/*.ts'] },
 ];
@@ -311,7 +347,7 @@ export function expectedPluginFiles(
         maxBuffer: 256 * 1024 * 1024,
     });
     if (result.error !== undefined || result.status !== 0) {
-        throw new Error('git ls-files failed while listing the plugin pass targets');
+        throw new Error(`git ls-files failed while listing the plugin pass targets${formatSpawnOutcome(result)}`);
     }
     return unignoredSourceFiles([...new Set(result.stdout.split('\0'))], readIgnorePatterns(rootDir, config));
 }
@@ -350,15 +386,17 @@ function checkPublicPlugins(options: Pick<Options, 'files' | 'full'>): void {
         encoding: 'utf8',
         maxBuffer: 256 * 1024 * 1024,
     });
-    process.stdout.write(result.stdout);
-    process.stderr.write(result.stderr);
+    if (result.stdout) {
+        process.stdout.write(result.stdout);
+    }
+    if (result.stderr) {
+        process.stderr.write(result.stderr);
+    }
     const elapsed = `${Math.round(performance.now() - started)} ms`;
     if (result.error !== undefined || result.status !== 0) {
         console.log(`lint: oxlint-plugins failed (${elapsed})`);
         throw new Error(
-            result.error === undefined
-                ? 'oxlint-plugins failed'
-                : `oxlint-plugins failed to start: ${result.error.message}`
+            `${result.error === undefined ? 'oxlint-plugins failed' : 'oxlint-plugins failed to start'}${formatSpawnOutcome(result)}`
         );
     }
     assertPluginCoverage(parseLintedFileCount(result.stdout), expectedPluginFiles(targets), targets);
@@ -388,12 +426,12 @@ function checkQuality(options: Options, targets: string[], budget: ReturnType<ty
         maxBuffer: 256 * 1024 * 1024,
     });
     if (result.error !== undefined) {
-        throw new Error(`${label} failed to start or collect output: ${result.error.message}`);
+        throw new Error(`${label} failed to start or collect output${formatSpawnOutcome(result)}`);
     }
     process.stderr.write(result.stderr);
     if (result.status !== 0 && result.status !== 1) {
         process.stderr.write(result.stdout);
-        throw new Error(`${label} did not complete: ${result.signal ?? String(result.status)}`);
+        throw new Error(`${label} did not complete${formatSpawnOutcome(result)}`);
     }
     let report;
     try {
@@ -410,7 +448,7 @@ function checkQuality(options: Options, targets: string[], budget: ReturnType<ty
         console.error(diagnostic);
     }
     if (verdict.failed || (result.status !== 0 && !verdict.hadErrors)) {
-        throw new Error(`${label} failed`);
+        throw new Error(verdict.failed ? `${label} failed` : `${label} failed${formatSpawnOutcome(result)}`);
     }
     console.log(`lint: ${label} passed (${Math.round(performance.now() - started)} ms)`);
 }

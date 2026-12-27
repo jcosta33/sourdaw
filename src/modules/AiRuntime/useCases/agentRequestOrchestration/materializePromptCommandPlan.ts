@@ -5,12 +5,12 @@ import { type AgentRunBatchSchedule, type AgentRunDecisionResume, type AgentRunS
 import { type ExecutableRuntimeAction } from '../../models/ExecutableRuntimeAction';
 import { updateChatMessage } from '../../stores/chatStore';
 import { getAgentPlanProposalIdentity } from '../../transformers/normalizeAgentPlanProposal';
-import { createStemImportConfirmationResourceLease } from '../agentReference/createStemImportConfirmationResourceLease';
 import { agentRunLifecycle } from '../agentRunLifecycle';
 import { compileAgentActionExecution } from '../compileAgentActionExecution';
 import { describeAgentRunPlanBoundRefusal } from '../describeAgentRunPlanBoundRefusal';
 import { planAgentRun } from '../planAgentRun';
 import { getPlanningProviderSchemaContract } from '../planningProviderSchema';
+import { createStemImportConfirmationResourceLease } from '../stemImport/createStemImportConfirmationResourceLease';
 
 import type { planPromptActions } from '../planPromptActions';
 
@@ -112,6 +112,14 @@ function cloneGrants(grants: CompiledCommandBatchAuthority['grants']): AgentRunD
         allowedOperationPrefixes: [...grants.allowedOperationPrefixes],
     };
 }
+
+export const promptCommandPlanHelpers = {
+    getApplicationAssignedTargetIds,
+    getProviderKnownScope,
+    getApplicationReadyAssetIdsForPlan,
+    cloneScope,
+    cloneGrants,
+} as const;
 
 /**
  * Binds a planned schedule to the mode and ceiling this run was admitted under, so every later batch

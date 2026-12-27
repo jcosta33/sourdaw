@@ -1,9 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { trackStore, type Track } from '#/modules/Arrangement/stores';
+import { adjustmentLayerStore, trackStore, type Track } from '#/modules/Arrangement/stores';
 import * as synthVoices from '#/modules/Synth/useCases';
 import { gainToDb } from '#/utils/audioLevelLaw';
 
+import { registeredParameterChase } from '../../../ports/registeredParameterChase';
 import { builtinSynthVoice } from '../../scheduling/builtinSynthVoice';
 import { renderTrackSubgraphOffline } from '../renderTrackSubgraphOffline';
 
@@ -33,7 +34,7 @@ type HarnessNode = {
     __gain?: { value: number };
     __pan?: { value: number };
     connect: (destination: unknown) => unknown;
-    disconnect: () => void;
+    disconnect: (destination?: unknown) => void;
     numberOfInputs: number;
 };
 
@@ -141,7 +142,17 @@ function createHarnessNode(): HarnessNode {
             }
             return destination;
         },
-        disconnect: () => {},
+        disconnect: (destination?: unknown) => {
+            if (destination === undefined) {
+                node.__outputs.length = 0;
+                return;
+            }
+            for (let index = node.__outputs.length - 1; index >= 0; index -= 1) {
+                if (node.__outputs[index] === destination) {
+                    node.__outputs.splice(index, 1);
+                }
+            }
+        },
         numberOfInputs: 1,
     };
     return node;
@@ -305,12 +316,22 @@ type RenderedStrip = StripNodes & {
 type RunRenderInput = {
     track: Track;
     targetMixer?: 'bake' | 'keepLive';
+    includeAutomation?: boolean;
+    includeSends?: boolean;
+    printTrackIds?: string[];
     /** Further tracks of the same subgraph, rendered after the target. */
     extraTracks?: Track[];
 };
 
 /** Render one track and hand back the strip and destination the render used. */
-async function runRender({ track, targetMixer, extraTracks = [] }: RunRenderInput): Promise<RenderedStrip> {
+async function runRender({
+    track,
+    targetMixer,
+    includeAutomation,
+    includeSends,
+    printTrackIds,
+    extraTracks = [],
+}: RunRenderInput): Promise<RenderedStrip> {
     const renderTracks = [track, ...extraTracks];
     mocks.builtStrips.length = 0;
     contexts.length = 0;
@@ -318,9 +339,12 @@ async function runRender({ track, targetMixer, extraTracks = [] }: RunRenderInpu
     await renderTrackSubgraphOffline({
         targetTrackId: track.id,
         renderTracks,
+        printTrackIds,
         startBeat: 0,
         endBeat: 4,
         targetMixer,
+        includeAutomation,
+        includeSends,
     });
     const strip = mocks.builtStrips[0] as StripNodes | undefined;
     const context = contexts[0];
@@ -383,6 +407,7 @@ describe('frozen print / replay mixer parity', () => {
                 };
             },
         });
+        registeredParameterChase.fill(() => []);
         configureOfflineMidiEventProjection({
             createProjector: () => (input) => input.events,
             selectProbability: () => true,
@@ -468,5 +493,151 @@ describe('frozen print / replay mixer parity', () => {
         const toBus = measureLevel({ from: entry, destination: replay.strips[1]!.inputNode, mono: false });
         expect(toBus.left).toBeCloseTo(1, 4);
         expect(toBus.right).toBeCloseTo(1, 4);
+    });
+
+    it.each([
+        { label: 'pre-fader', preFader: true, expectedLiveLevel: 1.0 },
+        { label: 'post-fader', preFader: false, expectedLiveLevel: 0.75 },
+    ])(
+        'keeps a $label send live across freeze print and replay so it is not doubled',
+        async ({ preFader, expectedLiveLevel }) => {
+            const bus = makeTrack({ id: 'bus-1', kind: 'bus', gain: 1 });
+            const track = makeTrack({
+                gain: 0.5,
+                pan: 0,
+                sends: [{ busId: bus.id, level: 0.5, preFader }],
+            });
+
+            // Freeze omits the target's sends and excludes return buses from printTrackIds/renderTracks.
+            const print = await runRender({
+                track,
+                targetMixer: 'keepLive',
+                includeSends: false,
+                printTrackIds: [],
+            });
+            const printed = measureLevel({ from: print.preFaderTap, destination: print.destination });
+
+            // Even if a caller leaves the return bus in renderTracks/printTrackIds,
+            // includeSends: false must keep the target from feeding it during the freeze print.
+            const printWithBus = await runRender({
+                track,
+                targetMixer: 'keepLive',
+                includeSends: false,
+                printTrackIds: [bus.id],
+                extraTracks: [bus],
+            });
+            expect(() =>
+                measureLevel({ from: printWithBus.preFaderTap, destination: printWithBus.strips[1]!.inputNode })
+            ).toThrow('No path from the measured node reached the destination');
+            const printedWithBus = measureLevel({
+                from: printWithBus.preFaderTap,
+                destination: printWithBus.destination,
+            });
+            expect(gainToDb(printedWithBus.left)).toBeCloseTo(gainToDb(printed.left), 4);
+
+            // Replay attaches the stereo frozen buffer at preFaderTap, feeding both the track fader and the live send.
+            const { audioBufferCache } = await import('../../../stores/audioBufferCache');
+            const frozenBuffer = {
+                duration: 2,
+                length: 2 * SAMPLE_RATE,
+                numberOfChannels: 2,
+                sampleRate: SAMPLE_RATE,
+                getChannelData: () => new Float32Array(2 * SAMPLE_RATE),
+            } as unknown as AudioBuffer;
+            audioBufferCache.set('freeze-1', frozenBuffer);
+
+            const replay = await runRender({
+                track: {
+                    ...track,
+                    frozen: true,
+                    frozenBufferId: 'freeze-1',
+                    freezeState: { status: 'frozen', frozenBufferId: 'freeze-1' },
+                },
+                printTrackIds: [bus.id],
+                extraTracks: [bus],
+            });
+            const source = replay.bufferSources.find((candidate) => candidate.buffer);
+            if (!source) {
+                throw new Error('The render scheduled no frozen buffer source');
+            }
+            const entry = source.__outputs[0]!;
+            const replayed = measureLevel({
+                from: entry,
+                destination: replay.destination,
+                mono: false,
+            });
+            expect(replayed.left).toBeCloseTo(expectedLiveLevel, 4);
+            expect(replayed.right).toBeCloseTo(expectedLiveLevel, 4);
+
+            const unfrozen = await runRender({
+                track,
+                printTrackIds: [bus.id],
+                extraTracks: [bus],
+            });
+            const reference = measureLevel({ from: unfrozen.preFaderTap, destination: unfrozen.destination });
+
+            expect(gainToDb(printed.left * replayed.left)).toBeCloseTo(gainToDb(reference.left), 4);
+            expect(gainToDb(printed.right * replayed.right)).toBeCloseTo(gainToDb(reference.right), 4);
+            expect(gainToDb(printedWithBus.left * replayed.left)).toBeCloseTo(gainToDb(reference.left), 4);
+            expect(gainToDb(printedWithBus.right * replayed.right)).toBeCloseTo(gainToDb(reference.right), 4);
+        }
+    );
+
+    it('prints at unity and centre when targetMixer is bake and includeAutomation is false (#9015)', async () => {
+        const track = makeTrack({ gain: 0.6, pan: -25 });
+        const print = await runRender({ track, targetMixer: 'bake', includeAutomation: false });
+        const printed = measureLevel({ from: print.preFaderTap, destination: print.destination });
+
+        const keepLive = await runRender({ track, targetMixer: 'keepLive' });
+        const expected = measureLevel({ from: keepLive.preFaderTap, destination: keepLive.destination });
+
+        // Destination track keeps gain 0.6 and pan -25 live, so the print must match
+        // unity (1.0) and centre (0) rather than neutral gain (0.8 = -1.94 dB).
+        expect(gainToDb(printed.left)).toBeCloseTo(gainToDb(expected.left), 4);
+        expect(gainToDb(printed.right)).toBeCloseTo(gainToDb(expected.right), 4);
+        expect(gainToDb(printed.right) - gainToDb(printed.left)).toBeCloseTo(0, 4);
+        expect(printed.left).toBeCloseTo(Math.SQRT1_2, 4);
+    });
+
+    it('skips target adjustment layers when targetMixer is bake and includeAutomation is false (#9015)', async () => {
+        const track = makeTrack({ gain: 0.6, pan: -25 });
+        adjustmentLayerStore.set({ layers: [] });
+        const baselineBake = await runRender({ track, targetMixer: 'bake', includeAutomation: true });
+        const baselineLevel = measureLevel({ from: baselineBake.preFaderTap, destination: baselineBake.destination });
+
+        adjustmentLayerStore.set({
+            layers: [
+                {
+                    id: 'layer-1',
+                    name: 'Lift',
+                    effectType: 'volume',
+                    parameters: [{ name: 'Gain', value: 6, min: -24, max: 24, unit: 'dB' }],
+                    affectedTrackIds: [track.id],
+                    insertionIndex: 0,
+                    regions: [],
+                    enabled: true,
+                    mix: 1,
+                    color: '#ff0000',
+                },
+            ],
+        });
+        try {
+            // Control: with includeAutomation=true the +6 dB layer genuinely reaches the target track.
+            const bakedWithLayer = await runRender({ track, targetMixer: 'bake', includeAutomation: true });
+            const bakedLevel = measureLevel({
+                from: bakedWithLayer.preFaderTap,
+                destination: bakedWithLayer.destination,
+            });
+            expect(gainToDb(bakedLevel.left) - gainToDb(baselineLevel.left)).toBeCloseTo(6, 4);
+
+            // Subject: with includeAutomation=false the +6 dB layer stays live on replay,
+            // so the print remains at unity (Math.SQRT1_2 mono-to-stereo centre).
+            const print = await runRender({ track, targetMixer: 'bake', includeAutomation: false });
+            const printed = measureLevel({ from: print.preFaderTap, destination: print.destination });
+            expect(printed.left).toBeCloseTo(Math.SQRT1_2, 4);
+            expect(printed.right).toBeCloseTo(Math.SQRT1_2, 4);
+        } finally {
+            adjustmentLayerStore.set({ layers: [] });
+        }
     });
 });

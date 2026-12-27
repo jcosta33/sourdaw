@@ -322,7 +322,11 @@ describe('resetExternalPluginRuntimeForGraphRebuild', () => {
     });
 
     it('stops waiting on a lifecycle call that never answers, fails that plugin by name, and admits later activations', async () => {
-        await activateExternalPlugin({ pluginId: 'hung-compressor', instanceId: 'plugin-instance-1' });
+        await activateExternalPlugin({
+            pluginId: 'hung-compressor',
+            pluginName: 'Hung Compressor',
+            instanceId: 'plugin-instance-1',
+        });
         const { releaseBulkUnload } = hangKeyedUnload('plugin-instance-1');
         void unloadPlugin('plugin-instance-1');
         await vi.waitFor(() => expect(mocks.unloadPlugin).toHaveBeenCalledWith('plugin-instance-1'));
@@ -338,9 +342,9 @@ describe('resetExternalPluginRuntimeForGraphRebuild', () => {
         await vi.waitFor(() => expect(mocks.unloadPlugin).toHaveBeenCalledWith(undefined));
         expect(externalPluginActivationStore.value?.byInstanceId['plugin-instance-1']).toEqual({
             status: 'error',
-            message: expect.stringContaining('hung-compressor'),
+            message: expect.stringContaining('Hung Compressor'),
         });
-        expect(mocks.notifyUser).toHaveBeenCalledWith(expect.stringContaining('hung-compressor'), 'error');
+        expect(mocks.notifyUser).toHaveBeenCalledWith(expect.stringContaining('Hung Compressor'), 'error');
         releaseBulkUnload();
         await reset;
 
@@ -407,7 +411,11 @@ describe('resetExternalPluginRuntimeForGraphRebuild', () => {
     });
 
     it('ends a project-session retirement behind a lifecycle call that never answers', async () => {
-        await activateExternalPlugin({ pluginId: 'hung-compressor', instanceId: 'plugin-instance-1' });
+        await activateExternalPlugin({
+            pluginId: 'hung-compressor',
+            pluginName: 'Hung Compressor',
+            instanceId: 'plugin-instance-1',
+        });
         const { releaseBulkUnload } = hangKeyedUnload('plugin-instance-1');
         void unloadPlugin('plugin-instance-1');
         await vi.waitFor(() => expect(mocks.unloadPlugin).toHaveBeenCalledWith('plugin-instance-1'));
@@ -422,7 +430,7 @@ describe('resetExternalPluginRuntimeForGraphRebuild', () => {
         vi.useRealTimers();
 
         await vi.waitFor(() => expect(mocks.unloadPlugin).toHaveBeenCalledWith(undefined));
-        expect(mocks.notifyUser).toHaveBeenCalledWith(expect.stringContaining('hung-compressor'), 'error');
+        expect(mocks.notifyUser).toHaveBeenCalledWith(expect.stringContaining('Hung Compressor'), 'error');
         releaseBulkUnload();
         await retiring;
         retirement.release();

@@ -4,7 +4,13 @@ import { type ProjectContext } from '../../models/ProjectContext';
 import { type RuntimeAction, type RuntimeActionType } from '../../models/RuntimeAction';
 import { type ToolCallResult } from '../toolCallParser';
 
-import { hasExactKeys, isFiniteNumber, readResolvedLevelArgument, rejection } from './bridgeArgumentGuards';
+import {
+    describeLevelArgumentRefusal,
+    hasExactKeys,
+    isFiniteNumber,
+    readResolvedLevelArgument,
+    rejection,
+} from './bridgeArgumentGuards';
 import { createLlmActionStrategyRegistry } from './createLlmActionStrategyRegistry';
 
 export const transportTimelineActionNames = [
@@ -265,13 +271,20 @@ const transportTimelineStrategyDefinitions = [
         name: 'setMetronomeVolume',
         transform: ({ call, context, index }) => {
             const args = call.arguments;
-            const level = readResolvedLevelArgument(
-                args,
-                { linear: 'volume', absolute: 'volumeDb', relative: 'deltaDb' },
-                { current: context.metronomeVolume, law: METRONOME_LEVEL_LAW, linearBounds: { min: 0, max: 1 } }
-            );
+            const keys = { linear: 'volume', absolute: 'volumeDb', relative: 'deltaDb' };
+            const control = {
+                current: context.metronomeVolume,
+                law: METRONOME_LEVEL_LAW,
+                linearBounds: { min: 0, max: 1 },
+            };
+            const level = readResolvedLevelArgument(args, keys, control);
             if (!level || !hasExactKeys(args, [level.statedKey])) {
-                return rejection(index, call.name, 'Expected only a finite metronome volume from 0 through 1');
+                return rejection(
+                    index,
+                    call.name,
+                    describeLevelArgumentRefusal(args, keys, control) ??
+                        'Expected only a finite metronome volume from 0 through 1'
+                );
             }
             return { type: 'setMetronomeVolume', payload: metronomeLevelPayload(level.argument) };
         },

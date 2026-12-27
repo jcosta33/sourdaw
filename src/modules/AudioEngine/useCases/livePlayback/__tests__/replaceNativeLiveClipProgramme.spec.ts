@@ -10,11 +10,13 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { registerDeviceEnginePorts } from '#/app/registerDeviceEnginePorts';
 import { gainEnvelopeStore, type Track } from '#/modules/Arrangement/stores';
+import { transportStore } from '#/modules/Transport/stores';
 
 const mocks = vi.hoisted(() => ({
-    setEngineTransportMaps: vi.fn(),
     readBuffer: vi.fn(),
+    readLiveMidiProgramme: vi.fn(),
     warn: vi.fn(),
     notifyUser: vi.fn(),
 }));
@@ -29,15 +31,11 @@ vi.mock('../../offlineRender/admitNativeClipExpansion', async (importOriginal) =
     ...(await importOriginal<typeof import('../../offlineRender/admitNativeClipExpansion')>()),
     MAX_NATIVE_TRACK_CLIPS: 8,
 }));
-
-vi.mock('../../../repositories/engineTransport/setEngineTransportMaps', () => ({
-    setEngineTransportMaps: mocks.setEngineTransportMaps,
-}));
 vi.mock('../rearmNativeLiveAutomationWriterInPlace', () => ({
     rearmNativeLiveAutomationWriterInPlace: vi.fn(),
 }));
-vi.mock('../rearmNativeLiveMidiWriterInPlace', () => ({
-    rearmNativeLiveMidiWriterInPlace: vi.fn(() => Promise.resolve()),
+vi.mock('../readLiveMidiProgramme', () => ({
+    readLiveMidiProgramme: mocks.readLiveMidiProgramme,
 }));
 vi.mock('../../../stores/audioBufferCache', () => ({
     audioBufferCache: { get: mocks.readBuffer },
@@ -51,16 +49,21 @@ import {
 } from '../../../models/AudioGraphBackend';
 import { type EngineLoopRegion, type EngineTransportMaps } from '../../../models/EngineTransportPosition';
 import { offlinePpqEndpointProjectorState } from '../../../repositories/offlineScheduler/offlinePpqEndpointProjectorState';
+import { clipProgrammeSource } from '../clipProgrammeSource';
+import { disarmNativeLiveMidiWriter } from '../disarmNativeLiveMidiWriter';
 import { nativeLiveGraphSession } from '../nativeLiveGraphSessionState';
+import { nativeLiveMidiWriter } from '../nativeLiveMidiWriterState';
 import { readLiveGraphProgramme } from '../readLiveGraphProgramme';
 import { updateNativeLiveGraphSessionTransportMaps } from '../updateNativeLiveGraphSessionTransportMaps';
+
+registerDeviceEnginePorts();
 
 const SAMPLE_RATE = 48_000;
 /** Beats 4 to 8 at 120 BPM. */
 const LOOP: EngineLoopRegion = { enabled: true, startSeconds: 2, endSeconds: 4 };
 const DELAY = 0.5;
 
-const APPLIED: AudioGraphApplyResult = {
+const APPLIED: Extract<AudioGraphApplyResult, { application: 'applied' }> = {
     acceptance: 'accepted',
     application: 'applied',
     runtimeRevision: 1,
@@ -131,21 +134,23 @@ function mapsWith(loopRegion: EngineLoopRegion | null): EngineTransportMaps {
     return { tempo: [{ startSeconds: 0, beatsPerMinute: 120 }], timeSignature: [], loopRegion };
 }
 
-function appliedMaps(loopEnabled: boolean): unknown {
-    return {
-        outcome: 'applied',
-        applied: { sampleRate: SAMPLE_RATE, tempoSegments: 1, timeSignatureSegments: 1, loopEnabled, admittedBatch: 3 },
-    };
+function appliedForBatch(batch: AudioGraphCommandBatch): AudioGraphApplyResult {
+    const maps = batch.commands.find((command) => command.kind === 'set-transport-maps');
+    const loopEnabled = maps?.kind === 'set-transport-maps' && maps.maps.loopRegion?.enabled === true;
+    return { ...APPLIED, loopEnabled, admittedBatch: 3 };
 }
 
 const applied: AudioGraphCommandBatch[] = [];
 
-function installSession(scheduledStripIds: readonly string[]): void {
+function installSession(
+    scheduledStripIds: readonly string[],
+    applyImpl?: (batch: AudioGraphCommandBatch) => Promise<AudioGraphApplyResult>
+): void {
     const backend: AudioGraphBackend = {
         backendId: 'native/live',
         apply: (batch) => {
             applied.push(batch);
-            return Promise.resolve(APPLIED);
+            return applyImpl ? applyImpl(batch) : Promise.resolve(appliedForBatch(batch));
         },
         dispose: () => undefined,
     };
@@ -165,6 +170,8 @@ function installSession(scheduledStripIds: readonly string[]): void {
         ],
         sampleRate: SAMPLE_RATE,
         scheduledStripIds: new Set(scheduledStripIds),
+        installedClipCounts: new Map(scheduledStripIds.map((id) => [id, 1])),
+        flatTempoBpm: 120,
         capacityExcludedClipIds: new Set(),
     };
 }
@@ -173,6 +180,13 @@ beforeEach(() => {
     applied.length = 0;
     mocks.warn.mockClear();
     mocks.notifyUser.mockClear();
+    mocks.readLiveMidiProgramme.mockReset();
+    mocks.readLiveMidiProgramme.mockReturnValue({
+        probabilitySeed: 0,
+        exclusions: [],
+        nativeVoicedStripIds: new Set<string>(),
+        targets: [],
+    });
     gainEnvelopeStore.set({ envelopes: {} });
     mocks.readBuffer.mockReturnValue({ duration: 10, length: 480_000, sampleRate: SAMPLE_RATE, numberOfChannels: 2 });
     offlinePpqEndpointProjectorState.project = ({ startPpq, endPpq, sampleRate }) => ({
@@ -187,8 +201,11 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+    disarmNativeLiveMidiWriter();
     nativeLiveGraphSession.backend = null;
     nativeLiveGraphSession.clipProgrammeSource = null;
+    nativeLiveGraphSession.loopRegion = null;
+    nativeLiveGraphSession.loopEnabled = false;
     nativeLiveGraphSession.compensationDelaysByStripId = new Map();
     offlinePpqEndpointProjectorState.project = null;
     offlinePpqEndpointProjectorState.resolveTempoAtBeat = null;
@@ -212,14 +229,144 @@ function clipBatchShape(batch: AudioGraphCommandBatch | undefined): unknown[] | 
 }
 
 describe('re-placing the clip programme when the loop region moves', () => {
-    it('clears and re-cuts the scheduled strips for the region the engine now loops', async () => {
+    it('drops the installed source after an uncertain changed-loop batch that carries clips', async () => {
+        installSession(['compensated'], () => Promise.reject(new Error('map reply lost')));
+        const backend = nativeLiveGraphSession.backend;
+        await expect(updateNativeLiveGraphSessionTransportMaps({ transportMaps: mapsWith(LOOP) })).rejects.toThrow(
+            'map reply lost'
+        );
+        expect(applied).toHaveLength(1);
+        expect(nativeLiveGraphSession.backend).toBe(backend);
+        expect(nativeLiveGraphSession.clipProgrammeSource).toBeNull();
+    });
+
+    it('keeps installed clips but invalidates the clock when an uncertain changed-loop batch carries no clips', async () => {
+        installSession([], () => Promise.reject(new Error('map reply lost')));
+        const installed = nativeLiveGraphSession.clipProgrammeSource;
+        const backend = nativeLiveGraphSession.backend;
+        await expect(updateNativeLiveGraphSessionTransportMaps({ transportMaps: mapsWith(LOOP) })).rejects.toThrow(
+            'map reply lost'
+        );
+        expect(applied).toHaveLength(1);
+        expect(nativeLiveGraphSession.backend).toBe(backend);
+        expect(nativeLiveGraphSession.clipProgrammeSource).toEqual({ ...installed, flatTempoBpm: null });
+        expect(nativeLiveGraphSession.clipProgrammeSource?.stripTracks).toBe(installed?.stripTracks);
+        expect(nativeLiveGraphSession.clipProgrammeSource?.installedClipCounts).toBe(installed?.installedClipCounts);
+        expect(nativeLiveGraphSession.clipProgrammeSource?.scheduledStripIds).toBe(installed?.scheduledStripIds);
+    });
+
+    it('still installs the loop region and re-cuts clips when MIDI rearm prep throws', async () => {
         installSession(['compensated']);
-        mocks.setEngineTransportMaps.mockResolvedValueOnce(appliedMaps(true));
+        nativeLiveMidiWriter.pass = {
+            stripTracks: [],
+            carriedStripIds: new Set(),
+            sampleRate: SAMPLE_RATE,
+            probabilitySeed: 0,
+            entrySeconds: 0,
+            looping: false,
+            loopRegion: null,
+            lastLoopWraps: null,
+            entryLoopWraps: null,
+            observedLoopWraps: null,
+            lastClearedBeforeSeconds: 0,
+            openingPending: false,
+            refusalReported: false,
+            targets: [],
+        };
+        mocks.readLiveMidiProgramme.mockImplementationOnce(() => {
+            throw new Error('rearm failed');
+        });
+        const result = await updateNativeLiveGraphSessionTransportMaps({ transportMaps: mapsWith(LOOP) });
+        expect(result).toEqual({ outcome: 'updated' });
+        expect(applied).toHaveLength(1);
+        expect(applied[0]?.commands.map((command) => command.kind)).toEqual([
+            'set-transport-maps',
+            'clear-clips',
+            'schedule-clip',
+            'schedule-clip',
+        ]);
+        expect(nativeLiveMidiWriter.pendingRearm).toBe(true);
+    });
+
+    it('drops the installed source after an uncertain recut and sends no later recut', async () => {
+        installSession(['compensated']);
+        const apply = vi.fn((batch: AudioGraphCommandBatch) => {
+            applied.push(batch);
+            if (batch.commands.some((command) => command.kind === 'clear-clips')) {
+                return Promise.resolve({
+                    acceptance: 'accepted' as const,
+                    application: 'needs-reconcile' as const,
+                    compensation: 'not-attempted' as const,
+                    reason: 'uncertain',
+                    runtimeRevision: 1,
+                    reports: [],
+                });
+            }
+            return Promise.resolve(appliedForBatch(batch));
+        });
+        nativeLiveGraphSession.backend = { backendId: 'native/live', apply, dispose: () => undefined };
+        await updateNativeLiveGraphSessionTransportMaps({ transportMaps: mapsWith(LOOP) });
+        expect(apply).toHaveBeenCalledOnce();
+        expect(nativeLiveGraphSession.clipProgrammeSource).toBeNull();
+        await updateNativeLiveGraphSessionTransportMaps({ transportMaps: mapsWith({ ...LOOP, endSeconds: 5 }) });
+        expect(apply).toHaveBeenCalledTimes(2);
+        expect(applied[1]?.commands.map((command) => command.kind)).toEqual(['set-transport-maps']);
+    });
+
+    it('seeds a witness only when startup maps and actual projection agree', () => {
+        const base = {
+            topology: { stripTracks: [] },
+            session: { sampleRate: SAMPLE_RATE, transportMaps: mapsWith(null) },
+            rebound: { commands: [] },
+            exclusions: [],
+        };
+        expect(clipProgrammeSource({ ...base, projectedFlatTempoBpm: 120 }).flatTempoBpm).toBe(120);
+        expect(clipProgrammeSource({ ...base, projectedFlatTempoBpm: 130 }).flatTempoBpm).toBeNull();
+        expect(clipProgrammeSource(base).flatTempoBpm).toBeNull();
+    });
+
+    it('keeps a same-loop refusal but invalidates an uncertain changed-loop write', async () => {
+        installSession(['compensated'], () =>
+            Promise.resolve({ acceptance: 'rejected', application: 'not-applied', reason: 'unknown' })
+        );
+        nativeLiveGraphSession.loopRegion = LOOP;
+        nativeLiveGraphSession.loopEnabled = true;
+        await updateNativeLiveGraphSessionTransportMaps({ transportMaps: mapsWith(LOOP) });
+        expect(nativeLiveGraphSession.clipProgrammeSource?.flatTempoBpm).toBe(120);
+        expect(applied).toHaveLength(1);
+        applied.length = 0;
+        await updateNativeLiveGraphSessionTransportMaps({ transportMaps: mapsWith({ ...LOOP, endSeconds: 5 }) });
+        expect(nativeLiveGraphSession.clipProgrammeSource?.flatTempoBpm).toBeNull();
+        expect(applied.map((batch) => batch.commands.map((command) => command.kind))).toEqual([
+            ['set-transport-maps', 'clear-clips', 'schedule-clip'],
+            ['set-transport-maps'],
+        ]);
+    });
+
+    it('invalidates the witness if an applied loop recut used a different projection clock', async () => {
+        installSession(['compensated']);
+        const previous = transportStore.value;
+        if (!previous) {
+            throw new Error('Expected transport state');
+        }
+        try {
+            transportStore.set({ ...previous, tempo: 130 });
+            await updateNativeLiveGraphSessionTransportMaps({ transportMaps: mapsWith(LOOP) });
+            expect(applied).toHaveLength(1);
+            expect(nativeLiveGraphSession.clipProgrammeSource?.flatTempoBpm).toBeNull();
+        } finally {
+            transportStore.set(previous);
+        }
+    });
+
+    it('clears and re-cuts the scheduled strips in the same batch as set-transport-maps', async () => {
+        installSession(['compensated']);
 
         await updateNativeLiveGraphSessionTransportMaps({ transportMaps: mapsWith(LOOP) });
 
         expect(applied).toHaveLength(1);
         expect(clipBatchShape(applied[0])).toEqual([
+            { kind: 'set-transport-maps', maps: mapsWith(LOOP) },
             { kind: 'clear-clips', trackId: 'compensated' },
             {
                 kind: 'schedule-clip',
@@ -242,11 +389,11 @@ describe('re-placing the clip programme when the loop region moves', () => {
         installSession(['compensated']);
         nativeLiveGraphSession.loopRegion = LOOP;
         nativeLiveGraphSession.loopEnabled = true;
-        mocks.setEngineTransportMaps.mockResolvedValueOnce(appliedMaps(false));
 
         await updateNativeLiveGraphSessionTransportMaps({ transportMaps: mapsWith({ ...LOOP, enabled: false }) });
 
         expect(clipBatchShape(applied[0])).toEqual([
+            { kind: 'set-transport-maps', maps: mapsWith({ ...LOOP, enabled: false }) },
             { kind: 'clear-clips', trackId: 'compensated' },
             {
                 kind: 'schedule-clip',
@@ -258,24 +405,22 @@ describe('re-placing the clip programme when the loop region moves', () => {
         ]);
     });
 
-    it('sends no clip batch when the maps write leaves the region where it was', async () => {
+    it('sends only set-transport-maps when the maps write leaves the region where it was', async () => {
         installSession(['compensated']);
         nativeLiveGraphSession.loopRegion = LOOP;
         nativeLiveGraphSession.loopEnabled = true;
-        mocks.setEngineTransportMaps.mockResolvedValueOnce(appliedMaps(true));
 
         await updateNativeLiveGraphSessionTransportMaps({ transportMaps: mapsWith(LOOP) });
 
-        expect(applied).toEqual([]);
+        expect(clipBatchShape(applied[0])).toEqual([{ kind: 'set-transport-maps', maps: mapsWith(LOOP) }]);
     });
 
-    it('sends no clip batch for a play that scheduled no clips', async () => {
+    it('sends only set-transport-maps for a play that scheduled no clips', async () => {
         installSession([]);
-        mocks.setEngineTransportMaps.mockResolvedValueOnce(appliedMaps(true));
 
         await updateNativeLiveGraphSessionTransportMaps({ transportMaps: mapsWith(LOOP) });
 
-        expect(applied).toEqual([]);
+        expect(clipBatchShape(applied[0])).toEqual([{ kind: 'set-transport-maps', maps: mapsWith(LOOP) }]);
     });
 
     it('leaves out and names a clip the re-read cannot carry, as session start does', async () => {
@@ -283,11 +428,13 @@ describe('re-placing the clip programme when the loop region moves', () => {
         // The take left the buffer cache after the play started: the producer
         // drops the clip rather than send a sample the pool does not hold.
         mocks.readBuffer.mockReturnValue(undefined);
-        mocks.setEngineTransportMaps.mockResolvedValueOnce(appliedMaps(true));
 
         await updateNativeLiveGraphSessionTransportMaps({ transportMaps: mapsWith(LOOP) });
 
-        expect(clipBatchShape(applied[0])).toEqual([{ kind: 'clear-clips', trackId: 'compensated' }]);
+        expect(clipBatchShape(applied[0])).toEqual([
+            { kind: 'set-transport-maps', maps: mapsWith(LOOP) },
+            { kind: 'clear-clips', trackId: 'compensated' },
+        ]);
         // Only the strip this batch replaces is named; the Web Audio one was
         // never the native engine's to drop.
         expect(mocks.warn.mock.calls).toEqual([
@@ -350,18 +497,21 @@ describe('the native clip slots a compensated clip cut at the seam spends', () =
         const installed = nativeLiveGraphSession.clipProgrammeSource;
         nativeLiveGraphSession.loopRegion = LOOP;
         nativeLiveGraphSession.loopEnabled = true;
-        mocks.setEngineTransportMaps.mockResolvedValueOnce(appliedMaps(true));
 
         // A 0.1 s loop cuts the clip into three parts and charges it
         // 3 + ceil(0.5 / 0.1) = 8 slots: the far clip the play is sounding no
         // longer fits beside it.
+        const shortLoop = { enabled: true, startSeconds: 2, endSeconds: 2.1 };
         await updateNativeLiveGraphSessionTransportMaps({
-            transportMaps: mapsWith({ enabled: true, startSeconds: 2, endSeconds: 2.1 }),
+            transportMaps: mapsWith(shortLoop),
         });
 
-        // Nothing reaches the engine: no clear, and no part of either clip.
-        expect(applied).toEqual([]);
-        expect(nativeLiveGraphSession.clipProgrammeSource).toBe(installed);
+        // No clip clear or schedule reaches the engine; only the maps command.
+        expect(clipBatchShape(applied[0])).toEqual([{ kind: 'set-transport-maps', maps: mapsWith(shortLoop) }]);
+        expect(nativeLiveGraphSession.clipProgrammeSource).toMatchObject({ flatTempoBpm: null });
+        expect(nativeLiveGraphSession.clipProgrammeSource.stripTracks).toBe(installed.stripTracks);
+        expect(nativeLiveGraphSession.clipProgrammeSource.installedClipCounts).toBe(installed.installedClipCounts);
+        expect(nativeLiveGraphSession.clipProgrammeSource.scheduledStripIds).toBe(installed.scheduledStripIds);
         expect(mocks.notifyUser).toHaveBeenCalledTimes(1);
         expect(mocks.notifyUser).toHaveBeenCalledWith(
             expect.stringContaining('keeps the clips placed for the previous loop'),
@@ -384,7 +534,6 @@ describe('the native clip slots a compensated clip cut at the seam spends', () =
         };
         nativeLiveGraphSession.loopRegion = LOOP;
         nativeLiveGraphSession.loopEnabled = true;
-        mocks.setEngineTransportMaps.mockResolvedValueOnce(appliedMaps(true));
 
         await updateNativeLiveGraphSessionTransportMaps({
             transportMaps: mapsWith({ enabled: true, startSeconds: 2, endSeconds: 3.5 }),

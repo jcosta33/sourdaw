@@ -88,10 +88,12 @@ describe('CompressorLayout', () => {
         );
     });
 
-    it('renders every compressor parameter in the grid, the Auto Makeup switch last', () => {
+    it('renders every compressor parameter in the grid, the Auto Makeup switch last, and no Sidechain Key section', () => {
         render(<Layout device={makeDevice()} trackId="track-1" parameters={PARAM_IDS.map(makeParam)} />);
         const ids = screen.getAllByTestId('param-control').map((el) => el.textContent);
         expect(ids).toEqual(PARAM_IDS);
+        expect(screen.queryByText('Sidechain Key')).not.toBeInTheDocument();
+        expect(screen.queryByLabelText('Key Input')).not.toBeInTheDocument();
     });
 
     it('passes threshold/ratio/knee/makeup defaults to CompressorCurve for a new device, Auto Makeup off', () => {
@@ -145,6 +147,8 @@ describe('CompressorLayout', () => {
                 parameters={parameters}
             />
         );
+        expect(screen.getByText('Sidechain Key')).toBeInTheDocument();
+        expect(screen.getByLabelText('Key Input')).toBeInTheDocument();
         expect(screen.getAllByTestId('param-control').map((element) => element.textContent)).toEqual([
             'sc-comp-threshold',
             'sc-comp-ratio',

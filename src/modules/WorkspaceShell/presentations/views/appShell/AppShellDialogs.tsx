@@ -1,0 +1,303 @@
+import { Suspense, lazy, useEffect, useRef, useState, type ReactElement } from 'react';
+
+import { Row, Stack } from '#/components/layout';
+import { focusLandmarkIfUnfocused } from '#/components/ui/dialog';
+import { ConfirmDialog } from '#/infra/dialogService/ConfirmDialog';
+import { NotificationToast } from '#/infra/dialogService/NotificationToast';
+import { PromptDialog } from '#/infra/dialogService/PromptDialog';
+import {
+    AiActionHistoryPanel,
+    AiChangeToast,
+    MixAnalysisPanel,
+    VoiceCommandOverlay,
+} from '#/modules/AiRuntime/presentations/views';
+import { trackStore } from '#/modules/Arrangement/stores';
+import { ExportDialog } from '#/modules/AudioRendering/presentations/views';
+import { CommandPalette } from '#/modules/CommandInterface/presentations/views';
+import { OnboardingTour } from '#/modules/Onboarding/presentations/views';
+import { isOnboardingCompleted, startOnboardingTour } from '#/modules/Onboarding/useCases';
+import { PreferencesDialog } from '#/modules/Preferences/presentations/views';
+import { AllProjectsDialog } from '#/modules/Project/presentations/views';
+
+import { dismissAlphaNotice } from '../../../useCases/dismissAlphaNotice';
+import { closeBranchManager } from '../../../useCases/togglePanel/panelToggles/closeBranchManager';
+import { AlphaNoticeDialog } from '../../components/AlphaNoticeDialog';
+import { ErrorBoundary } from '../../components/ErrorBoundary';
+import { ProjectLoadFailureOverlay } from '../../components/ProjectLoadFailureOverlay';
+import { ProjectLoadingOverlay } from '../../components/ProjectLoadingOverlay';
+import { useAppEventHandlers } from '../../hooks/useAppEventHandlers';
+import { LaunchScreen } from '../LaunchScreen';
+import { ShortcutHelp } from '../ShortcutHelp';
+
+import type { PreferencesSection } from '#/modules/Preferences/events';
+
+const CollaborationPanelLazy = lazy(() =>
+    import('#/modules/Collaboration/presentations/views').then((m) => ({
+        default: m.CollaborationPanel,
+    }))
+);
+
+const BranchManagerDialogLazy = lazy(() =>
+    import('#/modules/CrdtDocument/presentations/views').then((m) => ({
+        default: m.BranchManagerDialog,
+    }))
+);
+
+// Panel-shaped placeholder shown while a lazily-loaded panel chunk is still in
+// flight. A blank `fallback={null}` left the screen empty for 1s+ on slow
+// networks; this gives an animated, dialog-positioned skeleton so the user sees
+// that something is loading rather than nothing.
+const LazyPanelFallback = (): ReactElement => (
+    <Row
+        justify="center"
+        className="fixed inset-0 z-40 bg-black/40"
+        role="status"
+        aria-live="polite"
+        aria-busy="true"
+        data-testid="lazy-panel-fallback"
+    >
+        <Stack gap={3} className="rounded-md bg-surface-raised p-4 shadow-lg">
+            <div className="h-4 w-40 animate-pulse rounded bg-surface-base" />
+            <div className="h-32 w-72 animate-pulse rounded bg-surface-base" />
+            <div className="h-4 w-24 animate-pulse rounded bg-surface-base" />
+        </Stack>
+        <span className="sr-only">Loading…</span>
+    </Row>
+);
+
+type ShellDialogsInput = {
+    collaborationPanelOpen: boolean;
+    branchManagerOpen: boolean;
+    commandPaletteOpen: boolean;
+    showAlphaNotice: boolean;
+    isProjectLoading: boolean;
+    showLaunch: boolean;
+    onboardingActive: boolean;
+    hasLoadFailure: boolean;
+};
+
+export type ShellDialogs = {
+    allProjectsOpen: boolean;
+    exportOpen: boolean;
+    prefsOpen: boolean;
+    prefsSection: PreferencesSection | undefined;
+    cheatSheetOpen: boolean;
+    anyDialogOpen: boolean;
+    closeAllProjects: () => void;
+    closeExport: () => void;
+    closePreferences: () => void;
+    setCheatSheetOpen: (open: boolean) => void;
+};
+
+export const useShellDialogs = (input: ShellDialogsInput): ShellDialogs => {
+    const [allProjectsOpen, setAllProjectsOpen] = useState(false);
+    const [exportOpen, setExportOpen] = useState(false);
+    const [prefsOpen, setPrefsOpen] = useState(false);
+    const [prefsSection, setPrefsSection] = useState<PreferencesSection | undefined>(undefined);
+    const [cheatSheetOpen, setCheatSheetOpen] = useState(false);
+
+    // Keyboard shortcuts dispatch dialog.* events consumed here — the single
+    // source of truth for flipping these dialogs open.
+    useAppEventHandlers({
+        onOpenAllProjects: () => {
+            if (!input.showLaunch) {
+                setAllProjectsOpen(true);
+            }
+        },
+        onOpenExport: () => setExportOpen(true),
+        onOpenPreferences: (request) => {
+            setPrefsSection(request?.section);
+            setPrefsOpen(true);
+        },
+    });
+
+    // True whenever a modal dialog or overlay covers the app. UndoHistoryPanel is
+    // deliberately absent: it is a non-modal, absolutely positioned utility panel.
+    const anyDialogOpen = [
+        allProjectsOpen && !input.showLaunch,
+        exportOpen,
+        prefsOpen,
+        input.showAlphaNotice,
+        input.isProjectLoading,
+        input.collaborationPanelOpen,
+        input.branchManagerOpen,
+        input.commandPaletteOpen,
+        cheatSheetOpen,
+        input.showLaunch,
+        input.onboardingActive,
+        input.hasLoadFailure,
+    ].some((open) => open);
+
+    return {
+        allProjectsOpen,
+        exportOpen,
+        prefsOpen,
+        prefsSection,
+        cheatSheetOpen,
+        anyDialogOpen,
+        closeAllProjects: () => setAllProjectsOpen(false),
+        closeExport: () => setExportOpen(false),
+        closePreferences: () => setPrefsOpen(false),
+        setCheatSheetOpen,
+    };
+};
+
+type AppShellDialogsProps = {
+    dialogs: ShellDialogs;
+    showAlphaNotice: boolean;
+    showLaunch: boolean;
+    launchExiting: boolean;
+    collaborationPanelOpen: boolean;
+    branchManagerOpen: boolean;
+};
+
+export const AppShellDialogs = ({
+    dialogs,
+    showAlphaNotice,
+    showLaunch,
+    launchExiting,
+    collaborationPanelOpen,
+    branchManagerOpen,
+}: AppShellDialogsProps): ReactElement => (
+    <>
+        {collaborationPanelOpen ? (
+            <ErrorBoundary>
+                <Suspense fallback={<LazyPanelFallback />}>
+                    <CollaborationPanelLazy />
+                </Suspense>
+            </ErrorBoundary>
+        ) : null}
+        {branchManagerOpen ? (
+            <ErrorBoundary>
+                <Suspense fallback={<LazyPanelFallback />}>
+                    <BranchManagerDialogLazy onClose={closeBranchManager} />
+                </Suspense>
+            </ErrorBoundary>
+        ) : null}
+
+        <CommandPalette />
+        <VoiceCommandOverlay />
+        <AiChangeToast />
+        <AiActionHistoryPanel />
+        <MixAnalysisPanel />
+        <ExportDialog open={dialogs.exportOpen} onClose={dialogs.closeExport} />
+        <AllProjectsDialog open={dialogs.allProjectsOpen && !showLaunch} onClose={dialogs.closeAllProjects} />
+        <PreferencesDialog
+            open={dialogs.prefsOpen}
+            requestedSection={dialogs.prefsSection}
+            onClose={dialogs.closePreferences}
+        />
+
+        <AlphaNoticeDialog
+            open={showAlphaNotice}
+            onOpenChange={(open) => {
+                if (!open) {
+                    dismissAlphaNotice();
+                }
+            }}
+        />
+
+        {/* Launch screen overlay — shown for new users, fades out when project initializes */}
+        {showLaunch ? <LaunchScreen exiting={launchExiting} /> : null}
+    </>
+);
+
+type AppShellGlobalChannelsProps = {
+    cheatSheetOnOpenChange: (open: boolean) => void;
+    isProjectLoading: boolean;
+    canRestoreFocusToWorkspace: boolean;
+    onboardingActive: boolean;
+    projectLoadFailure: { message: string; projectName: string } | null;
+};
+
+export const AppShellGlobalChannels = ({
+    cheatSheetOnOpenChange,
+    isProjectLoading,
+    canRestoreFocusToWorkspace,
+    onboardingActive,
+    projectLoadFailure,
+}: AppShellGlobalChannelsProps): ReactElement => {
+    const wasProjectLoadingRef = useRef(isProjectLoading);
+
+    useEffect(() => {
+        const wasProjectLoading = wasProjectLoadingRef.current;
+        wasProjectLoadingRef.current = isProjectLoading;
+        if (!wasProjectLoading || isProjectLoading || !canRestoreFocusToWorkspace) {
+            return;
+        }
+        focusLandmarkIfUnfocused();
+    }, [isProjectLoading, canRestoreFocusToWorkspace]);
+
+    return (
+        <>
+            {/* Siblings of the shell root, not children, because the root goes
+                `inert` below. These are the app's only channels for telling the
+                user something and for asking them a question, and `inert`
+                removes a subtree from the accessibility tree as well as the tab
+                order — so inside it a `role="alert"` toast is neither announced
+                nor reachable, and a pending `confirmUser` becomes unclickable
+                with no way to answer it. */}
+            <NotificationToast />
+            <ConfirmDialog />
+            <PromptDialog />
+
+            <ShortcutHelp onOpenChange={cheatSheetOnOpenChange} disabled={isProjectLoading} />
+            {onboardingActive ? <OnboardingTour /> : null}
+
+            {/* Loading overlay for returning-user project load — sibling outside
+                `inert` shell root, mounted before failure overlay so load failure
+                keeps focus if both are ever present. */}
+            {isProjectLoading ? <ProjectLoadingOverlay /> : null}
+
+            {projectLoadFailure ? (
+                <ProjectLoadFailureOverlay
+                    message={projectLoadFailure.message}
+                    projectName={projectLoadFailure.projectName}
+                    onReload={() => window.location.reload()}
+                />
+            ) : null}
+        </>
+    );
+};
+
+type OnboardingStartInput = {
+    projectInitialized: boolean;
+    alphaDismissed: boolean;
+};
+
+export const useOnboardingStart = ({ projectInitialized, alphaDismissed }: OnboardingStartInput): void => {
+    useEffect(() => {
+        if (!projectInitialized) {
+            return undefined;
+        }
+        if (!alphaDismissed) {
+            return undefined;
+        }
+        if (isOnboardingCompleted()) {
+            return undefined;
+        }
+        const triggerIfReady = (): boolean => {
+            const trackCount = trackStore.value?.tracks.length ?? 0;
+            if (trackCount === 0) {
+                return false;
+            }
+            startOnboardingTour();
+            return true;
+        };
+        if (triggerIfReady()) {
+            return undefined;
+        }
+        const unsubscribe = trackStore.subscribe(() => {
+            if (isOnboardingCompleted()) {
+                unsubscribe();
+                return;
+            }
+            if (triggerIfReady()) {
+                unsubscribe();
+            }
+        });
+        return () => {
+            unsubscribe();
+        };
+    }, [projectInitialized, alphaDismissed]);
+};

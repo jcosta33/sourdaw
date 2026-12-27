@@ -36,8 +36,6 @@ The native layer owns scan roots: `get_default_plugin_paths` returns them, and `
 
 **Why:** the renderer must not grant itself filesystem authority over IPC, a symlink under an allowed root would otherwise become an implicit grant outside it, and a check made against one path and a walk made against another is not a check. A third-party binary that crashes while being scanned takes down only the worker.
 
-**Enforced by:** review only; policy in `docs/architecture/04-plugin-hosting-security.md` §1–2 and `crates/daw-plugin-host/AGENTS.md` (Scan Policy & Worker Isolation).
-
 ### 4. Third-party plugin GUIs belong in native windows
 
 Never embed a native plugin editor inside the webview. DAW UI in the webview; plugin editor in separate native window(s).
@@ -76,6 +74,8 @@ Only scanning is process-isolated (rule 3). A hosted instance processes inline o
 **Why:** plugin hosting is the subsystem most exposed to third-party and platform failure; undefined instantiation semantics are how load failures corrupt saves, and a recovery design that assumes containment the process model does not provide fails exactly when it is needed.
 
 ## References
+
+When changing scan policy, worker isolation, or plugin runtime ownership, read:
 
 - [docs/architecture/04-plugin-hosting-security.md](../../../docs/architecture/04-plugin-hosting-security.md) — hosting security policy, scan roots, and IPC boundary.
 - [crates/daw-plugin-host/AGENTS.md](../../../crates/daw-plugin-host/AGENTS.md) — scan policy, worker isolation, and audio-thread rules for the host crate.

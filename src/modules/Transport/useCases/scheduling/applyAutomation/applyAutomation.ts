@@ -45,6 +45,7 @@ import { deviceRuntimeParameterWriters } from './deviceRuntimeParameterWriters';
 import { recordAppliedAutomationWrite } from './recordAppliedAutomationWrite';
 import { restoreAutomationBaseValue } from './restoreAutomationBaseValue';
 import { scheduleComposedTrackGainAutomation } from './scheduleComposedTrackGainAutomation';
+import { scheduleVcaTrackGainAutomation } from './scheduleVcaTrackGainAutomation';
 
 /**
  * Whether a lane is allowed to drive this parameter on this device.
@@ -355,6 +356,39 @@ function forgetBypassStateOfAbsentDevices(): void {
     }
 }
 
+function applyRuntimeDeviceParameterWrite(input: {
+    runtimeWriter: NonNullable<ReturnType<typeof deviceRuntimeParameterWriters.read>>;
+    carried: boolean;
+    released: boolean;
+    moved: boolean;
+    deviceId: string;
+    paramId: string;
+    delivered: number;
+    targetOwner: { trackId: string; deviceId: string };
+}): void {
+    const { runtimeWriter, carried, released, moved, deviceId, paramId, delivered, targetOwner } = input;
+    // A device whose module owns its runtime write (Fermenter) spells its
+    // parameters differently on the engine, and its module translates them —
+    // the same translation its panel applies. Runtime automation bypasses UI
+    // state and persistence so the user's manual base and CRDT history remain
+    // unchanged.
+    const shouldWrite = carried ? released : moved;
+    if (shouldWrite) {
+        recordAppliedAutomationWrite(deviceId, paramId);
+        runtimeWriter.write({ deviceId, paramId, value: delivered });
+        return;
+    }
+    if (carried && moved) {
+        recordAppliedAutomationWrite(deviceId, paramId);
+        holdWebFallbackDeviceParam(
+            targetOwner.trackId,
+            targetOwner.deviceId,
+            runtimeWriter.engineParameterName(paramId),
+            delivered
+        );
+    }
+}
+
 export function applyAutomation(currentBeat: number): Set<string> {
     // Track ids whose fader gain this tick's automation composed and wrote.
     // applyVcaGains skips these so the VCA writer defers to the composed value
@@ -403,12 +437,13 @@ export function applyAutomation(currentBeat: number): Set<string> {
     // track's compensation so every lane schedules at `now + compensation`.
     const now = getCurrentTime();
     const compensationByTrack = new Map<string, number>();
+    const livePass = { livePass: true } as const;
     function compensationFor(trackId: string): number {
         const cached = compensationByTrack.get(trackId);
         if (cached !== undefined) {
             return cached;
         }
-        const compensation = getCompensationDelay(trackId);
+        const compensation = getCompensationDelay(trackId, undefined, undefined, livePass);
         compensationByTrack.set(trackId, compensation);
         return compensation;
     }
@@ -539,6 +574,8 @@ export function applyAutomation(currentBeat: number): Set<string> {
                 lane: previousLane,
                 track,
                 landTime: now + compensationFor(previousLane.trackId),
+                memberLandTime: (memberId) => now + compensationFor(memberId),
+                gainAutomationTrackIds,
             });
         }
     }
@@ -629,6 +666,8 @@ export function applyAutomation(currentBeat: number): Set<string> {
                     lane,
                     track,
                     landTime: now + compensationFor(lane.trackId),
+                    memberLandTime: (memberId) => now + compensationFor(memberId),
+                    gainAutomationTrackIds,
                 });
             }
             continue;
@@ -725,14 +764,25 @@ export function applyAutomation(currentBeat: number): Set<string> {
         // (scheduleAutomationOnParam); this closes the live half, on its own clock
         // per family.
         if (lane.parameterId === 'gain') {
-            scheduleComposedTrackGainAutomation({
-                trackId: lane.trackId,
-                vcaGroupId: track.vcaGroupId,
-                value,
-                minValue: lane.minValue,
-                time: now + compensationFor(lane.trackId),
-            });
-            gainAutomationTrackIds.add(lane.trackId);
+            if (track.kind === 'vca') {
+                scheduleVcaTrackGainAutomation({
+                    vcaTrack: track,
+                    tracks: tracks ?? [],
+                    value,
+                    minValue: lane.minValue,
+                    now,
+                    compensationFor,
+                    gainAutomationTrackIds,
+                });
+            } else {
+                scheduleComposedTrackGainAutomation({
+                    trackId: lane.trackId,
+                    value,
+                    minValue: lane.minValue,
+                    time: now + compensationFor(lane.trackId),
+                });
+                gainAutomationTrackIds.add(lane.trackId);
+            }
         } else if (lane.parameterId === 'pan') {
             scheduleTrackPan(lane.trackId, fromStereoPan(value), now + compensationFor(lane.trackId));
         } else {
@@ -882,24 +932,16 @@ export function applyAutomation(currentBeat: number): Set<string> {
                 const carried = isDeviceCarriedByNativeSession(lane.trackId, device.id, 'signal-path');
                 const runtimeWriter = deviceRuntimeParameterWriters.read('applyAutomation', device.type);
                 if (runtimeWriter !== null) {
-                    // A device whose module owns its runtime write (Fermenter)
-                    // spells its parameters differently on the engine, and
-                    // its module translates them — the same translation its
-                    // panel applies. Runtime automation bypasses UI state and
-                    // persistence so the user's manual base and CRDT history
-                    // remain unchanged.
-                    if (carried ? released : moved) {
-                        recordAppliedAutomationWrite(device.id, paramId);
-                        runtimeWriter.write({ deviceId: device.id, paramId, value: delivered });
-                    } else if (carried && moved) {
-                        recordAppliedAutomationWrite(device.id, paramId);
-                        holdWebFallbackDeviceParam(
-                            targetOwner.trackId,
-                            targetOwner.deviceId,
-                            runtimeWriter.engineParameterName(paramId),
-                            delivered
-                        );
-                    }
+                    applyRuntimeDeviceParameterWrite({
+                        runtimeWriter,
+                        carried,
+                        released,
+                        moved,
+                        deviceId: device.id,
+                        paramId,
+                        delivered,
+                        targetOwner,
+                    });
                     continue;
                 }
                 if (carried ? released : moved) {

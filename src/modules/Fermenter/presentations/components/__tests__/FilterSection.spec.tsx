@@ -1,7 +1,7 @@
 import { type ReactElement } from 'react';
 
-import { fireEvent, render, screen } from '@testing-library/react';
-import { describe, it, expect, vi } from 'vitest';
+import { act, fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, describe, it, expect, vi } from 'vitest';
 
 import { type RotaryKnobComponent } from '#/components/daw/RotaryKnob';
 
@@ -59,6 +59,9 @@ function knobByParamId(paramId: string): HTMLElement | undefined {
 }
 
 describe('FilterSection', () => {
+    afterEach(() => {
+        vi.unstubAllGlobals();
+    });
     describe('model selection', () => {
         it.each([
             [0, 'SVF (Clean)'],
@@ -198,6 +201,43 @@ describe('FilterSection', () => {
             // A real drag emits both params; assert the section routed them.
             expect(onCutoffChange).toHaveBeenCalled();
             expect(onResonanceChange).toHaveBeenCalled();
+        });
+
+        it('expands the filter graph width beyond 500px when the container is wider', () => {
+            let resizeCallback: ResizeObserverCallback | undefined;
+            class MockResizeObserver {
+                constructor(callback: ResizeObserverCallback) {
+                    resizeCallback = callback;
+                }
+                observe(): void {}
+                unobserve(): void {}
+                disconnect(): void {}
+            }
+            vi.stubGlobal('ResizeObserver', MockResizeObserver);
+
+            render(<FilterSection {...defaultProps()} />);
+            const canvas = screen.getByRole('img');
+
+            act(() => {
+                resizeCallback?.(
+                    [{ contentRect: { width: 580, height: 120 } } as ResizeObserverEntry],
+                    {} as ResizeObserver
+                );
+            });
+
+            expect(canvas.style.width).toBe('580px');
+        });
+    });
+
+    describe('legible typography', () => {
+        it('uses text-[11px] for Cutoff, Reso labels and values, and model description', () => {
+            render(<FilterSection {...defaultProps({ model: 1, cutoff: 845.6, resonance: 2.5 })} />);
+
+            expect(screen.getByText('24dB Moog — Self-oscillating warmth')).toHaveClass('text-[11px]');
+            expect(screen.getByText('Cutoff')).toHaveClass('text-[11px]');
+            expect(screen.getByText('846')).toHaveClass('text-[11px]');
+            expect(screen.getByText('Reso')).toHaveClass('text-[11px]');
+            expect(screen.getByText('2.5')).toHaveClass('text-[11px]');
         });
     });
 });

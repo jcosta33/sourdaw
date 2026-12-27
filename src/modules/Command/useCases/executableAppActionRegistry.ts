@@ -7,7 +7,6 @@ import {
     METRONOME_LEVEL_LAW,
     SEND_LEVEL_LAW,
     TRACK_FADER_LAW,
-    VCA_LEVEL_LAW,
 } from '#/utils/audioLevelLaw';
 import { type AppAction, type AppActionType } from '#/utils/handlerContract';
 import { getMarkerColorNames } from '#/utils/markerColorPalette';
@@ -15,6 +14,11 @@ import { ADD_NOTES_MAX_NOTES_PER_COMMAND, MIDI_NOTE_MIN_DURATION_BEATS } from '#
 
 import { editMidiNotesCommand } from '../models/EditMidiNotesCommand';
 
+import {
+    chordTrackDescriptors,
+    chordTrackMutationIdempotenceByType,
+    chordTrackMutationIdentityRulesByType,
+} from './executableDescriptors/chordTrackDescriptors';
 import {
     type ExecutableAppActionDescriptor,
     type ExecutableAppActionMutationIdentityRule,
@@ -26,6 +30,11 @@ import {
     trackTargetRules,
 } from './executableDescriptors/sharedDescriptorParts';
 import {
+    timelineEditDescriptors,
+    timelineEditMutationIdempotenceByType,
+    timelineEditMutationIdentityRulesByType,
+} from './executableDescriptors/timelineEditDescriptors';
+import {
     trackDisplayDescriptors,
     trackDisplayMutationIdempotenceByType,
     trackDisplayMutationIdentityRulesByType,
@@ -35,10 +44,14 @@ import {
     trackStateMutationIdempotenceByType,
     trackStateMutationIdentityRulesByType,
 } from './executableDescriptors/trackStateDescriptors';
+import {
+    yeastProcessorDescriptors,
+    yeastProcessorMutationIdempotenceByType,
+    yeastProcessorMutationIdentityRulesByType,
+} from './executableDescriptors/yeastProcessorDescriptors';
 
 export type {
     ExecutableAppActionDerivedMutationIdentityArgument,
-    ExecutableAppActionDirectionalIntent,
     ExecutableAppActionDiscoverability,
     ExecutableAppActionMutationIdentityArgument,
     ExecutableAppActionMutationIdentityRule,
@@ -171,12 +184,13 @@ export const executableAppActionDescriptors = [
             'create folder track',
             'add a folder track',
             'create a folder track',
+            'add vca track',
+            'create vca track',
+            'add a vca track',
+            'create a vca track',
         ],
         targetRules: [],
-        valueRules: [
-            { argument: 'name', kind: 'text-after-keyword-if-present', keywords: ['named', 'called'] },
-            { argument: 'kind', kind: 'enum-if-present', values: ['audio', 'midi', 'folder'] },
-        ],
+        valueRules: [{ argument: 'name', kind: 'string-literal' }],
         parameters: {
             properties: {
                 name: {
@@ -184,7 +198,7 @@ export const executableAppActionDescriptors = [
                     description:
                         'Display name (e.g. "Kick", "Vocals", "Synth Pad"). Omit it to name the track by its kind and the next free number.',
                 },
-                kind: { type: 'string', enum: ['audio', 'midi', 'folder'], description: 'Track type' },
+                kind: { type: 'string', enum: ['audio', 'midi', 'folder', 'vca'], description: 'Track type' },
                 binding: {
                     type: 'string',
                     pattern: '^[a-z][a-z0-9-]{0,63}$',
@@ -216,7 +230,7 @@ export const executableAppActionDescriptors = [
             'set up a new bus',
         ],
         targetRules: [],
-        valueRules: [{ argument: 'name', kind: 'text-after-keyword-if-present', keywords: ['named', 'called'] }],
+        valueRules: [{ argument: 'name', kind: 'string-literal' }],
         parameters: {
             properties: {
                 name: { type: 'string', description: 'Display name for the new bus track' },
@@ -246,17 +260,11 @@ export const executableAppActionDescriptors = [
         risk: 'bounded-reversible',
         description: 'Create one empty MIDI clip on an existing MIDI track over an explicit beat range.',
         intentPhrases: ['add midi clip', 'add a midi clip', 'create midi clip', 'create a midi clip'],
-        targetRules: [{ argument: 'trackId', capability: 'track', promptRole: 'container' }],
+        targetRules: [{ argument: 'trackId', capability: 'track' }],
         valueRules: [
-            { argument: 'startBeat', kind: 'number-if-present', requiredInPrompt: true, connector: 'from' },
-            { argument: 'endBeat', kind: 'number-if-present', requiredInPrompt: true, connector: 'to' },
-            {
-                argument: 'name',
-                kind: 'text-after-keyword-if-present',
-                keywords: ['named', 'called'],
-                requiredInPrompt: true,
-                terminators: ['on', 'to', 'into', 'from'],
-            },
+            { argument: 'startBeat', kind: 'number-if-present' },
+            { argument: 'endBeat', kind: 'number-if-present' },
+            { argument: 'name', kind: 'string-literal' },
         ],
         parameters: {
             properties: {
@@ -324,15 +332,7 @@ export const executableAppActionDescriptors = [
             { argument: 'clipId', capability: 'editable-clip', promptRole: 'source' },
             { argument: 'trackId', capability: 'track', allowBatchLocal: false, promptRole: 'destination' },
         ],
-        valueRules: [
-            {
-                argument: 'startBeat',
-                kind: 'number-if-present',
-                requiredInPrompt: true,
-                connector: 'beat',
-                match: 'exact',
-            },
-        ],
+        valueRules: [{ argument: 'startBeat', kind: 'number-if-present' }],
         parameters: {
             properties: {
                 clipId: { type: 'string', description: 'Existing unlocked clip ID' },
@@ -359,15 +359,7 @@ export const executableAppActionDescriptors = [
             'cut the clip',
         ],
         targetRules: editableClipTargetRules,
-        valueRules: [
-            {
-                argument: 'beat',
-                kind: 'number-if-present',
-                requiredInPrompt: true,
-                connector: 'beat',
-                match: 'exact',
-            },
-        ],
+        valueRules: [{ argument: 'beat', kind: 'number-if-present' }],
         parameters: {
             properties: {
                 clipId: { type: 'string', description: 'Existing unlocked clip ID' },
@@ -387,7 +379,6 @@ export const executableAppActionDescriptors = [
         description: 'Rename an existing clip.',
         intentPhrases: ['rename clip'],
         targetRules: [{ argument: 'clipId', capability: 'editable-clip', promptRole: 'source' }],
-        valueRules: [{ argument: 'name', kind: 'text-after-connector', connector: 'to' }],
         parameters: {
             properties: { clipId: { type: 'string' }, name: { type: 'string' } },
             required: ['clipId', 'name'],
@@ -399,7 +390,7 @@ export const executableAppActionDescriptors = [
         description: 'Trim the start of an existing clip to an absolute beat.',
         intentPhrases: ['trim clip start', 'trim start'],
         targetRules: editableClipTargetRules,
-        valueRules: [{ argument: 'newStartBeat', kind: 'number-if-present', requiredInPrompt: true }],
+        valueRules: [{ argument: 'newStartBeat', kind: 'number-if-present' }],
         parameters: {
             properties: { clipId: { type: 'string' }, newStartBeat: { type: 'number', description: 'Absolute beat' } },
             required: ['clipId', 'newStartBeat'],
@@ -411,7 +402,7 @@ export const executableAppActionDescriptors = [
         description: 'Trim the end of an existing clip to an absolute beat.',
         intentPhrases: ['trim clip end', 'trim end'],
         targetRules: editableClipTargetRules,
-        valueRules: [{ argument: 'newEndBeat', kind: 'number-if-present', requiredInPrompt: true }],
+        valueRules: [{ argument: 'newEndBeat', kind: 'number-if-present' }],
         parameters: {
             properties: { clipId: { type: 'string' }, newEndBeat: { type: 'number', description: 'Absolute beat' } },
             required: ['clipId', 'newEndBeat'],
@@ -423,7 +414,7 @@ export const executableAppActionDescriptors = [
         description: 'Move an existing clip by an explicit number of beats.',
         intentPhrases: ['nudge clip', 'nudge'],
         targetRules: editableClipTargetRules,
-        valueRules: [{ argument: 'beats', kind: 'number-if-present', requiredInPrompt: true }],
+        valueRules: [{ argument: 'beats', kind: 'number-if-present' }],
         parameters: {
             properties: { clipId: { type: 'string' }, beats: { type: 'number', description: 'Signed beat delta' } },
             required: ['clipId', 'beats'],
@@ -436,7 +427,7 @@ export const executableAppActionDescriptors = [
             "Slip an existing clip's content by setting its content offset in beats without moving the clip's boundaries.",
         intentPhrases: ['slip clip', 'slip clip content'],
         targetRules: editableClipTargetRules,
-        valueRules: [{ argument: 'offset', kind: 'number-if-present', requiredInPrompt: true }],
+        valueRules: [{ argument: 'offset', kind: 'number-if-present' }],
         parameters: {
             properties: {
                 clipId: { type: 'string' },
@@ -451,17 +442,11 @@ export const executableAppActionDescriptors = [
         risk: 'bounded-reversible',
         description: 'Create one new empty clip with an explicit type and beat range on an existing clip-host track.',
         intentPhrases: ['draw clip', 'draw a clip', 'create clip', 'create a clip'],
-        targetRules: [{ argument: 'trackId', capability: 'track', promptRole: 'container' }],
+        targetRules: [{ argument: 'trackId', capability: 'track' }],
         valueRules: [
-            { argument: 'startBeat', kind: 'number-if-present', requiredInPrompt: true, connector: 'from' },
-            { argument: 'endBeat', kind: 'number-if-present', requiredInPrompt: true, connector: 'to' },
-            {
-                argument: 'name',
-                kind: 'text-after-keyword-if-present',
-                keywords: ['named', 'called'],
-                requiredInPrompt: true,
-                terminators: ['on', 'to', 'into', 'from'],
-            },
+            { argument: 'startBeat', kind: 'number-if-present' },
+            { argument: 'endBeat', kind: 'number-if-present' },
+            { argument: 'name', kind: 'string-literal' },
         ],
         parameters: {
             properties: {
@@ -483,7 +468,7 @@ export const executableAppActionDescriptors = [
             { argument: 'clipId', capability: 'editable-clip', promptRole: 'source' },
             { argument: 'destinationTrackId', capability: 'track', allowBatchLocal: false, promptRole: 'destination' },
         ],
-        valueRules: [{ argument: 'startBeat', kind: 'number-if-present', requiredInPrompt: true, connector: 'to' }],
+        valueRules: [{ argument: 'startBeat', kind: 'number-if-present' }],
         parameters: {
             properties: {
                 clipId: { type: 'string', description: 'Existing clip ID' },
@@ -526,15 +511,9 @@ export const executableAppActionDescriptors = [
         intentPhrases: ['set clip gain', 'clip gain', 'set clip volume'],
         targetRules: editableClipTargetRules,
         valueRules: [
-            { argument: 'gainDb', kind: 'number-if-present', requiredInPrompt: true, levelForm: 'absolute-decibel' },
-            { argument: 'deltaDb', kind: 'number-if-present', requiredInPrompt: true, levelForm: 'relative-decibel' },
-            {
-                argument: 'gain',
-                kind: 'number-if-present',
-                requiredInPrompt: true,
-                scale: 'percentage-only',
-                levelForm: 'linear',
-            },
+            { argument: 'gainDb', kind: 'number-if-present', levelForm: 'absolute-decibel' },
+            { argument: 'deltaDb', kind: 'number-if-present', levelForm: 'relative-decibel' },
+            { argument: 'gain', kind: 'number-if-present' },
         ],
         parameters: {
             properties: {
@@ -558,14 +537,6 @@ export const executableAppActionDescriptors = [
         description: 'Mute or unmute an existing clip.',
         intentPhrases: ['mute clip', 'mute the clip', 'unmute clip', 'unmute the clip'],
         targetRules: editableClipTargetRules,
-        valueRules: [
-            {
-                argument: 'muted',
-                kind: 'boolean-intent',
-                truePhrases: ['mute clip', 'mute the clip'],
-                falsePhrases: ['unmute clip', 'unmute the clip'],
-            },
-        ],
         parameters: {
             properties: {
                 clipId: { type: 'string', description: 'Existing unlocked clip ID' },
@@ -596,22 +567,8 @@ export const executableAppActionDescriptors = [
         intentPhrases: ['set clip fade', 'set clip fades'],
         targetRules: editableClipTargetRules,
         valueRules: [
-            {
-                argument: 'fadeInBeats',
-                kind: 'number-if-present',
-                requiredInPrompt: true,
-                match: 'exact',
-                connector: 'from',
-                keywords: ['fade in', 'fade-in'],
-            },
-            {
-                argument: 'fadeOutBeats',
-                kind: 'number-if-present',
-                requiredInPrompt: true,
-                match: 'exact',
-                connector: 'to',
-                keywords: ['fade out', 'fade-out'],
-            },
+            { argument: 'fadeInBeats', kind: 'number-if-present' },
+            { argument: 'fadeOutBeats', kind: 'number-if-present' },
         ],
         parameters: {
             properties: {
@@ -679,7 +636,7 @@ export const executableAppActionDescriptors = [
             'beat detective',
         ],
         targetRules: editableAudioClipTargetRules,
-        valueRules: [{ argument: 'gridSize', kind: 'number-if-present', requiredInPrompt: true, match: 'exact' }],
+        valueRules: [{ argument: 'gridSize', kind: 'number-if-present' }],
         materializedArgumentsValidation: 'owner-required',
         parameters: {
             properties: {
@@ -774,15 +731,7 @@ export const executableAppActionDescriptors = [
                 promptRole: 'destination',
             },
         ],
-        valueRules: [
-            {
-                argument: 'durationBeats',
-                kind: 'number-if-present',
-                defaultWhenUnmentioned: 0.5,
-                mayOmitWhenUnmentioned: true,
-                match: 'exact',
-            },
-        ],
+        valueRules: [{ argument: 'durationBeats', kind: 'number-if-present' }],
         parameters: {
             properties: {
                 clipAId: { type: 'string', description: 'Existing unlocked source clip ID' },
@@ -802,14 +751,6 @@ export const executableAppActionDescriptors = [
         description: 'Lock or unlock an existing clip.',
         intentPhrases: ['lock clip', 'lock the clip', 'unlock clip', 'unlock the clip'],
         targetRules: clipTargetRules,
-        valueRules: [
-            {
-                argument: 'locked',
-                kind: 'boolean-intent',
-                truePhrases: ['lock clip', 'lock the clip'],
-                falsePhrases: ['unlock clip', 'unlock the clip'],
-            },
-        ],
         parameters: {
             properties: {
                 clipId: { type: 'string', description: 'Existing clip ID' },
@@ -824,14 +765,6 @@ export const executableAppActionDescriptors = [
         description: 'Enable or disable looping on an existing clip.',
         intentPhrases: ['enable clip loop', 'disable clip loop'],
         targetRules: editableClipTargetRules,
-        valueRules: [
-            {
-                argument: 'enabled',
-                kind: 'boolean-intent',
-                truePhrases: ['enable clip loop'],
-                falsePhrases: ['disable clip loop'],
-            },
-        ],
         parameters: {
             properties: {
                 clipId: { type: 'string', description: 'Existing unlocked clip ID' },
@@ -854,15 +787,7 @@ export const executableAppActionDescriptors = [
             'clip loop length',
         ],
         targetRules: editableClipTargetRules,
-        valueRules: [
-            {
-                argument: 'loopLength',
-                kind: 'number-if-present',
-                requiredInPrompt: true,
-                match: 'exact',
-                unit: 'beat-duration',
-            },
-        ],
+        valueRules: [{ argument: 'loopLength', kind: 'number-if-present' }],
         parameters: {
             properties: {
                 clipId: { type: 'string', description: 'Existing unlocked audio or MIDI clip ID' },
@@ -881,24 +806,7 @@ export const executableAppActionDescriptors = [
         description: 'Non-destructively normalize one unlocked audio clip.',
         intentPhrases: ['normalize clip', 'normalise clip', 'normalize the clip', 'normalise the clip'],
         targetRules: editableAudioClipTargetRules,
-        valueRules: [
-            {
-                argument: 'mode',
-                kind: 'enum-if-present',
-                values: ['peak', 'rms', 'lufs'],
-                defaultWhenUnmentioned: 'peak',
-                mayOmitWhenUnmentioned: true,
-            },
-            {
-                argument: 'targetDb',
-                kind: 'number-if-present',
-                defaultWhenUnmentioned: -14,
-                mayOmitWhenUnmentioned: true,
-                match: 'exact',
-                connector: 'to',
-                keywords: ['target', 'at'],
-            },
-        ],
+        valueRules: [{ argument: 'targetDb', kind: 'number-if-present' }],
         parameters: {
             properties: {
                 clipId: { type: 'string', description: 'Existing unlocked audio clip ID' },
@@ -932,18 +840,6 @@ export const executableAppActionDescriptors = [
             'set the clip stretch off',
         ],
         targetRules: editableAudioClipTargetRules,
-        valueRules: [
-            {
-                argument: 'mode',
-                kind: 'enum-if-present',
-                values: ['off', 'repitch', 'timestretch'],
-                aliases: {
-                    repitch: ['re-pitch', 're pitch'],
-                    timestretch: ['time-stretch', 'time stretch'],
-                },
-                requiredInPrompt: true,
-            },
-        ],
         parameters: {
             properties: {
                 clipId: { type: 'string', description: 'Existing unlocked audio clip ID' },
@@ -968,15 +864,7 @@ export const executableAppActionDescriptors = [
             'stretch clip',
         ],
         targetRules: editableAudioClipTargetRules,
-        valueRules: [
-            {
-                argument: 'ratio',
-                kind: 'number-if-present',
-                requiredInPrompt: true,
-                match: 'exact',
-                unit: 'stretch-ratio',
-            },
-        ],
+        valueRules: [{ argument: 'ratio', kind: 'number-if-present' }],
         parameters: {
             properties: {
                 clipId: { type: 'string', description: 'Existing unlocked audio clip ID' },
@@ -1003,15 +891,7 @@ export const executableAppActionDescriptors = [
             'fit the clip duration',
         ],
         targetRules: editableAudioClipTargetRules,
-        valueRules: [
-            {
-                argument: 'targetBeats',
-                kind: 'number-if-present',
-                requiredInPrompt: true,
-                match: 'exact',
-                unit: 'beat-duration',
-            },
-        ],
+        valueRules: [{ argument: 'targetBeats', kind: 'number-if-present' }],
         parameters: {
             properties: {
                 clipId: { type: 'string', description: 'Existing unlocked audio clip ID' },
@@ -1061,7 +941,7 @@ export const executableAppActionDescriptors = [
         description: 'Snap every note in one MIDI clip to an explicit beat grid.',
         intentPhrases: ['quantize notes', 'quantize midi', 'snap midi notes'],
         targetRules: editableMidiClipTargetRules,
-        valueRules: [{ argument: 'gridSize', kind: 'number-if-present', requiredInPrompt: true, match: 'exact' }],
+        valueRules: [{ argument: 'gridSize', kind: 'number-if-present' }],
         parameters: {
             properties: {
                 clipId: { type: 'string', description: 'Existing unlocked non-empty MIDI clip ID' },
@@ -1077,14 +957,7 @@ export const executableAppActionDescriptors = [
             'Remove only same-pitch/channel MIDI note overlaps strictly below an explicit millisecond threshold in one selected clip.',
         intentPhrases: ['shorten overlaps', 'remove short midi overlaps', 'shorten midi overlaps'],
         targetRules: editableMidiClipTargetRules,
-        valueRules: [
-            {
-                argument: 'maximumOverlapMs',
-                kind: 'number-if-present',
-                requiredInPrompt: true,
-                match: 'exact',
-            },
-        ],
+        valueRules: [{ argument: 'maximumOverlapMs', kind: 'number-if-present' }],
         parameters: {
             properties: {
                 clipId: { type: 'string', description: 'Application-admitted selected MIDI clip ID' },
@@ -1229,7 +1102,7 @@ export const executableAppActionDescriptors = [
         description: 'Transpose every note in one MIDI clip by an explicit semitone delta.',
         intentPhrases: ['transpose notes', 'transpose midi', 'shift midi notes', 'shift notes'],
         targetRules: editableMidiClipTargetRules,
-        valueRules: [{ argument: 'semitones', kind: 'number-if-present', requiredInPrompt: true, match: 'exact' }],
+        valueRules: [{ argument: 'semitones', kind: 'number-if-present' }],
         parameters: {
             properties: {
                 clipId: { type: 'string', description: 'Existing unlocked non-empty MIDI clip ID' },
@@ -1284,7 +1157,7 @@ export const executableAppActionDescriptors = [
         description: 'Snap every note duration in one MIDI clip to an explicit beat grid.',
         intentPhrases: ['quantize note lengths', 'quantize midi note lengths', 'snap midi note lengths'],
         targetRules: editableMidiClipTargetRules,
-        valueRules: [{ argument: 'gridSize', kind: 'number-if-present', requiredInPrompt: true, match: 'exact' }],
+        valueRules: [{ argument: 'gridSize', kind: 'number-if-present' }],
         parameters: {
             properties: {
                 clipId: { type: 'string', description: 'Existing unlocked non-empty MIDI clip ID' },
@@ -1304,15 +1177,7 @@ export const executableAppActionDescriptors = [
         description: 'Scale every note velocity in one MIDI clip by an explicit factor.',
         intentPhrases: ['scale midi velocities', 'scale note velocities', 'multiply midi velocities'],
         targetRules: editableMidiClipTargetRules,
-        valueRules: [
-            {
-                argument: 'factor',
-                kind: 'number-if-present',
-                requiredInPrompt: true,
-                match: 'exact',
-                scale: 'percentage-only',
-            },
-        ],
+        valueRules: [{ argument: 'factor', kind: 'number-if-present' }],
         parameters: {
             properties: {
                 clipId: { type: 'string', description: 'Existing unlocked non-empty MIDI clip ID' },
@@ -1332,7 +1197,7 @@ export const executableAppActionDescriptors = [
         description: 'Set every note velocity in one MIDI clip to an explicit MIDI value.',
         intentPhrases: ['set midi velocities', 'set note velocities', 'set all velocities'],
         targetRules: editableMidiClipTargetRules,
-        valueRules: [{ argument: 'velocity', kind: 'number-if-present', requiredInPrompt: true, match: 'exact' }],
+        valueRules: [{ argument: 'velocity', kind: 'number-if-present' }],
         parameters: {
             properties: {
                 clipId: { type: 'string', description: 'Existing unlocked non-empty MIDI clip ID' },
@@ -1352,7 +1217,6 @@ export const executableAppActionDescriptors = [
         description: 'Rename a track.',
         intentPhrases: ['rename'],
         targetRules: [{ argument: 'trackId', capability: 'track', promptRole: 'source' }],
-        valueRules: [{ argument: 'name', kind: 'text-after-connector', connector: 'to' }],
         parameters: {
             properties: { trackId: { type: 'string' }, name: { type: 'string' } },
             required: ['trackId', 'name'],
@@ -1364,14 +1228,6 @@ export const executableAppActionDescriptors = [
         description: 'Mute or unmute a track.',
         intentPhrases: ['mute', 'unmute'],
         targetRules: trackTargetRules,
-        valueRules: [
-            {
-                argument: 'muted',
-                kind: 'boolean-intent',
-                truePhrases: ['mute'],
-                falsePhrases: ['unmute'],
-            },
-        ],
         parameters: {
             properties: {
                 trackId: { type: 'string' },
@@ -1386,14 +1242,6 @@ export const executableAppActionDescriptors = [
         description: 'Solo or unsolo a track (only hear this track).',
         intentPhrases: ['solo', 'unsolo'],
         targetRules: trackTargetRules,
-        valueRules: [
-            {
-                argument: 'soloed',
-                kind: 'boolean-intent',
-                truePhrases: ['solo'],
-                falsePhrases: ['unsolo'],
-            },
-        ],
         parameters: {
             properties: {
                 trackId: { type: 'string' },
@@ -1453,14 +1301,6 @@ export const executableAppActionDescriptors = [
         description: 'Enable or disable solo-safe protection for a track.',
         intentPhrases: ['enable solo safe', 'disable solo safe', 'make solo safe', 'remove solo safe'],
         targetRules: existingTrackTargetRules,
-        valueRules: [
-            {
-                argument: 'soloSafe',
-                kind: 'boolean-intent',
-                truePhrases: ['enable solo safe', 'make solo safe'],
-                falsePhrases: ['disable solo safe', 'remove solo safe'],
-            },
-        ],
         parameters: {
             properties: {
                 trackId: { type: 'string' },
@@ -1483,14 +1323,6 @@ export const executableAppActionDescriptors = [
         description: 'Arm or disarm a track for recording.',
         intentPhrases: ['arm for recording', 'arm', 'disarm'],
         targetRules: [{ argument: 'trackId', capability: 'armable-track' }],
-        valueRules: [
-            {
-                argument: 'armed',
-                kind: 'boolean-intent',
-                truePhrases: ['arm for recording', 'arm'],
-                falsePhrases: ['disarm'],
-            },
-        ],
         parameters: {
             properties: {
                 trackId: { type: 'string' },
@@ -1512,37 +1344,11 @@ export const executableAppActionDescriptors = [
         risk: 'bounded-reversible',
         description: `Set track volume in decibels. Exactly one of gainDb, deltaDb, or gain. ${describeLevelLawDb(TRACK_FADER_LAW)}.`,
         intentPhrases: ['gain', 'volume', 'louder', 'quieter', 'raise', 'lower', 'turn up', 'turn down'],
-        levelIntentPhrases: [
-            'put',
-            'bring up',
-            'bring down',
-            'bump up',
-            'bump down',
-            'take up',
-            'take down',
-            'pull up',
-            'pull down',
-            'nudge up',
-            'nudge down',
-        ],
-        referencedLevelIntentPhrases: ['set {reference} to', '{reference} up', '{reference} down'],
         targetRules: trackTargetRules,
         valueRules: [
-            { argument: 'gainDb', kind: 'number-if-present', requiredInPrompt: true, levelForm: 'absolute-decibel' },
-            {
-                argument: 'deltaDb',
-                kind: 'number-if-present',
-                requiredInPrompt: true,
-                levelForm: 'relative-decibel',
-                qualitativeDirection: 'track-gain',
-            },
-            {
-                argument: 'gain',
-                kind: 'number-if-present',
-                scale: 'unit-interval',
-                levelForm: 'linear',
-                qualitativeDirection: 'track-gain',
-            },
+            { argument: 'gainDb', kind: 'number-if-present', levelForm: 'absolute-decibel' },
+            { argument: 'deltaDb', kind: 'number-if-present', levelForm: 'relative-decibel' },
+            { argument: 'gain', kind: 'number-if-present' },
         ],
         parameters: {
             properties: {
@@ -1566,9 +1372,7 @@ export const executableAppActionDescriptors = [
         description: 'Pan a track left/right. -50=hard left, 0=center, 50=hard right.',
         intentPhrases: ['pan', 'left', 'right', 'center'],
         targetRules: trackTargetRules,
-        valueRules: [
-            { argument: 'pan', kind: 'number-if-present', direction: 'pan', qualitativeDirection: 'track-pan' },
-        ],
+        valueRules: [{ argument: 'pan', kind: 'number-if-present' }],
         parameters: {
             properties: {
                 trackId: { type: 'string' },
@@ -1612,7 +1416,7 @@ export const executableAppActionDescriptors = [
         risk: 'authority-sensitive',
         description:
             'Set the tempo in BPM. Range: 20–300. With a tempo map, edits the tempo event governing the playhead.',
-        intentPhrases: ['set tempo', 'change tempo', 'tempo'],
+        intentPhrases: ['set tempo', 'set the tempo', 'change tempo', 'change the tempo', 'tempo'],
         targetRules: [],
         valueRules: [{ argument: 'bpm', kind: 'number-if-present' }],
         parameters: { properties: { bpm: { type: 'number' } }, required: ['bpm'] },
@@ -1632,7 +1436,6 @@ export const executableAppActionDescriptors = [
             'change the meter',
         ],
         targetRules: [],
-        valueRules: [{ argument: 'numerator', denominatorArgument: 'denominator', kind: 'time-signature' }],
         parameters: {
             properties: {
                 numerator: { type: 'integer', description: 'Whole-number beat count from 1 through 32' },
@@ -1665,14 +1468,6 @@ export const executableAppActionDescriptors = [
         description: 'Set transport playback to playing or paused.',
         intentPhrases: ['play', 'start playback', 'resume playback', 'pause', 'pause playback'],
         targetRules: [],
-        valueRules: [
-            {
-                argument: 'playing',
-                kind: 'boolean-intent',
-                truePhrases: ['play', 'start playback', 'resume playback'],
-                falsePhrases: ['pause', 'pause playback'],
-            },
-        ],
         parameters: {
             properties: {
                 playing: { type: 'boolean', description: 'true=start or resume playback, false=pause playback' },
@@ -1694,9 +1489,7 @@ export const executableAppActionDescriptors = [
         description: 'Move the playhead to a specific nonnegative beat position.',
         intentPhrases: ['seek playhead', 'seek the playhead', 'move playhead', 'move the playhead'],
         targetRules: [],
-        valueRules: [
-            { argument: 'beat', kind: 'number-if-present', connector: 'beat', match: 'exact', requiredInPrompt: true },
-        ],
+        valueRules: [{ argument: 'beat', kind: 'number-if-present' }],
         parameters: {
             properties: {
                 beat: { type: 'number', minimum: 0, description: 'Beat position (bar 1 = beat 0)' },
@@ -1717,10 +1510,6 @@ export const executableAppActionDescriptors = [
             'place a marker',
         ],
         targetRules: [],
-        valueRules: [
-            { argument: 'beat', kind: 'marker-beat' },
-            { argument: 'name', kind: 'marker-name' },
-        ],
         parameters: {
             properties: {
                 beat: { type: 'number', minimum: 0, description: 'Marker beat position (bar 1 = beat 0)' },
@@ -1735,10 +1524,6 @@ export const executableAppActionDescriptors = [
         description: 'Delete one existing arrangement marker identified by its exact beat and label.',
         intentPhrases: ['remove marker', 'remove the marker', 'delete marker', 'delete the marker'],
         targetRules: [],
-        valueRules: [
-            { argument: 'beat', kind: 'marker-beat' },
-            { argument: 'name', kind: 'marker-reference' },
-        ],
         parameters: {
             properties: {
                 beat: { type: 'number', minimum: 0, description: 'Exact beat of the existing marker' },
@@ -1753,11 +1538,6 @@ export const executableAppActionDescriptors = [
         description: 'Set one existing arrangement marker to a named palette color.',
         intentPhrases: ['set marker color', 'set the marker color', 'change marker color', 'recolor marker'],
         targetRules: [],
-        valueRules: [
-            { argument: 'beat', kind: 'marker-beat' },
-            { argument: 'name', kind: 'marker-reference' },
-            { argument: 'color', kind: 'marker-color', values: MARKER_COLOR_NAMES },
-        ],
         parameters: {
             properties: {
                 beat: { type: 'number', minimum: 0, description: 'Exact beat of the existing marker' },
@@ -1773,11 +1553,6 @@ export const executableAppActionDescriptors = [
         description: 'Add a named arrangement section spanning one explicit beat range.',
         intentPhrases: ['add section', 'add a section', 'create section', 'create a section'],
         targetRules: [],
-        valueRules: [
-            { argument: 'startBeat', kind: 'section-start-beat' },
-            { argument: 'endBeat', kind: 'section-end-beat' },
-            { argument: 'name', kind: 'section-name' },
-        ],
         parameters: {
             properties: {
                 startBeat: { type: 'number', minimum: 0, description: 'Section start beat' },
@@ -1793,11 +1568,6 @@ export const executableAppActionDescriptors = [
         description: 'Delete one existing arrangement section identified by its exact range and label.',
         intentPhrases: ['remove section', 'remove the section', 'delete section', 'delete the section'],
         targetRules: [],
-        valueRules: [
-            { argument: 'startBeat', kind: 'section-start-beat' },
-            { argument: 'endBeat', kind: 'section-end-beat' },
-            { argument: 'name', kind: 'section-reference' },
-        ],
         parameters: {
             properties: {
                 startBeat: { type: 'number', minimum: 0, description: 'Exact section start beat' },
@@ -1813,12 +1583,6 @@ export const executableAppActionDescriptors = [
         description: 'Rename one existing arrangement section identified by its exact range and current label.',
         intentPhrases: ['rename section', 'rename the section'],
         targetRules: [],
-        valueRules: [
-            { argument: 'startBeat', kind: 'section-start-beat' },
-            { argument: 'endBeat', kind: 'section-end-beat' },
-            { argument: 'name', kind: 'section-reference' },
-            { argument: 'newName', kind: 'section-new-name' },
-        ],
         parameters: {
             properties: {
                 startBeat: { type: 'number', minimum: 0, description: 'Exact section start beat' },
@@ -1845,14 +1609,6 @@ export const executableAppActionDescriptors = [
             'turn loop off',
         ],
         targetRules: [],
-        valueRules: [
-            {
-                argument: 'enabled',
-                kind: 'boolean-intent',
-                truePhrases: ['enable loop', 'enable the loop', 'enable looping', 'turn loop on'],
-                falsePhrases: ['disable loop', 'disable the loop', 'disable looping', 'turn loop off'],
-            },
-        ],
         parameters: {
             properties: { enabled: { type: 'boolean', description: 'true=enable looping, false=disable looping' } },
             required: ['enabled'],
@@ -1865,8 +1621,8 @@ export const executableAppActionDescriptors = [
         intentPhrases: ['set loop region', 'set the loop region', 'set loop', 'set the loop', 'change loop region'],
         targetRules: [],
         valueRules: [
-            { argument: 'startBeat', kind: 'number-if-present', requiredInPrompt: true, connector: 'from' },
-            { argument: 'endBeat', kind: 'number-if-present', requiredInPrompt: true, connector: 'to' },
+            { argument: 'startBeat', kind: 'number-if-present' },
+            { argument: 'endBeat', kind: 'number-if-present' },
         ],
         parameters: {
             properties: {
@@ -1883,9 +1639,7 @@ export const executableAppActionDescriptors = [
             'Set the punch-in endpoint at one explicit beat without changing whether punch recording is enabled.',
         intentPhrases: ['set punch in', 'set punch-in', 'move punch in', 'move punch-in'],
         targetRules: [],
-        valueRules: [
-            { argument: 'beat', kind: 'number-if-present', requiredInPrompt: true, match: 'exact', connector: 'beat' },
-        ],
+        valueRules: [{ argument: 'beat', kind: 'number-if-present' }],
         parameters: {
             properties: {
                 beat: {
@@ -1905,9 +1659,7 @@ export const executableAppActionDescriptors = [
             'Set the punch-out endpoint at one explicit beat without changing whether punch recording is enabled.',
         intentPhrases: ['set punch out', 'set punch-out', 'move punch out', 'move punch-out'],
         targetRules: [],
-        valueRules: [
-            { argument: 'beat', kind: 'number-if-present', requiredInPrompt: true, match: 'exact', connector: 'beat' },
-        ],
+        valueRules: [{ argument: 'beat', kind: 'number-if-present' }],
         parameters: {
             properties: {
                 beat: {
@@ -1936,19 +1688,6 @@ export const executableAppActionDescriptors = [
             'turn punch mode off',
         ],
         targetRules: [],
-        valueRules: [
-            {
-                argument: 'enabled',
-                kind: 'boolean-intent',
-                truePhrases: ['enable punch in/out', 'turn punch in/out on', 'enable punch mode', 'turn punch mode on'],
-                falsePhrases: [
-                    'disable punch in/out',
-                    'turn punch in/out off',
-                    'disable punch mode',
-                    'turn punch mode off',
-                ],
-            },
-        ],
         parameters: {
             properties: {
                 enabled: {
@@ -1965,14 +1704,6 @@ export const executableAppActionDescriptors = [
         description: 'Enable or disable the metronome.',
         intentPhrases: ['enable metronome', 'enable the metronome', 'disable metronome', 'disable the metronome'],
         targetRules: [],
-        valueRules: [
-            {
-                argument: 'enabled',
-                kind: 'boolean-intent',
-                truePhrases: ['enable metronome', 'enable the metronome'],
-                falsePhrases: ['disable metronome', 'disable the metronome'],
-            },
-        ],
         parameters: {
             properties: { enabled: { type: 'boolean', description: 'true=enable, false=disable' } },
             required: ['enabled'],
@@ -1991,15 +1722,9 @@ export const executableAppActionDescriptors = [
         ],
         targetRules: [],
         valueRules: [
-            { argument: 'volumeDb', kind: 'number-if-present', requiredInPrompt: true, levelForm: 'absolute-decibel' },
-            { argument: 'deltaDb', kind: 'number-if-present', requiredInPrompt: true, levelForm: 'relative-decibel' },
-            {
-                argument: 'volume',
-                kind: 'number-if-present',
-                requiredInPrompt: true,
-                scale: 'percentage-only',
-                levelForm: 'linear',
-            },
+            { argument: 'volumeDb', kind: 'number-if-present', levelForm: 'absolute-decibel' },
+            { argument: 'deltaDb', kind: 'number-if-present', levelForm: 'relative-decibel' },
+            { argument: 'volume', kind: 'number-if-present' },
         ],
         parameters: {
             properties: {
@@ -2028,43 +1753,11 @@ export const executableAppActionDescriptors = [
             'set the master volume',
             'change master volume',
         ],
-        levelIntentPhrases: [
-            'set master',
-            'set the master',
-            'lower master',
-            'lower the master',
-            'raise master',
-            'raise the master',
-            'turn up master',
-            'turn up the master',
-            'turn down master',
-            'turn down the master',
-            'turn master up',
-            'turn the master up',
-            'turn master down',
-            'turn the master down',
-            'bring up master',
-            'bring up the master',
-            'bring down master',
-            'bring down the master',
-            'bring master up',
-            'bring the master up',
-            'bring master down',
-            'bring the master down',
-            'master louder',
-            'master quieter',
-        ],
         targetRules: [],
         valueRules: [
-            { argument: 'gainDb', kind: 'number-if-present', requiredInPrompt: true, levelForm: 'absolute-decibel' },
-            { argument: 'deltaDb', kind: 'number-if-present', requiredInPrompt: true, levelForm: 'relative-decibel' },
-            {
-                argument: 'gain',
-                kind: 'number-if-present',
-                requiredInPrompt: true,
-                scale: 'percentage-only',
-                levelForm: 'linear',
-            },
+            { argument: 'gainDb', kind: 'number-if-present', levelForm: 'absolute-decibel' },
+            { argument: 'deltaDb', kind: 'number-if-present', levelForm: 'relative-decibel' },
+            { argument: 'gain', kind: 'number-if-present' },
         ],
         parameters: {
             properties: {
@@ -2082,102 +1775,31 @@ export const executableAppActionDescriptors = [
         },
     },
     {
-        actionType: 'setVcaGain',
+        actionType: 'setTrackVca',
         risk: 'authority-sensitive',
-        description: `Set an existing VCA group gain in decibels. Exactly one of gainDb, deltaDb, or gain. ${describeLevelLawDb(VCA_LEVEL_LAW)}.`,
-        intentPhrases: [
-            'set vca gain',
-            'set the vca gain',
-            'change vca gain',
-            'set vca volume',
-            'set the vca volume',
-            'change vca volume',
-        ],
-        levelIntentPhrases: [],
-        referencedLevelIntentPhrases: ['set {reference} gain to', 'set {reference} volume to'],
-        targetRules: [{ argument: 'vcaGroupId', capability: 'vca-group' }],
-        valueRules: [
-            { argument: 'gainDb', kind: 'number-if-present', requiredInPrompt: true, levelForm: 'absolute-decibel' },
-            { argument: 'deltaDb', kind: 'number-if-present', requiredInPrompt: true, levelForm: 'relative-decibel' },
-            {
-                argument: 'gain',
-                kind: 'number-if-present',
-                requiredInPrompt: true,
-                scale: 'percentage-only',
-                levelForm: 'linear',
-            },
-        ],
-        parameters: {
-            properties: {
-                vcaGroupId: { type: 'string', description: 'Existing VCA group ID' },
-                gainDb: { type: 'number', description: `Absolute VCA gain. ${describeLevelLawDb(VCA_LEVEL_LAW)}` },
-                deltaDb: { type: 'number', description: 'Relative change in decibels from the current VCA gain.' },
-                gain: { type: 'number', description: 'Deprecated linear gain from 0.0 to 2.0; prefer decibels.' },
-            },
-            required: ['vcaGroupId'],
-        },
-    },
-    {
-        actionType: 'createVcaGroup',
-        risk: 'authority-sensitive',
-        description: 'Create a named VCA group from one or more existing tracks.',
-        intentPhrases: ['create vca group', 'add vca group'],
+        description:
+            'Assign an existing non-master, non-VCA track to an existing VCA track, or pass null to unassign it.',
+        intentPhrases: ['assign', 'unassign', 'set track vca', 'remove from vca'],
         targetRules: [
             {
-                argument: 'trackIds',
-                capability: 'vca-member-track',
-                cardinality: 'many',
-                promptRole: 'members',
+                argument: 'vcaTrackId',
+                capability: 'vca-group',
+                optional: true,
+                nullable: true,
+                allowBatchLocal: true,
+                promptRole: 'destination',
             },
-        ],
-        valueRules: [
-            {
-                argument: 'name',
-                kind: 'text-after-keyword-if-present',
-                keywords: ['named', 'called'],
-                requiredInPrompt: true,
-            },
+            { argument: 'trackId', capability: 'vca-member-track', allowBatchLocal: true, promptRole: 'source' },
         ],
         parameters: {
             properties: {
-                name: { type: 'string', description: 'Explicit new VCA group name' },
-                trackIds: {
-                    type: 'array',
-                    items: { type: 'string' },
-                    minItems: 1,
-                    uniqueItems: true,
-                    description: 'Existing non-master track IDs to place in the VCA group',
+                trackId: { type: 'string', description: 'Existing non-master, non-VCA track ID' },
+                vcaTrackId: {
+                    type: ['string', 'null'],
+                    description: 'Existing VCA track ID, or null to unassign from any VCA track',
                 },
             },
-            required: ['name', 'trackIds'],
-        },
-    },
-    {
-        actionType: 'assignToVca',
-        risk: 'authority-sensitive',
-        description: 'Assign one existing non-master track to an existing VCA group.',
-        intentPhrases: ['assign'],
-        targetRules: [
-            { argument: 'vcaGroupId', capability: 'vca-group', allowBatchLocal: false, promptRole: 'destination' },
-            { argument: 'trackId', capability: 'vca-member-track', allowBatchLocal: false, promptRole: 'source' },
-        ],
-        parameters: {
-            properties: {
-                trackId: { type: 'string', description: 'Existing non-master track ID' },
-                vcaGroupId: { type: 'string', description: 'Existing VCA group ID' },
-            },
-            required: ['trackId', 'vcaGroupId'],
-        },
-    },
-    {
-        actionType: 'removeFromVca',
-        risk: 'authority-sensitive',
-        description: 'Remove one existing non-master track from its current VCA group.',
-        intentPhrases: ['unassign'],
-        targetRules: [{ argument: 'trackId', capability: 'vca-member-track', allowBatchLocal: false }],
-        parameters: {
-            properties: { trackId: { type: 'string', description: 'Existing assigned non-master track ID' } },
-            required: ['trackId'],
+            required: ['trackId', 'vcaTrackId'],
         },
     },
 
@@ -2229,7 +1851,6 @@ export const executableAppActionDescriptors = [
             {
                 argument: 'value',
                 kind: 'number-if-present',
-                qualitativeDirection: 'device-parameter',
                 descriptorUnitSource: { deviceIdArgument: 'deviceId', paramIdArgument: 'paramId' },
             },
         ],
@@ -2266,20 +1887,7 @@ export const executableAppActionDescriptors = [
             'distortion',
             'chorus',
         ],
-        directionalIntent: {
-            carrierPhrases: ['turn', 'switch'],
-            truePhrases: ['off'],
-            falsePhrases: ['on'],
-        },
         targetRules: [{ argument: 'deviceId', capability: 'device' }],
-        valueRules: [
-            {
-                argument: 'bypassed',
-                kind: 'boolean-intent',
-                truePhrases: ['bypass', 'disable', 'turn off', 'switch off'],
-                falsePhrases: ['enable', 're-enable', 'turn on', 'switch on'],
-            },
-        ],
         parameters: {
             properties: { deviceId: { type: 'string' }, bypassed: { type: 'boolean' } },
             required: ['deviceId', 'bypassed'],
@@ -2292,9 +1900,9 @@ export const executableAppActionDescriptors = [
         intentPhrases: ['add send', 'create send', 'send', 'sends from', 'feed into'],
         targetRules: sendTargetRules,
         valueRules: [
-            { argument: 'levelDb', kind: 'number-if-present', requiredInPrompt: true, levelForm: 'absolute-decibel' },
-            { argument: 'deltaDb', kind: 'number-if-present', requiredInPrompt: true, levelForm: 'relative-decibel' },
-            { argument: 'level', kind: 'number-if-present', scale: 'unit-interval', levelForm: 'linear' },
+            { argument: 'levelDb', kind: 'number-if-present', levelForm: 'absolute-decibel' },
+            { argument: 'deltaDb', kind: 'number-if-present', levelForm: 'relative-decibel' },
+            { argument: 'level', kind: 'number-if-present' },
         ],
         parameters: {
             properties: {
@@ -2320,12 +1928,11 @@ export const executableAppActionDescriptors = [
         risk: 'authority-sensitive',
         description: `Adjust the send level from a track to a bus. Exactly one of levelDb, deltaDb, or level. ${describeLevelLawDb(SEND_LEVEL_LAW)}.`,
         intentPhrases: ['adjust send', 'set send', 'change send'],
-        levelIntentPhrases: ['lower send to', 'raise send to'],
         targetRules: sendTargetRules,
         valueRules: [
-            { argument: 'levelDb', kind: 'number-if-present', requiredInPrompt: true, levelForm: 'absolute-decibel' },
-            { argument: 'deltaDb', kind: 'number-if-present', requiredInPrompt: true, levelForm: 'relative-decibel' },
-            { argument: 'level', kind: 'number-if-present', scale: 'unit-interval', levelForm: 'linear' },
+            { argument: 'levelDb', kind: 'number-if-present', levelForm: 'absolute-decibel' },
+            { argument: 'deltaDb', kind: 'number-if-present', levelForm: 'relative-decibel' },
+            { argument: 'level', kind: 'number-if-present' },
         ],
         parameters: {
             properties: {
@@ -2441,14 +2048,7 @@ export const executableAppActionDescriptors = [
             },
             { argument: 'busId', capability: 'bus', promptRole: 'destination' },
         ],
-        valueRules: [
-            { argument: 'sectionName', kind: 'section-reference' },
-            {
-                argument: 'reductionDb',
-                kind: 'number-if-present',
-                requiredInPrompt: true,
-            },
-        ],
+        valueRules: [{ argument: 'reductionDb', kind: 'number-if-present' }],
         parameters: {
             properties: {
                 trackIds: {
@@ -2486,10 +2086,7 @@ export const executableAppActionDescriptors = [
                 cardinality: 'many',
             },
         ],
-        valueRules: [
-            { argument: 'sectionName', kind: 'section-reference' },
-            { argument: 'gainDb', kind: 'number-if-present', requiredInPrompt: true },
-        ],
+        valueRules: [{ argument: 'gainDb', kind: 'number-if-present' }],
         parameters: {
             properties: {
                 trackIds: {
@@ -2576,18 +2173,8 @@ export const executableAppActionDescriptors = [
         // A decibel target is the figure the request states, in the form it states it; a pan or
         // device target carries neither argument and is read as before.
         valueRules: [
-            {
-                argument: 'valueDb',
-                kind: 'number-if-present',
-                mayOmitWhenUnmentioned: true,
-                levelForm: 'absolute-decibel',
-            },
-            {
-                argument: 'deltaDb',
-                kind: 'number-if-present',
-                mayOmitWhenUnmentioned: true,
-                levelForm: 'relative-decibel',
-            },
+            { argument: 'valueDb', kind: 'number-if-present', levelForm: 'absolute-decibel' },
+            { argument: 'deltaDb', kind: 'number-if-present', levelForm: 'relative-decibel' },
         ],
         parameters: {
             properties: {
@@ -2706,21 +2293,10 @@ export const executableAppActionDescriptors = [
         intentPhrases: ['add automation point', 'create automation point', 'set automation point'],
         targetRules: [{ argument: 'laneId', capability: 'automation-lane' }],
         valueRules: [
-            { argument: 'beat', kind: 'number-if-present', requiredInPrompt: true, connector: 'beat' },
-            { argument: 'valueDb', kind: 'number-if-present', requiredInPrompt: true, levelForm: 'absolute-decibel' },
-            { argument: 'deltaDb', kind: 'number-if-present', requiredInPrompt: true, levelForm: 'relative-decibel' },
-            {
-                argument: 'value',
-                kind: 'number-if-present',
-                requiredInPrompt: true,
-                scale: 'automation-lane-range',
-                levelForm: 'linear',
-            },
-            {
-                argument: 'curve',
-                kind: 'enum-if-present',
-                values: ['linear', 'step', 'exponential', 's-curve', 'stairs', 'smooth', 'bezier'],
-            },
+            { argument: 'beat', kind: 'number-if-present' },
+            { argument: 'valueDb', kind: 'number-if-present', levelForm: 'absolute-decibel' },
+            { argument: 'deltaDb', kind: 'number-if-present', levelForm: 'relative-decibel' },
+            { argument: 'value', kind: 'number-if-present', scale: 'automation-lane-range' },
         ],
         parameters: {
             properties: {
@@ -2765,14 +2341,6 @@ export const executableAppActionDescriptors = [
             'turn automation off',
         ],
         targetRules: [{ argument: 'laneId', capability: 'automation-lane' }],
-        valueRules: [
-            {
-                argument: 'enabled',
-                kind: 'boolean-intent',
-                truePhrases: ['enable automation lane', 'enable automation', 'turn automation on'],
-                falsePhrases: ['disable automation lane', 'disable automation', 'turn automation off'],
-            },
-        ],
         parameters: {
             properties: {
                 laneId: { type: 'string', description: 'Existing track automation lane ID' },
@@ -2796,14 +2364,6 @@ export const executableAppActionDescriptors = [
             'turn automation mode off',
         ],
         targetRules: trackTargetRules,
-        valueRules: [
-            {
-                argument: 'mode',
-                kind: 'enum-if-present',
-                values: ['read', 'write', 'touch', 'latch', 'off'],
-                requiredInPrompt: true,
-            },
-        ],
         parameters: {
             properties: {
                 trackId: { type: 'string', description: 'Existing track ID' },
@@ -2818,7 +2378,7 @@ export const executableAppActionDescriptors = [
         description: 'Scale values on one existing track automation lane.',
         intentPhrases: ['scale automation', 'multiply automation values', 'amplify automation'],
         targetRules: [{ argument: 'laneId', capability: 'automation-lane' }],
-        valueRules: [{ argument: 'factor', kind: 'number-if-present', requiredInPrompt: true }],
+        valueRules: [{ argument: 'factor', kind: 'number-if-present' }],
         parameters: {
             properties: {
                 laneId: { type: 'string', description: 'Existing track automation lane ID' },
@@ -2833,7 +2393,7 @@ export const executableAppActionDescriptors = [
         description: 'Stretch timing on one existing track automation lane.',
         intentPhrases: ['stretch automation', 'compress automation timing', 'expand automation timing'],
         targetRules: [{ argument: 'laneId', capability: 'automation-lane' }],
-        valueRules: [{ argument: 'factor', kind: 'number-if-present', requiredInPrompt: true }],
+        valueRules: [{ argument: 'factor', kind: 'number-if-present' }],
         parameters: {
             properties: {
                 laneId: { type: 'string', description: 'Existing track automation lane ID' },
@@ -2870,7 +2430,7 @@ export const executableAppActionDescriptors = [
         description: 'Reduce redundant points on one existing track automation lane.',
         intentPhrases: ['thin automation', 'simplify automation', 'reduce automation points'],
         targetRules: [{ argument: 'laneId', capability: 'automation-lane' }],
-        valueRules: [{ argument: 'tolerance', kind: 'number-if-present', mayOmitWhenUnmentioned: true }],
+        valueRules: [{ argument: 'tolerance', kind: 'number-if-present' }],
         parameters: {
             properties: {
                 laneId: { type: 'string', description: 'Existing track automation lane ID' },
@@ -2885,7 +2445,7 @@ export const executableAppActionDescriptors = [
         description: 'Snap point timing on one existing track automation lane to a beat grid.',
         intentPhrases: ['quantize automation', 'snap automation', 'quantize automation timing'],
         targetRules: [{ argument: 'laneId', capability: 'automation-lane' }],
-        valueRules: [{ argument: 'gridSize', kind: 'number-if-present', requiredInPrompt: true }],
+        valueRules: [{ argument: 'gridSize', kind: 'number-if-present' }],
         parameters: {
             properties: {
                 laneId: { type: 'string', description: 'Existing track automation lane ID' },
@@ -2894,154 +2454,11 @@ export const executableAppActionDescriptors = [
             required: ['laneId', 'gridSize'],
         },
     },
-    {
-        actionType: 'setYeastProcessorParam',
-        risk: 'bounded-reversible',
-        description: 'Set one parameter of one Yeast MIDI effect processor.',
-        intentPhrases: ['set yeast parameter', 'turn yeast knob', 'set midi effect parameter'],
-        targetRules: [],
-        parameters: {
-            properties: {
-                processorId: { type: 'string', description: 'Existing Yeast processor ID' },
-                paramId: { type: 'string', description: 'Parameter name on that processor' },
-                value: { type: 'number', description: 'New parameter value' },
-            },
-            required: ['processorId', 'paramId', 'value'],
-        },
-    },
-    {
-        actionType: 'setYeastArpPattern',
-        risk: 'bounded-reversible',
-        description: "Replace one Yeast arpeggiator's custom step pattern.",
-        intentPhrases: ['set arp pattern', 'program arpeggiator steps', 'set arpeggiator pattern'],
-        targetRules: [],
-        parameters: {
-            properties: {
-                processorId: { type: 'string', description: 'Existing Yeast arpeggiator processor ID' },
-                steps: {
-                    type: 'array',
-                    items: {
-                        type: 'object',
-                        properties: {
-                            active: { type: 'boolean' },
-                            stepType: { type: 'string', enum: ['note', 'rest', 'tie', 'chord', 'random'] },
-                            noteSelector: {
-                                type: 'object',
-                                properties: {
-                                    type: {
-                                        type: 'string',
-                                        enum: ['next', 'previous', 'index', 'random', 'lowest', 'highest'],
-                                    },
-                                    index: { type: 'number' },
-                                },
-                                required: ['type'],
-                            },
-                            velocity: { type: 'number' },
-                            velocityOverride: { type: 'boolean' },
-                            gateMul: { type: 'number' },
-                            octaveOffset: { type: 'number' },
-                            semitoneOffset: { type: 'number' },
-                            probability: { type: 'number' },
-                            ratchet: { type: 'number' },
-                        },
-                        required: [
-                            'active',
-                            'stepType',
-                            'noteSelector',
-                            'velocity',
-                            'velocityOverride',
-                            'gateMul',
-                            'octaveOffset',
-                            'semitoneOffset',
-                            'probability',
-                            'ratchet',
-                        ],
-                    },
-                    minItems: 1,
-                    description: 'Full step list, one object per step',
-                },
-            },
-            required: ['processorId', 'steps'],
-        },
-    },
-    {
-        actionType: 'setYeastProcessorBypass',
-        risk: 'bounded-reversible',
-        description: 'Bypass or re-enable one Yeast MIDI effect processor.',
-        intentPhrases: ['bypass yeast processor', 'enable yeast processor', 'turn off midi effect'],
-        targetRules: [],
-        parameters: {
-            properties: {
-                processorId: { type: 'string', description: 'Existing Yeast processor ID' },
-                bypassed: { type: 'boolean', description: 'true=bypass, false=enable' },
-            },
-            required: ['processorId', 'bypassed'],
-        },
-    },
-    {
-        actionType: 'addYeastProcessor',
-        risk: 'broad-reversible',
-        description: 'Add one Yeast MIDI effect processor to the rack.',
-        intentPhrases: ['add yeast processor', 'add arpeggiator', 'add midi effect'],
-        targetRules: [],
-        parameters: {
-            properties: {
-                processorId: { type: 'string', description: 'New processor ID' },
-                type: {
-                    type: 'string',
-                    enum: [
-                        'arpeggiator',
-                        'chord',
-                        'chordMemory',
-                        'scale',
-                        'harmonizer',
-                        'repeater',
-                        'velocity',
-                        'humanizer',
-                        'filter',
-                        'transposer',
-                        'groove',
-                        'ccGenerator',
-                        'euclidean',
-                        'markov',
-                        'mutation',
-                    ],
-                    description: 'Processor kind from the Yeast catalog',
-                },
-                name: { type: 'string', description: 'Display name for the new processor' },
-            },
-            required: ['processorId', 'type', 'name'],
-        },
-    },
-    {
-        actionType: 'removeYeastProcessor',
-        risk: 'destructive-reversible',
-        description: 'Remove one Yeast MIDI effect processor from the rack.',
-        intentPhrases: ['remove yeast processor', 'delete midi effect'],
-        targetRules: [],
-        parameters: {
-            properties: {
-                processorId: { type: 'string', description: 'Existing Yeast processor ID' },
-            },
-            required: ['processorId'],
-        },
-    },
-    {
-        actionType: 'reorderYeastProcessor',
-        risk: 'bounded-reversible',
-        description: 'Move one Yeast MIDI effect processor to a new chain position.',
-        intentPhrases: ['reorder yeast processor', 'move midi effect'],
-        targetRules: [],
-        parameters: {
-            properties: {
-                processorId: { type: 'string', description: 'Existing Yeast processor ID' },
-                toIndex: { type: 'integer', description: 'Zero-based chain position to move it to' },
-            },
-            required: ['processorId', 'toIndex'],
-        },
-    },
+    ...yeastProcessorDescriptors,
     ...trackDisplayDescriptors,
     ...trackStateDescriptors,
+    ...chordTrackDescriptors,
+    ...timelineEditDescriptors,
 ] as const satisfies readonly ExecutableAppActionDescriptor[];
 
 type Simplify<Value> = { [Key in keyof Value]: Value[Key] };
@@ -3333,10 +2750,7 @@ export const executableAppActionMutationIdentityRulesByType = {
     setMetronomeEnabled: SINGLETON_MUTATION_IDENTITY,
     setMetronomeVolume: SINGLETON_MUTATION_IDENTITY,
     setMasterGain: SINGLETON_MUTATION_IDENTITY,
-    setVcaGain: [{ arguments: [{ argument: 'vcaGroupId' }] }],
-    createVcaGroup: [{ arguments: [{ argument: 'trackIds', cardinality: 'many' }] }],
-    assignToVca: TRACK_MUTATION_IDENTITY,
-    removeFromVca: TRACK_MUTATION_IDENTITY,
+    setTrackVca: TRACK_MUTATION_IDENTITY,
     addDevice: TRACK_RESOURCE_REFERENCE_IDENTITY,
     removeDevice: DEVICE_MUTATION_IDENTITY,
     setDeviceParameter: DEVICE_PARAMETER_MUTATION_IDENTITY,
@@ -3363,16 +2777,11 @@ export const executableAppActionMutationIdentityRulesByType = {
     reverseAutomation: AUTOMATION_LANE_MUTATION_IDENTITY,
     thinAutomation: AUTOMATION_LANE_MUTATION_IDENTITY,
     quantizeAutomation: AUTOMATION_LANE_MUTATION_IDENTITY,
-    setYeastProcessorParam: [
-        { arguments: [{ argument: 'processorId' }, { argument: 'paramId' }], resourceFamily: 'yeast-processor' },
-    ],
-    setYeastArpPattern: [{ arguments: [{ argument: 'processorId' }], resourceFamily: 'yeast-processor' }],
-    setYeastProcessorBypass: [{ arguments: [{ argument: 'processorId' }], resourceFamily: 'yeast-processor' }],
-    addYeastProcessor: NO_MUTATION_IDENTITY,
-    removeYeastProcessor: [{ arguments: [{ argument: 'processorId' }], resourceFamily: 'yeast-processor' }],
-    reorderYeastProcessor: [{ arguments: [{ argument: 'processorId' }], resourceFamily: 'yeast-processor' }],
+    ...yeastProcessorMutationIdentityRulesByType,
     ...trackDisplayMutationIdentityRulesByType,
     ...trackStateMutationIdentityRulesByType,
+    ...chordTrackMutationIdentityRulesByType,
+    ...timelineEditMutationIdentityRulesByType,
 } as const satisfies Record<ExecutableAppActionType, readonly ExecutableAppActionMutationIdentityRule[]>;
 
 export const executableAppActionMutationIdempotenceByType = {
@@ -3458,10 +2867,7 @@ export const executableAppActionMutationIdempotenceByType = {
     setMetronomeEnabled: true,
     setMetronomeVolume: true,
     setMasterGain: true,
-    setVcaGain: true,
-    createVcaGroup: false,
-    assignToVca: false,
-    removeFromVca: false,
+    setTrackVca: true,
     addDevice: false,
     removeDevice: false,
     setDeviceParameter: true,
@@ -3488,14 +2894,11 @@ export const executableAppActionMutationIdempotenceByType = {
     reverseAutomation: false,
     thinAutomation: false,
     quantizeAutomation: false,
-    setYeastProcessorParam: true,
-    setYeastArpPattern: true,
-    setYeastProcessorBypass: true,
-    addYeastProcessor: false,
-    removeYeastProcessor: false,
-    reorderYeastProcessor: false,
+    ...yeastProcessorMutationIdempotenceByType,
     ...trackDisplayMutationIdempotenceByType,
     ...trackStateMutationIdempotenceByType,
+    ...chordTrackMutationIdempotenceByType,
+    ...timelineEditMutationIdempotenceByType,
 } as const satisfies Record<ExecutableAppActionType, boolean>;
 
 export const executableAppActionDescriptorByType: ReadonlyMap<string, (typeof executableAppActionDescriptors)[number]> =
