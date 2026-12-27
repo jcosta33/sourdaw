@@ -91,6 +91,12 @@ function serializeClip(clip: Clip, notesByClipId?: NotesByClipId): ProjectClip {
         notes: notes ? notes.map(serializeProjectMidiNote) : undefined,
         kneadState: clip.kneadState,
     };
+    if (clip.originalAudioBufferId !== undefined) {
+        serialized.originalAudioBufferId = clip.originalAudioBufferId;
+    }
+    if (clip.denoisedAudioBufferId !== undefined) {
+        serialized.denoisedAudioBufferId = clip.denoisedAudioBufferId;
+    }
     if (clip.skipMicroFadeIn === true) {
         serialized.skipMicroFadeIn = true;
     }

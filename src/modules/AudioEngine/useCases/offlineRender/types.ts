@@ -4,8 +4,34 @@ import {
 } from '../../repositories/deviceStrategy/AudioDeviceStrategy';
 import { type DeviceNodeEntry } from '../buildDeviceChain';
 import { type LatencyCompensationInput } from '../latencyCompensation/compensation/LatencyCompensationInput';
+import { type projectNoteExpressionCurves } from '../noteExpression/projectNoteExpressionCurves';
 
 import { type RenderLockHolder } from './exportCancellationState';
+
+/** One MIDI note resolved into the render's sample endpoints and stored expression facts. */
+export type ScheduledMidiNote = {
+    id: string;
+    pitch: number;
+    velocity: number;
+    startSamples: number;
+    endSamples: number;
+    toasterPadIndex: number;
+    articulationId?: number;
+    channel?: number;
+    pressure?: number;
+    slide?: number;
+    pitchBend?: number;
+    pitchBendRangeSemitones?: number;
+    /** The note's projected start, from which its recorded expression curves are placed. */
+    startBeat: number;
+    /** The note's projected end as written, past any cut the render region makes. */
+    endBeat: number;
+    /** How far into the note `startBeat` is when a clip cut took its head off; the curves count from the note's start. */
+    beatsIntoNote?: number;
+    recordedOwnBendBeat?: number;
+    expression?: NonNullable<Parameters<typeof projectNoteExpressionCurves>[0]['note']['expression']>;
+    clipGain: number;
+};
 
 type PendingWorkletEventAddress = {
     /** Seconds into the render at which the event applies. */

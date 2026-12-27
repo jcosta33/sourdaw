@@ -305,6 +305,7 @@ export const plannedTrackByActionType: {
     importMidiFile: noPlannedTrack,
     normalizeClip: noPlannedTrack,
     relinkClipAudioSources: noPlannedTrack,
+    setClipDenoiseAudio: noPlannedTrack,
     reverseClip: noPlannedTrack,
     restoreReversedClip: noPlannedTrack,
     glueClips: noPlannedTrack,

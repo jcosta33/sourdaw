@@ -31,18 +31,6 @@ import { getProjectContext } from '../getProjectContext';
 import { generateToolPlanningOutcome as generateToolCalls } from '../llmOrchestration/inference';
 import { parsePromptToActions } from '../parsePromptToActions';
 
-import { advertisedAnswerSchema } from './answerWireFixture';
-import {
-    readCreativeInterpretationCatalog,
-    selectCreativeInterpretationCall,
-    type ScriptedTurn,
-} from './highLevelIntentWorkflowFixture';
-import {
-    literalMetricIntakeTurn,
-    nonAcousticMetricIntakeTurn,
-    readMetricPublication,
-} from './metricGoalWorkflowFixture';
-
 registerDeviceEnginePorts();
 
 const {
@@ -287,28 +275,13 @@ type PlanTurn = {
 
 type CompletePlanOutcome = PlanTurn & { proposal: null };
 
-function scriptedPlan(
-    intake: ScriptedTurn,
-    planningTurns: readonly PlanTurn[],
-    afterIntake = false
-): CompletePlanOutcome {
-    let providerTurn = afterIntake ? 1 : 0;
+function scriptedPlan(planningTurns: readonly PlanTurn[]): CompletePlanOutcome {
+    let providerTurn = 0;
     return {
         then(resolve: (outcome: CompletePlanOutcome) => unknown) {
-            const call = vi.mocked(generateToolCalls).mock.calls.at(-1);
-            if (call === undefined) {
-                throw new Error('Expected the provider invocation that requested this scripted turn.');
-            }
-            const [, userMessage, schemas] = call;
-            const phaseCount = planningTurns.length + 1;
-            const phase = providerTurn % phaseCount;
+            const phase = providerTurn % planningTurns.length;
             providerTurn += 1;
-            if (phase === 0) {
-                return Promise.resolve(
-                    resolve({ status: 'complete', toolCalls: intake(userMessage, schemas), proposal: null })
-                );
-            }
-            const outcome = planningTurns[phase - 1];
+            const outcome = planningTurns[phase];
             if (outcome === undefined) {
                 throw new Error('Expected a configured provider planning turn.');
             }
@@ -317,53 +290,8 @@ function scriptedPlan(
     } as unknown as CompletePlanOutcome;
 }
 
-function unsupportedPerceptualIntake(input: {
-    targetObjectIds: readonly string[];
-    dimensions: readonly string[];
-}): ScriptedTurn {
-    return (userMessage, providerView) => {
-        const catalog = readCreativeInterpretationCatalog(userMessage, providerView);
-        const selection = selectCreativeInterpretationCall({
-            catalog,
-            modeId: 'edit',
-            targetObjectIds: input.targetObjectIds,
-            dimensions: input.dimensions,
-        });
-        const published = advertisedAnswerSchema(providerView);
-        const unsupported = readMetricPublication({
-            function: { description: published.description, parameters: published.parameters },
-        }).find((objective) => objective.kind === 'unsupported');
-        if (unsupported === undefined) {
-            throw new Error('Expected the actual published unsupported metric objective.');
-        }
-        return [
-            {
-                ...selection,
-                arguments: {
-                    ...selection.arguments,
-                    answer: null,
-                    metricIntent: {
-                        kind: 'perceptual',
-                        uncertainty: 'none',
-                        objectives: [
-                            {
-                                objectiveId: unsupported.id,
-                                scopeCandidateId: null,
-                                referenceScopeCandidateId: null,
-                                rangeCandidateId: null,
-                            },
-                        ],
-                    },
-                },
-            },
-        ];
-    };
-}
-
 function completePlan<TToolCall extends { name: string; arguments: Record<string, unknown> }>(
-    toolCalls: TToolCall[],
-    intake: ScriptedTurn | undefined,
-    afterIntake = false
+    toolCalls: TToolCall[]
 ): CompletePlanOutcome {
     const workflowCalls = toolCalls.filter((call) => call.name === 'selectWorkflowCapability');
     const commandCalls = toolCalls.filter((call) => call.name !== 'selectWorkflowCapability');
@@ -401,21 +329,13 @@ function completePlan<TToolCall extends { name: string; arguments: Record<string
         ],
     };
     const noActionPlan: PlanTurn = { status: 'complete', toolCalls: [] };
-    if (intake === undefined) {
-        return {
-            then() {
-                throw new Error('Expected this provider plan to be unreachable without an intake script.');
-            },
-        } as unknown as CompletePlanOutcome;
-    }
-    // Every request attempt admits the whole request before discovery and proposal.
     let planningTurns = [noActionPlan];
     if (commandCalls.length > 0) {
         planningTurns = [catalogPlan, proposalPlan];
     } else if (workflowCalls.length > 0) {
         planningTurns = [proposalPlan];
     }
-    return scriptedPlan(intake, planningTurns, afterIntake);
+    return scriptedPlan(planningTurns);
 }
 
 function createGlueProviderContext(): ProjectContext {
@@ -654,7 +574,7 @@ describe('parsePromptToActions', () => {
     ])('$name', async ({ prompt, arguments_, expectedActions }) => {
         mockBridgeGroundedLlmToolCalls.mockImplementation(actualBridge.bridgeLlmCommandBatch);
         vi.mocked(generateToolCalls).mockResolvedValue(
-            scriptedPlan(literalMetricIntakeTurn, [
+            scriptedPlan([
                 {
                     status: 'complete',
                     toolCalls: [
@@ -679,7 +599,7 @@ describe('parsePromptToActions', () => {
                                     scope: {
                                         targetIds: ['provider-invented'],
                                         targetRanges: [],
-                                        protectedTargetIds: ['track-vocals'],
+                                        protectedTargetIds: [],
                                         protectedRanges: [],
                                     },
                                     capabilityIds: [],
@@ -717,7 +637,7 @@ describe('parsePromptToActions', () => {
             projectRevision: 'revision-1',
         });
 
-        expect(generateToolCalls).toHaveBeenCalledTimes(3);
+        expect(generateToolCalls).toHaveBeenCalledTimes(2);
         expect(result.actions).toEqual(expectedActions);
         if (expectedActions.length === 0) {
             expect(result.rejectionReason).toBeDefined();
@@ -737,7 +657,7 @@ describe('parsePromptToActions', () => {
     it('carries a match selector predicate record alongside the compiled actions for a match-based bulk selector', async () => {
         mockBridgeGroundedLlmToolCalls.mockImplementation(actualBridge.bridgeLlmCommandBatch);
         vi.mocked(generateToolCalls).mockResolvedValue(
-            scriptedPlan(literalMetricIntakeTurn, [
+            scriptedPlan([
                 {
                     status: 'complete',
                     toolCalls: [
@@ -762,7 +682,7 @@ describe('parsePromptToActions', () => {
                                     scope: {
                                         targetIds: ['provider-invented'],
                                         targetRanges: [],
-                                        protectedTargetIds: ['track-vocals'],
+                                        protectedTargetIds: [],
                                         protectedRanges: [],
                                     },
                                     capabilityIds: [],
@@ -800,7 +720,7 @@ describe('parsePromptToActions', () => {
             projectRevision: 'revision-1',
         });
 
-        expect(generateToolCalls).toHaveBeenCalledTimes(3);
+        expect(generateToolCalls).toHaveBeenCalledTimes(2);
         expect(result.actions).toEqual([
             { type: 'muteTrack', payload: { trackId: 'track-vocals', muted: true, expectedMuted: false } },
             { type: 'muteTrack', payload: { trackId: 'track-guitar', muted: true, expectedMuted: false } },
@@ -824,7 +744,7 @@ describe('parsePromptToActions', () => {
     it('materializes compiler-owned binding scope and preserves its action graph', async () => {
         mockBridgeGroundedLlmToolCalls.mockImplementation(actualBridge.bridgeLlmCommandBatch);
         vi.mocked(generateToolCalls).mockResolvedValue(
-            scriptedPlan(literalMetricIntakeTurn, [
+            scriptedPlan([
                 {
                     status: 'complete',
                     toolCalls: [
@@ -903,7 +823,7 @@ describe('parsePromptToActions', () => {
     it('rejects a selected application-expanded workflow before its compiler graph can reach partial acceptance', async () => {
         mockBridgeGroundedLlmToolCalls.mockImplementation(actualBridge.bridgeLlmCommandBatch);
         vi.mocked(generateToolCalls).mockResolvedValue(
-            scriptedPlan(literalMetricIntakeTurn, [
+            scriptedPlan([
                 {
                     status: 'complete',
                     toolCalls: [
@@ -1192,9 +1112,7 @@ describe('parsePromptToActions', () => {
     it('turns provider tool calls into validated proposals against the frozen planning context', async () => {
         const currentContext = { ...baseContext, tempo: 121 };
         vi.mocked(getProjectContext).mockReturnValue(currentContext);
-        vi.mocked(generateToolCalls).mockResolvedValue(
-            completePlan([{ name: 'setTempo', arguments: { bpm: 128 } }], literalMetricIntakeTurn)
-        );
+        vi.mocked(generateToolCalls).mockResolvedValue(completePlan([{ name: 'setTempo', arguments: { bpm: 128 } }]));
         mockBridgeGroundedLlmToolCalls.mockReturnValue({
             actions: [{ type: 'setTempo', payload: { bpm: 128 } }],
             rejections: [],
@@ -1207,18 +1125,6 @@ describe('parsePromptToActions', () => {
         expect(firstProviderCall?.[0]).toContain('command system prompt');
         expect(firstProviderCall?.[1]).toContain('fixed_policy:');
         expect(firstProviderCall?.[2]).toEqual(
-            expect.arrayContaining([
-                expect.objectContaining({
-                    function: expect.objectContaining({ name: 'selectCreativeInterpretation' }),
-                }),
-            ])
-        );
-        expect(firstProviderCall?.[2]).not.toEqual(
-            expect.arrayContaining([
-                expect.objectContaining({ function: expect.objectContaining({ name: 'selectWorkflowCapability' }) }),
-            ])
-        );
-        expect(vi.mocked(generateToolCalls).mock.calls[1]?.[2]).toEqual(
             expect.arrayContaining([
                 expect.objectContaining({
                     function: expect.objectContaining({ name: 'agent.catalog.discover' }),
@@ -1286,9 +1192,7 @@ describe('parsePromptToActions', () => {
                 budgets: { limits: { localAnalysis: 100 }, consumed: { localAnalysis: 1 } },
             },
         });
-        vi.mocked(generateToolCalls).mockResolvedValue(
-            completePlan([{ name: 'setTempo', arguments: { bpm: 128 } }], literalMetricIntakeTurn)
-        );
+        vi.mocked(generateToolCalls).mockResolvedValue(completePlan([{ name: 'setTempo', arguments: { bpm: 128 } }]));
         mockBridgeGroundedLlmToolCalls.mockReturnValue({
             actions: [{ type: 'setTempo', payload: { bpm: 128 } }],
             rejections: [],
@@ -1313,9 +1217,7 @@ describe('parsePromptToActions', () => {
     });
 
     it('rejects a provider plan before confirmation when it conflicts with locked production intent', async () => {
-        vi.mocked(generateToolCalls).mockResolvedValue(
-            completePlan([{ name: 'setTempo', arguments: { bpm: 128 } }], literalMetricIntakeTurn)
-        );
+        vi.mocked(generateToolCalls).mockResolvedValue(completePlan([{ name: 'setTempo', arguments: { bpm: 128 } }]));
         mockBridgeGroundedLlmToolCalls.mockReturnValue({
             actions: [{ type: 'setTempo', payload: { bpm: 128 } }],
             rejections: [],
@@ -1334,10 +1236,7 @@ describe('parsePromptToActions', () => {
             rejectionReason: 'Provider action conflicts with locked production intent.',
         });
         expect(result.applicationToolReceipts).toEqual(
-            expect.arrayContaining([
-                expect.objectContaining({ toolName: 'selectCreativeInterpretation', status: 'success' }),
-                expect.objectContaining({ toolName: 'agent.catalog.discover', status: 'success' }),
-            ])
+            expect.arrayContaining([expect.objectContaining({ toolName: 'agent.catalog.discover', status: 'success' })])
         );
     });
 
@@ -1351,13 +1250,10 @@ describe('parsePromptToActions', () => {
         const pointArguments = { laneId, beat: 0, valueDb: -6 };
         vi.mocked(getProjectContext).mockReturnValue(createMixerContext());
         vi.mocked(generateToolCalls).mockResolvedValue(
-            completePlan(
-                [
-                    { name: 'addAutomationLane', arguments: laneArguments },
-                    { name: 'addAutomationPoint', arguments: pointArguments },
-                ],
-                literalMetricIntakeTurn
-            )
+            completePlan([
+                { name: 'addAutomationLane', arguments: laneArguments },
+                { name: 'addAutomationPoint', arguments: pointArguments },
+            ])
         );
         mockBridgeGroundedLlmToolCalls.mockReturnValue({
             actions: [
@@ -1413,7 +1309,7 @@ describe('parsePromptToActions', () => {
             },
         };
         vi.mocked(generateToolCalls).mockResolvedValue(
-            scriptedPlan(nonAcousticMetricIntakeTurn({ modeId: 'create', creationSlotObjectTypes: ['track'] }), [
+            scriptedPlan([
                 {
                     status: 'complete',
                     toolCalls: [
@@ -1466,10 +1362,7 @@ describe('parsePromptToActions', () => {
     it('proposes an explicit provider time-signature command as one confirmable atomic action', async () => {
         mockBridgeGroundedLlmToolCalls.mockImplementation(actualBridge.bridgeLlmCommandBatch);
         vi.mocked(generateToolCalls).mockResolvedValue(
-            completePlan(
-                [{ name: 'setTimeSignature', arguments: { numerator: 7, denominator: 8 } }],
-                literalMetricIntakeTurn
-            )
+            completePlan([{ name: 'setTimeSignature', arguments: { numerator: 7, denominator: 8 } }])
         );
 
         const result = await parsePromptToActions({ prompt: 'set time signature to 7/8', context: baseContext });
@@ -1481,9 +1374,7 @@ describe('parsePromptToActions', () => {
 
     it('proposes an explicit provider stop command even when visible playback is already stopped', async () => {
         mockBridgeGroundedLlmToolCalls.mockImplementation(actualBridge.bridgeLlmCommandBatch);
-        vi.mocked(generateToolCalls).mockResolvedValue(
-            completePlan([{ name: 'stopPlayback', arguments: {} }], literalMetricIntakeTurn)
-        );
+        vi.mocked(generateToolCalls).mockResolvedValue(completePlan([{ name: 'stopPlayback', arguments: {} }]));
 
         const result = await parsePromptToActions({
             prompt: 'please stop the transport',
@@ -1502,7 +1393,7 @@ describe('parsePromptToActions', () => {
     it('proposes an explicit provider playhead seek as one confirmable atomic action', async () => {
         mockBridgeGroundedLlmToolCalls.mockImplementation(actualBridge.bridgeLlmCommandBatch);
         vi.mocked(generateToolCalls).mockResolvedValue(
-            completePlan([{ name: 'seekPlayhead', arguments: { beat: 8.5 } }], literalMetricIntakeTurn)
+            completePlan([{ name: 'seekPlayhead', arguments: { beat: 8.5 } }])
         );
 
         const result = await parsePromptToActions({ prompt: 'seek the playhead to beat 8.5', context: baseContext });
@@ -1515,10 +1406,7 @@ describe('parsePromptToActions', () => {
     it('routes one explicit clip loop-length request through the provider-neutral grounded path', async () => {
         mockBridgeGroundedLlmToolCalls.mockImplementation(actualBridge.bridgeLlmCommandBatch);
         vi.mocked(generateToolCalls).mockResolvedValue(
-            completePlan(
-                [{ name: 'setClipLoopLength', arguments: { clipId: 'clip-intro', loopLength: 4 } }],
-                literalMetricIntakeTurn
-            )
+            completePlan([{ name: 'setClipLoopLength', arguments: { clipId: 'clip-intro', loopLength: 4 } }])
         );
         const providerContext = createGlueProviderContext();
 
@@ -1540,9 +1428,7 @@ describe('parsePromptToActions', () => {
 
     it('routes one explicit punch endpoint through the provider-neutral grounded action path', async () => {
         mockBridgeGroundedLlmToolCalls.mockImplementation(actualBridge.bridgeLlmCommandBatch);
-        vi.mocked(generateToolCalls).mockResolvedValue(
-            completePlan([{ name: 'setPunchIn', arguments: { beat: 20 } }], literalMetricIntakeTurn)
-        );
+        vi.mocked(generateToolCalls).mockResolvedValue(completePlan([{ name: 'setPunchIn', arguments: { beat: 20 } }]));
 
         const result = await parsePromptToActions({ prompt: 'set punch in at beat 20', context: baseContext });
 
@@ -1554,7 +1440,7 @@ describe('parsePromptToActions', () => {
     it('routes explicit punch enablement through the provider-neutral grounded action path', async () => {
         mockBridgeGroundedLlmToolCalls.mockImplementation(actualBridge.bridgeLlmCommandBatch);
         vi.mocked(generateToolCalls).mockResolvedValue(
-            completePlan([{ name: 'setPunchEnabled', arguments: { enabled: true } }], literalMetricIntakeTurn)
+            completePlan([{ name: 'setPunchEnabled', arguments: { enabled: true } }])
         );
 
         const result = await parsePromptToActions({
@@ -1574,16 +1460,8 @@ describe('parsePromptToActions', () => {
         expect(firstProviderCall?.[2]).toEqual(
             expect.arrayContaining([
                 expect.objectContaining({
-                    function: expect.objectContaining({ name: 'selectCreativeInterpretation' }),
-                }),
-                expect.objectContaining({
                     function: expect.objectContaining({ name: 'agent.catalog.discover' }),
                 }),
-            ])
-        );
-        expect(firstProviderCall?.[2]).not.toEqual(
-            expect.arrayContaining([
-                expect.objectContaining({ function: expect.objectContaining({ name: 'selectWorkflowCapability' }) }),
             ])
         );
         expect(vi.mocked(generateToolCalls).mock.calls[1]?.[2]).toEqual(
@@ -1624,7 +1502,7 @@ describe('parsePromptToActions', () => {
         }
         mockBridgeGroundedLlmToolCalls.mockImplementation(actualBridge.bridgeLlmCommandBatch);
         vi.mocked(generateToolCalls).mockResolvedValue(
-            completePlan([{ name: 'setPunchEnabled', arguments: { enabled: true } }], literalMetricIntakeTurn)
+            completePlan([{ name: 'setPunchEnabled', arguments: { enabled: true } }])
         );
 
         await parsePromptToActions({
@@ -1647,7 +1525,7 @@ describe('parsePromptToActions', () => {
     it('proposes a grounded provider marker as one reversible atomic action', async () => {
         mockBridgeGroundedLlmToolCalls.mockImplementation(actualBridge.bridgeLlmCommandBatch);
         vi.mocked(generateToolCalls).mockResolvedValue(
-            completePlan([{ name: 'addMarker', arguments: { beat: 16, name: 'Chorus' } }], literalMetricIntakeTurn)
+            completePlan([{ name: 'addMarker', arguments: { beat: 16, name: 'Chorus' } }])
         );
 
         const result = await parsePromptToActions({
@@ -1667,7 +1545,7 @@ describe('parsePromptToActions', () => {
             sections: [],
         };
         vi.mocked(generateToolCalls).mockResolvedValue(
-            completePlan([{ name: 'addMarker', arguments: { beat: 16, name: 'Chorus' } }], literalMetricIntakeTurn)
+            completePlan([{ name: 'addMarker', arguments: { beat: 16, name: 'Chorus' } }])
         );
 
         const prompt = 'add a marker at beat 16 named Chorus';
@@ -1687,7 +1565,7 @@ describe('parsePromptToActions', () => {
             sections: [],
         };
         vi.mocked(generateToolCalls).mockResolvedValue(
-            completePlan([{ name: 'removeMarker', arguments: { beat: 16, name: 'Chorus' } }], literalMetricIntakeTurn)
+            completePlan([{ name: 'removeMarker', arguments: { beat: 16, name: 'Chorus' } }])
         );
 
         const result = await parsePromptToActions({ prompt: 'delete marker Chorus at beat 16', context: baseContext });
@@ -1704,10 +1582,7 @@ describe('parsePromptToActions', () => {
             sections: [],
         };
         vi.mocked(generateToolCalls).mockResolvedValue(
-            completePlan(
-                [{ name: 'setMarkerColor', arguments: { beat: 16, name: 'Chorus', color: 'amber' } }],
-                literalMetricIntakeTurn
-            )
+            completePlan([{ name: 'setMarkerColor', arguments: { beat: 16, name: 'Chorus', color: 'amber' } }])
         );
 
         const prompt = 'set marker color for Chorus at beat 16 to amber';
@@ -1730,10 +1605,7 @@ describe('parsePromptToActions', () => {
             sections: [{ id: 'section-internal', startBeat: 8, endBeat: 16, name: 'Verse' }],
         };
         vi.mocked(generateToolCalls).mockResolvedValue(
-            completePlan(
-                [{ name: 'removeSection', arguments: { startBeat: 8, endBeat: 16, name: 'Verse' } }],
-                literalMetricIntakeTurn
-            )
+            completePlan([{ name: 'removeSection', arguments: { startBeat: 8, endBeat: 16, name: 'Verse' } }])
         );
 
         const prompt = 'remove the section named Verse from beat 8 to beat 16';
@@ -1746,19 +1618,9 @@ describe('parsePromptToActions', () => {
 
     it('proposes grounded non-destructive clip normalization as one atomic action', async () => {
         mockBridgeGroundedLlmToolCalls.mockImplementation(actualBridge.bridgeLlmCommandBatch);
-        const proposal = completePlan(
-            [{ name: 'normalizeClip', arguments: { clipId: 'clip-intro', mode: 'lufs', targetDb: -14 } }],
-            literalMetricIntakeTurn,
-            true
+        vi.mocked(generateToolCalls).mockResolvedValue(
+            completePlan([{ name: 'normalizeClip', arguments: { clipId: 'clip-intro', mode: 'lufs', targetDb: -14 } }])
         );
-        let turn = 0;
-        vi.mocked(generateToolCalls).mockImplementation(async (_system, userMessage, schemas) => {
-            turn += 1;
-            if (turn === 1) {
-                return { status: 'complete', toolCalls: literalMetricIntakeTurn(userMessage, schemas), proposal: null };
-            }
-            return proposal;
-        });
         const providerContext: ProjectContext = {
             ...baseContext,
             tracks: [
@@ -1807,24 +1669,14 @@ describe('parsePromptToActions', () => {
         ]);
         expect(result.requiresConfirmation).toBe(true);
         expect(result.executionMode).toBe('atomic');
-        expect(turn).toBe(3);
     });
 
     it('proposes grounded non-destructive clip stretch controls as atomic actions', async () => {
         mockBridgeGroundedLlmToolCalls.mockImplementation(actualBridge.bridgeLlmCommandBatch);
         const plans = [
-            completePlan(
-                [{ name: 'setClipStretchRatio', arguments: { clipId: 'clip-intro', ratio: 1.5 } }],
-                literalMetricIntakeTurn
-            ),
-            completePlan(
-                [{ name: 'setClipStretchMode', arguments: { clipId: 'clip-intro', mode: 'timestretch' } }],
-                literalMetricIntakeTurn
-            ),
-            completePlan(
-                [{ name: 'fitClipToBeats', arguments: { clipId: 'clip-intro', targetBeats: 4 } }],
-                literalMetricIntakeTurn
-            ),
+            completePlan([{ name: 'setClipStretchRatio', arguments: { clipId: 'clip-intro', ratio: 1.5 } }]),
+            completePlan([{ name: 'setClipStretchMode', arguments: { clipId: 'clip-intro', mode: 'timestretch' } }]),
+            completePlan([{ name: 'fitClipToBeats', arguments: { clipId: 'clip-intro', targetBeats: 4 } }]),
         ];
         let planIndex = 0;
         vi.mocked(generateToolCalls).mockImplementation(async () => {
@@ -1906,15 +1758,12 @@ describe('parsePromptToActions', () => {
     it('proposes a grounded cross-track clip move as one atomic action', async () => {
         mockBridgeGroundedLlmToolCalls.mockImplementation(actualBridge.bridgeLlmCommandBatch);
         vi.mocked(generateToolCalls).mockResolvedValue(
-            completePlan(
-                [
-                    {
-                        name: 'moveClip',
-                        arguments: { clipId: 'clip-intro', trackId: 'track-guitar', startBeat: 16 },
-                    },
-                ],
-                literalMetricIntakeTurn
-            )
+            completePlan([
+                {
+                    name: 'moveClip',
+                    arguments: { clipId: 'clip-intro', trackId: 'track-guitar', startBeat: 16 },
+                },
+            ])
         );
         const vocals = {
             id: 'track-vocals',
@@ -1968,7 +1817,7 @@ describe('parsePromptToActions', () => {
     it('keeps every planned action when one of them cannot compile for range measurement', async () => {
         mockBridgeGroundedLlmToolCalls.mockImplementation(actualBridge.bridgeLlmCommandBatch);
         vi.mocked(generateToolCalls).mockResolvedValue(
-            scriptedPlan(literalMetricIntakeTurn, [
+            scriptedPlan([
                 {
                     status: 'complete',
                     toolCalls: [
@@ -2053,10 +1902,7 @@ describe('parsePromptToActions', () => {
     it('proposes a grounded two-clip crossfade as one confirmable atomic action', async () => {
         mockBridgeGroundedLlmToolCalls.mockImplementation(actualBridge.bridgeLlmCommandBatch);
         vi.mocked(generateToolCalls).mockResolvedValue(
-            completePlan(
-                [{ name: 'crossfadeClips', arguments: { clipAId: 'clip-intro', clipBId: 'clip-chorus' } }],
-                literalMetricIntakeTurn
-            )
+            completePlan([{ name: 'crossfadeClips', arguments: { clipAId: 'clip-intro', clipBId: 'clip-chorus' } }])
         );
         const clip = {
             id: 'clip-intro',
@@ -2107,10 +1953,7 @@ describe('parsePromptToActions', () => {
     it('proposes grounded MIDI clip glue as one destructive confirmable atomic action', async () => {
         mockBridgeGroundedLlmToolCalls.mockImplementation(actualBridge.bridgeLlmCommandBatch);
         vi.mocked(generateToolCalls).mockResolvedValue(
-            completePlan(
-                [{ name: 'glueClips', arguments: { clipIds: ['clip-intro', 'clip-verse'] } }],
-                literalMetricIntakeTurn
-            )
+            completePlan([{ name: 'glueClips', arguments: { clipIds: ['clip-intro', 'clip-verse'] } }])
         );
         const clip = {
             id: 'clip-intro',
@@ -2236,53 +2079,46 @@ describe('parsePromptToActions', () => {
                 selectedClipIds: ['clip-piano-midi'],
             };
             vi.mocked(generateToolCalls).mockResolvedValue(
-                scriptedPlan(
-                    nonAcousticMetricIntakeTurn({
-                        modeId: 'edit',
-                        targetObjectIds: ['clip-piano-midi'],
-                        dimensions: ['midi-content'],
-                    }),
-                    [
-                        {
-                            status: 'complete',
-                            toolCalls: [
-                                {
-                                    name: 'project.query',
-                                    arguments: {
-                                        type: 'musical-content',
-                                        filters: { stableId: 'clip-piano-midi', startBeat: 0, endBeat: 8 },
-                                        page: { limit: 50 },
-                                    },
+                scriptedPlan([
+                    {
+                        status: 'complete',
+                        toolCalls: [
+                            {
+                                name: 'project.query',
+                                arguments: {
+                                    type: 'musical-content',
+                                    filters: { stableId: 'clip-piano-midi', startBeat: 0, endBeat: 8 },
+                                    page: { limit: 50 },
                                 },
-                            ],
-                        },
-                        {
-                            status: 'complete',
-                            toolCalls: [
-                                {
-                                    name: 'agent.catalog.discover',
-                                    arguments: { category: 'command', names: ['quantizeNoteLengths'] },
+                            },
+                        ],
+                    },
+                    {
+                        status: 'complete',
+                        toolCalls: [
+                            {
+                                name: 'agent.catalog.discover',
+                                arguments: { category: 'command', names: ['quantizeNoteLengths'] },
+                            },
+                        ],
+                    },
+                    {
+                        status: 'complete',
+                        toolCalls: [
+                            {
+                                name: 'command.batch.propose',
+                                arguments: {
+                                    commands: [
+                                        {
+                                            name: 'quantizeNoteLengths',
+                                            arguments: { clipId: 'clip-piano-midi', gridSize: 0.25 },
+                                        },
+                                    ],
                                 },
-                            ],
-                        },
-                        {
-                            status: 'complete',
-                            toolCalls: [
-                                {
-                                    name: 'command.batch.propose',
-                                    arguments: {
-                                        commands: [
-                                            {
-                                                name: 'quantizeNoteLengths',
-                                                arguments: { clipId: 'clip-piano-midi', gridSize: 0.25 },
-                                            },
-                                        ],
-                                    },
-                                },
-                            ],
-                        },
-                    ]
-                )
+                            },
+                        ],
+                    },
+                ])
             );
 
             const result = await parsePromptToActions({
@@ -2400,18 +2236,10 @@ describe('parsePromptToActions', () => {
                     name: 'project.query',
                     arguments: { type: 'musical-content', filters: { stableId, startBeat: 0, endBeat: 4 } },
                 });
-                const intake = nonAcousticMetricIntakeTurn({
-                    modeId: 'edit',
-                    targetObjectIds: ['phrase-a', 'phrase-b'],
-                    dimensions: ['midi-content'],
-                });
                 let providerTurn = 0;
-                const nextCalls = (userMessage: string, providerView: Parameters<ScriptedTurn>[1]) => {
+                const nextCalls = () => {
                     providerTurn += 1;
                     if (providerTurn === 1) {
-                        return intake(userMessage, providerView);
-                    }
-                    if (providerTurn === 2) {
                         return [query('phrase-a'), query('phrase-b')];
                     }
                     return [
@@ -2425,9 +2253,9 @@ describe('parsePromptToActions', () => {
                 let finalLocalMessage = '';
                 if (backend === 'webllm') {
                     providerDouble.chain = ['webllm'];
-                    mockGenerateWebLlmToolCalls.mockImplementation((_system: string, userMessage: string, tools) => {
+                    mockGenerateWebLlmToolCalls.mockImplementation((_system: string, userMessage: string) => {
                         finalLocalMessage = userMessage;
-                        return Promise.resolve({ status: 'complete', toolCalls: nextCalls(userMessage, tools) });
+                        return Promise.resolve({ status: 'complete', toolCalls: nextCalls() });
                     });
                 } else {
                     providerDouble.chain = ['cloud'];
@@ -2442,8 +2270,8 @@ describe('parsePromptToActions', () => {
                     providerDouble.generateCloudToolCalls.mockImplementation(
                         (
                             _system: string,
-                            userMessage: string,
-                            tools: Parameters<ScriptedTurn>[1],
+                            _userMessage: string,
+                            _tools: unknown,
                             _maxOutputTokens: unknown,
                             _directive: unknown,
                             _signal: unknown,
@@ -2452,7 +2280,7 @@ describe('parsePromptToActions', () => {
                             finalHostedHistory = replayedTurn?.history ?? [];
                             return Promise.resolve({
                                 providerRequestId: null,
-                                calls: nextCalls(userMessage, tools),
+                                calls: nextCalls(),
                                 assistantItems: [],
                                 strictToolSchemas: false,
                                 usage: null,
@@ -2468,7 +2296,7 @@ describe('parsePromptToActions', () => {
                     projectRevision: musicalContentBinding.expectedRevision,
                 });
 
-                expect(providerTurn).toBeGreaterThanOrEqual(3);
+                expect(providerTurn).toBeGreaterThanOrEqual(2);
                 const receipts = readProviderReceipts(backend, finalLocalMessage, finalHostedHistory);
                 expect(readNotesByClip(receipts)).toEqual({
                     'phrase-a': [
@@ -2497,10 +2325,7 @@ describe('parsePromptToActions', () => {
     it('rejects provider MIDI transforms for audio, locked, empty, or missing selected clips', async () => {
         mockBridgeGroundedLlmToolCalls.mockImplementation(actualBridge.bridgeLlmCommandBatch);
         vi.mocked(generateToolCalls).mockResolvedValue(
-            completePlan(
-                [{ name: 'setAllVelocities', arguments: { clipId: 'clip-selected', velocity: 96 } }],
-                literalMetricIntakeTurn
-            )
+            completePlan([{ name: 'setAllVelocities', arguments: { clipId: 'clip-selected', velocity: 96 } }])
         );
         const baseClip = {
             id: 'clip-selected',
@@ -2577,10 +2402,7 @@ describe('parsePromptToActions', () => {
             selectedTrackId: 'track-vocals',
         };
         vi.mocked(generateToolCalls).mockResolvedValue(
-            completePlan(
-                [{ name: 'armTrack', arguments: { trackId: 'track-vocals', armed: true } }],
-                literalMetricIntakeTurn
-            )
+            completePlan([{ name: 'armTrack', arguments: { trackId: 'track-vocals', armed: true } }])
         );
 
         const result = await parsePromptToActions({ prompt: 'arm Vocals for recording', context: providerContext });
@@ -2593,7 +2415,7 @@ describe('parsePromptToActions', () => {
     it('proposes a provider bus creation as one bounded atomic action', async () => {
         mockBridgeGroundedLlmToolCalls.mockImplementation(actualBridge.bridgeLlmCommandBatch);
         vi.mocked(generateToolCalls).mockResolvedValue(
-            completePlan([{ name: 'createBus', arguments: { name: 'Parallel Reverb' } }], literalMetricIntakeTurn)
+            completePlan([{ name: 'createBus', arguments: { name: 'Parallel Reverb' } }])
         );
 
         const result = await parsePromptToActions({
@@ -2633,17 +2455,14 @@ describe('parsePromptToActions', () => {
             selectedTrackId: vocals.id,
         };
         vi.mocked(generateToolCalls).mockResolvedValue(
-            completePlan(
-                [
-                    { name: 'createBus', arguments: { name: 'Vocal Plate', binding: 'vocal-plate' } },
-                    { name: 'addDevice', arguments: { trackId: '$vocal-plate', deviceType: 'Reverb' } },
-                    {
-                        name: 'addSend',
-                        arguments: { trackId: vocals.id, busId: '$vocal-plate', level: 0.25 },
-                    },
-                ],
-                literalMetricIntakeTurn
-            )
+            completePlan([
+                { name: 'createBus', arguments: { name: 'Vocal Plate', binding: 'vocal-plate' } },
+                { name: 'addDevice', arguments: { trackId: '$vocal-plate', deviceType: 'Reverb' } },
+                {
+                    name: 'addSend',
+                    arguments: { trackId: vocals.id, busId: '$vocal-plate', level: 0.25 },
+                },
+            ])
         );
 
         const result = await parsePromptToActions({
@@ -2691,7 +2510,7 @@ describe('parsePromptToActions', () => {
             selectedTrackId: 'track-vocals',
         };
         vi.mocked(generateToolCalls).mockResolvedValue(
-            completePlan([{ name: 'removeTrack', arguments: { trackId: 'track-vocals' } }], literalMetricIntakeTurn)
+            completePlan([{ name: 'removeTrack', arguments: { trackId: 'track-vocals' } }])
         );
 
         const result = await parsePromptToActions({ prompt: 'delete the Vocals track', context: providerContext });
@@ -2730,7 +2549,7 @@ describe('parsePromptToActions', () => {
                 updatedAt: 1,
             },
         };
-        vi.mocked(generateToolCalls).mockResolvedValue(completePlan([], undefined));
+        vi.mocked(generateToolCalls).mockResolvedValue(completePlan([]));
 
         const result = await parsePromptToActions({
             prompt: 'make the selected track warmer',
@@ -2746,16 +2565,10 @@ describe('parsePromptToActions', () => {
         mockBridgeGroundedLlmToolCalls.mockImplementation(actualBridge.bridgeLlmCommandBatch);
         const providerContext = createMixerContext();
         vi.mocked(generateToolCalls).mockResolvedValue(
-            completePlan(
-                [
-                    { name: 'muteTrack', arguments: { trackId: 'track-vocals', muted: true } },
-                    { name: 'setTrackGain', arguments: { trackId: 'track-guitar', gain: 0.6 } },
-                ],
-                unsupportedPerceptualIntake({
-                    targetObjectIds: ['track-vocals', 'track-guitar'],
-                    dimensions: ['processing'],
-                })
-            )
+            completePlan([
+                { name: 'muteTrack', arguments: { trackId: 'track-vocals', muted: true } },
+                { name: 'setTrackGain', arguments: { trackId: 'track-guitar', gain: 0.6 } },
+            ])
         );
 
         // Parsing keeps the proposal visible; the unsupported goal blocks approval without genuine metric proof.
@@ -2794,10 +2607,7 @@ describe('parsePromptToActions', () => {
         mockBridgeGroundedLlmToolCalls.mockImplementation(actualBridge.bridgeLlmCommandBatch);
         const providerContext = createMixerContext();
         vi.mocked(generateToolCalls).mockResolvedValue(
-            completePlan(
-                [{ name: 'setTrackGain', arguments: { trackId: 'track-guitar', gain: 1.5 } }],
-                literalMetricIntakeTurn
-            )
+            completePlan([{ name: 'setTrackGain', arguments: { trackId: 'track-guitar', gain: 1.5 } }])
         );
 
         const result = await parsePromptToActions({ prompt: 'raise Guitar gain to 150%', context: providerContext });
@@ -2820,7 +2630,7 @@ describe('parsePromptToActions', () => {
         expect(1.5).toBeLessThan(FADER_MAX_GAIN);
         mockBridgeGroundedLlmToolCalls.mockImplementation(actualBridge.bridgeLlmCommandBatch);
         vi.mocked(generateToolCalls).mockResolvedValue(
-            completePlan([{ name: 'setMasterGain', arguments: { gain: 1.5 } }], literalMetricIntakeTurn)
+            completePlan([{ name: 'setMasterGain', arguments: { gain: 1.5 } }])
         );
 
         const result = await parsePromptToActions({ prompt: 'set master gain to 1.5', context: baseContext });
@@ -2832,10 +2642,7 @@ describe('parsePromptToActions', () => {
     it('names the level law reason when a provider setTrackGain asks for a level above the fader ceiling', async () => {
         mockBridgeGroundedLlmToolCalls.mockImplementation(actualBridge.bridgeLlmCommandBatch);
         vi.mocked(generateToolCalls).mockResolvedValue(
-            completePlan(
-                [{ name: 'setTrackGain', arguments: { trackId: 'track-guitar', gainDb: 9.5 } }],
-                literalMetricIntakeTurn
-            )
+            completePlan([{ name: 'setTrackGain', arguments: { trackId: 'track-guitar', gainDb: 9.5 } }])
         );
 
         const result = await parsePromptToActions({
@@ -2850,13 +2657,10 @@ describe('parsePromptToActions', () => {
 
     it('does not partially accept a provider batch containing a rejected call', async () => {
         vi.mocked(generateToolCalls).mockResolvedValue(
-            completePlan(
-                [
-                    { name: 'muteTrack', arguments: { trackId: 'track-vocals', muted: true } },
-                    { name: 'setTempo', arguments: { bpm: 128 } },
-                ],
-                literalMetricIntakeTurn
-            )
+            completePlan([
+                { name: 'muteTrack', arguments: { trackId: 'track-vocals', muted: true } },
+                { name: 'setTempo', arguments: { bpm: 128 } },
+            ])
         );
         mockBridgeGroundedLlmToolCalls.mockReturnValue({
             actions: [{ type: 'muteTrack', payload: { trackId: 'track-vocals', muted: true } }],
@@ -2876,18 +2680,13 @@ describe('parsePromptToActions', () => {
 
     it('rejects a provider tool that was not advertised before bridge grounding', async () => {
         vi.mocked(generateToolCalls).mockResolvedValue(
-            scriptedPlan(literalMetricIntakeTurn, [
-                { status: 'complete', toolCalls: [{ name: 'saveProject', arguments: {} }] },
-            ])
+            scriptedPlan([{ status: 'complete', toolCalls: [{ name: 'saveProject', arguments: {} }] }])
         );
         const result = await parsePromptToActions({ prompt: 'save the project', context: baseContext });
 
         expect(result).toEqual({
             actions: [],
             rawText: 'save the project',
-            applicationToolReceipts: expect.arrayContaining([
-                expect.objectContaining({ toolName: 'selectCreativeInterpretation', status: 'success' }),
-            ]),
             requiresConfirmation: false,
             rejectionReason: 'Provider planning rejected: Provider requested an unavailable application tool.',
             planningOutcome: {
@@ -2899,9 +2698,7 @@ describe('parsePromptToActions', () => {
     });
 
     it('returns a rejection when runtime validation filters a provider batch', async () => {
-        vi.mocked(generateToolCalls).mockResolvedValue(
-            completePlan([{ name: 'setTempo', arguments: { bpm: 128 } }], literalMetricIntakeTurn)
-        );
+        vi.mocked(generateToolCalls).mockResolvedValue(completePlan([{ name: 'setTempo', arguments: { bpm: 128 } }]));
         mockBridgeGroundedLlmToolCalls.mockReturnValue({
             actions: [{ type: 'saveProject' }],
             rejections: [],
@@ -2916,10 +2713,7 @@ describe('parsePromptToActions', () => {
             rejectionReason: 'Provider action failed runtime validation: saveProject',
         });
         expect(result.applicationToolReceipts).toEqual(
-            expect.arrayContaining([
-                expect.objectContaining({ toolName: 'selectCreativeInterpretation', status: 'success' }),
-                expect.objectContaining({ toolName: 'agent.catalog.discover', status: 'success' }),
-            ])
+            expect.arrayContaining([expect.objectContaining({ toolName: 'agent.catalog.discover', status: 'success' })])
         );
     });
 
@@ -2966,7 +2760,7 @@ describe('parsePromptToActions', () => {
     it.each(['set tempo to 128', 'create a send from vocals to reverb'])(
         'returns no actions for %s after an empty provider plan',
         async (prompt) => {
-            vi.mocked(generateToolCalls).mockResolvedValue(completePlan([], literalMetricIntakeTurn));
+            vi.mocked(generateToolCalls).mockResolvedValue(completePlan([]));
             mockBridgeGroundedLlmToolCalls.mockReturnValue({ actions: [], rejections: [] });
 
             const result = await parsePromptToActions({ prompt, context: baseContext });
@@ -2974,9 +2768,6 @@ describe('parsePromptToActions', () => {
             expect(result).toEqual({
                 actions: [],
                 rawText: prompt,
-                applicationToolReceipts: expect.arrayContaining([
-                    expect.objectContaining({ toolName: 'selectCreativeInterpretation', status: 'success' }),
-                ]),
                 requiresConfirmation: false,
                 planningOutcome: { kind: 'no-match' },
             });
@@ -2995,13 +2786,10 @@ describe('parsePromptToActions', () => {
 
     it('returns multiple valid provider actions as one complete batch proposal', async () => {
         vi.mocked(generateToolCalls).mockResolvedValue(
-            completePlan(
-                [
-                    { name: 'muteTrack', arguments: { trackId: 'track-vocals', muted: true } },
-                    { name: 'setTrackPan', arguments: { trackId: 'track-guitar', pan: -20 } },
-                ],
-                literalMetricIntakeTurn
-            )
+            completePlan([
+                { name: 'muteTrack', arguments: { trackId: 'track-vocals', muted: true } },
+                { name: 'setTrackPan', arguments: { trackId: 'track-guitar', pan: -20 } },
+            ])
         );
         mockBridgeGroundedLlmToolCalls.mockReturnValue({
             actions: [

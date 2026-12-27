@@ -168,6 +168,7 @@ export const globalTimeMutatesTrackByActionType: { readonly [Type in AppActionTy
     importMidiFile: false,
     normalizeClip: false,
     relinkClipAudioSources: false,
+    setClipDenoiseAudio: false,
     reverseClip: false,
     restoreReversedClip: false,
     glueClips: false,

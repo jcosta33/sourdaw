@@ -175,6 +175,7 @@ export const preservesTrimCoordinatesByActionType: {
     importMidiFile: false,
     normalizeClip: false,
     relinkClipAudioSources: false,
+    setClipDenoiseAudio: false,
     reverseClip: false,
     restoreReversedClip: false,
     glueClips: false,

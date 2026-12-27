@@ -22,6 +22,7 @@ Run these commands from the protected primary checkout:
 
 - Lane and tracker writes — `lane:publish`, `lane:sync-parent`, `issue:claim`, `issue:release`,
   `issue:migrate-status`, `issue:handback`, `issue:reconcile`, `branch:prune`, `pr:supersede`, `pr:retire`.
+- Session boards — `session-board` creates, lists, adds to and retires one session's board.
 - Review and delivery — `review:publish`, `review:publish:recover`, `review:repair`,
   `review:confirm`, `review:shadow-status`, `deliver`.
 - Release and ruleset — `release:cut` and `ruleset:harden`, which plans without `--apply`.
@@ -39,6 +40,14 @@ Run `review:prepare` from the protected primary too. It runs outside the launche
 own relative-import closure against `origin/main` after imports evaluate, and reads reviewer
 credentials after the check. When the primary check fails, report the blocker.
 [Bundle preparation](references/review-records.md#review-bundles-and-publication)
+
+### Session boards
+
+A session board is a user-owned GitHub Project scoped to one orchestrator session. Its membership
+is not a claim and the board is not workflow truth: native Issue.status stays canonical for real
+issues, while a draft's Project Status is its only state. Use `pnpm session-board` from the
+protected primary for the board lifecycle; `issue:claim`, `issue:release` and `issue:handback`
+apply only to real issues. [Session boards](references/session-boards.md)
 
 ## Delivery path
 

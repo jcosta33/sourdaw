@@ -158,7 +158,7 @@
             "digests": [
                 "sha256:c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4:LICENSE",
                 "sha256:c148064afc3d904d474c5f20ee39052ff86085a02d148552ce59f4d0ebd7aeb9:NOTICE",
-                "sha256:d88474bc8138963fda744357389c29da5340aa382d5d7c73b71baa024a1492bc:public/legal/DEPENDENCY-LICENSES.txt",
+                "sha256:555308a5e2c31cd76177e6e98c8debc06691e8ee9bb6ca0aa33ea22c3835b434:public/legal/DEPENDENCY-LICENSES.txt",
                 "sha256:7ff0851fcf10cc371cc0df9dd416354a4d7682392110397a5641e58ee8eb6b07:@curated-packages:release/dependency-license-proofs.json"
             ],
             "licenses": [
@@ -287,7 +287,7 @@
                 "exact collaboration-server npm lock graph"
             ],
             "digests": [
-                "sha256:a0124fb2d7c9c253ecb32e344abe20ac16f6e531e696c5f8969c248959a89d3c",
+                "sha256:4c2fe79f042983ff8c5e138bcd21f1cff52d1d8fa9ee76f53bf386981255431c",
                 "sha256:a94654faf2322892cd82b403a21b97fe3d8c88df091e1724c685bc6217eb6550",
                 "sha256:da20539796075e22f2ad7f835eb6f1be13a6b540a503d633a85173c02c2aa5c7:public/legal/MLC-WEB-NOTICES.txt",
                 "sha256:9055f325c03cf68a7c8faf62784818fe15b72a4a6f7ed7e329b01fb0a4c6a5e4:public/legal/THIRD-PARTY-NOTICES.md"
@@ -419,7 +419,7 @@
                 "exact Cargo lock graph"
             ],
             "digests": [
-                "sha256:583c641c1c4462cf36eae32ca8955431981dff3e5e42894f4c250490315ded06",
+                "sha256:32019bdda9fc1d4353453aea6fe5142bd17819c087c12bdf6d8ce50ea018c532",
                 "sha256:57f5b3fc8207b24fad956e3a8a52cfd2d527420cb753257bbd5f698d0cfc3e1e:public/legal/PLUGIN-INTERFACE-NOTICES.txt"
             ],
             "licenses": [
@@ -653,6 +653,7 @@
                 "Cargo.lock",
                 "crates/sourdaw-native/Cargo.toml",
                 "crates/sourdaw-native/src/commands/speech.rs",
+                "crates/sourdaw-native/src/commands/speech/**",
                 "crates/sourdaw-native/src/commands/verified_cached_model.rs",
                 "src/infra/release/modelReleaseAdmission.ts",
                 "src/modules/AiRuntime/useCases/voiceDictation/loadCachedWhisperModel.ts",
@@ -702,6 +703,7 @@
                 "desktop"
             ],
             "paths": [
+                "src/infra/release/kokoroModelArtifact.ts",
                 "src/infra/release/modelReleaseAdmission.ts",
                 "src/modules/BrowserAi/models/KokoroArtifactManifest.ts",
                 "src/modules/BrowserAi/presentations/views/KokoroVoiceSelector.tsx",
@@ -1000,6 +1002,7 @@
             ],
             "paths": [
                 "crates/sourdaw-native/src/commands/provider_gateway.rs",
+                "crates/sourdaw-native/src/commands/provider_gateway/**",
                 "src/modules/AiRuntime/repositories/closeProviderGatewaySession.ts",
                 "src/modules/AiRuntime/repositories/openProviderGatewaySession.ts",
                 "src/modules/AiRuntime/repositories/providerGateway.ts",
@@ -1409,13 +1412,13 @@
                 "wasm-pack 0.15.1",
                 "wasm-bindgen 0.2.130",
                 "wasm-opt bundled-by-wasm-pack@0.15.1",
-                "daw-dsp sha256:b8d7a6d92a63a7036d5f1bfa109dad6b03f957afa8ee20096deb1562b9218d54",
+                "daw-dsp sha256:77b30c62a8c1a70829646c15b800633faa7000af0eb3f8b398d1adcd1a5d6a20",
                 "daw-wasm-decoder sha256:8480178847a2baf751289eb5bfefb43097f250958f0f6393d645962ea4620e5b",
-                "proof-chamber sha256:f877ed630dabc825a53134f49cc80f1851c08d1fcfcda019606353580bd71191",
-                "scoring sha256:8a0377c1c47be63323aa168e18543de279e3b575032381e59bc9a917b21d440d"
+                "proof-chamber sha256:787e33751b74f14fe3d6a6270c91c89c3eba8d6bdb79f0df7aa91b1055f0a9b5",
+                "scoring sha256:67ad300bda12f507213234daf8f52e18f11ff8ecff0466a1d80fba77017bd71c"
             ],
             "digests": [
-                "sha256:c7b705344439996a4ce10c7d658afbcc4ad7f96c6e65a24bfa84e05b309e1be6:public/wasm/manifest.json"
+                "sha256:e878e04dcd444ecbcabb19db71beb189cd4afcf6804c6d98267a8d196e4660c2:public/wasm/manifest.json"
             ],
             "licenses": [
                 "Apache-2.0",
@@ -1941,7 +1944,7 @@
     "snapshots": [
         {
             "path": "package.json",
-            "sha256": "3a04f38104b0288946fbb1a6701c9d9ff63520f953000d51e2425a23c4b94ec3",
+            "sha256": "b599a939a62af35e7fb605589d7011eaab99f42a7f7f703fad61a748d28ee706",
             "projection": "package-json-packaging"
         },
         {
@@ -1954,7 +1957,7 @@
         },
         {
             "path": "pnpm-lock.yaml",
-            "sha256": "a0124fb2d7c9c253ecb32e344abe20ac16f6e531e696c5f8969c248959a89d3c"
+            "sha256": "4c2fe79f042983ff8c5e138bcd21f1cff52d1d8fa9ee76f53bf386981255431c"
         },
         {
             "path": "Cargo.toml",
@@ -1963,7 +1966,7 @@
         },
         {
             "path": "Cargo.lock",
-            "sha256": "583c641c1c4462cf36eae32ca8955431981dff3e5e42894f4c250490315ded06"
+            "sha256": "32019bdda9fc1d4353453aea6fe5142bd17819c087c12bdf6d8ce50ea018c532"
         },
         {
             "path": "src/modules/AiRuntime/repositories/webLlm/webLlmArtifactManifest.generated.json",
@@ -1971,23 +1974,18 @@
         },
         {
             "path": "public/wasm/manifest.json",
-            "sha256": "c7b705344439996a4ce10c7d658afbcc4ad7f96c6e65a24bfa84e05b309e1be6"
+            "sha256": "e878e04dcd444ecbcabb19db71beb189cd4afcf6804c6d98267a8d196e4660c2"
         }
     ],
     "externalReferences": [
         {
             "surface": "cloud-ai-providers",
-            "file": "crates/sourdaw-native/src/commands/provider_gateway.rs",
+            "file": "crates/sourdaw-native/src/commands/provider_gateway/protocol.rs",
             "value": "https://api.anthropic.com"
         },
         {
             "surface": "cloud-ai-providers",
-            "file": "crates/sourdaw-native/src/commands/provider_gateway.rs",
-            "value": "https://api.anthropic.com/v1/messages"
-        },
-        {
-            "surface": "cloud-ai-providers",
-            "file": "crates/sourdaw-native/src/commands/provider_gateway.rs",
+            "file": "crates/sourdaw-native/src/commands/provider_gateway/protocol.rs",
             "value": "https://api.openai.com"
         },
         {
@@ -2169,7 +2167,7 @@
         },
         {
             "surface": "kokoro-model",
-            "file": "src/modules/BrowserAi/models/KokoroArtifactManifest.ts",
+            "file": "src/infra/release/kokoroModelArtifact.ts",
             "value": "https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX/resolve/${slot}",
             "templateSha256": "439de0d3111c11751a7cdb270a5ed577de628e32c85049c906d5619db6199da7"
         },
@@ -2483,6 +2481,11 @@
             "file": "scripts/run-gitleaks-history-scan.sh",
             "value": "https://github.com/gitleaks/gitleaks/releases/download/v${slot}/gitleaks_${slot}_linux_x64.tar.gz",
             "templateSha256": "cd2621ab9d84245475d6cb77f9d11a1663552fbcc42a5873573cab2e7daafee4"
+        },
+        {
+            "surface": "project-source",
+            "file": "scripts/sessionBoard.ts",
+            "value": "https://github.com/users/jcosta33/projects/"
         },
         {
             "surface": "project-source",

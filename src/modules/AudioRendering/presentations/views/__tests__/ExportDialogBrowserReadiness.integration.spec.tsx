@@ -5,8 +5,25 @@ import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 
 import { ExportDialog } from '../ExportDialog';
 
+const { renderOfflineMock, renderToClipMock } = vi.hoisted(() => ({
+    renderOfflineMock: vi.fn(),
+    renderToClipMock: vi.fn(),
+}));
+
 vi.mock('#/utils/Notification/notifyUser', () => ({
     notifyUser: vi.fn(),
+}));
+
+vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
+    const actual = await importOriginal<typeof import('#/modules/AudioEngine/useCases')>();
+    return {
+        ...actual,
+        renderOffline: renderOfflineMock,
+    };
+});
+
+vi.mock('../../../useCases/renderToClip', () => ({
+    renderToClip: renderToClipMock,
 }));
 
 const exportSettingsKey = 'sourdaw:export-settings';
@@ -15,6 +32,8 @@ describe('ExportDialog browser export readiness', () => {
     beforeEach(() => {
         fillAudioEngineToken();
         localStorage.removeItem(exportSettingsKey);
+        renderOfflineMock.mockReset();
+        renderToClipMock.mockReset();
     });
 
     afterEach(() => {
@@ -37,6 +56,12 @@ describe('ExportDialog browser export readiness', () => {
         const notice = screen.getAllByRole('status')[0]!;
         expect(notice).toHaveTextContent(/Save File picker/);
         expect(notice).toHaveTextContent(/Open Sourdaw in Chrome with file saving enabled/);
+        const noticeHeading = screen.getByText('Audio export unavailable in this browser');
+        const noticeBody = screen.getByText(/Open Sourdaw in Chrome with file saving enabled/);
+        expect(noticeHeading).toHaveClass('text-accent-amber');
+        expect(noticeHeading).not.toHaveClass('text-amber-300');
+        expect(noticeBody).toHaveClass('border-edge-sheet', 'bg-accent-amber/10', 'text-accent-amber');
+        expect(noticeBody).not.toHaveClass('border-amber-900/30', 'bg-amber-950/20', 'text-amber-300');
         expect(notice).toHaveAttribute('aria-live', 'polite');
         expect(notice).toHaveAttribute('aria-atomic', 'true');
         expect(start).toHaveAttribute('aria-describedby', notice.id);
@@ -96,5 +121,56 @@ describe('ExportDialog browser export readiness', () => {
         expect(screen.queryByText('Ready in browser')).not.toBeInTheDocument();
         expect(screen.queryByText('Ready to export in browser')).not.toBeInTheDocument();
         expect(screen.getByTestId('export-start')).toBeEnabled();
+    });
+
+    it('updates export status detail from In progress to Complete during render to clip', async () => {
+        vi.stubGlobal('showSaveFilePicker', vi.fn());
+        let resolveRender: ((buffer: AudioBuffer) => void) | undefined;
+        renderOfflineMock.mockImplementation(
+            () =>
+                new Promise<AudioBuffer>((resolve) => {
+                    resolveRender = resolve;
+                })
+        );
+        renderToClipMock.mockReturnValue({ ok: true });
+
+        render(<ExportDialog open onClose={() => {}} />);
+
+        fireEvent.click(screen.getByRole('button', { name: /^Render to clip/ }));
+        fireEvent.click(screen.getByTestId('export-start'));
+
+        await waitFor(() => expect(screen.getByText('In progress')).toBeVisible());
+        expect(screen.queryByText('Ready in browser')).not.toBeInTheDocument();
+
+        resolveRender!({} as AudioBuffer);
+
+        await waitFor(() => expect(screen.getByText('Complete')).toBeVisible());
+        expect(screen.queryByText('Ready in browser')).not.toBeInTheDocument();
+    });
+
+    it('shows Cancelled status detail during the post-cancel window instead of In progress', async () => {
+        vi.stubGlobal('showSaveFilePicker', vi.fn());
+        let resolveRender: ((buffer: AudioBuffer) => void) | undefined;
+        renderOfflineMock.mockImplementation(
+            () =>
+                new Promise<AudioBuffer>((resolve) => {
+                    resolveRender = resolve;
+                })
+        );
+
+        render(<ExportDialog open onClose={() => {}} />);
+
+        fireEvent.click(screen.getByRole('button', { name: /^Render to clip/ }));
+        fireEvent.click(screen.getByTestId('export-start'));
+
+        await waitFor(() => expect(screen.getByText('In progress')).toBeVisible());
+
+        fireEvent.click(screen.getByRole('button', { name: 'Cancel export' }));
+        resolveRender!({} as AudioBuffer);
+
+        await waitFor(() => expect(screen.getByText('Cancelled')).toBeVisible());
+        expect(screen.getByText('Export cancelled.')).toBeVisible();
+        expect(screen.queryByText('In progress')).not.toBeInTheDocument();
+        expect(screen.queryByText('Ready in browser')).not.toBeInTheDocument();
     });
 });

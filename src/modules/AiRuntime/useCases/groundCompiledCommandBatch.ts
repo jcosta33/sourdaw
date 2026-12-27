@@ -2,7 +2,7 @@ import { logger } from '#/infra/logger/appLogger';
 import { requiresAppActionConfirmation } from '#/modules/Command/useCases';
 import { doesProductionBriefAllowActionBatch } from '#/modules/Project/useCases';
 
-import { type AgentRunProviderProposal } from '../models/AgentRun';
+import { type AgentRunProviderProposal, type AgentRunScope } from '../models/AgentRun';
 import { type CreativeRequestAuthority } from '../models/CreativeInterpretation';
 import { type IntentResult } from '../models/IntentResult';
 import { type PerceptualConstraintReading } from '../models/PerceptualConstraint';
@@ -20,12 +20,14 @@ import { unionProtectedObjects } from '../transformers/unionProtectedObjects';
 
 import { captureMidiNoteEditGuard } from './actionStateGuards/captureMidiNoteEditGuard';
 import { type MaterializeActionStateGuardsOptions } from './actionStateGuards/MaterializationState';
+import { areStatedRangesAdmissible } from './areStatedRangesAdmissible';
 import { materializeBatchLocalActionIdentities } from './batchBindings/materializeBatchLocalActionIdentities';
 import { bridgeLlmCommandBatch } from './bridgeLlmCommandBatch';
 import { checkMidiNoteEditAuthority } from './checkMidiNoteEditAuthority';
 import { type ArbitraryCommandListEvidence } from './compileArbitraryCommandList';
 import { deriveMatchSelectorPredicates } from './deriveMatchSelectorPredicates';
 import { describeRejectedActions } from './describeRejectedActions';
+import { getPlannedActionTargetRanges } from './getPlannedActionTargetRanges';
 import { type ProjectContext } from './getProjectContext';
 import { listRejectedActions } from './listRejectedActions';
 import { materializeActionStateGuards } from './materializeActionStateGuards';
@@ -250,6 +252,38 @@ function recordPerceptualConstraints(
     return { ...facts, perceptualConstraints: reading };
 }
 
+function isOrdinaryBatch(input: GroundCompiledCommandBatchInput): boolean {
+    return (
+        input.compilerEvidence === undefined &&
+        input.selectedCompilations.length === 0 &&
+        input.transformCommands.length === 0 &&
+        input.creativeAuthority === undefined &&
+        resolveEffectiveWorkflowCapabilityId(input) === undefined
+    );
+}
+
+/**
+ * The scope the chat compares with the compiled batch. Only an ordinary plain-command batch may
+ * replace the model's stated ranges with the ranges its commands derive, and only where those
+ * stated ranges are admissible; every other batch keeps the model's scope.
+ */
+function chooseProposalScope(
+    scope: AgentRunScope,
+    input: GroundCompiledCommandBatchInput,
+    actions: IntentResult['actions']
+): AgentRunScope {
+    const requestTied = isOrdinaryBatch(input);
+    if (!requestTied) {
+        return scope;
+    }
+    if (
+        !areStatedRangesAdmissible({ actions, statedRanges: scope.targetRanges, requestTied, context: input.context })
+    ) {
+        return scope;
+    }
+    return { ...scope, targetRanges: getPlannedActionTargetRanges(actions) };
+}
+
 function composeProtectionFacts(
     input: GroundCompiledCommandBatchInput,
     guarded: Guarded,
@@ -290,10 +324,12 @@ function composeGroundedFields(args: {
         requestProtectionFacts: input.requestProtections?.facts,
     });
     let effectiveProviderProposal = input.providerProposal;
-    if (effectiveProviderProposal !== null && verifiedProviderProposalScope !== undefined) {
+    if (effectiveProviderProposal !== null) {
         effectiveProviderProposal = {
             ...effectiveProviderProposal,
-            scope: verifiedProviderProposalScope,
+            scope:
+                verifiedProviderProposalScope ??
+                chooseProposalScope(effectiveProviderProposal.scope, input, guarded.actions),
         };
     }
     if (
@@ -364,6 +400,7 @@ function readCompiledMidiEditAuthority(input: GroundCompiledCommandBatchInput) {
         call: command,
         proof: input.musicalReadProof,
         authority: input.creativeAuthority,
+        context: input.context,
         revision: input.projectRevision,
     });
 }

@@ -10,9 +10,17 @@ import {
     runWithAutomergeStorageTransaction,
 } from '#/infra/store/storage/createAutomergeStorage';
 import { trackStore, type Clip, type Track, type TrackStoreState } from '#/modules/Arrangement/stores';
-import { updateKneadClipAudio, updateKneadClipState } from '#/modules/Arrangement/useCases';
+import { findClipWriteRefusal, updateKneadClipAudio, updateKneadClipState } from '#/modules/Arrangement/useCases';
+import { audioBufferCache } from '#/modules/AudioEngine/stores';
 import { clearHandlerRegistry, registerHandlerMap, undoStore } from '#/modules/Command/stores';
-import { clearUndoHistory, executeAppAction, redo, undo } from '#/modules/Command/useCases';
+import {
+    clearUndoHistory,
+    executeAppAction,
+    executeAppActionBatch,
+    executeUserAppAction,
+    redo,
+    undo,
+} from '#/modules/Command/useCases';
 import { type AppAction } from '#/utils/handlerContract';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
@@ -140,6 +148,14 @@ const storedContour: PitchContour = {
 // The clip is seeded with `fileId: 'test.wav'`, so the render writes into the
 // app-owned pitch-edit root for this clip and caches it under this id.
 const RENDERED_BUFFER_ID = 'rendered-buffer';
+const MISSING_CLIP_MESSAGE = "Can't commit the pitch edit: the audio clip is no longer in the project.";
+const MISSING_AUDIO_MESSAGE =
+    "Can't commit the pitch edit: the clip's audio is missing. It has no source file and no loaded audio.";
+const SOURCE_CHANGED_MESSAGE =
+    "The pitch edit wasn't committed: the clip's audio changed while it was rendering. Try again.";
+const PROJECT_CHANGED_MESSAGE = "The pitch edit wasn't committed: the project changed while it was rendering.";
+// Pinned so existing renders of clips with a file keep their names.
+const IDENTITY_WITH_FILE = 'pitch-edits/v2/069a7cb0a440576054f9ee0a3b17caeeac12db7388c21b7e9e87ea0f08713fbe.wav';
 const OUTPUT_PATH = expect.stringMatching(/^pitch-edits\/v2\/[a-f0-9]{64}\.wav$/);
 
 const storedBlob: NoteBlob = {
@@ -182,6 +198,7 @@ describe('commitPitchEdit through action dispatch', () => {
         kneadClipOperations.configure({
             updateAudio: updateKneadClipAudio,
             updateState: updateKneadClipState,
+            findWriteRefusal: findClipWriteRefusal,
             captureRootIdentity: captureTestRootIdentity,
         });
         fillActionDispatchRegisteredPorts();
@@ -226,6 +243,7 @@ describe('commitPitchEdit through action dispatch', () => {
                     clipId: 'c1',
                     fileId: 'test.wav',
                     audioBufferId: 'buffer-c1',
+                    assetHash: null,
                     blobs: [storedBlob],
                     contour: storedContour,
                 },
@@ -450,7 +468,7 @@ describe('commitPitchEdit through action dispatch', () => {
             ],
         });
         rejectRender(new Error('obsolete render failed'));
-        await expect(pending).rejects.toThrow('Pitch edit source changed during rendering');
+        await expect(pending).rejects.toThrow(SOURCE_CHANGED_MESSAGE);
         expect(getFirstClipFileId()).toBe('replacement.wav');
         expect(getFirstClipAudioBufferId()).toBe('replacement-buffer');
         expect(kneadStore.value?.contours.c1).toEqual(storedContour);
@@ -500,7 +518,7 @@ describe('commitPitchEdit through action dispatch', () => {
         rejectRender(new Error('obsolete render failed'));
         await expect(pending).rejects.toMatchObject({
             name: 'AppActionConflictError',
-            reason: 'Pitch edit source changed during rendering',
+            reason: PROJECT_CHANGED_MESSAGE,
         });
         expect(trackStore.value).toEqual(successorTrackState);
         expect(getFirstClipFileId()).toBe('test.wav');
@@ -524,12 +542,136 @@ describe('commitPitchEdit through action dispatch', () => {
         const newContour = { ...storedContour, sample_rate: 96000 };
         kneadStore.set({ ...defaultKneadState, contours: { c1: newContour }, clips: { c1: storedClipState } });
         finishRender({ renderedAudioBufferId: RENDERED_BUFFER_ID });
-        await expect(pending).rejects.toThrow('Pitch edit source changed during rendering');
+        await expect(pending).rejects.toThrow(PROJECT_CHANGED_MESSAGE);
         expect(getFirstClipFileId()).toBe('test.wav');
         expect(getFirstClipAudioBufferId()).toBe('buffer-c1');
         expect(kneadStore.value?.contours.c1).toEqual(newContour);
         expect(kneadStore.value?.clips.c1?.blobs).toEqual([storedBlob]);
         expect(undoStore.value?.past).toHaveLength(0);
+    });
+
+    describe('on a protected or vanished clip', () => {
+        const LOCKED_REASON = 'Clip "Clip 1" (c1) on track "Track 1" is locked';
+        const FROZEN_REASON = 'Track "Track 1" is frozen';
+
+        function patchTrack(patch: Partial<Track>): void {
+            const state = trackStore.value!;
+            trackStore.set({ ...state, tracks: [{ ...state.tracks[0]!, ...patch }] });
+        }
+
+        function lockClip(): void {
+            const clips = trackStore.value!.tracks[0]!.clips;
+            patchTrack({ clips: clips.map((clip) => (clip.id === 'c1' ? { ...clip, locked: true } : clip)) });
+        }
+
+        function freezeTrack(): void {
+            patchTrack({ frozen: true });
+        }
+
+        function removeClip(): void {
+            const clips = trackStore.value!.tracks[0]!.clips;
+            patchTrack({ clips: clips.filter((clip) => clip.id !== 'c1') });
+        }
+
+        function replaceProject(): void {
+            testRootIdentity = 'root-b';
+        }
+
+        async function holdRender(): Promise<{ pending: Promise<void>; finish: () => void }> {
+            let finishRender!: (value: { renderedAudioBufferId: string }) => void;
+            commitPitchEditMock.mockImplementationOnce(
+                () =>
+                    new Promise((resolve) => {
+                        finishRender = resolve;
+                    })
+            );
+            const pending = executeAppAction(commitAction('c1'));
+            await vi.waitFor(() => expect(commitPitchEditMock).toHaveBeenCalledOnce());
+            return { pending, finish: () => finishRender({ renderedAudioBufferId: RENDERED_BUFFER_ID }) };
+        }
+
+        it.each([
+            ['a locked clip', lockClip, LOCKED_REASON],
+            ['a clip on a frozen track', freezeTrack, FROZEN_REASON],
+        ])('refuses %s before rendering and changes nothing', async (_label, protect, reason) => {
+            protect();
+            const before = trackStore.value;
+
+            await expect(executeAppAction(commitAction('c1'))).rejects.toMatchObject({ reason });
+
+            expect(commitPitchEditMock).not.toHaveBeenCalled();
+            expect(trackStore.value).toBe(before);
+            expect(kneadStore.value?.contours.c1).toEqual(storedContour);
+            expect(undoStore.value?.past).toHaveLength(0);
+        });
+
+        it.each([
+            ['a locked clip', lockClip, LOCKED_REASON],
+            ['a clip on a frozen track', freezeTrack, FROZEN_REASON],
+        ])(
+            'refuses a one-element batch for %s before rendering and changes nothing',
+            async (_label, protect, reason) => {
+                protect();
+                const before = trackStore.value;
+
+                const result = await executeAppActionBatch([commitAction('c1')]);
+
+                expect(result).toEqual({
+                    status: 'conflicted',
+                    reason: `Action conflicts with current project state: commitPitchEdit: ${reason}`,
+                    actions: [],
+                });
+                expect(commitPitchEditMock).not.toHaveBeenCalled();
+                expect(trackStore.value).toBe(before);
+                expect(kneadStore.value?.contours.c1).toEqual(storedContour);
+                expect(kneadStore.value?.clips.c1?.blobs).toEqual([storedBlob]);
+                expect(undoStore.value?.past).toHaveLength(0);
+            }
+        );
+
+        it('warns once, naming the protection, when a person commits a locked clip', async () => {
+            lockClip();
+
+            await executeUserAppAction(commitAction('c1'));
+
+            expect(mockNotificationEventBus.emit).toHaveBeenCalledExactlyOnceWith('ui.notify', {
+                message: `Commit pitch edit was refused: ${LOCKED_REASON}.`,
+                level: 'warning',
+            });
+        });
+
+        it.each([
+            ['the clip is locked', lockClip, `The pitch edit wasn't committed: ${LOCKED_REASON}.`],
+            ['the track is frozen', freezeTrack, `The pitch edit wasn't committed: ${FROZEN_REASON}.`],
+            ['the clip is deleted', removeClip, MISSING_CLIP_MESSAGE],
+            ['the project is replaced', replaceProject, PROJECT_CHANGED_MESSAGE],
+        ])('writes nothing and says why when %s during rendering', async (_label, change, reason) => {
+            const { pending, finish } = await holdRender();
+            change();
+            const changed = trackStore.value;
+
+            finish();
+
+            await expect(pending).rejects.toMatchObject({ reason });
+            expect(trackStore.value).toBe(changed);
+            expect(kneadStore.value?.contours.c1).toEqual(storedContour);
+            expect(undoStore.value?.past).toHaveLength(0);
+        });
+
+        it('undoes a commit on a clip locked afterwards, and redo applies it again', async () => {
+            await executeAppAction(commitAction('c1'));
+            lockClip();
+
+            await undo();
+
+            expect(getFirstClipFileId()).toBe('test.wav');
+            expect(getFirstClipAudioBufferId()).toBe('buffer-c1');
+
+            await redo();
+
+            expect(getFirstClipAudioBufferId()).toBe(RENDERED_BUFFER_ID);
+            expect(trackStore.value?.tracks[0]?.clips[0]?.locked).toBe(true);
+        });
     });
 
     it('refuses an inverse for a non-audio target without clearing its analysis', async () => {
@@ -572,20 +714,235 @@ describe('commitPitchEdit through action dispatch', () => {
         expect(undoStore.value?.past).toHaveLength(0);
     });
 
-    it('does not render for a non-audio clip', async () => {
-        await executeAppAction(commitAction('c2'));
+    it.each([
+        ['a non-audio clip', 'c2'],
+        ['a missing clip', 'missing'],
+    ])('tells the user and records no history for %s', async (_label, clipId) => {
+        await executeAppAction(commitAction(clipId));
+
         expect(commitPitchEditMock).not.toHaveBeenCalled();
+        expect(undoStore.value?.past).toHaveLength(0);
+        expect(mockNotificationEventBus.emit).toHaveBeenCalledWith('ui.notify', {
+            message: MISSING_CLIP_MESSAGE,
+            level: 'warning',
+        });
     });
 
-    it('does not render for a missing clip', async () => {
-        await executeAppAction(commitAction('missing'));
-        expect(commitPitchEditMock).not.toHaveBeenCalled();
-    });
-
-    it('does not render when there are no tracks', async () => {
+    it('tells the user and records no history when there are no tracks', async () => {
         trackStore.set(null);
+
         await executeAppAction(commitAction('c1'));
+
         expect(commitPitchEditMock).not.toHaveBeenCalled();
+        expect(undoStore.value?.past).toHaveLength(0);
+        expect(mockNotificationEventBus.emit).toHaveBeenCalledWith('ui.notify', {
+            message: MISSING_CLIP_MESSAGE,
+            level: 'warning',
+        });
+    });
+});
+
+describe('commitPitchEdit on a clip with no source file', () => {
+    const residentBuffers = new Set<string>();
+
+    function seedClip(overrides: Partial<PitchEditTestClip>): void {
+        trackStore.set({
+            tracks: [
+                createTrack({
+                    clips: [
+                        createClip({
+                            id: 'c1',
+                            audioBufferId: 'buffer-c1',
+                            kneadState: {
+                                blobs: [
+                                    {
+                                        id: storedBlob.id,
+                                        startTime: storedBlob.startTime,
+                                        endTime: storedBlob.endTime,
+                                        pitchCenterCents: storedBlob.pitchCenterCents,
+                                        originalPitchCenterCents: storedBlob.originalPitchCenterCents,
+                                        pitchCurveCents: [],
+                                        voicedConfidence: storedBlob.voicedConfidence,
+                                    },
+                                ],
+                                retuneSpeedMs: 25,
+                                humanizePercent: 40,
+                                formantPreserve: true,
+                            },
+                            ...overrides,
+                        }),
+                    ],
+                }),
+            ],
+            selectedTrackId: 't1',
+            ghostClips: [],
+        } satisfies TrackStoreState);
+    }
+
+    function readClip(): Clip {
+        const clip = trackStore.value?.tracks[0]?.clips[0];
+        if (!clip) {
+            throw new Error('Expected the seeded clip');
+        }
+        return clip;
+    }
+
+    beforeEach(() => {
+        testRootIdentity = 'root-a';
+        kneadClipOperations.configure({
+            updateAudio: updateKneadClipAudio,
+            updateState: updateKneadClipState,
+            findWriteRefusal: findClipWriteRefusal,
+            captureRootIdentity: captureTestRootIdentity,
+        });
+        fillActionDispatchRegisteredPorts();
+        injectDependencies(notifyUser, { eventBus: mockNotificationEventBus });
+        vi.clearAllMocks();
+        projectIdentity.value = 'project-1';
+        configureAutomergeStoragePort(null);
+        clearHandlerRegistry();
+        registerHandlerMap(getPitchHandlers());
+        clearUndoHistory();
+        commitPitchEditMock.mockResolvedValue({ renderedAudioBufferId: RENDERED_BUFFER_ID });
+        residentBuffers.clear();
+        residentBuffers.add('buffer-c1');
+        vi.spyOn(audioBufferCache, 'has').mockImplementation((id) => residentBuffers.has(id));
+        seedClip({});
+        kneadStore.set({ ...defaultKneadState, contours: { c1: storedContour }, clips: { c1: storedClipState } });
+    });
+
+    afterEach(() => {
+        vi.restoreAllMocks();
+        // A queued one-off render that no case consumed must not hang a later case.
+        commitPitchEditMock.mockReset();
+        clearUndoHistory();
+        clearHandlerRegistry();
+        configureAutomergeStoragePort(null);
+    });
+
+    it.each<[string, Partial<PitchEditTestClip>]>([
+        ['imported', {}],
+        ['recorded', { audioBufferId: 'rec-take' }],
+        ['trimmed with an offset', { startBeat: 2, endBeat: 3, audioOffsetBeats: 1.5 }],
+        ['looped', { endBeat: 16, loopEnabled: true, loopLength: 4, loopOriginBeat: 0 }],
+        ['stretched', { stretchMode: 'repitch', stretchRatio: 1.5 }],
+    ])('repoints only the buffer of a %s clip, and undo and redo are exact', async (_kind, overrides) => {
+        seedClip({ assetHash: 'original-hash', ...overrides });
+        residentBuffers.add(readClip().audioBufferId!);
+        const before = structuredClone(readClip());
+
+        await executeAppAction(commitAction('c1'));
+
+        const { assetHash: _originalHash, ...unhashed } = before;
+        const committed = { ...unhashed, audioBufferId: RENDERED_BUFFER_ID, kneadState: expect.anything() };
+        expect(readClip()).toEqual(committed);
+        expect('fileId' in readClip()).toBe(false);
+        expect('assetHash' in readClip()).toBe(false);
+        expect(commitPitchEditMock.mock.calls[0]?.[0].inputAudioPath).toBeUndefined();
+
+        await undo();
+
+        expect(readClip()).toStrictEqual(before);
+
+        await redo();
+
+        expect(readClip()).toEqual(committed);
+        expect('fileId' in readClip()).toBe(false);
+        expect('assetHash' in readClip()).toBe(false);
+        expect(undoStore.value?.past).toHaveLength(1);
+        expect(commitPitchEditMock).toHaveBeenCalledTimes(2);
+    });
+
+    it('drops the asset hash of a clip that has a file, and undo restores it', async () => {
+        seedClip({ fileId: 'test.wav', assetHash: 'original-hash' });
+
+        await executeAppAction(commitAction('c1'));
+
+        expect('assetHash' in readClip()).toBe(false);
+
+        await undo();
+
+        expect(readClip().assetHash).toBe('original-hash');
+    });
+
+    it('records that the clip had no file in the inverse', () => {
+        expect(getPitchHandlers().commitPitchEdit.describe(commitAction('c1'))).toMatchObject({
+            inverseAction: { payload: { fileId: null, audioBufferId: 'buffer-c1', assetHash: null } },
+        });
+    });
+
+    it('records the asset hash of the original audio in the inverse', () => {
+        seedClip({ assetHash: 'original-hash' });
+
+        expect(getPitchHandlers().commitPitchEdit.describe(commitAction('c1'))).toMatchObject({
+            inverseAction: { payload: { assetHash: 'original-hash' } },
+        });
+    });
+
+    it.each<[string, Partial<PitchEditTestClip>]>([
+        ['has no buffer id', { audioBufferId: undefined }],
+        ['names a buffer that is not loaded', { audioBufferId: 'buffer-gone' }],
+    ])('refuses visibly when the clip %s', async (_label, overrides) => {
+        seedClip(overrides);
+        const before = trackStore.value;
+
+        await executeAppAction(commitAction('c1'));
+
+        expect(commitPitchEditMock).not.toHaveBeenCalled();
+        expect(trackStore.value).toBe(before);
+        expect(kneadStore.value?.contours.c1).toEqual(storedContour);
+        expect(kneadStore.value?.clips.c1?.blobs).toEqual([storedBlob]);
+        expect(undoStore.value?.past).toHaveLength(0);
+        expect(mockNotificationEventBus.emit).toHaveBeenCalledExactlyOnceWith('ui.notify', {
+            message: MISSING_AUDIO_MESSAGE,
+            level: 'warning',
+        });
+    });
+
+    it.each<[string, Partial<PitchEditTestClip>]>([
+        ['its buffer is replaced', { audioBufferId: 'replacement-buffer' }],
+        ['it gains a source file', { fileId: 'relinked.wav' }],
+    ])('refuses the rendered swap when %s during rendering', async (_label, change) => {
+        let finishRender!: (value: { renderedAudioBufferId: string }) => void;
+        commitPitchEditMock.mockImplementationOnce(
+            () =>
+                new Promise((resolve) => {
+                    finishRender = resolve;
+                })
+        );
+        const pending = executeAppAction(commitAction('c1'));
+        await vi.waitFor(() => expect(commitPitchEditMock).toHaveBeenCalledOnce());
+        seedClip(change);
+        const replaced = trackStore.value;
+
+        finishRender({ renderedAudioBufferId: RENDERED_BUFFER_ID });
+
+        await expect(pending).rejects.toMatchObject({ reason: SOURCE_CHANGED_MESSAGE });
+        expect(trackStore.value).toBe(replaced);
+        expect(kneadStore.value?.contours.c1).toEqual(storedContour);
+        expect(undoStore.value?.past).toHaveLength(0);
+    });
+
+    async function outputFor(overrides: Partial<PitchEditTestClip>): Promise<string> {
+        seedClip(overrides);
+        commitPitchEditMock.mockClear();
+        await executeAppAction(commitAction('c1'));
+        return commitPitchEditMock.mock.calls[0]?.[0].outputAudioPath;
+    }
+
+    it('keeps the output identity of a clip that has a file', async () => {
+        expect(await outputFor({ fileId: 'test.wav' })).toBe(IDENTITY_WITH_FILE);
+    });
+
+    it('derives one output per source when there is no file', async () => {
+        residentBuffers.add('buffer-other');
+
+        const first = await outputFor({});
+
+        expect(first).toEqual(OUTPUT_PATH);
+        expect(await outputFor({})).toBe(first);
+        expect(await outputFor({ audioBufferId: 'buffer-other' })).not.toBe(first);
+        expect(await outputFor({ fileId: 'test.wav' })).not.toBe(first);
     });
 });
 
@@ -605,6 +962,7 @@ describe('commitPitchEdit storage transaction scope (audit CC-10)', () => {
         kneadClipOperations.configure({
             updateAudio: updateKneadClipAudio,
             updateState: updateKneadClipState,
+            findWriteRefusal: findClipWriteRefusal,
             captureRootIdentity: captureTestRootIdentity,
         });
         fillActionDispatchRegisteredPorts();
@@ -722,6 +1080,7 @@ describe('commitPitchEdit native output path (#3406)', () => {
         kneadClipOperations.configure({
             updateAudio: updateKneadClipAudio,
             updateState: updateKneadClipState,
+            findWriteRefusal: findClipWriteRefusal,
             captureRootIdentity: captureTestRootIdentity,
         });
         fillActionDispatchRegisteredPorts();

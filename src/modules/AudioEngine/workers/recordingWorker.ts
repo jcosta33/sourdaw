@@ -50,7 +50,7 @@ export function canAppendWavSamples(currentSamples: number, appendedSamples: num
 }
 
 /**
- * Build a 44-byte WAV/RIFF header for interleaved 32-bit IEEE-float PCM.
+ * Build a 58-byte WAV/RIFF header for interleaved 32-bit IEEE-float PCM.
  * The count is scalar samples across all channels. The worker format is set
  * once at init; callers testing the encoding can pass the channel count.
  */
@@ -74,18 +74,22 @@ export function buildWavHeader(
     const frameBytes = channelCount * Float32Array.BYTES_PER_ELEMENT;
 
     view.setUint32(0, 0x52494646, false); // "RIFF"
-    view.setUint32(4, 36 + dataBytes, true);
+    view.setUint32(4, WAV_HEADER_BYTES - 8 + dataBytes, true);
     view.setUint32(8, 0x57415645, false); // "WAVE"
     view.setUint32(12, 0x666d7420, false); // "fmt "
-    view.setUint32(16, 16, true);
+    view.setUint32(16, 18, true);
     view.setUint16(20, 3, true); // IEEE float
     view.setUint16(22, channelCount, true);
     view.setUint32(24, sampleRate, true);
     view.setUint32(28, sampleRate * frameBytes, true);
     view.setUint16(32, frameBytes, true);
     view.setUint16(34, 32, true);
-    view.setUint32(36, 0x64617461, false); // "data"
-    view.setUint32(40, dataBytes, true);
+    view.setUint16(36, 0, true); // cbSize
+    view.setUint32(38, 0x66616374, false); // "fact"
+    view.setUint32(42, 4, true);
+    view.setUint32(46, totalSamples / channelCount, true); // dwSampleLength (frames per channel)
+    view.setUint32(50, 0x64617461, false); // "data"
+    view.setUint32(54, dataBytes, true);
 
     return header;
 }
@@ -196,7 +200,7 @@ async function drain(phase: 'poll' | 'final'): Promise<DrainResult> {
 
     // Reserve the WAV header slot before the first PCM byte lands, so the PCM
     // payload starts at byte WAV_HEADER_BYTES. The header is patched in place on
-    // stop; without this reservation it would overwrite the first ~11 samples.
+    // stop; without this reservation it would overwrite the first ~15 samples.
     if (!headerReserved) {
         await opfsWritable.write(new ArrayBuffer(WAV_HEADER_BYTES));
         headerReserved = true;

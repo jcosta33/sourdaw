@@ -18,8 +18,8 @@ export const BrowserExportUnavailableNotice = ({ unavailable }: { unavailable: b
     >
         {unavailable ? (
             <>
-                <span className="text-xs font-medium text-amber-300">Audio export unavailable in this browser</span>
-                <Row className="rounded-lg border border-amber-900/30 bg-amber-950/20 px-3 text-xs text-amber-300">
+                <span className="text-xs font-medium text-accent-amber">Audio export unavailable in this browser</span>
+                <Row className="rounded-lg border border-edge-sheet bg-accent-amber/10 px-3 text-xs text-accent-amber">
                     {BROWSER_EXPORT_UNAVAILABLE_DESCRIPTION}
                 </Row>
             </>

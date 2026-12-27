@@ -14,6 +14,7 @@ export const buildChordTrackControlsProps = (
     eventCount: controller.state.events.length,
     pending: controller.pending,
     showAddMenu: controller.showAddMenu,
+    useFlats: controller.useFlats,
     onToggleEnabled: handlers.onToggleEnabled,
     pickerOpenerRef: controller.menuOpenerRef,
     onOpenAddMenu: handlers.onOpenAddMenu,
@@ -33,6 +34,7 @@ export const buildChordTrackBlocksProps = (
     pixelsPerBeat: controller.pixelsPerBeat,
     scrollX: controller.scrollX,
     viewportWidth: controller.viewportWidth,
+    useFlats: controller.useFlats,
     dragHandlers: controller.dragSession.dragHandlers,
     onChordKeyDown: handlers.handleChordKeyDown,
     onChordPointerDown: handlers.handlePointerDown,
@@ -45,6 +47,7 @@ export const buildChordTrackMenuProps = (
 ): Omit<ChordTrackMenuProps, 'menuRef'> => ({
     contextMenu,
     pending: controller.pending,
+    useFlats: controller.useFlats,
     onFocusLeave: () => controller.setContextMenu({ kind: 'none' }),
     onKeyDown: handlers.handleMenuKeyDown,
     onAddAtBeat: handlers.handleAddAtBeat,

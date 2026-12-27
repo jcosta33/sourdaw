@@ -19,7 +19,12 @@ test.describe('Crust metering layout', () => {
         await inspector.getByText('Crust', { exact: false }).first().click();
     });
 
-    test('keeps the widest integrated target readout inside its card', async ({ page }) => {
+    test('shows one processed peak and keeps the widest integrated target readout inside its card', async ({
+        page,
+    }) => {
+        const controls = page.getByRole('region', { name: 'Crust controls' });
+        await expect(controls.getByRole('meter', { name: 'Processed peak' })).toBeVisible();
+        await expect(controls.getByRole('meter')).toHaveCount(1);
         const targetButton = page
             .locator('button[aria-haspopup="listbox"]')
             .filter({ hasText: /Target/i })

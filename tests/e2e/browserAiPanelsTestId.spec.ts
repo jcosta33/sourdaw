@@ -1,6 +1,6 @@
 import { type Page } from '@playwright/test';
 
-import { KOKORO_MODEL_ARTIFACT } from '../../src/modules/BrowserAi/models/KokoroArtifactManifest';
+import { KOKORO_MODEL_ARTIFACT } from '#/infra/release/kokoroModelArtifact';
 
 import { expect, test } from './e2eTest';
 import { launch_new_project, setupWorkspace } from './e2eUtils';

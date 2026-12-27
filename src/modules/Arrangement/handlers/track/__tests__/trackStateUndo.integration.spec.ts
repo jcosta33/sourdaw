@@ -43,6 +43,7 @@ import { readClipSatelliteEntry, writeClipSatelliteEntry } from '../../../stores
 import { clipSelectionStore, defaultClipSelectionState } from '../../../stores/clipSelectionStore';
 import { takeLaneStore } from '../../../stores/takeLaneStore';
 import { trackStore } from '../../../stores/trackStore';
+import { findClipWriteRefusal } from '../../../useCases/findClipWriteRefusal';
 import { getArrangementHandlers } from '../../../useCases/getArrangementHandlers';
 import { updateKneadClipAudio } from '../../../useCases/updateKneadClipAudio';
 import { updateKneadClipState } from '../../../useCases/updateKneadClipState';
@@ -52,6 +53,7 @@ beforeEach(() => {
     kneadClipOperations.configure({
         updateAudio: updateKneadClipAudio,
         updateState: updateKneadClipState,
+        findWriteRefusal: findClipWriteRefusal,
         captureRootIdentity: captureProjectRootIdentity,
     });
     configureAudioDeviceRuntimeSink(createNoopAudioDeviceRuntimeSink());
