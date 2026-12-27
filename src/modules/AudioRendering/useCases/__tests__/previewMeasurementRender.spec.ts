@@ -15,7 +15,9 @@ import {
     configureAudioDeviceRuntimeSink,
     configureOfflinePpqEndpointProjection,
     configureOfflineYeastMidiProcessing,
-    type captureOfflineRenderInput,
+    captureOfflineRenderInput,
+    captureOfflineRenderProjectSource,
+    captureOfflineRenderRuntimeInput,
     type renderTrackSubgraphOffline,
 } from '#/modules/AudioEngine/useCases';
 import {
@@ -596,6 +598,110 @@ describe('renderAgentPreviewMeasurementScope — per-device state', () => {
         installAppDeviceSink();
     });
 
+    it.each([
+        ['absent', null],
+        ['calibration only', { sustain_threshold: 0.61, cc_smoothing_ms: 41 }],
+        ['stale extra keys', { sustain_threshold: 0.61, cc_smoothing_ms: 41, tone_color: 0.9, temperament: 5 }],
+    ] as const)('keeps the supplied piano model with %s runtime calibration', async (_label, calibration) => {
+        const liveChunk = grandBouleChunk(2, -0.5);
+        setTracks([...currentTracks(), pianoTrack(grandBoule(GRAND_BOULE_ID, liveChunk))]);
+        flushAutomergeStorageWrites();
+        const liveState = createDefaultGrandBouleState();
+        createGrandBouleStore(GRAND_BOULE_ID).set({
+            ...liveState,
+            temperament: 2,
+            midiCalibration: { ...liveState.midiCalibration, sustainThreshold: 0.2 },
+        });
+
+        const project = captureOfflineRenderProjectSource();
+        if (project.tracks === null) {
+            throw new Error('Expected project tracks');
+        }
+        const chunk = grandBouleChunk(3, 0.5);
+        const deviceState = { ...chunk, data: { ...chunk.data, modelA: 'mellow-grand', enabled: false } };
+        const tracks = project.tracks.tracks.map((track) =>
+            track.id === 'piano' ? pianoTrack(grandBoule(GRAND_BOULE_ID, deviceState)) : track
+        );
+        project.tracks = { ...project.tracks, tracks };
+        const runtime = captureOfflineRenderRuntimeInput(tracks, { projectOnly: true });
+        runtime.calibrationByDevice = new Map([[GRAND_BOULE_ID, calibration]]);
+
+        const captured = captureOfflineRenderInput({ durationBeats: 4 }, { project, runtime });
+        const posted = await postedSetup(captured, GRAND_BOULE_ID);
+        const web = lastParams(posted);
+        const native = captured.nativeDevices.get(GRAND_BOULE_ID)?.parameterValues;
+        const model = {
+            hammer_hardness_scale: 0.72,
+            hammer_mass_scale: 1.25,
+            soundboard_brightness: 0.32,
+            sympathetic_level: 0.74,
+            body_resonance: 0.82,
+            tone_color: -0.58,
+        };
+        for (const [name, value] of Object.entries(model)) {
+            expect(web.get(name)).toBeCloseTo(value, 6);
+            expect(native?.[name]).toBeCloseTo(value, 6);
+        }
+        expect(native?.temperament).toBe(3);
+        expect(posted).toContainEqual({ type: 'temperament', index: 3 });
+        expect(native?.sustain_threshold).toBe(calibration?.sustain_threshold);
+        expect(native?.cc_smoothing_ms).toBe(calibration?.cc_smoothing_ms);
+        expect(web.get('sustain_threshold')).toBe(calibration?.sustain_threshold);
+        expect(web.get('cc_smoothing_ms')).toBe(calibration?.cc_smoothing_ms);
+    });
+
+    it('restores the preview piano blend in native and web setup without taking the live device model', async () => {
+        const liveChunk = grandBouleChunk(2, -0.5);
+        const liveDevice = grandBoule(GRAND_BOULE_ID, liveChunk);
+        setTracks([...currentTracks(), pianoTrack(liveDevice)]);
+        flushAutomergeStorageWrites();
+        const liveState = createDefaultGrandBouleState();
+        createGrandBouleStore(GRAND_BOULE_ID).set({
+            ...liveState,
+            morph: { ...liveState.morph, modelA: 'clear-grand' },
+        });
+        const previewBase = grandBouleChunk(3, 0.5);
+        const previewChunk = {
+            ...previewBase,
+            data: {
+                ...previewBase.data,
+                modelA: 'mellow-grand',
+                modelB: 'singing-grand',
+                morphPosition: 0.4,
+                layerBalance: -0.2,
+                enabled: true,
+            },
+        };
+        const previewDevice = {
+            ...grandBoule(GRAND_BOULE_ID, previewChunk),
+            parameterValues: { masterGain: 0.7, toneColor: -0.9 },
+        };
+        const preview = openPreview(() =>
+            setTracks(currentTracks().map((track) => (track.id === 'piano' ? pianoTrack(previewDevice) : track)))
+        );
+
+        const result = await measure(MASTER, preview);
+
+        expect(result.status).toBe('rendered');
+        const captured = capturedMixdown();
+        const webParams = lastParams(await postedSetup(captured, GRAND_BOULE_ID));
+        const nativeParams = captured.nativeDevices.get(GRAND_BOULE_ID)?.parameterValues;
+        const blend = [
+            ['hammer_hardness_scale', 0.848],
+            ['hammer_mass_scale', 1.1508],
+            ['soundboard_brightness', 0.4352],
+            ['sympathetic_level', 0.7144],
+            ['body_resonance', 0.74],
+            ['tone_color', -0.3048],
+        ] as const;
+        for (const [name, value] of blend) {
+            expect(webParams.get(name)).toBeCloseTo(value, 6);
+            expect(nativeParams?.[name]).toBeCloseTo(value, 6);
+        }
+        expect(nativeParams?.master_gain).toBe(0.7);
+        expect(currentTracks().find((track) => track.id === 'piano')?.devices[0]?.deviceState).toEqual(liveChunk);
+    });
+
     it('sets up a Grand Boule the preview rewrites under its live id with the preview voicing, never the live one', async () => {
         setTracks([...currentTracks(), pianoTrack(grandBoule(GRAND_BOULE_ID, grandBouleChunk(2, -0.5)))]);
         flushAutomergeStorageWrites();
@@ -622,7 +728,7 @@ describe('renderAgentPreviewMeasurementScope — per-device state', () => {
         const params = lastParams(posted);
         expect(posted).toContainEqual({ type: 'temperament', index: 3 });
         expect(posted).not.toContainEqual({ type: 'temperament', index: 2 });
-        expect(params.get('temperament')).toBe(3);
+        expect(params.has('temperament')).toBe(false);
         expect(params.get('hammer_hardness')).toBe(0.5);
         // Calibration is never project state: the live device's own carries over.
         expect(params.get('cc_smoothing_ms')).toBe(12);

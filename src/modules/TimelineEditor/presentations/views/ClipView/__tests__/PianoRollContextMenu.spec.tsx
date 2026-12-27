@@ -1,4 +1,4 @@
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, within, act } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 import { TooltipProvider } from '#/components/ui/tooltip';
@@ -14,12 +14,12 @@ import { executeAppActionBatch, executeUserAppAction, pushUndoEntry } from '#/mo
 import { defaultGrooveTemplateState, grooveTemplateStore } from '#/modules/MIDI/stores';
 import {
     createGrooveTemplate,
+    deleteGrooveTemplate,
     getGrooveSourceClipName,
     getMidiGrooveHandlers,
     getNotesForClip,
     humanizeNotes,
     moveMidiNote,
-    prepareGrooveExtraction,
     removeMidiNote,
     restoreStrumOriginals,
     setMidiStoreState,
@@ -50,6 +50,7 @@ vi.mock('#/components/daw/DawMenuParts', () => ({
         shortcut,
         role,
         className,
+        title,
     }: {
         children: React.ReactNode;
         onClick?: () => void;
@@ -57,9 +58,11 @@ vi.mock('#/components/daw/DawMenuParts', () => ({
         shortcut?: string;
         role?: string;
         className?: string;
+        title?: string;
     }) => (
         <button
             type="button"
+            title={title}
             onClick={onClick}
             disabled={disabled}
             className={className}
@@ -84,6 +87,7 @@ vi.mock('#/utils/Notification/notifyUser', () => ({
 }));
 
 vi.mock('#/modules/Command/useCases', () => ({
+    isAppActionConflictError: vi.fn(() => false),
     commitUndoEntry: vi.fn(),
     createUndoEntry: vi.fn(),
     commitRedoInverseCapture: vi.fn(),
@@ -187,6 +191,54 @@ function createNamedClipTrackState(clipId: string, clipName: string): TrackStore
     };
 }
 
+const APPLY_GROOVE_GROUP = 'Apply Groove (50%)';
+
+function offeredGrooveNames(): string[] {
+    const group = screen.getByRole('group', { name: APPLY_GROOVE_GROUP });
+    return within(group)
+        .getAllByRole('menuitem')
+        .map((row) => row.textContent);
+}
+
+function grooveRow(name: string): HTMLElement {
+    const group = screen.getByRole('group', { name: APPLY_GROOVE_GROUP });
+    return within(group).getByRole('menuitem', { name });
+}
+
+function swungNotes(clipId: string): void {
+    setMidiStoreState({
+        notesByClipId: { [clipId]: [{ id: 'late', pitch: 60, startBeat: 0.02, duration: 0.25, velocity: 96 }] },
+        ccByClipId: {},
+        pitchBendByClipId: {},
+    });
+}
+
+/** Stands in for Command dispatch so an extraction runs MIDI's real handler against the real stores. */
+function runExtractionsThroughHandler(): void {
+    vi.mocked(executeUserAppAction).mockImplementation(async (action) => {
+        if (action.type === 'extractGroove') {
+            await getMidiGrooveHandlers().extractGroove.execute(action);
+        }
+    });
+}
+
+function seedGroove(id: string, name: string): void {
+    createGrooveTemplate({
+        id,
+        name,
+        subdivision: '1/16',
+        slots: [{ index: 1, timingOffset: 0.1, dynamicsOffset: 0 }],
+        provenance: { type: 'user', sourceId: id },
+    });
+}
+
+function expectApplied(clipId: string, grooveId: string): void {
+    expect(executeUserAppAction).toHaveBeenCalledWith({
+        type: 'applyGroove',
+        payload: { clipId, grooveId, amount: 0.5 },
+    });
+}
+
 describe('PianoRollContextMenu', () => {
     const defaultProps = {
         menu: { x: 100, y: 100, beat: 4, pitch: 60 },
@@ -200,6 +252,7 @@ describe('PianoRollContextMenu', () => {
 
     beforeEach(() => {
         vi.clearAllMocks();
+        vi.mocked(executeUserAppAction).mockReset().mockResolvedValue(undefined);
     });
 
     afterEach(() => {
@@ -236,11 +289,14 @@ describe('PianoRollContextMenu', () => {
                         occurrenceIndex: 0,
                         displayedStartBeat: 0.5,
                         displayedDuration: 1,
+                        soundingEndBeat: 16,
+                        showsNoteStart: true,
                     },
                 ],
             ]),
             coveredWindows: [{ startBeat: 0, endBeat: 4 }],
             insertOwnerAtBeat: () => null,
+            takeRowRoomBeats: () => Infinity,
         };
         renderWithTooltip(
             <PianoRollContextMenu
@@ -297,15 +353,36 @@ describe('PianoRollContextMenu', () => {
                                 occurrenceIndex: 0,
                                 displayedStartBeat: 1,
                                 displayedDuration: 1,
+                                soundingEndBeat: 16,
+                                showsNoteStart: true,
                             },
                         ],
                     ]),
                     baseOwnersByViewId: new Map([
-                        [first.id, { row: base, displayedStartBeat: 0, displayedDuration: 1 }],
-                        [second.id, { row: base, displayedStartBeat: 2, displayedDuration: 1 }],
+                        [
+                            first.id,
+                            {
+                                row: base,
+                                displayedStartBeat: 0,
+                                displayedDuration: 1,
+                                soundingEndBeat: 16,
+                                showsNoteStart: true,
+                            },
+                        ],
+                        [
+                            second.id,
+                            {
+                                row: base,
+                                displayedStartBeat: 2,
+                                displayedDuration: 1,
+                                soundingEndBeat: 16,
+                                showsNoteStart: true,
+                            },
+                        ],
                     ]),
                     coveredWindows: [{ startBeat: 1, endBeat: 2 }],
                     insertOwnerAtBeat: () => null,
+                    takeRowRoomBeats: () => Infinity,
                 }}
             />
         );
@@ -364,12 +441,15 @@ describe('PianoRollContextMenu', () => {
                                 occurrenceIndex: 0,
                                 displayedStartBeat: 1,
                                 displayedDuration: 1,
+                                soundingEndBeat: 16,
+                                showsNoteStart: true,
                             },
                         ],
                     ]),
                     baseOwnersByViewId: new Map(),
                     coveredWindows: [{ startBeat: 0, endBeat: 4 }],
                     insertOwnerAtBeat: () => null,
+                    takeRowRoomBeats: () => Infinity,
                 }}
             />
         );
@@ -403,6 +483,7 @@ describe('PianoRollContextMenu', () => {
                     ownersByViewId: new Map(),
                     baseOwnersByViewId: new Map(),
                     coveredWindows: [{ startBeat: 3, endBeat: 5 }],
+                    takeRowRoomBeats: () => Infinity,
                     insertOwnerAtBeat: () => ({
                         laneId: 'lane',
                         takeId: 'take',
@@ -449,17 +530,26 @@ describe('PianoRollContextMenu', () => {
                                 occurrenceIndex: 0,
                                 displayedStartBeat: 1,
                                 displayedDuration: 1,
+                                soundingEndBeat: 16,
+                                showsNoteStart: true,
                             },
                         ],
                     ]),
                     baseOwnersByViewId: new Map([
                         [
                             base.id,
-                            { row: { ...base, id: 'base-original' }, displayedStartBeat: 2, displayedDuration: 1 },
+                            {
+                                row: { ...base, id: 'base-original' },
+                                displayedStartBeat: 2,
+                                displayedDuration: 1,
+                                soundingEndBeat: 16,
+                                showsNoteStart: true,
+                            },
                         ],
                     ]),
                     coveredWindows: [{ startBeat: 1, endBeat: 2 }],
                     insertOwnerAtBeat: () => null,
+                    takeRowRoomBeats: () => Infinity,
                 }}
             />
         );
@@ -668,7 +758,7 @@ describe('PianoRollContextMenu', () => {
         renderWithTooltip(<PianoRollContextMenu {...defaultProps} selectedNoteIds={new Set(['n1', 'n2'])} />);
         fireEvent.click(screen.getByText('↑ Up'));
 
-        expect(strumNotes).toHaveBeenCalledWith('clip-1', ['n1', 'n2'], 0.04, 'up', expect.any(Number));
+        expect(strumNotes).toHaveBeenCalledWith('clip-1', ['n1', 'n2'], 0.04, 'up', undefined);
         expect(pushUndoEntry).toHaveBeenCalledWith('Strum up', expect.any(Function), expect.any(Function));
 
         const [, undo, redo] = vi.mocked(pushUndoEntry).mock.calls[0]!;
@@ -676,8 +766,7 @@ describe('PianoRollContextMenu', () => {
         expect(restoreStrumOriginals).toHaveBeenCalledWith('clip-1', new Map([['n1', 0]]));
         redo();
         expect(strumNotes).toHaveBeenCalledTimes(2);
-        // Redo replays the transform by re-invoking it, so it has to land on the
-        // offsets it is replaying rather than on a fresh random draw.
+        // Redo replays the transform by re-invoking it with the same arguments.
         const [applyCall, redoCall] = vi.mocked(strumNotes).mock.calls;
         expect(redoCall).toEqual(applyCall);
     });
@@ -732,7 +821,7 @@ describe('PianoRollContextMenu', () => {
                 setImmediate(resolve);
             });
             expect(unhandled).toEqual([]);
-            expect(screen.getByText('Apply Groove (50%)')).toBeDisabled();
+            expect(offeredGrooveNames()).toEqual(['Straight']);
         } finally {
             process.off('unhandledRejection', recordUnhandled);
         }
@@ -747,33 +836,116 @@ describe('PianoRollContextMenu', () => {
 
             await waitFor(() => expect(warn).toHaveBeenCalledExactlyOnceWith('Could not extract groove'));
             expect(notifyUser).not.toHaveBeenCalled();
-            expect(screen.getByText('Apply Groove (50%)')).toBeDisabled();
+            expect(offeredGrooveNames()).toEqual(['Straight']);
         } finally {
             warn.mockRestore();
         }
     });
 
-    it('should extract a groove template and then enable applying it', async () => {
+    it('offers Straight and no other built-in groove, and applies Straight and closes the menu', () => {
+        expect(grooveTemplateStore.value?.templates.length).toBeGreaterThan(1);
         renderWithTooltip(<PianoRollContextMenu {...defaultProps} clipId="clip-9" />);
-        const applyButton = screen.getByText('Apply Groove (50%)');
-        expect(applyButton).toBeDisabled();
+
+        expect(offeredGrooveNames()).toEqual(['Straight']);
+        fireEvent.click(grooveRow('Straight'));
+
+        expectApplied('clip-9', 'groove-straight');
+        expect(defaultProps.onClose).toHaveBeenCalledTimes(1);
+    });
+
+    it('keeps an extracted groove on offer after the menu is closed and reopened', async () => {
+        swungNotes('clip-1');
+        runExtractionsThroughHandler();
+        const first = renderWithTooltip(<PianoRollContextMenu {...defaultProps} />);
 
         fireEvent.click(screen.getByText('Extract Groove'));
-        await waitFor(() =>
-            expect(executeUserAppAction).toHaveBeenCalledWith({
-                type: 'extractGroove',
-                payload: { clipId: 'clip-9', sourceName: 'clip-9' },
-            })
-        );
-        await waitFor(() => expect(applyButton).not.toBeDisabled());
+        await waitFor(() => expect(offeredGrooveNames()).toEqual(['Straight', 'clip-1 groove']));
+        expect(defaultProps.onClose).not.toHaveBeenCalled();
+        first.unmount();
 
-        fireEvent.click(applyButton);
-        await waitFor(() =>
-            expect(executeUserAppAction).toHaveBeenCalledWith({
-                type: 'applyGroove',
-                payload: { clipId: 'clip-9', grooveId: 'groove-straight', amount: 0.5 },
-            })
-        );
+        renderWithTooltip(<PianoRollContextMenu {...defaultProps} />);
+        fireEvent.click(grooveRow('clip-1 groove'));
+
+        expectApplied('clip-1', 'groove-clip-1-v1');
+    });
+
+    it('offers a groove extracted from one clip on another clip', async () => {
+        swungNotes('clip-1');
+        runExtractionsThroughHandler();
+        const first = renderWithTooltip(<PianoRollContextMenu {...defaultProps} />);
+        fireEvent.click(screen.getByText('Extract Groove'));
+        await waitFor(() => expect(offeredGrooveNames()).toContain('clip-1 groove'));
+        first.unmount();
+
+        renderWithTooltip(<PianoRollContextMenu {...defaultProps} clipId="clip-other" />);
+        fireEvent.click(grooveRow('clip-1 groove'));
+
+        expectApplied('clip-other', 'groove-clip-1-v1');
+    });
+
+    it('lists the grooves the project already holds by name, each applying its own template', () => {
+        seedGroove('shuffle', 'Verse shuffle');
+        seedGroove('push', 'Chorus push');
+        const first = renderWithTooltip(<PianoRollContextMenu {...defaultProps} />);
+
+        expect(offeredGrooveNames()).toEqual(['Straight', 'Verse shuffle', 'Chorus push']);
+        fireEvent.click(grooveRow('Chorus push'));
+        expectApplied('clip-1', 'push');
+        first.unmount();
+
+        renderWithTooltip(<PianoRollContextMenu {...defaultProps} />);
+        fireEvent.click(grooveRow('Verse shuffle'));
+        expectApplied('clip-1', 'shuffle');
+    });
+
+    it('puts the full groove name in the row title', () => {
+        const name = 'A very long groove name taken from a very long clip name groove';
+        seedGroove('long', name);
+        renderWithTooltip(<PianoRollContextMenu {...defaultProps} />);
+
+        expect(grooveRow(name)).toHaveAttribute('title', name);
+    });
+
+    it('removes a groove row when its template is removed while the menu is open', () => {
+        seedGroove('shuffle', 'Verse shuffle');
+        renderWithTooltip(<PianoRollContextMenu {...defaultProps} />);
+        expect(offeredGrooveNames()).toEqual(['Straight', 'Verse shuffle']);
+
+        act(() => {
+            deleteGrooveTemplate('shuffle');
+        });
+
+        expect(offeredGrooveNames()).toEqual(['Straight']);
+    });
+
+    it('says the extracted groove is ready, again when unchanged notes add nothing', async () => {
+        swungNotes('clip-1');
+        runExtractionsThroughHandler();
+        renderWithTooltip(<PianoRollContextMenu {...defaultProps} />);
+        const ready = ['Groove “clip-1 groove” is ready to apply.', 'success'];
+
+        fireEvent.click(screen.getByText('Extract Groove'));
+        await waitFor(() => expect(vi.mocked(notifyUser).mock.calls).toEqual([ready]));
+
+        fireEvent.click(screen.getByText('Extract Groove'));
+        await waitFor(() => expect(vi.mocked(notifyUser).mock.calls).toEqual([ready, ready]));
+        expect(offeredGrooveNames()).toEqual(['Straight', 'clip-1 groove']);
+    });
+
+    it('claims no groove is ready when the dispatch resolves without writing one', async () => {
+        swungNotes('clip-1');
+        renderWithTooltip(<PianoRollContextMenu {...defaultProps} />);
+
+        fireEvent.click(screen.getByText('Extract Groove'));
+        await waitFor(() => expect(executeUserAppAction).toHaveBeenCalled());
+        await act(async () => {
+            await new Promise<void>((resolve) => {
+                setImmediate(resolve);
+            });
+        });
+
+        expect(notifyUser).not.toHaveBeenCalled();
+        expect(offeredGrooveNames()).toEqual(['Straight']);
     });
 
     it('extracts under the name the source clip shows, not its id', async () => {
@@ -790,56 +962,27 @@ describe('PianoRollContextMenu', () => {
         });
     });
 
-    it('selects the template a re-extraction created, not the first version of the clip', async () => {
-        setMidiStoreState({
-            notesByClipId: {
-                'clip-7': [{ id: 'late', pitch: 60, startBeat: 0.02, duration: 0.25, velocity: 96 }],
-            },
-            ccByClipId: {},
-            pitchBendByClipId: {},
-        });
-        const earlier = {
-            id: 'groove-clip-7-v1',
-            name: 'Earlier groove',
-            subdivision: '1/16' as const,
-            slots: [{ index: 1, timingOffset: 0.1, dynamicsOffset: 0 }],
-            provenance: { type: 'user' as const, sourceId: 'earlier' },
-        };
-        createGrooveTemplate(earlier);
-        const earlierStored = structuredClone(grooveTemplateStore.value?.templates);
-        // Stands in for the extractGroove handler, which this spec does not register.
-        vi.mocked(executeUserAppAction).mockImplementationOnce(async (action) => {
-            if (action.type !== 'extractGroove') {
-                return;
-            }
-            const result = prepareGrooveExtraction({
-                clipId: action.payload.clipId,
-                sourceName: action.payload.clipId,
-                subdivision: '1/16',
-                templateId: 'groove-clip-7-v2',
-            });
-            if (result.status === 'extracted') {
-                createGrooveTemplate(result.template);
-            }
-        });
+    it('adds the version a re-extraction created beside the first one, and applies the new one', async () => {
+        swungNotes('clip-7');
+        seedGroove('groove-clip-7-v1', 'Earlier groove');
+        const earlierStored = structuredClone(grooveTemplateStore.value?.templates.at(-1));
+        runExtractionsThroughHandler();
         renderWithTooltip(<PianoRollContextMenu {...defaultProps} clipId="clip-7" />);
 
         fireEvent.click(screen.getByText('Extract Groove'));
-        await waitFor(() => expect(screen.getByText('Apply Groove (50%)')).not.toBeDisabled());
-        fireEvent.click(screen.getByText('Apply Groove (50%)'));
-
         await waitFor(() =>
-            expect(executeUserAppAction).toHaveBeenCalledWith({
-                type: 'applyGroove',
-                payload: { clipId: 'clip-7', grooveId: 'groove-clip-7-v2', amount: 0.5 },
-            })
+            expect(notifyUser).toHaveBeenCalledExactlyOnceWith('Groove “clip-7 groove” is ready to apply.', 'success')
         );
+        expect(offeredGrooveNames()).toEqual(['Straight', 'Earlier groove', 'clip-7 groove']);
+        fireEvent.click(grooveRow('clip-7 groove'));
+
+        expectApplied('clip-7', 'groove-clip-7-v2');
         expect(grooveTemplateStore.value?.templates.find((template) => template.id === 'groove-clip-7-v1')).toEqual(
-            earlierStored?.find((template) => template.id === 'groove-clip-7-v1')
+            earlierStored
         );
     });
 
-    it('selects the straight groove, not the clip earlier version, when the clip notes are straight', async () => {
+    it('says a straight clip has no groove to extract, and adds no row', async () => {
         setMidiStoreState({
             notesByClipId: {
                 'clip-8': [{ id: 'on-grid', pitch: 60, startBeat: 0, duration: 0.25, velocity: 96 }],
@@ -847,25 +990,21 @@ describe('PianoRollContextMenu', () => {
             ccByClipId: {},
             pitchBendByClipId: {},
         });
-        createGrooveTemplate({
-            id: 'groove-clip-8-v1',
-            name: 'Earlier groove',
-            subdivision: '1/16',
-            slots: [{ index: 1, timingOffset: 0.1, dynamicsOffset: 0 }],
-            provenance: { type: 'user', sourceId: 'earlier' },
-        });
+        seedGroove('groove-clip-8-v1', 'Earlier groove');
+        runExtractionsThroughHandler();
         renderWithTooltip(<PianoRollContextMenu {...defaultProps} clipId="clip-8" />);
 
         fireEvent.click(screen.getByText('Extract Groove'));
-        await waitFor(() => expect(screen.getByText('Apply Groove (50%)')).not.toBeDisabled());
-        fireEvent.click(screen.getByText('Apply Groove (50%)'));
-
         await waitFor(() =>
-            expect(executeUserAppAction).toHaveBeenCalledWith({
-                type: 'applyGroove',
-                payload: { clipId: 'clip-8', grooveId: 'groove-straight', amount: 0.5 },
-            })
+            expect(notifyUser).toHaveBeenCalledExactlyOnceWith(
+                'This clip is already straight, so there is no groove to extract.',
+                'info'
+            )
         );
+        expect(offeredGrooveNames()).toEqual(['Straight', 'Earlier groove']);
+        fireEvent.click(grooveRow('Straight'));
+
+        expectApplied('clip-8', 'groove-straight');
     });
 
     it('should delete the selected notes and restore them on undo', () => {

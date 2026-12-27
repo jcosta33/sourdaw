@@ -1,361 +1,144 @@
-import { readdirSync, readFileSync } from 'node:fs';
-import { join, relative, resolve } from 'node:path';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 
-import {
-    type BindingName,
-    createSourceFile,
-    forEachChild,
-    isClassDeclaration,
-    isClassExpression,
-    isCallExpression,
-    isEnumDeclaration,
-    isIdentifier,
-    isImportDeclaration,
-    isJsxSelfClosingElement,
-    isNamedImports,
-    isOmittedExpression,
-    isObjectLiteralExpression,
-    isParameter,
-    isPropertyAssignment,
-    isStringLiteral,
-    isFunctionDeclaration,
-    isFunctionExpression,
-    isVariableDeclaration,
-    type Node,
-    type SourceFile,
-    ScriptKind,
-    ScriptTarget,
-} from 'typescript';
-import { describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 
 import { getRuntimeActionTypes } from '#/modules/AiRuntime/useCases';
+
+import { createTrack } from '../../models/Track';
+import { getArrangementHandlers } from '../../useCases/getArrangementHandlers';
+import { getTrackEligibility } from '../trackEligibility';
+import { defaultTrackState, sanitizeTrackSnapshot, trackStore } from '../trackStore';
+import { defaultVcaGroupState, vcaGroupStore } from '../vcaGroupStore';
 
 function source(path: string): string {
     return readFileSync(resolve(process.cwd(), path), 'utf8');
 }
 
-function productionSources(root = resolve(process.cwd(), 'src')): Array<{ path: string; text: string }> {
-    const files: Array<{ path: string; text: string }> = [];
-    for (const entry of readdirSync(root, { withFileTypes: true })) {
-        const path = join(root, entry.name);
-        if (entry.isDirectory()) {
-            if (entry.name !== '__tests__') {
-                files.push(...productionSources(path));
-            }
-            continue;
-        }
-        if (/\.tsx?$/.test(entry.name) && !/\.spec\.tsx?$/.test(entry.name)) {
-            files.push({ path: relative(process.cwd(), path), text: readFileSync(path, 'utf8') });
-        }
-    }
-    return files;
-}
+const LEGACY_VCA_ACTIONS = ['createVcaGroup', 'assignToVca', 'removeFromVca', 'setVcaGain'] as const;
 
-function matches(text: string, pattern: RegExp): string[] {
-    return text.match(pattern) ?? [];
-}
-
-function parsedSource(path: string): SourceFile {
-    const scriptKind = path.endsWith('.tsx') ? ScriptKind.TSX : ScriptKind.TS;
-    return createSourceFile(path, source(path), ScriptTarget.Latest, true, scriptKind);
-}
-
-function bindingNameContains(name: BindingName, binding: string): boolean {
-    if (isIdentifier(name)) {
-        return name.text === binding;
-    }
-    return name.elements.some((element) => !isOmittedExpression(element) && bindingNameContains(element.name, binding));
-}
-
-function declarationBindingName(node: Node): BindingName | undefined {
-    if (isParameter(node) || isVariableDeclaration(node)) {
-        return node.name;
-    }
-    if (
-        isFunctionDeclaration(node) ||
-        isFunctionExpression(node) ||
-        isClassDeclaration(node) ||
-        isClassExpression(node) ||
-        isEnumDeclaration(node)
-    ) {
-        return node.name;
-    }
-    return undefined;
-}
-
-function assertImportIsUnshadowed(file: SourceFile, binding: string): void {
-    const declarations = visit(file, (node) => {
-        const name = declarationBindingName(node);
-        return name !== undefined && bindingNameContains(name, binding);
-    });
-    if (declarations.length > 0) {
-        throw new Error(`Imported binding ${binding} is shadowed in ${file.fileName}`);
-    }
-}
-
-function importedBinding(file: SourceFile, modulePath: string, exportedName: string): string {
-    for (const statement of file.statements) {
-        if (
-            !isImportDeclaration(statement) ||
-            !isStringLiteral(statement.moduleSpecifier) ||
-            statement.moduleSpecifier.text !== modulePath
-        ) {
-            continue;
-        }
-        const bindings = statement.importClause?.namedBindings;
-        if (!bindings || !isNamedImports(bindings)) {
-            continue;
-        }
-        const element = bindings.elements.find(
-            (candidate) => (candidate.propertyName ?? candidate.name).text === exportedName
-        );
-        if (element) {
-            assertImportIsUnshadowed(file, element.name.text);
-            return element.name.text;
-        }
-    }
-    throw new Error(`Missing ${exportedName} import from ${modulePath} in ${file.fileName}`);
-}
-
-function visit(root: Node, predicate: (node: Node) => boolean): Node[] {
-    const found: Node[] = [];
-    function walk(node: Node): void {
-        if (predicate(node)) {
-            found.push(node);
-        }
-        forEachChild(node, walk);
-    }
-    walk(root);
-    return found;
-}
-
-function callCount(file: SourceFile, binding: string): number {
-    return visit(
-        file,
-        (node) => isCallExpression(node) && isIdentifier(node.expression) && node.expression.text === binding
-    ).length;
-}
-
-function callWithIdentifierArgumentsCount(file: SourceFile, binding: string, arguments_: readonly string[]): number {
-    return visit(file, (node) => {
-        if (!isCallExpression(node) || !isIdentifier(node.expression) || node.expression.text !== binding) {
-            return false;
-        }
-        return (
-            node.arguments.length === arguments_.length &&
-            node.arguments.every((argument, index) => isIdentifier(argument) && argument.text === arguments_[index])
-        );
-    }).length;
-}
-
-function propertyBindingCount(file: SourceFile, property: string, binding: string): number {
-    return visit(
-        file,
-        (node) =>
-            isPropertyAssignment(node) &&
-            isIdentifier(node.name) &&
-            node.name.text === property &&
-            isIdentifier(node.initializer) &&
-            node.initializer.text === binding
-    ).length;
-}
-
-function jsxMountCount(file: SourceFile, binding: string): number {
-    return visit(
-        file,
-        (node) => isJsxSelfClosingElement(node) && isIdentifier(node.tagName) && node.tagName.text === binding
-    ).length;
-}
-
-const LEGACY_ACTIONS = ['createVcaGroup', 'assignToVca', 'removeFromVca', 'setVcaGain'] as const;
-
-describe('VCA activation quarantine', () => {
-    it('rejects imported liveness bindings shadowed by executable declarations', () => {
-        const shadowed = createSourceFile(
-            'shadowed.ts',
-            "import { writer } from './writer'; function invoke(writer: () => void) { writer(); }",
-            ScriptTarget.Latest,
-            true,
-            ScriptKind.TS
-        );
-
-        expect(() => importedBinding(shadowed, './writer', 'writer')).toThrow(
-            'Imported binding writer is shadowed in shadowed.ts'
-        );
+describe('Canonical VCA track kind activation contract', () => {
+    beforeEach(() => {
+        trackStore.set(defaultTrackState);
+        vcaGroupStore.set(defaultVcaGroupState);
     });
 
-    it('keeps vca outside the production TrackKind contract', () => {
+    it('includes vca in TrackKind, ProjectTrackKind, hydration schema, and trackStore sanitizer', () => {
         const trackModel = source('src/modules/Arrangement/models/Track.ts');
-        const declaration = trackModel.match(/export type TrackKind = ([^;]+);/);
-
-        expect(declaration).not.toBeNull();
-        expect(declaration?.[1]).toBe("'audio' | 'midi' | 'bus' | 'master' | 'folder'");
-    });
-
-    it('keeps the dormant migration definition-only in production source', () => {
-        const occurrences = productionSources().flatMap(({ path, text }) =>
-            matches(text, /\bmigrateLegacyVcaGroups\b/g).map(() => path)
-        );
-
-        expect(occurrences).toEqual([
-            'src/modules/Project/useCases/projectPersistence/helpers/migrateLegacyVcaGroups.ts',
-        ]);
-    });
-
-    it('keeps every legacy writer registered and called by its allowed handler', () => {
-        const handlers = parsedSource('src/modules/Arrangement/useCases/getArrangementHandlers.ts');
-        const expectedHandlerByAction = {
-            assignToVca: 'handleAssignToVca',
-            createVcaGroup: 'handleCreateVcaGroup',
-            removeFromVca: 'handleRemoveFromVca',
-            setVcaGain: 'handleSetVcaGain',
-        } as const;
-
-        for (const action of LEGACY_ACTIONS) {
-            const handler = expectedHandlerByAction[action];
-            const handlerFile = parsedSource(`src/modules/Arrangement/handlers/vca/${handler}.ts`);
-            const registeredBinding = importedBinding(handlers, `../handlers/vca/${handler}`, handler);
-            const writerBinding = importedBinding(handlerFile, `../../useCases/vca/${action}`, action);
-
-            expect(propertyBindingCount(handlers, action, registeredBinding)).toBe(1);
-            expect(callCount(handlerFile, writerBinding)).toBe(1);
-        }
-    });
-
-    it('keeps the legacy assignment reader mounted with exact live user actions', () => {
-        const inspector = parsedSource('src/modules/TimelineEditor/presentations/views/Inspector/TrackInspector.tsx');
-        const reader = parsedSource('src/modules/TimelineEditor/presentations/views/Inspector/TrackVcaSection.tsx');
-        const mountedReader = importedBinding(inspector, './TrackVcaSection', 'TrackVcaSection');
-        const useStoreBinding = importedBinding(reader, '#/infra/store/useStore', 'useStore');
-        const storeBinding = importedBinding(reader, '#/modules/Arrangement/stores', 'vcaGroupStore');
-        const defaultStateBinding = importedBinding(reader, '#/modules/Arrangement/stores', 'defaultVcaGroupState');
-
-        expect(jsxMountCount(inspector, mountedReader)).toBe(1);
-        expect(callWithIdentifierArgumentsCount(reader, useStoreBinding, [storeBinding, defaultStateBinding])).toBe(1);
-        const dispatch = importedBinding(reader, '#/modules/Command/useCases', 'executeUserAppAction');
-        const calls = visit(
-            reader,
-            (node) => isCallExpression(node) && isIdentifier(node.expression) && node.expression.text === dispatch
-        );
-        expect(calls).toHaveLength(3);
-        for (const action of ['createVcaGroup', 'assignToVca', 'removeFromVca'] as const) {
-            const matchingCalls = calls.filter((node) => {
-                if (!isCallExpression(node) || node.arguments.length !== 2) {
-                    return false;
-                }
-                const argument = node.arguments[0];
-                const options = node.arguments[1];
-                if (
-                    !argument ||
-                    !isObjectLiteralExpression(argument) ||
-                    !options ||
-                    !isObjectLiteralExpression(options)
-                ) {
-                    return false;
-                }
-                const admission = options.properties.filter(
-                    (property) =>
-                        isPropertyAssignment(property) &&
-                        isIdentifier(property.name) &&
-                        property.name.text === 'shouldExecute'
-                );
-                if (admission.length !== 1) {
-                    return false;
-                }
-                const types = argument.properties.filter(
-                    (property) =>
-                        isPropertyAssignment(property) && isIdentifier(property.name) && property.name.text === 'type'
-                );
-                return (
-                    types.length === 1 &&
-                    types.some(
-                        (property) =>
-                            isPropertyAssignment(property) &&
-                            isStringLiteral(property.initializer) &&
-                            property.initializer.text === action
-                    )
-                );
-            });
-            expect(matchingCalls).toHaveLength(1);
-        }
-    });
-
-    it('keeps only legacy VCA actions in the registered and persisted action unions', () => {
-        const handlers = source('src/modules/Arrangement/useCases/getArrangementHandlers.ts');
-        const appActions = productionSources()
-            .filter(({ path }) => path === 'src/utils/handlerContract.ts' || /\/events\/\w+AppActions\.ts$/.test(path))
-            .map(({ text }) => text)
-            .join('\n');
-        const registeredVcaActions = matches(handlers, /^\s{8}(\w*Vca\w*):/gm).map((row) => row.trim().split(':')[0]);
-        const persistedVcaActions = matches(appActions, /type: '([^']*Vca[^']*)'/g).map(
-            (row) => row.match(/'([^']+)'/)?.[1]
-        );
-        const runtimeActionTypes = getRuntimeActionTypes();
-        const runtimeVcaActions = runtimeActionTypes.filter((action) => action.includes('Vca'));
-
-        expect(registeredVcaActions).toEqual([
-            'createVcaGroup',
-            'assignToVca',
-            'removeFromVca',
-            'setVcaGain',
-            'restoreLegacyVcaState',
-        ]);
-        expect(persistedVcaActions).toEqual([
-            'createVcaGroup',
-            'assignToVca',
-            'removeFromVca',
-            'setVcaGain',
-            'restoreLegacyVcaState',
-        ]);
-        // Check the census found something before trusting what it did not find.
-        expect(runtimeActionTypes.length).toBeGreaterThan(LEGACY_ACTIONS.length);
-        // Sorted because the two lists are ordered differently — `LEGACY_ACTIONS`
-        // is in build order, and `RUNTIME_ACTION_TYPES` is only alphabetical from
-        // `addChordEvent` onward. Membership is the invariant, not order; `toEqual`
-        // still compares length and every element, so extras and omissions fail.
-        expect([...runtimeVcaActions].sort()).toEqual([...LEGACY_ACTIONS].sort());
-    });
-
-    it('keeps project and hydration schemas closed to canonical VCA tracks', () => {
         const projectModel = source('src/modules/Project/models/ProjectData.ts');
         const projectStore = source('src/modules/Project/stores/arrangementStore.ts');
         const hydration = source('src/modules/Project/useCases/projectPersistence/helpers/isHydratableProjectData.ts');
-        const expectedKindUnion = "'audio' | 'midi' | 'bus' | 'master' | 'folder'";
 
-        expect(projectModel.match(/export type ProjectTrackKind = ([^;]+);/)?.[1]).toBe(expectedKindUnion);
-        expect(projectStore.match(/export type ProjectTrackKind = ([^;]+);/)?.[1]).toBe(expectedKindUnion);
-        expect(
-            matches(hydration, /\['audio', 'midi', 'bus', 'master', 'folder'\]\.includes\(String\(value\.kind\)\)/g)
-        ).toHaveLength(1);
+        expect(trackModel.match(/export type TrackKind = ([^;]+);/)?.[1]).toBe(
+            "'audio' | 'midi' | 'bus' | 'master' | 'folder' | 'vca'"
+        );
+        expect(projectModel.match(/export type ProjectTrackKind = ([^;]+);/)?.[1]).toBe(
+            "'audio' | 'midi' | 'bus' | 'master' | 'folder' | 'vca'"
+        );
+        expect(projectStore.match(/export type ProjectTrackKind = ([^;]+);/)?.[1]).toBe(
+            "'audio' | 'midi' | 'bus' | 'master' | 'folder' | 'vca'"
+        );
+        expect(hydration).toContain("['audio', 'midi', 'bus', 'master', 'folder', 'vca'].includes(String(value.kind))");
+
+        const sanitized = sanitizeTrackSnapshot({
+            tracks: [
+                {
+                    id: 'vca-1',
+                    name: 'Drums VCA',
+                    kind: 'vca',
+                    gain: 0.75,
+                    pan: 25,
+                    armed: true,
+                    outputId: 'master',
+                    inputId: 'in-1',
+                    vcaGroupId: 'other-vca',
+                    clips: [
+                        {
+                            id: 'c1',
+                            trackId: 'vca-1',
+                            name: 'Illegal clip',
+                            startBeat: 0,
+                            endBeat: 4,
+                            type: 'audio',
+                        },
+                    ],
+                    devices: [{ id: 'd1', name: 'EQ', type: 'eq', bypassed: false, parameterValues: {} }],
+                    sends: [{ busId: 'bus-1', level: 0.5, preFader: false }],
+                    midiFx: [{ id: 'm1', name: 'Arp', type: 'arp', bypassed: false, parameterValues: {} }],
+                },
+            ],
+            selectedTrackId: 'vca-1',
+        });
+
+        expect(sanitized.tracks).toHaveLength(1);
+        const vca = sanitized.tracks[0]!;
+        expect(vca.kind).toBe('vca');
+        expect(vca.gain).toBe(0.75);
+        expect(vca.pan).toBe(0);
+        expect(vca.armed).toBe(false);
+        expect(vca.outputId).toBe('');
+        expect(vca.inputId).toBeNull();
+        expect(vca.vcaGroupId).toBeNull();
+        expect(vca.clips).toEqual([]);
+        expect(vca.devices).toEqual([]);
+        expect(vca.sends).toEqual([]);
+        expect(vca.midiFx).toEqual([]);
     });
 
-    it('keeps dormant migration foundations unreachable from activation entry points', () => {
-        const activationEntryPoints = [
-            'src/app/bootstrap.ts',
-            'src/modules/Arrangement/useCases/getArrangementHandlers.ts',
-            'src/modules/Project/useCases/projectPersistence/fileIO/hydrateArrangementTracks.ts',
-            'src/modules/Project/useCases/projectPersistence/fileIO/serializeArrangementTracks.ts',
-            'src/modules/Project/useCases/projectPersistence/helpers/isHydratableProjectData.ts',
-            'src/modules/TimelineEditor/presentations/views/Inspector/TrackInspector.tsx',
-        ] as const;
-
-        expect(activationEntryPoints).toHaveLength(6);
-
-        // Both names have to exist somewhere before their absence here means
-        // anything. `migrateLegacyVcaGroups` is cross-pinned as present by the
-        // static-census assertion above, but `VcaTrackMigration` was pinned
-        // nowhere: rename the type without renaming its file and half of this
-        // alternation would go quietly blind while the loop below kept passing.
-        // An absence assertion is only as good as the proof that the thing it
-        // looks for is still called what it is called.
-        const migrationSource = source(
-            'src/modules/Project/useCases/projectPersistence/helpers/migrateLegacyVcaGroups.ts'
+    it('wires legacy VCA migration into project hydration and CRDT load entry points', () => {
+        const hydrationHelper = source(
+            'src/modules/Project/useCases/projectPersistence/helpers/hydrateArrangementStoreFromProjectData.ts'
         );
-        expect(matches(migrationSource, /VcaTrackMigration/g).length).toBeGreaterThan(0);
+        const loadProjectSource = source('src/modules/Project/useCases/projectPersistence/loadProject.ts');
+        const applyMigrationSource = source(
+            'src/modules/Project/useCases/projectPersistence/helpers/applyLegacyVcaGroupMigration.ts'
+        );
+        const loadMigrationSource = source(
+            'src/modules/Project/useCases/projectPersistence/helpers/migrateLoadedLegacyVcaGroups.ts'
+        );
 
-        for (const path of activationEntryPoints) {
-            const text = source(path);
-            expect(matches(text, /migrateLegacyVcaGroups|VcaTrackMigration/g), path).toHaveLength(0);
+        expect(hydrationHelper).toContain('applyLegacyVcaGroupMigration');
+        expect(loadProjectSource).toContain('migrateLoadedLegacyVcaGroups');
+        expect(applyMigrationSource).toContain('migrateLegacyVcaGroups');
+        expect(loadMigrationSource).toContain('migrateLegacyVcaGroups');
+        expect(applyMigrationSource).toContain('vcaTracksMigrated');
+        expect(loadMigrationSource).toContain('vcaTracksMigrated');
+    });
+
+    it('enforces no-audio-path eligibility refusals on genuine typed vca tracks', () => {
+        const vca = createTrack({ id: 'vca-1', name: 'VCA 1', kind: 'vca' });
+        const eligibility = getTrackEligibility(vca.kind);
+
+        expect(eligibility.acceptsClipAdd).toBe(false);
+        expect(eligibility.acceptsClipUpdate).toBe(false);
+        expect(eligibility.acceptsArm).toBe(false);
+        expect(eligibility.acceptsRecording).toBe(false);
+        expect(eligibility.acceptsDeviceAdd).toBe(false);
+        expect(eligibility.acceptsDeviceUpdate).toBe(false);
+        expect(eligibility.acceptsMidiFxAdd).toBe(false);
+        expect(eligibility.acceptsMidiFxUpdate).toBe(false);
+        expect(eligibility.acceptsInput).toBe(false);
+        expect(eligibility.acceptsMonitoring).toBe(false);
+        expect(eligibility.acceptsSend).toBe(false);
+        expect(eligibility.acceptsOutput).toBe(false);
+        expect(eligibility.acceptsRoutingEndpoint).toBe(false);
+        expect(eligibility.acceptsFreeze).toBe(false);
+        expect(eligibility.acceptsBounce).toBe(false);
+        expect(eligibility.rendersTrackContent).toBe(false);
+        expect(eligibility.createsLiveStrip).toBe(false);
+        expect(eligibility.createsOfflineStrip).toBe(false);
+        expect(eligibility.exportsStem).toBe(false);
+    });
+
+    it('retires legacy VCA write handlers and runtime actions while registering canonical setTrackVca', () => {
+        const handlers = getArrangementHandlers() as Record<string, unknown>;
+        for (const action of LEGACY_VCA_ACTIONS) {
+            expect(handlers[action]).toBeUndefined();
         }
+        expect(handlers.restoreLegacyVcaState).toBeUndefined();
+        expect(handlers.setTrackVca).toBeDefined();
+
+        const runtimeVcaActions = getRuntimeActionTypes().filter((action) => action.includes('Vca'));
+        expect(runtimeVcaActions).toEqual(['setTrackVca']);
     });
 });

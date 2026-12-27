@@ -5,7 +5,14 @@ import { readFile, writeFile } from 'node:fs/promises';
 import { chromium, type Page, type TestInfo } from '@playwright/test';
 
 import { expect, test } from './e2eTest';
-import { launch_new_project, setupWorkspace, wait_for_launch_first_paint, wait_for_workspace_ready } from './e2eUtils';
+import {
+    hover_track_row,
+    launch_new_project,
+    setupWorkspace,
+    show_variation_lanes,
+    wait_for_launch_first_paint,
+    wait_for_workspace_ready,
+} from './e2eUtils';
 import { installFilePickerCapture } from './exportFilePickerCapture';
 import { attach_first_paint_console, CAPABILITIES_MARKER, wait_for_console_marker } from './firstPaintDiagnostics';
 import {
@@ -745,6 +752,7 @@ async function configurePunchTrack(page: Page): Promise<string> {
     await expect(page.getByTestId(`track-arm-${trackId}`)).toHaveAttribute('aria-label', 'Disarm Punch mic');
     // The label cycles while the loop clears it to Off, so the locator matches the track's monitor by prefix.
     const monitor = page.getByRole('button', { name: /^Input monitoring for Punch mic:/ });
+    await hover_track_row(monitor);
     for (
         let attempt = 0;
         attempt < 3 && (await monitor.getAttribute('aria-label')) !== 'Input monitoring for Punch mic: Off';
@@ -758,7 +766,7 @@ async function configurePunchTrack(page: Page): Promise<string> {
         .first()
         .getByRole('row')
         .filter({ hasText: 'Punch mic' });
-    await trackRow.getByRole('button', { name: 'Variation lanes for Punch mic' }).click();
+    await show_variation_lanes(page, trackRow);
     await page.getByTestId('transport-loop').click();
     await expect(page.getByTestId('transport-loop')).toHaveAttribute('aria-pressed', 'true');
     await page.getByTestId('transport-punch').click();
@@ -794,7 +802,22 @@ async function retainPunchFailureDiagnostics(page: Page, testInfo: TestInfo, nam
                 const samples: unknown = state && 'samples' in state ? state.samples : null;
                 const events: unknown = state && 'events' in state ? state.events : null;
                 const contextIds = new Map<AudioContext, number>();
-                const describeContext = (candidate: unknown) => {
+                const buildCapture = (describe: (candidate: unknown) => unknown) => ({
+                    wallTimeMs: Date.now(),
+                    performanceTimeMs: performance.now(),
+                    performanceTimeOriginMs: performance.timeOrigin,
+                    context: describe(context),
+                    admissionContext: describe(admissionContext),
+                    controlWords: control instanceof Int32Array ? Array.from(control) : null,
+                    admission: state && 'admission' in state ? state.admission : null,
+                    firstFrame: state && 'firstFrame' in state ? state.firstFrame : null,
+                    sampleCount: Array.isArray(samples) ? samples.length : null,
+                    samples: Array.isArray(samples) ? samples.slice(-512) : null,
+                    events: Array.isArray(events) ? events.slice(-64) : null,
+                    readDiagnostics: state && 'readDiagnostics' in state ? state.readDiagnostics : null,
+                    stopSent: state && 'stopSent' in state ? state.stopSent : null,
+                });
+                const describeFallbackContext = (candidate: unknown) => {
                     if (!(candidate instanceof AudioContext)) {
                         return null;
                     }
@@ -812,69 +835,31 @@ async function retainPunchFailureDiagnostics(page: Page, testInfo: TestInfo, nam
                         outputLatency: candidate.outputLatency,
                     };
                 };
-                const capture = {
-                    wallTimeMs: Date.now(),
-                    performanceTimeMs: performance.now(),
-                    performanceTimeOriginMs: performance.timeOrigin,
-                    context: describeContext(context),
-                    admissionContext: describeContext(admissionContext),
-                    controlWords: control instanceof Int32Array ? Array.from(control) : null,
-                    admission: state && 'admission' in state ? state.admission : null,
-                    firstFrame: state && 'firstFrame' in state ? state.firstFrame : null,
-                    sampleCount: Array.isArray(samples) ? samples.length : null,
-                    samples: Array.isArray(samples) ? samples.slice(-512) : null,
-                    events: Array.isArray(events) ? events.slice(-64) : null,
-                    readDiagnostics: state && 'readDiagnostics' in state ? state.readDiagnostics : null,
-                    stopSent: state && 'stopSent' in state ? state.stopSent : null,
-                };
                 try {
-                    const [transport, playhead, wraps, sessions, scheduler, timing, audio] = await Promise.all([
-                        import('/src/modules/Transport/stores/transportStore.ts'),
-                        import('/src/modules/Transport/stores/playheadClockRef.ts'),
-                        import('/src/modules/Transport/stores/playheadWrapCountRef.ts'),
-                        import('/src/modules/AudioEngine/repositories/audioRecorder/recordingSession.ts'),
-                        import('/src/modules/Transport/useCases/playheadScheduler/schedulerSession.ts'),
-                        import('/src/modules/Transport/useCases/playheadScheduler/schedulerTimingDiagnostics.ts'),
-                        import('/src/modules/AudioEngine/useCases/engineAccess/getAudioContext.ts'),
+                    const [transportStores, transportUseCases, audioUseCases] = await Promise.all([
+                        import('/src/modules/Transport/stores/index.ts'),
+                        import('/src/modules/Transport/useCases/index.ts'),
+                        import('/src/modules/AudioEngine/useCases/index.ts'),
                     ]);
-                    const session = scheduler.schedulerSession;
-                    const engineContext = audio.getAudioContext();
+                    const engineContext = audioUseCases.getAudioContext();
+                    const describeContext = audioUseCases.describeAudioContextDiagnostic;
                     return {
-                        capture,
+                        capture: buildCapture(describeContext),
                         engineContext: describeContext(engineContext),
                         contextIdentity: {
                             recordingMatchesEngine: context === engineContext,
                             recordingMatchesAdmission: context === admissionContext,
                             admissionMatchesEngine: admissionContext === engineContext,
                         },
-                        transport: transport.transportStore.value,
-                        playheadBeat: playhead.playheadClockRef.beat,
-                        wrapCount: wraps.playheadWrapCountRef.current,
-                        recordingSessions: Array.from(sessions.activeSessions, ([trackId, recording]) => ({
-                            trackId,
-                            status: recording.status,
-                            captureSampleRate: recording.captureSampleRate,
-                            producerStopFrameCount: recording.producerStopFrameCount,
-                            recordingNodeContext: describeContext(recording.recordingNode?.context),
-                            sourceNodeContext: describeContext(recording.sourceNode?.context),
-                        })).slice(0, 16),
-                        scheduler: {
-                            generation: session.generation,
-                            discontinuityEpoch: session.discontinuityEpoch,
-                            workerPresent: session.worker !== null,
-                            tickInFlight: session.tickInFlight,
-                            lastTickTime: session.lastTickTime,
-                            accumulatedPosition: session.accumulatedPosition,
-                            lastScheduledBeat: session.lastScheduledBeat,
-                            punchRecordingActive: session.punchRecordingActive,
-                            pendingSeam: session.pendingSeam,
-                            lastLoopSignature: session.lastLoopSignature,
-                            activeAudioSources: session.activeAudioSources.length,
-                        },
-                        timing: timing.schedulerTimingDiagnostics.snapshot(),
+                        transport: transportStores.transportStore.value,
+                        playheadBeat: transportStores.playheadClockRef.beat,
+                        wrapCount: transportStores.playheadWrapCountRef.current,
+                        recordingSessions: audioUseCases.getRecordingSessionDiagnostics(),
+                        scheduler: transportUseCases.getSchedulerSessionDiagnostics(),
+                        timing: transportUseCases.getSchedulerTimingDiagnostics(),
                     };
                 } catch (error) {
-                    return { capture, storeDiagnosticError: String(error) };
+                    return { capture: buildCapture(describeFallbackContext), storeDiagnosticError: String(error) };
                 }
             }),
             new Promise<never>((_resolve, reject) => {
@@ -1584,6 +1569,7 @@ test('keeps a live take when Pause is immediately followed by New Project', asyn
         activePage = reopened;
         observe(reopened);
         await reopenRecentProject(reopened, projectId, projectName);
+        await hover_track_row(reopened.getByTestId(`track-arm-${trackId}`));
         await expect(reopened.getByTestId(`track-arm-${trackId}`)).toBeVisible();
         await expect
             .poll(async () => (await recordingSnapshot(reopened, trackId))?.durationSeconds ?? 0)
@@ -1908,6 +1894,74 @@ test('finishes an edited automatic mixed punch at its original sounded out and r
         expect(editedAt.beat, 'the real marker UI must commit before the earlier edited out').toBeLessThan(
             editedOutBeat
         );
+        const editObservation: { mirror: Awaited<ReturnType<typeof automaticPunchProjectOwner>> | null } = {
+            mirror: null,
+        };
+        await expect
+            .poll(async () => {
+                const owner = await automaticPunchProjectOwner(page);
+                const nonRecordingPast = owner.past.filter((entry) => entry.family.type !== 'commitRecording');
+                if (nonRecordingPast.length <= setupMirror.past.length) {
+                    return false;
+                }
+                editObservation.mirror = {
+                    ...owner,
+                    past: nonRecordingPast,
+                    pastLength: nonRecordingPast.length,
+                };
+                return true;
+            })
+            .toBe(true);
+        const postEditMirror = editObservation.mirror;
+        if (!postEditMirror) {
+            throw new Error('Automatic punch edit did not record a post-edit undo mirror');
+        }
+        expect(postEditMirror.past.slice(0, setupMirror.past.length)).toEqual(setupMirror.past);
+        const editEntries = postEditMirror.past.slice(setupMirror.past.length);
+        expect(editEntries).toHaveLength(1);
+        expect(editEntries[0]).toEqual({
+            family: {
+                actionVersion: 1,
+                clipId: null,
+                groupId: null,
+                inverseClipId: null,
+                inverseType: 'restorePunchRegion',
+                inverseVersion: 1,
+                redoClipId: null,
+                redoType: 'restorePunchRegion',
+                redoVersion: 1,
+                type: 'setPunchOut',
+            },
+            snapshot: {
+                action: {
+                    payload: { beat: editedOutBeat },
+                    type: 'setPunchOut',
+                },
+                actionOperationVersion: 1,
+                id: expect.any(String),
+                inverseAction: {
+                    payload: {
+                        expected: { punchInBeat: PUNCH_IN, punchOutBeat: editedOutBeat },
+                        replacement: { punchInBeat: PUNCH_IN, punchOutBeat: outBeat },
+                    },
+                    type: 'restorePunchRegion',
+                },
+                inverseActionOperationVersion: 1,
+                kind: 'action',
+                label: `Set punch out at beat ${editedOutBeat}`,
+                redoAction: {
+                    payload: {
+                        expected: { punchInBeat: PUNCH_IN, punchOutBeat: outBeat },
+                        replacement: { punchInBeat: PUNCH_IN, punchOutBeat: editedOutBeat },
+                    },
+                    type: 'restorePunchRegion',
+                },
+                redoActionOperationVersion: 1,
+                source: 'manual',
+                timestamp: expect.any(Number),
+            },
+        });
+        expect(postEditMirror.future).toEqual([]);
         await expect(page.getByTestId('transport-record')).toHaveAttribute('aria-pressed', 'false', {
             timeout: 10_000,
         });
@@ -2058,7 +2112,7 @@ test('finishes an edited automatic mixed punch at its original sounded out and r
                 })
                 .toEqual({
                     owned: true,
-                    baseline: setupMirror.past,
+                    baseline: postEditMirror.past,
                     recordings: undone ? [] : expectedRecordingFamily,
                     future: undone ? expectedRecordingFamily : [],
                 });

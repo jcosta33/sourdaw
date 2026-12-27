@@ -200,6 +200,19 @@ describe('resolveExternalPluginParameterStatus', () => {
         expect(resolveExternalPluginParameterStatus(input).kind).toBe(kind);
     });
 
+    it('carries the failure message when no scanned plugin matched', () => {
+        const status = resolveExternalPluginParameterStatus({
+            device,
+            pluginSupported: false,
+            activation: { status: 'error', message: 'not among the scanned plugins' },
+            parameterCount: undefined,
+        });
+        expect(status).toEqual({
+            kind: 'failed',
+            message: 'This plugin failed to load: not among the scanned plugins',
+        });
+    });
+
     it('carries the activation failure message', () => {
         const status = resolveExternalPluginParameterStatus({
             device,

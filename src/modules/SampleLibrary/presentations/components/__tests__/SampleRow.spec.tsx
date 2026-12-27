@@ -22,8 +22,9 @@ function createSample(overrides: Partial<SampleRecord> = {}): SampleRecord {
 
 // Ring classes the shared Button base always adds; they style the focus ring and reveal nothing.
 const buttonBaseFocusClasses = [
+    'focus-visible:outline-hidden',
     'focus-visible:ring-1',
-    'focus-visible:ring-border-focus/70',
+    'focus-visible:ring-ring',
     'focus-visible:ring-offset-0',
 ];
 

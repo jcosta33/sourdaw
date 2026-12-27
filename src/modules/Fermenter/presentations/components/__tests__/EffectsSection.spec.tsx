@@ -1,7 +1,7 @@
 import { type ReactElement } from 'react';
 
-import { fireEvent, render, screen } from '@testing-library/react';
-import { describe, it, expect, vi } from 'vitest';
+import { act, fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, describe, it, expect, vi } from 'vitest';
 
 import { type RotaryKnobComponent } from '#/components/daw/RotaryKnob';
 
@@ -19,7 +19,11 @@ let compressorProps: {
     makeup?: number;
 };
 let delayProps: { onParamChange?: (id: string, v: number) => void };
-let eqProps: { onParamChange?: (id: string, v: number) => void };
+let eqProps: {
+    onParamChange?: (id: string, v: number) => void;
+    width?: number;
+    onActiveBandChange?: (band: 'low' | 'mid' | 'high' | null) => void;
+};
 
 vi.mock('#/components/daw/visualizers/DistortionCurve', () => ({
     DistortionCurve: (props: typeof distortionProps) => {
@@ -130,6 +134,9 @@ function knobByParamId(knobs: HTMLElement[], paramId: string): HTMLElement | und
 }
 
 describe('EffectsSection', () => {
+    afterEach(() => {
+        vi.unstubAllGlobals();
+    });
     describe('sub-tab navigation', () => {
         it('renders the Dist tab content by default and exposes its knobs', () => {
             renderSection();
@@ -381,6 +388,80 @@ describe('EffectsSection', () => {
             // Routing still works with defaults in play.
             eqProps.onParamChange!('eq-low-freq', 200);
             expect(onParam).toHaveBeenLastCalledWith('eqLowFreq', 200);
+        });
+
+        it('renders persistent Low/Mid/High readouts and highlights the active band', () => {
+            renderSection({
+                eqLowFreq: 120,
+                eqLowGain: 3.5,
+                eqLowQ: 0.8,
+                eqMidFreq: 1250,
+                eqMidGain: -2,
+                eqMidQ: 1.4,
+                eqHighFreq: 8000,
+                eqHighGain: 0,
+                eqHighQ: 1,
+            });
+            fireEvent.click(screen.getByText('EQ'));
+
+            const lowRow = screen.getByTestId('eq-band-readout-low');
+            const midRow = screen.getByTestId('eq-band-readout-mid');
+            const highRow = screen.getByTestId('eq-band-readout-high');
+
+            expect(lowRow).toHaveTextContent('Low');
+            expect(lowRow).toHaveTextContent('120 Hz');
+            expect(lowRow).toHaveTextContent('+3.5 dB');
+            expect(lowRow).toHaveTextContent('Q 0.8');
+
+            expect(midRow).toHaveTextContent('Mid');
+            expect(midRow).toHaveTextContent('1.3 kHz');
+            expect(midRow).toHaveTextContent('-2.0 dB');
+            expect(midRow).toHaveTextContent('Q 1.4');
+
+            expect(highRow).toHaveTextContent('High');
+            expect(highRow).toHaveTextContent('8.0 kHz');
+            expect(highRow).toHaveTextContent('0.0 dB');
+            expect(highRow).toHaveTextContent('Q 1.0');
+
+            expect(midRow).not.toHaveAttribute('data-active');
+
+            act(() => {
+                eqProps.onActiveBandChange?.('mid');
+            });
+            expect(midRow).toHaveAttribute('data-active', 'true');
+            expect(lowRow).not.toHaveAttribute('data-active');
+            expect(midRow).toHaveClass('daw-forced-on');
+            expect(lowRow).not.toHaveClass('daw-forced-on');
+
+            act(() => {
+                eqProps.onActiveBandChange?.(null);
+            });
+            expect(midRow).not.toHaveAttribute('data-active');
+        });
+
+        it('expands the EQ curve width beyond 280px when the container is wider', () => {
+            let resizeCallback: ResizeObserverCallback | undefined;
+            class MockResizeObserver {
+                constructor(callback: ResizeObserverCallback) {
+                    resizeCallback = callback;
+                }
+                observe(): void {}
+                unobserve(): void {}
+                disconnect(): void {}
+            }
+            vi.stubGlobal('ResizeObserver', MockResizeObserver);
+
+            renderSection();
+            fireEvent.click(screen.getByText('EQ'));
+
+            act(() => {
+                resizeCallback?.(
+                    [{ contentRect: { width: 460, height: 140 } } as ResizeObserverEntry],
+                    {} as ResizeObserver
+                );
+            });
+
+            expect(eqProps.width).toBe(460);
         });
     });
 

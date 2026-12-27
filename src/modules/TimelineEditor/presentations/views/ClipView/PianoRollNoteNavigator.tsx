@@ -12,15 +12,19 @@ import {
     useState,
 } from 'react';
 
+import { CURSOR_LIST_SELECTED_ROW_CLASS_NAME } from '#/components/daw/rowState';
 import { Grid, Stack } from '#/components/layout';
 import { Button } from '#/components/ui/button';
 import { formatMidiNoteName } from '#/utils/noteNames';
+import { cn } from '#/utils/Styles/cn';
 
 import type { MidiNote } from '../../../models/MidiNoteViewTypes';
 
 const WINDOW_SIZE = 9;
 const NAVIGATION_KEYS = new Set(['ArrowDown', 'ArrowUp', 'Home', 'End', ' ', 'Enter', 'Escape']);
-const beatNumber = new Intl.NumberFormat('en', { maximumFractionDigits: 9, useGrouping: false });
+const exactBeats = new Intl.NumberFormat('en', { maximumFractionDigits: 9, useGrouping: false });
+// A thousandth of a beat is half a millisecond at 120 BPM.
+const shownBeats = new Intl.NumberFormat('en', { maximumFractionDigits: 3, useGrouping: false });
 
 type NoteSource = {
     clipId: string;
@@ -59,13 +63,45 @@ function orderedNotes({ clipId, notes, openedClipNotes, clips }: NoteSource): Na
         .sort((a, b) => a.note.startBeat - b.note.startBeat || a.note.pitch - b.note.pitch);
 }
 
-function describeNote({ note, clipLabel }: NavigatorNote): string {
-    const pitch = formatMidiNoteName(note.pitch)?.replace('#', ' sharp ') ?? `MIDI pitch ${note.pitch}`;
-    const duration = `${beatNumber.format(note.duration)} ${note.duration === 1 ? 'beat' : 'beats'}`;
-    return `${pitch}, starts at clip beat ${beatNumber.format(note.startBeat)}, duration ${duration}${clipLabel ? `, ${clipLabel}` : ''}`;
+function formatBeats(value: number, format: Intl.NumberFormat): string {
+    const text = format.format(value);
+    if (text !== '0' && text !== '-0') {
+        return text;
+    }
+    return value > 0 ? '<0.001' : '0';
 }
 
-function describeSelection(notes: NavigatorNote[], selected: ReadonlySet<string>): string {
+function describeNote({ pitch, startBeat, duration }: MidiNote, format: Intl.NumberFormat): string {
+    const name = formatMidiNoteName(pitch)?.replace('#', ' sharp ') ?? `MIDI pitch ${pitch}`;
+    const length = formatBeats(duration, format);
+    const unit = length === '1' ? 'beat' : 'beats';
+    return `${name}, starts at clip beat ${formatBeats(startBeat, format)}, duration ${length} ${unit}`;
+}
+
+function describeEntry({ note, clipLabel }: NavigatorNote, format: Intl.NumberFormat): string {
+    return `${describeNote(note, format)}${clipLabel ? `, ${clipLabel}` : ''}`;
+}
+
+function exactDescriptionIfRounded(entry: NavigatorNote): string | undefined {
+    const exact = describeEntry(entry, exactBeats);
+    return exact === describeEntry(entry, shownBeats) ? undefined : exact;
+}
+
+// Only the clip name may be cut short; the note text wraps so the duration stays readable.
+function NoteText({ text, clipLabel }: { text: string; clipLabel?: string }): ReactElement {
+    return (
+        <>
+            {text}
+            {clipLabel ? (
+                <>
+                    , <span className="inline-block max-w-full truncate align-bottom">{clipLabel}</span>
+                </>
+            ) : null}
+        </>
+    );
+}
+
+function describeSelection(notes: NavigatorNote[], selected: ReadonlySet<string>): ReactNode {
     if (notes.length === 0) {
         return 'No notes in the piano roll';
     }
@@ -75,7 +111,7 @@ function describeSelection(notes: NavigatorNote[], selected: ReadonlySet<string>
         return 'No notes selected';
     }
     if (selection.length === 1) {
-        return `Selected ${describeNote(first)}`;
+        return <NoteText text={`Selected ${describeNote(first.note, shownBeats)}`} clipLabel={first.clipLabel} />;
     }
     return `${selection.length} notes selected`;
 }
@@ -115,8 +151,8 @@ export function PianoRollNoteNavigator({
                 ref={triggerRef}
                 type="button"
                 size="xs"
-                variant={open ? 'secondary' : 'ghost'}
-                className="mr-2 self-center"
+                variant={open ? 'default' : 'ghost'}
+                className="mr-1 self-center"
                 aria-haspopup="dialog"
                 aria-expanded={open}
                 aria-controls={open ? id : undefined}
@@ -169,7 +205,7 @@ function PianoRollNoteList({ triggerId, onDismiss, ...listbox }: NoteListProps):
             id={id}
             role="dialog"
             aria-labelledby={triggerId}
-            className="daw-floating-surface absolute top-0 right-0 z-20 flex max-h-full w-96 max-w-full flex-col overflow-hidden rounded-md p-2 text-sm"
+            className="daw-floating-surface absolute top-0 right-0 z-20 flex max-h-full w-96 max-w-full flex-col overflow-hidden rounded-lg p-2 text-sm"
             onBlur={(event) => {
                 if (event.relatedTarget?.id !== triggerId && !event.currentTarget.contains(event.relatedTarget)) {
                     onDismiss();
@@ -181,7 +217,7 @@ function PianoRollNoteList({ triggerId, onDismiss, ...listbox }: NoteListProps):
                 editor. Escape closes.
             </p>
             <PianoRollNoteListbox {...listbox} />
-            <p role="status" aria-atomic="true" className="mt-1 shrink-0 truncate text-xs text-muted-foreground">
+            <p role="status" aria-atomic="true" className="mt-1 shrink-0 text-xs wrap-break-word text-muted-foreground">
                 {describeSelection(entries, selectedNoteIds)}
             </p>
         </div>
@@ -283,8 +319,8 @@ function useNoteListbox({ id, entries, selectedNoteIds, setSelectedNoteIds, onEs
     }
 
     function handleClick(event: MouseEvent<HTMLDivElement>): void {
-        const target = event.target;
-        const offset = visible.findIndex(({ key }) => target instanceof Element && target.id === optionId(key));
+        const row = event.target instanceof Element ? event.target.closest('[role="option"]') : null;
+        const offset = visible.findIndex(({ key }) => row?.id === optionId(key));
         const entry = visible[offset];
         if (entry) {
             moveTo(firstIndex + offset);
@@ -297,7 +333,7 @@ function useNoteListbox({ id, entries, selectedNoteIds, setSelectedNoteIds, onEs
 
 function revealNoteOption(list: HTMLDivElement, option: HTMLElement): void {
     const end = option.offsetTop + option.offsetHeight;
-    if (option.offsetTop < list.scrollTop) {
+    if (option.offsetTop < list.scrollTop || option.offsetHeight > list.clientHeight) {
         list.scrollTop = option.offsetTop;
     } else if (end > list.scrollTop + list.clientHeight) {
         list.scrollTop = end - list.clientHeight;
@@ -359,9 +395,13 @@ function PianoRollNoteListbox(props: NoteListboxProps): ReactElement {
                     aria-posinset={firstIndex + offset + 1}
                     aria-setsize={entries.length}
                     data-active={entry.key === active?.key}
-                    className="cursor-pointer truncate rounded px-2 py-1 hover:bg-accent aria-selected:font-semibold aria-selected:text-accent-primary data-[active=true]:bg-accent"
+                    title={exactDescriptionIfRounded(entry)}
+                    className={cn(
+                        'cursor-pointer rounded px-2 py-1 wrap-break-word hover:bg-accent data-[active=true]:bg-accent',
+                        selectedNoteIds.has(entry.note.id) && CURSOR_LIST_SELECTED_ROW_CLASS_NAME
+                    )}
                 >
-                    {describeNote(entry)}
+                    <NoteText text={describeNote(entry.note, shownBeats)} clipLabel={entry.clipLabel} />
                 </div>
             ))}
         </div>

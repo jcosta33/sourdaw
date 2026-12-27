@@ -11,6 +11,7 @@ import {
     readClipLoopLengthState,
     transportIsBusy,
 } from './clipLoopLengthState';
+import { isRestoreClipLoopLengthPayload } from './isClipLoopSessionEntry';
 
 type RestoreClipLoopLengthAction = Extract<AppAction, { type: 'restoreClipLoopLength' }>;
 
@@ -75,5 +76,6 @@ export const handleRestoreClipLoopLength = createHandler<'restoreClipLoopLength'
             clipLoopLengthStatesMatch(readClipLoopLengthState(clip), action.payload.replacement)
         );
     },
+    validateSessionActionArguments: isRestoreClipLoopLengthPayload,
     undoable: false,
 });

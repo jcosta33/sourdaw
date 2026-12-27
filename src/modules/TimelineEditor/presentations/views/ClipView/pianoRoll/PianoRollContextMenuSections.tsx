@@ -3,6 +3,7 @@ import { type ReactElement } from 'react';
 import { DawMenuButton, DawMenuSectionLabel, DawMenuSeparator } from '#/components/daw/DawMenuParts';
 import { Row } from '#/components/layout';
 import { Button } from '#/components/ui/button';
+import { type listApplicableGrooveTemplates } from '#/modules/MIDI/useCases';
 
 import { type PianoRollContextMenuHandlers } from './pianoRollContextMenuActions';
 
@@ -241,15 +242,17 @@ export function PianoRollContextMenuStrumSection({ handlers, disabled }: Disable
     );
 }
 
+const APPLY_GROOVE_LABEL = 'Apply Groove (50%)';
+
 type GrooveSectionProps = {
     handlers: PianoRollContextMenuHandlers;
-    grooveTemplateId: string | null;
+    grooves: ReturnType<typeof listApplicableGrooveTemplates>;
     deleteDisabled: boolean;
 };
 
 export function PianoRollContextMenuGrooveSection({
     handlers,
-    grooveTemplateId,
+    grooves,
     deleteDisabled,
 }: GrooveSectionProps): ReactElement {
     return (
@@ -269,9 +272,20 @@ export function PianoRollContextMenuGrooveSection({
             <DawMenuButton role="menuitem" onClick={handlers.extractGroove}>
                 Extract Groove
             </DawMenuButton>
-            <DawMenuButton role="menuitem" disabled={!grooveTemplateId} onClick={handlers.applyGroove}>
-                Apply Groove (50%)
-            </DawMenuButton>
+            {/* w-0 min-w-full keeps a long groove name from widening the menu, so it truncates instead. */}
+            <div role="group" aria-label={APPLY_GROOVE_LABEL} className="w-0 min-w-full">
+                <DawMenuSectionLabel className={sectionLabelClass}>{APPLY_GROOVE_LABEL}</DawMenuSectionLabel>
+                {grooves.map((groove) => (
+                    <DawMenuButton
+                        key={groove.id}
+                        role="menuitem"
+                        title={groove.name}
+                        onClick={() => handlers.applyGroove(groove.id)}
+                    >
+                        {groove.name}
+                    </DawMenuButton>
+                ))}
+            </div>
             {/* Delete */}
             <DawMenuSeparator className={separatorClass} />
             <DawMenuButton

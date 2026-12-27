@@ -69,41 +69,57 @@ function clipOwnMediaOffset(clip: TrackClip): number {
  * for MIDI and across a span no tempo change lies in, and otherwise the clip's
  * media seconds at `beat` converted at that beat's tempo.
  */
+function clipSourceRate(clip: TrackClip): number {
+    if (clip.type === 'audio' && clip.stretchMode && clip.stretchMode !== 'off') {
+        return boundStretchRatio(clip.stretchRatio ?? 1);
+    }
+    return 1;
+}
+
+function shouldCaptureBaseGapSnapshot(clip: TrackClip, rate: number): boolean {
+    if (clip.type !== 'audio') {
+        return false;
+    }
+    return clip.audioOffsetSeconds !== undefined || (Boolean(clip.loopEnabled) && rate !== 1);
+}
+
 function clipMediaOffsetAt(clip: TrackClip, beat: number, timeline: ResolutionTempoTimeline): number {
     const displacementBeats = beat - clip.startBeat;
     if (displacementBeats === 0) {
         return clipOwnMediaOffset(clip);
     }
+    const sourceRate = clipSourceRate(clip);
     if (clip.type !== 'audio' || isTempoConstantBetween(timeline, clip.startBeat, beat)) {
-        return clipOwnMediaOffset(clip) + displacementBeats;
+        return clipOwnMediaOffset(clip) + displacementBeats * sourceRate;
     }
     const mediaSeconds =
         clipEntrySeconds(timeline, clip.startBeat, clip.audioOffsetBeats ?? 0) +
-        timeline.secondsAtBeat(beat) -
-        timeline.secondsAtBeat(clip.startBeat);
+        (timeline.secondsAtBeat(beat) - timeline.secondsAtBeat(clip.startBeat)) * sourceRate;
     return (mediaSeconds * timeline.tempoAtBeat(beat)) / 60;
 }
 
 /** A pass saved before placement existed, or any MIDI pass: main's law. */
 function legacyPassMedia(clip: TrackClip, sourceOffsetBeats: number, timeline: ResolutionTempoTimeline): TakeMedia {
     const mediaOriginBeat = clip.startBeat - sourceOffsetBeats;
+    const sourceRate = clipSourceRate(clip);
     return {
         earliestBeat: clip.startBeat,
         sourceStartBeat: mediaOriginBeat,
         offsetAt: (beat) => {
-            const displacementBeats = beat - mediaOriginBeat;
-            if (displacementBeats === 0) {
+            const elapsedBeats = beat - clip.startBeat;
+            if (elapsedBeats === 0 && sourceOffsetBeats === 0) {
                 return clipOwnMediaOffset(clip);
             }
             if (clip.type !== 'audio' || isTempoConstantBetween(timeline, clip.startBeat, beat)) {
-                return clipOwnMediaOffset(clip) + displacementBeats;
+                return clipOwnMediaOffset(clip) + sourceOffsetBeats + elapsedBeats * sourceRate;
             }
             const passSeconds = clipEntrySeconds(
                 timeline,
                 clip.startBeat,
                 (clip.audioOffsetBeats ?? 0) + sourceOffsetBeats
             );
-            const mediaSeconds = passSeconds + timeline.secondsAtBeat(beat) - timeline.secondsAtBeat(clip.startBeat);
+            const mediaSeconds =
+                passSeconds + (timeline.secondsAtBeat(beat) - timeline.secondsAtBeat(clip.startBeat)) * sourceRate;
             return (mediaSeconds * timeline.tempoAtBeat(beat)) / 60;
         },
     };
@@ -345,7 +361,7 @@ function resolveOfflineBaseGapWindow(
 ): ResolvedClip {
     const rate = clip.stretchMode && clip.stretchMode !== 'off' ? boundStretchRatio(clip.stretchRatio ?? 1) : 1;
     let snapshot = window.audioSource ?? null;
-    if (snapshot === null && clip.type === 'audio' && clip.audioOffsetSeconds !== undefined) {
+    if (snapshot === null && shouldCaptureBaseGapSnapshot(clip, rate)) {
         snapshot = captureAudioSourceSnapshot(
             clip,
             clip.loopLength ?? clip.endBeat - clip.startBeat,

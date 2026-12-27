@@ -32,7 +32,6 @@ import { resetModuleStoresToDefault } from '../resetModuleStoresToDefault';
 const owners = vi.hoisted(() => ({
     resetArrangementStoresForProject: vi.fn(),
     restoreAdjustmentLayerSnapshot: vi.fn(),
-    hydrateVcaGroups: vi.fn(),
     hydrateClipGainEnvelopes: vi.fn(),
     hydrateClipWarpStates: vi.fn(),
     cancelActiveAgentRuns: vi.fn(),
@@ -55,7 +54,6 @@ vi.mock('#/modules/Arrangement/useCases', async (importOriginal) => ({
     ...(await importOriginal<typeof import('#/modules/Arrangement/useCases')>()),
     resetArrangementStoresForProject: owners.resetArrangementStoresForProject,
     restoreAdjustmentLayerSnapshot: owners.restoreAdjustmentLayerSnapshot,
-    hydrateVcaGroups: owners.hydrateVcaGroups,
     hydrateClipGainEnvelopes: owners.hydrateClipGainEnvelopes,
     hydrateClipWarpStates: owners.hydrateClipWarpStates,
 }));
@@ -441,7 +439,6 @@ const HYDRATE_EXPECTATIONS: Record<string, (data: HydratableProjectData) => void
     Transport: (data) => expect(owners.restoreTransportSnapshot).toHaveBeenCalledExactlyOnceWith(data.transport),
     Arrangement: (data) => {
         expect(owners.restoreAdjustmentLayerSnapshot).toHaveBeenCalledExactlyOnceWith(data.adjustmentLayers);
-        expect(owners.hydrateVcaGroups).toHaveBeenCalledExactlyOnceWith(data.vcaGroups);
         expect(owners.hydrateClipGainEnvelopes).toHaveBeenCalledExactlyOnceWith(data.gainEnvelopes);
         expect(owners.hydrateClipWarpStates).toHaveBeenCalledExactlyOnceWith(data.warpStates);
     },

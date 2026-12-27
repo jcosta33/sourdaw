@@ -8,6 +8,7 @@
  */
 import { type ReactElement, useRef, useEffect } from 'react';
 
+import { canvasFont, fillTabularText } from '#/utils/UI/canvasFont';
 import { resolveToken } from '#/utils/UI/resolveToken';
 
 type ModulationLFOProps = {
@@ -146,9 +147,9 @@ export const ModulationLFO = ({
 
             // Rate label
             ctx.fillStyle = textDisabled;
-            ctx.font = '7px monospace';
+            ctx.font = canvasFont({ family: 'mono', sizePx: 7 });
             ctx.textAlign = 'right';
-            ctx.fillText(`${rate.toFixed(1)} Hz`, width - 4, height - 3);
+            fillTabularText(ctx, `${rate.toFixed(1)} Hz`, width - 4, height - 3);
 
             animRef.current = requestAnimationFrame(draw);
         };

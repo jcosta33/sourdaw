@@ -48,27 +48,35 @@ function firstGroupAtFrame(groups: readonly LiveMidiFrameGroup[], frame: number)
 type PassRange = 'current' | 'next' | 'trail';
 
 /** Whether an event of one pass scope (`placeDelayedInLoopPass`) is held for that pass. */
-function belongsIn(scope: LoopPassScope, range: PassRange, entryOver: boolean): boolean {
+function belongsIn(scope: LoopPassScope, range: PassRange, wrapsAfterEntry: number): boolean {
     if (scope === 'entry-pass') {
         // Spent once played: the engine would replay a resident entry on the next pass.
-        return range === 'current' && !entryOver;
+        return range === 'current' && wrapsAfterEntry === 0;
+    }
+    if (scope === 'post-entry-pass') {
+        // Prefetched across seam 1 during pass 1, kept ahead on pass 2 so it sounds once,
+        // then excluded from next and trail so clearExcluded clears it before pass 3.
+        return (range === 'next' && wrapsAfterEntry === 0) || (range === 'current' && wrapsAfterEntry === 1);
     }
     if (scope === 'later-passes') {
-        return range !== 'current' || entryOver;
+        return range !== 'current' || wrapsAfterEntry >= 1;
     }
     return true;
 }
 
-/** Whether the engine has wrapped since this pass's first reading. */
-function entryPassOver(pass: LiveMidiWriterPass, loopWraps: number | null): boolean {
+/** How many wraps the engine has crossed since this pass's first reading. */
+function wrapsAfterEntryPass(pass: LiveMidiWriterPass, loopWraps: number | null): number {
     const entryLoopWraps = pass.entryLoopWraps ?? null;
-    return loopWraps !== null && entryLoopWraps !== null && loopWraps !== entryLoopWraps;
+    if (loopWraps === null || entryLoopWraps === null || loopWraps <= entryLoopWraps) {
+        return 0;
+    }
+    return loopWraps - entryLoopWraps;
 }
 
 type BelongsTo = (index: number) => boolean;
 
-function membership(slot: LiveMidiWriterTarget, entryOver: boolean): (range: PassRange) => BelongsTo {
-    return (range) => (index) => belongsIn(slot.loopPassScopes?.[index] ?? 'every-pass', range, entryOver);
+function membership(slot: LiveMidiWriterTarget, wrapsAfterEntry: number): (range: PassRange) => BelongsTo {
+    return (range) => (index) => belongsIn(slot.loopPassScopes?.[index] ?? 'every-pass', range, wrapsAfterEntry);
 }
 
 function keepBelonging(indices: ReadonlySet<number>, belongs: BelongsTo): Set<number> {
@@ -310,7 +318,7 @@ export function loopMidiWindowBatch(
         secondsToFrames(floor, pass.sampleRate),
         position - secondsToFrames(MIDI_TRAIL_SECONDS, pass.sampleRate)
     );
-    const entryOver = entryPassOver(pass, loopWraps);
+    const wrapsAfterEntry = wrapsAfterEntryPass(pass, loopWraps);
     let clearedBefore = positionSeconds;
     const commands: AudioGraphCommand[] = [];
     const admissions: MidiAdmission[] = [];
@@ -321,7 +329,7 @@ export function loopMidiWindowBatch(
         }
         const firstAtPosition = firstGroupAtFrame(groups, position);
         const held = new Set(opening ? [] : slot.heldEventIndices);
-        const belongsTo = membership(slot, entryOver);
+        const belongsTo = membership(slot, wrapsAfterEntry);
         const releases = keepBelonging(
             spanningReleaseIndices(slot, held, opening, position, pass.sampleRate),
             belongsTo('current')

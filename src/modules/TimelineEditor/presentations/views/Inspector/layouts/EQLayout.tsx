@@ -38,52 +38,66 @@ const EQLayout = ({ device, trackId, parameters }: DeviceLayoutProps): ReactElem
 
     return (
         <Stack gap={3}>
-            <SectionHeader title="Frequency Response" />
-            <FitWidth fallbackWidth={240}>
-                {(width) => (
-                    <EQCurve
-                        lowGain={pv['eq-low-gain'] ?? 0}
-                        lowFreq={pv['eq-low-freq'] ?? 100}
-                        lowQ={pv['eq-low-q'] ?? 1}
-                        midGain={pv['eq-mid-gain'] ?? 0}
-                        midFreq={pv['eq-mid-freq'] ?? 1000}
-                        midQ={pv['eq-mid-q'] ?? 1}
-                        highGain={pv['eq-high-gain'] ?? 0}
-                        highFreq={pv['eq-high-freq'] ?? 8000}
-                        highQ={pv['eq-high-q'] ?? 1}
-                        width={width}
-                        height={100}
-                        onParamChange={change}
-                    />
-                )}
-            </FitWidth>
-            <SectionHeader title="Low Band" />
-            <ParamCardGrid>
-                {filterParams(parameters, ['eq-low-gain', 'eq-low-freq']).map((param) => (
-                    <Param key={param.id} param={param} device={device} trackId={trackId} />
-                ))}
-            </ParamCardGrid>
-            {filterParams(parameters, ['eq-low-q']).map((param) => (
-                <Param key={param.id} param={param} device={device} trackId={trackId} />
-            ))}
-            <SectionHeader title="Mid Band" />
-            <ParamCardGrid>
-                {filterParams(parameters, ['eq-mid-gain', 'eq-mid-freq']).map((param) => (
-                    <Param key={param.id} param={param} device={device} trackId={trackId} />
-                ))}
-            </ParamCardGrid>
-            {filterParams(parameters, ['eq-mid-q']).map((param) => (
-                <Param key={param.id} param={param} device={device} trackId={trackId} />
-            ))}
-            <SectionHeader title="High Band" />
-            <ParamCardGrid>
-                {filterParams(parameters, ['eq-high-gain', 'eq-high-freq']).map((param) => (
-                    <Param key={param.id} param={param} device={device} trackId={trackId} />
-                ))}
-            </ParamCardGrid>
-            {filterParams(parameters, ['eq-high-q']).map((param) => (
-                <Param key={param.id} param={param} device={device} trackId={trackId} />
-            ))}
+            <div>
+                <SectionHeader title="Frequency Response" />
+                <FitWidth fallbackWidth={240}>
+                    {(width) => (
+                        <EQCurve
+                            lowGain={pv['eq-low-gain'] ?? 0}
+                            lowFreq={pv['eq-low-freq'] ?? 100}
+                            lowQ={pv['eq-low-q'] ?? 1}
+                            midGain={pv['eq-mid-gain'] ?? 0}
+                            midFreq={pv['eq-mid-freq'] ?? 1000}
+                            midQ={pv['eq-mid-q'] ?? 1}
+                            highGain={pv['eq-high-gain'] ?? 0}
+                            highFreq={pv['eq-high-freq'] ?? 8000}
+                            highQ={pv['eq-high-q'] ?? 1}
+                            width={width}
+                            height={100}
+                            onParamChange={change}
+                        />
+                    )}
+                </FitWidth>
+            </div>
+            <div>
+                <SectionHeader title="Low Band" />
+                <Stack gap={3}>
+                    <ParamCardGrid>
+                        {filterParams(parameters, ['eq-low-gain', 'eq-low-freq']).map((param) => (
+                            <Param key={param.id} param={param} device={device} trackId={trackId} />
+                        ))}
+                    </ParamCardGrid>
+                    {filterParams(parameters, ['eq-low-q']).map((param) => (
+                        <Param key={param.id} param={param} device={device} trackId={trackId} />
+                    ))}
+                </Stack>
+            </div>
+            <div>
+                <SectionHeader title="Mid Band" />
+                <Stack gap={3}>
+                    <ParamCardGrid>
+                        {filterParams(parameters, ['eq-mid-gain', 'eq-mid-freq']).map((param) => (
+                            <Param key={param.id} param={param} device={device} trackId={trackId} />
+                        ))}
+                    </ParamCardGrid>
+                    {filterParams(parameters, ['eq-mid-q']).map((param) => (
+                        <Param key={param.id} param={param} device={device} trackId={trackId} />
+                    ))}
+                </Stack>
+            </div>
+            <div>
+                <SectionHeader title="High Band" />
+                <Stack gap={3}>
+                    <ParamCardGrid>
+                        {filterParams(parameters, ['eq-high-gain', 'eq-high-freq']).map((param) => (
+                            <Param key={param.id} param={param} device={device} trackId={trackId} />
+                        ))}
+                    </ParamCardGrid>
+                    {filterParams(parameters, ['eq-high-q']).map((param) => (
+                        <Param key={param.id} param={param} device={device} trackId={trackId} />
+                    ))}
+                </Stack>
+            </div>
         </Stack>
     );
 };

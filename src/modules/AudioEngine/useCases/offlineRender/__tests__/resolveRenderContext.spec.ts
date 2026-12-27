@@ -37,6 +37,14 @@ describe('resolveRenderContext', () => {
         expect(ctx.tailSeconds).toBe(0);
     });
 
+    it('names the musical end of the region apart from the tail the render runs on past it', () => {
+        const ctx = resolveRenderContext({ durationBeats: 4, startBeat: 0, tailSeconds: 3 });
+
+        // 4 beats at 120 bpm end at 2 s; the 3 s tail only carries decay.
+        expect(ctx.regionEndSeconds).toBeCloseTo(2, 6);
+        expect(ctx.durationSeconds - ctx.regionEndSeconds).toBeCloseTo(3, 6);
+    });
+
     it('subtracts the start offset so durationSeconds reflects only the region', () => {
         const ctx = resolveRenderContext({ durationBeats: 4, startBeat: 4 });
         // 4 beats at 120 bpm = 2 seconds

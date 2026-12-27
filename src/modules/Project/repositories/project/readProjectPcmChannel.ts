@@ -19,10 +19,20 @@ export async function readProjectPcmChannel(
     consumers: {
         copy?: (frames: Float32Array<ArrayBuffer>, startFrame: number) => void;
         boundedWrite?: (bytes: Uint8Array<ArrayBuffer>) => Promise<void>;
+        requireBounded?: boolean;
+        onFirstWindow?: () => void;
     } = {}
 ): Promise<void> {
     const { copy, boundedWrite } = consumers;
-    const { slice, windowBytes } = selectPcmReadWindow(file, entry, boundedWrite !== undefined);
+    let onFirstWindow = consumers.onFirstWindow;
+    const { slice, windowBytes } = selectPcmReadWindow(
+        file,
+        entry,
+        boundedWrite !== undefined || consumers.requireBounded === true
+    );
+    if (consumers.requireBounded && !slice) {
+        throw new Error(`Project PCM does not support bounded reads: ${entry.path}`);
+    }
 
     // Keep the turn until any pending Blob read has settled and its scratch
     // bytes have been consumed, even when the open has been superseded.
@@ -40,6 +50,8 @@ export async function readProjectPcmChannel(
             if (bytes.byteLength !== end - start) {
                 throw pcmIntegrityError(entry);
             }
+            onFirstWindow?.();
+            onFirstWindow = undefined;
             digest.update(new Uint8Array(bytes));
             copy?.(new Float32Array(bytes), start / Float32Array.BYTES_PER_ELEMENT);
             if (boundedWrite) {

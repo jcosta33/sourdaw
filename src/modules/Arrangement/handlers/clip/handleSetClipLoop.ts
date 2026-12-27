@@ -3,6 +3,7 @@ import { createHandler } from '#/utils/createHandler';
 import { setClipLoop } from '../../useCases/clipLoop/setClipLoop';
 import { getTrackStoreState } from '../../useCases/getTrackStoreState';
 import { toHandlerExecutionResult } from '../toHandlerExecutionResult';
+import { isSetClipLoopSessionEntry } from './isClipLoopSessionEntry';
 
 function nextLoopAnchor(
     clip: { startBeat: number; loopOriginBeat?: number } | undefined,
@@ -76,5 +77,6 @@ export const handleSetClipLoop = createHandler<'setClipLoop'>({
             .find((candidate) => candidate.id === action.payload.clipId);
         return clip ? (clip.loopEnabled ?? false) === action.payload.enabled : false;
     },
+    validateSessionEntry: isSetClipLoopSessionEntry,
     undoable: true,
 });

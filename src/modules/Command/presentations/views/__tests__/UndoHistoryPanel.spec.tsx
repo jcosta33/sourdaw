@@ -94,8 +94,10 @@ describe('UndoHistoryPanel', () => {
             return { pastSteps: [], futureSteps: [] };
         });
 
-        render(<UndoHistoryPanel />);
+        const { container } = render(<UndoHistoryPanel />);
         expect(screen.getByText(/Undo History/i)).toBeInTheDocument();
+        expect(container.firstElementChild).toHaveClass('top-2');
+        expect(container.firstElementChild).not.toHaveClass('top-10');
     });
 
     it('should render empty state when no history', () => {

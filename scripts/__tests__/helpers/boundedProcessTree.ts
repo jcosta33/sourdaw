@@ -89,12 +89,42 @@ export function spawnBoundedSync(
     }
 }
 
-function killGroup(pid: number): void {
+/** The effects `killGroup` needs, apart so that a test can refuse a signal without sending one. */
+export type GroupEffects = Readonly<{
+    signal: (group: number) => void;
+    listGroups: () => Readonly<{ status: number | null; stdout: string }>;
+}>;
+
+const SYSTEM_GROUP_EFFECTS: GroupEffects = {
+    signal: (group) => killProcess(-group, 'SIGKILL'),
+    listGroups: () =>
+        spawnSync('ps', ['-A', '-o', 'pgid=,stat='], { encoding: 'utf8', killSignal: 'SIGKILL', timeout: 5000 }),
+};
+
+export function killGroup(pid: number, effects: GroupEffects = SYSTEM_GROUP_EFFECTS): void {
     try {
-        killProcess(-pid, 'SIGKILL');
+        effects.signal(pid);
     } catch (error) {
-        if (!(error instanceof Error) || !('code' in error) || error.code !== 'ESRCH') {
+        if (!(error instanceof Error) || !('code' in error)) {
+            throw error;
+        }
+        // macOS answers EPERM, not ESRCH, while every member of the group has ended but is not yet reaped.
+        if (error.code !== 'ESRCH' && (error.code !== 'EPERM' || !hasOnlyEndedMembers(pid, effects))) {
             throw error;
         }
     }
+}
+
+/** False when `ps` cannot say, so that a refusal is never hidden unexplained. */
+function hasOnlyEndedMembers(group: number, effects: GroupEffects): boolean {
+    const listing = effects.listGroups();
+    return listing.status === 0 && /^\s*\d+\s+\S/m.test(listing.stdout) && !hasLiveMember(listing.stdout, group);
+}
+
+/** Reads `ps -o pgid=,stat=` rows; a state starting with Z has ended. */
+export function hasLiveMember(rows: string, group: number): boolean {
+    return rows.split('\n').some((row) => {
+        const [rowGroup, state] = row.trim().split(/\s+/);
+        return Number(rowGroup) === group && state !== undefined && !state.startsWith('Z');
+    });
 }

@@ -1,3 +1,4 @@
+import { type MidiCC } from '../../models/MidiNote';
 import {
     type RecordedControllerBuffer,
     type RecordedRowCounts,
@@ -13,6 +14,8 @@ type DeclareRegisteredStateInBufferInput = {
     takeStart: RecordedRowCounts;
     /** The earlier take's seed rows, which a carried-over clip's buffer does not hold. */
     seedRows: readonly RecordedControllerBuffer['cc'][number][];
+    /** Registered-parameter state live where this slice of the take starts; defaults to `buffer.registeredStateAtFirstRow`. */
+    overdubStartState?: readonly MidiCC[];
 };
 
 /**
@@ -25,6 +28,7 @@ export function declareRegisteredStateInBuffer({
     buffer,
     takeStart,
     seedRows,
+    overdubStartState,
 }: DeclareRegisteredStateInBufferInput): void {
     const storedCc = midiStore.value?.ccByClipId[clipId] ?? [];
     const storedPitchBend = midiStore.value?.pitchBendByClipId[clipId] ?? [];
@@ -38,7 +42,7 @@ export function declareRegisteredStateInBuffer({
         ...interleaveRegisteredStateDeclarations({
             earlier,
             overdub,
-            overdubStartState: buffer.registeredStateAtFirstRow ?? [],
+            overdubStartState: overdubStartState ?? buffer.registeredStateAtFirstRow ?? [],
         }),
     ];
 }

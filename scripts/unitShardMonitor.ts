@@ -138,7 +138,7 @@ export async function stopChildHandle(child: ChildProcess, graceMs: number): Pro
 }
 
 function resolveMonitorOptions(phase: string, ports: MonitoredUnitIsolationPorts): ResolvedMonitorOptions {
-    const isShardPhase = phase === 'shard' || phase === 'coverage-shard';
+    const isShardPhase = phase === 'coverage-shard';
     return {
         now: ports.now ?? (() => performance.now()),
         spawnChild:

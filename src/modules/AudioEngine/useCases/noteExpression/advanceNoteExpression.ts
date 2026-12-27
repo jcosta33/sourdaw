@@ -54,7 +54,7 @@ function listChannelEvents(
     toBeat: number
 ): ExpressionEvent[] {
     return channelMoves.flatMap((move) => {
-        if (move.beat >= toBeat || !reachesChannel(move, timeline.noteChannel)) {
+        if (move.noteStartOnly === true || move.beat >= toBeat || !reachesChannel(move, timeline.noteChannel)) {
             return [];
         }
         const frame = timeline.frameAtBeat(move.beat);

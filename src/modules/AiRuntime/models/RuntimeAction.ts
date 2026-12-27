@@ -16,7 +16,7 @@ export const RUNTIME_ACTION_OVERRIDE_PAYLOAD_KEYS = {
     setTrackPan: ['trackId', 'pan'],
     setMasterGain: ['gain', 'gainDb', 'deltaDb'],
     setMetronomeVolume: ['volume', 'volumeDb', 'deltaDb'],
-    setVcaGain: ['vcaGroupId', 'gain', 'gainDb', 'deltaDb'],
+    setTrackVca: ['trackId', 'vcaTrackId'],
     armTrack: ['trackId', 'armed'],
     setTempo: ['bpm'],
     lockClip: ['clipId', 'locked'],
@@ -97,7 +97,6 @@ export const RUNTIME_ACTION_OVERRIDE_PAYLOAD_KEYS = {
     extractGroove: ['clipId', 'subdivision'],
     createCollabSession: ['name'],
     joinCollabSession: ['inviteString', 'peerName'],
-    createVcaGroup: ['name', 'trackIds'],
     addChordEvent: ['beat', 'root', 'quality', 'duration'],
     addAdjustmentRegion: ['layerId', 'startBeat', 'endBeat', 'blend', 'fadeInBeats', 'fadeOutBeats'],
 } as const satisfies Partial<Record<RuntimeActionType, readonly string[]>>;
@@ -110,7 +109,7 @@ export const RUNTIME_ACTION_OVERRIDE_REQUIRED_PAYLOAD_KEYS = {
     setTrackPan: ['trackId', 'pan'],
     setMasterGain: [],
     setMetronomeVolume: [],
-    setVcaGain: ['vcaGroupId'],
+    setTrackVca: ['trackId', 'vcaTrackId'],
     armTrack: ['trackId', 'armed'],
     setTempo: ['bpm'],
     lockClip: ['clipId', 'locked'],
@@ -160,7 +159,6 @@ export const RUNTIME_ACTION_OVERRIDE_REQUIRED_PAYLOAD_KEYS = {
     extractGroove: ['clipId'],
     createCollabSession: ['name'],
     joinCollabSession: ['inviteString', 'peerName'],
-    createVcaGroup: ['name', 'trackIds'],
     addChordEvent: ['beat', 'root', 'quality'],
     addAdjustmentRegion: ['layerId', 'startBeat', 'endBeat', 'blend', 'fadeInBeats', 'fadeOutBeats'],
 } as const satisfies {

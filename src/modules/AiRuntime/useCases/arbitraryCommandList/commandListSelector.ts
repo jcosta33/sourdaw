@@ -13,8 +13,8 @@ import { type ToolCallResult } from '../../transformers/toolCallParser';
 import {
     CAPABILITIES_REQUIRING_CONCRETE_DEPENDENCY,
     resolveBatchLocalBindingProducer,
-} from '../agentReference/batchLocalBindingProducers';
-import { isAgentReferenceCapabilityCandidate } from '../agentReference/isAgentReferenceCapabilityCandidate';
+} from '../batchBindings/batchLocalBindingProducers';
+import { isAgentReferenceCapabilityCandidate } from '../batchBindings/isAgentReferenceCapabilityCandidate';
 import { CANONICAL_ROLE_TO_RECIPE_ROLE } from '../canonicalRoleFamilies';
 
 import {

@@ -549,14 +549,9 @@ describe('trackStore pending rebase over a peer change', () => {
         resetAutomergeStorageProjections('root');
         trackStore.hydrate();
 
-        expect(readTracks().tracks.map((track) => track.id)).toEqual(['track-drums', 'track-bass']);
+        expect(readTracks().tracks.map((track) => track.id)).toEqual(['track-drums', 'track-legacy-vca', 'track-bass']);
         const state = readTracks();
         const tracks = structuredClone(state.tracks);
-        const vca = document.readTrack('track-legacy-vca');
-        if (!vca) {
-            throw new Error('Expected the legacy vca track in the document');
-        }
-        tracks.splice(1, 0, vca);
         const localDrums = tracks.find((track) => track.id === 'track-drums');
         if (!localDrums) {
             throw new Error('Expected the drums track');

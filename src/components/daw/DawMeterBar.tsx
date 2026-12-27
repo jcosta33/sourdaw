@@ -21,7 +21,9 @@ export const DawMeterBar = ({
 }: DawMeterBarProps): ReactElement => (
     <div
         className={cn(
-            'overflow-hidden rounded-full bg-[rgba(255,255,255,0.06)] shadow-[inset_0_1px_2px_rgba(0,0,0,0.5)]',
+            'relative overflow-hidden rounded-full bg-bg-well shadow-[0_1px_0_var(--color-light-edge)]',
+            // Forced colours override background colours: the outline, which takes no room, and Highlight remain.
+            'forced-colors:outline-1 forced-colors:outline-[CanvasText]',
             size === 'sm' ? 'h-1.5' : 'h-2',
             className,
             trackClassName
@@ -31,10 +33,15 @@ export const DawMeterBar = ({
         <div
             ref={fillRef}
             className={cn(
-                'h-full rounded-full bg-[var(--color-state-success)] transition-[width] duration-150',
+                'h-full rounded-full bg-meter-safe transition-[width] duration-150 forced-colors:bg-[Highlight]',
                 fillClassName
             )}
             style={{ width: `${String(value)}%` }}
+        />
+        {/* The segments are painted once over the fill, so a level change only ever moves a width. */}
+        <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 rounded-[inherit] shadow-[inset_0_1px_2px_var(--color-recess-cut)] [background:repeating-linear-gradient(90deg,transparent_0_2px,var(--color-bg-well)_2px_3px)]"
         />
     </div>
 );
