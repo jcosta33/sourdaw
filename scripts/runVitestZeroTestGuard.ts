@@ -54,7 +54,45 @@ export type ZeroTestGuardOptions = {
 };
 
 type StallWatch = { progress: string; timeoutMs: number; pollMs: number };
-type VitestOutcome = { status: number; stalled?: string; interrupted?: boolean };
+type VitestOutcome = {
+    status: number;
+    code: number | null;
+    signal: NodeJS.Signals | null;
+    exitObserved: boolean;
+    error?: string;
+    stalled?: string;
+    interrupted?: boolean;
+};
+
+function formatSpawnError(error: unknown): string {
+    let raw: string;
+    if (error instanceof Error) {
+        const code = 'code' in error && typeof error.code === 'string' ? error.code : undefined;
+        raw =
+            code !== undefined && code.length > 0 && error.message !== code && !error.message.startsWith(`${code}:`)
+                ? `${code}: ${error.message}`
+                : error.message;
+    } else {
+        raw = String(error);
+    }
+    let scrubbed = '';
+    for (let i = 0; i < raw.length; i += 1) {
+        const code = raw.charCodeAt(i);
+        scrubbed += code <= 0x1f || (code >= 0x7f && code <= 0x9f) ? ' ' : raw[i];
+    }
+    const summary = scrubbed.replaceAll(/ +/g, ' ').trim().slice(0, 256);
+    return summary.length === 0 ? 'unavailable' : summary;
+}
+
+function formatVitestTermination(result: VitestOutcome): string {
+    const error = result.error ?? 'none';
+    if (!result.exitObserved) {
+        return `code=unavailable signal=unavailable error=${error}`;
+    }
+    const code = result.code === null ? 'none' : String(result.code);
+    const signal = result.signal ?? 'none';
+    return `code=${code} signal=${signal} error=${error}`;
+}
 
 function stringField(record: object, name: string): string | undefined {
     const value: unknown = (record as Record<string, unknown>)[name];
@@ -185,16 +223,23 @@ function runVitest(
         const { graceMs, spawnChild, stopHost, ...spawnOptions } = options;
         const child = spawnChild(command, args, { ...spawnOptions, shell: false });
         if (child.pid === undefined) {
-            child.once('error', () => resolve({ status: 1 }));
+            child.once('error', (error) =>
+                resolve({ status: 1, code: null, signal: null, exitObserved: false, error: formatSpawnError(error) })
+            );
             return;
         }
         child.stdout?.resume();
         child.stderr?.resume();
+        let spawnError: string | undefined;
+        let observedExit: { code: number | null; signal: NodeJS.Signals | null } | undefined;
         let stalled: string | undefined;
         let interrupted = false;
         let terminating: Promise<void> | undefined;
         let settled = false;
-        const finish = (status: number): void => {
+        const finish = (
+            status: number,
+            exit: { code: number | null; signal: NodeJS.Signals | null; exitObserved: boolean }
+        ): void => {
             if (settled) {
                 return;
             }
@@ -202,13 +247,17 @@ function runVitest(
             clearInterval(poll);
             process.off('SIGINT', onInterrupt);
             process.off('SIGTERM', onTerminate);
-            resolve({ status, stalled, interrupted });
+            const outcome: VitestOutcome = { status, ...exit, stalled, interrupted };
+            if (spawnError !== undefined) {
+                outcome.error = spawnError;
+            }
+            resolve(outcome);
         };
         const stop = (signal: NodeJS.Signals): void => {
             terminating ??= stopVitestChild(child, signal, graceMs, stopHost).then(() => {
                 // A child that never reports 'exit' must not hold the run past the stop's bounds.
                 if (child.exitCode === null && child.signalCode === null) {
-                    finish(1);
+                    finish(1, { code: null, signal: null, exitObserved: false });
                 }
                 return undefined;
             });
@@ -231,11 +280,22 @@ function runVitest(
             reportStall(stalledWatch, stalled);
             stop('SIGTERM');
         });
-        child.once('error', () => finish(1));
-        child.once('exit', (code) => {
+        child.once('error', (error) => {
+            spawnError = formatSpawnError(error);
+            if (observedExit !== undefined) {
+                return;
+            }
+            if (child.exitCode !== null || child.signalCode !== null) {
+                finish(1, { code: child.exitCode, signal: child.signalCode, exitObserved: true });
+                return;
+            }
+            finish(1, { code: null, signal: null, exitObserved: false });
+        });
+        child.once('exit', (code, signal) => {
+            observedExit = { code, signal };
             clearInterval(poll);
             void Promise.resolve(terminating).then(() => {
-                finish(code ?? 1);
+                finish(code ?? 1, { code, signal, exitObserved: true });
                 return undefined;
             });
         });
@@ -310,6 +370,27 @@ function retainFailures(progress: string, cwd: string, report: VitestJsonReport)
     );
 }
 
+function isAbnormalTermination(result: VitestOutcome): boolean {
+    return (
+        !result.exitObserved ||
+        result.code === null ||
+        result.signal !== null ||
+        result.error !== undefined ||
+        result.code >= 128
+    );
+}
+
+function retainFailureDiagnostics(progress: string | undefined, cwd: string, report: VitestJsonReport): void {
+    if (progress === undefined) {
+        return;
+    }
+    try {
+        retainFailures(progress, cwd, report);
+    } catch {
+        console.error('vitest failure diagnostics could not be retained');
+    }
+}
+
 export async function runZeroTestGuard(options: ZeroTestGuardOptions): Promise<number> {
     const directory = mkdtempSync(join(tmpdir(), 'sourdaw-vitest-json-'));
     const jsonPath = join(directory, 'report.json');
@@ -348,6 +429,7 @@ export async function runZeroTestGuard(options: ZeroTestGuardOptions): Promise<n
             watch
         );
         if (result.stalled !== undefined || result.interrupted === true) {
+            console.error(`vitest zero-test guard: child exited (${formatVitestTermination(result)})`);
             return result.status === 0 ? 1 : result.status;
         }
         const vitestStatus = result.status;
@@ -356,16 +438,15 @@ export async function runZeroTestGuard(options: ZeroTestGuardOptions): Promise<n
             report = readVitestJsonReport(readFileSync(jsonPath, 'utf8'));
         } catch (error) {
             console.error(
-                `vitest zero-test guard: could not read Vitest's JSON report at ${jsonPath}: ${String(error)}`
+                `vitest zero-test guard: could not read Vitest's JSON report at ${jsonPath}: ${String(error)} (${formatVitestTermination(result)})`
             );
             return vitestStatus === 0 ? 1 : vitestStatus;
         }
-        if (vitestStatus !== 0 && progress !== undefined) {
-            try {
-                retainFailures(progress, options.cwd, report);
-            } catch {
-                console.error('vitest failure diagnostics could not be retained');
-            }
+        if (isAbnormalTermination(result)) {
+            console.error(`vitest zero-test guard: child terminated abnormally (${formatVitestTermination(result)})`);
+        }
+        if (vitestStatus !== 0) {
+            retainFailureDiagnostics(progress, options.cwd, report);
         }
         const silent = silentZeroCollectedFiles(report);
         if (silent.length > 0) {
