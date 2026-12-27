@@ -1,3 +1,4 @@
+import { deduplicateClipIds } from '#/utils/deduplicateClipIds';
 import { deduplicateTrackIds } from '#/utils/deduplicateTrackIds';
 import { breakTrackParentCycles } from '#/utils/trackParentCycles';
 
@@ -10,7 +11,7 @@ type HydrateTracksForProjectInput = {
 
 export function hydrateTracksForProject({ tracks }: HydrateTracksForProjectInput): void {
     trackStore.set({
-        tracks: breakTrackParentCycles(deduplicateTrackIds(tracks.map(normalizeTrack))),
+        tracks: deduplicateClipIds(breakTrackParentCycles(deduplicateTrackIds(tracks.map(normalizeTrack)))),
         selectedTrackId: null,
     });
 }

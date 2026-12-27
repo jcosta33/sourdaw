@@ -939,6 +939,47 @@ fn crust_process_does_not_allocate_while_limiting() {
 }
 
 #[test]
+fn crust_scheduled_mix_process_does_not_allocate() {
+    use daw_dsp::crust::CrustInstance;
+    let mut instance = CrustInstance::new(SAMPLE_RATE);
+    instance.set_param("sat_enabled", 1.0);
+    instance.set_param("sat_drive", 12.0);
+    instance.set_param("sat_mix", 50.0);
+    // SAFETY: the input pointers each reference 4096 frames; BLOCK is 128.
+    unsafe {
+        fill_input(
+            instance.get_input_left_ptr(),
+            instance.get_input_right_ptr(),
+            BLOCK,
+            0,
+        );
+    }
+    // SAFETY: the mix pointer references 4096 frames; BLOCK is 128, and
+    // the resulting slice is used before the instance is accessed again.
+    unsafe {
+        std::slice::from_raw_parts_mut(instance.get_sat_mix_automation_ptr(), BLOCK).fill(50.0);
+    }
+    instance.process_with_sat_mix_automation(BLOCK as u32, 0);
+    assert_no_alloc(|| {
+        for _ in 0..GUARDED_BLOCKS {
+            instance.process_with_sat_mix_automation(BLOCK as u32, 0);
+        }
+    });
+    // SAFETY: the returned output has 4096 frames and is not mutated while read.
+    let out = unsafe {
+        read_output(
+            instance.process_with_sat_mix_automation(BLOCK as u32, 0),
+            BLOCK,
+        )
+    };
+    assert_all_finite(&out, "crust scheduled mix");
+    assert!(
+        peak(&out) > 1e-4,
+        "scheduled processing must exercise audio"
+    );
+}
+
+#[test]
 fn fermenter_process_does_not_allocate_with_voices_sounding() {
     use daw_dsp::fermenter::FermenterInstance;
 
@@ -1684,6 +1725,10 @@ fn grinder_process_and_automated_process_do_not_allocate() {
     instance.set_param("treble", 0.7);
     instance.set_param("masterVolume", 0.8);
     instance.set_param("fat", 1.0);
+    instance.set_param("preOverdriveEnabled", 1.0);
+    instance.set_param("preOverdriveDrive", 2.2);
+    instance.set_param("preOverdriveTone", 4.6);
+    instance.set_param("preOverdriveLevel", 5.6);
 
     // SAFETY: both pointers are `GrinderInstance`'s input buffers, which
     // `GrinderInstance::new` allocates at `MAX_GRINDER_BLOCK_SIZE` (2048)
@@ -1705,6 +1750,7 @@ fn grinder_process_and_automated_process_do_not_allocate() {
     assert_all_finite(&warmup, "grinder");
 
     assert_no_alloc(|| {
+        instance.set_param("preOverdriveDrive", 4.1);
         for block in 0..GUARDED_BLOCKS {
             // SAFETY: input buffers are `MAX_GRINDER_BLOCK_SIZE` (2048) samples
             // (`GrinderInstance::new`), never resized, and `BLOCK` (128) is

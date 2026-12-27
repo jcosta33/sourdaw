@@ -235,6 +235,7 @@ const executionPolicyByActionType: { readonly [Type in AppActionType]: AppAction
     importMidiFile: defaultPolicy,
     normalizeClip: destructivePolicy,
     relinkClipAudioSources: defaultPolicy,
+    setClipDenoiseAudio: defaultPolicy,
     reverseClip: destructivePolicy,
     restoreReversedClip: defaultPolicy,
     glueClips: defaultPolicy,

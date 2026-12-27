@@ -183,6 +183,7 @@ const renderReceiptGateByActionType: GateLookup = {
     importMidiFile: notRenderReceiptGated,
     normalizeClip: notRenderReceiptGated,
     relinkClipAudioSources: notRenderReceiptGated,
+    setClipDenoiseAudio: notRenderReceiptGated,
     reverseClip: notRenderReceiptGated,
     restoreReversedClip: notRenderReceiptGated,
     glueClips: notRenderReceiptGated,

@@ -697,6 +697,11 @@ export type AudioEngine = {
     applyAdjustmentLayerTick?(records: AdjustmentLayerTickInput[]): void;
     resetAdjustmentLayers?(): void;
     listLiveAdjustmentBusKeys?(): string[];
+    listLiveTrackStripIds?(): string[];
+    listLiveBusStripIds?(): string[];
+    listLiveSendEdges?(): ReadonlyArray<{ sourceTrackId: string; busId: string }>;
+    listLiveSidechainEdges?(): ReadonlyArray<{ sourceTrackId: string; targetTrackId: string; targetDeviceId: string }>;
+    getToasterPadBinding?(trackId: string): { toasterParentTrackId: string; padIndex: number } | undefined;
 };
 
 export type AdjustmentLayerTickInput = {

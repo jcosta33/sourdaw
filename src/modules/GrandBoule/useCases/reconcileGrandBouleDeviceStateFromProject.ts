@@ -1,3 +1,6 @@
+import { valuesEqual } from '#/utils/structuralEquality';
+
+import { type GrandBoulePresetParameters } from '../models/GrandBoulePreset';
 import { createGrandBouleStore } from '../stores/grandBouleStore';
 
 import { applyGrandBouleMorphState } from './applyGrandBouleMorphState';
@@ -6,8 +9,10 @@ import { hydrateGrandBouleMorphStateFromProject } from './hydrateGrandBouleMorph
 import { resolveGrandBouleEngine } from './resolveGrandBouleEngine';
 import { syncGrandBouleVoicingToEngine } from './syncGrandBouleVoicingToEngine';
 
+type NativePresetPolicy = 'restore' | 'web-only' | { previous: GrandBoulePresetParameters };
+
 /**
- * Apply project morph to both carriers; sync other state when the Web engine is ready.
+ * Apply project morph and preset voicing to both carriers; sync calibration when ready.
  *
  * The per-device store is the calibration's single source of truth for every
  * Grand Boule body: `hydrateGrandBouleMorphStateFromProject` already stood one
@@ -24,16 +29,23 @@ import { syncGrandBouleVoicingToEngine } from './syncGrandBouleVoicingToEngine';
  * push (`syncGrandBouleVoicingToEngine`, #4727), so a reloaded piano is tuned
  * and voiced like the project that was saved, not like the DSP's defaults.
  */
-export function reconcileGrandBouleDeviceStateFromProject(deviceId: string): void {
+export function reconcileGrandBouleDeviceStateFromProject(
+    deviceId: string,
+    nativePreset: NativePresetPolicy = 'web-only'
+): void {
     const morph = hydrateGrandBouleMorphStateFromProject(deviceId);
     if (morph === null) {
         return;
     }
     const engine = resolveGrandBouleEngine({ deviceId });
     applyGrandBouleMorphState(engine, morph);
+    const store = createGrandBouleStore(deviceId);
+    const parameters = store.value?.parameters;
+    const sendNative =
+        nativePreset === 'restore' ||
+        (nativePreset !== 'web-only' && parameters !== undefined && !valuesEqual(nativePreset.previous, parameters));
+    syncGrandBouleVoicingToEngine({ engine, store, sendNative });
     if (engine.isReady()) {
-        const store = createGrandBouleStore(deviceId);
-        syncGrandBouleVoicingToEngine({ engine, store });
         syncMidiCalibrationToEngine({ engine, store });
     }
 }

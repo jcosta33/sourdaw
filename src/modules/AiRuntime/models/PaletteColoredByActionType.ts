@@ -168,6 +168,7 @@ export const paletteColoredByActionType: { readonly [Type in AppActionType]: boo
     importMidiFile: false,
     normalizeClip: false,
     relinkClipAudioSources: false,
+    setClipDenoiseAudio: false,
     reverseClip: false,
     restoreReversedClip: false,
     glueClips: false,

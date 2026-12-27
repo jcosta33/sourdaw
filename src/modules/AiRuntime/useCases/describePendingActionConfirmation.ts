@@ -245,6 +245,7 @@ const exactDescriberByActionType: { readonly [Type in AppActionType]: ExactActio
     importMidiFile: describeAsPlanned,
     normalizeClip: describeAsPlanned,
     relinkClipAudioSources: describeAsPlanned,
+    setClipDenoiseAudio: describeAsPlanned,
     reverseClip: describeAsPlanned,
     restoreReversedClip: describeAsPlanned,
     glueClips: describeAsPlanned,

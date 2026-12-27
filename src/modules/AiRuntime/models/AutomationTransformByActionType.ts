@@ -168,6 +168,7 @@ export const automationTransformByActionType: { readonly [Type in AppActionType]
     importMidiFile: false,
     normalizeClip: false,
     relinkClipAudioSources: false,
+    setClipDenoiseAudio: false,
     reverseClip: false,
     restoreReversedClip: false,
     glueClips: false,

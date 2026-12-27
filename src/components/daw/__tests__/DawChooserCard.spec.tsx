@@ -56,7 +56,7 @@ describe('DawChooserCard', () => {
 
         const chosen = screen.getByRole('button', { name: 'Chosen' });
         const other = screen.getByRole('button', { name: 'Other' });
-        expect(chosen).toHaveClass('bg-choice-fill', 'text-choice');
+        expect(chosen).toHaveClass('bg-choice-fill', 'daw-forced-on', 'text-choice');
         expect(chosen).not.toHaveClass('daw-recess');
         expect(chosen).not.toHaveClass('daw-lamp');
         expect(chosen).not.toHaveClass('daw-flush');

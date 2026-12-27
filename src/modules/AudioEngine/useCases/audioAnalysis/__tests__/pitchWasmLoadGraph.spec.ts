@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { describe, expect, it, vi } from 'vitest';
+import { beforeAll, describe, expect, it, vi } from 'vitest';
 
 const processPitchEditWasmSource = readFileSync(
     join(dirname(fileURLToPath(import.meta.url)), '../processPitchEditWasm.ts'),
@@ -26,8 +26,12 @@ vi.mock('../../../wasm/daw_dsp.js', () => {
 });
 
 describe('pitch WASM load graph', () => {
-    it('evaluates analyzePitchForClip without loading daw_dsp.js', async () => {
+    // The first load of this module graph can take tens of seconds on a busy machine.
+    beforeAll(async () => {
         await import('../analyzePitchForClip');
+    }, 180_000);
+
+    it('evaluates analyzePitchForClip without loading daw_dsp.js', () => {
         expect(mocks.dawDspEvaluated).not.toHaveBeenCalled();
     });
 

@@ -1202,6 +1202,16 @@ pub fn take_pending_service_change_signal() -> bool {
 #[cfg(test)]
 pub(crate) static PROCESS_REFUSAL_HINT_TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
+/// Serialises every test that asserts on the service-change hint, or raises it,
+/// across both backends. Taken after a fixture's own lock and before
+/// [`PROCESS_REFUSAL_HINT_TEST_LOCK`].
+#[cfg(test)]
+pub(crate) fn service_change_hint_test_guard() -> std::sync::MutexGuard<'static, ()> {
+    static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    LOCK.lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

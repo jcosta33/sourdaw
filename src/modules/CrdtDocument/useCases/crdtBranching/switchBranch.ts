@@ -11,6 +11,7 @@ import { DOC_PREFIX_ROOT } from '../../models/CrdtDocumentTypes';
 import { automergeRepository } from '../../repositories/automergeRepository';
 import { branchStore, type BranchRecord, type BranchStoreState } from '../../stores/branchStore';
 import { captureActiveBranchReference } from '../captureActiveBranchReference';
+import { isUnreadableStoredDocument } from '../isUnreadableStoredDocument';
 import { whenProjectLoadsSettled } from '../whenProjectLoadsSettled';
 
 import { branchSwitchTransport } from './branchSwitchTransport';
@@ -96,6 +97,9 @@ function planBranchSwitch(branchId: string): BranchSwitchPlan | null {
     if (branch.rootDocId === DOC_PREFIX_ROOT) {
         throw createBranchError(`Branch has no independent backing document: ${branchId}`);
     }
+    if (isUnreadableStoredDocument(branch.rootDocId)) {
+        throw createBranchError(`Branch "${branch.name}" could not be read from storage and cannot be opened.`);
+    }
 
     const activeBranch = state.branches.find(({ branchId: candidateId }) => candidateId === state.activeBranchId);
     if (!activeBranch) {
@@ -136,20 +140,23 @@ export async function switchBranch(branchId: string): Promise<void> {
 
     await branchSwitchTransport.read('switchBranch').stop();
 
-    await runInBranchTransitionLock(async () => {
+    const switched = await runInBranchTransitionLock(async () => {
         // This tab's load may still be replacing the documents and the list.
         await whenProjectLoadsSettled();
-        await switchAsPlanned(branchId);
+        return switchAsPlanned(branchId);
     });
+    if (switched) {
+        await branchSwitchTransport.read('switchBranch').reconcileAfterBranchSwitch?.();
+    }
 }
 
 /** Plans and applies the switch; nothing is awaited between the idle check and the root replace. */
-async function switchAsPlanned(branchId: string): Promise<void> {
+async function switchAsPlanned(branchId: string): Promise<boolean> {
     // The stop and the waits can let another switch, fork, delete or load move
     // the branch state since the first plan.
     const plan = planBranchSwitch(branchId);
     if (!plan) {
-        return;
+        return false;
     }
     const { state, branch, activeBranch } = plan;
 
@@ -180,6 +187,7 @@ async function switchAsPlanned(branchId: string): Promise<void> {
     if (!branchSwitchTransport.read('switchBranch').isIdle()) {
         throw createBranchError('The transport started while switching branches. Stop it and switch again.');
     }
+    const transition = { applyRan: false };
     try {
         await runBranchLineageTransition({
             affectedDocIds: [DOC_PREFIX_ROOT, outgoingDocId],
@@ -188,6 +196,7 @@ async function switchAsPlanned(branchId: string): Promise<void> {
             stopTransportBeforeRollback: stopTransportBeforeSwitchRollback,
             to: branchId,
             apply: () => {
+                transition.applyRan = true;
                 const stateWithOutgoingSnapshot = saveActiveBranchSnapshot({ state, liveRoot: liveDoc });
                 automergeRepository.replaceDoc(DOC_PREFIX_ROOT, cloneDoc(branchDoc));
                 // The root slot now holds a different branch's document, so undo
@@ -202,8 +211,18 @@ async function switchAsPlanned(branchId: string): Promise<void> {
                 };
             },
         });
+        return true;
     } catch (error) {
         restoreUndoHistoryForRecoveredBranch(capturedReference, undoSnapshot);
+        if (transition.applyRan) {
+            void Promise.resolve(branchSwitchTransport.read('switchBranch').reconcileAfterBranchSwitch?.()).catch(
+                (reconcileError) =>
+                    logger.warn(
+                        '[switchBranch] Failed to reconcile live audio strips after branch recovery:',
+                        reconcileError
+                    )
+            );
+        }
         throw error;
     }
 }
