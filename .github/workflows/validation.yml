@@ -1417,7 +1417,7 @@ jobs:
     # Scan the PR delta with trusted base configuration; nightly scans full history.
     if: github.event.pull_request != null
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 14
     env:
       GITLEAKS_VERSION: 8.30.1
       GITLEAKS_SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
@@ -1435,9 +1435,17 @@ jobs:
             /.gitleaksignore
           sparse-checkout-cone-mode: false
 
+      # A checkout fetch can stall before any transfer speed is observed (for
+      # example while connecting), so the low-speed limit never aborts it. The
+      # 4-minute step cap then kills the action before its own retry sees a
+      # failed child; this attempt is soft-failed and the retry below gives it
+      # a fresh connection. The failed attempt stays the step outcome;
+      # continue-on-error only lets the job continue to the retry.
       - name: Checkout scan target
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        id: scan-target-checkout
         timeout-minutes: 4
+        continue-on-error: true
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         env:
           GIT_CONFIG_COUNT: "2"
           GIT_CONFIG_KEY_0: http.lowSpeedLimit
@@ -1448,6 +1456,27 @@ jobs:
           # Leaving repository unset keeps origin at the base repository. The
           # pinned head SHA is valid for both same-repository and fork PRs;
           # the next step completes both pinned histories without unrelated refs.
+          ref: ${{ github.event.pull_request.head.sha }}
+          path: scan-target
+          fetch-depth: 1
+          persist-credentials: false
+
+      # The retry re-enters the pinned action as a fresh step, which removes
+      # stale locks from a canceled attempt and reinitializes an unusable
+      # workspace. A failed retry is blocking; every later step keeps the
+      # default success() condition. The 14-minute job budget covers 4 + 4
+      # minutes for both attempts and the 4-minute base fetch.
+      - name: Retry stalled scan target checkout
+        if: steps.scan-target-checkout.outcome == 'failure'
+        timeout-minutes: 4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        env:
+          GIT_CONFIG_COUNT: "2"
+          GIT_CONFIG_KEY_0: http.lowSpeedLimit
+          GIT_CONFIG_VALUE_0: "1000"
+          GIT_CONFIG_KEY_1: http.lowSpeedTime
+          GIT_CONFIG_VALUE_1: "60"
+        with:
           ref: ${{ github.event.pull_request.head.sha }}
           path: scan-target
           fetch-depth: 1
