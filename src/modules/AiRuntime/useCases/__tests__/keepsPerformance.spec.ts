@@ -51,4 +51,20 @@ describe('whether a batch keeps the performance', () => {
     ])('does not hold for %s', (_label, operations) => {
         expect(keepsPerformance(operations)).toBe(false);
     });
+
+    it.each([
+        'automateParameterRange',
+        'addAutomationLane',
+        'addAutomationPoint',
+        'setAutomationLaneEnabled',
+        'setAutomationMode',
+        'scaleAutomation',
+        'stretchAutomation',
+        'invertAutomation',
+        'reverseAutomation',
+        'thinAutomation',
+        'quantizeAutomation',
+    ])('does not hold for %s, whose lane can be a Toaster swing lane', (operation) => {
+        expect(keepsPerformance([operation])).toBe(false);
+    });
 });

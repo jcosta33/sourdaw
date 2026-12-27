@@ -24,6 +24,23 @@ const YEAST_RACK_OPERATIONS: ReadonlySet<string> = new Set([
     'setYeastProcessorParam',
 ] satisfies AppActionType[]);
 
+// A Toaster's swing parameter is read through getToasterSwingOffsetBeats when notes are scheduled,
+// so an edit to a device-parameter lane can change when the material plays. Command declares the
+// whole automation family under the automation dimension alone.
+const TIMING_AUTOMATION_OPERATIONS: ReadonlySet<string> = new Set([
+    'automateParameterRange',
+    'addAutomationLane',
+    'addAutomationPoint',
+    'setAutomationLaneEnabled',
+    'setAutomationMode',
+    'scaleAutomation',
+    'stretchAutomation',
+    'invertAutomation',
+    'reverseAutomation',
+    'thinAutomation',
+    'quantizeAutomation',
+] satisfies AppActionType[]);
+
 // Command declares these under a dimension broader than what they do: the material already there plays
 // where and when it did. `reorderTrack` is not one, since a Toaster's child tracks take their pads by order.
 const MATERIAL_IN_PLACE_OPERATIONS: ReadonlySet<string> = new Set([
@@ -45,6 +62,9 @@ const MATERIAL_IN_PLACE_OPERATIONS: ReadonlySet<string> = new Set([
 
 function keepsOperationPerformance(operation: string): boolean {
     if (YEAST_RACK_OPERATIONS.has(operation)) {
+        return false;
+    }
+    if (TIMING_AUTOMATION_OPERATIONS.has(operation)) {
         return false;
     }
     if (MATERIAL_IN_PLACE_OPERATIONS.has(operation)) {

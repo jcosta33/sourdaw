@@ -18,6 +18,7 @@ import {
 import * as audioAnalysisUseCases from '#/modules/AudioAnalysis/useCases';
 import { removeTrackStrip } from '#/modules/AudioEngine/useCases';
 import { clearAgentMeasurementArtifacts, getAgentMeasurementArtifact } from '#/modules/AudioRendering/useCases';
+import { getAutomationHandlers } from '#/modules/Automation/useCases';
 import { clearHandlerRegistry, registerHandlerMap, undoHistoryStore } from '#/modules/Command/stores';
 import {
     clearUndoHistory,
@@ -575,6 +576,7 @@ beforeEach(() => {
     registerCrdtStorageRuntime();
     clearHandlerRegistry();
     registerHandlerMap(getArrangementHandlers());
+    registerHandlerMap(getAutomationHandlers());
     setArrangementEventBus({ emit: () => Promise.resolve() });
     // A palette that advances on every draw, as the session's does.
     let drawnColors = 0;
@@ -898,6 +900,22 @@ describe('analysis.measure of a proposal preview', () => {
             ],
             observed: 41.18,
             clipType: 'midi',
+        },
+        {
+            edit: 'a level cut beside an automation range on its own frames',
+            actions: [
+                { type: 'setDeviceParameter', payload: { deviceId: DRUMS_GAIN_ID, paramId: 'gain-level', value: -3 } },
+                {
+                    type: 'automateParameterRange',
+                    payload: {
+                        trackId: 'drums',
+                        parameterId: 'pan',
+                        range: { startBeat: 0, endBeat: 4 },
+                        value: 0.5,
+                    },
+                },
+            ],
+            observed: 37.44,
         },
         {
             edit: 'a moved clip on its own frames',
