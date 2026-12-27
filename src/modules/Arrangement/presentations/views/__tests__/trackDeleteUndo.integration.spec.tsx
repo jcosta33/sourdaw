@@ -3,6 +3,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { TooltipProvider } from '#/components/ui/tooltip';
+import { Container } from '#/infra/di/Container';
+import { createEventBus } from '#/infra/events/createEventBus';
 import { configureAutomergeStoragePort } from '#/infra/store/storage/createAutomergeStorage';
 import { clearHandlerRegistry, macroStore, registerHandlerMap } from '#/modules/Command/stores';
 import {
@@ -18,6 +20,12 @@ import {
     resetCrdtProjectAuthority,
 } from '#/modules/CrdtDocument/useCases';
 import { confirmUser } from '#/utils/Notification/confirmUser';
+import {
+    type ConfirmPayload,
+    type NotifyPayload,
+    type PromptPayload,
+    setNotificationEventBus,
+} from '#/utils/Notification/notificationEventBus';
 
 import { TrackDummy } from '../../../__tests__/TrackDummy';
 import { trackStore } from '../../../stores/trackStore';
@@ -320,6 +328,12 @@ class RecordingArrangementEventBus extends ArrangementEventBus {
     }
 }
 
+type NotificationEvents = {
+    'ui.notify': NotifyPayload;
+    'ui.confirm': ConfirmPayload;
+    'ui.prompt': PromptPayload;
+};
+
 const noActionHistoryMetadataPort = {
     record: () => [],
     markReverted: () => ({ status: 'unavailable' as const }),
@@ -337,6 +351,8 @@ function seedProject(): void {
                 id: TRACK_ID,
                 name: 'Lead Vocal',
                 kind: 'audio',
+                activeAlternativeId: `alt-${TRACK_ID}`,
+                alternatives: [{ id: `alt-${TRACK_ID}`, name: 'Alternative 1', clips: [] }],
                 clips: [
                     {
                         id: CLIP_ID,
@@ -354,7 +370,13 @@ function seedProject(): void {
                     },
                 ],
             }),
-            TrackDummy.create({ id: OTHER_TRACK_ID, name: 'Drums', kind: 'audio' }),
+            TrackDummy.create({
+                id: OTHER_TRACK_ID,
+                name: 'Drums',
+                kind: 'audio',
+                activeAlternativeId: `alt-${OTHER_TRACK_ID}`,
+                alternatives: [{ id: `alt-${OTHER_TRACK_ID}`, name: 'Alternative 1', clips: [] }],
+            }),
         ],
         selectedTrackId: TRACK_ID,
         ghostClips: [],
@@ -371,8 +393,19 @@ function deletedTrackClipSpan(): Array<{ id: string; startBeat: number; endBeat:
 }
 
 describe('deleting a track from the UI', () => {
+    let notifications: NotifyPayload[];
+
     beforeEach(() => {
         vi.clearAllMocks();
+        // `inject` caches the resolved factory on first call, so clearing the
+        // container drops any bus a previous test captured before this fresh one.
+        Container.clear();
+        const notificationEventBus = createEventBus<NotificationEvents>();
+        notifications = [];
+        notificationEventBus.on('ui.notify', (notification) => {
+            notifications.push(notification);
+        });
+        setNotificationEventBus(notificationEventBus);
         configureAutomergeStoragePort(null);
         resetCrdtProjectAuthority('track delete undo');
         removeCrdtDoc('root');
@@ -396,6 +429,7 @@ describe('deleting a track from the UI', () => {
         trackStore.set({ tracks: [], selectedTrackId: null, ghostClips: [] });
         configureAutomergeStoragePort(null);
         removeCrdtDoc('root');
+        Container.clear();
     });
 
     it('puts the track and its clip back when the context-menu delete is undone', async () => {
@@ -421,6 +455,7 @@ describe('deleting a track from the UI', () => {
         // restore that appended a bare track would satisfy "the id is back".
         expect(trackIds()).toEqual([TRACK_ID, OTHER_TRACK_ID]);
         expect(deletedTrackClipSpan()).toEqual([{ id: CLIP_ID, startBeat: 12, endBeat: 20 }]);
+        expect(notifications).toEqual([]);
     });
 
     it('puts the track and its clip back when the Delete-key delete is undone', async () => {
@@ -441,6 +476,7 @@ describe('deleting a track from the UI', () => {
 
         expect(trackIds()).toEqual([TRACK_ID, OTHER_TRACK_ID]);
         expect(deletedTrackClipSpan()).toEqual([{ id: CLIP_ID, startBeat: 12, endBeat: 20 }]);
+        expect(notifications).toEqual([]);
     });
 
     it('deletes nothing and records no history when the confirm is cancelled', async () => {
