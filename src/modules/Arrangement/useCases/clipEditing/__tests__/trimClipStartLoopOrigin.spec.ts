@@ -155,17 +155,18 @@ describe('trimClipStart loop anchoring', () => {
 
     it('mints no anchor when a legacy undo entry replays the pre-trim start (#5198)', () => {
         // A pre-anchor build left this born-looped clip trimmed to 4 and
-        // anchorless; its recorded inverse replays `trimClipStart(clipId, 0)`.
-        // Minting at the pre-restore start would derive advance 0 - 4 = -4,
-        // a window whose floor sits 4 beats above the head and silences the
-        // restored head. A replayed entry must stay anchorless: advance zero,
-        // the window opening at the head.
+        // anchorless; its recorded inverse replays at start 0, and the undo
+        // seam normalizes that keyless entry to the explicit anchorless
+        // restoration (`null`). Minting at the pre-restore start would derive
+        // advance 0 - 4 = -4, a window whose floor sits 4 beats above the head
+        // and silences the restored head. The replay must stay anchorless:
+        // advance zero, the window opening at the head.
         trackStore.set({
             ...defaultTrackState,
             tracks: [midiTrack([loopedClip({ id: 'c-legacy', startBeat: 4, endBeat: 16 })])],
         });
 
-        expect(trimClipStart('c-legacy', 0)).toBe(true);
+        expect(trimClipStart('c-legacy', 0, null)).toBe(true);
 
         const restored = readClip('c-legacy');
         expect(restored.startBeat).toBe(0);
@@ -179,10 +180,10 @@ describe('trimClipStart loop anchoring', () => {
         ).toBe(0);
     });
 
-    it('mints no anchor when a born-looped clip is first extended leftward', () => {
-        // The same guard: a first start move that does not advance the head —
-        // a fresh extension leftward — keeps the pre-anchor reading instead of
-        // stamping a negative advance that silences the extension.
+    it('anchors a born-looped clip at the old head when it is first extended leftward', () => {
+        // A fresh extension leftward that reveals space before the content
+        // mints the head anchor, as the start trim does for any looped clip
+        // that needs one to keep its rows inside the loop window.
         trackStore.set({
             ...defaultTrackState,
             tracks: [midiTrack([loopedClip({ id: 'c-extend', startBeat: 4, endBeat: 16 })])],
@@ -192,7 +193,7 @@ describe('trimClipStart loop anchoring', () => {
 
         const extended = readClip('c-extend');
         expect(extended.startBeat).toBe(2);
-        expect(Object.hasOwn(extended, 'loopOriginBeat')).toBe(false);
+        expect(extended.loopOriginBeat).toBe(4);
     });
 
     it('restores no anchor when the undo of a leftward extension replays rightward (#5198)', () => {

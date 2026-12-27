@@ -57,4 +57,26 @@ describe('planStartTrim', () => {
         expect(plan !== null && plan !== 'refused' && Object.hasOwn(plan.clip, 'audioOffsetBeats')).toBe(false);
         expect(plan !== null && plan !== 'refused' && Object.hasOwn(plan.clip, 'midiOffsetBeats')).toBe(false);
     });
+
+    it('anchors a zero-offset looped MIDI clip at the old head when its start is revealed left', () => {
+        const plan = planStartTrim(
+            midiClip({ startBeat: 8, endBeat: 20, loopEnabled: true, loopLength: 4, midiOffsetBeats: 0 }),
+            4
+        );
+
+        expect(plan).toMatchObject({
+            clip: { startBeat: 4, midiOffsetBeats: 0, loopOriginBeat: 8 },
+            rowShiftBeats: 4,
+        });
+    });
+
+    it('leaves a negative-offset looped MIDI clip unanchored when its start is revealed left', () => {
+        const plan = planStartTrim(
+            midiClip({ startBeat: 8, endBeat: 20, loopEnabled: true, loopLength: 4, midiOffsetBeats: -1 }),
+            4
+        );
+
+        expect(plan).toMatchObject({ clip: { startBeat: 4, midiOffsetBeats: 3 }, rowShiftBeats: 8 });
+        expect(plan !== null && plan !== 'refused' && Object.hasOwn(plan.clip, 'loopOriginBeat')).toBe(false);
+    });
 });

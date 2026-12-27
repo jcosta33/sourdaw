@@ -8,10 +8,10 @@ import { type ClipEndTrimLoopWrite } from './readEndTrimLoopWrite';
 /**
  * The clip a trim of the end leaves, as a pure law over the clip as it stands. Null when the
  * request is not finite or not past the clip's start, so nothing is written. A looped clip with
- * no stored loop length takes the one it played, so the new end repeats it (#8996). Audio, and
- * MIDI with a negative content offset, also take an anchor on the head if they have none, so a
- * later start trim reveals that loop. Other MIDI takes none here, so that no row stops playing;
- * the start trim that needs one mints it.
+ * no stored loop length takes the one it played, so the new end repeats it (#8996). Audio also
+ * takes an anchor on the head if it has none, so a later start trim reveals that loop. MIDI
+ * takes none here: an anchored window drops the rows before its content offset, so leaving it
+ * unanchored keeps every row playing; the start trim that needs an anchor mints it.
  */
 export function planEndTrim(clip: Clip, newEndBeat: number, loopWrite: ClipEndTrimLoopWrite = 'played'): Clip | null {
     if (!Number.isFinite(newEndBeat) || newEndBeat <= clip.startBeat) {
@@ -37,9 +37,9 @@ function writePlayedLoop(before: Clip, trimmed: Clip): Clip {
     }
     const lengthOnly = { ...trimmed, ...entry };
     // An anchored window drops the MIDI rows before the content offset, an early
-    // downbeat among them, which an unanchored one plays wrapped. So a MIDI clip
-    // at or past beat zero of its content takes no anchor here.
-    if (before.type === 'midi' && (before.midiOffsetBeats ?? 0) >= 0) {
+    // downbeat among them, which an unanchored one plays wrapped. So no MIDI clip
+    // takes an anchor here; audio keeps its head anchor for a later reveal.
+    if (before.type === 'midi') {
         return lengthOnly;
     }
     return { ...lengthOnly, loopOriginBeat: before.loopOriginBeat ?? before.startBeat };
