@@ -48,6 +48,29 @@ const EXPECTED_LEAK_EXIT_CODE = '79';
 const MAX_OUTPUT_BYTES = 64 * 1024;
 const CHILD_TIMEOUT_MS = 20_000;
 
+const TRACKED_GIT_ENV_VARS = [
+    'GIT_CONFIG_NOSYSTEM',
+    'GIT_CONFIG_GLOBAL',
+    'GIT_TRACE2_EVENT',
+    'GIT_TERMINAL_PROMPT',
+    'GIT_CONFIG_COUNT',
+    'GIT_CONFIG_PARAMETERS',
+    'GIT_TEMPLATE_DIR',
+    'GIT_DIR',
+    'GIT_WORK_TREE',
+    'GIT_INDEX_FILE',
+    'GIT_OBJECT_DIRECTORY',
+    'GIT_COMMON_DIR',
+    'GIT_ALTERNATE_OBJECT_DIRECTORIES',
+    'GIT_TRACE',
+    'GIT_TRACE_SETUP',
+    'GIT_TRACE_PERFORMANCE',
+    'GIT_TRACE_PACKET',
+    'GIT_TRACE2',
+    'GIT_TRACE2_PERF',
+    'GIT_TRACE2_BRIEF',
+] as const;
+
 function asRecord(value: unknown): Record<string, unknown> {
     if (value === null || typeof value !== 'object' || Array.isArray(value)) {
         throw new TypeError('expected a YAML mapping object');
@@ -99,36 +122,105 @@ function readObservedEnv(path: string): Record<string, string> {
     return env;
 }
 
-function createSandbox(target: WorkflowTarget, rmFailCount = 0) {
+function createDecoyRepo(parentDir: string): { decoyDir: string; initialHead: string } {
+    const decoyDir = join(parentDir, 'decoy-repo');
+    mkdirSync(decoyDir, { recursive: true });
+    const gitEnv: NodeJS.ProcessEnv = {
+        ...process.env,
+        GIT_CONFIG_NOSYSTEM: '1',
+        GIT_CONFIG_GLOBAL: '/dev/null',
+        GIT_TERMINAL_PROMPT: '0',
+    };
+    const run = (args: string[]) => {
+        const result = spawnSync('git', ['-C', decoyDir, ...args], { cwd: decoyDir, env: gitEnv, encoding: 'utf8' });
+        if (result.error || result.status !== 0) {
+            throw new Error(`decoy git ${args.join(' ')} failed: ${String(result.error)} ${result.stderr}`);
+        }
+        return result.stdout.trim();
+    };
+    run(['init', '--initial-branch=main']);
+    run(['config', 'user.email', 'decoy@example.invalid']);
+    run(['config', 'user.name', 'Decoy']);
+    writeFileSync(join(decoyDir, 'sentinel.txt'), 'decoy untouched\n');
+    run(['add', 'sentinel.txt']);
+    run(['commit', '-m', 'decoy initial']);
+    return { decoyDir, initialHead: run(['rev-parse', 'HEAD']) };
+}
+
+type SandboxOptions = {
+    rmFailCount?: number;
+    failSleep?: boolean;
+};
+
+function createSandbox(target: WorkflowTarget, options: SandboxOptions = {}) {
+    const rmFailCount = options.rmFailCount ?? 0;
+    const failSleep = options.failSleep ?? false;
     const root = mkdtempSync(join(tmpdir(), 'sourdaw-posctrl-spec-'));
     const workspace = join(root, 'workspace');
     const runnerTemp = join(root, 'runner-temp');
     const binDir = join(root, 'bin');
     const hooksDir = join(root, 'hostile-hooks');
+    const templateDir = join(root, 'hostile-template');
+    const templateHooksDir = join(templateDir, 'hooks');
     const markersDir = join(root, 'markers');
     const traceDir = join(root, 'trace');
     const envLog = join(root, 'scanner-env.log');
+    const repoInspectionLog = join(root, 'repo-inspection.log');
     const rmCountFile = join(root, 'rm-count.txt');
     const rmTargetFile = join(root, 'rm-target.txt');
+    const sleepCountFile = join(root, 'sleep-count.txt');
     const hostileConfig = join(root, 'hostile.gitconfig');
 
-    for (const dir of [workspace, runnerTemp, binDir, hooksDir, markersDir, traceDir]) {
+    for (const dir of [workspace, runnerTemp, binDir, hooksDir, templateHooksDir, markersDir, traceDir]) {
         mkdirSync(dir, { recursive: true });
     }
+
+    const { decoyDir, initialHead: decoyInitialHead } = createDecoyRepo(root);
 
     const fsmonitorMarker = join(markersDir, 'fsmonitor-global');
     const envFsmonitorMarker = join(markersDir, 'fsmonitor-env');
     const hookMarker = join(markersDir, 'hook');
+    const templateHookMarker = join(markersDir, 'template-hook');
+    const templateFsmonitorMarker = join(markersDir, 'template-fsmonitor');
+    const templateGpgMarker = join(markersDir, 'template-gpg');
+
     const fsmonitorScript = join(hooksDir, 'fsmonitor.sh');
     const envFsmonitorScript = join(hooksDir, 'fsmonitor-env.sh');
     const hookScript = join(hooksDir, 'pre-commit');
-    const trace2EventFile = join(traceDir, 'trace2.event');
-    const trace2File = join(traceDir, 'trace2.log');
-    const trace2PerfFile = join(traceDir, 'trace2.perf');
+    const templateHookScript = join(templateHooksDir, 'pre-commit');
+    const templateFsmonitorScript = join(templateDir, 'fsmonitor.sh');
+    const templateGpgScript = join(templateDir, 'gpg.sh');
+
+    const traceFiles = {
+        GIT_TRACE: join(traceDir, 'trace.log'),
+        GIT_TRACE_SETUP: join(traceDir, 'trace-setup.log'),
+        GIT_TRACE_PERFORMANCE: join(traceDir, 'trace-performance.log'),
+        GIT_TRACE_PACKET: join(traceDir, 'trace-packet.log'),
+        GIT_TRACE2_EVENT: join(traceDir, 'trace2.event'),
+        GIT_TRACE2: join(traceDir, 'trace2.log'),
+        GIT_TRACE2_PERF: join(traceDir, 'trace2.perf'),
+        GIT_TRACE2_BRIEF: join(traceDir, 'trace2.brief'),
+    };
 
     writeExecutable(fsmonitorScript, `#!/bin/sh\necho fired >> "${fsmonitorMarker}"\nexit 0\n`);
     writeExecutable(envFsmonitorScript, `#!/bin/sh\necho fired >> "${envFsmonitorMarker}"\nexit 0\n`);
     writeExecutable(hookScript, `#!/bin/sh\necho fired >> "${hookMarker}"\nexit 0\n`);
+    writeExecutable(templateHookScript, `#!/bin/sh\necho fired >> "${templateHookMarker}"\nexit 0\n`);
+    writeExecutable(templateFsmonitorScript, `#!/bin/sh\necho fired >> "${templateFsmonitorMarker}"\nexit 0\n`);
+    writeExecutable(templateGpgScript, `#!/bin/sh\necho fired >> "${templateGpgMarker}"\nexit 0\n`);
+
+    writeFileSync(
+        join(templateDir, 'config'),
+        [
+            '[core]',
+            `\tfsmonitor = ${templateFsmonitorScript}`,
+            '[commit]',
+            '\tgpgsign = true',
+            '[gpg]',
+            `\tprogram = ${templateGpgScript}`,
+            '',
+        ].join('\n')
+    );
 
     writeFileSync(
         hostileConfig,
@@ -142,6 +234,10 @@ function createSandbox(target: WorkflowTarget, rmFailCount = 0) {
             '[maintenance]',
             '\tauto = true',
             '\tautoDetach = true',
+            '[commit]',
+            '\tgpgsign = true',
+            '[gpg]',
+            `\tprogram = ${templateGpgScript}`,
             '',
         ].join('\n')
     );
@@ -149,15 +245,14 @@ function createSandbox(target: WorkflowTarget, rmFailCount = 0) {
     const recordEnvLines = [
         '#!/bin/sh',
         '{',
-        '  printf "GIT_CONFIG_NOSYSTEM=%s\\n" "${GIT_CONFIG_NOSYSTEM-__UNSET__}"',
-        '  printf "GIT_CONFIG_GLOBAL=%s\\n" "${GIT_CONFIG_GLOBAL-__UNSET__}"',
-        '  printf "GIT_TRACE2_EVENT=%s\\n" "${GIT_TRACE2_EVENT-__UNSET__}"',
-        '  printf "GIT_TERMINAL_PROMPT=%s\\n" "${GIT_TERMINAL_PROMPT-__UNSET__}"',
-        '  printf "GIT_CONFIG_COUNT=%s\\n" "${GIT_CONFIG_COUNT-__UNSET__}"',
-        '  printf "GIT_CONFIG_PARAMETERS=%s\\n" "${GIT_CONFIG_PARAMETERS-__UNSET__}"',
-        '  printf "GIT_TRACE2=%s\\n" "${GIT_TRACE2-__UNSET__}"',
-        '  printf "GIT_TRACE2_PERF=%s\\n" "${GIT_TRACE2_PERF-__UNSET__}"',
+        ...TRACKED_GIT_ENV_VARS.map((name) => `  printf "${name}=%s\\n" "\${${name}-__UNSET__}"`),
         `} > "${envLog}"`,
+        'repo_git=""',
+        'for arg in "$@"; do repo_git="$arg"; done',
+        '{',
+        '  if [ -e "$repo_git/hooks/pre-commit" ]; then echo "template_hook=PRESENT"; else echo "template_hook=ABSENT"; fi',
+        '  if [ -f "$repo_git/config" ]; then cat "$repo_git/config"; fi',
+        `} > "${repoInspectionLog}"`,
     ];
 
     if (target.scannerKind === 'history-script') {
@@ -191,7 +286,7 @@ function createSandbox(target: WorkflowTarget, rmFailCount = 0) {
                 '  esac',
                 'done',
                 'if [ "$is_target" -eq 1 ]; then',
-                `  count=0`,
+                '  count=0',
                 `  if [ -f "${rmCountFile}" ]; then count=$(cat "${rmCountFile}"); fi`,
                 '  count=$((count + 1))',
                 `  printf "%s" "$count" > "${rmCountFile}"`,
@@ -202,6 +297,22 @@ function createSandbox(target: WorkflowTarget, rmFailCount = 0) {
                 '  fi',
                 'fi',
                 `exec "${realRm}" "$@"`,
+                '',
+            ].join('\n')
+        );
+    }
+
+    if (failSleep) {
+        writeExecutable(
+            join(binDir, 'sleep'),
+            [
+                '#!/bin/sh',
+                'count=0',
+                `if [ -f "${sleepCountFile}" ]; then count=$(cat "${sleepCountFile}"); fi`,
+                'count=$((count + 1))',
+                `printf "%s" "$count" > "${sleepCountFile}"`,
+                'printf "sleep: simulated failure\\n" >&2',
+                'exit 1',
                 '',
             ].join('\n')
         );
@@ -218,9 +329,14 @@ function createSandbox(target: WorkflowTarget, rmFailCount = 0) {
         GIT_CONFIG_KEY_0: 'core.fsmonitor',
         GIT_CONFIG_VALUE_0: envFsmonitorScript,
         GIT_CONFIG_PARAMETERS: `'core.fsmonitor=${envFsmonitorScript}'`,
-        GIT_TRACE2_EVENT: trace2EventFile,
-        GIT_TRACE2: trace2File,
-        GIT_TRACE2_PERF: trace2PerfFile,
+        GIT_TEMPLATE_DIR: templateDir,
+        GIT_DIR: join(decoyDir, '.git'),
+        GIT_WORK_TREE: decoyDir,
+        GIT_INDEX_FILE: join(decoyDir, '.git', 'index'),
+        GIT_OBJECT_DIRECTORY: join(decoyDir, '.git', 'objects'),
+        GIT_COMMON_DIR: join(decoyDir, '.git'),
+        GIT_ALTERNATE_OBJECT_DIRECTORIES: join(decoyDir, '.git', 'objects'),
+        ...traceFiles,
     };
 
     function runStep() {
@@ -244,7 +360,7 @@ function createSandbox(target: WorkflowTarget, rmFailCount = 0) {
 
     function traceBytes(): number {
         let total = 0;
-        for (const file of [trace2EventFile, trace2File, trace2PerfFile]) {
+        for (const file of Object.values(traceFiles)) {
             if (existsSync(file)) {
                 total += readFileSync(file).length;
             }
@@ -252,11 +368,33 @@ function createSandbox(target: WorkflowTarget, rmFailCount = 0) {
         return total;
     }
 
+    function decoyState() {
+        const head = spawnSync('git', ['-C', decoyDir, 'rev-parse', 'HEAD'], {
+            cwd: decoyDir,
+            env: {
+                ...process.env,
+                GIT_CONFIG_NOSYSTEM: '1',
+                GIT_CONFIG_GLOBAL: '/dev/null',
+                GIT_TERMINAL_PROMPT: '0',
+            },
+            encoding: 'utf8',
+        }).stdout.trim();
+        const entries = readdirSync(decoyDir).sort();
+        return { head, entries, initialHead: decoyInitialHead };
+    }
+
     function rmInvocations(): number {
         if (!existsSync(rmCountFile)) {
             return 0;
         }
         return Number(readFileSync(rmCountFile, 'utf8').trim());
+    }
+
+    function sleepInvocations(): number {
+        if (!existsSync(sleepCountFile)) {
+            return 0;
+        }
+        return Number(readFileSync(sleepCountFile, 'utf8').trim());
     }
 
     function rmTargetPath(): string {
@@ -270,17 +408,20 @@ function createSandbox(target: WorkflowTarget, rmFailCount = 0) {
         root,
         runnerTemp,
         envLog,
+        repoInspectionLog,
         runStep,
         tempDirsMatchingPrefix,
         markerFiles,
         traceBytes,
+        decoyState,
         rmInvocations,
+        sleepInvocations,
         rmTargetPath,
     };
 }
 
 describe.each(WORKFLOW_TARGETS)('$label', (target) => {
-    it('isolates git config and trace2 environment from hostile ambient settings', () => {
+    it('isolates git config, template, repo pointers, and trace env from hostile ambient settings', () => {
         const sandbox = createSandbox(target);
         try {
             const result = sandbox.runStep();
@@ -290,6 +431,15 @@ describe.each(WORKFLOW_TARGETS)('$label', (target) => {
             expect(sandbox.traceBytes()).toBe(0);
             expect(sandbox.tempDirsMatchingPrefix()).toEqual([]);
 
+            const decoy = sandbox.decoyState();
+            expect(decoy.head).toBe(decoy.initialHead);
+            expect(decoy.entries).toEqual(['.git', 'sentinel.txt']);
+
+            const repoInspection = readFileSync(sandbox.repoInspectionLog, 'utf8');
+            expect(repoInspection).toContain('template_hook=ABSENT');
+            expect(repoInspection).not.toContain('fsmonitor');
+            expect(repoInspection).not.toContain('gpgsign');
+
             const observed = readObservedEnv(sandbox.envLog);
             expect(observed).toEqual({
                 GIT_CONFIG_NOSYSTEM: '1',
@@ -298,8 +448,20 @@ describe.each(WORKFLOW_TARGETS)('$label', (target) => {
                 GIT_TERMINAL_PROMPT: '0',
                 GIT_CONFIG_COUNT: '__UNSET__',
                 GIT_CONFIG_PARAMETERS: '__UNSET__',
+                GIT_TEMPLATE_DIR: '__UNSET__',
+                GIT_DIR: '__UNSET__',
+                GIT_WORK_TREE: '__UNSET__',
+                GIT_INDEX_FILE: '__UNSET__',
+                GIT_OBJECT_DIRECTORY: '__UNSET__',
+                GIT_COMMON_DIR: '__UNSET__',
+                GIT_ALTERNATE_OBJECT_DIRECTORIES: '__UNSET__',
+                GIT_TRACE: '__UNSET__',
+                GIT_TRACE_SETUP: '__UNSET__',
+                GIT_TRACE_PERFORMANCE: '__UNSET__',
+                GIT_TRACE_PACKET: '__UNSET__',
                 GIT_TRACE2: '__UNSET__',
                 GIT_TRACE2_PERF: '__UNSET__',
+                GIT_TRACE2_BRIEF: '__UNSET__',
             });
         } finally {
             rmSync(sandbox.root, { recursive: true, force: true });
@@ -307,7 +469,7 @@ describe.each(WORKFLOW_TARGETS)('$label', (target) => {
     });
 
     it('retries transient Directory not empty errors and succeeds on attempt 3', () => {
-        const sandbox = createSandbox(target, 2);
+        const sandbox = createSandbox(target, { rmFailCount: 2 });
         try {
             const result = sandbox.runStep();
             expect(result.error).toBeUndefined();
@@ -320,12 +482,31 @@ describe.each(WORKFLOW_TARGETS)('$label', (target) => {
     });
 
     it('fails with diagnostic stderr naming the repo path after 5 failed cleanup attempts', () => {
-        const sandbox = createSandbox(target, 5);
+        const sandbox = createSandbox(target, { rmFailCount: 5 });
         try {
             const result = sandbox.runStep();
             expect(result.error).toBeUndefined();
             expect(result.status).not.toBe(0);
             expect(sandbox.rmInvocations()).toBe(5);
+            const targetPath = sandbox.rmTargetPath();
+            expect(targetPath).toContain(target.tempPrefix);
+            expect(result.stderr).toContain(
+                `failed to remove positive control repository ${targetPath} after 5 attempts:`
+            );
+            expect(result.stderr).toContain('Directory not empty');
+        } finally {
+            rmSync(sandbox.root, { recursive: true, force: true });
+        }
+    });
+
+    it('keeps retrying cleanup and preserves diagnostics when sleep fails', () => {
+        const sandbox = createSandbox(target, { rmFailCount: 5, failSleep: true });
+        try {
+            const result = sandbox.runStep();
+            expect(result.error).toBeUndefined();
+            expect(result.status).toBe(1);
+            expect(sandbox.rmInvocations()).toBe(5);
+            expect(sandbox.sleepInvocations()).toBe(4);
             const targetPath = sandbox.rmTargetPath();
             expect(targetPath).toContain(target.tempPrefix);
             expect(result.stderr).toContain(

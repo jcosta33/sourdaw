@@ -1492,16 +1492,33 @@ jobs:
           export GIT_CONFIG_GLOBAL=/dev/null
           export GIT_TRACE2_EVENT=0
           export GIT_TERMINAL_PROMPT=0
-          unset GIT_CONFIG_COUNT GIT_CONFIG_PARAMETERS GIT_TRACE2 GIT_TRACE2_PERF
+          unset \
+            GIT_CONFIG_COUNT \
+            GIT_CONFIG_PARAMETERS \
+            GIT_TEMPLATE_DIR \
+            GIT_DIR \
+            GIT_WORK_TREE \
+            GIT_INDEX_FILE \
+            GIT_OBJECT_DIRECTORY \
+            GIT_COMMON_DIR \
+            GIT_ALTERNATE_OBJECT_DIRECTORIES \
+            GIT_TRACE \
+            GIT_TRACE_SETUP \
+            GIT_TRACE_PERFORMANCE \
+            GIT_TRACE_PACKET \
+            GIT_TRACE2 \
+            GIT_TRACE2_PERF \
+            GIT_TRACE2_BRIEF
 
           positive_control_repo=$(mktemp -d "$RUNNER_TEMP/gitleaks-positive-control.XXXXXX")
           cleanup_positive_control() {
             cleanup_status=$?
+            set +e
             if [ -e "$positive_control_repo" ]; then
               cleanup_err=""
               cleanup_attempt=1
               while [ "$cleanup_attempt" -le 5 ]; do
-                if cleanup_err=$(rm -rf "$positive_control_repo" 2>&1); then
+                if cleanup_err=$(rm -rf -- "$positive_control_repo" 2>&1); then
                   break
                 fi
                 if [ "$cleanup_attempt" -eq 5 ]; then
@@ -1516,7 +1533,7 @@ jobs:
                   fi
                   break
                 fi
-                sleep 0.1
+                sleep 0.1 || true
                 cleanup_attempt=$((cleanup_attempt + 1))
               done
             fi
@@ -1532,10 +1549,12 @@ jobs:
               -c maintenance.autoDetach=false \
               -c core.fsmonitor=false \
               -c core.hooksPath=/dev/null \
+              -c commit.gpgsign=false \
+              -c core.pager=cat \
               -C "$positive_control_repo" "$@"
           }
 
-          control_git init --initial-branch=main
+          control_git init --template= --initial-branch=main
           control_git config user.email sourdaw-ci@example.invalid
           control_git config user.name 'Sourdaw CI'
           synthetic_access_key=$(printf '%s%s%s' 'AKIA' 'QAZ2WSX3' 'EDC4RFV5')
