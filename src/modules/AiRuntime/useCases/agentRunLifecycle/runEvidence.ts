@@ -324,7 +324,7 @@ function recordAgentRunError(input: {
         });
         const errorWorkId = input.error.workId;
         let batches = run.batches;
-        if (errorWorkId !== null) {
+        if (errorWorkId) {
             batches = run.batches.map((batch) =>
                 batch.batchId === errorWorkId ? { ...batch, status: 'failed' } : batch
             );

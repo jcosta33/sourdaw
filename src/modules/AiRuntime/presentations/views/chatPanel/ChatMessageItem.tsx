@@ -9,8 +9,8 @@ import { cn } from '#/utils/Styles/cn';
 import { type ChatMessage } from '../../../models/Chat';
 
 import { ChatMessageActions } from './ChatMessageActions';
-import { ReasoningBlock } from './ReasoningBlock';
 import { type ChatMessageItemProps } from './chatMessageItemProps';
+import { ReasoningBlock } from './ReasoningBlock';
 
 export type { ChatMessageItemProps } from './chatMessageItemProps';
 

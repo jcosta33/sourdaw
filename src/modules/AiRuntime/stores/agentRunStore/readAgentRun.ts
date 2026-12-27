@@ -77,17 +77,19 @@ function readBudgetAttempt(value: unknown): AgentRunBudgetAttempt | null {
     if (typeof value.final !== 'boolean') {
         return null;
     }
+    const estimateMethodFields: Pick<AgentRunBudgetAttempt, 'estimateMethod'> = {};
+    if (estimateMethod !== undefined) {
+        estimateMethodFields.estimateMethod = estimateMethod;
+    }
     const attempt: AgentRunBudgetAttempt = {
         attemptId,
         category,
         reserved,
         actual,
         provenance,
+        ...estimateMethodFields,
         final: value.final,
     };
-    if (estimateMethod !== undefined) {
-        attempt.estimateMethod = estimateMethod;
-    }
     return attempt;
 }
 

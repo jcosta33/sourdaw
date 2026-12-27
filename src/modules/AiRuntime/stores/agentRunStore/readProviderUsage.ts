@@ -295,11 +295,21 @@ function assignProviderUsageRoutingFields(usage: AgentRunProviderUsage, fields: 
 }
 
 function buildProviderUsage(fields: ProviderUsageValidFields): AgentRunProviderUsage {
+    const attemptFields: Pick<AgentRunProviderUsage, 'attempt'> = {};
+    if (typeof fields.attempt === 'number') {
+        attemptFields.attempt = fields.attempt;
+    }
+    const cachedInputTokenFields: Pick<AgentRunProviderUsage, 'cachedInputTokens'> = {};
+    if (fields.cachedInputTokens !== undefined) {
+        cachedInputTokenFields.cachedInputTokens = fields.cachedInputTokens;
+    }
     const usage: AgentRunProviderUsage = {
+        ...attemptFields,
         provider: fields.provider,
         model: fields.model,
         inputTokens: fields.inputTokens,
         outputTokens: fields.outputTokens,
+        ...cachedInputTokenFields,
         provenance: fields.provenance,
     };
     assignProviderUsageIdentityFields(usage, fields);

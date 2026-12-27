@@ -149,6 +149,10 @@ export function readSagaStep(value: unknown): AgentRunSagaStep | null {
     if (!isSagaStepManualReviewDispositionValid(fields.state, value.manualReviewDisposition, disposition)) {
         return null;
     }
+    const dispositionFields: Pick<AgentRunSagaStep, 'manualReviewDisposition'> = {};
+    if (disposition !== undefined) {
+        dispositionFields.manualReviewDisposition = disposition;
+    }
     const step: AgentRunSagaStep = {
         stepId: fields.stepId,
         order: fields.order,
@@ -162,11 +166,9 @@ export function readSagaStep(value: unknown): AgentRunSagaStep | null {
             lastError: fields.lastError,
         },
         relatedArtifactIds: fields.relatedArtifactIds,
+        ...dispositionFields,
         updatedAt: fields.updatedAt,
     };
-    if (disposition !== undefined) {
-        step.manualReviewDisposition = disposition;
-    }
     return step;
 }
 

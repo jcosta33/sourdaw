@@ -414,6 +414,10 @@ function readAgentContextSnapshot(rawSnapshot: UnknownRecord): AgentContextProje
     if (!areContextSnapshotFieldsValid(fields)) {
         return null;
     }
+    const sectionsField: Pick<AgentContextProjectSnapshot, 'sections'> = {};
+    if (fields.sections !== undefined) {
+        sectionsField.sections = fields.sections;
+    }
     const snapshot: AgentContextProjectSnapshot = {
         identity: fields.identity,
         tempo: fields.tempo,
@@ -423,12 +427,10 @@ function readAgentContextSnapshot(rawSnapshot: UnknownRecord): AgentContextProje
         selectedTrack: fields.selectedTrack,
         selectableTargets: fields.selectableTargets,
         automationLanes: fields.automationLanes,
+        ...sectionsField,
         targetCount: fields.targetCount,
         truncated: fields.truncated,
     };
-    if (fields.sections !== undefined) {
-        snapshot.sections = fields.sections;
-    }
     return snapshot;
 }
 

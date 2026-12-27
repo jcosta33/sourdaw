@@ -311,12 +311,21 @@ function buildLegacyAgentRunPlan(base: PlanBaseFields, fallbackScope: AgentRun['
     };
 }
 
-function buildAgentRunPlan(base: PlanBaseFields, parts: PlanFieldParts & PlanFieldValidParts): AgentRunPlan {
-    return {
+function buildAgentRunPlan(
+    base: PlanBaseFields,
+    parts: PlanFieldParts & PlanFieldValidParts,
+    value: UnknownRecord
+): AgentRunPlan {
+    const plan: AgentRunPlan = {
         summary: base.summary,
         commandIds: base.commandIds,
         serializedBatchIdentity: base.serializedBatchIdentity,
         applicationToolReceipts: base.applicationToolReceipts,
+        terminalMeasurementSettlement: readBoundedString(
+            value.terminalMeasurementSettlement,
+            APPLICATION_TOOL_RECEIPT_MAX_BYTES
+        ),
+        metricGoalState: readBoundedString(value.metricGoalState, MAX_METRIC_GOAL_STATE_BYTES),
         revision: parts.revision,
         classification: parts.classification,
         showPlanPanel: parts.showPlanPanel,
@@ -336,6 +345,10 @@ function buildAgentRunPlan(base: PlanBaseFields, parts: PlanFieldParts & PlanFie
         alternatives: parts.alternatives,
         needsUserDecision: parts.needsUserDecision,
     };
+    if (parts.batchSchedule !== undefined) {
+        plan.batchSchedule = parts.batchSchedule;
+    }
+    return plan;
 }
 
 function readBoundedString(value: unknown, maxBytes: number): string | undefined {
@@ -346,27 +359,6 @@ function readBoundedString(value: unknown, maxBytes: number): string | undefined
         return undefined;
     }
     return value;
-}
-
-function assignOptionalPlanFields(
-    plan: AgentRunPlan,
-    value: UnknownRecord,
-    batchSchedule: AgentRunBatchSchedule | undefined
-): void {
-    const terminalMeasurementSettlement = readBoundedString(
-        value.terminalMeasurementSettlement,
-        APPLICATION_TOOL_RECEIPT_MAX_BYTES
-    );
-    if (terminalMeasurementSettlement !== undefined) {
-        plan.terminalMeasurementSettlement = terminalMeasurementSettlement;
-    }
-    const metricGoalState = readBoundedString(value.metricGoalState, MAX_METRIC_GOAL_STATE_BYTES);
-    if (metricGoalState !== undefined) {
-        plan.metricGoalState = metricGoalState;
-    }
-    if (batchSchedule !== undefined) {
-        plan.batchSchedule = batchSchedule;
-    }
 }
 
 export function readAgentRunPlan(value: unknown, fallbackScope: AgentRun['scope']): AgentRunPlan | null | undefined {
@@ -387,9 +379,7 @@ export function readAgentRunPlan(value: unknown, fallbackScope: AgentRun['scope'
     if (!arePlanFieldPartsValid(parts)) {
         return undefined;
     }
-    const plan = buildAgentRunPlan(base, parts);
-    assignOptionalPlanFields(plan, value, parts.batchSchedule);
-    return plan;
+    return buildAgentRunPlan(base, parts, value);
 }
 
 function readDecisionBudgets(value: unknown): {
