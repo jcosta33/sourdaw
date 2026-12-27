@@ -46,10 +46,6 @@ function completeOwnedSensitivityDetection(clipId: string, revision: number, com
     if (!hasDetectionAcknowledgment(committed, clipId, revision)) {
         throw new Error('Transient detection completed without a committed mutation');
     }
-    if (transientDetectionRevision(clipId) !== revision + 1) {
-        return;
-    }
-    elasticAudioStore.update((state) => (state ? { ...state, detected: true } : state));
 }
 
 function captureSensitivityOwner(sensitivity: number, signal?: AbortSignal) {
@@ -99,13 +95,13 @@ export function setElasticSensitivity(sensitivity: number, signal?: AbortSignal)
     const completion = previous?.completion ?? Promise.withResolvers<void>();
     const owner = captureSensitivityOwner(sensitivity, signal);
     if (!owner) {
+        elasticAudioStore.update((state) => (state ? { ...state, redetectingClipId: null } : state));
         completion.resolve();
         return completion.promise;
     }
     updatePreferences({ patch: { elasticTransientSensitivity: sensitivity } });
-    if (owner.validSource) {
-        elasticAudioStore.update((state) => (state ? { ...state, detected: false } : state));
-    }
+    const redetectingClipId = owner.validSource && owner.clipId ? owner.clipId : null;
+    elasticAudioStore.update((state) => (state ? { ...state, redetectingClipId } : state));
     const scheduled: PendingState = {
         completion,
         dispose: owner.dispose,
@@ -152,6 +148,9 @@ export function setElasticSensitivity(sensitivity: number, signal?: AbortSignal)
         } finally {
             if (inFlight === scheduled) {
                 inFlight = undefined;
+            }
+            if (request === generation) {
+                elasticAudioStore.update((state) => (state ? { ...state, redetectingClipId: null } : state));
             }
             owner.dispose();
             completion.resolve();

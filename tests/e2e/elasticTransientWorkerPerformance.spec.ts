@@ -1474,10 +1474,10 @@ test('saved 82 sensitivity seeds first Worker Detect on a new clip after complet
         .poll(async () =>
             page.evaluate(async () => {
                 const { elasticAudioStore } = await import('/src/modules/ElasticAudio/stores/index.ts');
-                return elasticAudioStore.value?.detected;
+                return elasticAudioStore.value?.redetectingClipId;
             })
         )
-        .toBe(true);
+        .toBeNull();
     // setupWorkspace's page-local init script clears storage at navigation. A new Page
     // receives only the viewport context script, so its literal reload preserves real settings.
     const reloaded = await page.context().newPage();
