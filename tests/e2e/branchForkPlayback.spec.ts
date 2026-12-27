@@ -44,7 +44,7 @@ async function clipCount(page: Page): Promise<number> {
     return page.evaluate(async (entry) => {
         const { arrangement }: typeof import('./persistedHydrationEntry') = await import(entry);
         const tracks = arrangement.trackStore.value?.tracks ?? [];
-        return tracks.reduce((count, track) => count + (track.clips?.length ?? 0), 0);
+        return tracks.reduce((count, track) => count + track.clips.length, 0);
     }, ENTRY);
 }
 
