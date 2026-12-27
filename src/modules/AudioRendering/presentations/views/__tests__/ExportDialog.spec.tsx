@@ -692,6 +692,7 @@ function setProjectClips(clips: TestClip[]): void {
                 name: 'Track 1',
                 kind: 'audio',
                 clips,
+                sends: [],
             },
         ],
         selectedTrackId: 'track-1',

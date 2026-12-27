@@ -150,17 +150,22 @@ const resolveMixdownContributingTrackIds = (tracks: readonly Track[], soloMode: 
     return new Set(contributing.map((track) => track.id));
 };
 
+const resolveProjectRangeTracks = (
+    input: Pick<ExportRangeContext, 'honorMuted' | 'soloMode'> & { tracks: readonly Track[] }
+): readonly Track[] => {
+    if (!input.honorMuted) {
+        return input.tracks.filter((track) => !track.disabled);
+    }
+    const contributingTrackIds = resolveMixdownContributingTrackIds(input.tracks, input.soloMode);
+    return input.tracks.filter((track) => contributingTrackIds.has(track.id));
+};
+
 // A whole-project print of unchanged material must not grow each time a previous
 // print is muted: only clips that can sound in this export set its musical end.
 const resolveProjectEndBeat = (
     input: Pick<ExportRangeContext, 'honorMuted' | 'soloMode'> & { tracks: readonly Track[] }
 ): number => {
-    const contributingTrackIds = input.honorMuted
-        ? resolveMixdownContributingTrackIds(input.tracks, input.soloMode)
-        : null;
-    const rangeTracks = contributingTrackIds
-        ? input.tracks.filter((track) => contributingTrackIds.has(track.id))
-        : input.tracks.filter((track) => !track.disabled);
+    const rangeTracks = resolveProjectRangeTracks(input);
     let endBeat: number | null = null;
     for (const track of rangeTracks) {
         for (const clip of track.clips) {
@@ -168,7 +173,9 @@ const resolveProjectEndBeat = (
             if (clip.muted) {
                 continue;
             }
-            endBeat = endBeat === null ? clip.endBeat : Math.max(endBeat, clip.endBeat);
+            if (endBeat === null || clip.endBeat > endBeat) {
+                endBeat = clip.endBeat;
+            }
         }
     }
     return endBeat ?? EMPTY_PROJECT_EXPORT_BEATS;
