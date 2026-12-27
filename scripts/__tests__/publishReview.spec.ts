@@ -7218,6 +7218,7 @@ describe('fresh reviewer dossier publication', () => {
                 },
             });
             fixture.port.sameModelBlindSessionsPolicy = () => true;
+            fixture.port.assertApprovalContext = () => ({ ...approvalContext(head, number), baseSha: base });
             try {
                 expect(publishReview(number, fixture.port)).toBe(99);
                 const dossier = fixture.readDossier() as { events: Record<string, unknown>[]; limitations: string[] };
