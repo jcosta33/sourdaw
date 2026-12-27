@@ -430,8 +430,6 @@
                 "src/modules/Arrangement/presentations/renderers/clipDrawing.ts",
                 "src/modules/Arrangement/presentations/renderers/createCanvasRenderer.ts",
                 "src/modules/Arrangement/presentations/renderers/createClipLabelTextureCache.ts",
-                "src/modules/Arrangement/presentations/renderers/createWebGpuRenderer.ts",
-                "src/modules/Arrangement/presentations/views/AdjustmentLayerStrip.tsx",
                 "src/modules/Arrangement/presentations/views/ArrangementBar.tsx",
                 "src/modules/Arrangement/presentations/views/BeatRulerBar.tsx",
                 "src/modules/Arrangement/presentations/views/BounceOptionsDialog.tsx",

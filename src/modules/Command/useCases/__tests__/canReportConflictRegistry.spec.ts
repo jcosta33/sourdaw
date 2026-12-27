@@ -117,6 +117,7 @@ type DivergedFixture = {
     readonly divergedAction?: AppAction;
     readonly createDivergedAction?: () => AppAction | Promise<AppAction>;
     readonly reason?: string;
+    readonly reported?: true;
     readonly verifyRefusalNonEffects?: () => void;
     readonly cleanup?: () => void;
 };
@@ -2178,7 +2179,15 @@ describe('canReportConflict handler registry honesty (#2881)', () => {
 
     it.each(CONFLICT_CAPABLE_FIXTURES)(
         '$title',
-        async ({ actionType, divergedAction, createDivergedAction, reason, verifyRefusalNonEffects, cleanup }) => {
+        async ({
+            actionType,
+            divergedAction,
+            createDivergedAction,
+            reason,
+            reported,
+            verifyRefusalNonEffects,
+            cleanup,
+        }) => {
             try {
                 const action = createDivergedAction ? await createDivergedAction() : divergedAction;
                 if (!action) {
@@ -2188,8 +2197,9 @@ describe('canReportConflict handler registry honesty (#2881)', () => {
 
                 expect(action.type).toBe(actionType);
                 expect(handler?.canReportConflict).toBe(true);
+                const expected = reason === undefined ? { status: 'conflict' } : { status: 'conflict', reason };
                 expect(await handler?.execute(action)).toEqual(
-                    reason === undefined ? { status: 'conflict' } : { status: 'conflict', reason }
+                    reported === true ? { ...expected, reported: true } : expected
                 );
                 verifyRefusalNonEffects?.();
             } finally {
