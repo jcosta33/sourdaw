@@ -180,7 +180,24 @@ function DimmedKnobGallery(): ReactElement {
     );
 }
 
-/** The device panel sizes of the controls that have no section of their own above. */
+function GrooveGallery(): ReactElement {
+    return (
+        <GallerySection title="Groove">
+            <div className="flex w-64 flex-col gap-2 text-xs text-text-secondary">
+                <span>Above</span>
+                <div aria-hidden="true" className="daw-groove-x h-0.5 w-full" />
+                <span>Below</span>
+            </div>
+            <div className="flex items-center gap-2 text-xs text-text-secondary">
+                <span>Left</span>
+                <div aria-hidden="true" className="daw-groove-y h-12 w-0.5" />
+                <span>Right</span>
+            </div>
+        </GallerySection>
+    );
+}
+
+/** The device panel sizes of the controls that have no section of their own above, and the groove. */
 export function DevicePanelGallery(): ReactElement {
     return (
         <>
@@ -189,6 +206,7 @@ export function DevicePanelGallery(): ReactElement {
             <SelectGallery />
             <DeviceKnobGallery />
             <DimmedKnobGallery />
+            <GrooveGallery />
         </>
     );
 }

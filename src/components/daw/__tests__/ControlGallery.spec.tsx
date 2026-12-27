@@ -175,6 +175,15 @@ describe('ControlGallery', () => {
         ]);
     });
 
+    it('shows the groove lying and standing', () => {
+        render(<ControlGallery tokenCss={tokenSource} />);
+        const groove = screen.getByRole('region', { name: 'Groove' });
+
+        for (const direction of ['daw-groove-x', 'daw-groove-y']) {
+            expect(groove.querySelector(`.${direction}`), direction).toHaveAttribute('aria-hidden', 'true');
+        }
+    });
+
     it('shows each device panel size', () => {
         render(<ControlGallery tokenCss={tokenSource} />);
         const region = (name: string) => within(screen.getByRole('region', { name }));
