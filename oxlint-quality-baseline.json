@@ -6829,20 +6829,6 @@
             "count": 1
         }
     },
-    "src/modules/AudioEngine/engine/wasmDeviceRegistry.ts": {
-        "eslint/complexity": {
-            "count": 3
-        },
-        "eslint/max-lines-per-function": {
-            "count": 10
-        },
-        "sourdaw-craft/no-control-flow-ternary": {
-            "count": 1
-        },
-        "sourdaw-craft/no-silent-catch": {
-            "count": 2
-        }
-    },
     "src/modules/AudioEngine/models/AudioEngineState.ts": {
         "eslint/max-params": {
             "count": 4
@@ -7221,22 +7207,19 @@
     },
     "src/modules/AudioEngine/repositories/offlineScheduler/automationScheduling.ts": {
         "eslint/complexity": {
-            "count": 2
+            "count": 1
         },
         "eslint/max-depth": {
             "count": 2
         },
         "eslint/max-lines-per-function": {
-            "count": 2
-        },
-        "eslint/max-params": {
             "count": 1
         },
         "sourdaw-craft/no-control-flow-ternary": {
-            "count": 4
+            "count": 3
         },
         "typescript/no-non-null-assertion": {
-            "count": 23
+            "count": 10
         }
     },
     "src/modules/AudioEngine/repositories/offlineScheduler/compileAutomationEvents.ts": {
@@ -7458,35 +7441,6 @@
         },
         "typescript/no-non-null-assertion": {
             "count": 21
-        }
-    },
-    "src/modules/AudioEngine/stores/preparedAudioBufferLifecycle.ts": {
-        "eslint/complexity": {
-            "count": 15
-        },
-        "eslint/max-depth": {
-            "count": 1
-        },
-        "eslint/max-lines-per-function": {
-            "count": 13
-        },
-        "eslint/max-params": {
-            "count": 3
-        },
-        "sourdaw-craft/no-conditional-empty-spread": {
-            "count": 2
-        },
-        "sourdaw-craft/no-control-flow-ternary": {
-            "count": 7
-        },
-        "sourdaw-craft/no-silent-catch": {
-            "count": 5
-        },
-        "sourdaw-craft/no-spread-clone-array-method": {
-            "count": 4
-        },
-        "typescript/no-non-null-assertion": {
-            "count": 35
         }
     },
     "src/modules/AudioEngine/stores/preparedAudioBufferOwnership.ts": {
@@ -8423,26 +8377,6 @@
     "src/modules/AudioRendering/handlers/handleRenderProjectSections.ts": {
         "sourdaw-craft/no-control-flow-ternary": {
             "count": 1
-        }
-    },
-    "src/modules/AudioRendering/presentations/views/ExportDialog.tsx": {
-        "eslint/complexity": {
-            "count": 2
-        },
-        "eslint/max-depth": {
-            "count": 2
-        },
-        "eslint/max-lines-per-function": {
-            "count": 2
-        },
-        "eslint/max-params": {
-            "count": 1
-        },
-        "sourdaw-craft/no-complex-ternary-branch": {
-            "count": 1
-        },
-        "typescript/no-non-null-assertion": {
-            "count": 4
         }
     },
     "src/modules/AudioRendering/presentations/views/__tests__/ExportDialog.spec.tsx": {
@@ -12170,10 +12104,10 @@
     },
     "src/modules/Levain/repositories/sampleLoader/createDecodedBankResource.ts": {
         "eslint/complexity": {
-            "count": 3
+            "count": 1
         },
         "eslint/max-lines-per-function": {
-            "count": 4
+            "count": 1
         }
     },
     "src/modules/Levain/repositories/sampleLoader/loadInstrumentFromManifest.ts": {
@@ -12229,17 +12163,6 @@
     },
     "src/modules/Levain/useCases/hydrateLevainPatchFromParameterValues.ts": {
         "eslint/max-lines-per-function": {
-            "count": 1
-        }
-    },
-    "src/modules/Levain/useCases/levainParamBridge/helpers.ts": {
-        "eslint/complexity": {
-            "count": 1
-        },
-        "eslint/max-lines-per-function": {
-            "count": 1
-        },
-        "sourdaw-craft/no-useless-clone-spread": {
             "count": 1
         }
     },
@@ -15384,23 +15307,6 @@
             "count": 2
         },
         "sourdaw-craft/no-silent-catch": {
-            "count": 1
-        },
-        "typescript/no-non-null-assertion": {
-            "count": 1
-        }
-    },
-    "src/modules/Transport/useCases/playheadScheduler/startPlayheadScheduler.ts": {
-        "eslint/complexity": {
-            "count": 6
-        },
-        "eslint/max-depth": {
-            "count": 1
-        },
-        "eslint/max-lines-per-function": {
-            "count": 3
-        },
-        "eslint/max-params": {
             "count": 1
         },
         "typescript/no-non-null-assertion": {
