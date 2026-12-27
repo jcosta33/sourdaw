@@ -416,7 +416,7 @@ describe('layer region gestures against the real action path', () => {
                 ...structuredClone(defaultTrackState),
                 tracks: [
                     TrackDummy.create({
-                        clips: [ClipDummy.create({ id: 'clip-1', startBeat: 0, durationBeats: 4 })],
+                        clips: [ClipDummy.create({ id: 'clip-1', startBeat: 0, endBeat: 4 })],
                     }),
                 ],
                 selectedTrackId: 'track-1',
