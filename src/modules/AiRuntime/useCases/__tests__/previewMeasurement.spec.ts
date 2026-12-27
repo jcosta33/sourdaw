@@ -925,7 +925,7 @@ describe('analysis.measure of a proposal preview', () => {
     ] satisfies { edit: string; actions: AppAction[]; observed: number; clipType?: 'audio' | 'midi' }[])(
         'reads the dynamic range of $edit',
         async ({ actions, observed, clipType }) => {
-            const clip = {
+            const clip: Track['clips'][number] = {
                 id: 'drums-clip',
                 trackId: 'drums',
                 name: 'Take',
