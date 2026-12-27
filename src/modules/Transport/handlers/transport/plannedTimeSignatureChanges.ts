@@ -37,6 +37,10 @@ function readLiveChanges(): readonly TimeSignatureChange[] {
     return getTimeSignatureChanges();
 }
 
+export function createPlannedTimeSignatureState(live: TimeSignatureMeter): PlannedTimeSignatureState {
+    return { meter: live, changes: readLiveChanges() };
+}
+
 function projectThroughAction(
     changes: readonly TimeSignatureChange[],
     action: AppAction
@@ -84,14 +88,17 @@ function applySetTimeSignatureToProjection(
     if (effective.numerator === numerator && effective.denominator === denominator) {
         return projected;
     }
-    const changes =
-        findTimeSignatureChangeAt(projected.changes, 0) === undefined
-            ? projected.changes
-            : addTimeSignatureChangeTo(projected.changes, 0, numerator, denominator);
+    let changes = projected.changes;
+    if (findTimeSignatureChangeAt(changes, 0) !== undefined) {
+        changes = addTimeSignatureChangeTo(changes, 0, numerator, denominator);
+    }
     return { meter: { numerator, denominator }, changes };
 }
 
-function applyActionToProjection(projected: PlannedTimeSignatureState, action: AppAction): PlannedTimeSignatureState {
+export function applyTimeSignatureActionToProjection(
+    projected: PlannedTimeSignatureState,
+    action: AppAction
+): PlannedTimeSignatureState {
     if (action.type === 'setTimeSignature') {
         return applySetTimeSignatureToProjection(projected, action);
     }
@@ -115,8 +122,10 @@ function readPlannedTimeSignatureState(
     live: TimeSignatureMeter,
     context: HandlerValidationContext | undefined
 ): PlannedTimeSignatureState {
-    const initial: PlannedTimeSignatureState = { meter: live, changes: readLiveChanges() };
-    return (context?.actions.slice(0, context.actionIndex) ?? []).reduce(applyActionToProjection, initial);
+    return (context?.actions.slice(0, context.actionIndex) ?? []).reduce(
+        applyTimeSignatureActionToProjection,
+        createPlannedTimeSignatureState(live)
+    );
 }
 
 export function projectTimeSignatureThroughPriorBatchActions(

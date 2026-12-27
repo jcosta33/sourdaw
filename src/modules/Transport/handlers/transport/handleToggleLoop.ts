@@ -5,6 +5,8 @@ import { toggleLoop } from '../../useCases/transportControls/toggleLoop';
 import { getTransportState } from '../../useCases/transportQueries/getTransportState';
 
 import { isToggleLoopSessionEntry } from './isLoopRegionSessionEntry';
+import { readPlannedTimeSignatureChanges } from './plannedTimeSignatureChanges';
+import { projectLoopStateThroughPriorBatchActions } from './projectTransportSettingThroughPriorBatchActions';
 
 function restoreLoopRegionAction(
     expected: { loopStart: number; loopEnd: number; isLooping: boolean },
@@ -19,14 +21,22 @@ function restoreLoopRegionAction(
 
 export const handleToggleLoop = createHandler<'toggleLoop'>({
     execute: () => ({ status: toggleLoop() ? 'written' : 'no-write' }),
-    describe: () => {
-        const state = getTransportState();
-        const after = resolveNextLoopRegion(state);
-        if (!state || !after) {
+    describe: (_action, context) => {
+        const live = getTransportState();
+        if (!live) {
+            return { label: 'Toggle loop', inverseAction: null };
+        }
+        const beforeState = projectLoopStateThroughPriorBatchActions(live, context);
+        const after = resolveNextLoopRegion(beforeState, readPlannedTimeSignatureChanges(context));
+        if (!after) {
             return { label: 'Toggle loop', inverseAction: null };
         }
 
-        const before = { loopStart: state.loopStart, loopEnd: state.loopEnd, isLooping: state.isLooping };
+        const before = {
+            loopStart: beforeState.loopStart,
+            loopEnd: beforeState.loopEnd,
+            isLooping: beforeState.isLooping,
+        };
         return {
             label: 'Toggle loop',
             inverseAction: restoreLoopRegionAction(after, before),

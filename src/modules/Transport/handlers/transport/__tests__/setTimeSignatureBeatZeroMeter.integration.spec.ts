@@ -8,6 +8,7 @@ import {
     configureAutomergeStoragePort,
     flushAutomergeStorageWrites,
 } from '#/infra/store/storage/createAutomergeStorage';
+import { defaultTrackState, trackStore } from '#/modules/Arrangement/stores';
 import { clearHandlerRegistry, registerHandlerMap, undoHistoryStore } from '#/modules/Command/stores';
 import { clearUndoHistory, executeAppAction, executeAppActionBatch, redo, undo } from '#/modules/Command/useCases';
 import {
@@ -77,6 +78,14 @@ function meterAt(beat: number): { numerator: number; denominator: number } {
     return getTimeSignatureAtBeat(liveChanges(), beat, base.numerator, base.denominator);
 }
 
+function loopTriple(): { loopStart: number; loopEnd: number; isLooping: boolean } {
+    const state = transportStore.value;
+    if (!state) {
+        throw new Error('Expected transport state');
+    }
+    return { loopStart: state.loopStart, loopEnd: state.loopEnd, isLooping: state.isLooping };
+}
+
 function seedProject(numerator: number, denominator: number, changes: readonly TimeSignatureChange[]): void {
     transportStore.set({
         ...defaultTransportState,
@@ -108,6 +117,7 @@ describe('setTimeSignature updates a beat-0 meter event to the new project start
         clearUndoHistory();
         transportStore.set(defaultTransportState);
         timeSignatureMapStore.set({ changes: [] });
+        trackStore.set(defaultTrackState);
         flushAutomergeStorageWrites();
     });
 
@@ -211,13 +221,17 @@ describe('setTimeSignature updates a beat-0 meter event to the new project start
             payload: { numerator: 4, denominator: 4, expectedNumerator: 3, expectedDenominator: 4 },
         });
 
+        // The inverse is setTimeSignature, so undo restores the visible starting meter and
+        // normalizes the hidden stale base to it.
         await undo();
 
+        expect(baseMeter()).toEqual({ numerator: 4, denominator: 4 });
         expect(meterAt(0)).toEqual({ numerator: 4, denominator: 4 });
         expect(readPersistedChanges()).toEqual([{ id: 'ts-0', beat: 0, numerator: 4, denominator: 4 }]);
 
         await redo();
 
+        expect(baseMeter()).toEqual({ numerator: 3, denominator: 4 });
         expect(meterAt(0)).toEqual({ numerator: 3, denominator: 4 });
         expect(readPersistedChanges()).toEqual([{ id: 'ts-0', beat: 0, numerator: 3, denominator: 4 }]);
     });
@@ -369,5 +383,60 @@ describe('setTimeSignature updates a beat-0 meter event to the new project start
 
         expect(baseMeter()).toEqual({ numerator: 4, denominator: 4 });
         expect(liveChanges()).toEqual([{ id: 'ts-8', beat: 8, numerator: 6, denominator: 8 }]);
+    });
+
+    it('records a grouped setLoopEnabled inverse against the aligned beat-0 meter and replays it', async () => {
+        seedProject(4, 4, NEBULA_DRIFT_CHANGES);
+
+        const result = await executeAppActionBatch(
+            [
+                { type: 'setTimeSignature', payload: { numerator: 3, denominator: 4 } },
+                { type: 'setLoopEnabled', payload: { enabled: true } },
+            ],
+            { groupId: 'grouped-meter-enable-loop' }
+        );
+
+        expect(result.status).toBe('committed');
+        expect(loopTriple()).toEqual({ loopStart: 0, loopEnd: 3, isLooping: true });
+        expect(baseMeter()).toEqual({ numerator: 3, denominator: 4 });
+        expect(liveChanges()).toEqual(ALIGNED_NEBULA_DRIFT_CHANGES);
+
+        await undo();
+
+        expect(loopTriple()).toEqual({ loopStart: 0, loopEnd: 0, isLooping: false });
+        expect(baseMeter()).toEqual({ numerator: 4, denominator: 4 });
+        expect(liveChanges()).toEqual(NEBULA_DRIFT_CHANGES);
+
+        await redo();
+
+        expect(loopTriple()).toEqual({ loopStart: 0, loopEnd: 3, isLooping: true });
+        expect(baseMeter()).toEqual({ numerator: 3, denominator: 4 });
+        expect(liveChanges()).toEqual(ALIGNED_NEBULA_DRIFT_CHANGES);
+    });
+
+    it('records a grouped toggleLoop inverse against the aligned beat-0 meter and replays it', async () => {
+        seedProject(4, 4, NEBULA_DRIFT_CHANGES);
+
+        const result = await executeAppActionBatch(
+            [{ type: 'setTimeSignature', payload: { numerator: 3, denominator: 4 } }, { type: 'toggleLoop' }],
+            { groupId: 'grouped-meter-toggle-loop' }
+        );
+
+        expect(result.status).toBe('committed');
+        expect(loopTriple()).toEqual({ loopStart: 0, loopEnd: 3, isLooping: true });
+        expect(baseMeter()).toEqual({ numerator: 3, denominator: 4 });
+        expect(liveChanges()).toEqual(ALIGNED_NEBULA_DRIFT_CHANGES);
+
+        await undo();
+
+        expect(loopTriple()).toEqual({ loopStart: 0, loopEnd: 0, isLooping: false });
+        expect(baseMeter()).toEqual({ numerator: 4, denominator: 4 });
+        expect(liveChanges()).toEqual(NEBULA_DRIFT_CHANGES);
+
+        await redo();
+
+        expect(loopTriple()).toEqual({ loopStart: 0, loopEnd: 3, isLooping: true });
+        expect(baseMeter()).toEqual({ numerator: 3, denominator: 4 });
+        expect(liveChanges()).toEqual(ALIGNED_NEBULA_DRIFT_CHANGES);
     });
 });
