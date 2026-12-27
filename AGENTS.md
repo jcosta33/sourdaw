@@ -96,16 +96,16 @@ public types before and after through the entry point callers use.
 ## Resource Safety
 
 All lanes share RAM, disk, processes, stash and author locks. Run commands sequentially
-within a lane. Use the [resource guard](docs/06-testing.md#9-running-tests) for every
-compute-heavy run. Never bypass it. Follow its install and recovery rules before continuing
-after a stop. Other lanes may validate concurrently only when admitted.
+within a lane. Use the resource guard (`pnpm guard --profile <focused|broad|extended> -- <command>`)
+for every compute-heavy run. Never bypass it. Follow its install and recovery rules before
+continuing after a stop. Other lanes may validate concurrently only when admitted.
 
 ## Checks
 
 Run exact affected tests and format owned changes. Never guess broader scope for shared
-code. Let PR CI do its job: do not waste local resources on checks it will run. Inspect
+code. Let CI do its job: do not waste local resources on checks it will run. Inspect
 those results, including boundaries on cross-module changes.
-Follow the [local checks](docs/06-testing.md#9-running-tests) and
+Follow the
 [generation rules](.agents/skills/delivery-orchestration/references/delivery-checks.md#generated-artifacts-before-publication).
 Never hide failures with unsafe casts, suppressions, weakened tests or baseline edits.
 
@@ -157,7 +157,9 @@ Verify the receipt, tracker outcome and [cleanup](.agents/skills/delivery-orches
 
 ## Artifacts
 
-Keep private scratch work outside checkouts in the [artifact workspace](docs/agent-artifacts.md).
+Keep private scratch work outside checkouts in the artifact workspace on the primary
+checkout's drive: `<root>/.agents/artifacts/sourdaw/`, where `<root>` is the home directory
+when it is on that drive and otherwise the drive's mount point.
 Use [GitHub issues](.agents/skills/delivery-orchestration/references/lane-publication.md#issue-filing-and-reconciliation)
 for future work. Limit manual corrections to the [allowed operations](.agents/skills/delivery-orchestration/references/trust-boundary.md#identities-and-permissions).
 The tracker is public. Record durable decisions in `.agents/decisions/` and its ledger.
@@ -181,10 +183,8 @@ Fix or file defects before removing drift notes. Preserve deliberate, test-guard
 
 ## Map
 
-- [System](docs/architecture/01-system.md) and [TypeScript modules](docs/architecture/03-typescript-module.md).
-  Domains live in `src/modules/`. Compose them in `src/app/`. Never import domains from
-  `src/infra/`, `src/helpers/` or `src/utils/`. Shared UI in `src/components/` must never
-  import stores or use cases directly.
-- [Rust backend](docs/architecture/02-rust-backend.md). Native audio and DSP live in
-  `crates/`. Desktop main, preload and IPC live in `electron/`.
-- [Conventions](docs/07-conventions.md) and [testing](docs/06-testing.md).
+Domains live in `src/modules/`. Compose them in `src/app/`. Never import domains from
+`src/infra/`, `src/helpers/` or `src/utils/`. Shared UI in `src/components/` must never
+import stores or use cases directly.
+
+Native audio and DSP live in `crates/`. Desktop main, preload and IPC live in `electron/`.

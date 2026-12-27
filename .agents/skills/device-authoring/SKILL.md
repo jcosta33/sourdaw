@@ -12,7 +12,7 @@ description: >-
 
 ## Purpose
 
-A built-in device is one identity spread over a descriptor, a Rust engine, an engine node, a worklet processor, an offline path and a panel. A change that reaches only some layers ships a control that looks alive and is not. When adding a device or modifying the WASM pipeline, read [docs/architecture/08-device-authoring.md](../../../docs/architecture/08-device-authoring.md) and [docs/architecture/07-wasm-dsp-pipeline.md](../../../docs/architecture/07-wasm-dsp-pipeline.md). This skill holds the rules and the traps; it does not repeat them.
+A built-in device is one identity spread over a descriptor, a Rust engine, an engine node, a worklet processor, an offline path and a panel. A change that reaches only some layers ships a control that looks alive and is not. The touch map and rules below cover every layer you must change.
 
 ## Touch map
 
@@ -101,6 +101,5 @@ Settle these in the lane before publishing, per [delivery-orchestration "Before 
 
 ## References
 
-- When adding a device or modifying the WASM pipeline, read [docs/architecture/08-device-authoring.md](../../../docs/architecture/08-device-authoring.md) and [docs/architecture/07-wasm-dsp-pipeline.md](../../../docs/architecture/07-wasm-dsp-pipeline.md).
 - [src/modules/AudioEngine/AGENTS.md](../../../src/modules/AudioEngine/AGENTS.md), [src/modules/Arrangement/AGENTS.md](../../../src/modules/Arrangement/AGENTS.md), [crates/daw-dsp/AGENTS.md](../../../crates/daw-dsp/AGENTS.md)
 - Related skills: `web-audio-engine`, `plugin-hosting`, `ui-patterns`, `testing-file-layout`

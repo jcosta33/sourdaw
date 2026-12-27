@@ -68,7 +68,7 @@ There is **no** binding-generation pipeline — Cargo does not regenerate fronte
 
 The inline Electron shutdown watchdog runs in a separate Node realm. Keep its dependencies limited
 to the documented worker contract and update its focused constructor and subprocess checks when it
-changes; see [worker spawns](../../../docs/architecture/05-boundary-enforcement-limits.md#worker-spawns).
+changes.
 
 ## Out of scope
 
