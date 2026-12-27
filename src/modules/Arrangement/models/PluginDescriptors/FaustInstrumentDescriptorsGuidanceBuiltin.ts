@@ -19,7 +19,7 @@ export const ACID_BASS_303_GUIDANCE = instrumentGuidance(
         'cutoff, resonance, envmod and decay set the filter accent; slide smooths pitch; lfo_rate and lfo_depth swing pitch and cutoff; drive saturates and gain sets level.',
     ],
     [
-        'High resonance with envmod near 1 and cutoff high can push the diode ladder toward self-oscillation, which the drive then saturates.',
+        'High resonance with envmod near 1 and cutoff high can produce a strong resonant peak at cutoff, which the drive then saturates.',
     ]
 );
 
@@ -53,17 +53,17 @@ export const ACID_BASS_303_PARAMETER_GUIDANCE: Readonly<Record<string, DevicePar
             'resonance sets the peak at this corner; envmod adds the accent envelope and lfo_depth adds the LFO swing to this base.',
         ],
         [
-            'The descriptor declares log knob scaling, so equal knob travel gives equal ratios and a small move changes the value less near the bottom than near the top; high resonance can then self-oscillate.',
+            'The descriptor declares log knob scaling, so equal knob travel gives equal ratios and a small move changes the value less near the bottom than near the top; high resonance can then make that corner strongly resonant.',
         ],
         noExternalModulation
     ),
     resonance: parameterGuidance(
         'Diode-ladder resonance amount',
-        'Raises the filter peak at cutoff from a flat response at 0.7 toward self-oscillation near 20; the value is smoothed before the filter.',
+        'Raises the filter peak at cutoff from a flat response at 0.7 toward a strong resonance near 20; the value is smoothed before the filter.',
         1,
         12,
         ['cutoff decides where the peak sits; envmod and decay sweep the filter through it.'],
-        ['Near 20 the ladder self-oscillates at cutoff, adding a sine tone that the drive stage can saturate.'],
+        ['Near 20 the peak at cutoff is at its strongest, so the drive stage can saturate that band.'],
         noExternalModulation
     ),
     envmod: parameterGuidance(
@@ -81,7 +81,9 @@ export const ACID_BASS_303_PARAMETER_GUIDANCE: Readonly<Record<string, DevicePar
         0.05,
         0.4,
         ['envmod scales the peak this decay falls from; cutoff is the base value the contour is added to.'],
-        ['A long decay on every note keeps the filter open between notes and lets the accents wash together.'],
+        [
+            'A long decay lengthens the filter accent within the note, but the fixed amplitude envelope falls to silence in 0.2 s while held and 0.05 s after release, so the accent cannot carry between notes.',
+        ],
         noExternalModulation
     ),
     slide: parameterGuidance(
@@ -117,7 +119,7 @@ export const ACID_BASS_303_PARAMETER_GUIDANCE: Readonly<Record<string, DevicePar
     ),
     freq: parameterGuidance(
         'Per-voice note frequency in the bass range',
-        'Sets the sawtooth pitch and the rate of the slide smoothing; each note-on writes the played MIDI pitch.',
+        'Sets the sawtooth pitch that slide smooths; each note-on writes the played MIDI pitch.',
         60,
         400,
         ['slide smooths changes to freq; lfo_depth adds up to ±2 percent pitch wobble.'],

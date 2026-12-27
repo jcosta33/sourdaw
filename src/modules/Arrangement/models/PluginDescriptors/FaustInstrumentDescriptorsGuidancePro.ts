@@ -125,7 +125,7 @@ export const ADDITIVE_SYNTH_GUIDANCE = instrumentGuidance(
         'rolloff sets how fast upper partials fall away; gain scales the level and freq sets the pitch of every partial; gate runs the fixed envelope.',
     ],
     [
-        'At rolloff 0.5 the upper partials remain strong, so high notes can add level before the Nyquist fade removes them.',
+        'At rolloff 0.5 the upper partials remain strong, so high notes can add level before the Nyquist fade attenuates or removes them.',
     ]
 );
 
@@ -160,7 +160,7 @@ export const ADDITIVE_SYNTH_PARAMETER_GUIDANCE: Readonly<Record<string, DevicePa
         27.5,
         4186,
         [
-            'Harmonic n sits at n times freq and is weighted by rolloff; the Nyquist fade removes partials above 0.45 times the sample rate.',
+            'Harmonic n sits at n times freq and is weighted by rolloff; the Nyquist fade attenuates partials from 0.45 to 0.49 times the sample rate and removes those at or above 0.49 times the sample rate.',
         ],
         [
             'Writing freq from automation retunes every sounding voice to one pitch at once, collapsing a chord until each voice next plays.',
