@@ -427,7 +427,7 @@ export const ProofPanel = ({ deviceId }: { deviceId: string }): ReactElement => 
                     <div className="flex flex-wrap items-center gap-2">
                         <ProofAbCompareChip deviceId={deviceId} />
                         <span className="text-xs">
-                            With Proof enabled: A dry after input trim, last gain match · B wet
+                            With Proof enabled: A dry at chain input, input and output gain bypassed · B wet
                         </span>
                         <DawPluginChip
                             type="button"

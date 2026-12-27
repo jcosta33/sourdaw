@@ -35,7 +35,7 @@ export const ProofDeskMetrics = ({ deviceId }: { deviceId: string }): ReactEleme
                 valueClassName="text-[13px]"
                 label="In"
                 value={`${formatLufs(inputLufs)} LUFS`}
-                detail="400 ms · after input trim"
+                detail="400 ms · before input gain"
             />
             <DawPluginMetricTile
                 compact

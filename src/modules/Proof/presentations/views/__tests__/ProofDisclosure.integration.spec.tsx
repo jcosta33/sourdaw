@@ -805,7 +805,7 @@ describe('Proof cumulative disclosure in project truth', () => {
         }
     });
 
-    it('groups comparison controls with timed readings and resets the shared meter scope', () => {
+    it('groups comparison controls with timed readings and routes both resets to the shared meter reset', () => {
         const resetIntegrated = vi.fn();
         registerProofDevice({ deviceId: 'a', bridge: { reorderModules: vi.fn(), resetIntegrated } });
         updateProofMeters('a', {
@@ -822,8 +822,10 @@ describe('Proof cumulative disclosure in project truth', () => {
         expect(desk.getByRole('button', { name: 'A/B compare' })).toBeVisible();
         expect(desk.getByRole('slider', { name: 'Master limiter ceiling' })).toBeVisible();
         expect(desk.getByText('Ceiling -1.0 dBTP')).toBeVisible();
-        expect(desk.getByText('With Proof enabled: A dry after input trim, last gain match · B wet')).toBeVisible();
-        expect(desk.getByText('400 ms · after input trim')).toBeVisible();
+        expect(
+            desk.getByText('With Proof enabled: A dry at chain input, input and output gain bypassed · B wet')
+        ).toBeVisible();
+        expect(desk.getByText('400 ms · before input gain')).toBeVisible();
         expect(desk.getByText('400 ms output')).toBeVisible();
         expect(desk.getByText('Since reset · held in A')).toBeVisible();
         expect(desk.getByText('Maximum true peak since reset')).toBeVisible();
