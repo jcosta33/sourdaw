@@ -17,13 +17,6 @@ function record(value: unknown): Record<string, unknown> {
     }
     return value;
 }
-function constText(value: unknown): string {
-    const constant = record(value).const;
-    if (typeof constant !== 'string') {
-        throw new TypeError('Expected a published catalog id.');
-    }
-    return constant;
-}
 function onlyEnum(value: unknown): string {
     const options = record(value).enum;
     if (!Array.isArray(options) || options.length !== 1 || typeof options[0] !== 'string') {
@@ -33,28 +26,6 @@ function onlyEnum(value: unknown): string {
 }
 function tool(request: ScriptedToolRequest, wireName: string) {
     return request.tools.find((candidate) => candidate.function.name === wireName);
-}
-
-function intakeCall(request: ScriptedToolRequest): ScriptedToolCall {
-    const intake = tool(request, 'selectCreativeInterpretation');
-    if (intake === undefined) {
-        throw new Error('Missing the joint intake tool.');
-    }
-    return {
-        id: 'brief-intake',
-        name: intake.function.name,
-        arguments: {
-            catalogId: constText(intake.function.parameters.properties.catalogId),
-            modeId: 'brief',
-            uncertainty: 'none',
-            targetCandidateIds: [],
-            editDimensionCandidateIds: [],
-            constraintCandidateIds: [],
-            creationSlotIds: [],
-            answer: null,
-            metricIntent: { kind: 'non-acoustic', uncertainty: 'none', objectives: [] },
-        },
-    };
 }
 
 function compileCall(request: ScriptedToolRequest): ScriptedToolCall {
@@ -98,7 +69,7 @@ const proposeCall: ScriptedToolCall = {
 
 /** Answers each request by what it offers; anything unrecognised throws, so the wire records a failure. */
 function createVibeRunRoute() {
-    const brief = { intake: 0, compile: 0, propose: 0 };
+    const brief = { compile: 0, propose: 0 };
     const valueRequests: number[] = [];
     const respond = (request: ScriptedToolRequest, turn: number): readonly ScriptedToolCall[] => {
         const keepDefaults = request.tools.find((candidate) =>
@@ -114,12 +85,7 @@ function createVibeRunRoute() {
                 },
             ];
         }
-        const intake = tool(request, 'selectCreativeInterpretation');
-        if (intake !== undefined && 'catalogId' in intake.function.parameters.properties && brief.intake === 0) {
-            brief.intake += 1;
-            return [intakeCall(request)];
-        }
-        if (brief.intake === 1 && brief.compile === 0 && tool(request, 'brief_compile') !== undefined) {
+        if (brief.compile === 0 && tool(request, 'brief_compile') !== undefined) {
             brief.compile += 1;
             return [compileCall(request)];
         }

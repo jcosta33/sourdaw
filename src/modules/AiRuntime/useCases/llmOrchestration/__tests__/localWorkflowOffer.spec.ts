@@ -18,11 +18,8 @@ import { type LlmActionCapabilityData } from '../../../transformers/llmActionMes
 import { createPlanningProject } from '../../__tests__/planningProjectFixture';
 import { runApplicationOwnedToolLoop } from '../../applicationOwnedToolLoop';
 import { buildAgentContext } from '../../buildAgentContext';
-import { createPlanningInterpretationToolSchema } from '../../createPlanningInterpretationToolSchema';
 import { getPlanningProviderToolSchemas } from '../../getPlanningProviderToolSchemas';
 import { getProjectContext } from '../../getProjectContext';
-import { prepareAnswerInterpretationCatalog } from '../../prepareAnswerInterpretationCatalog';
-import { prepareCreativeInterpretationCatalog } from '../../prepareCreativeInterpretationCatalog';
 import { projectPlanningProviderToolSchemas } from '../../projectPlanningProviderToolSchemas';
 import { generateToolPlanningOutcome, WEBLLM_TOOL_BUDGET } from '../inference';
 
@@ -84,7 +81,7 @@ type Turn = {
 /** One production-shaped planning turn: its context, tools and local message, as parsePromptToActions builds them. */
 function planningTurn({ prompt, capabilityData }: Turn) {
     const context = createPlanningProject(getProjectContext(), 5);
-    const system = buildPlanningSystemPrompt(undefined, 'planning');
+    const system = buildPlanningSystemPrompt();
     const built = buildAgentContext({
         fixedPolicy: system,
         prompt,
@@ -92,16 +89,8 @@ function planningTurn({ prompt, capabilityData }: Turn) {
         projectRevision: REVISION,
         capabilityData: capabilityData?.(context),
     });
-    const creative = prepareCreativeInterpretationCatalog({ prompt, context, projectRevision: REVISION });
-    const answer = prepareAnswerInterpretationCatalog({ prompt, context, projectRevision: REVISION });
-    const tools = projectPlanningProviderToolSchemas(
-        [
-            ...getPlanningProviderToolSchemas(),
-            createPlanningInterpretationToolSchema({ creative, answer, binding: built.planningBinding }),
-        ],
-        'planning'
-    );
-    return { context, system, built, creative, tools };
+    const tools = projectPlanningProviderToolSchemas(getPlanningProviderToolSchemas());
+    return { context, system, built, tools };
 }
 
 function localGrounding(turn: Turn, keptCapabilityIds: readonly WorkflowCapabilityId[]): LocalWorkflowGrounding {
@@ -235,7 +224,7 @@ describe('local workflow offer', () => {
             {
                 label: 'an information request',
                 prompt: 'how many tracks are there?',
-                reply: () => [{ id: 'answer', name: 'answer.respond', arguments: {} }],
+                reply: () => [{ id: 'answer', name: 'answer.respond', arguments: { answer: 'There are 5 tracks.' } }],
                 names: ['answer.respond'],
             },
         ])('offers and admits $label', async ({ prompt, reply, names }) => {
@@ -246,32 +235,6 @@ describe('local workflow offer', () => {
                 expect(sent.names).toContain(name);
             }
             expectAdmittedCalls(sent.outcome, names);
-        });
-
-        it('offers and admits a creative interpretation', async () => {
-            const prompt = 'make the chorus feel bigger';
-            const { creative } = planningTurn({ prompt });
-            const sent = await sendLocalTurn({
-                prompt,
-                reply: [
-                    {
-                        id: 'interpret',
-                        name: 'selectCreativeInterpretation',
-                        arguments: {
-                            catalogId: creative.catalogId,
-                            modeId: 'create',
-                            targetCandidateIds: [],
-                            editDimensionCandidateIds: [],
-                            constraintCandidateIds: [],
-                            creationSlotIds: [],
-                            uncertainty: 'none',
-                        },
-                    },
-                ],
-            });
-
-            expect(sent.names).toContain('selectCreativeInterpretation');
-            expectAdmittedCalls(sent.outcome, ['selectCreativeInterpretation']);
         });
 
         // Red when an ungroundable workflow stays selectable: the reply would be admitted and the

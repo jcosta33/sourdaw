@@ -39,6 +39,7 @@ import {
     ANALYSIS_MEASURE_MAX_PREVIEW_RECIPES,
     ANALYSIS_MEASURE_MAX_TARGETS,
 } from '../models/AnalysisMeasureLimits';
+import { createAnswerRespondParameters } from '../models/AnswerRespond';
 import {
     COMMAND_BATCH_DECLINE_KINDS,
     COMMAND_BATCH_DECLINE_MAX_QUESTION_LENGTH,
@@ -58,7 +59,6 @@ import { SEMANTIC_COMMAND_LIST_V1_JSON_SCHEMA } from '../models/SemanticCommandL
 import { PROPOSAL_REFINES_MAX_LENGTH } from '../models/ThreadContext';
 import { type ToolSchema } from '../models/ToolDefinitions';
 
-import { createCanonicalAnswerRespondParameters } from './createCanonicalAnswerRespondParameters';
 import { getBriefMixIntentSchema } from './getBriefMixIntentSchema';
 
 export {
@@ -403,7 +403,7 @@ export function getAgentToolCatalogSchemas(): readonly ToolSchema[] {
         ),
         tool(
             COMMAND_BATCH_PROPOSAL_TOOL_NAME,
-            `Propose one ordered command batch. The application validates and grounds each discovered command before preview or approval; this tool cannot commit. A discovered MIDI transform is a list item like any other: it names a clip and a seed, and the application expands it into the addNotes commands that carry its notes, up to ${String(MIDI_TRANSFORM_MAX_NOTES)} notes in total.`,
+            `Propose one ordered command batch. The application validates and grounds each catalog command before preview or approval; this tool cannot commit. A discovered MIDI transform is a list item like any other: it names a clip and a seed, and the application expands it into the addNotes commands that carry its notes, up to ${String(MIDI_TRANSFORM_MAX_NOTES)} notes in total.`,
             {
                 commands: {
                     type: 'array',
@@ -487,7 +487,7 @@ export function getAgentToolCatalogSchemas(): readonly ToolSchema[] {
         ),
         tool(
             COMMAND_BATCH_DECLINE_TOOL_NAME,
-            `Decline to propose a batch, and say why. Use kind "clarify" only when the request is ambiguous about authority, target, or scope and that ambiguity cannot be resolved from project evidence; supply the concrete questions that would resolve it. Use kind "unsupported" only after ${AGENT_COMMAND_INDEX_SEARCH_TOOL_NAME} found no command for the required capability. Return this call alone in its turn.`,
+            'Decline to propose a batch, and say why. Use kind "clarify" only when the request is ambiguous about authority, target, or scope and that ambiguity cannot be resolved from project evidence; supply the concrete questions that would resolve it. Use kind "unsupported" when no command covers the required capability, with a non-empty reason. Return this call alone in its turn.',
             {
                 kind: { type: 'string', enum: [...COMMAND_BATCH_DECLINE_KINDS] },
                 reason: { type: 'string', minLength: 1, maxLength: COMMAND_BATCH_DECLINE_MAX_REASON_LENGTH },
@@ -504,8 +504,8 @@ export function getAgentToolCatalogSchemas(): readonly ToolSchema[] {
             function: {
                 name: ANSWER_RESPOND_TOOL_NAME,
                 description:
-                    'Alone, {} enters read-only answering without output or bonus; after frozen intake, {intakeCallId,statements} completes from successful reads. Select closed statements referencing receipt callId; the application owns prose, figures, comparisons and ties. Measured audio requires analysis.measure after intake, matching subject, scope, range and metrics. Recipes are attributed knowledge, not project measurements.',
-                parameters: createCanonicalAnswerRespondParameters(),
+                    'Answer an information question directly in plain language without mutating the project. Call alone in its turn. Optionally cite successful tool receipt callId values from this run in receiptIds, and optionally include one recipe suggestion referencing a successful recipe.discover receipt and its target track.',
+                parameters: createAnswerRespondParameters(),
             },
         },
         tool(COMMAND_HISTORY_TOOL_NAME, 'Read bounded, revision-bearing command history.', {
@@ -558,7 +558,7 @@ function getBriefCompileSchema(): ToolSchema {
     });
     return tool(
         BRIEF_COMPILE_TOOL_NAME,
-        "Compose the next revision of the project's production brief from a whole-project request: its vision, named references, preferences, section goals, structured perceptual constraints and roles for tracks that have none. Call it only after the creative interpretation admitted mode brief. Pass any protective clauses from the request in constraints so the application records them as hard constraints, keeps every lock and decision unchanged, never replaces a role already set, and refuses ids the project does not hold. This is a preview: nothing is written until the user confirms. Propose its callId alone in command.batch.propose compiledCallIds, with an empty commands list.",
+        "Compose the next revision of the project's production brief from a whole-project request: its vision, named references, preferences, section goals, structured perceptual constraints and roles for tracks that have none. Pass any protective clauses from the request in constraints so the application records them as hard constraints, keeps every lock and decision unchanged, never replaces a role already set, and refuses ids the project does not hold. This is a preview: nothing is written until the user confirms. Propose its callId alone in command.batch.propose compiledCallIds, with an empty commands list.",
         {
             mixIntent: getBriefMixIntentSchema(),
             constraints: PERCEPTUAL_CONSTRAINT_READING_JSON_SCHEMA,
