@@ -5,9 +5,20 @@
 
 import { relative } from 'node:path';
 
-import { STEP_INVENTORY } from './healthGateWorkflowContract.ts';
 import { generators, sharedInputs } from './hostedWasmArtifacts.ts';
 import { wasmArtifacts } from './wasm-artifacts.ts';
+
+const EXPECTED_HOSTED_WASM_STEPS = [
+    'Checkout workflow control',
+    'Checkout source head',
+    'Set up pnpm',
+    'Set up Node',
+    'Install helper dependencies',
+    'Select affected packages',
+    'Install pinned generation toolchain',
+    'Build and qualify complete artifact',
+    'Upload qualified artifact',
+] as const;
 
 /**
  * Every path whose change can make the plan select or refuse a package: the shared generation
@@ -133,7 +144,7 @@ export function assertHostedWasmWorkflow(value: unknown): void {
     const steps = job.steps.map(readHostedWasmWorkflowMapping);
     requireHostedWasmEqual(
         steps.map((step) => step.name),
-        STEP_INVENTORY['wasm-artifacts.yml']?.['build-artifacts'],
+        EXPECTED_HOSTED_WASM_STEPS,
         'complete ordered build steps'
     );
     const named = (name: string) => {

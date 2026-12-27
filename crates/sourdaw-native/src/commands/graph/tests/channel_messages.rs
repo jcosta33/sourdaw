@@ -388,6 +388,37 @@ fn chase_midi_channel_refuses_a_device_that_is_not_a_hosted_plugin_by_name() {
     );
 }
 
+#[test]
+fn chase_midi_channel_admits_grand_boule_and_levain_builtins() {
+    for (device_id, builtin, controller, value) in [
+        ("d-gb", BuiltinEffectType::GrandBoule, 64, 127),
+        ("d-levain", BuiltinEffectType::Levain, 11, 80),
+    ] {
+        let mut registry = registry_with_builtin_device("t1", device_id, builtin);
+        let batch = chase_midi_channel_batch(
+            "t1",
+            device_id,
+            2,
+            json!({ "kind": "control-change", "controller": controller, "value": value }),
+        );
+
+        let mapped = map_wire_batch(&batch, &mut registry).expect(
+            "chase-midi-channel must admit built-in instruments that take stored controllers",
+        );
+
+        assert_eq!(mapped.ops.len(), 1);
+        let GraphCommand::ChaseMidi(plugin_id, event) = &mapped.ops[0] else {
+            panic!("chase-midi-channel must map onto ChaseMidi");
+        };
+        assert_eq!(*plugin_id, IMMEDIATE_PARAM_EFFECT_ID);
+        assert_eq!(event.channel, 2);
+        assert_eq!(
+            event.message,
+            MidiChannelMessage::ControlChange { controller, value }
+        );
+    }
+}
+
 fn release_live_holds_batch(fields: Value) -> GraphBatchPayload {
     let mut command = json!({ "kind": "release-live-holds" });
     for (name, value) in fields.as_object().expect("fields are an object") {

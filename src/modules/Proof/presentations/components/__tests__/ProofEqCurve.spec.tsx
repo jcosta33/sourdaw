@@ -1,5 +1,7 @@
-import { render, fireEvent } from '@testing-library/react';
+import { act, render, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi, afterEach, type MockInstance } from 'vitest';
+
+import { resetResolvedTokenCache } from '#/utils/UI/resolveToken';
 
 import { DEFAULT_PATCH, type ProofPatch, type ProofPatchEdit } from '../../../models/ProofPatch';
 import {
@@ -54,6 +56,38 @@ const setDocumentVisibility = (state: DocumentVisibilityState): void => {
         value: state,
     });
 };
+
+describe('ProofEqCurve — font after fonts load', () => {
+    afterEach(() => {
+        document.documentElement.style.removeProperty('--font-sans');
+        resetResolvedTokenCache();
+        Reflect.deleteProperty(document, 'fonts');
+    });
+
+    it('repaints its frequency labels in the app font once fonts finish loading', () => {
+        document.documentElement.style.setProperty('--font-sans', 'Made Up Sans');
+        resetResolvedTokenCache();
+        const fonts = Object.assign(new EventTarget(), { status: 'loaded', ready: Promise.resolve() });
+        Object.defineProperty(document, 'fonts', { configurable: true, value: fonts });
+        const ctx = document.createElement('canvas').getContext('2d');
+        if (!ctx) {
+            throw new Error('expected the 2d canvas stub');
+        }
+        render(
+            <ProofEqCurve patch={DEFAULT_PATCH} width={200} height={100} gestureOwner={0} onPatchChange={vi.fn()} />
+        );
+        expect(ctx.font).toContain('Made Up Sans');
+
+        document.documentElement.style.setProperty('--font-sans', 'Later Sans');
+        resetResolvedTokenCache();
+        ctx.font = '';
+        act(() => {
+            fonts.dispatchEvent(new Event('loadingdone'));
+        });
+
+        expect(ctx.font).toContain('Later Sans');
+    });
+});
 
 describe('ProofEqCurve', () => {
     it('should render', () => {

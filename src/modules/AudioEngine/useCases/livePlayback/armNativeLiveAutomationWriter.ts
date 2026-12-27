@@ -30,15 +30,19 @@
  * applied here — where the span is fixed for the life of the pass — instead
  * of being re-decided on every pump against numbers that cannot have changed.
  *
- * A compensated strip's loop span is the exception to "dropped" (#7610): its
- * writes sound a delay late, so the stretch the delay pushes past the loop
- * end is material from inside the region, and every pass after a wrap hears
- * it that far past the loop start ({@link wrapDelayedOverhang}). The entry
- * span still drops it — the entry pass never hears its own overhang — and
- * still carries what the delay moved in from before the loop start, which
- * the loop span never reads. The end stamp stays dropped either way: it is
- * material at the loop end, delayed or not. So does a ramp still gliding at
- * the loop end: no ramp is split, so its overhang is not carried either.
+ * A compensated strip is the exception to "dropped" (#7610, #7689): its writes
+ * sound a delay late, so the stretch the delay pushes past the loop end is
+ * material from inside the region, and every pass after a wrap hears it that
+ * far past the loop start ({@link wrapDelayedAutomationWrites}). A ramp
+ * crossing the loop end whose landing falls strictly before the delayed loop
+ * end is split at the loop end with its interpolated value: the entry span
+ * carries the pre-seam half only, and the loop span folds the overhang to the
+ * loop start behind an opening `step` at that cut value (with the post-seam
+ * ramp starting one frame later so `RampedParam::cancel_stale` does not cancel
+ * the step). The entry span still carries what the delay moved in from before
+ * the loop start, which the loop span never reads. The end stamp stays dropped
+ * either way, as do uncompensated ramps and compensated ramps landing at or
+ * past the delayed loop end.
  *
  * ── Why it does not await its own first pump ──────────────────────────────
  *
@@ -50,11 +54,9 @@
 import { logger } from '#/infra/logger/appLogger';
 import {
     deriveEffectiveAudibility,
-    deriveVcaMultiplier,
-    getVcaGroupsState,
+    findActiveVcaTrack,
     soloModeStore,
     trackStore,
-    vcaGroupStore,
     type Track,
 } from '#/modules/Arrangement/stores';
 import { automationStore } from '#/modules/Automation/stores';
@@ -67,20 +69,21 @@ import {
 
 import { carryQueuedStamps } from './carryQueuedStamps';
 import { currentStripTracks } from './currentStripTracks';
-import { floorDivideFrames } from './floorDivideFrames';
 import { liveAutomationCompensationDelay } from './liveAutomationCompensationDelay';
+import { liveAutomationTargetKey } from './liveAutomationTargetKey';
 import { loopFrameSeconds } from './loopFrameSeconds';
-import { loopSeamFrames } from './loopSeamFrames';
 import {
     nativeLiveAutomationWriter,
     writeStartSeconds,
     type LiveAutomationWriterTarget,
     type LiveAutomationWriterPass,
+    type LiveVcaValues,
 } from './nativeLiveAutomationWriterState';
 import { nativeLiveGraphSession } from './nativeLiveGraphSessionState';
 import { pumpNativeLiveAutomationWriter } from './pumpNativeLiveAutomationWriter';
 import { readLiveAutomationWrites } from './readLiveAutomationWrites';
 import { secondsToFrames } from './secondsToFrames';
+import { wrapDelayedAutomationWrites } from './wrapDelayedAutomationWrites';
 
 export type ArmNativeLiveAutomationWriterInput = Readonly<{
     /** The strips the session's topology built — the only ones a write may address. */
@@ -144,64 +147,16 @@ function writeLandSeconds(write: AudioGraphParameterWrite): number {
     return write.time;
 }
 
-function shiftWrite(write: AudioGraphParameterWrite, bySeconds: number): AudioGraphParameterWrite {
-    if (write.shape === 'ramp-to') {
-        return { ...write, startTime: write.startTime + bySeconds, landTime: write.landTime + bySeconds };
-    }
-    return { ...write, time: write.time + bySeconds };
-}
-
-/**
- * A compensated strip's loop span as every pass after a wrap hears it: the
- * region's material, delayed by `delaySeconds`, rotated onto the region.
- *
- * The region's own writes start `delaySeconds` in, and the stretch the delay
- * pushes past the loop end lands that far past the loop start instead — taken
- * modulo the loop length, so a delay of a loop or more lands each write on the
- * pass position the delay names. The producer stamps the lane's opening value
- * twice: undelayed on the loop start, to hold the gap a delayed lane opens on a
- * pass that starts there, and delayed with the rest (a `segments` lane marks
- * that delayed copy `restatesSeed` so it survives the converter's repeat
- * gate). Only the delayed one is kept: on a pass after a wrap the stretch
- * before it belongs to the previous pass's overhang. The stamp of the region
- * end itself is dropped by frame: it is material at the loop end and never
- * plays while looping.
- *
- * Every frame here is the seam geometry's (`loopSeamFrames`), the one the clip
- * split cuts on: the span is read on the loop's whole frames, so the producer
- * stamps the delayed loop start on `cutFrame` and the delayed loop end on
- * `overhangEndFrame`, and the stretch between the loop end and the delayed
- * loop end folds back to meet the cut, moving by whole loop frames per lap.
- */
-function wrapDelayedOverhang(
-    writes: readonly AudioGraphParameterWrite[],
-    span: PassSpan,
-    delaySeconds: number,
-    sampleRate: number
-): readonly AudioGraphParameterWrite[] {
-    const seam = loopSeamFrames(span, delaySeconds, sampleRate);
-    // A loop of no length has no seam to carry a write across.
-    if (seam.lengthFrames <= 0) {
-        return writes;
-    }
-    return writes.flatMap((write) => {
-        const startFrame = secondsToFrames(writeStartSeconds(write), sampleRate);
-        if (startFrame < seam.cutFrame || startFrame >= seam.overhangEndFrame) {
-            return [];
-        }
-        const laps = floorDivideFrames(startFrame - seam.startFrame, seam.lengthFrames);
-        return [shiftWrite(write, (-laps * seam.lengthFrames) / sampleRate)];
-    });
-}
-
 function orderedWrites(
     writes: readonly AudioGraphParameterWrite[],
     span: PassSpan,
     sampleRate: number,
     delaySeconds: number
 ): readonly AudioGraphParameterWrite[] {
-    const placed =
-        span.wrapsOverhang && delaySeconds > 0 ? wrapDelayedOverhang(writes, span, delaySeconds, sampleRate) : writes;
+    let placed = writes;
+    if (span.clipsAtEnd && delaySeconds > 0) {
+        placed = wrapDelayedAutomationWrites({ writes, span, delaySeconds, sampleRate });
+    }
     const ordered = [...placed].sort((left, right) => writeStartSeconds(left) - writeStartSeconds(right));
     if (!span.clipsAtEnd) {
         return ordered;
@@ -213,7 +168,7 @@ function orderedWrites(
     return ordered.filter(
         (write) =>
             secondsToFrames(writeStartSeconds(write), sampleRate) < endFrame &&
-            writeLandSeconds(write) <= span.endSeconds
+            secondsToFrames(writeLandSeconds(write), sampleRate) <= endFrame
     );
 }
 
@@ -226,7 +181,7 @@ function readSpan(input: ArmNativeLiveAutomationWriterInput, span: PassSpan): Sp
         regionStartSeconds: span.startSeconds,
         regionEndSeconds: span.endSeconds,
     });
-    const delayOf = span.wrapsOverhang ? liveAutomationCompensationDelay(input.stripTracks) : () => 0;
+    const delayOf = span.clipsAtEnd ? liveAutomationCompensationDelay(input.stripTracks) : () => 0;
     const admitted = entries.filter(({ target }) => {
         if (target.kind !== 'track-send-level' || input.installedSends === undefined) {
             return true;
@@ -235,9 +190,10 @@ function readSpan(input: ArmNativeLiveAutomationWriterInput, span: PassSpan): Sp
     });
     const targets = admitted
         .map((entry): LiveAutomationWriterTarget => {
+            const delaySeconds = entry.target.kind === 'vca-fader' ? 0 : delayOf(entry.target.trackId);
             return {
                 target: entry.target,
-                writes: orderedWrites(entry.writes, span, input.sampleRate, delayOf(entry.target.trackId)),
+                writes: orderedWrites(entry.writes, span, input.sampleRate, delaySeconds),
                 cursor: 0,
                 queued: [],
             };
@@ -281,18 +237,46 @@ function readStripValues(stripTracks: readonly Track[]): LiveAutomationWriterPas
         soloMode: soloModeStore.value?.soloMode ?? 'sip',
         stripTrackIds,
     });
-    const groups = getVcaGroupsState();
     return new Map(
-        currentStripTracks(stripTracks).map((track) => [
-            track.id,
-            {
-                multiplier: deriveVcaMultiplier({ vcaGroupId: track.vcaGroupId, groups }),
-                gain: track.gain,
-                muted: track.disabled || track.muted,
-                soloGated: soloGatedByTrackId.get(track.id) ?? false,
-            },
-        ])
+        currentStripTracks(stripTracks).map((track) => {
+            const activeVca = findActiveVcaTrack(track.vcaGroupId, project);
+            return [
+                track.id,
+                {
+                    multiplier: 1,
+                    gain: track.gain,
+                    muted: track.disabled || track.muted,
+                    soloGated: soloGatedByTrackId.get(track.id) ?? false,
+                    soloed: !track.disabled && track.soloed,
+                    soloSafe: track.kind === 'master' || track.soloSafe,
+                    vcaId: activeVca ? activeVca.id : null,
+                },
+            ];
+        })
     );
+}
+
+function readVcaValues(stripTracks: readonly Track[]): NonNullable<LiveAutomationWriterPass['inputs']['vcas']> {
+    const project = trackStore.value?.tracks ?? [];
+    const assignedVcaIds = new Set<string>();
+    for (const strip of currentStripTracks(stripTracks)) {
+        if (!strip.disabled && strip.vcaGroupId) {
+            assignedVcaIds.add(strip.vcaGroupId);
+        }
+    }
+    const vcas = new Map<string, { name: string; gain: number; muted: boolean; soloed: boolean }>();
+    for (const track of project) {
+        if (track.kind !== 'vca' || track.disabled) {
+            continue;
+        }
+        vcas.set(track.id, {
+            name: track.name,
+            gain: Number.isFinite(track.gain) && track.gain >= 0 ? track.gain : 1,
+            muted: track.muted,
+            soloed: track.soloed && assignedVcaIds.has(track.id),
+        });
+    }
+    return vcas;
 }
 
 function readSendLevels(
@@ -329,15 +313,21 @@ function unacceptedHolds(previous: LiveAutomationWriterPass | null): readonly Au
     const old = oldTargets.filter((slot) => slot.writes.length > 0);
     const changed = [...old, ...fresh]
         .filter((slot) => {
-            const key = JSON.stringify(slot.target);
+            const key = liveAutomationTargetKey(slot.target);
             return (
-                JSON.stringify(old.filter((row) => JSON.stringify(row.target) === key).map((row) => row.writes)) !==
-                JSON.stringify(fresh.filter((row) => JSON.stringify(row.target) === key).map((row) => row.writes))
+                JSON.stringify(
+                    old.filter((row) => liveAutomationTargetKey(row.target) === key).map((row) => row.writes)
+                ) !==
+                JSON.stringify(
+                    fresh.filter((row) => liveAutomationTargetKey(row.target) === key).map((row) => row.writes)
+                )
             );
         })
         .map((slot) => slot.target);
     return [
-        ...new Map([...inputs.inheritedHolds, ...changed].map((target) => [JSON.stringify(target), target])).values(),
+        ...new Map(
+            [...inputs.inheritedHolds, ...changed].map((target) => [liveAutomationTargetKey(target), target])
+        ).values(),
     ];
 }
 
@@ -364,18 +354,22 @@ function seedInputBaselines({
     installedSends = [],
     inheritedHolds,
     inheritedStripControls,
+    inheritedVcaControls,
 }: Readonly<{
     previous: LiveAutomationWriterPass | null;
     stripTracks: readonly Track[];
     installedSends?: readonly AudioGraphAddSendCommand[];
     inheritedHolds: WriterInputs['inheritedHolds'];
     inheritedStripControls: NonNullable<WriterInputs['inheritedStripControls']>;
-}>): Pick<WriterInputs, 'revision' | 'strips' | 'sendLevels'> {
-    const hasPendingControls = inheritedHolds.length > 0 || inheritedStripControls.length > 0;
+    inheritedVcaControls: NonNullable<WriterInputs['inheritedVcaControls']>;
+}>): Pick<WriterInputs, 'revision' | 'strips' | 'vcas' | 'sendLevels'> {
+    const hasPendingControls =
+        inheritedHolds.length > 0 || inheritedStripControls.length > 0 || inheritedVcaControls.length > 0;
     if (!previous) {
         return {
             revision: hasPendingControls || installedSends.length > 0 ? 1 : 0,
             strips: readStripValues(stripTracks),
+            vcas: readVcaValues(stripTracks),
             sendLevels: new Map(installedSends.map((send) => [send, send.level])),
         };
     }
@@ -384,6 +378,7 @@ function seedInputBaselines({
     return {
         revision: hasPendingControls || refreshUnaccepted ? 1 : 0,
         strips: refreshUnaccepted ? inputs.strips : readStripValues(stripTracks),
+        vcas: refreshUnaccepted ? (inputs.vcas ?? readVcaValues(stripTracks)) : readVcaValues(stripTracks),
         sendLevels: inputs.sendLevels,
     };
 }
@@ -403,9 +398,45 @@ function observeInputs(pass: LiveAutomationWriterPass): void {
     pass.inputs.observers = [
         automationStore.subscribe(changed),
         trackStore.subscribe(changed),
-        vcaGroupStore.subscribe(changed),
         soloModeStore.subscribe(changed),
     ];
+}
+
+function collectInheritedOnArm(
+    previousPass: LiveAutomationWriterPass | null,
+    activeVcas: ReadonlyMap<string, LiveVcaValues>,
+    seekFrame: number | null
+): Readonly<{
+    inheritedHolds: readonly AudioGraphParameterTarget[];
+    inheritedStripControls: NonNullable<WriterInputs['inheritedStripControls']>;
+    inheritedVcaControls: NonNullable<WriterInputs['inheritedVcaControls']>;
+}> {
+    if (previousPass === null) {
+        nativeLiveAutomationWriter.appliedVcas = new Map(activeVcas);
+    }
+    const inheritedHolds = [
+        ...unacceptedHolds(previousPass),
+        ...seekCanceledSendTargets(previousPass, seekFrame),
+    ].filter((target) => target.kind !== 'vca-fader' || activeVcas.has(target.vcaId));
+    const inheritedStripControls = previousPass?.inputs.inheritedStripControls ?? [];
+    const inheritedVcaControls = (previousPass?.inputs.inheritedVcaControls ?? []).filter((entry) =>
+        activeVcas.has(entry.vcaId)
+    );
+    return { inheritedHolds, inheritedStripControls, inheritedVcaControls };
+}
+
+function carryActiveEntryTargets(
+    previousPass: LiveAutomationWriterPass | null,
+    targets: LiveAutomationWriterTarget[],
+    activeVcas: ReadonlyMap<string, LiveVcaValues>,
+    seekFrame: number | null
+): LiveAutomationWriterTarget[] {
+    if (previousPass === null) {
+        return targets;
+    }
+    carryQueuedStamps(previousPass.targets, targets, seekFrame);
+    // Drop any carried vca-fader slots whose VCA was removed/disabled before re-arm.
+    return targets.filter((slot) => slot.target.kind !== 'vca-fader' || activeVcas.has(slot.target.vcaId));
 }
 
 export function armNativeLiveAutomationWriter(input: ArmNativeLiveAutomationWriterInput): void {
@@ -416,16 +447,17 @@ export function armNativeLiveAutomationWriter(input: ArmNativeLiveAutomationWrit
     const installedSends = previousPass?.installedSends ?? input.installedSends;
     const projectionInput = { ...input, installedSends };
     const seekFrame = input.seek ? secondsToFrames(input.positionSeconds, input.sampleRate) : null;
-    const inheritedHolds = [...unacceptedHolds(previousPass), ...seekCanceledSendTargets(previousPass, seekFrame)];
-    const inheritedStripControls = previousPass?.inputs.inheritedStripControls ?? [];
+    const activeVcas = readVcaValues(input.stripTracks);
+    const { inheritedHolds, inheritedStripControls, inheritedVcaControls } = collectInheritedOnArm(
+        previousPass,
+        activeVcas,
+        seekFrame
+    );
     const spans = passSpans(input);
     const entry = readSpan(projectionInput, spans.entry);
     const loop = spans.loop ? readSpan(projectionInput, spans.loop) : null;
     reportExclusions(entry.exclusions);
-
-    if (previousPass !== null) {
-        carryQueuedStamps(previousPass.targets, entry.targets, seekFrame);
-    }
+    const entryTargets = carryActiveEntryTargets(previousPass, entry.targets, activeVcas, seekFrame);
 
     nativeLiveAutomationWriter.epoch += 1;
     // Any arm answers a re-read the outgoing pass owed: this one re-projects
@@ -440,18 +472,21 @@ export function armNativeLiveAutomationWriter(input: ArmNativeLiveAutomationWrit
                 installedSends,
                 inheritedHolds,
                 inheritedStripControls,
+                inheritedVcaControls,
             }),
             acceptedRevision: 0,
             referenceSpan: spans.entry,
             loopSpan: spans.loop,
-            reference: entry.targets,
+            reference: entryTargets,
             readTargets: (span) =>
                 readSpan({ ...projectionInput, stripTracks: currentStripTracks(input.stripTracks) }, span).targets,
             readStrips: () => readStripValues(input.stripTracks),
+            readVcas: () => readVcaValues(input.stripTracks),
             readSendLevels: () => readSendLevels(installedSends ?? []),
             pending: null,
             inheritedHolds,
             inheritedStripControls,
+            inheritedVcaControls,
             observers: [],
         },
         stripTracks: input.stripTracks,
@@ -461,7 +496,7 @@ export function armNativeLiveAutomationWriter(input: ArmNativeLiveAutomationWrit
         entrySeconds: input.positionSeconds,
         provenAfterBatch: input.provenAfterBatch,
         looping: loop !== null,
-        targets: entry.targets,
+        targets: entryTargets,
         loopTargets: loop?.targets ?? null,
         lastLoopWraps: null,
         // The floor every wrap's `last_wrap_frame` provably passes: the loop

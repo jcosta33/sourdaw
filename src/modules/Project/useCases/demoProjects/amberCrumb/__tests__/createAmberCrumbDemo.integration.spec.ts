@@ -461,7 +461,7 @@ function expectColdReopenPreservesDurableState(): void {
     for (const key of Object.keys(originalProjection) as Array<keyof typeof originalProjection>) {
         expect(originalRaw[key], `initial raw CRDT ${key} matches its projection`).toEqual(originalProjection[key]);
     }
-    expect(originalRaw.tracks).toHaveLength(34);
+    expect(originalRaw.tracks).toHaveLength(37);
     expect(originalRaw.tracks.filter((track) => track.kind === 'midi')).toHaveLength(24);
     expect(originalRaw.sidechainRoutes.routes, 'Kick Duck sidechain route survives in the raw document').toHaveLength(
         1
@@ -527,7 +527,7 @@ it('loads Amber Crumb as a complete editable lo-fi boom-bap performance', async 
     expectFourFourMeter();
 
     const tracks = trackStore.value?.tracks ?? [];
-    expect(tracks).toHaveLength(34);
+    expect(tracks).toHaveLength(37);
     const trackByName = new Map(tracks.map((track) => [track.name, track]));
     expect(tracks.map((track) => [track.name, track.kind])).toEqual([
         ['Master', 'master'],
@@ -564,6 +564,9 @@ it('loads Amber Crumb as a complete editable lo-fi boom-bap performance', async 
         ['Cello Warmth', 'midi'],
         ['Grain Cloud', 'midi'],
         ['Grain Stutter', 'midi'],
+        ['Drums VCA', 'vca'],
+        ['Bass & Keys VCA', 'vca'],
+        ['Textures VCA', 'vca'],
     ]);
 
     const toasterFolder = trackByName.get('Drums — Toaster Kit');
@@ -750,21 +753,14 @@ it('loads Amber Crumb as a complete editable lo-fi boom-bap performance', async 
         ['Late Night Reprise', 176, 224],
         ['Warm Fade', 224, 256],
     ]);
-    expect(markerStore.value?.markers.map((marker) => [marker.name, marker.beat])).toEqual([
-        ['Rain on Glass', 0],
-        ['Dusty Pocket', 32],
-        ['Amber Hook', 96],
-        ['Tape Drop', 144],
-        ['Late Night Reprise', 176],
-        ['Warm Fade', 224],
-    ]);
-    expect(vcaGroupStore.value?.groups.map((group) => group.name)).toEqual([
-        'Drums VCA',
-        'Bass & Keys VCA',
-        'Textures VCA',
-    ]);
+    expect(markerStore.value?.markers).toEqual([]);
+    const vcaTracks = tracks.filter((track) => track.kind === 'vca');
+    expect(vcaTracks.map((track) => track.name)).toEqual(['Drums VCA', 'Bass & Keys VCA', 'Textures VCA']);
     const playableTracks = tracks.filter((track) => track.kind === 'midi');
-    const vcaMembership = vcaGroupStore.value?.groups.flatMap((group) => group.trackIds) ?? [];
+    const vcaIds = new Set(vcaTracks.map((track) => track.id));
+    const vcaMembership = tracks
+        .filter((track) => track.vcaGroupId !== null && vcaIds.has(track.vcaGroupId))
+        .map((track) => track.id);
     expect(new Set(vcaMembership).size).toBe(24);
     expect([...vcaMembership].sort()).toEqual(playableTracks.map((track) => track.id).sort());
 

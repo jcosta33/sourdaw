@@ -216,4 +216,22 @@ describe('handleSetYeastArpPattern', () => {
         expect(handleSetYeastArpPattern.undoable).toBe(true);
         expect(handleSetYeastArpPattern.canReportConflict).toBe(true);
     });
+
+    it('defers live runtime projection during isolated-preview', async () => {
+        seedRack({ processors: [arpProcessor({})], uiLevel: 3 });
+        const steps = patternWithFirstVelocity(64);
+        const action = {
+            type: 'setYeastArpPattern' as const,
+            payload: { processorId: 'arp-1', steps },
+        };
+
+        const result = await handleSetYeastArpPattern.execute(action, {
+            actions: [action],
+            actionIndex: 0,
+            executionMode: 'isolated-preview',
+        });
+
+        expect(result).toEqual({ status: 'written' });
+        expect(mocks.setPatternUseCase).toHaveBeenCalledWith('yeast-1', 'arp-1', steps, { deferRuntime: true });
+    });
 });

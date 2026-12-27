@@ -22,9 +22,10 @@ import {
 } from '#/modules/Project/stores';
 import { buildProjectData } from '#/modules/Project/useCases';
 
-import { trackStore } from '../../../stores';
+import { trackStore } from '../../../stores/trackStore';
+import { setArrangementEventBus } from '../../arrangementEventBus';
 import { createTrack } from '../../createTrack';
-import { getArrangementHandlers, setArrangementEventBus } from '../../index';
+import { getArrangementHandlers } from '../../getArrangementHandlers';
 import { renderTrackOffline } from '../renderOffline';
 
 registerSupportingServicePorts();

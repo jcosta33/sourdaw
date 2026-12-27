@@ -3137,11 +3137,34 @@ describe('delivery entry points', () => {
             dispose: () => undefined,
         };
         const capture: typeof spawnCapture = (command, args, options) => {
-            if (command === 'gh' && args[0] === 'pr') {
-                return JSON.stringify({ headRefOid: range.headSha, baseRefOid: range.baseSha });
+            if (command === 'gh' && args[0] === 'api' && args[1] === 'graphql') {
+                return JSON.stringify({
+                    data: {
+                        repository: {
+                            nameWithOwner: 'jcosta33/sourdaw',
+                            pullRequest: {
+                                number: 512,
+                                state: 'OPEN',
+                                headRefName: 'feat/forged-review-blob',
+                                headRefOid: range.headSha,
+                                baseRefName: 'main',
+                                baseRefOid: range.baseSha,
+                                baseRef: {
+                                    name: 'main',
+                                    prefix: 'refs/heads/',
+                                    repository: { nameWithOwner: 'jcosta33/sourdaw' },
+                                    target: { __typename: 'Commit', oid: range.baseSha },
+                                },
+                            },
+                        },
+                    },
+                });
             }
             if (args.includes('fetch')) {
                 return '';
+            }
+            if (args.includes('refs/sourdaw-review-base^{commit}')) {
+                return range.baseSha;
             }
             return spawnCapture(command, args, options);
         };
@@ -4229,11 +4252,34 @@ describe('delivery entry points', () => {
             dispose: () => undefined,
         };
         const capture: typeof spawnCapture = (command, args, options) => {
-            if (command === 'gh' && args[0] === 'pr') {
-                return JSON.stringify({ headRefOid: range.headSha, baseRefOid: baseTipSha });
+            if (command === 'gh' && args[0] === 'api' && args[1] === 'graphql') {
+                return JSON.stringify({
+                    data: {
+                        repository: {
+                            nameWithOwner: 'jcosta33/sourdaw',
+                            pullRequest: {
+                                number: pr,
+                                state: 'OPEN',
+                                headRefName: 'feat/forged-commit-graph',
+                                headRefOid: range.headSha,
+                                baseRefName: 'main',
+                                baseRefOid: baseTipSha,
+                                baseRef: {
+                                    name: 'main',
+                                    prefix: 'refs/heads/',
+                                    repository: { nameWithOwner: 'jcosta33/sourdaw' },
+                                    target: { __typename: 'Commit', oid: baseTipSha },
+                                },
+                            },
+                        },
+                    },
+                });
             }
             if (args.includes('fetch')) {
                 return '';
+            }
+            if (args.includes('refs/sourdaw-review-base^{commit}')) {
+                return baseTipSha;
             }
             return spawnCapture(command, args, options);
         };

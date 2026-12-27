@@ -17,7 +17,8 @@ vi.mock('../../../repositories/project/projectDirectoryBinding', () => ({
     },
 }));
 vi.mock('#/utils/Notification/notifyUser', () => ({ notifyUser: mocks.notifyUser }));
-vi.mock('../../../stores/projectStore', () => ({ projectStore: { value: { dirty: true } } }));
+const openProject = vi.hoisted(() => ({ value: { dirty: true, initialized: true, loading: false } }));
+vi.mock('../../../stores/projectStore', () => ({ projectStore: openProject }));
 vi.mock('../getProjectSnapshotKey', () => ({ getProjectSnapshotKey: () => 'recent-key' }));
 vi.mock('../helpers/runProjectLoadTransaction', () => ({ runProjectLoadTransaction: () => ({}) }));
 vi.mock('../loadProject', () => ({ loadProject: mocks.loadProject }));
@@ -36,6 +37,7 @@ describe('openProjectDirectoryFromPicker', () => {
     beforeEach(() => {
         vi.clearAllMocks();
         projectLoadFailureStore.set(null);
+        openProject.value = { dirty: true, initialized: true, loading: false };
         mocks.capture.mockReturnValue(() => true);
         mocks.beginProjectDirectorySelection.mockResolvedValue({ name: projectId });
         mocks.saveProjectBeforeReplacement.mockResolvedValue('save-closed-takes');
@@ -72,6 +74,45 @@ describe('openProjectDirectoryFromPicker', () => {
         await expect(openProjectDirectoryFromPicker()).resolves.toBe(true);
 
         expect(mocks.loadProject).toHaveBeenCalledWith(expect.objectContaining({ outgoingProject: 'discard' }));
+    });
+
+    it('pre-saves an open project whose mark reads clean', async () => {
+        openProject.value = { dirty: false, initialized: true, loading: false };
+
+        await expect(openProjectDirectoryFromPicker()).resolves.toBe(true);
+
+        expect(mocks.saveProjectBeforeReplacement).toHaveBeenCalledOnce();
+    });
+
+    it.each([
+        ['with no project yet', { initialized: false, loading: false }],
+        ['while a load is in flight', { initialized: false, loading: true }],
+        ['while another project loads over an open one', { initialized: true, loading: true }],
+    ])('opens without a save %s', async (_state, flags) => {
+        openProject.value = { dirty: false, ...flags };
+
+        await expect(openProjectDirectoryFromPicker()).resolves.toBe(true);
+
+        expect(mocks.saveProjectBeforeReplacement).not.toHaveBeenCalled();
+    });
+
+    it('opens without a save after a failed load whose mark reads clean', async () => {
+        openProject.value = { dirty: false, initialized: true, loading: false };
+        projectLoadFailureStore.set({ message: 'The project failed to open.', projectName: 'Open Song' });
+
+        await expect(openProjectDirectoryFromPicker()).resolves.toBe(true);
+
+        expect(mocks.saveProjectBeforeReplacement).not.toHaveBeenCalled();
+    });
+
+    it('still asks the pre-save after a failed load whose mark is on', async () => {
+        projectLoadFailureStore.set({ message: 'The project failed to open.', projectName: 'Open Song' });
+        mocks.saveProjectBeforeReplacement.mockResolvedValue('stay');
+
+        await expect(openProjectDirectoryFromPicker()).resolves.toBe(false);
+
+        expect(mocks.saveProjectBeforeReplacement).toHaveBeenCalledOnce();
+        expect(mocks.loadProject).not.toHaveBeenCalled();
     });
 
     it('abandons the choice when a newer project transition supersedes it', async () => {

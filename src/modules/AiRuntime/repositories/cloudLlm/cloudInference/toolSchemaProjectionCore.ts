@@ -201,6 +201,32 @@ function walkObjectMembers(
     };
 }
 
+/** Anthropic strict mode answers `anyOf` beside `type` with a 400, so a non-object node types each branch instead. */
+function moveTypeIntoAnyOfBranches(node: Record<string, unknown>): Record<string, unknown> {
+    const { type, anyOf, ...rest } = node;
+    if (isObjectSchemaNode(node) || type === undefined || !Array.isArray(anyOf)) {
+        return node;
+    }
+    const branches = anyOf.map((branch: unknown) => {
+        if (!isRecord(branch) || branch.type !== undefined) {
+            return branch;
+        }
+        return { type, ...branch };
+    });
+    return { ...rest, anyOf: branches };
+}
+
+/** Neither hosted provider documents an empty `enum` as accepted, so the description says no value exists. */
+function replaceEmptyEnumWithDescribedType(node: Record<string, unknown>): Record<string, unknown> {
+    const { enum: choices, ...rest } = node;
+    if (!Array.isArray(choices) || choices.length > 0) {
+        return node;
+    }
+    const absence = 'No value is available. Send an empty array instead of an item.';
+    const description = typeof rest.description === 'string' ? `${rest.description} ${absence}` : absence;
+    return { ...rest, type: rest.type ?? 'string', description };
+}
+
 /**
  * Projects one JSON-schema node into the bound-free, `additionalProperties: false`
  * shape a strict hosted tool call requires. Reads every field off `node` and
@@ -267,5 +293,5 @@ export function walkSchemaNode(
         projected.additionalProperties = false;
     }
 
-    return withBoundsDescription(node, projected);
+    return replaceEmptyEnumWithDescribedType(withBoundsDescription(node, moveTypeIntoAnyOfBranches(projected)));
 }

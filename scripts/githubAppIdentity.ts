@@ -513,10 +513,9 @@ const INHERITED_AUTHORITY_PREFIXES = ['GIT_', 'GH_', 'GITHUB_', 'SOURDAW_GITHUB_
  * such program for every child: the hook directory (`fetch` runs `reference-transaction`), fsmonitor
  * (`status` and `diff` run it), askpass, commit and push signing, the alternate-refs command fetch
  * negotiation runs for a planted `objects/info/alternates` store, and the shared commit-graph whose
- * owner-writable parent pointers can forge the ancestry `rev-list` and `merge-base` walk.
- * Config-defined hooks (`hook.<name>.command`) ignore `core.hooksPath` and carry a lane-chosen name, so
- * `spawnCapture` and `spawnRun` instead refuse a token-bearing git child while any `hook.*` key is
- * defined.
+ * owner-writable parent pointers can forge the ancestry `rev-list` and `merge-base` walk. Config-defined
+ * hooks (`hook.<name>.command`) ignore `core.hooksPath` and carry a lane-chosen name, so `spawnCapture` and
+ * `spawnRun` instead refuse a token-bearing git child while any `hook.*` key is defined.
  *
  * Transports are an allowlist: only `https` (GitHub) and `file` (local remotes) are allowed. A
  * repository-level `protocol.<name>.allow` outranks the general `protocol.allow`, so every transport
@@ -549,10 +548,9 @@ const REPOSITORY_PROGRAM_OVERRIDES = [
 
 /**
  * Authorization reads use only the repository named by `cwd`. Inherited Git routing can redirect
- * even a local `git diff` through `GIT_DIR` or `GIT_WORK_TREE`, so none of it crosses this boundary;
- * the match ignores case because the environment of a Windows child does. The replacement values
- * disable ambient config, credentials, prompts, SSH, lane-writable `refs/replace` objects and
- * grafts, shared commit-graph ancestry, and repository-configured programs for the read.
+ * even a local `git diff` through `GIT_DIR` or `GIT_WORK_TREE`, so none crosses this boundary; the match
+ * ignores case for Windows children. Replacement values disable ambient config, credentials, prompts, SSH,
+ * lane-writable `refs/replace`, grafts, shared commit-graph ancestry, repository-configured programs for the read.
  *
  * `SOURDAW_TRUSTED_*` deliberately crosses: `trustedChildExecutable` reads the launcher's frozen
  * git and gh paths from the very environment handed to the child.

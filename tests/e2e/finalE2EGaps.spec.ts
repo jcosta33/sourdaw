@@ -47,16 +47,17 @@ test.describe('Track operations', () => {
         const track_list = page.getByRole('grid', { name: /Track list/i });
         const rows_before = await track_list.getByRole('row').count();
 
-        await page.getByRole('button', { name: 'Add folder' }).click();
-        await page.waitForTimeout(500);
+        await page.getByRole('button', { name: 'Track options', exact: true }).click();
+        await page.getByRole('menuitem', { name: 'Add folder' }).click();
+        await expect(track_list.getByRole('button', { name: 'Collapse folder Folder 1' })).toBeVisible();
 
-        const rows_after = await track_list.getByRole('row').count();
-        expect(rows_after).toBeGreaterThan(rows_before);
+        await expect(track_list.getByRole('row')).toHaveCount(rows_before + 1);
     });
 
-    test('Track height button is present after adding a track', async ({ page }) => {
+    test('Track height item is present after adding a track', async ({ page }) => {
         await add_track(page, 'MIDI');
-        await expect(page.getByRole('button', { name: /Track height/i })).toBeVisible();
+        await page.getByRole('button', { name: 'Track options', exact: true }).click();
+        await expect(page.getByRole('menuitem', { name: /Track height/i })).toBeVisible();
     });
 });
 

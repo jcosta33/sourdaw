@@ -1,14 +1,11 @@
-/**
- * CrustMeteringStrip — L/R output meters, GR meter, LUFS readouts, TP LED.
- */
-import { type ReactElement } from 'react';
+import { type HTMLAttributes, type ReactElement } from 'react';
 
+import { DawHitArea } from '#/components/daw/DawHitArea';
 import { DawPluginLed } from '#/components/daw/DawPluginLed';
 import { DawPluginReadoutList } from '#/components/daw/DawPluginReadoutList';
 import { DawPluginSectionHeader } from '#/components/daw/DawPluginSectionHeader';
 import { DawReadoutRow } from '#/components/daw/DawReadoutRow';
 import { Grid, Row, Stack } from '#/components/layout';
-import { Button } from '#/components/ui/button';
 
 import { grColor, grTextColor } from './crustMeterColors';
 
@@ -25,9 +22,8 @@ type Props = {
     onResetTp: () => void;
 };
 
-function dbToNorm(db: number, min = -60, max = 6): number {
-    return Math.max(0, Math.min(1, (db - min) / (max - min)));
-}
+const OUTPUT_MIN_DB = -60;
+const OUTPUT_MAX_DB = 6;
 
 function lufsColor(lufs: number, target: number | null): string {
     if (target === null) {
@@ -43,29 +39,56 @@ function lufsColor(lufs: number, target: number | null): string {
     return 'var(--color-text-primary)';
 }
 
-const MeterBar = ({ value, id }: { value: number; id: string }): ReactElement => {
+const MeterBar = ({ value }: { value: number }): ReactElement => {
+    const valid = Number.isFinite(value);
+    const clamped = valid ? Math.max(OUTPUT_MIN_DB, Math.min(OUTPUT_MAX_DB, value)) : OUTPUT_MIN_DB;
+    const normalized = (clamped - OUTPUT_MIN_DB) / (OUTPUT_MAX_DB - OUTPUT_MIN_DB);
+    let valueText = '—';
+    let aria: Pick<
+        HTMLAttributes<HTMLDivElement>,
+        'role' | 'aria-label' | 'aria-valuemin' | 'aria-valuemax' | 'aria-valuenow' | 'aria-valuetext'
+    > = { role: 'img', 'aria-label': 'Processed peak: No data' };
+
+    if (valid) {
+        let ariaText = 'Below meter floor';
+        if (value !== -100) {
+            valueText = `${value.toFixed(1)} dBFS`;
+            ariaText = valueText;
+        }
+        aria = {
+            role: 'meter',
+            'aria-label': 'Processed peak',
+            'aria-valuemin': OUTPUT_MIN_DB,
+            'aria-valuemax': OUTPUT_MAX_DB,
+            'aria-valuenow': clamped,
+            'aria-valuetext': ariaText,
+        };
+    }
+
     let color: string;
-    if (value > 0.9) {
+
+    if (normalized > 0.9) {
         color = '#C44030';
-    } else if (value > 0.7) {
+    } else if (normalized > 0.7) {
         color = '#D4A847';
     } else {
         color = '#4A9ECC';
     }
+
     return (
-        <div
-            id={id}
-            className="relative min-h-[60px] overflow-hidden rounded-sm border border-control-rail-edge/40 bg-surface-inset"
-            role="meter"
-            aria-valuenow={Math.round(value * 100)}
-            aria-valuemin={0}
-            aria-valuemax={100}
-        >
+        <Stack gap={0.5} className="row-span-2 min-w-0 text-center">
             <div
-                className="absolute bottom-0 left-0 right-0 transition-none"
-                style={{ height: `${value * 100}%`, background: color, borderRadius: 2 }}
-            />
-        </div>
+                className="relative min-h-[60px] grow overflow-hidden rounded-sm border border-control-rail-edge/40 bg-surface-inset"
+                {...aria}
+            >
+                <div
+                    className="absolute bottom-0 left-0 right-0 transition-none"
+                    style={{ height: `${normalized * 100}%`, background: color, borderRadius: 2 }}
+                />
+            </div>
+            <span className="text-nano font-mono text-muted-foreground">Peak</span>
+            <span className="text-nano font-mono text-muted-foreground">{valueText}</span>
+        </Stack>
     );
 };
 
@@ -80,7 +103,7 @@ const MeterSection = ({
     actions?: ReactElement;
     className?: string;
 }): ReactElement => (
-    <section className={`rounded-[14px] border border-white/8 bg-surface-raised px-3 py-2 ${className}`}>
+    <section className={`rounded-[14px] border border-edge-sheet bg-surface-raised px-3 py-2 ${className}`}>
         <DawPluginSectionHeader
             title={title}
             actions={actions}
@@ -104,7 +127,6 @@ export const CrustMeteringStrip = ({
     lufsTarget,
     onResetTp,
 }: Props): ReactElement => {
-    const outNorm = dbToNorm(outputDb);
     const grNorm = Math.min(1, Math.max(0, Math.abs(grDb) / 18));
     const intColor = lufsColor(lufsIntegrated, lufsTarget);
     const grc = grColor(grDb);
@@ -127,9 +149,9 @@ export const CrustMeteringStrip = ({
                 <Grid
                     gapX={1}
                     gapY={0.5}
-                    className="grow grid-cols-[minmax(0,1fr)_0.75rem_minmax(0,1fr)] grid-rows-[minmax(0,1fr)_auto] text-center"
+                    className="grow grid-cols-[minmax(0,1fr)_0.75rem] grid-rows-[minmax(0,1fr)_auto] text-center"
                 >
-                    <MeterBar value={outNorm} id="crust-meter-l" />
+                    <MeterBar value={outputDb} />
                     <div
                         className="relative overflow-hidden rounded-sm border border-control-rail-edge/40 bg-surface-inset"
                         title={`GR: ${grDb.toFixed(1)} dB`}
@@ -139,8 +161,6 @@ export const CrustMeteringStrip = ({
                             style={{ height: `${grNorm * 100}%`, background: grc, borderRadius: 2 }}
                         />
                     </div>
-                    <MeterBar value={outNorm * 0.97} id="crust-meter-r" />
-                    <span className="text-nano font-mono text-muted-foreground">L</span>
                     <span
                         className="text-nano font-mono"
                         style={{ color: grTextColorValue }}
@@ -148,7 +168,6 @@ export const CrustMeteringStrip = ({
                     >
                         GR
                     </span>
-                    <span className="text-nano font-mono text-muted-foreground">R</span>
                 </Grid>
             </MeterSection>
 
@@ -156,8 +175,13 @@ export const CrustMeteringStrip = ({
                 <Grid gap={1} className="@5xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
                     <div className="mb-1 flex min-h-10 flex-wrap content-start items-baseline gap-x-1">
                         <span
-                            className="font-mono font-bold tabular-nums"
-                            style={{ fontSize: 20, color: intColor, letterSpacing: '-0.02em' }}
+                            className="font-mono tabular-nums"
+                            style={{
+                                fontSize: 20,
+                                fontWeight: 'var(--weight-large)',
+                                color: intColor,
+                                letterSpacing: '-0.02em',
+                            }}
                             aria-label={`Integrated LUFS: ${lufsIntegrated.toFixed(1)}`}
                         >
                             {lufsIntegrated > -99 ? lufsIntegrated.toFixed(1) : '—'}
@@ -210,24 +234,26 @@ export const CrustMeteringStrip = ({
             <MeterSection
                 title="TP max"
                 actions={
-                    <Button
-                        variant="bare"
-                        size="bare"
-                        type="button"
-                        onClick={onResetTp}
-                        aria-label="Reset true peak indicator"
-                        title="Reset true peak indicator"
-                        className="size-6 shrink-0 rounded-full border-0 bg-transparent p-0"
-                    >
-                        <span
-                            data-testid="true-peak-status-light"
-                            aria-hidden="true"
-                            className="size-2 rounded-full"
-                            style={{
-                                background: truepeakExceeded ? 'var(--color-state-clip)' : 'var(--color-state-success)',
-                            }}
-                        />
-                    </Button>
+                    <div className="size-6 shrink-0 rounded-full">
+                        <DawHitArea
+                            onClick={onResetTp}
+                            aria-label="Reset true peak indicator"
+                            title="Reset true peak indicator"
+                        >
+                            <span className="flex size-6 items-center justify-center">
+                                <span
+                                    data-testid="true-peak-status-light"
+                                    aria-hidden="true"
+                                    className="size-2 rounded-full"
+                                    style={{
+                                        background: truepeakExceeded
+                                            ? 'var(--color-state-clip)'
+                                            : 'var(--color-state-success)',
+                                    }}
+                                />
+                            </span>
+                        </DawHitArea>
+                    </div>
                 }
             >
                 <Row justify="between">

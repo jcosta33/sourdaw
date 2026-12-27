@@ -1,16 +1,16 @@
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
     AUTHOR_BOT_NODE_ID,
     ORCHESTRATOR_USER_NODE_ID,
     REVIEWER_BOT_NODE_ID,
+    spawnCaptureBytes,
     type GhSession,
-    type spawnCaptureBytes,
 } from '../githubAppIdentity.ts';
 import { composeReviewCommentBody } from '../prContract.ts';
 import {
@@ -32,6 +32,7 @@ import {
 import { readPullRequestReviewState } from '../pullRequestReviewState.ts';
 import { runRecoverPublishReviewLockCli } from '../recoverPublishReviewLock.ts';
 import { numstatFromPatch } from '../reviewDiffSummary.ts';
+import { reviewDiffGitArgs } from '../reviewGitDiff.ts';
 import {
     appendReviewDossierEvents,
     assembleReviewDossier,
@@ -58,12 +59,48 @@ const FIXTURE_TOKEN = ['ghs', 'fixture'].join('_');
  * CHANGES_REQUESTED review, and comments whose current `line` and `original_side` read back null.
  */
 const number = 4997;
-const head = '090d3d5b983dadef55d6a84c6b231d2afb6642a4';
 const previousHead = 'ca0ca85448c868d858d43dd54242c2318b10aa93';
 const movedHead = '94f0976eafcfd74aeb914c94fdc3ee7f7b118a34';
-const base = '45a017c4d1212f710ddf5e6fbde77519066d9c98';
 const landedReviewId = 5433781938;
 const landedCommentIds = [4199756097, 4199756111];
+
+/** Real commits for the verified range; fake SHAs cannot satisfy object-hash verification. */
+function createReviewObjectSeed(): { root: string; base: string; head: string } {
+    const root = mkdtempSync(join(tmpdir(), 'sourdaw-review-object-seed-'));
+    runGit(root, ['init', '-b', 'main']);
+    writeFileSync(join(root, 'AGENTS.md'), '# Review\n');
+    runGit(root, ['add', 'AGENTS.md']);
+    runGit(root, [
+        '-c',
+        'user.name=Review Fixture',
+        '-c',
+        'user.email=review-fixture@example.test',
+        'commit',
+        '-m',
+        'base',
+    ]);
+    const base = runGit(root, ['rev-parse', 'HEAD']);
+    writeFileSync(join(root, 'change.txt'), 'change\n');
+    runGit(root, ['add', 'change.txt']);
+    runGit(root, [
+        '-c',
+        'user.name=Review Fixture',
+        '-c',
+        'user.email=review-fixture@example.test',
+        'commit',
+        '-m',
+        'change',
+    ]);
+    const head = runGit(root, ['rev-parse', 'HEAD']);
+    return { root, base, head };
+}
+
+const reviewObjectSeed = createReviewObjectSeed();
+const base = reviewObjectSeed.base;
+const head = reviewObjectSeed.head;
+afterAll(() => {
+    rmSync(reviewObjectSeed.root, { recursive: true, force: true });
+});
 
 type Landing = 'request-changes' | 'approve';
 
@@ -127,13 +164,13 @@ function restComment(
     id: number,
     originalLine: number,
     body: string,
-    overrides: { commit?: string; inReplyTo?: number; actor?: string; originalPosition?: number } = {}
+    overrides: { commit?: string; inReplyTo?: number; actor?: string; originalPosition?: number; path?: string } = {}
 ): RestComment {
     const commit = overrides.commit ?? head;
     return {
         id,
         pull_request_review_id: reviewId,
-        path: 'AGENTS.md',
+        path: overrides.path ?? 'AGENTS.md',
         line: null,
         side: 'RIGHT',
         original_line: originalLine,
@@ -264,6 +301,29 @@ function fakeGitHub(input: {
             return JSON.stringify({ state: 'OPEN', headRefOid: liveHead, baseRefOid: base, labels: [] });
         }
         if (args[0] === 'api' && args[1] === 'graphql') {
+            if (args.some((arg) => arg.includes('baseRef'))) {
+                return JSON.stringify({
+                    data: {
+                        repository: {
+                            nameWithOwner: 'jcosta33/sourdaw',
+                            pullRequest: {
+                                number,
+                                state: 'OPEN',
+                                headRefName: 'agent/stack-rule',
+                                headRefOid: liveHead,
+                                baseRefName: 'main',
+                                baseRefOid: base,
+                                baseRef: {
+                                    name: 'main',
+                                    prefix: 'refs/heads/',
+                                    repository: { nameWithOwner: 'jcosta33/sourdaw' },
+                                    target: { __typename: 'Commit', oid: base },
+                                },
+                            },
+                        },
+                    },
+                });
+            }
             return reviewStatePage(liveHead, reviews());
         }
         if (args.includes('--method')) {
@@ -306,10 +366,13 @@ function publicationPort(root: string, gh: (args: string[]) => string): PublishR
     // their merge base, and the same patch the bundle's diff.patch was written from.
     const livePatch = () => readFileSync(join(bundlePath(root), 'diff.patch'));
     const captureBytes: typeof spawnCaptureBytes = (command, args, options) => {
-        expect(command).toBe('git');
-        expect(args).toEqual(['diff', `${base}...${head}`]);
-        expect(options).toEqual({ cwd: root, env: session.env, maxBufferBytes: 512 * 1024 * 1024 });
-        return livePatch();
+        if (args[0] === 'diff') {
+            expect(command).toBe('git');
+            expect(args).toEqual(reviewDiffGitArgs(base, head));
+            expect(options).toEqual({ cwd: root, env: session.env, maxBufferBytes: 512 * 1024 * 1024 });
+            return livePatch();
+        }
+        return spawnCaptureBytes(command, args, options);
     };
     const port = shellPort(
         session,
@@ -320,6 +383,9 @@ function publicationPort(root: string, gh: (args: string[]) => string): PublishR
             }
             if (command === 'git' && args.includes('for-each-ref')) {
                 return '';
+            }
+            if (command === 'git' && args.includes('refs/sourdaw-review-base^{commit}')) {
+                return base;
             }
             if (command === 'git' && args[0] === 'rev-parse') {
                 return join(root, '.git');
@@ -339,17 +405,20 @@ function publicationPort(root: string, gh: (args: string[]) => string): PublishR
             throw new Error(`unexpected command in test: ${command} ${args.join(' ')}`);
         },
         undefined,
-        undefined,
         captureBytes
     );
     return { ...port, primaryRoot: () => root, liveReviewMergeBase: () => base, generalReviewPolicy: () => false };
 }
 
-function runGit(root: string, args: string[]): void {
+function runGit(root: string, args: string[]): string {
     const result = spawnSync('git', args, { cwd: root, encoding: 'utf8', shell: false });
+    if (result.error !== undefined) {
+        throw result.error;
+    }
     if (result.status !== 0) {
         throw new Error(`git ${args.join(' ')} failed: ${result.stderr}`);
     }
+    return result.stdout.trim();
 }
 
 function bundlePath(root: string): string {
@@ -438,6 +507,7 @@ function createIncidentFixture(
     const landing = input.landing ?? 'request-changes';
     const root = mkdtempSync(join(tmpdir(), 'sourdaw-review-publication-recovery-5008-'));
     runGit(root, ['init']);
+    cpSync(join(reviewObjectSeed.root, '.git', 'objects'), join(root, '.git', 'objects'), { recursive: true });
     const bundle = bundlePath(root);
     mkdirSync(bundle, { recursive: true });
     writeFileSync(join(bundle, 'review.json'), JSON.stringify(documentJson[landing]));
@@ -781,6 +851,175 @@ describe('review-publication recovery of a landed review among thread-reply revi
 
         expect(publishReview(number, publicationPort(fixture.root, remote.gh))).toBe(landedReviewId);
         expect(remote.state.posts).toBe(1);
+    });
+
+    it('recovers and binds a landed REQUEST_CHANGES review after a later push renames its commented file (#6092)', async () => {
+        const fixture = fixtureFor({ planCarrying: true });
+        const remote = fakeGitHub({ posted: false });
+        crashAfterPost(fixture.root, remote);
+        const renamedPath = 'docs/AGENTS-renamed.md';
+        const renamedRemote = fakeGitHub({
+            posted: true,
+            liveHead: movedHead,
+            comments: [
+                ...prePublicationComments(),
+                restComment(landedReviewId, landedCommentIds[0]!, 670, landedCommentBodies[0]!, {
+                    path: renamedPath,
+                }),
+                restComment(landedReviewId, landedCommentIds[1]!, 64, landedCommentBodies[1]!, {
+                    path: renamedPath,
+                    originalPosition: 5,
+                }),
+            ],
+        });
+
+        await expect(recoverWith(fixture.root, fixture.ownerOid, renamedRemote.gh)).resolves.toBe(0);
+
+        const dossier = readDossier(fixture.root);
+        expect(publishedReviewId(dossier)).toBe(landedReviewId);
+        expect(
+            publishedFindings(dossier).map((finding) => [finding.findingId, finding.reviewId, finding.commentId])
+        ).toEqual([
+            ['comment-0', landedReviewId, landedCommentIds[0]],
+            ['comment-1', landedReviewId, landedCommentIds[1]],
+        ]);
+        expect(lockOid(fixture.root)).toBeUndefined();
+        expect(readPullRequestMutationLockReceipt(fixture.root, number, fixture.ownerOid)).toMatchObject({
+            outcome: 'landed',
+        });
+
+        const persistedDocument = parseReviewDocument(
+            JSON.parse(readFileSync(join(bundlePath(fixture.root), 'review.json'), 'utf8'))
+        );
+        expect(
+            recordedPublicationReplay(
+                number,
+                head,
+                persistedDocument,
+                REVIEWER_BOT_NODE_ID,
+                publicationPort(fixture.root, renamedRemote.gh)
+            )
+        ).toBe(landedReviewId);
+        expect(remote.state.posts).toBe(1);
+    });
+
+    it.each([
+        {
+            drift: 'mismatched original_line',
+            comments: [
+                restComment(landedReviewId, landedCommentIds[0]!, 671, landedCommentBodies[0]!, {
+                    path: 'docs/AGENTS-renamed.md',
+                }),
+                restComment(landedReviewId, landedCommentIds[1]!, 64, landedCommentBodies[1]!, {
+                    path: 'docs/AGENTS-renamed.md',
+                    originalPosition: 5,
+                }),
+            ],
+            error: /ambiguous or non-exact remote review evidence/u,
+        },
+        {
+            drift: 'mismatched side',
+            comments: [
+                {
+                    ...restComment(landedReviewId, landedCommentIds[0]!, 670, landedCommentBodies[0]!, {
+                        path: 'docs/AGENTS-renamed.md',
+                    }),
+                    side: 'LEFT',
+                },
+                restComment(landedReviewId, landedCommentIds[1]!, 64, landedCommentBodies[1]!, {
+                    path: 'docs/AGENTS-renamed.md',
+                    originalPosition: 5,
+                }),
+            ],
+            error: /ambiguous or non-exact remote review evidence/u,
+        },
+        {
+            drift: 'mismatched body',
+            comments: [
+                restComment(landedReviewId, landedCommentIds[0]!, 670, `${landedCommentBodies[0]!} edited`, {
+                    path: 'docs/AGENTS-renamed.md',
+                }),
+                restComment(landedReviewId, landedCommentIds[1]!, 64, landedCommentBodies[1]!, {
+                    path: 'docs/AGENTS-renamed.md',
+                    originalPosition: 5,
+                }),
+            ],
+            error: /ambiguous or non-exact remote review evidence/u,
+        },
+        {
+            drift: 'swapped order',
+            comments: [
+                restComment(landedReviewId, landedCommentIds[1]!, 64, landedCommentBodies[1]!, {
+                    path: 'docs/AGENTS-renamed.md',
+                    originalPosition: 5,
+                }),
+                restComment(landedReviewId, landedCommentIds[0]!, 670, landedCommentBodies[0]!, {
+                    path: 'docs/AGENTS-renamed.md',
+                }),
+            ],
+            error: /ambiguous or non-exact remote review evidence/u,
+        },
+        {
+            drift: 'empty path',
+            comments: [
+                restComment(landedReviewId, landedCommentIds[0]!, 670, landedCommentBodies[0]!, { path: '' }),
+                restComment(landedReviewId, landedCommentIds[1]!, 64, landedCommentBodies[1]!, {
+                    path: 'docs/AGENTS-renamed.md',
+                    originalPosition: 5,
+                }),
+            ],
+            error: /review-publication recovery pull-request comment is unreadable/u,
+        },
+    ])('refuses recovery when a renamed comment has $drift (#6092)', async ({ comments, error }) => {
+        const fixture = fixtureFor({ planCarrying: true });
+        const remote = fakeGitHub({
+            posted: true,
+            liveHead: movedHead,
+            comments: [...prePublicationComments(), ...comments],
+        });
+
+        await expect(recoverWith(fixture.root, fixture.ownerOid, remote.gh)).rejects.toThrow(error);
+        expect(publishedReviewId(readDossier(fixture.root))).toBeUndefined();
+        expect(lockOid(fixture.root)).toBe(fixture.ownerOid);
+    });
+
+    it('refuses unauthorized-actor copy even when its commented file path was renamed (#6092)', async () => {
+        const fixture = fixtureFor({ planCarrying: true });
+        const renamedPath = 'docs/AGENTS-renamed.md';
+        const copyReviewId = 5433790300;
+        const remote = fakeGitHub({
+            posted: true,
+            liveHead: movedHead,
+            reviews: [
+                ...incidentReviews(),
+                restReview(copyReviewId, 'CHANGES_REQUESTED', renderedBody, AUTHOR_BOT_NODE_ID),
+            ],
+            comments: [
+                ...prePublicationComments(),
+                restComment(landedReviewId, landedCommentIds[0]!, 670, landedCommentBodies[0]!, {
+                    path: renamedPath,
+                }),
+                restComment(landedReviewId, landedCommentIds[1]!, 64, landedCommentBodies[1]!, {
+                    path: renamedPath,
+                    originalPosition: 5,
+                }),
+                restComment(copyReviewId, 4199790301, 670, landedCommentBodies[0]!, {
+                    path: renamedPath,
+                    actor: AUTHOR_BOT_NODE_ID,
+                }),
+                restComment(copyReviewId, 4199790302, 64, landedCommentBodies[1]!, {
+                    path: renamedPath,
+                    actor: AUTHOR_BOT_NODE_ID,
+                    originalPosition: 5,
+                }),
+            ],
+        });
+
+        await expect(recoverWith(fixture.root, fixture.ownerOid, remote.gh)).rejects.toThrow(
+            /unauthorized landed review evidence/u
+        );
+        expect(publishedReviewId(readDossier(fixture.root))).toBeUndefined();
+        expect(lockOid(fixture.root)).toBe(fixture.ownerOid);
     });
 
     it('refuses and leaves the dossier unbound when the landed review drifts between the two inspections', async () => {

@@ -279,14 +279,14 @@ describe('ConfirmDialog', () => {
         expect(secondResolve).toHaveBeenCalledExactlyOnceWith(false);
     });
 
-    it('applies the danger border styling for a danger variant', async () => {
+    it('applies the danger outline for a danger variant', async () => {
         const fire = await renderAndGetHandler();
         act(() => {
             fire(makePayload({ variant: 'danger', message: 'Danger message' }));
         });
 
         const dialogPanel = screen.getByText('Danger message').closest('div');
-        expect(dialogPanel?.className).toContain('border-[var(--color-state-danger)]/40');
+        expect(dialogPanel?.className).toContain('outline-[var(--color-state-danger)]/40');
     });
 
     it('pulls focus back to Cancel when something outside the open dialog takes it', async () => {

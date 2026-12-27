@@ -7,6 +7,7 @@ import {
     readdirSync,
     readFileSync,
     readlinkSync,
+    realpathSync,
     rmSync,
     symlinkSync,
     writeFileSync,
@@ -18,6 +19,7 @@ import { fileURLToPath } from 'node:url';
 
 import { cruise, type IConfiguration, type IRegularForbiddenRuleType } from 'dependency-cruiser';
 import extractDepcruiseConfig from 'dependency-cruiser/config-utl/extract-depcruise-config';
+import extractTSConfig from 'dependency-cruiser/config-utl/extract-ts-config';
 import {
     createSourceFile,
     parseJsonConfigFileContent,
@@ -39,12 +41,14 @@ import {
     findModuleTierState,
     findStaticGuardFindings,
     findWorkerSpawnState,
+    gates,
     gateVerdict,
     isModuleRootIndex,
     isUseCaseBarrel,
     judgeModuleTierRows,
     moduleTiersVerdict,
     refusesBaselineWrite,
+    runCruise,
 } from '../check-dependency-boundaries.mjs';
 
 const [mainConfig, reachabilityConfig, testConfig, typeConfig] = await Promise.all([
@@ -724,6 +728,106 @@ describe('check-dependency-boundaries', () => {
         ],
     ])('should report a value import of %s under its one boundary rule', (_name, from, to, expected) => {
         expect(rulesReportingEdge(mainConfig, { from, to, dependencyTypes: ALIASED_VALUE_EDGE })).toEqual(expected);
+    });
+
+    it('enforces no-internal-barrel-import at error severity in the tests cruise', () => {
+        const ruleConfig = requiredRule(testConfig, 'no-internal-barrel-import');
+        expect(ruleConfig.severity).toBe('error');
+    });
+
+    it.each([
+        ['an own module-root barrel', 'src/modules/Foo/index.ts', ['no-internal-barrel-import']],
+        ['the own stores contract barrel', 'src/modules/Foo/stores/index.ts', ['no-internal-barrel-import']],
+        ['the own useCases contract barrel', 'src/modules/Foo/useCases/index.ts', ['no-internal-barrel-import']],
+        ['the own events contract barrel', 'src/modules/Foo/events/index.ts', ['no-internal-barrel-import']],
+        ['the own ports contract barrel', 'src/modules/Foo/ports/index.ts', ['no-internal-barrel-import']],
+        [
+            'the own presentations/views contract barrel',
+            'src/modules/Foo/presentations/views/index.ts',
+            ['no-internal-barrel-import'],
+        ],
+        ['an own nested barrel', 'src/modules/Foo/useCases/grid/index.ts', ['no-internal-barrel-import']],
+        ['a foreign contract barrel', 'src/modules/Bar/useCases/index.ts', []],
+        ['a same-module defining file', 'src/modules/Foo/stores/trackStore.ts', []],
+    ])('should handle a module spec import of %s on the tests cruise', (_name, to, expected) => {
+        const from = 'src/modules/Foo/useCases/__tests__/run.spec.ts';
+        expect(rulesReportingEdge(testConfig, { from, to, dependencyTypes: ALIASED_VALUE_EDGE })).toEqual(expected);
+    });
+
+    it('flags own-barrel imports and vi.mock() targets via cruise() on the tests config', async () => {
+        const root = realpathSync(mkdtempSync(join(tmpdir(), 'no-internal-barrel-tests-')));
+        try {
+            mkdirSync(join(root, 'src/modules/Foo/stores'), { recursive: true });
+            mkdirSync(join(root, 'src/modules/Foo/useCases/__tests__'), { recursive: true });
+            mkdirSync(join(root, 'src/modules/Bar/useCases'), { recursive: true });
+
+            writeFixtureFiles(root, {
+                'tsconfig.json': JSON.stringify({
+                    compilerOptions: {
+                        baseUrl: '.',
+                        paths: { '#/*': ['src/*'] },
+                        module: 'esnext',
+                        moduleResolution: 'bundler',
+                        target: 'esnext',
+                    },
+                    include: ['src/**/*'],
+                }),
+                'src/modules/Foo/stores/trackStore.ts': 'export const trackStore = 1;\n',
+                'src/modules/Foo/stores/index.ts': "export { trackStore } from './trackStore';\n",
+                'src/modules/Foo/useCases/run.ts': 'export const fooRun = 1;\n',
+                'src/modules/Foo/useCases/index.ts': "export { fooRun } from './run';\n",
+                'src/modules/Bar/useCases/run.ts': 'export const barRun = 1;\n',
+                'src/modules/Bar/useCases/index.ts': "export { barRun } from './run';\n",
+                'src/modules/Foo/useCases/__tests__/run.spec.ts': [
+                    "import { barRun } from '#/modules/Bar/useCases';",
+                    "import { trackStore } from '../../stores/trackStore';",
+                    "import { trackStore as badStore } from '#/modules/Foo/stores';",
+                    "vi.mock('#/modules/Foo/useCases', () => ({ fooRun: 2 }));",
+                    'void barRun;',
+                    'void trackStore;',
+                    'void badStore;',
+                ],
+            });
+
+            const tsConfigPath = join(root, 'tsconfig.json');
+            const result = await cruise(
+                ['src/modules/Foo/useCases/__tests__/run.spec.ts'],
+                {
+                    ...testConfig.options,
+                    baseDir: root,
+                    outputType: 'json',
+                    ruleSet: { forbidden: testConfig.forbidden },
+                    tsConfig: { fileName: tsConfigPath },
+                    validate: true,
+                },
+                undefined,
+                { tsConfig: extractTSConfig(tsConfigPath) }
+            );
+
+            if (typeof result.output !== 'string') {
+                throw new TypeError('Expected dependency-cruiser JSON');
+            }
+            const parsed: {
+                summary: {
+                    violations: Array<{ from: string; to: string; rule: { name: string; severity: string } }>;
+                };
+            } = JSON.parse(result.output);
+
+            const violations = parsed.summary.violations.filter(
+                (violation) => violation.rule.name === 'no-internal-barrel-import'
+            );
+            expect(violations.every((violation) => violation.rule.severity === 'error')).toBe(true);
+            expect(violations.some((violation) => violation.to === 'src/modules/Foo/stores/index.ts')).toBe(true);
+            expect(violations.some((violation) => violation.to === 'src/modules/Foo/useCases/index.ts')).toBe(true);
+            expect(
+                parsed.summary.violations.some((violation) => violation.to === 'src/modules/Bar/useCases/index.ts')
+            ).toBe(false);
+            expect(
+                parsed.summary.violations.some((violation) => violation.to === 'src/modules/Foo/stores/trackStore.ts')
+            ).toBe(false);
+        } finally {
+            rmSync(root, { recursive: true, force: true });
+        }
     });
 
     it.each([
@@ -3012,6 +3116,409 @@ describe('check-dependency-boundaries', () => {
                 expect(stat.isSymbolicLink(), `${entry.name}/${provider} must be a symbolic link`).toBe(true);
                 expect(readlinkSync(providerPath)).toBe('AGENTS.md');
             }
+        }
+    });
+});
+
+describe('runCruise', () => {
+    const validCruiseJson = '{"modules":[],"summary":{"violations":[]}}';
+    const validCruise = { modules: [], summary: { violations: [] } };
+
+    it('reports signal and null status when child is signaled with no output', () => {
+        expect(() =>
+            runCruise(
+                {},
+                {
+                    spawn: () => ({ status: null, signal: 'SIGKILL', stdout: '', stderr: '' }),
+                }
+            )
+        ).toThrow('dependency-cruiser failed with signal SIGKILL (status null)');
+    });
+
+    it('reports signal, null status, and trimmed stderr when child is signaled with stderr', () => {
+        expect(() =>
+            runCruise(
+                {},
+                {
+                    spawn: () => ({ status: null, signal: 'SIGTERM', stdout: '', stderr: 'terminated\n' }),
+                }
+            )
+        ).toThrow('dependency-cruiser failed with signal SIGTERM (status null): terminated');
+    });
+
+    it('rejects a non-zero exit even when stdout contains valid JSON', () => {
+        expect(() =>
+            runCruise(
+                {},
+                {
+                    spawn: () => ({ status: 1, signal: null, stdout: validCruiseJson, stderr: '' }),
+                }
+            )
+        ).toThrow(`dependency-cruiser failed with status 1: ${validCruiseJson}`);
+    });
+
+    it('reports status and trimmed stderr when exiting non-zero with empty stdout', () => {
+        expect(() =>
+            runCruise(
+                {},
+                {
+                    spawn: () => ({ status: 2, signal: null, stdout: '', stderr: 'bad config\n' }),
+                }
+            )
+        ).toThrow('dependency-cruiser failed with status 2: bad config');
+    });
+
+    it('reports status alone when exiting non-zero with empty stdout and stderr', () => {
+        expect(() =>
+            runCruise(
+                {},
+                {
+                    spawn: () => ({ status: 137, signal: null, stdout: '', stderr: '' }),
+                }
+            )
+        ).toThrow(/^dependency-cruiser failed with status 137$/);
+    });
+
+    it('reports null status when both status and signal are null without error', () => {
+        expect(() =>
+            runCruise(
+                {},
+                {
+                    spawn: () => ({ status: null, signal: null, stdout: '', stderr: '' }),
+                }
+            )
+        ).toThrow('dependency-cruiser failed with status null');
+    });
+
+    it('rethrows the exact spawn error instance', () => {
+        const spawnError = new Error('ENOENT');
+
+        let thrown: unknown;
+        try {
+            runCruise(
+                {},
+                {
+                    spawn: () => ({ error: spawnError, status: null, signal: null, stdout: '', stderr: '' }),
+                }
+            );
+        } catch (error) {
+            thrown = error;
+        }
+
+        expect(thrown).toBe(spawnError);
+    });
+
+    it('reports no JSON with status 0 when stdout and stderr are empty', () => {
+        expect(() =>
+            runCruise(
+                {},
+                {
+                    spawn: () => ({ status: 0, signal: null, stdout: '', stderr: '' }),
+                }
+            )
+        ).toThrow('dependency-cruiser produced no JSON (status 0)');
+    });
+
+    it('reports no JSON with status 0 and trimmed stderr when stdout has no JSON', () => {
+        expect(() =>
+            runCruise(
+                {},
+                {
+                    spawn: () => ({ status: 0, signal: null, stdout: '', stderr: 'warning only\n' }),
+                }
+            )
+        ).toThrow('dependency-cruiser produced no JSON (status 0): warning only');
+    });
+
+    it('parses JSON after prefix text when status is 0', () => {
+        const result = runCruise(
+            {},
+            {
+                spawn: () => ({ status: 0, signal: null, stdout: `note\n${validCruiseJson}`, stderr: '' }),
+            }
+        );
+
+        expect(result).toEqual(validCruise);
+    });
+
+    it('passes expected args without config and with resolved config when status is 0 and stderr is whitespace', () => {
+        const receivedArgs: Array<readonly string[]> = [];
+        const configPath = 'scripts/boundaries/dependency-cruiser.types.cjs';
+        const repoRoot = resolve(import.meta.dirname, '../..');
+
+        const withoutConfig = runCruise(
+            {},
+            {
+                spawn: (_command, args) => {
+                    receivedArgs.push(args);
+                    return { status: 0, signal: null, stdout: validCruiseJson, stderr: '   \n\t  ' };
+                },
+            }
+        );
+        const withConfig = runCruise(
+            { config: configPath },
+            {
+                spawn: (_command, args) => {
+                    receivedArgs.push(args);
+                    return { status: 0, signal: null, stdout: validCruiseJson, stderr: '   \n' };
+                },
+            }
+        );
+
+        expect(withoutConfig).toEqual(validCruise);
+        expect(withConfig).toEqual(validCruise);
+        expect(receivedArgs).toEqual([
+            ['src', '--output-type', 'json', '--no-cache'],
+            ['src', '--config', resolve(repoRoot, configPath), '--output-type', 'json', '--no-cache'],
+        ]);
+    });
+
+    it('handles undefined or null stdout and stderr without throwing TypeError', () => {
+        expect(() =>
+            runCruise(
+                {},
+                {
+                    spawn: () => ({ status: 0, signal: null }),
+                }
+            )
+        ).toThrow('dependency-cruiser produced no JSON (status 0)');
+
+        expect(() =>
+            runCruise(
+                {},
+                {
+                    spawn: () => ({ status: 0, signal: null, stdout: null, stderr: null }),
+                }
+            )
+        ).toThrow('dependency-cruiser produced no JSON (status 0)');
+    });
+
+    it('falls back to trimmed stdout when stderr is whitespace-only on non-zero exit', () => {
+        expect(() =>
+            runCruise(
+                {},
+                {
+                    spawn: () => ({ status: 1, signal: null, stdout: 'crash detail\n', stderr: '   \n' }),
+                }
+            )
+        ).toThrow('dependency-cruiser failed with status 1: crash detail');
+    });
+
+    it('truncates oversized error detail to 4096 characters with a suffix', () => {
+        const longStdout = 'x'.repeat(4200);
+        let thrown: unknown;
+        try {
+            runCruise(
+                {},
+                {
+                    spawn: () => ({ status: 1, signal: null, stdout: longStdout, stderr: '' }),
+                }
+            );
+        } catch (error) {
+            thrown = error;
+        }
+
+        expect(thrown).toBeInstanceOf(Error);
+        const message = (thrown as Error).message;
+        expect(message).toContain('status 1');
+        expect(message).toContain('x'.repeat(4096));
+        expect(message).toContain('... [truncated 104 chars]');
+        expect(message).not.toContain('x'.repeat(4097));
+    });
+
+    it('rejects a signaled exit even when status is 0 and stdout contains valid JSON', () => {
+        expect(() =>
+            runCruise(
+                {},
+                {
+                    spawn: () => ({ status: 0, signal: 'SIGTERM', stdout: validCruiseJson, stderr: '' }),
+                }
+            )
+        ).toThrow(`dependency-cruiser failed with signal SIGTERM (status 0): ${validCruiseJson}`);
+    });
+
+    it('parses valid JSON on status 0 even when stderr has warnings', () => {
+        const result = runCruise(
+            {},
+            {
+                spawn: () => ({ status: 0, signal: null, stdout: validCruiseJson, stderr: 'warning: something\n' }),
+            }
+        );
+
+        expect(result).toEqual(validCruise);
+    });
+});
+
+describe('repo-test boundary rules', () => {
+    const repoTestRulesReporting = (from: string, to: string, dependencyTypes: string[]): string[] => {
+        const pathRules = forbiddenRules(testConfig).filter(
+            (rule): rule is IRegularForbiddenRuleType => 'from' in rule && 'to' in rule
+        );
+        return pathRules
+            .filter((rule) => {
+                if (rule.to.path === undefined) {
+                    return false;
+                }
+                const groups = [rule.from.path ?? []]
+                    .flat()
+                    .map((pattern) => new RegExp(pattern).exec(from))
+                    .find((match) => match !== null);
+                if (!groups) {
+                    return false;
+                }
+                const substitute = (pattern: string): RegExp =>
+                    new RegExp(pattern.replaceAll(/\$(\d)/g, (_, index: string) => groups[Number(index)] ?? ''));
+                const matchesAny = (patterns: string | string[] | undefined, path: string): boolean =>
+                    [patterns ?? []].flat().some((pattern) => substitute(pattern).test(path));
+                const { dependencyTypes: requiredTypes, dependencyTypesNot } = rule.to;
+                return (
+                    ![rule.from.pathNot ?? []].flat().some((pattern) => new RegExp(pattern).test(from)) &&
+                    matchesAny(rule.to.path, to) &&
+                    !matchesAny(rule.to.pathNot, to) &&
+                    (requiredTypes === undefined || requiredTypes.some((type) => dependencyTypes.includes(type))) &&
+                    !(dependencyTypesNot ?? []).some((type) => dependencyTypes.includes(type))
+                );
+            })
+            .map((rule) => requiredString(rule.name));
+    };
+
+    it('configures gates.tests to cruise src, tests, and scripts/__tests__', () => {
+        expect(gates.tests.roots).toEqual(['src', 'tests', 'scripts/__tests__']);
+    });
+
+    it('applies repo-tests-contract-only to tests/ and scripts-tests-contract-only to scripts/__tests__/ while excluding fixtures', () => {
+        const deepTarget = 'src/modules/AudioEngine/models/RecordingRingChunk.ts';
+        const barrelTarget = 'src/modules/AudioEngine/useCases/index.ts';
+
+        for (const from of ['tests/e2e/sample.spec.ts', 'tests/production-e2e/sample.ts']) {
+            expect(repoTestRulesReporting(from, deepTarget, ['local'])).toContain('repo-tests-contract-only');
+            expect(repoTestRulesReporting(from, barrelTarget, ['local'])).not.toContain('repo-tests-contract-only');
+        }
+
+        for (const depTypes of [['local'], ['local', 'dynamic-import'], ['local', 'type-import']]) {
+            expect(repoTestRulesReporting('scripts/__tests__/sample.spec.ts', deepTarget, depTypes)).toContain(
+                'scripts-tests-contract-only'
+            );
+            expect(repoTestRulesReporting('scripts/__tests__/sample.spec.ts', barrelTarget, depTypes)).not.toContain(
+                'scripts-tests-contract-only'
+            );
+        }
+
+        expect(repoTestRulesReporting('tests/e2e/fixtures/hmrDisconnect/entry.js', deepTarget, ['local'])).toEqual([]);
+    });
+
+    it('scopes export-ogg-codecs-oracle-only and desktop-latency-readings-wire-parity-only to their exact targets', () => {
+        const oggSpec = 'tests/e2e/exportOggCodecs.spec.ts';
+        const latencySpec = 'scripts/__tests__/desktopLatencyReadings.spec.ts';
+
+        expect(
+            repoTestRulesReporting(oggSpec, 'src/modules/AudioRendering/workers/vendor/opus/opus-encode.js', ['local'])
+        ).toEqual([]);
+        expect(
+            repoTestRulesReporting(oggSpec, 'src/modules/AudioRendering/workers/vendor/vorbis/ogg-encode.js', ['local'])
+        ).toEqual([]);
+        expect(
+            repoTestRulesReporting(oggSpec, 'src/modules/AudioEngine/models/RecordingRingChunk.ts', ['local'])
+        ).toContain('export-ogg-codecs-oracle-only');
+
+        expect(
+            repoTestRulesReporting(latencySpec, 'src/modules/AudioEngine/models/EngineRtDiagnostics.ts', ['local'])
+        ).toEqual([]);
+        for (const depTypes of [['local'], ['local', 'dynamic-import'], ['local', 'type-import']]) {
+            expect(
+                repoTestRulesReporting(latencySpec, 'src/modules/AudioEngine/models/RecordingRingChunk.ts', depTypes)
+            ).toContain('desktop-latency-readings-wire-parity-only');
+        }
+    });
+
+    it('flags deep static, dynamic, and type-import edges under tests/e2e/ and scripts/__tests__/ via cruise()', async () => {
+        const root = realpathSync(mkdtempSync(join(tmpdir(), 'repo-tests-boundary-')));
+        try {
+            mkdirSync(join(root, 'src/modules/Foo/models'), { recursive: true });
+            mkdirSync(join(root, 'src/modules/Foo/useCases'), { recursive: true });
+            mkdirSync(join(root, 'tests/e2e'), { recursive: true });
+            mkdirSync(join(root, 'scripts/__tests__'), { recursive: true });
+
+            writeFixtureFiles(root, {
+                'tsconfig.json': JSON.stringify({
+                    compilerOptions: {
+                        baseUrl: '.',
+                        paths: { '#/*': ['src/*'] },
+                        module: 'esnext',
+                        moduleResolution: 'bundler',
+                        target: 'esnext',
+                    },
+                    include: ['src/**/*', 'tests/**/*', 'scripts/__tests__/**/*'],
+                }),
+                'src/modules/Foo/models/Thing.ts': 'export type Thing = { id: string };\n',
+                'src/modules/Foo/models/Other.ts': 'export type Other = { count: number };\n',
+                'src/modules/Foo/useCases/run.ts': 'export const run = 1;\n',
+                'src/modules/Foo/useCases/index.ts': "export { run } from './run';\n",
+                'tests/e2e/sample.spec.ts': [
+                    "import { run } from '#/modules/Foo/useCases';",
+                    "import type { Thing } from '#/modules/Foo/models/Thing';",
+                    'export const value = (thing: Thing) => [run, thing.id];',
+                ],
+                'scripts/__tests__/sample.spec.ts': [
+                    "import { run } from '../../src/modules/Foo/useCases/run';",
+                    "type DynamicType = import('../../src/modules/Foo/models/Other').Other;",
+                    "export const loadThing = () => import('../../src/modules/Foo/models/Thing');",
+                    'export const value = (other: DynamicType) => [run, other.count];',
+                ],
+            });
+
+            const result = await cruise(['tests/e2e/sample.spec.ts', 'scripts/__tests__/sample.spec.ts'], {
+                ...testConfig.options,
+                baseDir: root,
+                outputType: 'json',
+                ruleSet: { forbidden: testConfig.forbidden },
+                tsConfig: { fileName: join(root, 'tsconfig.json') },
+                validate: true,
+            });
+            if (typeof result.output !== 'string') {
+                throw new TypeError('Expected dependency-cruiser JSON');
+            }
+            const parsed: unknown = JSON.parse(result.output);
+            if (
+                typeof parsed !== 'object' ||
+                parsed === null ||
+                !('summary' in parsed) ||
+                typeof parsed.summary !== 'object' ||
+                parsed.summary === null ||
+                !('violations' in parsed.summary) ||
+                !Array.isArray(parsed.summary.violations)
+            ) {
+                throw new TypeError('Expected dependency-cruiser summary violations');
+            }
+            const violations = parsed.summary.violations
+                .map((violation: unknown) => {
+                    if (
+                        typeof violation !== 'object' ||
+                        violation === null ||
+                        !('from' in violation) ||
+                        typeof violation.from !== 'string' ||
+                        !('to' in violation) ||
+                        typeof violation.to !== 'string' ||
+                        !('rule' in violation) ||
+                        typeof violation.rule !== 'object' ||
+                        violation.rule === null ||
+                        !('name' in violation.rule) ||
+                        typeof violation.rule.name !== 'string'
+                    ) {
+                        throw new TypeError('Expected dependency-cruiser violation entry');
+                    }
+                    return `${violation.rule.name}:${violation.from}->${violation.to}`;
+                })
+                .sort();
+
+            expect(violations).toEqual([
+                'repo-tests-contract-only:tests/e2e/sample.spec.ts->src/modules/Foo/models/Thing.ts',
+                'scripts-tests-contract-only:scripts/__tests__/sample.spec.ts->src/modules/Foo/models/Other.ts',
+                'scripts-tests-contract-only:scripts/__tests__/sample.spec.ts->src/modules/Foo/models/Thing.ts',
+                'scripts-tests-contract-only:scripts/__tests__/sample.spec.ts->src/modules/Foo/useCases/run.ts',
+            ]);
+        } finally {
+            rmSync(root, { force: true, recursive: true });
         }
     });
 });

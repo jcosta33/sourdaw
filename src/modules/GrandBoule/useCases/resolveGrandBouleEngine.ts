@@ -10,6 +10,7 @@ import {
 } from '#/modules/AudioEngine/useCases';
 
 import { GRAND_BOULE_CALIBRATION_DSP_PARAM_NAMES } from '../models/GrandBouleCalibrationDspParamNames';
+import { type GrandBoulePresetParameters } from '../models/GrandBoulePreset';
 import {
     createDisconnectedGrandBouleEngineHandle,
     type GrandBouleEngineHandle,
@@ -54,7 +55,9 @@ type ResolveGrandBouleEngineInput = {
     runtimeControls?: GrandBouleRuntimeControls | null;
 };
 
-export type ResolvedGrandBouleEngine = GrandBouleEngineHandle;
+export type ResolvedGrandBouleEngine = GrandBouleEngineHandle & {
+    setPresetVoicing: (parameters: GrandBoulePresetParameters, sendNative: boolean) => void;
+};
 
 export function resolveGrandBouleEngine(input: ResolveGrandBouleEngineInput): ResolvedGrandBouleEngine {
     const tracks = input.tracks ?? getAllTracks();
@@ -62,7 +65,7 @@ export function resolveGrandBouleEngine(input: ResolveGrandBouleEngineInput): Re
         candidateTrack.devices.some((device) => device.id === input.deviceId)
     );
     if (track === undefined) {
-        return createDisconnectedGrandBouleEngineHandle();
+        return { ...createDisconnectedGrandBouleEngineHandle(), setPresetVoicing: () => {} };
     }
 
     const strip = input.runtimeControls === undefined ? ensureTrackStrip(track.id) : getTrackStrip(track.id);
@@ -78,37 +81,31 @@ export function resolveGrandBouleEngine(input: ResolveGrandBouleEngineInput): Re
     )?.grandBouleControls;
     const trackId = track.id;
     const allNotesOff = createGrandBoulePanic(trackId, input.deviceId, controls);
+    const setMorphParameters = createGrandBouleMorphWriter(trackId, input.deviceId, controls);
+    const setPresetVoicing = createGrandBoulePresetWriter(trackId, input.deviceId, controls);
     if (!strip) {
-        return { ...createDisconnectedGrandBouleEngineHandle(), allNotesOff };
+        return { ...createDisconnectedGrandBouleEngineHandle(), allNotesOff, setMorphParameters, setPresetVoicing };
     }
-    // Native carriage can change while the same handle is mounted, including before
-    // the Worker loads and publishes a connected handle.
-    function startPreviewNote(noteInput: Parameters<GrandBouleEngineHandle['startPreviewNote']>[0]) {
-        const { midiNote, velocity } = noteInput;
-        if (isDeviceCarriedByNativeSession(trackId, input.deviceId)) {
-            return startNativeGrandBoulePreviewNote({
-                trackId,
-                deviceId: input.deviceId,
-                note: midiNote,
-                velocity,
-            });
-        }
-        if (controls?.ready) {
-            return controls.startPreviewNote(midiNote, velocity);
-        }
-        return undefined;
-    }
+    const startPreviewNote = createGrandBoulePreviewStarter(trackId, input.deviceId, controls);
     if (controls === undefined) {
-        return { ...createDisconnectedGrandBouleEngineHandle(), startPreviewNote, allNotesOff };
+        return {
+            ...createDisconnectedGrandBouleEngineHandle(),
+            startPreviewNote,
+            allNotesOff,
+            setMorphParameters,
+            setPresetVoicing,
+        };
     }
 
-    const engine: GrandBouleEngineHandle = {
+    const engine: ResolvedGrandBouleEngine = {
         noteOn: (noteInput) => controls.noteOn(noteInput.midiNote, noteInput.velocity),
         startPreviewNote,
         noteOff: (noteInput) => controls.noteOff(noteInput.midiNote),
         noteOnMidi2: (noteInput) =>
             controls.noteOnMidi2(noteInput.midiNote, noteInput.velocity16bit, noteInput.pitchOffsetQ24),
         setParam: (paramInput) => controls.setParam(paramInput.name, paramInput.value),
+        setMorphParameters,
+        setPresetVoicing,
         // Both carriers on every calibration write, the same reason the
         // pedals below take both: a native body (re)built at Play starts on
         // the DSP defaults, and a body already carried keeps whatever it was
@@ -158,6 +155,52 @@ export function resolveGrandBouleEngine(input: ResolveGrandBouleEngineInput): Re
         sampleRate: () => getAudioSampleRate(),
     };
     return engine;
+}
+
+function createGrandBoulePresetWriter(trackId: string, deviceId: string, controls?: GrandBouleRuntimeControls) {
+    return function setPresetVoicing(parameters: GrandBoulePresetParameters, sendNative: boolean): void {
+        const values = {
+            hammer_hardness: parameters.hammerHardness,
+            tone_tilt: parameters.toneTilt,
+            stereo_width: parameters.stereoWidth,
+            velocity_curve: parameters.velocityCurve,
+        };
+        for (const [name, value] of Object.entries(values)) {
+            controls?.setParam(name, value);
+        }
+        if (sendNative) {
+            writeNativeBuiltinParameters(trackId, deviceId, values);
+        }
+    };
+}
+
+function createGrandBoulePreviewStarter(trackId: string, deviceId: string, controls?: GrandBouleRuntimeControls) {
+    return function startPreviewNote(noteInput: Parameters<GrandBouleEngineHandle['startPreviewNote']>[0]) {
+        const { midiNote, velocity } = noteInput;
+        if (isDeviceCarriedByNativeSession(trackId, deviceId)) {
+            return startNativeGrandBoulePreviewNote({ trackId, deviceId, note: midiNote, velocity });
+        }
+        if (controls?.ready) {
+            return controls.startPreviewNote(midiNote, velocity);
+        }
+        return undefined;
+    };
+}
+
+function createGrandBouleMorphWriter(trackId: string, deviceId: string, controls?: GrandBouleRuntimeControls) {
+    return function setMorphParameters(parameters: Parameters<GrandBouleEngineHandle['setMorphParameters']>[0]): void {
+        if (parameters.some((parameter) => !Number.isFinite(parameter.value))) {
+            return;
+        }
+        for (const parameter of parameters) {
+            controls?.setParam(parameter.name, parameter.value);
+        }
+        writeNativeBuiltinParameters(
+            trackId,
+            deviceId,
+            Object.fromEntries(parameters.map(({ name, value }) => [name, value]))
+        );
+    };
 }
 
 /**

@@ -10,7 +10,15 @@ import {
 } from './githubAppIdentity.ts';
 import { type GitRunner, withIsolatedGitTransport } from './isolatedGitTransport.ts';
 import { fail, PR_STATE, TRUSTED_ORIGIN_COMMIT_ENV } from './prContract.ts';
-import { readReviewBundleContext, reviewBundlePath, type ReviewBundleContext } from './prepareReview.ts';
+import {
+    SHA_PATTERN,
+    fetchLiveBaseAndHead,
+    readLivePullRequestBase,
+    readReviewBundleContext,
+    resolveActualBaseMergeBase,
+    reviewBundlePath,
+    type ReviewBundleContext,
+} from './prepareReview.ts';
 import { assertReviewerModelDiversity, type AuthorshipLabel } from './reviewerModelDiversity.ts';
 import {
     REVIEW_DIFF_MAX_BYTES,
@@ -172,9 +180,15 @@ function liveCommands(primaryRoot: string, session: GhSession, capture: typeof s
     const credential = { token: session.env.GH_TOKEN ?? '', helperDir: session.configDir };
     const fetch = (shas: string[]) =>
         withIsolatedGitTransport(repository, credential, (transport) => {
-            transport.run(['fetch', '--no-write-fetch-head', GITHUB_HTTPS_REMOTE, ...shas]);
+            transport.run(['fetch', '--no-tags', '--no-write-fetch-head', GITHUB_HTTPS_REMOTE, ...shas]);
         });
-    return { gh, git, gitUntrimmed, fetch };
+    const fetchBaseAndHead = (input: {
+        baseRefName: string;
+        baseRefTargetOid: string;
+        baseRefOid: string;
+        headRefOid: string;
+    }) => fetchLiveBaseAndHead(repository, credential, input);
+    return { gh, git, gitUntrimmed, fetch, fetchBaseAndHead };
 }
 
 function verifyLiveReviewRange(
@@ -215,22 +229,26 @@ export function readLiveReviewMergeBase(
     capture: typeof spawnCapture,
     captureBytes: typeof spawnCaptureBytes = spawnCaptureBytes
 ): string {
-    const { gh, git, fetch } = liveCommands(primaryRoot, session, capture);
-    const pr = parseJson<{ headRefOid?: unknown; baseRefOid?: unknown }>(
-        gh(['pr', 'view', String(number), '--repo', REQUIRED_REPOSITORY, '--json', 'headRefOid,baseRefOid']),
-        'live review comparison'
-    );
-    if (
-        pr.headRefOid !== head ||
-        !/^[0-9a-f]{40,64}$/u.test(head) ||
-        typeof pr.baseRefOid !== 'string' ||
-        !/^[0-9a-f]{40,64}$/u.test(pr.baseRefOid)
-    ) {
+    const { gh, git, fetchBaseAndHead } = liveCommands(primaryRoot, session, capture);
+    const pr = readLivePullRequestBase(gh, number, 'live review comparison');
+    if (pr.headRefOid !== head || !SHA_PATTERN.test(head)) {
         fail(`fresh review publication requires pull request #${number} to stand at head ${head}`);
     }
-    fetch([pr.baseRefOid, head]);
-    const verifiedCommits = verifyLiveReviewRange(primaryRoot, pr.baseRefOid, head, session, captureBytes);
-    const mergeBase = git(['merge-base', pr.baseRefOid, head]);
+    const fetchedBaseOid = fetchBaseAndHead({
+        baseRefName: pr.baseRefName,
+        baseRefTargetOid: pr.baseRefTargetOid,
+        baseRefOid: pr.baseRefOid,
+        headRefOid: head,
+    });
+    const verifiedCommits = verifyLiveReviewRange(primaryRoot, pr.baseRefTargetOid, head, session, captureBytes);
+    const mergeBase = resolveActualBaseMergeBase({
+        baseRefName: pr.baseRefName,
+        reportedBaseOid: pr.baseRefOid,
+        actualBaseOid: pr.baseRefTargetOid,
+        fetchedBaseOid,
+        headOid: head,
+        mergeBase: (left, right) => git(['merge-base', left, right]),
+    });
     if (!verifiedCommits.has(mergeBase)) {
         fail('review merge base is not a verified commit');
     }
@@ -245,11 +263,8 @@ export function readLiveReviewBaseRefName(
     capture: typeof spawnCapture
 ): string {
     const { gh } = liveCommands(primaryRoot, session, capture);
-    const pr = parseJson<{ headRefOid?: unknown; baseRefName?: unknown }>(
-        gh(['pr', 'view', String(number), '--repo', REQUIRED_REPOSITORY, '--json', 'headRefOid,baseRefName']),
-        'live review base branch'
-    );
-    if (pr.headRefOid !== head || typeof pr.baseRefName !== 'string' || pr.baseRefName.trim() === '') {
+    const pr = readLivePullRequestBase(gh, number, 'live review base branch');
+    if (pr.headRefOid !== head) {
         fail('fresh review requires the current head and a readable base branch');
     }
     return pr.baseRefName;
@@ -285,42 +300,32 @@ export function readLiveApprovalContext(
     capture: typeof spawnCapture,
     captureBytes: typeof spawnCaptureBytes = spawnCaptureBytes
 ): ReviewBundleContext {
-    const { gh, git, fetch } = liveCommands(primaryRoot, session, capture);
-    const pr = parseJson<{
-        number?: unknown;
-        state?: unknown;
-        headRefOid?: unknown;
-        headRefName?: unknown;
-        baseRefName?: unknown;
-        baseRefOid?: unknown;
-    }>(
-        gh([
-            'pr',
-            'view',
-            String(number),
-            '--repo',
-            REQUIRED_REPOSITORY,
-            '--json',
-            'number,state,headRefOid,headRefName,baseRefName,baseRefOid',
-        ]),
-        'approval context'
-    );
+    const { gh, git, fetch, fetchBaseAndHead } = liveCommands(primaryRoot, session, capture);
+    const pr = readLivePullRequestBase(gh, number, 'approval context');
     if (
         pr.number !== number ||
         pr.state !== PR_STATE.OPEN ||
         pr.headRefOid !== head ||
         pr.baseRefName !== REQUIRED_BASE_BRANCH ||
-        typeof pr.baseRefOid !== 'string' ||
-        !/^[0-9a-f]{40,64}$/.test(pr.baseRefOid) ||
-        typeof pr.headRefName !== 'string' ||
-        pr.headRefName === '' ||
-        !/^[0-9a-f]{40,64}$/.test(head)
+        !SHA_PATTERN.test(head)
     ) {
         fail('fresh APPROVE requires an open current-head pull request based on main');
     }
-    fetch([pr.baseRefOid, head]);
-    const verifiedCommits = verifyLiveReviewRange(primaryRoot, pr.baseRefOid, head, session, captureBytes);
-    const baseSha = git(['merge-base', pr.baseRefOid, head]);
+    const fetchedBaseOid = fetchBaseAndHead({
+        baseRefName: pr.baseRefName,
+        baseRefTargetOid: pr.baseRefTargetOid,
+        baseRefOid: pr.baseRefOid,
+        headRefOid: head,
+    });
+    const verifiedCommits = verifyLiveReviewRange(primaryRoot, pr.baseRefTargetOid, head, session, captureBytes);
+    const baseSha = resolveActualBaseMergeBase({
+        baseRefName: pr.baseRefName,
+        reportedBaseOid: pr.baseRefOid,
+        actualBaseOid: pr.baseRefTargetOid,
+        fetchedBaseOid,
+        headOid: head,
+        mergeBase: (left, right) => git(['merge-base', left, right]),
+    });
     if (!verifiedCommits.has(baseSha)) {
         fail('review merge base is not a verified commit');
     }
@@ -336,13 +341,13 @@ export function readLiveApprovalContext(
         if (descriptor.parentPullRequest === undefined) {
             fail('approval requires a pinned stack parent pull request');
         }
-        assertLandedStackParent(descriptor, head, pr.baseRefOid, {
+        assertLandedStackParent(descriptor, head, pr.baseRefTargetOid, {
             parents: (branch) => {
                 const parents = parseStackParents(gh(stackParentQuery(branch)));
                 for (const parent of stackParentCandidates(descriptor, parents)) {
                     const shas = [parent.headSha];
                     if (parent.mergeCommit !== undefined) {
-                        if (!/^[0-9a-f]{40,64}$/.test(parent.mergeCommit)) {
+                        if (!SHA_PATTERN.test(parent.mergeCommit)) {
                             fail('invalid stack parent merge commit');
                         }
                         shas.push(parent.mergeCommit);

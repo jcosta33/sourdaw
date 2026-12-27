@@ -14,6 +14,8 @@ import {
 } from '../githubAppIdentity.ts';
 import {
     composePublishBody,
+    laneAdoptionPath,
+    observeAdoptedPullRequest,
     readLaneAdoptionRecord,
     saveLaneAdoptionRecord,
     type AdoptedPullRequest,
@@ -45,7 +47,6 @@ function fixture() {
         authorId: AUTHOR_BOT_NODE_ID,
         branch: 'feat/12/example',
         base: 'agent/20/parent',
-        baseHead: BASE,
         head: OLD,
     };
     const adoption: LaneAdoption = {
@@ -199,7 +200,6 @@ describe('one successor of the exact adopted PR', () => {
         { repository: 'foreign/repo' },
         { authorId: 'BOT_foreign' },
         { base: 'main' },
-        { baseHead: FOREIGN },
         { branch: 'feat/12/foreign' },
     ])('refuses public identity/base substitution %j before all writes', (change) => {
         const f = fixture();
@@ -348,6 +348,252 @@ describe('one successor of the exact adopted PR', () => {
         };
         f.port.adoptionIntent = () => intent;
         expect(() => publishLane(12, f.port)).toThrow('orphaned');
+        expect(f.effects).toEqual([]);
+    });
+    it.each([false, true])(
+        'publishes and replays a main-based adopted PR after main advances (legacy baseHead: %s)',
+        (legacy) => {
+            const NEXT_BASE = 'e'.repeat(40);
+            const THIRD_BASE = 'f'.repeat(40);
+            const f = fixture();
+            let currentBase = NEXT_BASE;
+            let currentHead = OLD;
+            const mainPr: AdoptedPullRequest = {
+                ...f.pr,
+                base: 'main',
+            };
+            const recordPath = join(f.root, '.agents', 'lane-adoptions', `${encodeURIComponent(mainPr.branch)}.json`);
+            writeFileSync(
+                recordPath,
+                JSON.stringify({
+                    ...f.adoption,
+                    pullRequest: legacy ? { ...mainPr, baseHead: BASE } : mainPr,
+                })
+            );
+            const readApi = (args: string[]) => {
+                const route = args.at(-1) ?? '';
+                const core = {
+                    number: mainPr.number,
+                    node_id: mainPr.id,
+                    state: 'open',
+                    merged_at: null,
+                    user: { node_id: AUTHOR_BOT_NODE_ID, type: 'Bot' },
+                    head: { ref: mainPr.branch, sha: currentHead, repo: { full_name: REQUIRED_REPOSITORY } },
+                    base: { ref: mainPr.base, repo: { full_name: REQUIRED_REPOSITORY } },
+                };
+                if (route.includes('?state=all')) {
+                    return JSON.stringify([[core]]);
+                }
+                if (route.includes('/git/ref/heads/')) {
+                    const ref = route.split('/git/ref/heads/')[1] ?? '';
+                    return JSON.stringify({
+                        ref: `refs/heads/${ref}`,
+                        object: { type: 'commit', sha: ref === mainPr.branch ? currentHead : currentBase },
+                    });
+                }
+                return JSON.stringify(core);
+            };
+            f.port.baseSha = () => currentBase;
+            f.port.observeAdoption = (number) =>
+                observeAdoptedPullRequest(number, REQUIRED_REPOSITORY, AUTHOR_BOT_NODE_ID, readApi);
+            const origPush = f.port.push;
+            f.port.push = (...args) => {
+                origPush(...args);
+                currentHead = args[2];
+            };
+            const origExisting = f.port.existingOpenPullRequest;
+            f.port.existingOpenPullRequest = (branch) => {
+                const row = origExisting(branch);
+                return row === undefined ? undefined : { ...row, baseRefName: 'main', headRefOid: currentHead };
+            };
+            expect(publishLane(12, f.port)).toBe(12);
+            expect(f.effects).toEqual(['intent', 'push', 'label', 'edit:12']);
+            expect(readLaneAdoptionRecord(f.root, mainPr.branch, true)).toEqual({
+                version: 1,
+                kind: 'present-pr-publication',
+                nonce: f.adoption.nonce,
+                oldHead: OLD,
+                head: HEAD,
+            });
+            f.effects.length = 0;
+            currentBase = THIRD_BASE;
+            expect(publishLane(12, f.port)).toBe(12);
+            expect(f.effects).toEqual(['label', 'edit:12']);
+        }
+    );
+    it('still refuses mid-run origin/main movement before push with zero remote writes', () => {
+        const NEXT_BASE = 'e'.repeat(40);
+        const f = fixture();
+        let reads = 0;
+        f.port.baseSha = () => {
+            reads += 1;
+            return reads === 1 ? BASE : NEXT_BASE;
+        };
+        expect(() => publishLane(12, f.port)).toThrow(
+            'origin/main changed after its permission-scoped token was minted'
+        );
+        expect(f.effects).toEqual([]);
+    });
+    it('refuses a closed adopted PR observed via the real reader before all writes', () => {
+        const f = fixture();
+        const readApi = (args: string[]) => {
+            const route = args.at(-1) ?? '';
+            const core = {
+                number: f.pr.number,
+                node_id: f.pr.id,
+                state: 'closed',
+                merged_at: null,
+                user: { node_id: AUTHOR_BOT_NODE_ID, type: 'Bot' },
+                head: { ref: f.pr.branch, sha: OLD, repo: { full_name: REQUIRED_REPOSITORY } },
+                base: { ref: f.pr.base, repo: { full_name: REQUIRED_REPOSITORY } },
+            };
+            if (route.includes('?state=all')) {
+                return JSON.stringify([[core]]);
+            }
+            if (route.includes('/git/ref/heads/')) {
+                const ref = route.split('/git/ref/heads/')[1] ?? '';
+                return JSON.stringify({
+                    ref: `refs/heads/${ref}`,
+                    object: { type: 'commit', sha: ref === f.pr.branch ? OLD : BASE },
+                });
+            }
+            return JSON.stringify(core);
+        };
+        f.port.observeAdoption = (number) =>
+            observeAdoptedPullRequest(number, REQUIRED_REPOSITORY, AUTHOR_BOT_NODE_ID, readApi);
+        expect(() => publishLane(12, f.port)).toThrow('open same-repository');
+        expect(f.effects).toEqual([]);
+    });
+    it('refuses a main-based adopted PR retargeted to another base branch before all writes', () => {
+        const f = fixture();
+        const mainPr: AdoptedPullRequest = { ...f.pr, base: 'main' };
+        writeFileSync(
+            join(f.root, '.agents', 'lane-adoptions', `${encodeURIComponent(mainPr.branch)}.json`),
+            JSON.stringify({ ...f.adoption, pullRequest: mainPr })
+        );
+        f.setPublic({ base: 'feat/99/other' });
+        expect(() => publishLane(12, f.port)).toThrow('adopted pull request identity, base, ref or head changed');
+        expect(f.effects).toEqual([]);
+    });
+    it.each(['non-commit', 'wrong-ref'])(
+        'refuses a %s live base ref observed via the real reader before all writes',
+        (mode) => {
+            const f = fixture();
+            const readApi = (args: string[]) => {
+                const route = args.at(-1) ?? '';
+                const core = {
+                    number: f.pr.number,
+                    node_id: f.pr.id,
+                    state: 'open',
+                    merged_at: null,
+                    user: { node_id: AUTHOR_BOT_NODE_ID, type: 'Bot' },
+                    head: { ref: f.pr.branch, sha: OLD, repo: { full_name: REQUIRED_REPOSITORY } },
+                    base: { ref: f.pr.base, repo: { full_name: REQUIRED_REPOSITORY } },
+                };
+                if (route.includes('?state=all')) {
+                    return JSON.stringify([[core]]);
+                }
+                if (route.includes('/git/ref/heads/')) {
+                    const ref = route.split('/git/ref/heads/')[1] ?? '';
+                    if (ref === f.pr.base) {
+                        return JSON.stringify({
+                            ref: mode === 'wrong-ref' ? 'refs/heads/other' : `refs/heads/${ref}`,
+                            object: { type: mode === 'non-commit' ? 'tag' : 'commit', sha: BASE },
+                        });
+                    }
+                    return JSON.stringify({
+                        ref: `refs/heads/${ref}`,
+                        object: { type: 'commit', sha: OLD },
+                    });
+                }
+                return JSON.stringify(core);
+            };
+            f.port.observeAdoption = (number) =>
+                observeAdoptedPullRequest(number, REQUIRED_REPOSITORY, AUTHOR_BOT_NODE_ID, readApi);
+            expect(() => publishLane(12, f.port)).toThrow('adopted live ref identity mismatch');
+            expect(f.effects).toEqual([]);
+        }
+    );
+    it('refuses publication when the custody record changes after intent is saved', () => {
+        const f = fixture();
+        const save = f.port.saveAdoptionIntent!;
+        f.port.saveAdoptionIntent = (branch, intent) => {
+            save(branch, intent);
+            writeFileSync(laneAdoptionPath(f.root, branch), JSON.stringify({ ...f.adoption, model: 'other-model' }));
+        };
+        expect(() => publishLane(12, f.port)).toThrow('adoption custody or publication intent changed');
+        expect(f.effects).toEqual(['intent']);
+    });
+    it('refuses publication when the intent record changes after intent is saved', () => {
+        const f = fixture();
+        const save = f.port.saveAdoptionIntent!;
+        f.port.saveAdoptionIntent = (branch, intent) => {
+            save(branch, intent);
+            writeFileSync(laneAdoptionPath(f.root, branch, true), JSON.stringify({ ...intent, head: FOREIGN }));
+        };
+        expect(() => publishLane(12, f.port)).toThrow('adoption custody or publication intent changed');
+        expect(f.effects).toEqual(['intent']);
+    });
+    it('refuses publication when the custody record authorId does not match the author bot', () => {
+        const f = fixture();
+        writeFileSync(
+            laneAdoptionPath(f.root, f.pr.branch),
+            JSON.stringify({ ...f.adoption, pullRequest: { ...f.pr, authorId: 'BOT_foreign' } })
+        );
+        expect(() => publishLane(12, f.port)).toThrow(
+            'adopted publication requires its exact owned lane and a successor head'
+        );
+        expect(f.effects).toEqual([]);
+    });
+    it('refuses publication when the custody record repository does not match the required repository', () => {
+        const f = fixture();
+        writeFileSync(
+            laneAdoptionPath(f.root, f.pr.branch),
+            JSON.stringify({ ...f.adoption, pullRequest: { ...f.pr, repository: 'foreign/repo' } })
+        );
+        expect(() => publishLane(12, f.port)).toThrow(
+            'adopted publication requires its exact owned lane and a successor head'
+        );
+        expect(f.effects).toEqual([]);
+    });
+    it('refuses publication when the worktree becomes dirty after intent is saved', () => {
+        const f = fixture();
+        let dirty = false;
+        f.port.dirty = () => dirty;
+        const save = f.port.saveAdoptionIntent!;
+        f.port.saveAdoptionIntent = (branch, intent) => {
+            save(branch, intent);
+            dirty = true;
+        };
+        expect(() => publishLane(12, f.port)).toThrow('adopted publication checkout ownership or head changed');
+        expect(f.effects).toEqual(['intent']);
+    });
+    it.each([
+        { label: 'path', path: 'other-lane', branch: 'feat/12/example', target: HEAD },
+        { label: 'branch', path: 'lane', branch: 'feat/12/other', target: HEAD },
+        { label: 'target', path: 'lane', branch: 'feat/12/example', target: FOREIGN },
+    ])('refuses bound push when $label changes', ({ path, branch, target }) => {
+        const f = fixture();
+        const bound = prepareAdoptedPublication({ path: f.lane, branch: f.pr.branch }, HEAD, f.port)!.bind();
+        expect(() => bound.push(join(f.root, path), branch, target)).toThrow('adopted publication target changed');
+        expect(f.effects).toEqual(['intent']);
+    });
+    it('refuses bound updatePullRequest when the PR number changes', () => {
+        const f = fixture();
+        const bound = prepareAdoptedPublication({ path: f.lane, branch: f.pr.branch }, HEAD, f.port)!.bind();
+        bound.push(f.lane, f.pr.branch, HEAD);
+        f.effects.length = 0;
+        expect(() => bound.updatePullRequest(88, { body: 'other' })).toThrow('adopted publication PR number changed');
+        expect(f.effects).toEqual([]);
+    });
+    it('refuses bound applyPullRequestMetadata when the PR number changes', () => {
+        const f = fixture();
+        const bound = prepareAdoptedPublication({ path: f.lane, branch: f.pr.branch }, HEAD, f.port)!.bind();
+        bound.push(f.lane, f.pr.branch, HEAD);
+        f.effects.length = 0;
+        expect(() =>
+            bound.applyPullRequestMetadata(88, { addLabels: [], removeLabels: [], addProjectTitles: [] })
+        ).toThrow('adopted metadata PR number changed');
         expect(f.effects).toEqual([]);
     });
 });

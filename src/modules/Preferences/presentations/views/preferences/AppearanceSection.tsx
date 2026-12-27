@@ -2,12 +2,14 @@ import { type ReactElement, useState } from 'react';
 
 import { Sun, Moon, Palette, Monitor } from 'lucide-react';
 
+import { DawKeySlot } from '#/components/daw/DawKeySlot';
 import { Row } from '#/components/layout';
 import { Button } from '#/components/ui/button';
 import { Separator } from '#/components/ui/separator';
 import { Slider } from '#/components/ui/slider';
 
-import { SectionTitle, FieldGroup, ToggleRow } from '../preferencesShared';
+import { PreferencesPage } from '../PreferencesPage';
+import { FieldGroup, ToggleRow } from '../preferencesShared';
 
 import type { Preferences } from '../../../models/Preferences';
 
@@ -33,15 +35,13 @@ export const AppearanceSection = ({ prefs, update }: SectionProps): ReactElement
     }
 
     return (
-        <>
-            <SectionTitle icon={<Palette className="size-4" />} title="Appearance" />
-
+        <PreferencesPage icon={<Palette className="size-4" />} title="Appearance">
             <FieldGroup label="Theme">
-                <Row align="stretch" gap={2}>
+                <DawKeySlot>
                     {(['system', 'light', 'dark'] as const).map((theme) => (
                         <Button
                             key={theme}
-                            variant={prefs.theme === theme ? 'secondary' : 'outline'}
+                            variant="segment"
                             aria-pressed={prefs.theme === theme}
                             size="sm"
                             onClick={() => update({ theme })}
@@ -51,7 +51,7 @@ export const AppearanceSection = ({ prefs, update }: SectionProps): ReactElement
                             {theme}
                         </Button>
                     ))}
-                </Row>
+                </DawKeySlot>
             </FieldGroup>
 
             <Separator />
@@ -84,14 +84,14 @@ export const AppearanceSection = ({ prefs, update }: SectionProps): ReactElement
                         className="flex-1"
                         aria-label="UI Scale"
                     />
-                    <span className="text-[10px] font-mono text-muted-foreground w-8 text-right">
+                    <span className="text-caption font-mono text-muted-foreground w-8 text-right">
                         {Math.round(uiScaleDraft)}%
                     </span>
                 </Row>
-                <p className="text-[10px] text-muted-foreground mt-1.5 leading-relaxed">
+                <p className="text-caption text-text-tertiary mt-1.5 leading-relaxed">
                     Adjust the global interface size. Useful for high-DPI displays or custom window scaling.
                 </p>
             </FieldGroup>
-        </>
+        </PreferencesPage>
     );
 };

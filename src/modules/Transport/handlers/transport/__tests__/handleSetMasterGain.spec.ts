@@ -77,6 +77,21 @@ describe('handleSetMasterGain — execute', () => {
     });
 });
 
+describe('handleSetMasterGain — conflict contract', () => {
+    it('declares conflict reporting and reapplies only when expectedPercent is provided', () => {
+        expect(handleSetMasterGain.canReportConflict).toBe(true);
+        expect(handleSetMasterGain.canReapplyAfterDivergence?.({ type: 'setMasterGain', payload: { gain: 0.8 } })).toBe(
+            false
+        );
+        expect(
+            handleSetMasterGain.canReapplyAfterDivergence?.({
+                type: 'setMasterGain',
+                payload: { gain: 0.8, expectedPercent: 50 },
+            })
+        ).toBe(true);
+    });
+});
+
 describe('handleSetMasterGain — validate', () => {
     it('admits a request when the transport store has no value, leaving execute to report a graceful no-write', () => {
         mockValue = null;

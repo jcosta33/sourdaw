@@ -3,6 +3,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 import { TooltipProvider } from '#/components/ui/tooltip';
 
+import { SCREEN_INSET_PX, screenColor } from '../../renderers/screenPalette';
 import { PhaseCorrelationDisplay } from '../PhaseCorrelationDisplay';
 
 const renderWithTooltip = (ui: React.ReactElement) => {
@@ -67,5 +68,250 @@ describe('PhaseCorrelationDisplay', () => {
         const [left, right] = meterUpdate.mock.calls.at(-1)!;
         expect(Array.from(left)).toEqual(leftSamples);
         expect(Array.from(right)).toEqual(rightSamples);
+    });
+
+    it('should never set shadowBlur while drawing', () => {
+        const shadowBlurWrites: number[] = [];
+        const originalGetContext = HTMLCanvasElement.prototype.getContext;
+        const fillRect = vi.fn();
+        HTMLCanvasElement.prototype.getContext = (() => ({
+            fillRect,
+            fillText: vi.fn(),
+            setTransform: vi.fn(),
+            beginPath: vi.fn(),
+            rect: vi.fn(),
+            fill: vi.fn(),
+            fillStyle: '',
+            font: '',
+            textAlign: 'left',
+            textBaseline: 'alphabetic',
+            globalAlpha: 1,
+            get shadowBlur(): number {
+                return 0;
+            },
+            set shadowBlur(value: number) {
+                shadowBlurWrites.push(value);
+            },
+        })) as unknown as typeof HTMLCanvasElement.prototype.getContext;
+
+        try {
+            renderWithTooltip(<PhaseCorrelationDisplay />);
+            expect(fillRect).toHaveBeenCalled();
+            expect(shadowBlurWrites).toEqual([]);
+        } finally {
+            HTMLCanvasElement.prototype.getContext = originalGetContext;
+        }
+    });
+
+    describe('zone colour and marker position at the thresholds', () => {
+        type FillCall = { x: number; y: number; w: number; fill: string };
+        type FakeContext = {
+            fillStyle: string;
+            font: string;
+            textAlign: string;
+            textBaseline: string;
+            globalAlpha: number;
+            fillRect: (x: number, y: number, w: number, h: number) => void;
+            fillText: () => void;
+            setTransform: () => void;
+            beginPath: () => void;
+            rect: () => void;
+            fill: () => void;
+        };
+
+        /**
+         * Draws one frame with the mocked meter reporting `correlation` and returns the
+         * last 2px-wide rect, which is the marker (drawn after the fill segments).
+         */
+        const drawFrameAt = (correlation: number): FillCall => {
+            meterUpdate.mockReturnValue(correlation);
+            const fills: FillCall[] = [];
+            const ctx: FakeContext = {
+                fillStyle: '',
+                font: '',
+                textAlign: 'left',
+                textBaseline: 'alphabetic',
+                globalAlpha: 1,
+                fillRect: (x, y, w) => {
+                    fills.push({ x, y, w, fill: ctx.fillStyle });
+                },
+                fillText: () => {},
+                setTransform: () => {},
+                beginPath: () => {},
+                rect: () => {},
+                fill: () => {},
+            };
+            const originalGetContext = HTMLCanvasElement.prototype.getContext;
+            HTMLCanvasElement.prototype.getContext = (() =>
+                ctx) as unknown as typeof HTMLCanvasElement.prototype.getContext;
+            try {
+                renderWithTooltip(<PhaseCorrelationDisplay width={160} height={24} />);
+            } finally {
+                HTMLCanvasElement.prototype.getContext = originalGetContext;
+            }
+            const markers = fills.filter((call) => call.w === 2);
+            return markers[markers.length - 1]!;
+        };
+
+        // With width 160 the centre is x=80 and the indicator spans 76px either side, minus 4px inset.
+        // The marker is 2px wide, centred on the indicator.
+
+        it('is safe just above +0.5 and marks x = 80 + 0.51 * 76 - 1', () => {
+            const marker = drawFrameAt(0.51);
+            expect(marker.fill).toBe(screenColor.meterSafe());
+            expect(marker.x).toBeCloseTo(80 + 0.51 * 76 - 1, 5);
+        });
+
+        it('is hot at exactly +0.5 and marks x = 80 + 0.5 * 76 - 1', () => {
+            const marker = drawFrameAt(0.5);
+            expect(marker.fill).toBe(screenColor.meterHot());
+            expect(marker.x).toBeCloseTo(80 + 0.5 * 76 - 1, 5);
+        });
+
+        it('is clipped at exactly 0 and marks x = 79', () => {
+            const marker = drawFrameAt(0);
+            expect(marker.fill).toBe(screenColor.meterClip());
+            expect(marker.x).toBeCloseTo(79, 5);
+        });
+    });
+
+    describe('unlit track and label insets', () => {
+        type TrackFill = { x: number; w: number; fill: string; alpha: number };
+        type TrackText = { text: string; x: number; y: number };
+        type TrackContext = {
+            fillStyle: string;
+            font: string;
+            textAlign: string;
+            textBaseline: string;
+            globalAlpha: number;
+            fillRect: (x: number, y: number, w: number, h: number) => void;
+            fillText: (text: string, x: number, y: number) => void;
+            setTransform: (...args: number[]) => void;
+            beginPath: () => void;
+            rect: (x: number, y: number, w: number, h: number) => void;
+            fill: () => void;
+        };
+
+        /** Segment passes record their rects on the path; each fill() paints them with the fill state in force. */
+        const drawAt = (correlation: number): { fills: TrackFill[]; texts: TrackText[] } => {
+            meterUpdate.mockReturnValue(correlation);
+            const fills: TrackFill[] = [];
+            const texts: TrackText[] = [];
+            let pathRects: Array<{ x: number; w: number }> = [];
+            const ctx: TrackContext = {
+                fillStyle: '',
+                font: '',
+                textAlign: 'left',
+                textBaseline: 'alphabetic',
+                globalAlpha: 1,
+                fillRect: (x, _y, w) => {
+                    fills.push({ x, w, fill: ctx.fillStyle, alpha: ctx.globalAlpha });
+                },
+                fillText: (text, x, y) => {
+                    texts.push({ text, x, y });
+                },
+                setTransform: () => {},
+                beginPath: () => {
+                    pathRects = [];
+                },
+                rect: (x, _y, w) => {
+                    pathRects.push({ x, w });
+                },
+                fill: () => {
+                    for (const rect of pathRects) {
+                        fills.push({ x: rect.x, w: rect.w, fill: ctx.fillStyle, alpha: ctx.globalAlpha });
+                    }
+                },
+            };
+            const originalGetContext = HTMLCanvasElement.prototype.getContext;
+            HTMLCanvasElement.prototype.getContext = (() =>
+                ctx) as unknown as typeof HTMLCanvasElement.prototype.getContext;
+            try {
+                renderWithTooltip(<PhaseCorrelationDisplay width={160} height={24} />);
+            } finally {
+                HTMLCanvasElement.prototype.getContext = originalGetContext;
+            }
+            return { fills, texts };
+        };
+
+        it('paints the unlit track as 3px segments with 1px gaps, not one solid bar', () => {
+            const { fills } = drawAt(0.75);
+            const track = fills.filter((call) => call.fill === screenColor.grid() && call.alpha === 1);
+            expect(track.map((call) => call.x)).toEqual(expect.arrayContaining([2, 6, 10]));
+            expect(track.every((call) => call.w <= 3)).toBe(true);
+        });
+
+        it('sets the -1 and +1 labels SCREEN_INSET_PX in from the left, right and bottom edges', () => {
+            const { texts } = drawAt(0.75);
+            expect(texts).toContainEqual({ text: '-1', x: SCREEN_INSET_PX, y: 24 - SCREEN_INSET_PX });
+            expect(texts).toContainEqual({ text: '+1', x: 160 - SCREEN_INSET_PX, y: 24 - SCREEN_INSET_PX });
+        });
+    });
+
+    describe('segment passes and backing size', () => {
+        it('fills each segment pass once, with one rect per segment', () => {
+            meterUpdate.mockReturnValue(0.75);
+            const counts = { fill: 0, rect: 0 };
+            const ctx = {
+                fillStyle: '',
+                font: '',
+                textAlign: 'left',
+                textBaseline: 'alphabetic',
+                globalAlpha: 1,
+                setTransform: vi.fn(),
+                beginPath: vi.fn(),
+                fillRect: vi.fn(),
+                fillText: vi.fn(),
+                rect: () => {
+                    counts.rect += 1;
+                },
+                fill: () => {
+                    counts.fill += 1;
+                },
+            };
+            const originalGetContext = HTMLCanvasElement.prototype.getContext;
+            HTMLCanvasElement.prototype.getContext = (() =>
+                ctx) as unknown as typeof HTMLCanvasElement.prototype.getContext;
+            try {
+                renderWithTooltip(<PhaseCorrelationDisplay width={160} height={24} />);
+            } finally {
+                HTMLCanvasElement.prototype.getContext = originalGetContext;
+            }
+            // Track: 39 segments from x=2 to 158. Indicator from x=80 to 137: 15 segments. Two fills in all.
+            expect(counts.fill).toBe(2);
+            expect(counts.rect).toBe(54);
+        });
+
+        it('backs the canvas at the device ratio and sizes it once per effect run', () => {
+            vi.stubGlobal('devicePixelRatio', 2);
+            const setTransform = vi.fn();
+            const originalGetContext = HTMLCanvasElement.prototype.getContext;
+            HTMLCanvasElement.prototype.getContext = (() => ({
+                setTransform,
+                fillStyle: '',
+                font: '',
+                textAlign: 'left',
+                textBaseline: 'alphabetic',
+                globalAlpha: 1,
+                fillRect: vi.fn(),
+                fillText: vi.fn(),
+                beginPath: vi.fn(),
+                rect: vi.fn(),
+                fill: vi.fn(),
+            })) as unknown as typeof HTMLCanvasElement.prototype.getContext;
+            try {
+                const { container } = renderWithTooltip(<PhaseCorrelationDisplay width={160} height={24} />);
+                const canvas = container.querySelector('canvas')!;
+                expect(canvas.width).toBe(320);
+                expect(canvas.height).toBe(48);
+                expect(canvas.style.width).toBe('160px');
+                expect(canvas.style.height).toBe('24px');
+                expect(setTransform).toHaveBeenCalledTimes(1);
+                expect(setTransform).toHaveBeenCalledWith(2, 0, 0, 2, 0, 0);
+            } finally {
+                HTMLCanvasElement.prototype.getContext = originalGetContext;
+                vi.unstubAllGlobals();
+            }
+        });
     });
 });

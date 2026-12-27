@@ -1,7 +1,7 @@
 import { admitLoopbackProvider } from './admitLoopbackProvider';
 import { expect, test } from './e2eTest';
 import { launch_new_project, setupWorkspace } from './e2eUtils';
-import { literalWholeRequestIntake, startScriptedToolProvider, type ScriptedToolRequest } from './scriptedToolProvider';
+import { startScriptedToolProvider, type ScriptedToolRequest } from './scriptedToolProvider';
 
 function tool(request: ScriptedToolRequest, name: string): string {
     const wire = name.replaceAll('.', '_');
@@ -318,11 +318,8 @@ test('controlled drum gate reaches public proposal, linked stereo sound, Undo/Re
     const before = await state();
     const dry = await render();
     const provider = await startScriptedToolProvider((request, turn) => {
-        expect(turn).toBeLessThan(5);
-        if (turn === 0) {
-            return [literalWholeRequestIntake(request)];
-        }
-        const step = turn - 1;
+        expect(turn).toBeLessThan(4);
+        const step = turn;
         if (step === 0) {
             return [
                 {

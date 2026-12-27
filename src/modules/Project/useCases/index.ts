@@ -70,10 +70,12 @@ export { applyImportedProjectData } from './projectPersistence/fileIO/applyImpor
 export { runProjectLoadTransaction } from './projectPersistence/helpers/runProjectLoadTransaction'; // interchange contract (ADR 0011)
 
 export { verifyAudioBufferReferences } from './projectPersistence/helpers/verifyAudioBufferReferences';
+export { initMissingMediaTracking } from './projectPersistence/helpers/initMissingMediaTracking';
 export { reportMissingMediaAfterReplay } from './reportMissingMediaAfterReplay';
 
 export { getRecentProjects, recentProjectChanges } from './recentProjects/helpers';
 export { isOpenProjectKey } from './recentProjects/isOpenProjectKey';
+export { listStoredProjects } from './recentProjects/listStoredProjects';
 export { loadRecentProject } from './recentProjects/loadRecentProject';
 export { collectDurableOwnedAudioBufferIds } from './projectPersistence/durableOwnership/collectDurableOwnedAudioBufferIds';
 export { collectTrackStateAudioBufferIds } from './projectPersistence/helpers/collectTrackStateAudioBufferIds';

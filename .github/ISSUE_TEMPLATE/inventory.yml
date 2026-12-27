@@ -8,7 +8,7 @@ body:
       value: |
         Map only. No severity, target architecture, or steps. Secrets stay in the artifact workspace (`AGENTS.md`, Artifacts).
 
-        File for a Change plan. Close when that change lands.
+        File for a Change plan. Close when that change lands. Inventory has no default descriptive label: file via `pnpm issue:file inventory ... --label <descriptive-label>` rather than submitting unlabeled in GitHub.
 
   - type: dropdown
     id: scope

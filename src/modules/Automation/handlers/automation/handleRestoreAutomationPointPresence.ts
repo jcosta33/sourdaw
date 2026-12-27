@@ -10,6 +10,13 @@ import { getAutomationStoreState } from '../../useCases/getAutomationStoreState'
 type ReplayAction = Extract<AppAction, { type: 'restoreAutomationPointPresence' }>;
 type ValidatedReplayPayload = Omit<ReplayAction['payload'], 'point'> & { point: AutomationPoint };
 
+function controlPointsMatch(
+    left: { x: number; y: number } | undefined,
+    right: { readonly x: number; readonly y: number } | undefined
+): boolean {
+    return left?.x === right?.x && left?.y === right?.y;
+}
+
 function pointsMatch(point: AutomationPoint, expected: AutomationPointSnapshot): boolean {
     return (
         point.id === expected.id &&
@@ -18,10 +25,8 @@ function pointsMatch(point: AutomationPoint, expected: AutomationPointSnapshot):
         point.curve === expected.curve &&
         point.tension === expected.tension &&
         point.stairSteps === expected.stairSteps &&
-        point.cp1?.x === expected.cp1?.x &&
-        point.cp1?.y === expected.cp1?.y &&
-        point.cp2?.x === expected.cp2?.x &&
-        point.cp2?.y === expected.cp2?.y
+        controlPointsMatch(point.cp1, expected.cp1) &&
+        controlPointsMatch(point.cp2, expected.cp2)
     );
 }
 
@@ -39,16 +44,20 @@ function isRecord(value: unknown): value is Record<string, unknown> {
     return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
 
+function isNonEmptyString(value: unknown): value is string {
+    return typeof value === 'string' && value.length > 0;
+}
+
 function isValidOwner(owner: unknown): owner is ValidatedReplayPayload['owner'] {
     if (!isRecord(owner)) {
         return false;
     }
     const allowedKeys = new Set(['trackId', 'parameterId', 'clipId', 'linkedLaneId']);
     return (
-        typeof owner.trackId === 'string' &&
-        typeof owner.parameterId === 'string' &&
-        typeof owner.linkedLaneId === 'string' &&
-        (!Object.hasOwn(owner, 'clipId') || typeof owner.clipId === 'string') &&
+        isNonEmptyString(owner.trackId) &&
+        isNonEmptyString(owner.parameterId) &&
+        isNonEmptyString(owner.linkedLaneId) &&
+        (!Object.hasOwn(owner, 'clipId') || isNonEmptyString(owner.clipId)) &&
         Object.keys(owner).every((key) => allowedKeys.has(key))
     );
 }
@@ -73,11 +82,41 @@ function areValidEqualBeatPoints(value: unknown, beat: number): value is Automat
     return true;
 }
 
-function isValidPayload(payload: unknown): payload is ValidatedReplayPayload {
-    if (!isRecord(payload) || !isValidOwner(payload.owner) || !is_exact_automation_point(payload.point)) {
+function hasUniqueEqualBeatPointIds(point: AutomationPoint, peers: readonly AutomationPoint[]): boolean {
+    const seenIds = new Set<string>();
+    if (point.id !== undefined) {
+        seenIds.add(point.id);
+    }
+    for (const candidate of peers) {
+        if (candidate.id === undefined) {
+            continue;
+        }
+        if (seenIds.has(candidate.id)) {
+            return false;
+        }
+        seenIds.add(candidate.id);
+    }
+    return true;
+}
+
+function hasValidEqualBeatPlacement(
+    point: AutomationPoint,
+    equalBeatIndex: unknown,
+    expectedEqualBeatPoints: unknown
+): expectedEqualBeatPoints is AutomationPoint[] {
+    if (
+        typeof equalBeatIndex !== 'number' ||
+        !Number.isInteger(equalBeatIndex) ||
+        equalBeatIndex < 0 ||
+        !areValidEqualBeatPoints(expectedEqualBeatPoints, point.beat) ||
+        equalBeatIndex > expectedEqualBeatPoints.length
+    ) {
         return false;
     }
-    const point = payload.point;
+    return hasUniqueEqualBeatPointIds(point, expectedEqualBeatPoints);
+}
+
+function hasExactPresencePayloadKeys(payload: Record<string, unknown>): boolean {
     return (
         Object.keys(payload).length === 7 &&
         Object.hasOwn(payload, 'laneId') &&
@@ -86,23 +125,27 @@ function isValidPayload(payload: unknown): payload is ValidatedReplayPayload {
         Object.hasOwn(payload, 'equalBeatIndex') &&
         Object.hasOwn(payload, 'expectedEqualBeatPoints') &&
         Object.hasOwn(payload, 'expectedPresence') &&
-        Object.hasOwn(payload, 'replacementPresence') &&
-        typeof payload.laneId === 'string' &&
-        Number.isInteger(payload.equalBeatIndex) &&
-        (payload.equalBeatIndex as number) >= 0 &&
-        areValidEqualBeatPoints(payload.expectedEqualBeatPoints, point.beat) &&
+        Object.hasOwn(payload, 'replacementPresence')
+    );
+}
+
+export function isRestoreAutomationPointPresencePayload(payload: unknown): payload is ValidatedReplayPayload {
+    if (!isRecord(payload) || !hasExactPresencePayloadKeys(payload)) {
+        return false;
+    }
+    if (!isValidOwner(payload.owner) || !is_exact_automation_point(payload.point)) {
+        return false;
+    }
+    return (
+        isNonEmptyString(payload.laneId) &&
+        hasValidEqualBeatPlacement(payload.point, payload.equalBeatIndex, payload.expectedEqualBeatPoints) &&
         isPresence(payload.expectedPresence) &&
         isPresence(payload.replacementPresence) &&
         payload.expectedPresence !== payload.replacementPresence
     );
 }
 
-function resolveMatch(action: ReplayAction): { lane: AutomationLane; matchedIndex: number } | null {
-    const lane = getAutomationStoreState()?.lanes.find((candidate) => candidate.id === action.payload.laneId);
-    if (!lane || !ownerMatches(lane, action)) {
-        return null;
-    }
-    const point = action.payload.point;
+function findMatchedPointIndex(lane: AutomationLane, point: AutomationPointSnapshot): number | null {
     const candidateIndexes = lane.points.flatMap((candidate, index) => {
         if (point.id !== undefined) {
             return candidate.id === point.id ? [index] : [];
@@ -112,21 +155,37 @@ function resolveMatch(action: ReplayAction): { lane: AutomationLane; matchedInde
     if (candidateIndexes.length > 1) {
         return null;
     }
-    const matchedIndex = candidateIndexes[0] ?? -1;
-    if (matchedIndex >= 0 && !pointsMatch(lane.points[matchedIndex]!, point)) {
+    return candidateIndexes[0] ?? -1;
+}
+
+function matchesAbsentTarget(lane: AutomationLane, action: ReplayAction): boolean {
+    const { point, replacementPresence, expectedEqualBeatPoints } = action.payload;
+    if (point.id === undefined && lane.points.some((candidate) => candidate.beat === point.beat)) {
+        return false;
+    }
+    if (replacementPresence !== 'present') {
+        return true;
+    }
+    return samePoints(
+        lane.points.filter((candidate) => candidate.beat === point.beat),
+        expectedEqualBeatPoints
+    );
+}
+
+function resolveMatch(action: ReplayAction): { lane: AutomationLane; matchedIndex: number } | null {
+    const lane = getAutomationStoreState()?.lanes.find((candidate) => candidate.id === action.payload.laneId);
+    if (!lane || !ownerMatches(lane, action)) {
         return null;
     }
-    if (point.id === undefined && matchedIndex < 0 && lane.points.some((candidate) => candidate.beat === point.beat)) {
+    const matchedIndex = findMatchedPointIndex(lane, action.payload.point);
+    if (matchedIndex === null) {
         return null;
     }
-    if (
-        matchedIndex < 0 &&
-        action.payload.replacementPresence === 'present' &&
-        !samePoints(
-            lane.points.filter((candidate) => candidate.beat === point.beat),
-            action.payload.expectedEqualBeatPoints
-        )
-    ) {
+    const matchedPoint = lane.points[matchedIndex];
+    if (matchedPoint !== undefined && !pointsMatch(matchedPoint, action.payload.point)) {
+        return null;
+    }
+    if (matchedIndex < 0 && !matchesAbsentTarget(lane, action)) {
         return null;
     }
     const isPresent = matchedIndex >= 0;
@@ -137,13 +196,19 @@ function resolveMatch(action: ReplayAction): { lane: AutomationLane; matchedInde
 }
 
 function samePoints(actual: readonly AutomationPoint[], expected: readonly AutomationPointSnapshot[]): boolean {
-    return actual.length === expected.length && actual.every((point, index) => pointsMatch(point, expected[index]!));
+    return (
+        actual.length === expected.length &&
+        actual.every((point, index) => {
+            const expectedPoint = expected[index];
+            return expectedPoint !== undefined && pointsMatch(point, expectedPoint);
+        })
+    );
 }
 
 export const handleRestoreAutomationPointPresence = createHandler<'restoreAutomationPointPresence'>({
     execute: (action) => {
         const payload = action.payload;
-        if (!isValidPayload(payload)) {
+        if (!isRestoreAutomationPointPresencePayload(payload)) {
             return { status: 'conflict' };
         }
         const resolved = resolveMatch(action);
@@ -161,6 +226,6 @@ export const handleRestoreAutomationPointPresence = createHandler<'restoreAutoma
     },
     canReportConflict: true,
     describe: () => ({ label: 'Restore automation point' }),
-    validateSessionActionArguments: isValidPayload,
+    validateSessionActionArguments: isRestoreAutomationPointPresencePayload,
     undoable: false,
 });

@@ -21,8 +21,8 @@ import { MAX_MONO_FLOAT32_RIFF_SAMPLES, WAV_HEADER_BYTES } from '../../models/Re
  * Tests for the recording OPFS worker.
  *
  * Two concerns are covered through the worker's public surface:
- *   1. WAV header reservation — the 44-byte header must NOT clobber the first
- *      samples of audio (prior-audit #6). PCM begins at byte 44; the header is
+ *   1. WAV header reservation — the 58-byte header must NOT clobber the first
+ *      samples of audio (prior-audit #6). PCM begins at byte 58; the header is
  *      patched in place on stop.
  *   2. The exported pure helpers (`buildWavHeader`, `acquireRingChunk`) that the
  *      drain/stop paths are built from.
@@ -183,6 +183,12 @@ function expectOkRead(result: AcquireResult): OkAcquireResult {
 function chunkSamples(chunk: Uint8Array<ArrayBuffer>): number[] {
     const floats = new Float32Array(chunk.buffer, chunk.byteOffset, chunk.byteLength / 4);
     return Array.from(floats);
+}
+
+/** Copy PCM bytes into a fresh aligned buffer so unaligned WAV offsets (58) read safely. */
+function readFloatPcm(bytes: Uint8Array, offset: number, length?: number): Float32Array {
+    const end = length === undefined ? bytes.byteLength : offset + length * Float32Array.BYTES_PER_ELEMENT;
+    return new Float32Array(bytes.slice(offset, end).buffer);
 }
 
 /** Wait for `postMessage` to emit a message of the given type. */
@@ -426,7 +432,7 @@ describe('recordingWorker temp-file isolation', () => {
             releaseAHeaderPatch?.();
             const aFinalized = await waitForIsolatedWorker(a, 'finalized');
             const aBytes = directory.entries.get('rec-tmp-worker-a.pcm')!;
-            expect(Array.from(new Float32Array(aBytes.buffer, WAV_HEADER_BYTES))).toEqual([0.125, -0.25]);
+            expect(Array.from(readFloatPcm(aBytes, WAV_HEADER_BYTES))).toEqual([0.125, -0.25]);
             expect(aFinalized).toEqual({
                 type: 'finalized',
                 channelCount: 1,
@@ -440,7 +446,7 @@ describe('recordingWorker temp-file isolation', () => {
             releaseBHeaderPatch?.();
             const bFinalized = await waitForIsolatedWorker(b, 'finalized');
             const bBytes = directory.entries.get('rec-tmp-worker-b.pcm')!;
-            expect(Array.from(new Float32Array(bBytes.buffer, WAV_HEADER_BYTES))).toEqual([0.75, -1]);
+            expect(Array.from(readFloatPcm(bBytes, WAV_HEADER_BYTES))).toEqual([0.75, -1]);
             expect(bFinalized).toEqual({
                 type: 'finalized',
                 channelCount: 1,
@@ -461,33 +467,53 @@ describe('buildWavHeader', () => {
         await loadWorker();
     });
 
-    it('lays out a valid 44-byte mono float WAV header', () => {
+    it('lays out a valid 58-byte mono float WAV header with a fact chunk', () => {
         const header = mod.buildWavHeader(100, 48000);
+        expect(WAV_HEADER_BYTES).toBe(58);
         expect(header.byteLength).toBe(WAV_HEADER_BYTES);
         const view = new DataView(header);
         expect(view.getUint32(0, false)).toBe(0x52494646); // RIFF
-        expect(view.getUint32(4, true)).toBe(36 + 100 * 4); // chunk size
+        expect(view.getUint32(4, true)).toBe(50 + 100 * 4); // chunk size
         expect(view.getUint32(8, false)).toBe(0x57415645); // WAVE
+        expect(view.getUint32(12, false)).toBe(0x666d7420); // "fmt "
+        expect(view.getUint32(16, true)).toBe(18); // extended float fmt size
         expect(view.getUint16(20, true)).toBe(3); // IEEE float
         expect(view.getUint16(22, true)).toBe(1); // mono
         expect(view.getUint32(24, true)).toBe(48000); // sample rate
-        expect(view.getUint32(40, true)).toBe(100 * 4); // data size
+        expect(view.getUint32(28, true)).toBe(48000 * 4); // byte rate
+        expect(view.getUint16(32, true)).toBe(4); // block align
+        expect(view.getUint16(34, true)).toBe(32); // bits per sample
+        expect(view.getUint16(36, true)).toBe(0); // cbSize
+        expect(view.getUint32(38, false)).toBe(0x66616374); // "fact"
+        expect(view.getUint32(42, true)).toBe(4); // fact chunk size
+        expect(view.getUint32(46, true)).toBe(100); // dwSampleLength (frames per channel)
+        expect(view.getUint32(50, false)).toBe(0x64617461); // "data"
+        expect(view.getUint32(54, true)).toBe(100 * 4); // data size
     });
 
-    it('writes stereo IEEE-float format without doubling the interleaved sample count', () => {
+    it('writes stereo IEEE-float format with per-channel frame count in fact', () => {
         const view = new DataView(mod.buildWavHeader(514, 48000, 2));
+        expect(view.getUint32(4, true)).toBe(50 + 2056);
+        expect(view.getUint32(16, true)).toBe(18);
         expect(view.getUint16(22, true)).toBe(2);
         expect(view.getUint32(28, true)).toBe(384000);
         expect(view.getUint16(32, true)).toBe(8);
-        expect(view.getUint32(40, true)).toBe(2056);
+        expect(view.getUint16(36, true)).toBe(0);
+        expect(view.getUint32(38, false)).toBe(0x66616374); // "fact"
+        expect(view.getUint32(42, true)).toBe(4);
+        expect(view.getUint32(46, true)).toBe(257); // frames per channel, not 514 interleaved samples
+        expect(view.getUint32(50, false)).toBe(0x64617461); // "data"
+        expect(view.getUint32(54, true)).toBe(2056);
         expect(() => mod.buildWavHeader(513, 48000, 2)).toThrow(RangeError);
     });
 
     it('accepts the largest representable mono float32 RIFF and rejects the next sample', () => {
+        expect(MAX_MONO_FLOAT32_RIFF_SAMPLES).toBe(1_073_741_811);
         const header = mod.buildWavHeader(MAX_MONO_FLOAT32_RIFF_SAMPLES, 48000);
         const view = new DataView(header);
-        expect(view.getUint32(4, true)).toBe(0xffff_fffc);
-        expect(view.getUint32(40, true)).toBe(0xffff_ffd8);
+        expect(view.getUint32(4, true)).toBe(0xffff_fffe);
+        expect(view.getUint32(46, true)).toBe(MAX_MONO_FLOAT32_RIFF_SAMPLES);
+        expect(view.getUint32(54, true)).toBe(0xffff_ffcc);
         expect(() => mod.buildWavHeader(MAX_MONO_FLOAT32_RIFF_SAMPLES + 1, 48000)).toThrow(RangeError);
         expect(mod.canAppendWavSamples(MAX_MONO_FLOAT32_RIFF_SAMPLES - 1, 1)).toBe(true);
         expect(mod.canAppendWavSamples(MAX_MONO_FLOAT32_RIFF_SAMPLES, 1)).toBe(false);
@@ -875,10 +901,11 @@ describe('recordingWorker ring overrun drop policy', () => {
         const wav = new DataView(bytes.buffer, bytes.byteOffset, WAV_HEADER_BYTES);
         expect(wav.getUint16(22, true)).toBe(2);
         expect(wav.getUint16(32, true)).toBe(8);
-        expect(wav.getUint32(40, true)).toBe(16);
-        expect(Array.from(new Float32Array(bytes.buffer, bytes.byteOffset + WAV_HEADER_BYTES))).toEqual([
-            0.25, -0.5, 0.125, -0.75,
-        ]);
+        expect(wav.getUint32(38, false)).toBe(0x66616374); // "fact"
+        expect(wav.getUint32(46, true)).toBe(2); // 2 stereo frames
+        expect(wav.getUint32(50, false)).toBe(0x64617461); // "data"
+        expect(wav.getUint32(54, true)).toBe(16);
+        expect(Array.from(readFloatPcm(bytes, WAV_HEADER_BYTES))).toEqual([0.25, -0.5, 0.125, -0.75]);
     });
 
     it('rejects a partial stereo publication before finalizing a backing', async () => {
@@ -968,8 +995,8 @@ describe('recordingWorker ring overrun drop policy', () => {
         expect(messages.filter((message) => message.type === 'finalized')).toHaveLength(1);
         const { bytes } = fakeDir.handle.store;
         expect(bytes.byteLength).toBe(WAV_HEADER_BYTES + 4 * Float32Array.BYTES_PER_ELEMENT);
-        expect(new DataView(bytes.buffer).getUint32(40, true)).toBe(4 * Float32Array.BYTES_PER_ELEMENT);
-        const pcm = new Float32Array(bytes.buffer, WAV_HEADER_BYTES, 4);
+        expect(new DataView(bytes.buffer).getUint32(54, true)).toBe(4 * Float32Array.BYTES_PER_ELEMENT);
+        const pcm = readFloatPcm(bytes, WAV_HEADER_BYTES, 4);
         expect(Array.from(pcm)).toEqual([0.25, -0.5, 0.75, -1]);
     });
 
@@ -1012,7 +1039,7 @@ describe('recordingWorker ring overrun drop policy', () => {
         await new Promise((resolve) => setTimeout(resolve, 60));
         sendToWorker({ type: 'stop', expectedFinalSampleCount: 4 });
         await waitFor('finalized');
-        const pcm = new Float32Array(fakeDir.handle.store.bytes.buffer, WAV_HEADER_BYTES, 4);
+        const pcm = readFloatPcm(fakeDir.handle.store.bytes, WAV_HEADER_BYTES, 4);
         expect(Array.from(pcm)).toEqual([100, 101, 102, 103]);
     });
 
@@ -1110,13 +1137,13 @@ describe('recordingWorker WAV header does not clobber the first samples', () => 
         vi.useRealTimers();
     });
 
-    it('reserves the header slot so PCM begins at byte 44 and survives the stop-time patch', async () => {
+    it('reserves the header slot so PCM begins at byte 58 and survives the stop-time patch', async () => {
         const sampleRate = 48000;
         // 64 ring slots is plenty for the 20 samples we publish.
         const { sab, control, ring } = makeRing(64);
 
-        // Distinct, easily-checked PCM so a clobber of the first 11 samples
-        // (44 bytes / 4) is unmistakable. 20 samples > 11, per the task.
+        // Distinct, easily-checked PCM so a clobber of the first 15 samples
+        // (ceil(58 bytes / 4)) is unmistakable. 20 samples > 15.
         const samples = Array.from({ length: 20 }, (_, i) => (i + 1) / 100);
         for (let i = 0; i < samples.length; i++) {
             ring[i] = samples[i]!;
@@ -1135,11 +1162,15 @@ describe('recordingWorker WAV header does not clobber the first samples', () => 
         const { bytes } = fakeDir.handle.store;
         const { buffer } = bytes;
 
-        // Header occupies the first 44 bytes.
+        // Header occupies the first 58 bytes.
         expect(bytes.length).toBe(WAV_HEADER_BYTES + samples.length * 4);
         const headerView = new DataView(buffer, 0, WAV_HEADER_BYTES);
         expect(headerView.getUint32(0, false)).toBe(0x52494646); // RIFF
-        expect(headerView.getUint32(40, true)).toBe(samples.length * 4); // data size
+        expect(headerView.getUint32(4, true)).toBe(50 + samples.length * 4); // chunk size
+        expect(headerView.getUint32(38, false)).toBe(0x66616374); // "fact"
+        expect(headerView.getUint32(46, true)).toBe(samples.length); // dwSampleLength
+        expect(headerView.getUint32(50, false)).toBe(0x64617461); // "data"
+        expect(headerView.getUint32(54, true)).toBe(samples.length * 4); // data size
         expect(finalized).toEqual({
             type: 'finalized',
             channelCount: 1,
@@ -1148,9 +1179,9 @@ describe('recordingWorker WAV header does not clobber the first samples', () => 
             sampleRate,
         });
 
-        // PCM payload begins at byte 44 — the FIRST sample must be intact, not
+        // PCM payload begins at byte 58 — the FIRST sample must be intact, not
         // overwritten by the header (this is the regression).
-        const pcm = new Float32Array(buffer, WAV_HEADER_BYTES, samples.length);
+        const pcm = readFloatPcm(bytes, WAV_HEADER_BYTES, samples.length);
         for (let i = 0; i < samples.length; i++) {
             expect(pcm[i]).toBeCloseTo(samples[i]!, 5);
         }

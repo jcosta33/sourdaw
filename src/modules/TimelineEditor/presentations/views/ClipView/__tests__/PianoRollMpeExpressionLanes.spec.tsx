@@ -331,17 +331,45 @@ describe('PianoRoll MPE expression-lane selector (#4679)', () => {
         const { rerender } = render(<PianoRoll {...defaultProps} />);
         fireEvent.click(screen.getByLabelText('Toggle Expression View (I4)'));
         fireEvent.change(screen.getByLabelText('Active expression lane'), { target: { value: 'pressure' } });
-        expect(screen.getByText('pressure')).toBeInTheDocument();
+        expect(screen.getByText('Pressure')).toBeInTheDocument();
 
         trackState.tracks = [{ ...track, devices: [{ type: 'toaster' }] }];
         rerender(<PianoRoll {...defaultProps} />);
-        expect(screen.getByText('pressure')).toBeInTheDocument();
+        expect(screen.getByText('Pressure')).toBeInTheDocument();
         expect(screen.queryByLabelText('Active expression lane')).not.toBeInTheDocument();
         expect(screen.queryByText('Velocity only for this instrument')).not.toBeInTheDocument();
         fireEvent.click(screen.getByRole('button', { name: 'Return to Velocity' }));
         expect(screen.getByLabelText('Toggle Expression View (I4)')).toHaveFocus();
         expect(screen.getByLabelText('Toggle Expression View (I4)')).toHaveAttribute('aria-pressed', 'true');
-        expect(screen.getByText('velocity')).toBeInTheDocument();
+        expect(screen.getByText('Velocity')).toBeInTheDocument();
         expect(screen.getByText('Velocity only for this instrument')).toBeInTheDocument();
+    });
+    it('renders formatted vertical labels inside the w-10 gutter for pressure, slide, and pitchBend', () => {
+        trackState.tracks = [
+            {
+                id: 'track-1',
+                kind: 'midi',
+                color: 'oklch(0.5 0.1 200)',
+                clips: [{ id: 'clip-1', type: 'midi', startBeat: 0, endBeat: 64 }],
+                devices: [{ type: 'fermenter' }],
+            },
+        ];
+        render(<PianoRoll {...defaultProps} />);
+        fireEvent.click(screen.getByLabelText('Toggle Expression View (I4)'));
+        const laneSelect = screen.getByLabelText('Active expression lane');
+
+        const expectedLabels: Array<[string, string]> = [
+            ['pressure', 'Pressure'],
+            ['slide', 'Slide'],
+            ['pitchBend', 'Pitch Bend'],
+        ];
+        for (const [value, label] of expectedLabels) {
+            fireEvent.change(laneSelect, { target: { value } });
+            const gutterLabel = screen.getByText(label);
+            expect(gutterLabel).toHaveStyle({ writingMode: 'vertical-rl' });
+            expect(gutterLabel).toHaveClass('whitespace-nowrap', 'rotate-180');
+            expect(gutterLabel.parentElement).toHaveClass('w-10');
+        }
+        expect(screen.queryByText('pitchBend')).not.toBeInTheDocument();
     });
 });
