@@ -62,23 +62,26 @@ function getTimeSigPresentation(control: TimeSignatureControlState): TimeSigPres
 }
 
 function TimeSigScopeNote({
-    control,
+    target,
+    position,
+    onPanelElement,
     descriptionId,
 }: {
-    control: TimeSignatureControlState;
+    target: TimeSignatureControlState['timeSigEditTarget'];
+    position: TimeSignatureControlState['timeSigPanelPosition'];
+    onPanelElement: TimeSignatureControlState['setTimeSigPanelElement'];
     descriptionId: string;
 }): ReactElement {
-    const target = control.timeSigEditTarget;
     return (
         <div
-            ref={control.setTimeSigPanelElement}
+            ref={onPanelElement}
             id={descriptionId}
             role="note"
             aria-label="Time signature edit scope"
             data-testid="transport-time-signature-scope"
             className="daw-floating-surface pointer-events-none fixed z-50 w-56 rounded-lg px-2.5 py-1.5 text-[11px] leading-snug"
             style={{
-                ...control.timeSigPanelPosition,
+                ...position,
                 maxWidth: 'min(14rem, calc(100vw - 1.5rem))',
             }}
         >
@@ -106,11 +109,17 @@ function TimeSigScopeNote({
 const DISABLED_CONTROL_CLASSES =
     'aria-disabled:cursor-not-allowed aria-disabled:opacity-50 aria-disabled:hover:bg-transparent aria-disabled:hover:text-text-secondary aria-disabled:active:translate-y-0 aria-disabled:active:border-0 aria-disabled:active:[background:none] aria-disabled:active:shadow-none';
 
-export const TimeSignatureControl = ({ control }: TimeSignatureControlProps): ReactElement => {
-    const scopeDescriptionId = useId();
-    const activeTimeSig = control.timeSignatureField;
-    const { ariaLabel, tooltip, isReadOnly } = getTimeSigPresentation(control);
-
+function TimeSigInlineEditor({
+    control,
+    onEditorElement,
+    onPanelElement,
+    descriptionId,
+}: {
+    control: TimeSignatureControlState;
+    onEditorElement: TimeSignatureControlState['setTimeSigEditorElement'];
+    onPanelElement: TimeSignatureControlState['setTimeSigPanelElement'];
+    descriptionId: string;
+}): ReactElement {
     const handleKeyDown = (event: KeyboardEvent<HTMLInputElement | HTMLSelectElement>): void => {
         if (event.nativeEvent.isComposing) {
             return;
@@ -123,42 +132,9 @@ export const TimeSignatureControl = ({ control }: TimeSignatureControlProps): Re
         }
     };
 
-    if (!control.editingTimeSig) {
-        return (
-            <Tooltip>
-                <TooltipTrigger asChild>
-                    <Button
-                        variant="ghost"
-                        size="sm"
-                        onClick={() => {
-                            if (isReadOnly) {
-                                return;
-                            }
-                            control.startTimeSigEdit();
-                        }}
-                        aria-label={ariaLabel}
-                        aria-disabled={isReadOnly || undefined}
-                        data-testid="transport-time-signature"
-                        className={cn('px-2 py-0.5', DISABLED_CONTROL_CLASSES)}
-                    >
-                        <span
-                            className={cn(
-                                'text-lg font-mono font-medium',
-                                activeTimeSig.differsFromBase ? 'text-foreground' : 'text-muted-foreground'
-                            )}
-                        >
-                            {activeTimeSig.numerator}/{activeTimeSig.denominator}
-                        </span>
-                    </Button>
-                </TooltipTrigger>
-                <TooltipContent>{tooltip}</TooltipContent>
-            </Tooltip>
-        );
-    }
-
     return (
         <>
-            <div ref={control.setTimeSigEditorElement} className="inline-flex items-center">
+            <div ref={onEditorElement} className="inline-flex items-center">
                 <Row gap={0.5}>
                     <DawCompactInput
                         type="number"
@@ -173,7 +149,7 @@ export const TimeSignatureControl = ({ control }: TimeSignatureControlProps): Re
                         max={32}
                         autoFocus
                         aria-label="Time signature numerator"
-                        aria-describedby={scopeDescriptionId}
+                        aria-describedby={descriptionId}
                     />
                     <span className="text-xs text-muted-foreground">/</span>
                     <DawCompactSelect
@@ -184,7 +160,7 @@ export const TimeSignatureControl = ({ control }: TimeSignatureControlProps): Re
                         align="center"
                         className="w-10 font-mono"
                         aria-label="Time signature denominator"
-                        aria-describedby={scopeDescriptionId}
+                        aria-describedby={descriptionId}
                     >
                         <option value="2">2</option>
                         <option value="4">4</option>
@@ -193,7 +169,63 @@ export const TimeSignatureControl = ({ control }: TimeSignatureControlProps): Re
                     </DawCompactSelect>
                 </Row>
             </div>
-            {createPortal(<TimeSigScopeNote control={control} descriptionId={scopeDescriptionId} />, document.body)}
+            {createPortal(
+                <TimeSigScopeNote
+                    target={control.timeSigEditTarget}
+                    position={control.timeSigPanelPosition}
+                    onPanelElement={onPanelElement}
+                    descriptionId={descriptionId}
+                />,
+                document.body
+            )}
         </>
+    );
+}
+
+export const TimeSignatureControl = ({ control }: TimeSignatureControlProps): ReactElement => {
+    const scopeDescriptionId = useId();
+    const activeTimeSig = control.timeSignatureField;
+    const { ariaLabel, tooltip, isReadOnly } = getTimeSigPresentation(control);
+
+    if (control.editingTimeSig) {
+        return (
+            <TimeSigInlineEditor
+                control={control}
+                onEditorElement={control.setTimeSigEditorElement}
+                onPanelElement={control.setTimeSigPanelElement}
+                descriptionId={scopeDescriptionId}
+            />
+        );
+    }
+
+    return (
+        <Tooltip>
+            <TooltipTrigger asChild>
+                <Button
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => {
+                        if (isReadOnly) {
+                            return;
+                        }
+                        control.startTimeSigEdit();
+                    }}
+                    aria-label={ariaLabel}
+                    aria-disabled={isReadOnly || undefined}
+                    data-testid="transport-time-signature"
+                    className={cn('px-2 py-0.5', DISABLED_CONTROL_CLASSES)}
+                >
+                    <span
+                        className={cn(
+                            'text-lg font-mono font-medium',
+                            activeTimeSig.differsFromBase ? 'text-foreground' : 'text-muted-foreground'
+                        )}
+                    >
+                        {activeTimeSig.numerator}/{activeTimeSig.denominator}
+                    </span>
+                </Button>
+            </TooltipTrigger>
+            <TooltipContent>{tooltip}</TooltipContent>
+        </Tooltip>
     );
 };

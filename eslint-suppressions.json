@@ -574,7 +574,7 @@
   },
   "src/modules/TimelineEditor/presentations/views/TempoEditor.tsx": {
     "react-hooks/refs": {
-      "count": 26
+      "count": 18
     }
   },
   "src/modules/TimelineEditor/presentations/views/Timeline/ScratchPadView.tsx": {

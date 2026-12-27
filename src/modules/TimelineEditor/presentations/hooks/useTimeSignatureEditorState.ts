@@ -1,4 +1,4 @@
-import { useLayoutEffect, useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 
 import { useStore } from '#/infra/store/useStore';
 import { executeUserAppAction } from '#/modules/Command/useCases';
@@ -118,28 +118,63 @@ function dispatchTimeSigCommit(target: TimeSigEditTarget | null, num: number, de
     void executeUserAppAction({ type: 'setTimeSignature', payload: { numerator: num, denominator: den } });
 }
 
-export const useTimeSignatureEditorState = (input: UseTimeSignatureEditorStateInput) => {
-    const [editingTimeSig, setEditingTimeSig] = useState(false);
-    const [timeSigEditTarget, setTimeSigEditTarget] = useState<TimeSigEditTarget | null>(null);
-    const [timeSigEditorElement, setTimeSigEditorElement] = useState<HTMLDivElement | null>(null);
-    const [timeSigPanelElement, setTimeSigPanelElement] = useState<HTMLDivElement | null>(null);
-    const [timeSigPanelPosition, setTimeSigPanelPosition] = useState({ top: 0, left: 0 });
-    const [numValue, setNumValue] = useState('');
-    const [denValue, setDenValue] = useState('');
+function useAnchoredFloatingPosition(isOpen: boolean, maxPanelWidth: number) {
+    const editorElementRef = useRef<HTMLDivElement | null>(null);
+    const panelElementRef = useRef<HTMLDivElement | null>(null);
+    const [position, setPosition] = useState({ top: 0, left: 0 });
+
+    const syncPanelPosition = (): void => {
+        const triggerRect = editorElementRef.current?.getBoundingClientRect();
+        const panelRect = panelElementRef.current?.getBoundingClientRect();
+        if (!triggerRect || !panelRect) {
+            return;
+        }
+        setPosition(computeFloatingPanelPosition(triggerRect, panelRect, maxPanelWidth));
+    };
+
+    const setEditorElement = (element: HTMLDivElement | null): void => {
+        editorElementRef.current = element;
+        if (element !== null) {
+            syncPanelPosition();
+        }
+    };
+
+    const setPanelElement = (element: HTMLDivElement | null): void => {
+        panelElementRef.current = element;
+        if (element !== null) {
+            syncPanelPosition();
+        }
+    };
 
     useLayoutEffect(() => {
-        if (!editingTimeSig || timeSigEditorElement === null || timeSigPanelElement === null) {
+        if (!isOpen) {
             return undefined;
         }
         const updatePanelPosition = (): void => {
-            const triggerRect = timeSigEditorElement.getBoundingClientRect();
-            const panelRect = timeSigPanelElement.getBoundingClientRect();
-            setTimeSigPanelPosition(computeFloatingPanelPosition(triggerRect, panelRect, TIME_SIG_PANEL_WIDTH));
+            const triggerRect = editorElementRef.current?.getBoundingClientRect();
+            const panelRect = panelElementRef.current?.getBoundingClientRect();
+            if (!triggerRect || !panelRect) {
+                return;
+            }
+            setPosition(computeFloatingPanelPosition(triggerRect, panelRect, maxPanelWidth));
         };
-        updatePanelPosition();
         window.addEventListener('resize', updatePanelPosition);
         return () => window.removeEventListener('resize', updatePanelPosition);
-    }, [editingTimeSig, timeSigEditorElement, timeSigPanelElement]);
+    }, [isOpen, maxPanelWidth]);
+
+    return { position, setEditorElement, setPanelElement };
+}
+
+export const useTimeSignatureEditorState = (input: UseTimeSignatureEditorStateInput) => {
+    const [editingTimeSig, setEditingTimeSig] = useState(false);
+    const [timeSigEditTarget, setTimeSigEditTarget] = useState<TimeSigEditTarget | null>(null);
+    const {
+        position: timeSigPanelPosition,
+        setEditorElement: setTimeSigEditorElement,
+        setPanelElement: setTimeSigPanelElement,
+    } = useAnchoredFloatingPosition(editingTimeSig, TIME_SIG_PANEL_WIDTH);
+    const [numValue, setNumValue] = useState('');
+    const [denValue, setDenValue] = useState('');
 
     const startTimeSigEdit = (): void => {
         if (!input.hasTransportState) {
