@@ -39,29 +39,34 @@ export function isProofAutomationParamId(value: unknown): value is number {
     return typeof value === 'number' && automationParamIds.has(value);
 }
 
-export function isProofAutomationSegments(value: unknown): value is ProofAutomationSegment[] {
-    if (!Array.isArray(value) || value.length === 0) {
+function isFiniteAutomationValue(value: unknown): value is number {
+    return typeof value === 'number' && Number.isFinite(value);
+}
+
+function hasValidAutomationFrames(segment: Partial<ProofAutomationSegment>): boolean {
+    const { startFrame, endFrame } = segment;
+    return (
+        isFiniteAutomationValue(startFrame) &&
+        isFiniteAutomationValue(endFrame) &&
+        Number.isInteger(startFrame) &&
+        Number.isInteger(endFrame) &&
+        startFrame >= 0 &&
+        endFrame >= startFrame
+    );
+}
+
+function isProofAutomationSegment(value: unknown): boolean {
+    if (typeof value !== 'object' || value === null) {
         return false;
     }
-    for (const candidate of value) {
-        if (typeof candidate !== 'object' || candidate === null) {
-            return false;
-        }
-        const { startFrame, endFrame, startValue, endValue } = candidate as Partial<ProofAutomationSegment>;
-        if (
-            typeof startFrame !== 'number' ||
-            typeof endFrame !== 'number' ||
-            typeof startValue !== 'number' ||
-            typeof endValue !== 'number' ||
-            !Number.isInteger(startFrame) ||
-            !Number.isInteger(endFrame) ||
-            startFrame < 0 ||
-            endFrame < startFrame ||
-            !Number.isFinite(startValue) ||
-            !Number.isFinite(endValue)
-        ) {
-            return false;
-        }
-    }
-    return true;
+    const segment = value as Partial<ProofAutomationSegment>;
+    return (
+        hasValidAutomationFrames(segment) &&
+        isFiniteAutomationValue(segment.startValue) &&
+        isFiniteAutomationValue(segment.endValue)
+    );
+}
+
+export function isProofAutomationSegments(value: unknown): value is ProofAutomationSegment[] {
+    return Array.isArray(value) && value.length > 0 && value.every(isProofAutomationSegment);
 }

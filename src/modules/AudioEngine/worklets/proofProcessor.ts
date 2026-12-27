@@ -452,7 +452,11 @@ class ProofProcessor extends AudioWorkletProcessor {
         if (!inst) {
             return;
         }
-        for (const schedule of this._paramAutomation) {
+        for (let scheduleIndex = 0; scheduleIndex < this._paramAutomation.length; scheduleIndex++) {
+            const schedule = this._paramAutomation[scheduleIndex];
+            if (!schedule) {
+                continue;
+            }
             let segment = schedule.segments[schedule.segmentIndex];
             while (segment && schedule.segmentIndex < schedule.segments.length - 1 && frame >= segment.endFrame) {
                 schedule.segmentIndex += 1;
