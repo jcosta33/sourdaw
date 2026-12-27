@@ -26,11 +26,11 @@ function getEdgeAt(
         return null;
     }
     const leftEdge = section.startBeat * view.pixelsPerBeat - view.scrollX;
-    if (box.isStartInView && leftEdge <= view.viewWidth && Math.abs(localX - leftEdge) <= EDGE_ZONE) {
+    if (box.isStartInView && Math.abs(localX - leftEdge) <= EDGE_ZONE) {
         return 'left';
     }
     const rightEdge = section.endBeat * view.pixelsPerBeat - view.scrollX;
-    if (box.isEndInView && rightEdge >= 0 && Math.abs(localX - rightEdge) <= EDGE_ZONE) {
+    if (box.isEndInView && Math.abs(localX - rightEdge) <= EDGE_ZONE) {
         return 'right';
     }
     return null;
@@ -61,8 +61,9 @@ function getDraggedSpan(mode: DragMode, original: BeatSpan, deltaBeats: number):
         }
         return { startBeat, endBeat };
     }
-    const endBeat = Math.max(original.startBeat + minDuration, Math.round(original.endBeat + deltaBeats));
-    return { startBeat: original.startBeat, endBeat };
+    const startBeat = Math.max(0, original.startBeat);
+    const endBeat = Math.max(startBeat + minDuration, Math.round(original.endBeat + deltaBeats));
+    return { startBeat, endBeat };
 }
 
 /** A section's move or edge resize by whole beats: previewed live, written once on release. */

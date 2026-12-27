@@ -54,11 +54,7 @@ export function getMinResizedSectionDuration(currentDuration: number): number {
     return Math.min(MIN_SECTION_DURATION, Math.max(0, currentDuration));
 }
 
-export function computeResizedSectionSpan(
-    startBeat: number,
-    endBeat: number,
-    currentDuration: number = MIN_SECTION_DURATION
-): SectionSpan {
+export function computeResizedSectionSpan(startBeat: number, endBeat: number, currentDuration: number): SectionSpan {
     const clampedStart = Math.max(0, startBeat);
     const minDuration = getMinResizedSectionDuration(currentDuration);
     return { startBeat: clampedStart, endBeat: Math.max(clampedStart + minDuration, endBeat) };

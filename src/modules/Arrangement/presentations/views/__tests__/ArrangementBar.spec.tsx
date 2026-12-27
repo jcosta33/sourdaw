@@ -693,70 +693,137 @@ describe('ArrangementBar', () => {
                 });
             });
 
+            it('clamps a pre-existing negative-start section preview to beat 0 during a right-edge drag', () => {
+                dragIntroWithPreview({ startBeat: -1, endBeat: 2 }, 20, 30, '0px');
+
+                expect(executeUserAppAction).toHaveBeenCalledExactlyOnceWith({
+                    type: 'resizeSection',
+                    payload: { sectionId: 's1', startBeat: 0, endBeat: 3 },
+                });
+            });
+
+            it('renders no resize handles for a kept section scrolled completely off either side', () => {
+                vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 300, 21));
+                setSections([section({ id: 's1', name: 'Intro', startBeat: 8, endBeat: 16 })]);
+                const view = (scrollX: number) => <ArrangementBar pixelsPerBeat={10} scrollX={scrollX} />;
+                const { rerender } = render(view(0));
+                fireEvent.doubleClick(screen.getByTitle('Intro'));
+
+                rerender(view(1000));
+                expect(screen.queryByTestId(/^section-resize-/)).not.toBeInTheDocument();
+
+                rerender(view(-1000));
+                expect(screen.queryByTestId(/^section-resize-/)).not.toBeInTheDocument();
+            });
+
             it('treats a scrolled-off left edge as body move while keeping the visible right edge resizable', () => {
                 vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 300, 21));
                 setSections([section({ id: 's1', name: 'Intro', startBeat: 0, endBeat: 16 })]);
-                const listeners = captureWindowListeners();
+                render(<ArrangementBar pixelsPerBeat={10} scrollX={4} />);
+                const intro = screen.getByTitle('Intro');
+
+                fireEvent.mouseMove(intro, { clientX: 0 });
+                expect(intro.style.cursor).toBe('grab');
+
+                fireEvent.mouseMove(intro, { clientX: 156 });
+                expect(intro.style.cursor).toBe('col-resize');
+
+                const moveListeners = captureWindowListeners();
                 try {
-                    render(<ArrangementBar pixelsPerBeat={10} scrollX={4} />);
-                    const intro = screen.getByTitle('Intro');
-
-                    fireEvent.mouseMove(intro, { clientX: 0 });
-                    expect(intro.style.cursor).toBe('grab');
-
-                    fireEvent.mouseMove(intro, { clientX: 156 });
-                    expect(intro.style.cursor).toBe('col-resize');
-
                     act(() => {
                         fireEvent.mouseDown(intro, { button: 0, clientX: 0 });
                     });
                     act(() => {
-                        listeners.move(40);
+                        moveListeners.move(40);
                     });
                     act(() => {
-                        listeners.up();
-                    });
-
-                    expect(executeUserAppAction).toHaveBeenCalledExactlyOnceWith({
-                        type: 'moveSection',
-                        payload: { sectionId: 's1', startBeat: 4 },
+                        moveListeners.up();
                     });
                 } finally {
-                    listeners.restore();
+                    moveListeners.restore();
                 }
+
+                expect(executeUserAppAction).toHaveBeenCalledExactlyOnceWith({
+                    type: 'moveSection',
+                    payload: { sectionId: 's1', startBeat: 4 },
+                });
+
+                vi.clearAllMocks();
+
+                const resizeListeners = captureWindowListeners();
+                try {
+                    act(() => {
+                        fireEvent.mouseDown(intro, { button: 0, clientX: 156 });
+                    });
+                    act(() => {
+                        resizeListeners.move(176);
+                    });
+                    act(() => {
+                        resizeListeners.up();
+                    });
+                } finally {
+                    resizeListeners.restore();
+                }
+
+                expect(executeUserAppAction).toHaveBeenCalledExactlyOnceWith({
+                    type: 'resizeSection',
+                    payload: { sectionId: 's1', startBeat: 0, endBeat: 18 },
+                });
             });
 
             it('treats a scrolled-off right edge as body move while keeping the visible left edge resizable', () => {
                 vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 300, 21));
                 setSections([section({ id: 's1', name: 'Intro', startBeat: 0, endBeat: 30.4 })]);
-                const listeners = captureWindowListeners();
+                render(<ArrangementBar pixelsPerBeat={10} scrollX={0} />);
+                const intro = screen.getByTitle('Intro');
+
+                fireEvent.mouseMove(intro, { clientX: 299 });
+                expect(intro.style.cursor).toBe('grab');
+
+                fireEvent.mouseMove(intro, { clientX: 0 });
+                expect(intro.style.cursor).toBe('col-resize');
+
+                const moveListeners = captureWindowListeners();
                 try {
-                    render(<ArrangementBar pixelsPerBeat={10} scrollX={0} />);
-                    const intro = screen.getByTitle('Intro');
-
-                    fireEvent.mouseMove(intro, { clientX: 299 });
-                    expect(intro.style.cursor).toBe('grab');
-
-                    fireEvent.mouseMove(intro, { clientX: 0 });
-                    expect(intro.style.cursor).toBe('col-resize');
-
                     act(() => {
                         fireEvent.mouseDown(intro, { button: 0, clientX: 299 });
                     });
                     act(() => {
-                        listeners.move(339);
+                        moveListeners.move(339);
                     });
                     act(() => {
-                        listeners.up();
-                    });
-
-                    expect(executeUserAppAction).toHaveBeenCalledExactlyOnceWith({
-                        type: 'moveSection',
-                        payload: { sectionId: 's1', startBeat: 4 },
+                        moveListeners.up();
                     });
                 } finally {
-                    listeners.restore();
+                    moveListeners.restore();
                 }
+
+                expect(executeUserAppAction).toHaveBeenCalledExactlyOnceWith({
+                    type: 'moveSection',
+                    payload: { sectionId: 's1', startBeat: 4 },
+                });
+
+                vi.clearAllMocks();
+
+                const resizeListeners = captureWindowListeners();
+                try {
+                    act(() => {
+                        fireEvent.mouseDown(intro, { button: 0, clientX: 0 });
+                    });
+                    act(() => {
+                        resizeListeners.move(20);
+                    });
+                    act(() => {
+                        resizeListeners.up();
+                    });
+                } finally {
+                    resizeListeners.restore();
+                }
+
+                expect(executeUserAppAction).toHaveBeenCalledExactlyOnceWith({
+                    type: 'resizeSection',
+                    payload: { sectionId: 's1', startBeat: 2, endBeat: 30.4 },
+                });
             });
         });
 
