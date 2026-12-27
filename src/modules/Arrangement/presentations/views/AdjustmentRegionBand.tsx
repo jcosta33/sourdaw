@@ -12,7 +12,13 @@ import { cn } from '#/utils/Styles/cn';
 import { FILLED_SHAPE_EDGE_CLASS_NAME } from '#/utils/UI/forcedColourEdge';
 import { HEADER_ITEM_PROPS } from '#/utils/UI/keepFocusOnPress';
 
-import { getMaxFadeBeats, handleRegionFadeKeyDown, MIN_REGION_BEATS, type RegionEdge } from './adjustmentLayerKeyboard';
+import {
+    getMaxFadeBeats,
+    handleRegionFadeKeyDown,
+    MIN_REGION_BEATS,
+    type RegionEdge,
+    type RegionFade,
+} from './adjustmentLayerKeyboard';
 
 import type { AdjustmentRegion } from '../../stores/adjustmentLayer';
 
@@ -213,6 +219,57 @@ const readLiveFade = (
     return { fadeInBeats: region.fadeInBeats, fadeOutBeats: region.fadeOutBeats };
 };
 
+type FadeGripProps = {
+    fade: RegionFade;
+    label: string;
+    value: number;
+    max: number;
+    positionStyle: CSSProperties;
+    clipPath: string;
+    region: AdjustmentRegion;
+    gripClass: string;
+    onContextMenu: (e: ReactMouseEvent) => void;
+    onDoubleClick: (e: ReactMouseEvent) => void;
+    onFadeDragStart: (e: ReactMouseEvent, kind: RegionFade) => void;
+    onSetRegionFades: (fadeInBeats: number, fadeOutBeats: number) => void;
+};
+
+const FadeGrip = ({
+    fade,
+    label,
+    value,
+    max,
+    positionStyle,
+    clipPath,
+    region,
+    gripClass,
+    onContextMenu,
+    onDoubleClick,
+    onFadeDragStart,
+    onSetRegionFades,
+}: FadeGripProps): ReactElement => (
+    <div
+        role="slider"
+        tabIndex={0}
+        aria-orientation="horizontal"
+        aria-label={label}
+        aria-valuenow={value}
+        aria-valuemin={0}
+        aria-valuemax={max}
+        aria-valuetext={formatFadeBeats(value)}
+        aria-keyshortcuts={FADE_KEY_SHORTCUTS}
+        className={cn(FADE_GRIP_CLASS, gripClass)}
+        style={{ ...positionStyle, width: FADE_HANDLE_SIZE, height: FADE_HANDLE_SIZE }}
+        onContextMenu={onContextMenu}
+        onDoubleClick={onDoubleClick}
+        onMouseDown={(e) => onFadeDragStart(e, fade)}
+        onKeyDown={(e) => handleRegionFadeKeyDown(e, region, fade, onSetRegionFades)}
+        {...HEADER_ITEM_PROPS}
+    >
+        <span aria-hidden="true" className={FADE_TRIANGLE_CLASS} style={{ clipPath }} />
+    </div>
+);
+
 const FadeTriangles = ({
     region,
     liveRegion,
@@ -258,62 +315,34 @@ const FadeTriangles = ({
                     <polygon points={`0,20 ${fadeOutPx},20 0,0`} className="fill-text-primary/20" />
                 </svg>
             ) : null}
-            <div
-                role="slider"
-                tabIndex={0}
-                aria-orientation="horizontal"
-                aria-label="Fade in"
-                aria-valuenow={liveFade.fadeInBeats}
-                aria-valuemin={0}
-                aria-valuemax={maxFadeIn}
-                aria-valuetext={formatFadeBeats(liveFade.fadeInBeats)}
-                aria-keyshortcuts={FADE_KEY_SHORTCUTS}
-                className={cn(FADE_GRIP_CLASS, gripClass)}
-                style={{
-                    left: Math.max(0, fadeInPx - FADE_HANDLE_SIZE / 2),
-                    width: FADE_HANDLE_SIZE,
-                    height: FADE_HANDLE_SIZE,
-                }}
+            <FadeGrip
+                fade="fadeIn"
+                label="Fade in"
+                value={liveFade.fadeInBeats}
+                max={maxFadeIn}
+                positionStyle={{ left: Math.max(0, fadeInPx - FADE_HANDLE_SIZE / 2) }}
+                clipPath="polygon(0 0, 100% 0, 100% 100%)"
+                region={region}
+                gripClass={gripClass}
                 onContextMenu={onContextMenu}
                 onDoubleClick={onDoubleClick}
-                onMouseDown={(e) => onFadeDragStart(e, 'fadeIn')}
-                onKeyDown={(e) => handleRegionFadeKeyDown(e, region, 'fadeIn', onSetRegionFades)}
-                {...HEADER_ITEM_PROPS}
-            >
-                <span
-                    aria-hidden="true"
-                    className={FADE_TRIANGLE_CLASS}
-                    style={{ clipPath: 'polygon(0 0, 100% 0, 100% 100%)' }}
-                />
-            </div>
-            <div
-                role="slider"
-                tabIndex={0}
-                aria-orientation="horizontal"
-                aria-label="Fade out"
-                aria-valuenow={liveFade.fadeOutBeats}
-                aria-valuemin={0}
-                aria-valuemax={maxFadeOut}
-                aria-valuetext={formatFadeBeats(liveFade.fadeOutBeats)}
-                aria-keyshortcuts={FADE_KEY_SHORTCUTS}
-                className={cn(FADE_GRIP_CLASS, gripClass)}
-                style={{
-                    right: Math.max(0, fadeOutPx - FADE_HANDLE_SIZE / 2),
-                    width: FADE_HANDLE_SIZE,
-                    height: FADE_HANDLE_SIZE,
-                }}
+                onFadeDragStart={onFadeDragStart}
+                onSetRegionFades={onSetRegionFades}
+            />
+            <FadeGrip
+                fade="fadeOut"
+                label="Fade out"
+                value={liveFade.fadeOutBeats}
+                max={maxFadeOut}
+                positionStyle={{ right: Math.max(0, fadeOutPx - FADE_HANDLE_SIZE / 2) }}
+                clipPath="polygon(0 0, 100% 0, 0 100%)"
+                region={region}
+                gripClass={gripClass}
                 onContextMenu={onContextMenu}
                 onDoubleClick={onDoubleClick}
-                onMouseDown={(e) => onFadeDragStart(e, 'fadeOut')}
-                onKeyDown={(e) => handleRegionFadeKeyDown(e, region, 'fadeOut', onSetRegionFades)}
-                {...HEADER_ITEM_PROPS}
-            >
-                <span
-                    aria-hidden="true"
-                    className={FADE_TRIANGLE_CLASS}
-                    style={{ clipPath: 'polygon(0 0, 100% 0, 0 100%)' }}
-                />
-            </div>
+                onFadeDragStart={onFadeDragStart}
+                onSetRegionFades={onSetRegionFades}
+            />
         </>
     );
 };
