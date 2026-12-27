@@ -634,6 +634,14 @@ export class CrustInstance {
         return ret >>> 0;
     }
     /**
+     * Preallocated per-frame saturation mix input, expressed in percent.
+     * @returns {number}
+     */
+    get_sat_mix_automation_ptr() {
+        const ret = wasm.crustinstance_get_sat_mix_automation_ptr(this.__wbg_ptr);
+        return ret >>> 0;
+    }
+    /**
      * 1.0 when the held true-peak maximum is above the configured ceiling.
      * @returns {number}
      */
@@ -666,6 +674,16 @@ export class CrustInstance {
      */
     process(block_size) {
         const ret = wasm.crustinstance_process(this.__wbg_ptr, block_size);
+        return ret >>> 0;
+    }
+    /**
+     * Process one whole block while applying mix values from first_active onward.
+     * @param {number} block_size
+     * @param {number} first_active
+     * @returns {number}
+     */
+    process_with_sat_mix_automation(block_size, first_active) {
+        const ret = wasm.crustinstance_process_with_sat_mix_automation(this.__wbg_ptr, block_size, first_active);
         return ret >>> 0;
     }
     /**
