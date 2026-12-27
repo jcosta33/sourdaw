@@ -605,9 +605,10 @@ export function FloatingDevicePanel({
     const workspaceSize = useWorkspaceArea(workspaceRef);
     // A copy per opened window: a side that only opened at an earlier window's size falls back to this
     // window's own opening size, while a side the window already fitted stays put as the room changes.
-    const [openingSize] = useState<Size>(() => ({
-        ...(deviceColor === undefined ? DEFAULT_SIZE : DEVICE_WINDOW_SIZE),
-    }));
+    const [openingSize] = useState<Size>(() => {
+        const opening = deviceColor === undefined ? DEFAULT_SIZE : DEVICE_WINDOW_SIZE;
+        return { width: opening.width, height: opening.height };
+    });
     const area: Area = { ...workspaceSize, openingSize };
     // State rather than refs: the slots can only portal once their hosts exist, and a ref callback's
     // update is applied before the first paint.
