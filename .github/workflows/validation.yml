@@ -515,7 +515,7 @@ jobs:
       # recorded artifact hashes and schema/toolchain integrity — and a
       # tampered committed artifact is exactly what a path filter would hide.
       # The required WASM freshness job below rebuilds affected packages.
-      - name: Artifact freshness
+      - name: WASM artifact integrity
         run: pnpm wasm:verify
 
       # This privileged systemd proof must run outside the confined unit account.

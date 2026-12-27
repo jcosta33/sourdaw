@@ -86,7 +86,7 @@ jobs:
       # Cheap and unconditional. `wasm:verify` rebuilds nothing — it checks
       # recorded artifact hashes and schema/toolchain integrity — and a
       # tampered committed artifact is exactly what a path filter would hide.
-      - name: Artifact freshness
+      - name: WASM artifact integrity
         run: pnpm wasm:verify
 
       # This privileged systemd proof must run outside the confined unit account.

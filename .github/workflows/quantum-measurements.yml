@@ -5,10 +5,16 @@ on:
     branches: [main]
     types: [opened, synchronize, reopened]
     paths:
+      - .cargo/config.toml
       - .github/workflows/quantum-measurements.yml
-      - crates/daw-dsp/benches/quantum.rs
+      - .github/workflows/wasm-artifacts.yml
+      - Cargo.lock
+      - Cargo.toml
+      - crates/daw-dsp/**
+      - crates/daw-dsp/Cargo.toml
       - crates/daw-dsp/benches/quantum-cost-table.json
       - crates/daw-dsp/benches/quantum-cost-table.md
+      - crates/daw-dsp/benches/quantum.rs
       - crates/daw-dsp/benches/wasm/deviceRecipes.js
       - crates/daw-dsp/benches/wasm/index.html
       - crates/daw-dsp/benches/wasm/measurementCensus.d.mts
@@ -20,27 +26,48 @@ on:
       - crates/daw-dsp/benches/wasm/server.mjs
       - crates/daw-dsp/benches/wasm/tickClock.js
       - crates/daw-dsp/src/grand_boule/**
-      - crates/daw-dsp/src/primitives/**
       - crates/daw-dsp/src/lib.rs
-      - crates/daw-dsp/Cargo.toml
+      - crates/daw-dsp/src/primitives/**
+      - crates/daw-io/**
+      - crates/daw-wasm-decoder/**
+      - crates/proof-chamber/**
+      - crates/scoring/**
       - package.json
       - pnpm-lock.yaml
+      - public/wasm/**
       - public/wasm/daw-dsp/daw_dsp_bg.wasm
+      - public/wasm/manifest.json
       - public/wasm/proof-chamber/proof_chamber_bg.wasm
       - public/wasm/scoring/scoring_bg.wasm
-      - public/wasm/manifest.json
       - rust-toolchain.toml
-      - scripts/aptWithoutMicrosoftFeed.sh
-      - scripts/checkReleaseInventory.ts
-      - scripts/healthGateWorkflowContract.ts
-      - scripts/hostedQuantumMeasurementWorkflowContract.ts
-      - scripts/quantumMeasurementCalibration.ts
-      - scripts/recordHealthGateWorkflowSnapshot.ts
-      - scripts/test-health-gate-scripts.sh
-      - scripts/wasmToolchainPins.ts
+      - scripts/__tests__/fixtures/health-gate-workflows.snapshot.json
       - scripts/__tests__/healthGatesWorkflow.spec.ts
       - scripts/__tests__/hostedQuantumMeasurementWorkflowContract.spec.ts
-      - scripts/__tests__/fixtures/health-gate-workflows.snapshot.json
+      - scripts/aptWithoutMicrosoftFeed.sh
+      - scripts/buildWasmPackage.ts
+      - scripts/checkReleaseInventory.ts
+      - scripts/ensurePinnedRustToolchain.sh
+      - scripts/gen-daw-dsp-worklet.ts
+      - scripts/gen-proof-chamber-worklet.ts
+      - scripts/gen-scoring-worklet.ts
+      - scripts/gen-wasm-manifest.ts
+      - scripts/healthGateWorkflowContract.ts
+      - scripts/hostedQuantumMeasurementWorkflowContract.ts
+      - scripts/hostedWasmArtifacts.ts
+      - scripts/hostedWasmSourceContext.ts
+      - scripts/hostedWasmZip.ts
+      - scripts/markWasmPackageInternal.ts
+      - scripts/quantumMeasurementCalibration.ts
+      - scripts/recordHealthGateWorkflowSnapshot.ts
+      - scripts/strictJson.ts
+      - scripts/test-health-gate-scripts.sh
+      - scripts/verify-wasm-artifacts.ts
+      - scripts/wasm-artifacts.ts
+      - scripts/wasmFreshness.ts
+      - scripts/wasmToolchainPins.ts
+      - scripts/workletPolyfills.ts
+      - scripts/workspaceManifestFingerprint.ts
+      - src/modules/AudioEngine/wasm/**
       - src/modules/AudioEngine/wasm/daw_dsp.js
       - src/modules/AudioEngine/wasm/proof_chamber.js
       - src/modules/AudioEngine/wasm/scoring.js
@@ -56,7 +83,7 @@ jobs:
   measure:
     name: Measure browser audio quanta
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 60
     env:
       MEASUREMENT_REPOSITORY: ${{ github.repository }}
       MEASUREMENT_PR: ${{ github.event.pull_request.number }}
@@ -142,6 +169,46 @@ jobs:
           test "$(cd "$(git rev-parse --show-toplevel)" && pwd -P)" = "$(pwd -P)"
           test "$(git rev-parse HEAD)" = "$MEASUREMENT_HEAD_SHA"
           test -z "$(git status --porcelain --untracked-files=normal)"
+
+      # `wasm:verify` above proves only that the committed artifacts are
+      # internally consistent; it cannot prove that they match this head's
+      # source. The measurement consumes those committed bytes, so run the same
+      # git-derived rebuild-and-compare admission as the required validation
+      # wasm-freshness job before spending time on the browser measurement.
+      - name: Resolve pinned WASM toolchain
+        id: wasm-pins
+        working-directory: source
+        run: node scripts/wasmFreshness.ts pins
+
+      - name: Restore pinned Rust toolchain
+        id: pinned-toolchain
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.rustup/toolchains
+          key: pinned-rust-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('source/rust-toolchain.toml') }}
+
+      - name: Install the pinned Rust toolchain
+        working-directory: source
+        run: bash scripts/ensurePinnedRustToolchain.sh "${{ steps.pinned-toolchain.outputs.cache-hit }}"
+
+      - name: Add the WASM compilation target
+        working-directory: source
+        env:
+          RUST_TOOLCHAIN: ${{ steps.wasm-pins.outputs.rust-toolchain }}
+        run: rustup target add wasm32-unknown-unknown --toolchain "$RUST_TOOLCHAIN"
+
+      - name: Install pinned wasm-pack
+        working-directory: source
+        env:
+          WASM_PACK_VERSION: ${{ steps.wasm-pins.outputs.wasm-pack }}
+        run: cargo install wasm-pack --version "$WASM_PACK_VERSION" --locked
+
+      - name: Verify WASM artifact freshness
+        working-directory: source
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: node scripts/wasmFreshness.ts check
 
       - name: Run full browser measurement
         working-directory: source
