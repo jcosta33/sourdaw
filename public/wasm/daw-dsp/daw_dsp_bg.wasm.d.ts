@@ -1,4 +1,4 @@
-// @wasm-bindgen-dts crate-source: sha256:9a67fd122f7f3405c9997330e7e2d4ae4d4bc258712c3837123dee32f2b25dc2
+// @wasm-bindgen-dts crate-source: sha256:d1ec500991251e22c0e19e42d7da430479f940a24c7a28abb46b8ef089e92ca4
 /* tslint:disable */
 /* eslint-disable */
 export const memory: WebAssembly.Memory;
@@ -234,6 +234,7 @@ export const proofinstance_process: (a: number, b: number) => number;
 export const proofinstance_reorder: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
 export const proofinstance_reset_integrated: (a: number) => void;
 export const proofinstance_set_param: (a: number, b: number, c: number, d: number) => void;
+export const proofinstance_set_param_by_id: (a: number, b: number, c: number) => void;
 export const toasterinstance_advance_silence: (a: number, b: number) => void;
 export const toasterinstance_get_nan_flush_count: (a: number) => number;
 export const toasterinstance_get_right_ptr: (a: number) => number;

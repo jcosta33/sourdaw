@@ -17,6 +17,11 @@ import {
 
 import { createLatencyReport, isLatencyReportRequest } from '../models/OfflineLatencyReport';
 import {
+    isProofAutomationParamId,
+    isProofAutomationSegments,
+    type ProofAutomationSegment,
+} from '../models/ProofAutomationParams';
+import {
     applyProofParam,
     isProofRuntimeParameterId,
     normalizeProofParameter,
@@ -43,10 +48,18 @@ type ProofMsg =
     | { type: 'init' }
     | { type: typeof INIT_SAB_MESSAGE_TYPE; sab: SharedArrayBuffer; byteOffset: number }
     | { type: 'param'; name: string; value: number }
+    | { type: 'paramAutomation'; paramId: number; segments: ProofAutomationSegment[] }
     | { type: 'reorder'; order: [number, number, number, number, number] }
     | { type: 'reset_integrated' };
 type UnknownRecord = Record<string, unknown>;
 const MAX_RUNTIME_ID_LENGTH = 128;
+
+type ProofParamAutomationSchedule = {
+    paramId: number;
+    segments: ProofAutomationSegment[];
+    segmentIndex: number;
+    lastValue: number | undefined;
+};
 
 /**
  * Telemetry slot geometry, mirroring `engine/telemetryAllocator.ts`. The slot
@@ -155,6 +168,7 @@ class ProofProcessor extends AudioWorkletProcessor {
     _fallbackControlGeneration: number | null = null;
     _fallbackControlTarget: { trackId: string; deviceId: string; parameterIds: readonly string[] } | null = null;
     _lastFallbackControlSequence = 0;
+    _paramAutomation: ProofParamAutomationSchedule[] = [];
     // Cached WASM linear-memory views — reused across render quanta so process()
     // performs no per-block Float32Array allocation (audit RT-1); each revalidates
     // on a memory.grow() buffer-identity change (audit RT-7). See wasmView.ts.
@@ -380,6 +394,14 @@ class ProofProcessor extends AudioWorkletProcessor {
                 }
                 break;
             }
+            case 'paramAutomation': {
+                const paramId = msg.paramId;
+                const segments = msg.segments;
+                if (isProofAutomationParamId(paramId) && isProofAutomationSegments(segments)) {
+                    this._setParamAutomation(paramId, segments);
+                }
+                break;
+            }
             case 'reorder': {
                 // Same shape check the live namespace applies. Indexing an
                 // `order` that is missing, null or not an array threw a
@@ -399,6 +421,52 @@ class ProofProcessor extends AudioWorkletProcessor {
         const newLatency = inst.get_latency_samples();
         if (newLatency !== oldLatency) {
             this.port.postMessage({ type: LATENCY_CHANGED_MESSAGE_TYPE, latency: newLatency });
+        }
+    }
+
+    _setParamAutomation(paramId: number, segments: ProofAutomationSegment[]): void {
+        const schedule: ProofParamAutomationSchedule = {
+            paramId,
+            segments,
+            segmentIndex: 0,
+            lastValue: undefined,
+        };
+        const existingIndex = this._paramAutomation.findIndex((candidate) => candidate.paramId === paramId);
+        if (existingIndex >= 0) {
+            this._paramAutomation[existingIndex] = schedule;
+        } else {
+            this._paramAutomation.push(schedule);
+        }
+    }
+
+    _applyParamAutomation(frame: number): void {
+        const inst = this._instance;
+        if (!inst) {
+            return;
+        }
+        for (let scheduleIndex = 0; scheduleIndex < this._paramAutomation.length; scheduleIndex++) {
+            const schedule = this._paramAutomation[scheduleIndex]!;
+            while (
+                schedule.segmentIndex < schedule.segments.length - 1 &&
+                frame >= schedule.segments[schedule.segmentIndex]!.endFrame
+            ) {
+                schedule.segmentIndex++;
+            }
+            const segment = schedule.segments[schedule.segmentIndex]!;
+            if (frame < segment.startFrame) {
+                continue;
+            }
+            let value = segment.startValue;
+            if (segment.endFrame <= segment.startFrame || frame >= segment.endFrame) {
+                value = segment.endValue;
+            } else if (frame > segment.startFrame) {
+                const fraction = (frame - segment.startFrame) / (segment.endFrame - segment.startFrame);
+                value = segment.startValue + (segment.endValue - segment.startValue) * fraction;
+            }
+            if (value !== schedule.lastValue) {
+                inst.set_param_by_id(schedule.paramId, value);
+                schedule.lastValue = value;
+            }
         }
     }
 
@@ -442,6 +510,8 @@ class ProofProcessor extends AudioWorkletProcessor {
             if (!inst || !mem) {
                 return true;
             }
+
+            this._applyParamAutomation(this._clock.frame);
 
             const inLeftPtr = inst.get_input_left_ptr();
             const inRightPtr = inst.get_input_right_ptr();

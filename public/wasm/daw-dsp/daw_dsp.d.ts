@@ -1,4 +1,4 @@
-// @wasm-bindgen-dts crate-source: sha256:9a67fd122f7f3405c9997330e7e2d4ae4d4bc258712c3837123dee32f2b25dc2
+// @wasm-bindgen-dts crate-source: sha256:d1ec500991251e22c0e19e42d7da430479f940a24c7a28abb46b8ef089e92ca4
 /* tslint:disable */
 /* eslint-disable */
 
@@ -1066,6 +1066,10 @@ export class ProofInstance {
      * Unknown or malformed targets leave the current DSP state untouched.
      */
     set_param(name: string, value: number): void;
+    /**
+     * Set a known parameter by its stable id without crossing the WASM string bridge.
+     */
+    set_param_by_id(param_id: number, value: number): void;
 }
 
 /**
@@ -1406,6 +1410,7 @@ export interface InitOutput {
     readonly proofinstance_reorder: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
     readonly proofinstance_reset_integrated: (a: number) => void;
     readonly proofinstance_set_param: (a: number, b: number, c: number, d: number) => void;
+    readonly proofinstance_set_param_by_id: (a: number, b: number, c: number) => void;
     readonly toasterinstance_advance_silence: (a: number, b: number) => void;
     readonly toasterinstance_get_nan_flush_count: (a: number) => number;
     readonly toasterinstance_get_right_ptr: (a: number) => number;

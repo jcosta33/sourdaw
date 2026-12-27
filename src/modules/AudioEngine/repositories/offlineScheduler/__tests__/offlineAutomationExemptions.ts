@@ -92,6 +92,12 @@ export const PARAMETER_LEVEL_OFFLINE_AUTOMATION_EXEMPTIONS: Readonly<Record<stri
         toaster: {
             swing: 'unclassified: declared `float`, continuous in the engine — SPEC-parameter-automation-coverage AC-1 class (a) candidate, no offline ordinal wired',
         },
+        proof: {
+            input_gain:
+                'ProofNode binds only output_gain to its scheduled offline path (#9755); input_gain has no offline binding yet',
+            lim_ceiling:
+                'ProofNode binds only output_gain to its scheduled offline path (#9755); lim_ceiling has no offline binding yet',
+        },
     };
 
 /**
@@ -107,7 +113,6 @@ export const DEVICE_LEVEL_OFFLINE_AUTOMATION_EXEMPTIONS: Readonly<Record<string,
     gluten: 'GlutenNode supplies no scheduleParam — device-level class, SPEC-offline-live-collapse Phase 2 AC-4',
     crust: 'CrustNode supplies no scheduleParam — device-level class, SPEC-parameter-automation-coverage §8 (out of scope, reasoned exemption)',
     bacteria: 'BacteriaNode supplies no scheduleParam — device-level class, SPEC-offline-live-collapse Phase 2 AC-4',
-    proof: 'ProofNode supplies no scheduleParam — device-level class, SPEC-offline-live-collapse Phase 2 AC-4',
 };
 
 /**

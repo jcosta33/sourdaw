@@ -174,6 +174,29 @@ describe('createProofNode', () => {
         expect(port.postMessage).toHaveBeenNthCalledWith(2, { type: 'reset_integrated' });
     });
 
+    it('admits only output_gain as scheduled offline automation and posts valid segments', async () => {
+        const node = await createProofNode(makeContext());
+        const { port } = lastWorklet();
+        port.postMessage.mockClear();
+
+        expect(node.acceptsScheduledParam('output_gain')).toBe(true);
+        expect(node.acceptsScheduledParam('input_gain')).toBe(false);
+        expect(node.acceptsScheduledParam('lim_ceiling')).toBe(false);
+        expect(node.acceptsScheduledParam('not-a-proof-parameter')).toBe(false);
+
+        const segments = [{ startFrame: 0, endFrame: 96, startValue: 0, endValue: -24 }];
+        node.scheduleParam('output_gain', segments);
+        expect(port.postMessage).toHaveBeenLastCalledWith({ type: 'paramAutomation', paramId: 3, segments });
+
+        port.postMessage.mockClear();
+        node.scheduleParam('input_gain', segments);
+        node.scheduleParam('output_gain', []);
+        node.scheduleParam('output_gain', [{ startFrame: -1, endFrame: 96, startValue: 0, endValue: -24 }]);
+        node.scheduleParam('output_gain', [{ startFrame: 96, endFrame: 0, startValue: 0, endValue: -24 }]);
+        node.scheduleParam('output_gain', [{ startFrame: 0, endFrame: 96, startValue: 0, endValue: Number.NaN }]);
+        expect(port.postMessage).not.toHaveBeenCalled();
+    });
+
     it('admits the real Proof scalar namespace and rejects synthetic parameters in live mode', async () => {
         const node = await createProofNode(makeContext(), undefined, undefined, {
             trackId: 'track-1',

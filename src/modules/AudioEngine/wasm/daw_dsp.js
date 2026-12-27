@@ -2497,6 +2497,14 @@ export class ProofInstance {
         const len0 = WASM_VECTOR_LEN;
         wasm.proofinstance_set_param(this.__wbg_ptr, ptr0, len0, val2);
     }
+    /**
+     * Set a known parameter by its stable id without crossing the WASM string bridge.
+     * @param {number} param_id
+     * @param {number} value
+     */
+    set_param_by_id(param_id, value) {
+        wasm.proofinstance_set_param_by_id(this.__wbg_ptr, param_id, value);
+    }
 }
 if (Symbol.dispose) ProofInstance.prototype[Symbol.dispose] = ProofInstance.prototype.free;
 

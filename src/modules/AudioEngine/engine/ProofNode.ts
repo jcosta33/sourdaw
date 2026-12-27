@@ -12,6 +12,11 @@ import { createReadyHandshake, ensureWorkletRegistered, fetchWasmModule } from '
 import { INIT_SAB_MESSAGE_TYPE, LATENCY_CHANGED_MESSAGE_TYPE } from '#/infra/audioWorklet/workletPortMessages';
 
 import { STEREO_CHANNEL_COUNT } from '../models/ChannelLaw';
+import {
+    isProofAutomationSegments,
+    proofAutomationParamId,
+    type ProofAutomationSegment,
+} from '../models/ProofAutomationParams';
 import { createProofRuntimeParameterIds, normalizeProofParameter } from '../models/ProofRuntimeControl';
 import { SET_FALLBACK_PARAM_COMMAND, type RuntimeDeviceControlTarget } from '../models/RuntimeDeviceControl';
 import { compileRuntimeDeviceControl } from '../services/compileRuntimeDeviceControl';
@@ -63,6 +68,8 @@ export type ProofNodeResult = {
     ready: Promise<Record<string, unknown>>;
     /** The engine's latency in frames after every parameter already posted. */
     requestLatencySamples?: () => Promise<number>;
+    acceptsScheduledParam: (name: string) => boolean;
+    scheduleParam: (name: string, segments: readonly ProofAutomationSegment[]) => void;
 };
 
 export function isProofDevice(deviceType: string): boolean {
@@ -239,6 +246,15 @@ export async function createProofNode(
     }
     node.port.postMessage({ type: 'init' });
 
+    const acceptsScheduledParam = (name: string): boolean => proofAutomationParamId(name) !== null;
+    const scheduleParam = (name: string, segments: readonly ProofAutomationSegment[]): void => {
+        const paramId = proofAutomationParamId(name);
+        if (paramId === null || !isProofAutomationSegments(segments)) {
+            return;
+        }
+        node.port.postMessage({ type: 'paramAutomation', paramId, segments });
+    };
+
     return {
         workletNode: node,
         /**
@@ -349,5 +365,7 @@ export async function createProofNode(
         },
         ready: readyPromise,
         requestLatencySamples: () => requestLatencyReport(node.port, 'proof'),
+        acceptsScheduledParam,
+        scheduleParam,
     };
 }

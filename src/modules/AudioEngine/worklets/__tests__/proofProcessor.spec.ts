@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 import { LATENCY_REPORT_MESSAGE_TYPE, REPORT_LATENCY_MESSAGE_TYPE } from '../../models/OfflineLatencyReport';
 import { createProofRuntimeParameterIds } from '../../models/ProofRuntimeControl';
@@ -242,6 +242,9 @@ class ProofInstanceMock {
     set_param(name: string, value: number): void {
         proofParamCalls.push({ name, value });
     }
+    set_param_by_id(paramId: number, value: number): void {
+        proofParamByIdCalls.push({ id: paramId, value });
+    }
     reorder(a: number, b: number, c: number, d: number, e: number): void {
         proofReorderCalls.push([a, b, c, d, e]);
     }
@@ -252,6 +255,7 @@ class ProofInstanceMock {
 
 // Shared recording/controllable state for the message-handling describe block.
 const proofParamCalls: Array<{ name: string; value: number }> = [];
+const proofParamByIdCalls: Array<{ id: number; value: number }> = [];
 let proofReorderCalls: number[][] = [];
 let proofResetCalls = 0;
 let proofLatencyQueue: number[] = [256];
@@ -1208,5 +1212,111 @@ describe('ProofProcessor message handling & process guards', () => {
         // Left copied to both outputs (right got in0 via the ?? fallback).
         expect(out[0]![0]).toBeCloseTo(0.7, 6);
         expect(out[1]![0]).toBeCloseTo(0.7, 6);
+    });
+});
+
+describe('ProofProcessor offline output_gain automation', () => {
+    beforeEach(() => {
+        proofParamCalls.length = 0;
+        proofParamByIdCalls.length = 0;
+        proofLatencyQueue = [256];
+        proofProcessShouldThrow = false;
+        vi.stubGlobal('currentFrame', 0);
+    });
+
+    afterEach(() => {
+        vi.stubGlobal('currentFrame', 0);
+    });
+
+    async function initialisedProcessor(): Promise<ProofProcessorLike> {
+        const proc = await loadProcessor();
+        send(proc, { type: 'init', wasmModule: MINIMAL_WASM_MODULE });
+        proofParamByIdCalls.length = 0;
+        return proc;
+    }
+
+    function processAt(proc: ProofProcessorLike, frame: number): void {
+        vi.stubGlobal('currentFrame', frame);
+        const input = [new Float32Array(128), new Float32Array(128)];
+        const output = [new Float32Array(128), new Float32Array(128)];
+        proc.process([input], [output]);
+    }
+
+    it('applies the compiled output_gain segments at their frames and dedupes held values', async () => {
+        const proc = await initialisedProcessor();
+        send(proc, {
+            type: 'paramAutomation',
+            paramId: 3,
+            segments: [{ startFrame: 0, endFrame: 256, startValue: 0, endValue: -24 }],
+        });
+
+        processAt(proc, 0);
+        processAt(proc, 128);
+        processAt(proc, 256);
+        processAt(proc, 384);
+
+        expect(proofParamByIdCalls).toEqual([
+            { id: 3, value: 0 },
+            { id: 3, value: -12 },
+            { id: 3, value: -24 },
+        ]);
+    });
+
+    it('holds the static value until the first segment starts and then applies the lane', async () => {
+        const proc = await initialisedProcessor();
+        send(proc, { type: 'param', name: 'output_gain', value: -3 });
+        expect(proofParamCalls).toEqual([{ name: 'output_gain', value: -3 }]);
+
+        send(proc, {
+            type: 'paramAutomation',
+            paramId: 3,
+            segments: [{ startFrame: 256, endFrame: 512, startValue: -6, endValue: -18 }],
+        });
+        processAt(proc, 0);
+        processAt(proc, 128);
+        expect(proofParamByIdCalls).toEqual([]);
+
+        processAt(proc, 256);
+        processAt(proc, 384);
+        expect(proofParamByIdCalls).toEqual([
+            { id: 3, value: -6 },
+            { id: 3, value: -12 },
+        ]);
+    });
+
+    it('ignores an unmapped parameter id or malformed automation segments', async () => {
+        const proc = await initialisedProcessor();
+        for (const message of [
+            {
+                type: 'paramAutomation',
+                paramId: 2,
+                segments: [{ startFrame: 0, endFrame: 10, startValue: 0, endValue: 1 }],
+            },
+            { type: 'paramAutomation', paramId: 3, segments: [] },
+            {
+                type: 'paramAutomation',
+                paramId: 3,
+                segments: [{ startFrame: -1, endFrame: 10, startValue: 0, endValue: 1 }],
+            },
+            {
+                type: 'paramAutomation',
+                paramId: 3,
+                segments: [{ startFrame: 10, endFrame: 9, startValue: 0, endValue: 1 }],
+            },
+            {
+                type: 'paramAutomation',
+                paramId: 3,
+                segments: [{ startFrame: 0, endFrame: 10, startValue: 0, endValue: Number.NaN }],
+            },
+            {
+                type: 'paramAutomation',
+                paramId: 3,
+                segments: [{ startFrame: 0, endFrame: 10, startValue: 0, endValue: 1 }],
+            },
+        ]) {
+            send(proc, message);
+        }
+        processAt(proc, 0);
+        expect(proofParamByIdCalls).toEqual([{ id: 3, value: 0 }]);
     });
 });
