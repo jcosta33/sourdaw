@@ -1,6 +1,5 @@
 import { type Dispatch, type SetStateAction, useEffect } from 'react';
 
-import type { createGrandBouleStore } from '../../stores/grandBouleStore';
 import { onMidiNoteOff } from '../../useCases/midiEventSubscribers/onMidiNoteOff';
 import { onMidiNoteOn } from '../../useCases/midiEventSubscribers/onMidiNoteOn';
 import { onMidiPedalCc } from '../../useCases/midiEventSubscribers/onMidiPedalCc';
@@ -9,6 +8,8 @@ import { setGrandBouleSustain } from '../../useCases/setGrandBouleSustain';
 import { setGrandBouleUnaCorda } from '../../useCases/setGrandBouleUnaCorda';
 
 import { pedalContinuous, pedalEngaged } from './grandBoulePanelModel';
+
+import type { createGrandBouleStore } from '../../stores/grandBouleStore';
 
 export type GrandBoulePanelMidiOptions = {
     deviceId: string;
