@@ -277,7 +277,7 @@ describe('marker and section session replay contracts and validation', () => {
             const described = handleMoveMarker.describe(forward);
             const entry: HandlerSessionActionEntry = {
                 action: forward,
-                inverseAction: described.inverseAction,
+                inverseAction: described.inverseAction ?? null,
                 redoAction: described.redoAction,
             };
             expect(handleMoveMarker.validateSessionEntry?.(entry)).toBe(true);
@@ -290,7 +290,7 @@ describe('marker and section session replay contracts and validation', () => {
             expect(
                 handleMoveMarker.validateSessionEntry?.({
                     action: guardedForward,
-                    inverseAction: guardedDescribed.inverseAction,
+                    inverseAction: guardedDescribed.inverseAction ?? null,
                     redoAction: guardedDescribed.redoAction,
                 })
             ).toBe(true);
@@ -348,7 +348,7 @@ describe('marker and section session replay contracts and validation', () => {
             const described = handleMoveSection.describe(forward);
             const entry: HandlerSessionActionEntry = {
                 action: forward,
-                inverseAction: described.inverseAction,
+                inverseAction: described.inverseAction ?? null,
                 redoAction: described.redoAction,
             };
             expect(handleMoveSection.validateSessionEntry?.(entry)).toBe(true);
@@ -361,7 +361,7 @@ describe('marker and section session replay contracts and validation', () => {
             expect(
                 handleMoveSection.validateSessionEntry?.({
                     action: guardedForward,
-                    inverseAction: guardedDescribed.inverseAction,
+                    inverseAction: guardedDescribed.inverseAction ?? null,
                     redoAction: guardedDescribed.redoAction,
                 })
             ).toBe(true);
@@ -421,7 +421,7 @@ describe('marker and section session replay contracts and validation', () => {
             const described = handleResizeSection.describe(forward);
             const entry: HandlerSessionActionEntry = {
                 action: forward,
-                inverseAction: described.inverseAction,
+                inverseAction: described.inverseAction ?? null,
                 redoAction: described.redoAction,
             };
             expect(handleResizeSection.validateSessionEntry?.(entry)).toBe(true);
@@ -434,7 +434,7 @@ describe('marker and section session replay contracts and validation', () => {
             expect(
                 handleResizeSection.validateSessionEntry?.({
                     action: guardedForward,
-                    inverseAction: guardedDescribed.inverseAction,
+                    inverseAction: guardedDescribed.inverseAction ?? null,
                     redoAction: guardedDescribed.redoAction,
                 })
             ).toBe(true);
@@ -561,7 +561,7 @@ describe('marker and section session replay contracts and validation', () => {
             const rightDescribed = handleReorderSection.describe(rightForward);
             const rightEntry: HandlerSessionActionEntry = {
                 action: rightForward,
-                inverseAction: rightDescribed.inverseAction,
+                inverseAction: rightDescribed.inverseAction ?? null,
                 redoAction: rightDescribed.redoAction,
             };
             expect(handleReorderSection.validateSessionEntry?.(rightEntry)).toBe(true);
@@ -574,7 +574,7 @@ describe('marker and section session replay contracts and validation', () => {
             expect(
                 handleReorderSection.validateSessionEntry?.({
                     action: leftForward,
-                    inverseAction: leftDescribed.inverseAction,
+                    inverseAction: leftDescribed.inverseAction ?? null,
                     redoAction: leftDescribed.redoAction,
                 })
             ).toBe(true);
@@ -755,7 +755,7 @@ describe('marker and section session replay contracts and validation', () => {
             const described = handleRestoreSectionBeats.describe(forward);
             const entry: HandlerSessionActionEntry = {
                 action: forward,
-                inverseAction: described.inverseAction,
+                inverseAction: described.inverseAction ?? null,
                 redoAction: described.redoAction,
             };
             expect(handleRestoreSectionBeats.validateSessionEntry?.(entry)).toBe(true);
