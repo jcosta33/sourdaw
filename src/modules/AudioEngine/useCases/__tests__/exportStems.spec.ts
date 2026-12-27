@@ -1538,23 +1538,25 @@ describe('exportStems', () => {
             vi.unstubAllGlobals();
         });
 
+        function isConnectableNode(node: unknown): node is FakeGainNode {
+            return typeof node === 'object' && node !== null && 'connect' in node && typeof node.connect === 'function';
+        }
+
         function reachesNode(source: FakeGainNode, target: object, visited = new Set<object>()): boolean {
             if (visited.has(source)) {
                 return false;
             }
             visited.add(source);
             for (const call of source.connect.mock.calls) {
-                const next = call[0] as FakeGainNode | object | undefined;
-                if (!next) {
+                const next: unknown = call[0];
+                if (!next || typeof next !== 'object') {
                     continue;
                 }
                 if (next === target) {
                     return true;
                 }
-                if ('connect' in next && typeof next.connect === 'function') {
-                    if (reachesNode(next as FakeGainNode, target, visited)) {
-                        return true;
-                    }
+                if (isConnectableNode(next) && reachesNode(next, target, visited)) {
+                    return true;
                 }
             }
             return false;

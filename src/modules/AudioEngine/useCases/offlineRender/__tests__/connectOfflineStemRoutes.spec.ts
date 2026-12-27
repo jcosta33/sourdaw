@@ -65,8 +65,8 @@ function emptyLatency(
 ): LatencyCompensationInput {
     return {
         tracks,
+        routes: [],
         deviceLatencyMs,
-        bypass: false,
     };
 }
 
@@ -189,7 +189,6 @@ describe('connectOfflineStemRoutes', () => {
             [
                 {
                     id: 'track-r',
-                    kind: 'audio',
                     outputId: 'hw_out',
                     devices: [],
                     sends: [
@@ -199,16 +198,22 @@ describe('connectOfflineStemRoutes', () => {
                 },
                 {
                     id: 'fast-bus',
-                    kind: 'bus',
                     outputId: 'hw_out',
                     devices: [],
                     sends: [],
                 },
                 {
                     id: 'slow-bus',
-                    kind: 'bus',
                     outputId: 'hw_out',
-                    devices: [{ id: 'slow-dev', type: 'builtin-compressor', bypassed: false }],
+                    devices: [
+                        {
+                            id: 'slow-dev',
+                            name: 'Slow Dev',
+                            type: 'builtin-compressor',
+                            bypassed: false,
+                            parameterValues: {},
+                        },
+                    ],
                     sends: [],
                 },
             ],
