@@ -270,6 +270,13 @@ export const useTimelineInteractions = (canvasRef: React.RefObject<HTMLCanvasEle
     });
 
     useEffect(() => {
+        if (surfaceVersion > 0) {
+            pointersRef.current.clear();
+            cancelGestureRef.current();
+        }
+    }, [surfaceVersion]);
+
+    useEffect(() => {
         const cancel = (): boolean => cancelGestureRef.current();
         const unregister = registerTimelineGestureCanceler(cancel);
         const handleBlur = (): void => {

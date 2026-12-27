@@ -1678,7 +1678,10 @@ describe('TimelineSurface — GPU device loss recovery', () => {
         expect(secondCanvas).not.toBe(firstCanvas);
         expect(renderers[0]!.dispose).toHaveBeenCalledOnce();
         expect(mockCreate.mock.calls[1]![0]).toBe(secondCanvas);
-        expect(mockCreate.mock.calls[1]![1]).toEqual({ onDeviceLost: expect.any(Function) });
+        expect(mockCreate.mock.calls[1]![1]).toEqual({
+            onDeviceLost: expect.any(Function),
+            onWebGpuContextLocked: expect.any(Function),
+        });
         expect(renderers[1]!.resize).toHaveBeenCalledWith(640, 240);
         expect(document.activeElement).toBe(secondCanvas);
 
@@ -1726,7 +1729,138 @@ describe('TimelineSurface — GPU device loss recovery', () => {
         await waitFor(() => expect(mockCreate).toHaveBeenCalledTimes(2));
         expect(firstRenderer.dispose).toHaveBeenCalledOnce();
         expect(container.querySelector('canvas')).not.toBe(firstCanvas);
-        expect(mockCreate.mock.calls[1]![1]).toEqual({ onDeviceLost: expect.any(Function) });
+        expect(mockCreate.mock.calls[1]![1]).toEqual({
+            onDeviceLost: expect.any(Function),
+            onWebGpuContextLocked: expect.any(Function),
+        });
+    });
+
+    it('remounts directly into canvas2d when onWebGpuContextLocked fires during creation', async () => {
+        let resolveFirst!: (renderer: ReturnType<typeof makeStubRenderer>) => void;
+        let firstOnContextLocked: (() => void) | undefined;
+        const firstRenderer = makeStubRenderer('canvas2d');
+        const secondRenderer = makeStubRenderer('canvas2d');
+        const mockCreate = vi.mocked(createTimelineRenderer);
+        mockCreate
+            .mockImplementationOnce((_canvas, options?: { onWebGpuContextLocked?: () => void }) => {
+                firstOnContextLocked = options?.onWebGpuContextLocked;
+                return new Promise((resolve) => {
+                    resolveFirst = resolve;
+                });
+            })
+            .mockImplementationOnce(() => Promise.resolve(secondRenderer));
+
+        const { container } = renderWithTooltip(<TimelineSurface />);
+        await waitFor(() => expect(mockCreate).toHaveBeenCalledTimes(1));
+        const firstCanvas = container.querySelector('canvas')!;
+        expect(firstOnContextLocked).toBeTypeOf('function');
+
+        act(() => {
+            firstOnContextLocked!();
+        });
+        await act(async () => {
+            resolveFirst(firstRenderer);
+            await Promise.resolve();
+            await Promise.resolve();
+        });
+
+        await waitFor(() => expect(mockCreate).toHaveBeenCalledTimes(2));
+        expect(firstRenderer.dispose).toHaveBeenCalledOnce();
+        expect(container.querySelector('canvas')).not.toBe(firstCanvas);
+        expect(mockCreate.mock.calls[1]![1]).toMatchObject({
+            onDeviceLost: expect.any(Function),
+            onWebGpuContextLocked: expect.any(Function),
+            preferredBackend: 'canvas2d',
+        });
+    });
+
+    it('does not steal focus to the recovered canvas when another element is focused', async () => {
+        const callbacks: Array<(() => void) | undefined> = [];
+        const mockCreate = vi.mocked(createTimelineRenderer);
+        mockCreate.mockImplementation((_canvas, options?: { onDeviceLost?: () => void }) => {
+            callbacks.push(options?.onDeviceLost);
+            return Promise.resolve(makeStubRenderer('webgpu'));
+        });
+
+        const { container } = renderWithTooltip(
+            <div>
+                <button type="button">Other control</button>
+                <TimelineSurface />
+            </div>
+        );
+        await waitFor(() => expect(mockCreate).toHaveBeenCalledTimes(1));
+        const button = screen.getByRole('button', { name: 'Other control' });
+        button.focus();
+        expect(document.activeElement).toBe(button);
+
+        act(() => {
+            callbacks[0]!();
+        });
+
+        await waitFor(() => expect(mockCreate).toHaveBeenCalledTimes(2));
+        expect(document.activeElement).toBe(button);
+        expect(document.activeElement).not.toBe(container.querySelector('canvas'));
+    });
+
+    it('treats performance.now() === 0 as a valid first loss timestamp', async () => {
+        let now = 0;
+        vi.spyOn(performance, 'now').mockImplementation(() => now);
+        const callbacks: Array<(() => void) | undefined> = [];
+        const mockCreate = vi.mocked(createTimelineRenderer);
+        mockCreate.mockImplementation((_canvas, options?: { onDeviceLost?: () => void }) => {
+            callbacks.push(options?.onDeviceLost);
+            return Promise.resolve(makeStubRenderer('webgpu'));
+        });
+
+        renderWithTooltip(<TimelineSurface />);
+        await waitFor(() => expect(mockCreate).toHaveBeenCalledTimes(1));
+
+        act(() => {
+            callbacks[0]!();
+        });
+        await waitFor(() => expect(mockCreate).toHaveBeenCalledTimes(2));
+        expect(mockCreate.mock.calls[1]![1]).not.toHaveProperty('preferredBackend');
+
+        now = 9_999;
+        act(() => {
+            callbacks[1]!();
+        });
+        await waitFor(() => expect(mockCreate).toHaveBeenCalledTimes(3));
+        expect(mockCreate.mock.calls[2]![1]).toMatchObject({
+            onDeviceLost: expect.any(Function),
+            onWebGpuContextLocked: expect.any(Function),
+            preferredBackend: 'canvas2d',
+        });
+    });
+
+    it('disposes a renderer that resolves after unmount and ignores a device loss fired while pending', async () => {
+        let resolvePending!: (renderer: ReturnType<typeof makeStubRenderer>) => void;
+        let capturedOnDeviceLost: (() => void) | undefined;
+        const renderer = makeStubRenderer('webgpu');
+        const mockCreate = vi.mocked(createTimelineRenderer);
+        mockCreate.mockImplementationOnce((_canvas, options?: { onDeviceLost?: () => void }) => {
+            capturedOnDeviceLost = options?.onDeviceLost;
+            return new Promise((resolve) => {
+                resolvePending = resolve;
+            });
+        });
+
+        const { unmount } = renderWithTooltip(<TimelineSurface />);
+        await waitFor(() => expect(mockCreate).toHaveBeenCalledTimes(1));
+        expect(capturedOnDeviceLost).toBeTypeOf('function');
+
+        unmount();
+        act(() => {
+            capturedOnDeviceLost!();
+        });
+        await act(async () => {
+            resolvePending(renderer);
+            await Promise.resolve();
+            await Promise.resolve();
+        });
+
+        expect(renderer.dispose).toHaveBeenCalledOnce();
+        expect(mockCreate).toHaveBeenCalledTimes(1);
     });
 
     it('falls back to canvas2d when a second device loss occurs within 10 seconds', async () => {
@@ -1782,7 +1916,10 @@ describe('TimelineSurface — GPU device loss recovery', () => {
             callbacks[1]!();
         });
         await waitFor(() => expect(mockCreate).toHaveBeenCalledTimes(3));
-        expect(mockCreate.mock.calls[2]![1]).toEqual({ onDeviceLost: expect.any(Function) });
+        expect(mockCreate.mock.calls[2]![1]).toEqual({
+            onDeviceLost: expect.any(Function),
+            onWebGpuContextLocked: expect.any(Function),
+        });
         expect(mockCreate.mock.calls[2]![1]).not.toHaveProperty('preferredBackend');
     });
 

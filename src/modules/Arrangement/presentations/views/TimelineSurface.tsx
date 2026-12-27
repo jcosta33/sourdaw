@@ -277,7 +277,7 @@ export const TimelineSurface = (): ReactElement => {
 
         let disposed = false;
         let rendererInstance: TimelineRenderer | null = null;
-        let lostBeforeReady = false;
+        let pendingRecovery: 'none' | 'retry' | 'canvas2d' = 'none';
         let recoveryTriggered = false;
         let dirty = true;
         let lastPlayheadBeat = playheadPositionRef.current;
@@ -298,7 +298,7 @@ export const TimelineSurface = (): ReactElement => {
             })
         );
 
-        const recoverFromDeviceLoss = () => {
+        const recoverFromDeviceLoss = (forceCanvas2d = false) => {
             if (disposed || recoveryTriggered) {
                 return;
             }
@@ -311,28 +311,36 @@ export const TimelineSurface = (): ReactElement => {
             if (document.activeElement === canvas) {
                 refocusCanvasRef.current = true;
             }
-            const now = performance.now();
-            if (lastGpuLossAtRef.current !== null && now - lastGpuLossAtRef.current < GPU_LOSS_FALLBACK_WINDOW_MS) {
+            if (forceCanvas2d) {
                 preferCanvas2dRef.current = true;
             } else {
-                lastGpuLossAtRef.current = now;
+                const now = performance.now();
+                if (lastGpuLossAtRef.current !== null && now - lastGpuLossAtRef.current < GPU_LOSS_FALLBACK_WINDOW_MS) {
+                    preferCanvas2dRef.current = true;
+                } else {
+                    lastGpuLossAtRef.current = now;
+                }
             }
             setCanvasGeneration((generation) => generation + 1);
         };
 
-        const onDeviceLost = () => {
+        const scheduleRecovery = (mode: 'retry' | 'canvas2d') => {
             if (disposed) {
                 return;
             }
             if (!rendererInstance) {
-                lostBeforeReady = true;
+                if (mode === 'canvas2d' || pendingRecovery === 'none') {
+                    pendingRecovery = mode;
+                }
                 return;
             }
-            recoverFromDeviceLoss();
+            recoverFromDeviceLoss(mode === 'canvas2d');
         };
+        const onDeviceLost = () => scheduleRecovery('retry');
+        const onWebGpuContextLocked = () => scheduleRecovery('canvas2d');
 
         const initRenderer = async () => {
-            const opts: TimelineRendererOptions = { onDeviceLost };
+            const opts: TimelineRendererOptions = { onDeviceLost, onWebGpuContextLocked };
             if (preferCanvas2dRef.current) {
                 opts.preferredBackend = 'canvas2d';
             }
@@ -345,8 +353,8 @@ export const TimelineSurface = (): ReactElement => {
 
             rendererInstance = renderer;
             rendererRef.current = renderer;
-            if (lostBeforeReady) {
-                recoverFromDeviceLoss();
+            if (pendingRecovery !== 'none') {
+                recoverFromDeviceLoss(pendingRecovery === 'canvas2d');
                 return;
             }
 
@@ -354,7 +362,7 @@ export const TimelineSurface = (): ReactElement => {
             renderer.resize(rect.width, rect.height);
 
             const renderLoop = () => {
-                if (disposed) {
+                if (disposed || recoveryTriggered) {
                     return;
                 }
 

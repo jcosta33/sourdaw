@@ -2133,9 +2133,11 @@ describe('createWebGpuRenderer factory failure paths', () => {
             configurable: true,
             value: vi.fn(() => null),
         });
-        const renderer = await createWebGpuRenderer(canvas);
+        const onContextLocked = vi.fn();
+        const renderer = await createWebGpuRenderer(canvas, { onContextLocked });
         expect(renderer).toBeNull();
         expect(device.destroy).toHaveBeenCalledOnce();
+        expect(onContextLocked).not.toHaveBeenCalled();
     });
 
     it('destroys the acquired device and skips onDeviceLost when pipeline setup throws', async () => {
@@ -2147,13 +2149,15 @@ describe('createWebGpuRenderer factory failure paths', () => {
             throw new Error('pipeline compilation failed');
         });
         const onDeviceLost = vi.fn();
+        const onContextLocked = vi.fn();
 
-        const renderer = await createWebGpuRenderer(canvas, { onDeviceLost });
+        const renderer = await createWebGpuRenderer(canvas, { onDeviceLost, onContextLocked });
 
         await Promise.resolve();
         expect(renderer).toBeNull();
         expect(handles.deviceDestroy).toHaveBeenCalledOnce();
         expect(onDeviceLost).not.toHaveBeenCalled();
+        expect(onContextLocked).toHaveBeenCalledOnce();
     });
 
     it('calls onDeviceLost once on unexpected device loss and stops touching the device', async () => {

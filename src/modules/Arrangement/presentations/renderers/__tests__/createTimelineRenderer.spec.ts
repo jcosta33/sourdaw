@@ -107,4 +107,25 @@ describe('createTimelineRenderer', () => {
         expect(createCanvasRenderer).toHaveBeenCalledExactlyOnceWith(canvas);
         expect(result).toBe(canvasStub);
     });
+
+    it('notifies onWebGpuContextLocked and returns a no-op canvas2d renderer when WebGPU locks the canvas and fails', async () => {
+        const onWebGpuContextLocked = vi.fn();
+        vi.mocked(getPreferredRendererBackend).mockReturnValue('webgpu');
+        vi.mocked(createWebGpuRenderer).mockImplementationOnce(async (_canvas, options) => {
+            options?.onContextLocked?.();
+            return null;
+        });
+
+        const canvas = document.createElement('canvas');
+        const result = await createTimelineRenderer(canvas, { onWebGpuContextLocked });
+
+        expect(onWebGpuContextLocked).toHaveBeenCalledOnce();
+        expect(createCanvasRenderer).not.toHaveBeenCalled();
+        expect(result.backend).toBe('canvas2d');
+        expect(() => {
+            result.render({} as Parameters<TimelineRenderer['render']>[0]);
+            result.resize(640, 240);
+            result.dispose();
+        }).not.toThrow();
+    });
 });

@@ -500,4 +500,35 @@ describe('useTimelineInteractions — gesture cancellation', () => {
         expect(mocks.executeUserAppAction).toHaveBeenCalledTimes(1);
         expect(trackStore.value?.tracks.find((track) => track.id === 't2')?.clips).toHaveLength(0);
     });
+
+    it('cancels active gestures, clears tracked pointers, and invalidates cached rect on surfaceVersion change', () => {
+        setupMoveDrag();
+        const rectSpy = vi.mocked(canvas.getBoundingClientRect);
+        const { result, rerender } = renderHook(
+            ({ version }: { version: number }) => useTimelineInteractions(canvasRef as any, version),
+            { initialProps: { version: 0 } }
+        );
+        beginMoveDrag(result);
+        expect(clipDragPreviewRef.current?.positions.get('c1')?.trackId).toBe('t2');
+
+        act(() => {
+            result.current.handlePointerDown({ pointerId: 1, nativeEvent: { clientX: 0, clientY: 0 } } as any);
+            result.current.handlePointerDown({ pointerId: 2, nativeEvent: { clientX: 100, clientY: 0 } } as any);
+        });
+        const pixelsPerBeatBefore = timelineViewStore.value?.pixelsPerBeat;
+        rectSpy.mockClear();
+
+        rerender({ version: 1 });
+
+        expect(clipDragPreviewRef.current).toBeNull();
+        act(() => {
+            result.current.handlePointerMove({ pointerId: 1, nativeEvent: { clientX: 500, clientY: 0 } } as any);
+        });
+        expect(timelineViewStore.value?.pixelsPerBeat).toBe(pixelsPerBeatBefore);
+
+        act(() => {
+            result.current.handleMouseMove({ clientX: 20, clientY: 20 } as any);
+        });
+        expect(rectSpy).toHaveBeenCalledOnce();
+    });
 });

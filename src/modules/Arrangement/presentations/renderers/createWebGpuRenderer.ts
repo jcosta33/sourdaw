@@ -295,6 +295,7 @@ function pushTexturedQuad(
 
 export type WebGpuRendererOptions = {
     onDeviceLost?: () => void;
+    onContextLocked?: () => void;
 };
 
 // ─── Main factory ─────────────────────────────────────────────────────────────
@@ -321,6 +322,7 @@ export async function createWebGpuRenderer(
             device = null;
             return null;
         }
+        options?.onContextLocked?.();
 
         const format = navigator.gpu.getPreferredCanvasFormat();
         gpuContext.configure({ device: activeDevice, format, alphaMode: 'premultiplied' });

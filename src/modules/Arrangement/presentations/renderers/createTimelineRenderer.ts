@@ -1,10 +1,11 @@
 import { getPreferredRendererBackend, type RendererBackend, type TimelineRenderer } from '../../models/RendererBackend';
 
 import { createCanvasRenderer } from './createCanvasRenderer';
-import { createWebGpuRenderer } from './createWebGpuRenderer';
+import { createWebGpuRenderer, type WebGpuRendererOptions } from './createWebGpuRenderer';
 
 export type TimelineRendererOptions = {
     onDeviceLost?: () => void;
+    onWebGpuContextLocked?: () => void;
     preferredBackend?: RendererBackend;
 };
 
@@ -16,10 +17,35 @@ export async function createTimelineRenderer(
     let renderer: TimelineRenderer | null = null;
 
     if (backend === 'webgpu') {
+        let webGpuLockedCanvas = false;
+        const webGpuOptions: WebGpuRendererOptions = {};
+        let hasWebGpuOptions = false;
+
         if (options?.onDeviceLost) {
-            renderer = await createWebGpuRenderer(canvas, { onDeviceLost: options.onDeviceLost });
+            webGpuOptions.onDeviceLost = options.onDeviceLost;
+            hasWebGpuOptions = true;
+        }
+        if (options?.onWebGpuContextLocked) {
+            webGpuOptions.onContextLocked = () => {
+                webGpuLockedCanvas = true;
+            };
+            hasWebGpuOptions = true;
+        }
+
+        if (hasWebGpuOptions) {
+            renderer = await createWebGpuRenderer(canvas, webGpuOptions);
         } else {
             renderer = await createWebGpuRenderer(canvas);
+        }
+
+        if (!renderer && webGpuLockedCanvas && options?.onWebGpuContextLocked) {
+            options.onWebGpuContextLocked();
+            return {
+                backend: 'canvas2d',
+                render: () => {},
+                resize: () => {},
+                dispose: () => {},
+            };
         }
     }
 
