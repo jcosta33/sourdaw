@@ -1430,6 +1430,13 @@ jobs:
 
       - name: Checkout scan target
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 4
+        env:
+          GIT_CONFIG_COUNT: "2"
+          GIT_CONFIG_KEY_0: http.lowSpeedLimit
+          GIT_CONFIG_VALUE_0: "1000"
+          GIT_CONFIG_KEY_1: http.lowSpeedTime
+          GIT_CONFIG_VALUE_1: "60"
         with:
           # Leaving repository unset keeps origin at the base repository. The
           # pinned head SHA is valid for both same-repository and fork PRs;

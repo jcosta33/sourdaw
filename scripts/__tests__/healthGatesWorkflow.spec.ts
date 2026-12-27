@@ -1145,4 +1145,107 @@ print('fixture passed')
             expect(refusedKill('ESRCH')).toMatchObject({ thrown: undefined, listings: 0 });
         });
     });
+
+    describe('PR secret-scan target checkout bounds', () => {
+        const assertSecretScanCheckoutBounds = (targetWorkflows: WorkflowSnapshot): void => {
+            const job = getJob(targetWorkflows, 'validation.yml', 'pr-secrets');
+            const steps = toArray(job.steps, 'pr-secrets steps').map((step) => toObject(step, 'step'));
+            const checkout = steps.find((step) => step.name === 'Checkout scan target');
+            if (!checkout) {
+                throw new Error('validation.yml pr-secrets must define Checkout scan target');
+            }
+            const checkoutWith = toObject(checkout.with, 'Checkout scan target with');
+            if (checkoutWith['persist-credentials'] !== false) {
+                throw new Error('Checkout scan target must keep persist-credentials: false');
+            }
+            const timeout = checkout['timeout-minutes'];
+            if (typeof timeout !== 'number' || !Number.isInteger(timeout) || timeout <= 0 || timeout >= 5) {
+                throw new Error('Checkout scan target timeout-minutes must be an integer between 1 and 4');
+            }
+            const env = toObject(checkout.env, 'Checkout scan target env');
+            if (env.GIT_CONFIG_COUNT !== '2') {
+                throw new Error('Checkout scan target must set GIT_CONFIG_COUNT to "2"');
+            }
+            const gitConfig = new Map<string, string>();
+            for (const index of ['0', '1']) {
+                const key = env[`GIT_CONFIG_KEY_${index}`];
+                const value = env[`GIT_CONFIG_VALUE_${index}`];
+                if (typeof key !== 'string' || typeof value !== 'string') {
+                    throw new Error(`Checkout scan target GIT_CONFIG entry ${index} must be strings`);
+                }
+                gitConfig.set(key, value);
+            }
+            if (gitConfig.get('http.lowSpeedLimit') !== '1000' || gitConfig.get('http.lowSpeedTime') !== '60') {
+                throw new Error('Checkout scan target must abort low-speed fetches (1000 bytes/s for 60s)');
+            }
+        };
+
+        const mutateCheckout = (mutate: (step: JsonObject) => void): WorkflowSnapshot => {
+            const cloned = cloneWorkflows(workflows);
+            const job = getJob(cloned, 'validation.yml', 'pr-secrets');
+            const steps = toArray(job.steps, 'pr-secrets steps').map((step) => toObject(step, 'step'));
+            const index = steps.findIndex((step) => step.name === 'Checkout scan target');
+            if (index < 0) {
+                throw new Error('missing Checkout scan target');
+            }
+            const step = toObject(steps[index], 'Checkout scan target');
+            mutate(step);
+            steps[index] = step;
+            job.steps = steps;
+            setJob(cloned, 'validation.yml', 'pr-secrets', job);
+            return cloned;
+        };
+
+        it('bounds Checkout scan target with a 4-minute timeout and low-speed abort config', () => {
+            expect(() => assertSecretScanCheckoutBounds(workflows)).not.toThrow();
+        });
+
+        it('rejects missing or widened timeout-minutes and missing or altered low-speed config', () => {
+            expect(() =>
+                assertSecretScanCheckoutBounds(
+                    mutateCheckout((step) => {
+                        delete step['timeout-minutes'];
+                    })
+                )
+            ).toThrow('timeout-minutes');
+
+            expect(() =>
+                assertSecretScanCheckoutBounds(
+                    mutateCheckout((step) => {
+                        step['timeout-minutes'] = 5;
+                    })
+                )
+            ).toThrow('timeout-minutes');
+
+            expect(() =>
+                assertSecretScanCheckoutBounds(
+                    mutateCheckout((step) => {
+                        const env = toObject(step.env, 'env');
+                        env.GIT_CONFIG_COUNT = '1';
+                        step.env = env;
+                    })
+                )
+            ).toThrow('GIT_CONFIG_COUNT');
+
+            expect(() =>
+                assertSecretScanCheckoutBounds(
+                    mutateCheckout((step) => {
+                        const env = toObject(step.env, 'env');
+                        env.GIT_CONFIG_VALUE_0 = '0';
+                        step.env = env;
+                    })
+                )
+            ).toThrow('low-speed');
+
+            expect(() =>
+                assertSecretScanCheckoutBounds(
+                    mutateCheckout((step) => {
+                        const env = toObject(step.env, 'env');
+                        delete env.GIT_CONFIG_KEY_1;
+                        step.env = env;
+                    })
+                )
+            ).toThrow('GIT_CONFIG entry 1');
+        });
+    });
 });
