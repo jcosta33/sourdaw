@@ -90,10 +90,6 @@ export const LEDGER_READERS: Readonly<Record<string, LedgerReader>> = {
         kind: 'excluded',
         reason: "imports runLint.ts's environment builder only; opens no ledger",
     },
-    'scripts/__tests__/evidenceClosure.spec.ts': {
-        kind: 'excluded',
-        reason: 'reads synthetic fixture ledgers, not a merged-tree ledger',
-    },
     'scripts/prChangedFilePreflight.ts': {
         kind: 'partial',
         step: 'Lint',
@@ -105,7 +101,6 @@ export const LEDGER_READERS: Readonly<Record<string, LedgerReader>> = {
     'scripts/__tests__/prValidationScope.spec.ts': { kind: 'excluded', reason: PATHS_AS_DATA },
     'scripts/__tests__/deliverPullRequest.spec.ts': { kind: 'excluded', reason: PATHS_AS_DATA },
     'scripts/__tests__/healthGatesWorkflow.spec.ts': { kind: 'excluded', reason: PATHS_AS_DATA },
-    'scripts/agent-campaign/evidenceGateContract.ts': { kind: 'excluded', reason: PATHS_AS_DATA },
     'scripts/lintLedgerCrossing.ts': {
         kind: 'excluded',
         reason: "deliver's admission itself: reads ledgers from git objects to find a crossing, not a check a merge can break",

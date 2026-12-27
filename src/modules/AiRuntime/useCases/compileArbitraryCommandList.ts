@@ -263,6 +263,7 @@ export function compileArbitraryCommandList(input: CommandListCompilationInput):
         callCount: input.calls.length,
         proof: input.musicalReadProof,
         authority: input.creativeAuthority,
+        context: input.context,
         revision: input.revision,
     });
     if (midiEditAdmission.status === 'rejected') {

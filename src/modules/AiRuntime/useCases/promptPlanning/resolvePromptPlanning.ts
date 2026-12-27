@@ -1,20 +1,18 @@
 import { canonicalJson } from '#/utils/canonicalDigest';
 
-import { type ApplicationToolReceipt } from '../../models/ApplicationOwnedTool';
 import { type CommandBatchDecline } from '../../models/CommandBatchDecline';
-import { CREATIVE_INTERPRETATION_TOOL_NAME, type CreativeRequestAuthority } from '../../models/CreativeInterpretation';
+import { type CreativeRequestAuthority } from '../../models/CreativeInterpretation';
 import { type IntentResult } from '../../models/IntentResult';
 import { type MeasuredPreview } from '../../models/MeasuredPreview';
 import { type MetricNativeLiteralUse } from '../../models/MetricGoalAdmission';
 import { type PlanningOutcome } from '../../models/PlanningOutcome';
 import { type RetainedCompilation } from '../../models/RetainedCompilation';
-import { WORKFLOW_CAPABILITY_TOOL_NAME } from '../../models/WorkflowCapability';
 import { getPendingActionConfirmation } from '../../stores/pendingActionConfirmationStore';
 import { extractAgentPlanProposal } from '../../transformers/normalizeAgentPlanProposal';
 import { admitProposalRefinement } from '../../validators/admitProposalRefinement';
 import { readToolPerceptualConstraintReading } from '../../validators/readToolPerceptualConstraintReading';
 import { admitBriefProposal } from '../admitBriefProposal';
-import { AGENT_COMMAND_INDEX_SEARCH_TOOL_NAME, COMMAND_BATCH_PROPOSAL_TOOL_NAME } from '../agentToolCatalog';
+import { COMMAND_BATCH_PROPOSAL_TOOL_NAME } from '../agentToolCatalog';
 import { collectMetricGoalProof } from '../collectMetricGoalProof';
 import { type MetricGoalState } from '../metricGoalContractTypes';
 import { metricGoalStateCodec } from '../metricGoalStateCodec';
@@ -32,31 +30,11 @@ import type { PromptPlanningProposal, PromptPlanningRun } from './promptPlanning
 const { boundedProviderFragment, UNREADABLE_VERIFICATION_RECORD, createChatHandOffResult, createResolutionRejection } =
     promptPlanningResults;
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-    return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
 /**
- * The measured preview a proposal adopted. Whether its figures describe the batch that runs is
- * decided where that batch is persisted for approval, by content hash, because only there does
- * the final batch exist: anything the turn added beside the preview, or any grounding that came
- * out differently, changes the hash and drops the figures.
+ * Turns a provider decline into an outcome, or refuses it. `clarify` requires at least one
+ * non-empty question; `unsupported` requires a non-empty reason and carries any intents searched.
  */
-function readAdoptedMeasuredPreview(selectedCompilations: readonly RetainedCompilation[]): MeasuredPreview | null {
-    const adopted = selectedCompilations.find((compiled) => compiled.kind === 'preview');
-    return adopted?.kind === 'preview' ? adopted.measuredPreview : null;
-}
-
-/**
- * Turns a provider decline into an outcome, or refuses it. `unsupported` is a claim about the whole
- * catalog, so it only stands when this run actually searched the command index; without that
- * receipt the provider is guessing from vocabulary rather than from evidence.
- */
-function classifyProviderDecline(
-    decline: CommandBatchDecline,
-    receipts: readonly ApplicationToolReceipt[],
-    searchedIntents: readonly string[]
-): PlanningOutcome {
+function classifyProviderDecline(decline: CommandBatchDecline, searchedIntents: readonly string[]): PlanningOutcome {
     const { kind, reason, questions } = decline;
     if (kind === 'clarify') {
         if (questions.length === 0) {
@@ -64,11 +42,8 @@ function classifyProviderDecline(
         }
         return { kind: 'clarify', reason, questions };
     }
-    const searchedCommandIndex = receipts.some(
-        (receipt) => receipt.toolName === AGENT_COMMAND_INDEX_SEARCH_TOOL_NAME && receipt.status === 'success'
-    );
-    if (!searchedCommandIndex) {
-        return { kind: 'denied', reason: 'Provider declined as unsupported without searching the command index.' };
+    if (reason.trim().length === 0) {
+        return { kind: 'denied', reason: 'Provider declined as unsupported without a reason.' };
     }
     return { kind: 'unsupported', reason, searchedIntents: [...searchedIntents] };
 }
@@ -153,41 +128,9 @@ function readCreativeAuthorityFields(authority: CreativeRequestAuthority | undef
     return fields;
 }
 
-function reconcileStagedIntakeAuthorities(
-    run: PromptPlanningRun,
-    planningOutcome: ApplicationOwnedToolLoopOutcome
-): void {
-    const authorityState = run.prepared.authorities;
-    const successfulIntakeReceipts = planningOutcome.receipts.filter(
-        (receipt) =>
-            receipt.status === 'success' &&
-            (receipt.toolName === CREATIVE_INTERPRETATION_TOOL_NAME ||
-                (receipt.toolName === WORKFLOW_CAPABILITY_TOOL_NAME &&
-                    isRecord(receipt.data) &&
-                    receipt.data.origin === 'admitted-workflow' &&
-                    receipt.data.capabilityId === authorityState.admittedWorkflow?.capabilityId))
-    );
-    if (authorityState.metricAuthority !== undefined) {
-        const staged = authorityState.metricAuthority;
-        if (
-            !successfulIntakeReceipts.some(
-                (receipt) => receipt.callId === staged.callId && receipt.turn === staged.turn
-            )
-        ) {
-            authorityState.metricAuthority = undefined;
-            authorityState.admittedWorkflow = undefined;
-        }
-    }
-    if (authorityState.creativeAuthority !== undefined) {
-        const staged = authorityState.creativeAuthority;
-        if (
-            !successfulIntakeReceipts.some(
-                (receipt) => isRecord(receipt.data) && receipt.data.authorityId === staged.authorityId
-            )
-        ) {
-            authorityState.creativeAuthority = undefined;
-        }
-    }
+function readAdoptedMeasuredPreview(selectedCompilations: readonly RetainedCompilation[]): MeasuredPreview | null {
+    const adopted = selectedCompilations.find((compiled) => compiled.kind === 'preview');
+    return adopted?.kind === 'preview' ? adopted.measuredPreview : null;
 }
 
 function createApplicationToolReceiptFields(
@@ -198,9 +141,6 @@ function createApplicationToolReceiptFields(
         return fields;
     }
     fields.applicationToolReceipts = [...planningOutcome.receipts];
-    if (planningOutcome.status === 'complete' && planningOutcome.terminalMeasurementSettlement !== undefined) {
-        fields.terminalMeasurementSettlement = planningOutcome.terminalMeasurementSettlement;
-    }
     return fields;
 }
 
@@ -246,7 +186,7 @@ function resolveEarlyOutcome(
     }
     const outcome = planningOutcome;
     if (outcome.decline) {
-        const declined = classifyProviderDecline(outcome.decline, outcome.receipts, outcome.searchedIntents);
+        const declined = classifyProviderDecline(outcome.decline, outcome.searchedIntents);
         const result = createResolutionRejection({
             prompt,
             applicationToolReceiptFields,
@@ -468,11 +408,7 @@ function rejectBriefProposalConstraints(input: BriefResolutionInput): IntentResu
 
 async function resolveBriefOutcome(input: BriefResolutionInput): Promise<IntentResult | null> {
     const { run, refinement, metrics } = input;
-    const authorityState = run.prepared.authorities;
-    if (
-        authorityState.creativeAuthority?.mode !== 'brief' &&
-        !refinement.selectedCompilations.some((compiled) => compiled.kind === 'brief')
-    ) {
+    if (!refinement.selectedCompilations.some((compiled) => compiled.kind === 'brief')) {
         return null;
     }
     const { prompt } = run.input;
@@ -484,7 +420,6 @@ async function resolveBriefOutcome(input: BriefResolutionInput): Promise<IntentR
         return constraintRejection;
     }
     const brief = admitBriefProposal({
-        authorityMode: authorityState.creativeAuthority?.mode,
         terminalCalls: input.outcome.toolCalls,
         selectedCompilations: refinement.selectedCompilations,
         refines: refinement.refinement.status === 'refines',
@@ -542,7 +477,6 @@ export async function resolvePromptPlanning(
     run: PromptPlanningRun,
     planningOutcome: ApplicationOwnedToolLoopOutcome
 ): Promise<IntentResult | PromptPlanningProposal> {
-    reconcileStagedIntakeAuthorities(run, planningOutcome);
     const applicationToolReceiptFields = createApplicationToolReceiptFields(planningOutcome);
     run.applicationToolReceiptFields = applicationToolReceiptFields;
     const early = resolveEarlyOutcome(run, planningOutcome, applicationToolReceiptFields);

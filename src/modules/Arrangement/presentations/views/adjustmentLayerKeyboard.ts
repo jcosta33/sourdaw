@@ -37,6 +37,8 @@ const opensContextMenu = (event: ReactKeyboardEvent): boolean =>
 const isPlainKey = (event: ReactKeyboardEvent, key: string): boolean =>
     event.key === key && !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey;
 
+const isDestructiveKey = (event: ReactKeyboardEvent): boolean => event.key === 'Delete' || event.key === 'Backspace';
+
 /** The arrow nudge a key asks for, or null for any other key. */
 const readNudgeBeats = (event: ReactKeyboardEvent): number | null => {
     if (event.altKey || event.ctrlKey || event.metaKey) {
@@ -73,6 +75,11 @@ export const handleLayerRowKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>,
         actions.openMenu(menuPositionBelow(event.target));
         return;
     }
+    // Claimed on the row and its layer keys so Delete/Backspace never leak to window clip or time-range deletion.
+    if (isDestructiveKey(event) && isRowOrLayerKey(event)) {
+        claimKey(event);
+        return;
+    }
     if (event.target !== event.currentTarget) {
         return;
     }
@@ -104,6 +111,10 @@ export const handleRegionKeyDown = (
         actions.remove();
         return;
     }
+    if (isDestructiveKey(event)) {
+        claimKey(event);
+        return;
+    }
     const nudge = readNudgeBeats(event);
     if (nudge === null) {
         return;
@@ -121,6 +132,10 @@ export const handleRegionEdgeKeyDown = (
     edge: RegionEdge,
     move: (startBeat: number, endBeat: number) => void
 ) => {
+    if (isDestructiveKey(event)) {
+        claimKey(event);
+        return;
+    }
     const nudge = readNudgeBeats(event);
     if (nudge === null) {
         return;

@@ -666,7 +666,6 @@ describe('required validation plan classification', () => {
         'Cargo.lock',
         'rust-toolchain.toml',
         '.github/workflows/nightly.yml',
-        'evidence/agent-campaign/manifest.json',
         'evidence/agent-campaign/corpora/held-out.json',
         '.dependency-cruiser.cjs',
         '.dependency-cruiser.shared.cjs',

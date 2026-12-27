@@ -84,9 +84,6 @@ function createBriefReadingsResult(input: BriefResultInput): IntentResult {
     if (providerProposal !== null) {
         briefReadings.providerProposal = providerProposal;
     }
-    if (run.applicationToolReceiptFields.terminalMeasurementSettlement !== undefined) {
-        briefReadings.terminalMeasurementSettlement = run.applicationToolReceiptFields.terminalMeasurementSettlement;
-    }
     const result: IntentResult = {
         metricGoalState: plan.metricGoalState,
         actions: [plan.action],

@@ -190,6 +190,7 @@ export const semanticDiffClassificationByActionType: {
     importMidiFile: { externalEffect: true },
     normalizeClip: { sourceMutation: true },
     relinkClipAudioSources: NONE,
+    setClipDenoiseAudio: { sourceMutation: true },
     reverseClip: { sourceMutation: true },
     restoreReversedClip: NONE,
     glueClips: { consolidation: true },

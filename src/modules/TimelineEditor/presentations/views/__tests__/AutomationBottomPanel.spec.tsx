@@ -114,9 +114,26 @@ vi.mock('#/modules/WorkspaceShell/stores', () => ({
 }));
 
 vi.mock('../AutomationView/AutomationLaneRow', () => ({
-    AutomationLaneRow: ({ lane, containerWidth }: { lane: { id: string }; containerWidth: number }) => (
-        <div data-testid={`lane-row-${lane.id}`} data-width={containerWidth}>
+    AutomationLaneRow: ({
+        lane,
+        containerWidth,
+        onCollapse,
+    }: {
+        lane: { id: string };
+        containerWidth: number;
+        onCollapse?: () => void;
+    }) => (
+        <div
+            data-testid={`lane-row-${lane.id}`}
+            data-width={containerWidth}
+            data-has-collapse={String(typeof onCollapse === 'function')}
+        >
             Lane {lane.id}
+            {onCollapse ? (
+                <button type="button" onClick={onCollapse}>
+                    collapse-{lane.id}
+                </button>
+            ) : null}
         </div>
     ),
 }));
@@ -574,5 +591,130 @@ describe('AutomationBottomPanel', () => {
             shiftKey: false,
         });
         expect(mocks.rawScrollTimeline).not.toHaveBeenCalled();
+    });
+
+    describe('lane collapse and expand controls with hidden track list', () => {
+        const stubPositiveResizeObserver = () => {
+            vi.stubGlobal(
+                'ResizeObserver',
+                class {
+                    constructor(readonly receive: (entries: { contentRect: { width: number } }[]) => void) {}
+
+                    observe(): void {
+                        this.receive([{ contentRect: { width: 480 } }]);
+                    }
+
+                    disconnect(): void {}
+                }
+            );
+        };
+
+        it('exposes a collapse control on each expanded lane when the track list is hidden', () => {
+            stubPositiveResizeObserver();
+            mocks.trackStore.value = { tracks: [makeTrack()], selectedTrackId: 'track-1' };
+            mocks.workspaceStore.value = { trackListOpen: false, trackListWidth: 200 };
+            mocks.automationStore.value.lanes = [
+                {
+                    id: 'gain-lane',
+                    trackId: 'track-1',
+                    parameterId: 'gain',
+                    parameterName: 'Gain',
+                    points: [],
+                    objects: [],
+                    visible: true,
+                    enabled: true,
+                    collapsed: false,
+                    minValue: 0,
+                    maxValue: 2,
+                },
+                {
+                    id: 'pan-lane',
+                    trackId: 'track-1',
+                    parameterId: 'pan',
+                    parameterName: 'Pan',
+                    points: [],
+                    objects: [],
+                    visible: true,
+                    enabled: true,
+                    collapsed: false,
+                    minValue: -1,
+                    maxValue: 1,
+                },
+            ];
+
+            render(<AutomationBottomPanel />);
+
+            expect(screen.getByTestId('lane-row-gain-lane')).toHaveAttribute('data-has-collapse', 'true');
+            expect(screen.getByTestId('lane-row-pan-lane')).toHaveAttribute('data-has-collapse', 'true');
+
+            fireEvent.click(screen.getByRole('button', { name: 'collapse-gain-lane' }));
+            expect(mocks.toggleLaneCollapsed).toHaveBeenCalledWith('gain-lane');
+
+            fireEvent.click(screen.getByRole('button', { name: 'collapse-pan-lane' }));
+            expect(mocks.toggleLaneCollapsed).toHaveBeenCalledWith('pan-lane');
+        });
+
+        it('does not pass onCollapse to lane rows when the track list is open', () => {
+            stubPositiveResizeObserver();
+            mocks.trackStore.value = { tracks: [makeTrack()], selectedTrackId: 'track-1' };
+            mocks.workspaceStore.value = { trackListOpen: true, trackListWidth: 200 };
+            mocks.automationStore.value.lanes = [
+                {
+                    id: 'gain-lane',
+                    trackId: 'track-1',
+                    parameterId: 'gain',
+                    parameterName: 'Gain',
+                    points: [],
+                    objects: [],
+                    visible: true,
+                    enabled: true,
+                    collapsed: false,
+                    minValue: 0,
+                    maxValue: 2,
+                },
+            ];
+
+            render(<AutomationBottomPanel />);
+
+            expect(screen.getByTestId('lane-row-gain-lane')).toHaveAttribute('data-has-collapse', 'false');
+            expect(screen.queryByRole('button', { name: 'collapse-gain-lane' })).not.toBeInTheDocument();
+        });
+
+        it.each([
+            ['zero points', []],
+            ['one point', [{ beat: 0, value: 1, curve: 'linear' as const, tension: 0 }]],
+        ])(
+            'keeps the expand control and label on a collapsed lane with %s when the track list is hidden',
+            (_label, points) => {
+                stubPositiveResizeObserver();
+                mocks.trackStore.value = { tracks: [makeTrack()], selectedTrackId: 'track-1' };
+                mocks.workspaceStore.value = { trackListOpen: false, trackListWidth: 200 };
+                mocks.automationStore.value.lanes = [
+                    {
+                        id: 'gain-lane',
+                        trackId: 'track-1',
+                        parameterId: 'gain',
+                        parameterName: 'Gain',
+                        points,
+                        objects: [],
+                        visible: true,
+                        enabled: true,
+                        collapsed: true,
+                        minValue: 0,
+                        maxValue: 2,
+                    },
+                ];
+
+                render(<AutomationBottomPanel />);
+
+                const expandButton = screen.getByRole('button', { name: 'Expand Gain lane' });
+                expect(expandButton).toHaveAttribute('aria-expanded', 'false');
+                expect(within(expandButton).getByText('Gain')).toBeInTheDocument();
+                expect(expandButton.querySelector('svg:not(.lucide)')).toBeNull();
+
+                fireEvent.click(expandButton);
+                expect(mocks.toggleLaneCollapsed).toHaveBeenCalledWith('gain-lane');
+            }
+        );
     });
 });

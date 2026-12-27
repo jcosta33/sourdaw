@@ -24,11 +24,8 @@ import { llmStatusStore } from '../../../stores/llmStatusStore';
 import { budgetLocalPlanningRequest } from '../../../transformers/budgetLocalPlanningRequest';
 import { estimateConservativePromptTokens } from '../../../transformers/estimateConservativePromptTokens';
 import { serializeWebLlmToolPlanningPrompt } from '../../../transformers/serializeWebLlmToolPlanningPrompt';
-import { advertisedAnswerIntake, structuralAnswerArguments } from '../../__tests__/answerWireFixture';
 import {
     configureMetricGoalProject,
-    literalMetricIntakeTurn,
-    nonAcousticMetricIntakeTurn,
     metricGoalAudioBuffer,
     resetMetricGoalProject,
 } from '../../__tests__/metricGoalWorkflowFixture';
@@ -339,17 +336,8 @@ it('sends actual contrasting MIDI query receipts to the local provider within it
         setPianoRollSelection(clip.id, [note.id], [clip.id], [{ clipId: clip.id, projection }]);
         const musicalContentBinding = captureMusicalContentBinding();
         const attempts: ProviderAttemptAdmission[] = [];
-        completion.mockImplementation(async (system: string, user: string) => {
+        completion.mockImplementation(async () => {
             if (completion.mock.calls.length === 1) {
-                return JSON.stringify(
-                    nonAcousticMetricIntakeTurn({
-                        modeId: 'edit',
-                        targetObjectIds: [clip.id],
-                        dimensions: ['midi-content'],
-                    })(user, system)
-                );
-            }
-            if (completion.mock.calls.length === 2) {
                 return JSON.stringify([
                     {
                         id: 'phrase',
@@ -377,9 +365,9 @@ it('sends actual contrasting MIDI query receipts to the local provider within it
         expect(result.applicationToolReceipts).toEqual(
             expect.arrayContaining([expect.objectContaining({ callId: 'phrase', status: 'success' })])
         );
-        expect(attempts).toHaveLength(3);
+        expect(attempts).toHaveLength(2);
         assertSentWindow(attempts, `midi-${String(pitch)}`);
-        const message = attempts[2]!.request.messages.find((entry) => entry.role === 'user')!.content;
+        const message = attempts[1]!.request.messages.find((entry) => entry.role === 'user')!.content;
         const summary = readReceiptSummary(message);
         expect(summary.truncated).toBe(false);
         return JSON.stringify(decodeReceiptContext(summary.value));
@@ -399,11 +387,8 @@ it('fits the production planning turn with live authority, resume, receipts and 
     const thread = createFullThreadContext();
     const resume = createResumedPlanningRun(prompt, projectRevision);
     const attempts: ProviderAttemptAdmission[] = [];
-    completion.mockImplementation(async (system: string, user: string) => {
+    completion.mockImplementation(async () => {
         if (completion.mock.calls.length === 1) {
-            return JSON.stringify(literalMetricIntakeTurn(user, system));
-        }
-        if (completion.mock.calls.length === 2) {
             return JSON.stringify([{ id: 'query', name: 'project.query', arguments: { type: 'project-summary' } }]);
         }
         return JSON.stringify(clarification);
@@ -420,11 +405,11 @@ it('fits the production planning turn with live authority, resume, receipts and 
         },
     });
     expect(result.rejectionReason, JSON.stringify(result)).toBeUndefined();
-    expect(completion).toHaveBeenCalledTimes(3);
-    expect(attempts).toHaveLength(3);
+    expect(completion).toHaveBeenCalledTimes(2);
+    expect(attempts).toHaveLength(2);
     assertSentWindow(attempts, 'resumed-planning');
     assertResumedPlanningContext({ prompt, projectRevision, resume, thread });
-    const summary = readReceiptSummary(completion.mock.calls[2]![1]);
+    const summary = readReceiptSummary(completion.mock.calls[1]![1]);
     expect(summary.truncated).toBe(false);
     expect(decodeReceiptContext(summary.value)).toEqual(result.applicationToolReceipts);
     expect(result.applicationToolReceipts).toEqual(
@@ -478,12 +463,9 @@ it('fits a discovered 64-onset receipt with live authority, resume and a full bo
     const thread = createFullThreadContext();
     const resume = createResumedPlanningRun(prompt, projectRevision);
     const attempts: ProviderAttemptAdmission[] = [];
-    completion.mockImplementation(async (system: string, user: string) => {
+    completion.mockImplementation(async () => {
         const turn = completion.mock.calls.length;
         if (turn === 1) {
-            return JSON.stringify(literalMetricIntakeTurn(user, system));
-        }
-        if (turn === 2) {
             return JSON.stringify([
                 {
                     id: 'discover',
@@ -492,7 +474,7 @@ it('fits a discovered 64-onset receipt with live authority, resume and a full bo
                 },
             ]);
         }
-        if (turn === 3) {
+        if (turn === 2) {
             return JSON.stringify([{ id: 'onsets', name: 'analysis.detectTransients', arguments: { clipId } }]);
         }
         return JSON.stringify(clarification);
@@ -514,21 +496,20 @@ it('fits a discovered 64-onset receipt with live authority, resume and a full bo
         onMeasurementAttempt: () => ({ status: 'admitted', settle: () => {} }),
     });
     expect(result.rejectionReason, JSON.stringify(result)).toBeUndefined();
-    expect(attempts).toHaveLength(4);
+    expect(attempts).toHaveLength(3);
     assertSentWindow(attempts, 'resumed-planning-discovered-onsets');
     assertResumedPlanningContext({ prompt, projectRevision, resume, thread });
     expect(result.applicationToolReceipts).toEqual(
         expect.arrayContaining([expect.objectContaining({ callId: 'onsets', status: 'success' })])
     );
     expect(readBuffer).toHaveBeenCalledWith(bufferId);
-    const selected = toolsFrom(attempts[3]!).map((tool) => tool.function.name);
+    const selected = toolsFrom(attempts[2]!).map((tool) => tool.function.name);
     // This project grounds no workflow and is offered no brief: the selector, the nine planning tools,
-    // command-index search, catalog discovery and the interpretation tool, plus the one discovered tool.
-    expect(selected).toHaveLength(MANDATORY_PLANNING_TOOL_NAMES.length + 5);
+    // command-index search, and catalog discovery, plus the one discovered tool.
+    expect(selected).toHaveLength(MANDATORY_PLANNING_TOOL_NAMES.length + 4);
     expect(selected).toContain('analysis.detectTransients');
-    expect(selected).toContain('selectCreativeInterpretation');
     expect(selected).toContain('command.batch.propose');
-    const summary = readReceiptSummary(completion.mock.calls[3]![1]);
+    const summary = readReceiptSummary(completion.mock.calls[2]![1]);
     expect(summary.truncated).toBe(false);
     expect(decodeReceiptContext(summary.value)).toEqual(result.applicationToolReceipts);
     expect(result.applicationToolReceipts).toEqual(
@@ -550,18 +531,17 @@ it('fits a discovered 64-onset receipt with live authority, resume and a full bo
     );
 });
 
-it.each([false, true])('fits answer entry, intake and answer projections: Explain=%s', async (explain) => {
+it.each([false, true])('fits direct answering projections: Explain=%s', async (explain) => {
     const attempts: ProviderAttemptAdmission[] = [];
-    completion.mockImplementation(async (system: string) => {
-        const turn = completion.mock.calls.length;
-        if (!explain && turn === 1) {
-            return JSON.stringify([{ id: 'enter-answer', name: 'answer.respond', arguments: {} }]);
-        }
-        if (turn === (explain ? 1 : 2)) {
-            return JSON.stringify([advertisedAnswerIntake(system)]);
-        }
-        return JSON.stringify([{ id: 'answer', name: 'answer.respond', arguments: structuralAnswerArguments }]);
-    });
+    completion.mockImplementation(async () =>
+        JSON.stringify([
+            {
+                id: 'answer',
+                name: 'answer.respond',
+                arguments: { answer: 'The project has its current tracks and tempo setting.' },
+            },
+        ])
+    );
     const input: PlanningInput = {
         prompt: 'Describe the project structure.',
         context: getProjectContext(),
@@ -580,62 +560,48 @@ it.each([false, true])('fits answer entry, intake and answer projections: Explai
     expect(result.planningOutcome).toMatchObject({ kind: 'answer' });
     expect(result.actions).toEqual([]);
     expect(result.requiresConfirmation).toBe(false);
-    expect(attempts).toHaveLength(explain ? 2 : 3);
-    assertSentWindow(attempts, explain ? 'Explain' : 'answer-intake', { briefAttempts: explain ? [] : [0] });
-    const names = attempts.map((attempt) => toolsFrom(attempt).map((tool) => tool.function.name));
-    if (!explain) {
-        expect(names[0]).toContain('selectCreativeInterpretation');
-        expect(names[0]).toContain('command.batch.propose');
-    }
-    expect(names[explain ? 0 : 1]).toContain('selectAnswerInterpretation');
-    expect(names.at(-1)).toContain('answer.respond');
-    expect(names.at(-1)).not.toContain('selectCreativeInterpretation');
-    expect(names.at(-1)).not.toContain('command.batch.propose');
+    expect(attempts).toHaveLength(1);
+    assertSentWindow(attempts, explain ? 'Explain' : 'direct-answer', { briefAttempts: explain ? [] : [0] });
+    const names = toolsFrom(attempts[0]!).map((tool) => tool.function.name);
+    expect(names).toContain('answer.respond');
     if (explain) {
+        expect(names).not.toContain('command.batch.propose');
         expect(attempts.every((attempt) => attempt.request.limits.maxOutputTokens === 2048)).toBe(true);
+    } else {
+        expect(names).toContain('command.batch.propose');
     }
 });
 
-it.each(['intake', 'answer', 'Explain'] as const)('refuses an unadvertised proposal in the %s phase', async (phase) => {
+it('refuses an unadvertised proposal in Explain mode', async () => {
     const attempts: ProviderAttemptAdmission[] = [];
     const projectRevision = captureProjectRevision();
     const tracks = structuredClone(trackStore.value);
-    completion.mockImplementation(async (system: string) => {
-        const turn = completion.mock.calls.length;
-        if (phase !== 'Explain' && turn === 1) {
-            return JSON.stringify([{ id: 'enter-answer', name: 'answer.respond', arguments: {} }]);
-        }
-        if (phase === 'answer' && turn === 2) {
-            return JSON.stringify([advertisedAnswerIntake(system)]);
-        }
-        return JSON.stringify([
+    completion.mockResolvedValue(
+        JSON.stringify([
             {
                 id: 'forbidden-proposal',
                 name: 'command.batch.propose',
                 arguments: { commands: [{ name: 'setTempo', arguments: { bpm: 180 } }] },
             },
-        ]);
-    });
-    const input: PlanningInput = {
+        ])
+    );
+    const result = await parsePromptToActions({
         prompt: 'Describe the project structure.',
         context: getProjectContext(),
         projectRevision,
+        profile: 'readonly-answer',
         onProviderAttempt: (attempt) => {
             attempts.push(attempt);
             return { status: 'admitted' };
         },
-    };
-    if (phase === 'Explain') {
-        input.profile = 'readonly-answer';
-    }
-    const result = await parsePromptToActions(input);
+    });
     expect(result.rejectionReason).toContain('not advertised');
     expect(result.actions).toEqual([]);
     expect(result.requiresConfirmation).toBe(false);
     expect(trackStore.value).toEqual(tracks);
     expect(captureProjectRevision()).toBe(projectRevision);
     expect(toolsFrom(attempts.at(-1)!).map((tool) => tool.function.name)).not.toContain('command.batch.propose');
-    assertSentWindow(attempts, `rejected-${phase}`);
+    assertSentWindow(attempts, 'rejected-Explain');
 });
 
 it('carries real workflow capability data for ordinary whole-project local planning, with the brief compiler offered', async () => {
@@ -654,12 +620,7 @@ it('carries real workflow capability data for ordinary whole-project local plann
     });
     flushAutomergeStorageWrites();
     const attempts: ProviderAttemptAdmission[] = [];
-    completion.mockImplementation(async (system: string, user: string) => {
-        if (completion.mock.calls.length === 1) {
-            return JSON.stringify(literalMetricIntakeTurn(user, system));
-        }
-        return JSON.stringify(clarification);
-    });
+    completion.mockResolvedValue(JSON.stringify(clarification));
     const result = await parsePromptToActions({
         prompt: 'Help me improve the whole project.',
         context: getProjectContext(),
@@ -671,9 +632,9 @@ it('carries real workflow capability data for ordinary whole-project local plann
         },
     });
     expect(result.rejectionReason, JSON.stringify(result)).toBeUndefined();
-    expect(attempts).toHaveLength(2);
-    assertSentWindow(attempts, 'whole-project-workflow', { briefAttempts: [0, 1] });
-    const message = completion.mock.calls[1]![1];
+    expect(attempts).toHaveLength(1);
+    assertSentWindow(attempts, 'whole-project-workflow', { briefAttempts: [0] });
+    const message = completion.mock.calls[0]![1];
     const capabilities = JSON.parse(message.split('capability_schemas:\n')[1].split('\n\n')[0]);
     expect(JSON.parse(capabilities.availableCapabilities)).toMatchObject({
         midiOverlapTransformCapability: {
@@ -681,17 +642,14 @@ it('carries real workflow capability data for ordinary whole-project local plann
             selectedClips: [{ clipId: clip.id, shortOverlapCount: 1 }],
         },
     });
-    expect(toolsFrom(attempts[1]!).map((tool) => tool.function.name)).toContain('selectWorkflowCapability');
-    expect(toolsFrom(attempts[1]!).map((tool) => tool.function.name)).toContain('brief.compile');
-    // The largest local send: the brief compiler beside every workflow action tool.
+    expect(toolsFrom(attempts[0]!).map((tool) => tool.function.name)).toContain('selectWorkflowCapability');
+    expect(toolsFrom(attempts[0]!).map((tool) => tool.function.name)).toContain('brief.compile');
     for (const name of WORKFLOW_ACTION_TOOL_NAMES) {
-        expect(toolsFrom(attempts[1]!).map((tool) => tool.function.name)).toContain(name);
+        expect(toolsFrom(attempts[0]!).map((tool) => tool.function.name)).toContain(name);
     }
-    // The kept capability makes its workflow selectable and its action tool offered locally; a
-    // workflow the message carries no capability for is not selectable.
-    const selector = toolsFrom(attempts[1]!).find((tool) => tool.function.name === 'selectWorkflowCapability');
+    const selector = toolsFrom(attempts[0]!).find((tool) => tool.function.name === 'selectWorkflowCapability');
     const choices = JSON.stringify(selector?.function.parameters);
     expect(choices).toContain('"const":"midi-overlap-shortening"');
     expect(choices).not.toContain('"const":"drum-preview-branches"');
-    expect(toolsFrom(attempts[1]!).map((tool) => tool.function.name)).toContain('removeShortMidiOverlaps');
+    expect(toolsFrom(attempts[0]!).map((tool) => tool.function.name)).toContain('removeShortMidiOverlaps');
 });

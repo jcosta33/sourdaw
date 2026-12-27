@@ -250,6 +250,7 @@ const midiSnapshotByActionType: {
     importMidiFile: unchangedSnapshot,
     normalizeClip: unchangedSnapshot,
     relinkClipAudioSources: unchangedSnapshot,
+    setClipDenoiseAudio: unchangedSnapshot,
     reverseClip: unchangedSnapshot,
     restoreReversedClip: unchangedSnapshot,
     glueClips: unchangedSnapshot,

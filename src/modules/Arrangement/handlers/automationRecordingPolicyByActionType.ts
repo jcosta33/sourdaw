@@ -182,6 +182,7 @@ export const automationRecordingPolicyByActionType: {
     importMidiFile: noPolicy,
     normalizeClip: noPolicy,
     relinkClipAudioSources: noPolicy,
+    setClipDenoiseAudio: noPolicy,
     reverseClip: noPolicy,
     restoreReversedClip: noPolicy,
     glueClips: noPolicy,

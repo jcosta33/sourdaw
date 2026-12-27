@@ -562,10 +562,7 @@ export function evaluateMetricGoalAdmission(input: AdmissionInput): MetricGoalEv
     );
     const state = input.state;
     if (state === null || state === undefined || state.authorities.length === 0) {
-        return blocked(criteria, {
-            failure: 'missing',
-            reason: 'The whole request has no positive metric intent admission. The plan remains unverified.',
-        });
+        return { status: 'not-required', failure: null, reason: null, criteria };
     }
     const parsed = parseVersionedCommandBatchEnvelope(input.commandBatch.serialized, input.commandBatch.authority);
     if (parsed.status === 'invalid') {

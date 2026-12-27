@@ -214,6 +214,7 @@ const controllerRestoresByActionType: {
     importMidiFile: noControllerRestores,
     normalizeClip: noControllerRestores,
     relinkClipAudioSources: noControllerRestores,
+    setClipDenoiseAudio: noControllerRestores,
     reverseClip: noControllerRestores,
     restoreReversedClip: noControllerRestores,
     glueClips: noControllerRestores,
