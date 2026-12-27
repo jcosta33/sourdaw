@@ -336,7 +336,9 @@ describe('NodeGraphEditor', () => {
             labels
                 .map((text) => text.textContent)
                 .filter((label) =>
-                    ['Dist', 'Filter', 'Chorus', 'Phaser', 'Grain', 'Spectral', 'FShift', 'Lo-Fi', 'Body'].includes(label)
+                    ['Dist', 'Filter', 'Chorus', 'Phaser', 'Grain', 'Spectral', 'FShift', 'Lo-Fi', 'Body'].includes(
+                        label
+                    )
                 )
         ).toEqual(['Dist', 'Filter', 'Chorus', 'Phaser', 'Grain', 'Spectral', 'FShift', 'Lo-Fi', 'Body']);
         expect(node).not.toHaveTextContent('Modulation');
