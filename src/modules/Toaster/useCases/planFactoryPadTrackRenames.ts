@@ -1,13 +1,10 @@
 import { runOutsideAutomergeStoragePublisherScope } from '#/infra/store/storage/createAutomergeStorage';
-import { getAllTracks } from '#/modules/Arrangement/useCases';
-import { findPadOutputHost } from '#/modules/AudioEngine/useCases';
 import { DOC_PREFIX_ROOT, getCrdtDoc } from '#/modules/CrdtDocument/useCases';
 import { type AppAction } from '#/utils/handlerContract';
 import { isRecord } from '#/utils/structuralEquality';
 
 import { TOASTER_PAD_COUNT, type ToasterKit } from '../models/ToasterKit';
 import { TOASTER_KIT_STATE_VERSION } from '../models/ToasterKitState';
-import { isToasterPadTrackId } from '../models/ToasterPadTrackId';
 
 import { capturePadTopology } from './capturePadTopology';
 
@@ -28,18 +25,14 @@ export function planFactoryPadTrackRenames(trackId: string, deviceId: string, be
     if (oldNames.some((name) => name === null)) {
         return null;
     }
-    const tracks = getAllTracks();
-    const parent = tracks.find((track) => track.id === trackId);
-    if (!parent || findPadOutputHost(parent.devices)?.id !== deviceId) {
+    const topology = capturePadTopology(trackId, deviceId);
+    if (topology === undefined) {
         return null;
     }
-    const children = tracks.filter((track) => track.parentId === trackId);
-    if (
-        children.length !== TOASTER_PAD_COUNT ||
-        children.some((track) => !isToasterPadTrackId(track.id) || track.kind !== 'midi' || track.outputId !== trackId)
-    ) {
-        return null;
+    if (topology === null) {
+        return { status: 'conflict' as const };
     }
+    const children = topology.children;
     const actions: AppAction[] = [];
     for (const [index, child] of children.entries()) {
         const oldName = oldNames[index];
@@ -48,37 +41,15 @@ export function planFactoryPadTrackRenames(trackId: string, deviceId: string, be
             actions.push({ type: 'renameTrack', payload: { trackId: child.id, name, expectedName: child.name } });
         }
     }
-    if (actions.length === 0) {
-        return null;
-    }
-    const topology = capturePadTopology(trackId, deviceId);
-    if (!topology) {
-        return { status: 'conflict' as const };
-    }
     function rawTopologyMatches(): boolean {
         return runOutsideAutomergeStoragePublisherScope(() => {
             const document = getCrdtDoc<Readonly<Record<string, unknown>>>(DOC_PREFIX_ROOT);
-            return document !== undefined && topology(document);
+            return document !== undefined && topology.isCurrent() && topology.matches(document);
         });
     }
     return {
         status: 'planned' as const,
         actions,
-        isCurrent: () => {
-            const current = getAllTracks();
-            const currentParent = current.find((track) => track.id === trackId);
-            if (!currentParent || findPadOutputHost(currentParent.devices)?.id !== deviceId) {
-                return false;
-            }
-            const currentChildren = current.filter((track) => track.parentId === trackId);
-            return (
-                rawTopologyMatches() &&
-                currentChildren.length === children.length &&
-                currentChildren.every(
-                    (track, index) =>
-                        track.id === children[index]?.id && track.kind === 'midi' && track.outputId === trackId
-                )
-            );
-        },
+        isCurrent: rawTopologyMatches,
     };
 }
