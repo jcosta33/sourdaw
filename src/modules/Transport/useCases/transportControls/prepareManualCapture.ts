@@ -1,8 +1,9 @@
 import { placeRecordingClipStart } from '#/modules/Arrangement/useCases';
 
 import { getTempoAtBeat, samplesToBeat, secondsBetweenBeats, type TempoChange } from '../../models/TempoMap';
+import { isAtOrBeforeCaptureCutoff } from '../../services/captureClockCutoff';
 
-import { isAtOrBeforeCaptureCutoff, type createRecordingCaptureClocks } from './createRecordingCaptureClocks';
+import { type createRecordingCaptureClocks } from './createRecordingCaptureClocks';
 import { trimPreRollHead } from './trimPreRollHead';
 
 type CaptureClock = ReturnType<ReturnType<typeof createRecordingCaptureClocks>['create']>;
