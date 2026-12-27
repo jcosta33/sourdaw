@@ -4,7 +4,6 @@ import {
     type MouseEvent as ReactMouseEvent,
     type PointerEvent as ReactPointerEvent,
     type RefObject,
-    useEffect,
     useLayoutEffect,
     useRef,
     useState,
@@ -56,17 +55,13 @@ import {
     MIN_REGION_BEATS,
     type RegionEdge,
 } from './adjustmentLayerKeyboard';
-import {
-    AdjustmentLayerMenu,
-    type AddRegionTarget,
-    type LayerMenuActions,
-    type OpenLayerMenu,
-} from './AdjustmentLayerMenu';
+import { AdjustmentLayerMenu, type LayerMenuActions } from './AdjustmentLayerMenu';
 import { AdjustmentLayerName } from './AdjustmentLayerName';
 import { AdjustmentRegionBand, type FadePreview } from './AdjustmentRegionBand';
 import { TimelineChromeSurface } from './TimelineChromeSurface';
 import { type AdjustmentLayerFocus, useAdjustmentLayerFocus } from './useAdjustmentLayerFocus';
 import { useLaneAltClick } from './useLaneAltClick';
+import { useLayerContextMenu } from './useLayerContextMenu';
 import { useWindowDrag } from './useWindowDrag';
 
 export { DEFAULT_FULL_RANGE_REGION, EMPTY_RANGE_SENTINEL } from './adjustmentLayerBands';
@@ -77,8 +72,6 @@ type AdjustmentLayerStripProps = {
     /** Where focus goes when the last layer, which held it, takes the strip with it. */
     focusAfterCollapse?: () => void;
 };
-
-type LayerContextMenu = { kind: 'none' } | OpenLayerMenu;
 
 type InspectorState = { layerId: string } | null;
 
@@ -134,7 +127,7 @@ const AdjustmentLayerRows = ({ pixelsPerBeat, scrollX, focus, menuRef }: Adjustm
     const trackState = useStore(trackStore, defaultTrackState);
     const layers = state.layers;
 
-    const [contextMenu, setContextMenu] = useState<LayerContextMenu>({ kind: 'none' });
+    const layerMenu = useLayerContextMenu({ layers, menuRef });
     const [inspector, setInspector] = useState<InspectorState>(null);
     const [tracksPicker, setTracksPicker] = useState<{ layerId: string } | null>(null);
     const [dragPreview, setDragPreview] = useState<RegionDragPreview | null>(null);
@@ -169,28 +162,6 @@ const AdjustmentLayerRows = ({ pixelsPerBeat, scrollX, focus, menuRef }: Adjustm
         setStripWidth(strip.getBoundingClientRect().width);
         return () => observer.disconnect();
     }, []);
-
-    useEffect(() => {
-        if (contextMenu.kind === 'none') {
-            return undefined;
-        }
-        const handleClick = (e: globalThis.MouseEvent) => {
-            if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
-                setContextMenu({ kind: 'none' });
-            }
-        };
-        const handleEscape = (e: globalThis.KeyboardEvent) => {
-            if (e.key === 'Escape') {
-                setContextMenu({ kind: 'none' });
-            }
-        };
-        window.addEventListener('mousedown', handleClick);
-        window.addEventListener('keydown', handleEscape);
-        return () => {
-            window.removeEventListener('mousedown', handleClick);
-            window.removeEventListener('keydown', handleEscape);
-        };
-    }, [contextMenu.kind, menuRef]);
 
     const startRegionDrag = (
         e: ReactMouseEvent,
@@ -295,9 +266,7 @@ const AdjustmentLayerRows = ({ pixelsPerBeat, scrollX, focus, menuRef }: Adjustm
             if (fadeInBeats === origFadeIn && fadeOutBeats === origFadeOut) {
                 return;
             }
-            // Fire-and-forget command dispatch from a mouseup handler; the
-            // store update is observed reactively, no rejection to await here.
-            void executeUserAppAction({ type: 'setLayerFades', payload: { regionId, fadeInBeats, fadeOutBeats } });
+            setRegionFades(regionId, fadeInBeats, fadeOutBeats);
         };
 
         windowDrag.start({ startClientX, onMove: handleMove, onRelease: handleUp, onCancel: endDragPreview });
@@ -338,8 +307,13 @@ const AdjustmentLayerRows = ({ pixelsPerBeat, scrollX, focus, menuRef }: Adjustm
         (clientX - row.getBoundingClientRect().left + scrollX) / pixelsPerBeat;
 
     const openLayerMenuAtPointer = (layer: AdjustmentLayer, row: HTMLElement, point: LongPressPoint) => {
-        const addRegion: AddRegionTarget = { at: 'pointer', beat: readBeatAt(row, point.clientX) };
-        setContextMenu({ kind: 'layer', x: point.clientX, y: point.clientY, layer, addRegion, opener: null });
+        layerMenu.openLayerMenu({
+            x: point.clientX,
+            y: point.clientY,
+            layerId: layer.id,
+            addRegion: { at: 'pointer', beat: readBeatAt(row, point.clientX) },
+            opener: null,
+        });
     };
 
     const handleLayerContextMenu = (e: ReactMouseEvent<HTMLDivElement>, layer: AdjustmentLayer) => {
@@ -353,7 +327,13 @@ const AdjustmentLayerRows = ({ pixelsPerBeat, scrollX, focus, menuRef }: Adjustm
         windowDrag.cancel();
         // Only the pointer asks here, and a long press sends no mouse down.
         releaseHeaderFocus();
-        setContextMenu({ kind: 'region', x: point.clientX, y: point.clientY, layer, region, opener: null });
+        layerMenu.openRegionMenu({
+            x: point.clientX,
+            y: point.clientY,
+            layerId: layer.id,
+            regionId: region.id,
+            opener: null,
+        });
     };
 
     const handleRegionContextMenu = (e: ReactMouseEvent, layer: AdjustmentLayer, region: AdjustmentRegion) => {
@@ -373,7 +353,12 @@ const AdjustmentLayerRows = ({ pixelsPerBeat, scrollX, focus, menuRef }: Adjustm
         handleLayerRowKeyDown(event, {
             openMenu: (position) => {
                 const opener = event.target instanceof HTMLElement ? event.target : null;
-                setContextMenu({ kind: 'layer', ...position, layer, addRegion: { at: 'playhead' }, opener });
+                layerMenu.openLayerMenu({
+                    ...position,
+                    layerId: layer.id,
+                    addRegion: { at: 'playhead' },
+                    opener,
+                });
             },
             // The key press is the gesture: its beat is stamped by the gesture clock.
             addRegionAtPlayhead: () => addRegionAtBeat(layer.id, captureGestureBeat()),
@@ -383,6 +368,10 @@ const AdjustmentLayerRows = ({ pixelsPerBeat, scrollX, focus, menuRef }: Adjustm
         void executeUserAppAction({ type: 'moveAdjustmentRegion', payload: { regionId, startBeat, endBeat } });
     };
 
+    const setRegionFades = (regionId: string, fadeInBeats: number, fadeOutBeats: number) => {
+        void executeUserAppAction({ type: 'setLayerFades', payload: { regionId, fadeInBeats, fadeOutBeats } });
+    };
+
     const onRegionKeyDown = (
         event: ReactKeyboardEvent<HTMLButtonElement>,
         layer: AdjustmentLayer,
@@ -390,7 +379,12 @@ const AdjustmentLayerRows = ({ pixelsPerBeat, scrollX, focus, menuRef }: Adjustm
     ) =>
         handleRegionKeyDown(event, region, {
             openMenu: (position) =>
-                setContextMenu({ kind: 'region', ...position, layer, region, opener: event.currentTarget }),
+                layerMenu.openRegionMenu({
+                    ...position,
+                    layerId: layer.id,
+                    regionId: region.id,
+                    opener: event.currentTarget,
+                }),
             openInspector: () => setInspector({ layerId: layer.id }),
             remove: () => removeRegion(layer.id, region.id, true),
             move: (startBeat, endBeat) => moveRegion(region.id, startBeat, endBeat),
@@ -406,8 +400,8 @@ const AdjustmentLayerRows = ({ pixelsPerBeat, scrollX, focus, menuRef }: Adjustm
     // A dialog notes its opener as it opens, and a menu item chosen by key is about to be gone; so the
     // focus goes back to what the menu was opened on first.
     const returnToMenuOpener = (byKey: boolean): void => {
-        if (byKey && contextMenu.kind !== 'none') {
-            contextMenu.opener?.focus();
+        if (byKey) {
+            layerMenu.opener?.focus();
         }
     };
 
@@ -468,6 +462,7 @@ const AdjustmentLayerRows = ({ pixelsPerBeat, scrollX, focus, menuRef }: Adjustm
                             onRegionDoubleClick={handleRegionDoubleClick}
                             onRegionKeyDown={onRegionKeyDown}
                             onRegionEdgeKeyDown={onRegionEdgeKeyDown}
+                            onSetRegionFades={setRegionFades}
                             onRegionDragStart={startRegionDrag}
                             onFadeDragStart={startFadeDrag}
                             onToggleEnabled={() => toggleLayer(layer.id)}
@@ -478,12 +473,12 @@ const AdjustmentLayerRows = ({ pixelsPerBeat, scrollX, focus, menuRef }: Adjustm
                 })}
             </div>
 
-            {contextMenu.kind !== 'none' ? (
+            {layerMenu.openMenu ? (
                 <AdjustmentLayerMenu
-                    menu={contextMenu}
+                    menu={layerMenu.openMenu}
                     menuRef={menuRef}
                     actions={menuActions}
-                    onClose={() => setContextMenu({ kind: 'none' })}
+                    onClose={layerMenu.closeMenu}
                 />
             ) : null}
 
@@ -535,6 +530,7 @@ type AdjustmentLayerRowProps = {
         region: AdjustmentRegion
     ) => void;
     onRegionEdgeKeyDown: (e: ReactKeyboardEvent<HTMLDivElement>, region: AdjustmentRegion, edge: RegionEdge) => void;
+    onSetRegionFades: (regionId: string, fadeInBeats: number, fadeOutBeats: number) => void;
     onRegionDragStart: (
         e: ReactMouseEvent,
         region: AdjustmentRegion,
@@ -566,6 +562,7 @@ const AdjustmentLayerRow = ({
     onRegionDoubleClick,
     onRegionKeyDown,
     onRegionEdgeKeyDown,
+    onSetRegionFades,
     onRegionDragStart,
     onFadeDragStart,
     onToggleEnabled,
@@ -707,6 +704,9 @@ const AdjustmentLayerRow = ({
                         onFadeDragStart={(e, kind) => onFadeDragStart(e, region, kind)}
                         onKeyDown={(e) => onRegionKeyDown(e, layer, region)}
                         onEdgeKeyDown={(e, edge) => onRegionEdgeKeyDown(e, region, edge)}
+                        onSetRegionFades={(fadeInBeats, fadeOutBeats) =>
+                            onSetRegionFades(region.id, fadeInBeats, fadeOutBeats)
+                        }
                     />
                 );
             })}

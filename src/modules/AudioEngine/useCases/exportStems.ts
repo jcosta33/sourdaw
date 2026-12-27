@@ -37,6 +37,7 @@ import { isTrackMutedWithVca } from './offlineRender/isTrackMutedWithVca';
 import { planPrintedLatencyFrames } from './offlineRender/planPrintedLatencyFrames';
 import { planStemGraph } from './offlineRender/planStemGraph';
 import { prepareOfflineContext } from './offlineRender/prepareOfflineContext';
+import { readPlayedFrozenBufferId } from './offlineRender/readPlayedFrozenBufferId';
 import { refuseUnsupportedClapAuxReturn } from './offlineRender/refuseUnsupportedClapAuxReturn';
 import { renderInSegments } from './offlineRender/renderInSegments';
 import { resolveDynamicsWarmupFrameCount } from './offlineRender/resolveDynamicsWarmupFrameCount';
@@ -442,7 +443,7 @@ export const exportStems: ExportStemsFn = async function exportStems(
                         projections,
                         onWarning,
                         pendingWorkletEvents,
-                        allTracks: auxAllTracks,
+                        allTracks: readPlayedFrozenBufferId(auxTrack) !== null ? tracks.tracks : auxAllTracks,
                         deviceEntriesByTrack,
                         honorMuted: true,
                         regionStartBeat: 0,

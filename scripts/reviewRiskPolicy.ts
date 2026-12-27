@@ -159,6 +159,7 @@ export const GOVERNANCE_TRANSITION_PATHS = [
     'scripts/deliverGithubRest.ts',
     'scripts/deliverLedgerMeasurement.ts',
     'scripts/deliverLedgerMeasurementShell.ts',
+    'scripts/deliverStaleBaseSpecs.ts',
     'scripts/deliverCliArgs.ts',
     'scripts/uniqueKeyJson.ts',
     'scripts/deliveryReceipt.ts',

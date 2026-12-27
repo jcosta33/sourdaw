@@ -4,6 +4,7 @@ import { STRAIGHT_GROOVE_TEMPLATE_ID, type GrooveTemplate } from '../GrooveTempl
 import {
     canonicalizeGrooveConsumerId,
     defaultGrooveTemplateState,
+    isGrooveAssignmentUnchanged,
     isGrooveTemplateAssignment,
     isGrooveTemplateState,
     sanitizeGrooveTemplateState,
@@ -303,5 +304,24 @@ describe('sanitizeGrooveTemplateState', () => {
             assignments: [validAssignment()],
         });
         expect(isGrooveTemplateState(result)).toBe(true);
+    });
+});
+
+describe('isGrooveAssignmentUnchanged', () => {
+    it('returns false when current belongs to a different consumer even if both are Straight', () => {
+        const next = validAssignment({ consumerType: 'clip', consumerId: 'clip-1', amount: 0.5 });
+
+        expect(
+            isGrooveAssignmentUnchanged(
+                validAssignment({ consumerType: 'clip', consumerId: 'clip-2', amount: 1 }),
+                next
+            )
+        ).toBe(false);
+        expect(
+            isGrooveAssignmentUnchanged(
+                validAssignment({ consumerType: 'yeast-processor', consumerId: 'clip-1', amount: 1 }),
+                next
+            )
+        ).toBe(false);
     });
 });
