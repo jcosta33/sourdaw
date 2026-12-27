@@ -148,7 +148,7 @@ def run(deadline, work, status_file, payload):
     if not payload:
         raise Unproven("missing installer command")
 
-    environment = {key: os.environ[key] for key in ("PATH", "APT_CONFIG", "DEBIAN_FRONTEND") if key in os.environ}
+    environment = {key: os.environ[key] for key in ("PATH", "DEBIAN_FRONTEND") if key in os.environ}
     environment.setdefault("PATH", "/usr/sbin:/usr/bin:/sbin:/bin")
     environment.setdefault("DEBIAN_FRONTEND", "noninteractive")
     before = package_state(status_file, environment)
