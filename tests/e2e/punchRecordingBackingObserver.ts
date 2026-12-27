@@ -2,7 +2,7 @@ import { expect } from './e2eTest';
 
 import type { Page } from '@playwright/test';
 
-const WAV_HEADER_BYTES = 44;
+const WAV_HEADER_BYTES = 58;
 const MAX_PCM_READ_BYTES = 256 * 1024;
 
 type PcmWindow = { name: string; start: number; end: number };
@@ -55,14 +55,15 @@ export async function installPunchRecordingBackingObserver(page: Page): Promise<
                 if (!name) {
                     return slice.call(this, start, end, contentType);
                 }
-                if (
-                    start === undefined ||
-                    end === undefined ||
-                    start < headerBytes ||
-                    end <= start ||
-                    end > this.size ||
-                    end - start > readLimit
-                ) {
+                const isHeaderRead = start === 0 && end === headerBytes && end <= this.size;
+                const isPcmRead =
+                    start !== undefined &&
+                    end !== undefined &&
+                    start >= headerBytes &&
+                    end > start &&
+                    end <= this.size &&
+                    end - start <= readLimit;
+                if (start === undefined || end === undefined || (!isHeaderRead && !isPcmRead)) {
                     throw new Error(`Recording OPFS slice exceeds its PCM window: ${String(start)}..${String(end)}`);
                 }
                 const window = slice.call(this, start, end, contentType);
@@ -112,13 +113,13 @@ export async function assertPunchRecordingBackingReads(
     const endOfPcm = WAV_HEADER_BYTES + frames * channels * Float32Array.BYTES_PER_ELEMENT;
     expect(backing.snapshots).toEqual([{ name, bytes: endOfPcm }]);
     expect(backing.maxInFlight).toBe(1);
-    const expected: BackingReads['reads'] = [];
+    const expected: BackingReads['reads'] = [{ name, start: 0, end: WAV_HEADER_BYTES, bytes: WAV_HEADER_BYTES }];
     for (let start = WAV_HEADER_BYTES; start < endOfPcm; start += MAX_PCM_READ_BYTES) {
         const end = Math.min(start + MAX_PCM_READ_BYTES, endOfPcm);
         expected.push({ name, start, end, bytes: end - start });
     }
     expect(backing.reads).toEqual(expected);
-    expect(backing.reads.length).toBeGreaterThan(1);
+    expect(backing.reads.length).toBeGreaterThan(2);
     return backing;
 }
 
