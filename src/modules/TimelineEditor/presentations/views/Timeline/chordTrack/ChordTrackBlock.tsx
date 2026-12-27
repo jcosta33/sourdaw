@@ -35,6 +35,7 @@ export type ChordTrackBlocksProps = {
     pixelsPerBeat: number;
     scrollX: number;
     viewportWidth: number;
+    useFlats: boolean;
     dragHandlers: ChordTrackDragHandlers;
     onChordKeyDown: (keyboardEvent: KeyboardEvent<HTMLButtonElement>, event: ChordTrackEvent) => void;
     onChordPointerDown: (pointerEvent: PointerEvent<HTMLButtonElement>, event: ChordTrackEvent) => void;
@@ -49,6 +50,7 @@ type ChordTrackBlockProps = {
     beat: number;
     pixelsPerBeat: number;
     viewportWidth: number;
+    useFlats: boolean;
     pending: boolean;
     expanded: boolean;
     /** The chip is drawn above every other, so nothing covers its name. */
@@ -65,13 +67,14 @@ const ChordTrackBlock = ({
     beat,
     pixelsPerBeat,
     viewportWidth,
+    useFlats,
     pending,
     expanded,
     dragged,
     onKeyDown,
     onPointerDown,
 }: ChordTrackBlockProps): ReactElement => {
-    const rootName = formatChordName({ ...event, quality: 'major' });
+    const rootName = formatChordName({ ...event, quality: 'major' }, useFlats);
     const fontRevision = useFontRevision();
     const measure = (text: string): number => measureChordLabel(text, fontRevision);
     const nameWidth = dragged ? chipWidth : getUncoveredWidth(chipWidth, beat, starts, pixelsPerBeat);
@@ -102,12 +105,12 @@ const ChordTrackBlock = ({
             aria-disabled={pending}
             aria-expanded={expanded}
             aria-haspopup="menu"
-            aria-label={`${getChordEventName(event)} chord at beat ${String(event.beat)}`}
+            aria-label={`${getChordEventName(event, useFlats)} chord at beat ${String(event.beat)}`}
             data-chord-event-id={event.id}
             {...HEADER_ITEM_PROPS}
             onKeyDown={(keyboardEvent) => onKeyDown(keyboardEvent, event)}
             onPointerDown={(pointerEvent) => onPointerDown(pointerEvent, event)}
-            title={`${getChordEventName(event)} — ${event.duration} beats`}
+            title={`${getChordEventName(event, useFlats)} — ${event.duration} beats`}
         >
             <span
                 className="relative text-[11px] leading-[17px] font-normal whitespace-nowrap"
@@ -128,6 +131,7 @@ export const ChordTrackBlocks = ({
     pixelsPerBeat,
     scrollX,
     viewportWidth,
+    useFlats,
     dragHandlers,
     onChordKeyDown,
     onChordPointerDown,
@@ -164,6 +168,7 @@ export const ChordTrackBlocks = ({
                         beat={displayedBeat}
                         pixelsPerBeat={pixelsPerBeat}
                         viewportWidth={viewportWidth}
+                        useFlats={useFlats}
                         pending={pending}
                         expanded={expandedChordId === event.id}
                         dragged={dragPreviewBeat !== null}

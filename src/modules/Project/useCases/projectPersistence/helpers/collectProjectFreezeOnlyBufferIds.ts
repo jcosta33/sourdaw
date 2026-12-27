@@ -17,6 +17,12 @@ export function collectProjectFreezeOnlyBufferIds(data: HydratableProjectData): 
                 if (id) {
                     ordinary.add(id);
                 }
+                if (clip.originalAudioBufferId) {
+                    ordinary.add(clip.originalAudioBufferId);
+                }
+                if (clip.denoisedAudioBufferId) {
+                    ordinary.add(clip.denoisedAudioBufferId);
+                }
             }
         }
     };

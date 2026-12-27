@@ -1,7 +1,7 @@
 import { createHandler } from '#/utils/createHandler';
 import { type AppAction, type HandlerValidationContext } from '#/utils/handlerContract';
 
-import { isGrooveTemplateAssignment } from '../../models/GrooveTemplateState';
+import { isGrooveAssignmentUnchanged, isGrooveTemplateAssignment } from '../../models/GrooveTemplateState';
 import { grooveTemplateStore } from '../../stores/grooveTemplateStore';
 import { assignGrooveTemplate } from '../../useCases/grooveTemplates/assignGrooveTemplate';
 import { canonicalizeGrooveTemplateAssignment } from '../../useCases/grooveTemplates/canonicalizeGrooveTemplateAssignment';
@@ -82,13 +82,7 @@ export const handleApplyGroove = createHandler<'applyGroove'>({
         }
         const expected = canonicalizeGrooveTemplateAssignment(getAssignmentInput(action));
         const current = getGrooveAssignment(getAssignmentInput(action));
-        return (
-            expected !== null &&
-            current?.consumerType === expected.consumerType &&
-            current.consumerId === expected.consumerId &&
-            current.templateId === expected.templateId &&
-            current.amount === expected.amount
-        );
+        return expected !== null && isGrooveAssignmentUnchanged(current, expected);
     },
     execute: (action, context) => {
         // Batch validation ran before any action did; an earlier one may have removed the clip

@@ -29,13 +29,16 @@ import type { TransportState } from '#/modules/Transport/stores';
  * notice. The per-frame sequence below is that requirement written down.
  */
 
-const { mockTransportStore, mockTempoMapStore, mockPlayheadPositionRef } = vi.hoisted(() => ({
-    mockTransportStore: { name: 'transportStore' },
-    mockTempoMapStore: { name: 'tempoMapStore' },
-    // The scheduler's non-reactive high-frequency channel, written ~100×/s
-    // outside React. Advancing the playhead means writing this, not the store.
-    mockPlayheadPositionRef: { current: 0 },
-}));
+const { mockTransportStore, mockTempoMapStore, mockTimeSignatureMapStore, mockPlayheadPositionRef } = vi.hoisted(
+    () => ({
+        mockTransportStore: { name: 'transportStore' },
+        mockTempoMapStore: { name: 'tempoMapStore' },
+        mockTimeSignatureMapStore: { name: 'timeSignatureMapStore' },
+        // The scheduler's non-reactive high-frequency channel, written ~100×/s
+        // outside React. Advancing the playhead means writing this, not the store.
+        mockPlayheadPositionRef: { current: 0 },
+    })
+);
 
 vi.mock('#/modules/Transport/stores', async (importOriginal) => {
     const actual = await importOriginal<typeof import('#/modules/Transport/stores')>();
@@ -43,6 +46,7 @@ vi.mock('#/modules/Transport/stores', async (importOriginal) => {
         ...actual,
         transportStore: mockTransportStore,
         tempoMapStore: mockTempoMapStore,
+        timeSignatureMapStore: mockTimeSignatureMapStore,
         playheadPositionRef: mockPlayheadPositionRef,
     };
 });
@@ -119,6 +123,9 @@ vi.mock('#/infra/store/useStore', () => ({
         }
         if (store === mockTempoMapStore) {
             return tempoMapState;
+        }
+        if (store === mockTimeSignatureMapStore) {
+            return defaultState;
         }
         throw new Error('TempoEditorRampAbort.spec: unexpected store passed to useStore');
     },

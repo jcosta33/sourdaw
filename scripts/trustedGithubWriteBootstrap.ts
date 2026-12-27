@@ -37,6 +37,7 @@ export type TrustedGithubWriteCommand =
     | 'issue:migrate-status'
     | 'issue:handback'
     | 'issue:reconcile'
+    | 'session-board'
     | 'lane:publish'
     | 'lane:sync-parent'
     | 'pr:supersede'
@@ -62,6 +63,7 @@ export type TrustedLauncherBinding = {
     ghPath: string;
     psPath?: string;
     powershellPath?: string;
+    pnpmPath?: string;
 };
 
 /**
@@ -230,6 +232,7 @@ export const trustedDependencyGraphs: Record<TrustedGithubWriteCommand, readonly
         'scripts/deliverGithubRest.ts',
         'scripts/deliverLedgerMeasurement.ts',
         'scripts/deliverLedgerMeasurementShell.ts',
+        'scripts/deliverStaleBaseSpecs.ts',
         'scripts/canonicalRecord.ts',
         'scripts/cleanupLaneBookkeeping.ts',
         'scripts/cleanupLanes.ts',
@@ -350,6 +353,9 @@ export const trustedDependencyGraphs: Record<TrustedGithubWriteCommand, readonly
         'scripts/tokenBearingChildPlacement.ts',
         ...prContractSources,
     ],
+    // prettier-ignore
+    'session-board': ['scripts/trustedGithubWriteBootstrap.ts', 'scripts/sessionBoard.ts', 'scripts/sessionBoardGithub.ts',
+        'scripts/githubAppIdentity.ts', 'scripts/tokenBearingChildPlacement.ts', ...prContractSources],
     'lane:publish': [
         'scripts/trustedGithubWriteBootstrap.ts',
         'scripts/publishLane.ts',
@@ -536,6 +542,7 @@ export const commandEntries: Record<TrustedGithubWriteCommand, { path: string; r
     'issue:migrate-status': { path: 'scripts/migrateTrackerStatus.ts', runner: 'runMigrateTrackerStatusCli' },
     'issue:handback': { path: 'scripts/handbackTrackerIssue.ts', runner: 'runHandbackTrackerIssueCli' },
     'issue:reconcile': { path: 'scripts/reconcileTrackerIssue.ts', runner: 'runReconcileTrackerIssueCli' },
+    'session-board': { path: 'scripts/sessionBoard.ts', runner: 'runSessionBoardCli' },
     'lane:publish': { path: 'scripts/publishLane.ts', runner: 'runPublishLaneCli' },
     'lane:sync-parent': { path: 'scripts/syncParentLane.ts', runner: 'runSyncParentCli' },
     'review:accept': { path: 'scripts/acceptReview.ts', runner: 'runAcceptReviewCli' },
@@ -1579,15 +1586,14 @@ export function trustedSnapshotEnv(
     if (launcher === undefined) {
         return env;
     }
-    env.PATH = [
-        ...new Set([
-            dirname(launcher.gitPath),
-            dirname(launcher.ghPath),
-            ...(launcher.psPath === undefined ? [] : [dirname(launcher.psPath)]),
-            ...(launcher.powershellPath === undefined ? [] : [dirname(launcher.powershellPath)]),
-            dirname(process.execPath),
-        ]),
-    ].join(delimiter);
+    const pathEntries = [dirname(launcher.gitPath), dirname(launcher.ghPath)];
+    for (const tool of [launcher.psPath, launcher.powershellPath, launcher.pnpmPath]) {
+        if (tool !== undefined) {
+            pathEntries.push(dirname(tool));
+        }
+    }
+    pathEntries.push(dirname(process.execPath));
+    env.PATH = [...new Set(pathEntries)].join(delimiter);
     env[TRUSTED_PRIMARY_ROOT_ENV] = launcher.primaryRoot;
     env[TRUSTED_COMMON_DIR_ENV] = launcher.commonDir;
     env[TRUSTED_GIT_PATH_ENV] = launcher.gitPath;
@@ -1664,8 +1670,12 @@ export function resolveTrustedExecutable(
  * the working directory, which a lane can populate, so it is skipped rather than resolved. The
  * protected launcher freezes the executable it finds before any lane-selected child starts.
  */
-function firstExecutableOnPath(name: string, parent: NodeJS.ProcessEnv, platform: NodeJS.Platform): string | undefined {
-    const suffix = platform === 'win32' ? '.exe' : '';
+function firstExecutableOnPath(
+    name: string,
+    parent: NodeJS.ProcessEnv,
+    platform: NodeJS.Platform,
+    suffix = platform === 'win32' ? '.exe' : ''
+): string | undefined {
     for (const directory of (parent.PATH ?? '').split(platform === 'win32' ? ';' : delimiter)) {
         if (!isAbsolute(directory)) {
             continue;
@@ -1715,24 +1725,18 @@ export function resolveTrustedLauncherBinding(
         commonDir,
         gitPath,
         ghPath: resolveTrustedExecutable('gh', parent, platform),
-        psPath: commandRequiresTrustedPs(command, platform)
-            ? resolveTrustedExecutable('ps', parent, platform)
-            : undefined,
-        powershellPath: commandRequiresTrustedPowerShell(command, platform)
-            ? resolveTrustedPowerShellExecutable(parent, platform)
-            : undefined,
+        psPath:
+            platform !== 'win32' && commandFencesItsLockOwner(command)
+                ? resolveTrustedExecutable('ps', parent, platform)
+                : undefined,
+        powershellPath:
+            platform === 'win32' && commandFencesItsLockOwner(command)
+                ? resolveTrustedPowerShellExecutable(parent, platform)
+                : undefined,
+        pnpmPath:
+            firstExecutableOnPath('pnpm', parent, platform) ??
+            (platform === 'win32' ? firstExecutableOnPath('pnpm', parent, platform, '.cmd') : undefined),
     };
-}
-
-function commandRequiresTrustedPs(command: TrustedGithubWriteCommand | undefined, platform: NodeJS.Platform): boolean {
-    return platform !== 'win32' && commandFencesItsLockOwner(command);
-}
-
-function commandRequiresTrustedPowerShell(
-    command: TrustedGithubWriteCommand | undefined,
-    platform: NodeJS.Platform
-): boolean {
-    return platform === 'win32' && commandFencesItsLockOwner(command);
 }
 
 /**
@@ -2007,6 +2011,7 @@ function parseCommand(value: string | undefined): TrustedGithubWriteCommand {
         value === 'issue:migrate-status' ||
         value === 'issue:handback' ||
         value === 'issue:reconcile' ||
+        value === 'session-board' ||
         value === 'lane:publish' ||
         value === 'lane:sync-parent' ||
         value === 'pr:supersede' ||
@@ -2025,7 +2030,7 @@ function parseCommand(value: string | undefined): TrustedGithubWriteCommand {
         return value;
     }
     throw new Error(
-        'usage: trustedGithubWriteBootstrap.ts <deliver|issue:claim|issue:release|issue:migrate-status|issue:handback|issue:reconcile|lane:publish|lane:sync-parent|pr:supersede|review:accept|review:publish|review:publish:recover|review:repair|review:confirm|review:resolve|review:shadow-status|pr:retire|ruleset:harden|branch:prune|release:cut> [args...]'
+        'usage: trustedGithubWriteBootstrap.ts <deliver|issue:claim|issue:release|issue:migrate-status|issue:handback|issue:reconcile|session-board|lane:publish|lane:sync-parent|pr:supersede|review:accept|review:publish|review:publish:recover|review:repair|review:confirm|review:resolve|review:shadow-status|pr:retire|ruleset:harden|branch:prune|release:cut> [args...]'
     );
 }
 

@@ -172,6 +172,7 @@ export const dynamicEffectProofKindByActionType: { readonly [Type in AppActionTy
     importMidiFile: 'none',
     normalizeClip: 'none',
     relinkClipAudioSources: 'none',
+    setClipDenoiseAudio: 'none',
     reverseClip: 'none',
     restoreReversedClip: 'none',
     glueClips: 'none',

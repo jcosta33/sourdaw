@@ -339,6 +339,7 @@ const applicationIdMaterializerByActionType: {
     importMidiFile: materializeByIdRule,
     normalizeClip: materializeByIdRule,
     relinkClipAudioSources: materializeByIdRule,
+    setClipDenoiseAudio: materializeByIdRule,
     reverseClip: materializeByIdRule,
     restoreReversedClip: materializeByIdRule,
     glueClips: materializeByIdRule,

@@ -1713,6 +1713,28 @@ describe('ExportDialog', () => {
         expect(renderToClip).toHaveBeenCalledWith(expect.objectContaining({ tailSeconds: renderedTail }));
     });
 
+    it.each([44_100, 96_000])(
+        'renders Render to clip at the project AudioContext sample rate even when Mixdown is %i Hz',
+        async (mixdownSampleRate) => {
+            vi.mocked(loadExportSettings).mockReturnValueOnce({
+                formats: ['wav'],
+                sampleRate: mixdownSampleRate,
+                bitDepth: 24,
+                mp3BitRate: 128,
+                dither: 'random',
+                normalization: 'off',
+            });
+            const ctx = createMockAudioContext();
+            ctx.sampleRate = 48_000;
+            mocks.audioContext = asBaseAudioContext(ctx);
+            render(<ExportDialog open={true} onClose={vi.fn()} />);
+
+            await startRenderToClip();
+
+            expect(mocks.renderOffline).toHaveBeenCalledWith(expect.objectContaining({ sampleRate: 48_000 }));
+        }
+    );
+
     it('draws an available unchosen render range bright and an unavailable one quiet', () => {
         const noLoop = mocks.transportStore.value;
         mocks.transportStore.value = { loopStart: 0, loopEnd: 8 };

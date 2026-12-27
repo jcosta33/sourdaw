@@ -200,6 +200,7 @@ export const masterGainProjectionByActionType: {
     importMidiFile: keepMasterPercent,
     normalizeClip: keepMasterPercent,
     relinkClipAudioSources: keepMasterPercent,
+    setClipDenoiseAudio: keepMasterPercent,
     reverseClip: keepMasterPercent,
     restoreReversedClip: keepMasterPercent,
     glueClips: keepMasterPercent,

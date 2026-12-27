@@ -167,6 +167,14 @@ The native issue status is the workflow state: Todo is validated and claimable, 
 claimed, In review is GitHub-advanced, and Backlog is not ready. The `status:*` labels are retired.
 Tracker-facing vocabulary is "epic", not "campaign".
 
+A session board is a user-level GitHub Project one orchestrator session uses as a view of its work.
+Membership defines session scope, not workflow truth or a claim. A session board may hold
+project-only drafts, issue-backed items and optional PR items; issues are backlog for future work,
+not mandatory task cards. Native Issue.status stays canonical through issue-status sync; a draft's
+Project Status is its only state. Run `pnpm session-board` from the protected primary for the board
+lifecycle; `issue:claim`, `issue:release` and `issue:handback` apply only to real issues.
+See [session boards](.agents/skills/delivery-orchestration/references/session-boards.md).
+
 ### Docs
 
 Document contracts, invariants and reasons. Avoid counts and inventories that drift.

@@ -158,7 +158,7 @@
             "digests": [
                 "sha256:c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4:LICENSE",
                 "sha256:c148064afc3d904d474c5f20ee39052ff86085a02d148552ce59f4d0ebd7aeb9:NOTICE",
-                "sha256:d88474bc8138963fda744357389c29da5340aa382d5d7c73b71baa024a1492bc:public/legal/DEPENDENCY-LICENSES.txt",
+                "sha256:df4c0b5bce7e06e6c372556e2ef2826196af6002540fd17a31b587d0bee96e3d:public/legal/DEPENDENCY-LICENSES.txt",
                 "sha256:7ff0851fcf10cc371cc0df9dd416354a4d7682392110397a5641e58ee8eb6b07:@curated-packages:release/dependency-license-proofs.json"
             ],
             "licenses": [
@@ -419,7 +419,7 @@
                 "exact Cargo lock graph"
             ],
             "digests": [
-                "sha256:583c641c1c4462cf36eae32ca8955431981dff3e5e42894f4c250490315ded06",
+                "sha256:32019bdda9fc1d4353453aea6fe5142bd17819c087c12bdf6d8ce50ea018c532",
                 "sha256:57f5b3fc8207b24fad956e3a8a52cfd2d527420cb753257bbd5f698d0cfc3e1e:public/legal/PLUGIN-INTERFACE-NOTICES.txt"
             ],
             "licenses": [
@@ -703,6 +703,7 @@
                 "desktop"
             ],
             "paths": [
+                "src/infra/release/kokoroModelArtifact.ts",
                 "src/infra/release/modelReleaseAdmission.ts",
                 "src/modules/BrowserAi/models/KokoroArtifactManifest.ts",
                 "src/modules/BrowserAi/presentations/views/KokoroVoiceSelector.tsx",
@@ -1961,7 +1962,7 @@
         },
         {
             "path": "Cargo.lock",
-            "sha256": "583c641c1c4462cf36eae32ca8955431981dff3e5e42894f4c250490315ded06"
+            "sha256": "32019bdda9fc1d4353453aea6fe5142bd17819c087c12bdf6d8ce50ea018c532"
         },
         {
             "path": "src/modules/AiRuntime/repositories/webLlm/webLlmArtifactManifest.generated.json",
@@ -2162,7 +2163,7 @@
         },
         {
             "surface": "kokoro-model",
-            "file": "src/modules/BrowserAi/models/KokoroArtifactManifest.ts",
+            "file": "src/infra/release/kokoroModelArtifact.ts",
             "value": "https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX/resolve/${slot}",
             "templateSha256": "439de0d3111c11751a7cdb270a5ed577de628e32c85049c906d5619db6199da7"
         },
@@ -2476,6 +2477,11 @@
             "file": "scripts/run-gitleaks-history-scan.sh",
             "value": "https://github.com/gitleaks/gitleaks/releases/download/v${slot}/gitleaks_${slot}_linux_x64.tar.gz",
             "templateSha256": "cd2621ab9d84245475d6cb77f9d11a1663552fbcc42a5873573cab2e7daafee4"
+        },
+        {
+            "surface": "project-source",
+            "file": "scripts/sessionBoard.ts",
+            "value": "https://github.com/users/jcosta33/projects/"
         },
         {
             "surface": "project-source",

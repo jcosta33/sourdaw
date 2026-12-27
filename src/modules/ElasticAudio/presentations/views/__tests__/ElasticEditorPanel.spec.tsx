@@ -47,12 +47,12 @@ const mocks = vi.hoisted(() => {
         openClipId: string | null;
         tool: 'select';
         selectedMarkerIds: unknown[];
-        detected: boolean;
+        redetectingClipId: string | null;
     } = {
         openClipId: 'c1',
         tool: 'select' as const,
         selectedMarkerIds: [],
-        detected: true,
+        redetectingClipId: null,
     };
     return {
         setElasticTool: vi.fn(),
@@ -233,7 +233,7 @@ vi.mock('../../../stores/elasticAudio', () => ({
         openClipId: null,
         tool: 'select',
         selectedMarkerIds: [],
-        detected: false,
+        redetectingClipId: null,
     },
 }));
 
@@ -307,7 +307,7 @@ describe('ElasticEditorPanel', () => {
             openClipId: 'c1',
             tool: 'select',
             selectedMarkerIds: [],
-            detected: true,
+            redetectingClipId: null,
         };
         mocks.warpStates.set('c1', {
             enabled: true,
@@ -2227,15 +2227,62 @@ describe('ElasticEditorPanel', () => {
         expect(mocks.removeWarpMarkers).toHaveBeenCalledWith('c1', ['m1']);
     });
 
-    it('disables the Quantize button when detection has not run', () => {
+    it('disables the Quantize button when there are no markers', () => {
+        mocks.warpStates.set('c1', {
+            enabled: true,
+            markers: [],
+            stretchMode: 'phase-vocoder',
+            originalTempo: null,
+        });
+        render(<ElasticEditorPanel />);
+        expect(screen.getByTestId('elastic-quantize-button')).toBeDisabled();
+    });
+
+    it('disables the Quantize button when the clip has only user markers', () => {
+        mocks.warpStates.set('c1', {
+            enabled: true,
+            markers: [{ id: 'm1', originalBeat: 1, warpedBeat: 1, origin: 'user' }],
+            stretchMode: 'phase-vocoder',
+            originalTempo: null,
+        });
+        render(<ElasticEditorPanel />);
+        expect(screen.getByTestId('elastic-quantize-button')).toBeDisabled();
+    });
+
+    it('enables the Quantize button when a transient-auto marker follows a user marker', () => {
+        mocks.warpStates.set('c1', {
+            enabled: true,
+            markers: [
+                { id: 'm1', originalBeat: 1, warpedBeat: 1, origin: 'user' },
+                { id: 'm2', originalBeat: 2, warpedBeat: 2, origin: 'transient-auto' },
+            ],
+            stretchMode: 'phase-vocoder',
+            originalTempo: null,
+        });
+        render(<ElasticEditorPanel />);
+        expect(screen.getByTestId('elastic-quantize-button')).toBeEnabled();
+    });
+
+    it('disables the Quantize button while the shown clip is re-detecting', () => {
         mocks.elasticStoreValue = {
             openClipId: 'c1',
             tool: 'select',
             selectedMarkerIds: [],
-            detected: false,
+            redetectingClipId: 'c1',
         };
         render(<ElasticEditorPanel />);
         expect(screen.getByTestId('elastic-quantize-button')).toBeDisabled();
+    });
+
+    it('enables the Quantize button when transient-auto markers exist and another clip is re-detecting', () => {
+        mocks.elasticStoreValue = {
+            openClipId: 'c1',
+            tool: 'select',
+            selectedMarkerIds: [],
+            redetectingClipId: 'c2',
+        };
+        render(<ElasticEditorPanel />);
+        expect(screen.getByTestId('elastic-quantize-button')).toBeEnabled();
     });
 
     it('shows an empty state when no audio clip is selected', () => {
@@ -2245,7 +2292,7 @@ describe('ElasticEditorPanel', () => {
             openClipId: null,
             tool: 'select',
             selectedMarkerIds: [],
-            detected: false,
+            redetectingClipId: null,
         };
         render(<ElasticEditorPanel />);
         expect(screen.getByText(/Select an audio clip/i)).toBeInTheDocument();
@@ -2274,7 +2321,7 @@ describe('ElasticEditorPanel', () => {
             openClipId: null,
             tool: 'select',
             selectedMarkerIds: [],
-            detected: false,
+            redetectingClipId: null,
         };
         render(<ElasticEditorPanel />);
         expect(screen.getByText(/Select an audio clip/i)).toBeInTheDocument();

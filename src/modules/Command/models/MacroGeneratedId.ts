@@ -235,6 +235,7 @@ export const macroGeneratedIdByActionType: {
     importMidiFile: noGeneratedId,
     normalizeClip: noGeneratedId,
     relinkClipAudioSources: noGeneratedId,
+    setClipDenoiseAudio: noGeneratedId,
     reverseClip: noGeneratedId,
     restoreReversedClip: noGeneratedId,
     glueClips: targetClipIdOf,

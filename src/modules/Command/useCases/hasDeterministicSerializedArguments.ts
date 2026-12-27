@@ -188,6 +188,7 @@ const SERIALIZED_ARGUMENTS_CHECKS: { readonly [Type in AppActionType]: Serialize
     importMidiFile: anyArguments,
     normalizeClip: anyArguments,
     relinkClipAudioSources: anyArguments,
+    setClipDenoiseAudio: anyArguments,
     reverseClip: anyArguments,
     restoreReversedClip: anyArguments,
     glueClips: anyArguments,
