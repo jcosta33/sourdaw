@@ -67,7 +67,7 @@ export const templates: ProjectTemplate[] = [
         id: 'edm',
         name: 'EDM',
         description:
-            '128 BPM C minor, 128-beat arrangement with Intro/Build/Drop markers. Classic Kick→Bass and Kick→Pad sidechain, supersaw/pluck/Yeast-arp leads, fermenter atmos pad, parallel comp + plate/hall/delay sends, gluten + brickwall + proof master.',
+            '128 BPM C minor, 128-beat arrangement with Intro/Build/Drop sections. Classic Kick→Bass and Kick→Pad sidechain, supersaw/pluck/Yeast-arp leads, fermenter atmos pad, parallel comp + plate/hall/delay sends, gluten + brickwall + proof master.',
         category: 'music',
         executionBoundary: 'app-action',
         create: () => createSuccessfulTemplate(createEdmTemplate),

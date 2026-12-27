@@ -2,8 +2,10 @@ import { reconcileCrdtSlot, type CrdtEntityIdentityByField, type CrdtSlotPresenc
 
 type ProjectPendingFlushInput<TData> = {
     key: string;
-    /** The write's base (null when unknown), its pending value and the decoded document authority. */
+    /** The write's base (`null` when unknown, or when the slot was absent and `allowNullBase` is true), its pending value and the decoded document authority. */
     baseValue: TData | null;
+    /** Treat a `null` `baseValue` as an absent slot instead of an unknown base. */
+    allowNullBase?: boolean;
     pendingValue: TData & object;
     authorityValue: TData & object;
     /** False when the flush does not run the ordinary reconcile over one slot value. */
@@ -29,9 +31,10 @@ function isRecord(value: unknown): value is Record<string, unknown> {
  * and the store must show what the document will hold rather than a value the
  * flush then contradicts.
  *
- * Null when the flush cannot be replayed here: an unknown base, a slot whose
- * mutation hook owns its encoding, or several slot values whose conflict the
- * flush resolves across values it never sees.
+ * Null when the flush cannot be replayed here: an unknown base (`null` unless
+ * `allowNullBase` is true), a slot whose mutation hook owns its encoding, or
+ * several slot values whose conflict the flush resolves across values it never
+ * sees.
  *
  * The merge runs on decoded values, not raw slot bytes, so the result is the
  * undecoded combination of two edits. A combination the store's inbound
@@ -41,16 +44,23 @@ function isRecord(value: unknown): value is Record<string, unknown> {
  * rebase does.
  */
 export function projectPendingFlush<TData>(input: ProjectPendingFlushInput<TData>): TData | null {
-    const { key, baseValue, pendingValue, authorityValue, toDurable } = input;
-    if (!input.replayable || baseValue === null || typeof baseValue !== 'object') {
+    const { key, baseValue, allowNullBase = false, pendingValue, authorityValue, toDurable } = input;
+    if (!input.replayable) {
+        return null;
+    }
+    if (baseValue === null && !allowNullBase) {
+        return null;
+    }
+    if (baseValue !== null && typeof baseValue !== 'object') {
         return null;
     }
     const durableAuthority = toDurable(authorityValue);
+    const durableBase = baseValue === null ? null : toDurable(baseValue);
     const slotCopy: Record<string, unknown> = { [key]: structuredClone(durableAuthority) };
     reconcileCrdtSlot({
         doc: slotCopy,
         key,
-        baseValue: toDurable(baseValue),
+        baseValue: durableBase,
         value: structuredClone(toDurable(pendingValue)),
         identityByField: input.identityByField,
         documentPresence: input.documentPresence,
@@ -60,11 +70,12 @@ export function projectPendingFlush<TData>(input: ProjectPendingFlushInput<TData
         return null;
     }
     const durableFields = new Set([...Object.keys(toDurable(pendingValue)), ...Object.keys(durableAuthority)]);
-    const removedFields: Record<string, undefined> = {};
+    const projected = { ...pendingValue, ...authorityValue, ...merged };
+    const projectedRecord: Record<string, unknown> = projected;
     for (const field of durableFields) {
         if (!Object.hasOwn(merged, field)) {
-            removedFields[field] = undefined;
+            delete projectedRecord[field];
         }
     }
-    return { ...pendingValue, ...authorityValue, ...removedFields, ...merged };
+    return projected;
 }

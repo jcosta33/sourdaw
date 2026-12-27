@@ -10,6 +10,7 @@ import {
 import { createHandler } from '#/utils/createHandler';
 import { type AppAction, type HandlerValidationContext } from '#/utils/handlerContract';
 
+import { decodeTrackSnapshot, type Clip } from '../../stores/trackStore';
 import { clampClipGain } from '../../transformers/clampClipGain';
 import { setClipGain } from '../../useCases/clipEditing/setClipGain';
 import { getTrackStoreState } from '../../useCases/getTrackStoreState';
@@ -18,10 +19,53 @@ import { toHandlerExecutionResult } from '../toHandlerExecutionResult';
 
 type SetClipGainAction = Extract<AppAction, { type: 'setClipGain' }>;
 
-function findClip(clipId: string) {
-    return getTrackStoreState()
-        ?.tracks.flatMap((track) => track.clips)
-        .find((candidate) => candidate.id === clipId);
+function findClipLocation(clipId: string): { trackId: string; clip: Clip } | undefined {
+    for (const track of getTrackStoreState()?.tracks ?? []) {
+        const clip = track.clips.find((candidate) => candidate.id === clipId);
+        if (clip) {
+            return { trackId: track.id, clip };
+        }
+    }
+    return undefined;
+}
+
+function restoresClipInTrackAction(action: Extract<AppAction, { type: 'restoreTrack' }>, clipId: string): boolean {
+    const restored = decodeTrackSnapshot(action.payload.trackSnapshot);
+    return restored?.id === action.payload.trackId && restored.clips.some((clip) => clip.id === clipId);
+}
+
+function restoresClipInClipAction(action: Extract<AppAction, { type: 'restoreClip' }>, clipId: string): boolean {
+    if (action.payload.clipId === clipId) {
+        return true;
+    }
+    return action.payload.ripplePlan?.removedClips.some((clip) => clip.id === clipId) === true;
+}
+
+function nextPlannedClipTrackId(trackId: string | undefined, action: AppAction, clipId: string): string | undefined {
+    if (action.type === 'removeAllTracks') {
+        return undefined;
+    }
+    if (action.type === 'removeTrack') {
+        return action.payload.trackId === trackId ? undefined : trackId;
+    }
+    if (action.type === 'removeClip' || action.type === 'discardDuplicatedClip') {
+        return action.payload.clipId === clipId ? undefined : trackId;
+    }
+    if (action.type === 'restoreTrack') {
+        return restoresClipInTrackAction(action, clipId) ? action.payload.trackId : trackId;
+    }
+    if (action.type === 'restoreClip') {
+        return restoresClipInClipAction(action, clipId) ? action.payload.trackId : trackId;
+    }
+    return trackId;
+}
+
+function findPlannedClipTrackId(clipId: string, context: HandlerValidationContext): string | undefined {
+    let trackId = findClipLocation(clipId)?.trackId;
+    for (const action of context.actions.slice(0, context.actionIndex)) {
+        trackId = nextPlannedClipTrackId(trackId, action, clipId);
+    }
+    return trackId;
 }
 
 /** The linear amplitude this action asks for, whichever way it asked; the
@@ -35,10 +79,11 @@ function requestedGain(action: SetClipGainAction, currentGain: number): LevelRes
 }
 
 function plannedClipFor(clipId: string, context: HandlerValidationContext) {
-    const clip = findClip(clipId);
-    const plannedClip =
-        clip && getPlannedTrackState(context, clip.trackId)?.clips.find((candidate) => candidate.id === clip.id);
-    return plannedClip ?? clip;
+    const trackId = findPlannedClipTrackId(clipId, context);
+    if (!trackId) {
+        return undefined;
+    }
+    return getPlannedTrackState(context, trackId)?.clips.find((candidate) => candidate.id === clipId);
 }
 
 function assessRequest(action: SetClipGainAction, context: HandlerValidationContext): LevelAssessment {
@@ -72,7 +117,7 @@ export const handleSetClipGain = createHandler<'setClipGain'>({
         return assessment.admitted ? null : assessment.reason;
     },
     execute: (alpha) => {
-        const clip = findClip(alpha.payload.clipId);
+        const clip = findClipLocation(alpha.payload.clipId)?.clip;
         if (alpha.payload.expectedGain !== undefined && (!clip || !Object.is(clip.gain, alpha.payload.expectedGain))) {
             return { status: 'conflict' };
         }
@@ -90,18 +135,17 @@ export const handleSetClipGain = createHandler<'setClipGain'>({
         return toHandlerExecutionResult(setClipGain(alpha.payload.clipId, requested.linear));
     },
     describe: (alpha, context) => {
-        const clip = findClip(alpha.payload.clipId);
-        // A second `setClipGain` on the same clip in one batch must predict from
-        // what an earlier action in it will leave the clip at, the same reason
-        // `validate` reads through `getPlannedTrackState` above: `describe` runs
-        // for every action before any `execute`, so a live-only prediction here
-        // would build an inverse whose `expectedGain` the batch's own sequential
-        // execution can never match, and undoing the group would conflict forever.
-        const plannedClip =
-            context && clip
-                ? getPlannedTrackState(context, clip.trackId)?.clips.find((candidate) => candidate.id === clip.id)
-                : undefined;
-        const previousClip = plannedClip ?? clip;
+        // A second `setClipGain` on the same clip — or one following a
+        // `restoreClip` / `restoreTrack` in the same batch — must predict from
+        // what earlier actions leave the clip at: `describe` runs for every
+        // action before any `execute`, so a live-only prediction here would
+        // miss restored clips or build a stale `expectedGain`.
+        let previousClip;
+        if (context) {
+            previousClip = plannedClipFor(alpha.payload.clipId, context);
+        } else {
+            previousClip = findClipLocation(alpha.payload.clipId)?.clip;
+        }
         if (previousClip === undefined) {
             return { label: 'Set clip gain', inverseAction: null };
         }

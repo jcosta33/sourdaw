@@ -23,7 +23,7 @@ Components, hooks, and view models bind controls to semantics, layout, and read 
 
 **Why:** business rules in the tree duplicate across surfaces and couple domain logic to the React lifecycle.
 
-**Enforced by:** dependency-cruiser `react-only-in-presentation`, `presentation-no-direct-repositories`, `presentation-no-direct-handlers`, `presentation-no-direct-services-validators-transformers`, `presentation-no-engine-runtime-imports`, `presentation-stores-private-even-intra-module`, `presentation-context-private-even-intra-module`, `components-no-presentation-store-access`; logic hidden in a hook is review only.
+**Enforced by:** dependency-cruiser `react-only-in-presentation`, `presentation-no-direct-repositories`, `presentation-no-direct-handlers`, `presentation-no-direct-services-validators-transformers`, `presentation-no-engine-runtime-imports`, `presentation-stores-private-even-intra-module`, `presentation-context-private-even-intra-module`, `components-no-presentation-store-access`; does not catch business logic hidden in a hook.
 
 ### 2. React owns layout; renderer surfaces own pixels
 
@@ -31,15 +31,13 @@ Draw timeline lanes, waveforms, piano roll, automation, spectrograms, dense over
 
 **Why:** DOM-per-clip does not scale.
 
-**Enforced by:** review only.
-
 ### 3. Hooks stay thin; leaf components stay dumb
 
 Hooks bind presentation to explicit actions and read surfaces. Leaf `presentations/components/` must not import useCases or business stores. Views and hooks compose; pass props into leaves.
 
 **Why:** fat hooks and business-aware leaves are untestable mini-use-cases hiding in the React tree.
 
-**Enforced by:** dependency-cruiser `components-no-usecase-access`, `components-no-business-store-access`, and `components-no-usecase-transitively` (`scripts/boundaries/dependency-cruiser.reachability.cjs`); hook thickness is review only.
+**Enforced by:** dependency-cruiser `components-no-usecase-access`, `components-no-business-store-access`, and `components-no-usecase-transitively` (`scripts/boundaries/dependency-cruiser.reachability.cjs`); does not catch hook thickness.
 
 ### 4. Accessibility is part of component design
 
@@ -47,7 +45,7 @@ Reach for real buttons, inputs, sliders, lists, dialogs, menus, and labels befor
 
 **Why:** semantics retrofitted after the fact produce visual-only controls that fail a11y and usually keyboard use too.
 
-**Enforced by:** ESLint `jsx-a11y-x` rules (for example `interactive-supports-focus`) for markup; pressed semantics and keyboard operability are review only.
+**Enforced by:** ESLint `jsx-a11y-x` rules (for example `interactive-supports-focus`) for markup; does not catch missing pressed semantics or keyboard operability.
 
 ### 5. Styling is systematic
 
@@ -55,15 +53,11 @@ Use design tokens and project-standard primitives from `src/components/ui/`, tun
 
 **Why:** fragmented styling is unmaintainable at DAW density.
 
-**Enforced by:** review only (contrast probe 6: `review-stances/rendered-ui-layout.md`).
-
 ### 6. No happy-path-only coding
 
 The audio thread, async projections, the network, and rendering backends genuinely fail. Build error boundaries, fallback UIs, and structured pending/error state for async UI. Platform-dependent renderer selection must preserve a working fallback, such as WebGPU to Canvas.
 
 **Why:** a failure with no designed state leaves a blank or frozen surface mid-session.
-
-**Enforced by:** review only.
 
 Clipboard access requiring user activation starts in the initiating event. Defer data with a promised clipboard item when necessary, reject stale payloads, and show success only after the write fulfills. Handle unavailable and denied access without exposing sensitive payloads.
 
@@ -73,7 +67,7 @@ React Compiler owns memoization: never add `useMemo`, `useCallback`, or `React.m
 
 **Why:** hand memoization duplicates what the compiler derives and goes stale when dependencies change; leaky non-boolean `&&` (e.g. `0 && …`) silently renders `0`/`''`.
 
-**Enforced by:** ESLint `sourdaw/no-manual-memoization`, `@eslint-react/no-forward-ref` and `@eslint-react/no-leaked-conditional-rendering` (all error, PR CI); `use()` over `useContext` is review only.
+**Enforced by:** ESLint `sourdaw/no-manual-memoization`, `@eslint-react/no-forward-ref` and `@eslint-react/no-leaked-conditional-rendering` (all error, PR CI); does not catch `useContext` instead of `use()`.
 
 ### 8. View models shape display; writes go through actions
 
@@ -83,12 +77,9 @@ A dispatch a person triggered — a click, a key, a drop, a menu choice — goes
 
 **Why:** a view model that writes truth is a use case in the wrong clothes, and a dropped dispatch promise turns a refusal the user must see into an unhandled rejection.
 
-**Enforced by:** dependency-cruiser `presentation-no-direct-repositories` and `presentation-no-direct-handlers`; `src/modules/Command/useCases/__tests__/executeUserAppAction.spec.ts` for the notify-and-resolve and rethrow contract; choosing the entry point and direct store writes are review only.
+**Enforced by:** dependency-cruiser `presentation-no-direct-repositories` and `presentation-no-direct-handlers`; does not catch direct business-store writes or choosing `executeAppAction` over `executeUserAppAction`.
 
 ## References
 
-- [docs/05-accessibility.md](../../../docs/05-accessibility.md) — a11y patterns for the app.
-- [docs/architecture/03-typescript-module.md](../../../docs/architecture/03-typescript-module.md) — presentation layer placement.
 - `.dependency-cruiser.cjs` — `components-no-*`, `presentation-no-*`, `react-only-in-presentation`.
 - `scripts/boundaries/dependency-cruiser.reachability.cjs` — `components-no-usecase-transitively`.
-- Review probes for dock allocation, status strips and footer disclosure: `../review-stances/rendered-ui-layout.md`.

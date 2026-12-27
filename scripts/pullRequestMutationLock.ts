@@ -1,7 +1,7 @@
 import { spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 
-import { fail, TRUSTED_POWERSHELL_PATH_ENV, TRUSTED_PS_PATH_ENV } from './prContract.ts';
+import { fail, isReviewPublicationDigest, TRUSTED_POWERSHELL_PATH_ENV, TRUSTED_PS_PATH_ENV } from './prContract.ts';
 
 export type PullRequestMutationLockOwnerFence =
     | {
@@ -93,7 +93,6 @@ export type PullRequestReviewPublicationMutationBoundary = PullRequestRemoteMuta
         reviewerActorNodeId: string;
         afterApprovalId?: number;
     }) => void;
-    markDefinitiveNoMutationHttpStatus: (status: 422) => void;
 };
 
 export type PullRequestReviewPublicationMutationSerialization = <Value>(
@@ -231,9 +230,10 @@ type DeliveryMutationJournal = Extract<PullRequestMutationLockOwner, { version: 
 
 /**
  * The mutation journal is the one part of a v3 owner rewritten after acquisition, so it parses
- * under its own exact-key rule: a `definitiveNoMutationHttpStatus` attestation may appear only
- * beside a `remote-mutation-attempted` phase, and may only record 422 — the one create-review
- * answer that proves GitHub rejected the request during validation, before anything was created.
+ * under its own exact-key rule. HTTP 422 from the review POST is indeterminate (GitHub can return
+ * 422 while persisting the review), never proof of absence; the optional
+ * `definitiveNoMutationHttpStatus: 422` field is parsed solely so historical v3 lock blobs already
+ * in Git object stores remain readable for recovery and receipt replay.
  */
 function parseReviewPublicationMutationJournal(value: unknown): ReviewPublicationMutationJournal | undefined {
     if (typeof value !== 'object' || value === null) {
@@ -261,8 +261,9 @@ function parseReviewPublicationMutationJournal(value: unknown): ReviewPublicatio
 }
 
 /**
- * A delivery owner journals only the phase and its epoch: the review-publication attestation that a
- * 422 proved no mutation landed has no delivery equivalent, so it must not parse here.
+ * A delivery owner journals only the phase and its epoch: the legacy review-publication HTTP 422
+ * field (kept only for historical v3 blob readability) has no delivery equivalent and must not parse
+ * here.
  */
 function parseDeliveryMutationJournal(value: unknown): DeliveryMutationJournal | undefined {
     const journal = parseReviewPublicationMutationJournal(value);
@@ -329,8 +330,7 @@ function parseMutationLockOwner(contents: string, number: number): PullRequestMu
         owner.number === number &&
         typeof owner.expectedHead === 'string' &&
         /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/iu.test(owner.expectedHead) &&
-        typeof owner.payloadDigest === 'string' &&
-        /^[0-9a-f]{64}$/iu.test(owner.payloadDigest) &&
+        isReviewPublicationDigest(owner.payloadDigest, true) &&
         typeof owner.reviewerActorNodeId === 'string' &&
         owner.reviewerActorNodeId !== '' &&
         isExecutionFence(owner.ownerFence) &&
@@ -452,8 +452,15 @@ export function readPullRequestMutationLockOwner(
     return parseMutationLockOwner(result.stdout, number);
 }
 
+const MUTATION_LOCK_REF_TIMEOUT_MS = 5_000;
+
 function updateMutationLockRef(primaryRoot: string, args: string[]): boolean {
-    const result = mutationLockGit(primaryRoot, ['update-ref', ...args]);
+    const result = mutationLockGit(primaryRoot, [
+        '-c',
+        `core.filesRefLockTimeout=${MUTATION_LOCK_REF_TIMEOUT_MS}`,
+        'update-ref',
+        ...args,
+    ]);
     if (result.error !== undefined) {
         throw result.error;
     }
@@ -944,7 +951,7 @@ function reviewPublicationLockOwner(
 ): Extract<PullRequestMutationLockOwner, { version: 3 }> {
     if (
         !/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/iu.test(publication.expectedHead) ||
-        !/^[0-9a-f]{64}$/iu.test(publication.payloadDigest) ||
+        !isReviewPublicationDigest(publication.payloadDigest, true) ||
         publication.reviewerActorNodeId.trim() === '' ||
         (publication.afterApprovalId !== undefined &&
             (!Number.isSafeInteger(publication.afterApprovalId) || publication.afterApprovalId <= 0))
@@ -1064,22 +1071,6 @@ async function withPullRequestMutationLockImplementation<Value>(
                     });
                 }
                 remoteMutationAttempted = true;
-            },
-            markDefinitiveNoMutationHttpStatus: (status: 422) => {
-                const currentOwner = readPullRequestMutationLockOwner(primaryRoot, ownerOid, number);
-                if (isReviewPublicationPullRequestMutationLockOwner(currentOwner)) {
-                    if (currentOwner.mutation.phase !== 'remote-mutation-attempted') {
-                        fail(`PR #${number} review-publication lock records no remote mutation attempt to attest`);
-                    }
-                    ownerOid = replacePullRequestMutationLockOwner(primaryRoot, number, ownerOid, {
-                        ...currentOwner,
-                        mutation: {
-                            phase: currentOwner.mutation.phase,
-                            epoch: currentOwner.mutation.epoch + 1,
-                            definitiveNoMutationHttpStatus: status,
-                        },
-                    });
-                }
             },
             journalReviewPublication: ({ expectedHead, payloadDigest, reviewerActorNodeId, afterApprovalId }) => {
                 if (readPullRequestMutationLockOid(primaryRoot, lock.ref, number) !== ownerOid) {

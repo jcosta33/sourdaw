@@ -6,6 +6,7 @@ import { projectTransitionEpoch } from '../../../../stores/projectTransitionEpoc
 import { captureProjectTransitionAuthority } from '../../captureProjectTransitionAuthority';
 import { setProjectIdentityTransitionDependencies } from '../../projectIdentityTransitionDependencies';
 import { resetProjectIdentityTransitionDependencies } from '../../resetProjectIdentityTransitionDependencies';
+import { commitProjectAuthority } from '../committedProjectAuthority';
 import { runProjectLoadTransaction } from '../runProjectLoadTransaction';
 
 vi.mock('#/modules/AudioEngine/useCases', () => ({ cancelPendingAudioBufferImport: vi.fn() }));
@@ -17,14 +18,18 @@ describe('runProjectLoadTransaction', () => {
         setProjectIdentityTransitionDependencies({ leaveCollaborationSession: () => Promise.resolve() });
     });
 
-    it('should revoke replay authority and leave collaboration before activation', async () => {
+    it('should leave replay authority intact and leave collaboration before activation', async () => {
+        const leaveCollaborationSession = vi.fn(() => Promise.resolve());
+        setProjectIdentityTransitionDependencies({ leaveCollaborationSession });
         const transaction = runProjectLoadTransaction();
 
         expect(transaction.activate()).toBe(false);
         await expect(transaction.prepare()).resolves.toBe(true);
-        expect(resetActionReplayAuthority).toHaveBeenCalledTimes(1);
+        expect(leaveCollaborationSession).toHaveBeenCalledOnce();
+        expect(resetActionReplayAuthority).not.toHaveBeenCalled();
         expect(transaction.activate()).toBe(true);
         expect(transaction.isCurrent()).toBe(true);
+        expect(resetActionReplayAuthority).not.toHaveBeenCalled();
     });
 
     it('should make an older prepared transition stale when a newer transition prepares', async () => {
@@ -54,6 +59,20 @@ describe('runProjectLoadTransaction', () => {
 
         expect(authority.isCurrent()).toBe(false);
         expect(first.signal.aborted).toBe(true);
+    });
+
+    it('invalidates captured authority when commitProjectAuthority advances without a new preparation', async () => {
+        const active = runProjectLoadTransaction();
+        await expect(active.prepare()).resolves.toBe(true);
+        expect(active.activate()).toBe(true);
+        const beforeCommit = captureProjectTransitionAuthority();
+
+        expect(beforeCommit.isCurrent()).toBe(true);
+
+        commitProjectAuthority();
+
+        expect(beforeCommit.isCurrent()).toBe(false);
+        expect(captureProjectTransitionAuthority().isCurrent()).toBe(true);
     });
 
     it('revokes the lower read authority before a held successor can activate', async () => {
@@ -286,7 +305,7 @@ describe('runProjectLoadTransaction', () => {
 
         await expect(preparing).resolves.toBe(true);
         expect(leaveCollaborationSession).toHaveBeenCalledOnce();
-        expect(resetActionReplayAuthority).toHaveBeenCalledOnce();
+        expect(resetActionReplayAuthority).not.toHaveBeenCalled();
     });
 
     it('should reject activation when collaboration shutdown fails', async () => {

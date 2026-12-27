@@ -127,6 +127,7 @@ vi.mock('../../../repositories/automergeRepository', () => ({
     automergeRepository: {
         getDoc: mocks.getDoc,
         getDocIds: mocks.getDocIds,
+        getDocumentIdentityEpoch: () => mocks.rootIdentityEpoch,
         getHeads: mocks.getHeads,
         getRootId: () => 'root',
         getRootIdentityEpoch: () => mocks.rootIdentityEpoch,
@@ -143,7 +144,11 @@ vi.mock('../../../stores/branchStore', () => ({
     },
 }));
 vi.mock('../../../repositories/branchStateAuthority', () => ({
-    branchStateAuthority: { captureRevision: mocks.captureRevision, commit: mocks.commit },
+    branchStateAuthority: {
+        captureRevision: mocks.captureRevision,
+        readDurableState: () => mocks.storeValue,
+        commit: mocks.commit,
+    },
 }));
 vi.mock('../../projection/projectProjection', () => ({ projectCrdtToStores: mocks.projectCrdtToStores }));
 vi.mock('../../compactProject', () => ({ compactProject: mocks.compactProject }));
@@ -158,7 +163,12 @@ vi.mock('#/modules/Command/useCases', () => ({
     restoreUndoHistory: mocks.restoreUndoHistory,
 }));
 
-branchSwitchTransport.configure({ isIdle: mocks.isTransportIdle, stop: mocks.stopPlayback });
+branchSwitchTransport.configure({
+    isIdle: mocks.isTransportIdle,
+    stop: mocks.stopPlayback,
+    hasActiveRecording: () => false,
+    stopRecording: () => Promise.resolve(),
+});
 
 describe('switchBranch', () => {
     beforeEach(() => {
@@ -454,6 +464,7 @@ describe('switchBranch', () => {
         mocks.runCrdtPersistenceOperation.mockRejectedValueOnce(persistenceFailure);
         mocks.loadCrdtProject.mockImplementationOnce(() => {
             docs.root = TARGET_SNAPSHOT;
+            mocks.storeValue = { ...mocks.storeValue, activeBranchId: 'other' };
             return Promise.resolve(true);
         });
 
@@ -476,6 +487,10 @@ describe('switchBranch', () => {
         const capturedDocumentHeads = Object.fromEntries(Object.keys(docs).map((id) => [id, mocks.getHeads(id)]));
         mocks.undoHistory = outgoingSnapshot;
         mocks.runCrdtPersistenceOperation.mockRejectedValueOnce(persistenceFailure);
+        mocks.loadCrdtProject.mockImplementationOnce(() => {
+            mocks.storeValue = { ...mocks.storeValue, activeBranchId: 'other' };
+            return Promise.resolve(true);
+        });
 
         await expect(switchBranch('other')).rejects.toBe(persistenceFailure);
 

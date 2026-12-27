@@ -18,11 +18,14 @@
  * its file-system call is injectable; both carry their own specs.
  */
 
+import assert from 'node:assert/strict';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { rmSync } from 'node:fs';
 import { createServer } from 'node:net';
 
 import { chromium, type Browser, type Page } from 'playwright';
+
+import { type SourdawBridge } from '../electron/channels.ts';
 
 import { printDiagnostics, subscribeDiagnostics, type Diagnostics } from './desktopLatencyDiagnostics.ts';
 import { findAppPageTarget, type AppPageTarget } from './desktopLatencyReadings.ts';
@@ -64,6 +67,9 @@ const PAYLOAD_OVERRIDE_ENV_KEYS = [
     'SOURDAW_PLUGIN_SCAN_WORKER_COMMAND',
 ] as const;
 
+/** The renderer's `window`, as code evaluated in the packaged page sees it. */
+export type DesktopWindow = Window & { readonly sourdaw?: SourdawBridge };
+
 export type StrippedEnv = { env: NodeJS.ProcessEnv; dropped: string[] };
 
 /**
@@ -82,6 +88,42 @@ export function stripPayloadOverrides(env: NodeJS.ProcessEnv): StrippedEnv {
         Object.entries(env).filter(([key]) => !droppedKeys.has(key))
     );
     return { env: stripped, dropped };
+}
+
+/** What one launch adds to the shared arguments and the inherited environment. */
+export type PackagedLaunchOptions = {
+    readonly args?: readonly string[];
+    readonly env?: Readonly<Record<string, string>>;
+};
+
+/** The arguments and environment one launch spawns with. Overrides are stripped from the merged environment. */
+export function packagedLaunchCommand(
+    port: number,
+    profileDir: string,
+    inherited: NodeJS.ProcessEnv,
+    options: PackagedLaunchOptions = {}
+): StrippedEnv & { args: string[] } {
+    const addedArgs = options.args ?? [];
+    return {
+        args: [`--remote-debugging-port=${String(port)}`, `--user-data-dir=${profileDir}`, ...addedArgs],
+        ...stripPayloadOverrides({ ...inherited, ...options.env }),
+    };
+}
+
+/** `commandLine` and `environment` are a process's `/proc` files as read. */
+export function verifyLaunchReachedBrowser(
+    launch: PackagedLaunchOptions,
+    observed: { commandLine: string; environment: string }
+): void {
+    // Chromium may rewrite its title into one space-separated string.
+    const args = observed.commandLine.split(/[\0 ]/u);
+    for (const arg of launch.args ?? []) {
+        assert(args.includes(arg), `the browser process is running without ${arg}`);
+    }
+    const environment = observed.environment.split('\0');
+    for (const [name, value] of Object.entries(launch.env ?? {})) {
+        assert(environment.includes(`${name}=${value}`), `the browser process is running without ${name}=${value}`);
+    }
 }
 
 export type ProfileRemoval = { removed: true } | { removed: false; reason: string };
@@ -205,7 +247,7 @@ let activeStep = '';
  */
 export async function step<Result>(
     name: string,
-    run: () => Promise<Result>,
+    run: (startedAt: number) => Promise<Result>,
     timeoutMs: number = STEP_TIMEOUT_MS
 ): Promise<Result> {
     activeStep = name;
@@ -217,7 +259,7 @@ export async function step<Result>(
         }, timeoutMs);
     });
     try {
-        const result = await Promise.race([run(), expiry]);
+        const result = await Promise.race([run(startedAt), expiry]);
         process.stdout.write(`  step: ${name} … ${String(Date.now() - startedAt)} ms\n`);
         return result;
     } catch (error) {
@@ -337,7 +379,7 @@ async function findAppPage(browser: Browser): Promise<Page> {
     throw new Error(`no page at ${APP_URL_PREFIX} appeared within ${APP_READY_TIMEOUT_MS} ms`);
 }
 
-type ConnectedRenderer = { browser: Browser; page: Page; version: CdpVersion };
+type ConnectedRenderer = { browser: Browser; page: Page; version: CdpVersion; pageAppearedAt: number };
 
 async function connectToRenderer(
     port: number,
@@ -345,6 +387,7 @@ async function connectToRenderer(
     signal: AbortSignal
 ): Promise<ConnectedRenderer> {
     const target = await waitForAppPageTarget(port, signal);
+    const pageAppearedAt = performance.now();
     process.stdout.write(`page              ${target.url} "${target.title}"\n`);
 
     const version = await readCdpVersion(port, signal);
@@ -356,7 +399,7 @@ async function connectToRenderer(
         const page = await findAppPage(browser);
         await page.setViewportSize(DEFAULT_WINDOW_VIEWPORT);
         subscribeDiagnostics(page, diagnostics, () => activeStep);
-        return { browser, page, version };
+        return { browser, page, version, pageAppearedAt };
     } catch (error) {
         await browser.close();
         throw error;
@@ -410,6 +453,10 @@ export function capturePackagedAppOutput(child: ChildProcess) {
 export type PackagedApp = {
     page: Page;
     version: CdpVersion;
+    /** The process this session started: its id and the arguments it was given. */
+    spawned: { readonly pid: number | undefined; readonly args: readonly string[] };
+    /** From spawning the binary to its first page being listed. */
+    firstPageMs: number;
     /** Everything the packaged process has written to stdout and stderr so far. */
     output: () => string;
     /** Resolves after both output streams end, or yields no evidence if they fail to drain. */
@@ -433,16 +480,18 @@ export async function launchPackagedApp(
     binary: string,
     profileDir: string,
     diagnostics: Diagnostics,
-    cwd?: string
+    cwd?: string,
+    launchOptions?: PackagedLaunchOptions
 ): Promise<PackagedApp> {
     const port = await pickFreePort();
-    const { env: spawnEnv, dropped } = stripPayloadOverrides(process.env);
+    const { args, env: spawnEnv, dropped } = packagedLaunchCommand(port, profileDir, process.env, launchOptions);
     if (dropped.length > 0) {
         process.stdout.write(
             `dropped override(s) ${dropped.join(', ')} — the packaged app loads only what its payload identity hashed\n`
         );
     }
-    const child = spawn(binary, [`--remote-debugging-port=${String(port)}`, `--user-data-dir=${profileDir}`], {
+    const spawnedAt = performance.now();
+    const child = spawn(binary, args, {
         stdio: ['ignore', 'pipe', 'pipe'],
         env: spawnEnv,
         cwd,
@@ -501,6 +550,8 @@ export async function launchPackagedApp(
     return {
         page: connected.page,
         version: connected.version,
+        spawned: { pid: child.pid, args },
+        firstPageMs: Math.round(connected.pageAppearedAt - spawnedAt),
         output,
         outputAfterClose,
         quitObserved: async () => {

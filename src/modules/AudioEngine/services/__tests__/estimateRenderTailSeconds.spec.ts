@@ -322,4 +322,39 @@ describe('estimateRenderTailSeconds', () => {
         expect(result.seconds).toBe(MAX_AUTO_TAIL_SECONDS);
         expect(result.clamped).toBe(true);
     });
+
+    it('includes non-zero output and send route delays along each path', () => {
+        const result = estimateRenderTailSeconds([
+            {
+                id: 'track-r',
+                outputId: 'master',
+                outputDelaySeconds: 0.25,
+                sends: [{ busId: 'bus-fx', delaySeconds: 0.1 }],
+                devices: [
+                    {
+                        type: 'builtin-reverb',
+                        parameterValues: { 'rev-decay': 1 },
+                        bypassed: false,
+                        tail: { kind: 'decaySeconds', parameterId: 'rev-decay', defaultSeconds: 1 },
+                    },
+                ],
+            },
+            {
+                id: 'bus-fx',
+                outputId: 'master',
+                sends: [],
+                devices: [
+                    {
+                        type: 'builtin-reverb',
+                        parameterValues: { 'rev-decay': 0.5 },
+                        bypassed: false,
+                        tail: { kind: 'decaySeconds', parameterId: 'rev-decay', defaultSeconds: 0.5 },
+                    },
+                ],
+            },
+        ]);
+
+        // Output path: 1.0 + 0.25 = 1.25 s; send path: 1.0 + 0.1 + 0.5 = 1.6 s.
+        expect(result.seconds).toBeCloseTo(1.6, 6);
+    });
 });

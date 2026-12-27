@@ -30,6 +30,7 @@ import {
     resetCrdtProjectAuthority,
 } from '#/modules/CrdtDocument/useCases';
 import { arrangementStore, defaultArrangementId } from '#/modules/Project/stores';
+import { projectAudioLoopPassSegments } from '#/utils/audioSourceTime';
 import { type AppAction } from '#/utils/handlerContract';
 
 import { ClipDummy } from '../../../__tests__/ClipDummy';
@@ -48,14 +49,14 @@ const NOT_DETERMINISTIC = 'Command operation is not deterministic at the seriali
 const SAMPLE_RATE = 48_000;
 const FRAMES = 96_000;
 
-function createFakeBuffer(): AudioBuffer {
-    const channel = Float32Array.from({ length: FRAMES }, (_, index) => index);
+function createFakeBuffer(frames = FRAMES): AudioBuffer {
+    const channel = Float32Array.from({ length: frames }, (_, index) => index);
     // eslint-disable-next-line @typescript-eslint/no-unsafe-type-assertion -- the reverse reads only these members
     return {
-        length: FRAMES,
+        length: frames,
         sampleRate: SAMPLE_RATE,
         numberOfChannels: 1,
-        duration: FRAMES / SAMPLE_RATE,
+        duration: frames / SAMPLE_RATE,
         getChannelData: () => channel,
     } as unknown as AudioBuffer;
 }
@@ -136,8 +137,20 @@ function seedProject(): void {
                         trackId: 'audio-1',
                         audioBufferId: 'loaded',
                         loopEnabled: true,
-                        loopLength: 2,
+                        loopLength: 3,
                         audioOffsetSeconds: 0.5,
+                    }),
+                    ClipDummy.create({
+                        id: 'looped-repeat',
+                        trackId: 'audio-1',
+                        name: 'Looped Repeat',
+                        audioBufferId: 'loaded-10s',
+                        startBeat: 0,
+                        endBeat: 4,
+                        audioOffsetSeconds: 0,
+                        loopEnabled: true,
+                        loopLength: 1,
+                        loopOriginBeat: 0,
                     }),
                 ],
             }),
@@ -177,8 +190,8 @@ describe('reverseClip command routes', () => {
                 request: (_name: string, _options: LockOptions, task: () => unknown) => Promise.resolve(task()),
             },
         });
-        vi.stubGlobal('AudioBuffer', function () {
-            return createFakeBuffer();
+        vi.stubGlobal('AudioBuffer', function (options?: { length?: number }) {
+            return createFakeBuffer(options?.length);
         });
         configureAutomergeStoragePort(null);
         arrangementStore.set({
@@ -206,6 +219,7 @@ describe('reverseClip command routes', () => {
         setActionHistoryMetadataPort(noActionHistoryMetadataPort);
         cacheAudioBuffer({ buffer: createFakeBuffer(), bufferId: 'loaded' });
         cacheAudioBuffer({ buffer: createFakeBuffer(), bufferId: 'foreign' });
+        cacheAudioBuffer({ buffer: createFakeBuffer(10 * SAMPLE_RATE), bufferId: 'loaded-10s' });
         seedProject();
     });
 
@@ -480,6 +494,60 @@ describe('reverseClip command routes', () => {
             await redo();
             expect(readClip('verse')?.audioBufferId).toBe(reversedId);
             expect(readClip('verse')?.name).toBe('Verse (reversed)');
+        });
+
+        it('reverses a repeated loop body per pass and round-trips exactly through undo and redo', async () => {
+            const original = readClip('looped-repeat');
+            const originalJson = JSON.stringify(original);
+
+            const result = await reverseThroughBatch('looped-repeat');
+
+            expect(outcomeOf(result)).toEqual({ status: 'committed' });
+            const reversed = readClip('looped-repeat')!;
+            expect(reversed.audioBufferId).toMatch(/^reversed-command-/);
+            expect(reversed).toMatchObject({
+                loopEnabled: true,
+                loopLength: 1,
+                loopOriginBeat: 0,
+                audioOffsetSeconds: 9.5,
+            });
+            const segments = projectAudioLoopPassSegments({
+                clip: reversed,
+                loopLengthBeats: 1,
+                iterationStartBeat: 0,
+                iterationEndBeat: 4,
+                stretchRatio: 1,
+                tempoAtClipStart: 120,
+                secondsAtBeat: (beat) => beat * 0.5,
+            });
+            expect(segments.map((segment) => segment.sourceStartSeconds)).toEqual([9.5, 9.5, 9.5, 9.5]);
+
+            await undo();
+            expect(JSON.stringify(readClip('looped-repeat'))).toBe(originalJson);
+
+            await redo();
+            expect(readClip('looped-repeat')).toEqual(reversed);
+        });
+
+        it('round-trips two repeated-loop reverses through undo and redo exactly', async () => {
+            const original = readClip('looped-repeat');
+
+            const firstResult = await reverseThroughBatch('looped-repeat');
+            expect(outcomeOf(firstResult)).toEqual({ status: 'committed' });
+            const first = readClip('looped-repeat');
+            const secondResult = await reverseThroughBatch('looped-repeat');
+            expect(outcomeOf(secondResult)).toEqual({ status: 'committed' });
+            const second = readClip('looped-repeat');
+            expect(second).toMatchObject({ loopEnabled: true, loopLength: 1, audioOffsetSeconds: 0 });
+
+            await undo();
+            expect(readClip('looped-repeat')).toEqual(first);
+            await undo();
+            expect(readClip('looped-repeat')).toEqual(original);
+            await redo();
+            expect(readClip('looped-repeat')).toEqual(first);
+            await redo();
+            expect(readClip('looped-repeat')).toEqual(second);
         });
 
         it('replaces an empty supplied reversed buffer id with a minted one, never caching audio under ""', async () => {

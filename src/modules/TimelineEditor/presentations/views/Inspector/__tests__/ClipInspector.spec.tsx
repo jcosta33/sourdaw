@@ -87,9 +87,21 @@ vi.mock('#/components/daw/DawHeaderBand', () => ({
 }));
 
 vi.mock('#/components/daw/DawReadoutRow', () => ({
-    DawReadoutRow: ({ label, value, valueClassName }: { label: string; value: string; valueClassName?: string }) => (
-        <div>
-            <span>{label}</span>
+    DawReadoutRow: ({
+        label,
+        value,
+        labelClassName,
+        valueClassName,
+        title,
+    }: {
+        label: string;
+        value: string;
+        labelClassName?: string;
+        valueClassName?: string;
+        title?: string;
+    }) => (
+        <div title={title}>
+            <span className={labelClassName}>{label}</span>
             <span className={valueClassName}>{value}</span>
         </div>
     ),
@@ -215,6 +227,7 @@ const commandMocks = vi.hoisted(() => ({
 }));
 
 vi.mock('#/modules/Command/useCases', () => ({
+    isAppActionConflictError: vi.fn(() => false),
     commitUndoEntry: vi.fn(),
     createUndoEntry: vi.fn(),
     commitRedoInverseCapture: vi.fn(),
@@ -227,6 +240,7 @@ vi.mock('#/modules/Command/useCases', () => ({
     executeAppActionBatch: vi.fn(),
     executeUserAppAction: commandMocks.executeUserAppAction,
     REDO_NOT_APPLIED: Symbol('REDO_NOT_APPLIED'),
+    UNDO_CONFLICT: Symbol('UNDO_CONFLICT'),
     isAppActionCommittedError: vi.fn(() => false),
     pushUndoEntry: vi.fn(),
     resetActionReplayAuthority: vi.fn(),
@@ -252,6 +266,7 @@ describe('ClipInspector', () => {
             audioBufferId: 'buffer-1',
         },
         trackId: 'track-1',
+        trackName: 'Lead Synth',
         onBack: vi.fn(),
     };
 
@@ -430,6 +445,14 @@ describe('ClipInspector', () => {
     it('should render Properties section', () => {
         render(<ClipInspector {...defaultProps} />);
         expect(screen.getByText('Properties')).toBeInTheDocument();
+    });
+
+    it('displays the containing track name with tooltip instead of the internal track id', () => {
+        render(<ClipInspector {...defaultProps} />);
+        const trackValue = screen.getByText('Lead Synth');
+        expect(trackValue).toBeInTheDocument();
+        expect(screen.queryByText('track-1')).not.toBeInTheDocument();
+        expect(trackValue.closest('[title]')).toHaveAttribute('title', 'Lead Synth');
     });
 
     it('should render gain envelope section', () => {

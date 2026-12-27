@@ -626,6 +626,7 @@ async function renderExportLeg(options?: {
         sampleRate: SAMPLE_RATE,
         frameCount: FRAME_COUNT,
         durationSeconds: RENDER_SECONDS,
+        regionEndSeconds: RENDER_SECONDS,
         masterGainValue: 1,
         defaultTempo: TEMPO,
         changes: [],

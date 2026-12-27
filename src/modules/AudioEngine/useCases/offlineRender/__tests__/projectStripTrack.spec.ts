@@ -88,7 +88,7 @@ describe('projectStripTrack — keepLive vs bake mixer disposition', () => {
         expect(result.pan).toBe(-0.2);
     });
 
-    it('bake without includeAutomation forces NEUTRAL_GAIN (0.8) and NEUTRAL_PAN (0)', () => {
+    it('bake without includeAutomation forces UNITY_GAIN (1) and CENTRE_PAN (0), not NEUTRAL_GAIN', () => {
         const track = makeTrack({ gain: 0.3, pan: 0.7 });
         const result = projectStripTrack({
             track,
@@ -97,7 +97,7 @@ describe('projectStripTrack — keepLive vs bake mixer disposition', () => {
             includeAutomation: false,
             targetMixer: 'bake',
         });
-        expect(result.gain).toBe(0.8);
+        expect(result.gain).toBe(1);
         expect(result.pan).toBe(0);
     });
 });

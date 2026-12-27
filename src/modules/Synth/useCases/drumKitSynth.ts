@@ -4,6 +4,7 @@
  */
 
 import { type BuiltinSynthParams } from '../models/BuiltinSynthTypes';
+import { type OfflineSumConnector } from '../models/OfflineSumConnector';
 
 import { scheduleNote } from './scheduleNote';
 
@@ -44,11 +45,16 @@ export function scheduleKitNote(
     duration: number,
     velocity: number,
     clipGain: number,
-    kitGain: number
+    kitGain: number,
+    connectSum?: OfflineSumConnector
 ): OscillatorNode | null {
     const v = findVoice(kit, pitch);
     if (!v) {
         return null;
+    }
+    const voiceClipGain = clipGain * kitGain;
+    if (!connectSum) {
+        return scheduleNote(ctx, destination, pitch, startTime, duration, velocity, v.params, undefined, voiceClipGain);
     }
     return scheduleNote(
         ctx,
@@ -59,6 +65,7 @@ export function scheduleKitNote(
         velocity,
         v.params,
         undefined,
-        clipGain * kitGain
+        voiceClipGain,
+        connectSum
     );
 }

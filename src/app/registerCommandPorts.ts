@@ -23,6 +23,7 @@ import {
 } from '#/modules/CrdtDocument/useCases';
 import { getExternalPluginContractVersionForCommand } from '#/modules/PluginHost/useCases';
 import { productionBriefActionBatchAdmission, subscribeToProductionBriefChanges } from '#/modules/Project/useCases';
+import { getYeastCommandDeviceTypes } from '#/modules/Yeast/useCases';
 
 import { captureAgentProjectInspectionState } from './captureCommandBatchPreflightState';
 
@@ -46,7 +47,12 @@ export function registerCommandPorts(): void {
     commandProjectRevisionPort.setProvider(captureProjectRevision);
     commandProjectRevisionPort.setLiveMatchIgnoringSaveWrites(settledProjectRevisionMatchesLiveIgnoringSaveWrites);
     agentProjectInspectionPort.setProvider(captureAgentProjectInspectionState);
-    commandDeviceVersionsPort.setDeviceTypeResolver(getDeviceTypesForCommandDeviceIds);
+    // A device on a track keeps the type its track holds; Yeast answers only for a rack action's device that
+    // no track holds, so the handler refuses it as a conflict instead of the version capture failing first.
+    commandDeviceVersionsPort.setDeviceTypeResolver((input) => ({
+        ...getYeastCommandDeviceTypes(input),
+        ...getDeviceTypesForCommandDeviceIds(input),
+    }));
     commandDeviceVersionsPort.setResolver(
         (deviceType) =>
             getDeviceContractVersionForCommand(deviceType) ?? getExternalPluginContractVersionForCommand(deviceType)

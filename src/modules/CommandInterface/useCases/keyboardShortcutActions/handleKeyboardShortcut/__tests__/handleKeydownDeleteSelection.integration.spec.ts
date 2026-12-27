@@ -120,8 +120,32 @@ function trackClips(): Clip[] {
     return trackStore.value?.tracks.find((track) => track.id === TRACK_ID)?.clips ?? [];
 }
 
-function deleteKeyDescriptor(): KeyDescriptor {
-    return { key: 'Delete', mod: false, shift: false, alt: false, repeat: false, keyTarget: 'workspace' };
+function deleteKeyDescriptor(key: 'Delete' | 'Backspace' = 'Delete'): KeyDescriptor {
+    return { key, mod: false, shift: false, alt: false, repeat: false, keyTarget: 'workspace' };
+}
+
+function protectSelectedClips(kind: 'locked' | 'frozen'): void {
+    const state = trackStore.value;
+    if (!state) {
+        throw new Error('Missing track state fixture');
+    }
+    trackStore.set({
+        ...state,
+        tracks: state.tracks.map((track) => {
+            if (track.id !== TRACK_ID) {
+                return track;
+            }
+            return {
+                ...track,
+                frozen: track.frozen || kind === 'frozen',
+                clips: track.clips.map((clip) => ({
+                    ...clip,
+                    locked: clip.locked || (kind === 'locked' && clip.id === 'clip-a'),
+                })),
+            };
+        }),
+    });
+    flushAutomergeStorageWrites();
 }
 
 /**
@@ -286,4 +310,37 @@ describe('handleKeydown deleteSelection integration (issue #3627)', () => {
         expect(undoStore.value?.past).toEqual([]);
         expect(undoStore.value?.future).toHaveLength(2);
     });
+
+    it.each([
+        ['Delete', 'locked', ['Clip "Clip clip-a" on track "Keys" is locked']],
+        ['Backspace', 'locked', ['Clip "Clip clip-a" on track "Keys" is locked']],
+        [
+            'Delete',
+            'frozen',
+            ['Track "Keys" is frozen', 'Clip "Clip clip-a" on track "Keys"', 'Clip "Clip clip-b" on track "Keys"'],
+        ],
+        [
+            'Backspace',
+            'frozen',
+            ['Track "Keys" is frozen', 'Clip "Clip clip-a" on track "Keys"', 'Clip "Clip clip-b" on track "Keys"'],
+        ],
+    ] as const)(
+        'refuses %s of a selection containing a %s clip as one step and names the protection',
+        async (key, kind, fragments) => {
+            protectSelectedClips(kind);
+            const before = JSON.stringify(trackClips());
+
+            const prevent = handleKeydown(deleteKeyDescriptor(key));
+            expect(prevent).toBe(true);
+
+            await vi.waitFor(() => expect(notifications).toHaveLength(1));
+            expect(notifications[0]?.level).toBe('warning');
+            expect(notifications[0]?.message).toContain('Delete 2 clips was refused:');
+            for (const fragment of fragments) {
+                expect(notifications[0]?.message).toContain(fragment);
+            }
+            expect(JSON.stringify(trackClips())).toBe(before);
+            expect(undoStore.value?.past).toEqual([]);
+        }
+    );
 });
