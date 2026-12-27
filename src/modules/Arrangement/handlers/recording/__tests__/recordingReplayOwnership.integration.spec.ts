@@ -322,6 +322,7 @@ describe('recording replay preserves peer ownership (#5288)', () => {
                 },
                 describe: () => ({ label: 'Writing peer sentinel' }),
                 undoable: false,
+                previewExecution: 'unsupported-external',
                 // The outer transaction abort unwinds this staged store write.
                 requiresAbortCompensation: false,
             }),
