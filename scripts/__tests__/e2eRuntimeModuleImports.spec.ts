@@ -142,11 +142,11 @@ function scanSource(file: string, text: string): RuntimeModuleImportCensus {
 }
 
 function listTestFiles(): string[] {
-    return readdirSync(testsDir, { recursive: true, withFileTypes: true })
-        .filter((entry) => entry.isFile() && sourceExtensions.has(extname(entry.name)))
-        .map((entry) => toPosixPath(relative(root, join(entry.parentPath, entry.name))))
-        .filter((filePath) => !filePath.startsWith(fixturePrefix))
-        .sort(compareStrings);
+    const entries = readdirSync(testsDir, { recursive: true, withFileTypes: true });
+    const sourceEntries = entries.filter((entry) => entry.isFile() && sourceExtensions.has(extname(entry.name)));
+    const repoPaths = sourceEntries.map((entry) => toPosixPath(relative(root, join(entry.parentPath, entry.name))));
+    const nonFixturePaths = repoPaths.filter((filePath) => !filePath.startsWith(fixturePrefix));
+    return nonFixturePaths.sort(compareStrings);
 }
 
 function scanRepositoryTests(): RuntimeModuleImportCensus {

@@ -3478,10 +3478,38 @@ describe('repo-test boundary rules', () => {
             if (typeof result.output !== 'string') {
                 throw new TypeError('Expected dependency-cruiser JSON');
             }
-            const parsed = JSON.parse(result.output) as {
-                summary: { violations: Array<{ from: string; to: string; rule: { name: string } }> };
-            };
-            const violations = parsed.summary.violations.map((v) => `${v.rule.name}:${v.from}->${v.to}`).sort();
+            const parsed: unknown = JSON.parse(result.output);
+            if (
+                typeof parsed !== 'object' ||
+                parsed === null ||
+                !('summary' in parsed) ||
+                typeof parsed.summary !== 'object' ||
+                parsed.summary === null ||
+                !('violations' in parsed.summary) ||
+                !Array.isArray(parsed.summary.violations)
+            ) {
+                throw new TypeError('Expected dependency-cruiser summary violations');
+            }
+            const violations = parsed.summary.violations
+                .map((violation: unknown) => {
+                    if (
+                        typeof violation !== 'object' ||
+                        violation === null ||
+                        !('from' in violation) ||
+                        typeof violation.from !== 'string' ||
+                        !('to' in violation) ||
+                        typeof violation.to !== 'string' ||
+                        !('rule' in violation) ||
+                        typeof violation.rule !== 'object' ||
+                        violation.rule === null ||
+                        !('name' in violation.rule) ||
+                        typeof violation.rule.name !== 'string'
+                    ) {
+                        throw new TypeError('Expected dependency-cruiser violation entry');
+                    }
+                    return `${violation.rule.name}:${violation.from}->${violation.to}`;
+                })
+                .sort();
 
             expect(violations).toEqual([
                 'repo-tests-contract-only:tests/e2e/sample.spec.ts->src/modules/Foo/models/Thing.ts',
