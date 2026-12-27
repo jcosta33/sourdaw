@@ -186,6 +186,7 @@ vi.mock('#/modules/Arrangement/useCases', () => ({
     observeRecordingPassEntry: vi.fn(),
     prepareRecoveredRecording: vi.fn(),
     discardRecording: vi.fn(),
+    placeRecordingClipStart: vi.fn((_clipId: string, openingBeat: number) => openingBeat),
     startRecording: vi.fn(() => []),
     // Provisional rows are modeled without an Arrangement commit group or MIDI admission owner.
     captureRecordingCommitRetirement: () => () => undefined,
