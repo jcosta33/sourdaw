@@ -36,9 +36,9 @@ export async function createTimelineRenderer(
         return createCanvasRenderer(canvas);
     }
 
-    let webGpuLockedCanvas = false;
+    const lockState: { locked: boolean } = { locked: false };
     const webGpuOptions = buildWebGpuOptions(options, () => {
-        webGpuLockedCanvas = true;
+        lockState.locked = true;
     });
     let renderer: TimelineRenderer | null;
     if (webGpuOptions) {
@@ -51,7 +51,7 @@ export async function createTimelineRenderer(
         return renderer;
     }
 
-    if (webGpuLockedCanvas && options?.onWebGpuContextLocked) {
+    if (lockState.locked && options?.onWebGpuContextLocked) {
         options.onWebGpuContextLocked();
         return {
             backend: 'canvas2d',

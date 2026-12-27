@@ -328,9 +328,9 @@ export async function createWebGpuRenderer(
         gpuContext.configure({ device: activeDevice, format, alphaMode: 'premultiplied' });
 
         // ─── Shader & pipeline ────────────────────────────────────────────
-        const shaderModule = device.createShaderModule({ code: WGSL_SHADER });
+        const shaderModule = activeDevice.createShaderModule({ code: WGSL_SHADER });
 
-        const pipeline = device.createRenderPipeline({
+        const pipeline = activeDevice.createRenderPipeline({
             layout: 'auto',
             vertex: {
                 module: shaderModule,
@@ -374,8 +374,8 @@ export async function createWebGpuRenderer(
         // canvas's 2D context, uploaded as textures and composited here
         // as one quad each. Alpha is premultiplied by the upload, so the source
         // factor is `one` rather than `src-alpha`.
-        const textShaderModule = device.createShaderModule({ code: WGSL_TEXT_SHADER });
-        const textPipeline = device.createRenderPipeline({
+        const textShaderModule = activeDevice.createShaderModule({ code: WGSL_TEXT_SHADER });
+        const textPipeline = activeDevice.createRenderPipeline({
             layout: 'auto',
             vertex: {
                 module: textShaderModule,
@@ -406,9 +406,9 @@ export async function createWebGpuRenderer(
             primitive: { topology: 'triangle-list' },
         });
 
-        const labelSampler = device.createSampler({ magFilter: 'linear', minFilter: 'linear' });
+        const labelSampler = activeDevice.createSampler({ magFilter: 'linear', minFilter: 'linear' });
         const labelCache = createClipLabelTextureCache({
-            device,
+            device: activeDevice,
             bindGroupLayout: textPipeline.getBindGroupLayout(0),
             sampler: labelSampler,
             // One frame can draw up to `MAX_LABELS` distinct names, so the cache
@@ -420,11 +420,11 @@ export async function createWebGpuRenderer(
         });
 
         // ─── Vertex buffer (CPU-mapped every frame) ───────────────────────
-        const ceiling = Math.min(MAX_QUADS, Math.floor(device.limits.maxBufferSize / BYTES_PER_QUAD));
+        const ceiling = Math.min(MAX_QUADS, Math.floor(activeDevice.limits.maxBufferSize / BYTES_PER_QUAD));
         const batch = createQuadBatch(INITIAL_QUADS, ceiling);
 
         function createRectBuffer(): GPUBuffer {
-            return device.createBuffer({
+            return activeDevice.createBuffer({
                 size: batch.data.byteLength,
                 usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST,
             });
@@ -433,7 +433,7 @@ export async function createWebGpuRenderer(
         let waveformBinStep = 1;
 
         const textCpuBuf = new Float32Array(MAX_LABELS * FLOATS_PER_TEXT_QUAD);
-        const textGpuBuf = device.createBuffer({
+        const textGpuBuf = activeDevice.createBuffer({
             size: MAX_LABELS * FLOATS_PER_TEXT_QUAD * 4,
             usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST,
         });
@@ -614,13 +614,25 @@ export async function createWebGpuRenderer(
             }
 
             // Upload vertex data
-            device.queue.writeBuffer(gpuBuf, 0, batch.data, 0, batch.count * VERTICES_PER_QUAD * FLOATS_PER_VERTEX);
+            activeDevice.queue.writeBuffer(
+                gpuBuf,
+                0,
+                batch.data,
+                0,
+                batch.count * VERTICES_PER_QUAD * FLOATS_PER_VERTEX
+            );
             if (labelBindGroups.length > 0) {
-                device.queue.writeBuffer(textGpuBuf, 0, textCpuBuf, 0, labelBindGroups.length * FLOATS_PER_TEXT_QUAD);
+                activeDevice.queue.writeBuffer(
+                    textGpuBuf,
+                    0,
+                    textCpuBuf,
+                    0,
+                    labelBindGroups.length * FLOATS_PER_TEXT_QUAD
+                );
             }
 
             // Record + submit
-            const encoder = device.createCommandEncoder();
+            const encoder = activeDevice.createCommandEncoder();
             const textureView = gpuContext!.getCurrentTexture().createView();
             const [red, green, blue, alpha] = palette.lane.rgba;
             const renderPass = encoder.beginRenderPass({
@@ -665,7 +677,7 @@ export async function createWebGpuRenderer(
             drawQuads(overlayQuads, batch.count);
 
             renderPass.end();
-            device.queue.submit([encoder.finish()]);
+            activeDevice.queue.submit([encoder.finish()]);
 
             // Only now is it safe to destroy anything this frame's eviction
             // wanted gone: the command buffer referencing those textures has
