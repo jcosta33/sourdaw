@@ -96,11 +96,11 @@ function nativeSnapshot(contextSeconds: number, songSeconds: number, loopWraps: 
     };
 }
 
-function browserClock(discontinuityAtContextSeconds: number[] = []) {
+function browserClock(discontinuityAtContextSeconds: number[] = [], latencySeconds = 0.02) {
     return {
         nativeOwned: false,
-        nativeHistory: createNativeRecordingCaptureHistory('track-1', null, 0.02, () => undefined),
-        latencySeconds: 0.02,
+        nativeHistory: createNativeRecordingCaptureHistory('track-1', null, latencySeconds, () => undefined),
+        latencySeconds,
         discontinuityAtContextSeconds,
         relocation: null,
     };
@@ -168,6 +168,61 @@ describe('prepareManualCapture', () => {
             kind: 'discard',
             warning: 'Recording discarded — the take was shorter than its pre-roll, so nothing audible was captured.',
         });
+    });
+
+    it('tolerates a discontinuity at the rounded sample-zero cutoff and trims one after the tolerance', () => {
+        const buffer = createTestAudioBuffer(1, 480_000, 48_000);
+        buffer.getChannelData(0)[0] = 42;
+        const audioContext = createAudioContextMock();
+
+        const admitted = prepareManualCapture({
+            buffer,
+            clipId: 'rec-1',
+            recordPointBeat: 12,
+            rollLeadBeats: 8,
+            originSeconds: 1.98,
+            tempoChanges: [],
+            defaultTempo: 120,
+            audioContext,
+            captureClock: browserClock([50.2 + 0.2 / 2], 0.1),
+            hold: { rolledAtContextSeconds: 0, rollTempoChanges: [], rollDefaultTempo: 120 },
+            sampleZeroContextSeconds: 50.4,
+            admissionChanges: [],
+            admissionTempo: 120,
+        });
+
+        expect(admitted.kind).toBe('ready');
+        if (admitted.kind !== 'ready') {
+            throw new Error(`Expected ready result, got ${admitted.kind}`);
+        }
+        expect(admitted.buffer).toBe(buffer);
+        expect(admitted.trimSeconds).toBe(0);
+        expect(admitted.buffer.getChannelData(0)[0]).toBe(42);
+        expect(audioContext.createBuffer).not.toHaveBeenCalled();
+
+        const trimmed = prepareManualCapture({
+            buffer,
+            clipId: 'rec-1',
+            recordPointBeat: 12,
+            rollLeadBeats: 8,
+            originSeconds: 1.98,
+            tempoChanges: [],
+            defaultTempo: 120,
+            audioContext,
+            captureClock: browserClock([50.3 + 1e-6], 0.1),
+            hold: { rolledAtContextSeconds: 0, rollTempoChanges: [], rollDefaultTempo: 120 },
+            sampleZeroContextSeconds: 50.4,
+            admissionChanges: [],
+            admissionTempo: 120,
+        });
+
+        expect(trimmed.kind).toBe('ready');
+        if (trimmed.kind !== 'ready') {
+            throw new Error(`Expected ready result, got ${trimmed.kind}`);
+        }
+        expect(trimmed.trimSeconds).toBeGreaterThan(0);
+        expect(trimmed.buffer).not.toBe(buffer);
+        expect(audioContext.createBuffer).toHaveBeenCalledTimes(1);
     });
 
     it('reports latency-offset discard when an untrimmed take ends at or before beat 0', () => {
@@ -325,44 +380,76 @@ describe('createRecordingCaptureClocks', () => {
         return clocks;
     }
 
-    it('uses subtraction for the relocation cutoff on the pending-to-freeze path', () => {
-        const rejectedClocks = createBrowserClocks(0);
-        const rejected = rejectedClocks.create('track-reject', 0.02);
-        rejected.setReader(() => ({ status: 'pending' }));
-        recordingLifecycle.observeCaptureClock(8, 0.04, true, undefined, 4);
-        rejected.freeze(0.06);
+    it('tolerates sub-sample rounding at the relocation cutoff on the pending-to-freeze path', () => {
+        const acceptedCases = [
+            { at: 0.04, sampleZero: 0.06, latency: 0.02 },
+            { at: 50.2 + 0.2 / 2, sampleZero: 50.4, latency: 0.1 },
+            { at: 50.1 + 2.2 / 2, sampleZero: 51.3, latency: 0.1 },
+        ];
+        for (const [index, { at, sampleZero, latency }] of acceptedCases.entries()) {
+            const clocks = createBrowserClocks(0);
+            const clock = clocks.create(`track-accept-${index}`, latency);
+            clock.setReader(() => ({ status: 'pending' }));
+            recordingLifecycle.observeCaptureClock(8, at, true, undefined, 4);
+            clock.freeze(sampleZero);
 
-        expect(0.06 - 0.02).toBeLessThan(0.04);
-        expect(rejected.relocation).toBeNull();
-        expect(rejected.discontinuityAtContextSeconds).toEqual([]);
+            expect(clock.relocation).toEqual({ contextSeconds: at, songSeconds: 4 });
+            expect(clock.discontinuityAtContextSeconds).toEqual([at]);
+        }
 
-        const acceptedClocks = createBrowserClocks(0);
-        const accepted = acceptedClocks.create('track-accept', 0.02);
-        accepted.setReader(() => ({ status: 'pending' }));
-        recordingLifecycle.observeCaptureClock(8, 0.032, true, undefined, 4);
-        accepted.freeze(0.052);
+        const rejectedCases = [
+            { at: 0.04 + 1e-6, sampleZero: 0.06, latency: 0.02 },
+            { at: 50.3 + 1 / 48_000, sampleZero: 50.4, latency: 0.1 },
+        ];
+        for (const [index, { at, sampleZero, latency }] of rejectedCases.entries()) {
+            const clocks = createBrowserClocks(0);
+            const clock = clocks.create(`track-reject-${index}`, latency);
+            clock.setReader(() => ({ status: 'pending' }));
+            recordingLifecycle.observeCaptureClock(8, at, true, undefined, 4);
+            clock.freeze(sampleZero);
 
-        expect(0.052 - 0.02).toBe(0.032);
-        expect(accepted.relocation).toEqual({ contextSeconds: 0.032, songSeconds: 4 });
-        expect(accepted.discontinuityAtContextSeconds).toEqual([0.032]);
+            expect(clock.relocation).toBeNull();
+            expect(clock.discontinuityAtContextSeconds).toEqual([]);
+        }
     });
 
-    it('uses subtraction for the relocation cutoff on the captured path', () => {
-        const rejectedClocks = createBrowserClocks(0);
-        const rejected = rejectedClocks.create('track-reject', 0.02);
-        rejected.setReader(() => ({ status: 'captured', contextSeconds: 0.06, capturedThroughContextSeconds: 0.06 }));
-        recordingLifecycle.observeCaptureClock(8, 0.04, true, undefined, 4);
+    it('tolerates sub-sample rounding at the relocation cutoff on the captured path', () => {
+        const acceptedCases = [
+            { at: 0.04, sampleZero: 0.06, latency: 0.02 },
+            { at: 50.2 + 0.2 / 2, sampleZero: 50.4, latency: 0.1 },
+            { at: 50.1 + 2.2 / 2, sampleZero: 51.3, latency: 0.1 },
+        ];
+        for (const [index, { at, sampleZero, latency }] of acceptedCases.entries()) {
+            const clocks = createBrowserClocks(0);
+            const clock = clocks.create(`track-accept-${index}`, latency);
+            clock.setReader(() => ({
+                status: 'captured',
+                contextSeconds: sampleZero,
+                capturedThroughContextSeconds: sampleZero,
+            }));
+            recordingLifecycle.observeCaptureClock(8, at, true, undefined, 4);
 
-        expect(rejected.relocation).toBeNull();
-        expect(rejected.discontinuityAtContextSeconds).toEqual([]);
+            expect(clock.relocation).toEqual({ contextSeconds: at, songSeconds: 4 });
+            expect(clock.discontinuityAtContextSeconds).toEqual([at]);
+        }
 
-        const acceptedClocks = createBrowserClocks(0);
-        const accepted = acceptedClocks.create('track-accept', 0.02);
-        accepted.setReader(() => ({ status: 'captured', contextSeconds: 0.052, capturedThroughContextSeconds: 0.052 }));
-        recordingLifecycle.observeCaptureClock(8, 0.032, true, undefined, 4);
+        const rejectedCases = [
+            { at: 0.04 + 1e-6, sampleZero: 0.06, latency: 0.02 },
+            { at: 50.3 + 1 / 48_000, sampleZero: 50.4, latency: 0.1 },
+        ];
+        for (const [index, { at, sampleZero, latency }] of rejectedCases.entries()) {
+            const clocks = createBrowserClocks(0);
+            const clock = clocks.create(`track-reject-${index}`, latency);
+            clock.setReader(() => ({
+                status: 'captured',
+                contextSeconds: sampleZero,
+                capturedThroughContextSeconds: sampleZero,
+            }));
+            recordingLifecycle.observeCaptureClock(8, at, true, undefined, 4);
 
-        expect(accepted.relocation).toEqual({ contextSeconds: 0.032, songSeconds: 4 });
-        expect(accepted.discontinuityAtContextSeconds).toEqual([0.032]);
+            expect(clock.relocation).toBeNull();
+            expect(clock.discontinuityAtContextSeconds).toEqual([]);
+        }
     });
 
     it('retains an earlier-anchored browser tempo edit queued behind a discontinuity during retry', () => {

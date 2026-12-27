@@ -1,6 +1,6 @@
 import { type ThirdOctaveBandReading, type ThirdOctaveProfileResult } from '../../models/RelationalMixDiagnosticsTypes';
 
-import { computeFrameMagnitudeSpectrum } from './fftSpectrum';
+import { computeFrameMagnitudeSpectrum, createFrameMagnitudeSpectrumWorkspace } from './fftSpectrum';
 import { hannEnergySum } from './hannWindowEnergy';
 import { RENDER_SILENCE_LINEAR } from './measureRenderLevels';
 import { buildThirdOctaveBinRanges, ISO_THIRD_OCTAVE_BANDS } from './thirdOctaveBands';
@@ -145,15 +145,19 @@ function accumulateMeanPowerSpectrum(
     const nyquistBin = binCount - 1;
     const accumulatedPower = new Float64Array(binCount);
     const frameScale = 1 / (THIRD_OCTAVE_FFT_SIZE * windowEnergy * channels.length);
+    const workspace = createFrameMagnitudeSpectrumWorkspace(THIRD_OCTAVE_FFT_SIZE);
 
     for (const offset of offsets) {
         for (const channel of channels) {
-            const spectrum = computeFrameMagnitudeSpectrum({
-                channel,
-                offset,
-                windowLength,
-                fftSize: THIRD_OCTAVE_FFT_SIZE,
-            });
+            const spectrum = computeFrameMagnitudeSpectrum(
+                {
+                    channel,
+                    offset,
+                    windowLength,
+                    fftSize: THIRD_OCTAVE_FFT_SIZE,
+                },
+                workspace
+            );
             for (let bin = FIRST_TONAL_BIN; bin < binCount; bin++) {
                 const mag = spectrum[bin] ?? 0;
                 const oneSidedWeight = bin === nyquistBin ? 1 : 2;

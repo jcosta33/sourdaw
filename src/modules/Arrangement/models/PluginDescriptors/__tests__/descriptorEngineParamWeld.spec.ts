@@ -213,7 +213,7 @@ const PARAM_NAME_TRANSLATIONS: Record<NativeDspDeviceType, NameTranslation> = {
         source: 'src/modules/AudioEngine/models/ToasterKitParamNames.ts',
         constName: 'TOASTER_KIT_PARAM_NAMES',
     },
-    levain: { kind: 'table', source: `${WORKLETS}/levainProcessor.ts`, constName: 'PARAM_MAP' },
+    levain: { kind: 'table', source: `${WORKLETS}/levainProcessorMessages.ts`, constName: 'PARAM_MAP' },
     'builtin-crumbs': { kind: 'identity' },
     // Grand Boule's two processors share one core, and the map lives there.
     'grand-boule': { kind: 'table', source: `${WORKLETS}/grandBouleEngineCore.ts`, constName: 'PARAM_MAP' },

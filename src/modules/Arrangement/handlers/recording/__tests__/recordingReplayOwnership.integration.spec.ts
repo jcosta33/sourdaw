@@ -26,6 +26,7 @@ import * as commandUseCases from '#/modules/Command/useCases';
 import {
     createCrdtDoc,
     getCrdtDoc,
+    mutateCrdtDoc,
     registerCrdtStorageRuntime,
     removeCrdtDoc,
     resetCrdtProjectAuthority,
@@ -47,6 +48,7 @@ import { warpStateStore } from '../../../stores/warpStates';
 import { captureRetiredTakeLanes } from '../../../useCases/comping/captureRetiredTakeLanes';
 import { getArrangementHandlers } from '../../../useCases/getArrangementHandlers';
 import { commitRecording } from '../../../useCases/recording/commitRecording';
+import * as discardRecordingUseCases from '../../../useCases/recording/discardRecording';
 import { startRecording } from '../../../useCases/recording/startRecording';
 import { updateTrack } from '../../../useCases/updateTrack';
 import { handleDiscardRecording } from '../handleDiscardRecording';
@@ -290,6 +292,96 @@ describe('recording replay preserves peer ownership (#5288)', () => {
             expect(writes).toBe(0);
         }
     );
+
+    it('grouped undo refuses after a preceding sibling stages a same-ID peer occurrence', async () => {
+        const clip = await record();
+        const entry = undoHistoryStore.value!.past[0]!;
+        if (entry.kind !== 'action' || entry.inverseAction?.type !== 'discardRecording') {
+            throw new Error('expected recording inverse');
+        }
+        const peer = {
+            ...clip,
+            trackId: B,
+            audioBufferId: 'peer-buffer',
+            fileId: 'peer.wav',
+            assetHash: 'peer-media',
+            gain: 0.37,
+        };
+        let writes = 0;
+        const discard = vi.spyOn(discardRecordingUseCases, 'discardRecording');
+        clearHandlerRegistry();
+        const { setTrackPan: _ordinaryPan, ...handlers } = getArrangementHandlers();
+        registerHandlerMap({
+            ...handlers,
+            setTrackPan: createHandler<'setTrackPan'>({
+                validate: () => true,
+                execute: () => {
+                    writes += 1;
+                    updateTrack(B, (track) => ({ ...track, clips: [peer] }));
+                    expect(trackStore.value!.tracks[1]!.clips).toEqual([peer]);
+                },
+                describe: () => ({ label: 'Writing peer sentinel' }),
+                undoable: false,
+                previewExecution: 'unsupported-external',
+                // The outer transaction abort unwinds this staged store write.
+                requiresAbortCompensation: false,
+            }),
+        });
+        const sentinel = createUndoEntry(
+            'Writing peer sentinel',
+            { type: 'setTrackPan', payload: { trackId: B, pan: 0.2, expectedPan: 0.8 } },
+            { type: 'setTrackPan', payload: { trackId: B, pan: 0.8, expectedPan: 0.2 } }
+        );
+        entry.groupId = sentinel.groupId = 'recording-and-peer-sentinel';
+        undoHistoryStore.set({ past: [entry, sentinel], future: [] });
+
+        const rawBefore = getCrdtDoc<{ tracks: { tracks: { clips: { id: string }[] }[] } }>('root')!;
+        expect(rawBefore.tracks.tracks.map((track) => track.clips.map((candidate) => candidate.id))).toEqual([
+            [clip.id],
+            [],
+        ]);
+        const before = witness();
+
+        const outcome = await undo();
+        flush();
+
+        expect(outcome).toEqual({ headConsumed: false });
+        expect(witness()).toEqual(before);
+        expect(writes).toBe(1);
+        expect(discard).not.toHaveBeenCalled();
+        expect(trackStore.value!.tracks.map((track) => track.clips)).toEqual([[clip], []]);
+        const rawAfter = getCrdtDoc<{ tracks: { tracks: { clips: { id: string }[] }[] } }>('root')!;
+        expect(rawAfter.tracks.tracks.map((track) => track.clips.map((candidate) => candidate.id))).toEqual([
+            [clip.id],
+            [],
+        ]);
+        expect(undoHistoryStore.value?.past).toEqual([entry, sentinel]);
+        expect(undoHistoryStore.value?.future).toEqual([]);
+    });
+
+    it('undoes a recording beside a raw track row without a clips property', async () => {
+        await record();
+        mutateCrdtDoc<{ tracks: { tracks: Record<string, unknown>[] } }>({
+            id: 'root',
+            changeFn: (doc) => {
+                delete doc.tracks.tracks[1]!.clips;
+            },
+        });
+        flush();
+        trackStore.hydrate();
+        flush();
+
+        const raw = getCrdtDoc<{ tracks: { tracks: Record<string, unknown>[] } }>('root')!;
+        expect(Object.hasOwn(raw.tracks.tracks[1]!, 'clips')).toBe(false);
+        expect(trackStore.value!.tracks[1]!.clips).toEqual([]);
+
+        const outcome = await undo();
+        flush();
+
+        expect(outcome.headConsumed).toBe(true);
+        expect(trackStore.value!.tracks[0]!.clips).toEqual([]);
+        expect(undoHistoryStore.value?.future).toHaveLength(1);
+    });
 
     it('retains undiverged legacy singleton replay and a distinct peer clip with all its facets', async () => {
         const clip = await record();
