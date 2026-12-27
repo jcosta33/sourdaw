@@ -92,13 +92,18 @@ function frameLayout(length: number): { readonly offsets: readonly number[]; rea
     return { offsets, windowLength: SPECTRUM_FRAME };
 }
 
+/** The scratch one render measurement writes its per-frame spectra through. */
+type FrameSpectrumSumTarget = {
+    readonly workspace: FrameMagnitudeSpectrumWorkspace;
+    readonly summed: Float64Array;
+};
+
 /** Sums one frame's per-channel amplitude spectra into `summed` and returns their total. */
 function sumChannelSpectra(
     channels: readonly Float32Array[],
     offset: number,
     windowLength: number,
-    workspace: FrameMagnitudeSpectrumWorkspace,
-    summed: Float64Array
+    { workspace, summed }: FrameSpectrumSumTarget
 ): number | null {
     summed.fill(0);
     let total = 0;
@@ -230,10 +235,11 @@ export function measureRenderSpectrum({
     const { offsets, windowLength } = frameLayout(length);
     const workspace = createFrameMagnitudeSpectrumWorkspace(SPECTRUM_FRAME);
     const summed = new Float64Array((SPECTRUM_FRAME >> 1) + 1);
+    const target = { workspace, summed };
     let accumulated: SpectrumAccumulation | null = null;
 
     for (const offset of offsets) {
-        const total = sumChannelSpectra(channels, offset, windowLength, workspace, summed);
+        const total = sumChannelSpectra(channels, offset, windowLength, target);
         if (total === null) {
             continue;
         }
