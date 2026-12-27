@@ -1,11 +1,13 @@
 import { describe, it, expect } from 'vitest';
 
 import { type Device, type Track } from '#/modules/Arrangement/stores';
-import { type MidiNote } from '#/modules/MIDI/stores';
+import { type MidiStoreState } from '#/modules/MIDI/stores';
 
 import { createDefaultKit } from '../../models/ToasterKit';
 import { toToasterKitState } from '../../models/ToasterKitState';
 import { listToasterPatternsOutsideArrangement } from '../listToasterPatternsOutsideArrangement';
+
+type MidiNote = MidiStoreState['notesByClipId'][string][number];
 
 // Local, field-identical replica of Arrangement's Track fixture — foreign test
 // fixtures have no compliant cross-module path (models are not re-exported).

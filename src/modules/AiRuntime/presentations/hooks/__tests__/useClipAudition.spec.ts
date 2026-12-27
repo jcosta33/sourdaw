@@ -4,14 +4,15 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { startClipAudition, useClipAudition } from '../useClipAudition';
 
 const fixture = vi.hoisted(() => ({
-    engine: null as typeof import('#/modules/AudioEngine/useCases').audioEngine | null,
+    engine: null as ReturnType<typeof import('#/modules/AudioEngine/useCases').readAudioEngine> | null,
     restoration: undefined as Promise<void> | undefined,
     play: vi.fn(),
     stopNote: vi.fn(),
 }));
 vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
     const actual = await importOriginal<typeof import('#/modules/AudioEngine/useCases')>();
-    fixture.engine = actual.audioEngine;
+    actual.registerAudioEngine(actual.createAudioEngine());
+    fixture.engine = actual.readAudioEngine();
     return {
         playAuditionNote: fixture.play,
         beginAudioPreviewIntent: () => {

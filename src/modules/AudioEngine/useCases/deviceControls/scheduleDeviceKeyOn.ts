@@ -1,4 +1,4 @@
-import { audioEngine } from '../../repositories/createWebAudioEngine';
+import { readAudioEngine } from '../engineAccess/readAudioEngine';
 
 export function scheduleDeviceKeyOn(
     trackId: string,
@@ -7,5 +7,5 @@ export function scheduleDeviceKeyOn(
     velocity: number,
     time?: number
 ): void {
-    audioEngine.scheduleDeviceKeyOn(trackId, deviceId, pitch, velocity, time);
+    readAudioEngine().scheduleDeviceKeyOn(trackId, deviceId, pitch, velocity, time);
 }

@@ -4,7 +4,7 @@ import { flushAutomergeStorageWrites } from '#/infra/store/storage/createAutomer
 import { type markerStore, type trackStore } from '#/modules/Arrangement/stores';
 import { createTrack } from '#/modules/Arrangement/useCases';
 import {
-    audioEngine,
+    readAudioEngine,
     initEngineDeviceCollaborators,
     removeTrackStrip,
     type renderTrackSubgraphOffline,
@@ -21,7 +21,6 @@ import { pendingActionConfirmationStore } from '../../stores/pendingActionConfir
 import { getBriefMixIntentCatalog } from '../getBriefMixIntentCatalog';
 import { generateToolPlanningOutcome } from '../llmOrchestration/inference';
 
-import { readCreativeInterpretationCatalog, selectCreativeInterpretationCall } from './highLevelIntentWorkflowFixture';
 import { landProjectEdit } from './landProjectEdit';
 import { metricGoalAudioBuffer } from './metricGoalWorkflowFixture';
 
@@ -105,24 +104,8 @@ export function seedVibeBrief(roles: readonly VibeTrackSpec[] = []): void {
     });
 }
 
-const briefIntake: ScriptedPlanningTurn = ({ userMessage, schemas }) => {
-    const catalog = readCreativeInterpretationCatalog(userMessage, schemas);
-    const base = selectCreativeInterpretationCall({ catalog, modeId: 'brief' });
-    return [
-        {
-            ...base,
-            id: 'brief-intake',
-            arguments: {
-                ...base.arguments,
-                answer: null,
-                metricIntent: { kind: 'non-acoustic', uncertainty: 'none', objectives: [] },
-            },
-        },
-    ];
-};
-
 const proposeBrief =
-    (protectedTargetIds: readonly string[]): ScriptedPlanningTurn =>
+    (protectedTargetIds: readonly string[], targetIds: readonly string[]): ScriptedPlanningTurn =>
     () => [
         {
             id: 'brief-proposal',
@@ -135,7 +118,7 @@ const proposeBrief =
                     objective: 'Record the project intent the request describes.',
                     constraints: [],
                     scope: {
-                        targetIds: [],
+                        targetIds: [...targetIds],
                         targetRanges: [],
                         protectedTargetIds: [...protectedTargetIds],
                         protectedRanges: [],
@@ -157,6 +140,8 @@ const proposeBrief =
 export function scriptVibeBriefRoute(input: {
     descriptors: readonly string[];
     protectedTargetIds?: readonly string[];
+    /** Targets the proposal declares; a brief changes no object, so the application reads none. */
+    targetIds?: readonly string[];
     /** Roles the compiled brief states for tracks that have none. */
     trackRoles?: ReadonlyArray<{ trackId: string; role: string }>;
 }): void {
@@ -173,7 +158,7 @@ export function scriptVibeBriefRoute(input: {
     const compile: ScriptedPlanningTurn = () => [
         { id: 'brief-compile', name: 'brief.compile', arguments: structuredClone(compileArguments) },
     ];
-    const turns = [briefIntake, compile, proposeBrief(input.protectedTargetIds ?? [])];
+    const turns = [compile, proposeBrief(input.protectedTargetIds ?? [], input.targetIds ?? [])];
     let calls = 0;
     vi.mocked(generateToolPlanningOutcome).mockImplementation(async (_system, userMessage, schemas) => {
         const turn = turns[calls];
@@ -303,6 +288,6 @@ export function releaseVibeRunEngine(tracks: readonly VibeTrackSpec[]): void {
     for (const track of tracks) {
         removeTrackStrip(track.id);
     }
-    audioEngine.setUseCaseDeviceCollaborators(null);
+    readAudioEngine().setUseCaseDeviceCollaborators(null);
     clearAiHistory();
 }

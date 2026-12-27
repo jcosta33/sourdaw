@@ -5,3 +5,5 @@ export { initBacteriaModAssignmentsPersistence } from './initBacteriaModAssignme
 export { prepareOfflineBacteria } from './prepareOfflineBacteria';
 export { resolveNativeBacteriaModAssignments } from './resolveNativeBacteriaModAssignments';
 export { resetBacteriaForProject } from './resetBacteriaForProject';
+
+export { bacteriaParameterPersistencePort } from './bacteriaParameterPersistencePort';

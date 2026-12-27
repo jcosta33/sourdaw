@@ -2,6 +2,7 @@ import * as Automerge from '@automerge/automerge';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDispatchRegisteredPorts';
+import { createNoopAudioDeviceRuntimeSink } from '#/helpers/__tests__/audioDeviceRuntimeSink.mock';
 import {
     configureAutomergeStoragePort,
     flushAutomergeStorageWrites,
@@ -9,6 +10,7 @@ import {
 } from '#/infra/store/storage/createAutomergeStorage';
 import { defaultTrackState, sanitizeTrackSnapshot, trackStore } from '#/modules/Arrangement/stores';
 import { getArrangementHandlers } from '#/modules/Arrangement/useCases';
+import { configureAudioDeviceRuntimeSink } from '#/modules/AudioEngine/useCases';
 import { clearHandlerRegistry, registerHandlerMap } from '#/modules/Command/stores';
 import * as commandUseCases from '#/modules/Command/useCases';
 import { agentProjectRepairStateStore } from '#/modules/CrdtDocument/stores';
@@ -138,6 +140,7 @@ async function requestDuringSnapshotEdit(
 
 describe('setGlutenPanelUiLevel project path', () => {
     beforeEach(() => {
+        configureAudioDeviceRuntimeSink(createNoopAudioDeviceRuntimeSink());
         fillActionDispatchRegisteredPorts();
         configureAutomergeStoragePort(null);
         resetCrdtProjectAuthority('Gluten disclosure integration');

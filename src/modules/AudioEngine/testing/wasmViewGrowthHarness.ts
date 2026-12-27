@@ -159,6 +159,7 @@ export function installWorkletGlobals<TProcessor>(): WorkletGlobals<TProcessor> 
         port = {
             onmessage: null as ((event: { data: unknown }) => void) | null,
             postMessage: vi.fn(),
+            close: vi.fn(),
         };
     }
     vi.stubGlobal('AudioWorkletProcessor', AudioWorkletProcessorShim);

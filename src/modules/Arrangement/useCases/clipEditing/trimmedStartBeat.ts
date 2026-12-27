@@ -7,7 +7,7 @@ export function trimmedStartBeat(clip: Clip, newStartBeat: number): number {
     if (!Number.isFinite(newStartBeat)) {
         return clip.startBeat;
     }
-    const plan = planStartTrim(clip, newStartBeat, undefined, undefined);
+    const plan = planStartTrim(clip, newStartBeat);
     if (plan === null || plan === 'refused') {
         return clip.startBeat;
     }

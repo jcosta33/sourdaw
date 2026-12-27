@@ -1,9 +1,4 @@
 {
-  "scripts/__tests__/resourceGuardStorage.spec.ts": {
-    "no-void": {
-      "count": 1
-    }
-  },
   "scripts/__tests__/viteBuildFaustWorkletRegistration.spec.ts": {
     "@eslint-react/naming-convention-context-name": {
       "count": 2
@@ -11,42 +6,6 @@
   },
   "src/app/__tests__/prospectiveMutationWorkerAssets.spec.ts": {
     "@eslint-react/naming-convention-context-name": {
-      "count": 1
-    }
-  },
-  "src/components/daw/Fader.tsx": {
-    "@eslint-react/naming-convention-ref-name": {
-      "count": 4
-    }
-  },
-  "src/components/daw/RotaryKnob.tsx": {
-    "@eslint-react/naming-convention-ref-name": {
-      "count": 3
-    }
-  },
-  "src/components/daw/ValueField.tsx": {
-    "@eslint-react/naming-convention-ref-name": {
-      "count": 2
-    }
-  },
-  "src/components/daw/visualizers/DelayTaps.tsx": {
-    "@eslint-react/naming-convention-ref-name": {
-      "count": 2
-    }
-  },
-  "src/components/daw/visualizers/EQCurve.tsx": {
-    "@eslint-react/exhaustive-deps": {
-      "count": 1
-    },
-    "@eslint-react/naming-convention-ref-name": {
-      "count": 1
-    },
-    "react-hooks/exhaustive-deps": {
-      "count": 1
-    }
-  },
-  "src/components/daw/visualizers/FilterResponse.tsx": {
-    "@eslint-react/naming-convention-ref-name": {
       "count": 1
     }
   },
@@ -109,16 +68,6 @@
       "count": 1
     }
   },
-  "src/modules/AiRuntime/useCases/__tests__/bulkSetCommands.spec.ts": {
-    "@eslint-react/naming-convention-context-name": {
-      "count": 2
-    }
-  },
-  "src/modules/AiRuntime/useCases/__tests__/creativeInterpretationCatalog.spec.ts": {
-    "@eslint-react/naming-convention-context-name": {
-      "count": 20
-    }
-  },
   "src/modules/AiRuntime/useCases/__tests__/planPromptActions.spec.ts": {
     "no-void": {
       "count": 1
@@ -126,17 +75,12 @@
   },
   "src/modules/AiRuntime/useCases/__tests__/promptInterpretationRouting.spec.ts": {
     "@eslint-react/naming-convention-context-name": {
-      "count": 13
+      "count": 5
     }
   },
   "src/modules/AiRuntime/useCases/__tests__/stampProcessingOnlyParameterPolicy.spec.ts": {
     "@eslint-react/naming-convention-context-name": {
-      "count": 4
-    }
-  },
-  "src/modules/AiRuntime/useCases/agentReference/__tests__/resolveWorkflowTrackIds.spec.ts": {
-    "@eslint-react/naming-convention-context-name": {
-      "count": 1
+      "count": 3
     }
   },
   "src/modules/AiRuntime/useCases/executePromptActionGroup.ts": {
@@ -149,18 +93,7 @@
       "count": 1
     }
   },
-  "src/modules/Arrangement/presentations/views/ArrangementBar.tsx": {
-    "react-hooks/refs": {
-      "count": 1
-    }
-  },
   "src/modules/Arrangement/presentations/views/BeatRulerBar.tsx": {
-    "@eslint-react/exhaustive-deps": {
-      "count": 1
-    },
-    "react-hooks/exhaustive-deps": {
-      "count": 1
-    },
     "react-hooks/refs": {
       "count": 2
     }
@@ -168,11 +101,6 @@
   "src/modules/Arrangement/presentations/views/ClipContextMenu.tsx": {
     "no-void": {
       "count": 2
-    }
-  },
-  "src/modules/Arrangement/presentations/views/MiniMasterSpectrum.tsx": {
-    "@eslint-react/naming-convention-ref-name": {
-      "count": 1
     }
   },
   "src/modules/Arrangement/presentations/views/TimelineClipNavigator.tsx": {
@@ -192,11 +120,6 @@
     },
     "react-hooks/refs": {
       "count": 1
-    }
-  },
-  "src/modules/Arrangement/presentations/views/TrackListView.tsx": {
-    "no-void": {
-      "count": 2
     }
   },
   "src/modules/Arrangement/presentations/views/__tests__/TimelineClipNavigator.spec.tsx": {
@@ -375,11 +298,6 @@
       "count": 1
     }
   },
-  "src/modules/Crust/presentations/views/CrustPanel.tsx": {
-    "no-void": {
-      "count": 1
-    }
-  },
   "src/modules/ElasticAudio/presentations/views/ElasticEditorPanel.tsx": {
     "@eslint-react/exhaustive-deps": {
       "count": 1
@@ -404,14 +322,6 @@
   },
   "src/modules/Fermenter/presentations/components/MacroMatrixEditor.tsx": {
     "@eslint-react/no-array-index-key": {
-      "count": 1
-    }
-  },
-  "src/modules/Fermenter/presentations/components/SignalFlowView.tsx": {
-    "@eslint-react/exhaustive-deps": {
-      "count": 1
-    },
-    "react-hooks/exhaustive-deps": {
       "count": 1
     }
   },
@@ -450,7 +360,7 @@
   },
   "src/modules/Grinder/presentations/views/GrinderPanel.tsx": {
     "no-void": {
-      "count": 3
+      "count": 2
     }
   },
   "src/modules/Levain/presentations/components/MicBlendSlider.tsx": {
@@ -493,14 +403,6 @@
       "count": 10
     }
   },
-  "src/modules/MixerConsole/presentations/views/Mixer/ExpandedChannelStrip.tsx": {
-    "@eslint-react/naming-convention-ref-name": {
-      "count": 4
-    },
-    "no-void": {
-      "count": 6
-    }
-  },
   "src/modules/MixerConsole/presentations/views/Mixer/MasterChannelStrip.tsx": {
     "@eslint-react/naming-convention-ref-name": {
       "count": 4
@@ -520,16 +422,6 @@
   "src/modules/Onboarding/presentations/views/OnboardingTour.tsx": {
     "@eslint-react/set-state-in-effect": {
       "count": 2
-    }
-  },
-  "src/modules/Onboarding/useCases/isOnboardingCompleted.ts": {
-    "no-restricted-syntax": {
-      "count": 1
-    }
-  },
-  "src/modules/Onboarding/useCases/markOnboardingCompleted.ts": {
-    "no-restricted-syntax": {
-      "count": 1
     }
   },
   "src/modules/Project/presentations/views/ArrangementSelector.tsx": {
@@ -569,21 +461,6 @@
       "count": 1
     }
   },
-  "src/modules/Proof/presentations/views/ProofPanel.tsx": {
-    "no-void": {
-      "count": 1
-    }
-  },
-  "src/modules/ProofChamber/presentations/components/SignalFlowDiagram.tsx": {
-    "@eslint-react/no-array-index-key": {
-      "count": 1
-    }
-  },
-  "src/modules/ProofChamber/presentations/views/ProofChamberPanel.tsx": {
-    "react-hooks/refs": {
-      "count": 2
-    }
-  },
   "src/modules/ProofChamber/presentations/views/__tests__/proofChamberAlgorithmGating.spec.tsx": {
     "@eslint-react/no-array-index-key": {
       "count": 1
@@ -597,20 +474,6 @@
       "count": 1
     }
   },
-  "src/modules/SampleLibrary/presentations/views/LibraryBrowser.tsx": {
-    "@eslint-react/exhaustive-deps": {
-      "count": 1
-    },
-    "no-void": {
-      "count": 4
-    },
-    "react-hooks/exhaustive-deps": {
-      "count": 1
-    },
-    "react-hooks/refs": {
-      "count": 1
-    }
-  },
   "src/modules/SampleLibrary/repositories/libraryPersistence/persistSamples.ts": {
     "no-restricted-syntax": {
       "count": 2
@@ -621,20 +484,7 @@
       "count": 1
     }
   },
-  "src/modules/SampleLibrary/useCases/seedFactoryLibrary.ts": {
-    "no-restricted-syntax": {
-      "count": 2
-    }
-  },
   "src/modules/SessionLauncher/presentations/views/LoopStationPanel.tsx": {
-    "@eslint-react/set-state-in-effect": {
-      "count": 2
-    },
-    "react-hooks/set-state-in-effect": {
-      "count": 2
-    }
-  },
-  "src/modules/Setlist/presentations/views/SetlistPanel.tsx": {
     "@eslint-react/set-state-in-effect": {
       "count": 1
     },
@@ -658,28 +508,9 @@
       "count": 1
     }
   },
-  "src/modules/TimelineEditor/presentations/views/ArrangeView.tsx": {
-    "@eslint-react/naming-convention-ref-name": {
-      "count": 2
-    },
-    "react-hooks/refs": {
-      "count": 4
-    }
-  },
   "src/modules/TimelineEditor/presentations/views/AutomationLane/CCLane.tsx": {
     "react-hooks/refs": {
       "count": 2
-    }
-  },
-  "src/modules/TimelineEditor/presentations/views/AutomationLane/NotePropertyLane.tsx": {
-    "@eslint-react/exhaustive-deps": {
-      "count": 1
-    },
-    "@eslint-react/naming-convention-ref-name": {
-      "count": 1
-    },
-    "react-hooks/exhaustive-deps": {
-      "count": 1
     }
   },
   "src/modules/TimelineEditor/presentations/views/AutomationLane/PitchBendLane.tsx": {
@@ -692,35 +523,9 @@
       "count": 3
     }
   },
-  "src/modules/TimelineEditor/presentations/views/AutomationView/AutomationLaneRow.tsx": {
-    "@eslint-react/no-array-index-key": {
-      "count": 4
-    }
-  },
   "src/modules/TimelineEditor/presentations/views/ClipView.tsx": {
     "@eslint-react/use-state": {
       "count": 1
-    }
-  },
-  "src/modules/TimelineEditor/presentations/views/ClipView/KneadEditor.tsx": {
-    "@eslint-react/naming-convention-ref-name": {
-      "count": 1
-    }
-  },
-  "src/modules/TimelineEditor/presentations/views/ClipView/PianoRoll.tsx": {
-    "@eslint-react/naming-convention-ref-name": {
-      "count": 1
-    },
-    "@eslint-react/no-array-index-key": {
-      "count": 1
-    },
-    "react-hooks/refs": {
-      "count": 2
-    }
-  },
-  "src/modules/TimelineEditor/presentations/views/ClipView/WaveformEditor.tsx": {
-    "no-void": {
-      "count": 2
     }
   },
   "src/modules/TimelineEditor/presentations/views/Inspector/ClipInspector.tsx": {
@@ -732,25 +537,11 @@
     "@eslint-react/exhaustive-deps": {
       "count": 1
     },
-    "@eslint-react/set-state-in-effect": {
-      "count": 2
-    },
     "react-hooks/exhaustive-deps": {
       "count": 1
     },
     "react-hooks/refs": {
       "count": 2
-    },
-    "react-hooks/set-state-in-effect": {
-      "count": 1
-    }
-  },
-  "src/modules/TimelineEditor/presentations/views/Inspector/DeviceParameterControl.tsx": {
-    "@eslint-react/set-state-in-effect": {
-      "count": 1
-    },
-    "react-hooks/set-state-in-effect": {
-      "count": 1
     }
   },
   "src/modules/TimelineEditor/presentations/views/Inspector/TakesSection.tsx": {
@@ -779,11 +570,6 @@
   "src/modules/TimelineEditor/presentations/views/Inspector/layouts/LufsMeterLayout.tsx": {
     "@eslint-react/set-state-in-effect": {
       "count": 1
-    }
-  },
-  "src/modules/TimelineEditor/presentations/views/TempoEditor.tsx": {
-    "react-hooks/refs": {
-      "count": 26
     }
   },
   "src/modules/TimelineEditor/presentations/views/Timeline/ScratchPadView.tsx": {
@@ -835,11 +621,6 @@
       "count": 1
     }
   },
-  "src/modules/WorkspaceShell/presentations/hooks/useAppInitialization.ts": {
-    "no-restricted-syntax": {
-      "count": 2
-    }
-  },
   "src/modules/WorkspaceShell/presentations/hooks/useNativeApplicationMenu.ts": {
     "@eslint-react/naming-convention-ref-name": {
       "count": 1
@@ -867,11 +648,6 @@
       "count": 1
     }
   },
-  "src/modules/WorkspaceShell/presentations/views/AppShell.tsx": {
-    "@eslint-react/set-state-in-effect": {
-      "count": 1
-    }
-  },
   "src/modules/WorkspaceShell/presentations/views/PromptBar.tsx": {
     "no-void": {
       "count": 1
@@ -896,20 +672,6 @@
     },
     "react-hooks/set-state-in-effect": {
       "count": 1
-    }
-  },
-  "src/modules/WorkspaceShell/presentations/views/VirtualKeyboard.tsx": {
-    "@eslint-react/exhaustive-deps": {
-      "count": 3
-    },
-    "@eslint-react/naming-convention-ref-name": {
-      "count": 3
-    },
-    "@eslint-react/use-state": {
-      "count": 1
-    },
-    "react-hooks/exhaustive-deps": {
-      "count": 3
     }
   },
   "src/modules/Yeast/presentations/components/StepPatternEditor.tsx": {

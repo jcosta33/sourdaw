@@ -14,10 +14,11 @@ use crate::clap_wrapper::ClapWrapper;
 use crate::parameter_events::PluginParameterEventQueue;
 use crate::params::PluginParameter;
 use crate::traits::{
-    AudioPlugin, AudioPort, AudioPortLayoutUnavailable, ClapDetectorBinding, EditorWindowAsks,
-    EditorWindowResizer, HostMidiEvent, HostParameterUpdate, HostTransport, HostedDetectorBinding,
-    HostedPluginRuntime, LatencyChangeNotifier, PluginError, PluginHostRequestNotifier,
-    ProcessingGate, ServiceChange, SharedEditorWindow, Vst3LiveAudioPortId,
+    AudioPlugin, AudioPort, AudioPortLayoutUnavailable, ClapAuxOutputBinding, ClapAuxOutputs,
+    ClapDetectorBinding, EditorWindowAsks, EditorWindowResizer, HostMidiEvent, HostParameterUpdate,
+    HostTransport, HostedDetectorBinding, HostedPluginRuntime, LatencyChangeNotifier, PluginError,
+    PluginHostRequestNotifier, ProcessingGate, ServiceChange, SharedEditorWindow,
+    Vst3LiveAudioPortId,
 };
 use crate::vst3_wrapper::{PreparedVst3Detector, Vst3Wrapper};
 use std::ffi::c_void;
@@ -51,12 +52,28 @@ pub enum HostedRuntime {
 }
 
 impl HostedRuntime {
+    /// True when a CLAP runtime has its own state restore callback.
+    pub fn supports_clap_state_restore(&self) -> bool {
+        match self {
+            Self::Clap(plugin) => plugin.supports_state_restore(),
+            Self::Vst3(_) => false,
+        }
+    }
+
     pub fn resolve_clap_detector_input(&self, port_id: u32) -> Option<ClapDetectorBinding> {
         match self {
             Self::Clap(plugin) => plugin.resolve_detector_input(port_id),
             Self::Vst3(_) => None,
         }
     }
+    /// Control-side scratch address for a named stereo CLAP auxiliary output.
+    pub fn resolve_clap_aux_output(&self, port_id: u32) -> Option<ClapAuxOutputBinding> {
+        match self {
+            Self::Clap(plugin) => plugin.resolve_aux_output(port_id),
+            Self::Vst3(_) => None,
+        }
+    }
+
     pub fn prepare_vst3_detector_input(
         &mut self,
         identity: Vst3LiveAudioPortId,
@@ -158,6 +175,10 @@ impl AudioPlugin for HostedRuntime {
 
     fn editor_can_resize(&self) -> bool {
         delegate!(self, backend => backend.editor_can_resize())
+    }
+
+    fn editor_aspect_ratio(&self) -> Option<f64> {
+        delegate!(self, backend => backend.editor_aspect_ratio())
     }
 
     fn request_editor_size(&mut self, width: u32, height: u32) -> Result<(u32, u32), PluginError> {
@@ -301,6 +322,34 @@ impl HostedPluginRuntime for HostedRuntime {
         }
     }
 
+    fn process_with_clap_aux_outputs(
+        &mut self,
+        inputs: &[&[f32]],
+        outputs: &mut [&mut [f32]],
+        num_samples: usize,
+        midi_events: &[HostMidiEvent],
+        parameter_updates: &[HostParameterUpdate],
+        auxiliary: ClapAuxOutputs<'_>,
+    ) {
+        match self {
+            Self::Clap(plugin) => plugin.process_with_aux_outputs(
+                inputs,
+                outputs,
+                num_samples,
+                midi_events,
+                parameter_updates,
+                auxiliary,
+            ),
+            Self::Vst3(plugin) => plugin.process_with_midi_and_parameters(
+                inputs,
+                outputs,
+                num_samples,
+                midi_events,
+                parameter_updates,
+            ),
+        }
+    }
+
     fn apply_host_parameter_write_to_editor(&mut self, param_id: u32, value: f64) {
         delegate!(self, backend => backend.apply_host_parameter_write_to_editor(param_id, value))
     }
@@ -337,6 +386,14 @@ impl HostedPluginRuntime for HostedRuntime {
 
     fn apply_component_restart(&mut self) -> Result<bool, PluginError> {
         delegate!(self, backend => HostedPluginRuntime::apply_component_restart(backend))
+    }
+
+    fn re_read_controller(&mut self) {
+        delegate!(self, backend => HostedPluginRuntime::re_read_controller(backend))
+    }
+
+    fn controller_re_read_pending(&self) -> bool {
+        delegate!(self, backend => HostedPluginRuntime::controller_re_read_pending(backend))
     }
 
     fn report_plugin_observations(&mut self) {

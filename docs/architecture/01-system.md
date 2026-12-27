@@ -106,6 +106,8 @@ Nothing on the real-time audio path may:
 
 All state read by the audio callback or equivalent RT path must be prepared ahead of time and handed off through RT-safe mechanisms.
 
+Built-in worklets with terminal render-fault handling latch the affected processor and post one bounded, preallocated fault record with the corrected quantum frame. Browser message serialization is the one bounded fault notification. The callback does not format the thrown value or allocate a new record per quantum. Effects use their existing dry fallback on the faulting quantum and instruments silence partial output. Offline-only timing faults, such as a missed Faust render quantum, retain their explicit exceptions.
+
 ### 3.2 The project model is the source of truth
 
 All persistent, serializable, undoable state lives in the project model.
@@ -148,6 +150,8 @@ It is not:
 - the source of truth
 
 Anything that matters outside the shell must live outside shell-specific code.
+
+IPC contract tests should exercise the production caller through the bridge and registered router to the native receiver, with distinguishable values and legal and illegal inputs. Assert units, identity, cancellation, errors and binary results where applicable. A delivery double gives in-process evidence of the commands that reach the native receiver.
 
 ### 3.5 Writes and reads are different concerns
 
@@ -435,6 +439,8 @@ React state, contexts, and project stores must not own:
 - engine instances
 - native window handles
 - long-lived backend/runtime handles
+
+Offline audio resources belong to the operation that creates them. A graph builder owns each device strategy until it hands the completed chain to the render. A failed build releases its acquired strategies. After handoff, the render releases its strategies on every terminal path. One-shot resampling owns its source connection until the render promise settles. Use `AudioBuffer` when allocating or copying PCM. `OfflineAudioContext` has no general close or abort operation. Use each render's cancellation checkpoints and signal where supported. Once a one-shot render starts, let it settle before releasing its source. Each operation keeps its own sample-rate, frame-rounding and cancellation rules.
 
 ### 7.5 Persistence derives from project truth
 

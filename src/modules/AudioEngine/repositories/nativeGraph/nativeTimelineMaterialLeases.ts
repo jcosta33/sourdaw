@@ -9,21 +9,32 @@ import {
     type NativeTimelineLifecycleRequest,
     type NativeTimelineMaterialDescriptor,
 } from './nativeGraphTransport';
+import {
+    type NativeTimelineMaterial,
+    type NativeTimelineMaterialPlan,
+    type NativeTimelinePlacement,
+    planNativeTimelineMaterial,
+} from './nativeTimelineMaterialPlan';
 
 type CapturedMaterial = Readonly<{
     descriptor: NativeTimelineMaterialDescriptor;
     buffer: AudioBuffer;
     isCurrent: () => boolean;
 }>;
-type Claim = Readonly<{
-    lease: string;
-    versions: ReadonlyMap<string, string>;
-    sources: ReadonlyMap<string, CapturedMaterial>;
-    sampleIds: readonly string[];
-}>;
+type Material = NativeTimelineMaterial<CapturedMaterial>;
+type Placement = NativeTimelinePlacement<CapturedMaterial>;
+type PlacementGroup = [Placement, ...Placement[]];
+type Claim = NativeTimelineMaterialPlan<CapturedMaterial> &
+    Readonly<{
+        lease: string;
+        parents: ReadonlyMap<string, CapturedMaterial>;
+        requireCurrent: ReadonlyMap<string, CapturedMaterial>;
+        sampleIds: readonly string[];
+    }>;
 type MaterialConsumer = Readonly<{
     capture(commands: readonly AudioGraphCommand[]): ReadonlyMap<string, CapturedMaterial>;
     assertOpen(): void;
+    assertCurrent(claim: Claim): void;
     isClosed(): boolean;
     run<Result>(operation: () => Promise<Result>): Promise<Result>;
     prepare(
@@ -36,8 +47,10 @@ type MaterialConsumer = Readonly<{
     context(): Readonly<{ lease: string }>;
     dispose(): void;
 }>;
+type ConsumerMode = 'whole' | 'live' | 'prime';
 type Owner = {
     closed: boolean;
+    primed?: Claim;
     native?: Promise<string>;
     transport?: NativeGraphTransport;
     pending: Set<Promise<unknown>>;
@@ -102,7 +115,7 @@ function track<Result>(owner: Owner, operation: Promise<Result>): Promise<Result
     return operation;
 }
 
-function materialKey(descriptor: NativeTimelineMaterialDescriptor): string {
+function materialKey(descriptor: Pick<NativeTimelineMaterialDescriptor, 'sourceId' | 'version'>): string {
     return JSON.stringify([descriptor.sourceId, descriptor.version]);
 }
 
@@ -158,7 +171,7 @@ function captureMaterial(sourceId: string, buffer: AudioBuffer, owner: Owner): C
 function captureSources(
     commands: readonly AudioGraphCommand[],
     owner: Owner,
-    closed: boolean
+    closed = false
 ): ReadonlyMap<string, CapturedMaterial> {
     requireOpen(owner, closed);
     const captured = new Map<string, CapturedMaterial>();
@@ -177,48 +190,108 @@ function captureSources(
     return captured;
 }
 
-function prepareSources(
+function assertCurrent(captured: ReadonlyMap<string, CapturedMaterial>): void {
+    for (const [sourceId, row] of captured) {
+        if (!row.isCurrent()) {
+            throw new Error(`Native clip source "${sourceId}" publication changed before admission`);
+        }
+    }
+}
+
+function groupPlacements(
     commands: readonly AudioGraphCommand[],
-    replace: boolean,
-    accepted: Claim | undefined,
+    parents: Map<string, CapturedMaterial>,
     captured: ReadonlyMap<string, CapturedMaterial>
-) {
-    const sources = new Map<string, CapturedMaterial>(replace ? [] : accepted?.sources);
-    const versions = new Map<string, string>();
-    // Capture object/version identity before opening an owner or preparing
-    // a lease. A bare id can only reuse this consumer's accepted material.
-    for (const command of commands) {
+): ReadonlyMap<string, PlacementGroup> {
+    const groups = new Map<string, PlacementGroup>();
+    for (const [index, command] of commands.entries()) {
         if (command.kind !== 'schedule-clip') {
             continue;
         }
         const { sourceId, buffer } = command.playback.source;
-        let source: CapturedMaterial | undefined;
-        if (buffer) {
-            source = captured.get(sourceId);
-        } else {
-            source = [...sources.values()].findLast((row) => row.descriptor.sourceId === sourceId);
-        }
-        if (!source) {
+        const parent = buffer ? captured.get(sourceId) : parents.get(sourceId);
+        if (!parent) {
             throw new Error(`Native clip source "${sourceId}" needs its exact decoded material`);
         }
-        const prior = versions.get(sourceId);
-        if (prior && prior !== source.descriptor.version) {
+        const group = groups.get(sourceId);
+        if (group && group[0].parent.descriptor.version !== parent.descriptor.version) {
             throw new Error(`Native batch carries conflicting versions of "${sourceId}"`);
         }
-        if (buffer && !source.isCurrent()) {
+        if (buffer && !parent.isCurrent()) {
             throw new Error(`Native clip source "${sourceId}" publication changed before preparation`);
         }
-        sources.set(materialKey(source.descriptor), source);
-        versions.set(sourceId, source.descriptor.version);
+        parents.set(sourceId, parent);
+        const placement = { parent, playback: command.playback, index };
+        if (group) {
+            group.push(placement);
+        } else {
+            groups.set(sourceId, [placement]);
+        }
     }
-    return { sources, versions };
+    return groups;
 }
 
-function readMissingMaterial(value: unknown, sources: ReadonlyMap<string, CapturedMaterial>, seen: Set<string>) {
+function readCurrentPublications(
+    groups: ReadonlyMap<string, readonly Placement[]>
+): ReadonlyMap<CapturedMaterial, boolean> {
+    const current = new Map<CapturedMaterial, boolean>();
+    for (const placements of groups.values()) {
+        for (const { parent } of placements) {
+            if (!current.has(parent)) {
+                current.set(parent, parent.isCurrent());
+            }
+        }
+    }
+    return current;
+}
+
+function requiredPublications(
+    captured: ReadonlyMap<string, CapturedMaterial>,
+    sources: ReadonlyMap<string, Material>,
+    accepted: ReadonlyMap<string, Material> | undefined
+): ReadonlyMap<string, CapturedMaterial> {
+    const requireCurrent = new Map(captured);
+    for (const [key, row] of sources) {
+        const { sourceId } = row.descriptor;
+        // A bare placement may ask for a new interval of the accepted
+        // parent. Fence it too, even if a prime supplied all of its bytes.
+        if (!accepted?.has(key) && !requireCurrent.has(sourceId)) {
+            requireCurrent.set(sourceId, row.parent);
+        }
+    }
+    return requireCurrent;
+}
+
+function prepareSources(input: {
+    commands: readonly AudioGraphCommand[];
+    replace: boolean;
+    accepted: Claim | undefined;
+    captured: ReadonlyMap<string, CapturedMaterial>;
+    mode: ConsumerMode;
+    primed: Claim | undefined;
+}) {
+    const { commands, replace, accepted, captured, mode, primed } = input;
+    const parents = new Map(replace ? undefined : accepted?.parents);
+    const groups = groupPlacements(commands, parents, captured);
+    const { sources, placements } = planNativeTimelineMaterial({
+        groups,
+        current: readCurrentPublications(groups),
+        accepted: replace ? undefined : accepted?.sources,
+        primed: mode === 'live' ? primed?.sources : undefined,
+        wholeSourceOnly: mode === 'whole',
+        // Additive updates preserve their already-pinned material history.
+        fitFreshTopology: mode !== 'whole' && (replace || !accepted),
+        keyOf: materialKey,
+    });
+    const requireCurrent = requiredPublications(captured, sources, accepted?.sources);
+    return { sources, parents, placements, requireCurrent };
+}
+
+function readMissingMaterial(value: unknown, sources: ReadonlyMap<string, Material>, seen: Set<string>) {
     const row = record(value);
     const sourceId = token(row.sourceId);
     const version = token(row.version);
-    const key = JSON.stringify([sourceId, version]);
+    const key = materialKey({ sourceId, version });
     const source = sources.get(key);
     if (
         !source ||
@@ -233,13 +306,15 @@ function readMissingMaterial(value: unknown, sources: ReadonlyMap<string, Captur
     return { sourceId, version, source };
 }
 
-function prepareMaterialUpload(lease: string, sourceId: string, version: string, source: CapturedMaterial) {
-    if (!source.isCurrent()) {
+function prepareMaterialUpload(lease: string, sourceId: string, version: string, source: Material) {
+    if (!source.parent.isCurrent()) {
         throw new Error(`Native clip source "${sourceId}" publication changed before upload`);
     }
     // No await between authentication, reading PCM and handing the
     // owned raw bytes to IPC. Native material is immutable afterward.
-    const material = interleaveAudioBufferPcm({ sourceId, buffer: source.buffer });
+    const { parent, span } = source;
+    const window = span.start === 0 && span.end === parent.descriptor.frames ? undefined : span;
+    const material = interleaveAudioBufferPcm({ sourceId, buffer: parent.buffer, window });
     return {
         lease,
         sampleId: sourceId,
@@ -265,24 +340,73 @@ function readAcceptedContext(owner: Owner, closed: boolean, accepted: Claim | un
     return { lease: accepted.lease };
 }
 
-function createConsumer(transport: NativeGraphTransport, owner: Owner = currentOwner): MaterialConsumer {
+async function completeClaim(
+    claim: Claim & { sampleIds: string[] },
+    missing: unknown,
+    transport: NativeGraphTransport,
+    lifecycle: Readonly<{ checkOpen: () => void; release: (claim: Claim) => Promise<void> }>
+): Promise<Claim> {
+    const { checkOpen, release } = lifecycle;
+    const sent = new Set<string>();
+    try {
+        checkOpen();
+        if (!Array.isArray(missing)) {
+            throw new TypeError('Native timeline lease has no missing-material receipt');
+        }
+        const seen = new Set<string>();
+        for (const value of missing) {
+            const { sourceId, version, source } = readMissingMaterial(value, claim.sources, seen);
+            checkOpen();
+            if (!transport.registerTimelineMaterial) {
+                throw new Error('Native host does not support fenced timeline upload');
+            }
+            const upload = prepareMaterialUpload(claim.lease, sourceId, version, source);
+            try {
+                await transport.registerTimelineMaterial(upload);
+            } catch (error) {
+                throw new Error(
+                    `register_timeline_material "${sourceId}": ${error instanceof Error ? error.message : String(error)}`,
+                    { cause: error }
+                );
+            }
+            checkOpen();
+            sent.add(sourceId);
+        }
+        claim.sampleIds.push(...sent);
+        return claim;
+    } catch (error) {
+        await release(claim);
+        throw error;
+    }
+}
+
+function createConsumer(
+    transport: NativeGraphTransport,
+    owner: Owner = currentOwner,
+    mode: ConsumerMode = 'whole'
+): MaterialConsumer {
     let closed = false;
     let accepted: Claim | undefined;
     const claims = new Set<Claim>();
     let tail: Promise<unknown> = Promise.resolve();
 
     const release = (claim: Claim): Promise<void> => releaseClaim(transport, claims, claim);
+    const checkOpen = (): void => requireOpen(owner, closed);
 
     const consumer: MaterialConsumer = {
         capture(commands: readonly AudioGraphCommand[]): ReadonlyMap<string, CapturedMaterial> {
             return captureSources(commands, owner, closed);
         },
-        assertOpen: (): void => requireOpen(owner, closed),
+        assertOpen: checkOpen,
+        assertCurrent(claim: Claim): void {
+            checkOpen();
+            assertCurrent(claim.requireCurrent);
+        },
         isClosed: (): boolean => owner.closed || closed,
         run<Result>(operation: () => Promise<Result>): Promise<Result> {
             // Admission is visible to project retirement before queued work awaits.
             const pending = tail.then(async () => {
-                requireOpen(owner, closed);
+                checkOpen();
                 return operation();
             });
             tail = pending.catch(() => undefined);
@@ -293,56 +417,46 @@ function createConsumer(transport: NativeGraphTransport, owner: Owner = currentO
             replace = false,
             captured: ReadonlyMap<string, CapturedMaterial> = consumer.capture(commands)
         ): Promise<Claim> {
-            requireOpen(owner, closed);
-            const { sources, versions } = prepareSources(commands, replace, accepted, captured);
+            checkOpen();
+            const { sources, parents, placements, requireCurrent } = prepareSources({
+                commands,
+                replace,
+                accepted,
+                captured,
+                mode,
+                primed: owner.primed,
+            });
             const nativeOwner = await open(owner, transport);
-            requireOpen(owner, closed);
+            checkOpen();
             const receipt = await control(transport, {
                 action: 'prepare',
                 owner: nativeOwner,
                 materials: Array.from(sources.values(), (row) => row.descriptor),
             });
             const lease = token(receipt.lease);
-            const sent: string[] = [];
-            const claim: Claim = { lease, sources, versions, sampleIds: sent };
+            const sampleIds: string[] = [];
+            const claim = { lease, sources, parents, placements, requireCurrent, sampleIds };
             claims.add(claim);
-            try {
-                requireOpen(owner, closed);
-                if (!Array.isArray(receipt.missing)) {
-                    throw new TypeError('Native timeline lease has no missing-material receipt');
-                }
-                const seen = new Set<string>();
-                for (const value of receipt.missing) {
-                    const { sourceId, version, source } = readMissingMaterial(value, sources, seen);
-                    requireOpen(owner, closed);
-                    if (!transport.registerTimelineMaterial) {
-                        throw new Error('Native host does not support fenced timeline upload');
-                    }
-                    const upload = prepareMaterialUpload(lease, sourceId, version, source);
-                    try {
-                        await transport.registerTimelineMaterial(upload);
-                    } catch (error) {
-                        throw new Error(
-                            `register_timeline_material "${sourceId}": ${error instanceof Error ? error.message : String(error)}`,
-                            { cause: error }
-                        );
-                    }
-                    requireOpen(owner, closed);
-                    sent.push(sourceId);
-                }
-                return claim;
-            } catch (error) {
-                await release(claim);
-                throw error;
-            }
+            return completeClaim(claim, receipt.missing, transport, { checkOpen, release });
         },
         async accept(claim: Claim): Promise<void> {
-            requireOpen(owner, closed);
+            checkOpen();
+            if (mode === 'prime') {
+                assertCurrent(claim.requireCurrent);
+            }
             const previous = accepted;
             if (previous) {
+                accepted = undefined;
+                if (mode === 'prime') {
+                    owner.primed = undefined;
+                }
                 await release(previous);
             }
-            requireOpen(owner, closed);
+            checkOpen();
+            if (mode === 'prime') {
+                assertCurrent(claim.requireCurrent);
+                owner.primed = claim;
+            }
             accepted = claim;
         },
         decline: release,
@@ -353,6 +467,9 @@ function createConsumer(transport: NativeGraphTransport, owner: Owner = currentO
             }
             closed = true;
             accepted = undefined;
+            if (mode === 'prime') {
+                owner.primed = undefined;
+            }
             owner.consumers.delete(consumer);
             // Each release is tracked, so project completion cannot hide a failed
             // bridge cleanup behind a fire-and-forget dispose signature.
@@ -432,6 +549,7 @@ function retire(owner: Owner = currentOwner): Promise<void> {
 export const nativeTimelineMaterialLeases = {
     captureOwner: (): Owner => currentOwner,
     ownSnapshot,
+    capture: captureSources,
     createConsumer,
     retire,
 };

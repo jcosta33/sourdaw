@@ -1,7 +1,5 @@
-import { audioEngine } from '../../repositories/createWebAudioEngine';
+import { readAudioEngine } from './readAudioEngine';
 
 export function getAudioContext(): AudioContext {
-    return audioEngine.context;
+    return readAudioEngine().context;
 }
-
-export { audioEngine };

@@ -1,7 +1,7 @@
-import { gainEnvelopeStore, getVcaGroupsState, takeLaneStore, trackStore } from '#/modules/Arrangement/stores';
+import { gainEnvelopeStore, takeLaneStore, trackStore } from '#/modules/Arrangement/stores';
 import { automationStore } from '#/modules/Automation/stores';
 import { chordTrackStore, grooveTemplateStore, midiStore } from '#/modules/MIDI/stores';
-import { sidechainStore } from '#/modules/Routing/stores';
+import { readPersistedClapAuxReturn, sidechainStore } from '#/modules/Routing/stores';
 import { tempoMapStore, timeSignatureMapStore, transportStore } from '#/modules/Transport/stores';
 
 import { type OfflineRenderProjectSource } from './OfflineRenderSource';
@@ -24,7 +24,7 @@ export function readLiveOfflineRenderProjectModels(): OfflineRenderDocumentModel
         takeLanes: takeLaneStore.value,
         gainEnvelopes: gainEnvelopeStore.value?.envelopes ?? {},
         sidechainRoutes: sidechainStore.value?.routes ?? [],
-        vcaGroups: getVcaGroupsState(),
+        clapAuxReturn: readPersistedClapAuxReturn() ?? null,
         grooveTemplates: grooveTemplateStore.value,
         chordTrack: chordTrackStore.value,
     };

@@ -9,7 +9,7 @@
 //!   High tom: 165–220 Hz (decay ~100ms)
 
 use crate::params::{DECAY, TUNE};
-use crate::toaster::bridged_t::BridgedTFilter;
+use crate::toaster::bridged_t::TunableBridgedT;
 
 #[inline]
 fn fast_tanh_tom(x: f32) -> f32 {
@@ -62,13 +62,11 @@ impl TomParams {
 }
 
 pub struct Tom808Engine {
-    bridged_t: BridgedTFilter,
+    bridged_t: TunableBridgedT,
 
     // Component values
     r_eff: f32,
     r_shunt: f32,
-    c1: f32,
-    c2: f32,
     decay_s: f32,
 
     // Envelope
@@ -85,7 +83,6 @@ pub struct Tom808Engine {
     dc_block: DcBlocker,
 
     // Parameters
-    tune: f32,  // semitones
     decay: f32, // 0..1 normalized scale on base decay
 
     active: bool,
@@ -105,22 +102,19 @@ impl Tom808Engine {
         let c1 = cap(params.c1_nom, &mut state);
         let c2 = cap(params.c2_nom, &mut state);
 
-        let mut bridged_t = BridgedTFilter::new();
-        bridged_t.update_coefficients(r_eff, r_shunt, c1, c2, sample_rate);
+        let mut bridged_t = TunableBridgedT::new(c1, c2);
+        bridged_t.update_coefficients(r_eff, r_shunt, sample_rate);
 
         Self {
             bridged_t,
             r_eff,
             r_shunt,
-            c1,
-            c2,
             decay_s: params.decay_s,
             amp_env: 0.0,
             amp_decay_coeff: 0.0,
             diode_r: 0.0,
             fb_state: 0.0,
             dc_block: DcBlocker::new(sample_rate),
-            tune: 0.0,
             decay: 0.5,
             active: false,
             sample_rate,
@@ -141,7 +135,7 @@ impl Tom808Engine {
         self.dc_block.reset();
 
         self.bridged_t
-            .update_coefficients(self.r_eff, self.r_shunt, self.c1, self.c2, sample_rate);
+            .update_coefficients(self.r_eff, self.r_shunt, sample_rate);
     }
 
     pub fn release(&mut self) {}
@@ -159,13 +153,8 @@ impl Tom808Engine {
         self.diode_r = self.diode_r * 0.999 + diode_model * 0.001; // smooth
         let r_eff_current = self.r_eff + self.diode_r;
 
-        self.bridged_t.update_coefficients(
-            r_eff_current,
-            self.r_shunt,
-            self.c1,
-            self.c2,
-            sample_rate,
-        );
+        self.bridged_t
+            .update_coefficients(r_eff_current, self.r_shunt, sample_rate);
 
         let excitation = self.amp_env + self.fb_state * 0.15;
         let out = self.bridged_t.process(excitation);
@@ -190,7 +179,7 @@ impl Tom808Engine {
 
     pub fn set_param(&mut self, name: &str, value: f32) {
         match name {
-            TUNE => self.tune = value.clamp(-24.0, 24.0),
+            TUNE => self.bridged_t.set_tune(value),
             DECAY => self.decay = value.clamp(0.0, 1.0),
             _ => {}
         }

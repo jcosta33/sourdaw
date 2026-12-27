@@ -7,6 +7,7 @@ vi.mock('../updateTransientClipKneadState', () => ({
     updateTransientClipKneadState: vi.fn(),
 }));
 
+import { DEFAULT_KNEAD_CLIP_SETTINGS } from '../../models/KneadClipDefaults';
 import { ingestDspAnalysis } from '../dspAnalysis';
 import { updateClipKneadState } from '../updateClipKneadState';
 import { updateTransientClipKneadState } from '../updateTransientClipKneadState';
@@ -51,6 +52,12 @@ describe('ingestDspAnalysis', () => {
         // Last frame at 0.05 + one hop (0.01) so the final frame's window is
         // covered (see "extends endTime by one hop" test for the rationale).
         expect(blob.endTime).toBeCloseTo(0.06);
+        expect(blob.driftPercent).toBe(0);
+        expect(blob.vibratoDepthPercent).toBe(0);
+        expect(blob.vibratoRateHz).toBe(0);
+        expect(blob.formantShiftCents).toBe(0);
+        expect(blob.gainDb).toBe(0);
+        expect(blob.muted).toBe(false);
     });
 
     it('discards voiced regions shorter than 6 frames', () => {
@@ -174,5 +181,22 @@ describe('ingestDspAnalysis', () => {
         const blob = next.blobs[0]!;
         // Last frame at 0.05 + one hop (0.01) = 0.06, covering its full window.
         expect(blob.endTime).toBeCloseTo(0.06);
+    });
+
+    it('extends endTime by the observed non-default frame hop rather than the 0.01s fallback', () => {
+        // 6 frames at 0.025s spacing: times 0.000 .. 0.125, observed hop = 0.025.
+        const frames = Array.from({ length: 6 }, (_, index) => ({
+            time: index * 0.025,
+            f0: 440,
+            periodicity: 0.9,
+        }));
+        ingestDspAnalysis('c1', frames);
+
+        const updater = vi.mocked(updateTransientClipKneadState).mock.calls[0]![1];
+        const next = updater({ clipId: 'c1', ...DEFAULT_KNEAD_CLIP_SETTINGS, blobs: [] });
+        expect(next.blobs).toHaveLength(1);
+        const blob = next.blobs[0]!;
+        // Last frame at 0.125 + observed hop (0.025) = 0.150 (fallback 0.01 would give 0.135).
+        expect(blob.endTime).toBeCloseTo(0.15);
     });
 });

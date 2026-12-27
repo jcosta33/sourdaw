@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDispatchRegisteredPorts';
+import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 import { createEventBus } from '#/infra/events/createEventBus';
 import { defaultTrackState, trackStore } from '#/modules/Arrangement/stores';
 import {
@@ -99,6 +100,7 @@ describe('handleAddNotes', () => {
     beforeEach(() => {
         fillActionDispatchRegisteredPorts();
         vi.restoreAllMocks();
+        fillAudioEngineToken();
         clearHandlerRegistry();
         registerHandlerMap({ addNotes: handleAddNotes, restoreMidiClipNotes: handleRestoreMidiClipNotes });
         clearUndoHistory();

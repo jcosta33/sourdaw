@@ -8,6 +8,7 @@ import { DawCompactSelect } from '#/components/daw/DawCompactSelect';
 import { RotaryKnob } from '#/components/daw/RotaryKnob';
 import { Row, Stack } from '#/components/layout';
 import { Button } from '#/components/ui/button';
+import { formatMidiNoteName } from '#/utils/noteNames';
 
 import { PROCESSOR_PARAM_DEFAULTS, type ProcessorType } from '../../models/ProcessorCatalog';
 
@@ -36,6 +37,24 @@ type Props = {
     onSetGrooveTemplate?: OnSetGrooveTemplate;
 };
 
+function formatParamReadout(
+    value: number,
+    step: number,
+    unit?: string,
+    formatValue?: (value: number) => string
+): string {
+    if (formatValue) {
+        return formatValue(value);
+    }
+    const formatted = value.toFixed(step < 1 ? 2 : 0);
+    return unit ? `${formatted}${unit}` : formatted;
+}
+
+function formatMidiNoteReadout(value: number): string {
+    const rounded = Math.round(value);
+    return formatMidiNoteName(rounded) ?? String(rounded);
+}
+
 const K = ({
     id,
     name,
@@ -45,6 +64,7 @@ const K = ({
     max,
     step,
     unit,
+    formatValue,
     defaultValue,
     onSetParam,
     onKnobChange,
@@ -57,6 +77,7 @@ const K = ({
     max: number;
     step: number;
     unit?: string;
+    formatValue?: (value: number) => string;
     /** Compiled default for this param — alt-click/double-click resets here, not to the live value. */
     defaultValue: number;
     onSetParam: OnSetParam;
@@ -88,12 +109,9 @@ const K = ({
             aria-label={label}
         />
         <span className="text-nano leading-none text-muted-foreground">{label}</span>
-        {unit ? (
-            <span className="text-[5px] text-muted-foreground/40 font-mono">
-                {value.toFixed(step < 1 ? 2 : 0)}
-                {unit}
-            </span>
-        ) : null}
+        <span className="text-nano leading-none text-foreground font-mono tabular-nums">
+            {formatParamReadout(value, step, unit, formatValue)}
+        </span>
     </Stack>
 );
 
@@ -180,7 +198,6 @@ export const ProcessorParams = ({
                         min={0.01}
                         max={2}
                         step={0.01}
-                        unit=""
                         defaultValue={PROCESSOR_PARAM_DEFAULTS.arpeggiator.gate!}
                         onSetParam={onSetParam}
                     />
@@ -616,6 +633,7 @@ export const ProcessorParams = ({
                         min={0}
                         max={127}
                         step={1}
+                        formatValue={formatMidiNoteReadout}
                         defaultValue={PROCESSOR_PARAM_DEFAULTS.filter.note_min!}
                         onSetParam={onSetParam}
                     />
@@ -627,6 +645,7 @@ export const ProcessorParams = ({
                         min={0}
                         max={127}
                         step={1}
+                        formatValue={formatMidiNoteReadout}
                         defaultValue={PROCESSOR_PARAM_DEFAULTS.filter.note_max!}
                         onSetParam={onSetParam}
                     />
@@ -686,6 +705,7 @@ export const ProcessorParams = ({
                         min={-3}
                         max={3}
                         step={1}
+                        unit="oct"
                         defaultValue={PROCESSOR_PARAM_DEFAULTS.transposer.octaves!}
                         onSetParam={onSetParam}
                     />
@@ -883,6 +903,7 @@ export const ProcessorParams = ({
                         min={0}
                         max={127}
                         step={1}
+                        formatValue={formatMidiNoteReadout}
                         defaultValue={PROCESSOR_PARAM_DEFAULTS.euclidean.note!}
                         onSetParam={onSetParam}
                     />

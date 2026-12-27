@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { type HandlerValidationContext } from '#/utils/handlerContract';
 
+import { hostedPluginProjectIdentity } from '../../../useCases/hostedPluginProjectIdentity';
 import { handleLoadExternalPlugin } from '../handleLoadExternalPlugin';
 
 const mocks = vi.hoisted(() => ({
@@ -45,6 +46,7 @@ vi.mock('../../../useCases/getTrackStoreState', () => ({
 
 describe('handleLoadExternalPlugin', () => {
     beforeEach(() => {
+        hostedPluginProjectIdentity.setProvider(() => undefined);
         vi.clearAllMocks();
         mocks.findSupportedPlugin.mockReturnValue({ id: 'plugin-1', name: 'Compressor', category: 'Effect' });
         mocks.activateExternalPlugin.mockResolvedValue({ status: 'active' });
@@ -220,6 +222,38 @@ describe('handleLoadExternalPlugin', () => {
         expect(activation?.onLatencyMs).toEqual(expect.any(Function));
         activation?.onLatencyMs?.(9);
         expect(mocks.reportLatency).toHaveBeenCalledWith('device-1', 9);
+    });
+
+    it('passes the committed device’s portable id to the activation', async () => {
+        const before = { id: 'audio-1', kind: 'audio' as const, devices: [] };
+        const device = {
+            id: 'device-1',
+            name: 'Compressor',
+            type: 'external-plugin',
+            bypassed: false,
+            parameterValues: {},
+            externalPluginId: 'plugin-1',
+            externalPluginPortableId: 'clap:com.vendor.compressor',
+            externalInstanceId: 'instance-1',
+        };
+        mocks.getTrackStoreState
+            .mockReturnValueOnce({ tracks: [before] })
+            .mockReturnValue({ tracks: [{ ...before, devices: [device] }] });
+        mocks.addExternalDevice.mockReturnValue(device);
+        mocks.applyDeviceChainRuntimeDelta.mockReturnValue({ acceptance: 'accepted', application: 'applied' });
+
+        const result = await handleLoadExternalPlugin.execute({
+            type: 'loadExternalPlugin',
+            payload: { pluginId: 'plugin-1', trackId: 'audio-1' },
+        });
+        if (!result || result.status !== 'written' || !result.afterCommit) {
+            throw new Error('Expected a deferred external-plugin runtime effect');
+        }
+        await result.afterCommit();
+
+        expect(mocks.activateExternalPlugin).toHaveBeenCalledWith(
+            expect.objectContaining({ portableId: 'clap:com.vendor.compressor' })
+        );
     });
 
     // The ordinary order a project opens in: no engine is running until the

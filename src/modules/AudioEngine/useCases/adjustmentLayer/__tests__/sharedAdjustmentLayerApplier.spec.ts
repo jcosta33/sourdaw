@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 
+import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 import { type AdjustmentLayer } from '#/modules/Arrangement/stores';
 
 import { adjustmentApplicationStore } from '../../../stores/adjustmentApplicationStore';
@@ -16,10 +17,6 @@ const mocks = vi.hoisted(() => ({
     },
     trackState: null as { tracks: Array<{ id: string; gain: number; pan: number }> } | null,
     subscribers: [] as Array<() => void>,
-}));
-
-vi.mock('../../../repositories/createWebAudioEngine', () => ({
-    audioEngine: mocks.engine,
 }));
 
 vi.mock('#/modules/Arrangement/stores', async (importOriginal) => {
@@ -70,6 +67,7 @@ const GAIN_6DB = 10 ** (6 / 20);
 
 describe('getSharedAdjustmentLayerApplier', () => {
     beforeEach(() => {
+        fillAudioEngineToken(mocks.engine as unknown as Parameters<typeof fillAudioEngineToken>[0]);
         vi.clearAllMocks();
         mocks.subscribers = [];
         setTracks([{ id: 't1', gain: 0.8, pan: 0 }]);

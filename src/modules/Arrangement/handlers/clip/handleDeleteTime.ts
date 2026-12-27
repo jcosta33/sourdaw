@@ -1,10 +1,13 @@
 import { createHandler } from '#/utils/createHandler';
+import { type AppAction } from '#/utils/handlerContract';
 
 import { type TimeOperationRestorePlanSnapshot } from '../../events/arrangementClipAppActions';
 import { deleteTime } from '../../useCases/timeOperations/deleteTime';
 import { reverseRestorePlan } from '../../useCases/timeOperations/reverseRestorePlan';
 
+import { findBeatRangeRefusal } from './findTimeOperationRefusal';
 import { isDeleteTimeSessionEntry } from './validateClipEditSessionEntries';
+import { admitWriteTargets, findWriteProtectionRefusal, type WriteTargets } from './writeProtection';
 
 type RestoreTimeOperationStateAction = {
     type: 'restoreTimeOperationState';
@@ -41,8 +44,26 @@ function toRestorePlanSnapshot(plan: unknown): TimeOperationRestorePlanSnapshot 
     return plan;
 }
 
+type DeleteTimeAction = Extract<AppAction, { type: 'deleteTime' }>;
+
+function declareWriteTargets(action: DeleteTimeAction): WriteTargets {
+    return { movesClipsEndingAfterBeat: action.payload.startBeat };
+}
+
+function findRefusal(action: DeleteTimeAction): string | null {
+    const { startBeat, endBeat } = action.payload;
+    return findBeatRangeRefusal(startBeat, endBeat) ?? findWriteProtectionRefusal(declareWriteTargets(action));
+}
+
 export const handleDeleteTime = createHandler<'deleteTime'>({
+    // Each run captures its restore plan from the state it actually moved, so it cannot share a batch.
+    batchExecution: 'singleton',
+    validate: (action) => findRefusal(action) === null,
+    validationRefusalReason: findRefusal,
     validateSessionEntry: isDeleteTimeSessionEntry,
+    admitForwardDispatch: admitWriteTargets(declareWriteTargets),
+    // A range the operation rejects writes nothing, so it returns silently before protection is judged.
+    isNoop: (action) => findBeatRangeRefusal(action.payload.startBeat, action.payload.endBeat) !== null,
     execute: (action) => {
         const result = deleteTime(action.payload.startBeat, action.payload.endBeat);
         const pending = pendingDescriptions.get(action);

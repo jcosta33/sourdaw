@@ -336,4 +336,40 @@ describe('handleRestoreCrossfadeClips — describe', () => {
         expect(result.label).toBe('Restore crossfade clips');
         expect(result.inverseAction).toBeNull();
     });
+
+    it('reports conflicts, reapplies after divergence, and refuses frozen tracks on validate and execute', () => {
+        const action = {
+            type: 'restoreCrossfadeClips' as const,
+            payload: { clipAId: 'a', clipBId: 'b', expected: matchingExpected, replacement: matchingExpected },
+        };
+        expect(handleRestoreCrossfadeClips.canReportConflict).toBe(true);
+        expect(handleRestoreCrossfadeClips.canReapplyAfterDivergence?.(action)).toBe(true);
+
+        mockedGetState.mockReturnValue({
+            tracks: [{ id: 't1', frozen: true, clips: [makeClip('a'), makeClip('b')] }],
+        } as never);
+        expect(handleRestoreCrossfadeClips.validate?.(action, { actions: [action], actionIndex: 0 })).toBe(false);
+        expect(handleRestoreCrossfadeClips.execute(action)).toEqual({ status: 'conflict' });
+        expect(mockedRestore).not.toHaveBeenCalled();
+    });
+
+    it('returns no-write only when restoreCrossfadeClips returns false and replacement already matches', () => {
+        const replacement = { clipAEndBeat: 5, clipAFadeOutBeats: 0, clipBStartBeat: 0, clipBFadeInBeats: 0 };
+        setClips([makeClip('a'), makeClip('b')]);
+        mockedRestore.mockReturnValue(false);
+
+        expect(
+            handleRestoreCrossfadeClips.execute({
+                type: 'restoreCrossfadeClips',
+                payload: { clipAId: 'a', clipBId: 'b', expected: matchingExpected, replacement },
+            })
+        ).toEqual({ status: 'conflict' });
+
+        expect(
+            handleRestoreCrossfadeClips.execute({
+                type: 'restoreCrossfadeClips',
+                payload: { clipAId: 'a', clipBId: 'b', expected: matchingExpected, replacement: matchingExpected },
+            })
+        ).toEqual({ status: 'no-write' });
+    });
 });

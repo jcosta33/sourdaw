@@ -5,8 +5,11 @@ import { getAudioContext } from '#/modules/AudioEngine/useCases';
 
 import { usePreviewAudio } from '../usePreviewAudio';
 
+const audioEngine = vi.hoisted(() => ({ auditionMainOutput: {} }));
+
 vi.mock('#/modules/AudioEngine/useCases', () => ({
     getAudioContext: vi.fn(),
+    readAudioEngine: () => audioEngine,
 }));
 
 type FakeNode = {
@@ -129,7 +132,7 @@ describe('usePreviewAudio', () => {
             expect(bufferSources[0]!.buffer).toBe(fakeBuffer);
             expect(gains[0]!.gain.value).toBe(0.7);
             expect(bufferSources[0]!.connect).toHaveBeenCalledWith(gains[0]);
-            expect(gains[0]!.connect).toHaveBeenCalledWith(ctx.destination);
+            expect(gains[0]!.connect).toHaveBeenCalledWith(audioEngine.auditionMainOutput);
             expect(bufferSources[0]!.start).toHaveBeenCalledTimes(1);
             expect(result.current.playingId).toBe('clip-1');
         });

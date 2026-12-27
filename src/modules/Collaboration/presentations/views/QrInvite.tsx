@@ -8,6 +8,7 @@ import { DawInlineHint } from '#/components/daw/DawInlineHint';
 import { Button } from '#/components/ui/button';
 
 import { CollaborationBlock } from '../components/CollaborationBlock';
+import { useClipboardFeedback } from '../hooks/useClipboardFeedback';
 
 type QrInviteProps = {
     inviteString: string;
@@ -20,18 +21,8 @@ type QrInviteProps = {
  */
 export const QrInvite = ({ inviteString }: QrInviteProps): ReactElement => {
     const canvasRef = useRef<HTMLCanvasElement>(null);
-    const [copied, setCopied] = useState(false);
+    const { copied, copy: handleCopy } = useClipboardFeedback(inviteString);
     const [tooLong, setTooLong] = useState(false);
-    const copiedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-    useEffect(() => {
-        return () => {
-            if (copiedTimerRef.current !== null) {
-                clearTimeout(copiedTimerRef.current);
-            }
-        };
-    }, []);
-
     useEffect(() => {
         if (!canvasRef.current || !inviteString) {
             return;
@@ -49,18 +40,6 @@ export const QrInvite = ({ inviteString }: QrInviteProps): ReactElement => {
         });
     }, [inviteString]);
 
-    const handleCopy = () => {
-        void navigator.clipboard.writeText(inviteString);
-        setCopied(true);
-        if (copiedTimerRef.current !== null) {
-            clearTimeout(copiedTimerRef.current);
-        }
-        copiedTimerRef.current = setTimeout(() => {
-            setCopied(false);
-            copiedTimerRef.current = null;
-        }, 2000);
-    };
-
     if (tooLong) {
         return (
             <DawEmptyState
@@ -69,7 +48,7 @@ export const QrInvite = ({ inviteString }: QrInviteProps): ReactElement => {
                 title="Invite too long for QR"
                 description="Use Copy Invite instead."
                 action={
-                    <Button variant="outline" size="xs" onClick={handleCopy} className="w-full gap-1.5">
+                    <Button variant="default" size="xs" onClick={handleCopy} className="w-full gap-1.5">
                         {copied ? <Check className="size-3" /> : <Copy className="size-3" />}
                         {copied ? 'Copied' : 'Copy Invite'}
                     </Button>
@@ -93,7 +72,7 @@ export const QrInvite = ({ inviteString }: QrInviteProps): ReactElement => {
             <DawInlineHint className="px-0 py-0 text-[10px] text-muted-foreground/70">
                 Scan this QR code to join, or copy the invite text
             </DawInlineHint>
-            <Button variant="outline" size="xs" onClick={handleCopy} className="w-full gap-1.5">
+            <Button variant="default" size="xs" onClick={handleCopy} className="w-full gap-1.5">
                 {copied ? <Check className="size-3" /> : <Copy className="size-3" />}
                 {copied ? 'Copied' : 'Copy Invite'}
             </Button>

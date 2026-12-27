@@ -41,7 +41,8 @@ const GROOVE_PROCESSOR_ID = 'groove-proc-1';
 const USER_TEMPLATE_ID = 'user-pocket-1';
 
 function expandGrooveRow(): void {
-    fireEvent.click(screen.getByText('Groove', { selector: 'span' }));
+    fireEvent.click(screen.getByRole('button', { name: /^Rack$/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Inspect Groove' }));
 }
 
 describe('YeastPanel groove assignment reactivity', () => {
@@ -62,7 +63,7 @@ describe('YeastPanel groove assignment reactivity', () => {
     });
 
     afterEach(() => {
-        grooveTemplateStore.set(structuredClone(defaultGrooveTemplateState));
+        act(() => grooveTemplateStore.set(structuredClone(defaultGrooveTemplateState)));
         storeMock.yeastState = null;
     });
 

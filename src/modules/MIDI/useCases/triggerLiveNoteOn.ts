@@ -7,7 +7,7 @@
  * @param note    - MIDI note number (0–127)
  * @param velocity - Note velocity (1–127)
  */
-import { audioEngine } from '#/modules/AudioEngine/useCases';
+import { readAudioEngine } from '#/modules/AudioEngine/useCases';
 import { transportStore } from '#/modules/Transport/stores';
 
 import { getTargetTrackId } from '../repositories/webMidi/getTargetTrackId';
@@ -16,7 +16,9 @@ import { captureCompensatedRecordingPosition } from './webMidiInput/captureCompe
 import { captureEventPositionAt } from './webMidiInput/captureEventBeat';
 import { captureRecordingMemberExpression } from './webMidiInput/captureRecordingMemberExpression';
 import { handleWebMidiNoteOn } from './webMidiInput/handleWebMidiNoteOn';
+import { midiMessageHandlerDependencies } from './webMidiInput/midiMessageHandlerDependencies';
 import { recordingMidiAdmissionPort } from './webMidiInput/recordingMidiAdmissionPort';
+import { resolveRecordingPlacement } from './webMidiInput/resolveRecordingPlacement';
 
 const { admitRecordingMidiNoteOn } = recordingMidiAdmissionPort;
 
@@ -24,7 +26,7 @@ export function triggerLiveNoteOn(channel: number, note: number, velocity: numbe
     if (transportStore.value?.isRecording !== true) {
         return handleWebMidiNoteOn(channel, note, velocity);
     }
-    const audioTime = audioEngine.context.currentTime;
+    const audioTime = readAudioEngine().context.currentTime;
     const position = captureEventPositionAt({ audioTime });
     const trackId = getTargetTrackId();
     let admission: ReturnType<typeof admitRecordingMidiNoteOn> = null;
@@ -37,6 +39,12 @@ export function triggerLiveNoteOn(channel: number, note: number, velocity: numbe
             audioTime,
             position: captureCompensatedRecordingPosition(trackId, audioTime),
             initialExpression: captureRecordingMemberExpression(channel),
+            // Same raw admitted beat and placement call as the Web MIDI path.
+            overdubPlacement:
+                resolveRecordingPlacement(midiMessageHandlerDependencies, {
+                    trackId,
+                    admittedBeat: position.beat,
+                }) ?? undefined,
         });
     }
     const time: {

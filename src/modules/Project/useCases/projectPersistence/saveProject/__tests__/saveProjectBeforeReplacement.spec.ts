@@ -4,18 +4,23 @@ import { captureProjectIdentity } from '#/modules/CrdtDocument/useCases';
 import { confirmUser } from '#/utils/Notification/confirmUser';
 
 import { projectLoadFailureStore } from '../../../../stores/projectLoadFailureStore';
+import { unsavedClosedTakes } from '../../helpers/unsavedClosedTakes';
 import { saveProjectBeforeReplacement } from '../saveProjectBeforeReplacement';
 
-type OpenProject = { createdAt: number; dirty: boolean; loading: boolean; name: string };
+type OpenProject = { createdAt: number; dirty: boolean; loading: boolean; name: string; projectId?: string };
+
+type SaveProjectMock = (options?: { outgoingProject?: { shouldContinue: () => boolean } }) => Promise<boolean>;
 
 const mocks = vi.hoisted(() => ({
-    saveProject: vi.fn<() => Promise<boolean>>(),
+    saveProject: vi.fn<SaveProjectMock>(),
     projectStoreValue: { value: null as OpenProject | null },
     identity: { value: 'identity-a' },
+    isOpenProjectKey: vi.fn(() => false),
 }));
 
 vi.mock('../saveProject', () => ({ saveProject: mocks.saveProject }));
 vi.mock('../../../../stores/projectStore', () => ({ projectStore: mocks.projectStoreValue }));
+vi.mock('../../../recentProjects/isOpenProjectKey', () => ({ isOpenProjectKey: mocks.isOpenProjectKey }));
 vi.mock('#/modules/CrdtDocument/useCases', async (importOriginal) => ({
     ...(await importOriginal<typeof import('#/modules/CrdtDocument/useCases')>()),
     captureProjectIdentity: vi.fn(() => mocks.identity.value),
@@ -36,6 +41,8 @@ describe('saveProjectBeforeReplacement', () => {
         mocks.projectStoreValue.value = null;
         mocks.identity.value = 'identity-a';
         projectLoadFailureStore.set(null);
+        mocks.isOpenProjectKey.mockReturnValue(false);
+        unsavedClosedTakes.acknowledgeAll();
         vi.mocked(confirmUser).mockResolvedValue(true);
     });
 
@@ -159,5 +166,192 @@ describe('saveProjectBeforeReplacement', () => {
         });
 
         await expect(saveProjectBeforeReplacement()).resolves.toBe('stay');
+    });
+
+    it('threads shouldContinue to saveProject and stays without asking when superseded during save', async () => {
+        let shouldContinueValue = true;
+        const shouldContinue = (): boolean => shouldContinueValue;
+        mocks.projectStoreValue.value = openProject({ dirty: true, name: 'Successor Session' });
+        mocks.saveProject.mockImplementationOnce(async () => {
+            shouldContinueValue = false;
+            return false;
+        });
+
+        await expect(saveProjectBeforeReplacement({ shouldContinue })).resolves.toBe('stay');
+        expect(mocks.saveProject).toHaveBeenCalledWith({ outgoingProject: { shouldContinue } });
+        expect(confirmUser).not.toHaveBeenCalled();
+    });
+
+    it('returns stay even on a clean save when shouldContinue turned false during saveProject', async () => {
+        let shouldContinueValue = true;
+        const shouldContinue = (): boolean => shouldContinueValue;
+        mocks.projectStoreValue.value = openProject({ dirty: false });
+        mocks.saveProject.mockImplementationOnce(async () => {
+            shouldContinueValue = false;
+            return true;
+        });
+
+        await expect(saveProjectBeforeReplacement({ shouldContinue })).resolves.toBe('stay');
+        expect(confirmUser).not.toHaveBeenCalled();
+    });
+
+    it('stays without discarding when shouldContinue turns false while the dialog is open', async () => {
+        let shouldContinueValue = true;
+        const shouldContinue = (): boolean => shouldContinueValue;
+        mocks.saveProject.mockResolvedValue(false);
+        mocks.projectStoreValue.value = openProject();
+        vi.mocked(confirmUser).mockImplementationOnce(async () => {
+            shouldContinueValue = false;
+            return true;
+        });
+
+        await expect(saveProjectBeforeReplacement({ shouldContinue })).resolves.toBe('stay');
+        expect(confirmUser).toHaveBeenCalledTimes(1);
+    });
+
+    describe('when targetRecentKey collides on createdAt with a distinct saved project (#8460)', () => {
+        it('skips saveProject and discards a clean open project without prompting', async () => {
+            mocks.projectStoreValue.value = openProject({
+                createdAt: 1_700_000_000_000,
+                dirty: false,
+                projectId: 'blank-boot-id',
+            });
+            mocks.isOpenProjectKey.mockReturnValue(false);
+
+            await expect(
+                saveProjectBeforeReplacement({ targetRecentKey: 'sourdaw:project:1700000000000' })
+            ).resolves.toBe('discard');
+            expect(mocks.saveProject).not.toHaveBeenCalled();
+            expect(confirmUser).not.toHaveBeenCalled();
+        });
+
+        it('skips saveProject and prompts when the colliding open project is dirty', async () => {
+            mocks.projectStoreValue.value = openProject({
+                createdAt: 1_700_000_000_000,
+                dirty: true,
+                projectId: 'blank-boot-id',
+            });
+            mocks.isOpenProjectKey.mockReturnValue(false);
+            vi.mocked(confirmUser).mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+
+            await expect(
+                saveProjectBeforeReplacement({ targetRecentKey: 'sourdaw:project:1700000000000' })
+            ).resolves.toBe('stay');
+            await expect(
+                saveProjectBeforeReplacement({ targetRecentKey: 'sourdaw:project:1700000000000' })
+            ).resolves.toBe('discard');
+            expect(mocks.saveProject).not.toHaveBeenCalled();
+            expect(confirmUser).toHaveBeenCalledTimes(2);
+        });
+
+        it('skips saveProject and stays when the colliding dirty project is loading', async () => {
+            mocks.projectStoreValue.value = openProject({
+                createdAt: 1_700_000_000_000,
+                dirty: true,
+                loading: true,
+                projectId: 'blank-boot-id',
+            });
+            mocks.isOpenProjectKey.mockReturnValue(false);
+
+            await expect(
+                saveProjectBeforeReplacement({ targetRecentKey: 'sourdaw:project:1700000000000' })
+            ).resolves.toBe('stay');
+            expect(mocks.saveProject).not.toHaveBeenCalled();
+            expect(confirmUser).not.toHaveBeenCalled();
+        });
+
+        it('skips saveProject and stays when the colliding clean project is loading', async () => {
+            mocks.projectStoreValue.value = openProject({
+                createdAt: 1_700_000_000_000,
+                dirty: false,
+                loading: true,
+                projectId: 'blank-boot-id',
+            });
+            mocks.isOpenProjectKey.mockReturnValue(false);
+
+            await expect(
+                saveProjectBeforeReplacement({ targetRecentKey: 'sourdaw:project:1700000000000' })
+            ).resolves.toBe('stay');
+            expect(mocks.saveProject).not.toHaveBeenCalled();
+            expect(confirmUser).not.toHaveBeenCalled();
+        });
+
+        it('skips saveProject and stays when a project load failure is active', async () => {
+            mocks.projectStoreValue.value = openProject({
+                createdAt: 1_700_000_000_000,
+                dirty: false,
+                projectId: 'blank-boot-id',
+            });
+            projectLoadFailureStore.set({ message: 'session gone', projectName: 'Night Session' });
+            mocks.isOpenProjectKey.mockReturnValue(false);
+
+            await expect(
+                saveProjectBeforeReplacement({ targetRecentKey: 'sourdaw:project:1700000000000' })
+            ).resolves.toBe('stay');
+            expect(mocks.saveProject).not.toHaveBeenCalled();
+            expect(confirmUser).not.toHaveBeenCalled();
+        });
+
+        it('skips saveProject and stays when shouldContinue is already false', async () => {
+            mocks.projectStoreValue.value = openProject({
+                createdAt: 1_700_000_000_000,
+                dirty: false,
+                projectId: 'blank-boot-id',
+            });
+            mocks.isOpenProjectKey.mockReturnValue(false);
+
+            await expect(
+                saveProjectBeforeReplacement({
+                    targetRecentKey: 'sourdaw:project:1700000000000',
+                    shouldContinue: () => false,
+                })
+            ).resolves.toBe('stay');
+            expect(mocks.saveProject).not.toHaveBeenCalled();
+            expect(confirmUser).not.toHaveBeenCalled();
+        });
+
+        it('skips saveProject and prompts when the colliding clean project has unsaved closed takes', async () => {
+            mocks.projectStoreValue.value = openProject({
+                createdAt: 1_700_000_000_000,
+                dirty: false,
+                projectId: 'blank-boot-id',
+            });
+            mocks.isOpenProjectKey.mockReturnValue(false);
+            const hasUnsavedSpy = vi.spyOn(unsavedClosedTakes, 'hasUnsaved').mockReturnValue(true);
+            vi.mocked(confirmUser).mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+
+            try {
+                await expect(
+                    saveProjectBeforeReplacement({ targetRecentKey: 'sourdaw:project:1700000000000' })
+                ).resolves.toBe('stay');
+                await expect(
+                    saveProjectBeforeReplacement({ targetRecentKey: 'sourdaw:project:1700000000000' })
+                ).resolves.toBe('discard');
+                expect(mocks.saveProject).not.toHaveBeenCalled();
+                expect(confirmUser).toHaveBeenCalledTimes(2);
+            } finally {
+                hasUnsavedSpy.mockRestore();
+            }
+        });
+
+        it('still calls saveProject when targetRecentKey resolves to the open project', async () => {
+            mocks.projectStoreValue.value = openProject({
+                createdAt: 1_700_000_000_000,
+                dirty: false,
+                projectId: 'open-project-id',
+            });
+            mocks.isOpenProjectKey.mockReturnValue(true);
+            mocks.saveProject.mockResolvedValue(true);
+
+            await expect(
+                saveProjectBeforeReplacement({
+                    targetRecentKey: 'sourdaw:project:1700000000000',
+                    targetRecentProjectId: 'open-project-id',
+                })
+            ).resolves.toBe('save-closed-takes');
+            expect(mocks.isOpenProjectKey).toHaveBeenCalledWith('sourdaw:project:1700000000000', 'open-project-id');
+            expect(mocks.saveProject).toHaveBeenCalledTimes(1);
+            expect(confirmUser).not.toHaveBeenCalled();
+        });
     });
 });

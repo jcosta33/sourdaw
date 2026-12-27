@@ -8,9 +8,11 @@ import {
     useState,
 } from 'react';
 
+import { type ClosedProps } from '#/components/closedProps';
 import { cn } from '#/utils/Styles/cn';
+import { FORCED_EDGE_CLASS_NAME } from '#/utils/Styles/forcedEdge';
 
-type ValueFieldProps = {
+type ValueFieldProps = ClosedProps<{
     value: number;
     onChange: (val: number) => void;
     min?: number;
@@ -40,7 +42,6 @@ type ValueFieldProps = {
      */
     ariaDescribedBy?: string;
     onReset?: () => void;
-    className?: string;
     /**
      * When true the field is a readout only: dragging, keyboard adjustment and
      * double-click reset do nothing. Use it where the underlying value exists but
@@ -56,7 +57,7 @@ type ValueFieldProps = {
      * history entry per pixel of drag is not a history.
      */
     commitMode?: 'live' | 'release';
-};
+}>;
 
 /**
  * Snap to the nearest step, without the binary-float residue the bare
@@ -89,7 +90,6 @@ export const ValueField = ({
     ariaLabel,
     ariaDescribedBy,
     onReset,
-    className,
     readOnly = false,
     commitMode = 'live',
 }: ValueFieldProps): ReactElement => {
@@ -99,8 +99,8 @@ export const ValueField = ({
     /** The one pointer that owns the in-flight drag, and the only id ever released. */
     const activePointerIdRef = useRef<number | null>(null);
     const pendingValueRef = useRef<number | null>(null);
-    const startY = useRef(0);
-    const startValue = useRef(value);
+    const startYRef = useRef(0);
+    const startValueRef = useRef(value);
     const rootRef = useRef<HTMLDivElement>(null);
     const finalizeDragRef = useRef<() => void>(() => {});
 
@@ -201,7 +201,7 @@ export const ValueField = ({
          * formed around — the trigger here is an app-internal, transient
          * condition the app knows has cleared, not the OS taking the gesture away
          * — but resuming would mean re-seizing capture the browser no longer
-         * grants us, re-deriving `startY` from a pointer position we are no
+         * grants us, re-deriving `startYRef` from a pointer position we are no
          * longer tracking, and deciding whether the resumed drag is anchored to
          * the old value or the new one. Not worth the machinery for a control
          * whose lock lasts as long as the playhead is inside a ramp.
@@ -255,8 +255,8 @@ export const ValueField = ({
         activePointerIdRef.current = event.pointerId;
         draggingRef.current = true;
         setIsDragging(true);
-        startY.current = event.clientY;
-        startValue.current = value;
+        startYRef.current = event.clientY;
+        startValueRef.current = value;
     };
 
     const handlePointerMove = (event: PointerEvent<HTMLDivElement>) => {
@@ -267,12 +267,12 @@ export const ValueField = ({
             return;
         }
 
-        const deltaY = startY.current - event.clientY;
+        const deltaY = startYRef.current - event.clientY;
         const currentStep = event.shiftKey ? fineStep : step;
 
         // Scalar sensitivity
         const sensitivity = event.shiftKey ? 0.05 : 0.5;
-        let newValue = startValue.current + deltaY * sensitivity * currentStep;
+        let newValue = startValueRef.current + deltaY * sensitivity * currentStep;
 
         // Clamp
         if (min !== undefined) {
@@ -393,9 +393,9 @@ export const ValueField = ({
     const roundedValue = Math.round(displayValue * 100) / 100;
 
     return (
-        <div className={cn('flex flex-col items-center gap-0.5 group', className)}>
+        <div className="flex flex-col items-center gap-0.5 group">
             {label ? (
-                <span className="mb-0.5 text-[9px] font-semibold uppercase tracking-[0.16em] text-text-disabled">
+                <span className="mb-0.5 text-[11px] leading-[13.5px] font-semibold uppercase text-text-disabled">
                     {label}
                 </span>
             ) : null}
@@ -425,14 +425,13 @@ export const ValueField = ({
                     // pointercancel, zero `onChange`. `RotaryKnob` already carries
                     // it. `select-none` only stops text selection; it does not
                     // surrender the gesture.
-                    'daw-inset-surface flex items-center justify-center rounded-micro px-1.5 py-0.5 font-mono tabular-nums select-none touch-none outline-none focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-border-focus',
-                    'transition-[color,box-shadow,border-color,filter] duration-fast',
+                    FORCED_EDGE_CLASS_NAME,
+                    'daw-recess flex items-center justify-center self-stretch rounded-sm px-[7px] py-[3px] whitespace-nowrap font-mono tabular-nums select-none touch-none outline-none focus-visible:ring-1 focus-visible:ring-ring',
+                    'transition-[color,box-shadow,border-color] duration-fast',
                     'cursor-ns-resize',
-                    isDragging
-                        ? 'text-accent-cyan ring-1 ring-border-focus'
-                        : 'text-text-primary hover:text-accent-cyan hover:border-border-soft',
+                    isDragging ? 'text-lit ring-1 ring-ring' : 'text-text-primary hover:text-lit',
                     readOnly && 'cursor-default text-text-disabled hover:text-text-disabled',
-                    'text-[10px]'
+                    'text-[11px] leading-[15px]'
                 )}
             >
                 {roundedValue}

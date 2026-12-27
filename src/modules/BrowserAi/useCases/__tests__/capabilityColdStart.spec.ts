@@ -94,6 +94,7 @@ describe('BrowserAi capabilityColdStart', () => {
         const check_verified_model = vi.fn<CheckVerifiedModel>().mockResolvedValue(false);
 
         injectDependencies(initBrowserAi, {
+            requestPersistentStorage: vi.fn().mockResolvedValue(false),
             logger: create_logger_mock(),
             detectCapabilitiesRepo: detect_capabilities_repo,
             checkVerifiedModel: check_verified_model,
@@ -116,6 +117,7 @@ describe('BrowserAi capabilityColdStart', () => {
         const check_verified_model = vi.fn<CheckVerifiedModel>().mockResolvedValue(false);
 
         injectDependencies(initBrowserAi, {
+            requestPersistentStorage: vi.fn().mockResolvedValue(false),
             logger: create_logger_mock(),
             detectCapabilitiesRepo: detect_capabilities_repo,
             checkVerifiedModel: check_verified_model,

@@ -54,6 +54,7 @@ import { emptyDiagnostics, printDiagnostics } from './desktopLatencyDiagnostics.
 import { DEFAULT_APP_PATH } from './desktopLatencyReadings.ts';
 import { machineProvenance, readPayloadIdentity, writeRecord, type PayloadIdentity } from './desktopLatencyRecord.ts';
 import {
+    createLoopbackAddTracksProposalToolCalls,
     createLoopbackAnswerToolCalls,
     startLoopbackOpenAiProvider,
     type LoopbackOpenAiProvider,
@@ -219,7 +220,7 @@ async function main(): Promise<number> {
 
     const provider = await startLoopbackOpenAiProvider({
         reply: REPLY,
-        toolCalls: createLoopbackAnswerToolCalls(),
+        toolCalls: [...createLoopbackAnswerToolCalls(), ...createLoopbackAddTracksProposalToolCalls(3)],
     });
     process.stdout.write(`provider          ${provider.baseUrl} (model ${provider.model})\n`);
 

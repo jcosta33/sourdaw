@@ -20,26 +20,31 @@ import { AutomationLaneRow } from '../AutomationLaneRow';
 const {
     mockWorkspaceStoreRef,
     mockTimelineEditingStoreRef,
+    mockTransportStoreRef,
     mockWorkspaceState,
     mockTimelineEditingState,
     mockTransportState,
 } = vi.hoisted(() => ({
     mockWorkspaceStoreRef: {},
     mockTimelineEditingStoreRef: {},
+    mockTransportStoreRef: {},
     mockWorkspaceState: { activeTool: 'pointer' },
     mockTimelineEditingState: { snapValue: 1 },
     mockTransportState: { playheadPosition: 0, isPlaying: false },
 }));
 
 vi.mock('#/infra/store/useStore', () => ({
-    useStore: vi.fn((store: unknown) => {
+    useStore: vi.fn((store: unknown, defaultValue?: unknown) => {
         if (store === mockWorkspaceStoreRef) {
             return mockWorkspaceState;
         }
         if (store === mockTimelineEditingStoreRef) {
             return mockTimelineEditingState;
         }
-        return mockTransportState;
+        if (store === mockTransportStoreRef) {
+            return mockTransportState;
+        }
+        return defaultValue;
     }),
 }));
 
@@ -51,6 +56,11 @@ vi.mock('#/modules/WorkspaceShell/stores', () => ({
 vi.mock('#/modules/Arrangement/stores', async (importOriginal) => ({
     ...(await importOriginal<typeof import('#/modules/Arrangement/stores')>()),
     timelineEditingStore: mockTimelineEditingStoreRef,
+}));
+
+vi.mock('#/modules/Transport/stores', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('#/modules/Transport/stores')>()),
+    transportStore: mockTransportStoreRef,
 }));
 
 vi.mock('../../../helpers/automationViewHelpers', () => ({

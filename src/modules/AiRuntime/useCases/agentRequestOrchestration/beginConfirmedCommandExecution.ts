@@ -14,6 +14,7 @@ import { agentWorkBudget, type AgentWorkBudgetEstimate } from '../agentWorkBudge
 import { approvedProjectRevision } from '../approvedProjectRevision';
 import { getPlannedActionAffectedIdsWithOwners } from '../getPlannedActionAffectedIdsWithOwners';
 import { getProjectContext } from '../getProjectContext';
+import { readRetiredRuntimeActionRefusal } from '../readRetiredRuntimeActionRefusal';
 import { validateAgentRiskApproval } from '../validateAgentRiskApproval';
 
 import { agentRunExecutionSettlement } from './agentRunExecutionSettlement';
@@ -76,6 +77,13 @@ function getApprovalPreflightFailure(
     const approved = confirmation.approvalSnapshot;
     if (!approved.commandBatch) {
         return { reason: 'The confirmation has no approved command batch.', stale: false };
+    }
+    const retiredActionRefusal = readRetiredRuntimeActionRefusal({
+        actions: confirmation.actions,
+        approvalActions: approved.actions,
+    });
+    if (retiredActionRefusal !== null) {
+        return { reason: retiredActionRefusal, stale: false };
     }
     if (!approved.agentApproval) {
         return { reason: 'The command batch has no exact risk approval binding.', stale: false };
@@ -154,6 +162,45 @@ function settleApprovalPreflightRejection(
     };
 }
 
+function parseConfirmedCommandBatch(
+    confirmation: PendingAppActionConfirmation,
+    commandBatch: NonNullable<PendingAppActionConfirmation['approvalSnapshot']['commandBatch']>,
+    hasPriorVerifiedBatchReceipt: boolean
+):
+    | { status: 'settled'; result: ReturnType<typeof confirmationTerminalSettlement.failApprovalPreflight> }
+    | {
+          status: 'valid';
+          envelope: Extract<ReturnType<typeof parseVersionedCommandBatchEnvelope>, { status: 'valid' }>['envelope'];
+      } {
+    const parsedCommandBatch = parseVersionedCommandBatchEnvelope(commandBatch.serialized, commandBatch.authority);
+    if (parsedCommandBatch.status === 'invalid') {
+        return {
+            status: 'settled',
+            result: confirmationTerminalSettlement.failApprovalPreflight(
+                confirmation,
+                parsedCommandBatch.reason,
+                'schema'
+            ),
+        };
+    }
+    if (!hasPriorVerifiedBatchReceipt) {
+        const retiredCommandRefusal = readRetiredRuntimeActionRefusal({
+            operationTypes: parsedCommandBatch.envelope.commands.map((command) => command.operation),
+        });
+        if (retiredCommandRefusal !== null) {
+            return {
+                status: 'settled',
+                result: confirmationTerminalSettlement.failApprovalPreflight(
+                    confirmation,
+                    retiredCommandRefusal,
+                    'authorization'
+                ),
+            };
+        }
+    }
+    return parsedCommandBatch;
+}
+
 export function beginConfirmedCommandExecution(
     input: BeginConfirmedCommandExecutionInput
 ): BeginConfirmedCommandExecutionResult {
@@ -178,16 +225,9 @@ export function beginConfirmedCommandExecution(
             ),
         };
     }
-    const parsedCommandBatch = parseVersionedCommandBatchEnvelope(commandBatch.serialized, commandBatch.authority);
-    if (parsedCommandBatch.status === 'invalid') {
-        return {
-            status: 'settled',
-            result: confirmationTerminalSettlement.failApprovalPreflight(
-                confirmation,
-                parsedCommandBatch.reason,
-                'schema'
-            ),
-        };
+    const parsedCommandBatch = parseConfirmedCommandBatch(confirmation, commandBatch, hasPriorVerifiedBatchReceipt);
+    if (parsedCommandBatch.status === 'settled') {
+        return parsedCommandBatch;
     }
     let trackedWorkLease: AgentRunWorkLease | null = null;
     let commandBudget: CommandBudgetReconciliation | null = null;

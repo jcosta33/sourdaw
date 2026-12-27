@@ -1,5 +1,5 @@
-import { audioEngine } from '../../repositories/createWebAudioEngine';
+import { readAudioEngine } from './readAudioEngine';
 
 export function getAudioSampleRate(): number {
-    return audioEngine.context?.sampleRate ?? 44100;
+    return readAudioEngine().context?.sampleRate ?? 44100;
 }

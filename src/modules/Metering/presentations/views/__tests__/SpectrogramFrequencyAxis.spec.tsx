@@ -25,19 +25,16 @@ type CanvasCallLog = {
     fillRect: number;
     putImageData: number;
     fillStyleWrites: number;
+    shadowBlurWrites: number;
 };
 
 let callLog: CanvasCallLog;
 /** Brightness painted into each pixel row by the most recent frame. */
 let rowBrightness: number[];
+/** Relative luminance (Rec. 709 weights) of each pixel row painted by the most recent frame. */
+let rowLuminance: number[];
 
-const parseRgb = (style: string): number => {
-    const match = /rgb\((\d+),\s*(\d+),\s*(\d+)\)/.exec(style);
-    if (!match) {
-        return 0;
-    }
-    return Number(match[1]) + Number(match[2]) + Number(match[3]);
-};
+const luminance = (r: number, g: number, b: number): number => 0.2126 * r + 0.7152 * g + 0.0722 * b;
 
 /**
  * Centre of the brightest band in the painted column.
@@ -55,38 +52,41 @@ const brightestRow = (): number => {
 
 const binForHz = (hz: number): number => Math.round(hz / HZ_PER_BIN);
 
-/** A spectrum that is silent everywhere except one loud bin. */
-const spectrumWithToneAt = (hz: number) => {
+/** A spectrum that is silent everywhere except one bin at `db`. */
+const spectrumWithToneAt = (hz: number, db = 0) => {
     const bin = binForHz(hz);
     return (target: Float32Array): void => {
         target.fill(-100);
-        target[bin] = 0;
+        target[bin] = db;
     };
 };
 
 let writeSpectrum: (target: Float32Array) => void = spectrumWithToneAt(1000);
 
-const fakeAnalyser = {
-    frequencyBinCount: BIN_COUNT,
+const createFakeAnalyser = (binCount: number) => ({
+    frequencyBinCount: binCount,
     context: { sampleRate: SAMPLE_RATE },
     getFloatFrequencyData: (target: Float32Array) => writeSpectrum(target),
-};
+});
+
+const fakeAnalyser = createFakeAnalyser(BIN_COUNT);
+let activeAnalyser = fakeAnalyser;
 
 vi.mock('#/modules/AudioEngine/useCases', () => ({
-    getMasterAnalyser: () => fakeAnalyser,
-    getTrackAnalyser: () => undefined,
+    getMasterSpectrumAnalyser: () => activeAnalyser,
+    getTrackSpectrumAnalyser: () => undefined,
 }));
 
-vi.mock('#/components/daw/DawMeterFrame', () => ({
-    DawMeterFrame: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
+vi.mock('../ScreenFrame', () => ({
+    ScreenFrame: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
 }));
 
 const HEIGHT = 120;
 const WIDTH = 60;
 
 /**
- * Records canvas traffic. `fillRect` of a 1px-tall row is treated as painting
- * that row; `putImageData` rows are read out of the pixel buffer.
+ * Records canvas traffic. `fillRect` calls are counted only; `putImageData`
+ * rows are read out of the pixel buffer.
  */
 const createRecordingContext = () => {
     const context = {
@@ -99,13 +99,16 @@ const createRecordingContext = () => {
             callLog.fillStyleWrites++;
         },
         shadowColor: '',
-        shadowBlur: 0,
-        fillRect: (_x: number, y: number, width: number, height: number) => {
+        _shadowBlur: 0,
+        get shadowBlur(): number {
+            return context._shadowBlur;
+        },
+        set shadowBlur(value: number) {
+            context._shadowBlur = value;
+            callLog.shadowBlurWrites++;
+        },
+        fillRect: () => {
             callLog.fillRect++;
-            // The whole-canvas clear and the cursor line are not row paints.
-            if (height === 1 && width === 1) {
-                rowBrightness[y] = parseRgb(context._fillStyle);
-            }
         },
         createImageData: (width: number, height: number) => ({
             width,
@@ -116,7 +119,11 @@ const createRecordingContext = () => {
             callLog.putImageData++;
             for (let row = 0; row < image.height; row++) {
                 const base = row * image.width * 4;
-                rowBrightness[row] = image.data[base]! + image.data[base + 1]! + image.data[base + 2]!;
+                const r = image.data[base]!;
+                const g = image.data[base + 1]!;
+                const b = image.data[base + 2]!;
+                rowBrightness[row] = r + g + b;
+                rowLuminance[row] = luminance(r, g, b);
             }
         },
     };
@@ -128,9 +135,11 @@ describe('Spectrogram frequency axis', () => {
     let originalGetContext: typeof HTMLCanvasElement.prototype.getContext;
 
     beforeEach(() => {
-        callLog = { fillRect: 0, putImageData: 0, fillStyleWrites: 0 };
+        callLog = { fillRect: 0, putImageData: 0, fillStyleWrites: 0, shadowBlurWrites: 0 };
         rowBrightness = Array.from({ length: HEIGHT }, () => 0);
+        rowLuminance = Array.from({ length: HEIGHT }, () => 0);
         frameCallbacks = [];
+        activeAnalyser = fakeAnalyser;
         writeSpectrum = spectrumWithToneAt(1000);
         originalGetContext = HTMLCanvasElement.prototype.getContext;
         // jsdom has no canvas backend, so the 2D context is a recording double.
@@ -149,10 +158,11 @@ describe('Spectrogram frequency axis', () => {
     });
 
     /** Renders exactly one frame at the given height. */
-    const paintOneFrame = (hz: number, height = HEIGHT): void => {
-        writeSpectrum = spectrumWithToneAt(hz);
-        callLog = { fillRect: 0, putImageData: 0, fillStyleWrites: 0 };
+    const paintOneFrame = (hz: number, height = HEIGHT, db = 0): void => {
+        writeSpectrum = spectrumWithToneAt(hz, db);
+        callLog = { fillRect: 0, putImageData: 0, fillStyleWrites: 0, shadowBlurWrites: 0 };
         rowBrightness = Array.from({ length: height }, () => 0);
+        rowLuminance = Array.from({ length: height }, () => 0);
         const { unmount } = render(<Spectrogram width={WIDTH} height={height} />);
         unmount();
     };
@@ -208,5 +218,55 @@ describe('Spectrogram frequency axis', () => {
         // The column is blitted once per frame.
         expect(shortDisplay.putImageData).toBe(1);
         expect(tallDisplay.putImageData).toBe(1);
+    });
+
+    it('should never write shadowBlur, so the sweep cursor draws without a glow', () => {
+        paintOneFrame(1000);
+
+        expect(callLog.shadowBlurWrites).toBe(0);
+    });
+
+    it('should keep brightness rising with level across every palette entry', () => {
+        // A heat map must never get darker as the level rises. The normalisation
+        // maps dB to one of 256 LUT entries; entry i is reached at the level
+        // -90 + i * 90 / 255, so stepping the level visits every entry, between
+        // stops as well as at them.
+        const entryCount = 256;
+        const peakLuminance = Array.from({ length: entryCount }, (_, index) => {
+            paintOneFrame(1000, HEIGHT, -90 + (index * 90) / (entryCount - 1));
+            return Math.max(...rowLuminance);
+        });
+
+        for (let index = 1; index < entryCount; index++) {
+            expect(peakLuminance[index]).toBeGreaterThanOrEqual(peakLuminance[index - 1]!);
+        }
+    });
+
+    it('should resolve 40 Hz and 100 Hz onto distinct rows below DC at 2048 bins', () => {
+        const highResBins = 2048;
+        const hzPerBin = NYQUIST / highResBins;
+        activeAnalyser = createFakeAnalyser(highResBins);
+
+        const paintToneAt = (hz: number): number => {
+            const bin = Math.round(hz / hzPerBin);
+            writeSpectrum = (target: Float32Array): void => {
+                target.fill(-100);
+                target[0] = 0;
+                target[bin] = 0;
+            };
+            callLog = { fillRect: 0, putImageData: 0, fillStyleWrites: 0, shadowBlurWrites: 0 };
+            rowBrightness = Array.from({ length: HEIGHT }, () => 0);
+            rowLuminance = Array.from({ length: HEIGHT }, () => 0);
+            const { unmount } = render(<Spectrogram width={WIDTH} height={HEIGHT} />);
+            unmount();
+            expect(Math.max(...rowBrightness)).toBeGreaterThan(0);
+            return brightestRow();
+        };
+
+        const rowAt40 = paintToneAt(40);
+        const rowAt100 = paintToneAt(100);
+
+        expect(rowAt40).toBeGreaterThan(rowAt100);
+        expect(rowAt40).toBeLessThan(HEIGHT - 1);
     });
 });

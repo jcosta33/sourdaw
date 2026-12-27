@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { getLastClipEndBeat } from '#/modules/Arrangement/useCases';
 import { panicAllNotes, seekPlayhead } from '#/modules/Transport/useCases';
 
+import { searchCommands } from '../../../models/CommandSearch';
 import { goToNextMarker } from '../../selectionHelpers/goToNextMarker';
 import { goToPreviousMarker } from '../../selectionHelpers/goToPreviousMarker';
 import { transportCommands } from '../TransportCommands';
@@ -40,8 +41,8 @@ describe('transportCommands', () => {
             { id: 'toggle-metronome', label: 'Toggle Metronome', category: 'Transport' },
             { id: 'go-to-start', label: 'Go to Start', category: 'Transport' },
             { id: 'go-to-end', label: 'Go to End', category: 'Transport' },
-            { id: 'next-marker', label: 'Next Marker', category: 'Transport' },
-            { id: 'prev-marker', label: 'Previous Marker', category: 'Transport' },
+            { id: 'next-marker', label: 'Next Marker or Section', category: 'Transport' },
+            { id: 'prev-marker', label: 'Previous Marker or Section', category: 'Transport' },
             { id: 'next-section', label: 'Next Section', category: 'Transport' },
             { id: 'prev-section', label: 'Previous Section', category: 'Transport' },
             { id: 'panic-all-notes', label: 'MIDI Panic — All Notes Off', category: 'Transport' },
@@ -84,6 +85,12 @@ describe('transportCommands', () => {
         runAction('go-to-end');
 
         expect(seekPlayhead).toHaveBeenCalledWith(42);
+    });
+
+    it.each(['marker', 'section'])('finds both jump keys in a search for "%s"', (query) => {
+        const found = searchCommands(transportCommands, query).map((entry) => entry.id);
+
+        expect(found).toEqual(expect.arrayContaining(['next-marker', 'prev-marker']));
     });
 
     it('next-marker jumps to the next marker', () => {

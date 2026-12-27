@@ -6,12 +6,16 @@
 /// sound of a real helical spring reverberator.
 use std::f32::consts::TAU;
 
+use crate::predelay_transition::PredelayTransition;
+
 // A spring's tone controls are not part of its physical model — a real tank is
 // followed by an amplifier's tone stack, and every spring emulation puts its
 // filters after the tank for the same reason. Shared with the plate and the
 // FDN so Hi Cut, Lo Cut and Width mean one thing across the Dutch Oven.
 use crate::decay_eq::{one_pole_magnitude, DecayRateEq, NUM_PROBES};
 use crate::output_stage::OutputStage;
+
+const DRIP_ATTACK_SECONDS: f32 = 0.00015;
 
 // ---------------------------------------------------------------------------
 // First-order allpass filter
@@ -63,7 +67,7 @@ pub struct SpringReverb {
     /// retunes inside that capacity, because `set_param` is audio-thread work.
     predelay_buf: Vec<f32>,
     predelay_pos: usize,
-    predelay_len: usize,
+    predelay_transition: PredelayTransition,
 
     // Feedback and damping
     feedback: f32,
@@ -92,6 +96,8 @@ pub struct SpringReverb {
     // Drip transient emphasis
     drip_envelope: f32,
     drip_decay: f32,
+    drip_level: f32,
+    drip_attack_coeff: f32,
 }
 
 impl SpringReverb {
@@ -120,7 +126,10 @@ impl SpringReverb {
             predelay_pos: 0,
             // The descriptor's default, and what every project carries until
             // something writes the control.
-            predelay_len: ((15.0 / 1000.0) * sample_rate) as usize,
+            predelay_transition: PredelayTransition::new(
+                ((15.0 / 1000.0) * sample_rate) as usize,
+                sample_rate,
+            ),
             feedback: 0.7,
             damp_state: 0.0,
             damping: 0.3,
@@ -132,6 +141,8 @@ impl SpringReverb {
             output: OutputStage::new(sample_rate),
             drip_envelope: 0.0,
             drip_decay: (-1.0 / (0.05 * sample_rate)).exp(), // 50ms drip decay
+            drip_level: 0.0,
+            drip_attack_coeff: 1.0 - (-1.0 / (DRIP_ATTACK_SECONDS * sample_rate)).exp(),
         }
     }
 
@@ -154,7 +165,10 @@ impl SpringReverb {
         self.delay_len = (self.sample_rate * 0.15) as usize;
         self.predelay_buf.fill(0.0);
         self.predelay_pos = 0;
-        self.predelay_len = ((15.0 / 1000.0) * self.sample_rate) as usize;
+        self.predelay_transition = PredelayTransition::new(
+            ((15.0 / 1000.0) * self.sample_rate) as usize,
+            self.sample_rate,
+        );
         self.feedback = 0.7;
         self.damp_state = 0.0;
         self.damping = 0.3;
@@ -168,6 +182,8 @@ impl SpringReverb {
         self.output.reset();
         self.drip_envelope = 0.0;
         self.drip_decay = (-1.0 / (0.05 * self.sample_rate)).exp();
+        self.drip_level = 0.0;
+        self.drip_attack_coeff = 1.0 - (-1.0 / (DRIP_ATTACK_SECONDS * self.sample_rate)).exp();
     }
 
     // Param-name arms here restate the wire vocabulary daw-dsp owns in
@@ -184,8 +200,9 @@ impl SpringReverb {
             "width" => self.output.set_width(value),
             "mix" => self.mix = value.clamp(0.0, 1.0),
             "predelay" => {
-                self.predelay_len = ((value / 1000.0) * self.sample_rate) as usize;
-                self.predelay_len = self.predelay_len.min(self.predelay_buf.len() - 1);
+                let delay = (((value / 1000.0) * self.sample_rate) as usize)
+                    .min(self.predelay_buf.len() - 1);
+                self.predelay_transition.set(delay);
             }
             "decay" | "feedback" => {
                 self.feedback = value.clamp(0.0, 0.95);
@@ -254,8 +271,11 @@ impl SpringReverb {
             // was given rather than the oldest one in the buffer (#1547).
             let pd_len = self.predelay_buf.len();
             self.predelay_buf[self.predelay_pos % pd_len] = mono;
-            let pd_read = (self.predelay_pos + pd_len - self.predelay_len) % pd_len;
-            let predelayed = self.predelay_buf[pd_read];
+            let buffer = &self.predelay_buf;
+            let pos = self.predelay_pos;
+            let predelayed = self
+                .predelay_transition
+                .read(|delay| buffer[(pos + pd_len - delay) % pd_len]);
             self.predelay_pos = (self.predelay_pos + 1) % pd_len;
 
             // Detect transients for drip emphasis. Measured on the delayed
@@ -267,6 +287,13 @@ impl SpringReverb {
                 self.drip_envelope = abs_in;
             }
             self.drip_envelope *= self.drip_decay;
+            // Retriggers can jump the target during sustained sound; smooth the
+            // emitted rise until it catches the original falling envelope.
+            if self.drip_envelope > self.drip_level {
+                self.drip_level += (self.drip_envelope - self.drip_level) * self.drip_attack_coeff;
+            } else {
+                self.drip_level = self.drip_envelope;
+            }
 
             // Modulation for self-modulation character
             let lfo = (self.mod_phase * TAU).sin();
@@ -306,7 +333,7 @@ impl SpringReverb {
             let wet_r = self.damp_state; // simpler stereo spread
 
             // Add drip emphasis on transients
-            let drip = self.drip_envelope * 0.3;
+            let drip = self.drip_level * 0.3;
 
             // Output EQ and stereo width, over the whole wet signal including
             // the drip: the drip is part of what the spring emits, and leaving

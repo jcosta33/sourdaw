@@ -10,7 +10,7 @@ sources:
     - src/utils/nativeDspDeviceTypes.ts
     - src/modules/AudioEngine/models/NoteInputKindByDeviceType.ts
     - src/modules/Arrangement/models/DeviceParameter.ts
-    - .dependency-cruiser.module-tiers.cjs
+    - scripts/boundaries/dependency-cruiser.module-tiers.cjs
     - crates/daw-engine/src/scheduler.rs
 ---
 

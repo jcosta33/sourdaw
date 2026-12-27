@@ -4,7 +4,15 @@ import { initAudioBufferCacheAccess } from '../initAudioBufferCacheAccess';
 
 type TemporaryAsset = { assetId: string; status: 'live' | 'cleanup-pending' | 'released' };
 type OwnershipCensus = { ids: readonly string[]; isCurrent: () => boolean };
-type ReplayProvider = (entries: readonly unknown[], actions: readonly unknown[]) => Promise<() => void>;
+type ReplayPreparation =
+    | {
+          status: 'ready';
+          release: () => void;
+          unloadedBufferIds: readonly string[];
+          newlyMissingBufferIds: readonly string[];
+      }
+    | { status: 'refused'; reason: string };
+type ReplayProvider = (entries: readonly unknown[], actions: readonly unknown[]) => Promise<ReplayPreparation>;
 
 const registration = vi.hoisted(() => {
     const trackStore: { value: unknown } = { value: undefined };
@@ -12,13 +20,28 @@ const registration = vi.hoisted(() => {
         value: undefined,
     };
     const isProjectCurrent = (): boolean => true;
+    const projectIdentity = { value: 'project-1' as string };
+    const projectTransitionEpoch = {
+        current: 0,
+        authorityIsCurrent: true,
+        captureEditAuthority: vi.fn(() => ({
+            isCurrent: () => projectTransitionEpoch.authorityIsCurrent,
+        })),
+    };
     return {
         configureDurableOwnership: vi.fn<(provider: () => Promise<OwnershipCensus>) => void>(),
         configureLiveReferences: vi.fn<(reader: () => readonly string[]) => void>(),
         configureHistoryReferences: vi.fn<(reader: () => ReadonlySet<string>) => void>(),
         setReplayProvider: vi.fn<(provider: ReplayProvider | null) => void>(),
-        prepareForReplay: vi.fn<(ids: readonly string[]) => Promise<() => void>>(),
+        prepareForReplay:
+            vi.fn<
+                (ids: readonly string[], options?: { readonly isCurrent?: () => boolean }) => Promise<ReplayPreparation>
+            >(),
+        reportMissingMedia: vi.fn<(bufferIds: readonly string[]) => void>(),
         isProjectCurrent,
+        projectIdentity,
+        projectTransitionEpoch,
+        captureProjectIdentity: vi.fn(() => projectIdentity.value),
         collectDurableOwnedIds: vi.fn<() => Promise<OwnershipCensus>>(() =>
             Promise.resolve({ ids: ['saved-take'], isCurrent: isProjectCurrent })
         ),
@@ -47,9 +70,16 @@ vi.mock('#/modules/AudioEngine/useCases', () => ({
 vi.mock('#/modules/Command/useCases', () => ({
     undoReplayPreparationPort: { setProvider: registration.setReplayProvider },
 }));
+vi.mock('#/modules/CrdtDocument/useCases', () => ({
+    captureProjectIdentity: registration.captureProjectIdentity,
+}));
+vi.mock('#/modules/Project/stores', () => ({
+    projectTransitionEpoch: registration.projectTransitionEpoch,
+}));
 vi.mock('#/modules/Project/useCases', () => ({
     collectDurableOwnedAudioBufferIds: registration.collectDurableOwnedIds,
     collectTrackStateAudioBufferIds: registration.collectTrackStateIds,
+    reportMissingMediaAfterReplay: registration.reportMissingMedia,
 }));
 
 function readRegistered<Value>(mock: { mock: { calls: Array<[Value | null]> }; mockClear: () => void }): Value {
@@ -112,21 +142,142 @@ describe('initAudioBufferCacheAccess', () => {
      * Before an undo, redo or revert applies, the buffers it restores are put
      * back from storage and held until the replay settles; the provider must read
      * the ids of exactly the entries and actions the replay runs (a revert's
-     * retained inverse outlives its undo entry) and return the cache's release.
+     * retained inverse outlives its undo entry) and return the cache's preparation.
      */
     it('prepares the buffers of the entries and actions a replay runs', async () => {
         const provider = readRegistered(registration.setReplayProvider);
         const entries = [{ id: 'entry-1' }];
-        const release = vi.fn();
+        const preparation = {
+            status: 'ready' as const,
+            release: vi.fn(),
+            unloadedBufferIds: [],
+            newlyMissingBufferIds: [],
+        };
         const actions = [{ type: 'addClip' }];
         registration.readUndoEntriesIds.mockReturnValueOnce(new Set(['deleted-take']));
         registration.collectActionIds.mockReturnValueOnce(['reverted-take']);
-        registration.prepareForReplay.mockResolvedValueOnce(release);
+        registration.prepareForReplay.mockResolvedValueOnce(preparation);
 
-        await expect(provider(entries, actions)).resolves.toBe(release);
+        await expect(provider(entries, actions)).resolves.toBe(preparation);
         expect(registration.readUndoEntriesIds).toHaveBeenCalledExactlyOnceWith(entries);
         expect(registration.collectActionIds).toHaveBeenCalledExactlyOnceWith(actions);
-        expect(registration.prepareForReplay).toHaveBeenCalledExactlyOnceWith(['deleted-take', 'reverted-take']);
+        expect(registration.prepareForReplay).toHaveBeenCalledExactlyOnceWith(['deleted-take', 'reverted-take'], {
+            isCurrent: expect.any(Function),
+        });
+    });
+
+    it('invalidates the replay currency guard when project identity or transition epoch changes', async () => {
+        const previousIdentity = registration.projectIdentity.value;
+        const previousEpoch = registration.projectTransitionEpoch.current;
+        const previousAuthorityIsCurrent = registration.projectTransitionEpoch.authorityIsCurrent;
+        try {
+            registration.projectIdentity.value = 'project-1';
+            registration.projectTransitionEpoch.current = 1;
+            registration.projectTransitionEpoch.authorityIsCurrent = true;
+            registration.prepareForReplay.mockClear();
+
+            const provider = readRegistered(registration.setReplayProvider);
+            const preparation = {
+                status: 'ready' as const,
+                release: vi.fn(),
+                unloadedBufferIds: [],
+                newlyMissingBufferIds: [],
+            };
+            registration.readUndoEntriesIds.mockReturnValueOnce(new Set(['deleted-take']));
+            registration.collectActionIds.mockReturnValueOnce([]);
+            registration.prepareForReplay.mockResolvedValueOnce(preparation);
+
+            await provider([{ id: 'entry-1' }], []);
+            const capturedOptions = registration.prepareForReplay.mock.calls[0]?.[1];
+            expect(capturedOptions?.isCurrent?.()).toBe(true);
+
+            registration.projectIdentity.value = 'project-2';
+            expect(capturedOptions?.isCurrent?.()).toBe(false);
+
+            registration.projectIdentity.value = 'project-1';
+            expect(capturedOptions?.isCurrent?.()).toBe(true);
+
+            registration.projectTransitionEpoch.authorityIsCurrent = false;
+            expect(capturedOptions?.isCurrent?.()).toBe(false);
+
+            registration.projectTransitionEpoch.current = 0;
+            registration.projectTransitionEpoch.authorityIsCurrent = true;
+            registration.prepareForReplay.mockClear();
+            registration.readUndoEntriesIds.mockReturnValueOnce(new Set(['deleted-take']));
+            registration.collectActionIds.mockReturnValueOnce([]);
+            registration.prepareForReplay.mockResolvedValueOnce(preparation);
+
+            await provider([{ id: 'entry-2' }], []);
+            const initialZeroEpochOptions = registration.prepareForReplay.mock.calls[0]?.[1];
+            expect(initialZeroEpochOptions?.isCurrent?.()).toBe(true);
+
+            registration.projectTransitionEpoch.current = 1;
+            expect(initialZeroEpochOptions?.isCurrent?.()).toBe(false);
+        } finally {
+            registration.projectIdentity.value = previousIdentity;
+            registration.projectTransitionEpoch.current = previousEpoch;
+            registration.projectTransitionEpoch.authorityIsCurrent = previousAuthorityIsCurrent;
+        }
+    });
+
+    it('releases the residency hold without reporting missing media when project identity changes before release', async () => {
+        const previousIdentity = registration.projectIdentity.value;
+        try {
+            registration.projectIdentity.value = 'project-1';
+            registration.reportMissingMedia.mockClear();
+            const provider = readRegistered(registration.setReplayProvider);
+            const release = vi.fn();
+            registration.readUndoEntriesIds.mockReturnValueOnce(new Set(['lost-take']));
+            registration.prepareForReplay.mockResolvedValueOnce({
+                status: 'ready',
+                release,
+                unloadedBufferIds: ['lost-take'],
+                newlyMissingBufferIds: ['lost-take'],
+            });
+
+            const preparation = await provider([{ id: 'entry-1' }], []);
+            if (preparation.status !== 'ready') {
+                throw new Error('Expected a ready preparation');
+            }
+
+            registration.projectIdentity.value = 'project-2';
+            preparation.release();
+
+            expect(release).toHaveBeenCalledTimes(1);
+            expect(registration.reportMissingMedia).not.toHaveBeenCalled();
+        } finally {
+            registration.projectIdentity.value = previousIdentity;
+        }
+    });
+
+    /**
+     * A buffer storage no longer holds stays unloaded and the replay applies
+     * anyway; once it settles (the release), Project rescans so the clip it
+     * brought back is listed as missing media, after the cache's own release,
+     * and warns only about the buffers that were not already missing.
+     */
+    it('reports the buffers a replay left unloaded to Project once it settles', async () => {
+        const provider = readRegistered(registration.setReplayProvider);
+        const order: string[] = [];
+        const release = vi.fn(() => order.push('release'));
+        registration.reportMissingMedia.mockImplementationOnce(() => order.push('report'));
+        registration.readUndoEntriesIds.mockReturnValueOnce(new Set(['lost-take', 'offline-take']));
+        registration.prepareForReplay.mockResolvedValueOnce({
+            status: 'ready',
+            release,
+            unloadedBufferIds: ['lost-take', 'offline-take'],
+            newlyMissingBufferIds: ['lost-take'],
+        });
+
+        const preparation = await provider([{ id: 'entry-1' }], []);
+        if (preparation.status !== 'ready') {
+            throw new Error('Expected a ready preparation');
+        }
+        expect(registration.reportMissingMedia).not.toHaveBeenCalled();
+
+        preparation.release();
+        expect(order).toEqual(['release', 'report']);
+        expect(registration.reportMissingMedia).toHaveBeenCalledExactlyOnceWith(['lost-take']);
     });
 
     /**

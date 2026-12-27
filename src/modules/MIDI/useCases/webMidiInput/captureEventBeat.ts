@@ -1,4 +1,4 @@
-import { audioEngine } from '#/modules/AudioEngine/useCases';
+import { readAudioEngine } from '#/modules/AudioEngine/useCases';
 import {
     captureGestureClock,
     playheadWrapCountRef,
@@ -144,7 +144,7 @@ export function captureEventPositionAt({ audioTime }: CaptureEventBeatInput): { 
     const beatNow = clock.beat;
     // The registered clock source reads this same AudioContext instant for the
     // sanctioned capture, so it pairs with the beat without a second seam.
-    const now = clock.audioTimeSeconds ?? audioEngine.context.currentTime;
+    const now = clock.audioTimeSeconds ?? readAudioEngine().context.currentTime;
     const elapsedSeconds = now - audioTime;
     // The cursor's own pass: the wraps the scheduler has counted plus the seams
     // the capture's projection crossed since its last tick, so a main-thread

@@ -24,7 +24,7 @@ import {
     reachedChainDimensions,
     readSenderIds,
 } from '../../transformers/excludedDimensionEdits';
-import { proposalCommandShape } from '../agentReference/proposalCommandShape';
+import { proposalCommandShape } from '../proposalShape/proposalCommandShape';
 
 type ActionEffect = NonNullable<ReturnType<typeof getExecutableAppActionEffect>>;
 type EffectDimension = ActionEffect['dimensions'][number];
@@ -231,6 +231,7 @@ const editsByActionType: { readonly [Type in AppActionType]: EditReader<Type> } 
     setLoopEnabled: readEffectDeclaredEdits,
     setMetronomeEnabled: readEffectDeclaredEdits,
     restoreLoopRegion: readEffectDeclaredEdits,
+    restoreTimeSignatureChanges: readEffectDeclaredEdits,
     addClip: readEffectDeclaredEdits,
     moveClip: readEffectDeclaredEdits,
     restoreClipPlacement: readEffectDeclaredEdits,
@@ -348,6 +349,7 @@ const editsByActionType: { readonly [Type in AppActionType]: EditReader<Type> } 
     importMidiFile: readEffectDeclaredEdits,
     normalizeClip: readEffectDeclaredEdits,
     relinkClipAudioSources: readEffectDeclaredEdits,
+    setClipDenoiseAudio: readEffectDeclaredEdits,
     reverseClip: readEffectDeclaredEdits,
     restoreReversedClip: readEffectDeclaredEdits,
     glueClips: readEffectDeclaredEdits,
@@ -471,12 +473,9 @@ const editsByActionType: { readonly [Type in AppActionType]: EditReader<Type> } 
     createProjectFromTemplate: readEffectDeclaredEdits,
     setProductionBrief: readEffectDeclaredEdits,
     repairProjectData: readEffectDeclaredEdits,
-    createVcaGroup: readEffectDeclaredEdits,
-    assignToVca: readEffectDeclaredEdits,
-    removeFromVca: readEffectDeclaredEdits,
-    setVcaGain: readEffectDeclaredEdits,
-    restoreLegacyVcaState: readEffectDeclaredEdits,
+    setProjectTuning: readEffectDeclaredEdits,
     setMidiOutput: readEffectDeclaredEdits,
+    setTrackVca: readEffectDeclaredEdits,
     clearMidiOutput: readEffectDeclaredEdits,
     restoreMidiOutput: readEffectDeclaredEdits,
     addNotes: readEffectDeclaredEdits,
@@ -525,6 +524,7 @@ const editsByActionType: { readonly [Type in AppActionType]: EditReader<Type> } 
     compareToReference: readEffectDeclaredEdits,
     toggleControlRoomMono: readEffectDeclaredEdits,
     toggleControlRoomDim: readEffectDeclaredEdits,
+    setAuditionOutput: readEffectDeclaredEdits,
     switchMonitor: readEffectDeclaredEdits,
     getMentorTips: readEffectDeclaredEdits,
     searchSamples: readEffectDeclaredEdits,
@@ -556,6 +556,7 @@ const editsByActionType: { readonly [Type in AppActionType]: EditReader<Type> } 
     elasticToggleMarkerLock: readEffectDeclaredEdits,
     elasticSetTool: readEffectDeclaredEdits,
     toggleNodeView: readEffectDeclaredEdits,
+    setClapAuxReturn: readEffectDeclaredEdits,
     setControlSurface: readEffectDeclaredEdits,
     addCvOutput: readEffectDeclaredEdits,
     removeCvOutput: readEffectDeclaredEdits,

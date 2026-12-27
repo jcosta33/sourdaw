@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach, onTestFinished } from 'vitest';
 
+import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 import { injectDependencies } from '#/infra/di/testing/injectDependencies';
 import {
     createCrdtDoc,
@@ -62,6 +63,11 @@ vi.mock('#/modules/Routing/useCases', async (importOriginal) => ({
     wireSidechainRoutes: mocks.wireSidechainRoutes,
 }));
 
+// Loaded during collection: the real module's graph is too slow to load cold inside one case's time limit.
+const actualRemoveTrackModule = await vi.importActual<typeof import('../../../useCases/removeTrack')>(
+    '../../../useCases/removeTrack'
+);
+
 function createSnapshot(trackId: string, trackIndex: number) {
     return {
         trackId,
@@ -87,6 +93,7 @@ function createSnapshot(trackId: string, trackIndex: number) {
 describe('handleRemoveAllTracks', () => {
     beforeEach(() => {
         vi.clearAllMocks();
+        fillAudioEngineToken();
     });
 
     describe('execute', () => {
@@ -167,11 +174,9 @@ describe('handleRemoveAllTracks', () => {
         });
 
         it('unloads every removed track hosted instances through the action', async () => {
-            const actual = await vi.importActual<typeof import('../../../useCases/removeTrack')>(
-                '../../../useCases/removeTrack'
-            );
-            injectDependencies(actual.removeTrack, { eventBus: { emit: vi.fn() } });
-            mocks.removeTrack.mockImplementation(actual.removeTrack);
+            injectDependencies(actualRemoveTrackModule.removeTrack, { eventBus: { emit: vi.fn() } });
+            fillAudioEngineToken();
+            mocks.removeTrack.mockImplementation(actualRemoveTrackModule.removeTrack);
             onTestFinished(() => {
                 mocks.removeTrack.mockReset();
             });
@@ -352,6 +357,23 @@ describe('handleRemoveAllTracks', () => {
             expect(inverseAction.payload.restores).toEqual([snapshotT1, snapshotT2, snapshotT3]);
             expect(inverseAction.payload.restores.map((restore) => restore.trackIndex)).toEqual([0, 1, 2]);
             expect(desc.redoAction).toBe(action);
+        });
+
+        it('conflicts when expectedTrackIds diverges from live removable tracks', () => {
+            mocks.getTrackStoreState.mockReturnValue({
+                tracks: [
+                    { id: 't1', kind: 'audio' },
+                    { id: 't-peer', kind: 'audio' },
+                    { id: 'master', kind: 'master' },
+                ],
+            });
+            const action = { type: 'removeAllTracks' as const, payload: { expectedTrackIds: ['t1'] } };
+
+            expect(handleRemoveAllTracks.canReapplyAfterDivergence?.(action)).toBe(true);
+            expect(handleRemoveAllTracks.validate?.(action, { actions: [action], actionIndex: 0 })).toBe(false);
+            expect(handleRemoveAllTracks.isNoop?.(action)).toBe(false);
+            expect(handleRemoveAllTracks.execute(action)).toEqual({ status: 'conflict' });
+            expect(mocks.removeTrack).not.toHaveBeenCalled();
         });
 
         it('leaves the master track out of the undo snapshot and treats a master-only project as a no-op', () => {

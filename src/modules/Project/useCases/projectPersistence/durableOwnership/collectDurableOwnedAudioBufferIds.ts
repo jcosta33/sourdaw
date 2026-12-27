@@ -1,7 +1,7 @@
 import { trackStore } from '#/modules/Arrangement/stores';
 import { captureProjectIdentity, captureProjectRevision } from '#/modules/CrdtDocument/useCases';
 
-import { CURRENT_PROJECT_VERSION } from '../../../models/ProjectData';
+import { CANONICAL_PROJECT_ID_VERSION } from '../../../models/ProjectData';
 import { listNamedProjectJsonRecords } from '../../../repositories/project/listNamedProjectJsonRecords';
 import { arrangementStore } from '../../../stores/arrangementStore';
 import { projectLoadFailureStore } from '../../../stores/projectLoadFailureStore';
@@ -22,11 +22,15 @@ function collectTrackBufferIds(track: HydratableProjectTrack, ids: Set<string>):
     collectAudioBufferId(track.frozenBufferId, ids);
     collectAudioBufferId(track.freezeState?.frozenBufferId, ids);
     for (const clip of track.clips) {
-        collectAudioBufferId(clip.bufferId, ids);
+        collectAudioBufferId(clip.bufferId ?? clip.audioBufferId, ids);
+        collectAudioBufferId(clip.originalAudioBufferId, ids);
+        collectAudioBufferId(clip.denoisedAudioBufferId, ids);
     }
     for (const alternative of track.alternatives ?? []) {
         for (const clip of alternative.clips) {
-            collectAudioBufferId(clip.bufferId, ids);
+            collectAudioBufferId(clip.bufferId ?? clip.audioBufferId, ids);
+            collectAudioBufferId(clip.originalAudioBufferId, ids);
+            collectAudioBufferId(clip.denoisedAudioBufferId, ids);
         }
     }
 }
@@ -44,7 +48,7 @@ function parseCurrentProjectSnapshot(key: string, json: string): HydratableProje
     } catch (error) {
         throw new Error(`Named project record ${key} does not contain valid JSON.`, { cause: error });
     }
-    if (!isHydratableProjectData(snapshot) || snapshot.version !== CURRENT_PROJECT_VERSION) {
+    if (!isHydratableProjectData(snapshot) || snapshot.version < CANONICAL_PROJECT_ID_VERSION) {
         throw new Error(`Named project record ${key} is not a valid current-format project snapshot.`);
     }
     return snapshot;
@@ -60,8 +64,10 @@ function collectSnapshotBufferIds(snapshot: HydratableProjectData, ids: Set<stri
 type LiveAudioTrack = {
     frozenBufferId?: string;
     freezeState?: { frozenBufferId?: string };
-    clips: readonly { audioBufferId?: string }[];
-    alternatives?: readonly { clips: readonly { audioBufferId?: string }[] }[];
+    clips: readonly { audioBufferId?: string; originalAudioBufferId?: string; denoisedAudioBufferId?: string }[];
+    alternatives?: readonly {
+        clips: readonly { audioBufferId?: string; originalAudioBufferId?: string; denoisedAudioBufferId?: string }[];
+    }[];
 };
 
 function collectLiveTrackBufferIds(tracks: readonly LiveAudioTrack[], ids: Set<string>): void {
@@ -70,10 +76,14 @@ function collectLiveTrackBufferIds(tracks: readonly LiveAudioTrack[], ids: Set<s
         collectAudioBufferId(track.freezeState?.frozenBufferId, ids);
         for (const clip of track.clips) {
             collectAudioBufferId(clip.audioBufferId, ids);
+            collectAudioBufferId(clip.originalAudioBufferId, ids);
+            collectAudioBufferId(clip.denoisedAudioBufferId, ids);
         }
         for (const alternative of track.alternatives ?? []) {
             for (const clip of alternative.clips) {
                 collectAudioBufferId(clip.audioBufferId, ids);
+                collectAudioBufferId(clip.originalAudioBufferId, ids);
+                collectAudioBufferId(clip.denoisedAudioBufferId, ids);
             }
         }
     }

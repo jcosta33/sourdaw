@@ -1,19 +1,7 @@
-import { updateClipInStore, type Clip } from '#/modules/Arrangement/stores';
 import { createHandler } from '#/utils/createHandler';
 
+import { kneadClipOperations } from '../../useCases/kneadClipOperations';
 import { restoreClipPitchAnalysis } from '../../useCases/restoreClipPitchAnalysis';
-
-/** `null` removes the buffer id (the pre-edit clip had none); `undefined` leaves it, as inverses recorded before `null` existed expect. */
-function restoreClipAudio(clip: Clip, fileId: string, audioBufferId: string | null | undefined): Clip {
-    if (audioBufferId === null) {
-        const { audioBufferId: _renderedBufferId, ...withoutBuffer } = clip;
-        return { ...withoutBuffer, fileId };
-    }
-    if (audioBufferId === undefined) {
-        return { ...clip, fileId };
-    }
-    return { ...clip, fileId, audioBufferId };
-}
 
 /**
  * Inverse of `commitPitchEdit`. Puts the clip back exactly as the commit found it:
@@ -28,8 +16,15 @@ function restoreClipAudio(clip: Clip, fileId: string, audioBufferId: string | nu
 export const handleRestoreClipFileId = createHandler<'restoreClipFileId'>({
     execute: (action) => {
         const { clipId, fileId, audioBufferId, blobs, contour } = action.payload;
-        updateClipInStore(clipId, (clip) => restoreClipAudio(clip, fileId, audioBufferId));
+        if (
+            !kneadClipOperations
+                .read('restoreClipFileId')
+                .updateAudio(clipId, { kind: 'restore', fileId, audioBufferId })
+        ) {
+            return { status: 'conflict' };
+        }
         restoreClipPitchAnalysis(clipId, { blobs, contour });
+        return undefined;
     },
     describe: () => ({ label: 'Restore Clip Audio' }),
     undoable: false,

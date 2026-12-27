@@ -6,15 +6,27 @@ import { registerProjectLifecycle } from '#/app/registerProjectLifecycle';
 import { clipSelectionStore, defaultClipSelectionState, takeLaneStore, trackStore } from '#/modules/Arrangement/stores';
 import { clearUndoHistory } from '#/modules/Command/useCases';
 import { midiStore, selectMidiNotesForRecordingPass } from '#/modules/MIDI/stores';
+import {
+    clapAuxReturnWitnessStore,
+    readClapAuxReturn,
+    readClapAuxReturnWitness,
+    readPersistedClapAuxReturn,
+} from '#/modules/Routing/stores';
+import { rememberClapAuxReturnWitness } from '#/modules/Routing/useCases';
 import { defaultTransportState, transportStore } from '#/modules/Transport/stores';
 
 import {
     CURRENT_PROJECT_VERSION,
+    PAIRED_CLAP_RETURNS_PROJECT_VERSION,
     deriveDeterministicProjectId,
     type ProjectData,
     type ProjectTrack,
 } from '../../../../models/ProjectData';
-import { arrangementStore, defaultArrangementStoreState } from '../../../../stores/arrangementStore';
+import {
+    arrangementStore,
+    defaultArrangementId,
+    defaultArrangementStoreState,
+} from '../../../../stores/arrangementStore';
 import { defaultProjectStoreState, projectStore } from '../../../../stores/projectStore';
 import { hydrateArrangementStoreFromProjectData } from '../../helpers/hydrateArrangementStoreFromProjectData';
 import { resetModuleStoresToDefault } from '../../helpers/resetModuleStoresToDefault';
@@ -159,6 +171,7 @@ vi.mock('#/modules/Command/useCases', () => ({
     clearUndoHistory: vi.fn(),
     resetActionReplayAuthority: vi.fn(),
     REDO_NOT_APPLIED: Symbol('REDO_NOT_APPLIED'),
+    UNDO_CONFLICT: Symbol('UNDO_CONFLICT'),
     isAppActionCommittedError: vi.fn(() => false),
     isAppActionConflictError: vi.fn(() => false),
     pushUndoEntry: vi.fn(),
@@ -187,6 +200,7 @@ vi.mock('#/modules/CrdtDocument/useCases', () => ({
     captureRootDocumentHeads: vi.fn(() => []),
     readRootListItemWritesSince: vi.fn(() => ({ status: 'absent' as const })),
     captureProjectRevision: vi.fn(),
+    exportRootCrdtDocument: vi.fn(() => null),
     compactProject,
     createCrdtDoc: vi.fn(),
     DOC_BRANCHES: '__branches__',
@@ -217,21 +231,27 @@ vi.mock('#/modules/CrdtDocument/useCases', () => ({
     subscribeToCrdtChanges: vi.fn(),
     waitForCrdtDocumentTransition: vi.fn(),
 }));
-vi.mock('#/modules/Routing/useCases', () => ({
-    addSidechainRoute: vi.fn(),
-    addSidechainRouteSnapshot: vi.fn(),
-    ensureBusStrip: vi.fn(),
-    getAllSidechainRoutes: vi.fn(),
-    getSidechainRoutesForTrack: vi.fn(),
-    removeSend: vi.fn(),
-    removeSidechainRoute: vi.fn(),
-    removeSidechainRouteSnapshot: vi.fn(),
-    restoreSidechainRoutes: vi.fn(),
-    setBusGain: vi.fn(),
-    setSend: vi.fn(),
-    setSidechainRoutes,
-    wireSidechainRoutes: vi.fn(),
-}));
+vi.mock('#/modules/Routing/useCases', async (importOriginal) => {
+    const actual = await importOriginal<typeof import('#/modules/Routing/useCases')>();
+    return {
+        rememberClapAuxReturnWitness: actual.rememberClapAuxReturnWitness,
+        resetClapAuxReturnWitnesses: actual.resetClapAuxReturnWitnesses,
+        restoreClapAuxReturnFromProject: actual.restoreClapAuxReturnFromProject,
+        addSidechainRoute: vi.fn(),
+        addSidechainRouteSnapshot: vi.fn(),
+        ensureBusStrip: vi.fn(),
+        getAllSidechainRoutes: vi.fn(),
+        getSidechainRoutesForTrack: vi.fn(),
+        removeSend: vi.fn(),
+        removeSidechainRoute: vi.fn(),
+        removeSidechainRouteSnapshot: vi.fn(),
+        restoreSidechainRoutes: vi.fn(),
+        setBusGain: vi.fn(),
+        setSend: vi.fn(),
+        setSidechainRoutes,
+        wireSidechainRoutes: vi.fn(),
+    };
+});
 vi.mock('#/modules/Transport/useCases', async (importOriginal) => {
     const actual = await importOriginal<typeof import('#/modules/Transport/useCases')>();
     return {
@@ -476,6 +496,34 @@ describe('applyImportedProjectData round-trip hydration', () => {
         clipSelectionStore.set(structuredClone(defaultClipSelectionState));
     });
 
+    it('hydrates both stable CLAP returns from imported project data without a loaded output witness', async () => {
+        const first = {
+            busId: 'return-a',
+            sourceTrackId: 'keys',
+            deviceId: 'harness',
+            pluginId: 'clap-harness',
+            direction: 'output',
+            portId: 42,
+        } as const;
+        const second = { ...first, busId: 'return-b', portId: 81 };
+        const clapAuxReturn = [first, second] as const;
+        rememberClapAuxReturnWitness(first, { instanceId: 'old-instance', layoutWitness: '57', name: 'Old return' });
+        expect(clapAuxReturnWitnessStore.value?.size).toBe(1);
+
+        await expect(
+            applyImportedProjectData({
+                data: { ...makeProject(), version: PAIRED_CLAP_RETURNS_PROJECT_VERSION, clapAuxReturn },
+            })
+        ).resolves.toBe(true);
+
+        expect(readClapAuxReturn('return-a')).toEqual(first);
+        expect(readClapAuxReturn('return-b')).toEqual(second);
+        expect(readPersistedClapAuxReturn()).toEqual(clapAuxReturn);
+        expect(readClapAuxReturnWitness(first)).toBeUndefined();
+        expect(readClapAuxReturnWitness(second)).toBeUndefined();
+        expect(clapAuxReturnWitnessStore.value?.size).toBe(0);
+    });
+
     it('resolves clip bufferIds and stages them before project publication', async () => {
         await applyImportedProjectData({ data: makeProject() });
 
@@ -710,13 +758,18 @@ describe('applyImportedProjectData round-trip hydration', () => {
         expect(startCrdtAutoSave).toHaveBeenCalledOnce();
     });
 
-    it('keeps durability retries active when the initial CRDT snapshot fails', async () => {
+    it('keeps autosave stopped and marks durability pending when the initial CRDT snapshot fails', async () => {
         compactProject.mockRejectedValueOnce(new Error('storage unavailable'));
 
         await expect(applyImportedProjectData({ data: makeProject() })).resolves.toBe(true);
 
         expect(compactProject).toHaveBeenCalledOnce();
-        expect(startCrdtAutoSave).toHaveBeenCalledOnce();
+        expect(startCrdtAutoSave).not.toHaveBeenCalled();
+        expect(projectStore.value?.identityPersistencePending).toBe(true);
+        expect(notifyUser).toHaveBeenCalledWith(
+            'Project loaded with recovery errors. Save a new copy before closing.',
+            'warning'
+        );
     });
 
     it('does not reset or persist when a newer transaction supersedes the prepared load', async () => {
@@ -924,6 +977,24 @@ describe('applyImportedProjectData round-trip hydration', () => {
         await applyImportedProjectData({ data: project });
 
         expect(midiStore.value?.notesByClipId['clip-midi']).toEqual([note]);
+    });
+
+    it('imports a note without a bend or pressure as one, apart from stored zeros and set values', async () => {
+        const base = { startBeat: 0, duration: 1, velocity: 100 };
+        const project = makeProject();
+        project.midi.notesByClipId['clip-midi'] = [
+            { ...base, id: 'absent', pitch: 60 },
+            { ...base, id: 'zero', pitch: 62, pressure: 0, pitchBend: 0 },
+            { ...base, id: 'bent', pitch: 64, pressure: 80, pitchBend: -2048, pitchBendRangeSemitones: 12 },
+        ];
+
+        await expect(applyImportedProjectData({ data: project })).resolves.toBe(true);
+
+        const notes = midiStore.value?.notesByClipId['clip-midi'];
+        expect(notes?.[0]).not.toHaveProperty('pitchBend');
+        expect(notes?.[0]).not.toHaveProperty('pressure');
+        expect(notes?.[1]).toMatchObject({ pitchBend: 0, pressure: 0 });
+        expect(notes?.[2]).toMatchObject({ pitchBend: -2048, pressure: 80, pitchBendRangeSemitones: 12 });
     });
 
     it('exports and reimports recorded loop passes so a selected later pass plays only its own notes', async () => {
@@ -1248,6 +1319,245 @@ describe('applyImportedProjectData round-trip hydration', () => {
         }
     );
 
+    it.each(
+        ['top-level', 'saved arrangement', 'inactive saved arrangement'].flatMap((route) =>
+            [
+                { startBeat: -1, endBeat: 4 },
+                { startBeat: 4, endBeat: 2 },
+            ].map((range) => ({ route, ...range }))
+        )
+    )(
+        'rejects malformed take time range from $startBeat to $endBeat in $route before replacing the open project',
+        async ({ route, startBeat, endBeat }) => {
+            const previousData = makeProject();
+            previousData.takeLanes = {
+                lanes: [
+                    {
+                        id: 'existing-lane',
+                        trackId: 'track-audio',
+                        takes: [
+                            {
+                                id: 'existing-selected',
+                                clipId: 'clip-a',
+                                name: 'Keep selected material',
+                                startBeat: 0,
+                                endBeat: 4,
+                                selected: true,
+                            },
+                        ],
+                        activeCompRegions: [{ startBeat: 0, endBeat: 4, takeId: 'existing-selected' }],
+                    },
+                ],
+            };
+            hydrateArrangementStoreFromProjectData({ data: previousData });
+            expect(takeLaneStore.value).toEqual(previousData.takeLanes);
+            clipSelectionStore.set({
+                ...defaultClipSelectionState,
+                selectedClipIds: ['clip-a'],
+                selectedClipId: 'clip-a',
+            });
+            const previousEpoch = crdtAuthority.epoch;
+            const previousProject = structuredClone(projectStore.value);
+            const previousTracks = structuredClone(trackStore.value);
+            const previousArrangement = structuredClone(arrangementStore.value);
+            const previousTakes = structuredClone(takeLaneStore.value);
+            const previousSelection = structuredClone(clipSelectionStore.value);
+            const previousMidi = structuredClone(midiStore.value);
+            const project = makeProject();
+            const takeLanes = {
+                lanes: [
+                    {
+                        id: 'take-lane',
+                        trackId: 'track-audio',
+                        takes: [
+                            {
+                                id: 'selected-take',
+                                clipId: 'clip-a',
+                                name: 'Selected',
+                                startBeat,
+                                endBeat,
+                                selected: true,
+                            },
+                        ],
+                        activeCompRegions: [{ startBeat: 0, endBeat: 4, takeId: 'selected-take' }],
+                    },
+                ],
+            };
+            if (route === 'top-level') {
+                project.takeLanes = takeLanes;
+            } else {
+                project.arrangements = [
+                    { id: 'first', name: 'First' },
+                    { id: 'saved', name: 'Saved', takeLanes },
+                ];
+                project.activeArrangementId = route === 'inactive saved arrangement' ? 'first' : 'saved';
+            }
+            const content = JSON.stringify(project);
+            const serialized: unknown = JSON.parse(content);
+
+            await expect(applyImportedProjectData({ data: serialized })).resolves.toBe(false);
+
+            expect(resetCrdtProject).not.toHaveBeenCalled();
+            expect(resetAudioGraph).not.toHaveBeenCalled();
+            expect(resetModuleStoresToDefault).not.toHaveBeenCalled();
+            expect(prepareCachedAudioBuffersFromIdb).not.toHaveBeenCalled();
+            expect(importCachedAudioBuffers).not.toHaveBeenCalled();
+            expect(crdtAuthority.value).toBe('Old Project');
+            expect(crdtAuthority.epoch).toBe(previousEpoch);
+            expect(clearUndoHistory).not.toHaveBeenCalled();
+            expect(persistCrdtProject).not.toHaveBeenCalled();
+            expect(clipSelectionStore.value).toEqual(previousSelection);
+            expect(projectStore.value).toEqual(previousProject);
+            expect(trackStore.value).toEqual(previousTracks);
+            expect(arrangementStore.value).toEqual(previousArrangement);
+            expect(takeLaneStore.value).toEqual(previousTakes);
+            expect(midiStore.value).toEqual(previousMidi);
+        }
+    );
+
+    it.each(['top-level', 'inactive saved arrangement'] as const)(
+        'imports a selected zero-length take range and its comp region from a %s JSON file',
+        async (route) => {
+            const project = makeProject();
+            const takeLanes = {
+                lanes: [
+                    {
+                        id: 'take-lane',
+                        trackId: 'track-audio',
+                        takes: [
+                            {
+                                id: 'zero-length-take',
+                                clipId: 'clip-a',
+                                name: 'Zero length',
+                                startBeat: 2,
+                                endBeat: 2,
+                                selected: true,
+                            },
+                        ],
+                        activeCompRegions: [{ startBeat: 2, endBeat: 2, takeId: 'zero-length-take' }],
+                    },
+                ],
+            };
+            if (route === 'top-level') {
+                project.takeLanes = takeLanes;
+            } else {
+                project.arrangements = [
+                    { id: 'first', name: 'First' },
+                    { id: 'saved', name: 'Saved', takeLanes },
+                ];
+                project.activeArrangementId = 'first';
+            }
+            const content = JSON.stringify(project);
+            const serialized: unknown = JSON.parse(content);
+
+            await expect(applyImportedProjectData({ data: serialized })).resolves.toBe(true);
+
+            expect(resetCrdtProject).toHaveBeenCalledOnce();
+            expect(arrangementStore.value?.activeArrangementId).toBe(
+                route === 'top-level' ? defaultArrangementId : 'first'
+            );
+            const currentTakeLanes = takeLaneStore.value;
+            const savedTakeLanes = arrangementStore.value?.arrangements.find((item) => item.id === 'saved')?.takeLanes;
+            expect(route === 'top-level' ? currentTakeLanes : savedTakeLanes).toEqual(takeLanes);
+        }
+    );
+
+    it.each(
+        ['top-level', 'saved arrangement', 'inactive saved arrangement'].flatMap((route) =>
+            [
+                { startBeat: -1, endBeat: 2 },
+                { startBeat: 3, endBeat: 2 },
+            ].map((range) => ({ route, ...range }))
+        )
+    )(
+        'rejects malformed comp region time range from $startBeat to $endBeat in $route before replacing the open project',
+        async ({ route, startBeat, endBeat }) => {
+            const previousData = makeProject();
+            previousData.takeLanes = {
+                lanes: [
+                    {
+                        id: 'existing-lane',
+                        trackId: 'track-audio',
+                        takes: [
+                            {
+                                id: 'existing-selected',
+                                clipId: 'clip-a',
+                                name: 'Keep selected material',
+                                startBeat: 0,
+                                endBeat: 4,
+                                selected: true,
+                            },
+                        ],
+                        activeCompRegions: [{ startBeat: 0, endBeat: 4, takeId: 'existing-selected' }],
+                    },
+                ],
+            };
+            hydrateArrangementStoreFromProjectData({ data: previousData });
+            expect(takeLaneStore.value).toEqual(previousData.takeLanes);
+            clipSelectionStore.set({
+                ...defaultClipSelectionState,
+                selectedClipIds: ['clip-a'],
+                selectedClipId: 'clip-a',
+            });
+            const previousEpoch = crdtAuthority.epoch;
+            const previousProject = structuredClone(projectStore.value);
+            const previousTracks = structuredClone(trackStore.value);
+            const previousArrangement = structuredClone(arrangementStore.value);
+            const previousTakes = structuredClone(takeLaneStore.value);
+            const previousSelection = structuredClone(clipSelectionStore.value);
+            const previousMidi = structuredClone(midiStore.value);
+            const project = makeProject();
+            const takeLanes = {
+                lanes: [
+                    {
+                        id: 'take-lane',
+                        trackId: 'track-audio',
+                        takes: [
+                            {
+                                id: 'selected-take',
+                                clipId: 'clip-a',
+                                name: 'Selected',
+                                startBeat: 0,
+                                endBeat: 4,
+                                selected: true,
+                            },
+                        ],
+                        activeCompRegions: [{ startBeat, endBeat, takeId: 'selected-take' }],
+                    },
+                ],
+            };
+            if (route === 'top-level') {
+                project.takeLanes = takeLanes;
+            } else {
+                project.arrangements = [
+                    { id: 'first', name: 'First' },
+                    { id: 'saved', name: 'Saved', takeLanes },
+                ];
+                project.activeArrangementId = route === 'inactive saved arrangement' ? 'first' : 'saved';
+            }
+            const content = JSON.stringify(project);
+            const serialized: unknown = JSON.parse(content);
+
+            await expect(applyImportedProjectData({ data: serialized })).resolves.toBe(false);
+
+            expect(resetCrdtProject).not.toHaveBeenCalled();
+            expect(resetAudioGraph).not.toHaveBeenCalled();
+            expect(resetModuleStoresToDefault).not.toHaveBeenCalled();
+            expect(prepareCachedAudioBuffersFromIdb).not.toHaveBeenCalled();
+            expect(importCachedAudioBuffers).not.toHaveBeenCalled();
+            expect(crdtAuthority.value).toBe('Old Project');
+            expect(crdtAuthority.epoch).toBe(previousEpoch);
+            expect(clearUndoHistory).not.toHaveBeenCalled();
+            expect(persistCrdtProject).not.toHaveBeenCalled();
+            expect(clipSelectionStore.value).toEqual(previousSelection);
+            expect(projectStore.value).toEqual(previousProject);
+            expect(trackStore.value).toEqual(previousTracks);
+            expect(arrangementStore.value).toEqual(previousArrangement);
+            expect(takeLaneStore.value).toEqual(previousTakes);
+            expect(midiStore.value).toEqual(previousMidi);
+        }
+    );
+
     it('rejects a MIDI clip carrying canonical audio source seconds in a JSON file without replacing the open project', async () => {
         hydrateArrangementStoreFromProjectData({ data: makeProject() });
         clipSelectionStore.set({
@@ -1447,8 +1757,6 @@ describe('applyImportedProjectData round-trip hydration', () => {
                 duration: 1,
                 velocity: 100,
                 probability: 100,
-                pressure: 0,
-                pitchBend: 0,
             },
         ]);
         expect(arrangementStore.value?.arrangements.map(({ id, name }) => ({ id, name }))).toEqual([

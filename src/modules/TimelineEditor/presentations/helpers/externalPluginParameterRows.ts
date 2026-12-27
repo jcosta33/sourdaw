@@ -38,9 +38,15 @@ function classify(parameter: ExternalPluginParameter): ExternalPluginParameterCo
     return 'continuous';
 }
 
-/** One step between neighbouring settings: the span divided by the plugin's step count. */
+/**
+ * One step between neighbouring settings: the span divided by the plugin's step count. A range with a
+ * non-finite end has no span to divide, so it steps like a unit range: finely, and never by NaN.
+ */
 function stepFor(parameter: ExternalPluginParameter, kind: ExternalPluginParameterControlKind): number {
     const span = parameter.maxValue - parameter.minValue;
+    if (!Number.isFinite(span)) {
+        return 1 / CONTINUOUS_STEPS;
+    }
     if (kind === 'continuous') {
         return span / CONTINUOUS_STEPS;
     }
@@ -155,15 +161,23 @@ export function resolveExternalPluginParameterStatus(input: {
     parameterCount: number | undefined;
 }): ExternalPluginParameterStatus {
     const { device, pluginSupported, activation, parameterCount } = input;
-    if (!device.externalInstanceId || !device.externalPluginId || !pluginSupported || !activation) {
-        return { kind: 'not-loaded', message: 'This plugin is not loaded, so its parameters are not listed.' };
+    const notLoaded = {
+        kind: 'not-loaded',
+        message: 'This plugin is not loaded, so its parameters are not listed.',
+    } as const;
+    if (!device.externalInstanceId || !device.externalPluginId) {
+        return notLoaded;
+    }
+    // A plugin that is not among the scanned ones still has a reason it did not load.
+    if (activation?.status === 'error') {
+        const reason = activation.message ? `: ${activation.message}` : '.';
+        return { kind: 'failed', message: `This plugin failed to load${reason}` };
+    }
+    if (!pluginSupported || !activation) {
+        return notLoaded;
     }
     if (activation.status === 'loading') {
         return { kind: 'loading', message: 'Loading this plugin...' };
-    }
-    if (activation.status === 'error') {
-        const reason = activation.message ? `: ${activation.message}` : '.';
-        return { kind: 'failed', message: `This plugin failed to load${reason}` };
     }
     if (parameterCount === undefined) {
         return { kind: 'unavailable', message: 'Reading this plugin’s parameters...' };

@@ -8,7 +8,6 @@ import {
     createAutomergeStoragePreview,
     flushAutomergeStorageWrites,
 } from '#/infra/store/storage/createAutomergeStorage';
-import { clearHandlerRegistry, registerHandlerMap } from '#/modules/Command/stores';
 import { type ActionHandler, type AppAction } from '#/utils/handlerContract';
 
 import {
@@ -20,6 +19,7 @@ import {
 } from '../../__tests__/fillRegisteredPorts';
 import { type CommandBatchIdempotencyRepository } from '../../models/CommandBatchIdempotency';
 import { commandBatchIdempotencyStore } from '../../stores/commandBatchIdempotencyStore';
+import { clearHandlerRegistry, registerHandlerMap } from '../../stores/handlerRegistry';
 import { undoStore as undoHistoryStore } from '../../stores/undoStore';
 import { type ActionHistoryMetadata } from '../actionHistoryMetadataPort';
 import { commandBatchExecutionAuthorityPort } from '../commandBatchExecutionAuthorityPort';
@@ -53,11 +53,9 @@ type ExecuteCommandBatchInput = Parameters<typeof executeVersionedCommandBatchEn
 type ProjectCommitFinalized = NonNullable<NonNullable<ExecuteCommandBatchInput['options']>['onProjectCommitFinalized']>;
 
 const mocks = vi.hoisted(() => ({
-    clearSemanticContext: vi.fn(),
     commitUndoEntry: vi.fn(),
     recordAction: vi.fn(),
     recordActionHistoryMetadata: vi.fn<(entry: ActionHistoryMetadata) => string[]>(() => []),
-    setSemanticContext: vi.fn(),
 }));
 
 const REVISION_PROVIDER_UNAVAILABLE = 'revision provider unavailable';
@@ -71,8 +69,6 @@ const EXACT_CHECKPOINT_REVISION_RECOVERY_REASON =
 
 vi.mock('#/modules/CrdtDocument/stores', () => ({
     agentProjectRepairStateStore: { value: null },
-    clearSemanticContext: mocks.clearSemanticContext,
-    setSemanticContext: mocks.setSemanticContext,
 }));
 vi.mock('../actionHistoryMetadataPort', () => ({
     actionHistoryMetadataPort: {

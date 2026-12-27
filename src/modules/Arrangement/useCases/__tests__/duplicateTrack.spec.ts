@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
 import { type Clip, type Track, type TrackKind } from '../../models/Track';
+import { setDeviceStateCopiers } from '../device/deviceStateCopiers';
 import { duplicateTrack } from '../duplicateTrack';
 
 import type { TrackState } from '../../repositories/track/getTrackState';
@@ -143,9 +144,49 @@ function returnCreatedTrack(): void {
     });
 }
 
+function simulateArrangementAddTrack(startingState: TrackState, uuid: string): () => TrackState {
+    let arrangementState = startingState;
+    mocks.getTrackState.mockImplementation(() => arrangementState);
+    mocks.setTrackState.mockImplementation((state) => {
+        arrangementState = state;
+    });
+    mocks.addTrack.mockImplementation((input) => {
+        if (input.id === undefined) {
+            throw new Error('Expected generated track ID');
+        }
+        const initialAlternativeId = `alt-${uuid}`;
+        const devices: Track['devices'] = [];
+        if (input.kind === 'midi') {
+            devices.push({
+                id: `dev-synth-${uuid}`,
+                name: 'Synth',
+                type: 'builtin-synth',
+                bypassed: false,
+                parameterValues: {},
+            });
+        }
+        const track = createTrack({
+            id: input.id,
+            name: input.name,
+            kind: input.kind,
+            activeAlternativeId: initialAlternativeId,
+            alternatives: [{ id: initialAlternativeId, name: 'Alternative 1', clips: [] }],
+            devices,
+        });
+        arrangementState = {
+            ...arrangementState,
+            tracks: [...arrangementState.tracks, track],
+            selectedTrackId: track.id,
+        };
+        return track;
+    });
+    return () => arrangementState;
+}
+
 describe('duplicateTrack', () => {
     beforeEach(() => {
         vi.resetAllMocks();
+        setDeviceStateCopiers({});
         injectedWithheldDeviceTypes.clear();
         mocks.callOrder.length = 0;
         mocks.getTrackById.mockReturnValue(undefined);
@@ -502,7 +543,7 @@ describe('duplicateTrack', () => {
         expect(mocks.duplicateClipAutomationBatch).not.toHaveBeenCalled();
     });
 
-    it.each(['update', 'midi', 'automation'] as const)(
+    it.each(['update', 'device', 'midi', 'automation'] as const)(
         'restores exact owner snapshots and preserves the original %s failure',
         (failurePoint) => {
             const sourceClip = createClip({ id: 'clip-midi', type: 'midi' });
@@ -511,6 +552,24 @@ describe('duplicateTrack', () => {
                 alternatives: [{ id: 'alt-source', name: 'Source alternative', clips: [sourceClip] }],
                 activeAlternativeId: 'alt-source',
                 clips: [sourceClip],
+                devices: [
+                    { id: 'device-yeast', name: 'Yeast', type: 'yeast', bypassed: false, parameterValues: {} },
+                    { id: 'device-bacteria', name: 'Bacteria', type: 'bacteria', bypassed: false, parameterValues: {} },
+                ],
+            });
+            setDeviceStateCopiers({
+                yeast: () => {
+                    mocks.callOrder.push('copyDeviceState');
+                    return () => {
+                        mocks.callOrder.push('rollbackDeviceState');
+                    };
+                },
+                bacteria: () => {
+                    if (failurePoint === 'device') {
+                        throw originalFailure;
+                    }
+                    return () => undefined;
+                },
             });
             const arrangementSnapshot: TrackState = {
                 tracks: [source],
@@ -591,13 +650,23 @@ describe('duplicateTrack', () => {
 
             const expectedOrder = {
                 update: ['addTrack', 'updateTrack', 'rollbackArrangement'],
-                midi: ['addTrack', 'updateTrack', 'duplicateMidiClipData', 'rollbackArrangement'],
+                device: ['addTrack', 'updateTrack', 'copyDeviceState', 'rollbackDeviceState', 'rollbackArrangement'],
+                midi: [
+                    'addTrack',
+                    'updateTrack',
+                    'copyDeviceState',
+                    'duplicateMidiClipData',
+                    'rollbackDeviceState',
+                    'rollbackArrangement',
+                ],
                 automation: [
                     'addTrack',
                     'updateTrack',
+                    'copyDeviceState',
                     'duplicateMidiClipData',
                     'duplicateClipAutomationBatch',
                     'rollbackMidi',
+                    'rollbackDeviceState',
                     'rollbackArrangement',
                 ],
             }[failurePoint];
@@ -673,6 +742,48 @@ describe('duplicateTrack', () => {
         ]);
     });
 
+    it('keeps the device copier error when an earlier device copy rollback throws', () => {
+        const source = createTrack({
+            id: 'track-source',
+            devices: [
+                { id: 'device-yeast', name: 'Yeast', type: 'yeast', bypassed: false, parameterValues: {} },
+                { id: 'device-bacteria', name: 'Bacteria', type: 'bacteria', bypassed: false, parameterValues: {} },
+            ],
+        });
+        const originalFailure = new Error('bacteria copy failed');
+        let arrangementState: TrackState = { tracks: [source], selectedTrackId: source.id };
+        setDeviceStateCopiers({
+            yeast: () => () => {
+                mocks.callOrder.push('rollbackDeviceState');
+                throw new Error('device rollback failed');
+            },
+            bacteria: () => {
+                throw originalFailure;
+            },
+        });
+        mocks.getTrackById.mockReturnValue(source);
+        mocks.getTrackState.mockImplementation(() => arrangementState);
+        mocks.setTrackState.mockImplementation((state) => {
+            mocks.callOrder.push('rollbackArrangement');
+            arrangementState = state;
+        });
+        mocks.addTrack.mockImplementation((input) => {
+            const track = createTrack({ id: input.id, name: input.name, kind: input.kind });
+            arrangementState = { ...arrangementState, tracks: [...arrangementState.tracks, track] };
+            return track;
+        });
+
+        let thrown: unknown;
+        try {
+            duplicateTrack(source.id);
+        } catch (error) {
+            thrown = error;
+        }
+
+        expect(thrown).toBe(originalFailure);
+        expect(mocks.callOrder).toEqual(['updateTrack', 'rollbackDeviceState', 'rollbackArrangement']);
+    });
+
     it('does not invoke MIDI duplication when the duplicate has no MIDI clips', () => {
         const sourceAudio = createClip({ id: 'clip-audio', type: 'audio' });
         const source = createTrack({
@@ -742,5 +853,200 @@ describe('duplicateTrack', () => {
         expect(copiedDevice.externalStateChunk).toBe('c2F2ZWQ=');
         expect(copiedDevice.id).toMatch(/^dev-dup-[0-9a-f-]{36}$/);
         expect(copiedDevice.id).not.toBe('device-native');
+    });
+
+    it('copies the MIDI FX chain under fresh ids with distinct fx records', () => {
+        const source = createTrack({
+            id: 'track-source',
+            midiFx: [
+                { id: 'fx-arp', name: 'Arpeggiator', type: 'arp', bypassed: false, parameterValues: { rate: 0.25 } },
+                { id: 'fx-vel', name: 'Velocity', type: 'velocity', bypassed: true, parameterValues: { scale: 0.5 } },
+            ],
+            alternatives: [{ id: 'alt-source', name: 'Source alternative', clips: [] }],
+            activeAlternativeId: 'alt-source',
+        });
+        mocks.getTrackById.mockReturnValue(source);
+        returnCreatedTrack();
+
+        duplicateTrack(source.id);
+
+        const copied = requireUpdatedTrack().midiFx;
+        expect(copied.map(({ id: _id, ...fx }) => fx)).toEqual(source.midiFx.map(({ id: _id, ...fx }) => fx));
+        for (const [index, fx] of copied.entries()) {
+            expect(fx.id).toMatch(/^midifx-dup-[0-9a-f-]{36}$/);
+            expect(fx.id).not.toBe(source.midiFx[index]?.id);
+            expect(fx).not.toBe(source.midiFx[index]);
+        }
+    });
+
+    it('refuses repeated ids minted into every copied collection and rolls back the added track', () => {
+        const uuid = 'aaaaaaaa-0000-4000-8000-000000000000';
+        const sourceActiveClip = createClip({ id: 'clip-source-active', type: 'midi' });
+        const sourceInactiveClip = createClip({ id: 'clip-source-inactive', type: 'midi' });
+        const source = createTrack({
+            id: 'track-source',
+            kind: 'midi',
+            activeAlternativeId: 'alt-source-active',
+            clips: [sourceActiveClip],
+            alternatives: [
+                { id: 'alt-source-active', name: 'Source active', clips: [sourceActiveClip] },
+                { id: 'alt-source-inactive', name: 'Source inactive', clips: [sourceInactiveClip] },
+            ],
+            devices: [
+                { id: 'device-source-a', name: 'EQ A', type: 'builtin-eq', bypassed: false, parameterValues: {} },
+                { id: 'device-source-b', name: 'EQ B', type: 'builtin-eq', bypassed: false, parameterValues: {} },
+            ],
+            midiFx: [
+                { id: 'fx-source-a', name: 'Arp', type: 'arp', bypassed: false, parameterValues: {} },
+                { id: 'fx-source-b', name: 'Velocity', type: 'velocity', bypassed: false, parameterValues: {} },
+            ],
+        });
+        const initial: TrackState = { tracks: [source], selectedTrackId: source.id, ghostClips: [] };
+        const arrangementState = simulateArrangementAddTrack(initial, uuid);
+        mocks.getTrackById.mockReturnValue(source);
+        vi.spyOn(crypto, 'randomUUID').mockReturnValue(uuid);
+
+        expect(duplicateTrack(source.id)).toBeNull();
+
+        expect(mocks.addTrack).toHaveBeenCalledOnce();
+        expect(mocks.updateTrack).not.toHaveBeenCalled();
+        expect(mocks.duplicateMidiClipData).not.toHaveBeenCalled();
+        expect(mocks.duplicateClipAutomationBatch).not.toHaveBeenCalled();
+        expect(mocks.setTrackState).toHaveBeenCalledOnce();
+        expect(arrangementState().tracks).toEqual([source]);
+        expect(arrangementState().selectedTrackId).toBe(source.id);
+    });
+
+    it.each(['alternative', 'clip', 'device', 'midiFx'] as const)(
+        'refuses a minted %s id that collides with an existing entity and rolls back',
+        (kind) => {
+            const uuid = 'bbbbbbbb-0000-4000-8000-000000000000';
+            const prefix = {
+                alternative: 'alt-dup-',
+                clip: 'clip-dup-',
+                device: 'dev-dup-',
+                midiFx: 'midifx-dup-',
+            }[kind];
+            const mintedId = `${prefix}${uuid}`;
+            const source = createTrack({
+                id: 'track-source',
+                kind: 'midi',
+                activeAlternativeId: 'alt-source',
+                clips: [createClip({ id: 'clip-source', type: 'midi' })],
+                alternatives: [{ id: 'alt-source', name: 'Source', clips: [] }],
+                devices: [
+                    { id: 'device-source', name: 'EQ', type: 'builtin-eq', bypassed: false, parameterValues: {} },
+                ],
+                midiFx: [{ id: 'fx-source', name: 'Arp', type: 'arp', bypassed: false, parameterValues: {} }],
+            });
+            let holder: Track;
+            if (kind === 'alternative') {
+                holder = createTrack({
+                    id: 'track-holder',
+                    activeAlternativeId: mintedId,
+                    alternatives: [{ id: mintedId, name: 'Holder', clips: [] }],
+                });
+            } else if (kind === 'clip') {
+                holder = createTrack({
+                    id: 'track-holder',
+                    clips: [createClip({ id: mintedId, type: 'midi' })],
+                });
+            } else if (kind === 'device') {
+                holder = createTrack({
+                    id: 'track-holder',
+                    devices: [
+                        { id: mintedId, name: 'Holder EQ', type: 'builtin-eq', bypassed: false, parameterValues: {} },
+                    ],
+                });
+            } else {
+                holder = createTrack({
+                    id: 'track-holder',
+                    midiFx: [{ id: mintedId, name: 'Holder Arp', type: 'arp', bypassed: false, parameterValues: {} }],
+                });
+            }
+            const initial: TrackState = {
+                tracks: [source, holder],
+                selectedTrackId: source.id,
+                ghostClips: [],
+            };
+            const arrangementState = simulateArrangementAddTrack(initial, uuid);
+            mocks.getTrackById.mockReturnValue(source);
+            vi.spyOn(crypto, 'randomUUID').mockReturnValue(uuid);
+
+            expect(duplicateTrack(source.id)).toBeNull();
+
+            expect(mocks.updateTrack).not.toHaveBeenCalled();
+            expect(mocks.duplicateMidiClipData).not.toHaveBeenCalled();
+            expect(mocks.duplicateClipAutomationBatch).not.toHaveBeenCalled();
+            expect(arrangementState().tracks).toEqual([source, holder]);
+            expect(arrangementState().selectedTrackId).toBe(source.id);
+        }
+    );
+
+    it.each(['alternative', 'device'] as const)(
+        'refuses a new track initial %s id that collides with the snapshot and rolls back',
+        (kind) => {
+            const uuid = 'cccccccc-0000-4000-8000-000000000000';
+            let initialAlternativeId = 'alt-source';
+            if (kind === 'alternative') {
+                initialAlternativeId = `alt-${uuid}`;
+            }
+            const devices: Track['devices'] = [];
+            if (kind === 'device') {
+                devices.push({
+                    id: `dev-synth-${uuid}`,
+                    name: 'Existing Synth',
+                    type: 'builtin-synth',
+                    bypassed: false,
+                    parameterValues: {},
+                });
+            }
+            const source = createTrack({
+                id: 'track-source',
+                kind: 'midi',
+                activeAlternativeId: initialAlternativeId,
+                alternatives: [{ id: initialAlternativeId, name: 'Source', clips: [] }],
+                devices,
+            });
+            const initial: TrackState = { tracks: [source], selectedTrackId: source.id, ghostClips: [] };
+            const arrangementState = simulateArrangementAddTrack(initial, uuid);
+            mocks.getTrackById.mockReturnValue(source);
+            vi.spyOn(crypto, 'randomUUID').mockReturnValue(uuid);
+
+            expect(duplicateTrack(source.id)).toBeNull();
+
+            expect(mocks.updateTrack).not.toHaveBeenCalled();
+            expect(arrangementState().tracks).toEqual([source]);
+            expect(arrangementState().selectedTrackId).toBe(source.id);
+        }
+    );
+
+    it('still duplicates when a pinned UUID produces distinct prefixed copy ids', () => {
+        const uuid = 'dddddddd-0000-4000-8000-000000000000';
+        const source = createTrack({
+            id: 'track-source',
+            kind: 'midi',
+            activeAlternativeId: 'alt-source',
+            clips: [createClip({ id: 'clip-source', type: 'midi' })],
+            alternatives: [{ id: 'alt-source', name: 'Source', clips: [] }],
+            devices: [{ id: 'device-source', name: 'EQ', type: 'builtin-eq', bypassed: false, parameterValues: {} }],
+            midiFx: [{ id: 'fx-source', name: 'Arp', type: 'arp', bypassed: false, parameterValues: {} }],
+        });
+        const initial: TrackState = { tracks: [source], selectedTrackId: source.id, ghostClips: [] };
+        const arrangementState = simulateArrangementAddTrack(initial, uuid);
+        mocks.getTrackById.mockReturnValue(source);
+        vi.spyOn(crypto, 'randomUUID').mockReturnValue(uuid);
+
+        const duplicated = duplicateTrack(source.id);
+
+        expect(duplicated?.id).toBe(`track-dup-${uuid}`);
+        expect(mocks.updateTrack).toHaveBeenCalledOnce();
+        expect(mocks.setTrackState).not.toHaveBeenCalled();
+        expect(arrangementState().selectedTrackId).toBe(`track-dup-${uuid}`);
+        const copied = requireUpdatedTrack();
+        expect(copied.alternatives.map((alternative) => alternative.id)).toEqual([`alt-dup-${uuid}`]);
+        expect(copied.clips.map((clip) => clip.id)).toEqual([`clip-dup-${uuid}`]);
+        expect(copied.devices.map((device) => device.id)).toEqual([`dev-dup-${uuid}`]);
+        expect(copied.midiFx.map((fx) => fx.id)).toEqual([`midifx-dup-${uuid}`]);
     });
 });

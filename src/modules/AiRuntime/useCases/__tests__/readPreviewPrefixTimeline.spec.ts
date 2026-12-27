@@ -18,7 +18,7 @@ import {
 registerDeviceEnginePorts();
 
 const RUN_ID = 'read-preview-prefix-timeline';
-const PROMPT = 'Double the tempo';
+const PROMPT = 'Set the tempo to 127 BPM';
 
 describe('reading the timeline of a preview prefix document', () => {
     beforeEach(() => {

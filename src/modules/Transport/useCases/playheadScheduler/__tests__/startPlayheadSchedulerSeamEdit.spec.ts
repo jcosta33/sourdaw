@@ -63,6 +63,8 @@ vi.mock('#/modules/CrdtDocument/useCases', async (importOriginal) => {
 vi.mock('#/modules/Arrangement/stores', async (importOriginal) => {
     const actual = await importOriginal<typeof import('#/modules/Arrangement/stores')>();
     return {
+        findActiveVcaTrack: vi.fn(),
+        getHeldClips: actual.getHeldClips,
         sanitizeTrackSnapshot: actual.sanitizeTrackSnapshot,
         isFrozenTrackRefusingRecording: actual.isFrozenTrackRefusingRecording,
         addWarpMarker: actual.addWarpMarker,
@@ -74,7 +76,6 @@ vi.mock('#/modules/Arrangement/stores', async (importOriginal) => {
         deriveVcaMultiplier: actual.deriveVcaMultiplier,
         getGainEnvelopeSeries: actual.getGainEnvelopeSeries,
         getStoredWarpState: actual.getStoredWarpState,
-        getVcaGroupsState: actual.getVcaGroupsState,
         getWarpState: actual.getWarpState,
         setWarpState: actual.setWarpState,
         shouldCreateLiveTrackStrip: actual.shouldCreateLiveTrackStrip,
@@ -224,12 +225,18 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         relocateNoteExpression: vi.fn(),
         registerScheduledSource: vi.fn(),
         scheduleFaustNote: vi.fn(),
-        audioEngine: {
+        AudioEngineToken: {
             get context() {
                 return audioContextStub;
             },
             setTransportInfo: vi.fn(),
         },
+        readAudioEngine: () => ({
+            get context() {
+                return audioContextStub;
+            },
+            setTransportInfo: vi.fn(),
+        }),
         stopAllScheduled: vi.fn(),
         // A continuously published recorder clock below this scheduler component seam.
         // PCM retention itself is observed by recordingCapturePlacement.integration.
@@ -261,6 +268,9 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         // scheduler's own integration.
         readNativeEnginePlayheadSeconds: (): number | null => null,
         isDeviceCarriedByNativeSession: () => false,
+        sendNativeLiveMidiChannel: () => Promise.resolve(true),
+        releaseNativeLiveHolds: () => Promise.resolve(),
+        discardNativeLiveHoldReleases: () => Promise.resolve(),
         sendNativeLiveMidiControl: () => Promise.resolve(true),
         sendNativeLiveMidiNote: () => Promise.resolve(true),
     };
@@ -288,6 +298,7 @@ vi.mock('#/modules/PluginHost/useCases', async (importOriginal) => {
         forgetRetiredPluginInstances: actual.forgetRetiredPluginInstances,
         getFaustModuleLatencyMs: actual.getFaustModuleLatencyMs,
         isFaustModule: actual.isFaustModule,
+        findScannedPluginForDevice: actual.findScannedPluginForDevice,
         markExternalPluginEngineAttached: actual.markExternalPluginEngineAttached,
         readExternalPluginStatesBeforeEngineRetire: actual.readExternalPluginStatesBeforeEngineRetire,
         registerBuiltinFaustDSP: actual.registerBuiltinFaustDSP,

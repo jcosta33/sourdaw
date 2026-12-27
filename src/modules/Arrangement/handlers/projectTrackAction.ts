@@ -1,10 +1,18 @@
-import { CLIP_GAIN_LAW, resolveLevelFields, SEND_LEVEL_LAW, TRACK_FADER_LAW } from '#/utils/audioLevelLaw';
+import { resolveLevelFields, TRACK_FADER_LAW } from '#/utils/audioLevelLaw';
+import { shiftLoopOriginEntry } from '#/utils/clipLoopOrigin';
 import { type AppAction, type AppActionType } from '#/utils/handlerContract';
 
-import { type Track } from '../stores/trackStore';
-import { clampClipGain } from '../transformers/clampClipGain';
+import { isExactClipSnapshot } from '../stores/isExactClipSnapshot';
+import { getTrackEligibility } from '../stores/trackEligibility';
+import { type Clip, type Track } from '../stores/trackStore';
+import { applyRestoreTrackRoutingPatch } from '../useCases/applyRestoreTrackRoutingPatch';
+import { applyRestoreTrackVcaMemberPatch } from '../useCases/applyRestoreTrackVcaMemberPatch';
 import { clampTrackHeight } from '../useCases/clampTrackHeight';
+import { relocateAudioSourceTimeFields } from '../useCases/clip/relocateAudioSourceTimeFields';
+import { capturedClip } from '../useCases/clipEditing/capturedClip';
 import { projectClipFields } from '../useCases/clipEditing/projectClipFields';
+import { resolveClipRestoreInsertionIndex } from '../useCases/clipEditing/resolveClipRestoreInsertionIndex';
+import { projectTrackRoutingAction } from '../useCases/projectTrackRoutingAction';
 import { planRippleDelete } from '../useCases/rippleDelete/planRippleDelete';
 import { clampTrackGain } from '../useCases/setTrackGainPan/clampTrackGain';
 import { clampTrackPan } from '../useCases/setTrackGainPan/clampTrackPan';
@@ -15,8 +23,23 @@ function keepTrack(): void {
     // An action that leaves no mark on the projected track.
 }
 
-function projectDiscardedClip(action: ActionOf<'discardDuplicatedClip'>, projected: Track): void {
+function projectDiscardedClip(
+    action: ActionOf<'discardDuplicatedClip'> | ActionOf<'discardDrawnClip'>,
+    projected: Track
+): void {
     projected.clips = projected.clips.filter((clip) => clip.id !== action.payload.clipId);
+}
+
+function projectRestoreTrackRouting(action: ActionOf<'restoreTrack'>, projected: Track): void {
+    const patchedRouting = applyRestoreTrackRoutingPatch(projected, action.payload);
+    if (patchedRouting) {
+        projected.outputId = patchedRouting.outputId;
+        projected.sends = patchedRouting.sends;
+    }
+    const patchedVca = applyRestoreTrackVcaMemberPatch(projected, action.payload);
+    if (patchedVca) {
+        projected.vcaGroupId = patchedVca.vcaGroupId;
+    }
 }
 
 function projectRemovedClip(action: ActionOf<'removeClip'>, projected: Track): void {
@@ -32,6 +55,49 @@ function projectRemovedClip(action: ActionOf<'removeClip'>, projected: Track): v
     if (plan) {
         projected.clips = plan.nextClips;
     }
+}
+
+function projectRestoredClip(action: ActionOf<'restoreClip'>, projected: Track): void {
+    const { trackId, clipId, clipSnapshot, ripplePlan } = action.payload;
+    if (trackId !== projected.id) {
+        return;
+    }
+    const rawSnapshots = ripplePlan ? ripplePlan.removedClips : [clipSnapshot];
+    const restoredClips: Clip[] = [];
+    for (const snapshot of rawSnapshots) {
+        if (!isExactClipSnapshot(snapshot, ripplePlan ? snapshot.id : clipId, projected.id)) {
+            return;
+        }
+        restoredClips.push(capturedClip(snapshot));
+    }
+    if (restoredClips.some((clip) => projected.clips.some((existing) => existing.id === clip.id))) {
+        return;
+    }
+    let baseClips = projected.clips;
+    if (ripplePlan) {
+        const shiftMap = new Map(ripplePlan.shiftedClips.map((shift) => [shift.clipId, shift]));
+        baseClips = projected.clips.map((clip) => {
+            const shift = shiftMap.get(clip.id);
+            if (!shift) {
+                return clip;
+            }
+            const delta = shift.origStartBeat - clip.startBeat;
+            return {
+                ...clip,
+                startBeat: shift.origStartBeat,
+                endBeat: shift.origEndBeat,
+                ...shiftLoopOriginEntry(clip, delta),
+                ...relocateAudioSourceTimeFields(clip, delta),
+            };
+        });
+    }
+    const insertionIndex = resolveClipRestoreInsertionIndex(baseClips, action.payload);
+    if (insertionIndex === null) {
+        return;
+    }
+    const clips = [...baseClips];
+    clips.splice(insertionIndex, 0, ...restoredClips);
+    projected.clips = clips;
 }
 
 function projectTrackGain(action: ActionOf<'setTrackGain'>, projected: Track): void {
@@ -117,87 +183,36 @@ function projectSolo(action: ActionOf<'soloTrack'>, projected: Track): void {
     projected.soloed = action.payload.soloed;
 }
 
+function projectArm(action: ActionOf<'armTrack'>, projected: Track): void {
+    if (!action.payload.armed || getTrackEligibility(projected.kind).acceptsArm) {
+        projected.armed = action.payload.armed;
+    }
+}
+
+function projectClearSolos(_action: ActionOf<'clearSolos'>, projected: Track): void {
+    projected.soloed = false;
+}
+
+function projectRestoredSoloStates(action: ActionOf<'restoreTrackSoloStates'>, projected: Track): void {
+    const restored = action.payload.replacement.find((entry) => entry.trackId === projected.id);
+    if (restored) {
+        projected.soloed = restored.soloed;
+    }
+}
+
+function projectTrackVca(action: ActionOf<'setTrackVca'>, projected: Track): void {
+    projected.vcaGroupId = action.payload.vcaTrackId;
+}
+
 function projectFreeze(_action: ActionOf<'freezeTrack'>, projected: Track): void {
     projected.frozen = true;
 }
 
 function projectUnfreeze(_action: ActionOf<'unfreezeTrack'>, projected: Track): void {
+    // The use case clears the whole freeze aggregate, so a later action plans against an unfrozen track.
     projected.frozen = false;
-}
-
-function projectTrackOutput(action: ActionOf<'setTrackOutput'>, projected: Track): void {
-    projected.outputId = action.payload.outputId;
-}
-
-function projectAddedSend(action: ActionOf<'addSend'>, projected: Track): void {
-    // The send does not exist yet, so a relative request measures from
-    // unity — the same reference `handleAddSend` writes against.
-    const resolved = resolveLevelFields(
-        {
-            linear: action.payload.level,
-            absoluteDb: action.payload.levelDb,
-            deltaDb: action.payload.deltaDb,
-        },
-        SEND_LEVEL_LAW.unity,
-        SEND_LEVEL_LAW
-    );
-    if (resolved.ok) {
-        projected.sends.push({
-            busId: action.payload.busId,
-            level: resolved.linear,
-            preFader: action.payload.preFader ?? false,
-        });
-    }
-}
-
-function projectSendLevel(action: ActionOf<'setSend'>, projected: Track): void {
-    // A batch that adjusts the same send twice has to compound the same
-    // way a repeated `setTrackGain` does: the second action's `deltaDb` is
-    // relative to what the first one left the send at.
-    const send = projected.sends.find((candidate) => candidate.busId === action.payload.busId);
-    if (!send) {
-        return;
-    }
-    const resolved = resolveLevelFields(
-        {
-            linear: action.payload.level,
-            absoluteDb: action.payload.levelDb,
-            deltaDb: action.payload.deltaDb,
-        },
-        send.level,
-        SEND_LEVEL_LAW
-    );
-    if (resolved.ok) {
-        send.level = resolved.linear;
-    }
-}
-
-function projectClipGain(action: ActionOf<'setClipGain'>, projected: Track): void {
-    // A clip payload carries no `trackId`, so the foreign-track skip in
-    // `projectTrackThroughPriorBatchActions` never fires for it; match the clip by id across whichever track holds it.
-    const clip = projected.clips.find((candidate) => candidate.id === action.payload.clipId);
-    if (!clip) {
-        return;
-    }
-    const resolved = resolveLevelFields(
-        {
-            linear: action.payload.gain,
-            absoluteDb: action.payload.gainDb,
-            deltaDb: action.payload.deltaDb,
-        },
-        clip.gain,
-        CLIP_GAIN_LAW
-    );
-    // The writer clamps a resolved gain on write, so the projection must
-    // clamp it too or a later action in the batch would plan against a
-    // gain the store could never actually hold.
-    if (resolved.ok) {
-        clip.gain = clampClipGain(resolved.linear);
-    }
-}
-
-function projectRemovedSend(action: ActionOf<'removeSend'>, projected: Track): void {
-    projected.sends = projected.sends.filter((send) => send.busId !== action.payload.busId);
+    projected.frozenBufferId = undefined;
+    projected.freezeState = { status: 'unfrozen' };
 }
 
 // Every action type states how it changes the projected track: a new action does not compile until it does.
@@ -209,8 +224,8 @@ export const trackProjectionByActionType: {
     addTrack: keepTrack,
     removeTrack: keepTrack,
     discardCreatedTrack: keepTrack,
-    restoreTrack: keepTrack,
-    restoreClip: keepTrack,
+    restoreTrack: projectRestoreTrackRouting,
+    restoreClip: projectRestoredClip,
     discardDuplicatedClip: projectDiscardedClip,
     removeAllTracks: keepTrack,
     renameTrack: projectTrackName,
@@ -227,7 +242,7 @@ export const trackProjectionByActionType: {
     toggleSoloSafe: keepTrack,
     setSoloSafe: keepTrack,
     restoreSoloSafe: keepTrack,
-    armTrack: keepTrack,
+    armTrack: projectArm,
     freezeTrack: projectFreeze,
     unfreezeTrack: projectUnfreeze,
     restoreFreezeState: keepTrack,
@@ -252,6 +267,7 @@ export const trackProjectionByActionType: {
     setLoopEnabled: keepTrack,
     setMetronomeEnabled: keepTrack,
     restoreLoopRegion: keepTrack,
+    restoreTimeSignatureChanges: keepTrack,
     addClip: keepTrack,
     moveClip: keepTrack,
     restoreClipPlacement: keepTrack,
@@ -268,7 +284,7 @@ export const trackProjectionByActionType: {
     restoreAudioClipSlip: keepTrack,
     slipClipContent: projectClipFields,
     drawClip: keepTrack,
-    discardDrawnClip: keepTrack,
+    discardDrawnClip: projectDiscardedClip,
     restoreDrawnClip: keepTrack,
     duplicateClipAt: keepTrack,
     moveClips: keepTrack,
@@ -293,7 +309,7 @@ export const trackProjectionByActionType: {
     setProofPatchSelection: keepTrack,
     createBus: keepTrack,
     createFolder: keepTrack,
-    setSend: projectSendLevel,
+    setSend: projectTrackRoutingAction,
     setWorkspaceMode: keepTrack,
     openPreferencesDialog: keepTrack,
     openMixer: keepTrack,
@@ -369,6 +385,7 @@ export const trackProjectionByActionType: {
     importMidiFile: keepTrack,
     normalizeClip: keepTrack,
     relinkClipAudioSources: keepTrack,
+    setClipDenoiseAudio: keepTrack,
     reverseClip: keepTrack,
     restoreReversedClip: keepTrack,
     glueClips: keepTrack,
@@ -379,7 +396,7 @@ export const trackProjectionByActionType: {
     nudgeClip: projectClipFields,
     crossfadeClips: keepTrack,
     restoreCrossfadeClips: keepTrack,
-    setClipGain: projectClipGain,
+    setClipGain: projectClipFields,
     setClipColor: projectClipFields,
     lockClip: projectClipFields,
     consolidateSelection: keepTrack,
@@ -397,9 +414,9 @@ export const trackProjectionByActionType: {
     zoomTracksVertical: projectVerticalZoom,
     addTimeSignatureChange: keepTrack,
     removeTimeSignatureChange: keepTrack,
-    setTrackOutput: projectTrackOutput,
-    addSend: projectAddedSend,
-    removeSend: projectRemovedSend,
+    setTrackOutput: projectTrackRoutingAction,
+    addSend: projectTrackRoutingAction,
+    removeSend: projectTrackRoutingAction,
     removeAutomationPoint: keepTrack,
     setAutomationMode: projectAutomationMode,
     hideTrack: projectHidden,
@@ -462,8 +479,8 @@ export const trackProjectionByActionType: {
     commitPitchEdit: keepTrack,
     restoreClipFileId: keepTrack,
     muteClip: projectClipFields,
-    clearSolos: keepTrack,
-    restoreTrackSoloStates: keepTrack,
+    clearSolos: projectClearSolos,
+    restoreTrackSoloStates: projectRestoredSoloStates,
     setTrackNotes: projectNotes,
     deleteTime: keepTrack,
     insertTime: keepTrack,
@@ -492,11 +509,8 @@ export const trackProjectionByActionType: {
     createProjectFromTemplate: keepTrack,
     setProductionBrief: keepTrack,
     repairProjectData: keepTrack,
-    createVcaGroup: keepTrack,
-    assignToVca: keepTrack,
-    removeFromVca: keepTrack,
-    setVcaGain: keepTrack,
-    restoreLegacyVcaState: keepTrack,
+    setProjectTuning: keepTrack,
+    setTrackVca: projectTrackVca,
     setMidiOutput: keepTrack,
     clearMidiOutput: keepTrack,
     restoreMidiOutput: keepTrack,
@@ -546,6 +560,7 @@ export const trackProjectionByActionType: {
     compareToReference: keepTrack,
     toggleControlRoomMono: keepTrack,
     toggleControlRoomDim: keepTrack,
+    setAuditionOutput: keepTrack,
     switchMonitor: keepTrack,
     getMentorTips: keepTrack,
     searchSamples: keepTrack,
@@ -577,6 +592,7 @@ export const trackProjectionByActionType: {
     elasticToggleMarkerLock: keepTrack,
     elasticSetTool: keepTrack,
     toggleNodeView: keepTrack,
+    setClapAuxReturn: keepTrack,
     setControlSurface: keepTrack,
     addCvOutput: keepTrack,
     removeCvOutput: keepTrack,

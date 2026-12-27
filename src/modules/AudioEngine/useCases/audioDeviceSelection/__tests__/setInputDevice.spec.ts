@@ -7,7 +7,7 @@ const mocks = vi.hoisted(() => ({
     audioDeviceStoreSet: vi.fn(),
 }));
 
-vi.mock('../helpers', () => ({
+vi.mock('../../../stores/audioDeviceStore', () => ({
     audioDeviceStore: {
         get value() {
             return mocks.audioDeviceStoreValue.value;

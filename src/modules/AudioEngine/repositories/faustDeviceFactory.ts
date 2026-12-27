@@ -10,12 +10,18 @@
 
 import { type IFaustMonoWebAudioNode, type IFaustPolyWebAudioNode } from '@grame/faustwasm';
 
+import { isOfflineFaustNoteTarget } from '#/infra/audioWorklet/offlineFaustNoteTargets';
 import { logger } from '#/infra/logger/appLogger';
 
 import { type OfflineDeviceNode } from './deviceNodeFactory';
+import { createOfflineFaustNotePlan } from './offlineScheduler/createOfflineFaustNotePlan';
 import { makeOfflineFrameScheduler, type ScheduleCall } from './offlineScheduler/makeOfflineFrameScheduler';
 
 type FaustNode = IFaustMonoWebAudioNode | IFaustPolyWebAudioNode;
+
+export type FaustDeviceNode = OfflineDeviceNode & {
+    runtimeFailure?: Promise<never>;
+};
 
 type CreateFaustNode = (faustModuleId: string, ctx: BaseAudioContext) => Promise<FaustNode | null>;
 
@@ -38,7 +44,7 @@ export async function createFaustDevice({
     faustModuleId,
     compileFaustDSP,
     createFaustNode,
-}: CreateFaustDeviceInput): Promise<OfflineDeviceNode | null> {
+}: CreateFaustDeviceInput): Promise<FaustDeviceNode | null> {
     const compiled = await compileFaustDSP(faustModuleId);
     if (!compiled) {
         logger.warn(`[FaustDevice] Failed to compile ${faustModuleId}`);
@@ -53,21 +59,19 @@ export async function createFaustDevice({
 
     const paramAddressCache = buildParamAddressCache(node);
 
-    // keyOn/keyOff in @grame/faustwasm are port.postMessage calls; they are NOT
-    // sample-accurate. We schedule them via setTimeout relative to ctx.currentTime
-    // so timeline-scheduled notes still fire near their target time. In offline
-    // rendering, we use ctx.suspend() to achieve block-accurate timing (since
-    // setTimeout would miss entirely). For tighter real-time scheduling, a
-    // processor-side look-ahead scheduler would be required.
-    const scheduleCall =
-        typeof OfflineAudioContext !== 'undefined' && ctx instanceof OfflineAudioContext
-            ? makeOfflineFrameScheduler(ctx)
-            : makeLiveScheduler(ctx as AudioContext);
+    const offlineContext =
+        typeof OfflineAudioContext !== 'undefined' && ctx instanceof OfflineAudioContext ? ctx : undefined;
+    const notePlan =
+        offlineContext && isOfflineFaustNoteTarget(node) ? createOfflineFaustNotePlan(offlineContext, node) : undefined;
+    const scheduleCall = offlineContext
+        ? makeOfflineFrameScheduler(offlineContext)
+        : makeLiveScheduler(ctx as AudioContext);
 
     return {
         inputNode: node,
         outputNode: node,
         nodes: [node],
+        runtimeFailure: notePlan?.runtimeFailure,
         wamControls: {
             setParam: (name: string, value: number) => {
                 const resolved = paramAddressCache.get(name) ?? name;
@@ -88,16 +92,21 @@ export async function createFaustDevice({
                 }
             },
             keyOn: (channel: number, pitch: number, velocity: number, time?: number) => {
-                if ('keyOn' in node) {
+                if (notePlan) {
+                    notePlan.schedule({ type: 'keyOn', channel, pitch, velocity }, time);
+                } else if ('keyOn' in node) {
                     scheduleCall(time, () => node.keyOn(channel, pitch, velocity));
                 }
             },
             keyOff: (channel: number, pitch: number, velocity: number, time?: number) => {
-                if ('keyOff' in node) {
+                if (notePlan) {
+                    notePlan.schedule({ type: 'keyOff', channel, pitch, velocity }, time);
+                } else if ('keyOff' in node) {
                     scheduleCall(time, () => node.keyOff(channel, pitch, velocity));
                 }
             },
             destroy: () => {
+                notePlan?.dispose();
                 try {
                     node.destroy();
                 } catch (error) {

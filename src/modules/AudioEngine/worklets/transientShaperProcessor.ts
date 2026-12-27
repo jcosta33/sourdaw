@@ -1,4 +1,10 @@
 import {
+    advanceWorkletFrameClock,
+    createWorkletFrameClock,
+    WORKLET_RENDER_QUANTUM_FRAMES,
+} from '#/infra/audioWorklet/workletFrameClock';
+
+import {
     NO_IMMEDIATE_FRAME,
     readTransientShaperControl,
     type TransientShaperControl,
@@ -42,6 +48,7 @@ class TransientShaperProcessor extends AudioWorkletProcessor {
     private instance: TransientShaperInstance | null = null;
     private disposed = false;
     private faulted = false;
+    private readonly clock = createWorkletFrameClock();
     private resetEpoch = 0;
     // The host writes every bypass reset and immediate gain to the shared
     // control block as well as to its AudioParam. Chromium lands an AudioParam
@@ -114,6 +121,7 @@ class TransientShaperProcessor extends AudioWorkletProcessor {
     }
 
     process(inputs: Float32Array[][], outputs: Float32Array[][], parameters: Record<string, Float32Array>): boolean {
+        advanceWorkletFrameClock(this.clock, currentFrame, WORKLET_RENDER_QUANTUM_FRAMES);
         const output = outputs[0];
         if (this.control) {
             readTransientShaperControl(this.control, this.shared);
@@ -154,8 +162,9 @@ class TransientShaperProcessor extends AudioWorkletProcessor {
         const frames = Math.max(left?.length ?? 0, right?.length ?? 0);
         const immediateAttack = this.shared.attackGain;
         const immediateSustain = this.shared.sustainGain;
-        const attackIndex = immediateAttack.frame - currentFrame;
-        const sustainIndex = immediateSustain.frame - currentFrame;
+        const blockStart = this.clock.frame;
+        const attackIndex = immediateAttack.frame - blockStart;
+        const sustainIndex = immediateSustain.frame - blockStart;
         // Let unexpected WASM traps reach processorerror. The normal render
         // path creates no errors, messages, arrays or block-sized views.
         for (let frame = 0; frame < frames; frame++) {

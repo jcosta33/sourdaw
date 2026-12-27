@@ -282,16 +282,22 @@ export function parseMasterLevelDb(text: string): number | null {
  * `useStatusBarMetrics.ts:125,129` writes both segments into the same engine
  * dot title the "wait for a running meter" gate already reads. That gate
  * alone cannot tell an empty project from one carrying the loaded plugin — a
- * master meter worklet exists regardless — so this checks the two counts
- * that only move once a device is actually instantiated on a track.
+ * master meter worklet exists regardless — so this checks the exact
+ * fresh-project baseline plus harness plugin census: two audio track strips
+ * and one ready device instance.
+ *
+ * A fresh project now projects its Master strip live immediately (#8234), and
+ * that strip is an audio track strip: after the harness loads its one plugin
+ * track, the engine reports exactly two audio track strips with one ready
+ * device instance. The old one-strip count described the pre-#8234 baseline.
  *
  * Matched with a trailing `(?!\d)` rather than a plain substring: "ready
  * device instances: 1" is itself a substring of "ready device instances: 10",
- * and a plain `includes` would misread ten ready instances as a single live
- * one.
+ * and "audio track strips: 2" of "audio track strips: 20"; a plain `includes`
+ * would misread those as the fresh-project counts.
  */
 export function hasLivePluginOnTrack(engineTitle: string): boolean {
-    return /ready device instances: 1(?!\d)/.test(engineTitle) && /audio track strips: 1(?!\d)/.test(engineTitle);
+    return /ready device instances: 1(?!\d)/.test(engineTitle) && /audio track strips: 2(?!\d)/.test(engineTitle);
 }
 
 export type EngineCounters = Readonly<Record<string, number>>;

@@ -2,17 +2,12 @@ import { execFileSync } from 'node:child_process';
 
 export type ChangedRecord = { path: string; status: string };
 
-/** Working-tree inputs browser selection reads; any uncommitted change to them disables narrowing. */
-export const SELECTION_INPUTS = [
+/** Working-tree inputs the selection checkout must hold committed; an uncommitted change to them is refused. */
+const SELECTION_INPUTS = [
     'src',
     'public',
     'tests',
-    'scripts/e2eSuiteOwners.json',
-    'scripts/e2eAffectedGraph.ts',
-    'scripts/e2eCoverageSelection.ts',
     'scripts/e2eFileGraph.ts',
-    'scripts/e2eTestSideGraph.ts',
-    'scripts/e2eTestSideRoute.ts',
     'tsconfig.json',
     'playwright.config.ts',
     'vite.config.ts',
@@ -50,7 +45,7 @@ export function parseChangedPaths(diff: string): string[] {
     return [...new Set(parseChangedRecords(diff).map((record) => record.path))].sort();
 }
 
-function git(root: string, args: string[]): string {
+export function git(root: string, args: string[]): string {
     return execFileSync('git', args, { cwd: root, encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 });
 }
 
@@ -82,6 +77,8 @@ export function readCheckoutDiff(
         if (git(root, ['status', '--porcelain', '--untracked-files=no']) !== '') {
             throw new Error('Selection checkout has dirty tracked inputs');
         }
+        // Kept as a fail-closed integrity check: an integration checkout with untracked product, test or
+        // config inputs is refused for every `readCheckoutDiff` caller, whatever consumes the diff.
         if (git(root, ['status', '--porcelain', '--untracked-files=all', '--', ...SELECTION_INPUTS]) !== '') {
             throw new Error('Selection checkout has uncommitted inventory or graph inputs');
         }

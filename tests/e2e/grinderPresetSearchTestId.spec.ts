@@ -2,7 +2,7 @@ import { expect, test } from './e2eTest';
 import { launch_new_project, setupWorkspace } from './e2eUtils';
 
 // Opens the Grinder panel from the inspector: add an Audio track, insert a
-// Grinder device through the Add-device menu, then double-click the device
+// Grinder device through the Add-device menu, then click the device
 // card to expand its panel (path mirrored from devicePanels.spec.ts).
 async function openGrinderPanel(page: import('@playwright/test').Page): Promise<void> {
     const addAudioButton = page.locator('button').filter({ hasText: 'Audio' }).filter({ hasText: 'Record or import' });
@@ -20,8 +20,9 @@ async function openGrinderPanel(page: import('@playwright/test').Page): Promise<
     const grinderBypass = page.getByRole('button', { name: 'Bypass Grinder' });
     await expect(grinderBypass).toBeVisible();
 
-    const grinderCard = page.getByText('Grinder', { exact: true });
-    await grinderCard.dblclick();
+    const inspector = page.getByRole('complementary', { name: 'Inspector panel', exact: true });
+    const grinderCard = inspector.getByText('Grinder', { exact: true });
+    await grinderCard.click();
 
     const closePanel = page.getByRole('button', { name: 'Close Grinder' });
     await expect(closePanel).toBeVisible({ timeout: 10_000 });
@@ -71,58 +72,29 @@ test.describe('Grinder preset search — filtering narrows the preset list', () 
         await expect(presetButtons.filter({ hasText: 'Clean Twin' })).toBeVisible();
     });
 
-    test('named tiers reveal cumulative sections and preserve an edited tone through panel reopen', async ({
-        page,
-    }) => {
-        const selector = page.getByRole('group', { name: 'Effect control detail' });
+    test('named sections preserve an edited tone through navigation and reopen', async ({ page }) => {
         const sections = page.getByRole('group', { name: 'Grinder sections' });
-        await expect(selector.getByRole('button', { name: 'play', exact: true })).toHaveAttribute(
-            'aria-pressed',
-            'true'
-        );
         const gain = page.getByRole('slider', { name: 'Gain', exact: true });
-        await expect(gain).toBeVisible();
+        await expect(gain).toHaveAttribute('aria-valuenow', '5');
         const original = Number(await gain.getAttribute('aria-valuenow'));
         await gain.focus();
         await gain.press('ArrowRight');
         await expect.poll(async () => Number(await gain.getAttribute('aria-valuenow'))).toBeGreaterThan(original);
         const edited = await gain.getAttribute('aria-valuenow');
         if (edited === null) {
-            throw new Error('Grinder Gain did not expose its edited value');
+            throw new Error('Gain has no value');
         }
-
-        for (const [index, tier] of ['play', 'shape', 'build', 'route', 'lab'].entries()) {
-            await selector.getByRole('button', { name: tier, exact: true }).click();
-            await expect(selector.getByRole('button', { name: tier, exact: true })).toHaveAttribute(
-                'aria-pressed',
-                'true'
-            );
-            for (const [name, floor] of [
-                ['Browse', 0],
-                ['Amp', 1],
-                ['Drive', 2],
-                ['Cab', 3],
-                ['Neural', 3],
-                ['Lab', 4],
-            ] as const) {
-                await expect(sections.getByRole('button', { name, exact: true })).toHaveCount(index >= floor ? 1 : 0);
-            }
+        for (const name of ['Presets', 'Amp', 'Pedals', 'Cabinet', 'Neural', 'Power & Gate']) {
+            await sections.getByRole('button', { name, exact: true }).click();
+            await expect(gain).toHaveAttribute('aria-valuenow', edited);
         }
-
-        await sections.getByRole('button', { name: 'Amp', exact: true }).click();
-        await expect(page.getByRole('slider', { name: 'Presence', exact: true })).toBeVisible();
-        await expect(gain).toHaveAttribute('aria-valuenow', edited);
-        await selector.getByRole('button', { name: 'play', exact: true }).click();
-        await expect(page.getByRole('slider', { name: 'Presence', exact: true })).toHaveCount(0);
-        await expect(gain).toHaveAttribute('aria-valuenow', edited);
-        await page.getByRole('button', { name: 'Close Grinder', exact: true }).click();
-        await page.getByText('Grinder', { exact: true }).dblclick();
-        await expect(selector.getByRole('button', { name: 'play', exact: true })).toHaveAttribute(
-            'aria-pressed',
-            'true'
-        );
-        await selector.getByRole('button', { name: 'shape', exact: true }).click();
-        await expect(page.getByRole('slider', { name: 'Presence', exact: true })).toBeVisible();
+        const closePanel = page.getByRole('button', { name: 'Close Grinder', exact: true });
+        await closePanel.click();
+        await expect(closePanel).not.toBeVisible();
+        await page
+            .getByRole('complementary', { name: 'Inspector panel', exact: true })
+            .getByText('Grinder', { exact: true })
+            .click();
         await expect(gain).toHaveAttribute('aria-valuenow', edited);
     });
 });

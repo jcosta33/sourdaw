@@ -280,13 +280,7 @@ function stagedParameterValues(
     );
 }
 
-function measure(
-    recipe: MixRecipe | null,
-    source: LawSource,
-    metrics: readonly Claim['metric'][],
-    stage: Stage = 'after',
-    setting: WindowSetting | null = null
-) {
+function createSourceFixture(source: LawSource) {
     const law = createAcceptanceRenderLaw({
         trackPosition: () => source.position,
         tempo: () => TEMPO,
@@ -294,15 +288,27 @@ function measure(
         masterGain: () => 1,
         sourceProfile: () => source.profile ?? {},
     });
-    const target = recipeTrack(recipe, source, stage, setting);
-    const buffer = law.renderTrack({
-        targetTrackId: target.id,
-        renderTracks: [target],
-        startBeat: 0,
-        endBeat: BEATS,
-    });
-    return measureAgentScopeRender(buffer, metrics);
+
+    function measure(
+        recipe: MixRecipe | null,
+        metrics: readonly Claim['metric'][],
+        stage: Stage = 'after',
+        setting: WindowSetting | null = null
+    ) {
+        const target = recipeTrack(recipe, source, stage, setting);
+        const buffer = law.renderTrack({
+            targetTrackId: target.id,
+            renderTracks: [target],
+            startBeat: 0,
+            endBeat: BEATS,
+        });
+        return measureAgentScopeRender(buffer, metrics);
+    }
+
+    return { name: source.name, measure };
 }
+
+type SourceFixture = ReturnType<typeof createSourceFixture>;
 
 function isCheckedMetric(metric: string): boolean {
     return (CHECKED_METRICS as readonly string[]).includes(metric);
@@ -437,8 +443,9 @@ const CLAIMS_NO_LAW_SOURCE_DRIVES: readonly string[] = [];
 describe('mix recipe metric claims against the acceptance render law', () => {
     const recipes = getMixRecipeCatalog().recipes;
     const claimed = recipes.filter((recipe) => firstUnrenderableDevice(recipe) === null);
-    const dry = new Map(SOURCES.map((source) => [source.name, measure(null, source, CHECKED_METRICS, 'before')]));
-    const dryFigures = (source: LawSource) => {
+    const sources = SOURCES.map(createSourceFixture);
+    const dry = new Map(sources.map((source) => [source.name, source.measure(null, CHECKED_METRICS, 'before')]));
+    const dryFigures = (source: SourceFixture) => {
         const figures = dry.get(source.name);
         if (figures === undefined) {
             throw new Error(`No dry render of ${source.name}.`);
@@ -447,9 +454,9 @@ describe('mix recipe metric claims against the acceptance render law', () => {
     };
     const claimMetrics = (recipe: MixRecipe) => [...new Set(recipe.metrics.map((claim) => claim.metric))];
     /** The figures before the recipe runs: the devices its edit steps change, or the dry source when it only inserts. */
-    const beforeFigures = (recipe: MixRecipe, source: LawSource) => {
+    const beforeFigures = (recipe: MixRecipe, source: SourceFixture) => {
         if (recipe.steps.some((step) => step.kind === 'edit')) {
-            return measure(recipe, source, claimMetrics(recipe), 'before');
+            return source.measure(recipe, claimMetrics(recipe), 'before');
         }
         return dryFigures(source);
     };
@@ -481,13 +488,13 @@ describe('mix recipe metric claims against the acceptance render law', () => {
     it('names every claim no law source is meant for, and only those', () => {
         const undriven = claimed.flatMap((recipe) =>
             recipe.metrics
-                .filter((claim) => SOURCES.every((source) => !isMeantFor(recipe, claim, dryFigures(source))))
+                .filter((claim) => sources.every((source) => !isMeantFor(recipe, claim, dryFigures(source))))
                 .map((claim) => `${recipe.id}:${claim.metric}`)
         );
         expect(undriven).toEqual(CLAIMS_NO_LAW_SOURCE_DRIVES);
     });
 
-    describe.each(SOURCES)('on $name across the parameter windows', (source) => {
+    describe.each(sources)('on $name across the parameter windows', (source) => {
         const rows = claimed
             .map((recipe) => ({
                 recipe,
@@ -500,7 +507,7 @@ describe('mix recipe metric claims against the acceptance render law', () => {
             (_id, { recipe, claims }) => {
                 const before = beforeFigures(recipe, source);
                 const observed = windowSettings(recipe).flatMap((setting) => {
-                    const after = measure(recipe, source, claimMetrics(recipe), 'after', setting);
+                    const after = source.measure(recipe, claimMetrics(recipe), 'after', setting);
                     return claims.map((claim) => {
                         const from = figure(before, claim);
                         const to = figure(after, claim);

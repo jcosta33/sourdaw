@@ -9,7 +9,7 @@ export {
     midiStore,
     sanitizeMidiStoreState,
 } from './midiStore';
-export type { MidiNote, MidiStoreState } from './midiStore';
+export type { MidiStoreState } from './midiStore';
 
 export {
     GROOVE_CONSUMER_TYPES,
@@ -29,12 +29,16 @@ export type { ChordTrackState } from './chordTrackStore';
 export { stepRecordStore, defaultStepRecordState } from './stepRecordStore';
 export type { StepRecordState } from './stepRecordStore';
 
+export { pianoRollGridStore, defaultPianoRollGridState } from './pianoRollGridStore';
+export type { PianoRollGridState } from './pianoRollGridStore';
+
 export { webMidiStore, defaultWebMidiState } from './webMidiStore';
 export { isFrozenMidiTakeSource } from './isFrozenMidiTakeSource';
 export {
     frozenMidiTakeOccurrenceOriginBeat,
     frozenMidiTakeRepeatAt,
     frozenMidiTakeRepeats,
+    frozenMidiTakeSourceBeat,
 } from './frozenMidiTakeRepeats';
 export type { FrozenMidiTakeFragment, FrozenMidiTakeRepeat } from './frozenMidiTakeRepeats';
 export { projectFrozenMidiTakeWindow } from './projectFrozenMidiTakeWindow';

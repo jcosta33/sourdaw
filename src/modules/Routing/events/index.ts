@@ -1,1 +1,1 @@
-// no public events
+export type { ClapAuxReturn } from './routingAppActions';

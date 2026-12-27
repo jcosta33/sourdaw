@@ -33,8 +33,7 @@ const mocks = vi.hoisted(() => {
         migrateActiveProjectIdentity: vi.fn(() => Promise.resolve(false)),
         repairState,
         actionHistory: { value: null },
-        setSemanticContext: vi.fn(),
-        clearSemanticContext: vi.fn(),
+
         writeNamedProjectJsonByKey: vi.fn<(key: string, json: string) => Promise<void>>(),
         ensureCachedAudioBuffersDurable: vi.fn<typeof ensureCachedAudioBuffersDurable>(() =>
             Promise.resolve({ status: 'durable', isCurrent: () => true, release: vi.fn() })
@@ -110,8 +109,6 @@ vi.mock('#/modules/CrdtDocument/stores', () => ({
     actionHistoryStore: mocks.actionHistory,
     captureProjectIdentity: vi.fn(() => 'project-identity'),
     captureProjectRootIdentity: vi.fn(() => 'project-root-identity'),
-    setSemanticContext: mocks.setSemanticContext,
-    clearSemanticContext: mocks.clearSemanticContext,
 }));
 
 vi.mock('../../../../repositories/project/writeNamedProjectJsonByKey', () => ({
@@ -642,5 +639,54 @@ describe('saveProject', () => {
             'error'
         );
         expect(mocks.addToRecentProjects).not.toHaveBeenCalled();
+    });
+
+    it('suppresses the Save failed notification when outgoingProject.shouldContinue turns false before failure', async () => {
+        let shouldContinue = true;
+        const persist = Promise.withResolvers<void>();
+        mocks.persistCrdtProject.mockReturnValueOnce(persist.promise);
+
+        const saving = saveProject({ outgoingProject: { shouldContinue: () => shouldContinue } });
+        await vi.waitFor(() => expect(mocks.persistCrdtProject).toHaveBeenCalledTimes(1));
+
+        shouldContinue = false;
+        persist.reject(new Error('late idb failure'));
+
+        await expect(saving).resolves.toBe(false);
+        expect(mocks.loggerWarn).toHaveBeenCalled();
+        expect(mocks.notifyUser).not.toHaveBeenCalled();
+        expect(mocks.addToRecentProjects).not.toHaveBeenCalled();
+    });
+
+    it('still notifies Save failed when outgoingProject.shouldContinue remains true on failure', async () => {
+        mocks.persistCrdtProject.mockRejectedValueOnce(new Error('disk full'));
+
+        await expect(saveProject({ outgoingProject: { shouldContinue: () => true } })).resolves.toBe(false);
+
+        expect(mocks.notifyUser).toHaveBeenCalledWith(
+            'Save failed — your latest changes could not be persisted.',
+            'error'
+        );
+    });
+
+    it('suppresses the plugin-capture warning toast when outgoingProject.shouldContinue turns false', async () => {
+        const captureModule = await import('../captureExternalPluginStates');
+        let shouldContinue = true;
+        const captureEntered = Promise.withResolvers<void>();
+        const captureGate = Promise.withResolvers<void>();
+        const captureSpy = vi.spyOn(captureModule, 'captureExternalPluginStates').mockImplementationOnce(async () => {
+            captureEntered.resolve();
+            await captureGate.promise;
+            throw new Error('plugin host gone');
+        });
+
+        const saving = saveProject({ outgoingProject: { shouldContinue: () => shouldContinue } });
+        await captureEntered.promise;
+        shouldContinue = false;
+        captureGate.resolve();
+
+        await expect(saving).resolves.toBe(false);
+        expect(captureSpy).toHaveBeenCalledOnce();
+        expect(mocks.notifyUser).not.toHaveBeenCalled();
     });
 });

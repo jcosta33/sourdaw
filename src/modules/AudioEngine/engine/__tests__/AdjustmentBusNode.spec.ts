@@ -124,32 +124,40 @@ describe('AdjustmentBusNode', () => {
     });
 
     // A stored width layer holds no Steep Mono Bass setting, so it must sound as it did before the
-    // switch existed (ADR 0067): one high-pass at the default 1 dB Q, then an exact identity stage.
-    // The real-render spec createStereoWidenerMonoBass.spec.ts measures that graph at 1.122 at the
-    // crossover, the response main rendered.
-    it('builds a stored width layer with the legacy mono-bass filter, before and after a width change', () => {
+    // switch existed (ADR 0067): only the legacy single high-pass at the default 1 dB Q reaches the
+    // side path. The real-render spec createStereoWidenerMonoBass.spec.ts measures that path at 1.122
+    // at the crossover, the response main rendered.
+    it('builds a stored width layer on the legacy mono-bass path, before and after a width change', () => {
+        const built: OfflineDeviceNode[] = [];
         const bus = new AdjustmentBusNode({
             context: asBaseAudioContext(ctx),
             effectType: 'stereo-width',
             parameters: { Width: 120, Center: 0 },
-            builtinDevices: engineDeviceCollaborators,
+            builtinDevices: {
+                ...engineDeviceCollaborators,
+                createBuiltinDeviceNode: (input) => {
+                    const node = engineDeviceCollaborators.createBuiltinDeviceNode(input);
+                    if (node) {
+                        built.push(node);
+                    }
+                    return node;
+                },
+            },
         });
-        const stages = () =>
-            vi.mocked(ctx.createBiquadFilter).mock.results.map((result) => ({
-                type: result.value.type,
-                qDb: result.value.Q.value,
-                gainDb: result.value.gain.value,
-            }));
-        const legacy = [
-            { type: 'highpass', qDb: 1, gainDb: 0 },
-            { type: 'peaking', qDb: 1, gainDb: 0 },
-        ];
+        type SwitchGain = { gain: { value: number; linearRampToValueAtTime: ReturnType<typeof vi.fn> } };
+        const switchGain = (key: string) => built[0]?.namedNodes?.[key] as unknown as SwitchGain;
+        const selection = () => ({
+            steep: switchGain('monoBassSteepGain').gain.value,
+            legacy: switchGain('monoBassLegacyGain').gain.value,
+        });
 
-        expect(stages()).toEqual(legacy);
+        expect(built).toHaveLength(1);
+        expect(selection()).toEqual({ steep: 0, legacy: 1 });
 
         bus.setParams({ Width: 150, Center: 2 });
 
-        expect(stages()).toEqual(legacy);
+        expect(selection()).toEqual({ steep: 0, legacy: 1 });
+        expect(switchGain('monoBassLegacyGain').gain.linearRampToValueAtTime).not.toHaveBeenCalled();
     });
 
     it('disconnects nodes on dispose', () => {

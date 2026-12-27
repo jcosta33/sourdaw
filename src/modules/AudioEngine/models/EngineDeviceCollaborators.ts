@@ -26,6 +26,7 @@ export type BuiltinDeviceNodeFactory = Readonly<{
 /** What a WASM device descriptor needs from outside the engine while it loads and runs. */
 export type WasmDeviceRuntimeCollaborators = Readonly<{
     createFaustDeviceNode: (context: BaseAudioContext, pluginId: string) => Promise<OfflineDeviceNode | null>;
+    getFaustModuleLatencyMs: (deviceType: string) => number;
     reportLatency: (deviceId: string, latencyMs: number) => void;
     clearReportedLatency: (deviceId: string) => void;
 }>;
@@ -33,6 +34,8 @@ export type WasmDeviceRuntimeCollaborators = Readonly<{
 /** Use-case-owned state the live graph writes: parameter-write ownership, reported latency, Faust builds. */
 export type EngineUseCaseCollaborators = WasmDeviceRuntimeCollaborators &
     Readonly<{
+        setHostedPluginParameter: (input: { instanceId: string; paramId: number; value: number }) => Promise<void>;
+        setHostedPluginBypass: (input: { instanceId: string; bypassed: boolean }) => Promise<void>;
         captureParameterWriteReceipt: (
             trackId: string,
             deviceId: string,
@@ -41,4 +44,12 @@ export type EngineUseCaseCollaborators = WasmDeviceRuntimeCollaborators &
     }>;
 
 /** Everything a `TrackNode` creates or reports devices through. */
-export type EngineDeviceCollaborators = BuiltinDeviceNodeFactory & EngineUseCaseCollaborators;
+export type EngineDeviceCollaborators = BuiltinDeviceNodeFactory &
+    Omit<EngineUseCaseCollaborators, 'setHostedPluginBypass'> &
+    Readonly<{
+        isFaustModule: (deviceType: string) => boolean;
+        sendHostedPluginBypass: (
+            input: { instanceId: string; bypassed: boolean },
+            active: () => boolean
+        ) => Promise<void>;
+    }>;

@@ -4,7 +4,6 @@ import {
 } from '#/infra/store/storage/createAutomergeStorage';
 import { type TempoAudioSourcePromotionSnapshot } from '#/modules/Transport/events';
 import {
-    captureTempoSourceOwnerValue,
     normalizeTempoSourceClockContext,
     normalizeTempoSourceOwnerContext,
     readTempoSourceClockValue,
@@ -303,6 +302,13 @@ export function tempoAudioSourceWriteIntentMatches(
     if (!normalized) {
         return false;
     }
+    return normalizedTempoAudioSourceWriteIntentMatches(intent, normalized);
+}
+
+function normalizedTempoAudioSourceWriteIntentMatches(
+    intent: TempoAudioSourceWriteIntent,
+    normalized: CompAudioSourceInputContext
+): boolean {
     const observation = 'rowClock' in intent ? observeTempoMapRowPlan(normalized, intent.rowClock) : 'from';
     if (!observation) {
         return false;
@@ -323,16 +329,7 @@ export function tempoAudioSourceTrackIntentMatches(
 ): boolean {
     // The track slot has not reconciled any of this transaction's clips yet.
     // Cross-slot READ/final states cannot authorize a peer replacing raw FROM.
-    if (
-        intent.ownerWitness?.rows.some(
-            (row) =>
-                row.owner.kind === 'clip' &&
-                !valuesEqual(captureTempoSourceOwnerValue(context, row.owner, row.fields), row.before)
-        )
-    ) {
-        return false;
-    }
-    const normalized = normalizeTempoSourceOwnerContext(context, intent.ownerWitness);
+    const normalized = normalizeTempoSourceOwnerContext(context, intent.ownerWitness, 'clip');
     if (!normalized) {
         return false;
     }
@@ -347,7 +344,7 @@ export function tempoAudioSourceTrackIntentMatches(
         intent.promotion.clips.every((owner) => {
             const clip = locatedClip(normalized, owner);
             return clip !== null && valuesEqual(captureTempoSourceFields(clip, tempoClipSourceFields), owner[from]);
-        }) && tempoAudioSourceWriteIntentMatches(intent, context)
+        }) && normalizedTempoAudioSourceWriteIntentMatches(intent, normalized)
     );
 }
 

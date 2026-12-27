@@ -1,8 +1,12 @@
+import {
+    GRINDER_NEURAL_CONV_WEIGHTS_PER_LAYER,
+    GRINDER_NEURAL_MAX_CONV_LAYERS,
+    GRINDER_NEURAL_TIERS,
+} from '#/utils/grinderNeuralParameterLaw';
+
 import { type RuntimeGrinderNeuralPatchCompilation } from '../models/RuntimeGrinderNeuralPatch';
 
 const MAX_ID_LENGTH = 128;
-const MAX_CONV_LAYERS = 10;
-const NEURAL_TIERS = ['standard', 'lite', 'nano', 'recurrent'] as const;
 
 type UnknownRecord = Record<string, unknown>;
 
@@ -23,8 +27,12 @@ function isBoundedId(value: unknown): value is string {
     return typeof value === 'string' && value.length > 0 && value.length <= MAX_ID_LENGTH;
 }
 
+function isNonNegativeSafeInteger(value: unknown): value is number {
+    return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
+}
+
 function isPositiveSafeInteger(value: unknown): value is number {
-    return typeof value === 'number' && Number.isSafeInteger(value) && value > 0;
+    return isNonNegativeSafeInteger(value) && value > 0;
 }
 
 function toFiniteOrNull(value: unknown): number | null | undefined {
@@ -77,11 +85,11 @@ function compileImportedPayload(value: unknown): RuntimeGrinderNeuralPatchCompil
     if (
         rawPreferredTier !== undefined &&
         (typeof rawPreferredTier !== 'string' ||
-            !NEURAL_TIERS.includes(rawPreferredTier as (typeof NEURAL_TIERS)[number]))
+            !GRINDER_NEURAL_TIERS.includes(rawPreferredTier as (typeof GRINDER_NEURAL_TIERS)[number]))
     ) {
         return invalid('Runtime Grinder neural tier is invalid');
     }
-    const preferredTier = (rawPreferredTier ?? 'standard') as (typeof NEURAL_TIERS)[number];
+    const preferredTier = (rawPreferredTier ?? 'standard') as (typeof GRINDER_NEURAL_TIERS)[number];
     const inputDrive = toFiniteOrNull(profile.inputDrive);
     const asymmetry = toFiniteOrNull(profile.asymmetry);
     const outputTrim = toFiniteOrNull(profile.outputTrim);
@@ -97,14 +105,14 @@ function compileImportedPayload(value: unknown): RuntimeGrinderNeuralPatchCompil
         return invalid('Runtime Grinder neural profile contains a non-finite scalar');
     }
     const rawWeights = profile.convWeights ?? [];
-    if (!Array.isArray(rawWeights) || rawWeights.length > MAX_CONV_LAYERS) {
+    if (!Array.isArray(rawWeights) || rawWeights.length > GRINDER_NEURAL_MAX_CONV_LAYERS) {
         return invalid('Runtime Grinder convolution weights are invalid');
     }
     const convWeights: Array<readonly [number, number, number]> = [];
     for (const layer of rawWeights) {
         if (
             !Array.isArray(layer) ||
-            layer.length !== 3 ||
+            layer.length !== GRINDER_NEURAL_CONV_WEIGHTS_PER_LAYER ||
             typeof layer[0] !== 'number' ||
             !Number.isFinite(layer[0]) ||
             typeof layer[1] !== 'number' ||
@@ -154,6 +162,33 @@ function compileImportedPayload(value: unknown): RuntimeGrinderNeuralPatchCompil
     };
 }
 
+function buildBuiltinPayload(value: UnknownRecord): RuntimeGrinderNeuralPatchCompilation {
+    if (!hasOnlyKeys(value, ['neuralModelMode', 'profile', 'neuralModelSlot'])) {
+        return invalid('Runtime Grinder neural patch payload has an unsupported schema');
+    }
+    const rawSlot = value.neuralModelSlot;
+    if (rawSlot !== undefined && !isNonNegativeSafeInteger(rawSlot)) {
+        return invalid('Runtime Grinder builtin neuralModelSlot is invalid');
+    }
+    let compiledPayload: Readonly<{ neuralModelMode: 'builtin'; neuralModelSlot?: number }>;
+    if (rawSlot === undefined) {
+        compiledPayload = Object.freeze({ neuralModelMode: 'builtin' });
+    } else {
+        compiledPayload = Object.freeze({ neuralModelMode: 'builtin', neuralModelSlot: rawSlot });
+    }
+    return {
+        status: 'compiled',
+        patch: Object.freeze({
+            schemaVersion: 1,
+            command: 'apply-grinder-neural-patch',
+            target: Object.freeze({ trackId: '', deviceId: '', deviceType: 'grinder' }),
+            patch: compiledPayload,
+            correlation: Object.freeze({ workletGeneration: 0, controlSequence: 0 }),
+            scheduling: Object.freeze({ targetFrame: null, deadlineFrame: null }),
+        }),
+    };
+}
+
 /** Validates, normalizes, and freezes one immediate Grinder neural patch. */
 export function compileRuntimeGrinderNeuralPatch(input: unknown): RuntimeGrinderNeuralPatchCompilation {
     if (
@@ -178,22 +213,8 @@ export function compileRuntimeGrinderNeuralPatch(input: unknown): RuntimeGrinder
         return invalid('Runtime Grinder neural patch has an unsupported schema');
     }
     let payload: RuntimeGrinderNeuralPatchCompilation;
-    if (
-        isRecord(input.patch) &&
-        input.patch.neuralModelMode === 'builtin' &&
-        hasOnlyKeys(input.patch, ['neuralModelMode', 'profile'])
-    ) {
-        payload = {
-            status: 'compiled',
-            patch: Object.freeze({
-                schemaVersion: 1,
-                command: 'apply-grinder-neural-patch',
-                target: Object.freeze({ trackId: '', deviceId: '', deviceType: 'grinder' }),
-                patch: Object.freeze({ neuralModelMode: 'builtin' }),
-                correlation: Object.freeze({ workletGeneration: 0, controlSequence: 0 }),
-                scheduling: Object.freeze({ targetFrame: null, deadlineFrame: null }),
-            }),
-        };
+    if (isRecord(input.patch) && input.patch.neuralModelMode === 'builtin') {
+        payload = buildBuiltinPayload(input.patch);
     } else {
         payload = compileImportedPayload(input.patch);
     }

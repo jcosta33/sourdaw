@@ -352,8 +352,9 @@ export function repairReviewFinding(
     if (rootAuthorRefusal !== undefined) {
         fail(`thread ${state.threadId}: ${rootAuthorRefusal}`);
     }
-    // The freeze flag is advisory here and never blocks a repair: unresolved threads must stay
-    // resolvable however many request-changes rounds the pull request has taken.
+    // The escalation warning is advisory here and never blocks a repair: unresolved threads must stay
+    // resolvable however many request-changes rounds the pull request has taken. At the threshold the
+    // agent is told to ask the user whether further review rounds are allowed.
     logReviewRoundFreezeAtThreshold(number, state.head, port.reviews, port.reviewComments, port.log);
     const refusal = reviewRepairCommitRefusal({
         commit: input.commit,

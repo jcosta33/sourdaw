@@ -34,6 +34,12 @@
  */
 
 import { projectBacteriaParameters } from '#/utils/bacteriaParameterReplay';
+import {
+    GRINDER_NEURAL_CUSTOM_PARAM_PREFIX,
+    GRINDER_NEURAL_IMPORTED_MODE_THRESHOLD,
+    GRINDER_NEURAL_MODEL_MODE_KEY,
+    GRINDER_NEURAL_MODEL_SLOT_KEY,
+} from '#/utils/grinderNeuralParameterLaw';
 
 import { getAudioDeviceRuntimeSink } from '../../engine/audioDeviceRuntimeSink';
 import { mapCrustParamToDspParam } from '../../models/CrustDspParamNames';
@@ -149,7 +155,8 @@ function shapedNumericParametersOnly(
  * a time.
  */
 function grinderNeuralPatch(patch: Readonly<Record<string, unknown>>): string | null | undefined {
-    if (patch.neuralModelMode === 'imported') {
+    const mode = patch[GRINDER_NEURAL_MODEL_MODE_KEY];
+    if (mode === 'imported') {
         if (typeof patch.modelJson === 'string') {
             return patch.modelJson;
         }
@@ -162,13 +169,13 @@ function grinderNeuralPatch(patch: Readonly<Record<string, unknown>>): string | 
         }
         return null;
     }
-    if (typeof patch.neuralModelMode === 'number' && patch.neuralModelMode > 0.5) {
+    if (typeof mode === 'number' && mode > GRINDER_NEURAL_IMPORTED_MODE_THRESHOLD) {
         return captureNativeGrinderNeuralPatch(patch)?.modelJson;
     }
     if (
-        patch.neuralModelMode === 'builtin' ||
-        typeof patch.neuralModelSlot === 'number' ||
-        (typeof patch.neuralModelMode === 'number' && patch.neuralModelMode <= 0.5)
+        mode === 'builtin' ||
+        typeof patch[GRINDER_NEURAL_MODEL_SLOT_KEY] === 'number' ||
+        (typeof mode === 'number' && mode <= GRINDER_NEURAL_IMPORTED_MODE_THRESHOLD)
     ) {
         return null;
     }
@@ -177,10 +184,12 @@ function grinderNeuralPatch(patch: Readonly<Record<string, unknown>>): string | 
 
 function grinderNeuralSourceOnly(patch: Readonly<Record<string, unknown>>): Readonly<Record<string, number>> {
     const shaped = shapedNumericParametersOnly(patch);
-    const importedIsLive = patch.neuralModelMode === 'imported' || (shaped.neuralModelMode ?? 0) > 0.5;
+    const importedIsLive =
+        patch[GRINDER_NEURAL_MODEL_MODE_KEY] === 'imported' ||
+        (shaped[GRINDER_NEURAL_MODEL_MODE_KEY] ?? 0) > GRINDER_NEURAL_IMPORTED_MODE_THRESHOLD;
     return Object.fromEntries(
         Object.entries(shaped).filter(([key]) =>
-            importedIsLive ? key !== 'neuralModelSlot' : !key.startsWith('neuralCustom')
+            importedIsLive ? key !== GRINDER_NEURAL_MODEL_SLOT_KEY : !key.startsWith(GRINDER_NEURAL_CUSTOM_PARAM_PREFIX)
         )
     );
 }
@@ -346,12 +355,8 @@ const STOCK_FILTER_PARAM_NAMES = new Map([
 
 const STOCK_GAIN_PARAM_NAMES = new Map([['gain-level', 'gain_db']]);
 
-function stockModulationBody(prefix: 'trem' | 'autopan'): NativeBuiltinBody {
-    const names = new Map([
-        [`${prefix}-rate`, 'rate_hz'],
-        [`${prefix}-depth`, 'depth'],
-        [`${prefix}-shape`, 'shape'],
-    ]);
+function stockScalarBody(entries: readonly (readonly [string, string])[]): NativeBuiltinBody {
+    const names = new Map(entries);
     return {
         soundsNotes: false,
         parameterName: (paramId) => names.get(paramId) ?? paramId,
@@ -362,9 +367,35 @@ function stockModulationBody(prefix: 'trem' | 'autopan'): NativeBuiltinBody {
     };
 }
 
+function stockModulationBody(prefix: 'trem' | 'autopan'): NativeBuiltinBody {
+    return stockScalarBody([
+        [`${prefix}-rate`, 'rate_hz'],
+        [`${prefix}-depth`, 'depth'],
+        [`${prefix}-shape`, 'shape'],
+    ]);
+}
+
 const NATIVE_BUILTIN_BODIES = new Map<string, NativeBuiltinBody>([
     ['builtin-tremolo', stockModulationBody('trem')],
     ['builtin-autopan', stockModulationBody('autopan')],
+    [
+        'builtin-delay',
+        stockScalarBody([
+            ['delay-time', 'time_ms'],
+            ['delay-feedback', 'feedback'],
+            ['delay-lowcut', 'lowcut_hz'],
+            ['delay-highcut', 'highcut_hz'],
+            ['delay-mix', 'mix'],
+        ]),
+    ],
+    [
+        'builtin-bitcrusher',
+        stockScalarBody([
+            ['crush-bits', 'bits'],
+            ['crush-rate', 'rate'],
+            ['crush-mix', 'mix'],
+        ]),
+    ],
     [
         'builtin-eq',
         {

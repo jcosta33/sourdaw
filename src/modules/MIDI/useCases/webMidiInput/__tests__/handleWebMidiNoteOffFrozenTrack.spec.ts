@@ -35,13 +35,12 @@ vi.mock('../../../repositories/webMidi/getMpeEnabled', () => ({
 
 vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
     const actual = await importOriginal<typeof import('#/modules/AudioEngine/useCases')>();
+    const engine_double = { context: audio_clock, getTrackStrip: get_track_strip };
     return {
         ...actual,
         builtinSynthVoice: { read: vi.fn() },
-        audioEngine: {
-            context: audio_clock,
-            getTrackStrip: get_track_strip,
-        },
+        AudioEngineToken: engine_double,
+        readAudioEngine: () => engine_double,
         getCompensationDelay: () => 0,
         getFactoryDrumKitByIndex: () => null,
         isDeviceCarriedByNativeSession: () => false,

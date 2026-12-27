@@ -11,7 +11,7 @@ type DawCompactInputProps = Omit<ComponentProps<typeof Input>, 'size'> & {
 
 const SIZE_CLASS_NAMES: Record<NonNullable<DawCompactInputProps['size']>, string> = {
     micro: 'h-6 px-2 text-xs',
-    sm: 'h-7 px-2 text-xs',
+    sm: 'h-7 px-[9px] text-xs',
 };
 
 const ALIGN_CLASS_NAMES: Record<NonNullable<DawCompactInputProps['align']>, string> = {

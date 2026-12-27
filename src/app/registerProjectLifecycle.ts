@@ -2,7 +2,6 @@ import { cancelActiveAgentRuns } from '#/modules/AiRuntime/useCases';
 import {
     hydrateClipGainEnvelopes,
     hydrateClipWarpStates,
-    hydrateVcaGroups,
     resetArrangementStoresForProject,
     restoreAdjustmentLayerSnapshot,
 } from '#/modules/Arrangement/useCases';
@@ -22,7 +21,12 @@ import { resetLevainForProject } from '#/modules/Levain/useCases';
 import { hydrateGrooveTemplates, replaceChordTrackState, resetMidiStoreForProject } from '#/modules/MIDI/useCases';
 import { projectLifecycleRegistry, resetProjectStoresForProject } from '#/modules/Project/useCases';
 import { resetProofForProject } from '#/modules/Proof/useCases';
-import { setSidechainRoutes } from '#/modules/Routing/useCases';
+import {
+    resetClapAuxReturnWitnesses,
+    restoreClapAuxReturnFromProject,
+    setSidechainRoutes,
+} from '#/modules/Routing/useCases';
+import { resetLoopStationForProject } from '#/modules/SessionLauncher/useCases';
 import { resetToasterForProject } from '#/modules/Toaster/useCases';
 import {
     defaultTransportState,
@@ -37,6 +41,22 @@ type ProjectLifecycleParticipants = Parameters<typeof projectLifecycleRegistry.c
 
 let productionParticipants: ProjectLifecycleParticipants | null = null;
 
+function buildRoutingParticipant(): ProjectLifecycleParticipants[number] {
+    return {
+        module: 'Routing',
+        resetForProject: () => {
+            setSidechainRoutes([]);
+            resetClapAuxReturnWitnesses();
+            restoreClapAuxReturnFromProject(null);
+        },
+        hydrateFromProjectData: (data) => {
+            setSidechainRoutes(data.sidechainRoutes ?? []);
+            resetClapAuxReturnWitnesses();
+            restoreClapAuxReturnFromProject(data.clapAuxReturn ?? null);
+        },
+    };
+}
+
 /**
  * Every module a project switch resets or a project load hydrates, in the
  * order both phases run. A module that takes part at two points of a phase is
@@ -45,6 +65,7 @@ let productionParticipants: ProjectLifecycleParticipants | null = null;
  */
 function buildProductionParticipants(): ProjectLifecycleParticipants {
     return [
+        { module: 'SessionLauncher', resetForProject: resetLoopStationForProject },
         { module: 'Arrangement', resetForProject: () => resetArrangementStoresForProject() },
         { module: 'Project', resetForProject: () => resetProjectStoresForProject() },
         {
@@ -125,7 +146,6 @@ function buildProductionParticipants(): ProjectLifecycleParticipants {
             module: 'Arrangement',
             part: 'mix state',
             hydrateFromProjectData: (data) => {
-                hydrateVcaGroups(data.vcaGroups);
                 hydrateClipGainEnvelopes(data.gainEnvelopes);
                 hydrateClipWarpStates(data.warpStates);
             },
@@ -137,11 +157,7 @@ function buildProductionParticipants(): ProjectLifecycleParticipants {
         },
         { module: 'CvGate', hydrateFromProjectData: (data) => hydrateCvGateState(data.cvGate) },
         { module: 'ControlSurface', hydrateFromProjectData: (data) => restoreMidiLearnSnapshot(data.midiLearn) },
-        {
-            module: 'Routing',
-            resetForProject: () => setSidechainRoutes([]),
-            hydrateFromProjectData: (data) => setSidechainRoutes(data.sidechainRoutes ?? []),
-        },
+        buildRoutingParticipant(),
         { module: 'Gluten', resetForProject: () => resetGlutenForProject() },
         { module: 'Fermenter', resetForProject: () => resetFermenterForProject() },
         { module: 'Grinder', resetForProject: () => resetGrinderForProject() },

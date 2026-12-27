@@ -3,9 +3,11 @@ import { useState } from 'react';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
+import { DragResizeHandle } from '#/components/ui/DragResizeHandle';
 import { cancelActiveTimelineGesture } from '#/modules/Arrangement/useCases';
 import { resumeEngine } from '#/modules/AudioEngine/useCases';
 import { triggerLiveNoteOff, triggerLiveNoteOn } from '#/modules/MIDI/useCases';
+import { defaultProjectStoreState, projectStore } from '#/modules/Project/stores';
 import { setVirtualKeyboardOctave } from '#/modules/WorkspaceShell/useCases/togglePanel/panelToggles/setVirtualKeyboardOctave';
 import { setVirtualKeyboardVelocity } from '#/modules/WorkspaceShell/useCases/togglePanel/panelToggles/setVirtualKeyboardVelocity';
 import { beginDragGesture } from '#/utils/UI/activeDragGesture';
@@ -132,11 +134,23 @@ vi.mock('#/components/ui/slider', () => ({
 
 describe('VirtualKeyboard', () => {
     const mockOnClose = vi.fn();
+    let projectValueSpy: {
+        mockReturnValue: (value: typeof projectStore.value) => unknown;
+        mockRestore: () => void;
+    } | null = null;
 
     beforeEach(() => {
         vi.clearAllMocks();
         workspaceState.virtualKeyboardOctave = 4;
         workspaceState.virtualKeyboardVelocity = 100;
+        projectValueSpy = vi
+            .spyOn(projectStore, 'value', 'get')
+            .mockReturnValue({ ...defaultProjectStoreState, loading: false });
+    });
+
+    afterEach(() => {
+        projectValueSpy?.mockRestore();
+        projectValueSpy = null;
     });
 
     it('should render without crashing', () => {
@@ -387,6 +401,30 @@ describe('VirtualKeyboard', () => {
             expect(c4).toHaveAttribute('aria-pressed', 'true');
             expect(offMock).not.toHaveBeenCalled();
             expect(screen.getByRole('status')).not.toHaveTextContent('Note could not be played.');
+        });
+
+        it('ignores note, octave, and Escape keydowns while the project is loading, but still releases held notes on keyup', () => {
+            render(<VirtualKeyboard onClose={mockOnClose} />);
+            // Hold A before loading begins.
+            fireEvent.keyDown(panel(), { code: 'KeyA' });
+            expect(onMock).toHaveBeenCalledTimes(1);
+            onMock.mockClear();
+            offMock.mockClear();
+
+            projectValueSpy?.mockReturnValue({ ...defaultProjectStoreState, loading: true });
+
+            fireEvent.keyDown(panel(), { code: 'KeyS' });
+            fireEvent.keyDown(panel(), { code: 'KeyX' });
+            fireEvent.keyDown(panel(), { code: 'KeyZ' });
+            fireEvent.keyDown(panel(), { code: 'Escape', key: 'Escape' });
+
+            expect(onMock).not.toHaveBeenCalled();
+            expect(setOctaveMock).not.toHaveBeenCalled();
+            expect(mockOnClose).not.toHaveBeenCalled();
+
+            // Releasing the key held before loading started must still release MIDI 60.
+            fireEvent.keyUp(panel(), { code: 'KeyA' });
+            expect(offMock).toHaveBeenCalledExactlyOnceWith(0, 60);
         });
 
         it('handles a note-off rejection without delaying the released state', async () => {
@@ -860,8 +898,8 @@ describe('VirtualKeyboard', () => {
                 return open ? (
                     <FloatingDevicePanel
                         label="Sampler"
-                        labelColor="text-primary"
-                        borderColor="border-primary"
+                        labelColor="text-lit"
+                        borderColor="border-lit"
                         geometry={geometry}
                         setGeometry={setGeometry}
                         otherSurfaceOwnsEscape={() => false}
@@ -1053,6 +1091,37 @@ describe('VirtualKeyboard', () => {
             const notPrevented = fireEvent.keyDown(slider, { code: 'ArrowRight', key: 'ArrowRight' });
             expect(notPrevented).toBe(true);
             expect(setVelocityMock).toHaveBeenCalledWith(101);
+        });
+
+        it('gives the focused mixer separator its resize keys while retaining paging keys', () => {
+            const onResize = vi.fn();
+            const onSetSize = vi.fn();
+            render(
+                <>
+                    <VirtualKeyboard />
+                    <DragResizeHandle
+                        side="top"
+                        aria-label="Resize mixer panel"
+                        aria-valuemin={120}
+                        aria-valuemax={151}
+                        aria-valuenow={140}
+                        onResize={onResize}
+                        onSetSize={onSetSize}
+                    />
+                </>
+            );
+            const separator = screen.getByRole('separator', { name: 'Resize mixer panel' });
+            separator.focus();
+            expect(separator).toHaveFocus();
+
+            fireEvent.keyDown(separator, { code: 'ArrowDown', key: 'ArrowDown' });
+            expect(onResize).toHaveBeenCalledExactlyOnceWith(-10);
+            fireEvent.keyDown(separator, { code: 'Home', key: 'Home' });
+            expect(onSetSize).toHaveBeenCalledExactlyOnceWith(120);
+            expect(fireEvent.keyDown(separator, { code: 'PageDown', key: 'PageDown' })).toBe(false);
+            expect(onResize).toHaveBeenCalledOnce();
+            expect(onSetSize).toHaveBeenCalledOnce();
+            expect(bubbleKeydowns).toHaveLength(0);
         });
 
         it('keeps control keys from reaching window listeners while the control still handles them', () => {

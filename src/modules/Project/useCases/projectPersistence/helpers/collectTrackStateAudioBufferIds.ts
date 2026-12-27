@@ -16,6 +16,12 @@ function collectClipIds(ids: Set<string>, clips: unknown): void {
         if (typeof bufferId === 'string') {
             ids.add(bufferId);
         }
+        for (const key of ['originalAudioBufferId', 'denoisedAudioBufferId'] as const) {
+            const value = clip[key];
+            if (typeof value === 'string') {
+                ids.add(value);
+            }
+        }
     }
 }
 

@@ -22,9 +22,11 @@ pub mod clap_wrapper;
 /// The format-neutral pump every open editor's run loop is serviced from.
 #[cfg(unix)]
 pub mod editor_run_loop;
+mod held_host_writes;
 pub mod output_notes;
 pub mod parameter_events;
 pub mod params;
+pub mod pinned_directory;
 pub mod runtime;
 pub mod scanner;
 pub mod traits;
@@ -54,7 +56,7 @@ pub use parameter_events::{
     is_empty_batch, pair_gestures, signal_pending_parameter_flush,
     take_pending_parameter_events_signal, take_pending_parameter_flush_signal,
     PairedParameterEvents, PluginParameterEvent, PluginParameterEventKind,
-    PluginParameterEventQueue, PARAMETER_EVENT_CAPACITY,
+    PluginParameterEventQueue, ProcessorReportProducer, PARAMETER_EVENT_CAPACITY,
 };
 pub use params::PluginParameter;
 pub use runtime::HostedRuntime;
@@ -66,6 +68,6 @@ pub use traits::{
     HostMidiEvent, HostMidiMessage, HostParameterUpdate, HostTransport, HostedDetectorBinding,
     HostedPluginRuntime, LatencyChangeNotifier, PluginError, PluginHostRequest,
     PluginHostRequestNotifier, ProcessMode, ProcessingGate, ServiceChange, SharedEditorWindow,
-    DEFAULT_EDITOR_CONTENT_SCALE,
+    DEFAULT_EDITOR_CONTENT_SCALE, PROCESSING_START_REFUSED_REASON,
 };
 pub use vst3_wrapper::Vst3Wrapper;

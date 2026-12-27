@@ -1,4 +1,15 @@
-export type RoutingAppAction = { type: 'toggleNodeView'; payload?: undefined };
+export type ClapAuxReturn = Readonly<{
+    sourceTrackId: string;
+    deviceId: string;
+    pluginId: string;
+    direction: 'output';
+    portId: number;
+    busId: string;
+}>;
+
+export type RoutingAppAction =
+    | { type: 'toggleNodeView'; payload?: undefined }
+    | { type: 'setClapAuxReturn'; payload: { route: ClapAuxReturn | null; expectedRoute: ClapAuxReturn | null } };
 
 declare module '#/utils/handlerContract' {
     // eslint-disable-next-line @typescript-eslint/consistent-type-definitions -- declaration-merging target: a type alias cannot merge

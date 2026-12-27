@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 import { getTrackEligibility, trackStore, type Track } from '#/modules/Arrangement/stores';
 import {
     createTrack,
@@ -9,6 +10,7 @@ import {
 } from '#/modules/Arrangement/useCases';
 import { defaultTransportState, transportStore } from '#/modules/Transport/stores';
 
+import { type AudioEngine } from '../../../models/AudioEngineState';
 import { isTrackInputMonitored } from '../../../repositories/audioRecorder/isTrackInputMonitored';
 import { setInputMonitoringProjectAccess } from '../../../stores/inputMonitoringProjectAccess';
 import { inputMonitoringAdmissions } from '../inputMonitoringAdmission';
@@ -44,12 +46,10 @@ vi.mock('../startInputMonitoring', async (importOriginal) => {
         },
     };
 });
-vi.mock('../../../repositories/createWebAudioEngine', () => ({
-    audioEngine: {
-        context: { createMediaStreamSource: harness.createMediaStreamSource },
-        ensureTrackStrip: harness.ensureTrackStrip,
-    },
-}));
+const audioEngine = {
+    context: { createMediaStreamSource: harness.createMediaStreamSource },
+    ensureTrackStrip: harness.ensureTrackStrip,
+} as unknown as AudioEngine;
 
 const originalMediaDevices = globalThis.navigator.mediaDevices;
 const GAIN_NODE = { name: 'strip-gain' };
@@ -104,6 +104,7 @@ describe('reconcileAutoInputMonitoring when a track leaves Auto without a gestur
     let releaseHold: (() => void) | null = null;
 
     beforeEach(() => {
+        fillAudioEngineToken(audioEngine);
         // Committed project truth holds none of the harness tracks.
         setInputMonitoringProjectAccess({
             captureRootIdentity: () => 'root',

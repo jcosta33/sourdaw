@@ -12,7 +12,7 @@ import {
     transportStore,
 } from '#/modules/Transport/stores';
 
-import { CURRENT_PROJECT_VERSION } from '../../../../models/ProjectData';
+import { CANONICAL_PROJECT_ID_VERSION } from '../../../../models/ProjectData';
 import { arrangementStore, defaultArrangementStoreState } from '../../../../stores/arrangementStore';
 import { defaultProjectStoreState, projectStore } from '../../../../stores/projectStore';
 import { hydrateArrangementStoreFromProjectData } from '../../helpers/hydrateArrangementStoreFromProjectData';
@@ -91,9 +91,9 @@ describe('VCA clip-foundation lifecycle preservation', () => {
 
         const built = await buildProjectData({ includeAudioBuffers: false });
         if (!built) {
-            throw new Error('Expected the canonical project builder to produce version-1 data');
+            throw new Error('Expected the canonical project builder to produce project data');
         }
-        expect(built.data.version).toBe(CURRENT_PROJECT_VERSION);
+        expect(built.data.version).toBe(CANONICAL_PROJECT_ID_VERSION);
         expect(built.data.arrangement.tracks[0]?.vcaGroupId).toBe('legacy-vca-active');
         expect(built.data.arrangements?.[1]?.tracks?.tracks[0]?.vcaGroupId).toBe('legacy-vca-saved');
 
@@ -180,7 +180,7 @@ describe('VCA clip-foundation lifecycle preservation', () => {
         expect(input).toEqual(original);
     });
 
-    it('rejects otherwise-valid active and saved canonical VCA track payloads at hydration validation', async () => {
+    it('accepts valid active and saved canonical VCA track payloads at hydration validation', async () => {
         const activeTrack = vcaMemberTrack('active-member', 'legacy-vca-active');
         const savedTrack = vcaMemberTrack('saved-member', 'legacy-vca-saved');
         trackStore.set({ tracks: [activeTrack], selectedTrackId: activeTrack.id });
@@ -231,7 +231,7 @@ describe('VCA clip-foundation lifecycle preservation', () => {
             }),
         };
 
-        expect(isHydratableProjectData(activeVcaPayload)).toBe(false);
-        expect(isHydratableProjectData(savedVcaPayload)).toBe(false);
+        expect(isHydratableProjectData(activeVcaPayload)).toBe(true);
+        expect(isHydratableProjectData(savedVcaPayload)).toBe(true);
     });
 });

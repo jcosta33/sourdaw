@@ -25,7 +25,7 @@ function pathStat(path: string) {
     return lstatSync(path, { throwIfNoEntry: false });
 }
 
-function canonicalDestination(path: string): string {
+export function canonicalDestination(path: string): string {
     const parent = dirname(path);
     if (pathStat(path) !== undefined || parent === path) {
         return realpathSync(path);

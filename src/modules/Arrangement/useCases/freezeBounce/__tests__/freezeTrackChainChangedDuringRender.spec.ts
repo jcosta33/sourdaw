@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDispatchRegisteredPorts';
+import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 import { registerSupportingServicePorts } from '#/app/registerSupportingServicePorts';
 import {
     configureAutomergeStoragePort,
@@ -28,9 +29,10 @@ import {
 } from '#/modules/Project/stores';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
-import { trackStore } from '../../../stores';
+import { trackStore } from '../../../stores/trackStore';
+import { setArrangementEventBus } from '../../arrangementEventBus';
 import { createTrack } from '../../createTrack';
-import { getArrangementHandlers, setArrangementEventBus } from '../../index';
+import { getArrangementHandlers } from '../../getArrangementHandlers';
 import { runtimeGraphTopology } from '../../runtimeGraphTopology';
 import { cancelFreezeTrack } from '../cancelFreezeTrack';
 import { renderTrackOffline } from '../renderOffline';
@@ -101,6 +103,7 @@ async function freezeWhile(duringRender: () => Promise<void>): Promise<void> {
 }
 
 beforeEach(async () => {
+    fillAudioEngineToken();
     fillActionDispatchRegisteredPorts();
     vi.mocked(renderTrackOffline).mockReset();
     vi.mocked(notifyUser).mockReset();

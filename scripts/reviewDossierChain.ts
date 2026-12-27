@@ -266,7 +266,7 @@ function signalDispositionFields(entry: ReviewDossierSignalDisposition): Record<
 
 type FieldEntry = readonly [string, JsonValue];
 
-function sha256Hex(value: string): string {
+export function sha256Hex(value: string): string {
     return createHash('sha256').update(value, 'utf8').digest('hex');
 }
 /** The event's own fields, in canonical order. Key order is fixed here, not by object insertion. */
@@ -357,7 +357,7 @@ export function reviewDossierEventDigest(
     return sha256Hex(canonicalJson(Object.fromEntries(entries)));
 }
 
-function chainEvents(events: readonly ReviewDossierEvent[]): ReviewDossierEventRecord[] {
+export function chainEvents(events: readonly ReviewDossierEvent[]): ReviewDossierEventRecord[] {
     let previousDigest = GENESIS_DIGEST;
     return events.map((event, sequence) => {
         const digest = reviewDossierEventDigest({ ...event, sequence, previousDigest });
@@ -440,7 +440,7 @@ export function assertDossierSize(dossier: ReviewDossier): void {
     }
 }
 
-function serializeEventRecord(record: ReviewDossierEventRecord): Record<string, unknown> {
+export function serializeEventRecord(record: ReviewDossierEventRecord): Record<string, unknown> {
     const chain: FieldEntry[] = [...chainEntries(record.sequence, record.previousDigest), ['digest', record.digest]];
     return Object.fromEntries([...chain, ...eventFieldEntries(record)]);
 }

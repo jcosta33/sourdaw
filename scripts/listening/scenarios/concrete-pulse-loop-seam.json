@@ -1,0 +1,97 @@
+{
+    "schema": "sourdaw.listening-scenario/v1",
+    "id": "concrete-pulse-loop-seam",
+    "description": "Concrete Pulse: loop bars 73 to 77, where the end bar is exclusive, so beats 288 to 304 of the constant 4/4 fixture and sixteen beats long (7.27 s at 132 BPM). The loop sits inside the Redline section (beats 272 to 352), where drums, bass, sequence, chords, metal, atmosphere and the Toaster pads all play, and no clip starts or ends at either loop edge. Export the loop region, which starts at the loop start, then seek bar 73 and capture 36 s live, which crosses the seam four times. The whole capture must be free of silence gaps, and the half second either side of each seam must be free of silence gaps. Discontinuities in each seam window are reported, not failed: the demo is dense and the detector has no measured margin on it. Each reported hit names export hits near the same approximate loop position. Seams are predicted at the Play press recorded in run.json plus k times one loop period, which ignores output latency and seek error. Thresholds are first-pilot bounds, not acceptance truth.",
+    "fixture": { "kind": "template", "template": "demo-concrete-pulse" },
+    "steps": [
+        { "kind": "setLoop", "startBar": 73, "endBar": 77 },
+        { "kind": "capture", "id": "mix", "capture": { "kind": "export", "range": "loop" } },
+        { "kind": "seek", "bar": 73 },
+        { "kind": "capture", "id": "live", "capture": { "kind": "loopback", "seconds": 36 } }
+    ],
+    "expectations": [
+        { "kind": "absent", "id": "live-no-silence-gaps", "capture": "live", "event": "silenceGaps" },
+        {
+            "kind": "threshold",
+            "id": "live-integrated-loudness",
+            "capture": "live",
+            "metric": "integratedLufs",
+            "min": -30,
+            "max": -8
+        },
+        {
+            "kind": "threshold",
+            "id": "live-starts-promptly",
+            "capture": "live",
+            "metric": "silenceGaps.leadingSilenceSeconds",
+            "max": 2
+        },
+        {
+            "kind": "threshold",
+            "id": "live-plays-to-end",
+            "capture": "live",
+            "metric": "silenceGaps.trailingSilenceSeconds",
+            "max": 0.25
+        },
+        {
+            "kind": "report",
+            "id": "seam-1-discontinuities",
+            "capture": "live",
+            "event": "discontinuities",
+            "reference": "mix",
+            "aroundSeam": { "periodBeats": 16, "bpm": 132, "index": 1, "halfWidthSeconds": 0.5 }
+        },
+        {
+            "kind": "absent",
+            "id": "seam-1-no-silence-gaps",
+            "capture": "live",
+            "event": "silenceGaps",
+            "aroundSeam": { "periodBeats": 16, "bpm": 132, "index": 1, "halfWidthSeconds": 0.5 }
+        },
+        {
+            "kind": "report",
+            "id": "seam-2-discontinuities",
+            "capture": "live",
+            "event": "discontinuities",
+            "reference": "mix",
+            "aroundSeam": { "periodBeats": 16, "bpm": 132, "index": 2, "halfWidthSeconds": 0.5 }
+        },
+        {
+            "kind": "absent",
+            "id": "seam-2-no-silence-gaps",
+            "capture": "live",
+            "event": "silenceGaps",
+            "aroundSeam": { "periodBeats": 16, "bpm": 132, "index": 2, "halfWidthSeconds": 0.5 }
+        },
+        {
+            "kind": "report",
+            "id": "seam-3-discontinuities",
+            "capture": "live",
+            "event": "discontinuities",
+            "reference": "mix",
+            "aroundSeam": { "periodBeats": 16, "bpm": 132, "index": 3, "halfWidthSeconds": 0.5 }
+        },
+        {
+            "kind": "absent",
+            "id": "seam-3-no-silence-gaps",
+            "capture": "live",
+            "event": "silenceGaps",
+            "aroundSeam": { "periodBeats": 16, "bpm": 132, "index": 3, "halfWidthSeconds": 0.5 }
+        },
+        {
+            "kind": "report",
+            "id": "seam-4-discontinuities",
+            "capture": "live",
+            "event": "discontinuities",
+            "reference": "mix",
+            "aroundSeam": { "periodBeats": 16, "bpm": 132, "index": 4, "halfWidthSeconds": 0.5 }
+        },
+        {
+            "kind": "absent",
+            "id": "seam-4-no-silence-gaps",
+            "capture": "live",
+            "event": "silenceGaps",
+            "aroundSeam": { "periodBeats": 16, "bpm": 132, "index": 4, "halfWidthSeconds": 0.5 }
+        }
+    ]
+}

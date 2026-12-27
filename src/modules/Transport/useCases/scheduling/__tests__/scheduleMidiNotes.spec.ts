@@ -13,7 +13,7 @@ import {
 } from '#/modules/AudioEngine/useCases';
 import { automationStore } from '#/modules/Automation/stores';
 import { getAutomationValueAtBeat } from '#/modules/Automation/useCases';
-import { midiStore, type MidiNote } from '#/modules/MIDI/stores';
+import { midiStore, type MidiStoreState } from '#/modules/MIDI/stores';
 import {
     getChordAtBeat,
     projectClipControllerEvents,
@@ -46,6 +46,8 @@ import { scheduleFrozenTrack } from '../scheduleFrozenTrack';
 import { scheduleMidiNotes } from '../scheduleMidiNotes';
 
 import type { SchedulerCancellation } from '../schedulerCancellation';
+
+type MidiNote = MidiStoreState['notesByClipId'][string][number];
 
 registerDeviceEnginePorts();
 
@@ -398,6 +400,7 @@ describe('scheduleMidiNotes', () => {
         schedulerSession.pendingSeam = {
             seamAudioTime: 10.1,
             destinationBeat: 4,
+            endBeat: 12,
             anchorAudioTime: 10,
             anchorPosition: 11.9,
         };

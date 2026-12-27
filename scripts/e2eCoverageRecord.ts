@@ -10,8 +10,6 @@ const SOURCE_PREFIX = '/src/';
 
 export type CoverageStatus = 'passed' | 'failed' | 'timedOut' | 'skipped' | 'interrupted';
 
-export const COVERAGE_STATUSES: readonly CoverageStatus[] = ['passed', 'failed', 'timedOut', 'skipped', 'interrupted'];
-
 export type CoverageRecord = {
     spec: string;
     testId: string;

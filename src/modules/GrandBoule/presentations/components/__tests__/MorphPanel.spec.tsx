@@ -27,20 +27,23 @@ function defaultProps(overrides: Partial<Parameters<typeof MorphPanel>[0]> = {})
 describe('MorphPanel — enable toggle', () => {
     it('renders OFF when morph is disabled', () => {
         render(<MorphPanel {...defaultProps({ morph: morph({ enabled: false }) })} />);
-        const toggle = screen.getByRole('button', { name: 'OFF' });
-        expect(toggle.getAttribute('aria-pressed')).toBe('false');
+        const toggle = screen.getByRole('button', { name: 'Enable morph' });
+        expect(toggle).toHaveAccessibleName('Enable morph');
+        expect(toggle).toHaveTextContent('OFF');
+        expect(toggle).toHaveAttribute('aria-pressed', 'false');
     });
 
     it('renders ON when morph is enabled', () => {
         render(<MorphPanel {...defaultProps({ morph: morph({ enabled: true }) })} />);
-        const toggle = screen.getByRole('button', { name: 'ON' });
-        expect(toggle.getAttribute('aria-pressed')).toBe('true');
+        const toggle = screen.getByRole('button', { name: 'Enable morph' });
+        expect(toggle).toHaveTextContent('ON');
+        expect(toggle).toHaveAttribute('aria-pressed', 'true');
     });
 
     it('calls onEnabledChange when the toggle is clicked', () => {
         const onEnabledChange = vi.fn();
         render(<MorphPanel {...defaultProps({ morph: morph({ enabled: false }), onEnabledChange })} />);
-        fireEvent.click(screen.getByRole('button', { name: 'OFF' }));
+        fireEvent.click(screen.getByRole('button', { name: 'Enable morph' }));
         expect(onEnabledChange).toHaveBeenCalledWith(true);
     });
 });
@@ -103,6 +106,18 @@ describe('MorphPanel — knob accessible names', () => {
         render(<MorphPanel {...defaultProps({ morph: morph({ enabled: true }) })} />);
         expect(screen.getByRole('slider', { name: 'Morph' })).toBeInTheDocument();
         expect(screen.getByRole('slider', { name: 'Balance' })).toBeInTheDocument();
+    });
+});
+
+describe('MorphPanel — chosen model', () => {
+    it('keeps a forced-colours foot on the chosen models only', () => {
+        render(<MorphPanel {...defaultProps()} />);
+        const models = screen.getAllByRole('button').filter((button) => button.hasAttribute('aria-pressed'));
+        const modelButtons = models.filter((button) => button.getAttribute('aria-label') !== 'Enable morph');
+        for (const button of modelButtons) {
+            expect(button.classList.contains('daw-forced-on')).toBe(button.getAttribute('aria-pressed') === 'true');
+        }
+        expect(modelButtons.some((button) => button.classList.contains('daw-forced-on'))).toBe(true);
     });
 });
 

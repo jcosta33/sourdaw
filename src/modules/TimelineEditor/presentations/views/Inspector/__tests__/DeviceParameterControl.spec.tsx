@@ -17,9 +17,13 @@ const mockSetDeviceParameter = vi.fn();
 const mockExecuteUserAppAction = vi.hoisted(() =>
     vi.fn<(...args: unknown[]) => Promise<void>>(() => Promise.resolve())
 );
+const mockExecuteUserAppActionBatch = vi.hoisted(() =>
+    vi.fn<(...args: unknown[]) => Promise<void>>(() => Promise.resolve())
+);
 vi.mock('#/modules/Command/useCases', async (importOriginal) => ({
     ...(await importOriginal<typeof import('#/modules/Command/useCases')>()),
     executeUserAppAction: (...args: unknown[]) => mockExecuteUserAppAction(...args),
+    executeUserAppActionBatch: (...args: unknown[]) => mockExecuteUserAppActionBatch(...args),
 }));
 vi.mock('#/modules/Project/useCases', () => ({
     captureProjectTransitionAuthority: () => ({ isCurrent: () => true }),
@@ -195,11 +199,204 @@ describe('DeviceParameterControl', () => {
     it('should render rotary knob for float parameters', () => {
         render(<DeviceParameterControl param={mockParam} device={mockDevice} trackId="track-1" />);
         expect(screen.getByTestId('rotary-knob')).toBeInTheDocument();
+        expect(screen.queryByRole('switch')).not.toBeInTheDocument();
     });
 
     it('gives the rotary knob the parameter name as its accessible name', () => {
         render(<DeviceParameterControl param={mockParam} device={mockDevice} trackId="track-1" />);
         expect(screen.getByTestId('rotary-knob')).toHaveAttribute('aria-label', 'Gain');
+    });
+
+    it('renders a declared bool as a named switch with its checked state', () => {
+        const param = declaredParam('builtin-stereo-widener', 'width-mono-bass-steep');
+        expect(param.type).toBe('bool');
+        const device: Device = {
+            id: 'device-widener',
+            name: 'Stereo Widener',
+            type: 'builtin-stereo-widener',
+            bypassed: false,
+            parameterValues: { 'width-mono-bass-steep': 1 },
+        };
+
+        render(<DeviceParameterControl param={param} device={device} trackId="track-1" />);
+
+        const control = screen.getByRole('switch', { name: 'Steep Mono Bass' });
+        expect(control).toBeChecked();
+        expect(control).toHaveAttribute('aria-checked', 'true');
+        expect(control).not.toHaveAttribute('aria-pressed');
+        expect(screen.queryByTestId('rotary-knob')).not.toBeInTheDocument();
+        expect(screen.getByTestId('midi-learn-btn')).toBeInTheDocument();
+    });
+
+    it('toggles a bool to exact 0 and 1 values through the guarded user action', () => {
+        const param = declaredParam('builtin-stereo-widener', 'width-mono-bass-steep');
+        const device: Device = {
+            id: 'device-widener',
+            name: 'Stereo Widener',
+            type: 'builtin-stereo-widener',
+            bypassed: false,
+            parameterValues: { 'width-mono-bass-steep': 1 },
+        };
+        const view = render(<DeviceParameterControl param={param} device={device} trackId="track-1" />);
+
+        fireEvent.click(screen.getByRole('switch', { name: 'Steep Mono Bass' }));
+
+        expect(mockSetDeviceParameter).not.toHaveBeenCalled();
+        expect(mockExecuteUserAppAction).toHaveBeenNthCalledWith(
+            1,
+            {
+                type: 'setDeviceParameter',
+                payload: {
+                    deviceId: 'device-widener',
+                    paramId: 'width-mono-bass-steep',
+                    value: 0,
+                    expectedTrackId: 'track-1',
+                    expectedDeviceType: 'builtin-stereo-widener',
+                    expectedDeviceIds: ['device-widener'],
+                    expectedValuePresent: true,
+                    expectedValue: 1,
+                    expectedTrackFrozen: undefined,
+                },
+            },
+            { shouldExecute: expect.any(Function) }
+        );
+
+        view.rerender(
+            <DeviceParameterControl
+                param={{ ...param, value: 0 }}
+                device={{ ...device, parameterValues: { 'width-mono-bass-steep': 0 } }}
+                trackId="track-1"
+            />
+        );
+        const offControl = screen.getByRole('switch', { name: 'Steep Mono Bass' });
+        expect(offControl).not.toBeChecked();
+        fireEvent.click(offControl);
+
+        expect(mockExecuteUserAppAction).toHaveBeenNthCalledWith(
+            2,
+            {
+                type: 'setDeviceParameter',
+                payload: {
+                    deviceId: 'device-widener',
+                    paramId: 'width-mono-bass-steep',
+                    value: 1,
+                    expectedTrackId: 'track-1',
+                    expectedDeviceType: 'builtin-stereo-widener',
+                    expectedDeviceIds: ['device-widener'],
+                    expectedValuePresent: true,
+                    expectedValue: 0,
+                    expectedTrackFrozen: undefined,
+                },
+            },
+            { shouldExecute: expect.any(Function) }
+        );
+        expect(mockExecuteUserAppAction).toHaveBeenCalledTimes(2);
+    });
+
+    it('reads a MIDI CC 64 bool as on and commits exact 0 and 1 values', () => {
+        const storedValue = 64 / 127;
+        const param = {
+            ...declaredParam('builtin-stereo-widener', 'width-mono-bass-steep'),
+            value: storedValue,
+        };
+        const device: Device = {
+            id: 'device-widener',
+            name: 'Stereo Widener',
+            type: 'builtin-stereo-widener',
+            bypassed: false,
+            parameterValues: { 'width-mono-bass-steep': storedValue },
+        };
+        const view = render(<DeviceParameterControl param={param} device={device} trackId="track-1" />);
+
+        const control = screen.getByRole('switch', { name: 'Steep Mono Bass' });
+        expect(control).toBeChecked();
+        expect(control).toHaveTextContent('ON');
+        fireEvent.click(control);
+
+        expect(mockExecuteUserAppAction).toHaveBeenNthCalledWith(
+            1,
+            {
+                type: 'setDeviceParameter',
+                payload: {
+                    deviceId: 'device-widener',
+                    paramId: 'width-mono-bass-steep',
+                    value: 0,
+                    expectedTrackId: 'track-1',
+                    expectedDeviceType: 'builtin-stereo-widener',
+                    expectedDeviceIds: ['device-widener'],
+                    expectedValuePresent: true,
+                    expectedValue: storedValue,
+                    expectedTrackFrozen: undefined,
+                },
+            },
+            { shouldExecute: expect.any(Function) }
+        );
+
+        view.rerender(
+            <DeviceParameterControl
+                param={{ ...param, value: 0 }}
+                device={{ ...device, parameterValues: { 'width-mono-bass-steep': 0 } }}
+                trackId="track-1"
+            />
+        );
+        const offControl = screen.getByRole('switch', { name: 'Steep Mono Bass' });
+        expect(offControl).not.toBeChecked();
+        fireEvent.click(offControl);
+
+        expect(mockExecuteUserAppAction).toHaveBeenNthCalledWith(
+            2,
+            {
+                type: 'setDeviceParameter',
+                payload: expect.objectContaining({
+                    value: 1,
+                    expectedValue: 0,
+                }),
+            },
+            { shouldExecute: expect.any(Function) }
+        );
+        expect(mockExecuteUserAppAction).toHaveBeenCalledTimes(2);
+    });
+
+    it('reads a MIDI CC 63 bool as off and commits exact 1 with its raw expected value', () => {
+        const storedValue = 63 / 127;
+        const param = {
+            ...declaredParam('builtin-stereo-widener', 'width-mono-bass-steep'),
+            value: storedValue,
+        };
+        const device: Device = {
+            id: 'device-widener',
+            name: 'Stereo Widener',
+            type: 'builtin-stereo-widener',
+            bypassed: false,
+            parameterValues: { 'width-mono-bass-steep': storedValue },
+        };
+        render(<DeviceParameterControl param={param} device={device} trackId="track-1" />);
+
+        const control = screen.getByRole('switch', { name: 'Steep Mono Bass' });
+        expect(control).not.toBeChecked();
+        expect(control).toHaveAttribute('aria-checked', 'false');
+        expect(control).toHaveTextContent('OFF');
+        fireEvent.click(control);
+
+        expect(mockSetDeviceParameter).not.toHaveBeenCalled();
+        expect(mockExecuteUserAppAction).toHaveBeenCalledOnce();
+        expect(mockExecuteUserAppAction).toHaveBeenCalledWith(
+            {
+                type: 'setDeviceParameter',
+                payload: {
+                    deviceId: 'device-widener',
+                    paramId: 'width-mono-bass-steep',
+                    value: 1,
+                    expectedTrackId: 'track-1',
+                    expectedDeviceType: 'builtin-stereo-widener',
+                    expectedDeviceIds: ['device-widener'],
+                    expectedValuePresent: true,
+                    expectedValue: storedValue,
+                    expectedTrackFrozen: undefined,
+                },
+            },
+            { shouldExecute: expect.any(Function) }
+        );
     });
 
     it('scopes the rotary MIDI target to the parameter owner', () => {
@@ -644,6 +841,66 @@ describe('DeviceParameterControl', () => {
         render(<DeviceParameterControl param={mockParam} device={mockDevice} trackId="track-1" />);
         fireEvent.click(screen.getByLabelText(/Automate Gain/i));
         expect(mockAddAutomationLane).toHaveBeenCalledWith('track-1', 'device-1:gain', 'Gain');
+    });
+
+    it('should batch a missing built-in base value when automating from the parameter header', () => {
+        const previousTrackState = trackStore.value;
+        const dutchOvenDevice: Device = {
+            id: 'dutch-oven-1',
+            name: 'Proof Chamber',
+            type: 'dutch-oven',
+            bypassed: false,
+            parameterValues: { mix: 1 },
+        };
+        const decayEqParam: DeviceParameterView = {
+            id: 'decay_eq_2',
+            deviceId: 'dutch-oven',
+            name: 'Decay EQ Mid',
+            type: 'float',
+            value: 1,
+            defaultValue: 1,
+            minValue: 0.25,
+            maxValue: 4,
+            unit: 'x',
+            scaling: 'linear',
+            automatable: true,
+            hasAutomation: false,
+        };
+        trackStore.set({
+            tracks: [{ ...createTrack({ id: 'track-1', name: 'Space Bus', kind: 'bus' }), devices: [dutchOvenDevice] }],
+            selectedTrackId: 'track-1',
+        });
+        try {
+            render(<DeviceParameterControl param={decayEqParam} device={dutchOvenDevice} trackId="track-1" />);
+            fireEvent.click(screen.getByLabelText(/Automate Decay EQ Mid/i));
+            expect(mockAddAutomationLane).not.toHaveBeenCalled();
+            expect(mockExecuteUserAppActionBatch).toHaveBeenCalledExactlyOnceWith(
+                [
+                    expect.objectContaining({
+                        type: 'setDeviceParameter',
+                        payload: expect.objectContaining({
+                            deviceId: 'dutch-oven-1',
+                            paramId: 'decay_eq_2',
+                            value: 1,
+                            expectedValuePresent: false,
+                            automationRecordingPolicy: 'suppressed',
+                        }),
+                    }),
+                    {
+                        type: 'addAutomationLane',
+                        payload: {
+                            trackId: 'track-1',
+                            parameterId: 'dutch-oven-1:decay_eq_2',
+                            parameterName: 'Decay EQ Mid',
+                            laneId: expect.stringMatching(/^auto-/),
+                        },
+                    },
+                ],
+                expect.objectContaining({ groupLabel: expect.any(String) })
+            );
+        } finally {
+            trackStore.set(previousTrackState);
+        }
     });
 
     it('should call removeAutomationLane when automation button is clicked with active lane', () => {

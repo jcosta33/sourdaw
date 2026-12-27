@@ -1,8 +1,14 @@
 //! Pad configuration for a single drum pad in the Toaster drum machine.
 
-use super::engines::DrumEngineType;
+use super::engines::{
+    cymbal::CymbalArticulation, hand_percussion::HandPercussionArticulation,
+    hihat_909::CYMBAL_SOURCE, modal::ModalPreset, DrumEngineType,
+};
 use crate::params::{DECAY, DRIVE, TONE, TUNE};
 use crate::primitives::{normalized_cutoff_from_hz, normalized_resonance_from_q};
+
+/// Engine selection on the wire, independent of the dense voice index.
+pub const FM_KICK_WIRE_ID: u32 = 36;
 
 /// Number of per-pad parameters the scheduled-hit path can lock — the
 /// `TOASTER_PAD_PARAM_IDS` table (`src/modules/AudioEngine/models/
@@ -58,6 +64,7 @@ pub const EMPTY_PAD_LOCK_OVERLAY: PadLockOverlay = [None; PAD_LOCK_PARAM_COUNT];
 #[derive(Clone)]
 pub struct Pad {
     pub engine_type: DrumEngineType,
+    pub modal_preset: ModalPreset,
     pub choke_group: u8, // 0 = none, 1-16 = group
     pub volume: f32,
     pub pan: f32, // -1 (left) to +1 (right)
@@ -66,6 +73,11 @@ pub struct Pad {
     /// `ToasterEngine::note_on` — a lone flag says nothing on its own, because
     /// "solo" means "and every pad that is not soloed goes quiet".
     pub soloed: bool,
+    /// Persisted pad choice, retained through an engine change or per-hit sound lock.
+    pub resonator_tuning: bool,
+    /// The tom whose saved pad volume was already calibrated. Sound locks keep
+    /// the pad's provenance and the final played engine decides whether it applies.
+    pub(super) calibrated_tom_engine: Option<DrumEngineType>,
     pub tune: f32,              // semitones
     pub decay: f32,             // 0-1 normalized
     pub tone: f32,              // 0-1 normalized
@@ -88,18 +100,24 @@ pub struct Pad {
     pub mod_ratio: Option<f32>,
     pub mod_amount: Option<f32>,
     pub feedback: Option<f32>,
+    pub cymbal_articulation: CymbalArticulation,
+    pub hand_percussion_articulation: HandPercussionArticulation,
     pub is_open: bool,
+    pub use_cymbal_buffer: bool,
 }
 
 impl Pad {
     pub fn new(engine_type: DrumEngineType) -> Self {
         Self {
             engine_type,
+            modal_preset: ModalPreset::Tabla,
             choke_group: 0,
             volume: 0.8,
             pan: 0.0,
             muted: false,
             soloed: false,
+            resonator_tuning: false,
+            calibrated_tom_engine: None,
             tune: 0.0,
             decay: 0.5,
             tone: 0.5,
@@ -120,7 +138,10 @@ impl Pad {
             mod_ratio: None,
             mod_amount: None,
             feedback: None,
+            cymbal_articulation: CymbalArticulation::Legacy,
+            hand_percussion_articulation: HandPercussionArticulation::Legacy,
             is_open: false,
+            use_cymbal_buffer: false,
         }
     }
 
@@ -134,6 +155,9 @@ impl Pad {
         self.mod_ratio = None;
         self.mod_amount = None;
         self.feedback = None;
+        self.cymbal_articulation = CymbalArticulation::Legacy;
+        self.hand_percussion_articulation = HandPercussionArticulation::Legacy;
+        self.use_cymbal_buffer = false;
     }
 
     pub fn set_param(&mut self, name: &str, value: f32) {
@@ -142,6 +166,15 @@ impl Pad {
             "pan" => self.pan = value.clamp(-1.0, 1.0),
             "muted" => self.muted = value > 0.5,
             "soloed" => self.soloed = value > 0.5,
+            "resonator_tuning" => self.resonator_tuning = value == 1.0,
+            "calibrated_tom_engine" => {
+                self.calibrated_tom_engine = match value {
+                    20.0 => Some(DrumEngineType::Tom808Low),
+                    21.0 => Some(DrumEngineType::Tom808Mid),
+                    22.0 => Some(DrumEngineType::Tom808High),
+                    _ => None,
+                };
+            }
             TUNE => self.tune = value.clamp(-24.0, 24.0),
             DECAY => self.decay = value.clamp(0.0, 1.0),
             TONE => self.tone = value.clamp(0.0, 1.0),
@@ -165,7 +198,8 @@ impl Pad {
             "transient_sustain" => self.transient_sustain = value.clamp(0.0, 2.0),
             "bus_route" => self.bus_route = (value as u8).min(4),
             "engine_type" => {
-                self.engine_type = match value as u32 {
+                let engine_id = value as u32;
+                self.engine_type = match engine_id {
                     // Generic engines (legacy / non-808 voices)
                     0 => DrumEngineType::Kick,
                     1 => DrumEngineType::Snare,
@@ -174,7 +208,7 @@ impl Pad {
                     4 => DrumEngineType::Perc,
                     5 => DrumEngineType::Tom,
                     6 => DrumEngineType::Cymbal,
-                    7 => DrumEngineType::Modal,
+                    7 | 29..=31 => DrumEngineType::Modal,
                     8 => DrumEngineType::FmPerc,
                     9 => DrumEngineType::Cowbell,
                     10 => DrumEngineType::Clave,
@@ -197,7 +231,21 @@ impl Pad {
                     26 => DrumEngineType::Maracas808,
                     27 => DrumEngineType::Cr78Drum,
                     28 => DrumEngineType::Cr78Metallic,
+                    32 => DrumEngineType::Conga808Low,
+                    33 => DrumEngineType::Conga808High,
+                    // These new IDs leave fractional inputs on their previous fallback.
+                    34 if value == 34.0 => DrumEngineType::Brush,
+                    35 if value == 35.0 => DrumEngineType::CrossStick,
+                    FM_KICK_WIRE_ID if value == FM_KICK_WIRE_ID as f32 => DrumEngineType::FmKick,
                     _ => DrumEngineType::Kick,
+                };
+                // 7 is the original modal route. Every selection replaces
+                // the preset, including a switch from a named model to 7.
+                self.modal_preset = match engine_id {
+                    29 => ModalPreset::Bongo,
+                    30 => ModalPreset::Woodblock,
+                    31 => ModalPreset::Metal,
+                    _ => ModalPreset::Tabla,
                 };
                 self.reset_engine_params();
             }
@@ -216,7 +264,15 @@ impl Pad {
             "mod_ratio" => self.mod_ratio = Some(value.clamp(0.5, 16.0)),
             "mod_amount" => self.mod_amount = Some(value.clamp(0.0, 8.0)),
             "feedback" => self.feedback = Some(value.clamp(0.0, 1.0)),
+            "cymbal_articulation" => {
+                self.cymbal_articulation = CymbalArticulation::from_pad_value(value)
+            }
+            "hand_percussion_articulation" => {
+                self.hand_percussion_articulation =
+                    HandPercussionArticulation::from_pad_value(value)
+            }
             "open" => self.is_open = value > 0.5,
+            CYMBAL_SOURCE => self.use_cymbal_buffer = value == 1.0,
             _ => {}
         }
     }

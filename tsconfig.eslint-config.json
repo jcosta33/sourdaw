@@ -7,7 +7,8 @@
     },
     "include": [
         "eslint.config.mjs",
-        "eslint.size-baseline.mjs",
+        "scripts/lint/releasingTypeScriptParser.mjs",
+        "scripts/lint/reportPeakHeap.mjs",
         "scripts/lint/sourdaw.mjs",
         "scripts/types/eslint-plugin-promise.d.ts"
     ]

@@ -285,7 +285,12 @@ describe('whole cached source transient read', () => {
         right[2048] = -0.25;
         mocks.cache.mockReturnValue(buffer([left, right], 48_000));
         const admitted = { ...request, maxChannelSamples: 12_000_000 };
-        expect(await readClipTransientOnsets(admitted)).toEqual({ status: 'failed', code: 'source-too-large' });
+        expect(await readClipTransientOnsets(admitted)).toEqual({
+            status: 'failed',
+            code: 'source-too-large',
+            sourceSeconds: 120,
+            limitSeconds: 10_000_000 / 2 / 48_000,
+        });
         expect(mocks.worker).not.toHaveBeenCalled();
         mocks.worker.mockImplementationOnce(async ({ channels }: TransientOnsetWorkerRequest) => {
             const copies = structuredClone(channels, {

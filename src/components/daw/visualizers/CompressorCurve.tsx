@@ -9,6 +9,7 @@
  */
 import { type ReactElement, useRef, useEffect, useLayoutEffect } from 'react';
 
+import { type ClosedProps } from '#/components/closedProps';
 import { resolveToken } from '#/utils/UI/resolveToken';
 
 import { compressorOutputDb } from './compressorTransferCurve';
@@ -70,7 +71,7 @@ export const CompressorCurve = ({
     onGestureStart,
     onGestureCommit,
     onGestureCancel,
-}: CompressorCurveProps): ReactElement => {
+}: ClosedProps<CompressorCurveProps>): ReactElement => {
     const canvasRef = useRef<HTMLCanvasElement>(null);
     const gestureRef = useRef<CurveGesture | null>(null);
     const isInteractive = !!onParamChange;

@@ -3,7 +3,8 @@ updates:
   # Routine version PRs are off: package.json and pnpm-lock.yaml are byte-pinned
   # in release/dependency-license-proofs.json and release/open-source-inventory.json,
   # and Dependabot cannot run `pnpm release:restamp`, so its PRs can never pass
-  # CI. Limit 0 leaves security updates (a separate GitHub setting) unaffected.
+  # CI. Limit 0 leaves security updates (a separate GitHub setting) unaffected;
+  # re-land those via `pnpm lane:reland-dependabot <pr> --model <model>` (see docs/release.md).
   - package-ecosystem: "npm"
     directory: "/"
     schedule:

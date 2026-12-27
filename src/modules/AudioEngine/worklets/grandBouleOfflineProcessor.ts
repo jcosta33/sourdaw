@@ -24,7 +24,7 @@
  *
  * ## Clock
  *
- * One clock, no sync plane. `drainNoteQueue(currentFrame + frames)` with the
+ * One clock, no sync plane: the worklet frame clock. `drainNoteQueue(blockStart + frames)` with the
  * exclusive `>=` bound the sibling processors share. Offline this is *more*
  * accurate than live: every note is posted before `startRendering()`, so the
  * queue is fully populated at frame 0 and no anchor has to stand in for a
@@ -37,6 +37,12 @@
  *   { type: 'dispose' } | { type: 'shutdown' }
  *   every member of `GrandBouleDispatchMsg`
  */
+
+import {
+    advanceWorkletFrameClock,
+    createWorkletFrameClock,
+    nextWorkletFrame,
+} from '#/infra/audioWorklet/workletFrameClock';
 
 import { resolveProcessorWasmModule } from '../transformers/resolveProcessorWasmModule';
 import { type GrandBouleInstance } from '../wasm/daw_dsp.js';
@@ -181,6 +187,7 @@ class GrandBouleOfflineProcessor extends AudioWorkletProcessor {
     _pendingMessages: GrandBouleControlMessage[] = [];
     _paramAutomation: ScheduledParam[][] = [[], [], [], [], []];
     _queue = createGrandBouleFrameQueue();
+    _clock = createWorkletFrameClock();
     // Cached WASM linear-memory views, revalidated on a memory.grow() buffer
     // identity change (audit RT-7). In steady state `update` performs four
     // primitive comparisons and allocates nothing.
@@ -307,11 +314,12 @@ class GrandBouleOfflineProcessor extends AudioWorkletProcessor {
         // Framed messages only queue here; `process` applies the block's
         // parameter automation first and then drains, so frame-zero automation
         // reaches the sleeping engine before the notes it governs.
+        const nextFrame = nextWorkletFrame(this._clock, currentFrame);
         receiveGrandBouleMessage({
             instance,
             queue: this._queue,
             msg,
-            block: { startFrame: currentFrame, endFrame: currentFrame + RENDER_QUANTUM_FRAMES },
+            block: { startFrame: nextFrame, endFrame: nextFrame + RENDER_QUANTUM_FRAMES },
         });
     }
 
@@ -349,6 +357,7 @@ class GrandBouleOfflineProcessor extends AudioWorkletProcessor {
     }
 
     process(_inputs: Float32Array[][], outputs: Float32Array[][]): boolean {
+        const blockStart = advanceWorkletFrameClock(this._clock, currentFrame, RENDER_QUANTUM_FRAMES);
         if (this._disposed) {
             silenceOutput(outputs);
             return false;
@@ -373,14 +382,14 @@ class GrandBouleOfflineProcessor extends AudioWorkletProcessor {
         // Apply the block's parameter state before waking any note in it. The
         // sleeping engine snaps parameters; reversing this order creates an
         // audible 20 ms glide from defaults at the start of an offline part.
-        this._applyAutomation(instance, currentFrame, currentFrame + frames);
+        this._applyAutomation(instance, blockStart, blockStart + frames);
 
         // Hand the engine everything that belongs in the block about to be
         // produced, each note at its own sample offset inside it. The bound is
         // this block's real `frames`, never an assumed quantum, and it is
-        // exclusive: a note landing exactly on `currentFrame + frames` belongs
+        // exclusive: a note landing exactly on `blockStart + frames` belongs
         // to the next block.
-        this._queue.drain(instance, currentFrame, currentFrame + frames);
+        this._queue.drain(instance, blockStart, blockStart + frames);
 
         try {
             const mem = this._memory?.buffer;

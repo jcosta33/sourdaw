@@ -39,6 +39,7 @@ async function loadFreshModules() {
         controlSurfaceStores,
         crdtDocument,
         cvGateStores,
+        knead,
         midi,
         midiStores,
         onboarding,
@@ -46,6 +47,9 @@ async function loadFreshModules() {
         sampleLibrary,
         sampleLibraryStores,
         app,
+        sessionLauncherStores,
+        transport,
+        transportPorts,
     ] = await Promise.all([
         import('#/modules/Arrangement/useCases'),
         import('#/modules/BrowserAi/useCases'),
@@ -56,6 +60,7 @@ async function loadFreshModules() {
         import('#/modules/ControlSurface/stores'),
         import('#/modules/CrdtDocument/useCases'),
         import('#/modules/CvGate/stores'),
+        import('#/modules/Knead/useCases'),
         import('#/modules/MIDI/useCases'),
         import('#/modules/MIDI/stores'),
         import('#/modules/Onboarding/useCases'),
@@ -63,8 +68,14 @@ async function loadFreshModules() {
         import('#/modules/SampleLibrary/useCases'),
         import('#/modules/SampleLibrary/stores'),
         import('../registerSupportingServicePorts'),
+        import('#/modules/SessionLauncher/stores'),
+        import('#/modules/Transport/useCases'),
+        import('#/modules/Transport/ports'),
     ]);
     return {
+        sessionLauncherStores,
+        transport,
+        transportPorts,
         arrangement,
         browserAi,
         collaboration,
@@ -74,6 +85,7 @@ async function loadFreshModules() {
         controlSurfaceStores,
         crdtDocument,
         cvGateStores,
+        knead,
         midi,
         midiStores,
         onboarding,
@@ -102,8 +114,9 @@ beforeEach(async () => {
 
 describe('registerSupportingServicePorts before registration', () => {
     it('refuses every port read and names the function that registers it', () => {
-        const { arrangement, browserAi, commandInterface, midi, project } = modules;
+        const { arrangement, browserAi, commandInterface, knead, midi, project } = modules;
         const reads: [string, () => unknown][] = [
+            ['kneadCaller', () => knead.kneadClipOperations.read('kneadCaller')],
             ['transferCaller', () => arrangement.collaborationAssetTransfer.read('transferCaller')],
             ['learnCaller', () => midi.midiLearnRouting.read('learnCaller')],
             ['projectionCaller', () => project.midiLearnProjection.read('projectionCaller')],
@@ -111,6 +124,7 @@ describe('registerSupportingServicePorts before registration', () => {
             ['noteEditCaller', () => browserAi.midiNoteEditSource.read('noteEditCaller')],
             ['tourCaller', () => commandInterface.onboardingTourLauncher.read('tourCaller')],
             ['discoveryCaller', () => project.sampleDiscoverySource.read('discoveryCaller')],
+            ['captureCaller', () => modules.transportPorts.loopStationCapturePort.read('captureCaller')],
         ];
 
         for (const [caller, read] of reads) {
@@ -126,6 +140,16 @@ describe('registerSupportingServicePorts before registration', () => {
 describe('registerSupportingServicePorts after registration', () => {
     beforeEach(() => {
         modules.app.registerSupportingServicePorts();
+    });
+
+    it('registers Arrangement operations and the active root witness for Knead', () => {
+        const { knead, arrangement, crdtDocument } = modules;
+        const operations = knead.kneadClipOperations.read('spec');
+        expect(operations.updateAudio).toBe(arrangement.updateKneadClipAudio);
+        expect(operations.updateState).toBe(arrangement.updateKneadClipState);
+        expect(operations.captureRootIdentity).toBe(crdtDocument.captureProjectRootIdentity);
+        modules.app.registerSupportingServicePorts();
+        expect(knead.kneadClipOperations.read('spec')).toBe(operations);
     });
 
     it("hands imports and playback Collaboration's own asset runtime", () => {
@@ -202,6 +226,36 @@ describe('registerSupportingServicePorts after registration', () => {
 
         expect(heardWhileSubscribed.at(-1)).toBe(edited);
         expect(heard).toEqual(heardWhileSubscribed);
+    });
+
+    it('lets Transport see a recording in the real Loop Station before a seek', () => {
+        const { sessionLauncherStores, transport } = modules;
+        const station = sessionLauncherStores.loopStationStore.value;
+        if (!station) {
+            throw new Error('the Loop Station store starts with its initial state');
+        }
+
+        expect(transport.seekWouldInterruptCapture()).toBe(false);
+        sessionLauncherStores.loopStationStore.set({
+            ...station,
+            slots: [
+                {
+                    id: 'loop-1',
+                    trackId: 't1',
+                    row: 0,
+                    column: 0,
+                    state: 'recording',
+                    lengthBeats: 0,
+                    layers: [],
+                    loopCount: 0,
+                    volume: 1,
+                    quantize: true,
+                    fadeBeats: 0,
+                },
+            ],
+        });
+
+        expect(transport.seekWouldInterruptCapture()).toBe(true);
     });
 
     it("starts Onboarding's own tour from the palette", () => {

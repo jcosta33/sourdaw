@@ -76,12 +76,12 @@ function NumberField({
 }): ReactElement {
     return (
         <Stack as="label" gap={1}>
-            <span className="text-[7px] uppercase tracking-[0.18em] text-muted-foreground/55">{label}</span>
+            <span className="text-nano uppercase tracking-[0.18em] text-muted-foreground">{label}</span>
             <Input
                 type="number"
                 value={Number.isFinite(value) ? value : 0}
                 onChange={(event) => onChange(Number(event.target.value))}
-                className="h-7 rounded border border-border/30 bg-surface-inset px-2 text-[10px] text-foreground"
+                className="h-7 text-nano text-foreground"
             />
         </Stack>
     );
@@ -128,18 +128,18 @@ export function MacroMatrixEditor({ mappings, onChange }: MacroMatrixEditorProps
 
     return (
         <Stack gap={3} className="border-t border-border/15 pt-3">
-            <Row justify="between" gap={2}>
+            <Row justify="between" wrap gap={2}>
                 <div>
-                    <div className="text-[8px] font-semibold uppercase tracking-[0.24em] text-[var(--color-accent-sage)]/70">
+                    <div className="text-nano font-semibold uppercase tracking-[0.24em] text-[var(--color-accent-sage)]/70">
                         Matrix
                     </div>
-                    <div className="text-[10px] text-muted-foreground/70">Assign macro targets</div>
+                    <div className="text-nano text-muted-foreground">Assign macro targets</div>
                 </div>
                 <DawCompactSelect
                     aria-label="Macro"
                     value={selectedMacro}
                     onChange={(event) => setSelectedMacro(Number(event.target.value))}
-                    className="h-7 rounded border border-border/30 bg-surface-inset px-2 text-[10px] text-foreground"
+                    className="h-7 text-nano text-foreground"
                 >
                     {MACRO_LABELS.map((label, index) => (
                         <option key={label} value={index}>
@@ -148,6 +148,17 @@ export function MacroMatrixEditor({ mappings, onChange }: MacroMatrixEditorProps
                     ))}
                 </DawCompactSelect>
             </Row>
+
+            <Button
+                variant="bare"
+                size="bare"
+                type="button"
+                onClick={addTarget}
+                disabled={mapping.targets.length >= MAX_TARGETS_PER_MACRO}
+                className="w-full rounded border border-dashed border-border/40 px-2 py-2 text-nano uppercase tracking-[0.18em] text-muted-foreground transition hover:border-[var(--color-accent-sage)]/50 hover:text-foreground disabled:cursor-not-allowed disabled:opacity-40"
+            >
+                Add target
+            </Button>
 
             <Stack gap={2}>
                 {mapping.targets.map((target, targetIndex) => (
@@ -162,7 +173,7 @@ export function MacroMatrixEditor({ mappings, onChange }: MacroMatrixEditorProps
                                 onChange={(event: ChangeEvent<HTMLSelectElement>) => {
                                     setTarget(targetIndex, createTarget(event.target.value));
                                 }}
-                                className="min-w-0 flex-1 rounded border border-border/30 bg-surface-inset px-2 py-1 text-[10px] text-foreground"
+                                className="min-w-0 flex-1 text-nano text-foreground"
                             >
                                 {editableParams.map((param) => (
                                     <option key={param.id} value={param.id}>
@@ -175,7 +186,7 @@ export function MacroMatrixEditor({ mappings, onChange }: MacroMatrixEditorProps
                                 size="bare"
                                 type="button"
                                 onClick={() => removeTarget(targetIndex)}
-                                className="rounded border border-border/30 px-2 py-1 text-[9px] uppercase tracking-[0.16em] text-muted-foreground hover:text-foreground"
+                                className="rounded border border-border/30 px-2 py-1 text-nano uppercase tracking-[0.16em] text-muted-foreground hover:text-foreground"
                             >
                                 Clear
                             </Button>
@@ -205,9 +216,7 @@ export function MacroMatrixEditor({ mappings, onChange }: MacroMatrixEditorProps
                         </Grid>
 
                         <Stack as="label" gap={1} className="mt-2">
-                            <span className="text-[7px] uppercase tracking-[0.18em] text-muted-foreground/55">
-                                Curve
-                            </span>
+                            <span className="text-nano uppercase tracking-[0.18em] text-muted-foreground">Curve</span>
                             <DawCompactSelect
                                 value={target.curve}
                                 onChange={(event) =>
@@ -216,7 +225,7 @@ export function MacroMatrixEditor({ mappings, onChange }: MacroMatrixEditorProps
                                         curve: event.target.value === 'exponential' ? 'exponential' : 'linear',
                                     })
                                 }
-                                className="h-7 rounded border border-border/30 bg-surface-inset px-2 text-[10px] text-foreground"
+                                className="h-7 text-nano text-foreground"
                             >
                                 <option value="linear">Linear</option>
                                 <option value="exponential">Exponential</option>
@@ -225,17 +234,6 @@ export function MacroMatrixEditor({ mappings, onChange }: MacroMatrixEditorProps
                     </div>
                 ))}
             </Stack>
-
-            <Button
-                variant="bare"
-                size="bare"
-                type="button"
-                onClick={addTarget}
-                disabled={mapping.targets.length >= MAX_TARGETS_PER_MACRO}
-                className="w-full rounded border border-dashed border-border/40 px-2 py-2 text-[9px] uppercase tracking-[0.18em] text-muted-foreground transition hover:border-[var(--color-accent-sage)]/50 hover:text-foreground disabled:cursor-not-allowed disabled:opacity-40"
-            >
-                Add target
-            </Button>
         </Stack>
     );
 }

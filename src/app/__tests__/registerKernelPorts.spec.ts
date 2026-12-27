@@ -41,17 +41,21 @@ beforeEach(async () => {
 });
 
 describe('registerKernelPorts before registration', () => {
-    it('refuses every port read and names the function that registers it', () => {
+    it('refuses every port read and names the function that registers it', async () => {
         const { command, crdtDocument } = modules;
         const reads: [string, () => unknown][] = [
             ['admissionCaller', () => command.legacyInverseReplayAdmission.read('admissionCaller')],
             ['macroCaller', () => command.macroCoreReads.read('macroCaller')],
             ['switchCaller', () => crdtDocument.branchSwitchTransport.read('switchCaller')],
+            ['settlementCaller', () => command.undoRecordingSettlementPort.read('settlementCaller')],
         ];
 
         for (const [caller, read] of reads) {
             expect(read).toThrow(new RegExp(`^${caller}: .*registerKernelPorts\\(\\) from #/app/registerKernelPorts`));
         }
+        await expect(command.undoRecordingSettlementPort.waitUntilSettled()).rejects.toThrow(
+            /undoRecordingSettlementPort\.waitUntilSettled: .*registerKernelPorts\(\) from #\/app\/registerKernelPorts/
+        );
     });
 });
 
@@ -105,6 +109,14 @@ describe('registerKernelPorts after registration', () => {
 
         expect(switchTransport.isIdle).toBe(transport.isTransportIdle);
         expect(switchTransport.stop).toBe(transport.stopPlayback);
+        expect(switchTransport.hasActiveRecording).toBe(transport.hasActiveRecording);
+        expect(switchTransport.stopRecording).toBe(transport.stopActiveRecording);
+        expect(typeof switchTransport.reconcileAfterBranchSwitch).toBe('function');
+    });
+
+    it("waits for recording settlement through Transport's waitUntilRecordingClosed", () => {
+        const { command, transport } = modules;
+        expect(command.undoRecordingSettlementPort.read('spec')).toBe(transport.waitUntilRecordingClosed);
     });
 
     it('binds the real command mutation authority before owned publications and rejects a foreign listener', () => {
@@ -237,6 +249,21 @@ describe('registerKernelPorts after registration', () => {
         expect(() => crdtDocument.branchSwitchTransport.configure({ ...switchTransport, isIdle: () => true })).toThrow(
             /branchSwitchTransport\.configure: .*differs/
         );
+        expect(() =>
+            crdtDocument.branchSwitchTransport.configure({ ...switchTransport, hasActiveRecording: () => true })
+        ).toThrow(/branchSwitchTransport\.configure: .*differs/);
+        expect(() =>
+            crdtDocument.branchSwitchTransport.configure({
+                ...switchTransport,
+                stopRecording: () => Promise.resolve(),
+            })
+        ).toThrow(/branchSwitchTransport\.configure: .*differs/);
+        expect(() =>
+            crdtDocument.branchSwitchTransport.configure({
+                ...switchTransport,
+                reconcileAfterBranchSwitch: () => Promise.resolve(),
+            })
+        ).toThrow(/branchSwitchTransport\.configure: .*differs/);
 
         expect(command.legacyInverseReplayAdmission.read('spec')).toBe(admission);
         expect(command.macroCoreReads.read('spec')).toBe(reads);

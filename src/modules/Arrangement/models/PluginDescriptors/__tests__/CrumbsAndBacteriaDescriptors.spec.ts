@@ -37,6 +37,23 @@ describe('CRUMBS_DESCRIPTOR', () => {
 });
 
 describe('BACTERIA_DESCRIPTOR', () => {
+    it('restricts latency-changing controls while keeping slope automatable', () => {
+        for (const id of ['crossoverMode', 'bandCount', 'globalRouting']) {
+            const parameter = BACTERIA_DESCRIPTOR.parameters.find((item) => item.id === id);
+            expect(parameter?.automatable).toBe(false);
+            expect(parameter?.automationUnavailableReason).toContain('processing latency');
+        }
+        expect(BACTERIA_DESCRIPTOR.parameters.find((item) => item.id === 'crossoverSlope')?.automatable).toBe(true);
+        expect(BACTERIA_DESCRIPTOR.parameters.find((item) => item.id === 'outputGain')?.automatable).toBe(true);
+        expect(BACTERIA_DESCRIPTOR.parameters.find((item) => item.id === 'globalRouting')).toMatchObject({
+            type: 'int',
+            minValue: 0,
+            maxValue: 2,
+            defaultValue: 0,
+            value: 0,
+        });
+    });
+
     it('does not advertise inert breakdown depth while retaining working distortion parameters', () => {
         const ids = BACTERIA_DESCRIPTOR.parameters.map((parameter) => parameter.id);
         expect(ids).not.toContain('breakdownDepth');

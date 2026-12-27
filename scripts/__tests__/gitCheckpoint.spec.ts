@@ -1,6 +1,7 @@
 import { spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import {
+    existsSync,
     mkdtempSync,
     readFileSync,
     readdirSync,
@@ -17,9 +18,10 @@ import { join, resolve } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { checkpointArguments } from '../gitCheckpointArguments';
-import { checkpointMountOptions } from '../gitCheckpointMount';
+import { checkpointMountOptions, checkpointReceiptRoot } from '../gitCheckpointMount';
 import { checkpointSamplePayload, runCheckpointSample } from '../gitCheckpointProcess';
 import { checkpointSocketRows } from '../gitCheckpointSocket';
+import { type StorageRootFilesystem } from '../resourceGuardDisk';
 
 const runner = resolve('scripts/gitCheckpoint.ts');
 const roots: string[] = [];
@@ -46,6 +48,89 @@ function fixture() {
     git('config', 'user.name', 'Checkpoint Test');
     git('config', 'user.email', 'checkpoint@example.invalid');
     return { root, env, git, receiptRoot };
+}
+function discoveryFixture() {
+    const { root, env } = fixture();
+    delete env.SOURDAW_CHECKPOINT_DIR;
+    const sandbox = mkdtempSync(join(tmpdir(), 'checkpoint-discovery-'));
+    roots.push(sandbox);
+    const primaryMount = join(sandbox, 'primary');
+    const homeMount = join(sandbox, 'home');
+    const primary = join(primaryMount, 'checkout');
+    const home = join(homeMount, 'home');
+    const bin = join(sandbox, 'bin');
+    const writerLog = join(sandbox, 'writer.log');
+    mkdirSync(primary, { recursive: true });
+    mkdirSync(join(primary, '.git'));
+    mkdirSync(home, { recursive: true });
+    mkdirSync(bin);
+    writeFileSync(
+        join(bin, 'git'),
+        `#!/bin/sh
+if [ "$1" = rev-parse ] && [ "$2" = --git-common-dir ]; then
+    if [ "$CHECKPOINT_TEST_GIT" = unsupported ]; then
+        exit 1
+    fi
+    printf '%s\\n' "$CHECKPOINT_TEST_COMMON"
+    exit 0
+fi
+case "$1" in
+    add|commit) printf '%s\\n' "$1" >> "$CHECKPOINT_TEST_WRITER_LOG" ;;
+esac
+exec /usr/bin/git "$@"
+`,
+        { mode: 0o755 }
+    );
+    writeFileSync(
+        join(bin, 'df'),
+        `#!/bin/sh
+if [ "$CHECKPOINT_TEST_DF" = malformed ]; then
+    printf 'Filesystem 1024-blocks Used Available Capacity Mounted on\\nnot a df row\\n'
+    exit 0
+fi
+mount="$CHECKPOINT_TEST_PRIMARY_MOUNT"
+if [ "$2" = "$CHECKPOINT_TEST_HOME" ]; then
+    mount="$CHECKPOINT_TEST_HOME_MOUNT"
+fi
+printf 'Filesystem 1024-blocks Used Available Capacity Mounted on\\n/dev/mock 1000 100 900 10%% %s\\n' "$mount"
+`,
+        { mode: 0o755 }
+    );
+    const discoveryEnv: NodeJS.ProcessEnv = {
+        ...env,
+        HOME: home,
+        PATH: `${bin}:${env.PATH}`,
+        CHECKPOINT_TEST_COMMON: join(primary, '.git'),
+        CHECKPOINT_TEST_DF: 'valid',
+        CHECKPOINT_TEST_GIT: 'supported',
+        CHECKPOINT_TEST_HOME: home,
+        CHECKPOINT_TEST_HOME_MOUNT: homeMount,
+        CHECKPOINT_TEST_PRIMARY_MOUNT: primaryMount,
+        CHECKPOINT_TEST_WRITER_LOG: writerLog,
+    };
+    return {
+        root,
+        env: discoveryEnv,
+        primary,
+        primaryMount,
+        home,
+        homeMount,
+        sandbox,
+        writerLog,
+    };
+}
+function expectDiscoveryRefusal(
+    result: { code: number | null; stderr: string },
+    home: string,
+    primary: string,
+    writerLog: string
+) {
+    expect(result.code).toBe(1);
+    expect(result.stderr).toContain('SOURDAW_CHECKPOINT_DIR');
+    expect(result.stderr).not.toContain('checkpoint receipt:');
+    expect(existsSync(writerLog)).toBe(false);
+    expect(existsSync(join(home, '.agents'))).toBe(false);
+    expect(existsSync(join(primary, '.agents'))).toBe(false);
 }
 function run(root: string, env: NodeJS.ProcessEnv, ...args: string[]) {
     return new Promise<{ code: number | null; stderr: string }>((resolve, reject) => {
@@ -448,6 +533,140 @@ exit 23
             sampleEncoding: 'base64',
             sampleOmittedBytes: null,
         });
+    });
+    it('defaults same-mount discovery to the home artifact workspace', async () => {
+        const { root, env, primaryMount, home } = discoveryFixture();
+        env.CHECKPOINT_TEST_HOME_MOUNT = primaryMount;
+        writeFileSync(join(root, 'song.txt'), 'source');
+        const result = await run(root, env, 'add', '--', 'song.txt');
+        expect(result.code, result.stderr).toBe(0);
+        expect(receipt(result.stderr).path).toContain(
+            join(home, '.agents', 'artifacts', 'sourdaw', 'git-checkpoints', 'checkpoint-')
+        );
+    });
+    it.each([
+        { layout: 'equal to', relativeHome: '' },
+        { layout: 'nested within', relativeHome: 'private/home' },
+    ])('refuses same-mount home $layout primary before receipt creation or Git writes', async ({ relativeHome }) => {
+        const { root, env, primary, primaryMount, writerLog } = discoveryFixture();
+        const home = resolve(primary, relativeHome);
+        mkdirSync(home, { recursive: true });
+        env.HOME = home;
+        env.CHECKPOINT_TEST_HOME = home;
+        env.CHECKPOINT_TEST_HOME_MOUNT = primaryMount;
+        const result = await run(root, env, 'add', '--', 'song.txt');
+        expectDiscoveryRefusal(result, home, primary, writerLog);
+        expect(result.stderr).toContain('artifact workspace would land inside the primary checkout');
+    });
+    it.each([
+        { layout: 'a symlink to', target: (primary: string) => primary },
+        { layout: 'a symlink beneath', target: (primary: string) => join(primary, 'private', 'home') },
+    ])('refuses home $layout primary before receipt creation or Git writes', async ({ target }) => {
+        const { root, env, sandbox, primary, primaryMount, writerLog } = discoveryFixture();
+        const targetPath = target(primary);
+        mkdirSync(targetPath, { recursive: true });
+        const home = join(sandbox, 'home-link');
+        symlinkSync(targetPath, home, 'dir');
+        env.HOME = home;
+        env.CHECKPOINT_TEST_HOME = home;
+        env.CHECKPOINT_TEST_HOME_MOUNT = primaryMount;
+        const result = await run(root, env, 'add', '--', 'song.txt');
+        expectDiscoveryRefusal(result, home, primary, writerLog);
+        expect(result.stderr).toContain('artifact workspace would land inside the primary checkout');
+    });
+    it.each([
+        { layout: 'equal to', relativeHome: '' },
+        { layout: 'nested within', relativeHome: 'private/home' },
+    ])(
+        'refuses home $layout an external linked checkout before receipt creation or Git writes',
+        async ({ relativeHome }) => {
+            const { root, env, sandbox, primary, primaryMount, writerLog } = discoveryFixture();
+            const checkout = join(sandbox, 'external-linked-checkout');
+            const home = resolve(checkout, relativeHome);
+            mkdirSync(home, { recursive: true });
+            writeFileSync(join(checkout, '.git'), 'gitdir: /external/git/dir\n');
+            env.HOME = home;
+            env.CHECKPOINT_TEST_HOME = home;
+            env.CHECKPOINT_TEST_HOME_MOUNT = primaryMount;
+            const result = await run(root, env, 'add', '--', 'song.txt');
+            expectDiscoveryRefusal(result, home, primary, writerLog);
+        }
+    );
+    it('defaults different-mount discovery to the primary checkout mount', async () => {
+        const { root, env, primaryMount } = discoveryFixture();
+        writeFileSync(join(root, 'song.txt'), 'source');
+        const result = await run(root, env, 'add', '--', 'song.txt');
+        expect(result.code, result.stderr).toBe(0);
+        expect(receipt(result.stderr).path).toContain(
+            join(primaryMount, '.agents', 'artifacts', 'sourdaw', 'git-checkpoints', 'checkpoint-')
+        );
+    });
+    it('bypasses unsupported discovery with an explicit checkpoint directory', async () => {
+        const { root, env, sandbox, home } = discoveryFixture();
+        const override = join(sandbox, 'explicit-receipts');
+        const discovery = vi.fn((_executable: string, _args: string[]): string | null => {
+            throw new Error('discovery must not run with an explicit checkpoint directory');
+        });
+        const filesystem: StorageRootFilesystem = {
+            device: vi.fn<StorageRootFilesystem['device']>(),
+            entry: vi.fn<StorageRootFilesystem['entry']>(),
+            home: vi.fn<StorageRootFilesystem['home']>(),
+            realpath: vi.fn<StorageRootFilesystem['realpath']>(),
+        };
+        expect(checkpointReceiptRoot(override, home, discovery, filesystem)).toBe(override);
+        expect(discovery).not.toHaveBeenCalled();
+        for (const operation of Object.values(filesystem)) {
+            expect(operation).not.toHaveBeenCalled();
+        }
+        env.SOURDAW_CHECKPOINT_DIR = override;
+        env.CHECKPOINT_TEST_DF = 'malformed';
+        env.CHECKPOINT_TEST_GIT = 'unsupported';
+        writeFileSync(join(root, 'song.txt'), 'source');
+        const result = await run(root, env, 'add', '--', 'song.txt');
+        expect(result.code, result.stderr).toBe(0);
+        expect(receipt(result.stderr).path).toContain(join(override, 'checkpoint-'));
+    });
+    it('preserves spaces in discovered primary mount points', async () => {
+        const { root, env, sandbox } = discoveryFixture();
+        const primaryMount = join(sandbox, 'mount with spaces');
+        mkdirSync(primaryMount);
+        env.CHECKPOINT_TEST_PRIMARY_MOUNT = primaryMount;
+        writeFileSync(join(root, 'song.txt'), 'source');
+        const result = await run(root, env, 'add', '--', 'song.txt');
+        expect(result.code, result.stderr).toBe(0);
+        expect(receipt(result.stderr).path).toContain(
+            join(primaryMount, '.agents', 'artifacts', 'sourdaw', 'git-checkpoints', 'checkpoint-')
+        );
+    });
+    it('preserves trailing spaces in a discovered primary mount point', async () => {
+        const { root, env, sandbox } = discoveryFixture();
+        const primaryMount = join(sandbox, 'mount with trailing space ');
+        mkdirSync(primaryMount);
+        env.CHECKPOINT_TEST_PRIMARY_MOUNT = primaryMount;
+        writeFileSync(join(root, 'song.txt'), 'source');
+        const result = await run(root, env, 'add', '--', 'song.txt');
+        expect(result.code, result.stderr).toBe(0);
+        expect(receipt(result.stderr).path).toContain(
+            join(primaryMount, '.agents', 'artifacts', 'sourdaw', 'git-checkpoints', 'checkpoint-')
+        );
+    });
+    it('refuses malformed df output before receipt creation or Git writes', async () => {
+        const { root, env, home, primary, writerLog } = discoveryFixture();
+        env.CHECKPOINT_TEST_DF = 'malformed';
+        const result = await run(root, env, 'add', '--', 'song.txt');
+        expectDiscoveryRefusal(result, home, primary, writerLog);
+    });
+    it('refuses unsupported primary discovery before receipt creation or Git writes', async () => {
+        const { root, env, home, primary, writerLog } = discoveryFixture();
+        env.CHECKPOINT_TEST_GIT = 'unsupported';
+        const result = await run(root, env, 'add', '--', 'song.txt');
+        expectDiscoveryRefusal(result, home, primary, writerLog);
+    });
+    it('requires an override when the primary checkout is its mount point', async () => {
+        const { root, env, home, primary, writerLog } = discoveryFixture();
+        env.CHECKPOINT_TEST_PRIMARY_MOUNT = primary;
+        const result = await run(root, env, 'add', '--', 'song.txt');
+        expectDiscoveryRefusal(result, home, primary, writerLog);
     });
     it('selects mount options only for the exact filesystem and mountpoint reported by df', () => {
         const df = 'Filesystem 1024-blocks Used Available Capacity Mounted on\n/dev/disk3s1 1000 100 900 10% /work';

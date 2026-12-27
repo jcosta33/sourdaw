@@ -10,7 +10,7 @@ export type PendingParameterWrite =
           receipt: DeviceParameterWriteReceipt;
       }>
     | Readonly<{ kind: 'scheduled'; name: string; value: number; sampleFrame: number }>
-    | Readonly<{ kind: 'grinder-patch'; patch: Record<string, unknown> }>
+    | Readonly<{ kind: 'patch'; patch: Record<string, unknown> }>
     | Readonly<{
           kind: 'grinder-preset';
           input: RuntimeGrinderPresetInput;
@@ -37,7 +37,7 @@ export function replayPendingParameterWrite(
         case 'grinder-preset':
             void applyPreset(pending.input, pending.receipts).then(pending.resolve, pending.reject);
             return;
-        case 'grinder-patch':
+        case 'patch':
             controller?.setPatch?.(pending.patch);
             return;
         case 'scheduled':

@@ -190,8 +190,8 @@ describe('CrumbsPanel', () => {
         render(<CrumbsPanel deviceId={DEVICE} />);
 
         expect(screen.getByText('Sample')).toBeInTheDocument();
-        expect(screen.getByText('Status')).toBeInTheDocument();
-        expect(screen.getByText('Controls')).toBeInTheDocument();
+        expect(screen.getByRole('group', { name: 'Status' })).toContainElement(screen.getByRole('status'));
+        expect(screen.getByRole('region', { name: 'Controls' })).toBeInTheDocument();
         expect(screen.getByText('Waveform')).toBeInTheDocument();
     });
 
@@ -377,8 +377,10 @@ describe('CrumbsPanel', () => {
         await waitFor(() => expect(armRecordingMock).toHaveBeenCalledOnce());
         emitRecording({ phase: 'waiting' });
         expect(screen.getByText('Waiting...')).toBeInTheDocument();
+        expect(screen.getByText('Waiting...').previousElementSibling).not.toHaveClass('icon-dot');
         emitRecording({ phase: 'recording', revision: '2' });
         expect(screen.getByText('Recording...')).toBeInTheDocument();
+        expect(screen.getByText('Recording...').previousElementSibling).toHaveClass('icon-dot');
     });
 
     it('keeps Finishing until the accepted Stop reaches terminal state', async () => {
@@ -508,13 +510,10 @@ describe('CrumbsPanel', () => {
         setMode(DEVICE, 'drum');
         const { container } = render(<CrumbsPanel deviceId={DEVICE} />);
         const cards = container.querySelectorAll('.crumbs-window.shrink-0');
-        expect(cards.length).toBeGreaterThanOrEqual(5);
-        for (const title of ['Sample', 'Pad bay', 'Status', 'Waveform', 'Controls']) {
-            const heading = screen.getByText(title);
-            const section = heading.closest('section');
-            expect(section).not.toBeNull();
-            expect(section?.className).toContain('shrink-0');
-            expect(section?.className).toContain('crumbs-window');
+        expect(cards.length).toBeGreaterThanOrEqual(4);
+        for (const title of ['Sample', 'Pad bay', 'Waveform', 'Controls']) {
+            const section = screen.getByRole('region', { name: title });
+            expect(section).toHaveClass('shrink-0', 'crumbs-window');
         }
     });
 });

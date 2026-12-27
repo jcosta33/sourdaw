@@ -1,6 +1,8 @@
+import { logger } from '#/infra/logger/appLogger';
+
 import { carriedExternalPluginStateFence, carriedExternalPluginStates } from './carriedExternalPluginStates';
 import { externalPluginRestoreFailures } from './externalPluginRestoreFailures';
-import { loadedExternalInstancePluginIds } from './loadedExternalInstances';
+import { loadedExternalInstancePluginIds, loadedExternalInstancePluginNames } from './loadedExternalInstances';
 
 import type { TeardownStateReads } from './readLiveStatesForTeardown';
 
@@ -17,9 +19,21 @@ function destroyedUnreadPluginId(instanceId: string): string | undefined {
     return loadedExternalInstancePluginIds.get(instanceId);
 }
 
+/** The log names the instance by its ids; the answer names the device for the musician. */
+function recordLost(
+    lostDeviceNames: Set<string | undefined>,
+    instanceId: string,
+    pluginId: string,
+    pluginName: string | undefined
+): void {
+    logger.warn(`External plugin ${pluginId} instance ${instanceId} lost unsaved state in a teardown.`);
+    lostDeviceNames.add(pluginName);
+}
+
 /**
  * Carry the pre-teardown reads of the instances the teardown actually
- * destroyed, and answer the plugins whose live state that teardown lost. A read
+ * destroyed, and answer the device names whose live state that teardown lost,
+ * `undefined` standing for a lost instance with no device name. A read
  * for an instance that survived is discarded: an aborted retire or a failed
  * unload must not leave a carry that later overrides newer saved state. A
  * `nothing` read leaves an older carry for that id standing.
@@ -35,27 +49,29 @@ function destroyedUnreadPluginId(instanceId: string): string | undefined {
 export function carryTeardownReads(
     reads: TeardownStateReads,
     tornDownInstanceIds: Iterable<string>
-): ReadonlySet<string> {
-    const lostPlugins = new Set<string>();
+): ReadonlySet<string | undefined> {
+    const lostDeviceNames = new Set<string | undefined>();
     if (reads.generation !== carriedExternalPluginStateFence.generation()) {
-        return lostPlugins;
+        return lostDeviceNames;
     }
     for (const instanceId of tornDownInstanceIds) {
         const stamped = reads.byInstanceId.get(instanceId);
         if (stamped === undefined || stamped.slotVersion !== carriedExternalPluginStateFence.slotVersion(instanceId)) {
             const unreadPluginId = destroyedUnreadPluginId(instanceId);
             if (unreadPluginId !== undefined) {
-                lostPlugins.add(unreadPluginId);
+                const pluginName = loadedExternalInstancePluginNames.get(instanceId);
+                recordLost(lostDeviceNames, instanceId, unreadPluginId, pluginName);
             }
             continue;
         }
         const { read } = stamped;
         if (read.status === 'carried') {
-            carriedExternalPluginStates.set(instanceId, { pluginId: read.pluginId, stateChunk: read.stateChunk });
+            const { pluginId, portableId, stateChunk } = read;
+            carriedExternalPluginStates.set(instanceId, { pluginId, portableId, stateChunk });
             carriedExternalPluginStateFence.advanceSlot(instanceId);
         } else if (read.status === 'lost') {
-            lostPlugins.add(read.pluginId);
+            recordLost(lostDeviceNames, instanceId, read.pluginId, read.pluginName);
         }
     }
-    return lostPlugins;
+    return lostDeviceNames;
 }

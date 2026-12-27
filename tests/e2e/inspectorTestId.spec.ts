@@ -15,7 +15,11 @@ async function addMidiTrack(page: Page): Promise<void> {
     const trackList = page.getByRole('grid', { name: /Track list/i }).first();
     await expect(trackList).toBeVisible();
     await expect.poll(() => trackList.getByRole('row').count()).toBeGreaterThan(0);
-    await trackList.getByRole('row').filter({ hasText: /^MIDI/ }).first().click();
+    await trackList
+        .getByRole('row')
+        .filter({ hasText: /^MIDI/ })
+        .first()
+        .click({ position: { x: 8, y: 8 } });
 }
 
 test.describe('Inspector track notes and gain', () => {

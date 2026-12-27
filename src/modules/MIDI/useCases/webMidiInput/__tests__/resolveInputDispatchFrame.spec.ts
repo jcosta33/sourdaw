@@ -5,7 +5,8 @@ const engine = vi.hoisted(() => ({
 }));
 
 vi.mock('#/modules/AudioEngine/useCases', () => ({
-    audioEngine: engine,
+    AudioEngineToken: engine,
+    readAudioEngine: () => engine,
 }));
 
 const { resolveInputDispatchFrame } = await import('../resolveInputDispatchFrame');
@@ -33,6 +34,11 @@ describe('resolveInputDispatchFrame', () => {
 
     it('places an event after the render position by one scheduling quantum when it arrived just now', () => {
         expect(dispatchFrameFor(PERFORMANCE_NOW_MS)).toBe(96_000 + SCHEDULING_OFFSET_FRAMES);
+    });
+
+    it('voices an event whose handler ran too late to place at the render position, never in the past', () => {
+        // 0.3 s credible wait: arrival plus one quantum lands 14,272 frames behind the render position.
+        expect(dispatchFrameFor(PERFORMANCE_NOW_MS - 300)).toBe(96_000);
     });
 
     it('never gives a newer event an earlier frame than an older one that waited out a stall', () => {

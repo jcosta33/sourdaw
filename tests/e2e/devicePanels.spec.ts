@@ -1,5 +1,10 @@
+import { observeDevice } from '../../scripts/desktopEditorFamilyDrive';
+import { freshFamilyObservations } from '../../scripts/desktopEditorFamilyEvidence';
+import { readyWorkspaceControls } from '../../scripts/desktopFermenterDrive';
+import { STEP_TIMEOUT_MS } from '../../scripts/packagedAppSession';
+
 import { test, expect } from './e2eTest';
-import { launch_new_project, setupWorkspace } from './e2eUtils';
+import { add_midi_track, launch_new_project, setupWorkspace } from './e2eUtils';
 
 test.describe('Device Panels & Inspector', () => {
     test.beforeEach(async ({ page }) => {
@@ -29,11 +34,10 @@ test.describe('Device Panels & Inspector', () => {
         const grinderBypass = page.getByRole('button', { name: 'Bypass Grinder' });
         await expect(grinderBypass).toBeVisible();
 
-        // Double-click the device card to open its expanded panel. The card opens
-        // on click; a double-click fires the same handler, matching how a user
-        // expands a device from the chain.
-        const grinderCard = page.getByText('Grinder', { exact: true });
-        await grinderCard.dblclick();
+        // Click the device card to open its expanded panel.
+        const inspector = page.getByRole('complementary', { name: 'Inspector panel', exact: true });
+        const grinderCard = inspector.getByText('Grinder', { exact: true });
+        await grinderCard.click();
 
         // The expanded panel mounts inside the floating device editor, which exposes a
         // "Close Grinder" control — a stable hook that the panel is open.
@@ -46,12 +50,6 @@ test.describe('Device Panels & Inspector', () => {
         await gain.press('ArrowDown');
         await expect(gain).toHaveAttribute('aria-valuenow', '4.9');
 
-        const detail = page.getByRole('group', { name: 'Effect control detail' });
-        const shape = detail.getByRole('button', { name: 'shape', exact: true });
-        await shape.click();
-        await expect(shape).toHaveAttribute('aria-pressed', 'true');
-
-        // Shape reveals the Amp section and its tone-stack response.
         const ampTab = page.getByRole('button', { name: 'Amp', exact: true });
         await expect(ampTab).toBeVisible();
         await ampTab.click();
@@ -70,6 +68,31 @@ test.describe('Device Panels & Inspector', () => {
         await closePanel.click();
         await expect(closePanel).not.toBeVisible();
     });
+
+    for (const device of ['Toaster', 'Gluten'] as const) {
+        test(`packaged family observer reaches ${device} controls and restores opener focus`, async ({ page }) => {
+            const row = freshFamilyObservations().devices.find((entry) => entry.device === device);
+            if (!row) {
+                throw new Error(`Missing packaged observer route for ${device}`);
+            }
+            if (device === 'Gluten') {
+                await add_midi_track(page);
+            }
+            const browser = page.getByRole('complementary', { name: 'Browser panel', exact: true });
+            const inspector = page.getByRole('complementary', { name: 'Inspector panel', exact: true });
+            const playback = page.getByRole('group', { name: 'Playback controls', exact: true });
+            await readyWorkspaceControls(page, browser, playback);
+            if (!(await inspector.isVisible())) {
+                await page.getByRole('button', { name: 'Toggle inspector', exact: true }).click();
+            }
+
+            page.setDefaultTimeout(STEP_TIMEOUT_MS);
+            await observeDevice(browser, inspector, row);
+
+            expect(row.phase).toBe('focus-returned');
+            expect(row.failure).toBeNull();
+        });
+    }
 
     test('Can toggle the Inspector panel', async ({ page }) => {
         // Add a new Audio track to populate the inspector

@@ -8,7 +8,7 @@
  * @param releaseVelocity - Normalized (0..1) note-off velocity; defaults to 0
  *                          (no release dynamic) for callers without one.
  */
-import { audioEngine } from '#/modules/AudioEngine/useCases';
+import { readAudioEngine } from '#/modules/AudioEngine/useCases';
 import { transportStore } from '#/modules/Transport/stores';
 
 import { captureCompensatedRecordingPosition } from './webMidiInput/captureCompensatedRecordingPosition';
@@ -21,7 +21,7 @@ export function triggerLiveNoteOff(channel: number, note: number, releaseVelocit
     if (transportStore.value?.isRecording !== true) {
         return handleWebMidiNoteOff(channel, note, releaseVelocity);
     }
-    const audioTime = audioEngine.context.currentTime;
+    const audioTime = readAudioEngine().context.currentTime;
     const opened = findOpenRecordingMidiAdmission(channel, note);
     if (opened) {
         admitRecordingMidiNoteOff({

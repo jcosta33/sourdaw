@@ -1,10 +1,11 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { LATENCY_REPORT_MESSAGE_TYPE, REPORT_LATENCY_MESSAGE_TYPE } from '../../models/OfflineLatencyReport';
 import { createGrowableMemory, installWorkletGlobals, type GrowableMemory } from '../../testing/wasmViewGrowthHarness';
 
 type CrustProcessorLike = {
     port: { onmessage: ((event: { data: unknown }) => void) | null; postMessage: ReturnType<typeof vi.fn> };
+    process(inputs: Float32Array[][], outputs: Float32Array[][]): boolean;
 };
 
 const { registry } = installWorkletGlobals<CrustProcessorLike>();
@@ -12,6 +13,10 @@ const memory: GrowableMemory = createGrowableMemory(64 * 1024);
 const paramCalls: Array<{ name: string; value: number }> = [];
 
 class CrustInstanceMock {
+    get_input_left_ptr(): number {
+        throw new Error('Crust test render trap');
+    }
+
     set_param(name: string, value: number): void {
         paramCalls.push({ name, value });
     }
@@ -105,6 +110,28 @@ function control(
 }
 
 describe('CrustProcessor latency report', () => {
+    afterEach(() => vi.restoreAllMocks());
+
+    it('reports a bounded process fault once and copies the first dry block', async () => {
+        const proc = await loadProcessor();
+        send(proc, { type: 'init' });
+        const getInputLeft = vi.spyOn(CrustInstanceMock.prototype, 'get_input_left_ptr');
+        proc.port.postMessage.mockClear();
+        const input = [new Float32Array(128).fill(0.5), new Float32Array(128).fill(0.25)];
+        const output = [new Float32Array(128), new Float32Array(128)];
+
+        proc.process([input], [output]);
+        expect(output).toEqual(input);
+        proc.process([input], [output]);
+        expect(getInputLeft).toHaveBeenCalledOnce();
+        expect(proc.port.postMessage).toHaveBeenCalledExactlyOnceWith({
+            type: 'error',
+            message: 'Audio processor failed',
+            code: 'process-failed',
+            frame: 0,
+        });
+    });
+
     it('answers null before an engine exists', async () => {
         const proc = await loadProcessor();
 

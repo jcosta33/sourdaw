@@ -4,12 +4,11 @@ import {
     type TakeLaneStoreState,
     type GainEnvelopeStoreState,
     type SoloMode,
-    type VcaGroupState,
 } from '#/modules/Arrangement/stores';
 import { type AutomationStoreState, type ModulationStoreState } from '#/modules/Automation/stores';
 import { type MidiStoreState, type GrooveTemplateState, type ChordTrackState } from '#/modules/MIDI/stores';
 import { type externalPluginParameterStore } from '#/modules/PluginHost/stores';
-import { type sidechainStore } from '#/modules/Routing/stores';
+import { type readPersistedClapAuxReturn, type sidechainStore } from '#/modules/Routing/stores';
 import {
     type TransportState,
     type TempoMapStoreState,
@@ -60,7 +59,7 @@ export type OfflineRenderProjectSource = {
     takeLanes: TakeLaneStoreState | null;
     gainEnvelopes: GainEnvelopeStoreState['envelopes'];
     sidechainRoutes: NonNullable<typeof sidechainStore.value>['routes'];
-    vcaGroups: VcaGroupState['groups'];
+    clapAuxReturn?: ReturnType<typeof readPersistedClapAuxReturn> | null;
     grooveTemplates: GrooveTemplateState | null;
     chordTrack: ChordTrackState | null;
     yeastProcessorsByDevice: Readonly<Record<string, readonly OfflineYeastProcessor[]>>;

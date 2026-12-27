@@ -4,6 +4,7 @@
 export { playheadPositionRef } from './playheadPositionRef';
 export { playheadClockRef } from './playheadClockRef';
 export { playheadWrapCountRef } from './playheadWrapCountRef';
+export { soundedLoopSeamRef } from './soundedLoopSeamRef';
 export { tempoProjectRevisionStore } from './tempoProjectRevisionStore';
 
 export { captureGestureBeat, captureGestureClock } from './captureGestureBeat';
@@ -29,10 +30,12 @@ export { readRecordingEngaged } from './readRecordingEngaged';
 export { recordingStartStore } from './recordingStartStore';
 
 export { readTempoAtBeat } from './readTempoAtBeat';
+export { readConstantTempoInRange } from './readConstantTempoInRange';
 export { readSecondsAtBeat } from './readSecondsAtBeat';
 export { readBeatAtSamples } from './readBeatAtSamples';
 export { readBarStartBeat } from './readBarStartBeat';
 export { readBarAtBeat } from './readBarAtBeat';
+export { readMusicalPositionAtBeat } from './readMusicalPositionAtBeat';
 export { readNextPhysicalBarBoundary } from './readNextPhysicalBarBoundary';
 export { readTempoMapEditTargets } from './readTempoMapEditTargets';
 
@@ -43,11 +46,11 @@ export type {
     TempoScalarTransition,
     TempoSourceClock,
     TempoSourceClockPath,
-    TempoSourceOwner,
     TempoSourceOwnerWitness,
 } from './tempoAudioSourcePromotion';
 export {
     captureTempoSourceOwnerValue,
+    captureTempoSourceOwnerValues,
     isTempoAudioSourcePromotion,
     normalizeTempoSourceClockContext,
     normalizeTempoSourceOwnerContext,
@@ -57,3 +60,5 @@ export {
     tempoSourceOwnerWitnessMatches,
     tempoSourcePromotionsEqual,
 } from './tempoAudioSourcePromotion';
+
+export type { TempoSourceOwner } from './tempoSourceOwnerContext';

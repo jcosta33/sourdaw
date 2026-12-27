@@ -113,6 +113,7 @@ export type OfflineChannelBendProjector = (input: {
             beat: number;
             channel: number;
             channelScoped?: boolean;
+            noteStartOnly?: boolean;
             sourceRecordedBeat?: number;
         }[];
         /** Original frozen rows and their pass offset, present together only for a selected source window. */
@@ -124,10 +125,12 @@ export type OfflineChannelBendProjector = (input: {
     beat: number;
     frame: number;
     recordedBeat: number;
+    replayedAtLoopRestart?: true;
     value: number;
     rangeSemitones: number;
     channel: number;
     channelScoped: boolean;
+    noteStartOnly?: true;
 }[];
 
 export const offlineMidiEventProjectorState: {

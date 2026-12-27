@@ -66,6 +66,8 @@ const shouldPlayProbability = vi.hoisted(() => vi.fn((_input: { eventId: string 
 const registerScheduledSourceMock = vi.hoisted(() => vi.fn<(node: AudioScheduledSourceNode) => void>());
 
 vi.mock('#/modules/Arrangement/stores', () => ({
+    findActiveVcaTrack: vi.fn(),
+    getHeldClips: vi.fn(() => []),
     isFrozenTrackRefusingRecording: vi.fn(() => false),
     activeRecordingRef: { current: [] },
     timelineEditingStore: { value: null },
@@ -89,7 +91,6 @@ vi.mock('#/modules/Arrangement/stores', () => ({
     getGainEnvelopeSeries: vi.fn(),
     getStoredWarpState: vi.fn(),
     getTrackEligibility: vi.fn(),
-    getVcaGroupsState: vi.fn(),
     getWarpState: vi.fn(),
     setWarpState: vi.fn(),
     shouldCreateLiveTrackStrip: vi.fn(),
@@ -190,8 +191,13 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         // Pulled in transitively by Levain's param bridge and the web-MIDI
         // message-handler bundle through the real MIDI use-case barrel below;
         // omitted members fail the file at import.
+        AudioEngineToken: {},
+        readAudioEngine: vi.fn(),
         getFactoryDrumKitByIndex: vi.fn(() => null),
         isDeviceCarriedByNativeSession: vi.fn(() => false),
+        sendNativeLiveMidiChannel: vi.fn(),
+        releaseNativeLiveHolds: vi.fn(),
+        discardNativeLiveHoldReleases: vi.fn(),
         sendNativeLiveMidiControl: vi.fn(),
         sendNativeLiveMidiNote: vi.fn(),
         takesCarriedNativeNotes: vi.fn(() => false),

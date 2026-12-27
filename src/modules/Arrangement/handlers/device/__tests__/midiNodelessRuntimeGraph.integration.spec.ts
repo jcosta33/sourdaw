@@ -1,18 +1,20 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDispatchRegisteredPorts';
+import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 import { registerProjectSlotProjections } from '#/app/registerProjectSlotProjections';
+import { createNoopAudioDeviceRuntimeSink } from '#/helpers/__tests__/audioDeviceRuntimeSink.mock';
 import {
     configureAutomergeStoragePort,
     flushAutomergeStorageWrites,
 } from '#/infra/store/storage/createAutomergeStorage';
 import {
-    audioEngine,
     configureAudioDeviceRuntimeSink,
     configureRuntimeGraphProjectRevisionValidator,
     configureRuntimeGraphTopologyValidator,
     initEngineDeviceCollaborators,
     mirrorDeviceChainDelta,
+    readAudioEngine,
 } from '#/modules/AudioEngine/useCases';
 import { clearHandlerRegistry, registerHandlerMap } from '#/modules/Command/stores';
 import { clearUndoHistory, executeAppAction, redo, undo } from '#/modules/Command/useCases';
@@ -116,7 +118,11 @@ function currentTrack(): Track {
 }
 
 function liveIds(): string[] {
-    return audioEngine.getTrackStrip('midi')?.deviceNodes.map((device) => device.deviceId) ?? [];
+    return (
+        readAudioEngine()
+            .getTrackStrip('midi')
+            ?.deviceNodes.map((device) => device.deviceId) ?? []
+    );
 }
 
 function warmProject(instrumentType = 'builtin-synth'): { track: Track; bus: Track; instrument: Device } {
@@ -147,7 +153,11 @@ function warmProject(instrumentType = 'builtin-synth'): { track: Track; bus: Tra
         });
     }
     expect(liveIds()).toEqual(['eq', 'comp']);
-    expect(audioEngine.getTrackStrip(bus.id)?.deviceNodes.map((device) => device.deviceId)).toEqual(['bus-eq']);
+    expect(
+        readAudioEngine()
+            .getTrackStrip(bus.id)
+            ?.deviceNodes.map((device) => device.deviceId)
+    ).toEqual(['bus-eq']);
     clearUndoHistory();
     removed.mockClear();
     vi.mocked(mirrorDeviceChainDelta).mockClear();
@@ -155,6 +165,7 @@ function warmProject(instrumentType = 'builtin-synth'): { track: Track; bus: Tra
 }
 
 beforeEach(async () => {
+    fillAudioEngineToken();
     fillActionDispatchRegisteredPorts();
     vi.clearAllMocks();
     vi.stubGlobal('AudioWorkletNode', audio.MeterWorklet);
@@ -171,20 +182,20 @@ beforeEach(async () => {
     clearHandlerRegistry();
     registerHandlerMap(getArrangementHandlers());
     clearUndoHistory();
-    audioEngine.resetGraph();
+    readAudioEngine().resetGraph();
     configureRuntimeGraphProjectRevisionValidator((revision) => revision === captureProjectRevision());
     configureRuntimeGraphTopologyValidator(runtimeGraphTopology.matchesCurrentProject);
-    configureAudioDeviceRuntimeSink({ emitDeviceRemoved: removed });
+    configureAudioDeviceRuntimeSink({ ...createNoopAudioDeviceRuntimeSink(), emitDeviceRemoved: removed });
     initEngineDeviceCollaborators();
-    await audioEngine.initialize();
+    await readAudioEngine().initialize();
 });
 
 afterEach(() => {
-    audioEngine.resetGraph();
-    configureAudioDeviceRuntimeSink({});
+    readAudioEngine().resetGraph();
+    configureAudioDeviceRuntimeSink(createNoopAudioDeviceRuntimeSink());
     configureRuntimeGraphProjectRevisionValidator(null);
     configureRuntimeGraphTopologyValidator(null);
-    audioEngine.setUseCaseDeviceCollaborators(null);
+    readAudioEngine().setUseCaseDeviceCollaborators(null);
     clearUndoHistory();
     clearHandlerRegistry();
     stopProjection?.();
@@ -201,8 +212,8 @@ describe.each(['builtin-synth', 'builtin-drum-kit'])('%s alongside persistent ru
         expect(setTrackOutput(track.id, bus.id)).toBe(true);
         expect(currentTrack().outputId).toBe(bus.id);
         expect(currentTrack().devices.map((device) => device.id)).toEqual(['synth', 'eq', 'comp']);
-        const source = audioEngine.getTrackStrip(track.id);
-        const target = audioEngine.getTrackStrip(bus.id);
+        const source = readAudioEngine().getTrackStrip(track.id);
+        const target = readAudioEngine().getTrackStrip(bus.id);
         expect(source?.outputId).toBe(bus.id);
         expect(audio.edges.get(source!.carrierGate)?.has(target!.gainNode)).toBe(true);
         expect(liveIds()).toEqual(['eq', 'comp']);
@@ -210,7 +221,7 @@ describe.each(['builtin-synth', 'builtin-drum-kit'])('%s alongside persistent ru
 
     it('reorders real persistent effects around Synth and retains full project/native chains through Undo and Redo', async () => {
         const { track } = warmProject(instrumentType);
-        const before = audioEngine.getTrackStrip(track.id);
+        const before = readAudioEngine().getTrackStrip(track.id);
         const eqNode = before?.deviceNodes[0];
         const compNode = before?.deviceNodes[1];
         if (!before || !eqNode || !compNode) {
@@ -222,8 +233,8 @@ describe.each(['builtin-synth', 'builtin-drum-kit'])('%s alongside persistent ru
         }
         await expect(executeAppAction(action)).resolves.toBeUndefined();
         expect(currentTrack().devices.map((device) => device.id)).toEqual(['synth', 'comp', 'eq']);
-        expect(audioEngine.getTrackStrip(track.id)?.deviceNodes).toEqual([compNode, eqNode]);
-        expect(audioEngine.getTrackStrip(track.id)?.faderNode).toBe(before?.faderNode);
+        expect(readAudioEngine().getTrackStrip(track.id)?.deviceNodes).toEqual([compNode, eqNode]);
+        expect(readAudioEngine().getTrackStrip(track.id)?.faderNode).toBe(before?.faderNode);
         expect(audio.edges.get(before.gainNode)?.has(compNode.inputNode)).toBe(true);
         expect(audio.edges.get(compNode.outputNode)?.has(eqNode.inputNode)).toBe(true);
         expect(audio.edges.get(eqNode.outputNode)?.has(before.preFaderTap)).toBe(true);
@@ -246,7 +257,7 @@ describe.each(['builtin-synth', 'builtin-drum-kit'])('%s alongside persistent ru
 
     it('restores a mixed Synth/effect preset chain with actual constructors and complete native input', async () => {
         const { track, instrument } = warmProject(instrumentType);
-        const oldNodes = audioEngine.getTrackStrip(track.id)?.deviceNodes;
+        const oldNodes = readAudioEngine().getTrackStrip(track.id)?.deviceNodes;
         await expect(
             executeAppAction({
                 type: 'restorePresetDeviceChain',
@@ -260,17 +271,17 @@ describe.each(['builtin-synth', 'builtin-drum-kit'])('%s alongside persistent ru
         ).resolves.toBeUndefined();
         expect(currentTrack().devices.map((device) => device.id)).toEqual(['synth', 'replacement-eq']);
         expect(liveIds()).toEqual(['replacement-eq']);
-        const replacement = audioEngine.getTrackStrip(track.id)?.deviceNodes[0];
+        const replacement = readAudioEngine().getTrackStrip(track.id)?.deviceNodes[0];
         expect(replacement?.nodes).toHaveLength(3);
         expect(replacement?.nodes[0]).toHaveProperty('gain.value', 2);
-        const strip = audioEngine.getTrackStrip(track.id);
+        const strip = readAudioEngine().getTrackStrip(track.id);
         if (!strip || !replacement) {
             throw new Error('Expected the constructed replacement and owning strip');
         }
         expect(audio.edges.get(strip.gainNode)?.has(replacement.inputNode)).toBe(true);
         expect(audio.edges.get(replacement.outputNode)?.has(strip.preFaderTap)).toBe(true);
         expect(
-            audioEngine
+            readAudioEngine()
                 .getDeviceReadinessDiagnostics()
                 .devices.find((device) => device.deviceId === replacement.deviceId)
         ).toMatchObject({ status: 'ready', failureStage: null });
@@ -294,7 +305,10 @@ function outputDelta(track: Track, bus: Track) {
     return {
         schemaVersion: 1,
         command: 'set-track-output',
-        correlation: { appRevision: audioEngine.getRuntimeGraphRevision(), projectRevision: captureProjectRevision() },
+        correlation: {
+            appRevision: readAudioEngine().getRuntimeGraphRevision(),
+            projectRevision: captureProjectRevision(),
+        },
         nodes: [runtimeGraphTopology.createWebAudioNode(track), runtimeGraphTopology.createWebAudioNode(bus)],
         edges: [{ kind: 'output', sourceId: track.id, targetId: bus.id }],
         parameters: [],
@@ -306,7 +320,7 @@ describe('persistent runtime identity and failure boundaries', () => {
         'refuses a real live %s mismatch before changing output',
         (mismatch) => {
             const { track, bus } = warmProject();
-            const strip = audioEngine.getTrackStrip(mismatch === 'target parameters' ? bus.id : track.id);
+            const strip = readAudioEngine().getTrackStrip(mismatch === 'target parameters' ? bus.id : track.id);
             const device = strip?.deviceNodes[0];
             if (!device) {
                 throw new Error('Expected the real persistent node for the mismatch fixture');
@@ -320,9 +334,9 @@ describe('persistent runtime identity and failure boundaries', () => {
             } else {
                 device.parameterIds = ['foreign-parameter'];
             }
-            const source = audioEngine.getTrackStrip(track.id);
-            const destination = audioEngine.getTrackStrip(bus.id);
-            expect(audioEngine.applyRuntimeGraphDelta(outputDelta(track, bus))).toMatchObject({
+            const source = readAudioEngine().getTrackStrip(track.id);
+            const destination = readAudioEngine().getTrackStrip(bus.id);
+            expect(readAudioEngine().applyRuntimeGraphDelta(outputDelta(track, bus))).toMatchObject({
                 acceptance: 'rejected',
                 application: 'not-applied',
                 reason: expect.stringContaining('does not match'),
@@ -338,7 +352,7 @@ describe('persistent runtime identity and failure boundaries', () => {
             const { track, bus } = warmProject();
             const delta = outputDelta(track, bus);
             if (state === 'runtime') {
-                audioEngine.ensureTrackStrip('another');
+                readAudioEngine().ensureTrackStrip('another');
             } else if (state === 'project') {
                 createCrdtDoc('revision-change');
             } else if (state === 'topology') {
@@ -347,32 +361,34 @@ describe('persistent runtime identity and failure boundaries', () => {
                 trackStore.set({ tracks: [track, bus, { ...track, name: 'Duplicate owner' }], selectedTrackId: null });
                 flushAutomergeStorageWrites();
             } else {
-                const oldStrip = audioEngine.getTrackStrip(track.id);
-                audioEngine.removeTrackStrip(track.id);
-                expect(projectTrackToLiveStrip({ trackId: track.id })).toMatchObject({
-                    acceptance: 'accepted',
-                    application: 'applied',
-                });
-                expect(audioEngine.getTrackStrip(track.id)).not.toBe(oldStrip);
+                const oldStrip = readAudioEngine().getTrackStrip(track.id);
+                readAudioEngine().removeTrackStrip(track.id);
+                const rebuilt = projectTrackToLiveStrip({ trackId: track.id });
+                if (rebuilt?.acceptance !== 'accepted' || rebuilt.application !== 'applied') {
+                    throw new Error(`Expected ABA strip rebuild to apply, got ${JSON.stringify(rebuilt)}`);
+                }
+                if (readAudioEngine().getTrackStrip(track.id) === oldStrip) {
+                    throw new Error('Expected ABA strip rebuild to replace the strip instance');
+                }
             }
-            expect(audioEngine.applyRuntimeGraphDelta(delta)).toMatchObject({
+            expect(readAudioEngine().applyRuntimeGraphDelta(delta)).toMatchObject({
                 acceptance: 'rejected',
                 application: 'not-applied',
             });
-            expect(audioEngine.getTrackStrip(track.id)?.outputId).toBe('master');
+            expect(readAudioEngine().getTrackStrip(track.id)?.outputId).toBe('master');
         }
     );
 
     it('does not announce a retained device id as removed when replacement rebuilds its physical node', () => {
         const { track, bus, instrument } = warmProject();
-        const oldEq = audioEngine.getTrackStrip(track.id)?.deviceNodes[0];
+        const oldEq = readAudioEngine().getTrackStrip(track.id)?.deviceNodes[0];
         const after = { ...track, devices: [instrument, eq('eq')] };
         publishAfter(after, bus);
         expect(applyDeviceChainRuntimeDelta({ before: track, after, operation: 'replace-device-chain' })).toMatchObject(
             { acceptance: 'accepted', application: 'applied' }
         );
         expect(liveIds()).toEqual(['eq']);
-        expect(audioEngine.getTrackStrip(track.id)?.deviceNodes[0]).not.toBe(oldEq);
+        expect(readAudioEngine().getTrackStrip(track.id)?.deviceNodes[0]).not.toBe(oldEq);
         expect(removed.mock.calls.map(([payload]) => payload.deviceId)).toEqual(['comp']);
         expect(
             vi
@@ -415,7 +431,7 @@ describe('persistent runtime identity and failure boundaries', () => {
         const drum: Device = { ...instrument, id: 'drum', type: 'builtin-drum-kit', name: 'Drums' };
         const after = { ...track, devices: [instrument, drum, ...track.devices.slice(1)] };
         publishAfter(after, bus);
-        const writer = vi.spyOn(audioEngine, 'applyRuntimeGraphDelta');
+        const writer = vi.spyOn(readAudioEngine(), 'applyRuntimeGraphDelta');
         expect(applyDeviceChainRuntimeDelta({ before: track, after, operation: 'add-device' })).toMatchObject({
             acceptance: 'superseded',
             application: 'discharged',
@@ -428,5 +444,356 @@ describe('persistent runtime identity and failure boundaries', () => {
                 .mock.calls.at(-1)?.[0]
                 .after.devices.map((device) => device.id)
         ).toEqual(['synth', 'drum', 'eq', 'comp']);
+    });
+});
+
+describe('Fermenter sparse project controls with a Yeast device', () => {
+    it('preserves the physical node through a parameter write, add, remove, Undo and Redo', async () => {
+        const track = createTrack({ id: 'midi', name: 'MIDI', kind: 'midi', withoutDefaultDevice: true });
+        track.devices = [
+            { id: 'fermenter', name: 'Fermenter', type: 'fermenter', bypassed: false, parameterValues: {} },
+        ];
+        trackStore.set({ tracks: [track], selectedTrackId: track.id });
+        flushAutomergeStorageWrites();
+        expect(projectTrackToLiveStrip({ trackId: track.id })).toMatchObject({
+            acceptance: 'accepted',
+            application: 'applied',
+        });
+        const strip = readAudioEngine().getTrackStrip(track.id);
+        const node = strip?.deviceNodes[0];
+        if (!strip || !node) {
+            throw new Error('Expected the initialized Fermenter runtime node');
+        }
+        if (!node.parameterIds) {
+            throw new Error('Expected Fermenter runtime parameter IDs');
+        }
+        const initialIds = [...node.parameterIds];
+        const expectPhysicalNode = () => {
+            const nodes = readAudioEngine().getTrackStrip(track.id)?.deviceNodes;
+            expect(nodes).toHaveLength(1);
+            expect(nodes?.[0]).toBe(node);
+            expect(nodes?.[0]?.parameterIds).toEqual(initialIds);
+        };
+        expect(initialIds).toEqual(runtimeGraphTopology.createWebAudioNode(track).devices[0]?.parameterIds);
+        // The browser receipt exercises the real preset writer. This controlled
+        // platform test seeds its resulting sparse project state before the
+        // registered device mutation, without claiming ready WASM execution.
+        const current = currentTrack();
+        trackStore.set({
+            tracks: [{ ...current, devices: [{ ...current.devices[0]!, parameterValues: { ampAttack: 0.003 } }] }],
+            selectedTrackId: current.id,
+        });
+        flushAutomergeStorageWrites();
+        expect(currentTrack().devices[0]?.parameterValues.ampAttack).toBe(0.003);
+        expectPhysicalNode();
+        await expect(
+            executeAppAction({
+                type: 'addDevice',
+                payload: { trackId: track.id, deviceId: 'yeast', deviceType: 'yeast' },
+            })
+        ).resolves.toBeUndefined();
+        expect(currentTrack().devices.map((device) => device.id)).toEqual(['fermenter', 'yeast']);
+        expectPhysicalNode();
+        await expect(
+            executeAppAction({ type: 'removeDevice', payload: { deviceId: 'yeast' } })
+        ).resolves.toBeUndefined();
+        expect(currentTrack().devices.map((device) => device.id)).toEqual(['fermenter']);
+        expectPhysicalNode();
+        await undo();
+        expect(currentTrack().devices.map((device) => device.id)).toEqual(['fermenter', 'yeast']);
+        expectPhysicalNode();
+        await redo();
+        expect(currentTrack().devices.map((device) => device.id)).toEqual(['fermenter']);
+        expectPhysicalNode();
+    });
+
+    it('rejects a genuinely divergent Fermenter physical chain when adding Yeast', async () => {
+        const track = createTrack({ id: 'midi', name: 'MIDI', kind: 'midi', withoutDefaultDevice: true });
+        track.devices = [
+            { id: 'fermenter', name: 'Fermenter', type: 'fermenter', bypassed: false, parameterValues: {} },
+        ];
+        trackStore.set({ tracks: [track], selectedTrackId: track.id });
+        flushAutomergeStorageWrites();
+        expect(projectTrackToLiveStrip({ trackId: track.id })).toMatchObject({
+            acceptance: 'accepted',
+            application: 'applied',
+        });
+        const node = readAudioEngine().getTrackStrip(track.id)?.deviceNodes[0];
+        if (!node) {
+            throw new Error('Expected the initialized Fermenter runtime node');
+        }
+        node.parameterIds = ['foreign-parameter'];
+        const failure: unknown = await executeAppAction({
+            type: 'addDevice',
+            payload: { trackId: track.id, deviceId: 'yeast', deviceType: 'yeast' },
+        }).then(
+            () => {
+                throw new Error('Expected committed runtime failure');
+            },
+            (error: unknown) => error
+        );
+        expect(failure).toMatchObject({ name: 'AppActionCommittedError' });
+        if (!(failure instanceof Error) || !(failure.cause instanceof AggregateError)) {
+            throw new TypeError('Expected an aggregate post-commit failure');
+        }
+        expect(failure.cause.errors).toEqual(
+            expect.arrayContaining([
+                expect.objectContaining({
+                    name: 'RuntimeDeviceDeltaPostCommitError',
+                    outcome: {
+                        acceptance: 'rejected',
+                        application: 'not-applied',
+                        reason: 'Live source strip does not match the compiled device-chain delta',
+                    },
+                }),
+            ])
+        );
+        expect(currentTrack().devices.map((device) => device.id)).toEqual(['fermenter', 'yeast']);
+        expect(readAudioEngine().getTrackStrip(track.id)?.deviceNodes[0]?.parameterIds).toEqual(['foreign-parameter']);
+    });
+});
+
+function seedYeastTrack(warm: boolean): { track: Track; yeast: Device } {
+    const track = createTrack({ id: 'midi', name: 'MIDI', kind: 'midi', withoutDefaultDevice: true });
+    const synth: Device = {
+        id: 'synth',
+        name: 'Synth',
+        type: 'builtin-synth',
+        bypassed: false,
+        parameterValues: {},
+    };
+    track.devices = warm ? [synth, eq('eq')] : [synth];
+    trackStore.set({ tracks: [track], selectedTrackId: track.id });
+    flushAutomergeStorageWrites();
+    if (warm) {
+        const projected = projectTrackToLiveStrip({ trackId: track.id });
+        if (projected?.acceptance !== 'accepted' || projected.application !== 'applied') {
+            throw new Error(`Expected warm MIDI strip initialization, got ${JSON.stringify(projected)}`);
+        }
+        if (liveIds().join(',') !== 'eq') {
+            throw new Error(`Expected warm MIDI strip to contain only eq, got ${liveIds().join(',')}`);
+        }
+    } else if (readAudioEngine().getTrackStrip(track.id) !== undefined) {
+        throw new Error('Expected cold MIDI track to have no live strip');
+    }
+    clearUndoHistory();
+    removed.mockClear();
+    vi.mocked(mirrorDeviceChainDelta).mockClear();
+    const yeast: Device = {
+        id: 'yeast',
+        name: 'Yeast',
+        type: 'yeast',
+        bypassed: false,
+        parameterValues: { chance: 0.75 },
+        deviceState: { version: 1, data: { preset: 'custom-yeast' } },
+    };
+    return { track: structuredClone(currentTrack()), yeast };
+}
+
+describe('Yeast project-only mutations through registered actions', () => {
+    it.each([false, true])(
+        'adds, removes, undoes, and redoes Yeast on a MIDI track with live strip %s',
+        async (warm) => {
+            const { track, yeast } = seedYeastTrack(warm);
+            const expectedWebAudio = runtimeGraphTopology.createWebAudioNode(track);
+            const expectedLiveIds = warm ? ['eq'] : [];
+            const expectedProjectIds = warm ? ['synth', 'eq'] : ['synth'];
+
+            await expect(
+                executeAppAction({
+                    type: 'addDevice',
+                    payload: { trackId: track.id, deviceId: yeast.id, deviceType: 'yeast' },
+                })
+            ).resolves.toBeUndefined();
+            expect(currentTrack().devices.map((device) => device.id)).toEqual([...expectedProjectIds, 'yeast']);
+            expect(runtimeGraphTopology.createWebAudioNode(currentTrack())).toEqual(expectedWebAudio);
+            expect(liveIds()).toEqual(expectedLiveIds);
+            expect(
+                vi
+                    .mocked(mirrorDeviceChainDelta)
+                    .mock.calls.at(-1)?.[0]
+                    .after.devices.map((device) => device.id)
+            ).toEqual([...expectedProjectIds, 'yeast']);
+
+            await undo();
+            expect(currentTrack().devices.map((device) => device.id)).toEqual(expectedProjectIds);
+            expect(liveIds()).toEqual(expectedLiveIds);
+
+            await redo();
+            expect(currentTrack().devices.map((device) => device.id)).toEqual([...expectedProjectIds, 'yeast']);
+            expect(liveIds()).toEqual(expectedLiveIds);
+
+            const current = currentTrack();
+            trackStore.set({
+                tracks: [
+                    {
+                        ...current,
+                        devices: current.devices.map((device) =>
+                            device.id === 'yeast' ? { ...device, deviceState: yeast.deviceState } : device
+                        ),
+                    },
+                ],
+                selectedTrackId: current.id,
+            });
+            flushAutomergeStorageWrites();
+            vi.mocked(mirrorDeviceChainDelta).mockClear();
+
+            await expect(
+                executeAppAction({ type: 'removeDevice', payload: { deviceId: 'yeast' } })
+            ).resolves.toBeUndefined();
+            expect(currentTrack().devices.map((device) => device.id)).toEqual(expectedProjectIds);
+            expect(liveIds()).toEqual(expectedLiveIds);
+            expect(
+                vi
+                    .mocked(mirrorDeviceChainDelta)
+                    .mock.calls.at(-1)?.[0]
+                    .after.devices.map((device) => device.id)
+            ).toEqual(expectedProjectIds);
+
+            await undo();
+            expect(currentTrack().devices.map((device) => device.id)).toEqual([...expectedProjectIds, 'yeast']);
+            expect(currentTrack().devices.find((device) => device.id === 'yeast')?.deviceState).toEqual(
+                yeast.deviceState
+            );
+            expect(liveIds()).toEqual(expectedLiveIds);
+
+            await redo();
+            expect(currentTrack().devices.map((device) => device.id)).toEqual(expectedProjectIds);
+            expect(liveIds()).toEqual(expectedLiveIds);
+        }
+    );
+
+    it('reorders Yeast and reorders a non-Yeast device past Yeast with Undo and Redo', async () => {
+        const { track } = seedYeastTrack(true);
+        await expect(
+            executeAppAction({
+                type: 'addDevice',
+                payload: { trackId: track.id, deviceId: 'yeast', deviceType: 'yeast' },
+            })
+        ).resolves.toBeUndefined();
+        expect(currentTrack().devices.map((device) => device.id)).toEqual(['synth', 'eq', 'yeast']);
+        clearUndoHistory();
+        vi.mocked(mirrorDeviceChainDelta).mockClear();
+
+        const moveYeast = compileReorderDevicesAction(track.id, 'yeast', 'synth');
+        if (!moveYeast) {
+            throw new Error('Expected a legal reorder moving Yeast');
+        }
+        await expect(executeAppAction(moveYeast)).resolves.toBeUndefined();
+        expect(currentTrack().devices.map((device) => device.id)).toEqual(['yeast', 'synth', 'eq']);
+        expect(liveIds()).toEqual(['eq']);
+        expect(
+            vi
+                .mocked(mirrorDeviceChainDelta)
+                .mock.calls.at(-1)?.[0]
+                .after.devices.map((device) => device.id)
+        ).toEqual(['yeast', 'synth', 'eq']);
+
+        await undo();
+        expect(currentTrack().devices.map((device) => device.id)).toEqual(['synth', 'eq', 'yeast']);
+        await redo();
+        expect(currentTrack().devices.map((device) => device.id)).toEqual(['yeast', 'synth', 'eq']);
+
+        const moveEqPastYeast = compileReorderDevicesAction(track.id, 'eq', 'yeast');
+        if (!moveEqPastYeast) {
+            throw new Error('Expected a legal reorder moving EQ past Yeast');
+        }
+        await expect(executeAppAction(moveEqPastYeast)).resolves.toBeUndefined();
+        expect(currentTrack().devices.map((device) => device.id)).toEqual(['eq', 'yeast', 'synth']);
+        expect(liveIds()).toEqual(['eq']);
+        await undo();
+        expect(currentTrack().devices.map((device) => device.id)).toEqual(['yeast', 'synth', 'eq']);
+        await redo();
+        expect(currentTrack().devices.map((device) => device.id)).toEqual(['eq', 'yeast', 'synth']);
+
+        const moveSynthToStart = compileReorderDevicesAction(track.id, 'synth', 'eq');
+        if (!moveSynthToStart) {
+            throw new Error('Expected a legal reorder moving Synth past Yeast');
+        }
+        await expect(executeAppAction(moveSynthToStart)).resolves.toBeUndefined();
+        expect(currentTrack().devices.map((device) => device.id)).toEqual(['synth', 'eq', 'yeast']);
+        await undo();
+        expect(currentTrack().devices.map((device) => device.id)).toEqual(['eq', 'yeast', 'synth']);
+    });
+
+    it('rejects Yeast add/remove when the live strip diverges and keeps Web Audio mismatches strict', async () => {
+        const { track } = seedYeastTrack(true);
+        const node = readAudioEngine().getTrackStrip(track.id)?.deviceNodes[0];
+        if (!node) {
+            throw new Error('Expected initialized EQ node');
+        }
+        node.parameterIds = ['foreign-parameter'];
+
+        const addFailure: unknown = await executeAppAction({
+            type: 'addDevice',
+            payload: { trackId: track.id, deviceId: 'yeast', deviceType: 'yeast' },
+        }).then(
+            () => {
+                throw new Error('Expected committed runtime failure on add');
+            },
+            (error: unknown) => error
+        );
+        expect(addFailure).toMatchObject({ name: 'AppActionCommittedError' });
+        if (!(addFailure instanceof Error) || !(addFailure.cause instanceof AggregateError)) {
+            throw new TypeError('Expected aggregate post-commit failure on add');
+        }
+        expect(addFailure.cause.errors).toEqual(
+            expect.arrayContaining([
+                expect.objectContaining({
+                    name: 'RuntimeDeviceDeltaPostCommitError',
+                    outcome: {
+                        acceptance: 'rejected',
+                        application: 'not-applied',
+                        reason: 'Live source strip does not match the compiled device-chain delta',
+                    },
+                }),
+            ])
+        );
+        expect(mirrorDeviceChainDelta).not.toHaveBeenCalled();
+
+        const removeFailure: unknown = await executeAppAction({
+            type: 'removeDevice',
+            payload: { deviceId: 'yeast' },
+        }).then(
+            () => {
+                throw new Error('Expected committed runtime failure on remove');
+            },
+            (error: unknown) => error
+        );
+        expect(removeFailure).toMatchObject({ name: 'AppActionCommittedError' });
+        if (!(removeFailure instanceof Error) || !(removeFailure.cause instanceof AggregateError)) {
+            throw new TypeError('Expected aggregate post-commit failure on remove');
+        }
+        expect(removeFailure.cause.errors).toEqual(
+            expect.arrayContaining([
+                expect.objectContaining({
+                    message: expect.stringContaining(
+                        'Live source strip does not match the compiled device-chain delta'
+                    ),
+                    cause: expect.objectContaining({
+                        message: 'Live source strip does not match the compiled device-chain delta',
+                    }),
+                }),
+            ])
+        );
+        expect(mirrorDeviceChainDelta).not.toHaveBeenCalled();
+
+        const mismatchDelta = {
+            schemaVersion: 1,
+            command: 'replace-track-device-chain' as const,
+            correlation: {
+                appRevision: readAudioEngine().getRuntimeGraphRevision(),
+                projectRevision: captureProjectRevision(),
+            },
+            operation: 'remove-device' as const,
+            before: runtimeGraphTopology.createWebAudioNode(currentTrack()),
+            after: runtimeGraphTopology.createWebAudioNode(currentTrack()),
+            parameters: [],
+        };
+        expect(readAudioEngine().applyRuntimeGraphDelta(mismatchDelta)).toMatchObject({
+            acceptance: 'rejected',
+            application: 'not-applied',
+            reason: expect.stringContaining('does not match'),
+        });
     });
 });

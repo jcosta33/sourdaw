@@ -30,11 +30,11 @@ const MI_PLAITS_DSP_RS_LICENSE_SHA256 = 'b2ec3cd241dd660bd4de9f07dd94ecce3ee9c69
 const MUTABLE_INSTRUMENTS_PLAITS_LICENSE_SHA256 = '22f658d32f65c7c535005368d589dc056c0f8417f3f15190d151233de60957a0';
 const OWNERSHIP_FILES = [
     '.dependency-cruiser.cjs',
-    '.dependency-cruiser.shared.cjs',
-    '.dependency-cruiser.tests.cjs',
-    '.dependency-cruiser.types.cjs',
-    '.dependency-cruiser.reachability.cjs',
-    '.dependency-cruiser.module-tiers.cjs',
+    'scripts/boundaries/dependency-cruiser.shared.cjs',
+    'scripts/boundaries/dependency-cruiser.tests.cjs',
+    'scripts/boundaries/dependency-cruiser.types.cjs',
+    'scripts/boundaries/dependency-cruiser.reachability.cjs',
+    'scripts/boundaries/dependency-cruiser.module-tiers.cjs',
     'src/infra/store/storage/LocalStorageKeys.ts',
     'src/modules/AiRuntime/models/ToolDefinitions.ts',
     'src/modules/AiRuntime/models/Tools/Types.ts',

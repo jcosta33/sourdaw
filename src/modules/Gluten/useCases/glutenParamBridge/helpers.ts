@@ -1,13 +1,10 @@
-import {
-    trackStore,
-    type Track,
-    persistDeviceParam,
-    resolveEligibleDeviceWriteTarget,
-} from '#/modules/Arrangement/stores';
+import { trackStore, type Track, resolveEligibleDeviceWriteTarget } from '#/modules/Arrangement/stores';
 import { updateDeviceParam } from '#/modules/AudioEngine/useCases';
 import { executeUserAppAction } from '#/modules/Command/useCases';
 import { createFindDeviceRef, type DeviceRef, type GetAllTracksFn } from '#/utils/createFindDeviceRef';
 import { createRafBatcher, type RafBatcher } from '#/utils/DOM/createRafBatcher';
+
+import { glutenParameterPersistencePort } from '../glutenParameterPersistencePort';
 
 function getAllTracks(): Track[] {
     return trackStore.value?.tracks ?? [];
@@ -19,19 +16,25 @@ export type { DeviceRef, GetAllTracksFn };
 // §33.2 — Shared rAF-batch primitive instead of a per-bridge mutable
 // `pendingUpdates` / `latestValues` Map pair. The batcher keeps the
 // last-write-wins semantics but the mechanics live in one place.
-export type GlutenBatchEntry = { deviceId: string; key: string; value: number };
+export type GlutenBatchEntry = {
+    deviceId: string;
+    key: string;
+    value: number;
+    /** Parameters set along with `key`, sent to the engine after it. */
+    linked?: readonly Readonly<{ paramId: string; engine: number }>[];
+};
 export const paramBatcher: RafBatcher<GlutenBatchEntry> = createRafBatcher<GlutenBatchEntry>();
 
 export type BridgeDeps = {
     updateDeviceParam: typeof updateDeviceParam;
-    persistDeviceParam: typeof persistDeviceParam;
+    persistDeviceParam: typeof glutenParameterPersistencePort.write;
     resolveEligibleDeviceWriteTarget: typeof resolveEligibleDeviceWriteTarget;
     executeUserAppAction: typeof executeUserAppAction;
 };
 
 export const bridgeDeps: BridgeDeps = {
     updateDeviceParam,
-    persistDeviceParam,
+    persistDeviceParam: glutenParameterPersistencePort.write,
     resolveEligibleDeviceWriteTarget,
     executeUserAppAction,
 };

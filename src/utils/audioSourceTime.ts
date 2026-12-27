@@ -1,4 +1,4 @@
-import { resolveClipLoopOriginAdvance } from './clipLoopOrigin';
+import { CLIP_LOOP_WINDOW_BEAT_TOLERANCE, resolveClipLoopOriginAdvance } from './clipLoopOrigin';
 import { boundStretchRatio } from './stretchRatioBound';
 import { isRecord } from './structuralEquality';
 
@@ -125,7 +125,7 @@ export function resolveAudioTakeSource(
     const depth = take.sourceOffsetSeconds ?? ((take.sourceOffsetBeats ?? 0) * 60) / tempo;
     const entry = resolveAudioUnwrappedOffsetSeconds(clip, tempo) + depth;
     const offsetSecondsAt = (beat: number) =>
-        entry + timeline.secondsAtBeat(beat) - timeline.secondsAtBeat(clip.startBeat);
+        entry + (timeline.secondsAtBeat(beat) - timeline.secondsAtBeat(clip.startBeat)) * rate;
     return {
         earliestBeat: clip.startBeat,
         sourceStartBeat: clip.startBeat - (take.sourceOffsetBeats ?? 0),
@@ -473,6 +473,86 @@ export function projectAudioLoopPassSegments(input: AudioLoopPassInput): AudioLo
     );
 }
 
+/** Project playback segments, keeping a drawn first attack on one continuous read. */
+export function projectAudioPlaybackPassSegments(
+    input: AudioLoopPassInput & { isFirstIteration: boolean; fadeInBeats: number }
+): AudioLoopPassSegment[] {
+    const segments = projectAudioLoopPassSegments(input);
+    if (!input.isFirstIteration || !(input.fadeInBeats > 0)) {
+        return segments;
+    }
+    return coalesceInitialAudioPassSegments(
+        segments,
+        input.iterationStartBeat,
+        input.stretchRatio,
+        input.secondsAtBeat
+    );
+}
+
+/** Join only the initial run that reads one continuous source clock. */
+export function coalesceInitialAudioPassSegments(
+    segments: AudioLoopPassSegment[],
+    iterationStartBeat: number,
+    stretchRatio: number,
+    secondsAtBeat: (beat: number) => number
+): AudioLoopPassSegment[] {
+    const first = segments[0];
+    if (!first || segments.length < 2) {
+        return segments;
+    }
+    let endOffsetBeats = first.endOffsetBeats;
+    let nextIndex = 1;
+    while (nextIndex < segments.length) {
+        const next = segments[nextIndex];
+        if (!next) {
+            break;
+        }
+        const elapsed =
+            secondsAtBeat(iterationStartBeat + endOffsetBeats) -
+            secondsAtBeat(iterationStartBeat + first.startOffsetBeats);
+        const expectedSource = getAudioSourcePositionSeconds(first.sourceStartSeconds, elapsed, stretchRatio);
+        if (
+            next.startOffsetBeats !== endOffsetBeats ||
+            !Number.isFinite(expectedSource) ||
+            !Number.isFinite(next.sourceStartSeconds) ||
+            Math.abs(next.sourceStartSeconds - expectedSource) > 1e-9
+        ) {
+            break;
+        }
+        endOffsetBeats = next.endOffsetBeats;
+        nextIndex++;
+    }
+    if (nextIndex === 1) {
+        return segments;
+    }
+    return [{ ...first, endOffsetBeats }, ...segments.slice(nextIndex)];
+}
+
+type CompleteAudioLoopClock = AudioSourceState & {
+    audioLoopStartSeconds: number;
+    audioLoopPassEntrySeconds: number;
+    audioLoopPassOriginBeat: number;
+};
+
+function hasCompleteAudioLoopClock(source: AudioSourceState): source is CompleteAudioLoopClock {
+    return (
+        source.audioLoopStartSeconds !== undefined &&
+        source.audioLoopPassEntrySeconds !== undefined &&
+        source.audioLoopPassOriginBeat !== undefined
+    );
+}
+
+function resolveLoopPartSourceAnchor(
+    source: CompleteAudioLoopClock,
+    isFirstVisiblePart: boolean,
+    partSource: number
+): number {
+    if (isFirstVisiblePart) {
+        return source.audioOffsetSeconds;
+    }
+    return partSource;
+}
+
 /**
  * Partition one bounded scheduling window on the original pass and wrap grid.
  * A cut window can contain head, wrap, then the next head. The first visible
@@ -515,9 +595,10 @@ export function projectAudioLoopPassAnchoredSegments({
             },
         ];
     }
-    const passOrigin = source.audioLoopPassOriginBeat!;
-    const headSource = source.audioLoopPassEntrySeconds!;
-    const resetSource = source.audioLoopStartSeconds!;
+    if (!hasCompleteAudioLoopClock(source)) {
+        return [];
+    }
+    const passOrigin = source.audioLoopPassOriginBeat;
     const advance = resolveClipLoopOriginAdvance({
         ...clip,
         startBeat: passOrigin,
@@ -527,43 +608,41 @@ export function projectAudioLoopPassAnchoredSegments({
     const phase = ((advance % loopLengthBeats) + loopLengthBeats) % loopLengthBeats;
     const segments: AudioLoopPassAnchoredSegment[] = [];
     let cursor = iterationStartBeat;
-    let passIndex = Math.floor((cursor - passOrigin) / loopLengthBeats);
     while (cursor < iterationEndBeat) {
+        // Callers rebuild window beats with their own arithmetic, so a bound can round to either side of a seam.
+        const lookupBeat = cursor + CLIP_LOOP_WINDOW_BEAT_TOLERANCE;
+        const passIndex = Math.floor((lookupBeat - passOrigin) / loopLengthBeats);
         const passStart = passOrigin + passIndex * loopLengthBeats;
         const passEnd = passOrigin + (passIndex + 1) * loopLengthBeats;
         const wrapBeat = passEnd - phase;
-        const isHead = phase === 0 || cursor < wrapBeat;
+        const isHead = phase === 0 || lookupBeat < wrapBeat;
         const partStart = isHead ? passStart : wrapBeat;
         const partEnd = isHead ? wrapBeat : passEnd;
-        const endBeat = Math.min(iterationEndBeat, partEnd);
+        const reachesWindowEnd = partEnd > iterationEndBeat - CLIP_LOOP_WINDOW_BEAT_TOLERANCE;
+        const endBeat = reachesWindowEnd ? iterationEndBeat : partEnd;
         if (!(endBeat > cursor)) {
             return [];
         }
         const isFirstVisiblePart = partStart <= clip.startBeat && clip.startBeat < partEnd;
-        let sourceAnchor: number;
-        if (isFirstVisiblePart) {
-            sourceAnchor = source.audioOffsetSeconds;
-        } else if (isHead) {
-            sourceAnchor = headSource;
-        } else {
-            sourceAnchor = resetSource;
-        }
+        const sourceAnchor = resolveLoopPartSourceAnchor(
+            source,
+            isFirstVisiblePart,
+            isHead ? source.audioLoopPassEntrySeconds : source.audioLoopStartSeconds
+        );
         const beatAnchor = isFirstVisiblePart ? clip.startBeat : partStart;
+        const readBeat = Math.max(cursor, partStart);
         segments.push({
             startOffsetBeats: cursor - iterationStartBeat,
             endOffsetBeats: endBeat - iterationStartBeat,
             sourceStartSeconds: getAudioSourcePositionSeconds(
                 sourceAnchor,
-                secondsAtBeat(cursor) - secondsAtBeat(beatAnchor),
+                secondsAtBeat(readBeat) - secondsAtBeat(beatAnchor),
                 stretchRatio
             ),
             anchorBeat: beatAnchor,
             anchorSourceSeconds: sourceAnchor,
         });
         cursor = endBeat;
-        if (cursor === passEnd) {
-            passIndex += 1;
-        }
     }
     return segments;
 }

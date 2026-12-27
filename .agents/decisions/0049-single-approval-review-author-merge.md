@@ -47,7 +47,7 @@ reviewer-recorded authorization.
 No human-owned identity approves or merges an ordinary pull request: the orchestrator User neither
 approves, accepts, nor merges. The remaining independent gates are the reviewer App, the required
 `Gate` check, the ruleset controls, and the trusted scripts. The stored `jcosta33` credential serves
-only the trusted ruleset change, `issue:claim`, and `lane:publish` project membership.
+only the trusted ruleset change, `issue:claim`, `issue:handback`, and `lane:publish` project membership.
 
 This decision supersedes the two-identity approval and merge clauses of ADR 0048 — the orchestrator
 acceptance and the orchestrator merge — while leaving ADR 0048's evidence, provenance, receipt,

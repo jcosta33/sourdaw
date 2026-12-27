@@ -3,7 +3,6 @@ import { type AppAction } from '#/utils/handlerContract';
 import { findClipById } from '../../services/findClipById';
 
 import { type ShiftedOwnerState } from './ShiftedOwnerState';
-import { slipWrapRowLiftBeats } from './slipWrapRowLiftBeats';
 import { startTrimShiftsStoredRows } from './startTrimShiftsStoredRows';
 
 type StartTrimAction = Extract<AppAction, { type: 'trimClipStart' }>;
@@ -17,21 +16,13 @@ function startTrimMovesRows(action: StartTrimAction, state: ShiftedOwnerState): 
     return startTrimShiftsStoredRows(action, clip);
 }
 
-/** A recorded inverse states its row shift; a fresh slip lifts the rows when its wrap raises the phase. */
+/** A recorded inverse states its row shift; a fresh MIDI slip rotates via loopOriginBeat and never moves stored rows. */
 function slipMovesRows(action: SlipAction, state: ShiftedOwnerState): boolean {
     const clip = findClipById({ clipId: action.payload.clipId, tracks: state.tracks ?? [] })?.clip;
     if (!clip || action.payload.clipType !== 'midi' || clip.type !== 'midi') {
         return false;
     }
-    const lift =
-        action.payload.rowLiftBeats ??
-        slipWrapRowLiftBeats({
-            loopEnabled: clip.loopEnabled ?? false,
-            clipDurationBeats: clip.endBeat - clip.startBeat,
-            configuredLoopLengthBeats: clip.loopLength,
-            offsetBeats: action.payload.offset,
-        });
-    return lift !== 0;
+    return (action.payload.rowLiftBeats ?? 0) !== 0;
 }
 
 function ownsClipScopedLane(state: ShiftedOwnerState, clipId: string): boolean {
@@ -40,9 +31,10 @@ function ownsClipScopedLane(state: ShiftedOwnerState, clipId: string): boolean {
 
 /**
  * Whether the action moves state of a clip that a later planned action reads live rather than from the
- * replay prefix: the clip's stored MIDI rows (a looped start trim past one loop length, a slip whose wrap
- * raises the phase) or its clip-scoped automation lanes (a nudge, which shifts every lane the clip owns).
- * The prefix carries neither, so a plan made after such an edit would capture state the edit has not written.
+ * replay prefix: the clip's stored MIDI rows (a looped start trim past one loop length, or a recorded slip
+ * inverse carrying a non-zero row shift) or its clip-scoped automation lanes (a nudge, which shifts every
+ * lane the clip owns). The prefix carries neither, so a plan made after such an edit would capture state
+ * the edit has not written.
  */
 export function movesLiveCapturedClipState(action: AppAction, state: ShiftedOwnerState): boolean {
     if (action.type === 'trimClipStart') {

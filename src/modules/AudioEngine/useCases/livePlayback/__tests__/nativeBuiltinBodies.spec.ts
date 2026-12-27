@@ -21,6 +21,7 @@ import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { registerDeviceEnginePorts } from '#/app/registerDeviceEnginePorts';
+import { createNoopAudioDeviceRuntimeSink } from '#/helpers/__tests__/audioDeviceRuntimeSink.mock';
 import { getPluginById } from '#/modules/Arrangement/useCases';
 import { FERMENTER_PARAMS, getFermenterFactoryPresets } from '#/modules/Fermenter/useCases';
 import {
@@ -94,11 +95,13 @@ function readBalancedBlock(source: string, openIndex: number): string {
  * new or removed arm on the Rust side moves this set without an edit here.
  */
 function readKneadEngineArmsFromRust(): readonly string[] {
-    const source = stripComments(readFileSync(resolve(REPO_ROOT, 'crates/daw-engine/src/timeline.rs'), 'utf8'));
+    const source = stripComments(
+        readFileSync(resolve(REPO_ROOT, 'crates/daw-engine/src/timeline/automation.rs'), 'utf8')
+    );
     const signature = /\bfn\s+from_name\s*\(/;
     const signatureMatch = signature.exec(source);
     if (signatureMatch === null) {
-        throw new Error("could not find 'fn from_name' in crates/daw-engine/src/timeline.rs");
+        throw new Error("could not find 'fn from_name' in crates/daw-engine/src/timeline/automation.rs");
     }
     const openIndex = source.indexOf('{', signatureMatch.index + signatureMatch[0].length);
     const body = readBalancedBlock(source, openIndex).replaceAll(/\s+/g, ' ');
@@ -239,6 +242,41 @@ describe('nativeBuiltinBody', () => {
         expect(nativeBuiltinBody('Fermenter')).toBe(nativeBuiltinBody('fermenter'));
         expect(nativeBuiltinBody('Bacteria')).toBe(nativeBuiltinBody('bacteria'));
         expect(nativeBuiltinBody('Dutch-Oven')).toBe(nativeBuiltinBody('dutch-oven'));
+    });
+
+    it.each([
+        {
+            deviceType: 'builtin-delay',
+            controls: [
+                { key: 'delay-time', wire: 'time_ms', value: 100.5 },
+                { key: 'delay-feedback', wire: 'feedback', value: 0.3 },
+                { key: 'delay-lowcut', wire: 'lowcut_hz', value: 124 },
+                { key: 'delay-highcut', wire: 'highcut_hz', value: 11_000 },
+                { key: 'delay-mix', wire: 'mix', value: 0.75 },
+            ],
+        },
+        {
+            deviceType: 'builtin-bitcrusher',
+            controls: [
+                { key: 'crush-bits', wire: 'bits', value: 7 },
+                { key: 'crush-rate', wire: 'rate', value: 2.5 },
+                { key: 'crush-mix', wire: 'mix', value: 0.6 },
+            ],
+        },
+    ])('projects and addresses every $deviceType control', ({ deviceType, controls }) => {
+        const body = bodyOf(deviceType);
+        const descriptorKeys = getPluginById(deviceType)?.parameters.map((parameter) => parameter.id);
+        expect(descriptorKeys).toEqual(controls.map(({ key }) => key));
+        for (const { key, wire } of controls) {
+            expect(body.addressesParameter(key)).toBe(true);
+            expect(body.parameterName(key)).toBe(wire);
+        }
+        const patch = Object.fromEntries(controls.map(({ key, value }) => [key, value]));
+        expect(body.projectPatch({ ...patch, unrelated: 17 })).toEqual(
+            Object.fromEntries(controls.map(({ wire, value }) => [wire, value]))
+        );
+        expect(body.addressesParameter('unrelated')).toBe(false);
+        expect(body.latencyCompensatedByEngine).toBe(false);
     });
 
     // Mirrors `BuiltinEffectType::sounds_notes`, which is what decides whether
@@ -878,8 +916,8 @@ describe('the proof body', () => {
         expect(bodyOf('proof').addressesParameter('bypass')).toBe(false);
     });
 
-    // The panel's A/B compare returns the gain-matched dry signal from the head
-    // of the chain, and the native body runs that arm, so a compare pressed
+    // The panel's A/B compare returns the latency-aligned dry signal from the
+    // head of the chain, and the native body runs that arm, so a compare pressed
     // while the session rolls natively has to reach the carrier that is
     // sounding. Runtime-only in the project is about persistence, not about
     // which carrier hears it.
@@ -1036,13 +1074,14 @@ describe('the levain body', () => {
     // still the module's own, read through its published translation.
     beforeEach(() => {
         setAudioDeviceRuntimeSink({
+            ...createNoopAudioDeviceRuntimeSink(),
             nativeBuiltinParameterName: ({ deviceType, paramId }) =>
                 deviceType === 'levain' ? getLevainEngineParameterName({ paramId }) : null,
         });
     });
 
     afterEach(() => {
-        setAudioDeviceRuntimeSink({});
+        setAudioDeviceRuntimeSink(createNoopAudioDeviceRuntimeSink());
     });
 
     it('spells a project id in the engine vocabulary the sampler matches on', () => {

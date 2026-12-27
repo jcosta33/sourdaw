@@ -6,7 +6,6 @@ import {
     configureAutomergeStoragePort,
     flushAutomergeStorageWrites,
 } from '#/infra/store/storage/createAutomergeStorage';
-import { takeLaneStore, trackStore } from '#/modules/Arrangement/stores';
 import { clearHandlerRegistry, macroStore, undoHistoryStore } from '#/modules/Command/stores';
 import {
     clearUndoHistory,
@@ -28,6 +27,8 @@ import {
 import { ClipDummy } from '../../../__tests__/ClipDummy';
 import { TrackDummy } from '../../../__tests__/TrackDummy';
 import { createTake, createTakeLane, type TakeLane } from '../../../models/TakeLane';
+import { takeLaneStore } from '../../../stores/takeLaneStore';
+import { trackStore } from '../../../stores/trackStore';
 import { removeClip } from '../../../useCases/clip/removeClip';
 
 beforeEach(() => {
@@ -42,38 +43,25 @@ const noActionHistoryMetadataPort = {
     clear: () => undefined,
 };
 
-const mocks = vi.hoisted(() => ({ failPostCommitStep: false }));
-
-// `executeAppAction` runs this after the storage commit and turns a throw from it into
-// an `AppActionCommittedError`. That is the same committed outcome a failing post-write
-// observer, macro recording or handler effect produces, and the one `executeRedo`'s
-// committed branch has to handle: the write it reports on already landed. The real clear
-// runs otherwise.
-vi.mock('#/modules/CrdtDocument/stores', async (importOriginal) => {
-    const actual = await importOriginal<typeof import('#/modules/CrdtDocument/stores')>();
-    return {
-        ...actual,
-        clearSemanticContext: (): void => {
-            if (mocks.failPostCommitStep) {
-                throw new Error('post-commit step failed');
-            }
-            actual.clearSemanticContext();
-        },
-    };
-});
-
 vi.mock('#/utils/Notification/notifyUser', () => ({ notifyUser: vi.fn() }));
 
 /** One redo whose post-commit step fails, which reports as a committed error: the
  *  replayed write landed and the entry may never be re-applied. */
 async function redoWithFailingPostCommitStep(): Promise<void> {
-    mocks.failPostCommitStep = true;
+    const previous = macroStore.value;
+    if (!previous) {
+        throw new Error('Expected macro state');
+    }
+    macroStore.set({ ...previous, recording: true });
+    const fault = vi.spyOn(macroStore, 'set').mockImplementationOnce(() => {
+        throw new Error('post-commit step failed');
+    });
     try {
-        // `AppActionCommittedError`'s own wording, so the case proves the replay took the
-        // committed branch rather than any other refusal.
+        // The error identifies the committed branch after the replay's write landed.
         await expect(redo()).rejects.toThrow(/Action committed but post-commit processing failed: addClip/);
     } finally {
-        mocks.failPostCommitStep = false;
+        fault.mockRestore();
+        macroStore.set(previous);
     }
 }
 

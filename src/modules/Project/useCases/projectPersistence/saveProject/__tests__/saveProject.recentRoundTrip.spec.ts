@@ -5,7 +5,7 @@ import { createControlledLockManager } from '#/infra/testing/createControlledLoc
 import { installFakeIndexedDb } from '../../../../__tests__/fakeIndexedDb';
 import { createDefaultProductionBrief } from '../../../../models/ProductionBrief';
 import { CURRENT_PROJECT_VERSION, type ProjectData } from '../../../../models/ProjectData';
-import { getRecentProjects } from '../../../recentProjects/helpers';
+import { getRecentProjects, recentProjectsStorage } from '../../../recentProjects/helpers';
 import { loadRecentProject } from '../../../recentProjects/loadRecentProject';
 import { unsavedClosedTakes } from '../../helpers/unsavedClosedTakes';
 import { setProjectIdentityTransitionDependencies } from '../../projectIdentityTransitionDependencies';
@@ -130,6 +130,10 @@ vi.mock('#/modules/Transport/useCases', () => ({
 vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
     const actual = await importOriginal<typeof import('#/modules/AudioEngine/useCases')>();
     return {
+        setTrackVcaMultiplier: vi.fn(),
+        isNativeProgrammeOutputOwned: () => false,
+        requestNativeLiveClipMove: vi.fn(),
+        clearParkedNativeClapAuxReturn: vi.fn<() => Promise<void>>().mockResolvedValue(undefined),
         resolveStoredControllerHosting: actual.resolveStoredControllerHosting,
         engineSampleRateOf: vi.fn((): number | null => null),
         acceptsSidechainInput: actual.acceptsSidechainInput,
@@ -183,12 +187,16 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         prepareCachedAudioBuffersFromIdb: vi.fn().mockResolvedValue({ cancel: () => undefined, publish: () => 0 }),
         restoreCachedAudioBuffersFromIdb: vi.fn().mockResolvedValue(undefined),
         applyNoteExpression: vi.fn(),
-        audioEngine: {},
+        AudioEngineToken: {},
+        readAudioEngine: vi.fn(),
         getCompensationDelay: vi.fn(),
         getDefaultBendRangeSemitones: vi.fn(),
         getFactoryDrumKitByIndex: vi.fn(),
         ensureCachedAudioBuffersDurable: mocks.ensureCachedAudioBuffersDurable,
         isDeviceCarriedByNativeSession: () => false,
+        sendNativeLiveMidiChannel: () => Promise.resolve(true),
+        releaseNativeLiveHolds: () => Promise.resolve(),
+        discardNativeLiveHoldReleases: () => Promise.resolve(),
         sendNativeLiveMidiControl: () => Promise.resolve(true),
         sendNativeLiveMidiNote: () => Promise.resolve(true),
         // Reached transitively through the load/save graph but never invoked by
@@ -210,6 +218,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         restoreUnpinnedAudioBuffersFromIdb: vi.fn(),
         holdAudioBufferForSession: vi.fn(),
         getDeviceChainTailSeconds: vi.fn(),
+        getFrozenTrackPrintedLatency: vi.fn(() => 0),
         getEngineState: vi.fn(),
         getRuntimeGraphRevision: vi.fn(),
         getTrackStrip: vi.fn(),
@@ -244,6 +253,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
     };
 });
 vi.mock('#/modules/Command/useCases', () => ({
+    isAppActionConflictError: vi.fn(() => false),
     commitUndoEntry: vi.fn(),
     createUndoEntry: vi.fn(),
     reconcileSessionUndoForProject: vi.fn(() => {
@@ -263,6 +273,7 @@ vi.mock('#/modules/Command/useCases', () => ({
     resetActionReplayAuthority: vi.fn(),
     isAppActionCommittedError: vi.fn(() => false),
     REDO_NOT_APPLIED: Symbol('REDO_NOT_APPLIED'),
+    UNDO_CONFLICT: Symbol('UNDO_CONFLICT'),
     syncActionReplayMetadata: vi.fn(),
 }));
 vi.mock('#/modules/AudioEngine/stores', () => ({
@@ -307,15 +318,17 @@ function clearLiveProject(): void {
 }
 
 function makeProjectData(): ProjectData {
+    const project = mocks.projectStoreValue.value;
+    const createdAt = project?.createdAt ?? CREATED_AT;
     return {
         version: CURRENT_PROJECT_VERSION,
         meta: {
             // Required by isHydratableProjectData; this fixture predates
             // that hardening.
-            projectId: 'aaaaaaaa-aaaa-8aaa-8aaa-aaaaaaaaaaaa',
+            projectId: project?.projectId ?? 'aaaaaaaa-aaaa-8aaa-8aaa-aaaaaaaaaaaa',
             name: PROJECT_NAME,
-            createdAt: CREATED_AT,
-            updatedAt: CREATED_AT,
+            createdAt,
+            updatedAt: createdAt,
             keyRoot: 0,
             scaleName: 'major',
             tuning: { name: '12-TET', frequencies: [] },
@@ -355,15 +368,16 @@ describe('saveProject -> recent list -> loadRecentProject round-trip', () => {
         installFakeIndexedDb();
         setProjectIdentityTransitionDependencies({ leaveCollaborationSession: () => Promise.resolve() });
         window.localStorage.clear();
+        recentProjectsStorage.clear();
         mocks.projectStoreValue.value = makeProjectState();
         mocks.persistCrdtProject.mockResolvedValue(undefined);
         mocks.captureProjectRevision.mockReturnValue('saved-revision');
-        mocks.buildProjectData.mockResolvedValue({
+        mocks.buildProjectData.mockImplementation(async () => ({
             data: makeProjectData(),
             missingBufferCount: 0,
             requiredAudioBufferIds: [],
             snapshotRevision: 'saved-revision',
-        });
+        }));
         // Each case opens with a project that owes nothing for the takes before it.
         unsavedClosedTakes.acknowledgeAll();
     });
@@ -444,5 +458,68 @@ describe('saveProject -> recent list -> loadRecentProject round-trip', () => {
 
         await expect(saveProject()).resolves.toBe(true);
         expect(unsavedClosedTakes.hasUnsaved()).toBe(false);
+    });
+
+    it('refuses to overwrite a named snapshot key owned by a different projectId (#8460)', async () => {
+        const createdAt = CREATED_AT + 1;
+        const recentKey = `sourdaw:project:${createdAt}`;
+        const savedProjectId = 'aaaaaaaa-aaaa-8aaa-8aaa-aaaaaaaaaaaa';
+        const collidingProjectId = 'bbbbbbbb-bbbb-8bbb-8bbb-bbbbbbbbbbbb';
+        mocks.projectStoreValue.value = {
+            ...makeProjectState(),
+            createdAt,
+            projectId: savedProjectId,
+        };
+        await expect(saveProject()).resolves.toBe(true);
+        expect(getRecentProjects()[0]?.projectId).toBe(savedProjectId);
+
+        mocks.projectStoreValue.value = {
+            ...makeProjectState(),
+            createdAt,
+            name: 'Blank Boot Collision',
+            projectId: collidingProjectId,
+        };
+
+        await expect(saveProject()).resolves.toBe(false);
+        expect(mocks.buildProjectData).toHaveBeenCalledOnce();
+
+        const entry = getRecentProjects()[0];
+        expect(entry?.projectId).toBe(savedProjectId);
+        expect(entry?.name).toBe(PROJECT_NAME);
+        clearLiveProject();
+        await expect(loadRecentProject(recentKey)).resolves.toBe('committed');
+        const reopened = mocks.projectStoreValue.value;
+        expect(reopened).not.toBeNull();
+        expect(reopened.projectId).toBe(savedProjectId);
+        expect(reopened.name).toBe(PROJECT_NAME);
+    });
+
+    it('refuses to overwrite a named IndexedDB snapshot owned by a different projectId even without a Recent entry (#8460)', async () => {
+        const createdAt = CREATED_AT + 2;
+        const recentKey = `sourdaw:project:${createdAt}`;
+        const savedProjectId = 'aaaaaaaa-aaaa-8aaa-8aaa-aaaaaaaaaaaa';
+        const collidingProjectId = 'bbbbbbbb-bbbb-8bbb-8bbb-bbbbbbbbbbbb';
+        mocks.projectStoreValue.value = {
+            ...makeProjectState(),
+            createdAt,
+            projectId: savedProjectId,
+        };
+        await expect(saveProject()).resolves.toBe(true);
+        recentProjectsStorage.clear();
+
+        mocks.projectStoreValue.value = {
+            ...makeProjectState(),
+            createdAt,
+            name: 'Blank Boot Collision',
+            projectId: collidingProjectId,
+        };
+
+        await expect(saveProject()).resolves.toBe(false);
+
+        clearLiveProject();
+        await expect(loadRecentProject(recentKey)).resolves.toBe('committed');
+        const reopened = mocks.projectStoreValue.value;
+        expect(reopened.projectId).toBe(savedProjectId);
+        expect(reopened.name).toBe(PROJECT_NAME);
     });
 });

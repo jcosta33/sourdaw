@@ -31,7 +31,7 @@ graph TB
 - **Loose coupling**: Modules remain independent and testable
 - **Framework agnostic**: Events work across different layers and technologies
 - **Type safety**: Strong typing prevents communication errors
-- **Asynchronous**: Non-blocking communication preserves performance
+- **Async completion**: `emit` invokes handlers synchronously until their own awaits and returns a promise that settles after async handlers
 - **Extensibility**: New modules can subscribe without modifying existing code
 
 ## Event implementation
@@ -110,100 +110,31 @@ Subscribe to events in other domains to trigger side effects, such as updating a
 
 #### Cross-module event handling
 
-Subscribe to events from other domains. The `on()` method returns an unsubscribe function:
+The app owns composition. `registerDependencies.ts` creates `eventBus`. `bootstrapApplication`
+calls `wireModuleEventBuses`, which passes it to `setArrangementEventBus` and other module setters.
+The Arrangement setter uses `Container.set` for the injected publishing token. `main.tsx` also calls
+`registerNotificationEventBus()` before rendering `ApplicationFirstPaint`. Module code must not import the app bus (`production-code-no-composition-root`).
+
+Pass a narrow subscription interface to a module registrar. The receiving module owns its updates.
+Return the disposer when the subscriber has a bounded lifetime:
 
 ```typescript
-// Illustrative — a module's subscriber file (real example: Toaster/useCases/toasterSubscriber.ts)
+// Illustrative Mixer subscriber
+import { type TrackRemovedPayload } from '#/modules/Arrangement/events';
 
-import { eventBus } from '#/app/bootstrap';
+type TrackRemovedSubscriptions = {
+    on: (event: 'track.removed', handler: (payload: TrackRemovedPayload) => void) => () => void;
+};
 
-export function initMixerSubscribers(): () => void {
-    const unsubscribe = eventBus.on('track.removed', (payload) => {
-        // payload is typed as TrackRemovedPayload — no .payload wrapper
-        const store = getMixerTracksStore();
-        store.update((current) => (current ?? []).filter((track) => track.trackId !== payload.trackId));
-    });
-
-    return unsubscribe;
-}
-```
-
-#### Creating reusable subscription helpers
-
-For events that are frequently subscribed to, you can create a reusable helper function:
-
-```ts
-// Illustrative — hypothetical flags feature (no Common module exists)
-import { eventBus } from '#/app/bootstrap';
-
-type Callback = (flags: FlagsFetchedPayload) => void;
-
-export function subscribeToFlagsFetchedEvent(callback: Callback): () => void {
-    return eventBus.on('flags.fetched', (payload) => {
-        callback(payload);
+export function initMixerSubscribers(events: TrackRemovedSubscriptions): () => void {
+    return events.on('track.removed', ({ trackId }) => {
+        removeMixerTrack(trackId); // Mixer owns this update
     });
 }
 ```
 
-> [!WARNING]
-> Do not resolve Container dependencies at module scope in hook files — resolve them inside `useEffect` instead. Module-scope resolution in a hook file can evaluate before bootstrap has registered dependencies. See [dependency injection](./01-dependency-injection.md) for the full rule.
-
-The following example illustrates the anti-pattern and its fix. Note the use of `useEffectEvent` (stable in React 19.2) to capture the latest callback without adding it to the Effect's dependency array, preventing unnecessary re-subscriptions:
-
-```typescript
-// Illustrative — hypothetical FeatureFlags module
-
-// ❌ Bad: eventBus at module scope in a hook file
-import { eventBus } from '#/app/bootstrap';
-
-export const useFlagSubscription = (callback: () => void) => {
-    useEffect(() => {
-        return eventBus.on('flags.fetched', callback);
-    }, [callback]);
-};
-
-// ✅ Good: useEffectEvent; bus from props / module wiring (not Container.getInstance())
-import { useEffect, useEffectEvent } from 'react';
-
-export const useFlagSubscription = (
-    eventBus: { on: (type: string, cb: () => void) => () => void },
-    callback: () => void
-) => {
-    const onFlagsFetched = useEffectEvent(callback);
-
-    useEffect(() => {
-        const unsubscribe = eventBus.on('flags.fetched', () => {
-            onFlagsFetched();
-        });
-
-        return () => {
-            unsubscribe();
-        };
-    }, [eventBus]);
-};
-```
-
-`useEffectEvent` always sees the latest `callback` value without causing the Effect to re-run. This eliminates stale closure bugs and avoids unnecessary teardown/setup cycles when the callback reference changes.
-
-#### Event handler organization
-
-Structure event handlers for maintainability. Each registration function returns an unsubscribe callback:
-
-```typescript
-// AiRuntime/useCases/registerAiEventHandlers.ts
-
-import { eventBus } from '#/app/bootstrap';
-
-export function registerAiEventHandlers(): () => void {
-    const unsubs = [
-        eventBus.on('track.removed', removeAiTrackContext),
-        eventBus.on('track.selectionChanged', handleSelectionChange),
-        eventBus.on('audioDevice.loaded', analyzeNewDeviceParameters),
-    ];
-
-    return () => unsubs.forEach((unsub) => unsub());
-}
-```
+App wiring supplies the bus. Publishers use small injected tokens, payloads stay pure, and events
+report outcomes. Commands express intent to the owning module. Hooks receive the bus and clean up subscriptions in an effect. Use `useEffectEvent` for changing callbacks.
 
 ## Testing event flows
 

@@ -224,17 +224,10 @@ code: no (all dormant).
   Blocks code: no. Source:
   `src/modules/MIDI/useCases/midiNoteCrud/duplicateClipNotes.ts` (relocated from
   `stores/`).
-- **Close the main-cruise validator config gaps.** The main cruise
-  (`.dependency-cruiser.cjs`) does not set `tsPreCompilationDeps`, so type-only
-  imports are invisible to its rules — only the types
-  (`.dependency-cruiser.types.cjs:79`) and tests
-  (`.dependency-cruiser.tests.cjs:177`) cruises enable it; and the
-  `src/helpers/` shadow-layer exclusion anchor at `.dependency-cruiser.cjs:752`
-  (`^src/helpers/Store/Storage/AutomergeStorage\.ts$`) points at a retired file
-  location — the live file is `src/infra/store/storage/createAutomergeStorage.ts`.
-  Options: enable `tsPreCompilationDeps` on main + repoint/remove the stale
-  anchor vs accept the blind spots. Blocks code: no. Source:
-  `.dependency-cruiser.cjs:269,752,918`.
+- **Close the main-cruise validator config gaps — resolved.** At commit
+  [`234c41b19344a1a11766aad7416f13e3010675ae`](https://github.com/jcosta33/sourdaw/tree/234c41b19344a1a11766aad7416f13e3010675ae),
+  the main cruise omitted type-only edges and its storage exclusion named a retired path.
+  #357 (`35d195874155`) enabled type edges; #339 (`e046b68562ed`) removed the dead exclusion.
 - **Retire the live `no-orphans` warn backlog: 2 orphans remain.** The main
   cruise reports `src/modules/ControlSurface/repositories/pushDisplayProtocol.ts`
   and `pushMidiCodec.ts`: both implement Push 2 protocol primitives, but no
@@ -242,14 +235,14 @@ code: no (all dormant).
   lifecycle tracked by #1745; do not delete or exempt them. Blocks code: no.
   Source: `node scripts/check-dependency-boundaries.mjs` (main: 2 warnings).
 - **Tests cruise exempts same-module barrel imports, contradicting the written
-  same-module rule.** `.dependency-cruiser.tests.cjs` exempts same-module
+  same-module rule.** `scripts/boundaries/dependency-cruiser.tests.cjs` exempts same-module
   targets via `pathNot: '^$1$2'` in both the `cross-module-index-only` and
   `no-relative-cross-module-imports` rules, so a spec importing its own module's
   contract barrel (`../index` from `__tests__/`) passes the gate while
   contradicting CLAUDE.md's same-module rule (relative-to-file only, never the
   module's own barrel). Options: extend the tests cruise to ban own-barrel
   imports from specs vs amend the doc to permit it. Blocks code: no. Source:
-  `.dependency-cruiser.tests.cjs:63-75,83-93`; PR #330 review 4717538952 (two
+  `scripts/boundaries/dependency-cruiser.tests.cjs` rules named above; PR #330 review 4717538952 (two
   merged specs used the pattern, gate stayed green).
 
 ## Transport
@@ -578,11 +571,17 @@ code: no (all dormant).
   param surface vs relabel the AdjustmentBus controls. Blocks code: yes, for
   the remap. Source: `src/modules/AudioEngine/engine/AdjustmentBusNode.ts:42,45`,
   `repositories/devices/reverbDelay/applyReverbParams.ts`.
-- **No live-playback PDC delay path**: `TrackNode.routeOutput` connects
-  straight to destination with no compensation DelayNode (offline render does
-  compensate). Options: build live PDC vs document the limitation. Blocks
-  code: yes, for latency-compensation work. Source:
-  `src/modules/AudioEngine/engine/TrackNode.ts:202` (routeOutput).
+- ~~**No live-playback PDC delay path**~~: **RESOLVED (ADR 0016 / #8997).**
+  Shared route-delay calculation (`getStripDownstreamLatenciesMs.ts`,
+  `getOutputRouteDelaySeconds.ts`, `getSendRouteDelaySeconds.ts`) now drives
+  both live Web Audio (`RouteDelaySlot` on `TrackNode` outputs and
+  `createSendRouting` sends with ~10 ms linear crossfade during playback and
+  zero allocated delay nodes at zero delay) and offline Web Audio / stem /
+  subgraph exports, with parity on `getPrintedLatencyShift`,
+  `estimateRenderTailSeconds`, and native `daw-engine` input-monitoring bypass
+  and pre-route-delay track metering. Source:
+  `src/modules/AudioEngine/engine/routeDelaySlot.ts`,
+  `src/modules/AudioEngine/useCases/latencyCompensation/compensation/getOutputRouteDelaySeconds.ts`.
 - **NativePluginBridgeNode per-block IPC ceiling (architecture).** An async
   desktop-IPC `process_plugin_audio` call per audio block means per-block IPC
   dominates the budget with many native plugins. Options: accept + cap

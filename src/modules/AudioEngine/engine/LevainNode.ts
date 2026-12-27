@@ -6,6 +6,7 @@
  * Follows the same pattern as FermenterNode.
  */
 
+import { closeLevainPort } from '#/infra/audioWorklet/levainPortLifetime';
 import { raceAbortSignal } from '#/infra/audioWorklet/raceAbortSignal';
 import { createReadyHandshake, ensureWorkletRegistered, fetchWasmModule } from '#/infra/audioWorklet/workletInitShared';
 import { logger } from '#/infra/logger/appLogger';
@@ -114,10 +115,11 @@ export async function createLevainNode(
         }
         portClosed = true;
         ctx.removeEventListener('statechange', handleContextStateChange);
-        node.port.close();
+        closeLevainPort(node.port);
     };
     function handleContextStateChange(): void {
         if (isContextGone()) {
+            handshake.reject(new Error('LevainNode context closed before initialization completed'));
             closePort();
         }
     }
@@ -159,8 +161,12 @@ export async function createLevainNode(
     };
     const readyPromise = handshake.promise;
 
-    // Initialize the processor with the binary acquired before node allocation.
-    node.port.postMessage({ type: 'init' });
+    ctx.addEventListener('statechange', handleContextStateChange);
+    if (isContextGone()) {
+        handleContextStateChange();
+    } else {
+        node.port.postMessage({ type: 'init' });
+    }
 
     // Sample loading is driven by `registerLevainDevice` → `loadSamplesForInstrument`,
     // which reads the active patch's `instrumentId`. Do NOT eagerly load a default
@@ -264,9 +270,8 @@ export async function createLevainNode(
         }
         destroyed = true;
         disconnect();
-        ctx.addEventListener('statechange', handleContextStateChange);
-        if (isContextGone()) {
-            closePort();
+        handleContextStateChange();
+        if (portClosed) {
             return;
         }
         node.port.postMessage({ type: 'dispose' });

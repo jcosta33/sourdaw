@@ -165,26 +165,6 @@ impl LevainInstance {
         self.engine.handle_cc(cc, value);
     }
 
-    /// Add a whole sample to the uniquely-owned loading bank in one call. `data`
-    /// is interleaved f32 PCM. Returns `None` if the bank is already shared or
-    /// exceeds limits.
-    ///
-    /// Not what the worklet calls: copying a whole sample is one message-sized
-    /// cost on the render thread, which `begin_sample`, `sample_write_ptr` and
-    /// `commit_sample_frames` bound to one chunk. The native host (which builds
-    /// banks on a control thread) and the pinned wasm measurement recipes
-    /// (`benches/wasm/deviceRecipes.js`) still use this one.
-    pub fn add_sample(
-        &mut self,
-        data: Vec<f32>,
-        frame_count: u32,
-        channels: u8,
-        sample_rate: f32,
-    ) -> Option<u32> {
-        self.engine
-            .add_sample(data, frame_count, channels, sample_rate)
-    }
-
     /// Start uploading a sample into the staged bank, reserving storage for
     /// all of its PCM. Returns the id the sample will have once sealed, or
     /// `None` when the engine refuses (no staged bank, a sample already open,
@@ -456,6 +436,20 @@ impl LevainInstance {
             .is_ok()
     }
 
+    pub fn build_zone_map_with_velocity_fallback(
+        &mut self,
+        num_articulations: u32,
+        num_mics: u32,
+    ) -> bool {
+        self.engine
+            .build_zone_map_with_velocity_fallback(
+                num_articulations as usize,
+                num_mics as usize,
+                true,
+            )
+            .is_ok()
+    }
+
     /// Reserve the staged bank's zone tables: `lut_entries` LUT slots, which
     /// must be the size the dimensions imply, and `arena_entries` arena
     /// entries. The staging's only allocation. Refuses (false), reserving
@@ -546,6 +540,29 @@ impl LevainInstance {
         self.left_buf.as_ptr()
     }
 
+    /// Start a bounded render quantum before writing its first nonempty span.
+    pub fn begin_render_quantum(&mut self, frames: u32) -> bool {
+        let frames = frames as usize;
+        frames <= LEVAIN_BLOCK_FRAMES && self.engine.begin_render_quantum(frames)
+    }
+
+    /// Render the next span to the stereo buffer prefixes. A null return
+    /// means there is no active quantum or the span exceeds its remainder.
+    pub fn process_render_span(&mut self, frames: u32) -> *const f32 {
+        let frames = frames as usize;
+        if frames > LEVAIN_BLOCK_FRAMES {
+            return std::ptr::null();
+        }
+        let left = &mut self.left_buf[..frames];
+        let right = &mut self.right_buf[..frames];
+        if !self.engine.process_render_span(left, right) {
+            return std::ptr::null();
+        }
+        self.nan_flush_count += sanitize_block(left) as u64;
+        self.nan_flush_count += sanitize_block(right) as u64;
+        self.left_buf.as_ptr()
+    }
+
     /// Number of non-finite output samples scrubbed to silence since
     /// construction (DSP-8). Non-zero means a poisoned block was caught at the
     /// wasm output boundary and surfaced for health telemetry.
@@ -561,6 +578,31 @@ impl LevainInstance {
     /// Get number of currently sounding voices.
     pub fn active_voices(&self) -> u32 {
         self.engine.active_voice_count() as u32
+    }
+}
+
+/// Native-only helpers on `LevainInstance` that JavaScript callers do not use.
+///
+/// Deliberately outside the `#[wasm_bindgen]` block so the WASM glue does not
+/// export whole-sample copying.
+impl LevainInstance {
+    /// Add a whole sample to the uniquely-owned loading bank in one call. `data`
+    /// is interleaved f32 PCM. Returns `None` if the bank is already shared or
+    /// exceeds limits.
+    ///
+    /// Kept outside `#[wasm_bindgen]` for native callers (the control-thread
+    /// bank builder and native tests/benches). WASM and browser callers use the
+    /// bounded chunked upload (`begin_sample`, `sample_write_ptr`,
+    /// `sample_write_floats`, `commit_sample_frames`, `seal_sample`).
+    pub fn add_sample(
+        &mut self,
+        data: Vec<f32>,
+        frame_count: u32,
+        channels: u8,
+        sample_rate: f32,
+    ) -> Option<u32> {
+        self.engine
+            .add_sample(data, frame_count, channels, sample_rate)
     }
 }
 
@@ -618,7 +660,25 @@ impl LevainZoneTableBuilder {
                 lo: lo_vel,
                 hi: hi_vel,
             },
+            is_release: false,
         });
+    }
+
+    pub fn mark_last_zone_release(&mut self) {
+        if let Some(zone) = self.zones.last_mut() {
+            zone.is_release = true;
+        }
+    }
+
+    pub fn build_with_velocity_fallback(&mut self, num_articulations: u32, num_mics: u32) -> bool {
+        self.tables = zone::build_zone_tables_with_velocity_fallback(
+            self.zones.iter().copied(),
+            num_articulations as usize,
+            num_mics as usize,
+            true,
+        )
+        .ok();
+        self.tables.is_some()
     }
 
     /// Compute the tables for the zones added so far. Returns false, keeping

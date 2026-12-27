@@ -1,14 +1,13 @@
 import { clone as cloneAutomergeDoc } from '@automerge/automerge';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import {
     configureAutomergeStoragePort,
     flushAutomergeStorageWrites,
 } from '#/infra/store/storage/createAutomergeStorage';
 import { createControlledLockManager } from '#/infra/testing/createControlledLockManager';
-import { activeRecordingRef, takeLaneStore, trackStore, type Track } from '#/modules/Arrangement/stores';
-import { getArrangementHandlers } from '#/modules/Arrangement/useCases';
 import { clearHandlerRegistry, registerHandlerMap, undoHistoryStore } from '#/modules/Command/stores';
 import { clearUndoHistory, resetActionReplayAuthority, setActionHistoryMetadataPort } from '#/modules/Command/useCases';
 import {
@@ -23,11 +22,18 @@ import {
 } from '#/modules/CrdtDocument/useCases';
 
 import { getTrackState } from '../../../repositories/track/getTrackState';
+import { activeRecordingRef } from '../../../stores/activeRecordingRef';
+import { takeLaneStore } from '../../../stores/takeLaneStore';
+import { trackStore } from '../../../stores/trackStore';
+import { getArrangementHandlers } from '../../getArrangementHandlers';
 import { startRecording } from '../startRecording';
 import { stopRecording } from '../stopRecording';
 
+import type { Track } from '../../../stores/trackStore';
+
 beforeEach(() => {
     fillCommandRegisteredPorts();
+    fillAudioEngineToken();
 });
 
 /**

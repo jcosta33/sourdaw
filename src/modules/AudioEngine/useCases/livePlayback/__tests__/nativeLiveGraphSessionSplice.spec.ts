@@ -11,6 +11,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { registerDeviceEnginePorts } from '#/app/registerDeviceEnginePorts';
+import { createNoopAudioDeviceRuntimeSink } from '#/helpers/__tests__/audioDeviceRuntimeSink.mock';
 import { trackStore, type Device, type Track } from '#/modules/Arrangement/stores';
 
 import {
@@ -18,6 +19,7 @@ import {
     type AudioGraphBackend,
     type AudioGraphCommandBatch,
 } from '../../../models/AudioGraphBackend';
+import { configureAudioDeviceRuntimeSink } from '../../configureAudioDeviceRuntimeSink';
 import { disarmNativeLiveAutomationWriter } from '../disarmNativeLiveAutomationWriter';
 import { nativeLiveAutomationWriter, type LiveAutomationWriterPass } from '../nativeLiveAutomationWriterState';
 import { nativeLiveGraphSessionSplice } from '../nativeLiveGraphSessionSplice';
@@ -80,6 +82,8 @@ function passInFlight(): LiveAutomationWriterPass {
             strips: new Map(),
             readTargets: () => [],
             readStrips: () => new Map(),
+            sendLevels: new Map(),
+            readSendLevels: () => new Map(),
             pending: null,
             inheritedHolds: [],
             observers: [],
@@ -100,6 +104,7 @@ function passInFlight(): LiveAutomationWriterPass {
 }
 
 beforeEach(() => {
+    configureAudioDeviceRuntimeSink(createNoopAudioDeviceRuntimeSink());
     apply.mockReset();
     apply.mockResolvedValue(APPLIED);
     mocks.notifyUser.mockReset();

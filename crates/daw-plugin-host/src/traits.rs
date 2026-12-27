@@ -105,7 +105,9 @@ pub enum PluginHostRequest {
     /// component — and asked to be deactivated and activated again so the host
     /// re-reads it. The cycle calls the plugin's own lifecycle, which both its
     /// format and this host bind to the host's UI thread, so the follow-up is
-    /// carried there under the runtime owner's exclusive claim.
+    /// carried there under the runtime owner's exclusive claim. A VST3 change
+    /// the host answers by reading the controller again, with no cycle, is
+    /// carried the same way.
     ComponentRestart,
 }
 
@@ -148,6 +150,9 @@ pub trait EditorWindowHost: Send + Sync {
 
     /// Whether the user may drag this window's edges.
     fn set_resizable(&self, resizable: bool);
+
+    /// Constrain the window's aspect ratio (`Some(width / height)`) or clear it (`None`).
+    fn set_aspect_ratio(&self, _aspect_ratio: Option<f64>) {}
 
     /// End the window. Only after the editor has left it.
     fn destroy(&self);
@@ -435,7 +440,12 @@ pub trait AudioPlugin: Send + Sync {
     /// Set a parameter value (typically 0.0 to 1.0 normalized)
     fn set_parameter(&mut self, param_id: u32, value: f64);
 
-    /// Get all parameters exposed by the plugin
+    /// Get all parameters exposed by the plugin.
+    ///
+    /// Values only: `display_text` is always `None`, because the plugin's text
+    /// is one callback per parameter and the caller holds the instance's
+    /// control gate for the whole enumeration. Ask [`Self::parameter_value_text`]
+    /// for text, one parameter at a time.
     fn get_parameters(&self) -> Vec<PluginParameter>;
 
     /// The plugin's own text for `value` of one parameter, in the unit
@@ -511,6 +521,16 @@ pub trait AudioPlugin: Send + Sync {
     /// no editor to resize.
     fn editor_can_resize(&self) -> bool {
         false
+    }
+
+    /// Aspect ratio (`width / height`) the open editor asks the host window to
+    /// preserve while resizing, or `None` for free-form resizing or a fixed-size
+    /// editor. **Control path only.**
+    ///
+    /// Default is `None`: VST3 has no equivalent hint, and a backend with no
+    /// open editor has no constraint to state.
+    fn editor_aspect_ratio(&self) -> Option<f64> {
+        None
     }
 
     /// Resize the editor because the host's window was resized, reporting the
@@ -845,6 +865,24 @@ pub struct ClapDetectorBinding {
     pub channel: usize,
 }
 
+/// A scratch address in the activated CLAP output layout.
+#[derive(Clone, Copy)]
+pub struct ClapAuxOutputBinding {
+    pub layout: u64,
+    pub channels: [usize; 2],
+}
+
+/// One receiving Bus input, with any earlier ordinary contributions intact.
+pub struct ClapAuxOutput<'a> {
+    pub binding: ClapAuxOutputBinding,
+    pub mix_enabled: bool,
+    pub activation_invalidated: &'a mut bool,
+    pub left: &'a mut [f32],
+    pub right: &'a mut [f32],
+}
+
+pub type ClapAuxOutputs<'a> = [Option<ClapAuxOutput<'a>>; 2];
+
 #[derive(Clone, Copy)]
 pub enum HostedDetectorBinding {
     Clap(ClapDetectorBinding),
@@ -927,6 +965,25 @@ pub trait HostedPluginRuntime: AudioPlugin {
         );
     }
 
+    /// Process programme once and add the selected CLAP outputs to their Buses.
+    fn process_with_clap_aux_outputs(
+        &mut self,
+        inputs: &[&[f32]],
+        outputs: &mut [&mut [f32]],
+        num_samples: usize,
+        midi_events: &[HostMidiEvent],
+        parameter_updates: &[HostParameterUpdate],
+        _auxiliary: ClapAuxOutputs<'_>,
+    ) {
+        self.process_with_midi_and_parameters(
+            inputs,
+            outputs,
+            num_samples,
+            midi_events,
+            parameter_updates,
+        );
+    }
+
     /// Tell the plugin's editor about a parameter the host wrote. Control path
     /// only, and never the audio thread.
     ///
@@ -954,6 +1011,18 @@ pub trait HostedPluginRuntime: AudioPlugin {
     /// format whose restart requests arrive some other way.
     fn apply_component_restart(&mut self) -> Result<bool, PluginError> {
         Ok(false)
+    }
+
+    /// Read again what the host keeps from the plugin's controller, if a state
+    /// restore or the plugin asked for it, with no lifecycle call: a waiting
+    /// bus change or reload stays waiting. **Control path, on the host's UI
+    /// thread.** The default does nothing, for a format whose host keeps none.
+    fn re_read_controller(&mut self) {}
+
+    /// Whether [`Self::re_read_controller`] has anything to read, so a caller
+    /// takes the hop to the UI thread only when it does.
+    fn controller_re_read_pending(&self) -> bool {
+        false
     }
 
     /// Answer the plugin's request that the host call `on_main_thread` on it,
@@ -1012,11 +1081,12 @@ pub trait HostedPluginRuntime: AudioPlugin {
     /// Say out loud what the audio thread recorded about this plugin.
     ///
     /// The audio thread may not allocate or take the I/O lock, so a plugin that
-    /// failed a process call is latched as a flag and reported from here.
-    /// Latched, so a plugin failing every block still produces one line. Control
-    /// path only, and cheap for a plugin that recorded nothing: the recurring
-    /// visit driven by [`take_pending_process_refusal_signal`] calls it on every
-    /// instance, and only the one that failed has anything to say.
+    /// failed a process call is latched as a flag, a lost parameter value is
+    /// counted, and both are reported from here. Latched, so a plugin failing
+    /// every block still produces one line. Control path only, and cheap for a
+    /// plugin that recorded nothing: the recurring visit driven by
+    /// [`take_pending_process_refusal_signal`] calls it on every instance, and
+    /// only one that recorded something has anything to say.
     fn report_plugin_observations(&mut self) {}
 
     /// Whether the plugin has failed a process call since it was created — the
@@ -1052,6 +1122,11 @@ pub trait HostedPluginRuntime: AudioPlugin {
     }
 }
 
+/// Out-of-service reason published when a plugin refuses to start processing.
+/// Both CLAP and VST3 pass the host's input through untouched on this path.
+pub const PROCESSING_START_REFUSED_REASON: &str =
+    "it refused to start processing; its blocks pass through unprocessed";
+
 /// A change in whether the host serves a hosted instance, published once per
 /// change by [`HostedPluginRuntime::take_service_change`].
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -1079,18 +1154,19 @@ impl ServiceChange {
     }
 }
 
-/// Process-wide hint that some plugin latched a process failure.
+/// Process-wide hint that some plugin latched a process failure, or lost its
+/// first parameter value of a kind.
 ///
-/// The same shape as the parameter-event hint and for the same reason: the
-/// failure is recorded on the audio thread, which cannot name the instance
-/// without allocating. A coalescing hint, never the record — each wrapper's own
-/// latch is the record — so a lost signal costs nothing a later failure does not
-/// raise again.
+/// The same shape as the parameter-event hint and for the same reason: it is
+/// recorded on the audio thread, which cannot name the instance without
+/// allocating. A coalescing hint, never the record — each wrapper's own latch
+/// or count is the record.
 static PROCESS_REFUSAL_PENDING: AtomicBool = AtomicBool::new(false);
 
 /// Raise the failure hint. **Called from the audio thread**, so it is one
-/// release store and nothing else — and only on the first block that fails,
-/// because the wrapper's own latch is what decides there is news.
+/// release store and nothing else — and only on the first block that fails or
+/// the first value lost, because the wrapper's own latch or count is what
+/// decides there is news.
 pub fn signal_pending_process_refusal() {
     PROCESS_REFUSAL_PENDING.store(true, Ordering::Release);
 }
@@ -1125,6 +1201,16 @@ pub fn take_pending_service_change_signal() -> bool {
 /// signal.
 #[cfg(test)]
 pub(crate) static PROCESS_REFUSAL_HINT_TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+/// Serialises every test that asserts on the service-change hint, or raises it,
+/// across both backends. Taken after a fixture's own lock and before
+/// [`PROCESS_REFUSAL_HINT_TEST_LOCK`].
+#[cfg(test)]
+pub(crate) fn service_change_hint_test_guard() -> std::sync::MutexGuard<'static, ()> {
+    static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    LOCK.lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
 
 #[cfg(test)]
 mod tests {

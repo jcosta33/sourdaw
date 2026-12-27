@@ -90,10 +90,25 @@ function cloneTrimClipEndForReplay(action: ActionOf<'trimClipEnd'>): AppAction {
 function cloneSlipClipContentForReplay(action: ActionOf<'slipClipContent'>): AppAction {
     const replay = structuredClone(action);
     delete replay.payload.expectedOffset;
+    delete replay.payload.expectedLoopOriginBeat;
     return replay;
 }
 
 function cloneRenameClipForReplay(action: ActionOf<'renameClip'>): AppAction {
+    const replay = structuredClone(action);
+    delete replay.payload.expectedName;
+    return replay;
+}
+
+function cloneTrackAlternativeGuardlessForReplay(
+    action: ActionOf<'createTrackAlternative' | 'switchTrackAlternative' | 'deleteTrackAlternative'>
+): AppAction {
+    const replay = structuredClone(action);
+    delete replay.payload.expectedActiveAlternativeId;
+    return replay;
+}
+
+function cloneRenameTrackAlternativeForReplay(action: ActionOf<'renameTrackAlternative'>): AppAction {
     const replay = structuredClone(action);
     delete replay.payload.expectedName;
     return replay;
@@ -112,10 +127,10 @@ const lowerByActionType: {
     discardDuplicatedClip: cloneForReplay,
     removeAllTracks: cloneForReplay,
     renameTrack: cloneForReplay,
-    createTrackAlternative: cloneForReplay,
-    switchTrackAlternative: cloneForReplay,
-    renameTrackAlternative: cloneForReplay,
-    deleteTrackAlternative: cloneForReplay,
+    createTrackAlternative: cloneTrackAlternativeGuardlessForReplay,
+    switchTrackAlternative: cloneTrackAlternativeGuardlessForReplay,
+    renameTrackAlternative: cloneRenameTrackAlternativeForReplay,
+    deleteTrackAlternative: cloneTrackAlternativeGuardlessForReplay,
     selectTrack: cloneForReplay,
     muteTrack: cloneForReplay,
     soloTrack: cloneForReplay,
@@ -150,6 +165,7 @@ const lowerByActionType: {
     setLoopEnabled: cloneForReplay,
     setMetronomeEnabled: cloneForReplay,
     restoreLoopRegion: cloneForReplay,
+    restoreTimeSignatureChanges: cloneForReplay,
     addClip: cloneForReplay,
     moveClip: cloneForReplay,
     restoreClipPlacement: cloneForReplay,
@@ -267,6 +283,7 @@ const lowerByActionType: {
     importMidiFile: cloneForReplay,
     normalizeClip: cloneForReplay,
     relinkClipAudioSources: cloneForReplay,
+    setClipDenoiseAudio: cloneForReplay,
     reverseClip: cloneForReplay,
     restoreReversedClip: cloneForReplay,
     glueClips: cloneForReplay,
@@ -390,12 +407,9 @@ const lowerByActionType: {
     createProjectFromTemplate: cloneForReplay,
     setProductionBrief: cloneForReplay,
     repairProjectData: cloneForReplay,
-    createVcaGroup: cloneForReplay,
-    assignToVca: cloneForReplay,
-    removeFromVca: cloneForReplay,
-    setVcaGain: cloneForReplay,
-    restoreLegacyVcaState: cloneForReplay,
+    setProjectTuning: cloneForReplay,
     setMidiOutput: cloneForReplay,
+    setTrackVca: cloneForReplay,
     clearMidiOutput: cloneForReplay,
     restoreMidiOutput: cloneForReplay,
     addNotes: cloneForReplay,
@@ -444,6 +458,7 @@ const lowerByActionType: {
     compareToReference: cloneForReplay,
     toggleControlRoomMono: cloneForReplay,
     toggleControlRoomDim: cloneForReplay,
+    setAuditionOutput: cloneForReplay,
     switchMonitor: cloneForReplay,
     getMentorTips: cloneForReplay,
     searchSamples: cloneForReplay,
@@ -475,6 +490,7 @@ const lowerByActionType: {
     elasticToggleMarkerLock: cloneForReplay,
     elasticSetTool: cloneForReplay,
     toggleNodeView: cloneForReplay,
+    setClapAuxReturn: cloneForReplay,
     setControlSurface: cloneForReplay,
     addCvOutput: cloneForReplay,
     removeCvOutput: cloneForReplay,

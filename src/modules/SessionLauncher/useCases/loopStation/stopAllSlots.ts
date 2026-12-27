@@ -1,6 +1,12 @@
 import { loopStationStore } from '../../stores/loopStationStore';
 
+import { loopSlotAudio } from './loopSlotAudio';
+import { stopLoopSlotAudio } from './stopLoopSlotAudio';
+
 export function stopAllSlots(): void {
+    for (const slotId of loopSlotAudio.keys()) {
+        stopLoopSlotAudio(slotId);
+    }
     const state = loopStationStore.value;
     if (!state) {
         return;
@@ -8,13 +14,18 @@ export function stopAllSlots(): void {
     loopStationStore.set({
         ...state,
         slots: state.slots.map((slot) => {
-            if (slot.state !== 'playing' && slot.state !== 'overdubbing' && slot.state !== 'recording') {
+            if (slot.state === 'empty' || slot.state === 'stopped') {
                 return slot;
             }
             if (slot.layers.length === 0) {
                 return { ...slot, state: 'empty' as const, lengthBeats: 0 };
             }
-            return { ...slot, state: 'stopped' as const };
+            const owner = loopSlotAudio.get(slot.id);
+            return {
+                ...slot,
+                state: 'stopped' as const,
+                overdubHistory: owner?.kind === 'loop' ? owner.history?.direction : undefined,
+            };
         }),
     });
 }

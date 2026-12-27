@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { configureAutomergeStoragePort } from '#/infra/store/storage/createAutomergeStorage';
 import {
@@ -100,6 +101,7 @@ function commitAgentBatch(actions: AppAction[]) {
 describe('agent mixer batches with required compensation', () => {
     beforeEach(() => {
         vi.clearAllMocks();
+        fillAudioEngineToken();
         configureRuntimeGraphProjectRevisionValidator(
             (expectedProjectRevision) => captureProjectRevision() === expectedProjectRevision
         );
@@ -240,7 +242,12 @@ describe('agent mixer batches with required compensation', () => {
         expect(reverbSendLevel()).toBe(0.25);
         expect(vocals()?.soloed).toBe(false);
         expect(trackStore.value?.tracks.find((track) => track.id === REVERB_ID)?.soloed).toBe(true);
-        expect(runtimeMocks.engineSetTrackSoloGate).toHaveBeenCalledTimes(soloGateCalls);
+        // Undoing the send re-derives the solo gates for the send fan-out. These
+        // are the send's audit gates, not a second write of the guarded solo inverse.
+        expect(runtimeMocks.engineSetTrackSoloGate.mock.calls.slice(soloGateCalls)).toEqual([
+            [VOCALS_ID, false, { directOutputMuted: true, allowedSendBusIds: expect.any(Set) }],
+            [REVERB_ID, false],
+        ]);
         expect(notifyUserMock).not.toHaveBeenCalled();
     });
 
@@ -311,6 +318,7 @@ describe('agent mixer batches with required compensation', () => {
 describe('manual solo history around an unrecorded exclusive solo', () => {
     beforeEach(() => {
         vi.clearAllMocks();
+        fillAudioEngineToken();
         configureAutomergeStoragePort(null);
         removeCrdtDoc('root');
         createCrdtDoc('root');

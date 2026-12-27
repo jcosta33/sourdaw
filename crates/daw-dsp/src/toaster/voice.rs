@@ -2,15 +2,24 @@
 //!
 //! Voices are pooled and recycled. When a pad is triggered, a free voice
 //! (or the oldest voice) is assigned. Each voice holds its own synth
-//! engine instance and filter/envelope state.
+//! engine instance and filter state. The engine owns its natural tail.
+//! A choke can retire it earlier, without limiting long unchoked hits.
 
 use std::f32::consts::TAU;
 
 use super::{
-    engines::{DrumEngineResources, DrumEngineType, DrumSynthEngine},
+    engines::{hihat_909::CYMBAL_SOURCE, DrumEngineResources, DrumEngineType, DrumSynthEngine},
     pad::{Pad, PadLockOverlay},
 };
 use crate::primitives::{flush_denormal, hz_from_normalized_cutoff, q_from_normalized_resonance};
+
+/// Kit options applied when a voice snapshots a pad for a hit.
+#[derive(Clone, Copy, Default)]
+pub(super) struct KitVoiceOptions {
+    pub(super) circuit_crunch: bool,
+    pub(super) percussion_shaping: bool,
+    pub(super) balanced_voices: bool,
+}
 
 /// The render-time reads a parameter-locked hit must carry on its own voice
 /// (#4636).
@@ -187,8 +196,9 @@ pub struct DrumVoice {
     pub lock_overrides: PadLockOverrides,
     engines: [DrumSynthEngine; DrumEngineType::COUNT],
     active_engine_index: usize,
+    crunch_mix: f32,
+    source_gain: f32,
     filter: SvfFilter,
-    amp_env: ExpDecayEnv,
     filter_active: bool,
     choke_multiplier: f32,
     choke_decay: f32,
@@ -206,15 +216,16 @@ impl DrumVoice {
                 DrumSynthEngine::new_with_resources(engine_type, sample_rate, resources)
             }),
             active_engine_index: DrumEngineType::Kick.index(),
+            crunch_mix: 0.0,
+            source_gain: 1.0,
             filter: SvfFilter::new(),
-            amp_env: ExpDecayEnv::new(),
             filter_active: false,
             choke_multiplier: 1.0,
             choke_decay: 1.0,
         }
     }
 
-    /// Assign this voice to a pad and trigger it.
+    /// Assign this voice to a pad and trigger it with legacy percussion voicing.
     pub fn trigger(
         &mut self,
         pad_index: u8,
@@ -222,23 +233,70 @@ impl DrumVoice {
         velocity: f32,
         midi_note: u8,
         sample_rate: f32,
+        circuit_crunch: bool,
     ) {
+        self.trigger_with_kit_options(
+            pad_index,
+            pad,
+            velocity,
+            midi_note,
+            sample_rate,
+            KitVoiceOptions {
+                circuit_crunch,
+                ..KitVoiceOptions::default()
+            },
+        );
+    }
+
+    pub(super) fn trigger_with_kit_options(
+        &mut self,
+        pad_index: u8,
+        pad: &Pad,
+        velocity: f32,
+        midi_note: u8,
+        sample_rate: f32,
+        kit_options: KitVoiceOptions,
+    ) {
+        let level = velocity * pad.volume;
         self.active = true;
         self.pad_index = pad_index;
-        self.velocity = velocity;
+        self.velocity = level;
         self.age = 0;
         self.choke_multiplier = 1.0;
         self.choke_decay = 1.0;
 
         self.active_engine_index = pad.engine_type.index();
+        self.source_gain =
+            if kit_options.balanced_voices && pad.calibrated_tom_engine != Some(pad.engine_type) {
+                pad.engine_type.balanced_source_gain()
+            } else {
+                1.0
+            };
+        self.crunch_mix = if kit_options.circuit_crunch && pad.engine_type.uses_circuit_crunch() {
+            // Cap the wet share at 50% to keep loud transients and velocity contrast.
+            pad.drive * 0.05
+        } else {
+            0.0
+        };
         let engine = &mut self.engines[self.active_engine_index];
 
         // A voice snapshots the pad before it starts. Several engines derive their
         // oscillator frequency and envelope coefficients inside `trigger`, so
         // applying these values afterwards makes a fresh/recycled voice play the
         // previous sound for its entire hit.
-        let pitch_offset = midi_note as f32 - 60.0 + pad.tune;
-        engine.reset_engine_params();
+        let pitch_offset = if !pad.resonator_tuning
+            && matches!(
+                pad.engine_type,
+                DrumEngineType::Kick808
+                    | DrumEngineType::Tom808Low
+                    | DrumEngineType::Tom808Mid
+                    | DrumEngineType::Tom808High
+            ) {
+            0.0
+        } else {
+            midi_note as f32 - 60.0 + pad.tune
+        };
+        engine.reset_engine_params(pad.modal_preset);
         engine.set_param("open", if pad.is_open { 1.0 } else { 0.0 });
         engine.set_param("tune", pitch_offset);
         engine.set_param("decay", pad.decay);
@@ -252,28 +310,42 @@ impl DrumVoice {
         engine.set_param("pitch_amount", pad.pitch_amount);
         engine.set_param("pitch_decay", pad.pitch_decay);
         engine.set_param("noise_level", pad.noise_level);
-        // Engine-specific kit overrides belong after common controls: FM `tone`,
-        // for example, maps to modulation amount and must remain effective unless
-        // this kit explicitly carries a `mod_amount` override.
+        // In shaped kits an explicit FM amount is Tone's neutral anchor.
+        // Legacy kits always use the saved override as-is.
+        let percussion_tone = kit_options.percussion_shaping.then_some(pad.tone);
         if let Some(value) = pad.mod_ratio {
             engine.set_param("mod_ratio", value);
         }
         if let Some(value) = pad.mod_amount {
-            engine.set_param("mod_amount", value);
+            engine.set_authored_fm_amount(value, percussion_tone);
         }
         if let Some(value) = pad.feedback {
             engine.set_param("feedback", value);
         }
-        engine.trigger(velocity, sample_rate);
+        if pad.use_cymbal_buffer {
+            engine.set_param(CYMBAL_SOURCE, 1.0);
+        }
+        match engine {
+            DrumSynthEngine::Cymbal(engine) => {
+                engine.trigger_pad(pad.cymbal_articulation, velocity, level, sample_rate);
+            }
+            DrumSynthEngine::Shaker(engine) => {
+                engine.trigger_pad(
+                    pad.hand_percussion_articulation,
+                    velocity,
+                    level,
+                    sample_rate,
+                );
+            }
+            DrumSynthEngine::Brush(engine) => engine.trigger(velocity, level, sample_rate),
+            DrumSynthEngine::CrossStick(engine) => engine.trigger(velocity, level, sample_rate),
+            _ => engine.trigger(level, sample_rate, percussion_tone),
+        }
 
         // Setup filter
         self.filter.reset();
         self.filter.set(pad.filter_cutoff, pad.filter_resonance);
         self.filter_active = pad.filter_cutoff < 0.99;
-
-        // Amp envelope (the engine has its own envelope, this is a
-        // safety wrapper that ensures voice deactivation)
-        self.amp_env.trigger(1.0, 2.0, sample_rate); // 2s max voice lifetime
     }
 
     pub fn release(&mut self) {
@@ -292,6 +364,15 @@ impl DrumVoice {
 
         let engine = &mut self.engines[self.active_engine_index];
         let mut sample = engine.tick(sample_rate);
+        if self.crunch_mix > 0.0 {
+            // The softsign has unity slope near silence and bends even quiet
+            // circuit hits without increasing peak gain.
+            let saturated = sample / (1.0 + 16.0 * sample.abs());
+            sample += self.crunch_mix * (saturated - sample);
+        }
+        if self.source_gain != 1.0 {
+            sample *= self.source_gain;
+        }
 
         // Apply choke fade out if released
         sample *= self.choke_multiplier;
@@ -316,5 +397,77 @@ impl DrumVoice {
         }
 
         filtered
+    }
+}
+
+#[cfg(test)]
+mod retirement {
+    use super::{DrumEngineResources, DrumEngineType, DrumVoice, Pad};
+
+    #[test]
+    fn pooled_hits_retire_with_their_engine_and_preserve_long_tails() {
+        for rate in [44_100, 48_000, 96_000] {
+            let sr = rate as f32;
+            let resources = DrumEngineResources::new();
+            let mut voice = DrumVoice::new(sr, &resources);
+            for kind in DrumEngineType::ALL {
+                let mut pad = Pad::new(kind);
+                pad.decay = 1.0;
+                voice.trigger(0, &pad, 1.0, 36, sr, false);
+                let mut tail_peak = 0.0_f32;
+                let mut frames = 0;
+                // The cymbal can decay for eight seconds per e-fold. At 1e-6
+                // its natural retirement is near 111 seconds. This bound
+                // limits the test loop only.
+                while voice.active && frames < 150 * rate {
+                    let sample = voice.tick(sr);
+                    assert!(sample.is_finite());
+                    if frames >= 2 * rate {
+                        tail_peak = tail_peak.max(sample.abs());
+                    }
+                    frames += 1;
+                }
+                assert!(!voice.active, "{kind:?} did not retire at {rate} Hz");
+                assert!(!voice.engines[voice.active_engine_index].is_active());
+                assert_eq!(voice.tick(sr), 0.0);
+                if kind == DrumEngineType::Kick808 {
+                    assert!(tail_peak > 1e-5, "truncated kick at {rate} Hz");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn choke_retires_early_and_retrigger_clears_the_fade() {
+        for sr in [44_100.0, 48_000.0, 96_000.0] {
+            let resources = DrumEngineResources::new();
+            let mut voice = DrumVoice::new(sr, &resources);
+            let mut pad = Pad::new(DrumEngineType::Kick808);
+            pad.decay = 1.0;
+            voice.trigger(0, &pad, 1.0, 36, sr, false);
+            for _ in 0..1024 {
+                voice.tick(sr);
+            }
+            voice.release();
+            for _ in 0..1024 {
+                voice.tick(sr);
+            }
+            assert!(!voice.active);
+            assert_eq!(voice.tick(sr), 0.0);
+            voice.trigger(1, &pad, 1.0, 36, sr, false);
+            voice.release();
+            for _ in 0..128 {
+                voice.tick(sr);
+            }
+            voice.trigger(2, &pad, 1.0, 36, sr, false);
+            for _ in 0..1024 {
+                voice.tick(sr);
+            }
+            let peak = (0..1024)
+                .map(|_| voice.tick(sr).abs())
+                .fold(0.0_f32, f32::max);
+            assert!(voice.active && peak > 1e-3);
+            assert_eq!(voice.pad_index, 2);
+        }
     }
 }

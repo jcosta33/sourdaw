@@ -1,4 +1,4 @@
-import { BEAT_EPSILON } from '../../models/TempoMap';
+import { removeTimeSignatureChangeFrom } from '../../models/TimeSignatureChangeEdits';
 import { timeSignatureMapStore } from '../../stores/timeSignatureMapStore';
 
 export function removeTimeSignatureChange(beat: number): void {
@@ -6,9 +6,5 @@ export function removeTimeSignatureChange(beat: number): void {
     if (!state) {
         return;
     }
-
-    timeSignatureMapStore.set({
-        ...state,
-        changes: state.changes.filter((context) => Math.abs(context.beat - beat) > BEAT_EPSILON),
-    });
+    timeSignatureMapStore.set({ ...state, changes: removeTimeSignatureChangeFrom(state.changes, beat) });
 }

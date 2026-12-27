@@ -91,6 +91,8 @@ export type DeviceParameter = {
     scaling?: 'log' | 'linear';
     choices?: string[];
     automatable: boolean;
+    /** Why an otherwise writable control cannot be driven by a curve or modulation. */
+    automationUnavailableReason?: string;
     hasAutomation: boolean;
 };
 

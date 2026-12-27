@@ -48,6 +48,11 @@ vi.mock('../recordingMidiAdmissionPort', () => ({
 
 vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
     const actual = await importOriginal<typeof import('#/modules/AudioEngine/useCases')>();
+    const engine_double = {
+        context: clock,
+        ensureTrackStrip: (trackId: string) => (trackId === 'track-2' ? otherStrip : strip),
+        getTrackStrip: (trackId: string) => (trackId === 'track-2' ? otherStrip : strip),
+    };
     return {
         resolveStoredControllerHosting: actual.resolveStoredControllerHosting,
         findPadOutputHost: actual.findPadOutputHost,
@@ -61,15 +66,15 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         resolveNoteReceivingInstrument: actual.resolveNoteReceivingInstrument,
         builtinSynthVoice: { read: vi.fn() },
         writeNativeBuiltinParameters: vi.fn(),
-        audioEngine: {
-            context: clock,
-            ensureTrackStrip: (trackId: string) => (trackId === 'track-2' ? otherStrip : strip),
-            getTrackStrip: (trackId: string) => (trackId === 'track-2' ? otherStrip : strip),
-        },
+        AudioEngineToken: engine_double,
+        readAudioEngine: () => engine_double,
         getCompensationDelay: () => 0,
         getDefaultBendRangeSemitones: () => 48,
         getFactoryDrumKitByIndex: () => null,
         isDeviceCarriedByNativeSession: () => false,
+        sendNativeLiveMidiChannel: async () => true,
+        releaseNativeLiveHolds: async () => undefined,
+        discardNativeLiveHoldReleases: async () => undefined,
         sendNativeLiveMidiControl: async () => true,
         sendNativeLiveMidiNote: async () => true,
         takesCarriedNativeNotes: () => false,
@@ -84,6 +89,8 @@ const noteOnModule = await import('../handleWebMidiNoteOn');
 const noteOffModule = await import('../handleWebMidiNoteOff');
 const { handleWebMidiNoteOn } = noteOnModule;
 const { handleWebMidiNoteOff } = noteOffModule;
+const { velocityCalibration } = await import('../velocityCalibration');
+velocityCalibration.configure({ calibratedVelocity: () => null });
 const { activeNotes, channelToNote } = await import('../../../repositories/webMidi/state');
 const { resetMidiState } = await import('../../../repositories/webMidi/lifecycle/resetMidiState');
 
@@ -122,8 +129,8 @@ describe('live Yeast release ownership across input reset', () => {
             const nextOff = vi.fn();
             const firstOn = vi.fn();
             const nextOn = vi.fn();
-            const firstControls = { noteOn: firstOn, noteOff: firstOff };
-            const nextControls = { noteOn: nextOn, noteOff: nextOff };
+            const firstControls = { ready: true, noteOn: firstOn, noteOff: firstOff };
+            const nextControls = { ready: true, noteOn: nextOn, noteOff: nextOff };
             const firstNode = {
                 deviceId: 'first',
                 type: deviceType,

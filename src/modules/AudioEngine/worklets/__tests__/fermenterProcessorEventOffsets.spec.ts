@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach, type Mock } from 'vitest';
 
+import { type FermenterOfflineNote } from '../../models/FermenterOfflineNotes';
 import {
     RealFloat32Array,
     installWorkletGlobals,
@@ -35,6 +36,7 @@ type FermenterProcessorLike = {
     port: { onmessage: ((event: { data: unknown }) => void) | null; postMessage: Mock<(message: unknown) => void> };
     _faulted: boolean;
     _queue: unknown[];
+    _enqueue(event: FermenterOfflineNote): void;
     _telemetryView: Float32Array | null;
     process(inputs: Float32Array[][], outputs: Float32Array[][]): boolean;
 };
@@ -63,6 +65,9 @@ let pendingEventCount = 0;
 const ENGINE_EVENT_CAPACITY = 256;
 
 class FermenterInstanceMock {
+    active_voices(): number {
+        return 0;
+    }
     // ── Immediate setters ────────────────────────────────────────────
     // These take effect at the start of the next render, which is offset 0
     // of the block. Recording them as offset 0 is what they mean, and it is
@@ -130,6 +135,7 @@ class FermenterInstanceMock {
         return pendingEventCount > 0 ? 0 : 3;
     }
     advance_silence(): void {}
+    free(): void {}
 }
 
 vi.mock('../../wasm/daw_dsp.js', () => ({
@@ -342,8 +348,10 @@ describe('FermenterProcessor scheduled-note sample offsets', () => {
         proc.process([], [makeChannels(1, FRAMES)]);
         expect(applied).toEqual([]);
 
+        // The next quantum starts past the note's frame, so the kept note plays late at its start.
+        vi.stubGlobal('currentFrame', 256);
         proc.process([], [makeChannels(2, FRAMES)]);
-        expect(applied).toEqual([{ kind: 'on', note: 60, velocity: 100, channel: 0, offset: 72 }]);
+        expect(applied).toEqual([{ kind: 'on', note: 60, velocity: 100, channel: 0, offset: 0 }]);
     });
 
     it('releases consumed queue storage during sustained look-ahead scheduling', async () => {
@@ -366,9 +374,14 @@ describe('FermenterProcessor scheduled-note sample offsets', () => {
 
     it('faults once instead of growing without bound under sustained producer overload', async () => {
         const proc = await loadProcessor();
+        const savedHandler = proc.port.onmessage;
+        expect(savedHandler).toBeTypeOf('function');
+        if (!savedHandler) {
+            throw new Error('Expected processor port onmessage handler');
+        }
         const queueCapacity = 32_768;
 
-        for (let index = 0; index <= queueCapacity; index++) {
+        for (let index = 0; index < queueCapacity; index++) {
             send(proc, {
                 type: 'noteOn',
                 note: 60,
@@ -376,9 +389,19 @@ describe('FermenterProcessor scheduled-note sample offsets', () => {
                 sampleFrame: index + FRAMES,
             });
         }
-
         expect(proc._queue).toHaveLength(queueCapacity);
+        expect(proc._faulted).toBe(false);
+
+        send(proc, {
+            type: 'noteOn',
+            note: 60,
+            velocity: 100,
+            sampleFrame: queueCapacity + FRAMES,
+        });
+
+        expect(proc._queue).toHaveLength(0);
         expect(proc._faulted).toBe(true);
+        expect(proc.port.onmessage).toBeNull();
         expect(proc.port.postMessage.mock.calls.filter(([message]) => isErrorMessage(message))).toEqual([
             [
                 {
@@ -388,15 +411,18 @@ describe('FermenterProcessor scheduled-note sample offsets', () => {
             ],
         ]);
 
-        send(proc, { type: 'noteOn', note: 61, velocity: 100, sampleFrame: queueCapacity + FRAMES + 1 });
-        send(proc, {
-            type: 'init-sab',
-            sab: new SharedArrayBuffer(160 * Float32Array.BYTES_PER_ELEMENT),
-            byteOffset: 0,
+        savedHandler({ data: { type: 'noteOn', note: 61, velocity: 100, sampleFrame: queueCapacity + FRAMES + 1 } });
+        savedHandler({
+            data: {
+                type: 'init-sab',
+                sab: new SharedArrayBuffer(160 * Float32Array.BYTES_PER_ELEMENT),
+                byteOffset: 0,
+            },
         });
 
-        expect(proc._queue).toHaveLength(queueCapacity);
+        expect(proc._queue).toHaveLength(0);
         expect(proc._telemetryView).toBeNull();
+        expect(proc.process([], [makeChannels(2, FRAMES)])).toBe(false);
         expect(proc.port.postMessage.mock.calls.filter(([message]) => isErrorMessage(message))).toHaveLength(1);
     });
 
@@ -427,5 +453,165 @@ describe('FermenterProcessor scheduled-note sample offsets', () => {
 
         expect(proc._queue).toEqual([]);
         expect(applied).toEqual([]);
+    });
+});
+
+describe('Fermenter offline note admission', () => {
+    beforeEach(() => {
+        resetGrowableMemory(memory, HEAP_BYTES);
+        applied.length = 0;
+        pendingEventCount = 0;
+        vi.stubGlobal('currentFrame', 0);
+    });
+
+    afterEach(() => {
+        vi.stubGlobal('currentFrame', 0);
+    });
+
+    it('queues frame zero and preserves same-frame release, retrigger and expression order', async () => {
+        const proc = await loadProcessor('offline');
+        send(proc, {
+            type: 'admit-offline-fermenter-notes',
+            notes: [
+                { type: 'noteOn', note: 60, velocity: 100, channel: 2, sampleFrame: 0 },
+                { type: 'noteOff', note: 60, channel: 2, sampleFrame: 137 },
+                { type: 'noteOn', note: 60, velocity: 90, channel: 2, sampleFrame: 137 },
+                {
+                    type: 'noteExpression',
+                    note: 60,
+                    channel: 2,
+                    bendSemitones: 1,
+                    pressure: 0.5,
+                    slide: 0,
+                    sampleFrame: 137,
+                },
+            ],
+        });
+        expect(proc.port.postMessage).toHaveBeenCalledWith({ type: 'offline-fermenter-notes-admitted' });
+        expect(renderBlocks(proc, 2)).toEqual([
+            { kind: 'on', note: 60, velocity: 100, channel: 2, offset: 0, absoluteFrame: 0 },
+            { kind: 'off', note: 60, channel: 2, offset: 9, absoluteFrame: 137 },
+            { kind: 'on', note: 60, velocity: 90, channel: 2, offset: 9, absoluteFrame: 137 },
+            { kind: 'expression', note: 60, channel: 2, offset: 9, absoluteFrame: 137 },
+        ]);
+    });
+
+    it.each([
+        { type: 'noteOn', sampleFrame: 10, velocity: 100 },
+        { type: 'noteOn', sampleFrame: 10, note: 60, velocity: NaN },
+        { type: 'noteOff', sampleFrame: 10, note: Infinity },
+        { type: 'noteOff', sampleFrame: 10, note: 60, channel: NaN },
+        { type: 'noteExpression', sampleFrame: 10, note: 60, channel: 0, bendSemitones: 1, pressure: 0 },
+        {
+            type: 'noteExpression',
+            sampleFrame: 10,
+            note: 60,
+            channel: Infinity,
+            bendSemitones: 1,
+            pressure: 0,
+            slide: 0,
+        },
+    ])('rejects the whole plan before enqueueing malformed payload $type', async (invalid) => {
+        const proc = await loadProcessor('offline');
+        const enqueue = vi.spyOn(proc, '_enqueue');
+        try {
+            send(proc, {
+                type: 'admit-offline-fermenter-notes',
+                notes: [{ type: 'noteOn', note: 60, velocity: 100, sampleFrame: 0 }, invalid],
+            });
+            expect(proc._faulted).toBe(true);
+            expect(enqueue).not.toHaveBeenCalled();
+            expect(applied).toHaveLength(0);
+            expect(proc.port.postMessage).not.toHaveBeenCalledWith({ type: 'offline-fermenter-notes-admitted' });
+        } finally {
+            enqueue.mockRestore();
+        }
+    });
+
+    it('admits a complete offline plan beyond the live queue limit', async () => {
+        const proc = await loadProcessor('offline');
+        const notes = Array.from({ length: 32_769 }, (_, sampleFrame) => ({
+            type: 'noteOff',
+            note: 60,
+            sampleFrame,
+        }));
+        send(proc, { type: 'admit-offline-fermenter-notes', notes });
+        expect(proc._queue).toHaveLength(notes.length);
+        expect(proc.port.postMessage).toHaveBeenCalledTimes(2);
+        expect(proc.port.postMessage).toHaveBeenLastCalledWith({ type: 'offline-fermenter-notes-admitted' });
+    });
+
+    it.each([
+        { mode: 'live' as const, notes: [] },
+        { mode: 'offline' as const, notes: '' },
+        { mode: 'offline' as const, notes: [{ type: 'noteOff', note: 60, sampleFrame: -1 }] },
+        {
+            mode: 'offline' as const,
+            notes: [
+                { type: 'noteOff', note: 60, sampleFrame: 2 },
+                { type: 'noteOff', note: 60, sampleFrame: 1 },
+            ],
+        },
+        { mode: 'offline' as const, notes: [{ type: 'noteOff', note: 60, sampleFrame: 0.5 }] },
+    ])('refuses invalid admission $mode $notes', async ({ mode, notes }) => {
+        const proc = await loadProcessor(mode);
+        send(proc, { type: 'admit-offline-fermenter-notes', notes });
+        expect(proc._faulted).toBe(true);
+        expect(applied).toHaveLength(0);
+        expect(proc.port.postMessage).not.toHaveBeenCalledWith({ type: 'offline-fermenter-notes-admitted' });
+    });
+
+    it.each([
+        { type: 'noteOff', note: 256, sampleFrame: 2 },
+        { type: 'noteOff', note: 60, channel: 16, sampleFrame: 2 },
+        { type: 'noteOff', note: 60.5, sampleFrame: 2 },
+        { type: 'noteOn', note: 60, velocity: -0.1, sampleFrame: 2 },
+        { type: 'noteOn', note: 60, velocity: 127.1, sampleFrame: 2 },
+        { type: 'invalid', note: 60, sampleFrame: 2 },
+        null,
+    ])('rejects malformed payload after a valid prefix %s', async (invalid) => {
+        const proc = await loadProcessor('offline');
+        const enqueue = vi.spyOn(proc, '_enqueue');
+        send(proc, {
+            type: 'admit-offline-fermenter-notes',
+            notes: [{ type: 'noteOn', note: 60, velocity: 90.5, sampleFrame: 1 }, invalid],
+        });
+        expect(proc._faulted).toBe(true);
+        expect(enqueue).not.toHaveBeenCalled();
+        expect(proc._queue).toHaveLength(0);
+        expect(proc.port.postMessage).not.toHaveBeenCalledWith({ type: 'offline-fermenter-notes-admitted' });
+    });
+
+    it('admits MIDI endpoints and fractional velocity', async () => {
+        const proc = await loadProcessor('offline');
+        send(proc, {
+            type: 'admit-offline-fermenter-notes',
+            notes: [
+                { type: 'noteOn', note: 0, channel: 0, velocity: 90.5, sampleFrame: 0 },
+                { type: 'noteOff', note: 127, channel: 15, sampleFrame: 1 },
+                { type: 'noteOn', note: 1, velocity: 0, sampleFrame: 2 },
+                { type: 'noteOn', note: 2, velocity: 127, sampleFrame: 3 },
+            ],
+        });
+        expect(proc._faulted).toBe(false);
+        expect(proc._queue).toHaveLength(4);
+        expect(renderBlocks(proc, 1)).toEqual([
+            { kind: 'on', note: 0, velocity: 90.5, channel: 0, offset: 0, absoluteFrame: 0 },
+            { kind: 'off', note: 127, channel: 15, offset: 1, absoluteFrame: 1 },
+            { kind: 'on', note: 1, velocity: 0, channel: 0, offset: 2, absoluteFrame: 2 },
+            { kind: 'on', note: 2, velocity: 127, channel: 0, offset: 3, absoluteFrame: 3 },
+        ]);
+        expect(proc.port.postMessage).toHaveBeenCalledWith({ type: 'offline-fermenter-notes-admitted' });
+    });
+
+    it.each(['repeat', 'late'] as const)('refuses %s admission', async (reason) => {
+        const proc = await loadProcessor('offline');
+        if (reason === 'repeat') {
+            send(proc, { type: 'admit-offline-fermenter-notes', notes: [] });
+        } else {
+            proc.process([], [makeChannels(2, FRAMES)]);
+        }
+        send(proc, { type: 'admit-offline-fermenter-notes', notes: [] });
+        expect(proc._faulted).toBe(true);
     });
 });

@@ -15,6 +15,7 @@ import {
     type TrackCollectionFieldsSnapshot,
 } from '../../events/arrangementTrackSnapshots';
 import { type DeviceSnapshot } from '../../models/DeviceSnapshot';
+import { withSaveWrittenDeviceFieldsFrom } from '../../models/SaveWrittenDeviceFields';
 import { getHeldClips } from '../../models/TrackAlternativeClips';
 import {
     normalizeClipSatelliteEntry,
@@ -23,254 +24,17 @@ import {
 } from '../../stores/clipSatelliteState';
 import { type Clip, type Device, type Track, type TrackAlternative } from '../../stores/trackStore';
 import { applyClipAutomationLaneTransition } from '../../useCases/clip/applyClipAutomationLaneTransition';
+import { applyTrackMixerAutomationLaneTransition } from '../../useCases/clip/applyTrackMixerAutomationLaneTransition';
 import { removeTakesForClips } from '../../useCases/comping/removeTakesForClips';
 import { restoreTakesForClip } from '../../useCases/comping/restoreTakesForClip';
 import { freezeStateSnapshotMatches } from '../../useCases/freezeBounce/freezeStateSnapshotMatches';
 import { getTrackStoreState } from '../../useCases/getTrackStoreState';
 import { updateTrack } from '../../useCases/updateTrack';
 
+import { clipsMatch, notCompared, structuralValueMatches } from './clipSnapshotMatches';
 import { pairedInverseForRedo } from './takeRetirementRedo';
 
 type RestoreTrackClipStatesAction = Extract<AppAction, { type: 'restoreTrackClipStates' }>;
-
-function isPlainRecord(value: unknown): value is Readonly<Record<string, unknown>> {
-    return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
-/**
- * Structural compare over a JSON-shaped payload — the whole-value equality test for
- * anything this restore replaces outright rather than field by field.
- *
- * Safe to recurse without a cycle guard, and that safety is a property of the inputs
- * rather than of this function. Every value that reaches it is either a live store
- * value or a `structuredClone` of one taken moments earlier, and each of those stores
- * admits only JSON-safe scalars, arrays and plain records:
- * `normalize_device_state_value` in `trackStore` for a device-state chunk, the MIDI
- * store's own key validation for notes, and `readClipSatelliteEntry`'s normalizers for
- * a clip's satellites. Nothing here can be self-referential or a class instance.
- *
- * `Object.is` at the leaves rather than `===`, matching `parameterValuesMatch`. The
- * two values being compared are always in-session — an undo entry does not outlive
- * the project load that cleared the history — so neither side has been through the
- * JSON round trip that would normalize `-0` to `0`, and no arithmetic in the model
- * produces `NaN`. The distinction cannot arise without an author, which is the only
- * property this guard needs from it.
- */
-function structuralValueMatches(live: unknown, expected: unknown): boolean {
-    if (Array.isArray(live) || Array.isArray(expected)) {
-        if (!Array.isArray(live) || !Array.isArray(expected) || live.length !== expected.length) {
-            return false;
-        }
-        return live.every((entry, index) => structuralValueMatches(entry, expected[index]));
-    }
-    if (isPlainRecord(live) || isPlainRecord(expected)) {
-        if (!isPlainRecord(live) || !isPlainRecord(expected)) {
-            return false;
-        }
-        const liveKeys = Object.keys(live);
-        if (liveKeys.length !== Object.keys(expected).length) {
-            return false;
-        }
-        return liveKeys.every((key) => structuralValueMatches(live[key], expected[key]));
-    }
-    return Object.is(live, expected);
-}
-
-/**
- * A field this guard deliberately does not compare. Returning `true` unconditionally
- * is the point: the field stays in its comparator table, so the mapped type still
- * refuses to compile when a new one appears, while recording that this particular one
- * must never be allowed to refuse an undo. Every use carries its reason beside it.
- */
-const notCompared = (): boolean => true;
-
-/**
- * A `kneadState` reduced to the shape `ClipKneadState` declares, which is the only
- * shape that survives a document round trip.
- *
- * The live value's key set is not stable, and that instability has nothing to do with
- * the musician. `updateClipKneadState` writes the Knead module's own `KneadClipState`
- * straight onto the clip — wider than the field's declared type, which the compiler
- * misses because the value arrives as a variable rather than a fresh literal — while
- * `normalize_clip_knead_state` in `trackStore` rebuilds exactly the declared keys on
- * every document-origin projection: collaboration sync, merge-on-open, snapshot
- * install. None of those clear the undo stack and nothing re-widens the value
- * afterwards, so a snapshot taken before a projection and a live value taken after it
- * disagree on key count alone, over fields no user authored.
- *
- * `structuralValueMatches` requires identical key sets, so that disagreement would
- * refuse the undo — and `undo` leaves the conflicted entry on `past` reporting
- * nothing, killing the stack for the rest of the session. Projecting both sides onto
- * the declared contract makes the comparison depend only on what a user can author.
- *
- * `originalPitchCenterCents` is carried only when it is a finite number, mirroring
- * `normalize_clip_knead_blob`: that is what makes this projection idempotent under the
- * round trip it exists to survive.
- */
-type DeclaredKneadState = NonNullable<ClipStateSnapshot['kneadState']>;
-
-function declaredKneadState(value: DeclaredKneadState | undefined): DeclaredKneadState | undefined {
-    if (value === undefined) {
-        return undefined;
-    }
-    return {
-        blobs: value.blobs.map((blob) => ({
-            id: blob.id,
-            startTime: blob.startTime,
-            endTime: blob.endTime,
-            pitchCenterCents: blob.pitchCenterCents,
-            ...(typeof blob.originalPitchCenterCents === 'number' && Number.isFinite(blob.originalPitchCenterCents)
-                ? { originalPitchCenterCents: blob.originalPitchCenterCents }
-                : {}),
-            pitchCurveCents: [...blob.pitchCurveCents],
-            voicedConfidence: blob.voicedConfidence,
-        })),
-        retuneSpeedMs: value.retuneSpeedMs,
-        humanizePercent: value.humanizePercent,
-        formantPreserve: value.formantPreserve,
-    };
-}
-
-/**
- * One comparator per field `writeTrackClipState` replaces on a clip, keyed by `Clip`'s
- * own keys with `-?` so an added field does not compile until somebody decides how it
- * is compared. That gate is the entire reason this is a table rather than a deep
- * equality call.
- *
- * Comparing clip *contents* — not just the id sequence — is what this restore
- * actually needs. `updateClipInStore` replaces a clip in place at its existing index,
- * so every single-clip edit in the product leaves the id sequence byte-identical: a
- * guard that reads no further authorises overwriting position, length, gain, fades,
- * lock, colour, stretch, loop and retune state with the pre-operation values, and
- * reports it as a clean restore.
- *
- * The comparison is safe to make this wide because every field below is *authored*.
- * Three properties establish that, and all three had to hold:
- *
- * 1. No clip field is default-filled on the way in. `Clip` has no counterpart to
- *    `normalizeTrack`: `normalize_clip` in `trackStore` and `hydrateClip` in the
- *    `.sdaw` loader both copy an optional field only when it is already present and
- *    never synthesize one. So an absent field stays absent on both sides, and there
- *    is no load-time fill for a comparator to trip over.
- * 2. Nothing recomputes a clip field on a schedule, a render pass or a subscription.
- *    `buildTimelineRenderModel` reads these fields into a view model and writes none
- *    of them back — including `isLinkedInstance`, which it derives from
- *    `parentClipId` for display only. The one derived store write is
- *    `propagateParentChanges`, pushing a parent's `midiOffsetBeats` onto a linked
- *    instance: a real change to project truth that the restore would undo, so
- *    conflicting on it is correct, and it is gated behind an inequality test so it
- *    cannot churn.
- * 3. The writes that land asynchronously still carry an authored change. A recording
- *    buffer resolving onto `audioBufferId`, and a Knead pitch analysis resolving onto
- *    `kneadState`, both arrive on a later tick — but each follows from the musician
- *    arming and recording, or opening the Knead editor on that clip, and each leaves
- *    permanent project truth the restore would silently revert.
- *
- * That matters because the cost of over-refusing is worse than the loss being fixed:
- * `undo` leaves a conflicted entry on `past` and reports nothing to the user, so a
- * comparator that trips on churn nobody authored kills undo for the rest of the
- * session with every older edit stranded behind it.
- */
-type ClipFieldComparators = {
-    readonly [Key in keyof Clip]-?: (live: Clip, expected: ClipStateSnapshot) => boolean;
-};
-
-const CLIP_FIELD_COMPARATORS: ClipFieldComparators = {
-    id: (live, expected) => live.id === expected.id,
-    trackId: (live, expected) => live.trackId === expected.trackId,
-    name: (live, expected) => live.name === expected.name,
-    startBeat: (live, expected) => live.startBeat === expected.startBeat,
-    endBeat: (live, expected) => live.endBeat === expected.endBeat,
-    type: (live, expected) => live.type === expected.type,
-    audioBufferId: (live, expected) => live.audioBufferId === expected.audioBufferId,
-    fileId: (live, expected) => live.fileId === expected.fileId,
-    assetHash: (live, expected) => live.assetHash === expected.assetHash,
-    audioOffsetBeats: (live, expected) => live.audioOffsetBeats === expected.audioOffsetBeats,
-    audioOffsetSeconds: (live, expected) => live.audioOffsetSeconds === expected.audioOffsetSeconds,
-    audioUnwrappedOffsetSeconds: (live, expected) =>
-        live.audioUnwrappedOffsetSeconds === expected.audioUnwrappedOffsetSeconds,
-    audioLoopStartSeconds: (live, expected) => live.audioLoopStartSeconds === expected.audioLoopStartSeconds,
-    audioLoopPassEntrySeconds: (live, expected) =>
-        live.audioLoopPassEntrySeconds === expected.audioLoopPassEntrySeconds,
-    audioLoopPassOriginBeat: (live, expected) => live.audioLoopPassOriginBeat === expected.audioLoopPassOriginBeat,
-    midiOffsetBeats: (live, expected) => live.midiOffsetBeats === expected.midiOffsetBeats,
-    fadeInBeats: (live, expected) => live.fadeInBeats === expected.fadeInBeats,
-    fadeOutBeats: (live, expected) => live.fadeOutBeats === expected.fadeOutBeats,
-    gain: (live, expected) => live.gain === expected.gain,
-    color: (live, expected) => live.color === expected.color,
-    locked: (live, expected) => live.locked === expected.locked,
-    muted: (live, expected) => live.muted === expected.muted,
-    stretchMode: (live, expected) => live.stretchMode === expected.stretchMode,
-    stretchRatio: (live, expected) => live.stretchRatio === expected.stretchRatio,
-    loopEnabled: (live, expected) => live.loopEnabled === expected.loopEnabled,
-    loopLength: (live, expected) => live.loopLength === expected.loopLength,
-    // Authored loop truth like `loopEnabled`: the anchor `setClipLoop` and a
-    // looped clip's first start trim stamp, so a restore that reverted one
-    // without the other would leave the loop window reading from the wrong
-    // placement (#4988).
-    loopOriginBeat: (live, expected) => live.loopOriginBeat === expected.loopOriginBeat,
-    followAction: (live, expected) => live.followAction === expected.followAction,
-    generating: (live, expected) => live.generating === expected.generating,
-    isGhost: (live, expected) => live.isGhost === expected.isGhost,
-    // Excluded: a view toggle that happens to be persisted, not clip content.
-    // `toggleInlineEditing` flips it when the musician opens the in-place MIDI editor
-    // on a clip, which is an ordinary thing to be doing on one clip of a track while
-    // undoing an edit to another. Restoring a stale value closes an editor — visible,
-    // and one click to reopen. Refusing the undo instead costs the whole undo stack,
-    // silently, and that trade is never worth making for an editor's open state.
-    isInlineEditing: notCompared,
-    parentClipId: (live, expected) => live.parentClipId === expected.parentClipId,
-    isLinkedInstance: (live, expected) => live.isLinkedInstance === expected.isLinkedInstance,
-    sourceKeyRoot: (live, expected) => live.sourceKeyRoot === expected.sourceKeyRoot,
-    sourceScaleName: (live, expected) => live.sourceScaleName === expected.sourceScaleName,
-    overrides: (live, expected) => structuralValueMatches(live.overrides, expected.overrides),
-    // Structural, over both sides projected onto the declared `ClipKneadState`
-    // contract — see `declaredKneadState` for why the raw live value's key set is not
-    // something a comparison may depend on. The retune edits this is here to protect
-    // all live on the declared fields, and Knead's writes do not go through
-    // `executeAppAction`, so nothing else files an undo entry for them.
-    //
-    // Compared only when the snapshot carries one, and that half-comparison is the
-    // whole point. A clip acquires a `kneadState` merely by being *selected* while the
-    // Knead editor is the open audio-edit mode: the editor mounts on whatever clip the
-    // selection store names, its effect fires the pitch analysis for a clip with no
-    // blobs, and `updateClipKneadState` seeds a default payload for a clip that had no
-    // state at all — a fresh object every time, so its no-op short-circuit cannot fire.
-    // Comparing an absent snapshot value against that seeded default refuses the undo,
-    // and `undo` leaves the conflicted entry on `past` reporting nothing, so the whole
-    // stack dies on the most ordinary vocal-editing gesture in the product.
-    //
-    // Skipping the comparison costs the musician nothing, because the snapshot has no
-    // `kneadState` to restore either: `restoredClips` leaves the live value in place
-    // rather than writing the absence back. A snapshot that *does* carry one is a
-    // genuine retune the restore would throw away, and still conflicts.
-    kneadState: (live, expected) =>
-        expected.kneadState === undefined ||
-        structuralValueMatches(declaredKneadState(live.kneadState), declaredKneadState(expected.kneadState)),
-};
-
-/**
- * Two clip collections hold the same clips, in the same order, with the same contents.
- * Positional and length-checked first, so an added, removed, split or reordered clip
- * still conflicts exactly as it did when this compared ids alone.
- */
-function clipsMatch(
-    liveClips: readonly Clip[] | undefined,
-    expectedClips: readonly ClipStateSnapshot[] | undefined
-): boolean {
-    const live = liveClips ?? [];
-    const expected = expectedClips ?? [];
-    if (live.length !== expected.length) {
-        return false;
-    }
-    return live.every((clip, index) => {
-        const expectedClip = expected[index];
-        if (expectedClip === undefined) {
-            return false;
-        }
-        return Object.values(CLIP_FIELD_COMPARATORS).every((matches) => matches(clip, expectedClip));
-    });
-}
 
 /**
  * `undefined` is admitted on both sides defensively rather than because a live device
@@ -324,17 +88,18 @@ function deviceStateMatches(
  * churn, and restoring a stale pair would point a live device at the wrong plugin
  * instance.
  *
- * `externalStateChunk` is the one exclusion, and it is preserved rather than restored:
- * `restoredDevices` keeps the live chunk on the written device, so this guard is not
- * being asked about a value the write replaces. Comparing it instead would refuse
+ * `externalStateChunk` and `externalPluginPortableId`, which Save writes, are the
+ * exclusions, and they are preserved rather than restored: `restoredDevices` keeps the
+ * live values on the written device, so this guard is not being asked about a value the
+ * write replaces. Comparing the chunk instead would refuse
  * undos against churn no user authored — a plugin's opaque chunk can change with no
  * gesture behind it — and that trade is never worth making, because a refused undo is
  * silent and costs the whole stack.
  *
- * Skipping the comparison is only sound *because* the write skips the field too. It
- * cannot be made sound by the save path: `captureExternalPluginStates` compares each
- * host read against `capturedNativePluginStateCache` — this peer's own last read —
- * and skips before it ever looks at the store, so a chunk rolled back in the store
+ * Skipping the comparison is only sound *because* the write skips the fields too. It
+ * cannot be made sound by the save path: `captureExternalPluginStates` commits nothing
+ * over a differing stored chunk when `capturedNativePluginStateCache` — this peer's own
+ * last read — already holds the host's answer, so a chunk rolled back in the store
  * alone is never re-committed and reaches disk stale.
  */
 function deviceMatches(live: Device, expected: DeviceSnapshot): boolean {
@@ -421,9 +186,15 @@ function alternativesMatch(
 }
 
 function freezeAggregateMatches(track: Track, expected: TrackCollectionFieldsSnapshot): boolean {
+    if (expected.frozenBufferId !== undefined) {
+        return freezeStateSnapshotMatches(track, {
+            frozen: expected.frozen,
+            frozenBufferId: expected.frozenBufferId,
+            freezeState: expected.freezeState,
+        });
+    }
     return freezeStateSnapshotMatches(track, {
         frozen: expected.frozen,
-        ...(expected.frozenBufferId === undefined ? {} : { frozenBufferId: expected.frozenBufferId }),
         freezeState: expected.freezeState,
     });
 }
@@ -447,6 +218,8 @@ type TrackFieldComparators = {
 const TRACK_FIELD_COMPARATORS: TrackFieldComparators = {
     kind: (track, expected) => track.kind === expected.kind,
     devices: (track, expected) => devicesMatch(track.devices, expected.devices),
+    gain: (track, expected) => expected.gain === undefined || Object.is(track.gain, expected.gain),
+    pan: (track, expected) => expected.pan === undefined || Object.is(track.pan, expected.pan),
     frozen: freezeAggregateMatches,
     frozenBufferId: freezeAggregateMatches,
     freezeState: freezeAggregateMatches,
@@ -532,6 +305,9 @@ const SNAPSHOT_ENTRY_GUARDS: SnapshotEntryGuards = {
     // there has written nothing. Comparing it a second time here would only duplicate
     // that check against the same live state.
     clipAutomationLanes: notCompared,
+    // Guarded ahead of track writes by `applyTrackMixerAutomationLaneTransition` in
+    // `execute`, matching `clipAutomationLanes`.
+    mixerAutomationLanes: notCompared,
     // Excluded because the transition it describes reads no part of it: the redo
     // leg's only take-lane effect is `removeTakesForClips(retiringClipIds)`, a pure
     // removal derived from the clip-set difference between `expected` and
@@ -615,10 +391,11 @@ function liveClipsById(track: Track): Map<string, Clip> {
  * overwrite; skipping a write for a field the guard did compare is a silent failure to
  * restore. The two halves are one rule — a field this write replaces must be a field the
  * guard compared — and `restoredDevices` is that rule applied to the only other
- * uncompared field the write touches, `Device.externalStateChunk`. It differs only in
- * which value survives: this one leaves live state alone because the snapshot has
- * nothing there to restore, while that one leaves live state alone because the snapshot's
- * value has no authority over a field nothing checked.
+ * uncompared fields the write touches, `Device.externalStateChunk` and
+ * `Device.externalPluginPortableId`. It differs only in which value survives: this one
+ * leaves live state alone because the snapshot has nothing there to restore, while that
+ * one leaves live state alone because the snapshot's values have no authority over fields
+ * nothing checked.
  */
 function restoredClips(
     clips: readonly ClipStateSnapshot[],
@@ -647,23 +424,22 @@ function liveDevicesById(track: Track): Map<string, Device> {
 }
 
 /**
- * The devices to write, which is the snapshot's devices except for
- * `externalStateChunk`.
+ * The devices to write, which is the snapshot's devices except for the save-written
+ * fields (`SaveWrittenDeviceFields`).
  *
  * Same asymmetry as `restoredClips`, reached from the other direction and for the same
- * rule: `deviceMatches` does not compare this field, so the write must not replace it.
- * Here the snapshot always carries a value rather than sometimes lacking one, so the
- * live chunk wins outright — including when the live device has no chunk at all, which
- * is why the key is dropped rather than left at the snapshot's value.
+ * rule: `deviceMatches` does not compare these fields, so the write must not replace
+ * them. The live values win outright, including a live device that has none.
  *
  * A snapshot device with no live counterpart is a device this restore is reinstating.
- * There is no live chunk to preserve, and the snapshot's is the only one in existence,
+ * There is no live value to preserve, and the snapshot's is the only one in existence,
  * so it is written as captured.
  *
- * Spread-and-override rather than a rebuilt literal, deliberately: the snapshot's
- * elements are whole cloned `Device` objects that merely satisfy `DeviceSnapshot`, and
- * naming the fields here would silently drop any field added to `Device` later — the
- * exact loss the comparator tables above are shaped to make impossible.
+ * Copied from the whole snapshot device rather than a rebuilt literal, deliberately: the
+ * snapshot's elements are whole cloned `Device` objects that merely satisfy
+ * `DeviceSnapshot`, and naming the fields here would silently drop any field added to
+ * `Device` later, the exact loss the comparator tables above are shaped to make
+ * impossible.
  */
 function restoredDevices(
     devices: readonly DeviceSnapshot[],
@@ -671,13 +447,7 @@ function restoredDevices(
 ): DeviceSnapshot[] {
     return devices.map((device) => {
         const liveDevice = liveByDeviceId.get(device.id);
-        if (liveDevice === undefined) {
-            return device;
-        }
-        const { externalStateChunk: _capturedChunk, ...withoutChunk } = device;
-        return liveDevice.externalStateChunk === undefined
-            ? withoutChunk
-            : { ...withoutChunk, externalStateChunk: liveDevice.externalStateChunk };
+        return liveDevice === undefined ? device : withSaveWrittenDeviceFieldsFrom(device, liveDevice);
     });
 }
 
@@ -691,7 +461,7 @@ function writeTrackClipState(entry: TrackClipStateSnapshot): void {
     updateTrack(entry.trackId, (track) => {
         const liveByClipId = liveClipsById(track);
         const liveByDeviceId = liveDevicesById(track);
-        return {
+        const nextTrack: Track = {
             ...track,
             clips: restoredClips(entry.clips, liveByClipId),
             kind: entry.trackFields.kind,
@@ -707,6 +477,13 @@ function writeTrackClipState(entry: TrackClipStateSnapshot): void {
                 clips: restoredClips(alternative.clips, liveByClipId),
             })),
         };
+        if (entry.trackFields.gain !== undefined) {
+            nextTrack.gain = entry.trackFields.gain;
+        }
+        if (entry.trackFields.pan !== undefined) {
+            nextTrack.pan = entry.trackFields.pan;
+        }
+        return nextTrack;
     });
 
     const midiClipIds = new Set([
@@ -758,7 +535,7 @@ function transitionRetiredTakeLanes(
     expectedEntries: readonly TrackClipStateSnapshot[],
     replacementEntries: readonly TrackClipStateSnapshot[]
 ): void {
-    const lanesToRestore = replacementEntries.flatMap((entry) => [...(entry.retiredTakeLanes ?? [])]);
+    const lanesToRestore = replacementEntries.flatMap((entry) => entry.retiredTakeLanes ?? []);
     if (lanesToRestore.length > 0) {
         restoreTakesForClip(lanesToRestore);
         return;
@@ -958,27 +735,30 @@ function clearMidiClipDataDroppedByRestore(
  * vacuously true on `[]`, and a `replacement` track nobody checked is an unguarded
  * overwrite of whatever is live there now.
  *
- * Clip-scoped automation lanes are the second guard, applied per replacement entry
- * in one pass with `applyClipAutomationLaneTransition`, which both validates and
- * writes each entry's lanes before moving to the next. With two or more replacement
- * entries — `consolidateAllTracks` is multi-track by construction — an earlier
- * entry's automation writes can already be live when a later entry refuses,
- * returning `conflict` after this loop has mutated the store. That is not a defect
- * in this loop: `executeAppAction` runs `execute` inside an ambient storage
- * transaction and calls `storage_transaction.abort()` on a `conflict` result before
- * throwing, which walks back every pending write this synchronous call made,
- * including the earlier entries' automation. The all-or-nothing guarantee is real
- * but inherited from the caller, not produced locally by this loop's ordering —
- * reordering the loop, adding an early return, or introducing an `await` would
- * silently remove it while leaving this comment's claim intact. If this handler
- * ever needs the guarantee to hold locally instead, `restoreStripSilenceState` and
- * `restoreClipGlueState` show the route: pre-flight every entry with
+ * Clip-scoped and track-level mixer automation lanes are the second guard,
+ * applied per replacement entry in one pass with
+ * `applyClipAutomationLaneTransition` and `applyTrackMixerAutomationLaneTransition`,
+ * which both validate and write each entry's lanes before moving to the next.
+ * With two or more replacement entries — `consolidateAllTracks` is multi-track
+ * by construction — an earlier entry's automation writes can already be live when
+ * a later entry refuses, returning `conflict` after this loop has mutated the
+ * store. That is not a defect in this loop: `executeAppAction` runs `execute`
+ * inside an ambient storage transaction and calls `storage_transaction.abort()`
+ * on a `conflict` result before throwing, which walks back every pending write
+ * this synchronous call made, including the earlier entries' automation. The
+ * all-or-nothing guarantee is real but inherited from the caller, not produced
+ * locally by this loop's ordering — reordering the loop, adding an early return,
+ * or introducing an `await` would silently remove it while leaving this
+ * comment's claim intact. If this handler ever needs the guarantee to hold
+ * locally instead, `restoreStripSilenceState` and `restoreClipGlueState` show
+ * the route: pre-flight every entry with
  * `clipAutomationLaneTransitionMatchesStore` before applying any of them.
  *
  * `undoable: false` — invoked only by undo/redo machinery; must not itself
  * create a new undo entry.
  */
 export const handleRestoreTrackClipStates = createHandler<'restoreTrackClipStates'>({
+    canReportConflict: true,
     execute: (action) => {
         if (!everyEntryMatchesLiveState(action.payload.expected)) {
             return { status: 'conflict' };
@@ -992,12 +772,30 @@ export const handleRestoreTrackClipStates = createHandler<'restoreTrackClipState
                 // so nothing proved its live automation is what the snapshot assumes.
                 return { status: 'conflict' };
             }
+            if (
+                (expectedEntry.trackFields.gain === undefined) !== (entry.trackFields.gain === undefined) ||
+                (expectedEntry.trackFields.pan === undefined) !== (entry.trackFields.pan === undefined) ||
+                (expectedEntry.mixerAutomationLanes === undefined) !== (entry.mixerAutomationLanes === undefined)
+            ) {
+                return { status: 'conflict' };
+            }
             const affectedClipIds = [...new Set([...clipIdsOf(expectedEntry), ...clipIdsOf(entry)])];
             if (
                 !applyClipAutomationLaneTransition(
                     affectedClipIds,
                     expectedEntry.clipAutomationLanes,
                     entry.clipAutomationLanes
+                )
+            ) {
+                return { status: 'conflict' };
+            }
+            if (
+                expectedEntry.mixerAutomationLanes !== undefined &&
+                entry.mixerAutomationLanes !== undefined &&
+                !applyTrackMixerAutomationLaneTransition(
+                    entry.trackId,
+                    expectedEntry.mixerAutomationLanes,
+                    entry.mixerAutomationLanes
                 )
             ) {
                 return { status: 'conflict' };

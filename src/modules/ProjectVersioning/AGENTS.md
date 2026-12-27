@@ -16,13 +16,15 @@ Public surface: `useCases/index.ts`, `stores/index.ts`.
 
 ## Invariants & Traps
 
+- The version store composes the shared plain-JSON adapter and persists metadata only, with snapshot owner but empty payload and zero size. The live store retains the payload.
+
 - **Snapshot vs CRDT Branches**: Version control branches represent user-created snapshot milestones, distinct from Automerge collaborative branches in `CrdtDocument`.
 - **Destructive Restore Guard**: Restoring a version replaces current active project state; uncommitted modifications should be verified or versioned beforehand.
 - **Non-Blocking Autosave**: Autosave snapshots run periodically without blocking UI rendering or audio thread deadlines.
 
 ## Verification
 
-PR CI owns broader unit and crate suites. Locally run only the exact changed spec or filtered Rust test.
+Nightly owns the complete unit suite and its coverage; PR CI owns the broader crate suites. Locally run only the exact changed spec or filtered Rust test.
 
 ```bash
 pnpm guard --profile focused -- pnpm test:run <changed-spec>

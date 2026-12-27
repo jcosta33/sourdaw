@@ -1,5 +1,5 @@
-import { audioEngine } from '../../repositories/createWebAudioEngine';
+import { readAudioEngine } from '../engineAccess/readAudioEngine';
 
 export function setTrackGain(trackId: string, gain: number): void {
-    audioEngine.setTrackGain(trackId, gain);
+    readAudioEngine().setTrackGain(trackId, gain);
 }

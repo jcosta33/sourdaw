@@ -74,6 +74,9 @@ const zeroLengthClip: Clip = {
 
 const preRollClip: Clip = { ...zeroLengthClip, id: 'clip-pre-roll', name: 'Pre-roll', startBeat: -2, endBeat: 1 };
 
+const altBZeroLengthClip: Clip = { ...zeroLengthClip, id: 'clip-zero-alt-b', name: 'Zero B' };
+const altBPreRollClip: Clip = { ...preRollClip, id: 'clip-pre-roll-alt-b', name: 'Pre-roll B' };
+
 const fullTrack: Track = {
     id: 'track-full',
     name: 'Full',
@@ -129,7 +132,7 @@ const fullTrack: Track = {
     activeAlternativeId: 'alt-a',
     alternatives: [
         { id: 'alt-a', name: 'A', clips: [audioClip] },
-        { id: 'alt-b', name: 'B', clips: [zeroLengthClip, preRollClip] },
+        { id: 'alt-b', name: 'B', clips: [altBZeroLengthClip, altBPreRollClip] },
     ],
     vcaGroupId: 'vca-1',
     midiOutputTrackId: 'track-midi',
@@ -191,5 +194,19 @@ describe('decodeTrackSnapshot', () => {
         ],
     ])('refuses %s', (_label, value) => {
         expect(decodeTrackSnapshot(value)).toBeNull();
+    });
+});
+
+describe('sanitizeTrackSnapshot parent cycles', () => {
+    it('keeps every track and breaks the cycle two folders form through each other', () => {
+        const folderA = { ...fullTrack, id: 'folder-a', kind: 'folder', parentId: 'folder-b' };
+        const folderB = { ...fullTrack, id: 'folder-b', kind: 'folder', parentId: 'folder-a' };
+
+        const sanitized = sanitizeTrackSnapshot({ tracks: [folderA, folderB], selectedTrackId: null });
+
+        expect(sanitized.tracks.map((track) => [track.id, track.parentId])).toEqual([
+            ['folder-a', null],
+            ['folder-b', 'folder-a'],
+        ]);
     });
 });

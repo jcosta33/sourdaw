@@ -16,7 +16,9 @@ Our custom `Store` (factory at `#/infra/store/createStore`, React bind at `#/inf
 
 ## Cross-module store contracts
 
-Business-layer stores (located at `ModuleName/stores/`, outside `presentations/`) are **cross-module read contracts**. Import only via the **`#/modules/<M>/stores` barrel** (never a deep file path). Other modules may **subscribe/read**; they must **not** call `store.set` on a foreign store — write through the owning module’s use cases or `executeAppAction`. Owning-module use cases may read/write their own store. Presentation **hooks/views** bind with `useStore`; leaf **components** should receive data via props (same-module store imports from components are machine-banned; prefer views/hooks).
+Business-layer stores (located at `ModuleName/stores/`, outside `presentations/`) are **cross-module read contracts**. Import only via the **`#/modules/<M>/stores` barrel** (never a deep file path). Other modules may **subscribe/read**; they must **not** call `store.set` on a foreign store — write through the owning module’s use cases or `executeAppAction`. Owning-module use cases may read/write their own store. Cross-module relative timeline zoom uses Arrangement’s synchronous `zoomTimelineBy` view operation; it does not create project history. Presentation **hooks/views** bind with `useStore`; leaf **components** should receive data via props (same-module store imports from components are machine-banned; prefer views/hooks).
+
+A foreign store writer remains a write capability when imported by name or alias. Reads through the store contract are permitted. Arrangement owns clip warp writes, including Elastic marker commands and their undo/redo. The ElasticAudio warp writer boundary spec checks named imports and namespace member or destructured access to its listed Arrangement writers. Other writer capability enforcement is review only.
 
 Presentation-layer stores (located at `ModuleName/presentations/stores/`) are **module-private**. They hold UI preferences (zoom, sidebar state, panel layout) and are never imported by another module.
 
@@ -43,7 +45,7 @@ This section provides a practical guide to creating, persisting, and subscribing
 
 ### 1. Define and create the store
 
-A store is a module-level singleton from `createStore` (`#/infra/store/createStore`).
+A store is a module-level singleton from `createStore` (`#/infra/store/createStore`). Put an observable runtime store in its owning module’s `stores/` layer; keep it private when only that module reads it. For browser preferences with no subscribers, use the owning repository’s storage adapter through use cases instead of creating a disposable store.
 
 ```typescript
 // Illustrative — e.g. WorkspaceShell/stores/workspaceStore.ts

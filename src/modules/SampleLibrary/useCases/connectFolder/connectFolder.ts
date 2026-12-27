@@ -1,7 +1,9 @@
 import { isDesktopRuntime } from '#/utils/desktopRuntime';
+import { notifyUser } from '#/utils/Notification/notifyUser';
 import { basename_from_path } from '#/utils/path-basename';
 
 import { type LibraryRoot } from '../../models/LibraryTypes';
+import { pickBrowserSampleFolder } from '../../repositories/pickBrowserSampleFolder';
 import { pickNativeSampleFolder } from '../../repositories/pickNativeSampleFolder';
 import { addLibraryRoot } from '../../stores/libraryStore';
 
@@ -9,14 +11,11 @@ import { scanBrowserDirectory } from './scanBrowserDirectory';
 import { scanNativeDirectory } from './scanNativeDirectory';
 
 async function connectFolderBrowser(): Promise<string | null> {
-    // Check for File System Access API support
-    if (!('showDirectoryPicker' in window)) {
-        // Fallback: alert the user
-        return null;
-    }
-
     try {
-        const handle = await window.showDirectoryPicker({ mode: 'read' });
+        const handle = await pickBrowserSampleFolder();
+        if (!handle) {
+            return null;
+        }
         const id = `lib-${crypto.randomUUID().slice(0, 12)}`;
 
         const root: LibraryRoot = {
@@ -37,8 +36,11 @@ async function connectFolderBrowser(): Promise<string | null> {
         void scanBrowserDirectory(root);
 
         return id;
-    } catch {
-        // User cancelled the picker
+    } catch (error) {
+        if (error instanceof DOMException && error.name === 'AbortError') {
+            return null;
+        }
+        notifyUser('Could not access the folder. Check browser permissions and try again.', 'error');
         return null;
     }
 }
@@ -71,6 +73,7 @@ async function connectFolderNative(): Promise<string | null> {
 
         return id;
     } catch {
+        notifyUser('Could not open the folder picker. Try again.', 'error');
         return null;
     }
 }

@@ -1,6 +1,6 @@
 import { type TrackChannelStrip } from '../../models/AudioEngineState';
-import { audioEngine } from '../../repositories/createWebAudioEngine';
+import { readAudioEngine } from '../engineAccess/readAudioEngine';
 
 export function getTrackStrip(trackId: string): TrackChannelStrip | undefined {
-    return audioEngine.getTrackStrip(trackId);
+    return readAudioEngine().getTrackStrip(trackId);
 }

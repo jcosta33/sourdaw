@@ -32,6 +32,7 @@ import { checkElectronRuntimeProvenance, electronReleaseInventoryContract } from
 import { checkLevainProvenance } from './checkLevainProvenance.ts';
 import { checkLgplRuntimeProvenance } from './checkLgplRuntimeProvenance.ts';
 import { checkProjectLicense } from './checkProjectLicense.ts';
+import { checkPublicAudioWorklets } from './checkPublicAudioWorklets.ts';
 import { licenceInputDigest, type LicenceInputProjection } from './dependencyLicenseInputProjection.ts';
 import { DEPENDENCY_LICENSE_REPORT_PATH } from './dependencyLicenseReport.ts';
 import {
@@ -154,6 +155,9 @@ export const DDSP_TFJS_APPLICATION_RUNTIME_PATHS = [
     'src/modules/BrowserAi/services/computeDdspSessionKey.ts',
     'src/modules/BrowserAi/workers/tfjsInferenceWorker.ts',
     'src/modules/BrowserAi/workers/tfjsInferenceWorkerRuntime.ts',
+    'src/modules/BrowserAi/workers/tfjs/artifactSchema.ts',
+    'src/modules/BrowserAi/workers/tfjs/sessions.ts',
+    'src/modules/BrowserAi/workers/tfjs/webGpuAdmission.ts',
 ] as const;
 
 export const DDSP_TFJS_RUNTIME_PATHS = [
@@ -177,6 +181,9 @@ const DDSP_MODEL_ENFORCEMENT_PATHS = [
     'src/modules/BrowserAi/repositories/withDdspInstrumentLock.ts',
     'src/modules/BrowserAi/workers/modelStorageWorker.ts',
     'src/modules/BrowserAi/workers/modelStorageWorkerRuntime.ts',
+    'src/modules/BrowserAi/workers/modelStorage/locks.ts',
+    'src/modules/BrowserAi/workers/modelStorage/reads.ts',
+    'src/modules/BrowserAi/workers/modelStorage/writes.ts',
     'src/infra/release/modelReleaseAdmission.ts',
     'src/modules/BrowserAi/models/DdspInstrumentCatalog.ts',
     'src/modules/BrowserAi/presentations/views/ModelManagerPanel.tsx',
@@ -798,8 +805,6 @@ function trackedSetSha256(
     return trackedFilesSha256(root, files, readFile, budget);
 }
 
-export const AUDIO_WORKLET_SOURCES = ['public/audio/worklets/sidechain-compressor-processor.js'] as const;
-
 const PUBLIC_WASM_ROOT = 'public/wasm';
 const WASM_MANIFEST_PATH = `${PUBLIC_WASM_ROOT}/manifest.json`;
 const AUDIO_ENGINE_WASM_MIRROR_ROOT = 'src/modules/AudioEngine/wasm';
@@ -808,6 +813,7 @@ const AUDIO_ENGINE_WASM_MIRROR_TEST_SOURCES = new Set([
     `${AUDIO_ENGINE_WASM_MIRROR_ROOT}/__tests__/dawDspCrustOversampling.spec.ts`,
     `${AUDIO_ENGINE_WASM_MIRROR_ROOT}/__tests__/dawDspFermenterAutomationOrdinals.spec.ts`,
     `${AUDIO_ENGINE_WASM_MIRROR_ROOT}/__tests__/dawDspGrinderAutomationLayout.spec.ts`,
+    `${AUDIO_ENGINE_WASM_MIRROR_ROOT}/__tests__/dawDspGrinderNonfiniteRecovery.spec.ts`,
     `${AUDIO_ENGINE_WASM_MIRROR_ROOT}/__tests__/dawDspKneadPitchControls.spec.ts`,
     `${AUDIO_ENGINE_WASM_MIRROR_ROOT}/__tests__/dawDspToasterAutomation.spec.ts`,
     `${AUDIO_ENGINE_WASM_MIRROR_ROOT}/__tests__/dawDspToasterPadParamIds.spec.ts`,
@@ -1476,12 +1482,13 @@ export function assertWholeEngineQuantumCapability(root: string): void {
 }
 
 export function audioWorkletReleaseInventoryContract(root: string): SurfaceContract {
+    const sources = checkPublicAudioWorklets(root);
     return {
         kind: 'project-source',
-        paths: [...AUDIO_WORKLET_SOURCES],
-        sources: [...AUDIO_WORKLET_SOURCES],
+        paths: [...sources],
+        sources: [...sources],
         revisions: ['not-applicable:direct-project-source'],
-        digests: AUDIO_WORKLET_SOURCES.map((path) => `sha256:${fileSha256(resolve(root, path))}:${path}`),
+        digests: sources.map((path) => `sha256:${fileSha256(resolve(root, path))}:${path}`),
         licenses: ['Apache-2.0'],
     };
 }
@@ -1633,12 +1640,22 @@ export const GRAND_BOULE_RELEASE_REGISTRY = {
                 'src/modules/Arrangement/models/PluginDescriptors/GrandBouleDescriptorGuidance.ts',
                 'src/modules/Arrangement/useCases/preset/sidebarInstrumentPresets.ts',
                 'src/modules/ContentBrowser/presentations/views/Sidebar/InstrumentsTab.tsx',
+                'src/modules/ContentBrowser/presentations/views/Sidebar/instrumentsTab/catalog.ts',
+                'src/modules/ContentBrowser/presentations/views/Sidebar/instrumentsTab/premiumInstrumentCards.tsx',
+                'src/modules/ContentBrowser/presentations/views/Sidebar/instrumentsTab/useInstrumentPresetActions.ts',
+                'src/modules/ContentBrowser/presentations/views/Sidebar/instrumentsTab/SavePresetForm.tsx',
+                'src/modules/ContentBrowser/presentations/views/Sidebar/instrumentsTab/InstrumentsTabViews.tsx',
             ],
             gitPathspecs: [
                 'src/modules/Arrangement/models/PluginDescriptors/GrandBouleDescriptor.ts',
                 'src/modules/Arrangement/models/PluginDescriptors/GrandBouleDescriptorGuidance.ts',
                 'src/modules/Arrangement/useCases/preset/sidebarInstrumentPresets.ts',
                 'src/modules/ContentBrowser/presentations/views/Sidebar/InstrumentsTab.tsx',
+                'src/modules/ContentBrowser/presentations/views/Sidebar/instrumentsTab/catalog.ts',
+                'src/modules/ContentBrowser/presentations/views/Sidebar/instrumentsTab/premiumInstrumentCards.tsx',
+                'src/modules/ContentBrowser/presentations/views/Sidebar/instrumentsTab/useInstrumentPresetActions.ts',
+                'src/modules/ContentBrowser/presentations/views/Sidebar/instrumentsTab/SavePresetForm.tsx',
+                'src/modules/ContentBrowser/presentations/views/Sidebar/instrumentsTab/InstrumentsTabViews.tsx',
             ],
             digestLabel: 'grand-boule-discovery-catalog',
         },

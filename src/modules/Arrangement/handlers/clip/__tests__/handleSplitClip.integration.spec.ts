@@ -26,6 +26,7 @@ import {
 } from '#/infra/store/storage/createAutomergeStorage';
 import { audioBufferCache } from '#/modules/AudioEngine/stores';
 import { projectOfflineAudioClipPlaybacks, resolveTrackClipsWithComping } from '#/modules/AudioEngine/useCases';
+import { automationStore } from '#/modules/Automation/stores';
 import { clearHandlerRegistry, macroStore, registerHandlerMap, undoStore } from '#/modules/Command/stores';
 import {
     clearUndoHistory,
@@ -243,6 +244,7 @@ describe('handleSplitClip atomic integration', () => {
         takeLaneStore.set({ lanes: [] });
         warpStates.clear();
         setAllEnvelopes({});
+        automationStore.set({ lanes: [] });
         flushAutomergeStorageWrites();
     });
 
@@ -257,6 +259,7 @@ describe('handleSplitClip atomic integration', () => {
         takeLaneStore.set({ lanes: [] });
         warpStates.clear();
         setAllEnvelopes({});
+        automationStore.set({ lanes: [] });
         vi.restoreAllMocks();
         transportStore.set({ ...defaultTransportState });
         tempoMapStore.set({ changes: [] });
@@ -327,7 +330,7 @@ describe('handleSplitClip atomic integration', () => {
         await undo();
         expectWarningNotification(
             staleUndoNotification,
-            'Cannot undo "Split clip "Intro" (clip-1) at beat 4": project state has changed'
+            'Cannot undo "Split clip "Intro" at 2.1.1": project state has changed'
         );
 
         expect(undoStore.value!.past).toHaveLength(1);
@@ -882,24 +885,7 @@ describe('handleSplitClip atomic integration', () => {
             const { result, guardReason, rawOwnerReason } = await splitAtCommitBoundary(boundary, intervene);
             expect(intervened).toBe(true);
             const positive = peer === 'color' || peer === 'track-name' || peer === 'canonical';
-            if (positive && boundary === 'beforeCommit') {
-                // #5521: a full bridge hydrate before write preparation keeps
-                // the peer's nested tracks value. The raw source guard admits
-                // this peer, while the missing split effect must refuse safely.
-                expect(rawOwnerReason).toBeNull();
-                expect(guardReason).toBe('Split source effect did not reach committed owners');
-                expect(result.status).toBe('conflicted');
-                const raw = getCrdtDoc<SplitWitnessRoot>('root');
-                if (!raw) {
-                    throw new Error('Expected retained peer truth');
-                }
-                expect(toJS(raw)).toEqual(peerDocument);
-                expect(raw.tracks).toEqual(toJS(raw).tracks);
-                expect(trackStore.value?.tracks).toEqual(raw.tracks.tracks);
-                expect(raw.tracks.tracks[0]?.clips.some((row) => row.id === 'guarded-right')).toBe(false);
-                expect(getCrdtDoc('root')?.[AUTOMERGE_STORAGE_PUBLICATION_EVIDENCE_KEY]).toBeUndefined();
-                expect(undoStore.value?.past).toHaveLength(0);
-            } else if (positive) {
+            if (positive) {
                 expect(rawOwnerReason).toBeNull();
                 expect(guardReason).toBeNull();
                 expect(result.status).toBe('committed');
@@ -1300,6 +1286,90 @@ describe('handleSplitClip atomic integration', () => {
             expect(result).toMatchObject({ status: 'committed' });
             expect(trackStore.value!.tracks[0]!.clips).toHaveLength(2);
         });
+
+        it('refuses to split a copy duplicated in the same batch before it can clear cloned satellites', async () => {
+            setEnvelope('clip-1', {
+                clipId: 'clip-1',
+                enabled: true,
+                points: [
+                    { id: 'p1', beatOffset: 0, gainDb: -6 },
+                    { id: 'p2', beatOffset: 6, gainDb: 0 },
+                ],
+            });
+            automationStore.set({
+                lanes: [
+                    {
+                        id: 'lane-clip-1',
+                        trackId: 'track-1',
+                        clipId: 'clip-1',
+                        parameterId: 'gain',
+                        parameterName: 'Gain',
+                        points: [
+                            { id: 'ap1', beat: 0, value: 0.25, curve: 'linear', tension: 0 },
+                            { id: 'ap2', beat: 6, value: 0.75, curve: 'linear', tension: 0 },
+                        ],
+                        objects: [],
+                        visible: true,
+                        enabled: true,
+                        collapsed: false,
+                        minValue: 0,
+                        maxValue: 1,
+                    },
+                ],
+            });
+            flushAutomergeStorageWrites();
+            const sourceGainEnvelope = structuredClone(readClipSatelliteEntry('clip-1').gainEnvelope);
+            const sourceLanes = structuredClone(automationStore.value!.lanes);
+
+            const result = await executeAppActionBatch(
+                [
+                    {
+                        type: 'duplicateClipAt',
+                        payload: {
+                            clipId: 'clip-1',
+                            destinationTrackId: 'track-1',
+                            startBeat: 8,
+                            targetClipId: 'copy-1',
+                        },
+                    },
+                    {
+                        type: 'splitClip',
+                        payload: { clipId: 'copy-1', beat: 12, resolvedBeat: 12, rightClipId: 'right-1' },
+                    },
+                ],
+                { source: 'manual', requireCompensation: true }
+            );
+
+            expect(result.status, result.status === 'rejected' ? result.reason : undefined).toBe('rejected');
+            expect(result.status === 'rejected' ? result.reason : '').toContain('splitClip');
+            expect(trackStore.value!.tracks[0]!.clips.map((clip) => clip.id)).toEqual(['clip-1']);
+            expect(readClipSatelliteEntry('clip-1').gainEnvelope).toEqual(sourceGainEnvelope);
+            expect(automationStore.value?.lanes).toEqual(sourceLanes);
+
+            const duplicateResult = await executeAppActionBatch(
+                [
+                    {
+                        type: 'duplicateClipAt',
+                        payload: {
+                            clipId: 'clip-1',
+                            destinationTrackId: 'track-1',
+                            startBeat: 8,
+                            targetClipId: 'copy-1',
+                        },
+                    },
+                ],
+                { source: 'manual' }
+            );
+            expect(
+                duplicateResult.status,
+                duplicateResult.status === 'rejected' ? duplicateResult.reason : undefined
+            ).toBe('committed');
+            expect(trackStore.value!.tracks[0]!.clips.map((clip) => clip.id)).toEqual(['clip-1', 'copy-1']);
+            expect(readClipSatelliteEntry('copy-1').gainEnvelope?.points).toEqual(sourceGainEnvelope?.points);
+            const copiedLanes = automationStore.value?.lanes.filter((lane) => lane.clipId === 'copy-1') ?? [];
+            expect(copiedLanes).toHaveLength(1);
+            expect(copiedLanes[0]?.points).toEqual(sourceLanes[0]!.points);
+        });
     });
 
     it('round-trips gain envelope and warp state exactly through split, undo, and redo', async () => {
@@ -1444,7 +1514,7 @@ describe('handleSplitClip atomic integration', () => {
 
         expectWarningNotification(
             staleUndoNotification,
-            'Cannot undo "Split clip "Audio Intro" (clip-1) near requested beat 4 at beat 5": project state has changed'
+            'Cannot undo "Split clip "Audio Intro" at 2.2.1": project state has changed'
         );
         expect(trackStore.value!.tracks[0]!.clips).toHaveLength(2);
         expect(readClipSatelliteEntry(rightClip.id).gainEnvelope?.points).toEqual([

@@ -1,4 +1,4 @@
-import { type ChordProgressionStyle, type ChordVoicing } from '../../useCases/generateChordProgression/algorithm';
+import { type ChordProgressionStyle, type ChordVoicing } from '../../models/GenerationStyles';
 import { applyChordProgressionToTrack } from '../../useCases/generateChordProgression/applyToTrack';
 
 import { createGenerationHandler } from './createGenerationHandler';

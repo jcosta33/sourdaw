@@ -8,14 +8,15 @@ import {
     configureAutomergeStoragePort,
     flushAutomergeStorageWrites,
 } from '#/infra/store/storage/createAutomergeStorage';
-import { persistDeviceParam, resolveEligibleDeviceWriteTarget, trackStore } from '#/modules/Arrangement/stores';
+import { resolveEligibleDeviceWriteTarget, trackStore } from '#/modules/Arrangement/stores';
 import {
     clampDeviceParameterValue,
     createTrack,
     getArrangementHandlers,
     persistDevicePatch,
 } from '#/modules/Arrangement/useCases';
-import { clearHandlerRegistry, registerHandlerMap } from '#/modules/Command/stores';
+import { clearHandlerRegistry, registerHandlerMap, undoStore } from '#/modules/Command/stores';
+import { clearUndoHistory } from '#/modules/Command/useCases';
 import {
     createCrdtDoc,
     getCrdtDoc,
@@ -37,7 +38,15 @@ import { FermenterPanel } from '../FermenterPanel';
 const DEVICE = 'fermenter-keyboard';
 
 describe('Fermenter real controls', () => {
+    let originalScrollIntoView: PropertyDescriptor | undefined;
+
     beforeEach(async () => {
+        originalScrollIntoView = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'scrollIntoView');
+        Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', {
+            configurable: true,
+            writable: true,
+            value: vi.fn(),
+        });
         fillCommandRegisteredPorts();
         fillCrdtDocumentRegisteredPorts();
         setProjectIdentityTransitionDependencies({ leaveCollaborationSession: async () => undefined });
@@ -52,6 +61,7 @@ describe('Fermenter real controls', () => {
         clearHandlerRegistry();
         registerHandlerMap(getArrangementHandlers());
         registerHandlerMap(getFermenterHandlers());
+        clearUndoHistory();
         projectStore.set({ ...defaultProjectStoreState, loading: false });
         trackStore.set({
             tracks: [
@@ -69,7 +79,6 @@ describe('Fermenter real controls', () => {
         fermenterStore.set({});
         setFermenterDependencies({
             clampDeviceParameterValue,
-            persistDeviceParam,
             persistDevicePatch,
             resolveEligibleDeviceWriteTarget,
             updateDeviceParam: vi.fn(),
@@ -79,6 +88,12 @@ describe('Fermenter real controls', () => {
     });
     afterEach(() => {
         cleanup();
+        vi.restoreAllMocks();
+        if (originalScrollIntoView) {
+            Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', originalScrollIntoView);
+        } else {
+            Reflect.deleteProperty(HTMLElement.prototype, 'scrollIntoView');
+        }
         fermenterPatchBatcher.cancel(DEVICE);
         fermenterPatchBatcher.cancel('other');
         clearHandlerRegistry();
@@ -99,6 +114,8 @@ describe('Fermenter real controls', () => {
     }
     it('routes oscillator Coarse and Fine keyboard steps to their own parameters', async () => {
         renderPanel();
+        const publish = vi.spyOn(trackStore, 'set');
+        const historyDepth = undoStore.value?.past.length ?? 0;
         for (const [label, key, before, after] of [
             ['Coarse', 'oscCoarse', 0, 1],
             ['Fine', 'oscFine', 0, 0.1],
@@ -121,6 +138,14 @@ describe('Fermenter real controls', () => {
                 [key]: expect.closeTo(after, 5),
             });
             expect(trackStore.value?.tracks[0]?.devices[1]?.parameterValues).toEqual({});
+            expect(publish).toHaveBeenCalledOnce();
+            expect(undoStore.value?.past.length ?? 0).toBe(historyDepth);
+            const document = getCrdtDoc<{
+                tracks: { tracks: Array<{ devices: Array<{ parameterValues: Record<string, number> }> }> };
+            }>('root');
+            expect(document?.tracks.tracks[0]?.devices[0]?.parameterValues[key]).toBeCloseTo(after, 5);
+            expect(document?.tracks.tracks[0]?.devices[1]?.parameterValues).toEqual({});
+            publish.mockClear();
         }
     });
     it('switches Dist to Comp and back with the real controls', () => {
@@ -323,5 +348,49 @@ describe('Fermenter real controls', () => {
         expected[index] = 0.51;
         expect(getFermenterState(DEVICE).patch.macros).toEqual(expected);
         expect(trackStore.value?.tracks[0]?.devices[1]?.parameterValues).toEqual({});
+    });
+
+    it('re-scrolls the focused macro unit when a keyboard edit marks the patch Modified', async () => {
+        const descriptor = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'scrollIntoView');
+        const scrolled: Array<{ element: HTMLElement; options: unknown }> = [];
+        const scrollSpy = vi.fn(function (this: HTMLElement, options?: unknown) {
+            scrolled.push({ element: this, options });
+        });
+        Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', {
+            configurable: true,
+            writable: true,
+            value: scrollSpy,
+        });
+
+        try {
+            renderPanel();
+            expect(screen.queryByText('Modified')).not.toBeInTheDocument();
+
+            const control = screen.getByRole('slider', { name: 'Brightness' });
+            control.focus();
+            scrollSpy.mockClear();
+            scrolled.length = 0;
+
+            fireEvent.keyDown(control, { key: 'ArrowUp' });
+            fireEvent.keyUp(control, { key: 'ArrowUp' });
+
+            await waitFor(() => {
+                expect(screen.getByText('Modified')).toBeInTheDocument();
+                expect(scrolled).toHaveLength(1);
+            });
+
+            const target = scrolled[0]!.element;
+            expect(target).toHaveAttribute('data-macro-unit', 'Brightness');
+            expect(target).toContainElement(control);
+            expect(target).toHaveTextContent('Brightness');
+            expect(target).toHaveTextContent('51%');
+            expect(scrolled[0]!.options).toEqual({ block: 'nearest', inline: 'nearest' });
+        } finally {
+            if (descriptor) {
+                Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', descriptor);
+            } else {
+                delete (HTMLElement.prototype as { scrollIntoView?: unknown }).scrollIntoView;
+            }
+        }
     });
 });

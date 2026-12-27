@@ -44,7 +44,7 @@ const previewIntents = vi.hoisted(() => {
     };
 });
 vi.mock('#/modules/AudioEngine/useCases', () => ({
-    audioEngine: {
+    AudioEngineToken: {
         beginAudioPreviewIntent: previewIntents.beginOrdinary,
         beginExclusiveAudioPreviewIntent: previewIntents.beginExclusive,
     },

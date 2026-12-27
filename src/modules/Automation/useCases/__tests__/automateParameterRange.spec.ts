@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import {
     configureAutomergeStoragePort,
@@ -35,6 +36,7 @@ import { automateParameterRange } from '../automateParameterRange';
 import { addAutomationPoint } from '../automation/addAutomationPoint';
 import { setAutomationParameterRangeResolver } from '../automation/automationParameterRangeDependencies';
 import { getAutomationValueAtBeat } from '../automation/getAutomationValueAtBeat';
+import { planParameterRangeWrite } from '../automation/planParameterRangeWrite';
 import { getAutomationHandlers } from '../getAutomationHandlers';
 
 beforeEach(() => {
@@ -151,6 +153,7 @@ function lanesSnapshot(): string {
 
 describe('automateParameterRange', () => {
     beforeEach(() => {
+        fillAudioEngineToken();
         documentState = {};
         configureAutomergeStoragePort({
             getDoc: () => documentState,
@@ -166,7 +169,7 @@ describe('automateParameterRange', () => {
         // Track publishers resolve the bus once per file, so it is in place before the first one runs.
         setArrangementEventBus({ emit: () => Promise.resolve() });
         clearUndoHistory();
-        setAutomationParameterRangeResolver(getAutomationParameterRange);
+        setAutomationParameterRangeResolver(getAutomationParameterRange, () => null);
         timeSignatureMapStore.set({ changes: [] });
         projectStore.set(structuredClone(defaultProjectStoreState));
         seed();
@@ -960,6 +963,46 @@ describe('automateParameterRange', () => {
 
         beforeEach(() => {
             registerHandlerMap(getArrangementHandlers());
+        });
+
+        it('plans an earlier materialized lane without drawing another identity', () => {
+            const first = rangeAction({
+                parameterId: 'pan',
+                range: { startBeat: 8, endBeat: 12 },
+                value: 0.5,
+                writeId: 'first',
+            });
+            const second = rangeAction({
+                parameterId: 'pan',
+                range: { startBeat: 16, endBeat: 20 },
+                value: -0.5,
+                writeId: 'second',
+            });
+            if (first.type !== 'automateParameterRange' || second.type !== 'automateParameterRange') {
+                throw new Error('Expected range actions');
+            }
+            const uuid = vi.spyOn(crypto, 'randomUUID');
+            try {
+                const firstPlan = planParameterRangeWrite({ payload: first.payload, writeId: 'first' });
+                const secondPlan = planParameterRangeWrite({
+                    payload: second.payload,
+                    writeId: 'second',
+                    priorActions: [first],
+                });
+                expect(firstPlan.status).toBe('planned');
+                expect(secondPlan.status).toBe('planned');
+                if (firstPlan.status !== 'planned' || secondPlan.status !== 'planned') {
+                    throw new Error('Expected planned writes');
+                }
+                expect(secondPlan.laneId).toBe('first-lane');
+                expect(secondPlan.pointsBefore).toEqual(firstPlan.pointsAfter);
+                expect(secondPlan.pointsAfter).toEqual(
+                    expect.arrayContaining([expect.objectContaining({ id: 'second-point-0' })])
+                );
+                expect(uuid).not.toHaveBeenCalled();
+            } finally {
+                uuid.mockRestore();
+            }
         });
 
         it('ramps a send the same batch creates across two ranges, as one undo group that undoes and redoes exactly', async () => {

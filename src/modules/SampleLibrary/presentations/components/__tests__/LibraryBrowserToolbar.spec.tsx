@@ -1,0 +1,37 @@
+import { fireEvent, render, screen } from '@testing-library/react';
+import { expect, it, vi } from 'vitest';
+
+import { LibraryBrowserToolbar } from '../LibraryBrowserToolbar';
+
+function toolbar(folderAvailable: boolean) {
+    const connect = vi.fn();
+    render(
+        <LibraryBrowserToolbar
+            folderAvailable={folderAvailable}
+            showMap={false}
+            showSearch={false}
+            favoritesOnly={false}
+            onToggleMap={vi.fn()}
+            onToggleFavorites={vi.fn()}
+            onToggleSearch={vi.fn()}
+            onConnectFolder={connect}
+        />
+    );
+    return { button: screen.getByRole('button', { name: 'Connect Folder' }), connect };
+}
+
+it('explains unavailable folder access visibly and to assistive technology', () => {
+    const { button, connect } = toolbar(false);
+    expect(button).toBeDisabled();
+    expect(button).toHaveAccessibleDescription(/browser.*folder access/i);
+    expect(screen.getByText(/browser.*folder access/i)).toBeVisible();
+    fireEvent.click(button);
+    expect(connect).not.toHaveBeenCalled();
+});
+
+it('forwards a supported folder activation once', () => {
+    const { button, connect } = toolbar(true);
+    fireEvent.click(button);
+    expect(connect).toHaveBeenCalledOnce();
+    expect(screen.queryByText(/browser.*folder access/i)).not.toBeInTheDocument();
+});

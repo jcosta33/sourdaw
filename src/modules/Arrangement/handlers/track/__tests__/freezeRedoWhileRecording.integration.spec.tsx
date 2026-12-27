@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { createEventBus } from '#/infra/events/createEventBus';
 import {
@@ -111,6 +112,7 @@ describe('Freeze history replay while a recording starts', () => {
     }
 
     beforeEach(() => {
+        fillAudioEngineToken();
         notices = [];
         const bus = createEventBus<{
             'ui.notify': NotifyPayload;

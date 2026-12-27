@@ -46,7 +46,7 @@ export const TrackMidiFxSection = ({ track }: TrackMidiFxSectionProps): ReactEle
         <div className="overflow-visible">
             <DawHeaderBand
                 compact
-                className="mb-2 rounded-sm"
+                placement="inPanel"
                 title="MIDI FX"
                 actions={
                     <Row align="stretch" gap={1}>
@@ -112,7 +112,7 @@ export const TrackMidiFxSection = ({ track }: TrackMidiFxSectionProps): ReactEle
                                     </Stack>
                                     <Stack align="center" gap={1}>
                                         <DawCompactSelect
-                                            className="bg-surface-base text-[10px] rounded border border-border/50 px-1 outline-none focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-border-focus/70"
+                                            className="text-[10px] outline-none focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-border-focus"
                                             value={fx.parameterValues.mode || 0}
                                             onChange={(event) =>
                                                 handleParamChange(fx.id, 'mode', parseInt(event.target.value))

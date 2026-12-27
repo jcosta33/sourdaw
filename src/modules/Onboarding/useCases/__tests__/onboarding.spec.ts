@@ -1,10 +1,10 @@
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach, vi } from 'vitest';
 
+import { ONBOARDING_COMPLETED_KEY } from '../../repositories/onboardingStorageKey';
 import { onboardingStore } from '../../stores/onboardingStore';
 import { advanceOnboardingStep } from '../advanceOnboardingStep';
 import { dismissOnboardingTour } from '../dismissOnboardingTour';
 import { isOnboardingCompleted } from '../isOnboardingCompleted';
-import { ONBOARDING_COMPLETED_KEY } from '../onboardingStorageKey';
 import { regressOnboardingStep } from '../regressOnboardingStep';
 import { startOnboardingTour } from '../startOnboardingTour';
 
@@ -83,6 +83,54 @@ describe('onboarding useCases', () => {
     it('advanceOnboardingStep does nothing while the tour is inactive', () => {
         advanceOnboardingStep({ totalSteps: 3 });
         expect(onboardingStore.value).toEqual({ active: false, stepIndex: 0 });
+    });
+
+    it('keeps tour events non-blocking when storage is denied', () => {
+        const descriptor = Object.getOwnPropertyDescriptor(window, 'localStorage');
+        Object.defineProperty(window, 'localStorage', {
+            configurable: true,
+            get: () => {
+                throw new Error('Storage denied');
+            },
+        });
+        try {
+            expect(isOnboardingCompleted()).toBe(true);
+            startOnboardingTour();
+            expect(() => dismissOnboardingTour()).not.toThrow();
+            expect(onboardingStore.value).toEqual({ active: false, stepIndex: 0 });
+        } finally {
+            if (descriptor) {
+                Object.defineProperty(window, 'localStorage', descriptor);
+            }
+        }
+    });
+
+    it('treats only the raw completion marker as completed', () => {
+        window.localStorage.setItem(ONBOARDING_COMPLETED_KEY, 'true');
+        expect(isOnboardingCompleted()).toBe(false);
+        window.localStorage.setItem(ONBOARDING_COMPLETED_KEY, '1');
+        expect(isOnboardingCompleted()).toBe(true);
+    });
+
+    it('treats refused reads as complete and finishes tours despite refused writes', () => {
+        const read = vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
+            throw new Error('denied');
+        });
+        expect(isOnboardingCompleted()).toBe(true);
+        read.mockRestore();
+        const write = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+            throw new Error('denied');
+        });
+        try {
+            startOnboardingTour();
+            expect(() => advanceOnboardingStep({ totalSteps: 1 })).not.toThrow();
+            expect(onboardingStore.value).toEqual({ active: false, stepIndex: 0 });
+            startOnboardingTour();
+            expect(() => dismissOnboardingTour()).not.toThrow();
+            expect(onboardingStore.value).toEqual({ active: false, stepIndex: 0 });
+        } finally {
+            write.mockRestore();
+        }
     });
 
     it('isOnboardingCompleted treats a missing localStorage as completed', () => {

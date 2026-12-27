@@ -1,12 +1,15 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDispatchRegisteredPorts';
+import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
+import { createNoopAudioDeviceRuntimeSink } from '#/helpers/__tests__/audioDeviceRuntimeSink.mock';
 import {
     configureAutomergeStoragePort,
     flushAutomergeStorageWrites,
 } from '#/infra/store/storage/createAutomergeStorage';
 import {
     applyRuntimeGraphDelta,
+    configureAudioDeviceRuntimeSink,
     getRuntimeGraphRevision,
     configureRuntimeGraphTopologyValidator,
     getTrackStrip,
@@ -87,6 +90,8 @@ describe('registered MIDI device actions with real AudioEngine and TrackNode', (
     beforeEach(() => {
         fillActionDispatchRegisteredPorts();
         vi.clearAllMocks();
+        fillAudioEngineToken();
+        configureAudioDeviceRuntimeSink(createNoopAudioDeviceRuntimeSink());
         configureAutomergeStoragePort(null);
         clearHandlerRegistry();
         registerHandlerMap(getArrangementHandlers());

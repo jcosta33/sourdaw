@@ -7,33 +7,42 @@ import { getAgentProtocolManifest } from '../getAgentProtocolManifest';
 
 function partitionByDiscoverability() {
     const registrations = getExecutableCommandRegistrations();
+    const named = (discoverability: 'hidden' | 'visible' | 'withheld') =>
+        registrations
+            .filter((registration) => registration.discoverability === discoverability)
+            .map((r) => r.actionType);
     return {
-        hidden: registrations.filter(({ discoverability }) => discoverability === 'hidden').map((r) => r.actionType),
-        visible: registrations.filter(({ discoverability }) => discoverability === 'visible').map((r) => r.actionType),
+        hidden: named('hidden'),
+        visible: named('visible'),
+        withheld: named('withheld'),
     };
 }
 
 describe('agent protocol publication of hidden commands', () => {
-    it('leaves hidden commands out of the command contract and keeps every visible one available', () => {
-        const { hidden, visible } = partitionByDiscoverability();
+    it('leaves hidden and withheld commands out of the command contract and keeps every visible one available', () => {
+        const { hidden, visible, withheld } = partitionByDiscoverability();
         expect(hidden.length).toBeGreaterThan(0);
+        expect(withheld.length).toBeGreaterThan(0);
         expect(visible.length).toBeGreaterThan(0);
 
         const operations = getCommandProtocolContracts().command.operations;
 
         expect(operations.filter(({ name }) => hidden.includes(name as never))).toEqual([]);
+        expect(operations.filter(({ name }) => withheld.includes(name as never))).toEqual([]);
         expect(operations.map(({ name }) => name)).toEqual(visible);
     });
 
-    it('advertises no hidden command in the capability catalog the external adapter serves', () => {
-        const { hidden, visible } = partitionByDiscoverability();
+    it('advertises no hidden or withheld command in the capability catalog the external adapter serves', () => {
+        const { hidden, visible, withheld } = partitionByDiscoverability();
         expect(hidden.length).toBeGreaterThan(0);
+        expect(withheld.length).toBeGreaterThan(0);
 
         const entries = getAgentCapabilityCatalog(getAgentProtocolManifest()).entries;
         const commandEntries = entries.filter(({ id }) => id.startsWith('command:'));
         const commandEntryNames = commandEntries.map(({ name }) => name);
 
         expect(commandEntryNames.filter((name) => hidden.includes(name as never))).toEqual([]);
+        expect(commandEntryNames.filter((name) => withheld.includes(name as never))).toEqual([]);
         expect(commandEntryNames).toEqual(visible);
         expect(commandEntries.every(({ availability }) => availability === 'available')).toBe(true);
     });

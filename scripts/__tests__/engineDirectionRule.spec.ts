@@ -11,7 +11,7 @@ type CruiserRule = {
 
 const require = createRequire(import.meta.url);
 const mainConfig: { forbidden: CruiserRule[] } = require('../../.dependency-cruiser.cjs');
-const typeConfig: { forbidden: CruiserRule[] } = require('../../.dependency-cruiser.types.cjs');
+const typeConfig: { forbidden: CruiserRule[] } = require('../boundaries/dependency-cruiser.types.cjs');
 
 const RULE_NAME = 'engine-no-own-application-layers';
 

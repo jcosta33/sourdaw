@@ -175,6 +175,7 @@ describe('freezeTrack', () => {
                 // No devices, so nothing declares a tail and nothing rings past
                 // the content. The old heuristic reserved 4 beats here anyway.
                 tailLengthSeconds: 0,
+                printedLatencySeconds: 0,
                 bakeVersion: FREEZE_BAKE_VERSION,
             },
             renderedAt: 1234567890,
@@ -193,6 +194,50 @@ describe('freezeTrack', () => {
             expect.objectContaining({ tailSeconds: 0, targetMixer: 'keepLive' })
         );
         expect(didWrite).toBe(true);
+    });
+
+    it('keeps outgoing sends live during freeze by excluding send-return buses and passing includeSends: false', async () => {
+        trackStore.set({
+            tracks: [
+                {
+                    id: 't1',
+                    kind: 'audio',
+                    clips: [{ startBeat: 0, endBeat: 4 }],
+                    devices: [],
+                    midiFx: [],
+                    sends: [{ busId: 'bus-1', level: 0.5, preFader: false }],
+                    outputId: 'master',
+                    freezeState: { status: 'unfrozen' },
+                } as any,
+                {
+                    id: 'bus-1',
+                    kind: 'bus',
+                    clips: [],
+                    devices: [],
+                    midiFx: [],
+                    sends: [],
+                    outputId: 'master',
+                    freezeState: { status: 'unfrozen' },
+                } as any,
+            ],
+            selectedTrackId: null,
+        });
+        vi.mocked(renderTrackOffline).mockResolvedValue({
+            sampleRate: 44100,
+            numberOfChannels: 2,
+            getChannelData: () => new Float32Array(44100),
+            length: 44100,
+            duration: 1,
+            copyFromChannel: vi.fn(),
+            copyToChannel: vi.fn(),
+        });
+
+        await freezeTrack('t1');
+
+        const options = vi.mocked(renderTrackOffline).mock.calls.at(-1)?.[3];
+        expect(options).toEqual(expect.objectContaining({ targetMixer: 'keepLive', includeSends: false }));
+        expect(options?.captured?.subgraph.printTrackIds).toEqual([]);
+        expect(options?.captured?.subgraph.renderTracks.map((track) => track.id)).not.toContain('bus-1');
     });
 
     it("has the render reach as far past the clips as its print's delay, and records the render's figure as the buffer's tail", async () => {
@@ -253,6 +298,7 @@ describe('freezeTrack', () => {
             expect(options?.cropPrintedLatency).toBeFalsy();
             const frozen = vi.mocked(updateTrack).mock.calls.at(-1)![1](trackStore.value!.tracks[0]!).freezeState;
             expect(frozen.renderSettings?.tailLengthSeconds).toBe(0.1);
+            expect(frozen.renderSettings?.printedLatencySeconds).toBe(0.1);
             expect(frozen.compensationSeconds).toBe(0);
         } finally {
             clearReportedLatency('deep-device');

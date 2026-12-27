@@ -29,12 +29,12 @@ function crossfadeClipBEarliestStart(clipB: Clip, stretchFactor: number, timelin
 }
 
 /**
- * Clip B's canonical clock with its start moved to `startBeat`: the entry
- * continues the readers' line through the tempo map at the stretch rate, the
- * unwrapped entry moves by the song time without rate, and the repeat grid
- * (loop start, pass entry, pass origin) is materialized and kept, so passes
- * after the old start keep their source. The entry keeps the beat offset's
- * signed lower bound, never below `min(0, entry)`.
+ * Clip B's canonical clock with its start moved to `startBeat`: both the entry
+ * and the unwrapped entry continue the readers' line through the tempo map at
+ * the clip's consumed stretch factor (matching `audioSourceAtBeat.ts`), and the
+ * repeat grid (loop start, pass entry, pass origin) is materialized and kept,
+ * so passes after the old start keep their source. The entry keeps the beat
+ * offset's signed lower bound, never below `min(0, entry)`.
  */
 function movedClipBAudioSource(clipB: Clip, startBeat: number, timeline: TempoTimeline): ClipAudioSourceFields | null {
     const loop = projectClipLoopExpansion({
@@ -47,12 +47,9 @@ function movedClipBAudioSource(clipB: Clip, startBeat: number, timeline: TempoTi
         return null;
     }
     const elapsedSeconds = timeline.secondsAtBeat(startBeat) - timeline.secondsAtBeat(clipB.startBeat);
-    const entry = getAudioSourcePositionSeconds(
-        source.audioOffsetSeconds,
-        elapsedSeconds,
-        consumedStretchFactor(clipB)
-    );
-    const unwrapped = source.audioUnwrappedOffsetSeconds + elapsedSeconds;
+    const stretchFactor = consumedStretchFactor(clipB);
+    const entry = getAudioSourcePositionSeconds(source.audioOffsetSeconds, elapsedSeconds, stretchFactor);
+    const unwrapped = getAudioSourcePositionSeconds(source.audioUnwrappedOffsetSeconds, elapsedSeconds, stretchFactor);
     if (!Number.isFinite(entry) || !Number.isFinite(unwrapped)) {
         return null;
     }
@@ -146,6 +143,34 @@ function planCanonicalClipBStart(
     return { startBeat: clipB.startBeat, audioSource: unmoved };
 }
 
+function captureCrossfadeClockClip(
+    clipB: Clip,
+    halfLen: number,
+    stretchFactor: number,
+    timeline: TempoTimeline
+): Clip | null {
+    if (
+        clipB.audioOffsetSeconds === undefined &&
+        clipB.type === 'audio' &&
+        clipB.loopEnabled &&
+        stretchFactor !== 1 &&
+        (clipB.audioOffsetBeats ?? 0) > 0 &&
+        halfLen > 0
+    ) {
+        const loop = projectClipLoopExpansion({
+            clipDurationBeats: clipB.endBeat - clipB.startBeat,
+            configuredLoopLengthBeats: clipB.loopLength,
+            loopEnabled: true,
+        });
+        const source = captureAudioSourceState(clipB, loop.loopLengthBeats, timeline.tempoAtBeat(clipB.startBeat));
+        if (!source) {
+            return null;
+        }
+        return { ...clipB, ...source };
+    }
+    return clipB;
+}
+
 /**
  * Clip B's start and, for a canonical audio clip B, its clock after the
  * crossfade retreats it by up to `halfLen`. `audioSource` is absent for a
@@ -156,10 +181,19 @@ export function resolveCrossfadeClipB(
     halfLen: number,
     timeline: TempoTimeline
 ): { startBeat: number; audioSource?: ClipAudioSourceFields } | null {
-    const bound = crossfadeClipBEarliestStart(clipB, consumedStretchFactor(clipB), timeline);
+    const stretchFactor = consumedStretchFactor(clipB);
+    const clockClip = captureCrossfadeClockClip(clipB, halfLen, stretchFactor, timeline);
+    if (!clockClip) {
+        return null;
+    }
+    const bound = crossfadeClipBEarliestStart(clockClip, stretchFactor, timeline);
     const requestedStartBeat = Math.max(clipB.startBeat - halfLen, bound);
-    if (clipB.audioOffsetSeconds === undefined) {
+    if (clockClip.audioOffsetSeconds === undefined) {
         return { startBeat: requestedStartBeat };
     }
-    return planCanonicalClipBStart(clipB, requestedStartBeat, timeline);
+    const plan = planCanonicalClipBStart(clockClip, requestedStartBeat, timeline);
+    if (clipB.audioOffsetSeconds === undefined && plan?.startBeat === clipB.startBeat) {
+        return { startBeat: clipB.startBeat };
+    }
+    return plan;
 }

@@ -377,6 +377,7 @@ fn levain_the_builder_covers_what_build_lut_covers_and_refuses_what_it_refuses()
         mic: 0,
         key: KeyRange { lo: 60, hi: 60 },
         vel: VelRange { lo: 0, hi: 127 },
+        is_release: false,
     }];
     let tables = daw_dsp::levain::zone::build_zone_tables(spans, 1, 1).expect("builds");
     // One note across all sixteen velocity buckets.
@@ -600,4 +601,11 @@ fn levain_an_abort_mid_staging_frees_nothing_and_the_reservation_retires_with_th
         release.deallocated_bytes
     );
     assert!(!instance.has_retired_bank());
+}
+
+#[test]
+fn levain_tagged_alias_staging_checks_arena_bounds() {
+    let mut staging = ZoneTableStaging::reserve(1, 1, 128 * 16, 2).unwrap();
+    assert!(!staging.write_lut_chunk(0, &[0x8000_0002, 1]));
+    assert!(staging.write_lut_chunk(0, &[0x8000_0001, 1]));
 }

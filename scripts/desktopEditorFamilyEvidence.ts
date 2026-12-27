@@ -1,6 +1,6 @@
 const DEVICE_ROUTES = [
     ['Fermenter', 'instrument', 'Fermenter', 'Show patch A'],
-    ['Toaster', 'instrument', 'Toaster', 'Toaster view'],
+    ['Toaster', 'instrument', 'Toaster', 'Morph B target'],
     ['Levain', 'instrument', 'Levain', 'Search Levain instruments'],
     ['Crumbs', 'instrument', 'Sampler', 'Ready'],
     ['Grand Boule', 'instrument', 'Grand Boule', 'Grand Boule controls'],

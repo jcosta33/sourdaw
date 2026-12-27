@@ -2,13 +2,13 @@
  * Use case: Download a model to OPFS.
  *
  * Orchestrates the download manager and updates the model registry store.
- * Emits progress events via ModelDownloadProgressPayload.
+ * Forwards the caller's progress callback to the download manager.
  */
 
 import { inject } from '#/infra/di/inject';
 import { logger } from '#/infra/logger/appLogger';
 
-import { type ModelDownloadProgressPayload } from '../events/ModelDownloadProgressEvent';
+import { type ModelDownloadProgressPayload } from '../models/ModelDownloadProgress';
 import { getStorageStatus } from '../repositories/getStorageStatus';
 import { downloadModel as downloadModelRepo } from '../repositories/modelDownloadManager';
 import { setStorageUsed } from '../stores/modelRegistryStore';

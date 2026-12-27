@@ -1,10 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDispatchRegisteredPorts';
+import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
+import { createNoopAudioDeviceRuntimeSink } from '#/helpers/__tests__/audioDeviceRuntimeSink.mock';
 import {
     configureAutomergeStoragePort,
     flushAutomergeStorageWrites,
 } from '#/infra/store/storage/createAutomergeStorage';
+import { configureAudioDeviceRuntimeSink } from '#/modules/AudioEngine/useCases';
 import { clearHandlerRegistry, registerHandlerMap, undoStore } from '#/modules/Command/stores';
 import { clearUndoHistory, executeAppAction, redo, undo } from '#/modules/Command/useCases';
 import { agentProjectRepairStateStore } from '#/modules/CrdtDocument/stores';
@@ -38,7 +41,8 @@ vi.mock('#/infra/logger/appLogger', () => ({
     logger: { error: vi.fn(), warn: vi.fn(), info: vi.fn(), debug: vi.fn() },
 }));
 
-vi.mock('#/modules/AudioEngine/useCases', () => ({
+vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('#/modules/AudioEngine/useCases')>()),
     cacheAudioBuffer: mocks.cacheAudioBuffer,
 }));
 
@@ -105,6 +109,8 @@ describe('standalone bounce undo-entry/commit pairing (issue #2544 repair)', () 
 
     beforeEach(() => {
         fillActionDispatchRegisteredPorts();
+        fillAudioEngineToken();
+        configureAudioDeviceRuntimeSink(createNoopAudioDeviceRuntimeSink());
         vi.clearAllMocks();
         clearHandlerRegistry();
         registerHandlerMap({
@@ -238,9 +244,11 @@ describe('standalone bounce undo-entry/commit pairing (issue #2544 repair)', () 
         expect(undoStore.value?.past).toHaveLength(0);
         // The bounce track was never created, and cannot be resurrected.
         expect(trackStore.value?.tracks).toHaveLength(1);
+        expect(trackStore.value?.tracks[0]?.clips[0]?.muted).toBe(false);
         await undo();
         await redo();
         expect(trackStore.value?.tracks).toHaveLength(1);
+        expect(trackStore.value?.tracks[0]?.clips[0]?.muted).toBe(false);
     });
 
     it('bounceInPlace still files its entry after a clean commit, and that entry undoes and redoes the bounce', async () => {
@@ -268,9 +276,13 @@ describe('standalone bounce undo-entry/commit pairing (issue #2544 repair)', () 
         expect(undoStore.value?.past).toHaveLength(1);
         expect(undoStore.value?.past[0]?.label).toBe('Bounce Track');
         expect(trackStore.value?.tracks).toHaveLength(2);
+        expect(trackStore.value?.tracks[0]?.muted).toBe(false);
+        expect(trackStore.value?.tracks[0]?.clips[0]?.muted).toBe(true);
+        expect(trackStore.value?.tracks[1]?.clips[0]?.muted).toBe(false);
 
         await undo();
         expect(trackStore.value?.tracks).toHaveLength(1);
         expect(trackStore.value?.tracks[0]?.clips[0]?.id).toBe('c1');
+        expect(trackStore.value?.tracks[0]?.clips[0]?.muted).toBe(false);
     });
 });

@@ -67,6 +67,7 @@ const { MockBrowserWindow, state } = vi.hoisted(() => {
 
     const state = {
         lockGranted: true,
+        isPackaged: false,
         ready: deferred(),
         listeners: new Map<string, EventListener>(),
         windows: [] as MockBrowserWindow[],
@@ -74,9 +75,18 @@ const { MockBrowserWindow, state } = vi.hoisted(() => {
         exit: vi.fn(),
         requestLock: vi.fn(() => state.lockGranted),
         nativeLoads: vi.fn(),
+        addonAvailable: false,
+        ozonePlatform: '',
+        probeX11Server: vi.fn(() => Promise.resolve(false)),
+        execve: vi.fn((_file: string, _args: readonly string[], _env: NodeJS.ProcessEnv): void => {
+            state.order.push('execve');
+        }),
+        registerPluginWindowHost:
+            vi.fn<(native: object, deps: { editorEmbeddingRefusal: () => string | undefined }) => undefined>(),
         whenReady: vi.fn(() => state.ready.promise),
         reset: (): void => {
             state.lockGranted = true;
+            state.isPackaged = false;
             state.ready = deferred();
             state.listeners.clear();
             state.windows.length = 0;
@@ -84,6 +94,11 @@ const { MockBrowserWindow, state } = vi.hoisted(() => {
             state.exit.mockClear();
             state.requestLock.mockClear();
             state.nativeLoads.mockClear();
+            state.addonAvailable = false;
+            state.ozonePlatform = '';
+            state.probeX11Server.mockClear();
+            state.execve.mockClear();
+            state.registerPluginWindowHost.mockClear();
             state.whenReady.mockClear();
             MockBrowserWindow.fromWebContents.mockClear();
         },
@@ -94,8 +109,13 @@ const { MockBrowserWindow, state } = vi.hoisted(() => {
 
 vi.mock('electron', () => ({
     app: {
-        isPackaged: false,
+        get isPackaged() {
+            return state.isPackaged;
+        },
         getAppPath: () => '/app',
+        commandLine: {
+            getSwitchValue: (name: string) => (name === 'ozone-platform' ? state.ozonePlatform : ''),
+        },
         requestSingleInstanceLock: () => {
             state.order.push('request-lock');
             return state.requestLock();
@@ -129,15 +149,49 @@ vi.mock('electron', () => ({
     powerSaveBlocker: { start: vi.fn(() => 0), stop: vi.fn(), isStarted: vi.fn(() => false) },
 }));
 
-vi.mock('../native.js', () => ({
-    NATIVE_ADDON_PATH_ENV: 'SOURDAW_NATIVE_ADDON',
-    loadNativeAddon: (): never => {
-        state.nativeLoads();
-        throw new Error('native addon intentionally absent in single-instance wiring test');
-    },
-    resolveNativeAddonPath: () => '/native-addon.node',
-    resolveScanHelperPath: () => '/scan-helper',
+vi.mock('../native.js', async (importOriginal) => {
+    const actual = await importOriginal<typeof import('../native.js')>();
+    return {
+        ...actual,
+        loadNativeAddon: (): Record<string, never> => {
+            state.nativeLoads();
+            if (state.addonAvailable) {
+                return {};
+            }
+            throw new Error('native addon intentionally absent in single-instance wiring test');
+        },
+        resolveNativeAddonPath: () => '/native-addon.node',
+        resolveScanHelperPath: () => '/scan-helper',
+    };
+});
+
+vi.mock('../createScopedNativeAddon.js', () => ({
+    createScopedNativeAddon: () => ({ beginRendererSession: vi.fn() }),
 }));
+
+vi.mock('../x11ServerProbe.js', () => ({ probeX11Server: state.probeX11Server }));
+
+vi.mock('../pluginGui.js', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('../pluginGui.js')>()),
+    registerPluginWindowHost: state.registerPluginWindowHost,
+}));
+
+const runtimeMarker = 'SOURDAW-PACKAGED-RUNTIME';
+
+function watchRuntimeWrites(): string[] {
+    const writes: string[] = [];
+    const original = process.stdout.write.bind(process.stdout);
+    vi.spyOn(process.stdout, 'write').mockImplementation((...args) => {
+        const chunk = args[0];
+        if (typeof chunk === 'string' && chunk.startsWith(runtimeMarker)) {
+            writes.push(chunk);
+            state.order.push('runtime-observation');
+            return true;
+        }
+        return original(...args);
+    });
+    return writes;
+}
 
 const flushStartup = async (): Promise<void> => {
     await vi.waitFor(() => expect(state.windows).toHaveLength(1));
@@ -162,16 +216,32 @@ const emitRendererCrash = (window: InstanceType<typeof MockBrowserWindow>): void
 
 type ProcessErrorListener = (error: Error) => void;
 
+const replaceProcessProperty = (name: 'platform' | 'execve', value: unknown): (() => void) => {
+    const original = Object.getOwnPropertyDescriptor(process, name);
+    Object.defineProperty(process, name, { value, configurable: true });
+    return () => {
+        if (original) {
+            Object.defineProperty(process, name, original);
+        } else {
+            Reflect.deleteProperty(process, name);
+        }
+    };
+};
+
+let restoreExecve = (): void => undefined;
 let stdoutErrorListeners: ProcessErrorListener[] = [];
 let stderrErrorListeners: ProcessErrorListener[] = [];
 
-describe('Electron single-instance admission', () => {
+describe('Electron main entry wiring', () => {
     beforeEach(() => {
         vi.resetModules();
         state.reset();
         stdoutErrorListeners = process.stdout.listeners('error');
         stderrErrorListeners = process.stderr.listeners('error');
         vi.spyOn(console, 'error').mockImplementation(() => undefined);
+        vi.spyOn(console, 'info').mockImplementation(() => undefined);
+        // No case may replace the test runner's own process.
+        restoreExecve = replaceProcessProperty('execve', state.execve);
     });
 
     afterEach(() => {
@@ -185,11 +255,14 @@ describe('Electron single-instance admission', () => {
                 process.stderr.removeListener('error', listener);
             }
         }
+        restoreExecve();
         vi.restoreAllMocks();
     });
 
     it('exits a refused secondary before ready startup can create a renderer or native session', async () => {
         state.lockGranted = false;
+        state.isPackaged = true;
+        const writes = watchRuntimeWrites();
 
         await import('../main.js');
 
@@ -198,9 +271,11 @@ describe('Electron single-instance admission', () => {
         expect(state.whenReady).not.toHaveBeenCalled();
         expect(state.windows).toHaveLength(0);
         expect(state.nativeLoads).not.toHaveBeenCalled();
+        expect(writes).toEqual([]);
     });
 
     it('admits the primary before startup without exiting and lets normal ready startup own a pre-ready launch', async () => {
+        const writes = watchRuntimeWrites();
         await import('../main.js');
 
         expect(state.order).toEqual(['register-scheme', 'request-lock']);
@@ -215,6 +290,37 @@ describe('Electron single-instance admission', () => {
         expect(state.windows).toHaveLength(1);
         expect(state.nativeLoads).toHaveBeenCalledOnce();
         expect(state.exit).not.toHaveBeenCalled();
+        expect(writes).toEqual([]);
+    });
+
+    it('writes exactly one version-only line from the packaged primary before renderer startup', async () => {
+        state.isPackaged = true;
+        const resources = Object.getOwnPropertyDescriptor(process, 'resourcesPath');
+        const versions = Object.getOwnPropertyDescriptor(process, 'versions');
+        Object.defineProperty(process, 'resourcesPath', { value: '/app/resources', configurable: true });
+        Object.defineProperty(process, 'versions', {
+            value: { ...process.versions, electron: '45.6.1' },
+            configurable: true,
+        });
+        const writes = watchRuntimeWrites();
+        try {
+            await import('../main.js');
+            expect(writes).toEqual([]);
+            state.ready.resolve();
+            await flushStartup();
+            emitSecondInstance();
+            expect(writes).toEqual([`${runtimeMarker} node=${process.versions.node} electron=45.6.1\n`]);
+            expect(state.order).toEqual(['register-scheme', 'request-lock', 'runtime-observation', 'window']);
+        } finally {
+            if (resources) {
+                Object.defineProperty(process, 'resourcesPath', resources);
+            } else {
+                Reflect.deleteProperty(process, 'resourcesPath');
+            }
+            if (versions) {
+                Object.defineProperty(process, 'versions', versions);
+            }
+        }
     });
 
     it('shows and focuses a live primary whether or not it is minimized without allocating or restarting native startup', async () => {
@@ -305,5 +411,74 @@ describe('Electron single-instance admission', () => {
         expect(replacementWindow.focus).toHaveBeenCalledOnce();
         expect(state.nativeLoads).toHaveBeenCalledOnce();
         expect(state.exit).not.toHaveBeenCalled();
+    });
+
+    const startOn = async (host: NodeJS.Platform, ozonePlatform: string) => {
+        state.addonAvailable = true;
+        state.ozonePlatform = ozonePlatform;
+        const restorePlatform = replaceProcessProperty('platform', host);
+        try {
+            await import('../main.js');
+            state.ready.resolve();
+            await flushStartup();
+            const deps = state.registerPluginWindowHost.mock.calls[0]?.[1];
+            if (deps === undefined) {
+                throw new Error('main entry did not register the plugin window host');
+            }
+            return deps.editorEmbeddingRefusal();
+        } finally {
+            restorePlatform();
+        }
+    };
+
+    it.each([
+        {
+            host: 'linux',
+            ozonePlatform: 'wayland',
+            refusal: expect.stringContaining('could not connect to an X server'),
+        },
+        { host: 'linux', ozonePlatform: 'x11', refusal: undefined },
+        { host: 'darwin', ozonePlatform: '', refusal: undefined },
+        { host: 'win32', ozonePlatform: '', refusal: undefined },
+    ] as const)(
+        'tells the plugin window host whether editors embed on $host with the Ozone platform "$ozonePlatform"',
+        async ({ host, ozonePlatform, refusal }) => {
+            await expect(startOn(host, ozonePlatform)).resolves.toEqual(refusal);
+            expect(state.probeX11Server).toHaveBeenCalledTimes(ozonePlatform === 'wayland' ? 1 : 0);
+            expect(state.execve).not.toHaveBeenCalled();
+        }
+    );
+
+    it('restarts on X11 before the profile lock and the native host', async () => {
+        state.probeX11Server.mockResolvedValueOnce(true);
+        // The real call never returns. This one does, so startup runs on and
+        // shows what would have followed it.
+        let nativeLoadsAtRestart: number | undefined;
+        state.execve.mockImplementationOnce(() => {
+            state.order.push('execve');
+            nativeLoadsAtRestart = state.nativeLoads.mock.calls.length;
+        });
+
+        await startOn('linux', 'wayland');
+
+        expect(state.order.slice(0, 3)).toEqual(['register-scheme', 'execve', 'request-lock']);
+        expect(nativeLoadsAtRestart).toBe(0);
+        expect(state.execve).toHaveBeenCalledExactlyOnceWith(
+            process.execPath,
+            [process.execPath, '--ozone-platform=x11', ...process.argv.slice(1)],
+            process.env
+        );
+    });
+
+    it('starts as usual on Wayland when Node rejects the restart before attempting it', async () => {
+        state.probeX11Server.mockResolvedValueOnce(true);
+        state.execve.mockImplementationOnce(() => {
+            throw new Error('refused');
+        });
+
+        const refusal = await startOn('linux', 'wayland');
+
+        expect(state.order).toEqual(['register-scheme', 'request-lock', 'window']);
+        expect(refusal).toContain('start it again with --ozone-platform=x11');
     });
 });

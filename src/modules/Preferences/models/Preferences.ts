@@ -50,7 +50,7 @@ const AUDIO_LATENCY_PROFILE_LABELS: Record<AudioLatencyProfile, string> = {
 export const AUDIO_LATENCY_PROFILE_OPTIONS: Array<{ value: AudioLatencyProfile; label: string }> =
     AUDIO_LATENCY_PROFILES.map((value) => ({ value, label: AUDIO_LATENCY_PROFILE_LABELS[value] }));
 
-export type SoloModePreference = 'sip' | 'afl' | 'pfl';
+export type SoloModePreference = 'sip' | 'pfl';
 
 export const AUTO_SAVE_INTERVAL_OPTIONS = [
     { value: 30_000, label: '30 seconds' },

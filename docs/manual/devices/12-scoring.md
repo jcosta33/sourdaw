@@ -1,7 +1,7 @@
 # Scoring — Tuner
 
-Scoring is a tuner. Add it to a track and play or sing through it. It listens; it does not change
-the sound.
+Scoring is a tuner. Add it to a track and play or sing through it. By default it passes the
+audio through while measuring pitch.
 
 The panel is labelled **Tuning deck**. It opens on **Needle**. The left rail heading is **Scoring**.
 
@@ -9,7 +9,7 @@ The panel is labelled **Tuning deck**. It opens on **Needle**. The left rail hea
 
 ## At a glance
 
-- **Needle**, **Strobe**, and **Poly** displays for the same pitch read.
+- **Needle** and **Strobe** displays for the main pitch read, plus **Poly** for six guitar strings.
 - **Concert A** sets the reference, 400 to 490 Hz.
 - Cents, detected pitch, and tracker confidence while a note is held.
 
@@ -21,11 +21,29 @@ The panel is labelled **Tuning deck**. It opens on **Needle**. The left rail hea
    ±10 cents; red is further out.
 4. Turn **Concert A** only if you are not tuning to 440 Hz.
 
+## Reference tone and output mute
+
+Click Scoring in the mixer device chain to open its parameter inspector. **Reference Tone** and
+**Mute Output** are independent controls there.
+
+| Reference Tone | Mute Output | Output                                    |
+| -------------- | ----------- | ----------------------------------------- |
+| Off            | Off         | Dry signal, the default                   |
+| On             | Off         | Dry signal plus the reference tone        |
+| Off            | On          | Silence while pitch measurement continues |
+| On             | On          | Reference tone only                       |
+
+In a fresh instance the tone starts at 440 Hz. It follows the nearest detected note on the
+**Concert A** pitch grid after a valid pitch is detected, even if **Reference Tone** was off at
+detection. Turn **Reference Tone** off and **Mute Output** off before normal recording, playback
+or export to avoid adding the tone or removing the dry signal. The tone fades out over a short ramp.
+With connected silent input, the enabled tone keeps its last target after pitch tracking stops.
+
 ## Display
 
-The three rows in **Display** change how **Main read** draws the same pitch. They do not bypass the
-tuner. The device opens on **Needle**. The choice is this session only — it is not stored in the
-project.
+The three rows in **Display** change the tuner readout. **Needle** and **Strobe** draw the main
+pitch; **Poly** shows per-string cents. They do not bypass the tuner. The device opens on **Needle**.
+The choice is this session only — it is not stored in the project.
 
 | Row        | Detail              | What you get                                      |
 | ---------- | ------------------- | ------------------------------------------------- |
@@ -36,9 +54,10 @@ project.
 The selected row shows **Live**.
 
 > [!WARNING]
-> **Not yet active.** **Poly** lists **E2**, **A2**, **D3**, **G3**, **B3**, and **E4**, and reads
-> **Strum all open strings**, but every string stays a dash. Needle and Strobe still follow the
-> note. [#2383](https://github.com/jcosta33/sourdaw/issues/2383)
+> **Native limitation.** With the browser audio engine, **Poly** lists **E2**, **A2**, **D3**, **G3**,
+> **B3**, and **E4**, and shows each sounding string's cents offset; a silent string stays a dash.
+> The native audio engine publishes no per-string telemetry, so all six rows remain dashes there.
+> **Needle** and **Strobe** still follow the note.
 
 ## Concert A
 

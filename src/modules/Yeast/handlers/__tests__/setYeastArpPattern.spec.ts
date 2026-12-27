@@ -18,6 +18,13 @@ vi.mock('../../stores/yeastStore', () => ({
         }),
     },
     setActiveYeastDevice: vi.fn(),
+    // One Yeast device in the project: every action edits its rack, which the store holds as the active one.
+    getActiveYeastDeviceId: () => 'yeast-1',
+    nonActiveYeastDeviceId: () => null,
+    yeastDeviceIdsInProjectOrder: () => ['yeast-1'],
+    // No device racks are stored, so no deleted device left a rack behind.
+    readAllYeastRackEntries: () => [],
+    LEGACY_SHARED_RACK_DEVICE_ID: '__legacy_shared_rack__',
 }));
 vi.mock('../../useCases/setYeastArpPattern', () => ({
     setYeastArpPattern: mocks.setPatternUseCase,
@@ -53,7 +60,7 @@ describe('handleSetYeastArpPattern', () => {
         });
 
         expect(result).toEqual({ status: 'written' });
-        expect(mocks.setPatternUseCase).toHaveBeenCalledWith('arp-1', steps);
+        expect(mocks.setPatternUseCase).toHaveBeenCalledWith('yeast-1', 'arp-1', steps);
     });
 
     it('refuses with nothing written when the decoded pattern diverged', async () => {
@@ -133,11 +140,16 @@ describe('handleSetYeastArpPattern', () => {
         expect(described.label).toBe('Set arp pattern');
         expect(described.inverseAction).toEqual({
             type: 'setYeastArpPattern',
-            payload: { processorId: 'arp-1', steps: createDefaultPattern(8), expectedSteps: steps },
+            payload: {
+                processorId: 'arp-1',
+                steps: createDefaultPattern(8),
+                expectedSteps: steps,
+                deviceId: 'yeast-1',
+            },
         });
         expect(described.redoAction).toEqual({
             type: 'setYeastArpPattern',
-            payload: { processorId: 'arp-1', steps, expectedSteps: createDefaultPattern(8) },
+            payload: { processorId: 'arp-1', steps, expectedSteps: createDefaultPattern(8), deviceId: 'yeast-1' },
         });
     });
 
@@ -203,5 +215,23 @@ describe('handleSetYeastArpPattern', () => {
     it('is undoable and declares conflict capability', () => {
         expect(handleSetYeastArpPattern.undoable).toBe(true);
         expect(handleSetYeastArpPattern.canReportConflict).toBe(true);
+    });
+
+    it('defers live runtime projection during isolated-preview', async () => {
+        seedRack({ processors: [arpProcessor({})], uiLevel: 3 });
+        const steps = patternWithFirstVelocity(64);
+        const action = {
+            type: 'setYeastArpPattern' as const,
+            payload: { processorId: 'arp-1', steps },
+        };
+
+        const result = await handleSetYeastArpPattern.execute(action, {
+            actions: [action],
+            actionIndex: 0,
+            executionMode: 'isolated-preview',
+        });
+
+        expect(result).toEqual({ status: 'written' });
+        expect(mocks.setPatternUseCase).toHaveBeenCalledWith('yeast-1', 'arp-1', steps, { deferRuntime: true });
     });
 });

@@ -34,7 +34,7 @@ These cover the canvas until analysis has blobs.
 
 | Overlay                              | When it shows                                         |
 | ------------------------------------ | ----------------------------------------------------- |
-| **Pitch Correction Disabled**        | No Knead on this track.                                   |
+| **Pitch Correction Disabled**        | No Knead on this track.                               |
 | **Enable Pitch Editor**              | The button on that overlay. Adds Knead to the track.  |
 | **Analyzing pitch tracking data...** | Knead is on, analysis is running. A bar and percent.  |
 | **No pitch detected in this clip.**  | Analysis finished and found no voiced pitch.          |
@@ -89,6 +89,10 @@ Hover a blob for handles. Drag:
 > pitch or timing.
 
 Playback uses the live blobs. The edit is not baked into the file until **Bounce & Commit**.
+
+**Bounce & Commit** renders the current correction and replaces the clip’s audio with that render.
+Undo restores the earlier audio and pitch edits. You can change the correction and commit again.
+Save the project to keep its own committed render for later use.
 
 <!-- ac: SPEC-clip-pitch-editing/AC-008 -->
 

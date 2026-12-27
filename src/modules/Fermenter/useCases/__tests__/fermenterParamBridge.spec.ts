@@ -1,5 +1,6 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
+import { trackStore } from '#/modules/Arrangement/stores';
 import { clampDeviceParameterValue } from '#/modules/Arrangement/useCases';
 
 import { setFermenterDependencies } from '../fermenterDependencies';
@@ -8,7 +9,6 @@ import { setFermenterParamWithAudio } from '../fermenterParamBridge/setFermenter
 
 describe('fermenterParamBridge', () => {
     const getAllTracks = vi.fn(() => []);
-    const persistDeviceParam = vi.fn();
     const updateDeviceParam = vi.fn();
 
     beforeEach(() => {
@@ -17,23 +17,26 @@ describe('fermenterParamBridge', () => {
         setFermenterDependencies({
             clampDeviceParameterValue,
             getAllTracks,
-            persistDeviceParam: persistDeviceParam as never,
             resolveEligibleDeviceWriteTarget: () => ({ status: 'missing' }),
             updateDeviceParam: updateDeviceParam as never,
         });
     });
 
+    afterEach(() => vi.restoreAllMocks());
+
     it('setFermenterParamWithAudio does not touch the engine when the device is unknown', () => {
+        const publish = vi.spyOn(trackStore, 'set');
         setFermenterParamWithAudio('missing-device', 'oscLevel', 0.5);
 
         expect(updateDeviceParam).not.toHaveBeenCalled();
-        expect(persistDeviceParam).not.toHaveBeenCalled();
+        expect(publish).not.toHaveBeenCalled();
     });
 
     it('loadFermenterPatchWithAudio does not touch the engine when the device is unknown', () => {
+        const publish = vi.spyOn(trackStore, 'set');
         loadFermenterPatchWithAudio('missing-device', { inputGain: 1 } as never);
 
         expect(updateDeviceParam).not.toHaveBeenCalled();
-        expect(persistDeviceParam).not.toHaveBeenCalled();
+        expect(publish).not.toHaveBeenCalled();
     });
 });

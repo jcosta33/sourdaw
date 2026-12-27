@@ -6,10 +6,15 @@ export type LevainDeviceStateProjectAccess = {
 
 let provider: LevainDeviceStateProjectAccess | null = null;
 
-export function setLevainDeviceStateProjectAccess(next: LevainDeviceStateProjectAccess | null): void {
+export function setLevainDeviceStateProjectAccess(next: LevainDeviceStateProjectAccess): void {
     provider = next;
 }
 
-export function getLevainDeviceStateProjectAccess(): LevainDeviceStateProjectAccess | null {
+export function getLevainDeviceStateProjectAccess(): LevainDeviceStateProjectAccess {
+    if (provider === null) {
+        throw new Error(
+            'getLevainDeviceStateProjectAccess: no project access is registered; call configureLevainDeviceStateProjectAccess() from initLevainDeviceStateProjectAccess() in src/app/initLevainDeviceStateProjectAccess.ts'
+        );
+    }
     return provider;
 }

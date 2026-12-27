@@ -1,7 +1,7 @@
 {
     "schemaVersion": 5,
     "cargoRuntimeInventory": {
-        "cargoLockSha256": "5729d6db4b5c20c657398ebbac0cea7556d20f5b3dfc81d17c15f4379d3d577b",
+        "cargoLockSha256": "32019bdda9fc1d4353453aea6fe5142bd17819c087c12bdf6d8ce50ea018c532",
         "sourceInputs": [
             {
                 "path": ".cargo/config.toml",
@@ -61,12 +61,12 @@
             {
                 "path": "crates/sourdaw-harness-fx/Cargo.toml",
                 "projection": "cargo-manifest-licence-graph",
-                "sha256": "87eabccded429b0391a2eced9f760d282c3597301891aa8a5b27e810ac273e3e"
+                "sha256": "fb87548900d45c5383cafa49fb90db6626f2518fc5d360d527f7e2e084b06e03"
             },
             {
                 "path": "crates/sourdaw-harness-tone/Cargo.toml",
                 "projection": "cargo-manifest-licence-graph",
-                "sha256": "a5814a8bbda34a7a38e2e53a0610de8d186493fa688678121b3026c5181d2442"
+                "sha256": "521913cf60bd4bbd53a438fd240fd086eb57f8b21b9996b0e6a68e5d832fe4ec"
             },
             {
                 "path": "crates/sourdaw-native/Cargo.toml",
@@ -76,12 +76,12 @@
             {
                 "path": "electron-builder.yml",
                 "projection": "whole-file",
-                "sha256": "d077b348061ac1973d78be4d2e195bed727e12e668c1ce48a1b67093487d5cba"
+                "sha256": "72512799dab54c8876adc84e80aae090a54eb7528f1334a7571b88307ec6ef5f"
             },
             {
                 "path": "package.json",
                 "projection": "package-json-packaging",
-                "sha256": "6710467329c6c5f55398328ff82d953d8e0af0b44513d0138898c92b856fa8e4"
+                "sha256": "3a04f38104b0288946fbb1a6701c9d9ff63520f953000d51e2425a23c4b94ec3"
             },
             {
                 "path": "rust-toolchain.toml",

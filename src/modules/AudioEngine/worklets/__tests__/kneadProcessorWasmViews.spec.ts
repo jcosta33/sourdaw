@@ -34,6 +34,7 @@ vi.stubGlobal('registerProcessor', (name: string, proc: new (...args: unknown[])
     registry.set(name, proc);
 });
 vi.stubGlobal('sampleRate', 48000);
+vi.stubGlobal('currentFrame', 0);
 
 // --- Growable WASM memory mock --------------------------------------------
 const HEAP_BYTES = 64 * 1024;

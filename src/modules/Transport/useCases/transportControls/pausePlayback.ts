@@ -1,6 +1,6 @@
 import { inject } from '#/infra/di/inject';
 import { logger } from '#/infra/logger/appLogger';
-import { audioEngine, stopAllScheduled, stopNativeLiveGraphSession } from '#/modules/AudioEngine/useCases';
+import { AudioEngineToken, stopAllScheduled, stopNativeLiveGraphSession } from '#/modules/AudioEngine/useCases';
 import { resetMidiState } from '#/modules/MIDI/useCases';
 
 import { getTempoAtBeat } from '../../models/TempoMap';
@@ -18,7 +18,7 @@ import { captureManualRecordingEnd } from './captureManualRecordingEnd';
 import { panicYeastRuntime } from './panicYeastRuntime';
 import { stopActiveRecording } from './stopActiveRecording';
 
-export const pausePlayback = inject({ audioEngine })(
+export const pausePlayback = inject({ audioEngine: AudioEngineToken })(
     ({ audioEngine }) =>
         function pausePlayback(): void {
             audioEngine.beginAudioPreviewIntent().release();
@@ -97,7 +97,12 @@ export const pausePlayback = inject({ audioEngine })(
                 state.isLooping
             );
 
-            updateTransportState({ isPlaying: false, isRecording: false, playheadPosition: pausedBeat });
+            // The recording flag is not cleared here. Its falling edge settles
+            // the controller take, so clearing it before `stopActiveRecording`
+            // would drain a held overdub note's pass and then seal the note
+            // into a second one. `stopActiveRecording`'s clearRecordingStatus
+            // publishes it after `stopRecording` has sealed the take.
+            updateTransportState({ isPlaying: false, playheadPosition: pausedBeat });
             // The paused roll's punch ended with the roll itself, here and now. The
             // teardown this pause defers below is the flag's only other retirement,
             // and a Play landing inside the recorder-flush window skips that teardown

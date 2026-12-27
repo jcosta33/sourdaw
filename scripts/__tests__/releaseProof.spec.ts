@@ -76,16 +76,20 @@ import {
     ELECTRON_FFMPEG_BUILD_INPUTS,
     RELEASE_PROOF_ARCHIVE_LIMITS,
     RELEASE_PROOF_TYPE_LIMITS,
+    assembleCorrespondingSourceProof,
     assembleReleaseProof,
     prepareAtomicDirectoryPublisher,
+    runReleaseProofCli,
     webLlmRequiredLegalFiles,
     type ReleaseBuildRunner,
     type ReleaseProofFileReader,
     type ReleaseProofPublisherPreparer,
     type ReleaseProofValidator,
+    validateCorrespondingSourceProof,
     validateReleaseProof,
     validateTrustedSystemInterpreter,
 } from '../releaseProof';
+import { parseJsonWithUniqueKeys } from '../strictJson';
 
 const workspaceRoot = join(import.meta.dirname, '..', '..');
 const WEBLLM_REQUIRED_LEGAL_FILES = webLlmRequiredLegalFiles(workspaceRoot);
@@ -155,7 +159,7 @@ type DesktopOptions = {
     packagedFfmpegArch?: 'arm64' | 'x64';
     packagedFfmpeg?: 'valid' | 'missing' | 'different';
     runtimeFfmpeg?: 'matching' | 'missing' | 'different';
-    renderer?: 'matching' | 'mutated' | 'missing';
+    renderer?: 'matching' | 'mutated' | 'missing' | 'extra';
     asarHeader?: 'valid' | 'oversized';
     symlink?: 'contained' | 'escaping' | 'none';
 };
@@ -200,6 +204,12 @@ function write(path: string, value: string | Buffer): void {
 
 function writeJson(path: string, value: unknown): void {
     write(path, `${JSON.stringify(value, null, 4)}\n`);
+}
+
+function assertObject(value: unknown): asserts value is Record<string, unknown> {
+    if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+        throw new Error('expected a JSON object');
+    }
 }
 
 function git(repository: string, args: readonly string[]): string {
@@ -328,6 +338,8 @@ function createDesktopZip(fixture: Fixture, archiveDirectory: string, options: D
         write(join(asarSource, 'dist/assets/app.js'), 'console.log("foreign renderer");');
     } else if (options.renderer === 'missing') {
         rmSync(join(asarSource, 'dist/assets/app.js'));
+    } else if (options.renderer === 'extra') {
+        write(join(asarSource, 'dist/assets/extra.js'), 'extra runtime bytes');
     }
     execFileSync(resolve(workspaceRoot, 'node_modules/.bin/asar'), ['pack', asarSource, join(resources, 'app.asar')]);
     if (options.asarHeader === 'oversized') {
@@ -410,7 +422,11 @@ function createFixture(options: DesktopOptions = {}): Fixture {
     contract.ffmpeg = { ...contract.ffmpeg, repository: ffmpegRepository, revision: ffmpegRevision };
     contract.targets = contract.targets.map((target) =>
         target.platform === 'darwin' && target.arch === 'arm64'
-            ? { ...target, noticesSha256: hashValue('fixture Electron bundled notices') }
+            ? {
+                  ...target,
+                  noticesSha256: hashValue('fixture Electron bundled notices'),
+                  ffmpegSha256: createHash('sha256').update(arm64MachO('arm64', 6)).digest('hex'),
+              }
             : target
     );
 
@@ -734,6 +750,235 @@ afterEach(() => {
     for (const root of fixtureRoots.splice(0)) {
         rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 20 });
     }
+});
+
+const SOURCE_PROOF_MANIFEST = 'corresponding-source-proof.json';
+const SOURCE_PROOF_PATCHES = [
+    'patches/ffmpeg/link_with_loader_path.patch',
+    'patches/ffmpeg/aaa-next.patch',
+    'patches/ffmpeg/zzz-final.patch',
+] as const;
+
+async function createCorrespondingSourceFixture() {
+    const base = mkdtempSync(join(tmpdir(), 'sourdaw-corresponding-source-spec-'));
+    fixtureRoots.push(base);
+    const ffmpegSource = createRepository(base, 'ffmpeg', ffmpegRepository, {
+        'BUILD.gn': 'shared_library("ffmpeg") {}\n',
+        'COPYING.LGPLv2.1': 'fixture LGPL source\n',
+        'libavcodec/codec.c': 'int codec(void) { return 1; }\n',
+    });
+    const electronFiles = Object.fromEntries(
+        [
+            '.github/actions/build-electron/action.yml',
+            '.github/workflows/pipeline-segment-electron-build.yml',
+            'BUILD.gn',
+            'DEPS',
+            'build/args/all.gn',
+            'build/args/release.gn',
+            'build/pgo_profiles/linux-x64.pgo.txt',
+            'build/pgo_profiles/v8-builtins.pgo.txt',
+            'build/pgo_profiles/win-x64.pgo.txt',
+            'patches/chromium/build_resolve_pgo_profiles_from_electron_state_files.patch',
+            'script/apply_all_patches.py',
+            'script/lib/git.py',
+            'script/lib/patches.py',
+            'script/pgo/download-profiles.py',
+            'script/sysroots.json',
+            'script/zip_manifests/dist_zip.linux.x64.manifest',
+            'script/zip_manifests/dist_zip.win.x64.manifest',
+            ...SOURCE_PROOF_PATCHES,
+        ].map((path) => [path, `fixture Electron input ${path}\n`])
+    );
+    electronFiles['patches/ffmpeg/.patches'] = `${SOURCE_PROOF_PATCHES.map((path) => basename(path)).join('\n')}\n`;
+    electronFiles['patches/config.json'] = JSON.stringify([
+        { patch_dir: 'src/electron/patches/chromium', repo: 'src' },
+        { patch_dir: 'src/electron/patches/ffmpeg', repo: 'src/third_party/ffmpeg' },
+    ]);
+    electronFiles['.gitattributes'] = '*.patch text eol=lf\n';
+    const electronSource = createRepository(base, 'electron', electronRepository, electronFiles);
+    const runtimeContract: ElectronRuntimeContract = {
+        ...ELECTRON_RUNTIME_CONTRACT,
+        repository: electronRepository,
+        revision: git(electronSource, ['rev-parse', 'HEAD']),
+        ffmpeg: {
+            ...ELECTRON_RUNTIME_CONTRACT.ffmpeg,
+            repository: ffmpegRepository,
+            revision: git(ffmpegSource, ['rev-parse', 'HEAD']),
+        },
+    };
+    const root = createRepository(base, 'sourdaw', 'https://example.test/sourdaw', {
+        'package.json': JSON.stringify({ devDependencies: { electron: runtimeContract.specifier } }),
+        'public/legal/ELECTRON-SOURCES.json': JSON.stringify(runtimeContract),
+        'path/member': 'directory sibling\n',
+        'path.txt': 'file sibling\n',
+        'script.sh': '#!/bin/sh\nexit 0\n',
+    });
+    chmodSync(join(root, 'script.sh'), 0o755);
+    symlinkSync('path/member', join(root, 'link-to-member'));
+    const revision = commit(root, 'Executable and relative link');
+    const candidate = join(base, 'candidate');
+    await assembleCorrespondingSourceProof(root, candidate, electronSource, ffmpegSource, runtimeContract);
+    return { base, root, candidate, electronSource, ffmpegSource, runtimeContract, expectedRevision: revision };
+}
+
+type SourceProofFixtureManifest = {
+    sourceRevision: string;
+    chromium: ElectronRuntimeContract['chromium'];
+    sources: Record<
+        'sourdaw' | 'electron' | 'ffmpeg',
+        { archivePath: string; archiveSha256: string; treeSha1: string }
+    >;
+    buildInputs: Record<string, string>;
+    ffmpegPatches: string[];
+    recipes: Record<'win32-x64' | 'linux-x64', unknown>;
+};
+
+function sourceProofFixtureManifest(candidate: string): SourceProofFixtureManifest {
+    return parseJsonWithUniqueKeys(readFileSync(join(candidate, SOURCE_PROOF_MANIFEST), 'utf8'), SOURCE_PROOF_MANIFEST);
+}
+
+describe('Windows and Linux corresponding source proof', { timeout: 30_000 }, () => {
+    it('verifies real Git trees and publishes both platform recipes as private source-only evidence', async () => {
+        const fixture = await createCorrespondingSourceFixture();
+        const claim = sourceProofFixtureManifest(fixture.candidate);
+        expect(claim.sourceRevision).toBe(fixture.expectedRevision);
+        expect(claim.sources.sourdaw.treeSha1).toBe(git(fixture.root, ['rev-parse', 'HEAD^{tree}']));
+        expect(claim.chromium).toEqual(fixture.runtimeContract.chromium);
+        expect(claim.ffmpegPatches).toEqual(SOURCE_PROOF_PATCHES);
+        expect(claim.recipes).toMatchObject({
+            'win32-x64': {
+                beforeSync: ['$env:DEPOT_TOOLS_WIN_TOOLCHAIN = "0"'],
+                configure: 'e init -f --root=. --out=Default release --import release --target-cpu x64',
+                build: 'e build --target electron:release_build',
+                profiles: expect.stringContaining('--targets win-x64,v8-builtins'),
+                distribution: 'src/out/Default/dist.zip',
+                library: 'ffmpeg.dll',
+            },
+            'linux-x64': {
+                build: 'e build --target electron:release_build',
+                profiles: expect.stringContaining('--targets linux-x64,v8-builtins'),
+                sysroot: expect.stringContaining('script/sysroots.json'),
+                distribution: 'src/out/Default/dist.zip',
+                library: 'libffmpeg.so',
+            },
+        });
+        expect(await validateCorrespondingSourceProof(fixture)).toEqual([]);
+        expect(
+            await validateReleaseProof({ ...fixture, releaseInventory: readReleaseInventory(workspaceRoot) })
+        ).toContain('release-proof.json: file is missing or unsafe');
+    });
+
+    it('keeps partial evidence private on an upstream identity failure and preserves an existing output', async () => {
+        const { base, root, electronSource, ffmpegSource, runtimeContract } = await createCorrespondingSourceFixture();
+        write(join(ffmpegSource, 'libavcodec/codec.c'), 'int codec(void) { return 2; }\n');
+        commit(ffmpegSource, 'Advance FFmpeg checkout beyond the pinned revision');
+        const output = join(base, 'second-candidate');
+        const siblings = readdirSync(base).sort();
+        const assemble = () =>
+            assembleCorrespondingSourceProof(root, output, electronSource, ffmpegSource, runtimeContract);
+
+        await expect(assemble()).rejects.toThrow('FFmpeg source checkout HEAD does not match the pinned revision');
+        expect(existsSync(output)).toBe(false);
+        expect(readdirSync(base).sort()).toEqual(siblings);
+
+        const sentinel = join(output, 'sentinel.txt');
+        write(sentinel, 'existing candidate bytes\n');
+        await expect(assemble()).rejects.toThrow('assembly output must not already exist');
+        expect(readdirSync(output)).toEqual(['sentinel.txt']);
+        expect(readFileSync(sentinel, 'utf8')).toBe('existing candidate bytes\n');
+    });
+
+    it('admits the source-only candidate through check-source and refuses it through check', async () => {
+        const { candidate, root, runtimeContract, expectedRevision } = await createCorrespondingSourceFixture();
+
+        await expect(
+            runReleaseProofCli(['check-source', '--candidate', candidate], root, runtimeContract)
+        ).resolves.toBe(`corresponding source proof valid: ${expectedRevision}\n`);
+        await expect(runReleaseProofCli(['check', '--candidate', candidate], root, runtimeContract)).rejects.toThrow(
+            'release-proof.json: file is missing or unsafe'
+        );
+    });
+
+    it('rejects an Electron archive from another commit tree even when the candidate refreshes its digests', async () => {
+        const fixture = await createCorrespondingSourceFixture();
+        const claim = sourceProofFixtureManifest(fixture.candidate);
+        const changedPath = SOURCE_PROOF_PATCHES[1];
+        const changedBytes = 'foreign patch bytes\n';
+        write(join(fixture.electronSource, changedPath), changedBytes);
+        const changedRevision = commit(fixture.electronSource, 'Replace a pinned patch');
+        const archive = join(fixture.candidate, claim.sources.electron.archivePath);
+        execFileSync(
+            'git',
+            [
+                'archive',
+                '--format=tar.gz',
+                `--prefix=electron-${fixture.runtimeContract.revision}/`,
+                `--output=${archive}`,
+                changedRevision,
+            ],
+            { cwd: fixture.electronSource }
+        );
+        claim.sources.electron.archiveSha256 = hash(archive);
+        claim.sources.electron.treeSha1 = git(fixture.electronSource, ['rev-parse', 'HEAD^{tree}']);
+        write(join(fixture.candidate, 'build-inputs/electron', changedPath), changedBytes);
+        claim.buildInputs[changedPath] = hashValue(changedBytes);
+        writeJson(join(fixture.candidate, SOURCE_PROOF_MANIFEST), claim);
+        expect(await validateCorrespondingSourceProof(fixture)).toContain(
+            'Electron source archive contents do not match the pinned commit tree'
+        );
+    });
+
+    it.each(['omitted', 'reordered'] as const)(
+        'rejects a %s patch even after the adjacent series digest is refreshed',
+        async (change) => {
+            const fixture = await createCorrespondingSourceFixture();
+            const claim = sourceProofFixtureManifest(fixture.candidate);
+            if (change === 'omitted') {
+                const omitted = SOURCE_PROOF_PATCHES[2];
+                claim.ffmpegPatches = claim.ffmpegPatches.slice(0, -1);
+                rmSync(join(fixture.candidate, 'build-inputs/electron', omitted));
+                delete claim.buildInputs[omitted];
+            } else {
+                claim.ffmpegPatches.reverse();
+            }
+            const orderPath = 'patches/ffmpeg/.patches';
+            const changedOrder = `${claim.ffmpegPatches.map((path) => basename(path)).join('\n')}\n`;
+            write(join(fixture.candidate, 'build-inputs/electron', orderPath), changedOrder);
+            claim.buildInputs[orderPath] = hashValue(changedOrder);
+            writeJson(join(fixture.candidate, SOURCE_PROOF_MANIFEST), claim);
+            expect(await validateCorrespondingSourceProof(fixture)).toContain(
+                'corresponding source patch series does not match the pinned Electron patch order'
+            );
+        }
+    );
+
+    it('rejects complete platform recipes under the other platform keys', async () => {
+        const fixture = await createCorrespondingSourceFixture();
+        const claim = sourceProofFixtureManifest(fixture.candidate);
+        const recipes = claim.recipes;
+        claim.recipes = { 'win32-x64': recipes['linux-x64'], 'linux-x64': recipes['win32-x64'] };
+        writeJson(join(fixture.candidate, SOURCE_PROOF_MANIFEST), claim);
+        expect(await validateCorrespondingSourceProof(fixture)).toContain(
+            'corresponding source platform recipes do not match the Windows and Linux release builds'
+        );
+    });
+
+    it('rejects changed adjacent input bytes and an unreferenced file', async () => {
+        const fixture = await createCorrespondingSourceFixture();
+        const claim = sourceProofFixtureManifest(fixture.candidate);
+        const inputPath = 'build/pgo_profiles/win-x64.pgo.txt';
+        const changedBytes = 'replacement profile\n';
+        write(join(fixture.candidate, 'build-inputs/electron', inputPath), changedBytes);
+        claim.buildInputs[inputPath] = hashValue(changedBytes);
+        writeJson(join(fixture.candidate, SOURCE_PROOF_MANIFEST), claim);
+        write(join(fixture.candidate, 'unreferenced.txt'), 'extra evidence');
+        expect(await validateCorrespondingSourceProof(fixture)).toEqual(
+            expect.arrayContaining([
+                `Electron build input ${inputPath} does not match the pinned commit tree`,
+                'corresponding source candidate file census contains missing or unreferenced files',
+            ])
+        );
+    });
 });
 
 // Every case assembles a release candidate, and the two repository clones plus
@@ -1258,6 +1503,53 @@ describe('release proof', { timeout: 30_000 }, () => {
         await expect(assemble(fixture, runner)).rejects.toThrow(/zip archive is unreadable|desktop archive/u);
     });
 
+    it.each([
+        ['declaration', 'wasm/example.d.ts', 'export declare const value: number;'],
+        ['sourcemap', 'assets/app.js.map', 'source map'],
+    ])('rejects a %s omitted from the packaged renderer', async (_label, path, contents) => {
+        const fixture = createFixture();
+        const runner: ReleaseBuildRunner = (phase) => {
+            if (phase === 'web') {
+                writeWebBuild(fixture);
+                return;
+            }
+            writeWebBuild(fixture, 'desktop');
+            createDesktopZip(fixture, join(fixture.root, 'release/desktop'));
+            write(join(fixture.root, 'dist', path), contents);
+        };
+        await expect(assemble(fixture, runner)).rejects.toThrow(
+            'packaged app.asar renderer does not match the exact desktop build dist'
+        );
+    });
+
+    it('accepts matching declarations and binds them to the downstream receipt', async () => {
+        const fixture = createFixture();
+        const runner: ReleaseBuildRunner = (phase) => {
+            if (phase === 'web') {
+                writeWebBuild(fixture);
+                return;
+            }
+            writeWebBuild(fixture, 'desktop');
+            write(join(fixture.root, 'dist/wasm/example.d.ts'), 'export declare const value: number;');
+            createDesktopZip(fixture, join(fixture.root, 'release/desktop'));
+        };
+        await assemble(fixture, runner);
+        expect(await validate(fixture)).toBe('');
+        const manifestPath = join(fixture.candidate, 'desktop/desktop-contents-manifest.json');
+        const manifest: unknown = JSON.parse(readFileSync(manifestPath, 'utf8'));
+        assertObject(manifest);
+        const receipt = manifest.buildReceipt;
+        assertObject(receipt);
+        const rendererFiles = receipt.rendererFiles;
+        assertObject(rendererFiles);
+        delete rendererFiles['wasm/example.d.ts'];
+        writeJson(manifestPath, manifest);
+        refreshProofHash(fixture, 'contentsManifestSha256', 'desktop/desktop-contents-manifest.json');
+        expect(await validate(fixture)).toContain(
+            'desktop build receipt does not match the packaged renderer and Electron runtime'
+        );
+    });
+
     it('rejects a desktop census not derived from the packaged archive', async () => {
         const fixture = cloneDefaultAssembledFixture();
         const manifestPath = join(fixture.candidate, 'desktop/desktop-contents-manifest.json');
@@ -1726,6 +2018,7 @@ describe('release proof', { timeout: 30_000 }, () => {
     it.each([
         ['mutated renderer bytes', { renderer: 'mutated' as const }],
         ['missing renderer bytes', { renderer: 'missing' as const }],
+        ['extra renderer bytes', { renderer: 'extra' as const }],
     ])('rejects app.asar with %s relative to the desktop build dist', async (_label, options) => {
         const fixture = createFixture(options);
         await expect(assemble(fixture)).rejects.toThrow(/app\.asar renderer (?:does not match|is missing)/u);

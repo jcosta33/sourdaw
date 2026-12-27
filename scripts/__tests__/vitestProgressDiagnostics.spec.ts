@@ -1,6 +1,6 @@
 import { spawn, spawnSync } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { expect, it, vi } from 'vitest';
@@ -14,7 +14,7 @@ it('retains runner and process-group evidence when a real worker hook times out'
         const config = join(fixture, 'vitest.config.mjs');
         writeFileSync(
             spec,
-            "import { beforeEach, it, expect } from 'vitest'; beforeEach(() => new Promise(() => {})); it('fails', () => expect(1).toBe(2));\n"
+            "import { afterAll, beforeEach, it, expect } from 'vitest'; beforeEach(() => new Promise(() => {})); it('fails', () => expect(1).toBe(2)); afterAll(() => { throw new Error('private-suite-sentinel'); });\n"
         );
         writeFileSync(
             config,
@@ -36,9 +36,6 @@ it('retains runner and process-group evidence when a real worker hook times out'
         const journalPath = join(fixture, journal!);
         expect(statSync(journalPath).mode & 0o777).toBe(0o700);
         expect(statSync(join(journalPath, 'worker-setup.json')).mode & 0o777).toBe(0o600);
-        const text = readdirSync(journalPath)
-            .map((name) => readFileSync(join(journalPath, name), 'utf8'))
-            .join('\n');
         for (const event of [
             'runner-start',
             'module-queued',
@@ -47,8 +44,19 @@ it('retains runner and process-group evidence when a real worker hook times out'
             'case-ready',
             'modules-in-flight',
         ]) {
-            expect(text).toContain(event);
+            const record: unknown = JSON.parse(readFileSync(join(journalPath, `${event}.json`), 'utf8'));
+            expect(record).toMatchObject({ event });
         }
+        const metadata: unknown = JSON.parse(readFileSync(join(journalPath, 'metadata', 'failures.json'), 'utf8'));
+        expect(metadata).toMatchObject({
+            cases: [{ path: relative(root, spec), ordinal: 1 }],
+            suites: [relative(root, spec)],
+        });
+        expect(JSON.stringify(metadata)).not.toContain('private-suite-sentinel');
+        const summary = result.stderr.split(`vitest progress retained at ${journalPath}:`)[1];
+        expect(summary).toBeDefined();
+        expect(summary).not.toContain('private-suite-sentinel');
+        expect(summary).not.toContain('failures.json');
         expect(result.stderr).toContain(journal);
         const ready = JSON.parse(readFileSync(join(journalPath, 'case-ready.json'), 'utf8'));
         expect(ready).toMatchObject({ event: 'case-ready', caseStatus: { mode: 'run' } });

@@ -13,13 +13,17 @@ Application composition root: dependency registration, DI container initializati
 
 ## Architecture & Boundary Invariants
 
-- **Contract Barrel Imports Only**: `src/app/` is the composition root and may import from `src/modules/*` exclusively via the 4 public contract barrels (`useCases/`, `stores/`, `events/`, `presentations/views/`) and handler registrations. Deep imports into private module internals are strictly forbidden.
+- **Contract Barrel Imports Only**: `src/app/` is the composition root and may import from `src/modules/*` exclusively via the 4 public contract barrels (`useCases/`, `stores/`, `events/`, `presentations/views/`), handler registrations, and the `ports/` barrels that carry registered-port fills (ADR 0075), which only `src/app/` and test helpers may import. Deep imports into private module internals are strictly forbidden.
 - **Universal Handler Registration**: All domain mutation handlers must register into the `Command` kernel during bootstrap, enabling single-entrypoint execution via `executeAppAction`.
 - **No Circular Bindings**: Handlers and stores registered in bootstrap must avoid direct circular instantiation loops.
 
+## Project identity inspection
+
+- Active track alternatives retain a stored clip snapshot that can lag live edits. Identity inspection must recognize the active snapshot by its enclosing track's valid active alternative ID, while still detecting duplicates within that snapshot, in inactive alternatives, and across live owners. Exercise duplicated audio tracks through a move and saved-project reload, including raw document and cold projection evidence.
+
 ## Verification
 
-PR CI owns broader unit and crate suites. Locally run only the exact changed spec or filtered Rust test.
+Nightly owns the complete unit suite and its coverage; PR CI owns the broader crate suites. Locally run only the exact changed spec or filtered Rust test.
 
 ```bash
 pnpm guard --profile focused -- pnpm test:run <changed-spec>

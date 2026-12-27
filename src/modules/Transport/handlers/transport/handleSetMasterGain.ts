@@ -1,10 +1,19 @@
-import { type LevelResolution, resolveLevelFields, TRACK_FADER_LAW } from '#/utils/audioLevelLaw';
+import {
+    ADMITTED,
+    assessLevelResolution,
+    type LevelAssessment,
+    type LevelResolution,
+    REFUSED_BY_GUARD,
+    resolveLevelFields,
+    TRACK_FADER_LAW,
+} from '#/utils/audioLevelLaw';
 import { createHandler } from '#/utils/createHandler';
-import { type AppAction } from '#/utils/handlerContract';
+import { type AppAction, type HandlerValidationContext } from '#/utils/handlerContract';
 
 import { transportStore } from '../../stores/transportStore';
 import { replaceMasterGain } from '../../useCases/replaceMasterGain';
 
+import { isSetMasterGainSessionEntry } from './isMasterGainSessionEntry';
 import { projectMasterGainThroughPriorBatchActions } from './projectMasterGainThroughPriorBatchActions';
 import { toMasterGainExecutionResult } from './toMasterGainExecutionResult';
 
@@ -26,25 +35,33 @@ function requestedGain(action: SetMasterGainAction, currentPercent: number): Lev
     );
 }
 
+function assessRequest(action: SetMasterGainAction, context: HandlerValidationContext): LevelAssessment {
+    const liveGain = transportStore.value?.masterGain;
+    if (liveGain === undefined) {
+        // `execute`'s own missing-store branch is a graceful `no-write`
+        // regardless of `expectedPercent`; validate must not turn that into a
+        // batch conflict.
+        return ADMITTED;
+    }
+    // A second `setMasterGain` in the same batch must predict from what an
+    // earlier action in it will leave the master fader at: `validate` runs
+    // for every action in the batch before any `execute`, so a live-only read
+    // here would reject a legal compounding batch — including a grouped
+    // undo's own atomic replay of two `setMasterGain` inverses — as conflicted.
+    const currentGain = projectMasterGainThroughPriorBatchActions(liveGain, context);
+    if (action.payload.expectedPercent !== undefined && currentGain !== action.payload.expectedPercent) {
+        return REFUSED_BY_GUARD;
+    }
+    return assessLevelResolution(requestedGain(action, currentGain));
+}
+
 export const handleSetMasterGain = createHandler<'setMasterGain'>({
-    validate: (action, context) => {
-        const liveGain = transportStore.value?.masterGain;
-        if (liveGain === undefined) {
-            // `execute`'s own missing-store branch is a graceful `no-write`
-            // regardless of `expectedPercent`; validate must not turn that into a
-            // batch conflict.
-            return true;
-        }
-        // A second `setMasterGain` in the same batch must predict from what an
-        // earlier action in it will leave the master fader at: `validate` runs
-        // for every action in the batch before any `execute`, so a live-only read
-        // here would reject a legal compounding batch — including a grouped
-        // undo's own atomic replay of two `setMasterGain` inverses — as conflicted.
-        const currentGain = projectMasterGainThroughPriorBatchActions(liveGain, context);
-        if (action.payload.expectedPercent !== undefined && currentGain !== action.payload.expectedPercent) {
-            return false;
-        }
-        return requestedGain(action, currentGain).ok;
+    canReportConflict: true,
+    canReapplyAfterDivergence: (action) => action.payload.expectedPercent !== undefined,
+    validate: (action, context) => assessRequest(action, context).admitted,
+    validationRefusalReason: (action, context) => {
+        const assessment = assessRequest(action, context);
+        return assessment.admitted ? null : assessment.reason;
     },
     execute: (action) => {
         const currentGain = transportStore.value?.masterGain;
@@ -93,6 +110,7 @@ export const handleSetMasterGain = createHandler<'setMasterGain'>({
             },
         };
     },
+    validateSessionEntry: isSetMasterGainSessionEntry,
     isNoop: (action) => {
         const currentGain = transportStore.value?.masterGain;
         if (currentGain === undefined) {

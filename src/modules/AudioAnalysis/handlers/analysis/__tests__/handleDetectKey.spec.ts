@@ -10,17 +10,20 @@ const mocks = vi.hoisted(() => {
     const trackStore: { value: TestTrackState } = { value: { tracks: [] } };
     return {
         detectKey: vi.fn(),
+        project: vi.fn(() => 'initial'),
         trackStore,
         notifyUser: vi.fn(),
     };
 });
 
+vi.mock('#/modules/CrdtDocument/useCases', () => ({ captureProjectIdentity: mocks.project }));
+
 vi.mock('#/modules/Arrangement/stores', () => ({
     trackStore: mocks.trackStore,
 }));
 
-vi.mock('../../../useCases/keyDetection', () => ({
-    detectKey: mocks.detectKey,
+vi.mock('../../../useCases/detectKeyAsync', () => ({
+    detectKeyAsync: mocks.detectKey,
 }));
 
 vi.mock('#/utils/Notification/notifyUser', () => ({
@@ -61,7 +64,7 @@ describe('handleDetectKey', () => {
 
         await handleDetectKey.execute({ type: 'detectKey', payload: { clipId: 'c1' } });
 
-        expect(mocks.detectKey).toHaveBeenCalledWith('buf1');
+        expect(mocks.detectKey).toHaveBeenCalledWith('buf1', expect.any(AbortSignal));
         expect(mocks.notifyUser).toHaveBeenCalledWith('Detected key: C major (86% confidence)');
     });
 
@@ -114,5 +117,47 @@ describe('handleDetectKey', () => {
 
     it('should not be undoable', () => {
         expect(handleDetectKey.undoable).toBe(false);
+    });
+});
+
+describe('asynchronous Detect Key', () => {
+    const action = { type: 'detectKey', payload: { clipId: 'c1' } } as const;
+    beforeEach(() => {
+        vi.clearAllMocks();
+        mocks.project.mockReturnValue('initial');
+        mocks.trackStore.value = { tracks: [{ clips: [{ id: 'c1', audioBufferId: 'buf1' }] }] };
+    });
+    it.each(['delete', 'replace audio', 'replace project'])('discards an old result after %s', async (change) => {
+        const pending = Promise.withResolvers<null>();
+        mocks.detectKey.mockReturnValueOnce(pending.promise);
+        const run = handleDetectKey.execute(action);
+        if (change === 'delete') {
+            mocks.trackStore.value = { tracks: [] };
+        }
+        if (change === 'replace audio') {
+            mocks.trackStore.value = { tracks: [{ clips: [{ id: 'c1', audioBufferId: 'buf2' }] }] };
+        }
+        if (change === 'replace project') {
+            mocks.project.mockReturnValue('next');
+        }
+        pending.resolve(null);
+        await run;
+        expect(mocks.detectKey).toHaveBeenCalledOnce();
+        expect(mocks.notifyUser).not.toHaveBeenCalled();
+    });
+    it('aborts the previous request and only publishes the newer result', async () => {
+        const pending = Promise.withResolvers<null>();
+        mocks.detectKey.mockReturnValueOnce(pending.promise).mockResolvedValueOnce({ detected: false });
+        const run = handleDetectKey.execute(action);
+        await handleDetectKey.execute(action);
+        pending.resolve(null);
+        await run;
+        expect(mocks.detectKey).toHaveBeenNthCalledWith(1, 'buf1', expect.objectContaining({ aborted: true }));
+        expect(mocks.notifyUser).toHaveBeenCalledExactlyOnceWith('No key detected: the audio is atonal or broadband');
+    });
+    it('reports a worker failure separately from silence', async () => {
+        mocks.detectKey.mockRejectedValueOnce(new Error('worker unavailable'));
+        await handleDetectKey.execute(action);
+        expect(mocks.notifyUser).toHaveBeenCalledWith(expect.stringMatching(/analyse/), 'error');
     });
 });

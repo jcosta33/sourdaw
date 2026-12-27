@@ -5,12 +5,7 @@ import {
     configureAutomergeStoragePort,
     flushAutomergeStorageWrites,
 } from '#/infra/store/storage/createAutomergeStorage';
-import {
-    persistDeviceParam,
-    resolveEligibleDeviceWriteTarget,
-    trackStore,
-    type Track,
-} from '#/modules/Arrangement/stores';
+import { resolveEligibleDeviceWriteTarget, trackStore, type Track } from '#/modules/Arrangement/stores';
 import { clampDeviceParameterValue, createTrack, persistDevicePatch } from '#/modules/Arrangement/useCases';
 import { clearHandlerRegistry, registerHandlerMap } from '#/modules/Command/stores';
 import { clearUndoHistory } from '#/modules/Command/useCases';
@@ -43,10 +38,8 @@ export function createPatchWriteHarness() {
     const updateDevicePatch = vi.fn<NonNullable<Parameters<typeof setFermenterDependencies>[0]['updateDevicePatch']>>();
     const updateDeviceParam = vi.fn<Parameters<typeof setFermenterDependencies>[0]['updateDeviceParam']>();
     const persistPatch = vi.fn(persistDevicePatch);
-    const persistParam = vi.fn(persistDeviceParam);
     const deps = () => ({
         clampDeviceParameterValue,
-        persistDeviceParam: persistParam,
         persistDevicePatch: persistPatch,
         updateDeviceParam,
         updateDevicePatch,
@@ -58,7 +51,6 @@ export function createPatchWriteHarness() {
         updateDevicePatch,
         updateDeviceParam,
         persistPatch,
-        persistParam,
         deps,
         notices,
         async setup(): Promise<void> {
@@ -113,7 +105,6 @@ export function createPatchWriteHarness() {
             updateDevicePatch.mockReset();
             updateDeviceParam.mockReset();
             persistPatch.mockClear();
-            persistParam.mockClear();
         },
         teardown(): void {
             fermenterPatchBatcher.cancel('d1');

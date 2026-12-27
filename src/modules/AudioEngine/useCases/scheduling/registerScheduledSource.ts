@@ -1,4 +1,4 @@
-import { audioEngine } from '../../repositories/createWebAudioEngine';
+import { readAudioEngine } from '../engineAccess/readAudioEngine';
 
 /**
  * Put a scheduled source node under the engine's stop sweep (audit MD-6).
@@ -10,5 +10,5 @@ import { audioEngine } from '../../repositories/createWebAudioEngine';
  * `stopAllScheduled` reach them.
  */
 export function registerScheduledSource(node: AudioScheduledSourceNode): void {
-    audioEngine.registerScheduledSource(node);
+    readAudioEngine().registerScheduledSource(node);
 }

@@ -1,4 +1,4 @@
-import { audioEngine } from '../../repositories/createWebAudioEngine';
+import { readAudioEngine } from './readAudioEngine';
 
 /**
  * Schedule an automation level on an existing send at an absolute AudioContext
@@ -6,5 +6,5 @@ import { audioEngine } from '../../repositories/createWebAudioEngine';
  * engine owns the exact pre/post-tap GainNode and its a-rate ramp.
  */
 export function scheduleSendAutomation(sourceTrackId: string, busId: string, level: number, time: number): void {
-    audioEngine.scheduleSendAutomation(sourceTrackId, busId, level, time);
+    readAudioEngine().scheduleSendAutomation(sourceTrackId, busId, level, time);
 }

@@ -1,15 +1,22 @@
-import { getMarkerState } from '#/modules/Arrangement/useCases';
-import { getTransportState, seekPlayhead } from '#/modules/Transport/useCases';
+import { captureGestureBeat, transportStore } from '#/modules/Transport/stores';
+import { seekPlayhead } from '#/modules/Transport/useCases';
+
+import { getTimelineStops } from './getTimelineStops';
+
+/**
+ * Playback moves on after a jump, so a second press would find the same stop again. A stop closer behind
+ * than this counts as the one just jumped to.
+ */
+const JUST_PASSED_BEATS = 2;
 
 export function goToPreviousMarker(): void {
-    const markers = getMarkerState()?.markers;
-    const playhead = getTransportState()?.playheadPosition ?? 0;
-    if (!markers || markers.length === 0) {
-        return;
+    const playhead = captureGestureBeat();
+    const passed = getTimelineStops().filter((beat) => beat < playhead);
+    let previous = passed.at(-1);
+    if (transportStore.value?.isPlaying) {
+        previous = passed.findLast((beat) => playhead - beat >= JUST_PASSED_BEATS) ?? passed[0];
     }
-    const sorted = [...markers].sort((alpha, b) => b.beat - alpha.beat);
-    const prev = sorted.find((message) => message.beat < playhead);
-    if (prev) {
-        void seekPlayhead(prev.beat);
+    if (previous !== undefined) {
+        void seekPlayhead(previous);
     }
 }

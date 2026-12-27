@@ -985,18 +985,44 @@ export function buildDevices({
     // `SyntheticGlide` for any note within `MAX_LEGATO_INTERVAL` (12 semitones,
     // `levain/types.rs:199`) of a held one, which *reuses* the held voice
     // instead of triggering the allocated one. 64 notes spread across the 88-key
-    // range are ~1.4 semitones apart, so every other one glides: the pool
-    // settles at 32 and stays there.
+    // range are ~1.4 semitones apart. Every successive note rebinds the actual
+    // sounding slot, including after a synthetic glide, so the pool settles at
+    // one continuous line and stays there.
     //
-    // The row is reported at the 32 it reaches rather than at a 64 obtained by
-    // switching off a shipped default. This is the same shape as the Fermenter
-    // finding — a constructed pool size that the device cannot actually fill —
-    // and the assertion below is what would catch it changing.
+    // The row is reported at the single voice it reaches rather than at a 64
+    // obtained by switching off a shipped default. This is the same shape as the
+    // Fermenter finding — a constructed pool size that the device cannot actually
+    // fill — and the assertion below is what would catch it changing.
     if (wanted('levain')) {
         const struck = 64;
         const frameCount = 48_000;
         const instance = new dsp.LevainInstance(SAMPLE_RATE, 64);
-        const sampleId = instance.add_sample(loopSample(frameCount), frameCount, 1, SAMPLE_RATE);
+        instance.begin_sample_bank('violin-1');
+        const sampleData = loopSample(frameCount);
+        const sampleId = instance.begin_sample(frameCount, 1, SAMPLE_RATE);
+        if (sampleId === undefined) {
+            throw new Error('Levain begin_sample returned undefined');
+        }
+        let offset = 0;
+        while (offset < sampleData.length) {
+            const maxFloats = instance.sample_write_floats(sampleId);
+            if (maxFloats === 0) {
+                throw new Error(`Levain sample_write_floats returned 0 at offset ${offset}`);
+            }
+            const chunkFloats = Math.min(maxFloats, sampleData.length - offset);
+            const ptr = instance.sample_write_ptr(sampleId);
+            if (ptr === 0) {
+                throw new Error(`Levain sample_write_ptr returned 0 at offset ${offset}`);
+            }
+            new Float32Array(dsp.memory.buffer, ptr, chunkFloats).set(sampleData.subarray(offset, offset + chunkFloats));
+            if (!instance.commit_sample_frames(sampleId, chunkFloats)) {
+                throw new Error(`Levain commit_sample_frames failed at offset ${offset}`);
+            }
+            offset += chunkFloats;
+        }
+        if (!instance.seal_sample(sampleId)) {
+            throw new Error('Levain seal_sample failed');
+        }
         instance.add_zone(
             0,
             sampleId,
@@ -1021,19 +1047,24 @@ export function buildDevices({
             1.0,
             0.3
         );
-        instance.build_zone_map(1, 1);
+        if (!instance.build_zone_map(1, 1)) {
+            throw new Error('Levain build_zone_map failed');
+        }
+        if (!instance.commit_sample_bank()) {
+            throw new Error('Levain commit_sample_bank failed');
+        }
         for (const note of spreadNotes(struck)) {
             instance.note_on(note, 100);
         }
         devices.push(
             heldInstrument({
                 id: 'levain',
-                label: 'Levain (32 sounding voices, looped zone)',
-                note: 'levainProcessor.ts:155 constructs 64 = MAX_VOICES_WASM; shipped legato collapses 64 note-ons to 32 voices',
+                label: 'Levain (1 continuous legato voice, looped zone)',
+                note: 'levainProcessor.ts:155 constructs 64 = MAX_VOICES_WASM; shipped legato rebinds 64 note-ons to one continuous voice',
                 instance,
                 module: dsp,
                 struck,
-                expectSounding: 32,
+                expectSounding: 1,
                 activeVoices: () => instance.active_voices(),
             })
         );

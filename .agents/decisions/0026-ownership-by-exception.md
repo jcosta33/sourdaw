@@ -74,10 +74,9 @@ groups close to the work, at ~70% of the information one would like; applying th
 process to them is the named organizational failure mode. Irreversible-and-consequential decisions
 get deliberation and the principal (Bezos, Amazon shareholder letters 2015 and 2016).
 
-**Small batches, few lanes, merge promptly.** Teams with three or fewer active branches that merge
-to trunk at least daily deliver faster and more stably across the DORA dataset (Forsgren, Humble &
-Kim, _Accelerate_; dora.dev). Multi-agent failure taxonomies find specification and verification
-failures dominate over individual agent capability (Cemri et al., "Why Do Multi-Agent LLM Systems
+**Small batches, prompt merges.** The DORA research associates frequent integration with delivery
+performance (Forsgren, Humble & Kim, _Accelerate_; dora.dev). Multi-agent failure taxonomies find
+specification and verification failures dominate over individual agent capability (Cemri et al., "Why Do Multi-Agent LLM Systems
 Fail?", arXiv:2503.13657), so the owner's leverage is precise task specs and structured
 verification, not more workers.
 
@@ -93,14 +92,8 @@ The root `AGENTS.md` "Ownership", "Docs" and "Delivery" sections encode the mode
 4. Docs state contracts that hold under change — no counts, no inventories, no quirk catalogs.
 5. Delegated changes get owner review against their spec plus discriminating executable evidence
    before merge.
-6. Small batches, few live lanes, prompt merges.
-
-Amended 2026-10-06 by the owner: at most four live lanes, opened while other heads wait on CI or
-review rather than after they drain. Agent lanes spend most of their life waiting on hour-long
-pipeline runs, so the DORA evidence for three or fewer active branches, measured on human teams,
-does not bound them. [Delivery](../../AGENTS.md#delivery) governs overlap between lanes.
-
-Amended 2026-10-24 by the owner: at most five live lanes, superseding the four above.
+6. Keep each change small and merge it once CI and review permit. Independent work can start
+   while other lanes wait. [Delivery](../../AGENTS.md#delivery) governs overlap between lanes.
 
 ## Consequences
 

@@ -71,3 +71,110 @@ for (const viewport of [
         }
     });
 }
+
+for (const height of [160, 120]) {
+    for (const sampleState of ['empty', 'loaded']) {
+        for (const scale of [1, 1.25]) {
+            test(`keeps all modes under the pointer at the 320 × ${height} floor with the ${sampleState} sampler at ${scale * 100}%`, async ({
+                page,
+            }) => {
+                await page.setViewportSize({ width: 400, height: 240 });
+                const query = sampleState === 'empty' ? '?empty' : '';
+                await page.goto(`/tests/e2e/crumbsCompactProbe.html${query}`);
+                await page.locator('#root > div').evaluate(
+                    (host, size) => {
+                        Object.assign(host.style, { width: '320px', height: `${size.height}px`, zoom: size.scale });
+                    },
+                    { height, scale }
+                );
+
+                const panel = page.getByRole('region', { name: 'Crumbs controls' });
+                const sampleLabel = sampleState === 'empty' ? 'Drop a sample to begin' : fileName;
+                await expect(panel.getByText(sampleLabel, { exact: true })).toBeVisible();
+                await expect(panel.getByRole('button', { name: 'Quick', pressed: true })).toBeVisible();
+
+                const geometry = await panel.evaluate((element, names) => {
+                    const rect = element.getBoundingClientRect();
+                    const hitModes = Array.from(element.querySelectorAll('button')).flatMap((button) => {
+                        const name = button.textContent.trim();
+                        if (!name || !names.includes(name)) {
+                            return [];
+                        }
+                        const bounds = button.getBoundingClientRect();
+                        const hit = document.elementFromPoint(
+                            bounds.x + bounds.width / 2,
+                            bounds.y + bounds.height / 2
+                        );
+                        return button.contains(hit) ? [name] : [];
+                    });
+                    return {
+                        width: rect.width,
+                        height: rect.height,
+                        clientWidth: element.clientWidth,
+                        scrollWidth: element.scrollWidth,
+                        hitModes,
+                    };
+                }, modes);
+                expect(geometry.width).toBe(320 * scale);
+                expect(geometry.height).toBe(height * scale);
+                expect(geometry.scrollWidth).toBe(geometry.clientWidth);
+                expect(geometry.hitModes).toEqual(modes);
+
+                const body = panel.getByRole('region', { name: 'Sampler controls and sample details' });
+                await expect(panel.getByRole('status')).toBeInViewport({ ratio: 1 });
+                const gain = body.getByRole('slider', { name: 'Gain' });
+                await expect(gain).toBeInViewport({ ratio: 1 });
+                const bodySize = await body.evaluate((element) => ({
+                    clientWidth: element.clientWidth,
+                    scrollWidth: element.scrollWidth,
+                }));
+                expect(bodySize.scrollWidth).toBe(bodySize.clientWidth);
+                for (const mode of modes) {
+                    await page.keyboard.press('Tab');
+                    await expect(panel.getByRole('button', { name: mode, exact: true })).toBeFocused();
+                }
+                await page.keyboard.press('Tab');
+                await expect(body).toBeFocused();
+
+                for (const label of ['Cutoff', 'Reso', 'Gain', 'Tune', 'Pan', 'Atk', 'Hold', 'Dec', 'Sus', 'Rel']) {
+                    await page.keyboard.press('Tab');
+                    await expect(body.getByRole('slider', { name: label, exact: true })).toBeFocused();
+                }
+                await expect(body.getByRole('slider', { name: 'Rel' })).toBeInViewport({ ratio: 1 });
+                expect(await body.evaluate((element) => element.scrollTop)).toBeGreaterThan(0);
+                for (const mode of modes) {
+                    await expect(panel.getByRole('button', { name: mode, exact: true })).toBeInViewport({ ratio: 1 });
+                }
+            });
+        }
+    }
+}
+
+for (const sampleState of ['empty', 'loaded']) {
+    test(`aligns the wide sampler's control, waveform, and sample cards when ${sampleState}`, async ({ page }) => {
+        await page.setViewportSize({ width: 1440, height: 600 });
+        const query = sampleState === 'empty' ? '?empty' : '';
+        await page.goto(`/tests/e2e/crumbsCompactProbe.html${query}`);
+
+        const panel = page.getByRole('region', { name: 'Crumbs controls' });
+        const controls = panel.getByRole('region', { name: 'Controls', exact: true });
+        const waveform = panel.getByRole('region', { name: 'Waveform' });
+        const sample = panel.getByRole('region', { name: 'Sample', exact: true });
+        await expect(sample.getByText(sampleState === 'empty' ? 'Drop a sample to begin' : fileName)).toBeVisible();
+
+        const [controlBox, waveformBox, sampleBox] = await Promise.all([
+            controls.boundingBox(),
+            waveform.boundingBox(),
+            sample.boundingBox(),
+        ]);
+        if (!controlBox || !waveformBox || !sampleBox) {
+            throw new Error('Sampler card missing');
+        }
+        expect(controlBox.x).toBeLessThan(waveformBox.x);
+        expect(waveformBox.x).toBeLessThan(sampleBox.x);
+        expect(waveformBox.y).toBe(controlBox.y);
+        expect(sampleBox.y).toBe(controlBox.y);
+        expect(waveformBox.y + waveformBox.height).toBe(controlBox.y + controlBox.height);
+        expect(sampleBox.y + sampleBox.height).toBe(controlBox.y + controlBox.height);
+    });
+}

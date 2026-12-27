@@ -1,6 +1,5 @@
+import { RECORDING_RING_CONTROL_BYTES } from '#/infra/audioWorklet/recordingRingLayout';
 import { createHmrPersistentState } from '#/utils/HMR/createHmrPersistentState';
-
-import { RECORDING_RING_CONTROL_BYTES } from '../../models/RecordingRingProtocol';
 
 // 2^19 floats = 524 288 samples ~= 10.9 s @ 48 kHz.
 // The OPFS worker drains every 50 ms (~2 400 samples) so the ring stays nearly
@@ -37,6 +36,12 @@ export type RecordingSession = {
     onTerminal: RecordingTerminalCallback | null;
     stopFlushTimer: ReturnType<typeof setTimeout> | null;
     producerStopFrameCount: number | null;
+    manualStop?: {
+        context: AudioContext;
+        hasBrowserClock: () => boolean;
+        requestedFrame?: number;
+        prefix?: { frameCount: number; sampleZeroContextFrame: number | null };
+    };
     /** OPFS entry the worker drains into. Minted on the main thread so
      * settlement can remove it whatever the outcome; null once removal has
      * been claimed. */

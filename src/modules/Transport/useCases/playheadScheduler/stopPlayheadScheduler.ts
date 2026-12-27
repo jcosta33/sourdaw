@@ -10,6 +10,7 @@ import { clearAppliedModulationValues, stopAutomationRecording } from '#/modules
 import { captureGestureBeat } from '../../stores/captureGestureBeat';
 import { playheadClockRef, releasePlayheadClockHold } from '../../stores/playheadClockRef';
 import { playheadPositionRef } from '../../stores/playheadPositionRef';
+import { soundedLoopSeamRef } from '../../stores/soundedLoopSeamRef';
 import { clearAppliedAutomationBases } from '../scheduling/applyAutomation/appliedAutomationBases';
 import { forgetHeldNoteExpression } from '../scheduling/forgetHeldNoteExpression';
 import { releaseStoredControllers } from '../scheduling/releaseStoredControllers';
@@ -27,7 +28,7 @@ export function stopPlayheadScheduler(): void {
     // reaches here while the position is still live, and each of them assigns
     // the next position only after this returns.
     const boundaryBeat = captureGestureBeat();
-    const ending = schedulerSession.punchRecordingActive ? captureManualRecordingEnd() : undefined;
+    const ending = schedulerSession.punchRecordingActive ? captureManualRecordingEnd()?.ending : undefined;
     const punch = schedulerSession.automaticPunch;
     schedulerSession.automaticPunch = null;
     releasePlayheadClockHold(schedulerSession.generation);
@@ -63,6 +64,7 @@ export function stopPlayheadScheduler(): void {
     playheadClockRef.audioTimeSeconds = 0;
     schedulerSession.browserPreviewClock = null;
     playheadClockRef.pendingLoopSeam = null;
+    soundedLoopSeamRef.current = null;
     schedulerSession.lastScheduledBeat = -1;
     schedulerSession.tickInFlight = false;
     schedulerSession.pendingSeam = null;

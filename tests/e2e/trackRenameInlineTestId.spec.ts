@@ -74,14 +74,12 @@ test.describe('Inline track rename', () => {
         await editInput.fill('Bottom End');
         await editInput.press('Enter');
 
-        // New name committed — rows holding "Bottom End" now exist (the old
-        // Kick row is gone). Use a count so multiple matching rows don't trip
-        // strict-mode.
+        // New name committed on exactly one row — the old Kick row is gone.
         const bottomEndRows = page
             .getByRole('grid', { name: /Track list/i })
             .first()
             .getByRole('row')
             .filter({ hasText: /Bottom End/i });
-        await expect(bottomEndRows).toHaveCount(2);
+        await expect(bottomEndRows).toHaveCount(1);
     });
 });

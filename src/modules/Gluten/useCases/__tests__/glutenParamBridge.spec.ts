@@ -29,6 +29,11 @@ vi.mock('#/modules/AudioEngine/useCases', () => ({
     updateDeviceParam: mockUpdateDeviceParam,
 }));
 
+// Which other parameters follow a write is Arrangement's rule; none of these cases has one.
+vi.mock('#/modules/Arrangement/useCases', () => ({
+    planStoredLinkedParameterWrites: () => ({ writes: [], changesProject: false }),
+}));
+
 vi.mock('#/modules/Arrangement/stores', async (importOriginal) => ({
     ...(await importOriginal<typeof import('#/modules/Arrangement/stores')>()),
     trackStore: {
@@ -36,7 +41,6 @@ vi.mock('#/modules/Arrangement/stores', async (importOriginal) => ({
             return mockTrackStoreValue.value;
         },
     },
-    persistDeviceParam: mockPersistDeviceParam,
     resolveEligibleDeviceWriteTarget: mockResolveDeviceTarget,
 }));
 
@@ -57,9 +61,11 @@ vi.mock('../../stores/glutenStore', () => ({
 import { DEFAULT_PATCH } from '../../models/GlutenPatch';
 import { loadGlutenPatchWithAudio } from '../glutenParamBridge/loadGlutenPatchWithAudio';
 import { setGlutenParamWithAudio } from '../glutenParamBridge/setGlutenParamWithAudio';
+import { glutenParameterPersistencePort } from '../glutenParameterPersistencePort';
 
 describe('glutenParamBridge', () => {
     beforeEach(() => {
+        glutenParameterPersistencePort.configure(mockPersistDeviceParam);
         Container.clear();
         vi.clearAllMocks();
         mockResolveDeviceTarget.mockImplementation((deviceId: string) => {
@@ -71,7 +77,7 @@ describe('glutenParamBridge', () => {
     });
 
     it('commits a settled numeric param through the undoable action, not a bare store write', () => {
-        mockTrackStoreValue.value = { tracks: [{ id: 't1', devices: [{ id: 'd1' }] }] };
+        mockTrackStoreValue.value = { tracks: [{ id: 't1', devices: [{ id: 'd1', parameterValues: {} }] }] };
 
         setGlutenParamWithAudio('d1', 'threshold', -12);
 
@@ -85,7 +91,7 @@ describe('glutenParamBridge', () => {
     });
 
     it('previews a transient param on the engine and keeps it out of project truth and history', () => {
-        mockTrackStoreValue.value = { tracks: [{ id: 't1', devices: [{ id: 'd1' }] }] };
+        mockTrackStoreValue.value = { tracks: [{ id: 't1', devices: [{ id: 'd1', parameterValues: {} }] }] };
 
         setGlutenParamWithAudio('d1', 'threshold', -12, true);
 
@@ -94,8 +100,35 @@ describe('glutenParamBridge', () => {
         expect(mockExecuteAppAction).not.toHaveBeenCalled();
     });
 
+    it('restores an explicitly saved scalar without dispatching an action', () => {
+        mockTrackStoreValue.value = {
+            tracks: [{ id: 't1', devices: [{ id: 'd1', parameterValues: { threshold: -24 } }] }],
+        };
+
+        setGlutenParamWithAudio('d1', 'threshold', -30, true);
+        setGlutenParamWithAudio('d1', 'threshold', -24);
+
+        expect(mockUpdateDeviceParam.mock.calls).toEqual([
+            ['t1', 'd1', 'threshold', -30],
+            ['t1', 'd1', 'threshold', -24],
+        ]);
+        expect(mockExecuteAppAction).not.toHaveBeenCalled();
+    });
+
+    it('dispatches the default scalar when the project has not saved it', () => {
+        mockTrackStoreValue.value = { tracks: [{ id: 't1', devices: [{ id: 'd1', parameterValues: {} }] }] };
+
+        setGlutenParamWithAudio('d1', 'threshold', DEFAULT_PATCH.threshold);
+
+        expect(mockExecuteAppAction).toHaveBeenCalledWith({
+            type: 'setDeviceParameter',
+            payload: { deviceId: 'd1', paramId: 'threshold', value: DEFAULT_PATCH.threshold },
+        });
+        expect(mockUpdateDeviceParam).not.toHaveBeenCalled();
+    });
+
     it('emits the GlutenPanel knee control on the live engine preview path', () => {
-        mockTrackStoreValue.value = { tracks: [{ id: 't1', devices: [{ id: 'd1' }] }] };
+        mockTrackStoreValue.value = { tracks: [{ id: 't1', devices: [{ id: 'd1', parameterValues: {} }] }] };
 
         setGlutenParamWithAudio('d1', 'knee', 6, true);
 
@@ -122,7 +155,7 @@ describe('glutenParamBridge', () => {
     });
 
     it('loadGlutenPatchWithAudio is callable without throwing on valid device', () => {
-        mockTrackStoreValue.value = { tracks: [{ id: 't1', devices: [{ id: 'd1' }] }] };
+        mockTrackStoreValue.value = { tracks: [{ id: 't1', devices: [{ id: 'd1', parameterValues: {} }] }] };
         expect(() => loadGlutenPatchWithAudio('d1', DEFAULT_PATCH)).not.toThrow();
     });
 

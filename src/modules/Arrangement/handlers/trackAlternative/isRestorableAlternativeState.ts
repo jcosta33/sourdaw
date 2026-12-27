@@ -1,6 +1,5 @@
 import { isRecord } from '#/utils/structuralEquality';
 
-import { type ClipSnapshot } from '../../events/arrangementClipSnapshots';
 import { type Clip, type TrackAlternative } from '../../models/Track';
 import { isClipShape } from '../../stores/isExactClipSnapshot';
 
@@ -30,6 +29,6 @@ export function isRestorableAlternatives(
     return alternatives.every((alternative) => isTrackAlternative(alternative, trackId));
 }
 
-export function isRestorableClips(clips: readonly ClipSnapshot[], trackId: string): clips is Clip[] {
+export function isRestorableClips(clips: readonly unknown[], trackId: string): clips is Clip[] {
     return clips.every((clip) => isTrackClip(clip, trackId));
 }

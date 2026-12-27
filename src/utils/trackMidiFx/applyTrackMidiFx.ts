@@ -13,7 +13,9 @@ type ApplyTrackMidiFxInput<TNote extends TrackMidiFxNote> = {
     midiFx: readonly TrackMidiFxDevice[] | undefined;
     /** One pass of a clip's notes, in the clip's own beats. */
     notes: readonly TNote[];
-    pass: TrackMidiFxPass;
+    clip: { id: string; midiTakeSource?: { sourceClipId: string } };
+    projectProbabilitySeed: number;
+    absoluteOccurrenceIndex: number;
     selectProbability: TrackMidiFxProbabilitySelector;
 };
 
@@ -35,17 +37,24 @@ function applyDevice<TNote extends TrackMidiFxNote>(
 /**
  * Runs a track's MIDI FX over one pass of a clip's notes, in chain order, skipping bypassed devices. This is
  * the one law both routes read: live scheduling, and the export, freeze and bounce projection. A chain with
- * nothing to run hands the notes back untouched.
+ * nothing to run hands the notes back untouched. A frozen take keeps its original clip identity for seeded effects.
  */
 export function applyTrackMidiFx<TNote extends TrackMidiFxNote>({
     midiFx,
     notes,
-    pass,
+    clip,
+    projectProbabilitySeed,
+    absoluteOccurrenceIndex,
     selectProbability,
 }: ApplyTrackMidiFxInput<TNote>): readonly TNote[] {
     if (!midiFx) {
         return notes;
     }
+    const pass = {
+        projectProbabilitySeed,
+        clipId: clip.midiTakeSource?.sourceClipId ?? clip.id,
+        absoluteOccurrenceIndex,
+    };
     return midiFx
         .filter((device) => !device.bypassed)
         .reduce((current, device) => applyDevice(device, current, pass, selectProbability), notes);

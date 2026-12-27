@@ -1,14 +1,14 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
-import { audioEngine } from '../../../repositories/createWebAudioEngine';
+import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
+
 import { cancelTrackAutomationRamps } from '../cancelTrackAutomationRamps';
 
-vi.mock('../../../repositories/createWebAudioEngine', () => ({
-    audioEngine: { cancelTrackAutomationRamps: vi.fn() },
-}));
+const audioEngine = vi.hoisted(() => ({ cancelTrackAutomationRamps: vi.fn() }));
 
 describe('cancelTrackAutomationRamps', () => {
     beforeEach(() => {
+        fillAudioEngineToken(audioEngine as unknown as Parameters<typeof fillAudioEngineToken>[0]);
         vi.clearAllMocks();
     });
 

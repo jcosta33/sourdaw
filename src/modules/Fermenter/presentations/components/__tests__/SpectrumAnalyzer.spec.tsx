@@ -1,22 +1,17 @@
 import { render } from '@testing-library/react';
-import { beforeEach, describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 
-import { DEFAULT_FERMENTER_STATE, fermenterStore } from '../../../stores/fermenterStore';
+import { setFermenterTelemetry } from '../../../__tests__/telemetryFixture';
 import { SpectrumAnalyzer } from '../SpectrumAnalyzer';
 
 const DEVICE = 'device-spec';
 
-function setBuffer(buffer: Float32Array | null): void {
-    fermenterStore.set({
-        [DEVICE]: { ...DEFAULT_FERMENTER_STATE, scopeBuffer: buffer },
-    });
+async function setBuffer(buffer: Float32Array): Promise<void> {
+    setFermenterTelemetry(DEVICE, 0, 0, buffer);
+    await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
 }
 
 describe('SpectrumAnalyzer (Fermenter)', () => {
-    beforeEach(() => {
-        fermenterStore.set({});
-    });
-
     it('renders a canvas with the requested dimensions', () => {
         render(<SpectrumAnalyzer deviceId={DEVICE} width={120} height={40} />);
         const canvas = document.querySelector('canvas')!;
@@ -30,26 +25,29 @@ describe('SpectrumAnalyzer (Fermenter)', () => {
         expect(document.querySelector('canvas')).toBeTruthy();
     });
 
-    it('renders the flat baseline when the buffer is empty', () => {
-        setBuffer(new Float32Array(0));
+    it('renders the flat baseline when the buffer is empty', async () => {
+        await setBuffer(new Float32Array(0));
         render(<SpectrumAnalyzer deviceId={DEVICE} width={120} height={40} />);
         expect(document.querySelector('canvas')).toBeTruthy();
     });
 
-    it('computes and draws the magnitude spectrum for a known signal', () => {
+    it('computes and draws the magnitude spectrum for a known signal', async () => {
         // A pure DC signal (all samples = 1) concentrates all energy in bin 0
         // (k=0 → freq=0 → cos/sin terms collapse). This exercises the DFT loop,
         // the max-magnitude normalization, and the bar-drawing loop.
         const buffer = new Float32Array(64).fill(1);
-        setBuffer(buffer);
-        render(<SpectrumAnalyzer deviceId={DEVICE} width={240} height={80} />);
-        expect(document.querySelector('canvas')).toBeTruthy();
+        await setBuffer(buffer);
+        const ctx = document.createElement('canvas').getContext('2d')!;
+        const fillRect = vi.spyOn(ctx, 'fillRect');
+        render(<SpectrumAnalyzer deviceId={DEVICE} width={192} height={80} />);
+        expect(fillRect).toHaveBeenCalledWith(1, 4, 1, 76);
+        fillRect.mockRestore();
     });
 
-    it('handles a near-silent buffer without dividing by zero', () => {
+    it('handles a near-silent buffer without dividing by zero', async () => {
         // maxMag < 0.0001 → normalization guards against 0 (sets maxMag = 1).
         const buffer = new Float32Array(32).fill(1e-6);
-        setBuffer(buffer);
+        await setBuffer(buffer);
         render(<SpectrumAnalyzer deviceId={DEVICE} width={90} height={40} />);
         expect(document.querySelector('canvas')).toBeTruthy();
     });

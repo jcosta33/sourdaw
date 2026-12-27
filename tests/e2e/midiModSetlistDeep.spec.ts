@@ -102,7 +102,7 @@ test.describe('Setlist — items and auto-advance', () => {
 });
 
 // ---------------------------------------------------------------------------
-// Loop station — arm/disarm toggles the button label; slots grid renders.
+// Loop station — arming presses the Arm button; slots grid renders.
 // ---------------------------------------------------------------------------
 
 test.describe('Loop station — arm/disarm', () => {
@@ -112,15 +112,14 @@ test.describe('Loop station — arm/disarm', () => {
         await open_dock_tab(page, 'loopStation');
     });
 
-    test('Arming flips the button to Disarm and reveals the slots grid', async ({ page }) => {
+    test('Arming presses the Arm button and reveals the slots grid', async ({ page }) => {
         await add_track(page, 'MIDI');
-        const arm = page.getByRole('button', { name: /Arm loop station/i });
-        await expect(arm).toBeVisible();
+        const arm = page.getByRole('button', { name: 'Arm loop station', exact: true });
+        await expect(arm).toHaveAttribute('aria-pressed', 'false');
 
         await arm.click();
 
-        const disarm = page.getByRole('button', { name: /Disarm loop station/i });
-        await expect(disarm).toBeVisible();
+        await expect(arm).toHaveAttribute('aria-pressed', 'true');
         // The slots grid renders once armed.
         await expect(page.getByRole('grid', { name: 'Loop slots' })).toBeVisible();
     });

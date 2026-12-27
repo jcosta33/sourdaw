@@ -4,8 +4,11 @@ import { type AppAction } from '#/utils/handlerContract';
 import { midiNotesEqual } from '../../transformers/midiNotesEqual';
 import { describeShortMidiOverlapRemoval } from '../../useCases/midiNoteTransforms/describeShortMidiOverlapRemoval';
 import { getRemoveShortMidiOverlapsStatus } from '../../useCases/midiNoteTransforms/getRemoveShortMidiOverlapsStatus';
+import { projectMidiNotesByClipIdThroughRestores } from '../../useCases/midiNoteTransforms/projectMidiNotesByClipIdThroughRestores';
 import { projectShortMidiOverlapRemoval } from '../../useCases/midiNoteTransforms/projectShortMidiOverlapRemoval';
 import { removeShortMidiOverlaps } from '../../useCases/midiNoteTransforms/removeShortMidiOverlaps';
+
+import { isRemoveShortMidiOverlapsSessionEntry } from './isRemoveShortMidiOverlapsSessionEntry';
 
 function prepareRemoveShortMidiOverlaps(action: Extract<AppAction, { type: 'removeShortMidiOverlaps' }>) {
     const projected = projectShortMidiOverlapRemoval({
@@ -57,11 +60,17 @@ function prepareRemoveShortMidiOverlaps(action: Extract<AppAction, { type: 'remo
 }
 
 export const handleRemoveShortMidiOverlaps = createHandler<'removeShortMidiOverlaps'>({
-    validate: (action) => getRemoveShortMidiOverlapsStatus(action.payload) !== 'conflict',
+    validate: (action, context) =>
+        getRemoveShortMidiOverlapsStatus(
+            action.payload,
+            projectMidiNotesByClipIdThroughRestores(context.actions.slice(0, context.actionIndex))
+        ) !== 'conflict',
     execute: (action) => ({ status: removeShortMidiOverlaps(action.payload) }),
     describe: (action) => prepareRemoveShortMidiOverlaps(action).description,
     isNoop: (action) => prepareRemoveShortMidiOverlaps(action).isNoop,
+    validateSessionEntry: isRemoveShortMidiOverlapsSessionEntry,
     previewExecution: 'isolated-project',
     requiresAbortCompensation: false,
+    canReportConflict: true,
     undoable: true,
 });

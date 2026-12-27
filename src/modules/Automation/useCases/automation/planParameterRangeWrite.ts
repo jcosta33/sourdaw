@@ -11,7 +11,7 @@ import {
 import { getDeviceAutomationParameterId } from '#/utils/automationDeviceTarget';
 import { type AppAction } from '#/utils/handlerContract';
 
-import { createAutomationLane, type AutomationLane, type AutomationPoint } from '../../models/Automation';
+import { createAutomationLaneWithId, type AutomationLane, type AutomationPoint } from '../../models/Automation';
 import { buildParameterRangePoints } from '../../services/buildParameterRangePoints';
 import { sampleStoredLaneCurve } from '../../services/sampleStoredLaneCurve';
 import { automationStore } from '../../stores/automationStore';
@@ -212,8 +212,7 @@ function resolvePlannedLane(
     }
     const { trackId, parameterName, minValue, maxValue } = planned.creation;
     return {
-        ...createAutomationLane(trackId, parameterId, parameterName, minValue, maxValue),
-        id: planned.laneId,
+        ...createAutomationLaneWithId({ id: planned.laneId, trackId, parameterId, parameterName, minValue, maxValue }),
         points: planned.pointsAfter,
     };
 }

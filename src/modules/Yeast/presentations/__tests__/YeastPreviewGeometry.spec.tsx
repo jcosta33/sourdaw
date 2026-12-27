@@ -1,7 +1,10 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import { createYeastPreviewCanvasRenderer, createYeastPreviewGeometry } from '../createYeastPreviewCanvasRenderer';
-import { createYeastPreviewPresenter } from '../createYeastPreviewPresenter';
+import { createYeastPreviewPresenter } from '../helpers/previews/createYeastPreviewPresenter';
+import {
+    createYeastPreviewCanvasRenderer,
+    createYeastPreviewGeometry,
+} from '../renderers/createYeastPreviewCanvasRenderer';
 
 import { createPreviewEvent, createPreviewSnapshot } from './yeastPreviewFixtures';
 

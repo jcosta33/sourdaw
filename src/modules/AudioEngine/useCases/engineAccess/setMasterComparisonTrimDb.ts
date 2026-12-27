@@ -1,9 +1,9 @@
 import { inject } from '#/infra/di/inject';
 import { dbToGain, FADER_MAX_GAIN, gainToDb } from '#/utils/audioLevelLaw';
 
-import { audioEngine } from '../../repositories/createWebAudioEngine';
 import { forwardMasterGainToNativeLiveGraphSession } from '../livePlayback/forwardMasterGainToNativeLiveGraphSession';
 
+import { AudioEngineToken } from './audioEngineToken';
 import { effectiveMasterGain, masterGainState } from './masterGainState';
 
 export type MasterComparisonTrim = {
@@ -22,7 +22,7 @@ export type MasterComparisonTrim = {
  * no room left for make-up gain, and a comparison told it applied +6 dB when
  * the output rose by 2 dB would report a level match it never made.
  */
-export const setMasterComparisonTrimDb = inject({ audioEngine })(
+export const setMasterComparisonTrimDb = inject({ audioEngine: AudioEngineToken })(
     ({ audioEngine }) =>
         function setMasterComparisonTrimDb(db: number): MasterComparisonTrim {
             masterGainState.comparisonTrim = dbToGain(db);

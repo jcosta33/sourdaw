@@ -232,21 +232,19 @@ export type ArrangementClipAppAction =
                */
               loopOriginBeat?: number | null;
               /**
-               * The pre-action stored `midiOffsetBeats` a recorded inverse
-               * restores verbatim (#5512). The trim's forward wrap derives its
-               * loop length from the post-trim duration while the replay's wrap
-               * derives from the post-restore duration, and on a
-               * duration-derived loop (`loopLength` unset) those durations
-               * differ, so the re-wrapping replay lands the stored rows a
-               * trim-wrap distance from the figures the slip's own recorded
-               * inverse then restores against. The capture keys the verbatim
-               * restoration on this key's presence — zero included — the same
-               * recorded-inverse law the slip's `rowLiftBeats` follows. Only
-               * recorded inverses set it: a fresh dispatch never carries it,
-               * and entries recorded before the field existed decode without it
-               * and replay the re-wrapping law they always did.
+               * The exact pre-action `audioOffsetBeats` own-key state a recorded
+               * inverse restores: a number restores that key, including zero, and
+               * `null` deletes a key the trim minted. Absent keeps fresh and legacy
+               * derivation. Only recorded inverses set it.
                */
-              midiOffsetBeats?: number;
+              audioOffsetBeats?: number | null;
+              /**
+               * The exact pre-action `midiOffsetBeats` own-key state a recorded
+               * inverse restores, with the same number/`null`/absent tri-state as
+               * `audioOffsetBeats`. Numeric restoration preserves the stored row
+               * coordinates captured for duration-derived loops (#5512).
+               */
+              midiOffsetBeats?: number | null;
               /**
                * The clip start a recorded inverse or redo requires before it writes, so a
                * divergent edit of the start is a conflict. Only recorded replays set it.
@@ -324,6 +322,18 @@ export type ArrangementClipAppAction =
                * replays set it.
                */
               expectedOffset?: number;
+              /**
+               * The exact pre-action loop anchor a recorded inverse restores (`null`: no
+               * anchor, removing any key present). Optional so legacy entries without it
+               * replay without touching `loopOriginBeat`. Only recorded replays set it.
+               */
+              loopOriginBeat?: number | null;
+              /**
+               * The loop anchor a recorded inverse or redo requires before it writes
+               * (`null`: no anchor), so a peer change of the anchor is a conflict.
+               * Optional so legacy entries replay unguarded on it. Only recorded replays set it.
+               */
+              expectedLoopOriginBeat?: number | null;
               /** Owner-bound inverse/redo capture; never supplied by a fresh provider request. */
               midiRowCoordinates?: MidiRowCoordinateCapture;
           };
@@ -426,6 +436,19 @@ export type ArrangementClipAppAction =
               /** Internal stale-replay guards. AiRuntime payload validation rejects these fields. */
               expectedFadeInBeats?: number;
               expectedFadeOutBeats?: number;
+              /** Internal partial-fade endpoint restore & replay guard. AiRuntime payload validation rejects these fields. */
+              partialFadeCapture?: {
+                  fadeInStartGain?: number;
+                  fadeInEndGain?: number;
+                  fadeOutStartGain?: number;
+                  fadeOutEndGain?: number;
+              };
+              expectedPartialFadeCapture?: {
+                  fadeInStartGain?: number;
+                  fadeInEndGain?: number;
+                  fadeOutStartGain?: number;
+                  fadeOutEndGain?: number;
+              };
           };
       }
     | { type: 'normalizeClip'; payload: { clipId: string; mode?: 'peak' | 'rms' | 'lufs'; targetDb?: number } }
@@ -508,6 +531,15 @@ export type ArrangementClipAppAction =
                *  before reverse mirrored them still decode. */
               fadeInBeats?: number;
               fadeOutBeats?: number;
+              /** Optional exact micro-fade flag restore. Absent preserves legacy undo entries. */
+              skipMicroFadeCapture?: { in: boolean; out: boolean };
+              /** Optional exact partial fade endpoint restore. Absent preserves legacy undo entries. */
+              partialFadeCapture?: {
+                  fadeInStartGain?: number;
+                  fadeInEndGain?: number;
+                  fadeOutStartGain?: number;
+                  fadeOutEndGain?: number;
+              };
               /** Offset the restore puts back; optional so older undo entries still decode. */
               audioOffsetBeats?: number;
               /** Modern exact optional alias capture. Absent retains the older numeric/omitted contract. */
@@ -607,6 +639,10 @@ export type ArrangementClipAppAction =
                    * untouched.
                    */
                   clipBAudioSource?: ClipAudioSourceSnapshot;
+                  /** Partial fade-out endpoints on clip A; absent on legacy entries. */
+                  clipAPartialFadeOut?: { fadeOutStartGain?: number; fadeOutEndGain?: number };
+                  /** Partial fade-in endpoints on clip B; absent on legacy entries. */
+                  clipBPartialFadeIn?: { fadeInStartGain?: number; fadeInEndGain?: number };
               };
               replacement: {
                   clipAEndBeat: number;
@@ -617,6 +653,8 @@ export type ArrangementClipAppAction =
                   clipBMidiOffsetBeats?: number;
                   clipBLoopOriginBeat?: number;
                   clipBAudioSource?: ClipAudioSourceSnapshot;
+                  clipAPartialFadeOut?: { fadeOutStartGain?: number; fadeOutEndGain?: number };
+                  clipBPartialFadeIn?: { fadeInStartGain?: number; fadeInEndGain?: number };
               };
           };
       }
@@ -782,6 +820,18 @@ export type ArrangementClipAppAction =
           };
       }
     | { type: 'enableWarping'; payload: { clipId: string } }
+    | {
+          type: 'setClipDenoiseAudio';
+          payload: {
+              clipId: string;
+              audioBufferId: string;
+              originalAudioBufferId?: string;
+              denoisedAudioBufferId?: string;
+              expectedAudioBufferId?: string;
+              expectedOriginalAudioBufferId?: string;
+              expectedDenoisedAudioBufferId?: string;
+          };
+      }
     | {
           type: 'setClipWarpState';
           payload: {

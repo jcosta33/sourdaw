@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { initInputMonitoringProjectAccess } from '#/app/initInputMonitoringProjectAccess';
 import { configureAutomergeStoragePort } from '#/infra/store/storage/createAutomergeStorage';
@@ -23,6 +24,7 @@ import { TrackDummy } from '../../../__tests__/TrackDummy';
 import { type Track, trackStore } from '../../../stores/trackStore';
 import { ArrangementEventBus, setArrangementEventBus } from '../../../useCases/arrangementEventBus';
 import { getArrangementHandlers } from '../../../useCases/getArrangementHandlers';
+import { hostedPluginProjectIdentity } from '../../../useCases/hostedPluginProjectIdentity';
 
 beforeEach(() => {
     fillCommandRegisteredPorts();
@@ -83,8 +85,17 @@ function hostedDevice(trackId: string, slot: number): Track['devices'][number] {
     };
 }
 
+function dummyTrack(overrides: Partial<Track> = {}): Track {
+    const id = overrides.id ?? 'track-1';
+    return TrackDummy.create({
+        activeAlternativeId: `alt-${id}`,
+        alternatives: [{ id: `alt-${id}`, name: 'Alternative 1', clips: [] }],
+        ...overrides,
+    });
+}
+
 function hostedTrack(id: string): Track {
-    return TrackDummy.create({ id, name: id, kind: 'audio', devices: [hostedDevice(id, 1), hostedDevice(id, 2)] });
+    return dummyTrack({ id, name: id, kind: 'audio', devices: [hostedDevice(id, 1), hostedDevice(id, 2)] });
 }
 
 function trackIds(): string[] {
@@ -129,6 +140,8 @@ const routes: ReadonlyArray<{ name: string; action: AppAction; removedTrackIds: 
 // until the project was replaced.
 describe('track removal releases its hosted plugin instances', () => {
     beforeEach(() => {
+        hostedPluginProjectIdentity.setProvider(() => undefined);
+        fillAudioEngineToken();
         // Restoring a removed track rearms its committed input monitoring.
         initInputMonitoringProjectAccess();
         pluginHostMocks.activateExternalPlugin.mockReset();
@@ -253,7 +266,7 @@ describe('track removal releases its hosted plugin instances', () => {
     });
 
     it('discardImportedStemSet: unloads every hosted instance of the discarded stems and folder', async () => {
-        const folder = TrackDummy.create({ id: 'folder-1', name: 'folder-1', kind: 'folder' });
+        const folder = dummyTrack({ id: 'folder-1', name: 'folder-1', kind: 'folder' });
         const state = trackStore.value;
         if (!state) {
             throw new Error('expected the track store');

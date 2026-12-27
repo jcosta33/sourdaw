@@ -6,6 +6,7 @@ import {
 } from '#/utils/handlerContract';
 import { valuesEqual } from '#/utils/structuralEquality';
 
+import { tracksDevicePatchOwner } from '../../models/DevicePatchOwnerTrackingByDeviceType';
 import { type Track } from '../../models/Track';
 
 import { readRawDevicePatchOwner } from './readRawDevicePatchOwner';
@@ -76,7 +77,7 @@ function captureRemoval(target: Target, removed: DeviceOwnerIncarnation) {
             const owner = readRawDevicePatchOwner(document, target);
             return owner?.trackObjectId === removed.trackObjectId &&
                 owner.deviceObjectId === removed.deviceObjectId &&
-                owner.deviceType === 'grinder'
+                tracksDevicePatchOwner(owner.deviceType)
                 ? null
                 : 'The Grinder being removed changed';
         },
@@ -104,7 +105,7 @@ function captureRestoration(target: Target, removed: DeviceOwnerIncarnation, reb
                 owner?.trackObjectId !== removed.trackObjectId ||
                 !owner.deviceObjectId ||
                 owner.deviceObjectId === removed.deviceObjectId ||
-                owner.deviceType !== 'grinder'
+                !tracksDevicePatchOwner(owner.deviceType)
             ) {
                 return 'The recorded Grinder restoration did not create a new owner';
             }
@@ -128,7 +129,12 @@ function readGrinderOwners(
     const owners: DeviceOwnerIncarnation[] = [];
     for (const deviceId of deviceIds) {
         const owner = readRawDevicePatchOwner(document, { trackId, deviceId });
-        if (owner?.deviceType !== 'grinder' || !owner.deviceObjectId || !valuesEqual(owner.deviceIds, expectedChain)) {
+        if (
+            !owner ||
+            !tracksDevicePatchOwner(owner.deviceType) ||
+            !owner.deviceObjectId ||
+            !valuesEqual(owner.deviceIds, expectedChain)
+        ) {
             return null;
         }
         owners.push({ trackObjectId: owner.trackObjectId, deviceObjectId: owner.deviceObjectId });
@@ -138,7 +144,7 @@ function readGrinderOwners(
 
 function captureReorder({ before, after, rebind, proof }: Reorder) {
     const trackId = before.id;
-    const deviceIds = before.devices.filter(({ type }) => type === 'grinder').map(({ id }) => id);
+    const deviceIds = before.devices.filter(({ type }) => tracksDevicePatchOwner(type)).map(({ id }) => id);
     const originalChain = before.devices.map(({ id }) => id);
     const reorderedChain = after.devices.map(({ id }) => id);
     const root = getCrdtDoc('root');

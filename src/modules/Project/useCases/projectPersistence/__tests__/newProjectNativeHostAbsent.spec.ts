@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
+import { addTrack, projectTrackToLiveStrip } from '#/modules/Arrangement/useCases';
 import { clearUndoHistory, reconcileSessionUndoForProject } from '#/modules/Command/useCases';
 import { captureDurableDocumentWitness, compactProject, resetCrdtProject } from '#/modules/CrdtDocument/useCases';
 import { ensureTrackStrips, stopPlayback } from '#/modules/Transport/useCases';
@@ -42,6 +43,7 @@ vi.mock('../saveProject/saveProject', () => ({ saveProject: vi.fn() }));
 vi.mock('#/modules/AudioEngine/useCases', () => ({
     cancelPendingAudioBufferImport: vi.fn(),
     clearRuntimeCachedAudioBuffers: vi.fn(),
+    ensureAudioEngineInitialized: vi.fn<() => Promise<void>>().mockResolvedValue(undefined),
     forgetProjectLatchedPedals: vi.fn(),
     resetAudioGraph: vi.fn(),
 }));
@@ -126,6 +128,7 @@ vi.mock('../helpers/runProjectLoadTransaction', async () => {
 vi.mock('#/modules/Arrangement/useCases', () => ({
     addTrack: vi.fn(),
     getPluginById: vi.fn(),
+    projectTrackToLiveStrip: vi.fn(),
     rearmInputMonitoring: vi.fn(),
 }));
 
@@ -152,6 +155,18 @@ describe('newProject with the native host absent', () => {
     });
 
     it('completes activation and publishes a workspace-ready project', async () => {
+        vi.mocked(addTrack, { partial: true }).mockReturnValueOnce({
+            id: 'master',
+            kind: 'master',
+            outputId: 'hw_out',
+        });
+        vi.mocked(projectTrackToLiveStrip).mockReturnValueOnce({
+            acceptance: 'accepted',
+            application: 'applied',
+            correlation: { appRevision: 1, projectRevision: 'hostless-root' },
+            runtimeRevision: 2,
+        });
+
         await expect(newProject('Hostless Project')).resolves.toBe(true);
 
         // Activation really drove the native teardown into the rejecting bridge.
@@ -172,6 +187,7 @@ describe('newProject with the native host absent', () => {
             captureWitness: captureDurableDocumentWitness,
         });
         expect(stopPlayback).toHaveBeenCalledOnce();
+        expect(projectTrackToLiveStrip).toHaveBeenCalledExactlyOnceWith({ trackId: 'master' });
         expect(ensureTrackStrips).not.toHaveBeenCalled();
         expect(resetModuleStoresToDefault).toHaveBeenCalledWith({ createNewMidiProbabilitySeed: true });
     });

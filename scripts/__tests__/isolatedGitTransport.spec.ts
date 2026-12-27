@@ -22,7 +22,7 @@ import {
     spawnCapture,
     spawnRun,
 } from '../githubAppIdentity.ts';
-import { type GitRunner, withIsolatedGitTransport } from '../isolatedGitTransport.ts';
+import { type GitRunner, withIsolatedGitTransport, withIsolatedReadGitTransport } from '../isolatedGitTransport.ts';
 
 // Composed at runtime: the pull-request secret scan matches token-shaped literals in source.
 const SENTINEL = ['ghs', 'sentinel', 'token'].join('_');
@@ -110,6 +110,25 @@ function runner(cwd: string, env: NodeJS.ProcessEnv): GitRunner {
         capture: (args) => spawnCapture('git', args, { cwd, env }),
         run: (args) => spawnRun('git', args, { cwd, env }),
     };
+}
+
+/** Pushes one new commit to the remote's main from a clone named `clone` and returns it. */
+function pushNextMain(f: Fixture, clone = 'work'): string {
+    const work = join(f.root, clone);
+    fixtureGit(f.root, ['clone', '-q', f.remote, work]);
+    fixtureGit(work, [
+        '-c',
+        'user.name=F',
+        '-c',
+        'user.email=f@example.test',
+        'commit',
+        '-q',
+        '--allow-empty',
+        '-m',
+        'chore: next',
+    ]);
+    fixtureGit(work, ['push', '-q', 'origin', 'HEAD:main']);
+    return fixtureGit(work, ['rev-parse', 'HEAD']);
 }
 
 describe('local git children keep the token from lane-named programs', () => {
@@ -307,25 +326,6 @@ describe('isolated git transport', () => {
 
     describe('a tracking ref another writer moved during the fetch', () => {
         const MAIN = 'refs/remotes/origin/main';
-
-        /** Pushes one new commit to the remote's main from a clone named `clone` and returns it. */
-        function pushNextMain(f: Fixture, clone = 'work'): string {
-            const work = join(f.root, clone);
-            fixtureGit(f.root, ['clone', '-q', f.remote, work]);
-            fixtureGit(work, [
-                '-c',
-                'user.name=F',
-                '-c',
-                'user.email=f@example.test',
-                'commit',
-                '-q',
-                '--allow-empty',
-                '-m',
-                'chore: next',
-            ]);
-            fixtureGit(work, ['push', '-q', 'origin', 'HEAD:main']);
-            return fixtureGit(work, ['rev-parse', 'HEAD']);
-        }
 
         /** A commit on top of `parent` in the shared object store. */
         function childOf(f: Fixture, parent: string, message: string): string {
@@ -962,6 +962,47 @@ describe('credential-holding git children read config only from the sterile envi
                     env: githubAuthorizationGitEnv(),
                 })
             ).toContain(f.main);
+        });
+    });
+});
+
+describe('withIsolatedReadGitTransport', () => {
+    it('fetches refs/heads/main into FETCH_HEAD and resolves FETCH_HEAD^{commit} safely under concurrent writers and primary FETCH_HEAD overwrites', () => {
+        withFixture((f) => {
+            const next = pushNextMain(f);
+            let gitDirCaptured = '';
+
+            const resolved = withIsolatedReadGitTransport(runner(f.primary, f.env), (transport) => {
+                gitDirCaptured = transport.capture(['rev-parse', '--absolute-git-dir']);
+                fixtureGit(f.primary, ['update-ref', 'refs/remotes/origin/main', f.main]);
+                writeFileSync(join(f.primary, '.git', 'refs', 'remotes', 'origin', 'main.lock'), '');
+                writeFileSync(join(f.primary, '.git', 'FETCH_HEAD'), 'fake-base\n');
+
+                transport.run(['fetch', '--no-tags', f.remoteUrl, 'refs/heads/main']);
+                return transport.capture(['rev-parse', '--verify', 'FETCH_HEAD^{commit}']);
+            });
+
+            expect(resolved).toBe(next);
+            expect(gitDirCaptured).not.toBe('');
+            expect(existsSync(gitDirCaptured)).toBe(false);
+            expect(fixtureGit(f.primary, ['rev-parse', 'refs/remotes/origin/main'])).toBe(f.main);
+            expect(readFileSync(join(f.primary, '.git', 'FETCH_HEAD'), 'utf8')).toBe('fake-base\n');
+        });
+    });
+
+    it('removes its temporary git dir even when the callback throws', () => {
+        withFixture((f) => {
+            let gitDirCaptured = '';
+            expect(() =>
+                withIsolatedReadGitTransport(runner(f.primary, f.env), (transport) => {
+                    gitDirCaptured = transport.capture(['rev-parse', '--absolute-git-dir']);
+                    throw new Error('read transport failed');
+                })
+            ).toThrow('read transport failed');
+
+            expect(gitDirCaptured).not.toBe('');
+            expect(existsSync(gitDirCaptured)).toBe(false);
+            expect(readdirSync(join(f.primary, '.git', 'objects')).length).toBeGreaterThan(2);
         });
     });
 });

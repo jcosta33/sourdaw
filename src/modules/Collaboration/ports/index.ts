@@ -1,0 +1,1 @@
+export { configureCollaborationAssetOwner } from './collaborationAssetOwner';

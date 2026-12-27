@@ -13,12 +13,11 @@ export function startTrimShiftsStoredRows(action: Extract<AppAction, { type: 'tr
     if (clip.type !== 'midi') {
         return false;
     }
-    const plan = planStartTrim(
-        clip,
-        action.payload.newStartBeat,
-        action.payload.loopOriginBeat,
-        action.payload.midiOffsetBeats
-    );
+    const plan = planStartTrim(clip, action.payload.newStartBeat, {
+        anchorBeat: action.payload.loopOriginBeat,
+        audioOffsetBeats: action.payload.audioOffsetBeats,
+        midiOffsetBeats: action.payload.midiOffsetBeats,
+    });
     if (plan === null || plan === 'refused') {
         return false;
     }

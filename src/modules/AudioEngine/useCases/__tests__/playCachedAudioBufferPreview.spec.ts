@@ -31,7 +31,8 @@ const mocks = vi.hoisted(() => {
         stop: vi.fn(),
         disconnect: vi.fn(),
         beginAudioPreviewIntent: vi.fn<() => ReturnType<typeof owner.beginOrdinary>>(),
-        destination: {},
+        destination: { role: 'hardware-destination' },
+        auditionMainOutput: { role: 'main-output' },
         buffer: {},
         source,
     };
@@ -41,8 +42,14 @@ vi.mock('../scheduling/createBufferSource', () => ({
     createBufferSource: mocks.createBufferSource,
 }));
 
+vi.mock('../engineAccess/readAudioEngine', () => ({
+    readAudioEngine: () => ({
+        beginAudioPreviewIntent: mocks.beginAudioPreviewIntent,
+        auditionMainOutput: mocks.auditionMainOutput,
+    }),
+}));
+
 vi.mock('../engineAccess/getAudioContext', () => ({
-    audioEngine: { beginAudioPreviewIntent: mocks.beginAudioPreviewIntent },
     getAudioContext: vi.fn(() => ({
         destination: mocks.destination,
     })),
@@ -103,7 +110,8 @@ describe('playCachedAudioBufferPreview', () => {
         expect(result).not.toBeNull();
         expect(mocks.audioBufferCacheGet).toHaveBeenCalledWith('preview-buffer');
         expect(mocks.source?.buffer).toBe(mocks.buffer);
-        expect(mocks.connect).toHaveBeenCalledWith(mocks.destination);
+        expect(mocks.connect).toHaveBeenCalledWith(mocks.auditionMainOutput);
+        expect(mocks.connect).not.toHaveBeenCalledWith(mocks.destination);
         expect(mocks.source.onended).toBeTypeOf('function');
         expect(mocks.start).toHaveBeenCalledTimes(1);
         result?.stop();

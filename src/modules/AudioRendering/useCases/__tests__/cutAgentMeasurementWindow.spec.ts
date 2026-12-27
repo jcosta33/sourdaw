@@ -1,7 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
+import { createNoopAudioDeviceRuntimeSink } from '#/helpers/__tests__/audioDeviceRuntimeSink.mock';
 import { trackStore } from '#/modules/Arrangement/stores';
-import { captureOfflineRenderInput, configureOfflinePpqEndpointProjection } from '#/modules/AudioEngine/useCases';
+import {
+    captureOfflineRenderInput,
+    configureAudioDeviceRuntimeSink,
+    configureOfflinePpqEndpointProjection,
+} from '#/modules/AudioEngine/useCases';
 import {
     beatAtSecondsFromAnchor,
     projectPpqEndpoints,
@@ -97,6 +103,8 @@ function expectEveryCutMatchesItsOwnRender(span: AgentMeasurementWindow): void {
 }
 
 beforeEach(() => {
+    fillAudioEngineToken();
+    configureAudioDeviceRuntimeSink(createNoopAudioDeviceRuntimeSink());
     vi.stubGlobal('AudioBuffer', FrameBuffer);
     trackStore.set({ tracks: [], selectedTrackId: null, ghostClips: [] });
     configureOfflinePpqEndpointProjection({

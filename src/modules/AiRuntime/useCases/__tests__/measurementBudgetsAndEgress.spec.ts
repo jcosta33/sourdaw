@@ -76,9 +76,7 @@ import {
 } from '../../repositories/providerAdapterRegistry';
 import { agentResourceLimitsStore } from '../../stores/agentResourceLimitsStore';
 import { chatStore } from '../../stores/chatStore';
-import { tryCompoundFastPath, tryParameterizedPath, tryPresetMatch } from '../../transformers/promptParser/parsing';
-import { type ToolCallResult } from '../../transformers/toolCallParser';
-import { admitCreativeInterpretation } from '../admitCreativeInterpretation';
+import { tryPresetMatch } from '../../transformers/promptParser/parsing';
 import { agentRunLifecycle } from '../agentRunLifecycle';
 import { agentWorkBudget } from '../agentWorkBudget';
 import { runApplicationOwnedToolLoop } from '../applicationOwnedToolLoop';
@@ -91,7 +89,6 @@ import { generateToolPlanningOutcome, type ProviderAttemptAdmission } from '../l
 import { mixHealthAnalysis } from '../mixHealthAnalysis';
 import { parsePromptToActions } from '../parsePromptToActions';
 import { planPromptActions } from '../planPromptActions';
-import { prepareCreativeInterpretationCatalog } from '../prepareCreativeInterpretationCatalog';
 import { sendChatMessage } from '../sendChatMessage';
 import { buildVibeBatchCorrectionMessage } from '../vibeRun/buildVibeBatchCorrectionMessage';
 import { VIBE_BATCH_VALUE_TOOLS, type VibeBatchValueRequest } from '../vibeRun/buildVibeBatchValueRequest';
@@ -182,8 +179,6 @@ vi.mock('../../repositories/cloudLlm/getCloudProviderInfo', () => ({
 vi.mock('../../transformers/promptParser/parsing', async (importOriginal) => ({
     ...(await importOriginal<typeof import('../../transformers/promptParser/parsing')>()),
     tryPresetMatch: vi.fn(),
-    tryParameterizedPath: vi.fn(),
-    tryCompoundFastPath: vi.fn(),
 }));
 
 // An Explain row picks the hosted dialect the request builders see; with none picked the real session answers.
@@ -314,52 +309,8 @@ function renderUntilAborted(request: SubgraphRequest): Promise<AudioBuffer> {
     });
 }
 
-function interpretationCall(revision: string): ToolCallResult {
-    const catalog = prepareCreativeInterpretationCatalog({
-        prompt: PROMPT,
-        context: getProjectContext(),
-        projectRevision: revision,
-    });
-    const drums = catalog.targets.find((target) => target.objectIds.includes('drums'));
-    const processing = catalog.dimensions.find((dimension) => dimension.dimension === 'processing');
-    const deviceSlot = catalog.creationSlots.find((slot) => slot.objectType === 'device');
-    if (drums === undefined || processing === undefined || deviceSlot === undefined) {
-        throw new Error('Expected the creative catalog to offer the drums track, its processing and a device.');
-    }
-    return {
-        id: 'interpretation-1',
-        name: 'selectCreativeInterpretation',
-        arguments: {
-            catalogId: catalog.catalogId,
-            modeId: 'edit',
-            targetCandidateIds: [drums.candidateId],
-            editDimensionCandidateIds: catalog.dimensions
-                .filter(({ dimension }) => dimension === 'processing' || dimension === 'arrangement')
-                .map(({ candidateId }) => candidateId),
-            constraintCandidateIds: [],
-            creationSlotIds: catalog.creationSlots
-                .filter((slot) => slot.objectType === 'device' || slot.objectType === 'track')
-                .map((slot) => slot.candidateId),
-            uncertainty: 'none',
-        },
-    };
-}
-
-function previewDependencies(revision: string) {
-    const admission = admitCreativeInterpretation({
-        catalog: prepareCreativeInterpretationCatalog({
-            prompt: PROMPT,
-            context: getProjectContext(),
-            projectRevision: revision,
-        }),
-        call: interpretationCall(revision),
-        projectRevision: revision,
-    });
-    if (admission.status !== 'admitted') {
-        throw new Error(`Expected the drums interpretation to be admitted: ${admission.reason}`);
-    }
-    const { authority } = admission;
-    return { context: getProjectContext(), prompt: PROMPT, runId: RUN_ID, readCreativeAuthority: () => authority };
+function previewDependencies(_revision?: string) {
+    return { context: getProjectContext(), prompt: PROMPT, runId: RUN_ID, readCreativeAuthority: () => undefined };
 }
 
 type MeasureOptions = {
@@ -491,8 +442,6 @@ beforeEach(() => {
     vi.mocked(projectRevisionMatchesLiveIgnoringSaveWrites).mockReset();
     vi.mocked(generateToolPlanningOutcome).mockReset();
     vi.mocked(tryPresetMatch).mockReturnValue([]);
-    vi.mocked(tryParameterizedPath).mockReturnValue([]);
-    vi.mocked(tryCompoundFastPath).mockReturnValue(null);
     backend.chain.value = [];
     backend.getCloudProviderInfo.mockReset();
     backend.generateCloudToolCalls.mockReset();
@@ -847,39 +796,33 @@ describe('a planner measurement is bounded in duration', () => {
 
     // Red when the allowance is sized for one render although a two-target preview runs four of them.
     it('lets a two-target preview finish four renders that together outlast one render’s allowance', async () => {
+        const realSetTimeout = globalThis.setTimeout;
         vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-        let rendersInFlight = 0;
-        engine.renderTrackSubgraphOffline.mockImplementation(
-            () =>
-                new Promise((resolve) => {
-                    rendersInFlight += 1;
-                    setTimeout(() => {
-                        rendersInFlight -= 1;
-                        resolve(sineBuffer(0.5));
-                    }, 3_000);
-                })
-        );
-        let settled = false;
-        // 2.5 rendered seconds at 120 BPM: one render's allowance is the 10 s floor, four renders' is 40 s.
-        const pending = measure('preview', DRUMS_AND_BASS, { startBeat: 0, endBeat: 5 }).finally(() => {
-            settled = true;
-        });
-
-        // Lockstep: the clock moves only once a render's own timer is pending beside the deadline's,
-        // so real async work (hashing, previews) never lets the fake clock run ahead of the renders.
-        for (let tick = 0; tick < 10_000 && !settled; tick += 1) {
-            await new Promise((resolve) => {
-                setImmediate(resolve);
+        const fakeSetTimeout = globalThis.setTimeout;
+        // Reduction yields must run on the real event loop; deadlines and renders use the fake clock.
+        const timeoutSpy = vi
+            .spyOn(globalThis, 'setTimeout')
+            .mockImplementation((callback, delay, ...args) =>
+                delay === 0 ? realSetTimeout(callback, delay, ...args) : fakeSetTimeout(callback, delay, ...args)
+            );
+        try {
+            engine.renderTrackSubgraphOffline.mockImplementation(() => {
+                const render = new Promise<AudioBuffer>((resolve) => {
+                    setTimeout(() => resolve(sineBuffer(0.5)), 3_000);
+                });
+                vi.advanceTimersByTime(3_000);
+                return render;
             });
-            if (rendersInFlight > 0 || vi.getTimerCount() > 1) {
-                await vi.advanceTimersToNextTimerAsync();
-            }
-        }
-        const read = await pending;
 
-        expect(read.receipt.error).toBeNull();
-        expect(read.receipt.status).toBe('success');
-        expect(engine.renderTrackSubgraphOffline).toHaveBeenCalledTimes(4);
+            // 2.5 rendered seconds at 120 BPM: one render's allowance is the 10 s floor, four renders' is 40 s.
+            const read = await measure('preview', DRUMS_AND_BASS, { startBeat: 0, endBeat: 5 });
+
+            expect(read.receipt.error).toBeNull();
+            expect(read.receipt.status).toBe('success');
+            expect(engine.renderTrackSubgraphOffline).toHaveBeenCalledTimes(4);
+        } finally {
+            timeoutSpy.mockRestore();
+        }
     });
 
     // Red when the deadline stops reaching the renders, or its expiry reads as a user cancel.
@@ -2150,6 +2093,18 @@ const HOSTED_BODY_COVERAGE: Readonly<Record<string, CoverageRow>> = {
         kind: 'forwards',
         via: [`${USE_CASES}/llmOrchestration/inference.ts`],
     },
+    [`${USE_CASES}/llmOrchestration/planning/completeProviderTurn.ts`]: {
+        kind: 'forwards',
+        via: [`${USE_CASES}/llmOrchestration/inference.ts`],
+    },
+    [`${USE_CASES}/llmOrchestration/planning/runToolPlanningTurn.ts`]: {
+        kind: 'forwards',
+        via: [`${USE_CASES}/llmOrchestration/inference.ts`],
+    },
+    [`${USE_CASES}/promptPlanning/runProviderPlanning.ts`]: {
+        kind: 'forwards',
+        via: [`${USE_CASES}/llmOrchestration/inference.ts`],
+    },
     [`${USE_CASES}/parsePromptToActions.ts`]: { kind: 'composes', cases: [EXPLAIN_CASE] },
     [`${USE_CASES}/planPromptActions.ts`]: { kind: 'forwards', via: [`${USE_CASES}/parsePromptToActions.ts`] },
     [`${USE_CASES}/submitAdmittedPromptRequest.ts`]: {
@@ -2244,7 +2199,7 @@ const HOSTED_BODY_COVERAGE: Readonly<Record<string, CoverageRow>> = {
         kind: 'forwards',
         via: [`${AI}/repositories/probeProviderGatewaySession.ts`],
     },
-    'modules/TimelineEditor/presentations/views/Inspector/ClipMidiAiSection.tsx': {
+    'modules/TimelineEditor/presentations/views/Inspector/clipMidiAi/clipMidiAiActions.ts': {
         kind: 'forwards',
         via: [`${AI_GENERATION}/useCases/generateMidiVariations.ts`],
     },

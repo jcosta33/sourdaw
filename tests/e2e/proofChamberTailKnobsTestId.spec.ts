@@ -31,11 +31,11 @@ test.describe('ProofChamber tail knobs — keyboard response', () => {
         // Open the panel by clicking the device card text.
         await inspector.getByText('Dutch Oven', { exact: false }).first().click();
         await expect(page.getByRole('slider', { name: 'Size' })).toBeVisible({ timeout: 15_000 });
-        await page
-            .getByRole('group', { name: 'Effect control detail' })
-            .getByRole('button', { name: 'lab', exact: true })
-            .click();
-        await expect(page.getByRole('button', { name: 'lab', exact: true })).toHaveAttribute('aria-pressed', 'true');
+        const tone = page
+            .getByRole('navigation', { name: 'Dutch Oven sections' })
+            .getByRole('button', { name: 'Tone' });
+        await tone.click();
+        await expect(tone).toHaveAttribute('aria-pressed', 'true');
     });
 
     test('Hi Cut knob responds to keyboard', async ({ page }) => {
@@ -72,6 +72,10 @@ test.describe('ProofChamber tail knobs — keyboard response', () => {
     // outside the snap zone, so ArrowUp then proves the keyboard wiring — the
     // same "floor it first" shape deviceKnobKeyboardTestId.spec.ts uses.
     test('Gravity knob responds to keyboard', async ({ page }) => {
+        await page
+            .getByRole('navigation', { name: 'Dutch Oven sections' })
+            .getByRole('button', { name: 'Advanced' })
+            .click();
         const gravity = page.getByRole('slider', { name: 'Gravity' }).first();
         await expect(gravity).toBeVisible({ timeout: 5000 });
         await gravity.focus();

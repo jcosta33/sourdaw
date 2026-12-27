@@ -48,4 +48,34 @@ describe('toExternalPluginParameters', () => {
         expect(parameter?.displayText).toBeNull();
         expect(parameter?.unit).toBe('');
     });
+
+    it.each([
+        { wire: 'value', read: 'value' },
+        { wire: 'default_value', read: 'defaultValue' },
+        { wire: 'min_value', read: 'minValue' },
+        { wire: 'max_value', read: 'maxValue' },
+    ] as const)('reads a null $wire, how the wire sends a non-finite number, as NaN', ({ wire, read }) => {
+        const [parameter] = toExternalPluginParameters([wireParameter({ [wire]: null })]);
+
+        expect(parameter?.[read]).toBeNaN();
+    });
+
+    it('keeps a finite number of every numeric field as it is', () => {
+        const [parameter] = toExternalPluginParameters([
+            wireParameter({ value: 0.25, default_value: -1, min_value: -2, max_value: 3 }),
+        ]);
+
+        expect(parameter).toMatchObject({ value: 0.25, defaultValue: -1, minValue: -2, maxValue: 3 });
+    });
+
+    it('keeps a real zero in every numeric field and does not read it as a non-finite number', () => {
+        const [parameter] = toExternalPluginParameters([
+            wireParameter({ value: 0, default_value: 0, min_value: 0, max_value: 0 }),
+        ]);
+
+        expect(parameter?.value).toBe(0);
+        expect(parameter?.defaultValue).toBe(0);
+        expect(parameter?.minValue).toBe(0);
+        expect(parameter?.maxValue).toBe(0);
+    });
 });

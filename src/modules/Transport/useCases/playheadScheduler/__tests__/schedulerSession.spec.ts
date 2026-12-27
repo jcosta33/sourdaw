@@ -6,6 +6,7 @@ import { schedulerSession, stopActiveSources } from '../schedulerSession';
 type MockGainParam = {
     value: number;
     cancelScheduledValues: ReturnType<typeof vi.fn>;
+    cancelAndHoldAtTime: ReturnType<typeof vi.fn>;
     setValueAtTime: ReturnType<typeof vi.fn>;
     linearRampToValueAtTime: ReturnType<typeof vi.fn>;
 };
@@ -14,6 +15,7 @@ function makeGainParam(value: number): MockGainParam {
     return {
         value,
         cancelScheduledValues: vi.fn(),
+        cancelAndHoldAtTime: vi.fn(),
         setValueAtTime: vi.fn(),
         linearRampToValueAtTime: vi.fn(),
     };
@@ -29,8 +31,9 @@ describe('stopActiveSources', () => {
 
         stopActiveSources(sources, ctx);
 
-        expect(gain.cancelScheduledValues).toHaveBeenCalledWith(10);
-        expect(gain.setValueAtTime).toHaveBeenCalledWith(0.8, 10);
+        expect(gain.cancelAndHoldAtTime).toHaveBeenCalledWith(10);
+        expect(gain.cancelScheduledValues).not.toHaveBeenCalled();
+        expect(gain.setValueAtTime).not.toHaveBeenCalled();
         expect(gain.linearRampToValueAtTime).toHaveBeenCalledWith(0, 10.005);
         expect(source.stop).toHaveBeenCalledWith(10.005);
     });
@@ -95,6 +98,7 @@ describe('stopActiveSources', () => {
 
         stopActiveSources(sources, ctx, 10.5);
 
+        expect(gain.cancelAndHoldAtTime).toHaveBeenCalledWith(10.745);
         expect(gain.linearRampToValueAtTime).toHaveBeenCalledWith(0, 10.75);
         expect(compensated.stop).toHaveBeenCalledWith(10.75);
     });

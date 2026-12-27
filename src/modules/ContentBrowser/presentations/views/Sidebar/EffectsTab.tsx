@@ -5,7 +5,6 @@ import { Shield, Waves as WavesIcon, Gauge, Sparkles, AudioLines, Layers, Guitar
 import { logger } from '#/infra/logger/appLogger';
 import { compileLoadPresetActions, getFactoryPresets } from '#/modules/Arrangement/useCases';
 import { PluginBrowser } from '#/modules/AudioEngine/presentations/views';
-import { MIDI_EFFECT_FACTORIES } from '#/modules/MIDI/useCases';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
 import { type PluginDescriptorView as PluginDescriptor } from '../../../models/PluginDescriptorViewTypes';
@@ -39,6 +38,7 @@ import {
 } from './effectsTabHelpers';
 import { type SidebarRoute, type SidebarPanelActions } from './SidebarTypes';
 
+const YEAST_DESCRIPTION = 'Arpeggiator · Chord Generator · Scale Quantizer';
 const FX_PRESET_CATEGORIES = new Set(['fx', 'vocal']);
 
 type EffectsTabProps = {
@@ -64,19 +64,12 @@ export const EffectsTab = ({
     preview,
     panelActions,
 }: EffectsTabProps): ReactElement => {
-    const isEffectPlugin = (param: EffectPlugin) => param.category !== 'instrument';
+    const isEffectPlugin = (param: EffectPlugin) => param.category !== 'instrument' && param.id !== 'yeast';
 
     const effects = plugins.filter(isEffectPlugin);
     const query = searchQuery.toLowerCase().trim();
 
     const fxPresets = getFactoryPresets().filter((param) => FX_PRESET_CATEGORIES.has(param.category));
-    const filteredFxPresets = query
-        ? fxPresets.filter(
-              (param) =>
-                  param.name.toLowerCase().includes(query) ||
-                  param.tags.some((time) => time.toLowerCase().includes(query))
-          )
-        : fxPresets;
 
     const handleFxPresetClick = (preset: SoundPreset) => {
         const plan = compileLoadPresetActions({
@@ -161,7 +154,7 @@ export const EffectsTab = ({
                         icon={Layers}
                         label="Crust"
                         badge="Limiter"
-                        description="Mastering-grade limiter · 5-level"
+                        description="Mastering-grade limiter"
                         onClick={() => {
                             addSelectedTrackDevice('crust', (deviceId) => panelActions?.showCrust(deviceId));
                         }}
@@ -228,7 +221,7 @@ export const EffectsTab = ({
                         icon={GitBranch}
                         label="Yeast"
                         badge="MIDI FX"
-                        description="Arpeggiator · Chord Generator · Scale Filter"
+                        description={YEAST_DESCRIPTION}
                         onClick={() => {
                             // The new device's own id, not `null`: Yeast rack
                             // state is per device instance, so the panel must
@@ -250,12 +243,22 @@ export const EffectsTab = ({
         }
     };
 
+    // Only the Yeast rack has a device add action. Standalone MIDI processor
+    // factories are not device descriptors and cannot be added by name.
+    const midiDevices = [{ id: 'yeast', search: `Yeast MIDI FX ${YEAST_DESCRIPTION}` }];
+    const matches = midiDevices.filter((device) => device.search.toLowerCase().includes(query));
+    const midiCards = matches.map(({ id }) => <Fragment key={id}>{renderPremiumCard(id)}</Fragment>);
+
     if (query) {
+        const filteredFxPresets = fxPresets.filter(
+            (preset) =>
+                preset.name.toLowerCase().includes(query) ||
+                preset.tags.some((tag) => tag.toLowerCase().includes(query))
+        );
         const filteredEffects = effects.filter(
             (param) => param.name.toLowerCase().includes(query) || param.category.toLowerCase().includes(query)
         );
-        const filteredMidi = MIDI_EFFECT_FACTORIES.filter((message) => message.name.toLowerCase().includes(query));
-        const total = filteredEffects.length + filteredFxPresets.length + filteredMidi.length;
+        const total = filteredEffects.length + filteredFxPresets.length + midiCards.length;
 
         return (
             <BrowserRouteBody>
@@ -279,6 +282,7 @@ export const EffectsTab = ({
                         })}
                     </BrowserRouteSection>
                 ) : null}
+                {midiCards.length > 0 ? <BrowserRouteSection label="MIDI FX">{midiCards}</BrowserRouteSection> : null}
                 {filteredFxPresets.length > 0 ? (
                     <BrowserRouteSection
                         label="FX Chain Presets"
@@ -328,12 +332,7 @@ export const EffectsTab = ({
     }
 
     if (currentRoute.id === 'effects-midifx') {
-        return (
-            <BrowserRouteBody>
-                {renderPremiumCard('yeast')}
-                <EmptyState message="No native MIDI effects available yet." />
-            </BrowserRouteBody>
-        );
+        return <BrowserRouteBody>{midiCards}</BrowserRouteBody>;
     }
 
     if (currentRoute.id.startsWith('effects-audiofx-')) {
@@ -444,10 +443,9 @@ export const EffectsTab = ({
                 <NavCard
                     icon={Music2}
                     label="MIDI FX"
-                    description="Chord gen, scale filter, quantizer"
-                    count={MIDI_EFFECT_FACTORIES.length}
+                    description="Yeast arpeggiator, chords and scales"
+                    count={midiCards.length}
                     color="bg-[var(--color-accent-cyan)]/20 text-[var(--color-accent-cyan)]"
-                    dimmed
                     onClick={() => pushRoute({ id: 'effects-midifx', title: 'MIDI FX' })}
                 />
             </BrowserRouteSection>

@@ -1,11 +1,12 @@
-import { render, screen, fireEvent } from '@testing-library/react';
+import { render, screen, fireEvent, within } from '@testing-library/react';
 import { describe, it, expect, vi } from 'vitest';
 
 import { type CrustPatch, DEFAULT_CRUST_PATCH } from '../../../models/CrustPatch';
 import { CrustControlZone } from '../CrustControlZone';
+import { CrustLimiterModeControls } from '../CrustLimiterModeControls';
 
 describe('CrustControlZone', () => {
-    it('renders style tiles and hides advanced controls at the default Play tier', () => {
+    it('offers limiter controls at a saved Play tier', () => {
         render(
             <CrustControlZone
                 patch={DEFAULT_CRUST_PATCH}
@@ -19,28 +20,59 @@ describe('CrustControlZone', () => {
             />
         );
 
-        for (const style of ['TRANSPARENT', 'PUNCHY', 'LOUD']) {
-            expect(screen.getByRole('button', { name: `Style ${style}` })).toBeInTheDocument();
-        }
-        expect(screen.queryByText('Algorithm')).not.toBeInTheDocument();
-        expect(screen.queryByRole('switch', { name: /attack auto/i })).not.toBeInTheDocument();
-        expect(screen.queryByRole('switch', { name: /release auto/i })).not.toBeInTheDocument();
+        expect(screen.getByRole('combobox', { name: 'Crust section' })).toHaveValue('Limiter');
+        expect(screen.getByRole('switch', { name: /attack auto/i })).toBeInTheDocument();
+        expect(screen.getByRole('switch', { name: /release auto/i })).toBeInTheDocument();
     });
 
-    it('renders algorithm controls at the Shape tier', () => {
-        render(
-            <CrustControlZone
-                patch={{ ...DEFAULT_CRUST_PATCH, uiLevel: 2 }}
-                setParam={vi.fn()}
-                lufsIntegrated={-14}
-                lufsShortTerm={-14}
-                lufsMomentary={-14}
-                lra={4}
-                truepeakMax={-1}
-                grDb={0}
-            />
-        );
-        expect(screen.getByText(/algorithm/i)).toBeInTheDocument();
+    it('shows literal Lookahead values at zero and fractional milliseconds', () => {
+        const props = {
+            setParam: vi.fn(),
+            lufsIntegrated: -14,
+            lufsShortTerm: -14,
+            lufsMomentary: -14,
+            lra: 4,
+            truepeakMax: -1,
+            grDb: 0,
+        };
+        const { rerender } = render(<CrustControlZone {...props} patch={{ ...DEFAULT_CRUST_PATCH, lookahead: 0 }} />);
+
+        expect(screen.getByText('0 ms')).toBeInTheDocument();
+        rerender(<CrustControlZone {...props} patch={{ ...DEFAULT_CRUST_PATCH, lookahead: 0.1 }} />);
+        expect(screen.getByText('0.1 ms')).toBeInTheDocument();
+    });
+
+    it('shows manual timing values and preserves Auto labels', () => {
+        const props = {
+            setParam: vi.fn(),
+            lufsIntegrated: -14,
+            lufsShortTerm: -14,
+            lufsMomentary: -14,
+            lra: 4,
+            truepeakMax: -1,
+            grDb: 0,
+        };
+        const patch = { ...DEFAULT_CRUST_PATCH, attack: 0.5, attackAuto: false, release: 100, releaseAuto: false };
+        const { rerender } = render(<CrustControlZone {...props} patch={patch} />);
+        const attack = screen.getByRole('slider', { name: 'Attack' });
+        const release = screen.getByRole('slider', { name: 'Release' });
+        const attackControl = attack.parentElement;
+        const releaseControl = release.parentElement;
+        if (!attackControl || !releaseControl) {
+            throw new Error('Timing control container missing');
+        }
+
+        expect(attack).toHaveAttribute('aria-valuenow', '0.5');
+        expect(within(attackControl).getByText('0.5 ms')).toBeVisible();
+        expect(within(releaseControl).getByText('100 ms')).toBeVisible();
+
+        rerender(<CrustControlZone {...props} patch={{ ...patch, attack: 0 }} />);
+        expect(within(attackControl).getByText('0 ms')).toBeVisible();
+        rerender(<CrustControlZone {...props} patch={{ ...patch, attack: 10 }} />);
+        expect(within(attackControl).getByText('10 ms')).toBeVisible();
+        rerender(<CrustControlZone {...props} patch={{ ...patch, attackAuto: true, releaseAuto: true }} />);
+        expect(within(attackControl).getByText('Auto', { exact: true })).toBeVisible();
+        expect(within(releaseControl).getByText('Auto', { exact: true })).toBeVisible();
     });
 
     // NOTE on the `setParam` per-key type-safety fix (widened Setter -> generic
@@ -53,18 +85,12 @@ describe('CrustControlZone', () => {
     // `setParam`.
     it('forwards the algorithm id to setParam when a pill is clicked', () => {
         const setParam = vi.fn<(key: keyof CrustPatch, value: unknown) => void>();
-        render(
-            <CrustControlZone
-                patch={{ ...DEFAULT_CRUST_PATCH, uiLevel: 2 }}
-                setParam={setParam}
-                lufsIntegrated={-14}
-                lufsShortTerm={-14}
-                lufsMomentary={-14}
-                lra={4}
-                truepeakMax={-1}
-                grDb={0}
-            />
-        );
+        render(<CrustLimiterModeControls patch={DEFAULT_CRUST_PATCH} setParam={setParam} />);
+
+        const algorithm = within(screen.getByRole('group', { name: 'Limiter algorithm' }));
+        expect(algorithm.getByText('Algorithm')).toBeVisible();
+        expect(algorithm.getByText('Clean ceiling, no color')).toBeInTheDocument();
+        expect(algorithm.getByRole('button', { name: 'Transparent' })).toHaveAttribute('aria-pressed', 'true');
 
         fireEvent.click(screen.getByText('Punchy'));
         expect(setParam).toHaveBeenCalledTimes(1);
@@ -78,7 +104,7 @@ describe('CrustControlZone', () => {
     // alongside this toggle would be a regression.
     it('toggles attackAuto without touching the attack value', () => {
         const setParam = vi.fn<(key: keyof CrustPatch, value: unknown) => void>();
-        const patch: CrustPatch = { ...DEFAULT_CRUST_PATCH, uiLevel: 2, attack: 0, attackAuto: true };
+        const patch: CrustPatch = { ...DEFAULT_CRUST_PATCH, attack: 0, attackAuto: true };
         render(
             <CrustControlZone
                 patch={patch}
@@ -101,7 +127,7 @@ describe('CrustControlZone', () => {
 
     it('toggles releaseAuto without touching the release value', () => {
         const setParam = vi.fn<(key: keyof CrustPatch, value: unknown) => void>();
-        const patch: CrustPatch = { ...DEFAULT_CRUST_PATCH, uiLevel: 2, release: 0, releaseAuto: true };
+        const patch: CrustPatch = { ...DEFAULT_CRUST_PATCH, release: 0, releaseAuto: true };
         render(
             <CrustControlZone
                 patch={patch}

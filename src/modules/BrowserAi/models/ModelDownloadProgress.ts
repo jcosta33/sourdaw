@@ -1,8 +1,7 @@
 /**
- * Pure data shape for a browser-model download lifecycle. Shared by the download
- * use case, the repository download manager (IO edge), and the event contract that
- * re-exports it. Kept in models/ so repositories/ can consume it without importing
- * from events/ (repositories-no-business boundary).
+ * Pure data shape for progress callbacks shared by the download use case and
+ * repository download manager. Kept in models/ so the repository can consume it
+ * without crossing the repositories-no-business boundary.
  */
 export type ModelDownloadProgressPayload = {
     modelId: string;

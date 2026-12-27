@@ -158,28 +158,47 @@ describe('schedulerWorker', () => {
         expect(postedMessages).toHaveLength(1);
     });
 
-    it('clears the previous interval and restarts when start arrives twice', async () => {
+    it('replaces the cadence and resets sequence and generation on restart', async () => {
         await loadWorker();
         self.onmessage?.({ data: { type: 'start', interval: 10, generation: 1 } } as MessageEvent);
-        vi.advanceTimersByTime(5); // before first tick
-
+        vi.advanceTimersByTime(20);
+        expect(postedMessages.map(({ generation, sequence }) => [generation, sequence])).toEqual([
+            [1, 1],
+            [1, 2],
+        ]);
         self.onmessage?.({ data: { type: 'start', interval: 20, generation: 2 } } as MessageEvent);
-        vi.advanceTimersByTime(10); // old 10ms cleared; new 20ms not elapsed
-        expect(postedMessages).toHaveLength(0);
-
-        vi.advanceTimersByTime(10); // 20ms reached → one tick
-        expect(postedMessages).toHaveLength(1);
+        expect(vi.getTimerCount()).toBe(1);
+        vi.advanceTimersByTime(19);
+        expect(postedMessages).toHaveLength(2);
+        vi.advanceTimersByTime(41);
+        expect(postedMessages.map(({ generation, sequence }) => [generation, sequence])).toEqual([
+            [1, 1],
+            [1, 2],
+            [2, 1],
+            [2, 2],
+            [2, 3],
+        ]);
     });
 
-    it('stops posting ticks after a stop message', async () => {
+    it('stops, rejects an invalid generation, and starts one fresh cadence', async () => {
         await loadWorker();
         self.onmessage?.({ data: { type: 'start', interval: 10, generation: 1 } } as MessageEvent);
         vi.advanceTimersByTime(10);
-        expect(postedMessages).toHaveLength(1);
-
         self.onmessage?.({ data: { type: 'stop' } } as MessageEvent);
+        expect(vi.getTimerCount()).toBe(0);
+        self.onmessage?.({ data: { type: 'start', interval: 10, generation: 0 } } as MessageEvent);
+        expect(vi.getTimerCount()).toBe(0);
         vi.advanceTimersByTime(50);
-        expect(postedMessages).toHaveLength(1); // frozen after stop
+        expect(postedMessages.map(({ generation, sequence }) => [generation, sequence])).toEqual([[1, 1]]);
+        self.onmessage?.({ data: { type: 'start', interval: 10, generation: 2 } } as MessageEvent);
+        expect(vi.getTimerCount()).toBe(1);
+        vi.advanceTimersByTime(30);
+        expect(postedMessages.map(({ generation, sequence }) => [generation, sequence])).toEqual([
+            [1, 1],
+            [2, 1],
+            [2, 2],
+            [2, 3],
+        ]);
     });
 
     it('does not crash and posts nothing when stop arrives before any start', async () => {

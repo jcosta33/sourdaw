@@ -6,6 +6,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 
 import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { createMockAudioContext } from '#/helpers/__tests__/audioContext.mock';
+import { createNoopAudioDeviceRuntimeSink } from '#/helpers/__tests__/audioDeviceRuntimeSink.mock';
 import { configureAutomergeStoragePort } from '#/infra/store/storage/createAutomergeStorage';
 
 import type { ScoringNodeResult, TunerTelemetry } from '../ScoringNode';
@@ -105,9 +106,8 @@ function pollTelemetry(): void {
 }
 
 async function importRuntime() {
-    // Establish one production composition graph before importing its barrels.
-    // Concurrent imports of this cyclic graph can deadlock Vitest's module runner.
-    await import('#/app/registerProjectLifecycle');
+    // Load the projection composition and its barrels sequentially: concurrent imports
+    // of this cyclic graph can deadlock Vitest's module runner.
     const projections = await import('#/app/registerProjectSlotProjections');
     const arrangement = await import('#/modules/Arrangement/useCases');
     const arrangementStores = await import('#/modules/Arrangement/stores');
@@ -116,8 +116,18 @@ async function importRuntime() {
     const crdt = await import('#/modules/CrdtDocument/useCases');
     const tuner = await import('#/modules/Tuner/presentations/views');
     const tunerStores = await import('#/modules/Tuner/stores');
-    const audio = await import('../../useCases');
-    const engine = await import('../../repositories/createWebAudioEngine');
+    const { configureAudioDeviceRuntimeSink } = await import('../../useCases/configureAudioDeviceRuntimeSink');
+    const { createAudioEngine } = await import('../../useCases/engineAccess/createAudioEngine');
+    const { initEngineDeviceCollaborators } = await import('../../useCases/initEngineDeviceCollaborators');
+    const { readAudioEngine } = await import('../../useCases/engineAccess/readAudioEngine');
+    const { registerAudioEngine } = await import('../../useCases/engineAccess/audioEngineToken');
+    const audio = {
+        configureAudioDeviceRuntimeSink,
+        createAudioEngine,
+        initEngineDeviceCollaborators,
+        readAudioEngine,
+        registerAudioEngine,
+    };
     const scoring = await import('../ScoringNode');
     return {
         projections,
@@ -129,7 +139,6 @@ async function importRuntime() {
         tuner,
         tunerStores,
         audio,
-        engine,
         scoring,
     };
 }
@@ -241,11 +250,13 @@ beforeAll(async () => {
     await import('../../worklets/meteringProcessor');
     await import('../../worklets/scoringProcessor');
     runtime.projections.registerProjectSlotProjections();
+    runtime.audio.registerAudioEngine(runtime.audio.createAudioEngine());
     runtime.audio.initEngineDeviceCollaborators();
     setupComplete = true;
-}, 30_000);
+}, 60_000);
 
 beforeEach(async () => {
+    runtime.audio.configureAudioDeviceRuntimeSink(createNoopAudioDeviceRuntimeSink());
     latestTelemetry = undefined;
     frame = 0;
     workletHosts.length = 0;
@@ -298,8 +309,8 @@ beforeEach(async () => {
 
     // Register the production controller on the real engine's actual strip.
     // The construction shim provides no fallback controller or canned telemetry.
-    const strip = runtime.engine.audioEngine.ensureTrackStrip(TRACK_ID);
-    const context = runtime.engine.audioEngine.context;
+    const strip = runtime.audio.readAudioEngine().ensureTrackStrip(TRACK_ID);
+    const context = runtime.audio.readAudioEngine().context;
     scoringNode = await runtime.scoring.createScoringNode(context);
     await scoringNode.ready;
     scoringNode.onTelemetry((reading) => {
@@ -325,7 +336,7 @@ afterEach(async () => {
     unsubscribeHistory = undefined;
     scoringNode?.destroy();
     scoringNode = undefined;
-    runtime.engine.audioEngine.removeTrackStrip(TRACK_ID);
+    runtime.audio.readAudioEngine().removeTrackStrip(TRACK_ID);
     runtime.command.clearUndoHistory();
     runtime.command.resetActionReplayAuthority();
     runtime.commandStores.clearHandlerRegistry();
@@ -336,7 +347,7 @@ afterEach(async () => {
 afterAll(async () => {
     try {
         if (setupComplete) {
-            await runtime.engine.audioEngine.dispose();
+            await runtime.audio.readAudioEngine().dispose();
         }
     } finally {
         for (const [name, descriptor] of pointerDescriptors) {

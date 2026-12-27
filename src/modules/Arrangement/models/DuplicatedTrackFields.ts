@@ -1,14 +1,15 @@
-import { type Device, type Track, type TrackAlternative } from './Track';
+import { type Device, type MidiFxDevice, type Track, type TrackAlternative } from './Track';
 
 type DuplicatedTrackCopies = {
     devices: Device[];
+    midiFx: MidiFxDevice[];
     alternatives: TrackAlternative[];
     activeAlternativeId: string;
 };
 
 /**
- * The one law for what a duplicate takes from its source: gain, pan, color, sends, routing, notes and
- * the supplied device and alternative copies. Every other field keeps the new track's default. The
+ * The one law for what a duplicate takes from its source: gain, pan, color, height, sends, routing, notes and
+ * the supplied device, MIDI FX and alternative copies. Every other field keeps the new track's default. The
  * duplicate use case writes the executed copy through it and the batch planner plans the copy
  * through it, so the plan cannot drift from execution.
  */
@@ -18,7 +19,9 @@ export function applyDuplicatedTrackFields(base: Track, source: Track, copies: D
         gain: source.gain,
         pan: source.pan,
         color: source.color,
+        height: source.height,
         devices: copies.devices,
+        midiFx: copies.midiFx,
         sends: [...source.sends],
         alternatives: copies.alternatives,
         activeAlternativeId: copies.activeAlternativeId,

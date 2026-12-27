@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDispatchRegisteredPorts';
+import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 import { registerSupportingServicePorts } from '#/app/registerSupportingServicePorts';
 import {
     configureAutomergeStoragePort,
@@ -29,11 +30,15 @@ import {
 import { defaultTransportState, recordingStartStore, transportStore } from '#/modules/Transport/stores';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
-import { trackStore, type Track } from '../../../stores';
+import { trackStore } from '../../../stores/trackStore';
+import { setArrangementEventBus } from '../../arrangementEventBus';
+import { addClip } from '../../clip/addClip';
 import { createTrack } from '../../createTrack';
-import { addClip, getArrangementHandlers, setArrangementEventBus } from '../../index';
+import { getArrangementHandlers } from '../../getArrangementHandlers';
 import { runtimeGraphTopology } from '../../runtimeGraphTopology';
 import { renderTrackOffline } from '../renderOffline';
+
+import type { Track } from '../../../stores/trackStore';
 
 registerSupportingServicePorts();
 
@@ -181,6 +186,7 @@ function makeTakeStale(): void {
 const STALE_TAKE = { frozen: true, frozenBufferId: 'old-take', status: 'stale' };
 
 beforeEach(() => {
+    fillAudioEngineToken();
     fillActionDispatchRegisteredPorts();
     vi.mocked(renderTrackOffline).mockReset();
     vi.mocked(notifyUser).mockReset();

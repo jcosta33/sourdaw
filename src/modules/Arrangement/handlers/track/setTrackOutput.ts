@@ -5,7 +5,18 @@ import { getTrackStoreState } from '../../useCases/getTrackStoreState';
 import { setTrackOutput } from '../../useCases/toggleTrackState/setTrackOutput';
 import { getPlannedTrackState } from '../getPlannedTrackState';
 
+import { createGuardedTrackPropertySessionEntryValidator } from './isGuardedTrackPropertySessionEntry';
+import { readPlannedDisplayTrack } from './readPlannedDisplayTrack';
+
+const isSetTrackOutputSessionEntry = createGuardedTrackPropertySessionEntryValidator({
+    readPayload: (action) => (action?.type === 'setTrackOutput' ? action.payload : null),
+    readValue: (payload) => payload.outputId,
+    readExpected: (payload) => payload.expectedOutputId,
+    forbidForwardGuard: false,
+});
+
 export const handleSetTrackOutput = createHandler<'setTrackOutput'>({
+    canReportConflict: true,
     canReapplyAfterDivergence: (action) => action.payload.expectedOutputId !== undefined,
     validate: (action, context) => {
         const track = getPlannedTrackState(context, action.payload.trackId);
@@ -21,6 +32,7 @@ export const handleSetTrackOutput = createHandler<'setTrackOutput'>({
         }
         return action.payload.expectedOutputId === undefined || track.outputId === action.payload.expectedOutputId;
     },
+    validateSessionEntry: isSetTrackOutputSessionEntry,
     execute: (action) => {
         const state = getTrackStoreState();
         const track = state?.tracks.find((candidate) => candidate.id === action.payload.trackId);
@@ -56,8 +68,8 @@ export const handleSetTrackOutput = createHandler<'setTrackOutput'>({
         }
         return outputId === action.payload.outputId;
     },
-    describe: (action) => {
-        const track = getTrackStoreState()?.tracks.find((candidate) => candidate.id === action.payload.trackId);
+    describe: (action, context) => {
+        const track = readPlannedDisplayTrack(action.payload.trackId, context);
         if (!track) {
             return { label: 'Set track output', inverseAction: null };
         }
@@ -69,6 +81,14 @@ export const handleSetTrackOutput = createHandler<'setTrackOutput'>({
                     trackId: action.payload.trackId,
                     outputId: track.outputId,
                     expectedOutputId: action.payload.outputId,
+                },
+            },
+            redoAction: {
+                type: 'setTrackOutput',
+                payload: {
+                    trackId: action.payload.trackId,
+                    outputId: action.payload.outputId,
+                    expectedOutputId: track.outputId,
                 },
             },
         };

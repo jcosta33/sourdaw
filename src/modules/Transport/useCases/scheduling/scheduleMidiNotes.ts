@@ -1,5 +1,5 @@
 import { isDeviceReleaseAdmitted } from '#/infra/release/deviceReleaseAdmission';
-import { trackStore } from '#/modules/Arrangement/stores';
+import { type Track, trackStore } from '#/modules/Arrangement/stores';
 import { getSynthParamsForTrack } from '#/modules/Arrangement/useCases';
 import {
     applyNoteExpression,
@@ -47,7 +47,6 @@ import { projectClipLoopExpansion } from '#/utils/clipLoopProjection';
 import { MAX_MIDI_DATA_7BIT, PITCH_BEND_MAX, PITCH_BEND_MIN } from '#/utils/midiData';
 import { resolveToasterPadIndex, TOASTER_NEUTRAL_MIDI_NOTE } from '#/utils/toasterNoteProjection';
 import { getToasterSwingOffsetBeats } from '#/utils/toasterSwingProjection';
-import { applyTrackMidiFx } from '#/utils/trackMidiFx/applyTrackMidiFx';
 
 import { BEAT_EPSILON, beatToSamples, samplesToBeat } from '../../models/TempoMap';
 import { type TransportState } from '../../models/TransportState';
@@ -89,12 +88,26 @@ import { scheduleFrozenTrack } from './scheduleFrozenTrack';
 import { scheduleStoredControllers } from './scheduleStoredControllers';
 import { selectMidiNotesForLoopWindow } from './selectMidiNotesForLoopWindow';
 import { takeHeldNoteExpression } from './takeHeldNoteExpression';
+import { trackMidiFxWindow } from './trackMidiFxPassCache';
 
 import type { PreparedInitialMidiWindow } from './prepareInitialMidiWindow';
 import type { LiveYeastNote } from './processLiveYeastTrackBlock';
 import type { SchedulerCancellation } from './schedulerCancellation';
 
 type NoteReceivingInstrumentKind = NonNullable<ReturnType<typeof classifyNoteReceivingDevice>>;
+
+function collectEnabledBusIds(tracks: readonly Track[]): ReadonlySet<string> {
+    return new Set(
+        tracks.filter((candidate) => candidate.kind === 'bus' && !candidate.disabled).map((candidate) => candidate.id)
+    );
+}
+
+function shouldWithholdTrackMidi(track: Track, busTrackIds: ReadonlySet<string>): boolean {
+    if (track.disabled) {
+        return true;
+    }
+    return track.muted && !track.sends.some((send) => send.preFader && busTrackIds.has(send.busId));
+}
 
 // A Toaster child's notes go to its parent's kit, whatever else the parent's
 // chain holds; only this parent arm looks for a toaster outside the receiver.
@@ -483,6 +496,7 @@ export async function scheduleMidiNotes(
     eventSchedulingAnchor = initialSchedulingAnchor,
     onTrackComplete?: (trackId: string) => void
 ): Promise<void> {
+    const midiFxWindow = trackMidiFxWindow(fromBeat, toBeat);
     const isCurrent = () => (cancellation?.isCurrent() ?? true) && (preparedInitialWindow?.isCurrent() ?? true);
     if (preparedInitialWindow && !isCurrent()) {
         return;
@@ -543,9 +557,7 @@ export async function scheduleMidiNotes(
     // post-fader send dies with the mute and a send to a bus that no longer
     // exists reaches nothing, so both stay skipped, as the audio twin skips
     // them.
-    const busTrackIds = new Set(
-        tracks.filter((candidate) => candidate.kind === 'bus').map((candidate) => candidate.id)
-    );
+    const busTrackIds = collectEnabledBusIds(tracks);
     // The devices a relocating window restored, so the sweep after the tracks
     // lifts only what no track restored.
     const restoredStoredControllerDevices = new Set<string>();
@@ -765,7 +777,7 @@ export async function scheduleMidiNotes(
                 onTrackComplete?.(track.id);
             }
         };
-        if (track.muted && !track.sends.some((send) => send.preFader && busTrackIds.has(send.busId))) {
+        if (shouldWithholdTrackMidi(track, busTrackIds)) {
             noteStoredControllersTrackMuteWithheld(track.id);
             completeTrack();
             continue;
@@ -1032,15 +1044,13 @@ export async function scheduleMidiNotes(
                     : loopPassGrid.firstPassStartBeat + iter * loopLen;
                 const yeastRouteId = `live-yeast:${track.id}:${clip.id}:${absoluteOccurrenceIndex}`;
                 const applyPassMidiFx = (passNotes: readonly ScheduledMidiNote[]) =>
-                    applyTrackMidiFx({
-                        midiFx: track.midiFx,
+                    midiFxWindow({
+                        track,
+                        clip,
+                        midiState,
                         notes: passNotes,
-                        pass: {
-                            projectProbabilitySeed: midiState.probabilitySeed,
-                            clipId: frozenSource?.sourceClipId ?? clip.id,
-                            absoluteOccurrenceIndex,
-                        },
-                        selectProbability: shouldPlayMidiEvent,
+                        absoluteOccurrenceIndex,
+                        relativeOccurrenceIndex: frozenSource ? iter : undefined,
                     });
                 let iterNotes: readonly (LiveYeastNote &
                     Pick<ScheduledMidiNote, 'expression'> & { recordedOwnBendBeat?: number })[];

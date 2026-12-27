@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
+import { MockAudioBuffer } from '#/helpers/__tests__/audioContext.mock';
 import { trackStore } from '#/modules/Arrangement/stores';
 import { analyze_pitch_wasm } from '#/modules/AudioEngine/wasm/daw_dsp.js';
 
@@ -150,10 +151,11 @@ describe('analyzePitchForClip', () => {
         const onProgress = vi.fn();
 
         vi.mocked(listenPitchAnalysisProgress).mockResolvedValue(null);
-        vi.mocked(audioBufferCache.get).mockReturnValue({
-            sampleRate: 44100,
-            getChannelData: vi.fn().mockReturnValue(new Float32Array(100)),
-        } as any);
+        const buffer = MockAudioBuffer.create(2, 4, 44100);
+        const left = buffer.getChannelData(0);
+        left.set([0.1, 0.2, 0.3, 0.4]);
+        buffer.getChannelData(1).set([-0.5, -0.6, -0.7, -0.8]);
+        vi.mocked(audioBufferCache.get).mockReturnValue(buffer);
 
         vi.mocked(analyze_pitch_wasm).mockReturnValue(JSON.stringify(mockContour));
 
@@ -164,7 +166,7 @@ describe('analyzePitchForClip', () => {
             onProgress: expect.any(Function),
         });
         expect(analyzeNativePitch).not.toHaveBeenCalled();
-        expect(analyze_pitch_wasm).toHaveBeenCalled();
+        expect(analyze_pitch_wasm).toHaveBeenCalledExactlyOnceWith(left, 44100);
         // Regression: the daw_dsp wasm-bindgen module must be initialized on
         // the main thread before analyze_pitch_wasm reads its glue. Without it
         // the call threw `Cannot read properties of undefined (reading

@@ -16,12 +16,14 @@ import {
     removeCrdtDoc,
     setupProjectionBridge,
 } from '#/modules/CrdtDocument/useCases';
-import { type MidiNote, midiStore } from '#/modules/MIDI/stores';
+import { type MidiStoreState, midiStore } from '#/modules/MIDI/stores';
 import { getNotesForClip, replaceMidiNotesIfUnchanged, resizeMidiNote, setNotesForClip } from '#/modules/MIDI/useCases';
 
 import { AutomergeSync } from '../automergeSync';
 
 import { createPeerSyncMessages } from './peerSyncHandshake';
+
+type MidiNote = MidiStoreState['notesByClipId'][string][number];
 
 // #4858 — a MIDI callback undo defers a whole-state store write. When a real
 // peer sync lands between the undo and that deferred flush, the stale pending

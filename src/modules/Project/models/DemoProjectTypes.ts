@@ -12,7 +12,7 @@ export type MidiNote = {
     probability: number;
     pressure: number;
     slide: number;
-    pitchBend: number;
+    pitchBend?: number;
 };
 
 export type StretchMode = 'off' | 'repitch' | 'timestretch';

@@ -6,6 +6,7 @@
  */
 
 import { NOTE_NAMES } from '#/utils/noteNames';
+import { type Bpm } from '#/utils/sampleBpm';
 
 // ── File provider abstraction ────────────────────────────────────────────────
 
@@ -95,21 +96,7 @@ export type SpectralDescriptors = {
 // returns `undefined` when the value is out of range, so an invalid value can
 // never reach a `SampleAnalysis`.
 
-declare const bpmBrand: unique symbol;
-/** A musical tempo in beats per minute, validated to a sane positive range. */
-export type Bpm = number & { readonly [bpmBrand]: true };
-
-/** Plausible musical tempo bounds; analysis or user input outside this is dropped. */
-const MIN_BPM = 20;
-const MAX_BPM = 400;
-
-/** Construct a {@link Bpm}, or `undefined` if the value is not a sane tempo. */
-export function toBpm(value: number): Bpm | undefined {
-    if (!Number.isFinite(value) || value < MIN_BPM || value > MAX_BPM) {
-        return undefined;
-    }
-    return value as Bpm;
-}
+export { type Bpm, toBpm } from '#/utils/sampleBpm';
 
 /** The twelve pitch classes; the only valid roots for a musical key. */
 export const PITCH_CLASSES = NOTE_NAMES;

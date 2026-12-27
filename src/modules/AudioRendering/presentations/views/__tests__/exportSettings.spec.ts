@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 
-import { loadExportSettings, saveExportSettings } from '../exportSettings';
+import { loadExportSettings } from '../../../useCases/loadExportSettings';
+import { saveExportSettings } from '../../../useCases/saveExportSettings';
 
 const EXPORT_SETTINGS_KEY = 'sourdaw:export-settings';
 
@@ -252,5 +253,17 @@ describe('exportSettings', () => {
         window.localStorage.setItem(EXPORT_SETTINGS_KEY, JSON.stringify({ ...settings, channels: 7, ceilingDbTp: 6 }));
         expect(loadExportSettings().channels ?? 2).toBe(2);
         expect(loadExportSettings().ceilingDbTp ?? -1).toBe(-1);
+    });
+    it('reads fresh preferences and preserves the durable value when a write is refused', () => {
+        const previous = { ...loadExportSettings(), formats: ['flac'] as const };
+        window.localStorage.setItem(EXPORT_SETTINGS_KEY, JSON.stringify(previous));
+        expect(loadExportSettings().formats).toEqual(['flac']);
+        window.localStorage.setItem(EXPORT_SETTINGS_KEY, JSON.stringify({ ...previous, formats: ['mp3'] }));
+        expect(loadExportSettings().formats).toEqual(['mp3']);
+        vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+            throw new Error('refused');
+        });
+        expect(() => saveExportSettings({ ...loadExportSettings(), formats: ['wav'] })).not.toThrow();
+        expect(loadExportSettings().formats).toEqual(['mp3']);
     });
 });

@@ -1,8 +1,9 @@
 import { act, render, screen, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
+import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 import { aiStore, type AiTaskResult } from '#/modules/AiGeneration/stores';
-import { audioEngine } from '#/modules/AudioEngine/useCases';
+import { readAudioEngine } from '#/modules/AudioEngine/useCases';
 
 import { GenerativeAiPanel } from '../GenerativeAiPanel';
 
@@ -76,6 +77,7 @@ describe('GenerativeAiPanel — result card clip actions (integration)', () => {
     beforeEach(() => {
         vi.useFakeTimers();
         vi.clearAllMocks();
+        fillAudioEngineToken();
         seedTasks([]);
         mocks.getTrackStoreState.mockReturnValue({
             tracks: [{ id: 'track-1', kind: 'midi', clips: [] }],
@@ -88,8 +90,8 @@ describe('GenerativeAiPanel — result card clip actions (integration)', () => {
 
     afterEach(() => {
         act(() => {
-            audioEngine.beginExclusiveAudioPreviewIntent().release();
-            audioEngine.setAudioPreviewProgrammeSuppressed(false);
+            readAudioEngine().beginExclusiveAudioPreviewIntent().release();
+            readAudioEngine().setAudioPreviewProgrammeSuppressed(false);
         });
         vi.useRealTimers();
     });

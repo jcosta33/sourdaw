@@ -6,13 +6,20 @@ import {
     flushAutomergeStorageWrites,
 } from '#/infra/store/storage/createAutomergeStorage';
 import { trackStore } from '#/modules/Arrangement/stores';
-import { getArrangementHandlers, setArrangementEventBus } from '#/modules/Arrangement/useCases';
+import {
+    deviceFactoryPresetSources,
+    getArrangementHandlers,
+    setDeviceStateFactories,
+    setArrangementEventBus,
+} from '#/modules/Arrangement/useCases';
 import { clearHandlerRegistry, registerHandlerMap } from '#/modules/Command/stores';
 import {
     clearUndoHistory,
     commandTrackDefaultsPort,
     compilePartialCommandBatchAcceptance,
+    executeAppAction,
     executeVersionedCommandBatchEnvelope,
+    getVersionedCommandArgumentsDigest,
     issueCommandApprovalBinding,
     parseVersionedCommandBatchEnvelope,
     redo,
@@ -30,13 +37,15 @@ import {
 } from '#/modules/CrdtDocument/useCases';
 import { midiStore } from '#/modules/MIDI/stores';
 import { getMidiNoteTransformHandlers } from '#/modules/MIDI/useCases';
+import { createDefaultToasterDeviceState } from '#/modules/Toaster/useCases';
 import { setNotificationEventBus } from '#/utils/Notification/notificationEventBus';
 
-import { bridgeGroundedLlmToolCalls } from '../agentReference/bridgeGroundedLlmToolCalls';
-import { materializeBatchLocalActionIdentities } from '../agentReference/materializeBatchLocalActionIdentities';
+import { materializeBatchLocalActionIdentities } from '../batchBindings/materializeBatchLocalActionIdentities';
+import { bridgeLlmCommandBatch } from '../bridgeLlmCommandBatch';
 import { compileArbitraryCommandList } from '../compileArbitraryCommandList';
 import { compilePlannedActionCommandBatch } from '../compilePlannedActionCommandBatch';
 import { getProjectContext } from '../getProjectContext';
+import { groundCompiledCommandBatch } from '../groundCompiledCommandBatch';
 import { materializeActionStateGuards } from '../materializeActionStateGuards';
 
 import {
@@ -263,19 +272,9 @@ type WorkflowProviderItems = ReadonlyArray<{
     dependsOn?: readonly string[];
 }>;
 
-const missingAnchorDeviceProviderItems = [
-    orderedDeviceProviderItems[0],
-    orderedDeviceProviderItems[1],
-    orderedDeviceProviderItems[2],
-    {
-        ...orderedDeviceProviderItems[3],
-        arguments: { trackId: '$lead', deviceType: 'builtin-compressor', binding: 'compressor' },
-    },
-] as const;
-
 function materializeWorkflow(
     projectRevision: string,
-    workflowPrompt: string = prompt,
+    _workflowPrompt: string = prompt,
     workflowProviderItems: WorkflowProviderItems = providerItems
 ) {
     const context = getProjectContext();
@@ -292,12 +291,11 @@ function materializeWorkflow(
     if (compiled.status !== 'accepted' || compiled.compilerEvidence === undefined) {
         throw new Error(compiled.status === 'rejected' ? compiled.reason : 'Expected compiler evidence');
     }
-    const bridged = bridgeGroundedLlmToolCalls({
+    const bridged = bridgeLlmCommandBatch({
         calls: compiled.compilerEvidence.commands,
         compilerEvidence: compiled.compilerEvidence,
         context,
         projectRevision,
-        prompt: workflowPrompt,
     });
     if (bridged.rejections.length > 0) {
         throw new Error(
@@ -378,13 +376,110 @@ describe('typed created-device binding Command workflow', () => {
         vi.unstubAllGlobals();
     });
 
-    it('requires and applies the requested device anchor ahead of an intervening sibling', async () => {
+    it('previews, commits and redoes the app-owned Toaster kit from a provider insert', async () => {
+        deviceFactoryPresetSources.configure([]);
+        setDeviceStateFactories({ toaster: createDefaultToasterDeviceState });
+        const trackId = 'track-toaster-host';
+        await executeAppAction({ type: 'addTrack', payload: { id: trackId, name: 'Drums', kind: 'midi' } });
+        const before = structuredClone(trackStore.value?.tracks);
         const revision = captureProjectRevision();
-        expect(() => materializeWorkflow(revision, orderedDevicePrompt, missingAnchorDeviceProviderItems)).toThrow(
-            'Requested device insertion anchor is missing or mismatched'
-        );
-        expect(trackStore.value?.tracks).toEqual([]);
+        const context = getProjectContext();
+        const prompt = 'Add a Toaster to the Drums track';
+        const call = { name: 'addDevice', arguments: { trackId, deviceType: 'Toaster' } };
+        const grounding = {
+            context,
+            prompt,
+            projectRevision: revision,
+            workflowCapabilityId: undefined,
+            compilerEvidence: undefined,
+            selectedCompilations: [],
+            transformCommands: [],
+            transformTargetIds: [],
+            creativeAuthority: undefined,
+            providerProposal: null,
+        };
+        const forgedCall = { ...call, arguments: { ...call.arguments, initialDeviceState: { version: 99, data: {} } } };
+        expect(groundCompiledCommandBatch({ ...grounding, toolCalls: [forgedCall] })).toMatchObject({
+            status: 'rejected',
+        });
 
+        const grounded = groundCompiledCommandBatch({ ...grounding, toolCalls: [call] });
+        if (grounded.status !== 'grounded') {
+            throw new Error(
+                grounded.status === 'rejected' ? grounded.rejectionReason : 'Expected a grounded Toaster insert'
+            );
+        }
+        const [action] = grounded.actions;
+        if (action?.type !== 'addDevice') {
+            throw new Error('Expected an addDevice action');
+        }
+        const deviceState = createDefaultToasterDeviceState();
+        expect(deviceState.data.kit).toMatchObject({ voiceCalibration: 'balanced', percussionShaping: true });
+        const device = { id: action.payload.deviceId, type: 'toaster', deviceState };
+        expect(action.payload).not.toHaveProperty('initialDeviceState');
+
+        const options = {
+            actions: grounded.actions,
+            actionCommandGraph: grounded.actionCommandGraph,
+            actionLabels: ['Add Toaster'],
+            context,
+            group: { groupId: 'group-toaster-insert', groupLabel: 'Add Toaster' },
+            intent: prompt,
+            projectRevision: revision,
+            runId: 'run-toaster-insert',
+        };
+        const previewBatch = compilePlannedActionCommandBatch({
+            ...options,
+            autoCommit: false,
+            mode: 'preview',
+        }).commandBatch;
+        const preview = await executeVersionedCommandBatchEnvelope(previewBatch);
+        if (preview.status !== 'previewed') {
+            throw new Error(`Expected preview, received ${preview.status}`);
+        }
+        try {
+            expect(preview.projectDocument.tracks).toMatchObject({
+                tracks: [
+                    expect.objectContaining({
+                        id: trackId,
+                        devices: expect.arrayContaining([expect.objectContaining(device)]),
+                    }),
+                ],
+            });
+            expect(trackStore.value?.tracks).toEqual(before);
+        } finally {
+            preview.resource.release();
+        }
+
+        const commitBatch = compilePlannedActionCommandBatch({
+            ...options,
+            autoCommit: true,
+            autoCommitApproval: () => ({ status: 'valid' as const }),
+            mode: 'commit',
+        }).commandBatch;
+        const parsed = parseVersionedCommandBatchEnvelope(commitBatch.serialized, commitBatch.authority);
+        if (parsed.status !== 'valid' || !parsed.envelope.commands[0]) {
+            throw new Error('Expected a valid Toaster command envelope');
+        }
+        const [command] = parsed.envelope.commands;
+        const capturedArguments = { ...action.payload, initialDeviceState: deviceState };
+        expect(command.arguments).toEqual(capturedArguments);
+        expect(command.argumentsDigest).toBe(
+            getVersionedCommandArgumentsDigest({ operation: 'addDevice', arguments: capturedArguments })
+        );
+        expect(await executeVersionedCommandBatchEnvelope(commitBatch)).toMatchObject({ status: 'committed' });
+        const readToaster = () =>
+            trackStore.value?.tracks.find((track) => track.id === trackId)?.devices.find((row) => row.id === device.id);
+        expect(readToaster()).toMatchObject(device);
+
+        expect(await undo()).toEqual({ headConsumed: true });
+        expect(trackStore.value?.tracks).toEqual(before);
+        await redo();
+        expect(readToaster()).toMatchObject(device);
+    });
+
+    it('applies the requested device anchor ahead of an intervening sibling', async () => {
+        const revision = captureProjectRevision();
         const workflow = materializeWorkflow(revision, orderedDevicePrompt, orderedDeviceProviderItems);
         const [trackAction, filterAction, limiterAction, compressorAction] = workflow.actions;
         if (
@@ -600,7 +695,6 @@ describe('typed created-device binding Command workflow', () => {
         expect(oversampling?.legalValues).toEqual([1, 2, 4]);
 
         const compileValue = (value: number) => {
-            const valuePrompt = `Create a MIDI track named Lead, add Gluten, and set its Oversampling to ${String(value)}.`;
             const compiled = compileArbitraryCommandList({
                 context,
                 revision: `revision-gluten-${String(value)}`,
@@ -638,12 +732,11 @@ describe('typed created-device binding Command workflow', () => {
             if (compiled.status !== 'accepted' || compiled.compilerEvidence === undefined) {
                 throw new Error(compiled.status === 'rejected' ? compiled.reason : 'Expected compiler evidence');
             }
-            return bridgeGroundedLlmToolCalls({
+            return bridgeLlmCommandBatch({
                 calls: compiled.compilerEvidence.commands,
                 compilerEvidence: compiled.compilerEvidence,
                 context,
                 projectRevision: `revision-gluten-${String(value)}`,
-                prompt: valuePrompt,
             });
         };
 

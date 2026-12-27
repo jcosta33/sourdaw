@@ -1,5 +1,5 @@
-import { audioEngine } from '../../repositories/createWebAudioEngine';
+import { readAudioEngine } from './readAudioEngine';
 
 export function getTrackStrip(trackId: string) {
-    return audioEngine.getTrackStrip(trackId);
+    return readAudioEngine().getTrackStrip(trackId);
 }

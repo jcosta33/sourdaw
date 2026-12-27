@@ -2,6 +2,7 @@ import { type AppAction } from '#/utils/handlerContract';
 
 import { type Clip } from '../../models/Track';
 
+import { clipHasNotesBeforeOffset } from './clipHasNotesBeforeOffset';
 import { planStartTrim } from './planStartTrim';
 
 /** The loop anchor a trim of the start leaves (`null`: none), from the writer's own law, restore leg included. */
@@ -14,7 +15,12 @@ export function trimmedLoopOriginBeat(
         return unchanged;
     }
     const anchor = payload.appliedLoopOriginBeat === undefined ? payload.loopOriginBeat : payload.appliedLoopOriginBeat;
-    const plan = planStartTrim(clip, payload.newStartBeat, anchor, payload.midiOffsetBeats);
+    const plan = planStartTrim(clip, payload.newStartBeat, {
+        anchorBeat: anchor,
+        audioOffsetBeats: payload.audioOffsetBeats,
+        midiOffsetBeats: payload.midiOffsetBeats,
+        hasNotesBeforeOffset: clipHasNotesBeforeOffset(clip, Math.max(0, payload.newStartBeat)),
+    });
     if (plan === null || plan === 'refused') {
         return unchanged;
     }

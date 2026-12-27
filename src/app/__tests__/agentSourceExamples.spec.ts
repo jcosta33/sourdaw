@@ -17,7 +17,7 @@ const REPOSITORY_ROOT = resolve(fileURLToPath(import.meta.url), '../../../..');
 
 /**
  * The source-examples corpus is parsed with a local, minimal type rather than any generator's own
- * parser: nothing under `src/` may import from `scripts/`, and `tsconfig.test.json` scopes its
+ * parser: nothing under `src/` may import from `scripts/`, and `tsconfig.json` scopes its
  * program to `src`.
  */
 const SOURCE_EXAMPLES_CORPUS_PATH = 'evidence/agent-campaign/corpora/source-examples.json';

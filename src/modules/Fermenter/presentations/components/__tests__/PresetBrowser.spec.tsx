@@ -29,7 +29,11 @@ describe('PresetBrowser', () => {
     describe('initial render', () => {
         it('renders the search input and lists every preset with the "Fermenter — " prefix stripped', () => {
             render(<PresetBrowser {...defaultProps()} />);
-            expect(screen.getByPlaceholderText(/search/i)).toBeTruthy();
+            expect(screen.getByRole('textbox', { name: 'Search presets' })).toBeInTheDocument();
+            const results = screen.getByRole('region', { name: 'Preset results' });
+            expect(results.tabIndex).toBe(0);
+            results.focus();
+            expect(results).toHaveFocus();
             expect(screen.getByText('Lead One')).toBeTruthy();
             expect(screen.getByText('Bass Acid')).toBeTruthy();
             expect(screen.getByText('Pad Drift')).toBeTruthy();
@@ -65,7 +69,8 @@ describe('PresetBrowser', () => {
         it('renders the empty-state message when nothing matches', () => {
             render(<PresetBrowser {...defaultProps()} />);
             fireEvent.change(screen.getByPlaceholderText(/search/i), { target: { value: 'zzzz' } });
-            expect(screen.getByText('No presets found')).toBeTruthy();
+            expect(screen.getByRole('status')).toHaveTextContent('No presets found');
+            expect(screen.queryByRole('region', { name: 'Preset results' })).not.toBeInTheDocument();
             expect(screen.getByText('0 presets')).toBeTruthy();
         });
     });
@@ -186,7 +191,9 @@ describe('PresetBrowser', () => {
             render(<PresetBrowser {...defaultProps({ presets })} />);
             const matches = screen.getAllByRole('button', { name: 'Lead One' });
             expect(matches[0]!.className).toContain('bg-[var(--color-accent-lavender)]/15');
+            expect(matches[0]).toHaveAttribute('aria-current', 'true');
             expect(matches[1]!.className).not.toContain('bg-[var(--color-accent-lavender)]/15');
+            expect(matches[1]).not.toHaveAttribute('aria-current');
         });
 
         it('leaves every preset unhighlighted when the actual patch has no registry identity', () => {

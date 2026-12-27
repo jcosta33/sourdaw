@@ -1,15 +1,17 @@
 import { logger } from '#/infra/logger/appLogger';
 import { trackStore } from '#/modules/Arrangement/stores';
+import { resolveToasterPadIndex, TOASTER_NEUTRAL_MIDI_NOTE } from '#/utils/toasterNoteProjection';
 
+import { type AudioEngine } from '../models/AudioEngineState';
 import { type AudioPreviewIntent } from '../models/AudioPreviewIntent';
 import { readDrumKitOutputGain } from '../models/DrumKitSelection';
 import { type LiveNoteControls, resolveLiveNoteControls } from '../models/LiveNoteControlsByDeviceType';
 import { isBypassedNoteReceiver } from '../models/NoteReceivingInstrument';
-import { audioEngine } from '../repositories/createWebAudioEngine';
 
 import { getDrumKitByIndex } from './audioEngineQueries/getDrumKitByIndex';
 import { hasPadOutputHost } from './deviceCapabilities/hasPadOutputHost';
 import { hostsPadOutputs } from './deviceCapabilities/hostsPadOutputs';
+import { readAudioEngine } from './engineAccess/readAudioEngine';
 import { startFaustNote } from './faustScheduler/startFaustNote';
 import { resolveAuditionNoteReceiver } from './resolveAuditionNoteReceiver';
 import { builtinSynthVoice } from './scheduling/builtinSynthVoice';
@@ -40,7 +42,7 @@ export function playAuditionNote(
     velocity: number = 100,
     parentIntent?: AudioPreviewIntent
 ): () => void {
-    const intent = parentIntent ?? audioEngine.beginAudioPreviewIntent();
+    const intent = parentIntent ?? readAudioEngine().beginAudioPreviewIntent();
     let ended = false;
     let stopNote: (() => void) | null = null;
     const stop = () => {
@@ -91,7 +93,7 @@ export function playAuditionNote(
  */
 function startWorkletSynthAudition(
     target: Readonly<{
-        strip: ReturnType<typeof audioEngine.ensureTrackStrip>;
+        strip: ReturnType<AudioEngine['ensureTrackStrip']>;
         receivingDevice: AuditionDevice;
         liveNoteControls: LiveNoteControls;
     }>,
@@ -114,8 +116,9 @@ function startWorkletSynthAudition(
 }
 
 function startAuditionNote(trackId: string, pitch: number, velocity: number): () => void {
-    const strip = audioEngine.ensureTrackStrip(trackId);
-    const now = audioEngine.context.currentTime;
+    const engine = readAudioEngine();
+    const strip = engine.ensureTrackStrip(trackId);
+    const now = engine.context.currentTime;
 
     const trackCandidates: AuditionTrack[] | undefined = trackStore.value?.tracks;
     const track = trackCandidates?.find((candidate) => candidate.id === trackId);
@@ -141,7 +144,7 @@ function startAuditionNote(trackId: string, pitch: number, velocity: number): ()
         const voice = builtinSynthVoice.read(AUDITION_CALLER);
         const kitDef = voice.getDrumKitDefByIndex(kitIndex);
         if (kitDef) {
-            voice.scheduleDrumKitNote(audioEngine.context, strip.gainNode, kitDef, pitch, now, velocity, 1, kitGain);
+            voice.scheduleDrumKitNote(engine.context, strip.gainNode, kitDef, pitch, now, velocity, 1, kitGain);
             return () => {};
         }
 
@@ -155,7 +158,7 @@ function startAuditionNote(trackId: string, pitch: number, velocity: number): ()
         }
 
         const osc: (OscillatorNode & { _env?: GainNode }) | null = voice.scheduleKitNote(
-            audioEngine.context,
+            engine.context,
             strip.gainNode,
             kit,
             pitch,
@@ -171,7 +174,7 @@ function startAuditionNote(trackId: string, pitch: number, velocity: number): ()
 
         const releaseTime = voice.getSynthParamsFromDevices(track?.devices ?? []).release;
         return () => {
-            const killTime = audioEngine.context.currentTime;
+            const killTime = engine.context.currentTime;
             // scheduleKitNote schedules through the builtin synth, which always
             // attaches the amplitude envelope, so apply the exponential smooth
             // release (no hard cutoff) before stopping.
@@ -205,23 +208,25 @@ function startAuditionNote(trackId: string, pitch: number, velocity: number): ()
     if (receiver?.kind === 'toaster') {
         const toasterDevice = receiver.device;
         const effectiveTrackId = toasterParentTrack ? toasterParentTrack.id : trackId;
-        const parentStrip = audioEngine.ensureTrackStrip(effectiveTrackId);
+        const parentStrip = engine.ensureTrackStrip(effectiveTrackId);
 
         const exactDeviceNode = parentStrip.deviceNodes.find((data) => data.deviceId === toasterDevice.id);
         const dn = exactDeviceNode ?? parentStrip.deviceNodes.find((data) => hostsPadOutputs(data.type));
 
         if (dn?.toasterControls?.ready) {
-            let pad = pitch - 36;
+            let pad: number | null = resolveToasterPadIndex(pitch);
+            let note = TOASTER_NEUTRAL_MIDI_NOTE;
 
             if (toasterParentTrack) {
                 const children = trackCandidates?.filter((time) => time.parentId === toasterParentTrack.id) || [];
-                const childPad = children.findIndex((time) => time.id === trackId);
-                if (childPad !== -1) {
-                    pad = childPad;
-                }
+                pad = children.findIndex((time) => time.id === trackId);
+                note = pitch;
+            }
+            if (pad === null || pad < 0) {
+                return () => {};
             }
 
-            dn.toasterControls.noteOn(pad, velocity ?? 100, pitch);
+            dn.toasterControls.noteOn(pad, velocity, note);
             return () => {
                 dn.toasterControls?.noteOff(pad);
             };
@@ -240,10 +245,10 @@ function startAuditionNote(trackId: string, pitch: number, velocity: number): ()
 
     const voice = builtinSynthVoice.read(AUDITION_CALLER);
     const synthParams = voice.getSynthParamsFromDevices(track?.devices ?? []);
-    const osc = voice.scheduleNote(audioEngine.context, strip.gainNode, pitch, now, 60, velocity, synthParams);
+    const osc = voice.scheduleNote(engine.context, strip.gainNode, pitch, now, 60, velocity, synthParams);
 
     return () => {
-        const killTime = audioEngine.context.currentTime;
+        const killTime = engine.context.currentTime;
         const releaseTime = synthParams.release;
         // scheduleNote always attaches the amplitude envelope, so apply the
         // exponential smooth release (no hard cutoff) before stopping.

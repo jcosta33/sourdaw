@@ -45,12 +45,13 @@ export const ChatComposer = ({
         placeholderText = 'Type a command to execute or generate...';
     }
 
-    let buttonClassName = 'bg-transparent text-muted-foreground hover:bg-white/5';
+    let buttonVariant: 'default' | 'destructive' = 'default';
+    let buttonClassName = 'text-muted-foreground';
     if (isGenerating) {
-        buttonClassName = 'border border-destructive/30 bg-destructive/20 text-destructive hover:bg-destructive/30';
+        buttonVariant = 'destructive';
+        buttonClassName = '';
     } else if (inputValue.trim()) {
-        buttonClassName =
-            'bg-[var(--color-accent-lavender)] text-white shadow-md shadow-[var(--color-accent-lavender)]/20 hover:bg-[var(--color-accent-lavender)]';
+        buttonClassName = '';
     }
 
     return (
@@ -103,7 +104,7 @@ export const ChatComposer = ({
 
             <Row
                 align="stretch"
-                className="relative rounded-lg border border-border bg-surface-base shadow-sm transition-colors focus-within:ring-1 focus-within:ring-border-focus/70 focus-within:border-border-focus/70"
+                className="relative rounded-lg border border-border bg-surface-base shadow-sm transition-colors focus-within:ring-1 focus-within:ring-border-focus focus-within:border-border-focus"
             >
                 <textarea
                     ref={textareaRef}
@@ -119,6 +120,7 @@ export const ChatComposer = ({
                 />
                 <Row align="start" justify="end" shrink={false} className="p-2 pb-0">
                     <Button
+                        variant={buttonVariant}
                         size="icon-sm"
                         disabled={!isGenerating && !inputValue.trim()}
                         onClick={isGenerating ? onStop : onSend}

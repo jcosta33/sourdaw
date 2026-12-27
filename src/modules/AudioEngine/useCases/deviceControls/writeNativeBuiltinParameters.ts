@@ -1,3 +1,4 @@
+import { isDeviceHeldByNativeSession } from '../livePlayback/isDeviceHeldByNativeSession';
 import { sendNativeDeviceParameters } from '../livePlayback/sendNativeDeviceParameters';
 
 import { nativeBuiltinWriteTarget } from './nativeBuiltinWriteTarget';
@@ -20,7 +21,8 @@ import { nativeBuiltinWriteTarget } from './nativeBuiltinWriteTarget';
  * strip's fallback carrier and has to hold the current value for the moment
  * the session's gate reopens at Stop. Silent when the session is not carrying
  * this device, because a device no splice has placed is not one the engine
- * holds.
+ * holds. Recheck the realized chain at dispatch because a queued topology
+ * change may have removed the body since admission.
  */
 export function writeNativeBuiltinParameters(
     trackId: string,
@@ -30,5 +32,7 @@ export function writeNativeBuiltinParameters(
     if (!nativeBuiltinWriteTarget(trackId, deviceId)) {
         return;
     }
-    void sendNativeDeviceParameters({ trackId, deviceId, values });
+    void sendNativeDeviceParameters({ trackId, deviceId, values }, () =>
+        isDeviceHeldByNativeSession(trackId, deviceId)
+    );
 }

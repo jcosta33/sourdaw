@@ -1141,7 +1141,7 @@ test('120-second stereo Detect includes cold Worker, copy and atomic commit with
         repeatedTrace
     );
     expect(workers.filter((url) => url.includes('transientOnsetWorker'))).toHaveLength(2);
-    const redetected = await sourceState(page);
+    const redetected = await readSourceMetadata();
     await page.keyboard.press(`${modifier}+z`);
     await expect.poll(async () => (await readSourceMetadata()).projected).toEqual(populated.projected);
     await page.keyboard.press(`${modifier}+Shift+z`);
@@ -1159,7 +1159,7 @@ test('120-second stereo Detect includes cold Worker, copy and atomic commit with
         sensitivityTrace
     );
     expect(workers.filter((url) => url.includes('transientOnsetWorker'))).toHaveLength(3);
-    const sensitive = await sourceState(page);
+    const sensitive = await readSourceMetadata();
     await page.keyboard.press(`${modifier}+z`);
     await expect.poll(async () => (await readSourceMetadata()).projected).toEqual(redetected.projected);
     await page.keyboard.press(`${modifier}+Shift+z`);
@@ -1474,10 +1474,11 @@ test('saved 82 sensitivity seeds first Worker Detect on a new clip after complet
         .poll(async () =>
             page.evaluate(async () => {
                 const { elasticAudioStore } = await import('/src/modules/ElasticAudio/stores/index.ts');
-                return elasticAudioStore.value?.detected;
+                return elasticAudioStore.value?.redetectingClipId;
             })
         )
-        .toBe(true);
+        .toBeNull();
+    await expect(page.getByTestId('elastic-quantize-button')).toBeEnabled();
     // setupWorkspace's page-local init script clears storage at navigation. A new Page
     // receives only the viewport context script, so its literal reload preserves real settings.
     const reloaded = await page.context().newPage();

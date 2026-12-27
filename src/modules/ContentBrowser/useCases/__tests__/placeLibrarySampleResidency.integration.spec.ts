@@ -4,6 +4,7 @@ import { createHash } from 'node:crypto';
 import { toJS } from '@automerge/automerge';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { registerProjectSlotProjections } from '#/app/registerProjectSlotProjections';
 import { createEventBus } from '#/infra/events/createEventBus';
@@ -27,7 +28,8 @@ import {
     getAudioContext,
 } from '#/modules/AudioEngine/useCases';
 import { audioBufferToWav, stageAudioBufferAsset } from '#/modules/AudioRendering/useCases';
-import { configureCollaborationAssetOwner, getAssetTransfer } from '#/modules/Collaboration/useCases';
+import { configureCollaborationAssetOwner } from '#/modules/Collaboration/ports';
+import { getAssetTransfer } from '#/modules/Collaboration/useCases';
 import { clearHandlerRegistry, macroStore, registerHandlerMap, undoHistoryStore } from '#/modules/Command/stores';
 import {
     clearUndoHistory,
@@ -48,12 +50,14 @@ import {
     resetCrdtProjectAuthority,
 } from '#/modules/CrdtDocument/useCases';
 import { libraryStore } from '#/modules/SampleLibrary/stores';
+import { tempoMapStore } from '#/modules/Transport/stores';
 import {
     setNotificationEventBus,
     type NotifyPayload,
     type ConfirmPayload,
     type PromptPayload,
 } from '#/utils/Notification/notificationEventBus';
+import { parseSampleDragTiming } from '#/utils/sampleDragTiming';
 
 import { placeLibrarySample } from '../placeLibrarySample';
 
@@ -243,6 +247,50 @@ async function holdStorageWrites() {
     };
 }
 
+function seedFactorySample(factoryId: string, rendered: AudioBuffer): () => void {
+    const previousLibrary = libraryStore.value;
+    if (!previousLibrary) {
+        throw new Error('Expected sample library state');
+    }
+    libraryStore.set({
+        ...previousLibrary,
+        roots: [
+            {
+                id: 'factory',
+                name: 'Factory',
+                provider: 'browser',
+                rootRef: '',
+                connectedAt: 0,
+                status: 'ready',
+                fileCount: 1,
+                settings: { recursive: true },
+            },
+        ],
+        samples: [
+            {
+                id: factoryId,
+                libraryRootId: 'factory',
+                relativePath: `${NAME}.factory`,
+                displayName: NAME,
+                ext: 'factory',
+                folder: '',
+                sync: { exists: true, status: 'analyzed' },
+                format: {
+                    durationSec: rendered.duration,
+                    sampleRate: rendered.sampleRate,
+                    channels: rendered.numberOfChannels,
+                    bitDepth: 32,
+                },
+                tags: ['factory'],
+                favorite: false,
+            },
+        ],
+    });
+    return () => {
+        libraryStore.set(previousLibrary);
+    };
+}
+
 describe('imported sample placement after real cache eviction', () => {
     const bus = createEventBus<NotificationEvents>();
     let storage: ReturnType<typeof installTransactionalIndexedDb>;
@@ -250,7 +298,6 @@ describe('imported sample placement after real cache eviction', () => {
     let unsubscribe: () => void;
     let releaseWrites: (() => Promise<void>) | undefined;
     let owner = 0;
-    let extraProtectedIds: string[] = [];
 
     beforeAll(() => {
         vi.stubGlobal('AudioBuffer', PcmBuffer);
@@ -264,7 +311,7 @@ describe('imported sample placement after real cache eviction', () => {
     });
 
     beforeEach(async () => {
-        extraProtectedIds = [];
+        fillAudioEngineToken();
         batchAdmission.pressure = undefined;
         batchAdmission.actions = [];
         factoryRender.mockReset();
@@ -299,12 +346,11 @@ describe('imported sample placement after real cache eviction', () => {
         setClipAudioAssetStager(stageAudioBufferAsset);
         configureDurableAudioBufferOwnership(() => Promise.resolve([]));
         configureHistoryAudioBufferReferences(() => []);
-        configureLiveAudioBufferReferences(() => [
-            ...extraProtectedIds,
-            ...projectedTracks().flatMap((track) =>
+        configureLiveAudioBufferReferences(() =>
+            projectedTracks().flatMap((track) =>
                 track.clips.flatMap((clip) => (clip.audioBufferId ? [clip.audioBufferId] : []))
-            ),
-        ]);
+            )
+        );
         notifications = [];
     });
 
@@ -421,10 +467,6 @@ describe('imported sample placement after real cache eviction', () => {
     );
 
     it('protects a newly decoded library file before staging and releases its hold after Undo', async () => {
-        extraProtectedIds = Array.from({ length: CAPACITY }, (_, index) => `live-${index}`);
-        for (const id of extraProtectedIds) {
-            cacheAudioBuffer({ bufferId: id, buffer: new PcmBuffer({ length: 1, sampleRate: 48_000 }) });
-        }
         const original = originalPcm();
         const bytes = await audioBufferToWav(original);
         const file = new NodeFile([bytes], 'Library.wav', { type: 'audio/wav' });
@@ -439,13 +481,32 @@ describe('imported sample placement after real cache eviction', () => {
             throw new Error('Expected real asset transfer');
         }
         const realStage = transfer.stageLocalAsset.bind(transfer);
+        const beforeRaw = structuredClone(rootTracks());
+        const beforeProjected = structuredClone(projectedTracks());
+        const priorPast = [...history().past];
         const entered = deferred<void>();
         const continueStaging = deferred<void>();
+        let staged: Awaited<ReturnType<typeof realStage>> | undefined;
+        let decodedId: string | undefined;
+        let checkedCommitAdmission = false;
         const staging = vi.spyOn(transfer, 'stageLocalAsset').mockImplementation(async (blob, name) => {
             entered.resolve();
             await continueStaging.promise;
-            return realStage(blob, name);
+            staged = await realStage(blob, name);
+            return staged;
         });
+        batchAdmission.pressure = () => {
+            if (checkedCommitAdmission) {
+                return;
+            }
+            checkedCommitAdmission = true;
+            if (!decodedId) {
+                throw new Error('Expected decoded identity at commit admission');
+            }
+            expect(rootTracks()[0]!.clips).toEqual([]);
+            evictUnprotected();
+            expectOriginalPcm(original, decodedId);
+        };
         const placement = placeLibrarySample({
             sample: { id: 'library-file-entry', name: NAME, path: 'Library.wav', libraryRootId: 'browser-folder' },
             placement: { trackId: 'target', startBeat: 8 },
@@ -453,7 +514,6 @@ describe('imported sample placement after real cache eviction', () => {
             origin: 'timeline-drop',
             readTempo: () => 120,
         });
-        let decodedId: string | undefined;
         try {
             await Promise.race([
                 entered.promise,
@@ -466,35 +526,169 @@ describe('imported sample placement after real cache eviction', () => {
                 throw new Error('Expected actual decoded cache identity');
             }
             expect(decodedId).toMatch(/^audio-/);
-            expect(audioBufferCache.has(decodedId)).toBe(true);
-            cacheAudioBuffer({
-                bufferId: 'competing-during-file-staging',
-                buffer: new PcmBuffer({ length: 1, sampleRate: 48_000 }),
-            });
-            expect(audioBufferCache.has(decodedId)).toBe(true);
+            expect(rootTracks()[0]!.clips).toEqual([]);
+            expect(projectedTracks()[0]!.clips).toEqual([]);
+            evictUnprotected();
+            expectOriginalPcm(original, decodedId);
         } finally {
             continueStaging.resolve();
-            await placement;
-            context.decodeAudioData = previousDecode;
-            staging.mockRestore();
-            cacheWrites.mockRestore();
+            try {
+                await placement;
+            } finally {
+                batchAdmission.pressure = undefined;
+                context.decodeAudioData = previousDecode;
+                staging.mockRestore();
+                cacheWrites.mockRestore();
+            }
         }
+        flushAutomergeStorageWrites();
         if (!decodedId) {
             throw new Error('Expected decoded identity after placement');
         }
+        if (!staged) {
+            throw new Error('Expected real staged asset from library file');
+        }
+        expect(checkedCommitAdmission).toBe(true);
         expect(decoder).toHaveBeenCalledTimes(1);
         expect(new Uint8Array(decoder.mock.calls[0]![0])).toStrictEqual(new Uint8Array(bytes));
-        expectOriginalPcm(original, decodedId);
-        expect(projectedTracks()[0]!.clips[0]?.audioBufferId).toBe(decodedId);
-        expect(rootTracks()).toEqual(projectedTracks());
-        await undo({ stepOverConflicts: false });
-        cacheAudioBuffer({
-            bufferId: 'after-library-file-undo',
-            buffer: new PcmBuffer({ length: 1, sampleRate: 48_000 }),
+        const expectedHash = `sha256:${createHash('sha256').update(new Uint8Array(bytes)).digest('hex')}`;
+        expect(staged.hash).toBe(expectedHash);
+        const placed = projectedTracks()[0]!.clips;
+        expect(placed).toHaveLength(1);
+        expect(placed[0]).toMatchObject({
+            trackId: 'target',
+            type: 'audio',
+            name: NAME,
+            startBeat: 8,
+            endBeat: 9,
+            audioBufferId: decodedId,
+            assetHash: expectedHash,
         });
+        expect(rootTracks()).toEqual(projectedTracks());
+        expect(rootTracks()[1]).toStrictEqual(beforeRaw[1]);
+        expect(history().past).toHaveLength(priorPast.length + 1);
+        expect(history().past[0]).toStrictEqual(priorPast[0]);
+        expect(history().past.at(-1)?.groupLabel).toBe(`Drop sample: ${NAME}`);
+        expect(history().future).toEqual([]);
+        expectOriginalPcm(original, decodedId);
+        const forwardRaw = structuredClone(rootTracks());
+        const forwardProjected = structuredClone(projectedTracks());
+        const forwardHistoryIds = history().past.map((entry) => entry.id);
+
+        expect(await undo({ stepOverConflicts: false })).toMatchObject({ headConsumed: true });
+        flushAutomergeStorageWrites();
+        expect(rootTracks()).toStrictEqual(beforeRaw);
+        expect(projectedTracks()).toStrictEqual(beforeProjected);
+        expect(history().past).toStrictEqual(priorPast);
+        expect(history().future).toHaveLength(1);
+        await redo({ stepOverConflicts: false });
+        flushAutomergeStorageWrites();
+        expect(rootTracks()).toStrictEqual(forwardRaw);
+        expect(projectedTracks()).toStrictEqual(forwardProjected);
+        expect(history().past.map((entry) => entry.id)).toStrictEqual(forwardHistoryIds);
+        expect(history().past[0]).toStrictEqual(priorPast[0]);
+        expect(history().future).toEqual([]);
+        expectOriginalPcm(original, decodedId);
+
+        await undo({ stepOverConflicts: false });
+        evictUnprotected();
         expect(audioBufferCache.has(decodedId)).toBe(false);
         expect(notifications).toEqual([]);
     });
+
+    it.each(['staging-failure', 'stale-authority'] as const)(
+        'releases decoded library-file PCM, hold, and lease without project effects after %s',
+        async (outcome) => {
+            const original = originalPcm();
+            const bytes = await audioBufferToWav(original);
+            const file = new NodeFile([bytes], 'Library.wav', { type: 'audio/wav' });
+            filesystem.read.mockResolvedValue({ status: 'resolved', file });
+            const context = getAudioContext();
+            const previousDecode = context.decodeAudioData;
+            context.decodeAudioData = vi.fn<(input: ArrayBuffer) => Promise<AudioBuffer>>().mockResolvedValue(original);
+            const cacheWrites = vi.spyOn(audioBufferCache, 'set');
+            const transfer = getAssetTransfer();
+            if (!transfer) {
+                throw new Error('Expected real asset transfer');
+            }
+            const realStage = transfer.stageLocalAsset.bind(transfer);
+            const beforeRaw = structuredClone(rootTracks());
+            const beforeProjected = structuredClone(projectedTracks());
+            const beforeHistory = history();
+            const entered = deferred<void>();
+            const continueStaging = deferred<void>();
+            let current = true;
+            let staged: Awaited<ReturnType<typeof realStage>> | undefined;
+            const staging = vi.spyOn(transfer, 'stageLocalAsset').mockImplementation(async (blob, name) => {
+                entered.resolve();
+                await continueStaging.promise;
+                if (outcome === 'staging-failure') {
+                    throw new Error('External asset storage refused staging');
+                }
+                staged = await realStage(blob, name);
+                return staged;
+            });
+            const placement = placeLibrarySample({
+                sample: { id: 'library-file-entry', name: NAME, path: 'Library.wav', libraryRootId: 'browser-folder' },
+                placement: { trackId: 'target', startBeat: 8 },
+                authority: { isCurrent: () => current },
+                origin: 'timeline-drop',
+                readTempo: () => 120,
+            });
+            let decodedId: string | undefined;
+            try {
+                await Promise.race([
+                    entered.promise,
+                    placement.then(() => {
+                        throw new Error('Library file placement ended before staging');
+                    }),
+                ]);
+                decodedId = cacheWrites.mock.calls.find((call) => call[1] === original)?.[0];
+                if (!decodedId) {
+                    throw new Error('Expected actual decoded cache identity');
+                }
+                expect(rootTracks()[0]!.clips).toEqual([]);
+                evictUnprotected();
+                expectOriginalPcm(original, decodedId);
+                if (outcome === 'stale-authority') {
+                    current = false;
+                }
+            } finally {
+                continueStaging.resolve();
+                await placement;
+                context.decodeAudioData = previousDecode;
+                staging.mockRestore();
+                cacheWrites.mockRestore();
+            }
+            if (!decodedId) {
+                throw new Error('Expected decoded identity after placement');
+            }
+            expect(rootTracks()).toStrictEqual(beforeRaw);
+            expect(projectedTracks()).toStrictEqual(beforeProjected);
+            expect(history()).toStrictEqual(beforeHistory);
+            expect(audioBufferCache.has(decodedId)).toBe(false);
+            let promoteResult: boolean | undefined;
+            let expectedPromoteResult: boolean | undefined;
+            let expectedNotifications: Partial<NotifyPayload>[] = [];
+            if (outcome === 'stale-authority') {
+                if (!staged) {
+                    throw new Error('Expected actual staged asset before authority became stale');
+                }
+                promoteResult = getAssetTransfer()?.promoteStagedAsset(staged.leaseId);
+                expectedPromoteResult = false;
+            } else {
+                expectedNotifications = [
+                    { message: `Failed to import "${NAME}" — asset registration failed`, level: 'error' },
+                ];
+            }
+            expect(notifications).toHaveLength(expectedNotifications.length);
+            expect(notifications).toMatchObject(expectedNotifications);
+            expect(promoteResult).toBe(expectedPromoteResult);
+            cacheAudioBuffer({ bufferId: decodedId, buffer: original });
+            evictUnprotected();
+            expect(audioBufferCache.has(decodedId)).toBe(false);
+        }
+    );
 
     it('refuses staging when authority is revoked during candidate restoration', async () => {
         cacheAudioBuffer({ bufferId: BUFFER_ID, buffer: originalPcm() });
@@ -683,8 +877,11 @@ describe('imported sample placement after real cache eviction', () => {
                 staged = await stageAudioBufferAsset(buffer, name);
                 return staged;
             });
+            const timing =
+                outcome === 'stale-authority' ? parseSampleDragTiming({ mode: 'sync', sourceBpm: 120 }) : undefined;
+            expect(timing?.mode).toBe(outcome === 'stale-authority' ? 'sync' : undefined);
             const placement = placeLibrarySample({
-                sample: { id: `user-${BUFFER_ID}`, name: NAME, audioBufferId: BUFFER_ID },
+                sample: { timing, id: `user-${BUFFER_ID}`, name: NAME, audioBufferId: BUFFER_ID },
                 placement: { trackId: 'target', startBeat: 8 },
                 authority: { isCurrent: () => current },
                 origin: 'timeline-drop',
@@ -725,62 +922,114 @@ describe('imported sample placement after real cache eviction', () => {
         }
     );
 
-    it('refuses placement when a same-ID cache write replaces the PCM captured for staging', async () => {
-        const original = originalPcm();
-        cacheAudioBuffer({ bufferId: BUFFER_ID, buffer: original });
-        await withProjectAudioStorageLock(async () => undefined);
-        evictUnprotected();
-        expect(audioBufferCache.has(BUFFER_ID)).toBe(false);
-        const beforeRaw = structuredClone(rootTracks());
-        const beforeProjected = structuredClone(projectedTracks());
+    it.each(['raw', 'sync'] as const)(
+        'refuses a %s placement when a same-ID cache write replaces staged PCM',
+        async (mode) => {
+            const original = originalPcm();
+            cacheAudioBuffer({ bufferId: BUFFER_ID, buffer: original });
+            await withProjectAudioStorageLock(async () => undefined);
+            evictUnprotected();
+            expect(audioBufferCache.has(BUFFER_ID)).toBe(false);
+            const beforeRaw = structuredClone(rootTracks());
+            const beforeProjected = structuredClone(projectedTracks());
+            const beforeHistory = history();
+            const entered = deferred<void>();
+            const continueStaging = deferred<void>();
+            let staged: Awaited<ReturnType<typeof stageAudioBufferAsset>> | undefined;
+            setClipAudioAssetStager(async (buffer, name) => {
+                for (let channel = 0; channel < original.numberOfChannels; channel += 1) {
+                    expect(buffer.getChannelData(channel)).toStrictEqual(original.getChannelData(channel));
+                }
+                entered.resolve();
+                await continueStaging.promise;
+                staged = await stageAudioBufferAsset(buffer, name);
+                return staged;
+            });
+            const replacement = originalPcm();
+            replacement.copyToChannel(new Float32Array([0.75, -0.25, 0.875, 0.5, -0.5, 0.125, -0.9375]), 0);
+            replacement.copyToChannel(new Float32Array([-0.125, 0.625, -0.75, 0.25, 0.5, -0.375, 0.8125]), 1);
+            const timing = parseSampleDragTiming({ mode, sourceBpm: 120 });
+            expect(timing?.mode).toBe(mode);
+            const placement = placeLibrarySample({
+                sample: { timing, id: `user-${BUFFER_ID}`, name: NAME, audioBufferId: BUFFER_ID },
+                placement: { trackId: 'target', startBeat: 8 },
+                authority: { isCurrent: () => true },
+                origin: 'timeline-drop',
+                readTempo: () => 120,
+            });
+            try {
+                await Promise.race([
+                    entered.promise,
+                    placement.then(() => {
+                        throw new Error('Placement ended before real asset staging');
+                    }),
+                ]);
+                cacheAudioBuffer({ bufferId: BUFFER_ID, buffer: replacement });
+                expect(getCachedAudioBuffer({ bufferId: BUFFER_ID })).toBe(replacement);
+            } finally {
+                continueStaging.resolve();
+                await placement;
+            }
+
+            expect(rootTracks()).toStrictEqual(beforeRaw);
+            expect(projectedTracks()).toStrictEqual(beforeProjected);
+            expect(history()).toStrictEqual(beforeHistory);
+            expect(getCachedAudioBuffer({ bufferId: BUFFER_ID })).toBe(replacement);
+            expect(notifications).toMatchObject([{ level: 'error' }]);
+            if (!staged) {
+                throw new Error('Expected the original PCM to finish staging');
+            }
+            expect(getAssetTransfer()?.promoteStagedAsset(staged.leaseId)).toBe(false);
+            evictUnprotected();
+            expect(audioBufferCache.has(BUFFER_ID)).toBe(false);
+        }
+    );
+
+    it('releases the staged source when the flat project tempo changes before batch admission', async () => {
+        cacheAudioBuffer({ bufferId: BUFFER_ID, buffer: originalPcm() });
+        tempoMapStore.set({ changes: [{ id: 'project-tempo', beat: 0, tempo: 100, curve: 'instant' }] });
+        flushAutomergeStorageWrites();
+        const beforeTracks = structuredClone(rootTracks());
         const beforeHistory = history();
-        const entered = deferred<void>();
-        const continueStaging = deferred<void>();
         let staged: Awaited<ReturnType<typeof stageAudioBufferAsset>> | undefined;
         setClipAudioAssetStager(async (buffer, name) => {
-            for (let channel = 0; channel < original.numberOfChannels; channel += 1) {
-                expect(buffer.getChannelData(channel)).toStrictEqual(original.getChannelData(channel));
-            }
-            entered.resolve();
-            await continueStaging.promise;
             staged = await stageAudioBufferAsset(buffer, name);
             return staged;
         });
-        const replacement = originalPcm();
-        replacement.copyToChannel(new Float32Array([0.75, -0.25, 0.875, 0.5, -0.5, 0.125, -0.9375]), 0);
-        replacement.copyToChannel(new Float32Array([-0.125, 0.625, -0.75, 0.25, 0.5, -0.375, 0.8125]), 1);
-        const placement = placeLibrarySample({
-            sample: { id: `user-${BUFFER_ID}`, name: NAME, audioBufferId: BUFFER_ID },
-            placement: { trackId: 'target', startBeat: 8 },
-            authority: { isCurrent: () => true },
-            origin: 'timeline-drop',
-            readTempo: () => 120,
-        });
+        batchAdmission.pressure = () => {
+            batchAdmission.pressure = undefined;
+            tempoMapStore.set({ changes: [{ id: 'project-tempo', beat: 0, tempo: 125, curve: 'instant' }] });
+        };
+        const timing = parseSampleDragTiming({ mode: 'sync', sourceBpm: 120 });
+        expect(timing?.mode).toBe('sync');
         try {
-            await Promise.race([
-                entered.promise,
-                placement.then(() => {
-                    throw new Error('Placement ended before real asset staging');
-                }),
+            await placeLibrarySample({
+                sample: { timing, id: BUFFER_ID, name: NAME, audioBufferId: BUFFER_ID },
+                placement: { trackId: 'target', startBeat: 8 },
+                authority: { isCurrent: () => true },
+                origin: 'timeline-drop',
+                readTempo: () => 120,
+            });
+            expect(batchAdmission.actions).toMatchObject([[{ type: 'addClip', payload: { stretchRatio: 100 / 120 } }]]);
+            expect(tempoMapStore.value?.changes[0]?.tempo).toBe(125);
+            expect(rootTracks()).toEqual(beforeTracks);
+            expect(projectedTracks()).toEqual(beforeTracks);
+            expect(history()).toEqual(beforeHistory);
+            expect(notifications).toMatchObject([
+                {
+                    message:
+                        'The project tempo changed before placement. Drop the loop again to use the current tempo.',
+                    level: 'error',
+                },
             ]);
-            cacheAudioBuffer({ bufferId: BUFFER_ID, buffer: replacement });
-            expect(getCachedAudioBuffer({ bufferId: BUFFER_ID })).toBe(replacement);
+            if (!staged) {
+                throw new Error('Expected the source to finish staging before the batch was declined');
+            }
+            expect(getAssetTransfer()?.promoteStagedAsset(staged.leaseId)).toBe(false);
         } finally {
-            continueStaging.resolve();
-            await placement;
+            tempoMapStore.set({ changes: [] });
+            flushAutomergeStorageWrites();
         }
-
-        expect(rootTracks()).toStrictEqual(beforeRaw);
-        expect(projectedTracks()).toStrictEqual(beforeProjected);
-        expect(history()).toStrictEqual(beforeHistory);
-        expect(getCachedAudioBuffer({ bufferId: BUFFER_ID })).toBe(replacement);
-        expect(notifications).toMatchObject([{ level: 'error' }]);
-        if (!staged) {
-            throw new Error('Expected the original PCM to finish staging');
-        }
-        expect(getAssetTransfer()?.promoteStagedAsset(staged.leaseId)).toBe(false);
-        evictUnprotected();
-        expect(audioBufferCache.has(BUFFER_ID)).toBe(false);
     });
 
     it('refuses a concurrent same-ID cache fill while the cold stored read is pending', async () => {
@@ -917,14 +1166,12 @@ describe('imported sample placement after real cache eviction', () => {
         expect(getCachedAudioBuffer({ bufferId: decodedId })).toBe(replacement);
         expect(getAssetTransfer()?.promoteStagedAsset(staged.leaseId)).toBe(false);
         expect(notifications).toMatchObject([{ level: 'error' }]);
+        evictUnprotected();
+        expect(audioBufferCache.has(decodedId)).toBe(false);
     });
 
     it('refuses a concurrent same-ID cache fill while cold factory rendering is pending', async () => {
         const factoryId = 'factory-cold-race';
-        const previousLibrary = libraryStore.value;
-        if (!previousLibrary) {
-            throw new Error('Expected sample library state');
-        }
         const rendered = originalPcm();
         const replacement = originalPcm();
         replacement.copyToChannel(new Float32Array([0.75, -0.25, 0.875, 0.5, -0.5, 0.125, -0.9375]), 0);
@@ -936,40 +1183,7 @@ describe('imported sample placement after real cache eviction', () => {
             await continueRender.promise;
             return [{ id: factoryId, name: NAME, category: 'drums', tags: ['factory'], buffer: rendered }];
         });
-        libraryStore.set({
-            ...previousLibrary,
-            roots: [
-                {
-                    id: 'factory',
-                    name: 'Factory',
-                    provider: 'browser',
-                    rootRef: '',
-                    connectedAt: 0,
-                    status: 'ready',
-                    fileCount: 1,
-                    settings: { recursive: true },
-                },
-            ],
-            samples: [
-                {
-                    id: factoryId,
-                    libraryRootId: 'factory',
-                    relativePath: `${NAME}.factory`,
-                    displayName: NAME,
-                    ext: 'factory',
-                    folder: '',
-                    sync: { exists: true, status: 'analyzed' },
-                    format: {
-                        durationSec: rendered.duration,
-                        sampleRate: rendered.sampleRate,
-                        channels: rendered.numberOfChannels,
-                        bitDepth: 32,
-                    },
-                    tags: ['factory'],
-                    favorite: false,
-                },
-            ],
-        });
+        const restoreLibrary = seedFactorySample(factoryId, rendered);
         const beforeRaw = structuredClone(rootTracks());
         const beforeProjected = structuredClone(projectedTracks());
         const beforeHistory = history();
@@ -999,7 +1213,7 @@ describe('imported sample placement after real cache eviction', () => {
         } finally {
             continueRender.resolve();
             await placement;
-            libraryStore.set(previousLibrary);
+            restoreLibrary();
         }
 
         expect(batchAdmission.actions).toEqual([]);
@@ -1016,68 +1230,61 @@ describe('imported sample placement after real cache eviction', () => {
 
     it('places freshly rendered PCM when cold factory resolution has no cache race', async () => {
         const factoryId = 'factory-cold-render';
-        const previousLibrary = libraryStore.value;
-        if (!previousLibrary) {
-            throw new Error('Expected sample library state');
-        }
         const rendered = originalPcm();
         factoryRender.mockResolvedValue([
             { id: factoryId, name: NAME, category: 'drums', tags: ['factory'], buffer: rendered },
         ]);
-        libraryStore.set({
-            ...previousLibrary,
-            roots: [
-                {
-                    id: 'factory',
-                    name: 'Factory',
-                    provider: 'browser',
-                    rootRef: '',
-                    connectedAt: 0,
-                    status: 'ready',
-                    fileCount: 1,
-                    settings: { recursive: true },
-                },
-            ],
-            samples: [
-                {
-                    id: factoryId,
-                    libraryRootId: 'factory',
-                    relativePath: `${NAME}.factory`,
-                    displayName: NAME,
-                    ext: 'factory',
-                    folder: '',
-                    sync: { exists: true, status: 'analyzed' },
-                    format: {
-                        durationSec: rendered.duration,
-                        sampleRate: rendered.sampleRate,
-                        channels: rendered.numberOfChannels,
-                        bitDepth: 32,
-                    },
-                    tags: ['factory'],
-                    favorite: false,
-                },
-            ],
-        });
+        const restoreLibrary = seedFactorySample(factoryId, rendered);
         const stagedBuffers: AudioBuffer[] = [];
+        const entered = deferred<void>();
+        const continueStaging = deferred<void>();
         let staged: Awaited<ReturnType<typeof stageAudioBufferAsset>> | undefined;
+        let checkedCommitAdmission = false;
         setClipAudioAssetStager(async (buffer, name) => {
             stagedBuffers.push(buffer);
+            entered.resolve();
+            await continueStaging.promise;
             staged = await stageAudioBufferAsset(buffer, name);
             return staged;
         });
+        batchAdmission.pressure = () => {
+            if (checkedCommitAdmission) {
+                return;
+            }
+            checkedCommitAdmission = true;
+            expect(rootTracks()[0]!.clips).toEqual([]);
+            evictUnprotected();
+            expectOriginalPcm(rendered, factoryId);
+        };
         const priorPast = [...history().past];
+        const placement = placeLibrarySample({
+            sample: { id: factoryId, name: NAME },
+            placement: { trackId: 'target', startBeat: 8 },
+            authority: { isCurrent: () => true },
+            origin: 'timeline-drop',
+            readTempo: () => 120,
+        });
         try {
-            await placeLibrarySample({
-                sample: { id: factoryId, name: NAME },
-                placement: { trackId: 'target', startBeat: 8 },
-                authority: { isCurrent: () => true },
-                origin: 'timeline-drop',
-                readTempo: () => 120,
-            });
+            await Promise.race([
+                entered.promise,
+                placement.then(() => {
+                    throw new Error('Factory placement ended before staging');
+                }),
+            ]);
+            expect(rootTracks()[0]!.clips).toEqual([]);
+            evictUnprotected();
+            expectOriginalPcm(rendered, factoryId);
         } finally {
-            libraryStore.set(previousLibrary);
+            continueStaging.resolve();
+            try {
+                await placement;
+            } finally {
+                batchAdmission.pressure = undefined;
+                restoreLibrary();
+            }
         }
 
+        expect(checkedCommitAdmission).toBe(true);
         expect(factoryRender).toHaveBeenCalledTimes(1);
         expect(batchAdmission.actions).toHaveLength(1);
         expect(stagedBuffers).toHaveLength(1);
@@ -1101,6 +1308,85 @@ describe('imported sample placement after real cache eviction', () => {
         expect(history().past.slice(0, -1)).toStrictEqual(priorPast);
         expect(history().future).toEqual([]);
         expect(getCachedAudioBuffer({ bufferId: factoryId })).toBe(rendered);
+        await undo({ stepOverConflicts: false });
+        evictUnprotected();
+        expect(audioBufferCache.has(factoryId)).toBe(false);
         expect(notifications).toEqual([]);
     });
+
+    it.each(['staging-failure', 'stale-authority'] as const)(
+        'releases cold factory residency hold and staged lease without project effects after %s',
+        async (outcome) => {
+            const factoryId = `factory-cold-${outcome}`;
+            const rendered = originalPcm();
+            factoryRender.mockResolvedValue([
+                { id: factoryId, name: NAME, category: 'drums', tags: ['factory'], buffer: rendered },
+            ]);
+            const restoreLibrary = seedFactorySample(factoryId, rendered);
+            const beforeRaw = structuredClone(rootTracks());
+            const beforeProjected = structuredClone(projectedTracks());
+            const beforeHistory = history();
+            const entered = deferred<void>();
+            const continueStaging = deferred<void>();
+            let current = true;
+            let staged: Awaited<ReturnType<typeof stageAudioBufferAsset>> | undefined;
+            setClipAudioAssetStager(async (buffer, name) => {
+                entered.resolve();
+                await continueStaging.promise;
+                if (outcome === 'staging-failure') {
+                    throw new Error('External asset storage refused staging');
+                }
+                staged = await stageAudioBufferAsset(buffer, name);
+                return staged;
+            });
+            const placement = placeLibrarySample({
+                sample: { id: factoryId, name: NAME },
+                placement: { trackId: 'target', startBeat: 8 },
+                authority: { isCurrent: () => current },
+                origin: 'timeline-drop',
+                readTempo: () => 120,
+            });
+            try {
+                await Promise.race([
+                    entered.promise,
+                    placement.then(() => {
+                        throw new Error('Factory placement ended before staging');
+                    }),
+                ]);
+                expect(rootTracks()[0]!.clips).toEqual([]);
+                evictUnprotected();
+                expectOriginalPcm(rendered, factoryId);
+                if (outcome === 'stale-authority') {
+                    current = false;
+                }
+            } finally {
+                continueStaging.resolve();
+                await placement;
+                restoreLibrary();
+            }
+
+            expect(rootTracks()).toStrictEqual(beforeRaw);
+            expect(projectedTracks()).toStrictEqual(beforeProjected);
+            expect(history()).toStrictEqual(beforeHistory);
+            let promoteResult: boolean | undefined;
+            let expectedPromoteResult: boolean | undefined;
+            let expectedNotifications: Partial<NotifyPayload>[] = [];
+            if (outcome === 'stale-authority') {
+                if (!staged) {
+                    throw new Error('Expected actual staged asset before authority became stale');
+                }
+                promoteResult = getAssetTransfer()?.promoteStagedAsset(staged.leaseId);
+                expectedPromoteResult = false;
+            } else {
+                expectedNotifications = [
+                    { message: `Failed to import "${NAME}" — asset registration failed`, level: 'error' },
+                ];
+            }
+            expect(notifications).toHaveLength(expectedNotifications.length);
+            expect(notifications).toMatchObject(expectedNotifications);
+            expect(promoteResult).toBe(expectedPromoteResult);
+            evictUnprotected();
+            expect(audioBufferCache.has(factoryId)).toBe(false);
+        }
+    );
 });

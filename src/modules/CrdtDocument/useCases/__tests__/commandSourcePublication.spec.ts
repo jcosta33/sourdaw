@@ -9,7 +9,6 @@ import {
 import { digest } from '#/utils/canonicalDigest';
 
 import { type CommandSourceProof } from '../../events/crdtDocumentSnapshots';
-import { setSemanticContext, clearSemanticContext } from '../../stores/semanticChangeContext';
 import { commandSourcePublicationMatches } from '../commandSourcePublicationMatches';
 import { createCrdtDoc } from '../createCrdtDoc';
 import { getCrdtDoc } from '../getCrdtDoc';
@@ -27,7 +26,6 @@ describe('command source publication references', () => {
         registerCrdtStorageRuntime();
     });
     afterEach(() => {
-        clearSemanticContext();
         configureAutomergeStoragePort(null);
         removeCrdtDoc('root');
     });
@@ -127,13 +125,10 @@ describe('command source publication references', () => {
         const source = { before: 0 };
         const sourceDigest = digest({ version: 1, kind: 'count', source });
         const reference: CommandSourceProof = { changeHash: '', memberId: sourceDigest };
-        setSemanticContext({
-            message: JSON.stringify({ version: 1, memberId: sourceDigest, kind: 'count', digest: sourceDigest }),
-            actionKind: 'rename',
-            entityRefs: [],
-        });
         const value = createAutomergeStorage<{ count: number }>('root', 'source');
-        const transaction = runWithAutomergeStorageTransaction(undefined, () => value.set({ count: 1 }));
+        const transaction = runWithAutomergeStorageTransaction(undefined, () => value.set({ count: 1 }), {
+            message: JSON.stringify({ version: 1, memberId: sourceDigest, kind: 'count', digest: sourceDigest }),
+        });
         transaction.commit();
         reference.changeHash = getHeads(getCrdtDoc('root')!)[0]!;
         expect(commandSourcePublicationMatches('count', { before: 0 }, reference)).toBe(false);

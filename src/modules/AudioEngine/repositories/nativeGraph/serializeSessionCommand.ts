@@ -1,0 +1,75 @@
+import {
+    type AudioGraphSetMasterGainCommand,
+    type AudioGraphSetMonitorShadowCommand,
+    type AudioGraphSetTransportCommand,
+    type AudioGraphSetTransportMapsCommand,
+} from '../../models/AudioGraphBackend';
+import { type EngineTransportMaps } from '../../models/EngineTransportMaps';
+
+export type SetTransportWire = Readonly<{
+    kind: 'set-transport';
+    playing: boolean;
+    positionSeconds: number;
+    locate?: boolean;
+}>;
+
+export type SetTransportMapsWire = Readonly<{ kind: 'set-transport-maps'; maps: EngineTransportMaps }>;
+export type SetMonitorShadowWire = Readonly<{ kind: 'set-monitor-shadow'; shadowed: boolean }>;
+export type SetMasterGainWire = Readonly<{ kind: 'set-master-gain'; gain: number }>;
+
+export type NativeSessionWireCommand =
+    SetTransportWire | SetTransportMapsWire | SetMonitorShadowWire | SetMasterGainWire;
+
+export type AudioGraphSessionCommand =
+    | AudioGraphSetTransportCommand
+    | AudioGraphSetTransportMapsCommand
+    | AudioGraphSetMonitorShadowCommand
+    | AudioGraphSetMasterGainCommand;
+
+export function serializeSessionCommand(command: AudioGraphSessionCommand): NativeSessionWireCommand {
+    switch (command.kind) {
+        case 'set-transport': {
+            const wire: { kind: 'set-transport'; playing: boolean; positionSeconds: number; locate?: boolean } = {
+                kind: 'set-transport',
+                playing: command.playing,
+                positionSeconds: command.positionSeconds,
+            };
+            if (command.locate === false) {
+                wire.locate = false;
+            }
+            return wire;
+        }
+        case 'set-transport-maps': {
+            const { tempo, timeSignature, loopRegion } = command.maps;
+            let wireLoopRegion: EngineTransportMaps['loopRegion'] = null;
+            if (loopRegion) {
+                wireLoopRegion = {
+                    enabled: loopRegion.enabled,
+                    startSeconds: loopRegion.startSeconds,
+                    endSeconds: loopRegion.endSeconds,
+                };
+            }
+            return {
+                kind: 'set-transport-maps',
+                maps: {
+                    tempo: tempo.map((segment) => ({
+                        startSeconds: segment.startSeconds,
+                        beatsPerMinute: segment.beatsPerMinute,
+                    })),
+                    timeSignature: timeSignature.map((segment) => ({
+                        startSeconds: segment.startSeconds,
+                        numerator: segment.numerator,
+                        denominator: segment.denominator,
+                    })),
+                    loopRegion: wireLoopRegion,
+                },
+            };
+        }
+        case 'set-monitor-shadow':
+            return { kind: 'set-monitor-shadow', shadowed: command.shadowed };
+        case 'set-master-gain':
+            return { kind: 'set-master-gain', gain: command.gain };
+    }
+    const unhandled: never = command;
+    throw new Error(`unhandled command: ${JSON.stringify(unhandled)}`);
+}

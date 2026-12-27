@@ -38,9 +38,10 @@ import {
     resetCrdtProjectAuthority,
     transactSnapshot,
 } from '#/modules/CrdtDocument/useCases';
-import { defaultTransportState, tempoMapStore, transportStore } from '#/modules/Transport/stores';
 
 import { fillTransportRegisteredPorts } from '../../../__tests__/fillRegisteredPorts';
+import { tempoMapStore } from '../../../stores/tempoMapStore';
+import { defaultTransportState, transportStore } from '../../../stores/transportStore';
 import { disposePlayheadScheduler } from '../../playheadScheduler/disposePlayheadScheduler';
 import { schedulerSession } from '../../playheadScheduler/schedulerSession';
 import { startPlayheadScheduler } from '../../playheadScheduler/startPlayheadScheduler';
@@ -94,7 +95,8 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => ({
     startAudioRecording: mocks.startAudioRecording,
     stopAudioRecording: mocks.stopAudioRecording,
     readNativeEnginePlayheadSeconds: () => null,
-    audioEngine: { context: mocks.audioClock, setTransportInfo: vi.fn() },
+    AudioEngineToken: { context: mocks.audioClock, setTransportInfo: vi.fn() },
+    readAudioEngine: () => ({ context: mocks.audioClock, setTransportInfo: vi.fn() }),
     refreshSidechainAlignment: vi.fn(),
     scheduleAdjustmentLayers: vi.fn(),
     stopAllScheduled: vi.fn(),

@@ -129,9 +129,42 @@ layout or architecture is wrong; or source, web, and desktop evidence does not
 bind to the same revision. It also verifies the packaged Electron fuses,
 `libffmpeg.dylib`, and `app.asar` renderer against the exact installed runtime
 and renderer output used by the in-process desktop build. Unreferenced files
-also fail the candidate's closed file census. The aggregate release inventory,
+also fail the candidate's closed file census. The installed macOS arm64 FFmpeg
+bytes are checked against the independently pinned Electron archive member digest;
+the packaged digest is recorded separately. If signing changes those bytes,
+the proof compares the remaining complete file content and requires strict macOS
+code-signature verification of both snapshots. The aggregate release inventory,
 Electron provenance, LGPL provenance, and project-license gate runs for the
 same unchanged revision before the candidate directory is published.
+
+### Private Windows and Linux corresponding-source proof
+
+From a clean Sourdaw checkout on macOS or Linux, assemble one source-only
+candidate for Windows x64 and Linux x64. Use a new external output directory
+and local Electron and FFmpeg Git checkouts at the revisions in
+`public/legal/ELECTRON-SOURCES.json`.
+
+```sh
+pnpm guard --profile broad -- node scripts/releaseProof.ts assemble-source \
+  --output <private-source-candidate-directory> \
+  --electron-source <electron-git-checkout> \
+  --ffmpeg-source <ffmpeg-git-checkout>
+
+pnpm guard --profile broad -- node scripts/releaseProof.ts check-source \
+  --candidate <private-source-candidate-directory>
+```
+
+The verifier reconstructs each archived Git tree, checks the pinned commit
+objects, and compares the adjacent Electron build inputs and ordered FFmpeg
+patches to the verified Electron tree. It checks both platform recipes in
+`corresponding-source-proof.json` against the pinned Electron release build.
+Follow the [native build prerequisites and steps](desktop-ffmpeg-source.md#prepare-the-matching-source-tree)
+to produce `ffmpeg.dll` on Windows and `libffmpeg.so` on Linux.
+
+These commands verify source and build inputs for a private rehearsal. Binary
+rebuild equivalence, installer correspondence, legal completeness, and public
+distribution acceptance require separate evidence. Use the aggregate release
+proof above for release admission.
 
 ## Desktop asset verification
 
@@ -181,3 +214,27 @@ still requires verifying the version inside each installer, a trusted producer t
 the manifest and receipts, platform signature and notarization checks, corresponding source and
 notices, and workflow acceptance after downloading the exact distribution bytes. Those steps
 and public publication are outside this command.
+
+## Re-landing Dependabot security-update PRs
+
+Dependabot cannot run `pnpm release:restamp` or pass Sourdaw's branch, commit-author, and
+release-inventory gates directly. Re-land open Dependabot security-update PRs into an owned lane
+instead of merging the bot's branch:
+
+```sh
+pnpm lane:reland-dependabot <pr-number> --model <model> [--type <build|fix>] [--slug <slug>] [--path <absolute-checkout-path>]
+```
+
+The command validates that `<pr-number>` is an open `dependabot[bot]` PR targeting `main`, opens
+an owned lane via `lane:open`, fetches `refs/pull/<pr-number>/head` in an isolated git directory
+without touching `FETCH_HEAD`, cherry-picks the non-merge dependency changes onto `origin/main`
+(failing closed if any file outside dependency manifests/lockfiles was modified), installs
+dependencies with `--ignore-scripts`, runs `pnpm release:restamp` and `checkReleaseInventory`, and
+commits the restamped tree under the lane's author App identity.
+
+Deliver the replacement lane through the standard route:
+
+1. Run `pnpm typecheck` and affected tests in the lane if the bump introduces API changes.
+2. Publish from the protected primary checkout with `pnpm lane:publish --lane <lane-path> --summary ... --test ...`.
+3. Complete `Gate` and blind review (`pnpm review:prepare`, blind draws, `pnpm review:publish`), then merge with `pnpm deliver <new-pr>`.
+4. Close the original Dependabot PR with `pnpm pr:supersede <pr-number> --head <dependabot-head-sha> --replacement <merged-pr> --lineage <lineage-json>`.

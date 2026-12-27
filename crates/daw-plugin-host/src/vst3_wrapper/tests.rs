@@ -8,12 +8,14 @@
 //! not the path to it.
 
 mod midi_controllers;
+mod parameter_delivery;
 
 use super::*;
 use crate::allocation_counter::allocation_count;
 use crate::runtime::HostedRuntime;
 use crate::traits::{
-    take_pending_process_refusal_signal, PluginHostRequest, PROCESS_REFUSAL_HINT_TEST_LOCK,
+    service_change_hint_test_guard, take_pending_process_refusal_signal, PluginHostRequest,
+    PROCESS_REFUSAL_HINT_TEST_LOCK,
 };
 use crate::vst3_bus_layout::permitted_programme_row;
 use crate::vst3_host::tuid_from_guid;
@@ -42,6 +44,8 @@ const SPLIT_CONTROLLER_CID: TUID = uid(0xAAAAAAAA, 0xBBBBBBBB, 0xCCCCCCCC, 0xEEE
 /// factory row says it is: an instrument rather than an effect.
 const INSTRUMENT_CID: TUID = uid(0x11111111, 0x22222222, 0x33333333, 0x55555555);
 const UNKNOWN_CID: TUID = uid(0x00000000, 0x00000000, 0x00000000, 0x0000BEEF);
+/// A component with no edit controller, neither its own nor a named class.
+const PROCESSOR_ONLY_CID: TUID = uid(0x11111111, 0x22222222, 0x33333333, 0x66666666);
 
 const GAIN_PARAM: ParamID = 0;
 const HIDDEN_PARAM: ParamID = 1;
@@ -111,6 +115,18 @@ struct FakeState {
     /// `(channel, controller number, parameter)`.
     midi_assignments: Mutex<Vec<(i16, i16, ParamID)>>,
     handler: Mutex<Option<ComPtr<IComponentHandler>>>,
+    /// Whether the controller has stopped declaring the meter read-only.
+    meter_writable: AtomicBool,
+    /// During the next activation, make the meter writable and raise
+    /// `kParamTitlesChanged`.
+    retitle_during_activation: AtomicBool,
+    /// How many further reads of the parameter list end by making the meter
+    /// writable and raising `kParamTitlesChanged`.
+    retitles_during_read: AtomicI32,
+    /// Reads of the parameter list that reached its last entry.
+    controller_reads: AtomicI32,
+    /// What the processor reports in every block's `outputParameterChanges`.
+    output_reports: Mutex<Vec<(ParamID, f64)>>,
 
     /// The audio buses the plugin declares, and the arrangement it currently
     /// runs each of them at.
@@ -136,13 +152,27 @@ struct FakeState {
     /// How many times the host stated an arrangement, so a test can prove it
     /// asked rather than assumed.
     arrangement_requests: AtomicI32,
+    /// How many times the host asked the controller for a parameter's text.
+    text_requests: AtomicI32,
     /// The exact bus shape the last block was handed, per direction.
     observed_inputs: Mutex<Vec<ObservedBus>>,
     observed_outputs: Mutex<Vec<ObservedBus>>,
 
+    /// A processor that refuses to enter the processing state.
+    refuses_processing_start: AtomicBool,
+    /// A component that refuses to become active again.
+    refuses_activation: AtomicBool,
+    /// A component that refuses to stop being active.
+    refuses_deactivation: AtomicBool,
     /// A processor that refuses to render the block it was handed, answering a
     /// failure tresult without writing an output buffer.
     refuses_process: AtomicBool,
+    /// A value the processor cannot render: a block carrying it is refused.
+    fails_on_value: Mutex<Option<f64>>,
+    /// How many blocks carried [`Self::fails_on_value`].
+    poisoned_calls: AtomicI32,
+    /// Edits the plugin's editor makes while a refused `process` call runs.
+    edits_during_refused_process: Mutex<Vec<(ParamID, f64)>>,
     /// A processor that refuses the state a project restores into it.
     refuses_set_state: AtomicBool,
     /// A processor that will not report its own state.
@@ -355,13 +385,17 @@ impl FakeState {
 
     /// The plugin announcing a bus layout change (`kIoChanged`).
     fn request_io_changed(&self) {
+        self.request_restart(RestartFlags_::kIoChanged);
+    }
+
+    fn request_restart(&self, flags: int32) {
         let handler = self.handler.lock().expect("handler mutex");
         let Some(handler) = handler.as_ref() else {
             panic!("the host never gave the plugin a component handler");
         };
         // SAFETY: the handler is live for as long as the wrapper is.
         unsafe {
-            handler.restartComponent(RestartFlags_::kIoChanged);
+            handler.restartComponent(flags);
         }
     }
 
@@ -535,6 +569,15 @@ fn unfed(channels: int32) -> ObservedBus {
 }
 
 // ── The fake plugin ─────────────────────────────────────────────────────
+
+/// A processor with no controller at all.
+struct FakeProcessorOnly {
+    state: Arc<FakeState>,
+}
+
+impl Class for FakeProcessorOnly {
+    type Interfaces = (IComponent, IAudioProcessor);
+}
 
 /// A plugin whose component and controller are one object — the shape most
 /// modern VST3 plugins ship.
@@ -874,6 +917,33 @@ unsafe fn write_all(stream: ComRef<'_, IBStream>, bytes: &[u8]) -> tresult {
     }
 }
 
+/// Whether any point of the input parameter list is `wanted`.
+///
+/// # Safety
+/// `parameters` is null or a list live for the call.
+unsafe fn carries_value(parameters: *mut IParameterChanges, wanted: f64) -> bool {
+    // SAFETY: null or live, by this function's contract.
+    let Some(changes) = (unsafe { ComRef::from_raw(parameters) }) else {
+        return false;
+    };
+    // SAFETY: `changes` is live.
+    (0..unsafe { changes.getParameterCount() }).any(|index| {
+        // SAFETY: `changes` is live and `index` is below its count.
+        let queue = unsafe { changes.getParameterData(index) };
+        // SAFETY: null or a queue owned by `changes`.
+        let Some(queue) = (unsafe { ComRef::from_raw(queue) }) else {
+            return false;
+        };
+        // SAFETY: `queue` is live.
+        (0..unsafe { queue.getPointCount() }).any(|point| {
+            let (mut offset, mut value) = (0, 0.0);
+            // SAFETY: `queue` is live; both out-parameters are locals.
+            let read = unsafe { queue.getPoint(point, &mut offset, &mut value) };
+            read == kResultOk && value == wanted
+        })
+    })
+}
+
 /// Apply whatever the host put in `inputParameterChanges`, then scale the block.
 ///
 /// Reading the queue is the point: a host that never fills it leaves the gain at
@@ -896,10 +966,38 @@ unsafe fn fake_process(state: &FakeState, data: *mut ProcessData) -> tresult {
     state
         .block_process_mode
         .store(process_mode, Ordering::Release);
-    if state.refuses_process.load(Ordering::Acquire) {
+    let poison = *state.fails_on_value.lock().expect("poison");
+    // SAFETY: `data` is non-null (checked above) and live for the call.
+    let parameters = unsafe { (*data).inputParameterChanges };
+    // SAFETY: `inputParameterChanges` is null or live for the call.
+    let poisoned = poison.is_some_and(|poison| unsafe { carries_value(parameters, poison) });
+    if poisoned {
+        state.poisoned_calls.fetch_add(1, Ordering::AcqRel);
+    }
+    if poisoned || state.refuses_process.load(Ordering::Acquire) {
         // Before touching a buffer: a processor that answers a failure has told
         // the host its output means nothing, and one that wrote first would let
-        // a host reading that output pass the test anyway.
+        // a host reading that output pass the test anyway. Parameter reports
+        // and editor edits are not buffers, and may still happen.
+        // SAFETY: `data` is non-null (checked above).
+        let output_changes = unsafe { (*data).outputParameterChanges };
+        // SAFETY: `outputParameterChanges` is null or live.
+        if let Some(changes) = unsafe { ComRef::from_raw(output_changes) } {
+            for &(id, value) in state.output_reports.lock().expect("report mutex").iter() {
+                let mut index = 0;
+                // SAFETY: `changes` is live; `id` and `index` are locals.
+                let queue = unsafe { changes.addParameterData(&id, &mut index) };
+                // SAFETY: `queue` is null or a queue owned by `changes`.
+                if let Some(queue) = unsafe { ComRef::from_raw(queue) } {
+                    // SAFETY: `queue` is live; `index` is a local.
+                    unsafe { queue.addPoint(0, value, &mut index) };
+                }
+            }
+        }
+        let edits = std::mem::take(&mut *state.edits_during_refused_process.lock().expect("edits"));
+        for (param_id, value) in edits {
+            state.perform_edit_on(param_id, value);
+        }
         return kResultFalse;
     }
     // SAFETY: `data` is non-null (checked above) and valid and unaliased per this fn's contract.
@@ -935,6 +1033,20 @@ unsafe fn fake_process(state: &FakeState, data: *mut ProcessData) -> tresult {
             unsafe { (*data.processContext).tempo }.to_bits(),
             Ordering::Release,
         );
+    }
+
+    // SAFETY: `outputParameterChanges` is null or live for the call.
+    if let Some(changes) = unsafe { ComRef::from_raw(data.outputParameterChanges) } {
+        for &(id, value) in state.output_reports.lock().expect("report mutex").iter() {
+            let mut index = 0;
+            // SAFETY: `changes` is live; `id` and `index` are locals.
+            let queue = unsafe { changes.addParameterData(&id, &mut index) };
+            // SAFETY: `queue` is null or a queue owned by `changes`.
+            if let Some(queue) = unsafe { ComRef::from_raw(queue) } {
+                // SAFETY: `queue` is live; `index` is a local.
+                unsafe { queue.addPoint(0, value, &mut index) };
+            }
+        }
     }
 
     state.parameter_queues_seen.store(0, Ordering::Release);
@@ -1191,6 +1303,12 @@ macro_rules! fake_component_impls {
 
             unsafe fn setActive(&self, state: u8) -> tresult {
                 self.state.set_active_calls.fetch_add(1, Ordering::AcqRel);
+                if state != 0 && self.state.refuses_activation.load(Ordering::Acquire) {
+                    return kResultFalse;
+                }
+                if state == 0 && self.state.refuses_deactivation.load(Ordering::Acquire) {
+                    return kResultFalse;
+                }
                 self.state.active.store(state != 0, Ordering::Release);
                 if state != 0
                     && self
@@ -1202,6 +1320,16 @@ macro_rules! fake_component_impls {
                     let detector = &mut buses.inputs[1];
                     assert!(detector.active);
                     detector.arrangement = SpeakerArr::kStereo;
+                }
+                if state != 0
+                    && self
+                        .state
+                        .retitle_during_activation
+                        .swap(false, Ordering::AcqRel)
+                {
+                    self.state.meter_writable.store(true, Ordering::Release);
+                    self.state
+                        .request_restart(RestartFlags_::kParamTitlesChanged);
                 }
                 kResultOk
             }
@@ -1274,6 +1402,9 @@ macro_rules! fake_component_impls {
                 self.state
                     .set_processing_calls
                     .fetch_add(1, Ordering::AcqRel);
+                if state != 0 && self.state.refuses_processing_start.load(Ordering::Acquire) {
+                    return kResultFalse;
+                }
                 self.state.processing.store(state != 0, Ordering::Release);
                 kResultOk
             }
@@ -1292,6 +1423,15 @@ macro_rules! fake_component_impls {
 
 fake_component_impls!(FakeCombined);
 fake_component_impls!(FakeSplitComponent);
+fake_component_impls!(FakeProcessorOnly);
+
+impl FakeProcessorOnly {
+    /// # Safety
+    /// `_class_id` is never dereferenced, so any value is sound.
+    unsafe fn write_controller_class_id(_class_id: *mut TUID) -> tresult {
+        kNotImplemented
+    }
+}
 
 impl FakeCombined {
     /// A combined class has no separate controller to name.
@@ -1428,7 +1568,23 @@ macro_rules! fake_controller_impls {
                 info: *mut ParameterInfo,
             ) -> tresult {
                 // SAFETY: `info` is the host's `getParameterInfo` out-parameter: null or writable.
-                unsafe { controller_parameter_info(param_index, info) }
+                let result = unsafe { controller_parameter_info(param_index, info) };
+                if result == kResultOk && self.state.meter_writable.load(Ordering::Acquire) {
+                    // SAFETY: `kResultOk` means `info` is non-null and was just written.
+                    unsafe { (*info).flags &= !ParameterFlags_::kIsReadOnly };
+                }
+                if param_index == 2 {
+                    self.state.controller_reads.fetch_add(1, Ordering::AcqRel);
+                    if self.state.retitles_during_read.load(Ordering::Acquire) > 0 {
+                        self.state
+                            .retitles_during_read
+                            .fetch_sub(1, Ordering::AcqRel);
+                        self.state.meter_writable.store(true, Ordering::Release);
+                        self.state
+                            .request_restart(RestartFlags_::kParamTitlesChanged);
+                    }
+                }
+                result
             }
 
             unsafe fn getParamStringByValue(
@@ -1437,6 +1593,7 @@ macro_rules! fake_controller_impls {
                 value_normalized: ParamValue,
                 string: *mut [TChar; 128],
             ) -> tresult {
+                self.state.text_requests.fetch_add(1, Ordering::AcqRel);
                 if string.is_null() {
                     return kResultFalse;
                 }
@@ -2099,6 +2256,10 @@ impl IPluginFactoryTrait for FakeFactory {
             ComWrapper::new(FakeSplitComponent { state })
                 .to_com_ptr::<IComponent>()
                 .map(|component| component.into_raw() as *mut std::ffi::c_void)
+        } else if same_tuid(&cid, &PROCESSOR_ONLY_CID) {
+            ComWrapper::new(FakeProcessorOnly { state })
+                .to_com_ptr::<IComponent>()
+                .map(|component| component.into_raw() as *mut std::ffi::c_void)
         } else if same_tuid(&cid, &SPLIT_CONTROLLER_CID) {
             ComWrapper::new(FakeController { state })
                 .to_com_ptr::<IEditController>()
@@ -2233,6 +2394,21 @@ fn try_load(state: &Arc<FakeState>, class_id: TUID) -> Result<Vst3Wrapper, Vst3E
 fn load_in_mode(state: &Arc<FakeState>, class_id: TUID, mode: ProcessMode) -> Vst3Wrapper {
     Vst3Wrapper::activated_with_mode(instantiate(state, class_id), class_id, 48_000.0, mode)
         .expect("the fake plugin activates")
+}
+
+/// Leave the instance inactive the way a refused reactivation does.
+fn switch_off(wrapper: &mut Vst3Wrapper, state: &FakeState) {
+    state.refuses_activation.store(true, Ordering::Release);
+    wrapper
+        .reactivate_for_latency()
+        .expect_err("the fake refuses to become active");
+    state.refuses_activation.store(false, Ordering::Release);
+}
+
+fn switch_on(wrapper: &mut Vst3Wrapper) {
+    wrapper
+        .reactivate_for_latency()
+        .expect("the fake becomes active");
 }
 
 /// A plugin that offers the given editor. Without one, `createView` answers
@@ -2581,27 +2757,33 @@ fn the_parameter_list_omits_hidden_parameters() {
     assert!(parameters[0].is_automatable);
 }
 
-/// The live parameter carries the plugin's own text, step count and flags, and
-/// read-only still folds out of automation.
+/// The live parameter carries the step count and flags, and read-only still
+/// folds out of automation. Its text is not read here: enumeration runs under
+/// the control gate, and text is one controller callback per parameter.
 #[test]
-fn the_parameter_list_carries_display_text_step_count_and_flags() {
+fn the_parameter_list_carries_step_count_and_flags_but_asks_for_no_text() {
     let state = FakeState::new();
     let wrapper = load(&state, COMBINED_CID);
+    let requests_before = state.text_requests.load(Ordering::Acquire);
 
     let parameters = wrapper.get_parameters();
 
+    assert_eq!(
+        state.text_requests.load(Ordering::Acquire),
+        requests_before,
+        "enumeration makes no text callback"
+    );
+    assert!(parameters
+        .iter()
+        .all(|parameter| parameter.display_text.is_none()));
+
     let gain = &parameters[0];
-    assert_eq!(gain.display_text.as_deref(), Some("1.00 dB"));
     assert_eq!(gain.step_count, 3);
     assert!(gain.is_list);
     assert!(!gain.is_read_only);
 
     let meter = &parameters[1];
     assert_eq!(meter.id, METER_PARAM);
-    assert_eq!(
-        meter.display_text, None,
-        "a plugin that refuses the text call has no text"
-    );
     assert_eq!(meter.step_count, 0);
     assert!(!meter.is_list);
     assert!(meter.is_read_only);
@@ -3198,6 +3380,89 @@ fn a_blob_shorter_than_its_header_declares_is_refused() {
 fn an_empty_blob_is_refused_rather_than_read_as_two_empty_chunks() {
     assert!(decode_state(&[]).is_err());
     assert!(decode_state(b"SDV3").is_err());
+}
+
+// ── Service changes ─────────────────────────────────────────────────────
+
+/// A start the host asks for again after a recovery and a stop is not a
+/// refusal until a block has tried it, though the earlier refusal still counts
+/// for an offline print.
+#[test]
+fn a_restart_after_a_recovered_refusal_is_not_out_of_service_before_its_first_block() {
+    let _service = service_change_hint_test_guard();
+    let state = FakeState::new();
+    state
+        .refuses_processing_start
+        .store(true, Ordering::Release);
+    let mut wrapper = load(&state, COMBINED_CID);
+
+    render(&mut wrapper, 0.0, 64);
+    assert!(matches!(
+        wrapper.take_service_change(),
+        Some(ServiceChange::OutOfService { .. })
+    ));
+    state
+        .refuses_processing_start
+        .store(false, Ordering::Release);
+    render(&mut wrapper, 0.0, 64);
+    assert_eq!(
+        wrapper.take_service_change(),
+        Some(ServiceChange::BackInService)
+    );
+    wrapper.processing_gate().request_stop();
+    render(&mut wrapper, 0.0, 64);
+    wrapper.processing_gate().request_start();
+
+    assert_eq!(
+        wrapper.take_service_change(),
+        None,
+        "no block has tried the new start"
+    );
+    assert!(wrapper.has_passed_a_block_unprocessed());
+
+    state
+        .refuses_processing_start
+        .store(true, Ordering::Release);
+    render(&mut wrapper, 0.0, 64);
+    assert!(matches!(
+        wrapper.take_service_change(),
+        Some(ServiceChange::OutOfService { .. })
+    ));
+}
+
+/// A check made while a refused plugin is stopped retracts the refusal, so a
+/// refusal of the next start is news again.
+#[test]
+fn a_refusal_after_a_check_during_the_stop_is_published_again() {
+    let _service = service_change_hint_test_guard();
+    let state = FakeState::new();
+    state
+        .refuses_processing_start
+        .store(true, Ordering::Release);
+    let mut wrapper = load(&state, COMBINED_CID);
+
+    render(&mut wrapper, 0.0, 64);
+    assert!(matches!(
+        wrapper.take_service_change(),
+        Some(ServiceChange::OutOfService { .. })
+    ));
+    wrapper.processing_gate().request_stop();
+    assert_eq!(
+        wrapper.take_service_change(),
+        Some(ServiceChange::BackInService)
+    );
+    wrapper.processing_gate().request_start();
+    crate::traits::take_pending_service_change_signal();
+    render(&mut wrapper, 0.0, 64);
+
+    assert!(
+        crate::traits::take_pending_service_change_signal(),
+        "the second refusal raises the service hint"
+    );
+    assert!(matches!(
+        wrapper.take_service_change(),
+        Some(ServiceChange::OutOfService { .. })
+    ));
 }
 
 // ── Plugin-initiated host requests ──────────────────────────────────────
@@ -4141,6 +4406,7 @@ fn an_undescribed_or_unknown_type_secondary_bus_fails_closed_on_deactivation() {
 /// null bus.
 #[test]
 fn a_previously_activated_bus_that_becomes_aux_after_io_changed_must_deactivate() {
+    let _service = service_change_hint_test_guard();
     use crate::traits::{AudioPortConnection, AudioPortDirection, AudioPortLayoutUnavailable};
     let state = FakeState::with_buses(
         vec![FakeBus::main(SpeakerArr::kStereo)],
@@ -4239,6 +4505,106 @@ fn a_previously_activated_bus_that_becomes_aux_after_io_changed_must_deactivate(
             .load(Ordering::Acquire),
         "an active bus with channels > 0 received a null channelBuffers32 pointer"
     );
+}
+
+/// Oversized multi-byte plugin names must not make a layout refusal line
+/// unbounded, and normal-length names must pass through intact. Both
+/// `take_service_change` and `take_layout_refusal_report` share the bound and
+/// preserve the trailing block-handling suffix on valid UTF-8 boundaries.
+#[test]
+fn a_layout_refusal_with_an_oversized_plugin_name_is_bounded() {
+    let trigger_unstoppable_bus_refusal = |plugin_name: &str| {
+        let state = FakeState::with_buses(
+            vec![FakeBus::main(SpeakerArr::kStereo)],
+            vec![FakeBus::main(SpeakerArr::kStereo)],
+        );
+        let instance = Vst3Instance::create(
+            None,
+            &factory_for(&state),
+            Vst3HostContext::new(),
+            &COMBINED_CID,
+            plugin_name,
+        )
+        .expect("the fake plugin instantiates");
+        let mut wrapper = Vst3Wrapper::activated(instance, COMBINED_CID, 48_000.0)
+            .expect("the fake plugin activates");
+        render(&mut wrapper, 1.0, 8);
+
+        let mut still_active_aux = FakeBus::aux(SpeakerArr::kStereo);
+        still_active_aux.active = true;
+        state.buses.lock().expect("bus mutex").outputs =
+            vec![still_active_aux, FakeBus::main(SpeakerArr::kStereo)];
+        state
+            .activate_bus_result
+            .store(kResultFalse, Ordering::Release);
+        state.request_io_changed();
+
+        wrapper
+            .apply_component_restart()
+            .expect_err("refusing to deactivate previously activated bus 0 must fail restart");
+        wrapper
+    };
+
+    let oversized_name = "é".repeat(300);
+    let mut oversized_wrapper = trigger_unstoppable_bus_refusal(&oversized_name);
+    let expected_suffix = "; its blocks pass through unprocessed";
+
+    match oversized_wrapper.take_service_change() {
+        Some(crate::traits::ServiceChange::OutOfService { reason }) => {
+            assert!(
+                reason.len() <= MAX_LAYOUT_REFUSAL_LINE_BYTES,
+                "service change reason length {} exceeds {}",
+                reason.len(),
+                MAX_LAYOUT_REFUSAL_LINE_BYTES
+            );
+            assert!(
+                reason.ends_with(expected_suffix),
+                "service change reason lost its suffix: {reason}"
+            );
+            assert!(
+                reason.contains("..."),
+                "oversized service change reason was not truncated with ellipsis: {reason}"
+            );
+        }
+        other => panic!("expected OutOfService, got {other:?}"),
+    }
+
+    let report = oversized_wrapper
+        .take_layout_refusal_report()
+        .expect("expected a layout refusal report");
+    assert!(
+        report.len() <= MAX_LAYOUT_REFUSAL_LINE_BYTES,
+        "layout refusal report length {} exceeds {}",
+        report.len(),
+        MAX_LAYOUT_REFUSAL_LINE_BYTES
+    );
+    assert!(
+        report.ends_with(expected_suffix),
+        "layout refusal report lost its suffix: {report}"
+    );
+    assert!(
+        report.contains("..."),
+        "oversized layout refusal report was not truncated with ellipsis: {report}"
+    );
+
+    let mut normal_wrapper = trigger_unstoppable_bus_refusal("Fake Plugin");
+    match normal_wrapper.take_service_change() {
+        Some(crate::traits::ServiceChange::OutOfService { reason }) => {
+            assert!(
+                !reason.contains("..."),
+                "normal-length name should not be truncated: {reason}"
+            );
+            assert!(
+                reason.contains("Fake Plugin"),
+                "normal-length name should be preserved: {reason}"
+            );
+            assert!(
+                reason.ends_with(expected_suffix),
+                "normal-length reason should keep its suffix: {reason}"
+            );
+        }
+        other => panic!("expected OutOfService for normal plugin, got {other:?}"),
+    }
 }
 
 /// When a secondary bus fails BOTH `getBusInfo` and `getBusArrangement`, its
@@ -4502,6 +4868,7 @@ fn an_audio_bus_count_above_64_is_refused_before_processing_setup() {
 /// deactivation and refuse if `activateBus(..., 0)` fails.
 #[test]
 fn a_zero_channel_default_active_bus_that_widens_to_aux_on_io_changed_must_deactivate() {
+    let _service = service_change_hint_test_guard();
     let state = FakeState::with_buses(
         vec![FakeBus::main(SpeakerArr::kStereo)],
         vec![
@@ -4573,6 +4940,7 @@ fn a_zero_channel_default_active_bus_that_widens_to_aux_on_io_changed_must_deact
 /// still-active bus to `kAux` (`flags = 0`) still requires deactivation.
 #[test]
 fn a_default_active_bus_skipped_by_an_earlier_restart_error_still_requires_deactivation() {
+    let _service = service_change_hint_test_guard();
     // Subcase 1: `UnfeedableMainBus` on input aborts before `activate_audio_buses` runs.
     let unfeedable_case = FakeState::with_buses(
         vec![FakeBus::main(SpeakerArr::kStereo)],

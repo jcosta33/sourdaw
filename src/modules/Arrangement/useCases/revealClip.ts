@@ -47,8 +47,10 @@ function locateClip(tracks: readonly Track[], clipId: string): LocatedClip | nul
 }
 
 function expandOwningFolders(tracks: readonly Track[], track: Track): void {
+    const visited = new Set<string>([track.id]);
     let parentId = track.parentId;
-    while (parentId) {
+    while (parentId && !visited.has(parentId)) {
+        visited.add(parentId);
         const parent = tracks.find((candidate) => candidate.id === parentId);
         if (!parent) {
             return;

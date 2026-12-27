@@ -15,33 +15,35 @@ export const TARGET_SAMPLE_RATE = 44100;
 type ResampleInput = {
     audio: Float32Array;
     fromSampleRate: number;
-    channels?: number;
 };
 
 /**
  * Resample PCM audio to 44.1 kHz via OfflineAudioContext.
- * Returns a new Float32Array at 44.1 kHz.
+ * Returns the original plane at 44.1 kHz or a rendered plane at the target rate.
  */
-export async function resampleTo44100({ audio, fromSampleRate, channels = 1 }: ResampleInput): Promise<Float32Array> {
+export async function resampleTo44100({ audio, fromSampleRate }: ResampleInput): Promise<Float32Array> {
     if (fromSampleRate === TARGET_SAMPLE_RATE) {
         return audio;
     }
 
     const ratio = TARGET_SAMPLE_RATE / fromSampleRate;
     const outputLength = Math.round(audio.length * ratio);
-    const ctx = new OfflineAudioContext(channels, outputLength, TARGET_SAMPLE_RATE);
+    const ctx = new OfflineAudioContext(1, outputLength, TARGET_SAMPLE_RATE);
 
-    const audioBuffer = ctx.createBuffer(channels, audio.length, fromSampleRate);
+    const audioBuffer = ctx.createBuffer(1, audio.length, fromSampleRate);
     // Ensure we have a plain Float32Array<ArrayBuffer> (copyToChannel requires this)
     audioBuffer.copyToChannel(new Float32Array(audio), 0);
 
     const source = ctx.createBufferSource();
     source.buffer = audioBuffer;
-    source.connect(ctx.destination);
-    source.start();
-
-    const rendered = await ctx.startRendering();
-    return rendered.getChannelData(0);
+    try {
+        source.connect(ctx.destination);
+        source.start();
+        const rendered = await ctx.startRendering();
+        return rendered.getChannelData(0);
+    } finally {
+        source.disconnect();
+    }
 }
 
 /**

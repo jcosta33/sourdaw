@@ -1,5 +1,7 @@
 import { projectStore } from '../stores/projectStore';
 
+import { markDirty } from './projectPersistence/saveProject/markDirty';
+
 export function setProjectKeyRoot(keyRoot: number): void {
     const project = projectStore.value;
     if (!project) {
@@ -11,4 +13,5 @@ export function setProjectKeyRoot(keyRoot: number): void {
     }
 
     projectStore.set({ ...project, keyRoot });
+    markDirty();
 }

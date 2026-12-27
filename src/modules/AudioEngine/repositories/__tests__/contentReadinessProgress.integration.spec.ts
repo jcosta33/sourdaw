@@ -4,13 +4,14 @@ import { resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createMockAudioContext, type MockAudioContext } from '#/helpers/__tests__/audioContext.mock';
+import { createNoopAudioDeviceRuntimeSink } from '#/helpers/__tests__/audioDeviceRuntimeSink.mock';
 import { logger } from '#/infra/logger/appLogger';
 import { defaultTrackState } from '#/modules/Arrangement/stores';
 import { createTrack, setTrackState } from '#/modules/Arrangement/useCases';
+import { configureLevainZoneTableBuilder } from '#/modules/Levain/ports';
 import { defaultLevainState, levainStore } from '#/modules/Levain/stores';
 import {
     acquireLevainNativeBank,
-    configureLevainZoneTableBuilder,
     getDecodedBankDiagnostics,
     registerLevainDevice,
     unregisterLevainDevice,
@@ -20,10 +21,9 @@ import { setAudioDeviceRuntimeSink } from '../../engine/audioDeviceRuntimeSink';
 import { importWorkletProcessor } from '../../testing/importWorkletProcessor';
 import { installWorkletGlobals } from '../../testing/wasmViewGrowthHarness';
 import { computeLevainZoneTables } from '../../transformers/computeLevainZoneTables';
+import { createAudioEngineTopologyTestHarness as createAudioEngine } from '../../useCases/__tests__/createAudioEngineTopologyTestHarness';
 import { buildLevainZoneTables } from '../../useCases/buildLevainZoneTables';
 import { registerNativeSampleBanks } from '../nativeGraph/registerNativeSampleBanks';
-
-import { createAudioEngineTopologyTestHarness as createAudioEngine } from './createAudioEngineTopologyTestHarness';
 
 import type { LevainNodeResult } from '../../engine/LevainNode';
 
@@ -67,6 +67,20 @@ class FakeWorkletNode {
     readonly port = { postMessage: vi.fn(), close: vi.fn() };
     readonly connect = vi.fn();
     readonly disconnect = vi.fn();
+}
+
+function manifestResponse(data: unknown): Response {
+    return new Response(JSON.stringify(data), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+    });
+}
+
+function sampleResponse(): Response {
+    return new Response(new ArrayBuffer(4), {
+        status: 200,
+        headers: { 'content-type': 'audio/wav' },
+    });
 }
 
 function manifest(instrumentId = 'violin-1') {
@@ -114,15 +128,39 @@ function createPort(): MessagePort {
     }
     endWorklets.push(() => emit({ type: 'disposed' }));
     return {
-        postMessage(message: { type: string; loadToken?: number; sampleId?: number }) {
+        postMessage(message: {
+            type: string;
+            loadToken?: number;
+            sampleId?: number;
+            floatOffset?: number;
+            table?: 'lut' | 'arena';
+            start?: number;
+        }) {
+            if (message.type === 'zoneDescriptorChunk') {
+                queueMicrotask(() =>
+                    emit({ type: 'zoneDescriptorChunkWritten', loadToken: message.loadToken, start: message.start })
+                );
+            }
             if (message.type === 'zoneTableChunk') {
-                queueMicrotask(() => emit({ type: 'zoneTableChunkWritten', loadToken: message.loadToken }));
+                queueMicrotask(() =>
+                    emit({
+                        type: 'zoneTableChunkWritten',
+                        loadToken: message.loadToken,
+                        table: message.table,
+                        start: message.start,
+                    })
+                );
             }
             if (message.type === 'sampleChunk') {
                 // The worklet writes each chunk and says so; the loader sends no
                 // more than a few chunks ahead of these answers.
                 const acknowledge = () =>
-                    emit({ type: 'sampleChunkWritten', loadToken: message.loadToken, sampleId: message.sampleId });
+                    emit({
+                        type: 'sampleChunkWritten',
+                        loadToken: message.loadToken,
+                        sampleId: message.sampleId,
+                        floatOffset: message.floatOffset,
+                    });
                 if (holdChunkAcks) {
                     pendingChunkAcks.push(acknowledge);
                 } else {
@@ -352,12 +390,9 @@ async function installRealShipment(stall?: 'builder' | 'zone-ack' | 'owner-zone-
                         }),
                     };
                 }
-                return Promise.resolve({
-                    ok: true,
-                    json: () => Promise.resolve(offered),
-                });
+                return Promise.resolve(manifestResponse(offered));
             }
-            return Promise.resolve({ ok: true, arrayBuffer: () => Promise.resolve(new ArrayBuffer(4)) });
+            return Promise.resolve(sampleResponse());
         })
     );
     const engine = createAudioEngine(asAudioContext(createMockAudioContext()));
@@ -479,6 +514,7 @@ describe('live Levain content progress', () => {
             ],
         });
         setAudioDeviceRuntimeSink({
+            ...createNoopAudioDeviceRuntimeSink(),
             registerLevainDevice: ({ deviceId, device, port, onProgress }) =>
                 registerLevainDevice(deviceId, device, port, (epoch, progress) => {
                     progressEvents.push({ deviceId, epoch, progress, atMs: Date.now() });
@@ -490,8 +526,7 @@ describe('live Levain content progress', () => {
     });
 
     afterEach(() => {
-        configureLevainZoneTableBuilder(null);
-        setAudioDeviceRuntimeSink({});
+        setAudioDeviceRuntimeSink(createNoopAudioDeviceRuntimeSink());
         setTrackState(defaultTrackState);
         vi.unstubAllGlobals();
         vi.useRealTimers();
@@ -517,7 +552,7 @@ describe('live Levain content progress', () => {
             'fetch',
             vi.fn((url: string) => {
                 if (url.endsWith('/manifest.json')) {
-                    return Promise.resolve({ ok: true, json: () => Promise.resolve(manifest('solo-violin')) });
+                    return Promise.resolve(manifestResponse(manifest('solo-violin')));
                 }
                 return fetchSample();
             })
@@ -542,7 +577,7 @@ describe('live Levain content progress', () => {
                     await sampleRequested.promise;
                     sampleRequested = Promise.withResolvers<void>();
                 }
-                pendingSamples.shift()!({ ok: true, arrayBuffer: () => Promise.resolve(new ArrayBuffer(4)) });
+                pendingSamples.shift()!(sampleResponse());
             }
             await waitForDecodedCount(38);
             await waitForForwardedProgress(38);
@@ -552,7 +587,7 @@ describe('live Levain content progress', () => {
                 await sampleRequested.promise;
                 sampleRequested = Promise.withResolvers<void>();
             }
-            pendingSamples.shift()!({ ok: true, arrayBuffer: () => Promise.resolve(new ArrayBuffer(4)) });
+            pendingSamples.shift()!(sampleResponse());
             await waitForDecodedCount(39);
             await waitForForwardedProgress(39);
             expect(getDecodedBankDiagnostics().decodedBytes).toBe(39 * 4);
@@ -580,7 +615,7 @@ describe('live Levain content progress', () => {
                     await sampleRequested.promise;
                     sampleRequested = Promise.withResolvers<void>();
                 }
-                pendingSamples.shift()!({ ok: true, arrayBuffer: () => Promise.resolve(new ArrayBuffer(4)) });
+                pendingSamples.shift()!(sampleResponse());
             }
             await waitForDecodedCount(FILE_COUNT);
             await vi.waitFor(() => expect(pendingWorkletAcks).toHaveLength(DEVICE_IDS.length));
@@ -631,17 +666,15 @@ describe('live Levain content progress', () => {
             vi.fn((url: string, options?: RequestInit) => {
                 if (url.endsWith('/manifest.json')) {
                     const id = instruments.find((instrument) => url.includes(`/${instrument}/`))!;
-                    return Promise.resolve({
-                        ok: true,
-                        json: () =>
-                            Promise.resolve({
-                                ...manifest(id),
-                                articulations: manifest(id).articulations.map((articulation) => ({
-                                    ...articulation,
-                                    zones: articulation.zones.slice(0, fileCount),
-                                })),
-                            }),
-                    });
+                    return Promise.resolve(
+                        manifestResponse({
+                            ...manifest(id),
+                            articulations: manifest(id).articulations.map((articulation) => ({
+                                ...articulation,
+                                zones: articulation.zones.slice(0, fileCount),
+                            })),
+                        })
+                    );
                 }
                 return new Promise((resolve, reject) => {
                     samples.push({ url, resolve });
@@ -653,7 +686,7 @@ describe('live Levain content progress', () => {
                 });
             })
         );
-        const response = () => ({ ok: true, arrayBuffer: () => Promise.resolve(new ArrayBuffer(4)) });
+        const response = sampleResponse;
         const engine = createAudioEngine(asAudioContext(createMockAudioContext()));
         try {
             for (const deviceId of DEVICE_IDS) {
@@ -716,19 +749,17 @@ describe('live Levain content progress', () => {
             vi.fn((url: string) => {
                 if (url.endsWith('/manifest.json')) {
                     const source = manifest('solo-violin');
-                    return Promise.resolve({
-                        ok: true,
-                        json: () =>
-                            Promise.resolve({
-                                ...source,
-                                articulations: source.articulations.map((articulation) => ({
-                                    ...articulation,
-                                    zones: articulation.zones.slice(0, 1),
-                                })),
-                            }),
-                    });
+                    return Promise.resolve(
+                        manifestResponse({
+                            ...source,
+                            articulations: source.articulations.map((articulation) => ({
+                                ...articulation,
+                                zones: articulation.zones.slice(0, 1),
+                            })),
+                        })
+                    );
                 }
-                return Promise.resolve({ ok: true, arrayBuffer: () => Promise.resolve(new ArrayBuffer(4)) });
+                return Promise.resolve(sampleResponse());
             })
         );
         holdUploadDecision = true;
@@ -784,19 +815,17 @@ describe('live Levain content progress', () => {
             vi.fn((url: string) => {
                 if (url.endsWith('/manifest.json')) {
                     const source = manifest('solo-horn');
-                    return Promise.resolve({
-                        ok: true,
-                        json: () =>
-                            Promise.resolve({
-                                ...source,
-                                articulations: source.articulations.map((articulation) => ({
-                                    ...articulation,
-                                    zones: articulation.zones.slice(0, 1),
-                                })),
-                            }),
-                    });
+                    return Promise.resolve(
+                        manifestResponse({
+                            ...source,
+                            articulations: source.articulations.map((articulation) => ({
+                                ...articulation,
+                                zones: articulation.zones.slice(0, 1),
+                            })),
+                        })
+                    );
                 }
-                return Promise.resolve({ ok: true, arrayBuffer: () => Promise.resolve(new ArrayBuffer(4)) });
+                return Promise.resolve(sampleResponse());
             })
         );
         const engine = createAudioEngine(asAudioContext(createMockAudioContext()));
@@ -843,24 +872,22 @@ describe('live Levain content progress', () => {
             [deviceId]: { ...defaultLevainState, patch: { ...defaultLevainState.patch, instrumentId: 'solo-trumpet' } },
         });
         const samples: Array<(value: unknown) => void> = [];
-        const response = () => ({ ok: true, arrayBuffer: () => Promise.resolve(new ArrayBuffer(4)) });
+        const response = sampleResponse;
         vi.stubGlobal(
             'fetch',
             vi.fn((url: string, options?: RequestInit) => {
                 if (url.endsWith('/manifest.json')) {
                     const native = url.includes('/solo-viola/');
                     const source = manifest(native ? 'solo-viola' : 'solo-trumpet');
-                    return Promise.resolve({
-                        ok: true,
-                        json: () =>
-                            Promise.resolve({
-                                ...source,
-                                articulations: source.articulations.map((articulation) => ({
-                                    ...articulation,
-                                    zones: articulation.zones.slice(0, native ? 1 : fileCount),
-                                })),
-                            }),
-                    });
+                    return Promise.resolve(
+                        manifestResponse({
+                            ...source,
+                            articulations: source.articulations.map((articulation) => ({
+                                ...articulation,
+                                zones: articulation.zones.slice(0, native ? 1 : fileCount),
+                            })),
+                        })
+                    );
                 }
                 if (url.includes('/solo-viola/')) {
                     return Promise.resolve(response());
@@ -965,7 +992,7 @@ describe('live Levain content progress', () => {
             vi.fn((url: string, options?: RequestInit) => {
                 if (url.endsWith('/manifest.json')) {
                     const id = instruments.find((instrument) => url.includes(`/${instrument}/`))!;
-                    return Promise.resolve({ ok: true, json: () => Promise.resolve(manifest(id)) });
+                    return Promise.resolve(manifestResponse(manifest(id)));
                 }
                 return new Promise((_resolve, reject) => {
                     if (url.includes('/flute/')) {
@@ -1031,7 +1058,7 @@ describe('live Levain content progress', () => {
             vi.fn((url: string, options?: RequestInit) => {
                 if (url.endsWith('/manifest.json')) {
                     const id = instruments.find((instrument) => url.includes(`/${instrument}/`))!;
-                    return Promise.resolve({ ok: true, json: () => Promise.resolve(manifest(id)) });
+                    return Promise.resolve(manifestResponse(manifest(id)));
                 }
                 return new Promise((resolve, reject) => {
                     pending.push(resolve);
@@ -1059,7 +1086,7 @@ describe('live Levain content progress', () => {
                 ],
             });
             for (const resolve of pending) {
-                resolve({ ok: true, arrayBuffer: () => Promise.resolve(new ArrayBuffer(4)) });
+                resolve(sampleResponse());
             }
         } finally {
             for (const end of endWorklets) {
@@ -1082,7 +1109,7 @@ describe('live Levain content progress', () => {
             'fetch',
             vi.fn((url: string) => {
                 if (url.endsWith('/manifest.json')) {
-                    return Promise.resolve({ ok: true, json: () => Promise.resolve(manifest('solo-cello')) });
+                    return Promise.resolve(manifestResponse(manifest('solo-cello')));
                 }
                 return new Promise((resolve) => {
                     pendingSamples.push(resolve);
@@ -1101,7 +1128,7 @@ describe('live Levain content progress', () => {
                     await sampleRequested.promise;
                     sampleRequested = Promise.withResolvers<void>();
                 }
-                pendingSamples.shift()!({ ok: true, arrayBuffer: () => Promise.resolve(new ArrayBuffer(4)) });
+                pendingSamples.shift()!(sampleResponse());
             }
             await vi.waitFor(() => expect(pendingWorkletAcks).toHaveLength(1));
             expect(engine.getDeviceReadinessDiagnostics().devices[0]?.status).toBe('content-pending');

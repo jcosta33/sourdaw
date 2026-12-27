@@ -1,14 +1,21 @@
-import { type HandlerDescribeResult } from '#/utils/handlerContract';
+import {
+    type HandlerDescribeResult,
+    type HandlerNoopContext,
+    type HandlerValidationContext,
+} from '#/utils/handlerContract';
 
 import { type MidiNote } from '../../models/MidiNote';
 import { midiNotesEqual } from '../../transformers/midiNotesEqual';
 import { getMidiClipNotesSnapshot } from '../../useCases/midiNoteTransforms/getMidiClipNotesSnapshot';
+import { projectMidiNotesByClipIdThroughRestores } from '../../useCases/midiNoteTransforms/projectMidiNotesByClipIdThroughRestores';
 import { getWritableMidiClipReplayGuardForBatch } from '../getWritableMidiClipReplayGuard';
 
 type PrepareMidiNoteTransformUndoInput = {
     clipId: string;
     label: string;
     transform: (notes: readonly MidiNote[]) => MidiNote[];
+    /** When given with batch prefix fields, the notes are read as the batch's earlier actions leave them. */
+    context?: HandlerValidationContext | HandlerNoopContext;
 };
 
 type PrepareMidiNoteTransformUndoOutput = {
@@ -16,12 +23,25 @@ type PrepareMidiNoteTransformUndoOutput = {
     isNoop: boolean;
 };
 
+function hasBatchPrefixContext(
+    context: HandlerValidationContext | HandlerNoopContext | undefined
+): context is HandlerValidationContext {
+    return context?.actions !== undefined && context.actionIndex !== undefined;
+}
+
+function readProjectedNotes(clipId: string, context: HandlerValidationContext): MidiNote[] | null {
+    const projected = projectMidiNotesByClipIdThroughRestores(context.actions.slice(0, context.actionIndex));
+    return projected[clipId] ?? null;
+}
+
 export function prepareMidiNoteTransformUndo({
     clipId,
     label,
     transform,
+    context,
 }: PrepareMidiNoteTransformUndoInput): PrepareMidiNoteTransformUndoOutput {
-    const notes = getMidiClipNotesSnapshot(clipId);
+    const batchContext = hasBatchPrefixContext(context) ? context : undefined;
+    const notes = batchContext ? readProjectedNotes(clipId, batchContext) : getMidiClipNotesSnapshot(clipId);
     if (!notes || notes.length === 0) {
         return { description: { label }, isNoop: true };
     }
@@ -30,7 +50,7 @@ export function prepareMidiNoteTransformUndo({
     if (midiNotesEqual(notes, expectedNotes)) {
         return { description: { label }, isNoop: true };
     }
-    const noteTransformReplayGuard = getWritableMidiClipReplayGuardForBatch(clipId);
+    const noteTransformReplayGuard = getWritableMidiClipReplayGuardForBatch(clipId, batchContext);
     if (!noteTransformReplayGuard) {
         return { description: { label }, isNoop: false };
     }

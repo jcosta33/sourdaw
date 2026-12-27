@@ -1,0 +1,20 @@
+/** Map camelCase pad param names from TypeScript to snake_case for Rust. */
+export const PAD_PARAM_MAP: Record<string, string> = {
+    volume: 'volume',
+    pan: 'pan',
+    muted: 'muted',
+    soloed: 'soloed',
+    chokeGroup: 'choke_group',
+    tune: 'tune',
+    decay: 'decay',
+    tone: 'tone',
+    drive: 'drive',
+    filterCutoff: 'filter_cutoff',
+    filterResonance: 'filter_resonance',
+    sendReverb: 'send_reverb',
+    sendDelay: 'send_delay',
+    transientAttack: 'transient_attack',
+    transientSustain: 'transient_sustain',
+    busRoute: 'bus_route',
+    engineType: 'engine_type',
+};

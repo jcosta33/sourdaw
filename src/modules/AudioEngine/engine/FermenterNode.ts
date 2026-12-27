@@ -10,12 +10,20 @@
  */
 
 import { raceAbortSignal } from '#/infra/audioWorklet/raceAbortSignal';
+import { requestWorkletReady } from '#/infra/audioWorklet/requestWorkletReady';
 import { createReadyHandshake, ensureWorkletRegistered, fetchWasmModule } from '#/infra/audioWorklet/workletInitShared';
 import { INIT_SAB_MESSAGE_TYPE } from '#/infra/audioWorklet/workletPortMessages';
 import { logger } from '#/infra/logger/appLogger';
 
 import { STEREO_CHANNEL_COUNT } from '../models/ChannelLaw';
 import { FERMENTER_AUTOMATION_PARAM_IDS } from '../models/FermenterAutomationParams';
+import {
+    FERMENTER_OFFLINE_NOTES_ADMITTED,
+    type AdmitFermenterOfflineNotes,
+    type FermenterNoteMessage,
+    type FermenterOfflineNote,
+} from '../models/FermenterOfflineNotes';
+import { isOfflineAudioContext } from '../transformers/isOfflineAudioContext';
 import fermenterProcessorUrl from '../worklets/fermenterProcessor.ts?worker&url';
 
 import {
@@ -52,6 +60,7 @@ export type FermenterTelemetryData = {
     peakL: number;
     peakR: number;
     scopeBuffer: Float32Array;
+    activeVoices: number | undefined;
 };
 
 /**
@@ -66,10 +75,12 @@ function projectFermenterTelemetry(view: Float32Array): FermenterTelemetryData {
     for (let index = 0; index < FERMENTER_SCOPE_SAMPLES; index++) {
         scopeBuffer[index] = view[FERMENTER_IDX.scopeBase + index] ?? 0;
     }
+    const encodedVoices = view[FERMENTER_IDX.activeVoices] ?? 0;
     return {
         peakL: view[FERMENTER_IDX.peakL] ?? 0,
         peakR: view[FERMENTER_IDX.peakR] ?? 0,
         scopeBuffer,
+        activeVoices: encodedVoices === 0 ? undefined : encodedVoices - 1,
     };
 }
 
@@ -114,10 +125,19 @@ export type FermenterNodeResult = {
     disconnect: () => void;
     destroy: () => void;
     ready: Promise<Record<string, unknown>>;
+    admitOfflineNotes?: (signal: AbortSignal) => Promise<void>;
 };
 
 export function isFermenterDevice(deviceType: string): boolean {
     return deviceType === 'fermenter';
+}
+
+function postWorkletDispose(port: MessagePort): void {
+    try {
+        port.postMessage({ type: 'dispose' });
+    } catch (error) {
+        logger.warn('FermenterNode failed to post worklet dispose message:', error);
+    }
 }
 
 /**
@@ -144,8 +164,7 @@ export async function createFermenterNode(
 
     signal?.throwIfAborted();
 
-    const schedulingMode =
-        typeof OfflineAudioContext !== 'undefined' && ctx instanceof OfflineAudioContext ? 'offline' : 'live';
+    const schedulingMode = isOfflineAudioContext(ctx) ? 'offline' : 'live';
     let node: AudioWorkletNode;
     try {
         node = new AudioWorkletNode(ctx, 'fermenter-processor', {
@@ -162,6 +181,38 @@ export async function createFermenterNode(
         throw error;
     }
 
+    const offlineLifetime = schedulingMode === 'offline' ? new AbortController() : null;
+    let offlineNotes: FermenterOfflineNote[] | null = offlineLifetime ? [] : null;
+
+    function postNote(note: FermenterNoteMessage): void {
+        if (isNodeStopped() || portClosed) {
+            return;
+        }
+        if (offlineLifetime === null) {
+            postControlMessage(note);
+            return;
+        }
+        if (offlineNotes === null) {
+            throw new Error('Fermenter offline note plan is closed');
+        }
+        offlineNotes.push({ ...note, sampleFrame: note.sampleFrame ?? 0 });
+    }
+
+    async function admitOfflineNotes(signal: AbortSignal): Promise<void> {
+        if (offlineLifetime === null || offlineNotes === null) {
+            throw new Error('Fermenter offline note plan is closed');
+        }
+        const request: AdmitFermenterOfflineNotes = {
+            type: 'admit-offline-fermenter-notes',
+            notes: offlineNotes.sort((left, right) => left.sampleFrame - right.sampleFrame),
+        };
+        offlineNotes = null;
+        await requestWorkletReady(node, request, 'Fermenter offline note admission', {
+            signal: AbortSignal.any([signal, offlineLifetime.signal]),
+            readyMessageType: FERMENTER_OFFLINE_NOTES_ADMITTED,
+        });
+    }
+
     let bypassed = false;
 
     // Fermenter's scope waveform (128 floats) does not fit the pooled 32-float
@@ -176,7 +227,26 @@ export async function createFermenterNode(
     });
     let telemetryRafId: number | null = null;
     let runtimeFaulted = false;
+    let destroyed = false;
     let portClosed = false;
+
+    function isNodeStopped(): boolean {
+        return destroyed || runtimeFaulted;
+    }
+
+    function cancelTelemetryPoll(): void {
+        if (telemetryRafId !== null) {
+            cancelAnimationFrame(telemetryRafId);
+            telemetryRafId = null;
+        }
+    }
+
+    function postControlMessage(message: Record<string, unknown>): void {
+        if (isNodeStopped() || portClosed) {
+            return;
+        }
+        node.port.postMessage(message);
+    }
 
     const closePort = (): void => {
         if (portClosed) {
@@ -184,14 +254,20 @@ export async function createFermenterNode(
         }
         portClosed = true;
         node.onprocessorerror = null;
+        node.port.onmessage = null;
         node.port.close();
     };
 
     const handleTerminalFault = (message: string, reportToOwner: boolean): void => {
-        if (runtimeFaulted) {
+        if (isNodeStopped()) {
             return;
         }
         runtimeFaulted = true;
+        offlineLifetime?.abort(new Error(message));
+        offlineNotes = null;
+        cancelTelemetryPoll();
+        slot = null;
+        closePort();
         if (reportToOwner) {
             logger.warn('FermenterNode runtime fault (processor terminated):', message);
             try {
@@ -200,7 +276,6 @@ export async function createFermenterNode(
                 logger.error(new Error('FermenterNode runtime-failure callback failed', { cause: callbackError }));
             }
         }
-        closePort();
     };
 
     if (slot) {
@@ -224,6 +299,9 @@ export async function createFermenterNode(
         handleTerminalFault(message, outcome === 'late');
     };
     const readyPromise = handshake.promise;
+    // Observe rejections triggered by teardown before any caller attaches a handler,
+    // without consuming the rejection for callers awaiting `result.ready`.
+    void readyPromise.catch(() => undefined);
 
     node.port.postMessage({ type: 'init' });
 
@@ -231,7 +309,7 @@ export async function createFermenterNode(
         workletNode: node,
         noteOn(note: number, velocity: number, sampleFrame?: number, channel?: number) {
             if (!bypassed && note >= 0 && note < 128) {
-                node.port.postMessage({
+                postNote({
                     type: 'noteOn',
                     note,
                     velocity: Math.min(127, Math.max(0, velocity)),
@@ -243,7 +321,7 @@ export async function createFermenterNode(
         // `channel` narrows the release to one MPE member channel; omit it
         // and every voice at that pitch is released, as before.
         noteOff(note: number, sampleFrame?: number, channel?: number) {
-            node.port.postMessage({ type: 'noteOff', note, sampleFrame, channel });
+            postNote({ type: 'noteOff', note, sampleFrame, channel });
         },
         noteExpression(
             note: number,
@@ -261,7 +339,7 @@ export async function createFermenterNode(
             if (!Number.isFinite(bendSemitones) || !Number.isFinite(pressure) || !Number.isFinite(slide)) {
                 return;
             }
-            node.port.postMessage({
+            postNote({
                 type: 'noteExpression',
                 note,
                 channel,
@@ -276,11 +354,14 @@ export async function createFermenterNode(
             // queued notes and releases all held voices. Called by the
             // transport-stop path and by TrackNode.updateBypass on bypass entry
             // (TrackNode owns bypass-entry release semantics).
-            node.port.postMessage({ type: 'allNotesOff' });
+            if (offlineNotes !== null) {
+                offlineNotes.length = 0;
+            }
+            postControlMessage({ type: 'allNotesOff' });
         },
         setParam(name: string, value: number | number[], sampleFrame?: number) {
             if (Array.isArray(value) || Number.isFinite(value)) {
-                node.port.postMessage({ type: 'param', name, value, sampleFrame });
+                postControlMessage({ type: 'param', name, value, sampleFrame });
             }
         },
         acceptsScheduledParam(name: string) {
@@ -304,11 +385,11 @@ export async function createFermenterNode(
                         Number.isFinite(segment.endValue)
                 );
             if (valid) {
-                node.port.postMessage({ type: 'paramAutomation', paramId, segments });
+                postControlMessage({ type: 'paramAutomation', paramId, segments });
             }
         },
         setPatch(patch: Record<string, unknown>) {
-            node.port.postMessage({ type: 'patch', patch });
+            postControlMessage({ type: 'patch', patch });
         },
         setBypass(state: boolean) {
             // Only gates *new* noteOn. Releasing voices already held on bypass
@@ -316,7 +397,7 @@ export async function createFermenterNode(
             bypassed = state;
         },
         processorLifecycle() {
-            if (runtimeFaulted || !slot || !lifecycleReader) {
+            if (isNodeStopped() || !slot || !lifecycleReader) {
                 return null;
             }
             const before = Atomics.load(slot.seqView, TELEMETRY_SEQ_IDX);
@@ -332,11 +413,8 @@ export async function createFermenterNode(
             return lifecycle;
         },
         onTelemetry(cb: (data: FermenterTelemetryData) => void) {
-            if (telemetryRafId !== null) {
-                cancelAnimationFrame(telemetryRafId);
-                telemetryRafId = null;
-            }
-            if (!slot) {
+            cancelTelemetryPoll();
+            if (isNodeStopped() || !slot) {
                 return;
             }
             // Read under the slot seqlock (audit RT-2): peaks and the 128 waveform
@@ -356,15 +434,22 @@ export async function createFermenterNode(
             // sample and again when the counter settles to the next even value.
             // Skipping odd samples costs nothing: the publish that is in flight
             // lands in the next frame, ~16 ms later.
-            let lastGeneration = Atomics.load(seqView, TELEMETRY_SEQ_IDX);
+            let lastGeneration: number | null = null;
             const poll = () => {
+                if (isNodeStopped()) {
+                    telemetryRafId = null;
+                    return;
+                }
                 const generation = Atomics.load(seqView, TELEMETRY_SEQ_IDX);
                 const settled = (generation & 1) === 0;
                 if (settled && generation !== lastGeneration) {
-                    lastGeneration = generation;
-                    cb(readTelemetry());
+                    const snapshot = readTelemetry();
+                    if (snapshot.activeVoices !== undefined) {
+                        lastGeneration = generation;
+                        cb(snapshot);
+                    }
                 }
-                telemetryRafId = requestAnimationFrame(poll);
+                telemetryRafId = isNodeStopped() ? null : requestAnimationFrame(poll);
             };
             telemetryRafId = requestAnimationFrame(poll);
         },
@@ -379,21 +464,32 @@ export async function createFermenterNode(
             }
         },
         destroy() {
-            if (telemetryRafId !== null) {
-                cancelAnimationFrame(telemetryRafId);
-                telemetryRafId = null;
+            if (destroyed) {
+                return;
             }
+            destroyed = true;
+            offlineLifetime?.abort(new Error('Fermenter offline processor was disposed'));
+            offlineNotes = null;
+            cancelTelemetryPoll();
             // A wide slot owns its SharedArrayBuffer outright and has no index in
             // the pooled allocator — dropping the reference is the whole release.
             slot = null;
-            node.onprocessorerror = null;
+            handshake.reject(new Error('FermenterNode destroyed before ready'));
             try {
                 node.disconnect();
             } catch {
                 // ignore
             }
+            if (!portClosed && !runtimeFaulted) {
+                // Signal the 0-input worklet to return `false` from `process()`
+                // before closing the port, or it stays alive on the audio thread.
+                node.onprocessorerror = null;
+                node.port.onmessage = null;
+                postWorkletDispose(node.port);
+            }
             closePort();
         },
         ready: readyPromise,
+        admitOfflineNotes: offlineLifetime ? admitOfflineNotes : undefined,
     };
 }

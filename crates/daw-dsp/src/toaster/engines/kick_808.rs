@@ -21,7 +21,7 @@ fn fast_tanh(x: f32) -> f32 {
     let x2 = x * x;
     x * (27.0 + x2) / (27.0 + 9.0 * x2)
 }
-use crate::toaster::bridged_t::BridgedTFilter;
+use crate::toaster::bridged_t::TunableBridgedT;
 use crate::toaster::dc_block::DcBlocker;
 use crate::toaster::tolerance::{cap, prng_state, res};
 
@@ -40,14 +40,12 @@ const DECAY_MAX_S: f32 = 0.8;
 pub struct Kick808Engine {
     // Component values (may be jittered by tolerance seed)
     r167: f32,
-    c41: f32,
-    c42: f32,
     // R_eff range
     r_eff_attack: f32, // R166 alone (~6.8kΩ) — during attack pulse
     r_eff_rest: f32,   // R165+R166 (~53.8kΩ) — resting state
 
     // Bridged-T filter
-    bridged_t: BridgedTFilter,
+    bridged_t: TunableBridgedT,
 
     // Envelope state
     amp_env: f32,
@@ -80,7 +78,6 @@ pub struct Kick808Engine {
 
     // Parameters
     decay: f32, // 0..1 normalized
-    tune: f32,  // semitones offset
 
     // Velocity (for accent behavior)
     velocity: f32,
@@ -107,11 +104,9 @@ impl Kick808Engine {
 
         let mut engine = Self {
             r167,
-            c41,
-            c42,
             r_eff_attack,
             r_eff_rest,
-            bridged_t: BridgedTFilter::new(),
+            bridged_t: TunableBridgedT::new(c41, c42),
             amp_env: 0.0,
             amp_decay_coeff: 0.0,
             pitch_env: 0.0,
@@ -128,7 +123,6 @@ impl Kick808Engine {
             tone_coeff: 0.9,
             dc_block: DcBlocker::new(sample_rate),
             decay: 0.5,
-            tune: 0.0,
             velocity: 1.0,
             active: false,
         };
@@ -136,7 +130,7 @@ impl Kick808Engine {
         // Initialize bridged-T at resting R_eff
         engine
             .bridged_t
-            .update_coefficients(r_eff_rest, r167, c41, c42, sample_rate);
+            .update_coefficients(r_eff_rest, r167, sample_rate);
 
         engine
     }
@@ -193,7 +187,7 @@ impl Kick808Engine {
 
         // Per-sample coefficient update (critical during attack phase)
         self.bridged_t
-            .update_coefficients(r_eff, self.r167, self.c41, self.c42, sample_rate);
+            .update_coefficients(r_eff, self.r167, sample_rate);
 
         // --- Pulse shaper excitation ---
         // Accent: trigger voltage scales pulse amplitude (5V unaccented, 15V full accent)
@@ -258,7 +252,7 @@ impl Kick808Engine {
                 self.decay = value.clamp(0.0, 1.0);
             }
             TUNE => {
-                self.tune = value.clamp(-24.0, 24.0);
+                self.bridged_t.set_tune(value);
             }
             TONE => {
                 // Tone controls tone LPF coefficient

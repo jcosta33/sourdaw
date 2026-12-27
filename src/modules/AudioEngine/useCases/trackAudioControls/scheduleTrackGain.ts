@@ -1,4 +1,4 @@
-import { audioEngine } from '../../repositories/createWebAudioEngine';
+import { readAudioEngine } from '../engineAccess/readAudioEngine';
 
 /**
  * RT-5 live-automation write for the track fader gain. `time` is the absolute
@@ -8,5 +8,5 @@ import { audioEngine } from '../../repositories/createWebAudioEngine';
  * `GainNode.gain` AudioParam a-rate rather than stepping at the scheduler grain.
  */
 export function scheduleTrackGain(trackId: string, gain: number, time: number): void {
-    audioEngine.scheduleTrackGain(trackId, gain, time);
+    readAudioEngine().scheduleTrackGain(trackId, gain, time);
 }

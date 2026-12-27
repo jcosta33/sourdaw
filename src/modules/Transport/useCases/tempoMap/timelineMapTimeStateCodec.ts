@@ -514,52 +514,48 @@ function encodedNumbersEqual(left: EncodedNumber, right: EncodedNumber): boolean
     return false;
 }
 
+function tempoChangesEqual(left: EncodedTempoChange, right: EncodedTempoChange): boolean {
+    return (
+        left.id === right.id &&
+        left.curve === right.curve &&
+        encodedNumbersEqual(left.beat, right.beat) &&
+        encodedNumbersEqual(left.tempo, right.tempo)
+    );
+}
+
 function tempoSnapshotsEqual(
     left: TimelineMapTimeStateSnapshot['tempo'],
     right: TimelineMapTimeStateSnapshot['tempo']
 ): boolean {
-    if (left.changes.length !== right.changes.length) {
-        return false;
-    }
-    for (let index = 0; index < left.changes.length; index += 1) {
-        const leftChange = left.changes[index];
-        const rightChange = right.changes[index];
-        if (
-            !leftChange ||
-            !rightChange ||
-            leftChange.id !== rightChange.id ||
-            leftChange.curve !== rightChange.curve ||
-            !encodedNumbersEqual(leftChange.beat, rightChange.beat) ||
-            !encodedNumbersEqual(leftChange.tempo, rightChange.tempo)
-        ) {
-            return false;
-        }
-    }
-    return true;
+    return (
+        left.changes.length === right.changes.length &&
+        left.changes.every((leftChange, index) => {
+            const rightChange = right.changes[index];
+            return rightChange !== undefined && tempoChangesEqual(leftChange, rightChange);
+        })
+    );
+}
+
+function timeSignatureChangesEqual(left: EncodedTimeSignatureChange, right: EncodedTimeSignatureChange): boolean {
+    return (
+        left.id === right.id &&
+        encodedNumbersEqual(left.beat, right.beat) &&
+        encodedNumbersEqual(left.numerator, right.numerator) &&
+        encodedNumbersEqual(left.denominator, right.denominator)
+    );
 }
 
 function timeSignatureSnapshotsEqual(
     left: TimelineMapTimeStateSnapshot['timeSignature'],
     right: TimelineMapTimeStateSnapshot['timeSignature']
 ): boolean {
-    if (left.changes.length !== right.changes.length) {
-        return false;
-    }
-    for (let index = 0; index < left.changes.length; index += 1) {
-        const leftChange = left.changes[index];
-        const rightChange = right.changes[index];
-        if (
-            !leftChange ||
-            !rightChange ||
-            leftChange.id !== rightChange.id ||
-            !encodedNumbersEqual(leftChange.beat, rightChange.beat) ||
-            !encodedNumbersEqual(leftChange.numerator, rightChange.numerator) ||
-            !encodedNumbersEqual(leftChange.denominator, rightChange.denominator)
-        ) {
-            return false;
-        }
-    }
-    return true;
+    return (
+        left.changes.length === right.changes.length &&
+        left.changes.every((leftChange, index) => {
+            const rightChange = right.changes[index];
+            return rightChange !== undefined && timeSignatureChangesEqual(leftChange, rightChange);
+        })
+    );
 }
 
 function snapshotsEqual(left: TimelineMapTimeStateSnapshot, right: TimelineMapTimeStateSnapshot): boolean {
@@ -583,6 +579,8 @@ export const timelineMapTimeStateCodec = {
     encodeState,
     snapshotsEqual,
     stateMatchesSnapshot,
+    tempoChangesEqual,
     tempoSnapshotsEqual,
+    timeSignatureChangesEqual,
     timeSignatureSnapshotsEqual,
 };

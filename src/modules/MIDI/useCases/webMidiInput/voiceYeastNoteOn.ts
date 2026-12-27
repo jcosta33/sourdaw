@@ -1,7 +1,7 @@
 import { type Device } from '#/modules/Arrangement/stores';
 import {
-    type audioEngine,
     isBypassedNoteReceiver,
+    type readAudioEngine,
     resolveDrumKitBy,
     resolveDrumKitOutputGain,
     resolveLiveNoteControls,
@@ -11,6 +11,7 @@ import { resolveToasterPadIndex, TOASTER_NEUTRAL_MIDI_NOTE } from '#/utils/toast
 
 import { type midiMessageHandlerDependencies } from './midiMessageHandlerDependencies';
 import { resolveDeviceNode } from './resolveDeviceNode';
+import { velocityCalibration } from './velocityCalibration';
 
 /**
  * Length for a Yeast-generated note that reports no lifetime of its own, on a
@@ -21,7 +22,7 @@ const FALLBACK_GENERATED_NOTE_SECONDS = 0.5;
 /** Releases one captured voice at a sample frame, or at once when none is given. */
 type CapturedVoiceRelease = (sampleFrame?: number, releaseVelocity?: number) => void;
 
-type YeastVoicingStrip = ReturnType<typeof audioEngine.getTrackStrip>;
+type YeastVoicingStrip = ReturnType<ReturnType<typeof readAudioEngine>['getTrackStrip']>;
 
 /** The note surface Fermenter, Levain and Crumbs share: velocity in MIDI units, release by pitch and channel. */
 type KeyboardVoice = Readonly<{
@@ -57,7 +58,7 @@ type VoiceYeastNoteOnInput = Readonly<{
     toasterChildPad: number | null;
     strip: YeastVoicingStrip;
     /** Keys a Faust instrument's voice on and off at a time, as `startFaustNote` does. */
-    engine: Pick<typeof audioEngine, 'scheduleDeviceKeyOn' | 'scheduleDeviceKeyOff'>;
+    engine: Pick<ReturnType<typeof readAudioEngine>, 'scheduleDeviceKeyOn' | 'scheduleDeviceKeyOff'>;
     context: BaseAudioContext;
     /** The strip input a kit or built-in synth voice connects to. */
     resolveDestination: () => AudioNode;
@@ -108,7 +109,13 @@ function voiceWorkletSynth(input: VoiceYeastNoteOnInput, device: Device): void {
     }
     if (liveNoteControls.controlsKey === 'grandBouleControls') {
         const control = deviceNode?.grandBouleControls;
-        const scaledVelocity = liveNoteControls.scaleVelocity(velocity);
+        let calibratedVelocity: number | null = null;
+        if (control?.ready && deviceNode) {
+            calibratedVelocity = velocityCalibration
+                .read('voiceYeastNoteOn')
+                .calibratedVelocity(deviceNode.deviceId, velocity);
+        }
+        const scaledVelocity = calibratedVelocity ?? liveNoteControls.scaleVelocity(velocity);
         if (control) {
             capture(
                 () => control.noteOn(note, scaledVelocity, sampleFrame, channel),
