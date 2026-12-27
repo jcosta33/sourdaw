@@ -41,7 +41,8 @@ export function flushPendingPoints(key: string): void {
     // redraw the untouched segment to the next old point.
     const touchTrack = isTouchRecording(session.trackId);
     const lane = touchTrack ? automationStore.value?.lanes.find((candidate) => candidate.id === laneId) : undefined;
-    const returnPoint = lane ? buildTouchReturnPoint(lane.points, thinned[thinned.length - 1]!.beat) : null;
+    const lastThinned = thinned[thinned.length - 1];
+    const returnPoint = lane && lastThinned ? buildTouchReturnPoint(lane.points, lastThinned.beat) : null;
     batchAddAutomationPoints(laneId, thinned);
     if (returnPoint) {
         // Zero merge epsilon: the return point is the hard step back to the old

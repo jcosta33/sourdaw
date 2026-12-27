@@ -37,7 +37,7 @@ function seedProject(points: AutomationPoint[] = baselinePoints): void {
 
     const lane = createAutomationLane(TRACK_ID, 'gain', 'Gain');
     automationStore.set({
-        lanes: [{ ...lane, id: LANE_ID, points: points.map((point) => ({ ...point })) }],
+        lanes: [{ ...lane, id: LANE_ID, points: structuredClone(points) }],
     });
     transportStore.set({ ...defaultTransportState, isPlaying: true, tempo: 120, playheadPosition: 4 });
 }
@@ -102,6 +102,7 @@ describe('a Touch ride returns to the pre-existing lane', () => {
         recordShortRide();
         stopAutomationRecording(8);
 
+        expect(getAutomationValueAtBeat(LANE_ID, 8)).toBeCloseTo(0.2, 10);
         expectPreExistingCurveAfterRide();
     });
 

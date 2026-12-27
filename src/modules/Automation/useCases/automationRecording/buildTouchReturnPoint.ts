@@ -37,7 +37,10 @@ export function buildTouchReturnPoint(
         return { beat: returnBeat, value: first.value, curve: 'linear', tension: 0 };
     }
 
-    const start = lanePoints[segmentIndex]!;
+    const start = lanePoints[segmentIndex];
+    if (start === undefined) {
+        return null;
+    }
     const next = lanePoints[segmentIndex + 1];
     if (next === undefined) {
         return { beat: returnBeat, value: start.value, curve: 'linear', tension: 0 };
