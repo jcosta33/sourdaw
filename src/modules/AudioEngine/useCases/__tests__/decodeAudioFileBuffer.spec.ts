@@ -136,6 +136,27 @@ describe('decodeAudioFileBuffer', () => {
         expect(result).toBe(webBuffer);
     });
 
+    it('falls back to the engine context when the native-rate decode context has no decoder', async () => {
+        vi.stubGlobal(
+            'OfflineAudioContext',
+            class MockOfflineDecodeContextWithoutDecoder {
+                sampleRate: number;
+                constructor(_channels: number, _length: number, sampleRate: number) {
+                    this.sampleRate = sampleRate;
+                }
+            }
+        );
+        const webBuffer = makeToneBuffer(44_100, 1000, 0.1);
+        mocks.decodeAudioData.mockResolvedValue(webBuffer);
+
+        const result = await decodeAudioFileBuffer(makeFile('native-44k.wav', makeWavHeader(44_100)));
+
+        expect(mocks.decodeAudioData).toHaveBeenCalledTimes(1);
+        expect(mocks.decodeAudioBytesWasm).not.toHaveBeenCalled();
+        expect(result.sampleRate).toBe(48_000);
+        expect(result.length).toBe(Math.round((webBuffer.length * 48_000) / 44_100));
+    });
+
     it.each([44_100, 96_000])('converts Symphonia WASM fallback output from %i Hz to 48 kHz', async (sourceRate) => {
         mocks.decodeAudioData.mockRejectedValue(new Error('unsupported codec'));
         const wasmBuffer = makeToneBuffer(sourceRate, 1000, 0.1);
