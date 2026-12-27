@@ -736,20 +736,28 @@ describe('scheduleTrackClips — frozen tracks', () => {
         expect(mocks.buildDeviceChain).not.toHaveBeenCalled();
     });
 
-    it('plays a frozen buffer that runs past the region end for its whole remaining length', async () => {
+    it('cuts a frozen buffer whose clip straddles the region end with a closing micro-fade', async () => {
         const frozenBuffer = makeBuffer(3);
         mocks.audioBufferCache.get.mockImplementation((id) => (id === 'frozen-buf' ? frozenBuffer : undefined));
-        const { ctx, sources } = makeRecordingOfflineCtx();
+        const { ctx, sources, gains } = makeRecordingOfflineCtx();
         const track = TrackDummy.create({
             freezeState: { status: 'frozen', frozenBufferId: 'frozen-buf' },
-            clips: [makeAudioClip({ audioBufferId: 'other-buf' })],
+            clips: [makeAudioClip({ audioBufferId: 'other-buf', startBeat: 2, endBeat: 6 })],
         });
 
-        // The buffer starts at 1 s (the clip at beat 2) and runs to 4 s; the region ends at 2.5 s inside a 60 s render.
-        await run({ track, ctx, regionEndSeconds: 2.5 });
+        // The clip spans beats 2-6 (1 s to 3 s) and the buffer runs 1 s to 4 s;
+        // the region ends at 2.5 s, so playback is cut to 1.5 s with a closing fade.
+        const { trackGainNode } = await run({ track, ctx, regionEndSeconds: 2.5 });
 
         expect(sources).toHaveLength(1);
-        expect(sources[0]!.start).toHaveBeenCalledWith(1, 0, 3);
+        const source = sources[0]!;
+        expect(source.start).toHaveBeenCalledWith(1, 0, 1.5);
+        const cutGain = source.connect.mock.calls[0]![0] as FakeGain;
+        expect(cutGain).not.toBe(trackGainNode);
+        expect(gains).toContain(cutGain);
+        expect(cutGain.connect).toHaveBeenCalledWith(trackGainNode);
+        expect(cutGain.gain.setValueAtTime).toHaveBeenCalledWith(1, 2.5 - MICRO_FADE_SECONDS);
+        expect(cutGain.gain.linearRampToValueAtTime).toHaveBeenCalledWith(0, 2.5);
     });
 
     it('keeps the tail a frozen bake carries past the track content when the region ends with the content', async () => {
