@@ -91,7 +91,7 @@ export type ChordTrackController = ChordTrackUiState &
         scrollX: number;
         viewportWidth: number;
         useFlats: boolean;
-        onRowGone: ChordTrackControllerOptions['onRowGone'];
+        onRowGone?: ChordTrackControllerOptions['onRowGone'];
         dragSession: ReturnType<typeof useLaneDragSession>;
         longPress: ReturnType<typeof useLongPress>;
     };
