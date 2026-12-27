@@ -30,12 +30,14 @@ vi.mock('#/components/daw/DawCompactInput', () => ({
         onBlur,
         onKeyDown,
         autoFocus,
+        'aria-label': ariaLabel,
     }: {
         value: string;
         onChange: (e: React.ChangeEvent<HTMLInputElement>) => void;
         onBlur?: () => void;
         onKeyDown?: (e: React.KeyboardEvent) => void;
         autoFocus?: boolean;
+        'aria-label'?: string;
     }) => (
         <input
             data-testid="compact-input"
@@ -44,6 +46,7 @@ vi.mock('#/components/daw/DawCompactInput', () => ({
             onBlur={onBlur}
             onKeyDown={onKeyDown}
             autoFocus={autoFocus}
+            aria-label={ariaLabel}
         />
     ),
 }));
@@ -151,6 +154,27 @@ describe('TrackHeaderSection', () => {
         const nameButton = screen.getByText('Test Track');
         fireEvent.click(nameButton);
         expect(screen.getByTestId('compact-input')).toBeInTheDocument();
+    });
+
+    it('names the track name button with its rename purpose and the track name', () => {
+        render(<TrackHeaderSection track={mockTrack} />);
+        const renameButton = screen.getByRole('button', { name: 'Rename track Test Track' });
+        expect(renameButton).toHaveAccessibleName('Rename track Test Track');
+    });
+
+    it('labels the editing name field with the authoritative track name and keeps it stable while typing', () => {
+        render(<TrackHeaderSection track={mockTrack} />);
+        fireEvent.click(screen.getByRole('button', { name: 'Rename track Test Track' }));
+        const nameInput = screen.getByRole('textbox', { name: 'Track name for Test Track' });
+        expect(nameInput).toHaveAccessibleName('Track name for Test Track');
+        expect(nameInput).toHaveValue('Test Track');
+        expect(screen.getByText('Name')).toBeInTheDocument();
+
+        fireEvent.change(nameInput, { target: { value: 'Renamed Track' } });
+        const editedInput = screen.getByRole('textbox', { name: 'Track name for Test Track' });
+        expect(editedInput).toHaveAccessibleName('Track name for Test Track');
+        expect(editedInput).toHaveValue('Renamed Track');
+        expect(screen.getByText('Name')).toBeInTheDocument();
     });
 
     it('should show track kind', () => {
