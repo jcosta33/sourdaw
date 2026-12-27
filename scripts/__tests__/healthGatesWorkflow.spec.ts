@@ -49,6 +49,11 @@ import { hasLiveMember, killGroup, spawnBoundedSync } from './helpers/boundedPro
 const scriptDirectory = dirname(fileURLToPath(import.meta.url));
 const repositoryRoot = resolve(scriptDirectory, '../..');
 const SPAWN_CEILING_MS = 10_000;
+// The trusted delivery guard's restricted PATH omits standard system tool directories.
+const runnerEnvironment = {
+    ...process.env,
+    PATH: [process.env.PATH, '/usr/local/bin', '/usr/bin', '/bin'].filter(Boolean).join(':'),
+};
 const PINNED_ACTION_REF = /^[^/\s]+\/[^@\s]+@[0-9a-f]{40}$/;
 
 const WORKFLOW_PERMISSION_PINS: Readonly<Record<string, Readonly<Record<string, string>>>> = {
@@ -655,7 +660,7 @@ describe('health-gate workflow contracts', () => {
         const reportRun = String(report?.run);
         const directory = mkdtempSync(join(tmpdir(), 'checkout-observer-'));
         const observer = join(directory, 'lint-checkout-observation');
-        const environment = { ...process.env, RUNNER_TEMP: directory, GITHUB_WORKSPACE: directory };
+        const environment = { ...runnerEnvironment, RUNNER_TEMP: directory, GITHUB_WORKSPACE: directory };
         exerciseCheckoutFixture(
             directory,
             () => {
@@ -1164,7 +1169,7 @@ print('fixture passed')
 
             const gatePass = spawnSync('bash', ['-c', gateRun], {
                 env: {
-                    ...process.env,
+                    ...runnerEnvironment,
                     DRAFT: 'false',
                     RESULTS: JSON.stringify({ scope: { result: 'success' }, validation: { result: 'success' } }),
                 },
@@ -1174,7 +1179,7 @@ print('fixture passed')
 
             const gateDraft = spawnSync('bash', ['-c', gateRun], {
                 env: {
-                    ...process.env,
+                    ...runnerEnvironment,
                     DRAFT: 'true',
                     RESULTS: JSON.stringify({ scope: { result: 'success' }, validation: { result: 'success' } }),
                 },
@@ -1184,7 +1189,7 @@ print('fixture passed')
 
             const gateFailedValidation = spawnSync('bash', ['-c', gateRun], {
                 env: {
-                    ...process.env,
+                    ...runnerEnvironment,
                     DRAFT: 'false',
                     RESULTS: JSON.stringify({ scope: { result: 'success' }, validation: { result: 'failure' } }),
                 },
@@ -1194,7 +1199,7 @@ print('fixture passed')
 
             const gateCancelledScope = spawnSync('bash', ['-c', gateRun], {
                 env: {
-                    ...process.env,
+                    ...runnerEnvironment,
                     DRAFT: 'false',
                     RESULTS: JSON.stringify({ scope: { result: 'cancelled' }, validation: { result: 'skipped' } }),
                 },
@@ -1203,14 +1208,14 @@ print('fixture passed')
             expect(gateCancelledScope.status).not.toBe(0);
 
             const validationPass = spawnSync('bash', ['-c', validationGateRun], {
-                env: { ...process.env, PULL_REQUEST: 'true', RESULTS: makeValidationResults() },
+                env: { ...runnerEnvironment, PULL_REQUEST: 'true', RESULTS: makeValidationResults() },
                 encoding: 'utf8',
             });
             expect(validationPass.status).toBe(0);
 
             const validationFail = spawnSync('bash', ['-c', validationGateRun], {
                 env: {
-                    ...process.env,
+                    ...runnerEnvironment,
                     PULL_REQUEST: 'true',
                     RESULTS: makeValidationResults({ lint: { result: 'failure' } }),
                 },
@@ -1220,7 +1225,7 @@ print('fixture passed')
 
             const validationCancelled = spawnSync('bash', ['-c', validationGateRun], {
                 env: {
-                    ...process.env,
+                    ...runnerEnvironment,
                     PULL_REQUEST: 'true',
                     RESULTS: makeValidationResults({ static: { result: 'cancelled' } }),
                 },
@@ -1315,7 +1320,7 @@ print('fixture passed')
 
             const runGate = (results: string): number | null =>
                 spawnSync('bash', ['-c', validationGateRun], {
-                    env: { ...process.env, PULL_REQUEST: 'true', RESULTS: results },
+                    env: { ...runnerEnvironment, PULL_REQUEST: 'true', RESULTS: results },
                     encoding: 'utf8',
                 }).status;
             const base = toObject(JSON.parse(makeValidationResults()), 'validation results');
@@ -1352,7 +1357,7 @@ print('fixture passed')
                 writeFileSync(output, '');
                 const scopeRun = spawnSync('bash', ['-c', String(run)], {
                     env: {
-                        ...process.env,
+                        ...runnerEnvironment,
                         EVENT: 'pull_request',
                         PROFILE: 'broad',
                         RUST: 'false',
@@ -1373,7 +1378,7 @@ print('fixture passed')
                 writeFileSync(output, '');
                 const docsRun = spawnSync('bash', ['-c', String(run)], {
                     env: {
-                        ...process.env,
+                        ...runnerEnvironment,
                         EVENT: 'pull_request',
                         PROFILE: 'docs',
                         RUST: 'false',
@@ -1400,7 +1405,7 @@ print('fixture passed')
             const baseResults = (): JsonObject => toObject(JSON.parse(makeValidationResults()), 'validation results');
             const runValidationGate = (pullRequest: 'true' | 'false', results: JsonObject) =>
                 spawnSync('bash', ['-c', validationGateRun], {
-                    env: { ...process.env, PULL_REQUEST: pullRequest, RESULTS: JSON.stringify(results) },
+                    env: { ...runnerEnvironment, PULL_REQUEST: pullRequest, RESULTS: JSON.stringify(results) },
                     encoding: 'utf8',
                 });
             const expectRejected = (result: ReturnType<typeof runValidationGate>, label: string): void => {

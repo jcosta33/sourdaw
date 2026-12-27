@@ -29,6 +29,8 @@ import { wasmFreshnessTriggerPaths } from '../hostedWasmWorkflowContract';
 type UnknownRecord = Record<string, unknown>;
 
 const repositoryRoot = resolve(import.meta.dirname, '../..');
+// The trusted delivery guard's restricted PATH omits standard system tool directories.
+const runnerPath = [process.env.PATH, '/usr/local/bin', '/usr/bin', '/bin'].filter(Boolean).join(':');
 const document = parseDocument(
     readFileSync(resolve(repositoryRoot, '.github/workflows/quantum-measurements.yml'), 'utf8')
 );
@@ -88,12 +90,20 @@ function runStep(
     return spawnSync('bash', ['-c', String(namedStep(candidate, name).run)], {
         cwd,
         encoding: 'utf8',
-        env: { ...process.env, ...environment },
+        env: {
+            ...process.env,
+            ...environment,
+            PATH: runnerPath,
+        },
     });
 }
 
 function runGit(directory: string, ...arguments_: string[]): string {
-    const result = spawnSync('git', arguments_, { cwd: directory, encoding: 'utf8' });
+    const result = spawnSync('git', arguments_, {
+        cwd: directory,
+        encoding: 'utf8',
+        env: { ...process.env, PATH: runnerPath },
+    });
     if (result.status !== 0) {
         throw new Error(result.stderr);
     }
