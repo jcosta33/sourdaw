@@ -5476,13 +5476,10 @@
     },
     "src/modules/Arrangement/useCases/clipEditing/executeSelectedTimeRangeDeletion.ts": {
         "eslint/complexity": {
-            "count": 6
+            "count": 1
         },
         "eslint/max-lines-per-function": {
-            "count": 3
-        },
-        "eslint/max-params": {
-            "count": 3
+            "count": 1
         },
         "sourdaw-craft/no-control-flow-ternary": {
             "count": 1
@@ -6414,16 +6411,10 @@
     },
     "src/modules/Arrangement/useCases/timeOperations/executeGlobalTimeOperation.ts": {
         "eslint/complexity": {
-            "count": 10
-        },
-        "eslint/max-depth": {
             "count": 1
         },
         "eslint/max-lines-per-function": {
-            "count": 3
-        },
-        "eslint/max-params": {
-            "count": 2
+            "count": 1
         }
     },
     "src/modules/Arrangement/useCases/timeOperations/isReKeyLaneTransition.ts": {
@@ -11347,25 +11338,13 @@
     },
     "src/modules/DawInterchange/useCases/parseProjectXml.ts": {
         "eslint/complexity": {
-            "count": 14
-        },
-        "eslint/max-depth": {
-            "count": 5
+            "count": 1
         },
         "eslint/max-lines-per-function": {
-            "count": 6
-        },
-        "eslint/max-params": {
-            "count": 7
+            "count": 1
         },
         "sourdaw-craft/no-control-flow-ternary": {
-            "count": 6
-        },
-        "sourdaw-craft/no-positional-boolean-flags": {
-            "count": 2
-        },
-        "typescript/no-non-null-assertion": {
-            "count": 3
+            "count": 1
         }
     },
     "src/modules/DawInterchange/useCases/serializeProjectXml.ts": {
@@ -12415,20 +12394,6 @@
             "count": 2
         }
     },
-    "src/modules/MIDI/services/transformMidiGlobalTimeState.ts": {
-        "eslint/complexity": {
-            "count": 3
-        },
-        "eslint/max-depth": {
-            "count": 2
-        },
-        "eslint/max-lines-per-function": {
-            "count": 2
-        },
-        "sourdaw-craft/no-useless-clone-spread": {
-            "count": 4
-        }
-    },
     "src/modules/MIDI/stores/__tests__/chordTrackStore.spec.ts": {
         "sourdaw-craft/no-silent-catch": {
             "count": 1
@@ -12788,9 +12753,6 @@
         }
     },
     "src/modules/MIDI/useCases/midiNoteCrud/prepareMidiGlobalTimeTransaction.ts": {
-        "eslint/complexity": {
-            "count": 3
-        },
         "eslint/max-lines-per-function": {
             "count": 1
         }
@@ -14016,19 +13978,7 @@
     },
     "src/modules/Project/useCases/semanticProjectQueries.ts": {
         "eslint/complexity": {
-            "count": 5
-        },
-        "sourdaw-craft/no-conditional-empty-spread": {
-            "count": 2
-        },
-        "sourdaw-craft/no-long-array-chain": {
-            "count": 3
-        },
-        "sourdaw-craft/no-spread-clone-array-method": {
             "count": 1
-        },
-        "typescript/no-non-null-assertion": {
-            "count": 3
         }
     },
     "src/modules/ProjectVersioning/models/ProjectVersion.ts": {
