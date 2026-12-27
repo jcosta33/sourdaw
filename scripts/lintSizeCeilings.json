@@ -202,7 +202,7 @@
     "src/modules/AudioEngine/useCases/offlineRender/renderInSegments.ts": 600,
     "src/modules/AudioEngine/useCases/offlineRender/renderOfflineWithNativeEngine.ts": 600,
     "src/modules/AudioEngine/useCases/offlineRender/renderTrackSubgraphOffline.ts": 600,
-    "src/modules/AudioEngine/useCases/offlineRender/scheduleTrackClips.ts": 1361,
+    "src/modules/AudioEngine/useCases/offlineRender/scheduleTrackClips.ts": 1230,
     "src/modules/AudioEngine/useCases/renderOffline.ts": 600,
     "src/modules/AudioEngine/worklets/bacteriaProcessor.ts": 600,
     "src/modules/AudioEngine/worklets/bitcrusherRateProcessor.ts": 600,

@@ -10,7 +10,7 @@ import {
 import { defaultTransportState, type TempoMapStoreState, transportStore } from '#/modules/Transport/stores';
 import { automationSlewTickSecondsForGrain } from '#/utils/automationSlew';
 import { MICRO_FADE_SECONDS } from '#/utils/clipFadeScheduleClamp';
-import { isBeatInEnabledClipLoopWindow, resolveClipLoopPassGrid } from '#/utils/clipLoopOrigin';
+import { resolveClipLoopPassGrid } from '#/utils/clipLoopOrigin';
 import { projectClipLoopExpansion } from '#/utils/clipLoopProjection';
 import { PITCH_BEND_MAX, PITCH_BEND_MIN } from '#/utils/midiData';
 import { offlineDeterministicSum } from '#/utils/offlineDeterministicSum';
@@ -64,13 +64,13 @@ import { type PedalMove } from './heldPedalLifts';
 import { liftPedalsHeldAt } from './liftPedalsHeldAt';
 import { type OfflineRenderSessionSource } from './OfflineRenderSource';
 import { projectOfflineAudioClipPlaybacks } from './projectOfflineAudioClipPlaybacks';
-import { projectOfflineYeastTrackNotes } from './projectOfflineYeastTrackNotes';
 import { readPlayedFrozenBufferId } from './readPlayedFrozenBufferId';
 import { renderTempoTimeline } from './renderTempoTimeline';
 import { resolveTrackClipsWithComping, type ResolvedClip } from './resolveTrackClipsWithComping';
 import { resolveTrackCompensationDelay } from './resolveTrackCompensationDelay';
 import { scheduleOfflineClipSource } from './scheduleOfflineClipSource';
 import { scheduleOfflineFrozenBuffer } from './scheduleOfflineFrozenBuffer';
+import { scheduleOfflineYeastSourceTracks } from './scheduleOfflineYeastSourceTracks';
 import { selectedFrozenControllerRows } from './selectedFrozenControllerRows';
 import { selectedMidiWindows } from './selectedMidiWindows';
 import { selectOfflineNoteReceiver } from './selectOfflineNoteReceiver';
@@ -79,6 +79,7 @@ import {
     type PendingControlWorkletEvent,
     type PendingNoteWorkletEvent,
     type PendingWorkletEvent,
+    type ScheduledMidiNote,
 } from './types';
 import { yieldToMain } from './yieldToMain';
 
@@ -470,29 +471,6 @@ export async function scheduleTrackClips({
         }
     }
 
-    type ScheduledMidiNote = {
-        id: string;
-        pitch: number;
-        velocity: number;
-        startSamples: number;
-        endSamples: number;
-        toasterPadIndex: number;
-        articulationId?: number;
-        channel?: number;
-        pressure?: number;
-        slide?: number;
-        pitchBend?: number;
-        pitchBendRangeSemitones?: number;
-        /** The note's projected start, from which its recorded expression curves are placed. */
-        startBeat: number;
-        /** The note's projected end as written, past any cut the render region makes. */
-        endBeat: number;
-        /** How far into the note `startBeat` is when a clip cut took its head off; the curves count from the note's start. */
-        beatsIntoNote?: number;
-        recordedOwnBendBeat?: number;
-        expression?: NonNullable<Parameters<typeof projectNoteExpressionCurves>[0]['note']['expression']>;
-        clipGain: number;
-    };
     /** The clamped MPE a note carries, in the wire units project truth stores. */
     type ScheduledMpe = {
         pressure?: number;
@@ -862,199 +840,26 @@ export async function scheduleTrackClips({
         }
     }
 
-    const yeastSourceTracks = new Map<string, Track>();
-    if (processYeastMidi && !isToasterChild) {
-        for (const { sourceTrack } of clipsToProcess) {
-            if (
-                sourceTrack.kind === 'midi' &&
-                sourceTrack.devices.some((device) => isMidiTransformDevice(device.type))
-            ) {
-                yeastSourceTracks.set(sourceTrack.id, sourceTrack);
-            }
-        }
-    }
-    for (const yeastSourceTrack of yeastSourceTracks.values()) {
-        checkCallerAbort();
-        if (!processYeastMidi) {
-            break;
-        }
-        const iterations: Parameters<typeof projectOfflineYeastTrackNotes>[0]['iterations'][number][] = [];
-        for (const { clip, padIndex, sourceTrack } of clipsToProcess) {
-            if (sourceTrack.id !== yeastSourceTrack.id) {
-                continue;
-            }
-            if (clip.type !== 'midi' || clip.muted || clip.endBeat <= regionStartBeat) {
-                continue;
-            }
-            const frozenSource = clip.midiTakeSource;
-            const sourceNotes = frozenSource
-                ? []
-                : selectMidiNotesForRecordingPass(midi.notesByClipId[clip.id] ?? [], clip.midiTakeRecordingPassIndex);
-            const clipVisualLength = clip.endBeat - clip.startBeat;
-            if (clipVisualLength <= 0) {
-                continue;
-            }
-            const loopProjection = projectClipLoopExpansion({
-                clipDurationBeats: clipVisualLength,
-                configuredLoopLengthBeats: clip.loopLength,
-                loopEnabled: clip.loopEnabled ?? false,
-            });
-            const loopLength = loopProjection.loopLengthBeats;
-            // A frozen take repeats on its own grid; every other looping clip
-            // passes on the seams its loop anchor laid down.
-            const loopPassGrid = resolveClipLoopPassGrid({
-                startBeat: clip.startBeat,
-                endBeat: clip.endBeat,
-                loopOriginBeat: clip.loopOriginBeat,
-                loopEnabled: !frozenSource && (clip.loopEnabled ?? false),
-                loopLengthBeats: loopLength,
-                iterationCount: loopProjection.iterationCount,
-            });
-            const sourceOccurrenceOffset =
-                getSourceOccurrenceOffset({
-                    sourceStartBeat: clip.sourceStartBeat,
-                    segmentStartBeat: clip.startBeat,
-                    loopLength,
-                    loopEnabled: clip.loopEnabled ?? false,
-                }) + loopPassGrid.passesAheadOfAnchor;
-            const frozenRepeats = frozenSource
-                ? frozenMidiTakeRepeats(frozenSource, clip, clip.startBeat, clip.endBeat)
-                : [];
-            const firstIteration = frozenRepeats[0]?.absoluteOccurrenceIndex ?? 0;
-            const iterationCount = frozenSource ? firstIteration + frozenRepeats.length : loopPassGrid.passCount;
-            const loopEnabled = clip.loopEnabled ?? false;
-            const midiOffsetBeats = clip.midiOffsetBeats ?? 0;
-            for (let iteration = firstIteration; iteration < iterationCount; iteration++) {
-                checkCallerAbort();
-                // A frozen take counts its occurrences on its own grid, as live does.
-                const absoluteOccurrenceIndex = sourceOccurrenceOffset + iteration;
-                if (frozenSource) {
-                    const frozenRepeat = frozenRepeats[iteration - firstIteration];
-                    if (!frozenRepeat) {
-                        throw new Error('Invalid frozen MIDI take repeat');
-                    }
-                    const window = projectFrozenMidiTakeWindow({
-                        source: frozenSource,
-                        fragment: clip,
-                        recordingPassIndex: clip.midiTakeRecordingPassIndex,
-                        absoluteOccurrenceIndex: iteration,
-                        fromBeat: clip.startBeat,
-                        toBeat: clip.endBeat,
-                    });
-                    if (!window) {
-                        throw new Error('Invalid frozen MIDI take window');
-                    }
-                    const passStart = frozenRepeat.startBeat;
-                    const passEnd = frozenRepeat.endBeat;
-                    iterations.push({
-                        sourceNotes: applyTrackMidiFx({
-                            midiFx: yeastSourceTrack.midiFx,
-                            notes: window.notes,
-                            clip,
-                            projectProbabilitySeed: midi.probabilitySeed,
-                            absoluteOccurrenceIndex,
-                            selectProbability: selectMidiEventProbability,
-                        })
-                            .filter((note) =>
-                                selectMidiEventProbability({
-                                    projectProbabilitySeed: midi.probabilitySeed,
-                                    clipId: frozenSource.sourceClipId,
-                                    eventId: note.id,
-                                    absoluteOccurrenceIndex,
-                                    probabilityPercent: note.probability ?? 100,
-                                })
-                            )
-                            .map((note) => ({ ...note, startBeat: note.startBeat - passStart })),
-                        clipId: frozenSource.sourceClipId,
-                        clipStartBeat: clip.startBeat,
-                        clipEndBeat: Math.min(clip.endBeat, passEnd),
-                        iterationStartBeat: passStart,
-                        loopLengthBeats: frozenRepeat.strideBeats,
-                        midiOffsetBeats: 0,
-                        loopEnabled: false,
-                        toasterPadIndex: padIndex,
-                        clipGain: clip.gain,
-                    });
-                    continue;
-                }
-                iterations.push({
-                    // #5198 — the loop window owns membership on the row's
-                    // stored figure before the rack ever sees it: a row past
-                    // the trimmed region end, or stored at or past an
-                    // anchorless loop's length, must stay silent, and a
-                    // generator must never be fed it as pass input.
-                    sourceNotes: applyTrackMidiFx({
-                        midiFx: yeastSourceTrack.midiFx,
-                        notes: sourceNotes,
-                        clip,
-                        projectProbabilitySeed: midi.probabilitySeed,
-                        absoluteOccurrenceIndex,
-                        selectProbability: selectMidiEventProbability,
-                    }).filter(
-                        (note) =>
-                            isBeatInEnabledClipLoopWindow({
-                                relativeBeat: note.startBeat - midiOffsetBeats,
-                                startBeat: clip.startBeat,
-                                loopOriginBeat: clip.loopOriginBeat,
-                                loopLengthBeats: loopLength,
-                                loopEnabled,
-                            }) &&
-                            selectMidiEventProbability({
-                                projectProbabilitySeed: midi.probabilitySeed,
-                                clipId: clip.id,
-                                eventId: note.id,
-                                absoluteOccurrenceIndex,
-                                probabilityPercent: note.probability ?? 100,
-                            })
-                    ),
-                    clipId: clip.id,
-                    clipStartBeat: clip.startBeat,
-                    clipEndBeat: clip.endBeat,
-                    iterationStartBeat: loopPassGrid.firstPassStartBeat + iteration * loopLength,
-                    loopLengthBeats: loopLength,
-                    midiOffsetBeats,
-                    loopEnabled,
-                    // The same anchor pair the filter above read: the Yeast
-                    // chain's own gates re-assert membership on the stored
-                    // figure downstream, and they cannot evaluate the anchored
-                    // window without it (#5198 review).
-                    loopOriginBeat: clip.loopOriginBeat,
-                    toasterPadIndex: padIndex,
-                    clipGain: clip.gain,
-                });
-            }
-        }
-        if (iterations.length > 0) {
-            const scheduledNotes = projectOfflineYeastTrackNotes({
-                trackId: yeastSourceTrack.id,
-                iterations,
-                sampleRate: offlineCtx.sampleRate,
-                blockStartSamples: Math.floor(regionStartSec * offlineCtx.sampleRate),
-                blockEndSamples: Math.ceil(
-                    (regionStartSec + Math.min(regionBoundSeconds, durationSeconds)) * offlineCtx.sampleRate
-                ),
-                defaultTempo,
-                changes,
-                projectMidiEvents,
-                projectPpqEndpoints,
-                processYeastMidi,
-                projectPitch,
-            });
-            await scheduleMidiNoteBatch(
-                scheduledNotes.map((note) => {
-                    if (note.toasterPadIndex < 0) {
-                        return note;
-                    }
-                    const endpoints = projectNoteEndpoints(note.startBeat, note.endBeat, note.toasterPadIndex);
-                    return {
-                        ...note,
-                        startSamples: endpoints.startSamples,
-                        endSamples: endpoints.endSamples,
-                    };
-                })
-            );
-        }
-    }
+    await scheduleOfflineYeastSourceTracks({
+        clipsToProcess,
+        midi,
+        processYeastMidi,
+        isToasterChild: Boolean(isToasterChild),
+        checkCallerAbort,
+        regionStartBeat,
+        regionStartSec,
+        durationSeconds,
+        regionBoundSeconds,
+        defaultTempo,
+        changes,
+        sampleRate: offlineCtx.sampleRate,
+        selectMidiEventProbability,
+        projectMidiEvents,
+        projectPpqEndpoints,
+        projectPitch,
+        projectNoteEndpoints,
+        scheduleMidiNoteBatch,
+    });
 
     for (const { clip, padIndex: toasterPadIndex, sourceTrack } of clipsToProcess) {
         checkCallerAbort();
