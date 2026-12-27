@@ -1,8 +1,9 @@
 import { type FocusEvent, type RefObject, useRef, useState } from 'react';
 
+import { useAnnouncement } from '#/components/daw/useAnnouncement';
 import { executeUserAppAction } from '#/modules/Command/useCases';
 
-import { type AdjustmentLayer } from '../../stores/adjustmentLayer';
+import { adjustmentLayerStore, type AdjustmentLayer } from '../../stores/adjustmentLayer';
 
 import { useItemFocus } from './useItemFocus';
 import { useItemFocusRecovery } from './useItemFocusRecovery';
@@ -36,6 +37,7 @@ export const useAdjustmentLayerFocus = ({ layers, menuRef, focusAfterCollapse }:
     const [requestedRegionId, setRequestedRegionId] = useState<string | null>(null);
     const rowsRef = useRef(new Map<string, HTMLElement>());
     const { registerButton, requestFocus } = useItemFocus();
+    const { announcement, announce } = useAnnouncement();
 
     const focusRow = (layerId: string): void => {
         rowsRef.current.get(layerId)?.focus({ preventScroll: true });
@@ -63,10 +65,31 @@ export const useAdjustmentLayerFocus = ({ layers, menuRef, focusAfterCollapse }:
         focusAfterLast: () => focusAfterCollapse?.(),
     });
 
+    const removeHeldLayer = async (layerId: string, byKey: boolean): Promise<void> => {
+        const layer = layers.find((candidate) => candidate.id === layerId);
+        await removeHeld(layerFocus.setUnrecovered, layerId, byKey, () =>
+            executeUserAppAction({ type: 'removeAdjustmentLayer', payload: { layerId } })
+        );
+        if (layer && !adjustmentLayerStore.value?.layers.some((candidate) => candidate.id === layerId)) {
+            announce(`${layer.name} adjustment layer removed`);
+        }
+    };
+
     const removeHeldRegion = async (layerId: string, regionId: string, byKey: boolean): Promise<void> => {
+        const region = layers
+            .find((candidate) => candidate.id === layerId)
+            ?.regions.find((candidate) => candidate.id === regionId);
         await removeHeld(regionFocus.setUnrecovered, regionId, byKey, () =>
             executeUserAppAction({ type: 'removeAdjustmentRegion', payload: { layerId, regionId } })
         );
+        if (
+            region &&
+            !adjustmentLayerStore.value?.layers
+                .find((candidate) => candidate.id === layerId)
+                ?.regions.some((candidate) => candidate.id === regionId)
+        ) {
+            announce(`Adjustment region, beats ${region.startBeat.toFixed(2)} to ${region.endBeat.toFixed(2)} removed`);
+        }
         // A menu a key opened hands the focus back to the region, and the layer with it.
         if (!byKey && !rowsRef.current.get(layerId)?.contains(document.activeElement)) {
             layerFocus.releaseFocusOf(layerId);
@@ -74,6 +97,7 @@ export const useAdjustmentLayerFocus = ({ layers, menuRef, focusAfterCollapse }:
     };
 
     return {
+        announcement,
         requestedRegionId,
         registerRegion: registerButton,
         registerRow:
@@ -107,9 +131,7 @@ export const useAdjustmentLayerFocus = ({ layers, menuRef, focusAfterCollapse }:
             layerFocus.releaseFocusOnBlur(event);
         },
         removeLayer: (layerId: string, byKey: boolean): void => {
-            void removeHeld(layerFocus.setUnrecovered, layerId, byKey, () =>
-                executeUserAppAction({ type: 'removeAdjustmentLayer', payload: { layerId } })
-            );
+            void removeHeldLayer(layerId, byKey);
         },
         removeRegion: (layerId: string, regionId: string, byKey: boolean): void => {
             void removeHeldRegion(layerId, regionId, byKey);

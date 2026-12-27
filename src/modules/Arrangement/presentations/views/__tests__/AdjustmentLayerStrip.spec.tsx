@@ -118,9 +118,10 @@ describe('AdjustmentLayerStrip', () => {
         expect(container.firstChild).not.toBeNull();
     });
 
-    it('renders nothing while there are no layers', () => {
-        const { container } = renderStrip();
-        expect(container).toBeEmptyDOMElement();
+    it('renders no strip region while there are no layers', () => {
+        renderStrip();
+        expect(screen.queryByRole('region', { name: /adjustment layers/i })).toBeNull();
+        expect(screen.getByRole('status')).toHaveTextContent('');
     });
 
     it('should expose a region role with an accessible name', () => {
