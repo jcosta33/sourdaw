@@ -635,7 +635,6 @@
                 "src/modules/MIDI/models/GrooveTemplate.ts",
                 "src/modules/MIDI/models/GrooveTemplateState.ts",
                 "src/modules/MIDI/repositories/webMidi/lifecycle/initWebMidi.ts",
-                "src/modules/MIDI/services/transformMidiGlobalTimeState.ts",
                 "src/modules/MIDI/stores/midiStore.ts",
                 "src/modules/MIDI/useCases/grooveTemplates/getGrooveProjection.ts",
                 "src/modules/MIDI/useCases/midiClipData/duplicateMidiClipData.ts",

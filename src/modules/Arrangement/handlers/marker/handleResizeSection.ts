@@ -48,7 +48,11 @@ export const handleResizeSection = createHandler<'resizeSection'>({
         if (!prev) {
             return { label: 'Resize section', inverseAction: null };
         }
-        const written = computeResizedSectionSpan(action.payload.startBeat, action.payload.endBeat);
+        const written = computeResizedSectionSpan(
+            action.payload.startBeat,
+            action.payload.endBeat,
+            prev.endBeat - prev.startBeat
+        );
         return {
             label: `Resize section "${prev.name}" (${prev.id}) from beats ${String(prev.startBeat)}–${String(prev.endBeat)} to beats ${String(action.payload.startBeat)}–${String(action.payload.endBeat)}`,
             inverseAction: {

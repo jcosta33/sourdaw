@@ -19,6 +19,7 @@ import {
     SIGNAL_TOP_LINE_CLASS,
     signalColorStyle,
 } from '#/components/daw/signalTintStyle';
+import { StatusAnnouncement } from '#/components/daw/StatusAnnouncement';
 import { type LongPressPoint, useLongPress } from '#/components/daw/useLongPress';
 import { Row, Stack } from '#/components/layout';
 import { Button } from '#/components/ui/button';
@@ -110,18 +111,17 @@ const isRegionAsPressed = (pressed: AdjustmentRegion): boolean => {
 const isFromPortal = (event: { target: EventTarget; currentTarget: Element }): boolean =>
     event.target instanceof Node && !event.currentTarget.contains(event.target);
 
-export const AdjustmentLayerStrip = ({
-    focusAfterCollapse,
-    ...view
-}: AdjustmentLayerStripProps): ReactElement | null => {
+export const AdjustmentLayerStrip = ({ focusAfterCollapse, ...view }: AdjustmentLayerStripProps): ReactElement => {
     const { layers } = useStore(adjustmentLayerStore, defaultState);
     const menuRef = useRef<HTMLDivElement>(null);
     // Out here, since the focus has to be passed on as the last layer takes the strip with it.
     const focus = useAdjustmentLayerFocus({ layers, menuRef, focusAfterCollapse });
-    if (layers.length === 0) {
-        return null;
-    }
-    return <AdjustmentLayerRows {...view} focus={focus} menuRef={menuRef} />;
+    return (
+        <>
+            {layers.length > 0 ? <AdjustmentLayerRows {...view} focus={focus} menuRef={menuRef} /> : null}
+            <StatusAnnouncement announcement={focus.announcement} />
+        </>
+    );
 };
 
 type AdjustmentLayerRowsProps = Omit<AdjustmentLayerStripProps, 'focusAfterCollapse'> & {

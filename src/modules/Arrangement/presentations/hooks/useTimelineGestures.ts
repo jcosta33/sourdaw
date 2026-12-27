@@ -40,7 +40,7 @@ export function handleTimelineWheel(event: WheelEvent, canvas: HTMLCanvasElement
     }
 }
 
-export const useTimelineGestures = (canvasRef: RefObject<HTMLCanvasElement | null>): void => {
+export const useTimelineGestures = (canvasRef: RefObject<HTMLCanvasElement | null>, surfaceVersion = 0): void => {
     useEffect(() => {
         const canvas = canvasRef.current;
         if (!canvas) {
@@ -54,5 +54,5 @@ export const useTimelineGestures = (canvasRef: RefObject<HTMLCanvasElement | nul
         return () => {
             canvas.removeEventListener('wheel', onWheel);
         };
-    }, [canvasRef]);
+    }, [canvasRef, surfaceVersion]);
 };

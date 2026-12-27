@@ -1,3 +1,4 @@
+import { isGrooveAssignmentUnchanged } from '../../models/GrooveTemplateState';
 import {
     type GrooveConsumerType,
     type GrooveTemplateAssignment,
@@ -35,13 +36,8 @@ export function assignGrooveTemplate(input: AssignGrooveTemplateInput): AssignGr
         (candidate) => candidate.consumerType === input.consumerType && candidate.consumerId === assignment.consumerId
     );
     const existingAssignment = existingIndex === -1 ? undefined : state.assignments[existingIndex];
-    if (
-        existingAssignment?.consumerType === assignment.consumerType &&
-        existingAssignment.consumerId === assignment.consumerId &&
-        existingAssignment.templateId === assignment.templateId &&
-        existingAssignment.amount === assignment.amount
-    ) {
-        return { ok: true, status: 'no-write', assignment };
+    if (isGrooveAssignmentUnchanged(existingAssignment, assignment)) {
+        return { ok: true, status: 'no-write', assignment: existingAssignment ?? assignment };
     }
     const assignments = [...state.assignments];
     if (existingIndex === -1) {

@@ -295,12 +295,13 @@ const serializeExportAudio = async (
 const runRenderToClipExport = async (run: ExportRunContext): Promise<void> => {
     const { setters } = run.input;
     setters.setStatusText('Rendering clip…');
+    const renderSampleRate = run.audioContextSnapshot?.sampleRate ?? 48_000;
     const rtcWarnings = new Set<string>();
     const buffer = await renderOffline({
         durationBeats: run.durationBeats,
         startBeat: run.startBeat,
         tailSeconds: run.tail,
-        sampleRate: run.canonicalSampleRate,
+        sampleRate: renderSampleRate,
         onProgress: whileNotCancelled(run, (frac: number) => {
             const barPct = frac * 100;
             setters.setProgress(barPct);
