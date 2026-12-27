@@ -1,12 +1,15 @@
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
+import type { ConfirmUserOptions } from '#/utils/Notification/confirmUser';
+
 import { branchStore } from '../../../stores/branchStore';
 import { unreadableStoredDocumentsStore } from '../../../stores/unreadableStoredDocumentsStore';
 import { BranchManagerDialog } from '../BranchManagerDialog';
 
 const mocks = vi.hoisted(() => ({
     useStore: vi.fn(),
+    confirmUser: vi.fn<(options: ConfirmUserOptions) => Promise<boolean>>(),
     deleteBranch: vi.fn(),
     switchBranch: vi.fn(() => Promise.resolve()),
     mergeBranch: vi.fn(() => Promise.resolve()),
@@ -16,6 +19,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock('#/infra/store/useStore', () => ({
     useStore: mocks.useStore,
 }));
+vi.mock('#/utils/Notification/confirmUser', () => ({ confirmUser: mocks.confirmUser }));
 vi.mock('../../../useCases/crdtBranching/deleteBranch', () => ({ deleteBranch: mocks.deleteBranch }));
 vi.mock('../../../useCases/crdtBranching/switchBranch', () => ({ switchBranch: mocks.switchBranch }));
 vi.mock('../../../useCases/crdtBranching/mergeBranch', () => ({ mergeBranch: mocks.mergeBranch }));
@@ -57,6 +61,7 @@ describe('BranchManagerDialog', () => {
             }
             return fallback;
         });
+        mocks.confirmUser.mockReset().mockResolvedValue(true);
         mocks.deleteBranch.mockReset();
         mocks.switchBranch.mockReset().mockResolvedValue(undefined);
         mocks.mergeBranch.mockReset().mockResolvedValue(undefined);
@@ -112,7 +117,7 @@ describe('BranchManagerDialog', () => {
             expect(screen.queryByRole('alert')).toBeNull();
         });
 
-        it('surfaces a failed delete instead of leaving the row silently unchanged', () => {
+        it('surfaces a failed delete instead of leaving the row silently unchanged', async () => {
             mocks.deleteBranch.mockImplementationOnce(() => {
                 throw new Error('Could not save the branch list');
             });
@@ -120,7 +125,7 @@ describe('BranchManagerDialog', () => {
 
             fireEvent.click(screen.getByRole('button', { name: 'Delete branch Feature X' }));
 
-            expect(screen.getByRole('alert').textContent).toContain('Could not delete branch "Feature X"');
+            expect((await screen.findByRole('alert')).textContent).toContain('Could not delete branch "Feature X"');
             // The row is still there — which is exactly why the message matters.
             expect(screen.getByRole('button', { name: 'Switch to branch Feature X' })).toBeTruthy();
         });
@@ -180,7 +185,8 @@ describe('BranchManagerDialog', () => {
             const deleteButton = screen.getByRole('button', { name: 'Delete branch Feature X' });
 
             fireEvent.click(deleteButton);
-            const alertParent = screen.getByRole('alert').parentElement;
+            const firstAlert = await screen.findByRole('alert');
+            const alertParent = firstAlert.parentElement;
             if (!alertParent) {
                 throw new Error('Expected the alert to be mounted inside the dialog body');
             }
@@ -193,7 +199,9 @@ describe('BranchManagerDialog', () => {
             observer.observe(alertParent, { childList: true, subtree: true, characterData: true });
 
             fireEvent.click(deleteButton);
-            await Promise.resolve();
+            await waitFor(() => {
+                expect(screen.getByRole('alert')).not.toBe(firstAlert);
+            });
             mutations.push(...observer.takeRecords());
             observer.disconnect();
 
@@ -201,7 +209,7 @@ describe('BranchManagerDialog', () => {
             expect(screen.getByRole('alert').textContent).toContain('Could not delete branch "Feature X"');
         });
 
-        it('names the branch the failure belongs to, not just the operation', () => {
+        it('names the branch the failure belongs to, not just the operation', async () => {
             mocks.deleteBranch.mockImplementationOnce(() => {
                 throw new Error('Could not save the branch list');
             });
@@ -209,29 +217,124 @@ describe('BranchManagerDialog', () => {
 
             fireEvent.click(screen.getByRole('button', { name: 'Delete branch Feature X' }));
 
-            const message = screen.getByRole('alert').textContent;
+            const message = (await screen.findByRole('alert')).textContent;
             expect(message).toContain('"Feature X"');
             // ...and an action, so the message is not just a statement of loss.
             expect(message).toContain('try again');
         });
 
-        it('clears the message when the next operation succeeds', () => {
+        it('clears the message when the next operation succeeds', async () => {
             mocks.deleteBranch.mockImplementationOnce(() => {
                 throw new Error('Could not save the branch list');
             });
             render(<BranchManagerDialog onClose={vi.fn()} />);
 
             fireEvent.click(screen.getByRole('button', { name: 'Delete branch Feature X' }));
-            expect(screen.getByRole('alert').textContent).toContain('Could not delete branch "Feature X"');
+            expect((await screen.findByRole('alert')).textContent).toContain('Could not delete branch "Feature X"');
 
             fireEvent.click(screen.getByRole('button', { name: 'Delete branch Feature X' }));
 
+            await waitFor(() => expect(mocks.deleteBranch).toHaveBeenCalledTimes(2));
             expect(screen.queryByRole('alert')).toBeNull();
         });
     });
 
+    describe('deleting a branch', () => {
+        it('asks for confirmation that names the branch and warns its changes are permanently lost', async () => {
+            const confirmation = Promise.withResolvers<boolean>();
+            mocks.confirmUser.mockReturnValueOnce(confirmation.promise);
+            render(<BranchManagerDialog onClose={vi.fn()} />);
+
+            fireEvent.click(screen.getByRole('button', { name: 'Delete branch Feature X' }));
+
+            expect(mocks.confirmUser).toHaveBeenCalledWith({
+                title: 'Delete branch "Feature X"?',
+                message: 'The changes on "Feature X" will be lost. Undo cannot bring them back.',
+                confirmLabel: 'Delete branch',
+                cancelLabel: 'Cancel',
+                variant: 'danger',
+            });
+            expect(mocks.deleteBranch).not.toHaveBeenCalled();
+
+            confirmation.resolve(false);
+            await confirmation.promise;
+        });
+
+        it('does not call deleteBranch until the confirmation resolves, then deletes the confirmed branch', async () => {
+            const confirmation = Promise.withResolvers<boolean>();
+            mocks.confirmUser.mockReturnValueOnce(confirmation.promise);
+            render(<BranchManagerDialog onClose={vi.fn()} />);
+
+            fireEvent.click(screen.getByRole('button', { name: 'Delete branch Feature X' }));
+
+            expect(mocks.deleteBranch).not.toHaveBeenCalled();
+            expect(mocks.confirmUser).toHaveBeenCalledTimes(1);
+
+            confirmation.resolve(true);
+            await vi.waitFor(() => expect(mocks.deleteBranch).toHaveBeenCalledWith('feat'));
+        });
+
+        it('leaves the branch in place and calls no deleteBranch when confirmation is cancelled', async () => {
+            const confirmation = Promise.withResolvers<boolean>();
+            mocks.confirmUser.mockReturnValueOnce(confirmation.promise);
+            render(<BranchManagerDialog onClose={vi.fn()} />);
+
+            fireEvent.click(screen.getByRole('button', { name: 'Delete branch Feature X' }));
+
+            expect(mocks.confirmUser).toHaveBeenCalledTimes(1);
+            confirmation.resolve(false);
+            await confirmation.promise;
+
+            expect(mocks.deleteBranch).not.toHaveBeenCalled();
+            expect(screen.getByRole('button', { name: 'Switch to branch Feature X' })).toBeTruthy();
+            expect(screen.getByRole('button', { name: 'Delete branch Feature X' })).toBeTruthy();
+            expect(screen.queryByRole('alert')).toBeNull();
+        });
+
+        it('keeps the previous failure alert when a retried delete is cancelled', async () => {
+            mocks.confirmUser.mockResolvedValueOnce(true);
+            const retryConfirmation = Promise.withResolvers<boolean>();
+            mocks.confirmUser.mockReturnValueOnce(retryConfirmation.promise);
+            mocks.deleteBranch.mockImplementationOnce(() => {
+                throw new Error('Could not save the branch list');
+            });
+            render(<BranchManagerDialog onClose={vi.fn()} />);
+
+            fireEvent.click(screen.getByRole('button', { name: 'Delete branch Feature X' }));
+            expect((await screen.findByRole('alert')).textContent).toContain('Could not delete branch "Feature X"');
+
+            fireEvent.click(screen.getByRole('button', { name: 'Delete branch Feature X' }));
+
+            expect(mocks.confirmUser).toHaveBeenCalledTimes(2);
+            expect(screen.getByRole('alert').textContent).toContain('Could not delete branch "Feature X"');
+            expect(mocks.deleteBranch).toHaveBeenCalledTimes(1);
+
+            retryConfirmation.resolve(false);
+            await retryConfirmation.promise;
+
+            expect(screen.getByRole('alert').textContent).toContain('Could not delete branch "Feature X"');
+            expect(mocks.deleteBranch).toHaveBeenCalledTimes(1);
+        });
+
+        it('has no Delete control for Main or the active branch', () => {
+            mocks.useStore.mockImplementation((store: unknown, fallback: unknown) => {
+                if (store === branchStore) {
+                    return { ...branchState, activeBranchId: 'feat' };
+                }
+                if (store === unreadableStoredDocumentsStore) {
+                    return [];
+                }
+                return fallback;
+            });
+            render(<BranchManagerDialog onClose={vi.fn()} />);
+
+            expect(screen.queryByRole('button', { name: 'Delete branch Main' })).toBeNull();
+            expect(screen.queryByRole('button', { name: 'Delete branch Feature X' })).toBeNull();
+        });
+    });
+
     describe('unreadable stored branches', () => {
-        it('marks an unreadable inactive branch, disables Switch and Merge, keeps Delete enabled, and shows status', () => {
+        it('marks an unreadable inactive branch, disables Switch and Merge, keeps Delete enabled, and shows status', async () => {
             mocks.useStore.mockImplementation((store: unknown, fallback: unknown) => {
                 if (store === branchStore) {
                     return branchState;
@@ -258,7 +361,7 @@ describe('BranchManagerDialog', () => {
             const deleteBtn = screen.getByRole('button', { name: 'Delete branch Feature X' });
             expect(deleteBtn).not.toBeDisabled();
             fireEvent.click(deleteBtn);
-            expect(mocks.deleteBranch).toHaveBeenCalledWith('feat');
+            await vi.waitFor(() => expect(mocks.deleteBranch).toHaveBeenCalledWith('feat'));
         });
 
         it('recognizes unreadable legacy Main backing doc (branch_main) as "Main" instead of unlisted', () => {
