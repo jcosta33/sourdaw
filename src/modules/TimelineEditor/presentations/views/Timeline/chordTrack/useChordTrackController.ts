@@ -11,9 +11,12 @@ import {
 } from 'react';
 
 import { useLongPress } from '#/components/daw/useLongPress';
+import { useStore } from '#/infra/store/useStore';
 import { revealTimelineSpan } from '#/modules/Arrangement/useCases';
 import { executeAppAction, isAppActionCommittedError } from '#/modules/Command/useCases';
 import { chordTrackStore } from '#/modules/MIDI/stores';
+import { defaultProjectStoreState, projectStore } from '#/modules/Project/stores';
+import { keyUsesFlats } from '#/utils/Music/MusicalScale';
 import { isMacPlatform } from '#/utils/platformCapabilities';
 import { createDragTracker } from '#/utils/UI/dragThreshold';
 import { keepFocusOnPress, releaseHeaderFocus } from '#/utils/UI/keepFocusOnPress';
@@ -66,6 +69,7 @@ type ChordTrackRefs = {
     pendingRef: RefObject<boolean>;
     pixelsPerBeatRef: RefObject<number>;
     eventsRef: RefObject<ChordTrackEvent[]>;
+    useFlatsRef: RefObject<boolean>;
 };
 
 type ChordTrackControllerOptions = {
@@ -86,7 +90,8 @@ export type ChordTrackController = ChordTrackUiState &
         pixelsPerBeat: number;
         scrollX: number;
         viewportWidth: number;
-        onRowGone: ChordTrackControllerOptions['onRowGone'];
+        useFlats: boolean;
+        onRowGone?: ChordTrackControllerOptions['onRowGone'];
         dragSession: ReturnType<typeof useLaneDragSession>;
         longPress: ReturnType<typeof useLongPress>;
     };
@@ -107,15 +112,16 @@ export const useChordTrackController = (options: ChordTrackControllerOptions): C
     const ownRemovalRef = useRef(false);
     const mountedRef = useRef(true);
     const pendingRef = useRef(false);
-    // A drag's move closure outlives the render that armed it; the zoom can change mid-drag.
+    // A drag's move closure outlives the render that armed it; the zoom, chords, and key spelling can change mid-drag.
     const pixelsPerBeatRef = useRef(options.pixelsPerBeat);
+    const eventsRef = useRef(options.state.events);
+    const { keyRoot, scaleName } = useStore(projectStore, defaultProjectStoreState);
+    const useFlats = keyUsesFlats(keyRoot, scaleName);
+    const useFlatsRef = useRef(useFlats);
     useEffect(() => {
         pixelsPerBeatRef.current = options.pixelsPerBeat;
-    });
-    // Likewise the chords: a drag's commit must see whether its chord is still there when it ends.
-    const eventsRef = useRef(options.state.events);
-    useEffect(() => {
         eventsRef.current = options.state.events;
+        useFlatsRef.current = useFlats;
     });
 
     const isOpen = contextMenu.kind !== 'none' || showAddMenu;
@@ -148,6 +154,7 @@ export const useChordTrackController = (options: ChordTrackControllerOptions): C
     }, [pending]);
 
     return {
+        ...options,
         contextMenu,
         setContextMenu,
         dragState,
@@ -171,11 +178,8 @@ export const useChordTrackController = (options: ChordTrackControllerOptions): C
         pendingRef,
         pixelsPerBeatRef,
         eventsRef,
-        state: options.state,
-        pixelsPerBeat: options.pixelsPerBeat,
-        scrollX: options.scrollX,
-        viewportWidth: options.viewportWidth,
-        onRowGone: options.onRowGone,
+        useFlatsRef,
+        useFlats,
         dragSession,
         longPress,
     };
@@ -476,7 +480,7 @@ const dispatchRemoval = (context: ChordTrackActionContext, ...write: Parameters<
 /** A removal asked by key goes on to the add key; one asked by pointer takes focus nowhere new. */
 const removeChord = (context: ChordTrackActionContext, event: ChordTrackEvent): void => {
     const byKey = !context.menuByPointerRef.current;
-    const text = `Removed ${getChordEventName(event)} chord at beat ${String(event.beat)}.`;
+    const text = `Removed ${getChordEventName(event, context.useFlatsRef.current)} chord at beat ${String(event.beat)}.`;
     dispatchRemoval(
         context,
         { type: 'removeChordEvent', payload: { eventId: event.id } },
@@ -530,7 +534,9 @@ const handleChordKeyDown = (
             {
                 onApplied: () => {
                     followChord(context, beat, event.duration);
-                    context.setActionStatus(`Moved ${getChordEventName(event)} chord to beat ${String(beat)}.`);
+                    context.setActionStatus(
+                        `Moved ${getChordEventName(event, context.useFlatsRef.current)} chord to beat ${String(beat)}.`
+                    );
                 },
             }
         );
