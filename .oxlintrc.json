@@ -699,7 +699,6 @@
                 "src/modules/AudioEngine/worklets/__tests__/grandBouleDispatchParity.spec.ts",
                 "src/modules/AudioEngine/worklets/__tests__/grinderProcessorProcessPaths.spec.ts",
                 "src/modules/AudioEngine/worklets/kneadProcessor.ts",
-                "src/modules/AudioEngine/worklets/levainProcessor.ts",
                 "src/modules/AudioEngine/worklets/scoringProcessor.ts",
                 "src/modules/AudioRendering/presentations/views/ExportDialog.tsx",
                 "src/modules/AudioRendering/presentations/views/__tests__/ExportDialog.spec.tsx",
