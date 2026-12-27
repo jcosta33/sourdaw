@@ -66,6 +66,14 @@ import {
     type LintTargetReplacement,
 } from './resourceGuardLintRecovery.ts';
 import {
+    compareStoredStart,
+    legacyWindowsProcessStartedAt,
+    parseCLocaleStartTime,
+    parseWindowsProcessCensus,
+    windowsProcessCensusArguments,
+    windowsProcessStartedAtArguments,
+} from './resourceGuardProcessStart.ts';
+import {
     boundedProcessTreeObservation,
     createProcessTreeState,
     isSameProcess,
@@ -106,6 +114,7 @@ export {
     type ClearGuardFailureReceiptResult,
     type WriteGuardFailureReceiptPorts,
 } from './guardFailureReceipt.ts';
+export { parseWindowsProcessCensus, windowsProcessCensusArguments, windowsProcessStartedAtArguments };
 
 function errorMessage(error: unknown): string {
     return error instanceof Error ? error.message : String(error);
@@ -372,27 +381,23 @@ function resourceReservationRoot(root: string): string {
     return join(root, reservationName);
 }
 
+// Pin ps lstart to C's fixed 24-character English layout in UTC so a persisted
+// start names one instant, while preserving the inherited character-set locale.
+// LC_ALL would override LC_TIME, so move its effective character-set value to
+// LC_CTYPE before removing it.
 export function psStartTimeEnvironment(source: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
     const { LC_ALL: lcAll, ...env } = source;
     if (lcAll !== undefined && lcAll !== '') {
         env.LC_CTYPE = lcAll;
     }
     env.LC_TIME = 'C';
+    env.TZ = 'UTC';
     return env;
 }
 
 function processStartedAt(pid: number): string | undefined {
     if (platform() === 'win32') {
-        const result = spawnSync(
-            'powershell.exe',
-            [
-                '-NoProfile',
-                '-NonInteractive',
-                '-Command',
-                `(Get-Process -Id ${pid} -ErrorAction Stop).StartTime.ToUniversalTime().ToString('o')`,
-            ],
-            { encoding: 'utf8' }
-        );
+        const result = spawnSync('powershell.exe', windowsProcessStartedAtArguments(pid), { encoding: 'utf8' });
         return result.status === 0 ? result.stdout.trim() || undefined : undefined;
     }
     const result = spawnSync('ps', ['-o', 'lstart=', '-p', String(pid)], {
@@ -402,12 +407,12 @@ function processStartedAt(pid: number): string | undefined {
     if (result.status !== 0) {
         return undefined;
     }
-    return result.stdout.trim() || undefined;
+    return parseCLocaleStartTime(result.stdout.trim());
 }
 
 function processStartedAtInherited(pid: number): string | undefined {
     if (platform() === 'win32') {
-        return processStartedAt(pid);
+        return legacyWindowsProcessStartedAt(pid);
     }
     const result = spawnSync('ps', ['-o', 'lstart=', '-p', String(pid)], { encoding: 'utf8' });
     if (result.status !== 0) {
@@ -645,7 +650,7 @@ function reservationWithState(path: string): ReservationRecord {
 }
 
 export function reservationProcessTree(owner: ReservationRecord): ProcessTreeState {
-    const tracked = new Map<number, string>();
+    const tracked = new Map<number, string | undefined>();
     for (const processIdentity of owner.trackedProcesses ?? []) {
         tracked.set(processIdentity.pid, processIdentity.startedAt);
     }
@@ -974,6 +979,10 @@ export function parseMemAvailableBytes(meminfo: string): number | undefined {
     return match?.[1] === undefined ? undefined : Number(match[1]) * 1024;
 }
 
+// psStartTimeEnvironment pins LC_TIME to C and TZ to UTC, so lstart is the
+// fixed 24-character English timestamp of one unambiguous instant; keeping it
+// in the same census row as the parent edge makes the process identity and its
+// authority one coherent observation.
 const psColumns = 'pid=,ppid=,pgid=,rss=,lstart=,command=';
 
 export function psSamplingArgs(hostPlatform: NodeJS.Platform, sessionToken: string | undefined): string[] {
@@ -993,8 +1002,8 @@ export function parsePsProcessCensus(stdout: string, sessionToken?: string): Pro
         if (match === null) {
             continue;
         }
-        const startedAt = match[5]?.trim();
-        if (startedAt === undefined || startedAt === '') {
+        const startedAt = parseCLocaleStartTime(match[5]?.trim() ?? '');
+        if (startedAt === undefined) {
             continue;
         }
         const command = match[6] ?? '';
@@ -1013,38 +1022,18 @@ export function parsePsProcessCensus(stdout: string, sessionToken?: string): Pro
 
 function processCensus(sessionToken?: string): { rows: ProcessRow[]; rawOutput?: string } | undefined {
     if (platform() === 'win32') {
-        const result = spawnSync(
-            'powershell.exe',
-            [
-                '-NoProfile',
-                '-NonInteractive',
-                '-Command',
-                'Get-CimInstance Win32_Process | Select-Object ProcessId,ParentProcessId,WorkingSetSize | ConvertTo-Json -Compress',
-            ],
-            { encoding: 'utf8', maxBuffer: 8 * 1024 * 1024 }
-        );
+        const result = spawnSync('powershell.exe', windowsProcessCensusArguments(), {
+            encoding: 'utf8',
+            maxBuffer: 8 * 1024 * 1024,
+        });
         if (result.status !== 0 || result.stdout.trim() === '') {
             return undefined;
         }
-        try {
-            const parsed = JSON.parse(result.stdout) as
-                | { ProcessId: number; ParentProcessId: number; WorkingSetSize: number }[]
-                | { ProcessId: number; ParentProcessId: number; WorkingSetSize: number };
-            const rows = (Array.isArray(parsed) ? parsed : [parsed]).map((row) => ({
-                pid: row.ProcessId,
-                parentPid: row.ParentProcessId,
-                processGroupId: row.ProcessId,
-                rssBytes: row.WorkingSetSize,
-                sessionOwned: false,
-                command: '',
-            }));
-            if (!usableProcessRows(rows)) {
-                return undefined;
-            }
-            return { rows };
-        } catch {
+        const rows = parseWindowsProcessCensus(result.stdout);
+        if (rows === undefined || !usableProcessRows(rows)) {
             return undefined;
         }
+        return { rows };
     }
     const samplingArgs = psSamplingArgs(platform(), sessionToken);
     const result = spawnSync('ps', samplingArgs, {
@@ -1095,19 +1084,23 @@ const processTreeHost: ProcessTreeHost = {
     },
 };
 
-function observeProcessIdentity(identity: StorageProcessIdentity): 'alive' | 'dead' | 'unknown' {
+function storageIdentityState(identity: StorageProcessIdentity): 'alive' | 'dead' | 'unknown' {
     if (processIsGone(identity.pid)) {
         return 'dead';
     }
     const startedAt = processStartedAt(identity.pid);
-    if (startedAt === undefined) {
-        return processIsGone(identity.pid) ? 'dead' : 'unknown';
+    const comparison = compareStoredStart(processTreeHost, identity.pid, identity.startedAt, startedAt);
+    if (comparison === 'match') {
+        return 'alive';
     }
-    return startedAt === identity.startedAt ? 'alive' : 'dead';
+    if (comparison === 'mismatch') {
+        return 'dead';
+    }
+    return 'unknown';
 }
 
 function defaultStoragePorts(override?: Partial<StorageRecoveryPorts>): StorageRecoveryPorts {
-    const identityState = override?.identityState ?? observeProcessIdentity;
+    const identityState = override?.identityState ?? storageIdentityState;
     const sessionState =
         override?.sessionState ??
         ((owner) => {
