@@ -514,4 +514,114 @@ describe('MIDI groove conflict guards — integration', () => {
             { consumerType: 'clip', consumerId: CLIP_ID, templateId: STRAIGHT_GROOVE_TEMPLATE_ID, amount: 0.5 },
         ]);
     });
+
+    it('batches Straight before a project-template groove without phantom undo state or false conflicts', async () => {
+        createGrooveTemplate({
+            id: 'mpc60-project',
+            name: 'MPC 60 Project',
+            subdivision: '1/16',
+            slots: [{ index: 1, timingOffset: 0.1, dynamicsOffset: 0 }],
+            provenance: { type: 'builtin', sourceId: 'project-template:mpc60-65' },
+        });
+
+        await executeAppActionBatch(
+            [
+                {
+                    type: 'applyGroove',
+                    payload: { clipId: CLIP_ID, grooveId: STRAIGHT_GROOVE_TEMPLATE_ID, amount: 0.5 },
+                },
+                {
+                    type: 'applyGroove',
+                    payload: { clipId: CLIP_ID, grooveId: 'mpc60-project', amount: 0.75 },
+                },
+            ],
+            { groupId: 'straight-then-project', groupLabel: 'Straight then project groove' }
+        );
+        expect(grooveTemplateStore.value?.assignments).toEqual([
+            { consumerType: 'clip', consumerId: CLIP_ID, templateId: 'mpc60-project', amount: 0.75 },
+        ]);
+
+        await undo({ stepOverConflicts: false });
+        expect(grooveTemplateStore.value?.assignments).toEqual([]);
+
+        const straightAtFull = {
+            consumerType: 'clip' as const,
+            consumerId: CLIP_ID,
+            templateId: STRAIGHT_GROOVE_TEMPLATE_ID,
+            amount: 1,
+        };
+        grooveTemplateStore.set({
+            ...grooveTemplateStore.value!,
+            assignments: [straightAtFull],
+        });
+
+        await executeAppActionBatch(
+            [
+                {
+                    type: 'applyGroove',
+                    payload: { clipId: CLIP_ID, grooveId: STRAIGHT_GROOVE_TEMPLATE_ID, amount: 0.5 },
+                },
+                {
+                    type: 'applyGroove',
+                    payload: { clipId: CLIP_ID, grooveId: 'mpc60-project', amount: 0.75 },
+                },
+            ],
+            { groupId: 'straight-full-then-project', groupLabel: 'Straight full then project groove' }
+        );
+        expect(grooveTemplateStore.value?.assignments).toEqual([
+            { consumerType: 'clip', consumerId: CLIP_ID, templateId: 'mpc60-project', amount: 0.75 },
+        ]);
+
+        await undo({ stepOverConflicts: false });
+        expect(grooveTemplateStore.value?.assignments).toEqual([straightAtFull]);
+
+        grooveTemplateStore.set({
+            ...grooveTemplateStore.value!,
+            assignments: [],
+        });
+
+        const guardedResult = await executeAppActionBatch(
+            [
+                {
+                    type: 'applyGroove',
+                    payload: { clipId: CLIP_ID, grooveId: STRAIGHT_GROOVE_TEMPLATE_ID, amount: 0.5 },
+                },
+                {
+                    type: 'applyGroove',
+                    payload: {
+                        clipId: CLIP_ID,
+                        grooveId: 'mpc60-project',
+                        amount: 0.75,
+                        expectedAssignment: null,
+                    },
+                },
+            ],
+            { groupId: 'straight-then-guarded-project', groupLabel: 'Straight then guarded project groove' }
+        );
+        expect(guardedResult.status).toBe('committed');
+        expect(grooveTemplateStore.value?.assignments).toEqual([
+            { consumerType: 'clip', consumerId: CLIP_ID, templateId: 'mpc60-project', amount: 0.75 },
+        ]);
+    });
+
+    it('rejects a diverged expectedAssignment when targeting Straight on an unassigned clip', async () => {
+        const divergedAction = {
+            type: 'applyGroove' as const,
+            payload: {
+                clipId: CLIP_ID,
+                grooveId: STRAIGHT_GROOVE_TEMPLATE_ID,
+                amount: 0.5,
+                expectedAssignment: {
+                    consumerType: 'clip' as const,
+                    consumerId: CLIP_ID,
+                    templateId: STRAIGHT_GROOVE_TEMPLATE_ID,
+                    amount: 1,
+                },
+            },
+        };
+
+        expect(handleApplyGroove.isNoop?.(divergedAction)).toBe(false);
+        await expect(executeAppAction(divergedAction)).rejects.toThrow(/diverged from the expected value/);
+        expect(grooveTemplateStore.value?.assignments).toEqual([]);
+    });
 });

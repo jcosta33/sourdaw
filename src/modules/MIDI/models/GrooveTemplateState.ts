@@ -62,10 +62,16 @@ export function isGrooveAssignmentUnchanged(
     ) {
         return true;
     }
+    if (next.consumerType !== 'clip' || next.templateId !== STRAIGHT_GROOVE_TEMPLATE_ID) {
+        return false;
+    }
+    if (current === undefined) {
+        return true;
+    }
     return (
-        next.consumerType === 'clip' &&
-        next.templateId === STRAIGHT_GROOVE_TEMPLATE_ID &&
-        (current === undefined || current.templateId === STRAIGHT_GROOVE_TEMPLATE_ID)
+        current.consumerType === next.consumerType &&
+        current.consumerId === next.consumerId &&
+        current.templateId === STRAIGHT_GROOVE_TEMPLATE_ID
     );
 }
 

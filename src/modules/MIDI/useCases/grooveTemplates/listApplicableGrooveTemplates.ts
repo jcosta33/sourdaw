@@ -8,7 +8,10 @@ function isApplicableGrooveTemplate(template: GrooveTemplateState['templates'][n
     if (template.provenance.type !== 'builtin') {
         return true;
     }
-    return template.provenance.sourceId.startsWith(PROJECT_TEMPLATE_GROOVE_SOURCE_PREFIX);
+    return (
+        template.provenance.sourceId.startsWith(PROJECT_TEMPLATE_GROOVE_SOURCE_PREFIX) &&
+        template.provenance.sourceId.length > PROJECT_TEMPLATE_GROOVE_SOURCE_PREFIX.length
+    );
 }
 
 /**

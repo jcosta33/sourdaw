@@ -67,4 +67,13 @@ describe('listApplicableGrooveTemplates', () => {
 
         expect(listApplicableGrooveTemplates(templates)).toEqual([{ id: 'groove-straight', name: 'Straight' }]);
     });
+
+    it('excludes a builtin template with an empty project-template prefix suffix', () => {
+        const templates = [
+            ...defaultGrooveTemplateState.templates,
+            builtinTemplate('empty-prefix', 'Empty Prefix', 'project-template:'),
+        ];
+
+        expect(listApplicableGrooveTemplates(templates)).toEqual([{ id: 'groove-straight', name: 'Straight' }]);
+    });
 });
