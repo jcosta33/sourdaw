@@ -349,13 +349,11 @@ describe('runGuardedSpecs', () => {
             expect(result).toEqual({ status: 'passed' });
             expect(capturedEnvs).toHaveLength(2);
             expect(capturedEnvs[0]).toBeUndefined();
-            if (process.platform === 'win32') {
-                expect(capturedEnvs[1]?.PATH).toBe(pinnedPath);
-            } else {
-                expect(capturedEnvs[1]?.PATH).toBe(
-                    ['/opt/homebrew/bin', '/bin', '/usr/bin', '/usr/sbin', '/sbin'].join(delimiter)
-                );
-            }
+            const expectedPath =
+                process.platform === 'win32'
+                    ? pinnedPath
+                    : ['/opt/homebrew/bin', '/bin', '/usr/bin', '/usr/sbin', '/sbin'].join(delimiter);
+            expect(capturedEnvs[1]?.PATH).toBe(expectedPath);
         } finally {
             if (originalPath === undefined) {
                 delete process.env.PATH;
