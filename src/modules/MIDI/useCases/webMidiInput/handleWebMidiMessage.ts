@@ -2,8 +2,9 @@ import { logger } from '#/infra/logger/appLogger';
 import { transportStore } from '#/modules/Transport/stores';
 import { PITCH_BEND_CENTER } from '#/utils/midiData';
 
-import { CC_RESET_ALL_CONTROLLERS } from '../../models/MidiControllerState';
+import { CC_RESET_ALL_CONTROLLERS, isHeldPedalCc } from '../../models/MidiControllerState';
 import { createWebMidiNoteKey, MPE_SLIDE_CC, type WebMidiInputMessage } from '../../models/WebMidiTypes';
+import { admitHeldPedal } from '../../repositories/webMidi/admitHeldPedal';
 import { admitPitchBend } from '../../repositories/webMidi/admitPitchBend';
 import { admitResetAllControllers } from '../../repositories/webMidi/admitResetAllControllers';
 import { captureAdmittedWheels } from '../../repositories/webMidi/captureAdmittedWheels';
@@ -13,6 +14,8 @@ import { memberExpressionGeneration } from '../../repositories/webMidi/memberExp
 import { parseWebMidiMessage } from '../../repositories/webMidi/messageHandlers';
 import { activeNotes } from '../../repositories/webMidi/state';
 
+import { admitQueuedControlChange } from './admitQueuedControlChange';
+import { admitQueuedPitchBend } from './admitQueuedPitchBend';
 import { captureCompensatedRecordingPosition } from './captureCompensatedRecordingPosition';
 import { captureEventPositionAt } from './captureEventBeat';
 import { captureRecordingMemberExpression } from './captureRecordingMemberExpression';
@@ -21,9 +24,11 @@ import { handleWebMidiChannelPressure } from './handleWebMidiChannelPressure';
 import { handleWebMidiNoteOff } from './handleWebMidiNoteOff';
 import { handleWebMidiNoteOn } from './handleWebMidiNoteOn';
 import { handleWebMidiPitchBend } from './handleWebMidiPitchBend';
+import { midiMessageHandlerDependencies } from './midiMessageHandlerDependencies';
 import { recordingMidiAdmissionPort } from './recordingMidiAdmissionPort';
 import { resolveBendRangeSemitones } from './resolveBendRangeSemitones';
 import { resolveInputEventTime, type CapturedInputEventTime } from './resolveInputEventTime';
+import { resolveRecordingPlacement } from './resolveRecordingPlacement';
 
 const {
     admitRecordingMidiNoteOff,
@@ -70,6 +75,45 @@ function currentGeneration(): number {
         dispatchGeneration = generation;
     }
     return generation;
+}
+
+function hasPendingChannelWork(channel: number): boolean {
+    currentGeneration();
+    return channelTails.has(channel);
+}
+
+function admitQueuedCcDispatchTime(
+    channel: number,
+    cc: number,
+    value: number,
+    timeStamp: CapturedInputEventTime
+): CapturedInputEventTime {
+    const admittedTime = admitControllerTime(timeStamp);
+    if (!hasPendingChannelWork(channel)) {
+        return admittedTime;
+    }
+    const admittedControlChange = admitQueuedControlChange({ channel, cc, value, timeStamp: admittedTime });
+    if (!admittedControlChange) {
+        return admittedTime;
+    }
+    return { ...admittedTime, admittedControlChange };
+}
+
+function admitQueuedPitchBendDispatchTime(
+    channel: number,
+    lsb: number,
+    msb: number,
+    timeStamp: CapturedInputEventTime
+): CapturedInputEventTime {
+    const admittedTime = admitControllerTime(timeStamp);
+    if (!hasPendingChannelWork(channel)) {
+        return admittedTime;
+    }
+    const admittedPitchBend = admitQueuedPitchBend({ channel, lsb, msb, timeStamp: admittedTime });
+    if (!admittedPitchBend) {
+        return admittedTime;
+    }
+    return { ...admittedTime, admittedPitchBend };
 }
 
 function logHandlerFailure(error: unknown): void {
@@ -196,6 +240,21 @@ function admitMemberExpression(
     admitRecordingMidiExpression(expression);
 }
 
+function findRecordingAdmissionToReplace(channel: number, note: number) {
+    const open = findOpenRecordingMidiAdmission(channel, note);
+    if (open) {
+        return open;
+    }
+    if (getMpeEnabled() && channel >= 1) {
+        return findOpenRecordingMidiMemberAdmission(channel);
+    }
+    return undefined;
+}
+
+function resolveAdmittedNoteOverdubPlacement(trackId: string, admittedBeat: number) {
+    return resolveRecordingPlacement(midiMessageHandlerDependencies, { trackId, admittedBeat }) ?? undefined;
+}
+
 function handleAdmittedNoteOn(
     message: Extract<NonNullable<ReturnType<typeof parseWebMidiMessage>>, { type: 'noteOn' }>,
     timeStamp: CapturedInputEventTime
@@ -218,9 +277,7 @@ function handleAdmittedNoteOn(
     }
     let admission: ReturnType<typeof admitRecordingMidiNoteOn> = null;
     if (message.velocity > 0) {
-        const replaced =
-            findOpenRecordingMidiAdmission(channel, message.note) ??
-            (getMpeEnabled() && channel >= 1 ? findOpenRecordingMidiMemberAdmission(channel) : undefined);
+        const replaced = findRecordingAdmissionToReplace(channel, message.note);
         if (replaced) {
             admitRecordingMidiNoteOff({
                 channel: replaced.channel,
@@ -238,6 +295,10 @@ function handleAdmittedNoteOn(
                 audioTime: timeStamp.audioTime,
                 position: captureCompensatedRecordingPosition(trackId, timeStamp.audioTime),
                 initialExpression: captureRecordingMemberExpression(channel),
+                // The raw admitted beat, as the controller path reads it:
+                // placement latency-compensates internally, so both select
+                // the same clip and share one coordinate for the same instant.
+                overdubPlacement: resolveAdmittedNoteOverdubPlacement(trackId, position.beat),
             });
         }
     }
@@ -307,9 +368,12 @@ export function handleWebMidiMessage(event: WebMidiInputMessage): Promise<void> 
             if (message.cc === CC_RESET_ALL_CONTROLLERS) {
                 admitResetAllControllers(channel);
             }
-            const admittedTime = admitControllerTime(timeStamp);
+            if (isHeldPedalCc(message.cc)) {
+                admitHeldPedal(channel, message.cc, message.value);
+            }
+            const dispatchTime = admitQueuedCcDispatchTime(channel, message.cc, message.value, timeStamp);
             return dispatchExpressionHandler(channel, () => {
-                handleWebMidiCC(channel, message.cc, message.value, admittedTime);
+                handleWebMidiCC(channel, message.cc, message.value, dispatchTime);
             });
         }
         case 'channelPressure':
@@ -325,9 +389,9 @@ export function handleWebMidiMessage(event: WebMidiInputMessage): Promise<void> 
                 timeStamp
             );
             admitPitchBend(channel, message.lsb, message.msb);
-            const admittedTime = admitControllerTime(timeStamp);
+            const dispatchTime = admitQueuedPitchBendDispatchTime(channel, message.lsb, message.msb, timeStamp);
             return dispatchExpressionHandler(channel, () => {
-                handleWebMidiPitchBend(channel, message.lsb, message.msb, admittedTime);
+                handleWebMidiPitchBend(channel, message.lsb, message.msb, dispatchTime);
             });
         }
     }

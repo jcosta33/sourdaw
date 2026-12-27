@@ -1,10 +1,11 @@
 import { type DocumentBundle, type DocId } from '../../models/CrdtDocumentTypes';
+import { type UnreadableStoredDocument } from '../../models/UnreadableStoredDocument';
 
 import { advancePersistenceAuthority } from './advancePersistenceAuthority';
 import { arePersistenceAuthoritiesEqual } from './arePersistenceAuthoritiesEqual';
 import { bindTransactionAbortSignal } from './bindTransactionAbortSignal';
 import { decodePersistenceAuthority } from './decodePersistenceAuthority';
-import { decodePersistenceBundle } from './decodePersistenceBundle';
+import { decodePersistenceRecords } from './decodePersistenceRecords';
 import { encodePersistenceAuthority } from './encodePersistenceAuthority';
 import { STORE_NAME, openDatabase } from './helpers';
 import {
@@ -32,7 +33,26 @@ export type SaveIncrementalsToIdbResult =
           status: 'conflict';
           authority: CrdtPersistenceAuthority;
           bundle: DocumentBundle;
+          unreadableRecords?: ReadonlyMap<string, unknown>;
+          unreadableDocuments?: readonly UnreadableStoredDocument[];
       };
+
+function decodeIncrementalConflictResult(
+    result: Extract<SaveIncrementalsToIdbResult, { status: 'conflict' }>,
+    keys: readonly IDBValidKey[],
+    values: readonly unknown[]
+): SaveIncrementalsToIdbResult {
+    const decoded = decodePersistenceRecords(keys, values);
+    if (decoded.unreadableRecords.size > 0) {
+        return {
+            ...result,
+            bundle: decoded.bundle,
+            unreadableRecords: decoded.unreadableRecords,
+            unreadableDocuments: decoded.unreadableDocuments,
+        };
+    }
+    return { ...result, bundle: decoded.bundle };
+}
 
 /** Append incremental chunks under the same durable authority transaction. */
 export async function saveIncrementalsToIdb(
@@ -106,10 +126,11 @@ export async function saveIncrementalsToIdb(
             detachAbortSignal?.();
             try {
                 if (transactionResult?.status === 'conflict' && conflictKeysRequest && conflictValuesRequest) {
-                    transactionResult = {
-                        ...transactionResult,
-                        bundle: decodePersistenceBundle(conflictKeysRequest.result, conflictValuesRequest.result),
-                    };
+                    transactionResult = decodeIncrementalConflictResult(
+                        transactionResult,
+                        conflictKeysRequest.result,
+                        conflictValuesRequest.result
+                    );
                 }
                 if (!transactionResult) {
                     reject(new Error('IDB transaction completed without a persistence result'));

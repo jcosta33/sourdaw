@@ -11,7 +11,8 @@ import {
     type RuntimeGraphTrackStripInitializationDelta,
 } from '../models/RuntimeGraphDelta';
 
-const MAX_CORRELATION_REVISION_LENGTH = 256;
+// Real multi-branch captureProjectRevision() JSON lists every doc id and Automerge head hash.
+const MAX_CORRELATION_REVISION_LENGTH = 65_536;
 const MAX_DEVICE_COUNT = 64;
 const MAX_ID_LENGTH = 128;
 const MAX_NODE_COUNT = 2;

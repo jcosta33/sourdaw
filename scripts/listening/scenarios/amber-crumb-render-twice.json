@@ -1,0 +1,22 @@
+{
+    "schema": "sourdaw.listening-scenario/v1",
+    "id": "amber-crumb-render-twice",
+    "description": "Amber Crumb: export the whole song twice with no change in between. Offline rendering must be repeatable, so the second export nulls against the first at -60 dB. A miss means the demo or the offline path is not deterministic, which also explains live-vs-export residuals. Thresholds are first-pilot bounds, not acceptance truth.",
+    "fixture": { "kind": "template", "template": "demo-amber-crumb" },
+    "steps": [
+        { "kind": "loopOff" },
+        { "kind": "capture", "id": "mix-a", "capture": { "kind": "export", "range": "song" } },
+        { "kind": "capture", "id": "mix-b", "capture": { "kind": "export", "range": "song" } }
+    ],
+    "expectations": [
+        { "kind": "absent", "id": "mix-a-no-clipping", "capture": "mix-a", "event": "clipping" },
+        {
+            "kind": "null",
+            "id": "second-render-nulls",
+            "capture": "mix-b",
+            "reference": "mix-a",
+            "maxResidualDb": -60,
+            "strict": true
+        }
+    ]
+}

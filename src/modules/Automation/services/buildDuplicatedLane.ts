@@ -31,7 +31,7 @@ function copyPoints(points: readonly AutomationPoint[]): AutomationPoint[] {
 export function buildDuplicatedLane(
     sourceLane: AutomationLane,
     targetTrackId: string,
-    targetClipId: string
+    targetClipId?: string
 ): AutomationLane {
     const copy = createAutomationLane(
         targetTrackId,

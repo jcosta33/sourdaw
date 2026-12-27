@@ -242,7 +242,9 @@ for (const route of ['mixdown', 'stems', 'freeze', 'bounce'] as const) {
                 }
 
                 // Rig capture bypasses the circuit/cabinet path. After the 40 ms
-                // warmup, neural.rs multiplies the same profile signal by output_trim.
+                // warmup crossfade, the 15 Hz output DC blocker (crates/daw-dsp/src/grinder/engine.rs
+                // output_dc_block) still carries the crossfade's untrimmed dry term, so
+                // output_trim proportionality holds only once it settles.
                 // No model asset or modelJson is installed by this fixture.
                 const parameters = {
                     neuralEnabled: 1,
@@ -319,6 +321,10 @@ for (const route of ['mixdown', 'stems', 'freeze', 'bounce'] as const) {
                 const repeated = await render();
                 const ratio = 1.4 / 0.2;
                 const warmupFrames = Math.ceil(sampleRate * 0.04) + 128;
+                const outputDcBlockCutoffHz = 15;
+                // Wait 19 time constants (~0.202 s) for the 15 Hz DC blocker transient to decay below float32 epsilon.
+                const outputDcBlockSettleFrames = Math.ceil((sampleRate * 19) / (2 * Math.PI * outputDcBlockCutoffHz));
+                const steadyStateFrames = warmupFrames + outputDcBlockSettleFrames;
                 let lowEnergy = 0;
                 let highEnergy = 0;
                 let peak = 0;
@@ -338,7 +344,7 @@ for (const route of ['mixdown', 'stems', 'freeze', 'bounce'] as const) {
                         const c = repeatChannel[frame];
                         finite = finite && Number.isFinite(a) && Number.isFinite(b) && Number.isFinite(c);
                         repeatDifference = Math.max(repeatDifference, Math.abs(b - c));
-                        if (frame >= warmupFrames) {
+                        if (frame >= steadyStateFrames) {
                             lowEnergy += a * a;
                             highEnergy += b * b;
                             peak = Math.max(peak, Math.abs(b));
@@ -440,3 +446,340 @@ for (const route of ['mixdown', 'stems', 'freeze', 'bounce'] as const) {
         expect(rendered.builtinDifference).toBeGreaterThan(0);
     });
 }
+
+test('public Web Audio mixdown binds a Grinder gain lane to the exported PCM', async ({ page }, testInfo) => {
+    test.setTimeout(180_000);
+    await setupWorkspace(page);
+    await launch_new_project(page);
+
+    const measured = await page.evaluate(
+        async (urls) => {
+            const command: typeof import('../../src/modules/Command/useCases') = await import(urls.command);
+            const audio: typeof import('../../src/modules/AudioEngine/useCases') = await import(urls.audio);
+            const automation: typeof import('../../src/modules/Automation/useCases') = await import(urls.automation);
+            const { automationStore }: typeof import('../../src/modules/Automation/stores') = await import(urls.stores);
+            const {
+                NativeDspDeviceStrategy,
+            }: typeof import('../../src/modules/AudioEngine/repositories/deviceStrategy/NativeDspDeviceStrategy') =
+                await import(urls.strategy);
+            if (!crossOriginIsolated || typeof OfflineAudioContext !== 'function') {
+                throw new Error('The public Grinder automation render requires real isolated Web Audio');
+            }
+
+            // The real strategy resolves the binding the scheduler consumes during
+            // the public render; record that resolution without replacing it.
+            const observedBindings: Array<{
+                parameterId: string;
+                kind: string;
+                targets: Array<{ scale: number; offset: number; audioParam: boolean }> | null;
+            }> = [];
+            const originalResolve = NativeDspDeviceStrategy.prototype.resolveOfflineAutomation;
+            NativeDspDeviceStrategy.prototype.resolveOfflineAutomation = function (parameterId: string) {
+                const binding = originalResolve.call(this, parameterId);
+                if (binding) {
+                    let targets: Array<{ scale: number; offset: number; audioParam: boolean }> | null = null;
+                    if (binding.kind === 'audioParam') {
+                        targets = binding.targets.map((target) => ({
+                            scale: target.scale,
+                            offset: target.offset,
+                            audioParam: target.audioParam instanceof AudioParam,
+                        }));
+                    }
+                    observedBindings.push({
+                        parameterId,
+                        kind: binding.kind,
+                        targets,
+                    });
+                }
+                return binding;
+            };
+
+            try {
+                const sampleRate = 48_000;
+                const bpm = 120;
+                const beatsPerSecond = bpm / 60;
+                const frameAtBeat = (beat: number): number => Math.round((beat / beatsPerSecond) * sampleRate);
+                const durationBeats = 8;
+                // Gain 5 is the declared default, so the static-target export has
+                // no stored-value entry transient. A constant lane at 5 must match
+                // it from frame 0, while stored contrast 3 would render differently.
+                const staticTarget = 5;
+                const storedContrast = 3;
+                // The issue lane at 120 BPM spans 256 beats; this is the same
+                // shape scaled by 1/32 into a bounded 8-beat export region. The
+                // source stays low enough that gain moves the amp's RMS
+                // monotonically, so each window's direction is an observable.
+                const movingPoints = [
+                    { beat: 0, value: 2.8, curve: 'linear' as const, tension: 0 },
+                    { beat: 1, value: 3.4, curve: 'linear' as const, tension: 0 },
+                    { beat: 3, value: 4.4, curve: 'linear' as const, tension: 0 },
+                    { beat: 4.5, value: 2.6, curve: 'linear' as const, tension: 0 },
+                    { beat: 5.5, value: 4.8, curve: 'linear' as const, tension: 0 },
+                    { beat: 7, value: 2.9, curve: 'linear' as const, tension: 0 },
+                    { beat: 8, value: 2.2, curve: 'linear' as const, tension: 0 },
+                ];
+
+                const trackId = crypto.randomUUID();
+                const deviceId = crypto.randomUUID();
+                await command.executeAppAction({ type: 'setTempo', payload: { bpm } });
+                await command.executeAppAction({
+                    type: 'addTrack',
+                    payload: { id: trackId, name: 'Grinder automation export', kind: 'audio' },
+                });
+                const source = new AudioBuffer({ numberOfChannels: 2, length: sampleRate * 4, sampleRate });
+                for (let channel = 0; channel < source.numberOfChannels; channel++) {
+                    const samples = source.getChannelData(channel);
+                    for (let frame = 0; frame < samples.length; frame++) {
+                        samples[frame] = 0.01 * Math.sin((2 * Math.PI * 220 * frame) / sampleRate);
+                    }
+                }
+                const audioBufferId = audio.cacheAudioBuffer({ buffer: source });
+                await command.executeAppAction({
+                    type: 'addClip',
+                    payload: {
+                        trackId,
+                        name: 'Deterministic guitar input',
+                        startBeat: 0,
+                        endBeat: durationBeats,
+                        type: 'audio',
+                        audioBufferId,
+                    },
+                });
+                await command.executeAppAction({
+                    type: 'addDevice',
+                    payload: { trackId, deviceId, deviceType: 'grinder' },
+                });
+
+                async function setGain(value: number): Promise<void> {
+                    await command.executeAppAction({
+                        type: 'setDeviceParameter',
+                        payload: { deviceId, paramId: 'gain', value, automationRecordingPolicy: 'suppressed' },
+                    });
+                }
+
+                async function render(): Promise<Float32Array[]> {
+                    const warnings: string[] = [];
+                    const buffer = await audio.renderOffline({
+                        durationBeats,
+                        sampleRate,
+                        tailSeconds: 0,
+                        onWarning: (message: string) => warnings.push(message),
+                    });
+                    if (warnings.length > 0 || buffer.numberOfChannels !== 2 || buffer.sampleRate !== sampleRate) {
+                        throw new Error(`The real Grinder automation render was degraded: ${warnings.join('; ')}`);
+                    }
+                    return Array.from({ length: buffer.numberOfChannels }, (_, channel) =>
+                        buffer.getChannelData(channel).slice()
+                    );
+                }
+
+                function peakOf(channels: Float32Array[]): number {
+                    let peak = 0;
+                    for (const channel of channels) {
+                        for (const sample of channel) {
+                            peak = Math.max(peak, Math.abs(sample));
+                        }
+                    }
+                    return peak;
+                }
+
+                function finiteOf(channels: Float32Array[]): boolean {
+                    return channels.every((channel) => channel.every(Number.isFinite));
+                }
+
+                function maxDifference(a: Float32Array[], b: Float32Array[]): number {
+                    let difference = 0;
+                    for (let channel = 0; channel < a.length; channel++) {
+                        const left = a[channel];
+                        const right = b[channel];
+                        for (let frame = 0; frame < left.length; frame++) {
+                            difference = Math.max(difference, Math.abs(left[frame] - right[frame]));
+                        }
+                    }
+                    return difference;
+                }
+
+                function maxDifferenceInRange(
+                    a: Float32Array[],
+                    b: Float32Array[],
+                    startFrame: number,
+                    endFrame: number
+                ): number {
+                    let difference = 0;
+                    for (let channel = 0; channel < a.length; channel++) {
+                        const left = a[channel];
+                        const right = b[channel];
+                        for (let frame = startFrame; frame < endFrame; frame++) {
+                            difference = Math.max(difference, Math.abs(left[frame] - right[frame]));
+                        }
+                    }
+                    return difference;
+                }
+
+                await setGain(staticTarget);
+                const staticTargetRender = await render();
+
+                await setGain(storedContrast);
+                const laneId = `grinder-gain-automation-${crypto.randomUUID()}`;
+                await command.executeAppAction({
+                    type: 'addAutomationLane',
+                    payload: {
+                        trackId,
+                        parameterId: `${deviceId}:gain`,
+                        parameterName: 'Gain',
+                        laneId,
+                    },
+                });
+                const lane = automationStore.value?.lanes.find((candidate) => candidate.id === laneId);
+                if (!lane) {
+                    throw new Error('The Grinder gain lane was not created');
+                }
+                await automation.insertAutomationLanePoints(lane, {
+                    kind: 'point',
+                    point: { beat: 0, value: staticTarget, curve: 'linear', tension: 0 },
+                });
+                const constantLaneRender = await render();
+
+                await command.executeAppAction({
+                    type: 'setAutomationLaneEnabled',
+                    payload: { laneId, enabled: false },
+                });
+                const storedRender = await render();
+                automation.replaceAutomationLanePoints({ laneId, points: movingPoints });
+                await command.executeAppAction({
+                    type: 'setAutomationLaneEnabled',
+                    payload: { laneId, enabled: true },
+                });
+                const movingRender = await render();
+                await command.executeAppAction({
+                    type: 'setAutomationLaneEnabled',
+                    payload: { laneId, enabled: false },
+                });
+                const disabledRender = await render();
+
+                const dB = (value: number): number => (value === 0 ? Number.NEGATIVE_INFINITY : 20 * Math.log10(value));
+                const residualPeak = maxDifference(staticTargetRender, constantLaneRender);
+                // A whole-render fallback to the AudioParam default (5) would make
+                // the stored gain-3 render identical to the static-target export
+                // from its first frames; 10 ms is one setTargetAtTime constant.
+                const earlyFrameCount = Math.round(sampleRate * 0.01);
+
+                const windowBeats = [
+                    { name: 'rise', startBeat: 1.25, endBeat: 2.75, direction: 'up' as const },
+                    { name: 'peak', startBeat: 2.85, endBeat: 3.15, direction: 'up' as const },
+                    { name: 'drop', startBeat: 4.2, endBeat: 4.8, direction: 'down' as const },
+                    { name: 'secondPeak', startBeat: 5.35, endBeat: 5.65, direction: 'up' as const },
+                    { name: 'settle', startBeat: 7.1, endBeat: 7.8, direction: 'down' as const },
+                ];
+                const windows = windowBeats.map((window) => {
+                    const start = frameAtBeat(window.startBeat);
+                    const end = frameAtBeat(window.endBeat);
+                    let movingEnergy = 0;
+                    let storedEnergy = 0;
+                    let differenceEnergy = 0;
+                    let count = 0;
+                    for (let channel = 0; channel < movingRender.length; channel++) {
+                        const moving = movingRender[channel];
+                        const stored = storedRender[channel];
+                        for (let frame = start; frame < end; frame++) {
+                            const m = moving[frame];
+                            const s = stored[frame];
+                            movingEnergy += m * m;
+                            storedEnergy += s * s;
+                            differenceEnergy += (m - s) * (m - s);
+                            count++;
+                        }
+                    }
+                    return {
+                        ...window,
+                        movingRms: Math.sqrt(movingEnergy / count),
+                        storedRms: Math.sqrt(storedEnergy / count),
+                        differenceRms: Math.sqrt(differenceEnergy / count),
+                    };
+                });
+
+                return {
+                    bindingObserved: observedBindings.some(
+                        (binding) =>
+                            binding.parameterId === 'gain' &&
+                            binding.kind === 'audioParam' &&
+                            binding.targets?.length === 1 &&
+                            binding.targets[0]?.scale === 1 &&
+                            binding.targets[0]?.offset === 0 &&
+                            binding.targets[0]?.audioParam === true
+                    ),
+                    observedBindingKinds: [
+                        ...new Set(observedBindings.map((binding) => `${binding.parameterId}:${binding.kind}`)),
+                    ],
+                    frames: staticTargetRender[0]?.length,
+                    channels: staticTargetRender.length,
+                    finite:
+                        finiteOf(staticTargetRender) &&
+                        finiteOf(constantLaneRender) &&
+                        finiteOf(storedRender) &&
+                        finiteOf(movingRender) &&
+                        finiteOf(disabledRender),
+                    staticTargetPeak: peakOf(staticTargetRender),
+                    constantLanePeak: peakOf(constantLaneRender),
+                    storedPeak: peakOf(storedRender),
+                    movingPeak: peakOf(movingRender),
+                    disabledPeak: peakOf(disabledRender),
+                    residualPeak,
+                    residualPeakDbfs: dB(residualPeak),
+                    disabledResidualPeak: maxDifference(storedRender, disabledRender),
+                    disabledResidualPeakDbfs: dB(maxDifference(storedRender, disabledRender)),
+                    movingDifferencePeak: maxDifference(storedRender, movingRender),
+                    staticVsStoredDifferencePeak: maxDifference(staticTargetRender, storedRender),
+                    earlyStoredVsStaticDifferencePeak: maxDifferenceInRange(
+                        staticTargetRender,
+                        storedRender,
+                        0,
+                        earlyFrameCount
+                    ),
+                    earlyFrameCount,
+                    windows,
+                };
+            } finally {
+                NativeDspDeviceStrategy.prototype.resolveOfflineAutomation = originalResolve;
+            }
+        },
+        {
+            command: '/src/modules/Command/useCases/index.ts',
+            audio: '/src/modules/AudioEngine/useCases/index.ts',
+            automation: '/src/modules/Automation/useCases/index.ts',
+            stores: '/src/modules/Automation/stores/index.ts',
+            strategy: '/src/modules/AudioEngine/repositories/deviceStrategy/NativeDspDeviceStrategy.ts',
+        }
+    );
+
+    await testInfo.attach('real-grinder-automation-metrics', {
+        body: JSON.stringify(measured, null, 2),
+        contentType: 'application/json',
+    });
+    expect(measured.bindingObserved).toBe(true);
+    expect(measured.frames).toBe(192_000);
+    expect(measured.channels).toBe(2);
+    expect(measured.finite).toBe(true);
+    expect(measured.staticTargetPeak).toBeGreaterThan(0.01);
+    expect(measured.constantLanePeak).toBeGreaterThan(0.01);
+    expect(measured.storedPeak).toBeGreaterThan(0.01);
+    expect(measured.movingPeak).toBeGreaterThan(0.01);
+    expect(measured.disabledPeak).toBeGreaterThan(0.01);
+    expect(measured.residualPeakDbfs).toBeLessThanOrEqual(-90);
+    expect(measured.disabledResidualPeakDbfs).toBeLessThanOrEqual(-90);
+    expect(measured.movingDifferencePeak).toBeGreaterThan(0);
+    expect(measured.staticVsStoredDifferencePeak).toBeGreaterThan(0);
+    expect(measured.storedPeak).toBeLessThan(measured.staticTargetPeak);
+    expect(measured.earlyStoredVsStaticDifferencePeak).toBeGreaterThan(0);
+    expect(measured.earlyStoredVsStaticDifferencePeak).toBeGreaterThan(measured.storedPeak * 0.05);
+    for (const window of measured.windows) {
+        expect(window.name).toBeTruthy();
+        expect(window.differenceRms).toBeGreaterThan(window.storedRms * 0.05);
+        expect(Math.abs(window.movingRms - window.storedRms) / window.storedRms).toBeGreaterThan(0.02);
+        if (window.direction === 'up') {
+            expect(window.movingRms).toBeGreaterThan(window.storedRms);
+        } else {
+            expect(window.movingRms).toBeLessThan(window.storedRms);
+        }
+    }
+});

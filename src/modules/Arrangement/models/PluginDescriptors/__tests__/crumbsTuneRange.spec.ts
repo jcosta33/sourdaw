@@ -29,7 +29,7 @@ import { clampDeviceParameterValue } from '../../DeviceParameterLaw';
 
 const REPO_ROOT = resolve(fileURLToPath(import.meta.url), '../../../../../../../');
 
-const CRUMBS_ENGINE_SOURCE = 'crates/daw-dsp/src/crumbs/engine.rs';
+const CRUMBS_ENGINE_SOURCE = 'crates/daw-dsp/src/crumbs/engine/params.rs';
 const CRUMBS_CONTROLS_SOURCE = 'src/modules/Crumbs/presentations/components/CrumbsControls.tsx';
 
 /** Strip line and block comments so prose about the arm cannot be mistaken for it. */

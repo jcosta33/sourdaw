@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { projectClipLoopExpansion } from '#/utils/clipLoopProjection';
 import { MIDI_NOTE_MIN_DURATION_BEATS } from '#/utils/midiNoteBatchLimits';
 
-import { buildLlmActionSystemPrompt } from '../llmActionBridge';
+import { buildLlmActionSystemPrompt } from '../llmActionMessages';
 import { validateNotesWithinClipWindow, type ClipContentWindowInput } from '../validateNotesWithinClipWindow';
 
 type StatedNote = { startBeat: number; duration: number };

@@ -116,5 +116,6 @@ export const handleAutomateSendRange = createHandler<'automateSendRange'>({
         };
     },
     validateSessionEntry: isLegacyRangeWriteSessionEntry,
+    canReportConflict: true,
     undoable: true,
 });

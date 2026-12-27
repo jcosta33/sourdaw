@@ -11,6 +11,7 @@ import { getAllTracks } from '../../../repositories/track/getAllTracks';
 import { getTrackById } from '../../../repositories/track/getTrackById';
 import { updateTrack } from '../../../repositories/track/updateTrack';
 import { getTrackEligibility } from '../../../stores/trackEligibility';
+import { applySoloLogic } from '../../toggleTrackState/applySoloLogic';
 
 import { ensureSendTargetLiveStrip } from './ensureSendTargetLiveStrip';
 
@@ -96,18 +97,21 @@ export function setSend(
         if (getTrackStrip(busId) !== undefined) {
             engineSetSend(trackId, busId, level, resolvedPreFader);
         }
+        applySoloLogic();
         runtimeEffectFinalized = true;
     }
     function reconcileRuntimeEffect(): void {
         const committedSend = getTrackById(trackId)?.sends.find((send) => send.busId === busId);
         if (!committedSend) {
             engineRemoveSend(trackId, busId);
+            applySoloLogic();
             return;
         }
         ensureSendTargetLiveStrip(trackId, busId);
         if (getTrackStrip(busId) !== undefined) {
             engineSetSend(trackId, busId, committedSend.level, committedSend.preFader);
         }
+        applySoloLogic();
     }
     if (options.deferRuntimeEffect) {
         return {

@@ -13,7 +13,10 @@ import { reKeyedTakeLaneOwnersMatchStore } from '../reKeyedTakeLaneOwnersMatchSt
 import { retiredTakeLaneOwnersMatchStore } from '../retiredTakeLaneOwnersMatchStore';
 
 const mocks = vi.hoisted(() => ({ state: { value: null as TakeLaneStoreState | null } }));
-vi.mock('../../../stores/takeLaneStore', () => ({ takeLaneStore: mocks.state }));
+vi.mock('../../../stores/takeLaneStore', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('../../../stores/takeLaneStore')>()),
+    takeLaneStore: mocks.state,
+}));
 
 const source = ClipDummy.create({ id: 'source', trackId: 'track', startBeat: 0, endBeat: 4 });
 const originalTake = { ...createTake(source.id, 'Source pass', 2, 4), id: 'shared-take' };
@@ -190,6 +193,50 @@ describe('projectedTakeLaneOwners split Undo prefix', () => {
             } satisfies AppAction;
 
             expect(projectedTakeLaneOwners([action], []).map((lane) => lane.id)).toEqual(['gone-lane']);
+        });
+
+        it('projects take lanes restored by restoreTrack preserving captured clipless takes alongside live takes', () => {
+            const restoredClip = ClipDummy.create({ id: 'restored-clip', trackId: 'restored-track' });
+            const restoredTake = { ...createTake(restoredClip.id, 'Restored take', 0, 4), id: 'restored-take' };
+            const staleTake = { ...createTake('missing-clip', 'Missing take', 0, 4), id: 'stale-take' };
+            const restoredTrack = TrackDummy.create({ id: 'restored-track', clips: [restoredClip] });
+            const restoredLane = {
+                ...createTakeLane('restored-track'),
+                id: 'restored-lane',
+                takes: [restoredTake, staleTake],
+            };
+            const action = {
+                type: 'restoreTrack',
+                payload: {
+                    trackId: restoredTrack.id,
+                    trackSnapshot: restoredTrack,
+                    trackName: restoredTrack.name,
+                    trackKind: restoredTrack.kind,
+                    trackGain: restoredTrack.gain,
+                    trackParentId: restoredTrack.parentId,
+                    trackIndex: 0,
+                    wasSelected: false,
+                    routingPatches: [],
+                    automationLaneSnapshots: [],
+                    clipSatellites: [],
+                    midiNotesByClipId: {},
+                    midiCcByClipId: {},
+                    midiPitchBendByClipId: {},
+                    takeLaneSnapshots: [restoredLane],
+                    sidechainRouteSnapshots: [],
+                    ownedModulatorSnapshots: [],
+                    incomingModulationMappingSnapshots: [],
+                },
+            } satisfies AppAction;
+
+            expect(projectedTakeLaneOwners([action], [])).toEqual([
+                {
+                    id: 'restored-lane',
+                    trackId: 'restored-track',
+                    takes: [restoredTake, staleTake],
+                    activeCompRegions: [],
+                },
+            ]);
         });
 
         it('leaves owners alone for an action name that is only inherited, read from untrusted JSON', () => {

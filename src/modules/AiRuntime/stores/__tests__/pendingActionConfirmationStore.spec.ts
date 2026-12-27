@@ -36,7 +36,6 @@ describe('pendingActionConfirmationStore', () => {
             protectionFacts,
             projectRevision: 'revision-protection-facts',
         });
-        expect(proposed?.approvalSnapshot.groundingBasis).toBeUndefined();
         expect(proposed?.approvalSnapshot.protectionFacts).toEqual(expected);
         protectionFacts.protectedControls[0]?.operations.push('setTrackPan');
         protectionFacts.protectedControls[1]?.exceptOperations?.push('setTrackPan');

@@ -1,3 +1,5 @@
+import { countCodePoints } from '#/utils/countCodePoints';
+
 function isRecord(value: unknown): value is Record<string, unknown> {
     return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
@@ -96,11 +98,14 @@ function matchesCompositions(value: unknown, schema: Record<string, unknown>, de
 }
 
 function matchesStringConstraints(value: string, schema: Record<string, unknown>): boolean {
-    if (typeof schema.minLength === 'number' && value.length < schema.minLength) {
-        return false;
-    }
-    if (typeof schema.maxLength === 'number' && value.length > schema.maxLength) {
-        return false;
+    if (typeof schema.minLength === 'number' || typeof schema.maxLength === 'number') {
+        const codePointLength = countCodePoints(value);
+        if (typeof schema.minLength === 'number' && codePointLength < schema.minLength) {
+            return false;
+        }
+        if (typeof schema.maxLength === 'number' && codePointLength > schema.maxLength) {
+            return false;
+        }
     }
     if (typeof schema.pattern === 'string') {
         try {

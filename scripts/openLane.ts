@@ -9,6 +9,7 @@ import {
     AUTHOR_BOT_COMMIT_NAME,
     AUTHOR_LOCK_REASON,
     assertTrustedImportClosure,
+    githubAuthorizationGitEnv,
     resolvePrimaryRoot,
     spawnCapture,
     spawnRun,
@@ -448,10 +449,14 @@ function inspectStackParent(
 }
 
 export function shellPort(
-    capture: typeof spawnCapture = spawnCapture,
-    run: typeof spawnRun = spawnRun,
+    rawCapture: typeof spawnCapture = spawnCapture,
+    rawRun: typeof spawnRun = spawnRun,
     cwd: string = process.cwd()
 ): OpenLanePort {
+    const capture: typeof spawnCapture = (command, args, options) =>
+        rawCapture(command, args, { ...options, env: githubAuthorizationGitEnv(options?.env) });
+    const run: typeof spawnRun = (command, args, options) =>
+        rawRun(command, args, { ...options, env: githubAuthorizationGitEnv(options?.env) });
     const primaryRoot = resolvePrimaryRoot(
         (command, args, directory) => capture(command, args, { cwd: directory }),
         cwd
@@ -484,7 +489,7 @@ export function shellPort(
             mkdirSync(join(path, '..'), { recursive: true });
         },
         fetchMain: () => {
-            run('git', ['fetch', 'origin', 'main'], { cwd: primaryRoot });
+            run('git', ['fetch', '--no-tags', 'origin', 'main'], { cwd: primaryRoot });
         },
         worktreeAdd: (path, branch, reservedBranch = false) => {
             if (reservedBranch) {

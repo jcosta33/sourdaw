@@ -33,7 +33,7 @@ describe('AlphaNoticeDialog', () => {
         );
         expectExternalProjectLink(
             screen.getByRole('link', { name: /Report a bug/ }),
-            'https://github.com/jcosta33/sourdaw/discussions/categories/general'
+            'https://github.com/jcosta33/sourdaw/discussions/categories/bugs'
         );
     });
 
@@ -41,5 +41,24 @@ describe('AlphaNoticeDialog', () => {
         render(<AlphaNoticeDialog open onOpenChange={vi.fn()} />);
         expect(screen.getByText(/GitHub Discussion/)).toBeInTheDocument();
         expect(screen.getByText(/bugs in GitHub Discussions/)).toBeInTheDocument();
+    });
+
+    it('uses appearance-aware tokens and a primary dismiss button', () => {
+        render(<AlphaNoticeDialog open onOpenChange={vi.fn()} />);
+
+        const dialog = screen.getByRole('dialog');
+        const html = dialog.innerHTML;
+        for (const token of ['text-white/', 'bg-white/', 'border-white/', 'hover:text-white', 'via-amber-300']) {
+            expect(html).not.toContain(token);
+        }
+
+        expect(screen.getByRole('button', { name: /Let me cook/ })).toHaveAttribute('data-variant', 'primary');
+        expect(screen.getByRole('heading', { name: /Welcome to the Test Kitchen/ })).toHaveClass('text-text-primary');
+        expect(screen.getByText(/Test Kitchen/)).toHaveClass(
+            'from-accent-orange',
+            'via-accent-amber',
+            'to-accent-peach'
+        );
+        expect(screen.getByText(/This app is in early alpha/)).toHaveClass('text-text-secondary');
     });
 });

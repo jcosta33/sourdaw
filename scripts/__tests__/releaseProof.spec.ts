@@ -422,7 +422,11 @@ function createFixture(options: DesktopOptions = {}): Fixture {
     contract.ffmpeg = { ...contract.ffmpeg, repository: ffmpegRepository, revision: ffmpegRevision };
     contract.targets = contract.targets.map((target) =>
         target.platform === 'darwin' && target.arch === 'arm64'
-            ? { ...target, noticesSha256: hashValue('fixture Electron bundled notices') }
+            ? {
+                  ...target,
+                  noticesSha256: hashValue('fixture Electron bundled notices'),
+                  ffmpegSha256: createHash('sha256').update(arm64MachO('arm64', 6)).digest('hex'),
+              }
             : target
     );
 

@@ -16,7 +16,9 @@ import { captureCompensatedRecordingPosition } from './webMidiInput/captureCompe
 import { captureEventPositionAt } from './webMidiInput/captureEventBeat';
 import { captureRecordingMemberExpression } from './webMidiInput/captureRecordingMemberExpression';
 import { handleWebMidiNoteOn } from './webMidiInput/handleWebMidiNoteOn';
+import { midiMessageHandlerDependencies } from './webMidiInput/midiMessageHandlerDependencies';
 import { recordingMidiAdmissionPort } from './webMidiInput/recordingMidiAdmissionPort';
+import { resolveRecordingPlacement } from './webMidiInput/resolveRecordingPlacement';
 
 const { admitRecordingMidiNoteOn } = recordingMidiAdmissionPort;
 
@@ -37,6 +39,12 @@ export function triggerLiveNoteOn(channel: number, note: number, velocity: numbe
             audioTime,
             position: captureCompensatedRecordingPosition(trackId, audioTime),
             initialExpression: captureRecordingMemberExpression(channel),
+            // Same raw admitted beat and placement call as the Web MIDI path.
+            overdubPlacement:
+                resolveRecordingPlacement(midiMessageHandlerDependencies, {
+                    trackId,
+                    admittedBeat: position.beat,
+                }) ?? undefined,
         });
     }
     const time: {

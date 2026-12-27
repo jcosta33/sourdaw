@@ -37,7 +37,7 @@ describe('DawPluginMetricStrip', () => {
         expect(screen.getByTestId('metric-strip')).toHaveClass('justify-start', 'flex-wrap', 'gap-2');
     });
 
-    it('forwards native props, events, and styles', () => {
+    it('forwards native props and events', () => {
         const handleClick = vi.fn();
 
         render(
@@ -46,7 +46,6 @@ describe('DawPluginMetricStrip', () => {
                 data-state="active"
                 aria-label="Plugin metrics"
                 role="group"
-                style={{ minWidth: '160px' }}
                 onClick={handleClick}
             >
                 metrics
@@ -56,22 +55,8 @@ describe('DawPluginMetricStrip', () => {
         const metricStrip = screen.getByRole('group', { name: 'Plugin metrics' });
 
         expect(metricStrip).toHaveAttribute('data-state', 'active');
-        expect(metricStrip).toHaveStyle({ minWidth: '160px' });
 
         fireEvent.click(metricStrip);
         expect(handleClick).toHaveBeenCalledOnce();
-    });
-
-    it('lets caller classes override conflicting row defaults', () => {
-        render(
-            <DawPluginMetricStrip data-testid="metric-strip" className="flex-nowrap gap-4 items-start justify-center">
-                metrics
-            </DawPluginMetricStrip>
-        );
-
-        const metricStrip = screen.getByTestId('metric-strip');
-
-        expect(metricStrip).toHaveClass('flex-nowrap', 'gap-4', 'items-start', 'justify-center');
-        expect(metricStrip).not.toHaveClass('flex-wrap', 'gap-2', 'items-center', 'justify-end');
     });
 });

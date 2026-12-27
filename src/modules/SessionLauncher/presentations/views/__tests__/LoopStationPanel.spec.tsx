@@ -34,7 +34,7 @@ const mocks = vi.hoisted(() => ({
     trackState: {
         tracks: [] as Array<{ id: string; name: string; color: string | null; kind?: string; armed?: boolean }>,
     },
-    transportState: { playheadPosition: 0, timeSignatureNumerator: 4 },
+    transportState: { isPlaying: false, playheadPosition: 0, timeSignatureNumerator: 4 },
     executeUserAppAction: vi.fn().mockResolvedValue(undefined),
     stopAllSlots: vi.fn(),
     toggleArm: vi.fn(),
@@ -76,7 +76,7 @@ vi.mock('#/modules/Transport/stores', () => ({
     playheadPositionRef: { current: 0 },
     readBarStartBeat: vi.fn(),
     readBarAtBeat: vi.fn(() => ({ bar: 1, opensBar: true })),
-    captureTempoSourceOwnerValue: vi.fn(),
+    captureTempoSourceOwnerValues: vi.fn(),
     normalizeTempoSourceClockContext: vi.fn(),
     normalizeTempoSourceOwnerContext: vi.fn(),
     readTempoSourceClockValue: vi.fn(),
@@ -118,7 +118,7 @@ vi.mock('../../../useCases/loopStation/triggerScene', () => ({ triggerScene: moc
 vi.mock('../../../useCases/loopStation/triggerSlot', () => ({ triggerSlot: mocks.triggerSlot }));
 vi.mock('../../../useCases/loopStation/undoLastLayer', () => ({ undoLastLayer: mocks.undoLastLayer }));
 vi.mock('#/modules/Transport/useCases', () => ({
-    defaultTransportState: { playheadPosition: 0, timeSignatureNumerator: 4 },
+    defaultTransportState: { isPlaying: false, playheadPosition: 0, timeSignatureNumerator: 4 },
 }));
 
 const renderPanel = () =>
@@ -140,7 +140,7 @@ describe('LoopStationPanel', () => {
             fixedLoopLength: 0,
         };
         mocks.trackState = { tracks: [] };
-        mocks.transportState = { playheadPosition: 0, timeSignatureNumerator: 4 };
+        mocks.transportState = { isPlaying: false, playheadPosition: 0, timeSignatureNumerator: 4 };
     });
 
     it('waits for composition to finish before committing the loop length with Enter', () => {
@@ -222,8 +222,8 @@ describe('LoopStationPanel', () => {
 
     it.each(['undo', 'redo'] as const)('dispatches the available %s history action', (direction) => {
         renderHistorySlot(direction);
-        const undo = screen.getByRole('button', { name: 'Undo last layer on slot 1' });
-        const redo = screen.getByRole('button', { name: 'Redo last layer on slot 1' });
+        const undo = screen.getByRole('button', { name: 'Undo last layer on slot 1 for Drums' });
+        const redo = screen.getByRole('button', { name: 'Redo last layer on slot 1 for Drums' });
         expect(undo).toHaveProperty('disabled', direction !== 'undo');
         expect(redo).toHaveProperty('disabled', direction !== 'redo');
         fireEvent.click(direction === 'undo' ? undo : redo);
@@ -235,8 +235,8 @@ describe('LoopStationPanel', () => {
 
     it('disables both history actions while a take is pending', () => {
         renderHistorySlot('pending');
-        expect(screen.getByRole('button', { name: 'Undo last layer on slot 1' })).toBeDisabled();
-        expect(screen.getByRole('button', { name: 'Redo last layer on slot 1' })).toBeDisabled();
+        expect(screen.getByRole('button', { name: 'Undo last layer on slot 1 for Drums' })).toBeDisabled();
+        expect(screen.getByRole('button', { name: 'Redo last layer on slot 1 for Drums' })).toBeDisabled();
     });
 
     it('excludes ordinary first-pass Undo from macro recording', () => {
@@ -245,11 +245,25 @@ describe('LoopStationPanel', () => {
             lengthBeats: 4,
             layers: [{ id: 'base', layerIndex: 0, recordedAt: '', muted: false, volume: 1 }],
         });
-        fireEvent.click(screen.getByRole('button', { name: 'Undo last layer on slot 1' }));
+        fireEvent.click(screen.getByRole('button', { name: 'Undo last layer on slot 1 for Drums' }));
         expect(mocks.executeUserAppAction).toHaveBeenCalledExactlyOnceWith(
             { type: 'toggleLoopRecord', payload: { slotId: 'slot-1', direction: 'undo' } },
             { skipMacroRecording: true }
         );
+    });
+
+    it('announces whether Sync and Arm are on', () => {
+        renderPanel();
+        expect(screen.getByRole('button', { name: 'Sync to transport' })).toHaveAttribute('aria-pressed', 'true');
+        expect(screen.getByRole('button', { name: 'Arm loop station' })).toHaveAttribute('aria-pressed', 'false');
+    });
+
+    it('announces Sync off and Arm on', () => {
+        mocks.loopState.armed = true;
+        mocks.loopState.syncToTransport = false;
+        renderPanel();
+        expect(screen.getByRole('button', { name: 'Sync to transport' })).toHaveAttribute('aria-pressed', 'false');
+        expect(screen.getByRole('button', { name: 'Arm loop station' })).toHaveAttribute('aria-pressed', 'true');
     });
 
     it('dispatches Record only for an armed audio track', () => {
@@ -270,12 +284,12 @@ describe('LoopStationPanel', () => {
             },
         ];
         const unarmed = renderPanel();
-        expect(screen.queryByRole('button', { name: /record or overdub slot 1/i })).not.toBeInTheDocument();
+        expect(screen.queryByRole('button', { name: 'Record or overdub slot 1 on Drums' })).not.toBeInTheDocument();
         unarmed.unmount();
 
         mocks.trackState.tracks = [{ id: 't1', name: 'Drums', color: null, kind: 'audio', armed: true }];
         renderPanel();
-        fireEvent.click(screen.getByRole('button', { name: /record or overdub slot 1/i }));
+        fireEvent.click(screen.getByRole('button', { name: 'Record or overdub slot 1 on Drums' }));
         expect(mocks.executeUserAppAction).toHaveBeenCalledWith({
             type: 'toggleLoopRecord',
             payload: { slotId: 'slot-1' },
@@ -301,20 +315,29 @@ describe('LoopStationPanel', () => {
     }
 
     it.each([
-        { state: 'queuedRecord', status: 'Record queued', label: 'Record or overdub slot 1' },
-        { state: 'queuedFinish', status: 'Finish queued', label: 'Finish slot 1' },
+        { state: 'queuedRecord', status: 'Record queued', label: 'Record or overdub slot 1 on Drums' },
+        { state: 'queuedFinish', status: 'Finish queued', label: 'Finish slot 1 on Drums' },
     ] as const)('announces $status and disables Record and Play while queued', ({ state, status, label }) => {
         renderRecordingSlot({ state, lengthBeats: 0, layers: [] });
         expect(screen.getByRole('status')).toHaveTextContent(status);
-        expect(screen.getByRole('button', { name: 'Play slot 1' })).toBeDisabled();
+        expect(screen.getByRole('button', { name: 'Play slot 1 on Drums' })).toBeDisabled();
         expect(screen.getByRole('button', { name: label })).toBeDisabled();
+    });
+
+    it.each([
+        { state: 'recording', label: 'Finish slot 1 on Drums', filled: true },
+        { state: 'queuedRecord', label: 'Record or overdub slot 1 on Drums', filled: false },
+    ] as const)('keeps the record dot its own stroke only when filled ($state)', ({ state, label, filled }) => {
+        renderRecordingSlot({ state, lengthBeats: 0, layers: [] });
+        const dot = screen.getByRole('button', { name: label }).querySelector('svg');
+        expect(dot?.classList.contains('icon-dot')).toBe(filled);
     });
 
     it('announces recording and dispatches Finish for the slot', () => {
         renderRecordingSlot({ state: 'recording', lengthBeats: 0, layers: [] });
         expect(screen.getByRole('status')).toHaveTextContent('Rec');
-        expect(screen.getByRole('button', { name: 'Play slot 1' })).toBeDisabled();
-        fireEvent.click(screen.getByRole('button', { name: 'Finish slot 1' }));
+        expect(screen.getByRole('button', { name: 'Play slot 1 on Drums' })).toBeDisabled();
+        fireEvent.click(screen.getByRole('button', { name: 'Finish slot 1 on Drums' }));
         expect(mocks.executeUserAppAction).toHaveBeenCalledExactlyOnceWith({
             type: 'toggleLoopRecord',
             payload: { slotId: 'slot-1' },
@@ -328,8 +351,8 @@ describe('LoopStationPanel', () => {
             layers: [{ id: 'layer-1', layerIndex: 0, recordedAt: '', muted: false, volume: 1 }],
         });
         expect(screen.getByRole('status')).toHaveTextContent('Ready');
-        expect(screen.getByRole('button', { name: 'Play slot 1' })).toBeEnabled();
-        expect(screen.queryByRole('button', { name: 'Record or overdub slot 1' })).not.toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Play slot 1 on Drums' })).toBeEnabled();
+        expect(screen.queryByRole('button', { name: 'Record or overdub slot 1 on Drums' })).not.toBeInTheDocument();
     });
 
     it('plays only the clicked slot, leaving the other columns alone', () => {
@@ -351,10 +374,68 @@ describe('LoopStationPanel', () => {
         ];
         renderPanel();
 
-        fireEvent.click(screen.getByRole('button', { name: /play slot 1/i }));
+        fireEvent.click(screen.getByRole('button', { name: 'Play slot 1 on Drums' }));
 
         expect(mocks.triggerSlot).toHaveBeenCalledWith('slot-1');
         expect(mocks.triggerScene).not.toHaveBeenCalled();
+    });
+
+    it('labels slot action buttons with the track name across multiple tracks (#8454)', () => {
+        mocks.trackState.tracks = [
+            { id: 't1', name: 'Drums', color: null, kind: 'audio', armed: true },
+            { id: 't2', name: 'Bass', color: null, kind: 'audio', armed: true },
+        ];
+        const emptyRender = renderPanel();
+
+        expect(screen.getByRole('button', { name: 'Create loop slot row 1 on Drums' })).toBeInTheDocument();
+        fireEvent.click(screen.getByRole('button', { name: 'Create loop slot row 1 on Bass' }));
+        expect(mocks.createSlot).toHaveBeenCalledExactlyOnceWith('t2', 0, 0);
+        emptyRender.unmount();
+
+        mocks.loopState.slots = [
+            {
+                id: 'slot-drums',
+                trackId: 't1',
+                row: 0,
+                column: 0,
+                state: 'playing',
+                lengthBeats: 4,
+                layers: [{ id: 'layer-1', layerIndex: 0, recordedAt: '', muted: false, volume: 1 }],
+                loopCount: 0,
+                volume: 1,
+                quantize: true,
+                fadeBeats: 0,
+            },
+            {
+                id: 'slot-bass',
+                trackId: 't2',
+                row: 0,
+                column: 0,
+                state: 'playing',
+                lengthBeats: 4,
+                layers: [{ id: 'layer-2', layerIndex: 0, recordedAt: '', muted: false, volume: 1 }],
+                loopCount: 0,
+                volume: 1,
+                quantize: true,
+                fadeBeats: 0,
+            },
+        ];
+        renderPanel();
+
+        for (const trackName of ['Drums', 'Bass']) {
+            expect(
+                screen.getByRole('button', { name: `Record or overdub slot 1 on ${trackName}` })
+            ).toBeInTheDocument();
+            expect(screen.getByRole('button', { name: `Play slot 1 on ${trackName}` })).toBeInTheDocument();
+            expect(screen.getByRole('button', { name: `Stop slot 1 on ${trackName}` })).toBeInTheDocument();
+            expect(
+                screen.getByRole('button', { name: `Undo last layer on slot 1 for ${trackName}` })
+            ).toBeInTheDocument();
+            expect(
+                screen.getByRole('button', { name: `Redo last layer on slot 1 for ${trackName}` })
+            ).toBeInTheDocument();
+            expect(screen.getByRole('button', { name: `Clear slot 1 on ${trackName}` })).toBeInTheDocument();
+        }
     });
 
     it('should clear all slots via stop-all', () => {
@@ -491,6 +572,237 @@ describe('LoopStationPanel', () => {
             expect(activeProgress!.textContent).not.toBe(activeTextAtMount);
             expect(stoppedProgress!.textContent).toBe(stoppedTextAtMount);
             expect(emptyProgress!.textContent).toBe(emptyTextAtMount);
+        });
+    });
+
+    describe('header bar display sync (#8821)', () => {
+        let rafCallbacks: Map<number, FrameRequestCallback>;
+        let nextRafId: number;
+        let cancelSpy: ReturnType<typeof vi.spyOn>;
+        let rafSpy: ReturnType<typeof vi.spyOn>;
+
+        const renderHeaderPanel = () => renderPanel();
+        const panelElement = () => (
+            <TooltipProvider>
+                <LoopStationPanel />
+            </TooltipProvider>
+        );
+
+        beforeEach(() => {
+            rafCallbacks = new Map();
+            nextRafId = 1;
+            playheadPositionRef.current = 0;
+            rafSpy = vi.spyOn(window, 'requestAnimationFrame').mockImplementation((cb: FrameRequestCallback) => {
+                const id = nextRafId++;
+                rafCallbacks.set(id, cb);
+                return id;
+            });
+            cancelSpy = vi.spyOn(window, 'cancelAnimationFrame').mockImplementation((id: number) => {
+                rafCallbacks.delete(id);
+            });
+        });
+
+        afterEach(() => {
+            playheadPositionRef.current = 0;
+            vi.restoreAllMocks();
+        });
+
+        const tick = (): void => {
+            const pending = [...rafCallbacks.values()];
+            rafCallbacks.clear();
+            act(() => {
+                for (const cb of pending) {
+                    cb(performance.now());
+                }
+            });
+        };
+
+        it('tracks live playhead while transport is playing with sync enabled and no slots', () => {
+            mocks.loopState.syncToTransport = true;
+            mocks.loopState.slots = [];
+            mocks.transportState = { isPlaying: true, playheadPosition: 0, timeSignatureNumerator: 4 };
+            playheadPositionRef.current = 0;
+
+            renderHeaderPanel();
+            const header = screen.getByText('Bar 1.1');
+
+            playheadPositionRef.current = 6;
+            tick();
+            expect(header).toHaveTextContent('Bar 2.3');
+
+            playheadPositionRef.current = 32;
+            tick();
+            expect(header).toHaveTextContent('Bar 9.1');
+            expect(mocks.transportState.playheadPosition).toBe(0);
+        });
+
+        it('ticks the header while armed with idle slots without calling formatLoopProgress on ticks', () => {
+            mocks.trackState.tracks = [{ id: 't1', name: 'Drums', color: null, kind: 'audio', armed: true }];
+            mocks.loopState = {
+                ...mocks.loopState,
+                armed: true,
+                syncToTransport: true,
+                slots: [
+                    {
+                        id: 'slot-empty',
+                        trackId: 't1',
+                        row: 0,
+                        column: 0,
+                        state: 'empty',
+                        lengthBeats: 0,
+                        layers: [],
+                        loopCount: 0,
+                        volume: 1,
+                        quantize: true,
+                        fadeBeats: 0,
+                    },
+                    {
+                        id: 'slot-stopped',
+                        trackId: 't1',
+                        row: 1,
+                        column: 0,
+                        state: 'stopped',
+                        lengthBeats: 4,
+                        layers: [{ id: 'layer-1', layerIndex: 0, recordedAt: '', muted: false, volume: 1 }],
+                        loopCount: 0,
+                        volume: 1,
+                        quantize: true,
+                        fadeBeats: 0,
+                    },
+                ],
+            };
+            mocks.transportState = { isPlaying: true, playheadPosition: 0, timeSignatureNumerator: 4 };
+            playheadPositionRef.current = 0;
+
+            renderHeaderPanel();
+            const header = screen.getByText('Bar 1.1');
+            const progressNodes = screen.getAllByTestId('loop-slot-progress');
+            const progressTextAtMount = progressNodes.map((node) => node.textContent);
+            const callsAtMount = vi.mocked(formatLoopProgress).mock.calls.length;
+
+            playheadPositionRef.current = 6;
+            tick();
+            playheadPositionRef.current = 12;
+            tick();
+
+            expect(header).toHaveTextContent('Bar 4.1');
+            expect(vi.mocked(formatLoopProgress).mock.calls.length).toBe(callsAtMount);
+            expect(progressNodes.map((node) => node.textContent)).toEqual(progressTextAtMount);
+        });
+
+        it('cancels rAF and snaps to discrete playhead on pause', () => {
+            mocks.loopState.syncToTransport = true;
+            mocks.loopState.slots = [];
+            mocks.transportState = { isPlaying: true, playheadPosition: 0, timeSignatureNumerator: 4 };
+            playheadPositionRef.current = 0;
+
+            const { rerender } = renderHeaderPanel();
+            const header = screen.getByText('Bar 1.1');
+            expect(rafSpy).toHaveBeenCalledTimes(1);
+
+            playheadPositionRef.current = 6;
+            tick();
+            expect(header).toHaveTextContent('Bar 2.3');
+
+            const rafCallsBeforePause = rafSpy.mock.calls.length;
+            mocks.transportState = { isPlaying: false, playheadPosition: 5.142, timeSignatureNumerator: 4 };
+            rerender(panelElement());
+
+            expect(cancelSpy).toHaveBeenCalled();
+            expect(header).toHaveTextContent('Bar 2.2');
+            expect(rafSpy).toHaveBeenCalledTimes(rafCallsBeforePause);
+
+            playheadPositionRef.current = 32;
+            tick();
+            expect(header).toHaveTextContent('Bar 2.2');
+            expect(rafSpy).toHaveBeenCalledTimes(rafCallsBeforePause);
+        });
+
+        it('shows Free and does not schedule rAF when sync is off', () => {
+            mocks.loopState.syncToTransport = false;
+            mocks.loopState.slots = [];
+            mocks.transportState = { isPlaying: true, playheadPosition: 0, timeSignatureNumerator: 4 };
+            playheadPositionRef.current = 12;
+
+            renderHeaderPanel();
+            expect(screen.getByText('Free')).toBeInTheDocument();
+            expect(rafSpy).not.toHaveBeenCalled();
+        });
+
+        it('immediately shows live playhead and resumes ticking when sync is re-enabled mid-playback', () => {
+            mocks.loopState.syncToTransport = false;
+            mocks.loopState.slots = [];
+            mocks.transportState = { isPlaying: true, playheadPosition: 0, timeSignatureNumerator: 4 };
+            playheadPositionRef.current = 32;
+
+            const { rerender } = renderHeaderPanel();
+            expect(screen.getByText('Free')).toBeInTheDocument();
+            expect(rafSpy).not.toHaveBeenCalled();
+
+            mocks.loopState = { ...mocks.loopState, syncToTransport: true };
+            rerender(panelElement());
+
+            expect(screen.getByText('Bar 9.1')).toBeInTheDocument();
+            expect(rafSpy).toHaveBeenCalled();
+        });
+
+        it('reformats the header when timeSignatureNumerator changes while playing', () => {
+            mocks.loopState.syncToTransport = true;
+            mocks.loopState.slots = [];
+            mocks.transportState = { isPlaying: true, playheadPosition: 0, timeSignatureNumerator: 4 };
+            playheadPositionRef.current = 6;
+
+            const { rerender } = renderHeaderPanel();
+            expect(screen.getByText('Bar 2.3')).toBeInTheDocument();
+
+            mocks.transportState = { ...mocks.transportState, timeSignatureNumerator: 3 };
+            rerender(panelElement());
+
+            expect(screen.getByText('Bar 3.1')).toBeInTheDocument();
+
+            playheadPositionRef.current = 9;
+            tick();
+            expect(screen.getByText('Bar 4.1')).toBeInTheDocument();
+        });
+
+        it('pins the header to discrete playhead on pause even while a slot is still playing', () => {
+            mocks.trackState.tracks = [{ id: 't1', name: 'Drums', color: null, kind: 'audio', armed: true }];
+            mocks.loopState = {
+                ...mocks.loopState,
+                syncToTransport: true,
+                slots: [
+                    {
+                        id: 'slot-playing',
+                        trackId: 't1',
+                        row: 0,
+                        column: 0,
+                        state: 'playing',
+                        lengthBeats: 4,
+                        layers: [{ id: 'layer-1', layerIndex: 0, recordedAt: '', muted: false, volume: 1 }],
+                        loopCount: 0,
+                        volume: 1,
+                        quantize: true,
+                        fadeBeats: 0,
+                    },
+                ],
+            };
+            mocks.transportState = { isPlaying: true, playheadPosition: 0, timeSignatureNumerator: 4 };
+            playheadPositionRef.current = 0;
+
+            const { rerender } = renderHeaderPanel();
+            const header = screen.getByText('Bar 1.1');
+
+            playheadPositionRef.current = 6;
+            tick();
+            expect(header).toHaveTextContent('Bar 2.3');
+
+            mocks.transportState = { isPlaying: false, playheadPosition: 5.142, timeSignatureNumerator: 4 };
+            rerender(panelElement());
+            expect(header).toHaveTextContent('Bar 2.2');
+
+            playheadPositionRef.current = 32;
+            tick();
+            expect(header).toHaveTextContent('Bar 2.2');
         });
     });
 });

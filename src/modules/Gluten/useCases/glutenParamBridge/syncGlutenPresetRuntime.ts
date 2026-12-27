@@ -1,3 +1,5 @@
+import { derivedDeviceParameterValue } from '#/modules/Arrangement/useCases';
+
 import { DEFAULT_PATCH } from '../../models/GlutenPatch';
 import { GLUTEN_PRESET_PARAMETER_ORDER } from '../../models/GlutenPresetParameterOrder';
 
@@ -11,9 +13,15 @@ export function syncGlutenPresetRuntime(
     name: string
 ): void {
     hydrateGlutenPatchFromProject(deviceId, name);
+    const saved = Object.fromEntries(
+        Object.entries(parameters).flatMap(([key, value]) => (value === null ? [] : [[key, value]]))
+    );
     for (const key of GLUTEN_PRESET_PARAMETER_ORDER) {
         paramBatcher.cancel(`${deviceId}:${key}`);
-        const value = parameters[key] ?? encodeGlutenValue(key, DEFAULT_PATCH[key]);
+        const value =
+            saved[key] ??
+            derivedDeviceParameterValue('gluten', key, saved) ??
+            encodeGlutenValue(key, DEFAULT_PATCH[key]);
         if (value === null) {
             throw new Error(`Gluten has no encoded default for ${key}`);
         }

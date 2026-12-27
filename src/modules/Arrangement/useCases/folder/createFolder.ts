@@ -1,4 +1,6 @@
+import { projectEntityIdsCollide } from '../../models/ProjectEntityIds';
 import { createTrack } from '../../models/Track';
+import { trackEntityIds } from '../../models/TrackUsesEntityId';
 import { getTrackState } from '../../repositories/track/getTrackState';
 import { setTrackState } from '../../repositories/track/setTrackState';
 
@@ -27,6 +29,9 @@ export function createFolder(
         color: identity?.color,
         initialAlternativeId: identity?.initialAlternativeId,
     });
+    if (projectEntityIdsCollide(state, trackEntityIds(folder))) {
+        return false;
+    }
     setTrackState({
         ...state,
         tracks: [...state.tracks, folder],

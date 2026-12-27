@@ -103,7 +103,7 @@ describe('PanelToggles', () => {
         expect(mocks.openPreferencesDialog).toHaveBeenCalledTimes(1);
     });
 
-    it('marks a toggle as pressed (secondary variant) when its panel is open', () => {
+    it('marks a toggle as pressed when its panel is open', () => {
         renderWithTooltip(
             <PanelToggles
                 {...allClosed}
@@ -185,7 +185,7 @@ describe('PanelToggles', () => {
 
         for (const name of ['Track list', 'Inspector', 'Bottom dock']) {
             const row = screen.getByRole('button', { name });
-            expect(row).toHaveAttribute('data-variant', 'secondary');
+            expect(row).toHaveAttribute('data-variant', 'default');
             expect(row).toHaveAttribute('aria-pressed', 'true');
         }
         for (const name of ['Browser', 'Session + Arrangement View', 'Virtual keyboard', 'AI chat', 'Generate']) {

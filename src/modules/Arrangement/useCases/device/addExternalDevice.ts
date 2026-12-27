@@ -1,4 +1,4 @@
-import { findSupportedPlugin } from '#/modules/PluginHost/useCases';
+import { buildPortablePluginId, findSupportedPlugin } from '#/modules/PluginHost/useCases';
 
 import { getTrackState } from '../../repositories/track/getTrackState';
 import { updateTrack } from '../../repositories/track/updateTrack';
@@ -13,7 +13,8 @@ function nextDeviceIdStr(): string {
 }
 
 export function addExternalDevice(trackId: string, pluginId: string, pluginName: string): Device | null {
-    if (!findSupportedPlugin(pluginId)) {
+    const plugin = findSupportedPlugin(pluginId);
+    if (!plugin) {
         return null;
     }
 
@@ -41,6 +42,10 @@ export function addExternalDevice(trackId: string, pluginId: string, pluginName:
         externalPluginId: pluginId,
         externalInstanceId: instanceId,
     };
+    const portableId = buildPortablePluginId(plugin);
+    if (portableId !== undefined) {
+        device.externalPluginPortableId = portableId;
+    }
 
     updateTrack(trackId, () => ({ ...track, devices: [...track.devices, device] }));
 

@@ -1,4 +1,4 @@
-import { type ExportAudioSource, type ExportByteWriter } from '../../models/ExportAudioSource';
+import { type ExportAudioSource, type ExportByteWriter, type ExportEncodeResult } from '../../models/ExportAudioSource';
 
 import { type PcmDitherOptions } from './convertFloatChannelsToPcm';
 import { createIncrementalMd5 } from './createIncrementalMd5';
@@ -93,6 +93,43 @@ export type FlacBitDepth = 16 | 24;
 
 /** FLAC frame-header SAMPLE SIZE codes (spec §9.1.5). */
 const SAMPLE_SIZE_CODES: Record<FlacBitDepth, number> = { 16: 0x4, 24: 0x6 };
+
+/** FLAC frame-header SAMPLE RATE codes with a fixed meaning (RFC 9639 §9.1.2). */
+const TABLE_SAMPLE_RATE_CODES: ReadonlyMap<number, number> = new Map([
+    [88200, 1],
+    [176400, 2],
+    [192000, 3],
+    [8000, 4],
+    [16000, 5],
+    [22050, 6],
+    [24000, 7],
+    [32000, 8],
+    [44100, 9],
+    [48000, 10],
+    [96000, 11],
+]);
+
+/**
+ * The rate each frame header states: macOS decodes no audio from frames that
+ * defer to STREAMINFO (code 0), so that is left for rates no other code holds.
+ */
+function frameSampleRate(sampleRate: number): { code: number; extraBytes: number[] } {
+    const tableCode = TABLE_SAMPLE_RATE_CODES.get(sampleRate);
+    if (tableCode !== undefined) {
+        return { code: tableCode, extraBytes: [] };
+    }
+    if (sampleRate % 1000 === 0 && sampleRate / 1000 <= 0xff) {
+        return { code: 12, extraBytes: [sampleRate / 1000] };
+    }
+    if (sampleRate <= 0xffff) {
+        return { code: 13, extraBytes: [sampleRate >> 8, sampleRate & 0xff] };
+    }
+    if (sampleRate % 10 === 0) {
+        const tensOfHz = sampleRate / 10;
+        return { code: 14, extraBytes: [tensOfHz >> 8, tensOfHz & 0xff] };
+    }
+    return { code: 0, extraBytes: [] };
+}
 
 // ── Bit writer (MSB-first) ────────────────────────────────────────────────────
 
@@ -327,7 +364,7 @@ export function audioBufferToFlac(
     onProgress: ((frac: number) => void) | undefined,
     dither: PcmDitherOptions | undefined,
     writer: ExportByteWriter
-): Promise<void>;
+): Promise<ExportEncodeResult>;
 export function audioBufferToFlac(
     buffer: ExportAudioSource,
     bitDepth?: FlacBitDepth,
@@ -341,7 +378,7 @@ export async function audioBufferToFlac(
     onProgress?: (frac: number) => void,
     dither?: PcmDitherOptions,
     writer?: ExportByteWriter
-): Promise<Uint8Array | void> {
+): Promise<Uint8Array | ExportEncodeResult> {
     const numChannels = Math.min(buffer.numberOfChannels, 2);
     const sampleRate = buffer.sampleRate;
     const totalSamples = buffer.length;
@@ -408,6 +445,7 @@ export async function audioBufferToFlac(
         channelLimit: 2,
     });
     const maxFrameBytes = 20 + numChannels * (FLAC_BLOCK_SIZE * bytesPerSample + 4) + 2;
+    const headerRate = frameSampleRate(sampleRate);
     let frameNumber = 0;
     for (let start = 0; start < totalSamples; start += FLAC_BLOCK_SIZE) {
         destination.checkCancelled?.();
@@ -428,7 +466,7 @@ export async function audioBufferToFlac(
         } else if (block.length <= 256) {
             blockSizeCode = 6;
         }
-        wb(blockSizeCode << 4);
+        wb((blockSizeCode << 4) | headerRate.code);
         wb(((numChannels - 1) << 4) | (SAMPLE_SIZE_CODES[bitsPerSample] << 1));
         for (const byte of encodeUtf8Number(frameNumber)) {
             wb(byte);
@@ -438,6 +476,8 @@ export async function audioBufferToFlac(
         } else if (blockSizeCode === 7) {
             wbe16(block.length - 1);
         }
+        out.set(headerRate.extraBytes, pos);
+        pos += headerRate.extraBytes.length;
         wb(crc8(out, 0, pos));
         const bw = new BitWriter(out, pos);
         for (const channel of block.channels) {
@@ -467,5 +507,5 @@ export async function audioBufferToFlac(
         }
         return result;
     }
-    return undefined;
+    return { overGain: pcm.gain };
 }

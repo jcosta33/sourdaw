@@ -1,4 +1,12 @@
-import { type ReactElement, type PointerEvent, type MouseEvent, useEffect, useRef, useState } from 'react';
+import {
+    type ReactElement,
+    type KeyboardEvent,
+    type PointerEvent,
+    type MouseEvent,
+    useEffect,
+    useRef,
+    useState,
+} from 'react';
 
 import { DawCompactSelect } from '#/components/daw/DawCompactSelect';
 import { DawControlStrip } from '#/components/daw/DawControlStrip';
@@ -35,6 +43,7 @@ import {
     transportStore,
     type TempoSourceClock,
 } from '#/modules/Transport/stores';
+import { resolveWarpMap, warpedBeatAtSource, type WarpMap } from '#/utils/audioWarpMap';
 import { resolveToken } from '#/utils/UI/resolveToken';
 
 import { audioWarpStore, WARP_ALGORITHMS, type WarpAlgorithm } from '../../stores/audioWarp';
@@ -43,6 +52,7 @@ import { getAlgorithmInfo } from '../../useCases/audioWarping/getAlgorithmInfo';
 import { setDefaultAlgorithm } from '../../useCases/audioWarping/setDefaultAlgorithm';
 import { cancelTransientDetection } from '../../useCases/elasticAudio/cancelTransientDetection';
 import { detectElasticEditorTransients } from '../../useCases/elasticAudio/detectElasticEditorTransients';
+import { readReportedTransientDetectionReason } from '../../useCases/elasticAudio/readReportedTransientDetectionReason';
 import { resolveAudibleSourceSpans } from '../../useCases/elasticAudio/resolveAudibleSourceSpans';
 import { resolveElasticEditorTarget } from '../../useCases/elasticAudio/resolveElasticEditorTarget';
 import { selectElasticMarkers } from '../../useCases/elasticAudio/selectElasticMarkers';
@@ -115,10 +125,9 @@ export const ElasticEditorPanel = (): ReactElement => {
         globalPitchShift: 0,
     });
 
-    const { clipId, clip } = resolveElasticEditorTarget(elasticState, clipSelection, trackState);
+    const { clipId, trackName, clip } = resolveElasticEditorTarget(elasticState, clipSelection, trackState);
     const snapValue = timelineEditing.snapValue;
     const transientSensitivity = preferences.elasticTransientSensitivity;
-    const isAudioClip = clip !== null && clip.type === 'audio';
 
     const tempo = useStore(transportStore, defaultTransportState).tempo;
     const tempoMapState = useStore(tempoMapStore, DEFAULT_TEMPO_MAP_STATE);
@@ -147,33 +156,6 @@ export const ElasticEditorPanel = (): ReactElement => {
     const dragRef = useRef<DragState | null>(null);
     const didDragRef = useRef(false);
 
-    useEffect(() => {
-        if (clipId === null) {
-            return undefined;
-        }
-        const onKeyDown = (event: KeyboardEvent): void => {
-            const target = event.target as HTMLElement | null;
-            if (target && /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName)) {
-                return;
-            }
-            if (!elasticState.openClipId) {
-                return;
-            }
-            if (event.key === 't' || event.key === 'T') {
-                setElasticTool('add-marker');
-                event.preventDefault();
-            } else if (event.key === 'g' || event.key === 'G') {
-                void quantizeTransients(clipId, snapValue, transientSensitivity);
-                event.preventDefault();
-            } else if (event.key === 'Delete' || event.key === 'Backspace') {
-                void removeWarpMarkers(clipId, elasticState.selectedMarkerIds);
-                event.preventDefault();
-            }
-        };
-        window.addEventListener('keydown', onKeyDown);
-        return () => window.removeEventListener('keydown', onKeyDown);
-    }, [clipId, elasticState.openClipId, elasticState.selectedMarkerIds, snapValue, transientSensitivity]);
-
     const beatWidth = Math.max(1, 40 * zoom);
     const sourceFrameKey = `${clipId ?? ''}:${clip?.audioBufferId ?? ''}`;
 
@@ -195,6 +177,7 @@ export const ElasticEditorPanel = (): ReactElement => {
             clipAudioBufferId: clip?.audioBufferId ?? null,
             audibleSpans,
             tempo: sourceTempo,
+            projectBaseTempo: tempo,
             scrollKey: `${sourceFrameKey}:${audibleSpans[0]?.startBeats ?? 0}`,
             scrolledToWindowRef,
             viewScrollLeft,
@@ -219,7 +202,7 @@ export const ElasticEditorPanel = (): ReactElement => {
         };
     }, [clipId, zoom, warpState, beatWidth, viewScrollLeft, clip, tempo, tempoMapChanges, sourceFrameKey]);
 
-    if (clipId === null || !isAudioClip) {
+    if (clip === null || clip.type !== 'audio') {
         return (
             <Row justify="center" className="h-full p-6 text-center">
                 <div>
@@ -232,6 +215,22 @@ export const ElasticEditorPanel = (): ReactElement => {
         );
     }
 
+    const onPanelKeyDown = (event: KeyboardEvent<HTMLDivElement>): void => {
+        if (clipId === null || !elasticState.openClipId || shouldIgnoreElasticKeyEvent(event)) {
+            return;
+        }
+        if (event.key === 't' || event.key === 'T') {
+            setElasticTool('add-marker');
+            event.preventDefault();
+        } else if (event.key === 'g' || event.key === 'G') {
+            void quantizeTransients(clipId, snapValue, transientSensitivity);
+            event.preventDefault();
+        } else if (event.key === 'Delete' || event.key === 'Backspace') {
+            void removeWarpMarkers(clipId, elasticState.selectedMarkerIds);
+            event.preventDefault();
+        }
+    };
+
     const handleDetect = (): void => {
         const request = ++detectRequest.current;
         setDetectionStatus('Detecting…');
@@ -242,9 +241,11 @@ export const ElasticEditorPanel = (): ReactElement => {
                 }
                 setDetectionStatus(completed ? 'Detection complete' : '');
             },
-            () => {
+            (error: unknown) => {
                 if (request === detectRequest.current) {
-                    setDetectionStatus('Detection cancelled or failed. Try again.');
+                    setDetectionStatus(
+                        readReportedTransientDetectionReason(error) ?? 'Detection cancelled or failed. Try again.'
+                    );
                 }
             }
         );
@@ -304,6 +305,7 @@ export const ElasticEditorPanel = (): ReactElement => {
     };
 
     const onPointerDown = (event: PointerEvent<HTMLCanvasElement>): void => {
+        event.currentTarget.focus({ preventScroll: true });
         const x = getCanvasX(event);
         const hit = hitTestMarker(x);
         const tool = elasticState.tool;
@@ -384,13 +386,32 @@ export const ElasticEditorPanel = (): ReactElement => {
     };
 
     const counts = countMarkers(warpState.markers);
-    const quantizeDisabled = !elasticState.detected || warpState.markers.length === 0;
+    const hasDetectedMarkers = storedWarpState.markers.some((marker) => marker.origin === 'transient-auto');
+    const quantizeDisabled = !hasDetectedMarkers || elasticState.redetectingClipId === clipId;
 
     return (
-        <Stack className="h-full overflow-hidden" data-testid="elastic-editor-panel">
-            <DawControlStrip className="px-3 py-1.5 gap-2">
+        <Stack
+            className="h-full overflow-hidden outline-none"
+            tabIndex={-1}
+            onKeyDown={onPanelKeyDown}
+            data-testid="elastic-editor-panel"
+        >
+            <DawControlStrip className="flex-wrap px-3 py-1.5 gap-2">
+                <Row
+                    gap={1.5}
+                    className="max-w-64 basis-24 grow text-[10px]"
+                    role="group"
+                    aria-label={`Editing ${clip.name} on ${trackName}`}
+                    title={`${clip.name} on ${trackName}`}
+                    data-testid="elastic-editor-target"
+                >
+                    <span className="truncate text-foreground">{clip.name}</span>
+                    <span className="truncate text-muted-foreground">{trackName}</span>
+                </Row>
+
                 <Row
                     gap={0.5}
+                    shrink={false}
                     className="rounded-md border border-border/40 p-0.5"
                     role="radiogroup"
                     aria-label="Elastic tool"
@@ -398,9 +419,9 @@ export const ElasticEditorPanel = (): ReactElement => {
                     {TOOL_BUTTONS.map((tool) => (
                         <Button
                             key={tool.id}
-                            variant={elasticState.tool === tool.id ? 'secondary' : 'ghost'}
+                            variant={elasticState.tool === tool.id ? 'default' : 'ghost'}
                             size="xs"
-                            className="h-6 px-2 text-[10px]"
+                            className="h-6 px-2"
                             aria-pressed={elasticState.tool === tool.id}
                             data-testid={`elastic-tool-${tool.id}`}
                             onClick={() => handleToolClick(tool.id)}
@@ -410,7 +431,7 @@ export const ElasticEditorPanel = (): ReactElement => {
                     ))}
                 </Row>
 
-                <Row gap={2}>
+                <Row gap={2} shrink={false}>
                     <span className="text-[10px] text-muted-foreground">Sensitivity</span>
                     <Slider
                         value={[preferences.elasticTransientSensitivity * 100]}
@@ -431,18 +452,18 @@ export const ElasticEditorPanel = (): ReactElement => {
                 </Row>
 
                 <Button
-                    variant="secondary"
+                    variant="default"
                     size="xs"
-                    className="h-6 px-2 text-[10px]"
+                    className="h-6 px-2"
                     data-testid="elastic-detect-button"
                     onClick={handleDetect}
                 >
                     Detect
                 </Button>
                 <Button
-                    variant="secondary"
+                    variant="default"
                     size="xs"
-                    className="h-6 px-2 text-[10px]"
+                    className="h-6 px-2"
                     data-testid="elastic-quantize-button"
                     onClick={handleQuantize}
                     disabled={quantizeDisabled}
@@ -451,10 +472,9 @@ export const ElasticEditorPanel = (): ReactElement => {
                 </Button>
 
                 {AVAILABLE_STRETCH_MODES.length > 1 ? (
-                    <Row as="label" gap={1} className="text-[10px] text-muted-foreground">
+                    <Row as="label" gap={1} shrink={false} className="text-[10px] text-muted-foreground">
                         Stretch
                         <DawCompactSelect
-                            className="daw-inset-surface rounded px-1 py-0.5 text-[10px] text-foreground"
                             value={warpState.stretchMode}
                             onChange={(e) => handleStretchMode(e.target.value as StretchMode)}
                             aria-label="Stretch mode"
@@ -469,10 +489,9 @@ export const ElasticEditorPanel = (): ReactElement => {
                 ) : null}
 
                 {AVAILABLE_ALGORITHMS.length > 1 ? (
-                    <Row as="label" gap={1} className="text-[10px] text-muted-foreground">
+                    <Row as="label" gap={1} shrink={false} className="text-[10px] text-muted-foreground">
                         Algorithm
                         <DawCompactSelect
-                            className="daw-inset-surface rounded px-1 py-0.5 text-[10px] text-foreground"
                             value={warpSnapshot.defaultAlgorithm}
                             onChange={(e) => handleAlgorithm(e.target.value as WarpAlgorithm)}
                             aria-label="Warp algorithm"
@@ -486,7 +505,7 @@ export const ElasticEditorPanel = (): ReactElement => {
                     </Row>
                 ) : null}
 
-                <Row gap={2} className="ml-auto text-[10px] text-muted-foreground">
+                <Row gap={2} shrink={false} className="ml-auto text-[10px] text-muted-foreground">
                     <span>Zoom</span>
                     <Slider
                         value={[zoom * 100]}
@@ -511,7 +530,8 @@ export const ElasticEditorPanel = (): ReactElement => {
             >
                 <canvas
                     ref={canvasRef}
-                    className="cursor-crosshair"
+                    className="cursor-crosshair outline-none focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-border-focus"
+                    tabIndex={0}
                     aria-label="Elastic waveform canvas"
                     data-testid="elastic-waveform-canvas"
                     onPointerDown={onPointerDown}
@@ -565,6 +585,34 @@ function plural(count: number): string {
     return count === 1 ? '' : 's';
 }
 
+function shouldIgnoreElasticKeyEvent(event: KeyboardEvent<HTMLDivElement>): boolean {
+    if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey) {
+        return true;
+    }
+    const target = event.target;
+    if (!(target instanceof Node) || !event.currentTarget.contains(target)) {
+        return true;
+    }
+    return isElasticEditableTarget(target);
+}
+
+function isElasticEditableTarget(target: Node): boolean {
+    if (!(target instanceof Element)) {
+        return false;
+    }
+    if (
+        target instanceof HTMLInputElement ||
+        target instanceof HTMLTextAreaElement ||
+        target instanceof HTMLSelectElement
+    ) {
+        return true;
+    }
+    return (
+        target instanceof HTMLElement &&
+        (target.isContentEditable === true || target.getAttribute('contenteditable') === 'true')
+    );
+}
+
 function snapToGrid(beat: number, snap: number): number {
     if (snap <= 0) {
         return beat;
@@ -581,6 +629,7 @@ type DrawArgs = {
     clipAudioBufferId: string | null;
     audibleSpans: ReturnType<typeof resolveAudibleSourceSpans>;
     tempo: number;
+    projectBaseTempo: number;
     scrollKey: string;
     scrolledToWindowRef: { current: string | null };
     viewScrollLeft: number;
@@ -629,24 +678,40 @@ function buildWaveformDrawing(input: {
     clipAudioBufferId: string | null;
     audibleSpans: ReturnType<typeof resolveAudibleSourceSpans>;
     tempo: number;
+    projectBaseTempo: number;
     viewScrollLeft: number;
 }): {
     drawing: WaveformDrawing;
     windows: { startX: number; endX: number }[];
     peaks: Float32Array | null;
+    warpMap: WarpMap | null;
 } {
-    const { canvas, ctx, container, beatWidth, warpState, clipAudioBufferId, audibleSpans, tempo, viewScrollLeft } =
-        input;
+    const {
+        canvas,
+        ctx,
+        container,
+        beatWidth,
+        warpState,
+        clipAudioBufferId,
+        audibleSpans,
+        tempo,
+        projectBaseTempo,
+        viewScrollLeft,
+    } = input;
     // Markers and peaks share the source tempo captured for this clip and buffer. Live project tempo
     // changes only the playback projection, never this saved marker coordinate frame.
     const sourceSeconds = clipAudioBufferId ? (audioBufferCache.get(clipAudioBufferId)?.duration ?? 0) : 0;
     const sourceBeats = (sourceSeconds * tempo) / 60;
+    const warpMap = resolveWarpMap(warpState, projectBaseTempo);
+    const warpedEndBeats =
+        warpMap && sourceSeconds > 0 ? Math.max(0, warpedBeatAtSource(warpMap, sourceSeconds)) + 8 : 0;
     const lastWindowEndBeats = audibleSpans.reduce((max, span) => Math.max(max, span.endBeats), 0);
     // The source and the audible windows set the extent, so the canvas keeps its size when Detect adds
     // markers: growing the backing store inside the commit frame re-layouts, repaints and re-commits it.
     const contentBeats = Math.max(
         64,
         sourceBeats + 8,
+        warpedEndBeats,
         lastWindowEndBeats + 8,
         warpState.markers.reduce((max, m) => Math.max(max, m.warpedBeat, m.originalBeat), 0) + 8
     );
@@ -683,9 +748,12 @@ function buildWaveformDrawing(input: {
         cssWidth: canvas.style.width,
         cssHeight: canvas.style.height,
         markers: warpState.markers,
+        warpEnabled: warpState.enabled,
+        warpReferenceTempo: warpMap?.referenceTempo ?? null,
+        sourceSeconds,
         strokeStyle: ctx.strokeStyle,
     };
-    return { drawing, windows, peaks };
+    return { drawing, windows, peaks, warpMap };
 }
 
 function drawWaveform(args: DrawArgs): void {
@@ -698,7 +766,7 @@ function drawWaveform(args: DrawArgs): void {
     if (!ctx) {
         return;
     }
-    const { drawing, windows, peaks } = buildWaveformDrawing({
+    const { drawing, windows, peaks, warpMap } = buildWaveformDrawing({
         canvas,
         ctx,
         container,
@@ -707,6 +775,7 @@ function drawWaveform(args: DrawArgs): void {
         clipAudioBufferId: args.clipAudioBufferId,
         audibleSpans: args.audibleSpans,
         tempo: args.tempo,
+        projectBaseTempo: args.projectBaseTempo,
         viewScrollLeft: args.viewScrollLeft,
     });
     if (sameWaveformDrawing(args.previousDrawingRef.current, drawing)) {
@@ -720,7 +789,12 @@ function drawWaveform(args: DrawArgs): void {
         container.scrollLeft = windows[0]?.startX ?? 0;
     }
     // Only the bins in view are stroked, so a scroll redraw costs the viewport, not the source length.
-    const binRange = visibleBinRange(container.scrollLeft, container.clientWidth, peaks?.length ?? 0);
+    const binRange = visibleBinRange(
+        container.scrollLeft,
+        container.clientWidth,
+        peaks?.length ?? 0,
+        warpMap ? { map: warpMap, sourceSeconds: drawing.sourceSeconds, beatWidth: args.beatWidth } : null
+    );
     const markers = visibleMarkers(args.warpState.markers, args.beatWidth, container.scrollLeft, container.clientWidth);
     paintWaveformCanvas({
         ctx,
@@ -732,6 +806,8 @@ function drawWaveform(args: DrawArgs): void {
         binRange,
         windows,
         markers,
+        warpMap,
+        sourceSeconds: drawing.sourceSeconds,
     });
     args.previousDrawingRef.current = {
         ...drawing,

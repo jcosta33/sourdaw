@@ -1,4 +1,18 @@
 /**
+ * The placement `resolveRecordingPlacement` picked for an overdub onset. Its
+ * beats are the coordinate the onset, release, expression and Stop end share,
+ * so none of them is re-derived from a seam-folded capture.
+ */
+export type RecordingMidiPlacement = {
+    clipId: string;
+    clipBeat: number;
+    latencyAdjustedBeat: number;
+    originSeconds: number;
+    defaultTempo: number;
+    flatTimeline: boolean;
+};
+
+/**
  * Ephemeral ref tracking clips that are actively being recorded.
  * Read by buildTimelineRenderModel to render the clip growing in real-time
  * by using the current playhead position as the live endBeat.
@@ -37,10 +51,23 @@ export type RecordingMidiAdmission = {
         sourceBeat: number;
         bendRangeSemitones?: number;
     }>;
+    /**
+     * Placement the overdub onset was admitted at. The opened recording clip
+     * path keeps deriving its beats from the captured pass instead.
+     */
+    overdubPlacement?: RecordingMidiPlacement;
 };
 
 /** Where a pass begins: its beat on the unwrapped recording timeline, and the loop beat it enters at. */
 export type RecordingPassOrigin = { unwrappedBeat: number; beat: number };
+
+/** An existing MIDI clip an overdub take records into when it opens no recording clip. */
+export type RecordingOverdubTarget = {
+    clipId: string;
+    trackId: string;
+    /** Object identity of the clip when the take began; a replaced clip is not the same target. */
+    incarnation: string;
+};
 
 export const activeRecordingRef: {
     current: string[];
@@ -51,6 +78,8 @@ export const activeRecordingRef: {
     /** Origins of later passes, keyed by pass, each fixed when the pass before it is staged. */
     passOrigins: Map<number, RecordingPassOrigin>;
     midiAdmissions: RecordingMidiAdmission[];
+    /** Existing MIDI clips this take overdubs when it opened no recording clip. */
+    overdubTargets: RecordingOverdubTarget[];
 } = {
     current: [],
     capturedRootIdentity: null,
@@ -59,4 +88,5 @@ export const activeRecordingRef: {
     startedLooping: false,
     passOrigins: new Map(),
     midiAdmissions: [],
+    overdubTargets: [],
 };

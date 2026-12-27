@@ -12,7 +12,7 @@ const { cycleAutomationVisibilityMock } = vi.hoisted(() => ({ cycleAutomationVis
 
 vi.mock('#/modules/Arrangement/useCases', async (importOriginal) => {
     const actual: typeof import('#/modules/Arrangement/useCases') = await importOriginal();
-    return { ...actual, addMarker: vi.fn(), zoomTimelineBy: vi.fn() };
+    return { ...actual, zoomTimelineBy: vi.fn() };
 });
 vi.mock('#/modules/SessionLauncher/stores', async (importOriginal) => {
     const actual: typeof import('#/modules/SessionLauncher/stores') = await importOriginal();

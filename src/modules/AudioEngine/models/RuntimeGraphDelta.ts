@@ -81,7 +81,7 @@ export type RuntimeGraphTrackStripInitializationDelta = Readonly<{
 
 export type RuntimeGraphDeltaNode = Readonly<{
     id: string;
-    kind: 'audio' | 'midi' | 'bus' | 'master' | 'folder';
+    kind: 'audio' | 'midi' | 'bus' | 'master' | 'folder' | 'vca';
     /** Ordered exactly as the owning project's device chain. */
     devices: readonly RuntimeGraphDeltaDevice[];
 }>;

@@ -42,6 +42,17 @@ vi.mock('../recordingMidiAdmissionPort', () => ({
     },
 }));
 
+vi.mock('../midiLearnRouting', () => ({
+    midiLearnRouting: {
+        configure: () => undefined,
+        read: () => ({
+            getMidiLearnState: () => ({ isLearning: false, learningTarget: null, mappings: [] }),
+            completeMidiLearn: () => undefined,
+            applyMidiMappings: () => undefined,
+        }),
+    },
+}));
+
 vi.mock('../handleWebMidiNoteOn', () => ({
     handleWebMidiNoteOn: handle_note_on,
 }));
@@ -77,12 +88,18 @@ vi.mock('#/modules/AudioEngine/useCases', () => ({
     sendNativeLiveMidiControl: async () => true,
     sendNativeLiveMidiNote: async () => true,
     takesCarriedNativeNotes: () => false,
+    builtinSynthVoice: { read: vi.fn() },
+    resolveStoredControllerHosting: () => null,
 }));
 
 const { handleWebMidiMessage } = await import('../handleWebMidiMessage');
+const { handleWebMidiCC: actualHandleWebMidiCC } =
+    await vi.importActual<typeof import('../handleWebMidiCC')>('../handleWebMidiCC');
 const { handleWebMidiPitchBend: actualHandleWebMidiPitchBend } =
     await vi.importActual<typeof import('../handleWebMidiPitchBend')>('../handleWebMidiPitchBend');
 const { channelPitchBendState } = await import('../../../repositories/webMidi/channelPitchBendState');
+const { heldPedalState } = await import('../../../repositories/webMidi/heldPedalState');
+const { readHeldPedalRows } = await import('../../recordedControllerTake/readHeldPedalRows');
 const { resolveChannelBendAtNoteStart } = await import('../resolveChannelBendAtNoteStart');
 const { resolveInputEventTime } = await import('../resolveInputEventTime');
 const { resolveInputDispatchFrame } = await import('../resolveInputDispatchFrame');
@@ -715,6 +732,134 @@ describe('handleWebMidiMessage', () => {
 
             expect(startBendOnChannelOne()).toBeUndefined();
             expect(channelPitchBendState.get(2)).toBe(4096);
+        });
+    });
+
+    describe('the pedals a channel receives', () => {
+        beforeEach(() => {
+            heldPedalState.clear();
+            setMpeEnabledInternal(false);
+            setTargetTrackId('pedal-target');
+            handle_note_on.mockReset();
+            handle_cc.mockReset();
+            handle_cc.mockImplementation(actualHandleWebMidiCC);
+        });
+
+        afterEach(() => {
+            handle_cc.mockReset();
+            setMpeEnabledInternal(false);
+            heldPedalState.clear();
+        });
+
+        it.each([
+            [64, 'sustain', 'transport reset', () => resetChannelControllerState()],
+            [66, 'sostenuto', 'transport reset', () => resetChannelControllerState()],
+            [67, 'soft', 'transport reset', () => resetChannelControllerState()],
+            [64, 'sustain', 'MPE toggle', () => setMpeEnabledInternal(true)],
+            [66, 'sostenuto', 'MPE toggle', () => setMpeEnabledInternal(true)],
+            [67, 'soft', 'MPE toggle', () => setMpeEnabledInternal(true)],
+        ])(
+            'keeps a %s (%s) pedal lift queued behind a note-on that a %s then fences, so the next take is not seeded held',
+            async (cc, _label, _boundary, fence) => {
+                let finishNoteOn!: () => void;
+                const noteOnInFlight = new Promise<void>((resolve) => {
+                    finishNoteOn = resolve;
+                });
+                handle_note_on.mockImplementationOnce(() => noteOnInFlight);
+
+                await handleWebMidiMessage(midi_event([0xb1, cc, 127]));
+                expect(readHeldPedalRows()).toEqual([
+                    expect.objectContaining({ controller: cc, value: 127, beat: 0, channel: 1 }),
+                ]);
+
+                const fencedNoteOn = handleWebMidiMessage(midi_event([0x91, 60, 100]));
+                const queuedLift = handleWebMidiMessage(midi_event([0xb1, cc, 0]));
+                fence();
+                finishNoteOn();
+                await noteOnInFlight;
+                await queuedLift;
+                await fencedNoteOn;
+
+                expect(readHeldPedalRows()).toEqual([]);
+            }
+        );
+
+        it('lifts only the channel receiving Reset All Controllers when queued behind a fenced note-on', async () => {
+            let finishNoteOn!: () => void;
+            const noteOnInFlight = new Promise<void>((resolve) => {
+                finishNoteOn = resolve;
+            });
+            handle_note_on.mockImplementationOnce(() => noteOnInFlight);
+
+            await handleWebMidiMessage(midi_event([0xb1, 64, 127]));
+            await handleWebMidiMessage(midi_event([0xb2, 64, 127]));
+
+            const pendingNoteOn = handleWebMidiMessage(midi_event([0x91, 60, 100]));
+            const queuedReset = handleWebMidiMessage(midi_event([0xb1, 121, 0]));
+            resetChannelControllerState();
+            finishNoteOn();
+            await noteOnInFlight;
+            await queuedReset;
+            await pendingNoteOn;
+
+            expect(readHeldPedalRows()).toEqual([
+                expect.objectContaining({ controller: 64, value: 127, beat: 0, channel: 2 }),
+            ]);
+        });
+
+        it('does not let a queued pedal press overwrite a later lift when the queue drains', async () => {
+            let finishNoteOn!: () => void;
+            const noteOnInFlight = new Promise<void>((resolve) => {
+                finishNoteOn = resolve;
+            });
+            const observedAfterPress: (number | undefined)[] = [];
+            handle_note_on.mockImplementationOnce(() => noteOnInFlight);
+            handle_cc.mockImplementationOnce(
+                (
+                    channel: number,
+                    cc: number,
+                    value: number,
+                    timeStamp?: Parameters<typeof actualHandleWebMidiCC>[3]
+                ) => {
+                    actualHandleWebMidiCC(channel, cc, value, timeStamp);
+                    observedAfterPress.push(heldPedalState.get(1)?.get(64));
+                }
+            );
+
+            const pendingNoteOn = handleWebMidiMessage(midi_event([0x91, 60, 100]));
+            const queuedPress = handleWebMidiMessage(midi_event([0xb1, 64, 127]));
+            const queuedLift = handleWebMidiMessage(midi_event([0xb1, 64, 0]));
+
+            expect(heldPedalState.get(1)?.get(64)).toBe(0);
+            expect(readHeldPedalRows()).toEqual([]);
+
+            finishNoteOn();
+            await noteOnInFlight;
+            await queuedPress;
+            await queuedLift;
+            await pendingNoteOn;
+
+            expect(observedAfterPress).toEqual([0]);
+            expect(heldPedalState.get(1)?.get(64)).toBe(0);
+            expect(readHeldPedalRows()).toEqual([]);
+        });
+
+        it('still clears held pedals when the target track changes after a queued press', async () => {
+            let finishNoteOn!: () => void;
+            const noteOnInFlight = new Promise<void>((resolve) => {
+                finishNoteOn = resolve;
+            });
+            handle_note_on.mockImplementationOnce(() => noteOnInFlight);
+
+            const pendingNoteOn = handleWebMidiMessage(midi_event([0x91, 60, 100]));
+            const queuedPress = handleWebMidiMessage(midi_event([0xb1, 64, 127]));
+            setTargetTrackId('other-target');
+            finishNoteOn();
+            await noteOnInFlight;
+            await queuedPress;
+            await pendingNoteOn;
+
+            expect(readHeldPedalRows()).toEqual([]);
         });
     });
 });

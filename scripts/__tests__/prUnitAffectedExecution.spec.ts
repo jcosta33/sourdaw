@@ -215,7 +215,7 @@ it('fails early on an affected assertion and preserves the full passing shard an
         expect(mixed.executed.toSorted()).toEqual(baseline.executed.toSorted());
         expect(mixed.output).not.toContain('with bail enabled');
         console.info(
-            `PR unit coverage fixture files: baseline ${baseline.files.size} (${baseline.elapsedMs} ms), ` +
+            `Unit coverage fixture files: baseline ${baseline.files.size} (${baseline.elapsedMs} ms), ` +
                 `affected failure ${failing.files.size} (${failing.elapsedMs} ms), passing ${passing.files.size}, mixed ${mixed.files.size}`
         );
     } finally {

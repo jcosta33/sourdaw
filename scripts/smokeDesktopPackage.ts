@@ -12,24 +12,45 @@ import {
     mkdtemp,
     readdir,
     readFile,
-    readlink,
     realpath,
     rm,
+    rmdir,
     stat,
     writeFile,
 } from 'node:fs/promises';
 import { homedir, release, tmpdir, version } from 'node:os';
-import { basename, dirname, isAbsolute, join, resolve, toNamespacedPath } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 
 import { type Page } from 'playwright';
-
-import { type SourdawBridge } from '../electron/channels.ts';
 
 import { type Diagnostics, emptyDiagnostics, printDiagnostics } from './desktopLatencyDiagnostics.ts';
 import { waitForVisibleLaunchScreen } from './desktopLatencyLaunch.ts';
 import { ELECTRON_RUNTIME_CONTRACT, MACOS_MINIMUM_SYSTEM_VERSION } from './electronRuntimeContract.ts';
 import { harnessPluginDestination } from './installHarnessPlugin.ts';
-import { launchPackagedApp, step, type PackagedAppOutput } from './packagedAppSession.ts';
+import {
+    automaticLaunchOptions,
+    readBrowserProcess,
+    readMountedAppImage,
+    STARTUP_TIMEOUT_MS,
+    verifyAutomaticStartup,
+    verifyFallbackLaunch,
+    verifySessionSurvivedRestart,
+} from './linuxAppImageSmoke.ts';
+import { startNestedWaylandCompositor } from './nestedWaylandCompositor.ts';
+import {
+    launchPackagedApp,
+    step,
+    type DesktopWindow,
+    type PackagedApp,
+    type PackagedAppOutput,
+    type PackagedLaunchOptions,
+} from './packagedAppSession.ts';
+import {
+    PLUGIN_DESCRIPTOR,
+    runThenCleanUp,
+    verifyNativePluginEditor,
+    verifyNativePluginScan,
+} from './packagedHarnessPlugin.ts';
 import {
     captureLegalPayload,
     publishSelectedLegalPayload,
@@ -61,7 +82,6 @@ export const FORMATS = {
     },
 } as const;
 export type Format = keyof typeof FORMATS;
-type DesktopWindow = Window & { readonly sourdaw?: SourdawBridge };
 type PackageArtifact = { name: string; sha256: string };
 type ReceiptStatus = 'passed' | 'failed';
 type PackagedRuntimeProvenance = {
@@ -71,23 +91,22 @@ type PackagedRuntimeProvenance = {
 };
 
 type AppImageRunner = { os: string; kernel: string };
-type AppImageMount = {
-    executable: string;
-    appDir: string;
-    appImage: string | undefined;
-    filesystem: string;
-};
 type DirectAppImageMountEvidence = { filesystem: string; runtimeProvenance: PackagedRuntimeProvenance };
-type DirectAppImageEvidence = DirectAppImageMountEvidence & { output?: PackagedAppOutput };
+type DirectAppImageEvidence = DirectAppImageMountEvidence & {
+    spawnToFirstPageMs: { automatic: number; fallback: number };
+    output?: PackagedAppOutput;
+};
+/** What the direct AppImage launch adds to the checks every installed package gets. */
+type DirectLaunch = {
+    launchOptions: PackagedLaunchOptions;
+    checkStartup: (app: PackagedApp) => Promise<void>;
+    observeMount: (app: PackagedApp) => Promise<DirectAppImageMountEvidence>;
+};
 
-const STARTUP_TIMEOUT_MS = 45_000;
-const SCAN_TIMEOUT_MS = 60_000;
 const INSTALL_TIMEOUT_MS = 300_000;
 const RENDERER_URL_PREFIX = 'app://sourdaw/';
 const SAMPLE = 'levain/bassoon/PSBassoon_A1_v1_1.wav';
 const SAMPLE_URL = `${RENDERER_URL_PREFIX}samples/${SAMPLE}`;
-const PLUGIN_DESCRIPTOR = 'com.sourdaw.harness-tone';
-
 export function parseFormat(value: string | undefined): Format {
     switch (value) {
         case 'dmg':
@@ -123,23 +142,28 @@ async function verifyMacApp(directory: string, verify: (binary: string, root: st
     await verify(join(contents, 'MacOS', 'Sourdaw'), root);
 }
 
-async function withInstalledPackage(
+function installedPackageDirectory(scratch: string): string {
+    return join(scratch, 'installed');
+}
+
+export async function withInstalledPackage(
     format: Format,
     artifact: string,
     scratch: string,
     verify: (binary: string, root: string) => Promise<void>
 ): Promise<void> {
-    const installed = join(scratch, 'installed');
+    const installed = installedPackageDirectory(scratch);
     const options = { cwd: scratch, stdio: 'inherit' as const, timeout: INSTALL_TIMEOUT_MS };
     switch (format) {
         case 'dmg':
             await mkdir(installed);
             execFileSync('hdiutil', ['attach', '-readonly', '-nobrowse', '-mountpoint', installed, artifact], options);
-            try {
-                await verifyMacApp(installed, verify);
-            } finally {
-                execFileSync('hdiutil', ['detach', installed], options);
-            }
+            await runThenCleanUp(
+                () => verifyMacApp(installed, verify),
+                () => {
+                    execFileSync('hdiutil', ['detach', installed], options);
+                }
+            );
             break;
         case 'zip':
             execFileSync('ditto', ['-x', '-k', artifact, installed], options);
@@ -169,6 +193,32 @@ async function withInstalledPackage(
     }
 }
 
+export async function withPackageScratch(format: Format, scratch: string, work: () => Promise<void>): Promise<void> {
+    const removeScratch = () => rm(scratch, { recursive: true, force: true, maxRetries: 3, retryDelay: 250 });
+    if (format !== 'dmg') {
+        try {
+            await work();
+        } finally {
+            await removeScratch();
+        }
+        return;
+    }
+
+    await runThenCleanUp(work, async () => {
+        const installed = installedPackageDirectory(scratch);
+        try {
+            await rmdir(installed);
+        } catch (error) {
+            if (!(error instanceof Error && 'code' in error && error.code === 'ENOENT')) {
+                throw new Error(`Cannot remove DMG mountpoint ${installed}; preserving package scratch ${scratch}`, {
+                    cause: error,
+                });
+            }
+        }
+        await removeScratch();
+    });
+}
+
 export async function withFreshHarnessPlugin<Result>(verify: (pluginPath: string) => Promise<Result>): Promise<Result> {
     const source = await realpath(harnessPluginDestination(process.platform, homedir(), process.env.LOCALAPPDATA));
     // A fresh path under the authorized root forces a real scan even if another format populated the registry.
@@ -180,28 +230,6 @@ export async function withFreshHarnessPlugin<Result>(verify: (pluginPath: string
     } finally {
         await rm(root, { recursive: true, force: true });
     }
-}
-
-function findHarnessPluginPath(result: unknown): string {
-    assert(
-        result !== null && typeof result === 'object' && 'plugins' in result && Array.isArray(result.plugins),
-        'scan_plugins returned no plugin list'
-    );
-    const plugins: unknown[] = result.plugins;
-    const plugin = plugins.find(
-        (entry): entry is Record<'descriptor_id', unknown> =>
-            entry !== null &&
-            typeof entry === 'object' &&
-            'descriptor_id' in entry &&
-            entry.descriptor_id === PLUGIN_DESCRIPTOR
-    );
-    assert(plugin !== undefined, `scan_plugins did not return ${PLUGIN_DESCRIPTOR}: ${JSON.stringify(result)}`);
-    assert('format' in plugin && plugin.format === 'clap', 'scan_plugins did not identify the fixture as CLAP');
-    assert(
-        'path' in plugin && typeof plugin.path === 'string',
-        'scan_plugins did not return a path for the harness plugin'
-    );
-    return plugin.path;
 }
 
 async function verifyBundledSample(page: Page): Promise<void> {
@@ -222,81 +250,6 @@ async function verifyBundledSample(page: Page): Promise<void> {
     );
     assert.equal(sampleUrl, SAMPLE_URL);
     assert.equal(signature, 'RIFFWAVE');
-}
-
-async function verifyNativePluginScan(page: Page, pluginPath: string): Promise<void> {
-    const scanRoot = dirname(pluginPath);
-    const authorized = await step('authorize the fixture folder through native IPC', () =>
-        page.evaluate((root) => {
-            const bridge = (window as DesktopWindow).sourdaw;
-            if (bridge === undefined) {
-                throw new Error('Sourdaw desktop bridge is not available');
-            }
-            return bridge.invoke('is_scan_path_authorized', [root]);
-        }, scanRoot)
-    );
-    assert.equal(authorized, true, `the native addon did not authorize ${scanRoot}`);
-    const scan = await step(
-        'scan the real CLAP fixture with the packaged helper',
-        () =>
-            page.evaluate((root) => {
-                const bridge = (window as DesktopWindow).sourdaw;
-                if (bridge === undefined) {
-                    throw new Error('Sourdaw desktop bridge is not available');
-                }
-                return bridge.invoke('scan_plugins', [[root], false]);
-            }, scanRoot),
-        SCAN_TIMEOUT_MS
-    );
-    const actual = findHarnessPluginPath(scan);
-    const expected = await realpath(pluginPath);
-    // Rust canonicalization returns a verbatim namespace path on Windows.
-    assert(
-        actual === expected || actual === toNamespacedPath(expected),
-        'scan_plugins must return the installed fixture'
-    );
-}
-
-export function verifyAppImageMount(expectedAppImage: string, observed: AppImageMount): string {
-    assert.equal(observed.appImage, expectedAppImage, 'browser APPIMAGE does not identify the copied package');
-    assert(
-        isAbsolute(observed.appDir) && dirname(observed.executable) === observed.appDir,
-        'browser executable did not run from its AppImage mount root'
-    );
-    assert.match(observed.filesystem, /^fuse(?:\.[\w.-]+)?$/u, 'browser mount must use FUSE');
-    return observed.filesystem;
-}
-
-async function readMountedAppImage(page: Page, artifact: string): Promise<DirectAppImageMountEvidence> {
-    const browser = page.context().browser();
-    assert(browser !== null, 'expected a browser CDP connection for the direct AppImage');
-    const session = await browser.newBrowserCDPSession();
-    try {
-        const { processInfo } = await session.send('SystemInfo.getProcessInfo');
-        const pid = processInfo.find((process) => process.type === 'browser')?.id;
-        assert(pid !== undefined && Number.isSafeInteger(pid) && pid > 0, 'CDP did not report a browser PID');
-        const proc = `/proc/${pid}`;
-        const executable = await readlink(join(proc, 'exe'));
-        const environment = (await readFile(join(proc, 'environ'), 'utf8')).split('\0');
-        const appDir = environment.find((entry) => entry.startsWith('APPDIR='))?.slice('APPDIR='.length);
-        const appImage = environment.find((entry) => entry.startsWith('APPIMAGE='))?.slice('APPIMAGE='.length);
-        assert(appDir !== undefined && isAbsolute(appDir), 'browser APPDIR must identify an absolute mount root');
-        const filesystem = execFileSync(
-            'findmnt',
-            ['--task', String(pid), '--noheadings', '--raw', '--output', 'FSTYPE', '--mountpoint', appDir],
-            { encoding: 'utf8', timeout: 5000 }
-        ).trim();
-        const observedFilesystem = verifyAppImageMount(await realpath(artifact), {
-            executable,
-            appDir,
-            appImage,
-            filesystem,
-        });
-        const runtimeProvenance = await readPackagedRuntimeProvenance(executable, FORMATS.appimage);
-        return { filesystem: observedFilesystem, runtimeProvenance };
-    } finally {
-        await session.detach();
-    }
 }
 
 async function checkDirectAppImagePrerequisites(): Promise<void> {
@@ -322,25 +275,32 @@ async function verifyInstalledApp(
     scratch: string,
     pluginPath: string,
     diagnostics: Diagnostics,
-    observeMount?: (page: Page) => Promise<DirectAppImageMountEvidence>
+    direct?: DirectLaunch
 ): Promise<{
     mount: DirectAppImageMountEvidence | undefined;
     output: PackagedAppOutput | undefined;
     launchCompleted: true;
+    spawnToFirstPageMs: number;
 }> {
     await access(binary, constants.X_OK);
-    const app = await launchPackagedApp(binary, join(scratch, 'profile'), diagnostics, scratch);
+    const app = await launchPackagedApp(binary, join(scratch, 'profile'), diagnostics, scratch, direct?.launchOptions);
     let mount: DirectAppImageMountEvidence | undefined;
     let output: PackagedAppOutput | undefined;
     try {
         await waitForVisibleLaunchScreen(app.page, STARTUP_TIMEOUT_MS);
         assert(app.page.url().startsWith(RENDERER_URL_PREFIX), 'expected the packaged app:// renderer');
+        // Before the editor, which a launch still on Wayland would refuse for a less telling reason.
+        await direct?.checkStartup(app);
         await verifyBundledSample(app.page);
-        await verifyNativePluginScan(app.page, pluginPath);
-        mount = await observeMount?.(app.page);
+        const pluginId = await verifyNativePluginScan(app.page, pluginPath);
+        // Only the Linux runner has a display whose window handles this proves.
+        if (process.platform === 'linux') {
+            await verifyNativePluginEditor(app.page, pluginId, app.output);
+        }
+        mount = await direct?.observeMount(app);
     } finally {
         try {
-            if (observeMount === undefined) {
+            if (direct === undefined) {
                 await app.quit();
             } else {
                 await app.quitObserved();
@@ -353,7 +313,7 @@ async function verifyInstalledApp(
             process.stdout.write(`\n--- packaged app output ---\n${app.output().trim()}\n`);
         }
     }
-    return { mount, output, launchCompleted: true };
+    return { mount, output, launchCompleted: true, spawnToFirstPageMs: app.firstPageMs };
 }
 
 async function verifyDirectAppImage(
@@ -364,13 +324,39 @@ async function verifyDirectAppImage(
 ): Promise<DirectAppImageEvidence> {
     await checkDirectAppImagePrerequisites();
     console.log(`Executing copied AppImage ${artifact.name} (${artifact.sha256})`);
-    const { mount, output } = await withFreshHarnessPlugin((pluginPath) =>
-        verifyInstalledApp(copy, scratch, pluginPath, diagnostics, (page) =>
-            step('verify the live AppImage FUSE mount and runtime files', () => readMountedAppImage(page, copy))
-        )
-    );
-    assert(mount !== undefined, 'direct launch must observe the running AppImage mount');
-    return { ...mount, output };
+    const compositor = await startNestedWaylandCompositor();
+    try {
+        const launchOptions = automaticLaunchOptions(compositor.env);
+        const automatic = await withFreshHarnessPlugin((pluginPath) =>
+            verifyInstalledApp(copy, scratch, pluginPath, diagnostics, {
+                launchOptions,
+                checkStartup: (app) =>
+                    step('verify the app restarted itself on X11', () => verifyAutomaticStartup(app, launchOptions)),
+                observeMount: (app) =>
+                    step('verify the restarted session, the live AppImage FUSE mount and runtime files', async () => {
+                        const { pid } = await readBrowserProcess(app.page);
+                        verifySessionSurvivedRestart(launchOptions, pid, app.output());
+                        const { filesystem, executable } = await readMountedAppImage(pid, app.output(), copy);
+                        const runtimeProvenance = await readPackagedRuntimeProvenance(executable, FORMATS.appimage);
+                        return { filesystem, runtimeProvenance };
+                    }),
+            })
+        );
+        assert(automatic.mount !== undefined, 'direct launch must observe the running AppImage mount');
+        const fallback = await withFreshHarnessPlugin((pluginPath) =>
+            verifyFallbackLaunch(copy, scratch, pluginPath, diagnostics, compositor.env)
+        );
+        return {
+            ...automatic.mount,
+            output: automatic.output,
+            spawnToFirstPageMs: { automatic: automatic.spawnToFirstPageMs, fallback },
+        };
+    } catch (error) {
+        process.stdout.write(`\n--- Weston output ---\n${compositor.output().trim()}\n`);
+        throw error;
+    } finally {
+        await compositor.stop();
+    }
 }
 
 function observedLaunchEvidence(runtimeProvenance: PackagedRuntimeProvenance) {
@@ -441,6 +427,11 @@ export function directAppImageReceipt(
         ...receipt,
         status: 'passed',
         filesystem: evidence.filesystem,
+        editorSession:
+            'XDG_SESSION_TYPE=wayland with Weston nested in Xvfb, not a real Wayland desktop: no platform flag passed, the app restarted itself on X11 and the editor embedded',
+        fallbackSession:
+            'XDG_SESSION_TYPE=wayland with Weston nested in Xvfb, not a real Wayland desktop: DISPLAY named no X server, the app stayed on Wayland and refused the editor',
+        spawnToFirstPageMs: evidence.spawnToFirstPageMs,
         ...observedLaunchEvidence(evidence.runtimeProvenance),
         ...bindRuntimeObservation(evidence.output, artifact.sha256, receipt),
     } as const;
@@ -564,7 +555,7 @@ async function main(): Promise<void> {
         const name = names[0];
         assert(name !== undefined);
         const scratch = await realpath(await mkdtemp(join(tmpdir(), 'sourdaw-package-')));
-        try {
+        await withPackageScratch(format, scratch, async () => {
             const copy = join(scratch, name);
             await copyFile(join(output, name), copy);
             artifact = { name, sha256: await sha256(copy) };
@@ -598,9 +589,7 @@ async function main(): Promise<void> {
                 status = 'passed';
                 directEvidence = await verifyDirectAppImage(copy, artifact, scratch, diagnostics);
             }
-        } finally {
-            await rm(scratch, { recursive: true, force: true, maxRetries: 3, retryDelay: 250 });
-        }
+        });
         status = 'passed';
         completed = true;
     } finally {
@@ -627,6 +616,7 @@ async function main(): Promise<void> {
     }
     if (exportLegal) {
         assert(legalPayload !== undefined, 'legal payload was not captured');
+        assert(artifact !== undefined, 'package artifact was not captured');
         await publishSelectedLegalPayload(receipts, head, format, target, artifact, legalPayload);
     }
 }

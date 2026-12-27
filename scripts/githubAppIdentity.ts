@@ -943,7 +943,7 @@ export function trustedChildExecutable(command: string, env: NodeJS.ProcessEnv =
 
 export function resolvePrimaryRoot(
     capture: (command: string, args: string[], cwd?: string) => string = (command, args, cwd) =>
-        spawnCapture(command, args, { cwd }),
+        spawnCapture(command, args, { cwd, env: githubAuthorizationGitEnv() }),
     cwd: string = process.cwd(),
     resolveExisting: (path: string) => string = realpathSync
 ): string {
@@ -955,7 +955,7 @@ export function resolvePrimaryRoot(
 export function originMainBlob(
     repoRelativePath: string,
     cwd: string = process.cwd(),
-    env?: NodeJS.ProcessEnv,
+    env: NodeJS.ProcessEnv = githubAuthorizationGitEnv(),
     gitCommand: string = 'git',
     revision: string = 'origin/main'
 ): string | undefined {

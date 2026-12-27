@@ -284,6 +284,20 @@ const REFUSED_BATCH_ROWS: Row[] = [
         name: 'a parameter guard a peer already invalidated',
         batch: () => [setGuardedParam('arp-1', 'gate', 0.5, 0.123), setParam('arp-2', 'gate', 0.5)],
     },
+    {
+        name: 'an added arpeggiator followed by an invalid parameter id',
+        batch: () => [addProcessor('arp-4'), setParam('arp-4', 'ghost_param', 1)],
+    },
+    {
+        name: 'an added non-arpeggiator followed by a parameter edit',
+        batch: () => [
+            {
+                type: 'addYeastProcessor',
+                payload: { processorId: 'chord-1', type: 'chord', name: 'Chord' },
+            },
+            setParam('chord-1', 'gate', 0.5),
+        ],
+    },
 ];
 
 /** One peer edit of the field a single action writes, and what the leg restores. */
@@ -307,7 +321,7 @@ const PEER_CASES: PeerCase[] = [
         type: 'setYeastProcessorParam',
         action: () => setParam('arp-1', 'pattern_len', 4),
         read: () => processor('arp-1').params?.pattern_len,
-        peer: () => setYeastProcessorParam('arp-1', 'pattern_len', 5),
+        peer: () => setYeastProcessorParam(null, 'arp-1', { name: 'pattern_len', value: 5 }),
         peerValue: 5,
         expectedKey: 'expectedValue',
     },
@@ -316,7 +330,7 @@ const PEER_CASES: PeerCase[] = [
         type: 'setYeastArpPattern',
         action: () => setPattern('arp-1', 40),
         read: () => decodeArpPatternParams(processor('arp-1').params)[0]?.velocity,
-        peer: () => setYeastArpPattern('arp-1', patternWithVelocity(90)),
+        peer: () => setYeastArpPattern(null, 'arp-1', patternWithVelocity(90)),
         peerValue: 90,
         expectedKey: 'expectedSteps',
     },
@@ -325,7 +339,7 @@ const PEER_CASES: PeerCase[] = [
         type: 'reorderYeastProcessor',
         action: () => reorder('arp-1', 2, PROCESSOR_IDS),
         read: order,
-        peer: async () => reorderYeastProcessor(1, 0),
+        peer: async () => reorderYeastProcessor(null, 1, 0),
         peerValue: ['arp-3', 'arp-2', 'arp-1'],
         // The same peer move after the undo has restored the rack to its seed order.
         redoPeerValue: ['arp-2', 'arp-1', 'arp-3'],
@@ -336,10 +350,10 @@ const PEER_CASES: PeerCase[] = [
         type: 'setYeastProcessorBypass',
         action: () => setBypass('arp-1', true),
         read: () => processor('arp-1').bypassed,
-        peer: async () => setYeastProcessorBypass('arp-1', false),
+        peer: async () => setYeastProcessorBypass(null, 'arp-1', false),
         peerValue: false,
         // After the undo the flag is false, so only a peer writing true makes the redo stale.
-        redoPeer: async () => setYeastProcessorBypass('arp-1', true),
+        redoPeer: async () => setYeastProcessorBypass(null, 'arp-1', true),
         redoPeerValue: true,
         expectedKey: 'expectedBypassed',
     },
@@ -404,8 +418,8 @@ describe('Yeast processor edit admission and replay', () => {
             });
         }
         // Writing a pattern stores its length, so seed both patterns once: the exact-rack comparisons start from it.
-        await setYeastArpPattern('arp-1', patternWithVelocity(SEED_VELOCITY));
-        await setYeastArpPattern('arp-2', patternWithVelocity(SEED_VELOCITY));
+        await setYeastArpPattern(null, 'arp-1', patternWithVelocity(SEED_VELOCITY));
+        await setYeastArpPattern(null, 'arp-2', patternWithVelocity(SEED_VELOCITY));
         flushAutomergeStorageWrites();
         clearUndoHistory();
         if (strip) {
@@ -431,12 +445,12 @@ describe('Yeast processor edit admission and replay', () => {
     });
 
     afterEach(() => {
+        trackStore.set({ tracks: [], selectedTrackId: null, ghostClips: [] });
         flushAutomergeStorageWrites();
         configureAutomergeStoragePort(null);
         setActiveYeastDevice(null);
         clearUndoHistory();
         clearHandlerRegistry();
-        trackStore.set({ tracks: [], selectedTrackId: null, ghostClips: [] });
     });
 
     async function undoAll(units: number): Promise<void> {
@@ -556,7 +570,7 @@ describe('Yeast processor edit admission and replay', () => {
                 [setParam('arp-1', 'pattern_len', 4), setBypass('arp-2', true)],
                 ATOMIC_OPTIONS
             );
-            await setYeastProcessorParam('arp-1', 'pattern_len', 5);
+            await setYeastProcessorParam(null, 'arp-1', { name: 'pattern_len', value: 5 });
             const peerRack = snapshotRack();
 
             await undo();
@@ -572,7 +586,7 @@ describe('Yeast processor edit admission and replay', () => {
                 ATOMIC_OPTIONS
             );
             await undo();
-            await setYeastProcessorParam('arp-1', 'pattern_len', 5);
+            await setYeastProcessorParam(null, 'arp-1', { name: 'pattern_len', value: 5 });
             const peerRack = snapshotRack();
 
             await redo();
@@ -594,6 +608,75 @@ describe('Yeast processor edit admission and replay', () => {
         });
     });
 
+    describe('a batch adding a processor and then editing its parameters', () => {
+        const [, PLAIN_MODE] = MODES;
+        const ADD_THEN_EDIT_ROWS: Row[] = [
+            {
+                name: 'an added arpeggiator followed by a parameter edit',
+                batch: () => [addProcessor('arp-4'), setParam('arp-4', 'gate', 0.5)],
+            },
+            {
+                name: 'an added arpeggiator followed by a parameter edit with explicit deviceId',
+                batch: () => [
+                    {
+                        type: 'addYeastProcessor',
+                        payload: {
+                            processorId: 'arp-4',
+                            type: 'arpeggiator',
+                            name: 'Arpeggiator',
+                            deviceId: DEVICE_ID,
+                        },
+                    },
+                    {
+                        type: 'setYeastProcessorParam',
+                        payload: { processorId: 'arp-4', paramId: 'gate', value: 0.5, deviceId: DEVICE_ID },
+                    },
+                ],
+            },
+            {
+                name: 'an added arpeggiator followed by chained parameter edits',
+                batch: () => [
+                    addProcessor('arp-4'),
+                    setParam('arp-4', 'gate', 0.5),
+                    setGuardedParam('arp-4', 'gate', 0.6, 0.5),
+                ],
+            },
+        ];
+
+        describe.each(ADD_THEN_EDIT_ROWS)('$name', ({ batch }) => {
+            it('commits the plain batch and undoes and redoes it exactly', async () => {
+                await seed();
+
+                const { observed, expected, changed } = await roundTrip(batch(), PLAIN_MODE);
+
+                expect(observed).toEqual(expected);
+                expect(changed).toBe(true);
+            });
+        });
+
+        it('commits a plain batch setting a parameter to the default value with one undo entry', async () => {
+            await seed();
+            const defaultGate = PROCESSOR_PARAM_DEFAULTS.arpeggiator.gate;
+            if (defaultGate === undefined) {
+                throw new Error('Expected arpeggiator default gate');
+            }
+            const before = snapshotRack();
+            const result = await executeAppActionBatch(
+                [addProcessor('arp-4'), setParam('arp-4', 'gate', defaultGate)],
+                PLAIN_OPTIONS
+            );
+            const after = snapshotRack();
+            expect(result.status).toBe('committed');
+            expect(pastLength()).toBe(1);
+
+            await undo();
+            expect(snapshotRack()).toEqual(before);
+
+            await redo();
+            expect(snapshotRack()).toEqual(after);
+        });
+    });
+
     describe('a batch the admission rule refuses', () => {
         describe.each(REFUSED_BATCH_ROWS)('$name', ({ batch }) => {
             it.each(MODES)('refuses the $mode batch with nothing written and no undo entry', async (mode) => {
@@ -608,6 +691,211 @@ describe('Yeast processor edit admission and replay', () => {
                     entries: pastLength(),
                 }).toEqual({ refused: true, rack: before, entries: 0 });
             });
+        });
+    });
+
+    describe('a batch editing two Yeast devices whose racks share processor ids', () => {
+        const DEVICE_A = 'yeast-device-a';
+        const DEVICE_B = 'yeast-device-b';
+
+        function yeastTrack(trackId: string, deviceId: string): ReturnType<typeof createTrack> {
+            return {
+                ...createTrack({
+                    id: trackId,
+                    initialAlternativeId: `${trackId}-alt`,
+                    name: trackId,
+                    kind: 'midi',
+                    withoutDefaultDevice: true,
+                }),
+                devices: [{ id: deviceId, name: 'Yeast', type: 'yeast', bypassed: false, parameterValues: {} }],
+            };
+        }
+
+        /** What the rows below change on one rack: the order, and the gate and first step velocity of `arp-1`. */
+        function summary(deviceId: string) {
+            const rack = readYeastRack(deviceId);
+            const arp = rack.processors.find((entry) => entry.id === 'arp-1');
+            return {
+                ids: rack.processors.map((entry) => entry.id),
+                gate: arp?.params?.gate,
+                velocity: arp ? decodeArpPatternParams(arp.params)[0]?.velocity : undefined,
+            };
+        }
+
+        function rackProcessor(deviceId: string, processorId: string) {
+            const found = readYeastRack(deviceId).processors.find((entry) => entry.id === processorId);
+            if (!found) {
+                throw new Error(`Expected processor ${processorId} on ${deviceId}`);
+            }
+            return structuredClone(found);
+        }
+
+        function paramOn(deviceId: string, paramId: string, value: number): AppAction {
+            return { type: 'setYeastProcessorParam', payload: { processorId: 'arp-1', paramId, value, deviceId } };
+        }
+
+        function patternOn(deviceId: string, velocity: number): AppAction {
+            return {
+                type: 'setYeastArpPattern',
+                payload: { processorId: 'arp-1', steps: patternWithVelocity(velocity), deviceId },
+            };
+        }
+
+        /** A pattern edit guarded by the pattern `deviceId`'s rack holds now, as an undo leg records it. */
+        function guardedPatternOn(deviceId: string, velocity: number): AppAction {
+            return {
+                type: 'setYeastArpPattern',
+                payload: {
+                    processorId: 'arp-1',
+                    steps: patternWithVelocity(velocity),
+                    expectedSteps: decodeArpPatternParams(rackProcessor(deviceId, 'arp-1').params),
+                    deviceId,
+                },
+            };
+        }
+
+        function reorderOn(deviceId: string): AppAction {
+            return {
+                type: 'reorderYeastProcessor',
+                payload: {
+                    processorId: 'arp-1',
+                    toIndex: 1,
+                    expectedOrder: readYeastRack(deviceId).processors.map((entry) => entry.id),
+                    deviceId,
+                },
+            };
+        }
+
+        function removeOn(deviceId: string, processorId: string): AppAction {
+            return {
+                type: 'removeYeastProcessor',
+                payload: {
+                    processorId,
+                    expectedProcessor: rackProcessor(deviceId, processorId),
+                    expectedIndex: readYeastRack(deviceId).processors.findIndex((entry) => entry.id === processorId),
+                    deviceId,
+                },
+            };
+        }
+
+        function addOn(deviceId: string, processorId: string): AppAction {
+            return {
+                type: 'addYeastProcessor',
+                payload: { processorId, type: 'arpeggiator', name: 'Arpeggiator', deviceId },
+            };
+        }
+
+        /** An atomic batch refuses an addition or a removal, whose compensation is not guarded, so those rows run plain. */
+        const [, PLAIN_MODE] = MODES;
+
+        type CrossRackRow = {
+            name: string;
+            modes: readonly (typeof MODES)[number][];
+            batch: () => AppAction[];
+            /** What each rack ends up as, over what it held before the batch. */
+            expectedA: Partial<ReturnType<typeof summary>>;
+            expectedB: Partial<ReturnType<typeof summary>>;
+        };
+
+        const CROSS_RACK_ROWS: CrossRackRow[] = [
+            {
+                name: 'a parameter of rack A beside the removal of the same processor id from rack B',
+                modes: [PLAIN_MODE],
+                batch: () => [paramOn(DEVICE_A, 'gate', 0.5), removeOn(DEVICE_B, 'arp-1')],
+                expectedA: { gate: 0.5 },
+                expectedB: { ids: ['arp-2'], gate: undefined, velocity: undefined },
+            },
+            {
+                name: 'the order of rack A beside the addition of a processor to rack B',
+                modes: [PLAIN_MODE],
+                batch: () => [reorderOn(DEVICE_A), addOn(DEVICE_B, 'arp-3')],
+                expectedA: { ids: ['arp-2', 'arp-1'] },
+                expectedB: { ids: ['arp-1', 'arp-2', 'arp-3'] },
+            },
+            {
+                name: 'the order of rack A beside the removal of a processor from rack B',
+                modes: [PLAIN_MODE],
+                batch: () => [reorderOn(DEVICE_A), removeOn(DEVICE_B, 'arp-2')],
+                expectedA: { ids: ['arp-2', 'arp-1'] },
+                expectedB: { ids: ['arp-1'] },
+            },
+            {
+                name: 'the arp pattern of rack A beside an arp pattern key of rack B',
+                modes: MODES,
+                batch: () => [patternOn(DEVICE_A, 40), paramOn(DEVICE_B, 'pattern_0_velocity', 60)],
+                expectedA: { velocity: 40 },
+                expectedB: { velocity: 60 },
+            },
+            {
+                name: 'the arp pattern of rack A beside a guarded arp pattern of rack B',
+                modes: MODES,
+                batch: () => [patternOn(DEVICE_A, 40), guardedPatternOn(DEVICE_B, 60)],
+                expectedA: { velocity: 40 },
+                expectedB: { velocity: 60 },
+            },
+            {
+                name: 'an arp pattern key of rack A beside the arp pattern of rack B',
+                modes: MODES,
+                batch: () => [paramOn(DEVICE_A, 'pattern_0_velocity', 60), patternOn(DEVICE_B, 40)],
+                expectedA: { velocity: 60 },
+                expectedB: { velocity: 40 },
+            },
+        ];
+
+        beforeEach(async () => {
+            trackStore.set({
+                tracks: [yeastTrack('track-a', DEVICE_A), yeastTrack('track-b', DEVICE_B)],
+                selectedTrackId: 'track-a',
+                ghostClips: [],
+            });
+            yeastStore.hydrate();
+            registerHandlers();
+            for (const deviceId of [DEVICE_B, DEVICE_A]) {
+                setActiveYeastDevice(deviceId);
+                for (const processorId of ['arp-1', 'arp-2']) {
+                    await executeAppAction({
+                        type: 'addYeastProcessor',
+                        payload: { processorId, type: 'arpeggiator', name: 'Arpeggiator', deviceId },
+                    });
+                }
+                await setYeastArpPattern(null, 'arp-1', patternWithVelocity(SEED_VELOCITY));
+            }
+            flushAutomergeStorageWrites();
+            clearUndoHistory();
+        });
+
+        describe.each(CROSS_RACK_ROWS)('$name', ({ modes, batch, expectedA, expectedB }) => {
+            it.each(modes)(
+                'commits the $mode batch, each rack takes only its own change, undo and redo are exact',
+                async (mode) => {
+                    const beforeA = summary(DEVICE_A);
+                    const beforeB = summary(DEVICE_B);
+                    const actions = batch();
+
+                    const result = await executeAppActionBatch(actions, mode.options);
+                    flushAutomergeStorageWrites();
+
+                    expect(result).toMatchObject({ status: 'committed' });
+                    expect(summary(DEVICE_A)).toEqual({ ...beforeA, ...expectedA });
+                    expect(summary(DEVICE_B)).toEqual({ ...beforeB, ...expectedB });
+                    const afterA = structuredClone(readYeastRack(DEVICE_A));
+                    const afterB = structuredClone(readYeastRack(DEVICE_B));
+
+                    for (let step = 0; step < mode.undoUnits(actions); step += 1) {
+                        await undo();
+                    }
+                    flushAutomergeStorageWrites();
+                    expect(summary(DEVICE_A)).toEqual(beforeA);
+                    expect(summary(DEVICE_B)).toEqual(beforeB);
+
+                    for (let step = 0; step < mode.undoUnits(actions); step += 1) {
+                        await redo();
+                    }
+                    flushAutomergeStorageWrites();
+                    expect(readYeastRack(DEVICE_A)).toEqual(afterA);
+                    expect(readYeastRack(DEVICE_B)).toEqual(afterB);
+                }
+            );
         });
     });
 });

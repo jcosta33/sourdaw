@@ -2,8 +2,10 @@ import { batchStoreUpdates } from '#/infra/store/createStore';
 import { projectClipLoopExpansion } from '#/utils/clipLoopProjection';
 import { hasExactAudioSourceFields } from '#/utils/hasExactAudioSourceFields';
 
-import { type Clip } from '../../models/Track';
+import { keepLiveSaveWrittenFields } from '../../models/SaveWrittenDeviceFields';
+import { type Clip, type Track } from '../../models/Track';
 import { getHeldClips } from '../../models/TrackAlternativeClips';
+import { keepLiveTrackViewFields } from '../../models/TrackViewFields';
 import { getTrackState, type TrackState } from '../../repositories/track/getTrackState';
 import { setTrackState } from '../../repositories/track/setTrackState';
 import { collectLiveClipIds } from '../../services/collectLiveClipIds';
@@ -14,8 +16,9 @@ import { reconcileTransitionBaseGaps } from '../comping/reconcileTakeReKeySource
 import { restoreTakesForClip } from '../comping/restoreTakesForClip';
 
 import { clipSatelliteStateCodec } from './clipSatelliteStateCodec';
-import { deletedRightContentEntry } from './deletedRightContentEntry';
+import { deletedRightSurvivorClip } from './deletedRightSurvivorClip';
 import { isValidClipSatelliteStateRestorePlan } from './isValidClipSatelliteStateRestorePlan';
+import { planMarkerStateRestoreTransition } from './planMarkerStateRestoreTransition';
 import { prepareClipSatelliteStateRestore } from './prepareClipSatelliteStateRestore';
 import { prepareTakeLaneStateRestore } from './prepareTakeLaneStateRestore';
 import { reverseTakeLaneTransitionPlan } from './reverseTakeLaneTransitionPlan';
@@ -293,6 +296,49 @@ function rightSurvivorMatches(candidate: Clip, original: Clip, expected: Clip): 
     return timeOperationStateCodec.valuesEqual(ownerFacets(candidate), ownerFacets(expectedOwner));
 }
 
+function collectDeletedSatelliteNextClips(track: Track, nextTrack: Track): ReadonlyMap<string, readonly Clip[]> {
+    const nextClipsByClipId = new Map<string, readonly Clip[]>();
+    for (const clip of track.clips) {
+        nextClipsByClipId.set(clip.id, nextTrack.clips);
+    }
+    for (const alternative of track.alternatives) {
+        if (alternative.id === track.activeAlternativeId) {
+            continue;
+        }
+        const nextClips = nextTrack.alternatives.find((candidate) => candidate.id === alternative.id)?.clips ?? [];
+        for (const clip of alternative.clips) {
+            nextClipsByClipId.set(clip.id, nextClips);
+        }
+    }
+    return nextClipsByClipId;
+}
+
+type DeletedSatelliteOwnerContext = {
+    beforeIds: ReadonlySet<string>;
+    afterIdCounts: ReadonlyMap<string, number>;
+    range: { startBeat: number; endBeat: number };
+    duration: number;
+    owners: Set<string>;
+};
+
+function collectDeletedSatelliteRightSurvivorOwners(
+    input: DeletedSatelliteOwnerContext & { clip: Clip; nextClips: readonly Clip[] }
+): void {
+    const { clip, nextClips, beforeIds, afterIdCounts, range, duration, owners } = input;
+    // Only the exact right survivor produced by Delete Time owns the
+    // source's satellites. A changed local id alone is no authority.
+    const survivors = nextClips.filter(
+        (candidate) =>
+            !beforeIds.has(candidate.id) &&
+            afterIdCounts.get(candidate.id) === 1 &&
+            rightSurvivorMatches(candidate, clip, deletedRightSurvivorClip(clip, candidate.id, range, duration))
+    );
+    if (survivors.length === 1) {
+        owners.add(clip.id);
+        owners.add(survivors[0]!.id);
+    }
+}
+
 function deletedSatelliteOwners(
     before: TrackState,
     after: TrackState,
@@ -303,17 +349,25 @@ function deletedSatelliteOwners(
     const afterIds = collectLiveClipIds(after.tracks);
     const afterIdCounts = new Map<string, number>();
     for (const track of after.tracks) {
-        for (const clip of track.clips) {
+        for (const clip of getHeldClips(track)) {
             afterIdCounts.set(clip.id, (afterIdCounts.get(clip.id) ?? 0) + 1);
         }
     }
     const duration = range.endBeat - range.startBeat;
+    const context: DeletedSatelliteOwnerContext = {
+        beforeIds,
+        afterIdCounts,
+        range,
+        duration,
+        owners,
+    };
     for (const track of before.tracks) {
         const nextTrack = after.tracks.find((candidate) => candidate.id === track.id);
         if (!nextTrack) {
             continue;
         }
-        for (const clip of track.clips) {
+        const nextClipsByClipId = collectDeletedSatelliteNextClips(track, nextTrack);
+        for (const clip of getHeldClips(track)) {
             if (afterIds.has(clip.id) || clip.startBeat < range.startBeat || clip.startBeat >= range.endBeat) {
                 continue;
             }
@@ -324,25 +378,11 @@ function deletedSatelliteOwners(
                 owners.add(clip.id);
                 continue;
             }
-            // Only the exact right survivor produced by Delete Time owns the
-            // source's satellites. A changed local id alone is no authority.
-            const survivors = nextTrack.clips.filter(
-                (candidate) =>
-                    !beforeIds.has(candidate.id) &&
-                    afterIdCounts.get(candidate.id) === 1 &&
-                    rightSurvivorMatches(candidate, clip, {
-                        ...clip,
-                        id: candidate.id,
-                        startBeat: range.startBeat,
-                        endBeat: clip.endBeat - duration,
-                        audioOffsetBeats: (clip.audioOffsetBeats ?? 0) + (range.endBeat - clip.startBeat),
-                        ...deletedRightContentEntry(clip, range),
-                    })
-            );
-            if (survivors.length === 1) {
-                owners.add(clip.id);
-                owners.add(survivors[0]!.id);
-            }
+            collectDeletedSatelliteRightSurvivorOwners({
+                ...context,
+                clip,
+                nextClips: nextClipsByClipId.get(clip.id) ?? [],
+            });
         }
     }
     return owners;
@@ -477,37 +517,35 @@ function prepareLocalState(plan: CombinedStateRestorePlan): PreparedLocalState |
     if (!decodedReplacement) {
         return null;
     }
-    const replacementTrackState = { ...capturedTrackState, tracks: decodedReplacement.tracks };
+    const savedFieldsKept = keepLiveSaveWrittenFields(decodedReplacement.tracks, capturedTrackState.tracks);
+    const replacementTrackState = {
+        ...capturedTrackState,
+        tracks: keepLiveTrackViewFields(savedFieldsKept, capturedTrackState.tracks),
+    };
 
-    let capturedMarkerState: MarkerStoreState | null = null;
-    let replacementMarkerState: MarkerStoreState | null = null;
-    let markerHasChanges = false;
-    if (plan.scope === 'global') {
-        capturedMarkerState = markerStore.value;
-        if (!timeOperationStateCodec.markerStateMatchesSnapshot(capturedMarkerState, plan.local.expected.markerState)) {
-            return null;
-        }
-        replacementMarkerState = timeOperationStateCodec.decodeMarkerState(plan.local.replacement.markerState);
-        if (!replacementMarkerState) {
-            return null;
-        }
-        markerHasChanges = !timeOperationStateCodec.valuesEqual(
-            plan.local.expected.markerState,
-            plan.local.replacement.markerState
-        );
-    }
-
-    return {
+    const trackFields = {
         capturedTrackState,
         capturedTrackSnapshot: expectedTrackSnapshot,
         replacementTrackState,
         replacementTrackSnapshot,
-        capturedMarkerState,
-        capturedMarkerSnapshot: plan.local.expected.markerState,
-        replacementMarkerState,
-        replacementMarkerSnapshot: plan.local.replacement.markerState,
         trackHasChanges: !timeOperationStateCodec.valuesEqual(capturedTrackState.tracks, replacementTrackState.tracks),
-        markerHasChanges,
+    };
+    if (plan.scope === 'global') {
+        const markerTransition = planMarkerStateRestoreTransition({
+            capturedMarkerState: markerStore.value,
+            expectedMarkerSnapshot: plan.local.expected.markerState,
+            replacementMarkerSnapshot: plan.local.replacement.markerState,
+        });
+        return markerTransition ? { ...trackFields, ...markerTransition } : null;
+    }
+
+    return {
+        ...trackFields,
+        capturedMarkerState: null,
+        capturedMarkerSnapshot: plan.local.expected.markerState,
+        replacementMarkerState: null,
+        replacementMarkerSnapshot: plan.local.replacement.markerState,
+        markerHasChanges: false,
     };
 }
 
@@ -909,7 +947,9 @@ function prepareDisappearingClipTakeRetirement(
 ): PreparedHandle | null {
     const replacementClipIds = collectLiveClipIds(local.replacementTrackState.tracks);
     const disappearingClipIds = local.capturedTrackState.tracks.flatMap((track) =>
-        track.clips.filter((clip) => !replacementClipIds.has(clip.id)).map((clip) => clip.id)
+        getHeldClips(track)
+            .filter((clip) => !replacementClipIds.has(clip.id))
+            .map((clip) => clip.id)
     );
     const capturedState = takeLaneStore.value;
     // Captured identities must reach their own transition: removing them first

@@ -4,7 +4,6 @@ import { notifyUser } from '#/utils/Notification/notifyUser';
 import { isCanonicalProjectId } from '../../models/ProjectData';
 import { projectDirectoryBinding } from '../../repositories/project/projectDirectoryBinding';
 import { projectLoadFailureStore } from '../../stores/projectLoadFailureStore';
-import { projectStore } from '../../stores/projectStore';
 import { addToRecentProjects } from '../recentProjects/addToRecentProjects';
 
 import { getProjectSnapshotKey } from './getProjectSnapshotKey';
@@ -12,6 +11,7 @@ import { runProjectLoadTransaction } from './helpers/runProjectLoadTransaction';
 import { loadProject } from './loadProject';
 import { pendingProjectReplacements } from './pendingProjectReplacements';
 import { prepareProjectDirectoryRead } from './projectDirectoryRead';
+import { owesSaveBeforeReplacement } from './saveProject/owesSaveBeforeReplacement';
 import { saveProjectBeforeReplacement } from './saveProject/saveProjectBeforeReplacement';
 
 const { beginProjectDirectorySelection, bindProjectDirectoryRoot } = projectDirectoryBinding;
@@ -36,7 +36,7 @@ export async function openProjectDirectoryFromPicker(): Promise<boolean> {
     const isStillChosen = pendingProjectReplacements.capture();
     // Every value of the disposition is truthy, `'stay'` included, so only an
     // explicit comparison can honor Cancel in the leave-without-saving dialog.
-    const outgoingProject = projectStore.value?.dirty ? await saveProjectBeforeReplacement() : 'save-closed-takes';
+    const outgoingProject = owesSaveBeforeReplacement() ? await saveProjectBeforeReplacement() : 'save-closed-takes';
     if (outgoingProject === 'stay' || !isStillChosen()) {
         return false;
     }
@@ -70,7 +70,7 @@ export async function openProjectDirectoryFromPicker(): Promise<boolean> {
         const recentKey = getProjectSnapshotKey(directory.createdAt);
         try {
             await bindProjectDirectoryRoot(directory.projectId, root, recentKey);
-            addToRecentProjects(directory.projectName, recentKey);
+            addToRecentProjects(directory.projectName, recentKey, directory.projectId);
         } catch (error) {
             logger.warn('Opened project folder could not be remembered:', error);
             notifyUser('Project opened, but this browser could not remember its folder.', 'warning');

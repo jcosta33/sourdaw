@@ -27,4 +27,5 @@ export function disarmNativeLiveAutomationWriter(): void {
     // The next session's first arm gets to say what it excluded, whatever this
     // one already reported.
     nativeLiveAutomationWriter.reportedExclusions = null;
+    nativeLiveAutomationWriter.appliedVcas = null;
 }

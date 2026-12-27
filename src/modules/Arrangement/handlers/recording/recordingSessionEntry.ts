@@ -2,9 +2,12 @@ import { decodeMidiClipDataSnapshots } from '#/modules/MIDI/useCases';
 import { type HandlerSessionActionEntry } from '#/utils/handlerContract';
 import { isRecord, valuesEqual } from '#/utils/structuralEquality';
 
+import { type Clip } from '../../models/Track';
 import { isExactClipSnapshot } from '../../stores/isExactClipSnapshot';
 import { withMinimumRecordingLength } from '../../useCases/recording/withMinimumRecordingLength';
 import { isRetiredTakeLanes } from '../isRetiredTakeLanes';
+
+type RecordingClipIdentity = { readonly id: string; readonly trackId: string };
 
 function recordingClip(value: unknown) {
     if (
@@ -19,20 +22,12 @@ function recordingClip(value: unknown) {
     return isExactClipSnapshot(value, value.id, value.trackId) ? value : null;
 }
 
-/** Current recording redo captures only takes of this clip on its recording track. */
-export function isRecordingRestoreSessionPayload(value: unknown): boolean {
-    if (!isRecord(value) || Object.keys(value).length !== 5) {
+/** Recording redo and the undo-time inverse capture only takes of this clip on its recording track. */
+function isOwnRetiredTakeLanes(value: unknown, clip: RecordingClipIdentity): boolean {
+    if (!Array.isArray(value) || !isRetiredTakeLanes(value, clip.id, clip.trackId)) {
         return false;
     }
-    const clip = recordingClip(value.clip);
-    if (
-        !clip ||
-        !Array.isArray(value.retiredTakeLanes) ||
-        !isRetiredTakeLanes(value.retiredTakeLanes, clip.id, clip.trackId)
-    ) {
-        return false;
-    }
-    for (const capture of value.retiredTakeLanes) {
+    for (const capture of value) {
         if (
             !isRecord(capture) ||
             !Array.isArray(capture.retiredTakeIds) ||
@@ -47,6 +42,31 @@ export function isRecordingRestoreSessionPayload(value: unknown): boolean {
         if (!valuesEqual(capture.retiredTakeIds, ownIds)) {
             return false;
         }
+    }
+    return true;
+}
+
+function isRecordingInversePayload(
+    inverse: { readonly clipId: string; readonly retiredTakeLanes?: readonly unknown[] },
+    clip: RecordingClipIdentity
+): boolean {
+    if (inverse.clipId !== clip.id) {
+        return false;
+    }
+    if (Object.keys(inverse).some((key) => key !== 'clipId' && key !== 'retiredTakeLanes')) {
+        return false;
+    }
+    return inverse.retiredTakeLanes === undefined || isOwnRetiredTakeLanes(inverse.retiredTakeLanes, clip);
+}
+
+/** Current recording redo captures only takes of this clip on its recording track. */
+export function isRecordingRestoreSessionPayload(value: unknown): boolean {
+    if (!isRecord(value) || Object.keys(value).length !== 5) {
+        return false;
+    }
+    const clip = recordingClip(value.clip);
+    if (!clip || !isOwnRetiredTakeLanes(value.retiredTakeLanes, clip)) {
+        return false;
     }
     return (
         ['midiNotesSnapshot', 'midiCcSnapshot', 'midiPitchBendSnapshot'].every((key) => Object.hasOwn(value, key)) &&
@@ -73,6 +93,16 @@ function serializedClipValue(value: unknown): unknown {
     );
 }
 
+function recordingClipMatchesRedo(clip: Clip, redoClip: unknown): boolean {
+    const expected = serializedClipValue(withMinimumRecordingLength(clip));
+    const restored = serializedClipValue(redoClip);
+    return (
+        isRecord(expected) &&
+        isRecord(restored) &&
+        Object.entries(expected).every(([key, value]) => valuesEqual(restored[key], value))
+    );
+}
+
 /** Authenticate the complete private creation/inverse/redo family without granting live removal authority. */
 export function isRecordingSessionEntry(entry: HandlerSessionActionEntry): boolean {
     if (
@@ -83,23 +113,14 @@ export function isRecordingSessionEntry(entry: HandlerSessionActionEntry): boole
         return false;
     }
     const action = entry.action.payload;
-    const inverse = entry.inverseAction.payload;
-    const redo = entry.redoAction.payload;
     const clip = recordingClip(action.clip);
     if (
         !clip ||
         Object.keys(action).length !== 1 ||
-        Object.keys(inverse).length !== 1 ||
-        inverse.clipId !== clip.id ||
-        !isRecordingRestoreSessionPayload(redo)
+        !isRecordingInversePayload(entry.inverseAction.payload, clip) ||
+        !isRecordingRestoreSessionPayload(entry.redoAction.payload)
     ) {
         return false;
     }
-    const expected = serializedClipValue(withMinimumRecordingLength(clip));
-    const restored = serializedClipValue(redo.clip);
-    return (
-        isRecord(expected) &&
-        isRecord(restored) &&
-        Object.entries(expected).every(([key, value]) => valuesEqual(restored[key], value))
-    );
+    return recordingClipMatchesRedo(clip, entry.redoAction.payload.clip);
 }

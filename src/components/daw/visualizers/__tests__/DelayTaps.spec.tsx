@@ -1,5 +1,7 @@
-import { render, fireEvent } from '@testing-library/react';
-import { describe, it, expect, vi } from 'vitest';
+import { render, fireEvent, waitFor } from '@testing-library/react';
+import { describe, it, expect, vi, afterEach } from 'vitest';
+
+import { resetResolvedTokenCache } from '#/utils/UI/resolveToken';
 
 import { DelayTaps } from '../DelayTaps';
 
@@ -56,7 +58,45 @@ const defaultProps = { time: 250, feedback: 0.5, mix: 0.5 };
 const FIRST_TAP_X = 29.5;
 const ENVELOPE_Y = 25;
 
+const LIGHT_THEME_TOKENS = {
+    '--color-bg-well': '#dfd9d0',
+    '--color-bg-panelInset': '#d8d1c7',
+    '--color-accent-cyan': '#0f343a',
+    '--color-text-secondary': '#4c4540',
+    '--color-meter-grid': 'rgba(40, 31, 24, 0.14)',
+    '--color-meter-peakHold': 'rgba(40, 31, 24, 0.45)',
+} as const;
+
+const DARK_THEME_TOKENS = {
+    '--color-bg-well': '#0e0c0b',
+    '--color-bg-panelInset': '#070503',
+    '--color-accent-cyan': '#7fb8c4',
+    '--color-text-secondary': '#a3a3a3',
+    '--color-meter-grid': 'rgba(255, 255, 255, 0.08)',
+    '--color-meter-peakHold': 'rgba(255, 255, 255, 0.4)',
+} as const;
+
+const applyTokens = (tokens: Record<string, string>): void => {
+    resetResolvedTokenCache();
+    for (const [name, value] of Object.entries(tokens)) {
+        document.documentElement.style.setProperty(name, value);
+    }
+};
+
+const clearTokens = (): void => {
+    for (const name of Object.keys(LIGHT_THEME_TOKENS)) {
+        document.documentElement.style.removeProperty(name);
+    }
+    document.documentElement.classList.remove('light', 'dark');
+    resetResolvedTokenCache();
+};
+
 describe('DelayTaps', () => {
+    afterEach(() => {
+        clearTokens();
+        vi.restoreAllMocks();
+    });
+
     it('should render canvas', () => {
         const { container } = render(<DelayTaps {...defaultProps} />);
         expect(container.querySelector('canvas')).toBeInTheDocument();
@@ -264,5 +304,105 @@ describe('DelayTaps', () => {
             fireEvent.pointerMove(canvas, { clientX: 100, clientY: 5, pointerId: 6 });
             fireEvent.pointerUp(canvas, { pointerId: 6 });
         }).not.toThrow();
+    });
+
+    it('draws background, grid, dry bar, labels, drag hint, and wet taps using resolved theme tokens', () => {
+        applyTokens(LIGHT_THEME_TOKENS);
+
+        const ctx = document.createElement('canvas').getContext('2d')!;
+        const addColorStopCalls: Array<[number, string]> = [];
+        const createLinearGradientSpy = vi.spyOn(ctx, 'createLinearGradient').mockImplementation(() => {
+            const grad = {
+                addColorStop: vi.fn((offset: number, color: string) => {
+                    addColorStopCalls.push([offset, color]);
+                }),
+            };
+            return grad;
+        });
+
+        const textStyles: Array<{ text: string; fillStyle: string | CanvasGradient | CanvasPattern }> = [];
+        vi.spyOn(ctx, 'fillText').mockImplementation((text: string) => {
+            textStyles.push({ text, fillStyle: ctx.fillStyle });
+        });
+
+        const strokeStyles: Array<string | CanvasGradient | CanvasPattern> = [];
+        vi.spyOn(ctx, 'stroke').mockImplementation(() => {
+            strokeStyles.push(ctx.strokeStyle);
+        });
+
+        const dryBarFillStyles: Array<string | CanvasGradient | CanvasPattern> = [];
+        vi.spyOn(ctx, 'fillRect').mockImplementation((_x, _y, _w, h) => {
+            if (h === 34.2) {
+                dryBarFillStyles.push(ctx.fillStyle);
+            }
+        });
+
+        spyOnGetContext(ctx);
+
+        render(<DelayTaps {...defaultProps} onParamChange={vi.fn()} />);
+
+        expect(createLinearGradientSpy).toHaveBeenCalled();
+        expect(addColorStopCalls[0]).toEqual([0, '#dfd9d0']);
+        expect(addColorStopCalls[1]).toEqual([1, '#d8d1c7']);
+
+        expect(strokeStyles[0]).toBe('rgba(40, 31, 24, 0.14)');
+        expect(dryBarFillStyles[0]).toBe('rgba(40, 31, 24, 0.45)');
+
+        expect(textStyles).toEqual([
+            { text: 'D', fillStyle: '#4c4540' },
+            { text: '250ms', fillStyle: '#4c4540' },
+            { text: 'drag to adjust', fillStyle: '#4c4540' },
+        ]);
+
+        const wetGradientStops = addColorStopCalls.slice(2).map(([, color]) => color);
+        expect(wetGradientStops.length).toBeGreaterThan(0);
+        expect(wetGradientStops.every((color) => color.startsWith('#0f343a'))).toBe(true);
+
+        const envelopeStrokeStyles = strokeStyles.slice(1);
+        expect(envelopeStrokeStyles).toEqual(['#0f343a33', '#0f343acc']);
+    });
+
+    it('redraws with updated theme token colors when the document theme class changes', async () => {
+        applyTokens(LIGHT_THEME_TOKENS);
+        document.documentElement.classList.add('light');
+
+        const ctx = document.createElement('canvas').getContext('2d')!;
+        const addColorStopCalls: Array<[number, string]> = [];
+        vi.spyOn(ctx, 'createLinearGradient').mockImplementation(() => {
+            const grad = {
+                addColorStop: vi.fn((offset: number, color: string) => {
+                    addColorStopCalls.push([offset, color]);
+                }),
+            };
+            return grad;
+        });
+
+        const textStyles: Array<{ text: string; fillStyle: string | CanvasGradient | CanvasPattern }> = [];
+        vi.spyOn(ctx, 'fillText').mockImplementation((text: string) => {
+            textStyles.push({ text, fillStyle: ctx.fillStyle });
+        });
+
+        spyOnGetContext(ctx);
+
+        render(<DelayTaps {...defaultProps} onParamChange={vi.fn()} />);
+        expect(addColorStopCalls[0]).toEqual([0, '#dfd9d0']);
+        expect(textStyles.at(-1)).toEqual({ text: 'drag to adjust', fillStyle: '#4c4540' });
+
+        addColorStopCalls.length = 0;
+        textStyles.length = 0;
+
+        applyTokens(DARK_THEME_TOKENS);
+        document.documentElement.classList.remove('light');
+        document.documentElement.classList.add('dark');
+
+        await waitFor(() => {
+            expect(addColorStopCalls[0]).toEqual([0, '#0e0c0b']);
+            expect(addColorStopCalls[1]).toEqual([1, '#070503']);
+            expect(textStyles).toEqual([
+                { text: 'D', fillStyle: '#a3a3a3' },
+                { text: '250ms', fillStyle: '#a3a3a3' },
+                { text: 'drag to adjust', fillStyle: '#a3a3a3' },
+            ]);
+        });
     });
 });

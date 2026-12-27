@@ -9,9 +9,11 @@ import {
     flushAutomergeStorageWrites,
 } from '#/infra/store/storage/createAutomergeStorage';
 import { setNotificationEventBus } from '#/utils/Notification/notificationEventBus';
+import * as notifyUserModule from '#/utils/Notification/notifyUser';
 
-import { AppActionCommittedError } from '../../errors/AppActionExecutionError';
+import { AppActionCommittedError, AppActionConflictError } from '../../errors/AppActionExecutionError';
 import { clearHandlerRegistry, registerHandlerMap } from '../../stores/handlerRegistry';
+import { legacyInverseReplayAdmission } from '../legacyInverseReplayAdmission';
 import { undo } from '../undo';
 import { undoRecordingSettlementPort } from '../undoRecordingSettlementPort';
 import { UNDO_CONFLICT } from '../undoResult';
@@ -259,7 +261,7 @@ describe('undo', () => {
 
         await undo();
 
-        expect(mocks.undoStoreSet).toHaveBeenCalledWith({ past: [concurrent], future: [entry] });
+        expect(mocks.undoStoreSet).toHaveBeenCalledWith({ past: [concurrent], future: [] });
     });
 
     it('should undo a whole group newest-first and move it to future in original order', async () => {
@@ -712,5 +714,243 @@ describe('undo', () => {
         expect(doc.editingTool).toEqual({ tool: 'marquee' });
         expect(observedInAfterReplay).toEqual({ tool: 'marquee' });
         expect(countPendingAutomergeStorageWrites()).toBe(0);
+    });
+
+    describe('legacy trim inverse checked against whole mixed undo group (#6087)', () => {
+        const legacyTrimInverse = {
+            type: 'trimClipStart' as const,
+            payload: { clipId: 'c1', newStartBeat: 2 },
+        };
+        const normalizedLegacyTrimInverse = {
+            type: 'trimClipStart' as const,
+            payload: { clipId: 'c1', newStartBeat: 2, loopOriginBeat: null },
+        };
+        const moveClipInverse = {
+            type: 'moveClip' as const,
+            payload: { clipId: 'c1', trackId: 't1', startBeat: 0 },
+        };
+        const renameClipInverse = {
+            type: 'renameClip' as const,
+            payload: { clipId: 'c1', name: 'Original' },
+        };
+
+        let admitSpy: ReturnType<
+            typeof vi.fn<(actions: readonly import('#/utils/handlerContract').AppAction[]) => string | null>
+        >;
+        let readSpy: ReturnType<typeof vi.spyOn>;
+        let notifySpy: ReturnType<typeof vi.spyOn>;
+
+        beforeEach(() => {
+            admitSpy = vi.fn();
+            readSpy = vi
+                .spyOn(legacyInverseReplayAdmission, 'read')
+                .mockReturnValue({ getLegacyTrimInverseReplayFailure: admitSpy });
+            notifySpy = vi.spyOn(notifyUserModule, 'notifyUser').mockImplementation(() => undefined);
+        });
+
+        afterEach(() => {
+            readSpy.mockRestore();
+            notifySpy.mockRestore();
+        });
+
+        it('refuses [legacyTrim, moveClip, callback] up front without executing any member', async () => {
+            const cbUndo = vi.fn();
+            const trim = actionEntry({
+                id: 'trim',
+                label: 'Trim clip start',
+                action: { type: 'trimClipStart', payload: { clipId: 'c1', newStartBeat: 4 } },
+                inverseAction: legacyTrimInverse,
+                groupId: 'mixed',
+            });
+            const move = actionEntry({
+                id: 'move',
+                label: 'Move clip',
+                action: { type: 'moveClip', payload: { clipId: 'c1', trackId: 't1', startBeat: 4 } },
+                inverseAction: moveClipInverse,
+                groupId: 'mixed',
+            });
+            const callback = callbackEntry({ id: 'cb', label: 'Callback', undo: cbUndo, groupId: 'mixed' });
+            mocks.undoStoreValue.value = { past: [trim, move, callback], future: [] };
+
+            await expect(undo()).resolves.toEqual({ headConsumed: false });
+
+            expect(cbUndo).not.toHaveBeenCalled();
+            expect(mocks.executeAppAction).not.toHaveBeenCalled();
+            expect(mocks.undoStoreValue.value).toEqual({ past: [trim, move, callback], future: [] });
+            expect(notifySpy).toHaveBeenCalledExactlyOnceWith(
+                'Cannot undo "Callback": project state has changed',
+                'warning'
+            );
+        });
+
+        it('refuses [legacyTrim, callback, renameClip] up front before renameClip or callback runs', async () => {
+            const cbUndo = vi.fn();
+            const trim = actionEntry({
+                id: 'trim',
+                label: 'Trim clip start',
+                action: { type: 'trimClipStart', payload: { clipId: 'c1', newStartBeat: 4 } },
+                inverseAction: legacyTrimInverse,
+                groupId: 'mixed',
+            });
+            const callback = callbackEntry({ id: 'cb', label: 'Callback', undo: cbUndo, groupId: 'mixed' });
+            const rename = actionEntry({
+                id: 'rename',
+                label: 'Rename clip',
+                action: { type: 'renameClip', payload: { clipId: 'c1', name: 'New' } },
+                inverseAction: renameClipInverse,
+                groupId: 'mixed',
+            });
+            mocks.undoStoreValue.value = { past: [trim, callback, rename], future: [] };
+
+            await expect(undo()).resolves.toEqual({ headConsumed: false });
+
+            expect(mocks.executeAppAction).not.toHaveBeenCalled();
+            expect(cbUndo).not.toHaveBeenCalled();
+            expect(mocks.undoStoreValue.value).toEqual({ past: [trim, callback, rename], future: [] });
+            expect(notifySpy).toHaveBeenCalledTimes(1);
+        });
+
+        it('passes the full remaining inverse list on moveClip in [legacyTrim, inert, moveClip] and refuses without partial undo', async () => {
+            admitSpy.mockReturnValue('An earlier inverse cannot prove the legacy trim coordinates');
+            mocks.executeAppAction.mockImplementation(async (action, options) => {
+                const refusal = options?.authorizeFirstHandler?.();
+                if (refusal !== null && refusal !== undefined) {
+                    throw new AppActionConflictError(action.type, refusal);
+                }
+                options?.onCommitted?.();
+            });
+            const trim = actionEntry({
+                id: 'trim',
+                label: 'Trim clip start',
+                action: { type: 'trimClipStart', payload: { clipId: 'c1', newStartBeat: 4 } },
+                inverseAction: legacyTrimInverse,
+                groupId: 'mixed',
+            });
+            const inert = actionEntry({ id: 'inert', inverseAction: null, groupId: 'mixed' });
+            const move = actionEntry({
+                id: 'move',
+                label: 'Move clip',
+                action: { type: 'moveClip', payload: { clipId: 'c1', trackId: 't1', startBeat: 4 } },
+                inverseAction: moveClipInverse,
+                groupId: 'mixed',
+            });
+            mocks.undoStoreValue.value = { past: [trim, inert, move], future: [] };
+
+            await expect(undo()).resolves.toEqual({ headConsumed: false });
+
+            expect(admitSpy).toHaveBeenCalledExactlyOnceWith([moveClipInverse, normalizedLegacyTrimInverse]);
+            expect(mocks.executeAppAction).toHaveBeenCalledTimes(1);
+            expect(mocks.executeAppAction).toHaveBeenCalledWith(
+                moveClipInverse,
+                expect.objectContaining({
+                    undoEntryId: 'move',
+                    authorizeFirstHandler: expect.any(Function),
+                })
+            );
+            expect(mocks.undoStoreValue.value).toEqual({ past: [trim, inert, move], future: [] });
+            expect(notifySpy).toHaveBeenCalledTimes(1);
+        });
+
+        it('passes shrinking remaining inverse lists for allowed metadata-only mixed group [legacyTrim, inert, renameClip]', async () => {
+            admitSpy.mockReturnValue(null);
+            const observedRefusals: (string | null | undefined)[] = [];
+            mocks.executeAppAction.mockImplementation(async (_action, options) => {
+                observedRefusals.push(options?.authorizeFirstHandler?.());
+                options?.onCommitted?.();
+            });
+            const trim = actionEntry({
+                id: 'trim',
+                label: 'Trim clip start',
+                action: { type: 'trimClipStart', payload: { clipId: 'c1', newStartBeat: 4 } },
+                inverseAction: legacyTrimInverse,
+                groupId: 'mixed',
+            });
+            const inert = actionEntry({ id: 'inert', inverseAction: null, groupId: 'mixed' });
+            const rename = actionEntry({
+                id: 'rename',
+                label: 'Rename clip',
+                action: { type: 'renameClip', payload: { clipId: 'c1', name: 'New' } },
+                inverseAction: renameClipInverse,
+                groupId: 'mixed',
+            });
+            mocks.undoStoreValue.value = { past: [trim, inert, rename], future: [] };
+
+            await expect(undo()).resolves.toEqual({ headConsumed: true });
+
+            expect(observedRefusals).toEqual([null, null]);
+            expect(admitSpy.mock.calls).toEqual([
+                [[renameClipInverse, normalizedLegacyTrimInverse]],
+                [[normalizedLegacyTrimInverse]],
+            ]);
+            expect(mocks.undoStoreValue.value).toEqual({ past: [], future: [trim, rename] });
+        });
+
+        it('allows [callback, legacyTrim, renameClip] when the callback is older than the legacy trim', async () => {
+            admitSpy.mockReturnValue(null);
+            const cbUndo = vi.fn();
+            const callOrder: string[] = [];
+            mocks.executeAppAction.mockImplementation(async (action, options) => {
+                callOrder.push(action.type);
+                expect(options?.authorizeFirstHandler?.()).toBeNull();
+                options?.onCommitted?.();
+            });
+            cbUndo.mockImplementation(() => {
+                callOrder.push('callback');
+            });
+            const callback = callbackEntry({ id: 'cb', label: 'Callback', undo: cbUndo, groupId: 'mixed' });
+            const trim = actionEntry({
+                id: 'trim',
+                label: 'Trim clip start',
+                action: { type: 'trimClipStart', payload: { clipId: 'c1', newStartBeat: 4 } },
+                inverseAction: legacyTrimInverse,
+                groupId: 'mixed',
+            });
+            const rename = actionEntry({
+                id: 'rename',
+                label: 'Rename clip',
+                action: { type: 'renameClip', payload: { clipId: 'c1', name: 'New' } },
+                inverseAction: renameClipInverse,
+                groupId: 'mixed',
+            });
+            mocks.undoStoreValue.value = { past: [callback, trim, rename], future: [] };
+
+            await expect(undo()).resolves.toEqual({ headConsumed: true });
+
+            expect(callOrder).toEqual(['renameClip', 'trimClipStart', 'callback']);
+            expect(admitSpy.mock.calls).toEqual([
+                [[renameClipInverse, normalizedLegacyTrimInverse]],
+                [[normalizedLegacyTrimInverse]],
+            ]);
+            expect(cbUndo).toHaveBeenCalledOnce();
+            expect(mocks.undoStoreValue.value).toEqual({ past: [], future: [callback, trim, rename] });
+        });
+
+        it('passes [moveClip, legacyTrim] through preExecutionValidation for an atomic group', async () => {
+            admitSpy.mockReturnValue('An earlier inverse cannot prove the legacy trim coordinates');
+            const trim = actionEntry({
+                id: 'trim',
+                label: 'Trim clip start',
+                action: { type: 'trimClipStart', payload: { clipId: 'c1', newStartBeat: 4 } },
+                inverseAction: legacyTrimInverse,
+                groupId: 'atomic',
+            });
+            const move = actionEntry({
+                id: 'move',
+                label: 'Move clip',
+                action: { type: 'moveClip', payload: { clipId: 'c1', trackId: 't1', startBeat: 4 } },
+                inverseAction: moveClipInverse,
+                groupId: 'atomic',
+            });
+            mocks.undoStoreValue.value = { past: [trim, move], future: [] };
+
+            await undo();
+
+            const batchOptions = mocks.executeAppActionBatch.mock.calls[0]?.[1];
+            expect(batchOptions?.preExecutionValidation).toBeTypeOf('function');
+            expect(batchOptions?.preExecutionValidation?.()).toBe(
+                'An earlier inverse cannot prove the legacy trim coordinates'
+            );
+            expect(admitSpy).toHaveBeenCalledExactlyOnceWith([moveClipInverse, normalizedLegacyTrimInverse]);
+        });
     });
 });

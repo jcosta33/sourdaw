@@ -4,7 +4,6 @@ import { createNoopAudioDeviceRuntimeSink } from '#/helpers/__tests__/audioDevic
 import {
     adjustmentLayerStore,
     trackStore,
-    vcaGroupStore,
     type AdjustmentLayer,
     type Device,
     type Track,
@@ -18,6 +17,7 @@ import { defaultTransportState } from '#/modules/Transport/stores';
 import { beatAtSecondsFromAnchor, projectPpqEndpoints, resolveTempoAtBeat } from '#/modules/Transport/useCases';
 
 import { setAudioDeviceRuntimeSink } from '../../../engine/audioDeviceRuntimeSink';
+import { registeredParameterChase } from '../../../ports/registeredParameterChase';
 import { type AudioDeviceStrategy } from '../../../repositories/deviceStrategy/setupDeviceStrategies';
 import { UnsupportedDeviceTypeError } from '../../../repositories/deviceStrategy/unsupportedDeviceTypeError';
 import { type DeviceNodeEntry } from '../../buildDeviceChain';
@@ -187,6 +187,30 @@ function createNode() {
     };
 }
 
+/** Whether a direct connect or a connector's unity-gain tree leads to `destination`. */
+function connectionReaches(source: { connect: { mock: { calls: unknown[][] } } }, destination: unknown): boolean {
+    const seen = new Set<object>();
+    const stack: unknown[] = [source];
+    while (stack.length > 0) {
+        const current = stack.pop();
+        if (current === destination) {
+            return true;
+        }
+        if (!current || typeof current !== 'object' || seen.has(current)) {
+            continue;
+        }
+        seen.add(current);
+        const calls = (current as { connect?: { mock?: { calls?: unknown[][] } } }).connect?.mock?.calls;
+        if (!Array.isArray(calls)) {
+            continue;
+        }
+        for (const call of calls) {
+            stack.push(call[0]);
+        }
+    }
+    return false;
+}
+
 class RenderHarnessContext {
     readonly destination = createNode();
     currentTime = 0;
@@ -326,7 +350,10 @@ vi.mock('../createOfflineTrackStrip', async (importOriginal) => {
             ...args: Parameters<typeof original.createOfflineTrackStrip>
         ): ReturnType<typeof original.createOfflineTrackStrip> => {
             const strip = await original.createOfflineTrackStrip(...args);
-            mocks.builtFaderGains.set(stripKeyForGain(args[1].gain), strip.faderNode.gain.value);
+            mocks.builtFaderGains.set(
+                stripKeyForGain(args[1].gain),
+                strip.faderNode.gain.value * strip.vcaGainNode.gain.value
+            );
             mocks.builtStripsById.set(args[1].id, strip as unknown as HarnessStrip);
             return strip;
         },
@@ -452,6 +479,7 @@ describe('renderTrackSubgraphOffline', () => {
                 };
             },
         });
+        registeredParameterChase.fill(() => []);
         configureOfflineMidiEventProjection({
             createProjector: () => (input) => input.events,
             selectProbability: () => true,
@@ -584,6 +612,7 @@ describe('renderTrackSubgraphOffline', () => {
             pitchBendByClipId: {},
         });
         const { configureOfflineMidiEventProjection } = await import('../../configureOfflineMidiEventProjection');
+        registeredParameterChase.fill(() => []);
         configureOfflineMidiEventProjection({
             createProjector: () => (input) => {
                 abortController.abort();
@@ -725,6 +754,7 @@ describe('renderTrackSubgraphOffline', () => {
 
     it('bends the baked notes by the channel bend projection the render was configured with', async () => {
         const { configureOfflineMidiEventProjection } = await import('../../configureOfflineMidiEventProjection');
+        registeredParameterChase.fill(() => []);
         configureOfflineMidiEventProjection({
             createProjector: () => (input) => input.events,
             selectProbability: () => true,
@@ -1034,10 +1064,13 @@ describe('renderTrackSubgraphOffline', () => {
                 gain: 0.5,
                 vcaGroupId: 'vca-1',
             });
-            trackStore.set({ tracks: [target, upstream], selectedTrackId: null, ghostClips: [] });
-            vcaGroupStore.set({
-                groups: [{ id: 'vca-1', name: 'Drums', gain: GROUP_GAIN, muted: false, trackIds: ['track-1', 'up-1'] }],
+            const vcaTrack = TrackDummy.create({
+                id: 'vca-1',
+                name: 'Drums',
+                kind: 'vca',
+                gain: GROUP_GAIN,
             });
+            trackStore.set({ tracks: [target, upstream, vcaTrack], selectedTrackId: null, ghostClips: [] });
             mocks.builtFaderGains.clear();
             return { target, upstream };
         }
@@ -1113,7 +1146,6 @@ describe('renderTrackSubgraphOffline', () => {
             const upstream = TrackDummy.create({ id: 'up-1', kind: 'audio', gain: 0.6, outputId: 'track-1' });
             const target = TrackDummy.create({ id: 'track-1', kind: 'audio', gain: 0.5 });
             trackStore.set({ tracks: [target, upstream], selectedTrackId: null, ghostClips: [] });
-            vcaGroupStore.set({ groups: [] });
             mocks.builtFaderGains.clear();
 
             await renderTrackSubgraphOffline({
@@ -1328,6 +1360,7 @@ describe('renderTrackSubgraphOffline', () => {
             // starting at or past the clip's own length. Presence in the store
             // is not scheduling, and the tally must agree with the scheduler.
             const { configureOfflineMidiEventProjection } = await import('../../configureOfflineMidiEventProjection');
+            registeredParameterChase.fill(() => []);
             configureOfflineMidiEventProjection({
                 createProjector: () => () => [],
                 selectProbability: () => true,
@@ -1366,6 +1399,7 @@ describe('renderTrackSubgraphOffline', () => {
 
         it('counts nothing when every note loses its probability roll', async () => {
             const { configureOfflineMidiEventProjection } = await import('../../configureOfflineMidiEventProjection');
+            registeredParameterChase.fill(() => []);
             configureOfflineMidiEventProjection({
                 createProjector: () => (input) => input.events,
                 selectProbability: () => false,
@@ -1843,12 +1877,12 @@ describe('renderTrackSubgraphOffline', () => {
             expect(busStrip).toBeDefined();
             // The return's own output routing ('master') lies outside the
             // subgraph; the print marking is what carries its wet to the file.
-            expect(busStrip!.outputNode.connect).toHaveBeenCalledWith(destination);
+            expect(connectionReaches(busStrip!.outputNode, destination)).toBe(true);
 
             // The target's send edge feeds the bus strip through a gain set to
             // the send level — the wet that bus then processes.
-            const sendEdge = createdGains.find((gain) =>
-                gain.connect.mock.calls.some((call) => call[0] === busStrip!.inputNode)
+            const sendEdge = createdGains.find(
+                (gain) => gain.gain.value === 0.5 && connectionReaches(gain, busStrip!.inputNode)
             );
             expect(sendEdge).toBeDefined();
             expect(sendEdge!.gain.value).toBe(0.5);
@@ -1982,6 +2016,74 @@ describe('renderTrackSubgraphOffline', () => {
             });
 
             expect(mocks.builtStripsById.get('kick-key')!.postFaderGain.gain.value).toBe(1);
+        });
+
+        it.each([
+            { print: 'freeze', options: { targetMixer: 'keepLive', extendByPrintedLatency: true } as const },
+            { print: 'whole-track bounce', options: {} },
+        ])('keeps a sidechain key playing through the tail of a $print', async ({ options }) => {
+            const compressor: Track['devices'][number] = {
+                id: 'comp-1',
+                name: 'Sidechain',
+                type: 'builtin-sidechain-compressor',
+                bypassed: false,
+                parameterValues: {},
+            };
+            const pad = TrackDummy.create({
+                id: 'comp-target',
+                kind: 'audio',
+                devices: [compressor],
+            });
+            const kick = TrackDummy.create({
+                id: 'kick-key',
+                kind: 'midi',
+                clips: [midiClip({ id: 'kick-clip', trackId: 'kick-key', endBeat: 8 })],
+                devices: [
+                    { id: 'fermenter-1', name: 'Fermenter', type: 'fermenter', bypassed: false, parameterValues: {} },
+                ],
+            });
+            trackStore.set({ tracks: [pad, kick], selectedTrackId: null, ghostClips: [] });
+            const { midiStore } = await import('#/modules/MIDI/stores');
+            midiStore.set({
+                probabilitySeed: 1,
+                notesByClipId: {
+                    'kick-clip': [
+                        { id: 'held', pitch: 36, startBeat: 1, duration: 4, velocity: 100 },
+                        { id: 'late', pitch: 38, startBeat: 6, duration: 1, velocity: 100 },
+                    ],
+                },
+                ccByClipId: {},
+                pitchBendByClipId: {},
+            });
+            await seedKeyRoute();
+            mockCompressorEntry();
+            const buildCompressor = mocks.buildDeviceChain.getMockImplementation()!;
+            mocks.buildDeviceChain.mockImplementation((context: OfflineAudioContext, devices: Track['devices']) => {
+                if (devices.some((device) => device.type === 'fermenter')) {
+                    return Promise.resolve([createInstrumentEntry('fermenter-1', 'fermenter')]);
+                }
+                return buildCompressor(context, devices);
+            });
+
+            // At 120 bpm the printed region of beats 0-2 is 1 s and the tail runs to 4 s. One key note is
+            // held across the region end, from 0.5 s to 2.5 s; the other sounds wholly in the tail, 3 s to 3.5 s.
+            await renderTrackSubgraphOffline({
+                targetTrackId: pad.id,
+                renderTracks: [pad, kick],
+                startBeat: 0,
+                endBeat: 2,
+                tailSeconds: 3,
+                ...options,
+            });
+
+            expect(mocks.instrumentNoteOn.mock.calls).toEqual([
+                [36, 100, undefined, 0.5 * SAMPLE_RATE],
+                [38, 100, undefined, 3 * SAMPLE_RATE],
+            ]);
+            expect(mocks.instrumentNoteOff.mock.calls).toEqual([
+                [36, 2.5 * SAMPLE_RATE],
+                [38, 3.5 * SAMPLE_RATE],
+            ]);
         });
     });
 
@@ -2460,7 +2562,6 @@ describe('renderTrackSubgraphOffline', () => {
                 takeLanes: null,
                 gainEnvelopes: {},
                 sidechainRoutes: [],
-                vcaGroups: [],
                 grooveTemplates: null,
                 chordTrack: null,
                 yeastProcessorsByDevice: {},
@@ -2542,21 +2643,24 @@ describe('renderTrackSubgraphOffline', () => {
                     expect(filters.map((filter) => filter.gain.value)).toEqual([6, 0, 0, 0, 0, -4]);
                     const contributorStrip = mocks.builtStripsById.get(contributor.id)!;
                     const targetStrip = mocks.builtStripsById.get(target.id)!;
-                    const busInput = contributorStrip.outputNode.connect.mock.calls[0]![0] as ReturnType<
+                    const busLeaf = contributorStrip.outputNode.connect.mock.calls[0]![0] as ReturnType<
                         typeof createNode
                     >;
+                    const busInput = busLeaf.connect.mock.calls.at(-1)![0] as ReturnType<typeof createNode>;
                     expect(busInput.connect).toHaveBeenCalledWith(filters[0]);
                     const wetGain = filters[2]!.connect.mock.calls[0]![0] as ReturnType<
                         RenderHarnessContext['createGain']
                     >;
                     const busOutput = wetGain.connect.mock.calls[0]![0] as ReturnType<typeof createNode>;
-                    const secondBusInput = busOutput.connect.mock.calls[0]![0] as ReturnType<typeof createNode>;
+                    const secondBusLeaf = busOutput.connect.mock.calls.at(-1)![0] as ReturnType<typeof createNode>;
+                    const secondBusInput = secondBusLeaf.connect.mock.calls.at(-1)![0] as ReturnType<typeof createNode>;
                     expect(secondBusInput.connect).toHaveBeenCalledWith(filters[3]);
                     const secondWetGain = filters[5]!.connect.mock.calls[0]![0] as ReturnType<
                         RenderHarnessContext['createGain']
                     >;
                     const secondBusOutput = secondWetGain.connect.mock.calls[0]![0] as ReturnType<typeof createNode>;
-                    expect(secondBusOutput.connect).toHaveBeenCalledWith(targetStrip.inputNode);
+                    const finalLeaf = secondBusOutput.connect.mock.calls.at(-1)![0] as ReturnType<typeof createNode>;
+                    expect(finalLeaf.connect).toHaveBeenCalledWith(targetStrip.inputNode, 0, 0);
                     expect(targetStrip.faderNode.gain.value).toBe(1);
                     expect(targetStrip.panNode.pan.value).toBe(0);
                     expect(targetStrip.faderNode.gain.setValueAtTime).not.toHaveBeenCalled();
@@ -2722,11 +2826,11 @@ describe('renderTrackSubgraphOffline', () => {
                 clips: [midiClip()],
                 devices: [FERMENTER],
             });
+            const liveVca = TrackDummy.create({ id: 'vca-1', name: 'Live', kind: 'vca', gain: 1 });
+            const suppliedVca = TrackDummy.create({ id: 'vca-1', name: 'Supplied', kind: 'vca', gain: 0.25 });
             // The live project holds the same identities at other values: a note
-            // at A4 (beforeEach) and the group at unity.
-            vcaGroupStore.set({
-                groups: [{ id: 'vca-1', name: 'Live', gain: 1, muted: false, trackIds: ['track-1'] }],
-            });
+            // at A4 (beforeEach) and the VCA track at unity.
+            trackStore.set({ tracks: [track, liveVca], selectedTrackId: null, ghostClips: [] });
             mocks.buildDeviceChain.mockResolvedValue([createInstrumentEntry('fermenter-1', 'fermenter')]);
             mocks.builtFaderGains.clear();
 
@@ -2737,9 +2841,7 @@ describe('renderTrackSubgraphOffline', () => {
                 endBeat: 4,
                 includeTargetVca: true,
                 source: {
-                    project: suppliedDocument([track], {
-                        vcaGroups: [{ id: 'vca-1', name: 'Supplied', gain: 0.25, muted: false, trackIds: ['track-1'] }],
-                    }),
+                    project: suppliedDocument([track, suppliedVca]),
                 },
             });
 

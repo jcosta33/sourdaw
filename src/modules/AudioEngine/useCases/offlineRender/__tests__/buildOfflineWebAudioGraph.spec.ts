@@ -5,6 +5,7 @@ import { adjustmentLayerStore, type AdjustmentLayer, type Track } from '#/module
 import { defaultTransportState } from '#/modules/Transport/stores';
 import { beatAtSecondsFromAnchor, projectPpqEndpoints, resolveTempoAtBeat } from '#/modules/Transport/useCases';
 
+import { registeredParameterChase } from '../../../ports/registeredParameterChase';
 import { configureAudioDeviceRuntimeSink } from '../../configureAudioDeviceRuntimeSink';
 import { configureOfflineMidiEventProjection } from '../../configureOfflineMidiEventProjection';
 import { configureOfflinePpqEndpointProjection } from '../../configureOfflinePpqEndpointProjection';
@@ -24,6 +25,43 @@ function param(value = 0) {
 
 function node() {
     return { connect: vi.fn(), disconnect: vi.fn() };
+}
+
+type FakeNode = ReturnType<typeof node>;
+
+/** Follow connector tree edges to the one explicit root connect `(destination, 0, inputIndex)`. */
+function resolveRootDestination(start: FakeNode): unknown {
+    const queue: FakeNode[] = [start];
+    const seen = new Set<FakeNode>();
+    while (queue.length > 0) {
+        const current = queue.pop()!;
+        if (seen.has(current)) {
+            continue;
+        }
+        seen.add(current);
+        for (const call of current.connect.mock.calls) {
+            if (call.length === 3) {
+                return call[0];
+            }
+            const target = call[0];
+            if (target && typeof target === 'object' && 'connect' in target) {
+                queue.push(target as FakeNode);
+            }
+        }
+    }
+    return undefined;
+}
+
+/** The audio destinations a source reaches through the connector (one hop per direct connect). */
+function routedDestinations(source: FakeNode): Set<unknown> {
+    const destinations = new Set<unknown>();
+    for (const call of source.connect.mock.calls) {
+        const destination = resolveRootDestination(call[0] as FakeNode);
+        if (destination !== undefined) {
+            destinations.add(destination);
+        }
+    }
+    return destinations;
 }
 
 // Local Track fixture: foreign test helpers have no public contract barrel.
@@ -72,7 +110,6 @@ const project: OfflineRenderProjectSource = {
     takeLanes: null,
     gainEnvelopes: {},
     sidechainRoutes: [],
-    vcaGroups: [],
     grooveTemplates: null,
     chordTrack: null,
     yeastProcessorsByDevice: {},
@@ -121,6 +158,7 @@ describe('buildOfflineWebAudioGraph adjustment layer independence', () => {
             resolveTempoAtBeat,
             beatAtSecondsFromAnchor,
         });
+        registeredParameterChase.fill(() => []);
         configureOfflineMidiEventProjection({
             createProjector: () => (input) => input.events,
             selectProbability: () => true,
@@ -171,18 +209,26 @@ describe('buildOfflineWebAudioGraph adjustment layer independence', () => {
             expect(filters).toHaveLength(6);
             expect(filters.map((filter) => filter.gain.value)).toEqual([6, 0, 0, 0, 0, -4]);
             const strip = graph.trackStripsById.get(track.id)!;
-            expect(strip.outputNode.disconnect).toHaveBeenCalledWith(master);
+            const stripOutput = strip.outputNode as unknown as FakeNode;
+            const replacedTarget = stripOutput.connect.mock.calls[0]![0] as unknown as FakeNode;
+            // The edge taken down is the one that reached master, not whatever
+            // the implementation happens to target first.
+            expect(resolveRootDestination(replacedTarget)).toBe(master);
+            expect(strip.outputNode.disconnect).toHaveBeenCalledWith(replacedTarget);
             const firstBusInput = vi.mocked(strip.outputNode.connect).mock.calls.at(-1)![0] as unknown as ReturnType<
                 typeof node
             >;
-            expect(firstBusInput.connect).toHaveBeenCalledWith(filters[0]);
+            const firstBusInputNode = firstBusInput.connect.mock.calls.at(-1)![0] as ReturnType<typeof node>;
+            expect(firstBusInputNode.connect).toHaveBeenCalledWith(filters[0]);
             const firstWet = filters[2]!.connect.mock.calls[0]![0] as ReturnType<typeof node>;
             const firstOutput = firstWet.connect.mock.calls[0]![0] as ReturnType<typeof node>;
-            const secondBusInput = firstOutput.connect.mock.calls[0]![0] as ReturnType<typeof node>;
+            const secondBusLeaf = firstOutput.connect.mock.calls.at(-1)![0] as ReturnType<typeof node>;
+            const secondBusInput = secondBusLeaf.connect.mock.calls.at(-1)![0] as ReturnType<typeof node>;
             expect(secondBusInput.connect).toHaveBeenCalledWith(filters[3]);
             const secondWet = filters[5]!.connect.mock.calls[0]![0] as ReturnType<typeof node>;
             const secondOutput = secondWet.connect.mock.calls[0]![0] as ReturnType<typeof node>;
-            expect(secondOutput.connect).toHaveBeenCalledWith(master);
+            const finalLeaf = secondOutput.connect.mock.calls.at(-1)![0] as ReturnType<typeof node>;
+            expect(finalLeaf.connect).toHaveBeenCalledWith(master, 0, 0);
             const expectedWarnings = movingDsp ? [[MOVING_DSP_WARNING]] : [];
             expect(onWarning.mock.calls).toEqual(expectedWarnings);
         } finally {
@@ -286,10 +332,12 @@ describe('buildOfflineWebAudioGraph adjustment layer independence', () => {
                 expect(filters[0]?.gain.value).toBe(6);
                 const output = graph.trackStripsById.get(track.id)!.outputNode;
                 const busInput = vi.mocked(output.connect).mock.calls.at(-1)?.[0] as unknown as ReturnType<typeof node>;
-                expect(busInput.connect).toHaveBeenCalledWith(filters[0]);
+                const busInputNode = busInput.connect.mock.calls.at(-1)![0] as ReturnType<typeof node>;
+                expect(busInputNode.connect).toHaveBeenCalledWith(filters[0]);
                 const wet = filters[2]!.connect.mock.calls[0]![0] as ReturnType<typeof node>;
                 const busOutput = wet.connect.mock.calls[0]![0] as ReturnType<typeof node>;
-                expect(busOutput.connect).toHaveBeenCalledWith(masterNode);
+                const finalLeaf = busOutput.connect.mock.calls.at(-1)![0] as ReturnType<typeof node>;
+                expect(finalLeaf.connect).toHaveBeenCalledWith(masterNode, 0, 0);
             } finally {
                 backend.dispose();
             }
@@ -367,14 +415,16 @@ describe('buildOfflineWebAudioGraph adjustment layer independence', () => {
             expect(disabledSinkStrip!.faderNode.gain.value).toBe(0);
             expect(disabledSinkStrip!.postFaderGain.gain.value).toBe(0);
             expect(disabledSinkStrip!.preFaderTap.gain.value).toBe(0);
-            expect(disabledSinkStrip!.outputNode.connect).toHaveBeenCalledWith(masterNode);
+            expect(routedDestinations(disabledSinkStrip!.outputNode as unknown as FakeNode).has(masterNode)).toBe(true);
 
             const feederWithSendStrip = graph.trackStripsById.get('feeder-with-send')!;
             const feederNoSendStrip = graph.trackStripsById.get('feeder-no-send')!;
-            expect(feederWithSendStrip.outputNode.connect).toHaveBeenCalledWith(disabledSinkBus!.gainNode);
-            expect(feederWithSendStrip.outputNode.connect).not.toHaveBeenCalledWith(masterNode);
-            expect(feederNoSendStrip.outputNode.connect).toHaveBeenCalledWith(disabledSinkBus!.gainNode);
-            expect(feederNoSendStrip.outputNode.connect).not.toHaveBeenCalledWith(masterNode);
+            const withSendDestinations = routedDestinations(feederWithSendStrip.outputNode as unknown as FakeNode);
+            expect(withSendDestinations.has(disabledSinkBus!.gainNode)).toBe(true);
+            expect(withSendDestinations.has(masterNode)).toBe(false);
+            const noSendDestinations = routedDestinations(feederNoSendStrip.outputNode as unknown as FakeNode);
+            expect(noSendDestinations.has(disabledSinkBus!.gainNode)).toBe(true);
+            expect(noSendDestinations.has(masterNode)).toBe(false);
 
             const sendParams = graph.sendAutomationParamsByTrack.get('feeder-with-send');
             expect(sendParams?.has('send:enabled-bus')).toBe(true);
@@ -383,4 +433,118 @@ describe('buildOfflineWebAudioGraph adjustment layer independence', () => {
             backend.dispose();
         }
     });
+});
+
+describe('buildOfflineWebAudioGraph master solo-safe', () => {
+    beforeEach(() => {
+        configureOfflinePpqEndpointProjection({
+            project: projectPpqEndpoints,
+            resolveTempoAtBeat,
+            beatAtSecondsFromAnchor,
+        });
+        registeredParameterChase.fill(() => []);
+        configureOfflineMidiEventProjection({
+            createProjector: () => (input) => input.events,
+            selectProbability: () => true,
+            createChordPitchProjector: () => (input) => input.pitch,
+            evaluateAutomationValue: () => 0,
+        });
+        configureOfflineYeastMidiProcessing({ createProcessor: () => () => [] });
+    });
+
+    it.each([
+        {
+            name: 'a VCA track is soloed',
+            vcaSoloed: true,
+            unassignedSoloed: false,
+            expectedMember: 1,
+            expectedUnassigned: 0,
+        },
+        {
+            name: 'a regular audio track is soloed',
+            vcaSoloed: false,
+            unassignedSoloed: true,
+            expectedMember: 0,
+            expectedUnassigned: 1,
+        },
+    ] as const)(
+        'keeps master strip preFaderTap open when $name even if master.soloSafe is false',
+        async ({ vcaSoloed, unassignedSoloed, expectedMember, expectedUnassigned }) => {
+            const masterTrack: Track = {
+                ...track,
+                id: 'master',
+                name: 'Master',
+                kind: 'master',
+                outputId: 'hw_out',
+                soloSafe: false,
+            };
+            const vcaTrack: Track = {
+                ...track,
+                id: 'vca-1',
+                name: 'Drums VCA',
+                kind: 'vca',
+                soloed: vcaSoloed,
+                soloSafe: false,
+            };
+            const memberTrack: Track = {
+                ...track,
+                id: 'member',
+                name: 'Kick',
+                kind: 'audio',
+                vcaGroupId: 'vca-1',
+                soloed: false,
+                soloSafe: false,
+            };
+            const unassignedTrack: Track = {
+                ...track,
+                id: 'unassigned',
+                name: 'Bass',
+                kind: 'audio',
+                soloed: unassignedSoloed,
+                soloSafe: false,
+            };
+
+            const input = captureOfflineRenderInput(
+                { durationBeats: 4 },
+                {
+                    project: {
+                        ...project,
+                        tracks: {
+                            tracks: [masterTrack, vcaTrack, memberTrack, unassignedTrack],
+                            selectedTrackId: null,
+                        },
+                    },
+                }
+            );
+            const plan = resolveOfflineMixPlan(input);
+            expect(plan.allRenderableTracks.map((renderTrack) => renderTrack.id)).toEqual([
+                'master',
+                'member',
+                'unassigned',
+            ]);
+
+            const ctx = context();
+            const offlineCtx = ctx as unknown as OfflineAudioContext;
+            const masterNode = node() as unknown as AudioNode;
+            const backend = createWebAudioOfflineBackend({ context: offlineCtx, masterNode });
+            try {
+                const graph = await buildOfflineWebAudioGraph({
+                    input,
+                    plan,
+                    offlineCtx,
+                    backend,
+                    masterNode,
+                });
+                const masterStrip = graph.trackStripsById.get('master')!;
+                const memberStrip = graph.trackStripsById.get('member')!;
+                const unassignedStrip = graph.trackStripsById.get('unassigned')!;
+
+                expect(masterStrip.preFaderTap.gain.value).toBe(1);
+                expect(memberStrip.preFaderTap.gain.value).toBe(expectedMember);
+                expect(unassignedStrip.preFaderTap.gain.value).toBe(expectedUnassigned);
+            } finally {
+                backend.dispose();
+            }
+        }
+    );
 });

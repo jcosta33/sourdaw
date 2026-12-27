@@ -4,7 +4,7 @@ import { type ActionHandler, type HandlerExecutionResult } from '#/utils/handler
 
 import { fillCommandRegisteredPorts } from '../../__tests__/fillRegisteredPorts';
 import { type VersionedCommandBatchEnvelope } from '../../models/VersionedCommandBatchEnvelope';
-import { clearHandlerRegistry, registerHandlerMap } from '../../stores';
+import { clearHandlerRegistry, registerHandlerMap } from '../../stores/handlerRegistry';
 import { commandBatchPreviewPort } from '../commandBatchPreviewPort';
 import { commandProjectRevisionPort } from '../commandProjectRevisionPort';
 import { commandRuntimeRepairPort } from '../commandRuntimeRepairPort';

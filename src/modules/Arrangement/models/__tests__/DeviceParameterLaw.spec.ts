@@ -12,6 +12,47 @@ import {
 // that declares its own contract would be testing nothing.
 
 describe('clampDeviceParameterValue', () => {
+    it('keeps Proof Lookahead manually writable while refusing automation', () => {
+        const reason =
+            'Changing Proof Lookahead changes its processing latency, and Sourdaw cannot align this automation yet.';
+        expect(isDeviceParameterAutomatable({ deviceType: 'proof', paramId: 'lim_lookahead' })).toBe(false);
+        expect(clampDeviceParameterValue({ deviceType: 'proof', paramId: 'lim_lookahead', value: 0.5 })).toBe(0.5);
+        expect(clampDeviceParameterValue({ deviceType: 'proof', paramId: 'lim_lookahead', value: 10 })).toBe(10);
+        expect(
+            BUILTIN_PLUGINS.find((plugin) => plugin.id === 'proof')?.parameters.find((p) => p.id === 'lim_lookahead')
+        ).toMatchObject({
+            type: 'float',
+            defaultValue: 5,
+            minValue: 0.5,
+            maxValue: 10,
+            automatable: false,
+            automationUnavailableReason: reason,
+        });
+        expect(isDeviceParameterAutomatable({ deviceType: 'proof', paramId: 'output_gain' })).toBe(true);
+    });
+
+    it('keeps Crust True Peak manually writable while refusing automation', () => {
+        const reason =
+            'Changing Crust True Peak can change its processing latency, and Sourdaw cannot align this automation yet.';
+        expect(isDeviceParameterAutomatable({ deviceType: 'crust', paramId: 'truePeak' })).toBe(false);
+        expect(clampDeviceParameterValue({ deviceType: 'crust', paramId: 'truePeak', value: 1 })).toBe(1);
+        expect(
+            BUILTIN_PLUGINS.find((plugin) => plugin.id === 'crust')?.parameters.find((p) => p.id === 'truePeak')
+        ).toMatchObject({ automatable: false, automationUnavailableReason: reason });
+        expect(isDeviceParameterAutomatable({ deviceType: 'crust', paramId: 'gain' })).toBe(true);
+    });
+
+    it('keeps Crust Lookahead writable by hand but out of automation', () => {
+        const reason =
+            'Changing Crust Lookahead changes its processing latency, and Sourdaw cannot align this automation yet.';
+        expect(isDeviceParameterAutomatable({ deviceType: 'crust', paramId: 'lookahead' })).toBe(false);
+        expect(clampDeviceParameterValue({ deviceType: 'crust', paramId: 'lookahead', value: 10 })).toBe(10);
+        expect(
+            BUILTIN_PLUGINS.find((plugin) => plugin.id === 'crust')?.parameters.find((p) => p.id === 'lookahead')
+        ).toMatchObject({ automatable: false, automationUnavailableReason: reason });
+        expect(isDeviceParameterAutomatable({ deviceType: 'crust', paramId: 'gain' })).toBe(true);
+    });
+
     it('keeps Gluten Lookahead writable by hand but out of automation', () => {
         const reason =
             'Changing Gluten Lookahead changes its processing latency, and Sourdaw cannot align this automation yet.';
@@ -319,9 +360,11 @@ describe('quantiseDeviceParameterValue', () => {
         );
         // 28 since Yeast undeclared its arpeggiator parameters (#4650); 29 since
         // the built-in compressor declared its Auto Makeup switch (ADR 0064); 30
-        // since the built-in limiter declared its own (ADR 0066); 31 since the stereo
-        // widener declared its Steep Mono Bass switch (ADR 0067).
-        expect(steppedDevices.length).toBe(31);
+        // since the built-in limiter declared its own (ADR 0066); 31 since the
+        // built-in stereo widener declared its Steep Mono Bass switch (ADR 0067);
+        // 32 since the Faust stereo widener declared its own (#7693).
+        expect(steppedDevices.length).toBe(32);
+        expect(steppedDevices.map((plugin) => plugin.id)).toContain('faust-stereo-widener');
         expect(steppedDevices.map((plugin) => plugin.id)).toContain('crust');
         expect(steppedDevices.map((plugin) => plugin.id)).toContain('builtin-crumbs');
         expect(steppedDevices.map((plugin) => plugin.id)).toContain('grand-boule');

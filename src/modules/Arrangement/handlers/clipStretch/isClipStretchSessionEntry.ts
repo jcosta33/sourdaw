@@ -1,0 +1,196 @@
+import { type HandlerSessionActionEntry } from '#/utils/handlerContract';
+import { isRecord, valuesEqual } from '#/utils/structuralEquality';
+
+import { type ClipStretchStateSnapshot } from '../../events/arrangementClipAppActions';
+import { clampRatio } from '../../useCases/clipStretch/helpers';
+
+const RESTORE_KEYS = ['clipId', 'expected', 'replacement'] as const;
+const SNAPSHOT_KEYS = ['startBeat', 'endBeat', 'mode', 'ratio'] as const;
+const FIELD_KEYS = ['present', 'value'] as const;
+const SET_MODE_KEYS = ['clipId', 'mode'] as const;
+const SET_RATIO_KEYS = ['clipId', 'ratio'] as const;
+const FIT_KEYS = ['clipId', 'targetBeats'] as const;
+const STRETCH_MODES = ['off', 'repitch', 'timestretch'] as const;
+
+type StretchMode = (typeof STRETCH_MODES)[number];
+
+function isNonEmptyString(value: unknown): value is string {
+    return typeof value === 'string' && value.length > 0;
+}
+
+function hasExactKeys(value: Record<string, unknown>, keys: readonly string[]): boolean {
+    const ownKeys = Object.keys(value);
+    return ownKeys.length === keys.length && keys.every((key) => Object.hasOwn(value, key));
+}
+
+function isStretchMode(value: unknown): value is StretchMode {
+    return typeof value === 'string' && (STRETCH_MODES as readonly string[]).includes(value);
+}
+
+function isFiniteNumber(value: unknown): value is number {
+    return typeof value === 'number' && Number.isFinite(value);
+}
+
+function isStretchModeField(value: unknown): boolean {
+    if (!isRecord(value) || !hasExactKeys(value, FIELD_KEYS) || typeof value.present !== 'boolean') {
+        return false;
+    }
+    if (!isStretchMode(value.value)) {
+        return false;
+    }
+    return value.present || value.value === 'off';
+}
+
+function isStretchRatioField(value: unknown): boolean {
+    if (!isRecord(value) || !hasExactKeys(value, FIELD_KEYS) || typeof value.present !== 'boolean') {
+        return false;
+    }
+    if (!isFiniteNumber(value.value) || value.value <= 0) {
+        return false;
+    }
+    return value.present || value.value === 1;
+}
+
+function isClipStretchStateSnapshot(value: unknown): value is ClipStretchStateSnapshot {
+    if (!isRecord(value) || !hasExactKeys(value, SNAPSHOT_KEYS)) {
+        return false;
+    }
+    if (!isFiniteNumber(value.startBeat) || !isFiniteNumber(value.endBeat)) {
+        return false;
+    }
+    return (
+        value.startBeat >= 0 &&
+        value.endBeat > value.startBeat &&
+        isStretchModeField(value.mode) &&
+        isStretchRatioField(value.ratio)
+    );
+}
+
+export function isRestoreClipStretchStatePayload(payload: unknown): payload is {
+    clipId: string;
+    expected: ClipStretchStateSnapshot;
+    replacement: ClipStretchStateSnapshot;
+} {
+    if (!isRecord(payload) || !hasExactKeys(payload, RESTORE_KEYS) || !isNonEmptyString(payload.clipId)) {
+        return false;
+    }
+    if (!isClipStretchStateSnapshot(payload.expected) || !isClipStretchStateSnapshot(payload.replacement)) {
+        return false;
+    }
+    return (
+        payload.expected.startBeat === payload.replacement.startBeat &&
+        !valuesEqual(payload.expected, payload.replacement)
+    );
+}
+
+function extractStretchPair(
+    entry: HandlerSessionActionEntry,
+    clipId: string
+): { previous: ClipStretchStateSnapshot; next: ClipStretchStateSnapshot } | null {
+    if (
+        entry.inverseAction?.type !== 'restoreClipStretchState' ||
+        entry.redoAction?.type !== 'restoreClipStretchState'
+    ) {
+        return null;
+    }
+    const inverse = entry.inverseAction.payload;
+    const redo = entry.redoAction.payload;
+    if (!isRestoreClipStretchStatePayload(inverse) || !isRestoreClipStretchStatePayload(redo)) {
+        return null;
+    }
+    const idsMatch = inverse.clipId === clipId && redo.clipId === clipId;
+    const swapMatches =
+        valuesEqual(inverse.expected, redo.replacement) && valuesEqual(inverse.replacement, redo.expected);
+    if (!idsMatch || !swapMatches) {
+        return null;
+    }
+    return { previous: inverse.replacement, next: inverse.expected };
+}
+
+export function isSetClipStretchModeSessionEntry(entry: HandlerSessionActionEntry): boolean {
+    if (entry.action.type !== 'setClipStretchMode') {
+        return false;
+    }
+    const payload = entry.action.payload;
+    if (
+        !isRecord(payload) ||
+        !hasExactKeys(payload, SET_MODE_KEYS) ||
+        !isNonEmptyString(payload.clipId) ||
+        !isStretchMode(payload.mode)
+    ) {
+        return false;
+    }
+    const pair = extractStretchPair(entry, payload.clipId);
+    if (!pair || pair.previous.mode.value === payload.mode) {
+        return false;
+    }
+    return valuesEqual(pair.next, { ...pair.previous, mode: { present: true, value: payload.mode } });
+}
+
+export function isSetClipStretchRatioSessionEntry(entry: HandlerSessionActionEntry): boolean {
+    if (entry.action.type !== 'setClipStretchRatio') {
+        return false;
+    }
+    const payload = entry.action.payload;
+    if (
+        !isRecord(payload) ||
+        !hasExactKeys(payload, SET_RATIO_KEYS) ||
+        !isNonEmptyString(payload.clipId) ||
+        !isFiniteNumber(payload.ratio)
+    ) {
+        return false;
+    }
+    const pair = extractStretchPair(entry, payload.clipId);
+    if (!pair) {
+        return false;
+    }
+    const clampedRatio = clampRatio(payload.ratio);
+    if (pair.previous.ratio.value === clampedRatio) {
+        return false;
+    }
+    let expectedEndBeat = pair.previous.endBeat;
+    if (pair.previous.mode.present && pair.previous.mode.value === 'repitch') {
+        expectedEndBeat =
+            pair.previous.startBeat +
+            ((pair.previous.endBeat - pair.previous.startBeat) * pair.previous.ratio.value) / clampedRatio;
+    }
+    return valuesEqual(pair.next, {
+        startBeat: pair.previous.startBeat,
+        endBeat: expectedEndBeat,
+        mode: pair.previous.mode,
+        ratio: { present: true, value: clampedRatio },
+    });
+}
+
+export function isFitClipToBeatsSessionEntry(entry: HandlerSessionActionEntry): boolean {
+    if (entry.action.type !== 'fitClipToBeats') {
+        return false;
+    }
+    const payload = entry.action.payload;
+    if (
+        !isRecord(payload) ||
+        !hasExactKeys(payload, FIT_KEYS) ||
+        !isNonEmptyString(payload.clipId) ||
+        !isFiniteNumber(payload.targetBeats) ||
+        payload.targetBeats <= 0
+    ) {
+        return false;
+    }
+    const pair = extractStretchPair(entry, payload.clipId);
+    if (!pair) {
+        return false;
+    }
+    const { previous, next } = pair;
+    const ratio = clampRatio(((previous.endBeat - previous.startBeat) * previous.ratio.value) / payload.targetBeats);
+    let expectedMode = previous.mode;
+    if (previous.mode.present && previous.mode.value === 'off') {
+        expectedMode = { present: true, value: 'repitch' };
+    }
+    const expectedNext: ClipStretchStateSnapshot = {
+        startBeat: previous.startBeat,
+        endBeat: previous.startBeat + payload.targetBeats,
+        mode: expectedMode,
+        ratio: { present: true, value: ratio },
+    };
+    return !valuesEqual(previous, expectedNext) && valuesEqual(next, expectedNext);
+}

@@ -75,7 +75,7 @@ function loadBank(processor: LevainProcessorLike, loadToken: number, instrumentI
             channels: 1,
             sampleRate: 48_000,
         });
-        send(processor, { type: 'sampleChunk', loadToken, sampleId, data });
+        send(processor, { type: 'sampleChunk', loadToken, sampleId, floatOffset: 0, data });
         send(processor, { type: 'sealSample', loadToken, sampleId });
         send(processor, {
             type: 'addZone',
@@ -159,7 +159,7 @@ describe('shipped LevainProcessor disposal release', () => {
             channels: 1,
             sampleRate: 48_000,
         });
-        send(processor, { type: 'sampleChunk', loadToken: 1, sampleId: 0, data });
+        send(processor, { type: 'sampleChunk', loadToken: 1, sampleId: 0, floatOffset: 0, data });
         send(processor, { type: 'sealSample', loadToken: 1, sampleId: 0 });
         send(processor, {
             type: 'beginSample',

@@ -19,10 +19,10 @@ vi.mock('../../repositories/sampleLoader/fetchAndDecode', () => {
 });
 
 import { createDefaultPatch, type MicPositionType } from '../../models/LevainPatch';
+import { configureLevainZoneTableBuilder } from '../../ports/configureLevainZoneTableBuilder';
 import { decodedBankResource } from '../../repositories/sampleLoader/decodedBankResource';
 import { defaultLevainState, levainStore } from '../../stores/levainStore';
 import { autoLoadLevainSamples } from '../autoLoadSamples';
-import { configureLevainZoneTableBuilder } from '../configureLevainZoneTableBuilder';
 import { createLevainBridge } from '../levainParamBridge/helpers';
 
 // ---------------------------------------------------------------------------
@@ -148,11 +148,21 @@ function makeSequencedPort(replies: ReplyMode[]): {
             // The real processor answers each chunk it writes; the loader's
             // realm-wide chunk budget waits for these.
             queueMicrotask(() => {
-                emit({
-                    type: message.type === 'sampleChunk' ? 'sampleChunkWritten' : 'zoneTableChunkWritten',
-                    loadToken: message.loadToken,
-                    sampleId: message.sampleId,
-                });
+                if (message.type === 'sampleChunk') {
+                    emit({
+                        type: 'sampleChunkWritten',
+                        loadToken: message.loadToken,
+                        sampleId: message.sampleId,
+                        floatOffset: message.floatOffset,
+                    });
+                } else {
+                    emit({
+                        type: 'zoneTableChunkWritten',
+                        loadToken: message.loadToken,
+                        table: message.table,
+                        start: message.start,
+                    });
+                }
             });
             return;
         }

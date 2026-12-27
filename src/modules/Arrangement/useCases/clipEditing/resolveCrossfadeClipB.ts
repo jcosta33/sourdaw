@@ -29,12 +29,12 @@ function crossfadeClipBEarliestStart(clipB: Clip, stretchFactor: number, timelin
 }
 
 /**
- * Clip B's canonical clock with its start moved to `startBeat`: the entry
- * continues the readers' line through the tempo map at the stretch rate, the
- * unwrapped entry moves by the song time without rate, and the repeat grid
- * (loop start, pass entry, pass origin) is materialized and kept, so passes
- * after the old start keep their source. The entry keeps the beat offset's
- * signed lower bound, never below `min(0, entry)`.
+ * Clip B's canonical clock with its start moved to `startBeat`: both the entry
+ * and the unwrapped entry continue the readers' line through the tempo map at
+ * the clip's consumed stretch factor (matching `audioSourceAtBeat.ts`), and the
+ * repeat grid (loop start, pass entry, pass origin) is materialized and kept,
+ * so passes after the old start keep their source. The entry keeps the beat
+ * offset's signed lower bound, never below `min(0, entry)`.
  */
 function movedClipBAudioSource(clipB: Clip, startBeat: number, timeline: TempoTimeline): ClipAudioSourceFields | null {
     const loop = projectClipLoopExpansion({
@@ -47,12 +47,9 @@ function movedClipBAudioSource(clipB: Clip, startBeat: number, timeline: TempoTi
         return null;
     }
     const elapsedSeconds = timeline.secondsAtBeat(startBeat) - timeline.secondsAtBeat(clipB.startBeat);
-    const entry = getAudioSourcePositionSeconds(
-        source.audioOffsetSeconds,
-        elapsedSeconds,
-        consumedStretchFactor(clipB)
-    );
-    const unwrapped = source.audioUnwrappedOffsetSeconds + elapsedSeconds;
+    const stretchFactor = consumedStretchFactor(clipB);
+    const entry = getAudioSourcePositionSeconds(source.audioOffsetSeconds, elapsedSeconds, stretchFactor);
+    const unwrapped = getAudioSourcePositionSeconds(source.audioUnwrappedOffsetSeconds, elapsedSeconds, stretchFactor);
     if (!Number.isFinite(entry) || !Number.isFinite(unwrapped)) {
         return null;
     }

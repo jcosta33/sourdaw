@@ -35,7 +35,7 @@ export const TemplateCard = ({ template, preview, onSelect, disabled = false }: 
             className={cn(
                 'group flex min-w-0 cursor-pointer items-start gap-3 rounded-xl border bg-white/[0.03] p-4 text-left outline-none transition-all duration-150',
                 'hover:bg-white/[0.06] hover:shadow-[0_4px_16px_rgba(0,0,0,0.4)] hover:brightness-110',
-                'focus-visible:ring-1 focus-visible:ring-border-focus/70 disabled:pointer-events-none disabled:opacity-50',
+                'focus-visible:ring-1 focus-visible:ring-border-focus disabled:pointer-events-none disabled:opacity-50',
                 tint.border
             )}
         >

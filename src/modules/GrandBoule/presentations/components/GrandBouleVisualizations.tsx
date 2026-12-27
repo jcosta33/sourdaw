@@ -119,7 +119,8 @@ export const GrandBouleVisualizationControls = ({
     onToggleVisualization,
 }: GrandBouleVisualizationControlsProps): ReactElement => (
     <Row justify="between" wrap gap={1.5}>
-        <Row wrap gap={1.5} role="group" aria-label="Grand Boule visualizations">
+        <Row wrap gap={2} role="group" aria-label="Grand Boule visualizations">
+            <span className="text-caption font-semibold text-foreground">Visualizations</span>
             {VISUALIZATIONS.map(({ id, label }) => {
                 const expanded = openVisualizations.includes(id);
                 const collapseDisabled = id === 'piano' && pianoPreviewHeld;
@@ -127,6 +128,7 @@ export const GrandBouleVisualizationControls = ({
                     <DawPluginChip
                         key={id}
                         caps={false}
+                        size="sm"
                         className="gap-1"
                         aria-disabled={collapseDisabled || undefined}
                         aria-expanded={expanded}

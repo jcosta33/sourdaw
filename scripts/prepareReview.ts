@@ -4,6 +4,7 @@ import { dirname, join } from 'node:path';
 import {
     GITHUB_HTTPS_REMOTE,
     REQUIRED_REPOSITORY,
+    githubAuthorizationGitEnv,
     parseJson,
     resolvePrimaryRoot,
     spawnCapture,
@@ -29,21 +30,46 @@ import {
     reviewRoundFreezeFlag,
 } from './reviewRoundEscalation.ts';
 
-export type ReviewPullRequest = {
+export const SHA_PATTERN = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/u;
+
+const INVALID_BRANCH_REF_PATTERN = /^[-/]|[/.]$|\/\/|\.\.|@\{|[ ~^:?*[\\]/u;
+
+export function isValidBranchRefName(name: string): boolean {
+    if (name === '' || name !== name.trim() || name === '@' || INVALID_BRANCH_REF_PATTERN.test(name)) {
+        return false;
+    }
+    if (Array.from(name).some((ch) => ch.charCodeAt(0) <= 0x1f || ch.charCodeAt(0) === 0x7f)) {
+        return false;
+    }
+    return name.split('/').every((segment) => segment !== '' && !segment.startsWith('.') && !segment.endsWith('.lock'));
+}
+
+export type LivePullRequestBase = {
     number: number;
+    state: string;
+    headRefName: string;
+    headRefOid: string;
+    baseRefName: string;
+    baseRefOid: string;
+    baseRefTargetOid: string;
+};
+
+export type ReviewPullRequest = LivePullRequestBase & {
     title: string;
     body: string | null;
-    headRefOid: string;
-    baseRefOid: string;
-    headRefName: string;
+};
+
+export type FetchBaseAndHeadInput = {
     baseRefName: string;
-    state: string;
+    baseRefTargetOid: string;
+    baseRefOid: string;
+    headRefOid: string;
 };
 
 export type PrepareReviewPort = {
     primaryRoot: () => string;
     pullRequest: (number: number) => ReviewPullRequest;
-    fetchShas: (baseSha: string, headSha: string) => void;
+    fetchBaseAndHead: (input: FetchBaseAndHeadInput) => string;
     mergeBase: (baseSha: string, headSha: string) => string;
     generalReviewPolicy?: (baseSha: string) => boolean;
     diff: (baseSha: string, headSha: string) => string | Buffer;
@@ -161,10 +187,191 @@ function readRequestChangesRounds(
     }
 }
 
+function pullRequestQuery(extraFields: string): string {
+    return `query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){nameWithOwner pullRequest(number:$number){number ${extraFields}state headRefName headRefOid baseRefName baseRefOid baseRef{name prefix repository{nameWithOwner} target{__typename oid}}}}}`;
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+    return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function requireSha(value: unknown, message: string): string {
+    if (typeof value !== 'string' || !SHA_PATTERN.test(value)) {
+        fail(message);
+    }
+    return value;
+}
+
+function requireNonEmptyString(value: unknown, message: string): string {
+    if (typeof value !== 'string' || value === '') {
+        fail(message);
+    }
+    return value;
+}
+
+function queryPullRequestRecord(
+    gh: (args: string[]) => string,
+    number: number,
+    extraFields: string,
+    label: string
+): Record<string, unknown> {
+    const [owner, name, ...rest] = REQUIRED_REPOSITORY.split('/');
+    if (!owner || !name || rest.length > 0) {
+        fail(`invalid required repository: ${REQUIRED_REPOSITORY}`);
+    }
+    const query = pullRequestQuery(extraFields);
+    const args = ['api', 'graphql', '-f', `query=${query}`, '-f', `owner=${owner}`, '-f', `name=${name}`];
+    const response = parseJson<unknown>(gh([...args, '-F', `number=${number}`]), label);
+    if (!isRecord(response) || response.errors !== undefined) {
+        fail(`${label}: invalid GraphQL pull request response`);
+    }
+    const repository =
+        isRecord(response.data) && isRecord(response.data.repository) ? response.data.repository : undefined;
+    if (repository?.nameWithOwner !== REQUIRED_REPOSITORY) {
+        fail(`${label}: repository mismatch in GraphQL pull request response`);
+    }
+    if (!isRecord(repository.pullRequest)) {
+        fail(`${label}: pull request #${number} is unavailable`);
+    }
+    return repository.pullRequest;
+}
+
+function parseLiveBaseRefTarget(baseRef: unknown, baseRefName: string, number: number, label: string): string {
+    if (!isRecord(baseRef)) {
+        fail(`${label}: pull request #${number} baseRef is unavailable`);
+    }
+    if (baseRef.name !== baseRefName) {
+        fail(`${label}: pull request baseRef name mismatch`);
+    }
+    if (baseRef.prefix !== 'refs/heads/') {
+        fail(`${label}: pull request baseRef is not a branch ref`);
+    }
+    if (!isRecord(baseRef.repository) || baseRef.repository.nameWithOwner !== REQUIRED_REPOSITORY) {
+        fail(`${label}: pull request baseRef repository mismatch`);
+    }
+    const target = isRecord(baseRef.target) ? baseRef.target : undefined;
+    if (target?.__typename !== 'Commit') {
+        fail(`${label}: pull request baseRef target is not a valid commit`);
+    }
+    return requireSha(target.oid, `${label}: pull request baseRef target is not a valid commit`);
+}
+
+function parseLivePullRequestBaseRecord(
+    pr: Record<string, unknown>,
+    number: number,
+    label: string
+): LivePullRequestBase {
+    if (pr.number !== number) {
+        fail(`${label}: pull request number mismatch`);
+    }
+    const state = requireNonEmptyString(pr.state, `${label}: missing pull request state`);
+    const headRefOid = requireSha(pr.headRefOid, `${label}: invalid pull request headRefOid`);
+    const headRefName = requireNonEmptyString(pr.headRefName, `${label}: invalid pull request headRefName`);
+    if (headRefName !== headRefName.trim()) {
+        fail(`${label}: invalid pull request headRefName`);
+    }
+    const baseRefName = requireNonEmptyString(pr.baseRefName, `${label}: invalid pull request baseRefName`);
+    if (!isValidBranchRefName(baseRefName)) {
+        fail(`${label}: invalid pull request baseRefName`);
+    }
+    const baseRefOid = requireSha(pr.baseRefOid, `${label}: invalid pull request baseRefOid`);
+    const baseRefTargetOid = parseLiveBaseRefTarget(pr.baseRef, baseRefName, number, label);
+    return { number, state, headRefName, headRefOid, baseRefName, baseRefOid, baseRefTargetOid };
+}
+
+export function readLivePullRequestBase(
+    gh: (args: string[]) => string,
+    number: number,
+    label: string
+): LivePullRequestBase {
+    return parseLivePullRequestBaseRecord(queryPullRequestRecord(gh, number, '', label), number, label);
+}
+
+export function readReviewPullRequest(gh: (args: string[]) => string, number: number): ReviewPullRequest {
+    const label = `PR #${number}`;
+    const pr = queryPullRequestRecord(gh, number, 'title body ', label);
+    const base = parseLivePullRequestBaseRecord(pr, number, label);
+    if (typeof pr.title !== 'string') {
+        fail(`${label}: missing pull request title`);
+    }
+    if (pr.body !== null && typeof pr.body !== 'string') {
+        fail(`${label}: invalid pull request body`);
+    }
+    return { ...base, title: pr.title, body: pr.body };
+}
+
+export function fetchLiveBaseAndHead(
+    repository: GitRunner,
+    credential: { token: string; helperDir: string },
+    input: FetchBaseAndHeadInput
+): string {
+    const { baseRefName, baseRefTargetOid, baseRefOid, headRefOid } = input;
+    if (!isValidBranchRefName(baseRefName)) {
+        fail(`invalid base branch name: ${baseRefName}`);
+    }
+    if (![baseRefTargetOid, baseRefOid, headRefOid].every((sha) => SHA_PATTERN.test(sha))) {
+        fail('invalid commit SHA for live base and head fetch');
+    }
+    const refspec = `refs/heads/${baseRefName}:refs/sourdaw-review-base`;
+    const shas = Array.from(new Set([baseRefTargetOid, headRefOid, baseRefOid]));
+    return withIsolatedGitTransport(repository, credential, (transport) => {
+        transport.run(['fetch', '--no-tags', '--no-write-fetch-head', GITHUB_HTTPS_REMOTE, refspec, ...shas]);
+        const oid = transport.capture(['rev-parse', '--verify', 'refs/sourdaw-review-base^{commit}']);
+        return requireSha(oid, `fetched base ref refs/heads/${baseRefName} did not resolve to a commit SHA`);
+    });
+}
+
+export function resolveActualBaseMergeBase(input: {
+    baseRefName: string;
+    reportedBaseOid: string;
+    actualBaseOid: string;
+    fetchedBaseOid: string;
+    headOid: string;
+    mergeBase: (left: string, right: string) => string;
+}): string {
+    const { baseRefName, reportedBaseOid, actualBaseOid, fetchedBaseOid, headOid, mergeBase } = input;
+    if (!isValidBranchRefName(baseRefName)) {
+        fail(`invalid base branch name: ${baseRefName}`);
+    }
+    if (reportedBaseOid === '' || actualBaseOid === '' || fetchedBaseOid === '' || headOid === '') {
+        fail('missing commit SHA while resolving actual base merge-base');
+    }
+    if (reportedBaseOid !== actualBaseOid && mergeBase(reportedBaseOid, actualBaseOid) !== reportedBaseOid) {
+        fail(
+            `reported baseRefOid ${reportedBaseOid} is not an ancestor of live base ${baseRefName} at ${actualBaseOid}`
+        );
+    }
+    if (fetchedBaseOid !== actualBaseOid && mergeBase(actualBaseOid, fetchedBaseOid) !== actualBaseOid) {
+        fail(`live base ${baseRefName} moved non-fast-forward from ${actualBaseOid} to ${fetchedBaseOid}`);
+    }
+    const baseSha = mergeBase(actualBaseOid, headOid);
+    if (baseSha === '') {
+        fail(`could not resolve merge-base between ${actualBaseOid} and ${headOid}`);
+    }
+    if (fetchedBaseOid !== actualBaseOid && mergeBase(fetchedBaseOid, headOid) !== baseSha) {
+        fail(
+            `live base ${baseRefName} advanced from ${actualBaseOid} to ${fetchedBaseOid} and changed merge-base with ${headOid}`
+        );
+    }
+    return baseSha;
+}
+
 export function prepareReview(number: number, port: PrepareReviewPort): string {
     const pullRequest = port.pullRequest(number);
-    port.fetchShas(pullRequest.baseRefOid, pullRequest.headRefOid);
-    const baseSha = port.mergeBase(pullRequest.baseRefOid, pullRequest.headRefOid);
+    const fetchedBaseOid = port.fetchBaseAndHead({
+        baseRefName: pullRequest.baseRefName,
+        baseRefTargetOid: pullRequest.baseRefTargetOid,
+        baseRefOid: pullRequest.baseRefOid,
+        headRefOid: pullRequest.headRefOid,
+    });
+    const baseSha = resolveActualBaseMergeBase({
+        baseRefName: pullRequest.baseRefName,
+        reportedBaseOid: pullRequest.baseRefOid,
+        actualBaseOid: pullRequest.baseRefTargetOid,
+        fetchedBaseOid,
+        headOid: pullRequest.headRefOid,
+        mergeBase: port.mergeBase,
+    });
     // One numstat read feeds both the size summary and the risk plan, so the sizes the plan reasons
     // about are the exact sizes the bundle reports, and git is not spawned twice for the same diff.
     const numstat = port.numstat(baseSha, pullRequest.headRefOid);
@@ -379,7 +586,7 @@ export function installBundleAtomically(
 
 export function shellPort(session: GhSession, cwd: string = process.cwd()): PrepareReviewPort {
     const primaryRoot = resolvePrimaryRoot(
-        (command, args, directory) => spawnCapture(command, args, { cwd: directory }),
+        (command, args, directory) => spawnCapture(command, args, { cwd: directory, env: githubAuthorizationGitEnv() }),
         cwd
     );
     const repository: GitRunner = {
@@ -392,26 +599,10 @@ export function shellPort(session: GhSession, cwd: string = process.cwd()): Prep
     const gh = (args: string[]) => spawnCapture('gh', args, { cwd: primaryRoot, env: session.env });
     return {
         primaryRoot: () => primaryRoot,
-        pullRequest: (number) =>
-            parseJson<ReviewPullRequest>(
-                gh([
-                    'pr',
-                    'view',
-                    String(number),
-                    '--repo',
-                    REQUIRED_REPOSITORY,
-                    '--json',
-                    'number,title,body,headRefOid,baseRefOid,headRefName,baseRefName,state',
-                ]),
-                `PR #${number}`
-            ),
+        pullRequest: (number) => readReviewPullRequest(gh, number),
         reviews: (number) => readPublicReviews(gh, number),
         reviewComments: (number) => readPublicReviewComments(gh, number),
-        fetchShas: (baseSha, headSha) => {
-            withIsolatedGitTransport(repository, credential, (transport) => {
-                transport.run(['fetch', '--no-write-fetch-head', GITHUB_HTTPS_REMOTE, baseSha, headSha]);
-            });
-        },
+        fetchBaseAndHead: (input) => fetchLiveBaseAndHead(repository, credential, input),
         mergeBase: (baseSha, headSha) =>
             spawnCapture('git', ['merge-base', baseSha, headSha], {
                 cwd: primaryRoot,

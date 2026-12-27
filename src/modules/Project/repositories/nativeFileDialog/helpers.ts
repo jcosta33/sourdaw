@@ -22,50 +22,79 @@ export function openViaBrowser(options: OpenFileOptions): Promise<File[] | null>
         }
 
         let settled = false;
+        // A `cancel` only means the dialog was dismissed once that dialog has
+        // actually taken the window's focus: Playwright's Firefox driver emits
+        // `cancel` when it opens the chooser, before the selected files arrive
+        // as `change`, and settling on that dropped the selection (#8512).
+        // The window focus that follows a closed dialog, and the next user
+        // action, are the fallback for environments that never emit `cancel`
+        // (older Electron / Chromium builds).
+        let windowLostFocus = false;
+        let dismissalSignalled = false;
+
+        function readInputFiles(): File[] {
+            const files: File[] = [];
+            if (input.files) {
+                for (let index = 0; index < input.files.length; index++) {
+                    files.push(input.files[index]!);
+                }
+            }
+            return files;
+        }
+
+        function disposeListeners(): void {
+            window.removeEventListener('blur', onBlur);
+            window.removeEventListener('focus', onFocus);
+            window.removeEventListener('pointerdown', onInteraction, true);
+            window.removeEventListener('keydown', onInteraction, true);
+        }
+
         function settle(value: File[] | null): void {
             if (settled) {
                 return;
             }
             settled = true;
-            window.removeEventListener('focus', onFocus);
+            disposeListeners();
             resolve(value);
         }
 
-        // The `cancel` event is not fired by every environment (older Electron /
-        // Chromium builds never emit it), so a dismissed dialog would otherwise
-        // leave this Promise pending forever. When focus returns to the window
-        // without a `change` having fired, treat it as a cancel. The timeout
-        // gives a genuine `change` event time to land first.
+        function onBlur(): void {
+            windowLostFocus = true;
+        }
+
         function onFocus(): void {
-            setTimeout(() => {
-                settle(null);
-            }, 300);
+            dismissalSignalled = true;
+        }
+
+        function onInteraction(): void {
+            if (!dismissalSignalled) {
+                return;
+            }
+            const files = readInputFiles();
+            settle(files.length > 0 ? files : null);
         }
 
         input.addEventListener('change', () => {
-            if (!input.files || input.files.length === 0) {
-                settle(null);
-                return;
-            }
-            const files: File[] = [];
-            for (let index = 0; index < input.files.length; index++) {
-                files.push(input.files[index]!);
-            }
-            settle(files);
+            const files = readInputFiles();
+            settle(files.length > 0 ? files : null);
         });
 
         input.addEventListener('cancel', () => {
-            settle(null);
+            if (windowLostFocus) {
+                settle(null);
+            }
         });
-
+        window.addEventListener('blur', onBlur);
         window.addEventListener('focus', onFocus);
+        window.addEventListener('pointerdown', onInteraction, true);
+        window.addEventListener('keydown', onInteraction, true);
 
         try {
             input.click();
         } catch (error) {
             if (!settled) {
                 settled = true;
-                window.removeEventListener('focus', onFocus);
+                disposeListeners();
                 reject(error);
             }
         }

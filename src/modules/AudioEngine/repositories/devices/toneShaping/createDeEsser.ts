@@ -1,5 +1,7 @@
 import { dbToGain } from '#/utils/audioLevelLaw';
+import { offlineDeterministicSum } from '#/utils/offlineDeterministicSum';
 
+import { isOfflineAudioContext } from '../../../transformers/isOfflineAudioContext';
 import { type OfflineDeviceNode } from '../types';
 
 // ── De-esser ─────────────────────────────────────────────────────────────
@@ -102,6 +104,14 @@ export function createDeEsser(ctx: BaseAudioContext): OfflineDeviceNode {
     const listen = ctx.createGain();
     listen.gain.value = 0;
     const output = ctx.createGain();
+    const offlineSum = isOfflineAudioContext(ctx) ? offlineDeterministicSum(ctx) : null;
+    function connectToOutput(source: AudioNode): void {
+        if (offlineSum) {
+            offlineSum.connect(source, output);
+        } else {
+            source.connect(output);
+        }
+    }
 
     // Control sidechain: |band| → smoothed envelope → (envelope − threshold)
     // → reduction curve → the control gain's AudioParam. `threshLin` carries
@@ -121,15 +131,15 @@ export function createDeEsser(ctx: BaseAudioContext): OfflineDeviceNode {
     kneeShaper.curve = makeReductionCurve();
 
     input.connect(inputGain);
-    inputGain.connect(output);
+    connectToOutput(inputGain);
     input.connect(bandpass);
     bandpass.connect(controlGain);
     controlGain.connect(wet);
-    wet.connect(output);
+    connectToOutput(wet);
     bandpass.connect(cancel);
-    cancel.connect(output);
+    connectToOutput(cancel);
     bandpass.connect(listen);
-    listen.connect(output);
+    connectToOutput(listen);
     bandpass.connect(absShaper);
     absShaper.connect(envFilter);
     envFilter.connect(envSum);

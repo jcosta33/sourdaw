@@ -47,9 +47,9 @@ vi.mock('#/modules/Arrangement/stores', () => ({
     adjustmentLayerStore: { value: { layers: [] }, subscribe: vi.fn() },
     takeLaneStore: { value: { lanes: [] }, subscribe: vi.fn() },
     vcaGroupStore: { value: { groups: [] }, subscribe: vi.fn(() => () => {}) },
+    findActiveVcaTrack: vi.fn(),
     soloModeStore: { value: null, subscribe: vi.fn(() => () => {}) },
     deriveVcaMultiplier: vi.fn(() => 1),
-    getVcaGroupsState: vi.fn(() => ({})),
     shouldCreateLiveTrackStrip: vi.fn(() => false),
     deriveEffectiveAudibility: vi.fn(() => true),
     warpStates: new Map(),
@@ -1077,6 +1077,88 @@ describe('captureCommandBatchPreflightState', () => {
         const state = captureCommandBatchPreflightState({ assetReferences: [], targetIds: [] });
 
         expect(state.projectInvariantsValid).toBe(true);
+    });
+
+    function alternativeMirrorDocument(
+        options: {
+            activeId?: unknown;
+            mirrorIds?: string[];
+            inactiveId?: string;
+            secondLiveId?: string;
+            nested?: boolean;
+            malformedClips?: boolean;
+            duplicateAlternative?: boolean;
+        } = {}
+    ): Record<string, unknown> {
+        let activeClips: unknown = (options.mirrorIds ?? ['clip-vocal']).map((id) => ({ id }));
+        if (options.malformedClips) {
+            activeClips = { id: 'clip-vocal' };
+        }
+        const alternatives = [{ id: 'active-alt', clips: activeClips }];
+        if (options.inactiveId) {
+            alternatives.push({ id: 'inactive-alt', clips: [{ id: options.inactiveId }] });
+        }
+        if (options.duplicateAlternative) {
+            alternatives.push({ id: 'active-alt', clips: [] });
+        }
+        const rows: Record<string, unknown>[] = [
+            {
+                id: 'track-vocal',
+                kind: 'audio',
+                gain: 1,
+                pan: 0,
+                outputId: 'master',
+                clips: [{ id: 'clip-vocal', startBeat: 0, endBeat: 4 }],
+                devices: [],
+                sends: [],
+                activeAlternativeId: options.activeId ?? 'active-alt',
+                alternatives,
+            },
+        ];
+        if (options.secondLiveId) {
+            rows.push({
+                id: 'track-other',
+                kind: 'audio',
+                gain: 1,
+                pan: 0,
+                outputId: 'master',
+                clips: [{ id: options.secondLiveId, startBeat: 0, endBeat: 4 }],
+                devices: [],
+                sends: [],
+            });
+        }
+        rows.push({
+            id: 'master',
+            kind: 'master',
+            gain: 1,
+            pan: 0,
+            outputId: 'hw_out',
+            clips: [],
+            devices: [],
+            sends: [],
+        });
+        const tracks = { tracks: rows };
+        if (options.nested) {
+            return rootDocumentWith({ arrangements: { arrangements: [{ id: 'arrangement-1', tracks }] } });
+        }
+        return rootDocumentWith({ tracks });
+    }
+
+    it.each([false, true])('admits active alternative snapshots under nested=%s in a document change', (nested) => {
+        expect(inspectInsideDocumentChange(alternativeMirrorDocument({ nested })).projectInvariantsValid).toBe(true);
+    });
+
+    it.each([
+        { mirrorIds: ['clip-vocal', 'clip-vocal'] },
+        { activeId: 'missing-alt' },
+        { activeId: 42 },
+        { malformedClips: true },
+        { duplicateAlternative: true },
+        { inactiveId: 'clip-vocal' },
+        { inactiveId: 'clip-vocal', nested: true },
+        { secondLiveId: 'clip-vocal' },
+    ])('rejects real or unselected duplicate identities: %o', (options) => {
+        expect(inspectInsideDocumentChange(alternativeMirrorDocument(options)).projectInvariantsValid).toBe(false);
     });
 
     // Inside a change every list read returns a fresh proxy, so each declared

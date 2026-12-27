@@ -3,12 +3,19 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
 import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { fillCrdtDocumentRegisteredPorts } from '#/app/__tests__/fillCrdtDocumentRegisteredPorts';
+import * as handlerMaps from '#/app/getProductionCommandHandlerMaps';
+import { registerProjectSlotProjections } from '#/app/registerProjectSlotProjections';
 import { Container } from '#/infra/di/Container';
 import { createEventBus } from '#/infra/events/createEventBus';
 import {
     configureAutomergeStoragePort,
     flushAutomergeStorageWrites,
 } from '#/infra/store/storage/createAutomergeStorage';
+import * as commandStores from '#/modules/Command/stores';
+import * as command from '#/modules/Command/useCases';
+import * as crdtStores from '#/modules/CrdtDocument/stores';
+import * as crdt from '#/modules/CrdtDocument/useCases';
+import * as midiStores from '#/modules/MIDI/stores';
 import {
     setNotificationEventBus,
     type NotifyPayload,
@@ -18,20 +25,13 @@ import {
 
 import { type TrackRemovedPayload } from '../../../events/TrackRemovedEvent';
 import { type TrackSelectionChangedPayload } from '../../../events/TrackSelectionChangedEvent';
+import * as arrangementStores from '../../../stores/trackStore';
+import * as arrangement from '../../../useCases/arrangementEventBus';
 
 beforeEach(() => {
     fillCommandRegisteredPorts();
     fillCrdtDocumentRegisteredPorts();
 });
-
-let handlerMaps: typeof import('#/app/getProductionCommandHandlerMaps');
-let arrangement: typeof import('../../../useCases/arrangementEventBus');
-let arrangementStores: typeof import('../../../stores/trackStore');
-let command: typeof import('#/modules/Command/useCases');
-let commandStores: typeof import('#/modules/Command/stores');
-let crdt: typeof import('#/modules/CrdtDocument/useCases');
-let crdtStores: typeof import('#/modules/CrdtDocument/stores');
-let midiStores: typeof import('#/modules/MIDI/stores');
 
 type ArrangementEvents = {
     'track.removed': TrackRemovedPayload;
@@ -49,19 +49,9 @@ describe('pattern instance project and replay authority', () => {
     let warnings: NotifyPayload[];
     let unsubscribeHistory: (() => void) | undefined;
 
-    beforeAll(async () => {
-        // Serialize the owning production graph before importing its public barrels.
-        handlerMaps = await import('#/app/getProductionCommandHandlerMaps');
-        const projections = await import('#/app/registerProjectSlotProjections');
-        projections.registerProjectSlotProjections();
-        arrangement = await import('../../../useCases/arrangementEventBus');
-        arrangementStores = await import('../../../stores/trackStore');
-        command = await import('#/modules/Command/useCases');
-        commandStores = await import('#/modules/Command/stores');
-        crdt = await import('#/modules/CrdtDocument/useCases');
-        crdtStores = await import('#/modules/CrdtDocument/stores');
-        midiStores = await import('#/modules/MIDI/stores');
-    }, 30_000);
+    beforeAll(() => {
+        registerProjectSlotProjections();
+    });
 
     beforeEach(async () => {
         Container.clear();
@@ -173,6 +163,13 @@ describe('pattern instance project and replay authority', () => {
         return actual;
     }
 
+    function roundTripMaterial() {
+        const before = material();
+        crdt.replaceCrdtDocInLineage({ id: 'root', doc: Automerge.load<Root>(Automerge.save(root())) });
+        crdt.projectCrdtToStores({ resetProjections: true });
+        expect(material()).toEqual(before);
+    }
+
     function clip(clipId: string) {
         const found = material()
             .tracks.tracks.flatMap((track) => track.clips)
@@ -267,6 +264,7 @@ describe('pattern instance project and replay authority', () => {
         );
         const forward = material();
         assertPublishedInverse('Create Pattern Instance');
+        roundTripMaterial();
 
         await command.undo();
         expect.soft(material()).toEqual(before);
@@ -311,6 +309,7 @@ describe('pattern instance project and replay authority', () => {
         expect(notes(instance.id)).toEqual(performance);
         const forward = material();
         assertPublishedInverse('Detach Pattern Instance');
+        roundTripMaterial();
 
         await command.undo();
         expect.soft(material()).toEqual(before);
@@ -322,6 +321,36 @@ describe('pattern instance project and replay authority', () => {
         expect.soft(Object.hasOwn(clip(instance.id), 'parentClipId')).toBe(false);
         expect.soft(Object.hasOwn(clip(instance.id), 'overrides')).toBe(false);
         expect.soft(commandStores.undoHistoryStore.value?.past).toHaveLength(2);
+    });
+
+    it('keeps instance notes independent of later source edits while linked and detached', async () => {
+        await command.executeAppAction({
+            type: 'createPatternInstance',
+            payload: {
+                sourceClipId: 'source',
+                targetTrackId: 'destination-track',
+                startBeat: 19,
+                targetClipId: 'linked-instance',
+            },
+        });
+        const instanceNotes = notes('linked-instance');
+        const originalSource = notes('source');
+        const linkedEdit = { id: 'linked-edit', pitch: 60, startBeat: 2, duration: 0.5, velocity: 80 };
+        await command.executeAppAction({ type: 'addNotes', payload: { clipId: 'source', notes: [linkedEdit] } });
+        expect(notes('source')).toEqual([...originalSource, { ...linkedEdit, probability: 100 }]);
+        expect(notes('linked-instance')).toEqual(instanceNotes);
+        expect(clip('linked-instance').parentClipId).toBe('source');
+
+        await command.executeAppAction({ type: 'detachPatternInstance', payload: { clipId: 'linked-instance' } });
+        const detachedEdit = { id: 'detached-edit', pitch: 65, startBeat: 3, duration: 0.25, velocity: 70 };
+        await command.executeAppAction({ type: 'addNotes', payload: { clipId: 'source', notes: [detachedEdit] } });
+        expect(notes('source')).toEqual([
+            ...originalSource,
+            { ...linkedEdit, probability: 100 },
+            { ...detachedEdit, probability: 100 },
+        ]);
+        expect(notes('linked-instance')).toEqual(instanceNotes);
+        expect(Object.hasOwn(clip('linked-instance'), 'parentClipId')).toBe(false);
     });
 
     function mergePeer(change: Automerge.ChangeFn<Root>) {
