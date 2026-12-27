@@ -30,7 +30,7 @@ type OfflineTrackClipPass = {
 };
 
 type YeastIteration = Parameters<typeof projectOfflineYeastTrackNotes>[0]['iterations'][number];
-type SourceNotes = ReturnType<typeof selectMidiNotesForRecordingPass>;
+type SourceNotes = readonly NonNullable<MidiStoreState>['notesByClipId'][string][number][];
 
 type YeastClipPassContext = {
     loopLength: number;
