@@ -60,13 +60,19 @@ type GetAutoDetectedTailSecondsInput = {
  * processing that no longer runs; reading nothing at all would cut the decay
  * the buffer actually carries.
  */
-function projectDevices(
-    track: Track,
-    tailForDeviceType: DeviceTailLookup,
-    hostedTails: HostedTails,
-    automationLanes: readonly TrackTailAutomationLane[],
-    modulatorPlans: readonly (TailModulatorPlan & { targetTrackId: string })[]
-) {
+function projectDevices({
+    track,
+    tailForDeviceType,
+    hostedTails,
+    automationLanes,
+    modulatorPlans,
+}: {
+    track: Track;
+    tailForDeviceType: DeviceTailLookup;
+    hostedTails: HostedTails;
+    automationLanes: readonly TrackTailAutomationLane[];
+    modulatorPlans: readonly (TailModulatorPlan & { targetTrackId: string })[];
+}) {
     return projectDeviceTails({
         devices: track.devices,
         automationLanes: automationLanes.filter((lane) => lane.trackId === track.id),
@@ -152,7 +158,7 @@ function projectTrack(params: {
     if (track.freezeState.status !== 'frozen') {
         return {
             ...routing,
-            devices: projectDevices(track, tailForDeviceType, hostedTails, automationLanes, modulatorPlans),
+            devices: projectDevices({ track, tailForDeviceType, hostedTails, automationLanes, modulatorPlans }),
         };
     }
 
@@ -173,7 +179,7 @@ function projectTrack(params: {
     // (`> MAX_AUTO_TAIL_SECONDS`) would read false for a truncated estimate.
     const chainOnly = estimateRenderTailSeconds([
         {
-            devices: projectDevices(track, tailForDeviceType, hostedTails, automationLanes, modulatorPlans),
+            devices: projectDevices({ track, tailForDeviceType, hostedTails, automationLanes, modulatorPlans }),
         },
     ]).uncappedSeconds;
     return {

@@ -48,6 +48,26 @@ type PlanTargetTrack = {
     devices: ReadonlyArray<{ id: string; type: string; parameterValues: Record<string, number> }>;
 };
 
+function modulationActivity(config: Modulator['config'], amount: number): { canModulate: boolean; canIncrease: boolean } {
+    if (amount === 0) {
+        return { canModulate: false, canIncrease: false };
+    }
+    if (config.kind === 'lfo') {
+        return {
+            canModulate: config.depth !== 0 && config.rate > 0,
+            canIncrease: config.rate > 0 && amount * config.depth > 0,
+        };
+    }
+    if (config.kind === 'step') {
+        const values = config.rate <= 0 ? config.steps.slice(0, 1) : config.steps;
+        return {
+            canModulate: values.some((step) => step !== 0),
+            canIncrease: values.some((step) => step * amount > 0),
+        };
+    }
+    return { canModulate: false, canIncrease: false };
+}
+
 /**
  * Resolve every enabled mapping into a plan, keyed by nothing — callers filter
  * by `targetTrackId` (`scheduleTrackClips` schedules one track at a time).
@@ -86,9 +106,6 @@ export function buildOfflineModulatorPlans(input: {
                 continue;
             }
             const paramSpan = range.max - range.min;
-            const stepValues = modulator.config.kind === 'step'
-                ? (modulator.config.rate <= 0 ? modulator.config.steps.slice(0, 1) : modulator.config.steps)
-                : [];
             plans.push({
                 targetTrackId: track.id,
                 deviceId: device.id,
@@ -97,15 +114,7 @@ export function buildOfflineModulatorPlans(input: {
                 baseValue: device.parameterValues[mapping.targetParamId] ?? range.defaultValue,
                 paramMin: range.min,
                 paramMax: range.max,
-                canModulate:
-                    mapping.amount !== 0 &&
-                    ((modulator.config.kind === 'lfo' && modulator.config.depth !== 0 && modulator.config.rate > 0) ||
-                        (modulator.config.kind === 'step' && stepValues.some((step) => step !== 0))),
-                canIncrease:
-                    (modulator.config.kind === 'lfo' &&
-                        modulator.config.rate > 0 && mapping.amount * modulator.config.depth > 0) ||
-                    (modulator.config.kind === 'step' &&
-                        stepValues.some((step) => step * mapping.amount > 0)),
+                ...modulationActivity(modulator.config, mapping.amount),
                 deltaAtBeat: (beat: number) => computeModulatorValue(modulator, beat) * mapping.amount * paramSpan,
             });
         }
