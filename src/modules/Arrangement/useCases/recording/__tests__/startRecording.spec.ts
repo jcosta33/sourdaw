@@ -330,4 +330,37 @@ describe('startRecording', () => {
             endBeat: 4,
         });
     });
+
+    it('numbers each new recording clip past the highest Recording N on its own track', () => {
+        mocks.getTrackState.mockReturnValue({
+            tracks: [
+                {
+                    id: 't1',
+                    armed: true,
+                    kind: 'midi',
+                    // Recording 2 was deleted; Verse Idea was renamed by the musician.
+                    clips: [
+                        { id: 'c1', name: 'Recording 1', type: 'midi' },
+                        { id: 'c3', name: 'Recording 3', type: 'midi' },
+                        { id: 'c4', name: 'Verse Idea', type: 'midi' },
+                    ],
+                },
+                {
+                    id: 't2',
+                    armed: true,
+                    kind: 'midi',
+                    clips: [{ id: 'other', name: 'Recording 7', type: 'midi' }],
+                },
+            ],
+        });
+        mocks.transportStoreValue = { playheadPosition: 4, overdubEnabled: false, isLooping: false };
+        mocks.getTakeLaneForTrack.mockReturnValue(null);
+
+        const clips = startRecording(16);
+
+        expect(clips.map((clip) => [clip.trackId, clip.name])).toEqual([
+            ['t1', 'Recording 4'],
+            ['t2', 'Recording 8'],
+        ]);
+    });
 });

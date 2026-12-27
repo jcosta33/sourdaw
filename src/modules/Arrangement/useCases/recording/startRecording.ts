@@ -20,7 +20,6 @@ import { recordingOverdubMidiTargets } from './recordingOverdubMidiTargets';
 import { recordingPassTiming } from './recordingPassTiming';
 import { stageRecordingTake } from './stageRecordingTake';
 
-const recordClipId = 1;
 type AudioRecordingClock = { beat: number; contextSeconds: number };
 
 function trackRecordingBeat(kind: Track['kind'], recordBeat: number, audioClock?: AudioRecordingClock | null): number {
@@ -66,11 +65,25 @@ function stageOverdubTargets(
     return true;
 }
 
+// Number from the track's own default-named clips so deleted or renamed
+// recordings never cause a collision, and undo/redo naturally restores the
+// number from the clips the track holds when the next pass starts.
+function nextRecordingClipNumber(clips: readonly Clip[]): number {
+    let highest = 0;
+    for (const clip of clips) {
+        const match = /^Recording (\d+)$/.exec(clip.name);
+        if (match?.[1]) {
+            highest = Math.max(highest, Number(match[1]));
+        }
+    }
+    return highest + 1;
+}
+
 function createRecordingClip(track: Track, clipId: string, startBeat: number): Clip {
     return {
         id: clipId,
         trackId: track.id,
-        name: `Recording ${recordClipId}`,
+        name: `Recording ${nextRecordingClipNumber(track.clips)}`,
         startBeat,
         endBeat: startBeat,
         type: track.kind === 'midi' ? 'midi' : 'audio',
