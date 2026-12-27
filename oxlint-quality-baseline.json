@@ -8288,14 +8288,6 @@
             "count": 1
         }
     },
-    "src/modules/AudioEngine/worklets/levainProcessor.ts": {
-        "eslint/complexity": {
-            "count": 4
-        },
-        "eslint/max-lines-per-function": {
-            "count": 1
-        }
-    },
     "src/modules/AudioEngine/worklets/meteringProcessor.ts": {
         "eslint/complexity": {
             "count": 1
@@ -12102,20 +12094,6 @@
             "count": 1
         },
         "eslint/max-lines-per-function": {
-            "count": 1
-        }
-    },
-    "src/modules/Levain/repositories/sampleLoader/loadInstrumentFromManifest.ts": {
-        "eslint/complexity": {
-            "count": 3
-        },
-        "eslint/max-lines-per-function": {
-            "count": 3
-        },
-        "eslint/max-params": {
-            "count": 4
-        },
-        "sourdaw-craft/no-silent-catch": {
             "count": 1
         }
     },
