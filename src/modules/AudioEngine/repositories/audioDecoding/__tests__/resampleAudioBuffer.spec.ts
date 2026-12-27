@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { MockAudioBuffer } from '#/helpers/__tests__/audioContext.mock';
 
@@ -128,6 +128,10 @@ function makeToneBuffer(sampleRate: number, hz: number, channels = 1, durationSe
 }
 
 describe('resampleAudioBuffer', () => {
+    afterEach(() => {
+        vi.restoreAllMocks();
+    });
+
     it.each([
         [44100, 1000],
         [44100, 10000],
@@ -296,6 +300,9 @@ describe('resampleAudioBuffer', () => {
     });
 
     it('yields periodically on long buffers and cancels via AbortSignal or shouldContinue', async () => {
+        // The 12 ms time slice is measured against the host clock; pin it so this
+        // test exercises the block-count threshold deterministically on any runner.
+        vi.spyOn(performance, 'now').mockReturnValue(0);
         const longInput = makeToneBuffer(44_100, 440, 1, 0.6); // ~28,800 output frames (> 4 * 4096)
         const yieldSpy = vi.fn(async () => {});
 
