@@ -151,6 +151,16 @@ export type ResourceSession = {
     release: () => void;
 };
 
+export type GuardTerminationDiagnostic = {
+    childCode: number | null;
+    childSignal: NodeJS.Signals | null;
+    interruptedSignal: NodeJS.Signals | null;
+    parentPid: number;
+    childPid: number | null;
+    childStartedAt?: string;
+    processGroup: ReturnType<typeof captureProcessGroupSnapshot>;
+};
+
 export type GuardedCommandResult = {
     code: number | null;
     signal: NodeJS.Signals | null;
@@ -165,6 +175,7 @@ export type GuardedCommandResult = {
     cleanupUnproved?: true;
     refusedBeforeStart?: true;
     cleanupEvidence?: Omit<GuardOriginalEvidence, 'reason'>;
+    termination?: GuardTerminationDiagnostic;
 };
 
 type GuardedCommandInput = {
@@ -1230,35 +1241,47 @@ export async function runGuardedCommand(input: GuardedCommandInput): Promise<Gua
         await new Promise((resolve) => setTimeout(resolve, input.admissionWaitIntervalMs ?? 1_000));
     }
     const ownedSession = session.owned;
+    const releaseSession = () => {
+        if (ownedSession) {
+            session.release();
+        }
+    };
+    const earlyResult = (
+        reason: NonNullable<GuardedCommandResult['reason']>,
+        output: string,
+        evidence?: GuardedCommandResult['cleanupEvidence']
+    ): GuardedCommandResult => ({
+        code: null,
+        signal: null,
+        reason,
+        output,
+        omittedBytes: 0,
+        peakRssBytes: 0,
+        maxRssBytes,
+        durationMs: 0,
+        cleanupEvidence: evidence ?? {
+            phase: 'unavailable',
+            run: null,
+            process: 'not-started',
+            storage: 'unavailable',
+        },
+    });
     let availableBytes: number | undefined;
     try {
         availableBytes = readAvailableMemory();
     } catch (error) {
-        if (ownedSession) {
-            session.release();
-        }
+        releaseSession();
         throw error;
     }
     const permittedRssBytes = availableBytes === undefined ? 0 : availableBytes - memoryReserveBytes;
     const requiredBudgetBytes = ownedSession ? maxRssBytes : minimumCommandBudgetBytes;
     if (availableBytes === undefined || permittedRssBytes < requiredBudgetBytes) {
-        if (ownedSession) {
-            session.release();
-        }
-        const result: GuardedCommandResult = {
-            code: null,
-            signal: null,
-            reason: 'pressure',
-            output:
-                availableBytes === undefined
-                    ? 'available memory could not be measured'
-                    : `available memory leaves less than ${Math.ceil(requiredBudgetBytes / 1024 ** 2)} MiB after the system reserve`,
-            omittedBytes: 0,
-            peakRssBytes: 0,
-            maxRssBytes,
-            durationMs: 0,
-            cleanupEvidence: { phase: 'unavailable', run: null, process: 'not-started', storage: 'unavailable' },
-        };
+        releaseSession();
+        const message =
+            availableBytes === undefined
+                ? 'available memory could not be measured'
+                : `available memory leaves less than ${Math.ceil(requiredBudgetBytes / 1024 ** 2)} MiB after the system reserve`;
+        const result = earlyResult('pressure', message);
         if (availableBytes !== undefined) {
             result.refusedBeforeStart = true;
         }
@@ -1266,20 +1289,8 @@ export async function runGuardedCommand(input: GuardedCommandInput): Promise<Gua
     }
     const baseProcessHost = input.processHost ?? processTreeHost;
     if (baseProcessHost.processTable() === undefined) {
-        if (ownedSession) {
-            session.release();
-        }
-        return {
-            code: null,
-            signal: null,
-            reason: 'monitor',
-            output: 'process memory monitoring is unavailable',
-            omittedBytes: 0,
-            peakRssBytes: 0,
-            maxRssBytes,
-            durationMs: 0,
-            cleanupEvidence: { phase: 'unavailable', run: null, process: 'not-started', storage: 'unavailable' },
-        };
+        releaseSession();
+        return earlyResult('monitor', 'process memory monitoring is unavailable');
     }
 
     const storagePorts = defaultStoragePorts(input.storageHost);
@@ -1308,9 +1319,7 @@ export async function runGuardedCommand(input: GuardedCommandInput): Promise<Gua
             ports: storagePorts,
         });
     } catch (error) {
-        if (ownedSession) {
-            session.release();
-        }
+        releaseSession();
         throw error;
     }
 
@@ -1332,28 +1341,26 @@ export async function runGuardedCommand(input: GuardedCommandInput): Promise<Gua
     };
     const releaseBeforeSpawn = async (): Promise<boolean> => {
         const removed = await storage.release(true).catch(() => false);
-        if (ownedSession) {
-            session.release();
-        }
+        releaseSession();
         return removed;
     };
     const retainedStorageDiagnostic = '; guard storage retained: ownership or process-tree exit unproved';
+    function rethrowWithStorage(error: unknown, cleaned: boolean): never {
+        if (!cleaned) {
+            throw new Error(`${errorMessage(error)}${retainedStorageDiagnostic}`, { cause: error });
+        }
+        throw error;
+    }
     const systemVolume = platform() === 'win32' ? parse(process.env.SystemRoot ?? process.execPath).root : '/';
     const diskPaths = [systemVolume];
     const admissionDiskFailure = diskStorageFailure(diskPaths, diskReserveBytes, input.diskSampler);
     if (admissionDiskFailure !== undefined) {
         const removed = await releaseBeforeSpawn();
-        const diskResult: GuardedCommandResult = {
-            code: null,
-            signal: null,
-            reason: admissionDiskFailure.reason,
-            output: `${admissionDiskFailure.message}${removed ? '' : retainedStorageDiagnostic}`,
-            omittedBytes: 0,
-            peakRssBytes: 0,
-            maxRssBytes,
-            durationMs: 0,
-            cleanupEvidence: cleanupEvidence('not-started'),
-        };
+        const diskResult = earlyResult(
+            admissionDiskFailure.reason,
+            `${admissionDiskFailure.message}${removed ? '' : retainedStorageDiagnostic}`,
+            cleanupEvidence('not-started')
+        );
         if (admissionDiskFailure.reason === 'pressure' && removed) {
             diskResult.refusedBeforeStart = true;
         }
@@ -1382,17 +1389,9 @@ export async function runGuardedCommand(input: GuardedCommandInput): Promise<Gua
             }
         },
     };
-    try {
-        storage.markSpawning();
-    } catch (error) {
-        if (!(await releaseBeforeSpawn())) {
-            throw new Error(`${errorMessage(error)}${retainedStorageDiagnostic}`, { cause: error });
-        }
-        throw error;
-    }
-
     let child: ReturnType<typeof spawn>;
     try {
+        storage.markSpawning();
         child = spawn(input.command, input.args, {
             cwd,
             env: boundedEnvironment(
@@ -1407,10 +1406,7 @@ export async function runGuardedCommand(input: GuardedCommandInput): Promise<Gua
             stdio: ['ignore', 'pipe', 'pipe'],
         });
     } catch (error) {
-        if (!(await releaseBeforeSpawn())) {
-            throw new Error(`${errorMessage(error)}${retainedStorageDiagnostic}`, { cause: error });
-        }
-        throw error;
+        rethrowWithStorage(error, await releaseBeforeSpawn());
     }
 
     const childCompletion = new Promise<{ code: number | null; signal: NodeJS.Signals | null }>((resolve, reject) => {
@@ -1444,11 +1440,10 @@ export async function runGuardedCommand(input: GuardedCommandInput): Promise<Gua
         if (storageRemoved) {
             return true;
         }
-        const treeStopped = await waitForTreeExit(2_000);
-        treeExitProved = treeStopped;
-        const removed = await storage.release(treeStopped).catch(() => false);
-        if (ownedSession && treeStopped) {
-            session.release();
+        treeExitProved = await waitForTreeExit(2_000);
+        const removed = await storage.release(treeExitProved).catch(() => false);
+        if (treeExitProved) {
+            releaseSession();
         }
         storageRemoved = removed;
         return removed;
@@ -1457,32 +1452,38 @@ export async function runGuardedCommand(input: GuardedCommandInput): Promise<Gua
     let peakRssBytes = 0;
     let reason: GuardedCommandResult['reason'];
     let interruptedSignal: NodeJS.Signals | undefined;
+    let childStartedAt: string | undefined;
+    let stopProcessGroup: ReturnType<typeof captureProcessGroupSnapshot> | undefined;
     let forceKillTimer: NodeJS.Timeout | undefined;
     let processSamplerFailures = 0;
     let publishFailures = 0;
     let hostSamplerFailures = 0;
     let lastHostPressureSample = 0;
+    const snapshotGroup = (pid: number | undefined): ReturnType<typeof captureProcessGroupSnapshot> => {
+        if (pid === undefined) {
+            return { status: 'unavailable' };
+        }
+        try {
+            return (input.processSnapshot ?? captureProcessGroupSnapshot)(pid);
+        } catch {
+            return { status: 'unavailable' };
+        }
+    };
     const stop = (nextReason: NonNullable<GuardedCommandResult['reason']>) => {
         const childPid = child.pid;
         if (reason !== undefined || childPid === undefined) {
             return;
         }
         reason = nextReason;
-        const stopMonotonicNs = process.hrtime.bigint().toString();
-        let processGroup: ReturnType<typeof captureProcessGroupSnapshot>;
-        try {
-            processGroup = (input.processSnapshot ?? captureProcessGroupSnapshot)(childPid);
-        } catch {
-            processGroup = { status: 'unavailable' };
-        }
+        stopProcessGroup = snapshotGroup(childPid);
         const diagnostic = `guard stop diagnostic: ${JSON.stringify({
             reason: nextReason,
-            monotonicNs: stopMonotonicNs,
+            monotonicNs: process.hrtime.bigint().toString(),
             command: basename(input.command).slice(0, 256),
             argumentCount: input.args.length,
             parentPid: process.pid,
             childPid,
-            processGroup,
+            processGroup: stopProcessGroup,
         })}\n`;
         output.append(Buffer.from(diagnostic));
         try {
@@ -1494,12 +1495,13 @@ export async function runGuardedCommand(input: GuardedCommandInput): Promise<Gua
         forceKillTimer = setTimeout(() => terminateTree('SIGKILL'), 5_000);
     };
 
-    function onSigint(): void {
-        onInterrupt('SIGINT');
-    }
-    function onSigterm(): void {
-        onInterrupt('SIGTERM');
-    }
+    const onSigint = () => onInterrupt('SIGINT');
+    const onSigterm = () => onInterrupt('SIGTERM');
+    const detachListeners = () => {
+        clearTimeout(forceKillTimer);
+        process.removeListener('SIGINT', onSigint);
+        process.removeListener('SIGTERM', onSigterm);
+    };
     function onInterrupt(signal: NodeJS.Signals): void {
         if (interruptedSignal !== undefined && child.pid !== undefined) {
             terminateTree('SIGKILL');
@@ -1512,7 +1514,7 @@ export async function runGuardedCommand(input: GuardedCommandInput): Promise<Gua
     process.on('SIGTERM', onSigterm);
 
     if (child.pid !== undefined) {
-        const childStartedAt = processStartedAt(child.pid);
+        childStartedAt = processStartedAt(child.pid);
         if (childStartedAt !== undefined) {
             tracked.set(child.pid, childStartedAt);
         }
@@ -1527,11 +1529,7 @@ export async function runGuardedCommand(input: GuardedCommandInput): Promise<Gua
         } catch (error) {
             terminateProcessTree(child.pid, 'SIGKILL', tree, processToken, processTreeHost);
             const cleaned = await cleanupStorage();
-            if (forceKillTimer !== undefined) {
-                clearTimeout(forceKillTimer);
-            }
-            process.removeListener('SIGINT', onSigint);
-            process.removeListener('SIGTERM', onSigterm);
+            detachListeners();
             const code = processSignalErrno(error);
             const errno = Object.hasOwn(osConstants.errno, code) ? code : 'unknown';
             throw new Error(
@@ -1563,14 +1561,11 @@ export async function runGuardedCommand(input: GuardedCommandInput): Promise<Gua
         const now = Date.now();
         if (now - lastHostPressureSample >= (input.hostSampleIntervalMs ?? hostPressureSampleIntervalMs)) {
             lastHostPressureSample = now;
-            if (!publishTrackedProcesses(session, tree)) {
-                publishFailures += 1;
-                if (publishFailures >= 3) {
-                    stop('monitor');
-                    return;
-                }
-            } else {
-                publishFailures = 0;
+            const publishFail = !publishTrackedProcesses(session, tree);
+            publishFailures = publishFail ? publishFailures + 1 : 0;
+            if (publishFailures >= 3) {
+                stop('monitor');
+                return;
             }
             storage.recordProcesses(undefined, tracked);
             const diskFailure = diskStorageFailure(diskPaths, diskReserveBytes, input.diskSampler);
@@ -1580,35 +1575,21 @@ export async function runGuardedCommand(input: GuardedCommandInput): Promise<Gua
                 return;
             }
             const currentAvailableBytes = readAvailableMemory();
-            if (currentAvailableBytes === undefined) {
-                hostSamplerFailures += 1;
-                if (hostSamplerFailures >= 3) {
-                    stop('monitor');
-                }
-            } else {
-                hostSamplerFailures = 0;
-                if (currentAvailableBytes < memoryReserveBytes) {
-                    stop('pressure');
-                }
+            hostSamplerFailures = currentAvailableBytes === undefined ? hostSamplerFailures + 1 : 0;
+            if (hostSamplerFailures >= 3) {
+                stop('monitor');
+            } else if (currentAvailableBytes !== undefined && currentAvailableBytes < memoryReserveBytes) {
+                stop('pressure');
             }
         }
     };
     try {
         sample();
     } catch (error) {
-        if (child.pid !== undefined) {
-            terminateTree('SIGKILL');
-        }
+        terminateTree('SIGKILL');
         const cleaned = await cleanupStorage();
-        if (forceKillTimer !== undefined) {
-            clearTimeout(forceKillTimer);
-        }
-        process.removeListener('SIGINT', onSigint);
-        process.removeListener('SIGTERM', onSigterm);
-        if (!cleaned) {
-            throw new Error(`${errorMessage(error)}${retainedStorageDiagnostic}`, { cause: error });
-        }
-        throw error;
+        detachListeners();
+        rethrowWithStorage(error, cleaned);
     }
 
     const sampleTick = () => {
@@ -1627,20 +1608,13 @@ export async function runGuardedCommand(input: GuardedCommandInput): Promise<Gua
     const completeSpawnedCommand = async () => {
         try {
             const result = await childCompletion;
-            if (child.pid !== undefined && reason === undefined) {
-                const exitedCleanly = await waitForTreeExit(500);
-                if (!exitedCleanly) {
-                    terminateTree('SIGTERM');
-                    const exitedAfterTerm = await waitForTreeExit(1_000);
-                    if (!exitedAfterTerm) {
-                        terminateTree('SIGKILL');
-                        const exitedAfterKill = await waitForTreeExit(2_000);
-                        if (!exitedAfterKill) {
-                            output.append(
-                                Buffer.from('\nprocess-tree exit could not be proved after forced cleanup\n')
-                            );
-                            reason = 'leak';
-                        }
+            if (child.pid !== undefined && reason === undefined && !(await waitForTreeExit(500))) {
+                terminateTree('SIGTERM');
+                if (!(await waitForTreeExit(1_000))) {
+                    terminateTree('SIGKILL');
+                    if (!(await waitForTreeExit(2_000))) {
+                        output.append(Buffer.from('\nprocess-tree exit could not be proved after forced cleanup\n'));
+                        reason = 'leak';
                     }
                 }
             }
@@ -1655,23 +1629,14 @@ export async function runGuardedCommand(input: GuardedCommandInput): Promise<Gua
         } finally {
             clearInterval(sampleTimer);
             clearTimeout(timeoutTimer);
-            process.removeListener('SIGINT', onSigint);
-            process.removeListener('SIGTERM', onSigterm);
-            if (forceKillTimer !== undefined) {
-                clearTimeout(forceKillTimer);
-            }
+            detachListeners();
             await cleanupStorage();
         }
     };
 
     const completion = await completeSpawnedCommand();
     if (!completion.succeeded) {
-        if (!storageRemoved) {
-            throw new Error(`${errorMessage(completion.error)}${retainedStorageDiagnostic}`, {
-                cause: completion.error,
-            });
-        }
-        throw completion.error;
+        rethrowWithStorage(completion.error, storageRemoved);
     }
 
     let census: string | undefined;
@@ -1683,12 +1648,7 @@ export async function runGuardedCommand(input: GuardedCommandInput): Promise<Gua
         reason ??= 'leak';
     }
     if (child.pid !== undefined && !treeExitProved) {
-        let processGroup: ReturnType<typeof captureProcessGroupSnapshot>;
-        try {
-            processGroup = (input.processSnapshot ?? captureProcessGroupSnapshot)(child.pid);
-        } catch {
-            processGroup = { status: 'unavailable' };
-        }
+        const processGroup = snapshotGroup(child.pid);
         const blockingPid =
             blockingTreeObservation?.blockingTracked?.pid ??
             blockingTreeObservation?.sessionPid ??
@@ -1741,10 +1701,45 @@ export async function runGuardedCommand(input: GuardedCommandInput): Promise<Gua
         durationMs: Date.now() - startedAt,
         cleanupEvidence: cleanupEvidence(processState),
     };
+    if (
+        reason !== undefined ||
+        completion.result.signal !== null ||
+        completion.result.code === null ||
+        completion.result.code >= 128
+    ) {
+        const termination: GuardTerminationDiagnostic = {
+            childCode: completion.result.code,
+            childSignal: completion.result.signal,
+            interruptedSignal: interruptedSignal ?? null,
+            parentPid: process.pid,
+            childPid: child.pid ?? null,
+            processGroup: stopProcessGroup ?? snapshotGroup(child.pid),
+        };
+        if (childStartedAt !== undefined) {
+            termination.childStartedAt = childStartedAt;
+        }
+        guarded.termination = termination;
+    }
     if (!storageRemoved || (child.pid !== undefined && !treeExitProved)) {
         guarded.cleanupUnproved = true;
     }
     return guarded;
+}
+
+function formatTerminationDiagnostic(result: GuardedCommandResult): string {
+    const t = result.termination;
+    return `guard termination diagnostic: ${JSON.stringify({
+        code: result.code === null ? 'none' : result.code,
+        signal: result.signal ?? 'none',
+        reason: result.reason ?? 'none',
+        childCode: t === undefined ? 'unavailable' : (t.childCode ?? 'none'),
+        childSignal: t === undefined ? 'unavailable' : (t.childSignal ?? 'none'),
+        interruptedSignal: t === undefined ? 'unavailable' : (t.interruptedSignal ?? 'none'),
+        parentPid: t === undefined ? 'unavailable' : t.parentPid,
+        childPid: t === undefined ? 'unavailable' : (t.childPid ?? 'unavailable'),
+        childStartedAt: t === undefined ? 'unavailable' : (t.childStartedAt ?? 'unavailable'),
+        processGroup: t === undefined ? { status: 'unavailable' } : t.processGroup,
+    })}`;
 }
 
 export function emitGuardedResult(label: string, result: GuardedCommandResult, showSuccessOutput = false): number {
@@ -1773,6 +1768,9 @@ export function emitGuardedResult(label: string, result: GuardedCommandResult, s
         console.error(
             `${label}: peak ${peakMiB} MiB exceeded the ${budgetMiB} MiB RSS budget; rerun with --max-rss-mib above the peak, or record a budget above it in measuredScriptBudgets`
         );
+    }
+    if (result.reason !== undefined || result.signal !== null || result.code === null || result.code >= 128) {
+        console.error(formatTerminationDiagnostic(result));
     }
     if (result.omittedBytes > 0) {
         console.error(`[${result.omittedBytes} earlier output bytes suppressed]`);

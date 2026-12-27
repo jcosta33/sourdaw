@@ -536,4 +536,166 @@ describe('resourceGuard command execution, pressure, timeout, and recovery', () 
         const plainDir = makeTempDir('rg-non-git-');
         expect(detectAuthorLane(plainDir)).toBeUndefined();
     });
+
+    it('retains numeric exit 143 termination diagnostics without inferring SIGTERM', async () => {
+        const root = makeTempDir('rg-exit-143-');
+        const admissionRoot = join(root, 'admission');
+        const storageRoot = join(root, 'storage');
+        mkdirSync(admissionRoot, { recursive: true });
+
+        const result = await runGuardedCommand({
+            command: process.execPath,
+            args: ['-e', 'process.exit(143)'],
+            profile: 'focused',
+            admissionRoot,
+            storageRoot,
+            availableMemoryBytes: 16 * GIB,
+            memoryReserveBytes: 1 * GIB,
+            diskSampler: () => 50 * GIB,
+        });
+
+        expect(result.termination).toMatchObject({
+            childCode: 143,
+            childSignal: null,
+            interruptedSignal: null,
+            parentPid: process.pid,
+        });
+        expect(typeof result.termination?.childPid).toBe('number');
+        expect(result.termination?.processGroup).toBeDefined();
+
+        const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+        try {
+            const exitCode = emitGuardedResult('test', result);
+            expect(exitCode).toBe(1);
+            const message = errorSpy.mock.calls.map(([value]) => String(value)).join('\n');
+            expect(message).toContain('guard termination diagnostic:');
+            expect(message).toContain(
+                '"code":143,"signal":"none","reason":"none","childCode":143,"childSignal":"none","interruptedSignal":"none"'
+            );
+            expect(message).not.toContain('SIGTERM');
+        } finally {
+            errorSpy.mockRestore();
+        }
+    });
+
+    it.skipIf(process.platform === 'win32')('retains external child signal termination diagnostics', async () => {
+        const root = makeTempDir('rg-ext-sigterm-');
+        const admissionRoot = join(root, 'admission');
+        const storageRoot = join(root, 'storage');
+        mkdirSync(admissionRoot, { recursive: true });
+
+        const result = await runGuardedCommand({
+            command: process.execPath,
+            args: ['-e', 'process.kill(process.pid, "SIGTERM")'],
+            profile: 'focused',
+            admissionRoot,
+            storageRoot,
+            availableMemoryBytes: 16 * GIB,
+            memoryReserveBytes: 1 * GIB,
+            diskSampler: () => 50 * GIB,
+        });
+
+        expect(result.termination).toMatchObject({
+            childCode: null,
+            childSignal: 'SIGTERM',
+            interruptedSignal: null,
+        });
+
+        const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+        try {
+            const exitCode = emitGuardedResult('test', result);
+            expect(exitCode).toBe(1);
+            const message = errorSpy.mock.calls.map(([value]) => String(value)).join('\n');
+            expect(message).toContain('guard termination diagnostic:');
+            expect(message).toContain('"signal":"SIGTERM","reason":"none","childCode":"none","childSignal":"SIGTERM"');
+        } finally {
+            errorSpy.mockRestore();
+        }
+    });
+
+    it('retains raw child termination details alongside reason on timeout', async () => {
+        const root = makeTempDir('rg-timeout-diag-');
+        const admissionRoot = join(root, 'admission');
+        const storageRoot = join(root, 'storage');
+        mkdirSync(admissionRoot, { recursive: true });
+
+        const result = await runGuardedCommand({
+            command: process.execPath,
+            args: ['-e', 'setTimeout(() => {}, 30_000)'],
+            profile: 'focused',
+            timeoutMs: 300,
+            sampleIntervalMs: 50,
+            admissionRoot,
+            storageRoot,
+            availableMemoryBytes: 16 * GIB,
+            memoryReserveBytes: 1 * GIB,
+            diskSampler: () => 50 * GIB,
+        });
+
+        expect(result.reason).toBe('timeout');
+        expect(result.termination).toMatchObject({
+            interruptedSignal: null,
+            parentPid: process.pid,
+        });
+        expect(typeof result.termination?.childPid).toBe('number');
+        expect(result.termination?.processGroup).toBeDefined();
+        expect(result.termination?.childCode !== null || result.termination.childSignal !== null).toBe(true);
+
+        const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+        try {
+            const exitCode = emitGuardedResult('test', result);
+            expect(exitCode).toBe(1);
+            const message = errorSpy.mock.calls.map(([value]) => String(value)).join('\n');
+            expect(message).toContain('guard termination diagnostic:');
+            expect(message).toContain('"reason":"timeout"');
+            expect(message).toContain(`"signal":"${result.signal ?? 'none'}"`);
+            expect(message).toContain(`"childSignal":"${result.termination?.childSignal ?? 'none'}"`);
+        } finally {
+            errorSpy.mockRestore();
+        }
+    });
+
+    it('reports unavailable metadata when emitGuardedResult has no termination diagnostic', () => {
+        const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+        try {
+            const exitCode = emitGuardedResult('test', {
+                code: 143,
+                signal: 'SIGTERM',
+                reason: 'timeout',
+                output: '',
+                omittedBytes: 0,
+                peakRssBytes: 10 * MIB,
+                maxRssBytes: 1 * GIB,
+                durationMs: 100,
+            });
+            expect(exitCode).toBe(1);
+            const message = errorSpy.mock.calls.map(([value]) => String(value)).join('\n');
+            expect(message).toContain(
+                'guard termination diagnostic: {"code":143,"signal":"SIGTERM","reason":"timeout","childCode":"unavailable","childSignal":"unavailable","interruptedSignal":"unavailable","parentPid":"unavailable","childPid":"unavailable","childStartedAt":"unavailable","processGroup":{"status":"unavailable"}}'
+            );
+        } finally {
+            errorSpy.mockRestore();
+        }
+    });
+
+    it('does not emit guard termination diagnostic on ordinary numeric exit 7', () => {
+        const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+        try {
+            const exitCode = emitGuardedResult('test', {
+                code: 7,
+                signal: null,
+                reason: undefined,
+                output: 'plain failure',
+                omittedBytes: 0,
+                peakRssBytes: 10 * MIB,
+                maxRssBytes: 1 * GIB,
+                durationMs: 100,
+            });
+            expect(exitCode).toBe(1);
+            const message = errorSpy.mock.calls.map(([value]) => String(value)).join('\n');
+            expect(message).not.toContain('guard termination diagnostic:');
+        } finally {
+            errorSpy.mockRestore();
+        }
+    });
 });
