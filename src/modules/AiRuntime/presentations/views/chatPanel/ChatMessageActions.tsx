@@ -17,7 +17,7 @@ import { AnswerEvidenceDisclosure } from '../../components/AnswerEvidenceDisclos
 import { BriefReadingChoices } from '../../components/BriefReadingChoices';
 import { MeasuredPreviewAudition } from '../MeasuredPreviewAudition';
 
-import { type ChatMessageItemProps } from './ChatMessageItem';
+import { type ChatMessageItemProps } from './chatMessageItemProps';
 
 type Approval = ReturnType<typeof getAgentApprovalView>;
 
