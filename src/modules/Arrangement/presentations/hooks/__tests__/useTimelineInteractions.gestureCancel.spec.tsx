@@ -311,7 +311,7 @@ describe('useTimelineInteractions — gesture cancellation', () => {
 
         // A later mouse-up (real or synthetic) commits nothing.
         act(() => {
-            result.current.handleMouseUp({ clientX: 200, clientY: 120 } as any);
+            result.current.handleMouseUp({ button: 0, clientX: 200, clientY: 120 } as any);
         });
 
         const t1 = trackStore.value?.tracks.find((track) => track.id === 't1');
@@ -331,7 +331,7 @@ describe('useTimelineInteractions — gesture cancellation', () => {
 
         expect(clipDragPreviewRef.current).toBeNull();
         act(() => {
-            result.current.handleMouseUp({ clientX: 200, clientY: 120 } as any);
+            result.current.handleMouseUp({ button: 0, clientX: 200, clientY: 120 } as any);
         });
         expect(trackStore.value?.tracks.find((track) => track.id === 't2')?.clips).toHaveLength(0);
         expect(mocks.pushUndoEntry).not.toHaveBeenCalled();
@@ -350,7 +350,7 @@ describe('useTimelineInteractions — gesture cancellation', () => {
 
         expect(clipDragPreviewRef.current).toBeNull();
         act(() => {
-            result.current.handleMouseUp({ clientX: 200, clientY: 120 } as any);
+            result.current.handleMouseUp({ button: 0, clientX: 200, clientY: 120 } as any);
         });
         expect(trackStore.value?.tracks.find((track) => track.id === 't2')?.clips).toHaveLength(0);
         expect(mocks.pushUndoEntry).not.toHaveBeenCalled();
@@ -398,7 +398,7 @@ describe('useTimelineInteractions — gesture cancellation', () => {
         expect(result.current.rubberBand).toBeNull();
 
         act(() => {
-            result.current.handleMouseUp({ clientX: 400, clientY: 50 } as any);
+            result.current.handleMouseUp({ button: 0, clientX: 400, clientY: 50 } as any);
         });
         expect(clipSelectionStore.value?.selectedClipIds).toEqual([]);
         expect(clipSelectionStore.value?.marqueeSelection).toBeNull();
@@ -423,7 +423,7 @@ describe('useTimelineInteractions — gesture cancellation', () => {
         expect(cancelled).toBe(true);
 
         act(() => {
-            result.current.handleMouseUp({ clientX: 500, clientY: 50 } as any);
+            result.current.handleMouseUp({ button: 0, clientX: 500, clientY: 50 } as any);
         });
         expect(trackStore.value?.tracks.find((track) => track.id === 't1')?.clips).toHaveLength(0);
         expect(mocks.pushUndoEntry).not.toHaveBeenCalled();
@@ -467,7 +467,7 @@ describe('useTimelineInteractions — gesture cancellation', () => {
         expect(cancelled).toBe(true);
 
         act(() => {
-            result.current.handleMouseUp({ clientX: 200, clientY: 20 } as any);
+            result.current.handleMouseUp({ button: 0, clientX: 200, clientY: 20 } as any);
         });
         expect(mocks.executeUserAppAction).not.toHaveBeenCalled();
         expect(mocks.pushUndoEntry).not.toHaveBeenCalled();
@@ -479,7 +479,7 @@ describe('useTimelineInteractions — gesture cancellation', () => {
         const { result } = renderInteractions();
         beginMoveDrag(result);
         act(() => {
-            result.current.handleMouseUp({ clientX: 200, clientY: 120 } as any);
+            result.current.handleMouseUp({ button: 0, clientX: 200, clientY: 120 } as any);
         });
 
         // The single-clip move commits through the registered moveClip action
