@@ -14,7 +14,6 @@ import { GAIN_TRIM_DB } from '#/utils/audioLevelLaw';
 
 import { getLinkedBandValues } from '../../models/LinkedBandValues';
 import { proofDisclosureLevelFromState } from '../../models/ProofDisclosure';
-import { getProofLoudnessAlert } from '../../stores/proofLoudnessAlert';
 import {
     getProofPatchSnapshot,
     PROOF_PATCH_RANGES,
@@ -23,6 +22,7 @@ import {
     type ProofPatchEdit,
     type ProofTarget,
 } from '../../models/ProofPatch';
+import { getProofLoudnessAlert } from '../../stores/proofLoudnessAlert';
 import { PROOF_LOUDNESS_HISTORY_LENGTH } from '../../stores/proofLoudnessHistory';
 import { proofStore, setProofAbBypass, getProofState, DEFAULT_PROOF_STATE } from '../../stores/proofStore';
 import { hydrateProofDisclosureFromProject } from '../../useCases/hydrateProofDisclosureFromProject';
