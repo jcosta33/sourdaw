@@ -184,6 +184,7 @@ describe('a Touch ride returns to the pre-existing lane', () => {
         releaseTouchAutomation(TRACK_ID, 'gain');
 
         expect(getAutomationValueAtBeat(LANE_ID, 4.5)).toBeLessThanOrEqual(1);
+        expect(getAutomationValueAtBeat(LANE_ID, 4.5)).toBeCloseTo(0.04, 10);
         expect(storedLanePoints().some((point) => point.beat === 4.5 && point.value > 1)).toBe(false);
     });
 
@@ -236,7 +237,37 @@ describe('a Touch ride returns to the pre-existing lane', () => {
         recordShortRide();
         releaseTouchAutomation(TRACK_ID, 'gain');
 
+        expect(getAutomationValueAtBeat(LANE_ID, 6)).toBeCloseTo(0.04, 10);
         expect(getAutomationValueAtBeat(LANE_ID, 6)).toBeLessThanOrEqual(1);
         expect(storedLanePoints().some((point) => point.beat === 4.5 && point.value > 1)).toBe(false);
+    });
+
+    it('keeps a loop-held legacy return that does not raise the restored tail ceiling', () => {
+        seedProject([
+            { beat: 0, value: 1.4, curve: 'linear', tension: 0 },
+            { beat: 8, value: 1.8, curve: 'linear', tension: 0 },
+        ]);
+        startAutomationRecording();
+        recordAutomationValue(TRACK_ID, 'gain', 1, 7);
+        recordAutomationValue(TRACK_ID, 'gain', 1, 0.5);
+        recordAutomationValue(TRACK_ID, 'gain', 1, 4);
+        releaseTouchAutomation(TRACK_ID, 'gain');
+
+        expect(getAutomationValueAtBeat(LANE_ID, 6)).toBeCloseTo(1.7, 10);
+    });
+
+    it('refuses a loop-held legacy return that would raise the restored tail ceiling', () => {
+        seedProject([
+            { beat: 0, value: 1.6, curve: 'step', tension: 0 },
+            { beat: 8, value: 1.2, curve: 'linear', tension: 0 },
+        ]);
+        startAutomationRecording();
+        recordAutomationValue(TRACK_ID, 'gain', 1.8, 7);
+        recordAutomationValue(TRACK_ID, 'gain', 1, 0.5);
+        recordAutomationValue(TRACK_ID, 'gain', 1, 4);
+        releaseTouchAutomation(TRACK_ID, 'gain');
+
+        expect(getAutomationValueAtBeat(LANE_ID, 6)).toBeCloseTo(1.1, 10);
+        expect(getAutomationValueAtBeat(LANE_ID, 6)).toBeLessThanOrEqual(1.2);
     });
 });

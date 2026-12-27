@@ -1,4 +1,5 @@
 import { trackStore } from '#/modules/Arrangement/stores';
+import { boundAutomationLaneValue } from '#/utils/automationLaneBound';
 
 import { type AutomationLane, type AutomationPoint } from '../../models/Automation';
 import { automationStore } from '../../stores/automationStore';
@@ -16,12 +17,14 @@ function isTouchRecording(trackId: string): boolean {
 }
 
 function segmentCeiling(lane: AutomationLane, firstValue: number, secondValue: number): number {
-    const derived = getAutomationLaneCeiling(lane);
-    if (derived <= lane.maxValue) {
-        return lane.maxValue;
-    }
-    const highest = Math.max(firstValue, secondValue);
-    return highest > lane.maxValue ? Math.min(derived, highest) : lane.maxValue;
+    return boundAutomationLaneValue({
+        value: Number.POSITIVE_INFINITY,
+        declaredMin: lane.minValue,
+        declaredMax: lane.maxValue,
+        derivedCeiling: getAutomationLaneCeiling(lane),
+        segmentFirstValue: firstValue,
+        segmentSecondValue: secondValue,
+    });
 }
 
 function wouldRaiseSegmentCeiling(lane: AutomationLane, returnBeat: number, returnValue: number): boolean {
@@ -73,20 +76,20 @@ function addTouchReturnPoint(laneId: string, session: RecordingSession, thinned:
     }
 
     const baseline = session.gestureBaseline ?? lane.points;
+    if (session.touchSpannedLoop) {
+        // The earlier lap's samples lie beyond the release beat on the timeline.
+        // They belong to the gesture that is ending, so restore the lane they
+        // covered to the pre-gesture curve before deciding on the return.
+        restoreBaselineTail(laneId, baseline, lastThinned.beat);
+        session.touchSpannedLoop = false;
+    }
+    const reconciledLane = automationStore.value?.lanes.find((candidate) => candidate.id === laneId) ?? lane;
     const returnPoint = buildTouchReturnPoint(baseline, lastThinned.beat);
-    if (returnPoint !== null && !wouldRaiseSegmentCeiling(lane, lastThinned.beat, returnPoint.value)) {
+    if (returnPoint !== null && !wouldRaiseSegmentCeiling(reconciledLane, lastThinned.beat, returnPoint.value)) {
         // Zero merge epsilon: the return point is the hard step back to the old
         // curve at the last captured beat. It must follow that recorded point in
         // the tied-point order, not replace it.
         batchAddAutomationPoints(laneId, [returnPoint], 0);
-    }
-
-    if (session.touchSpannedLoop) {
-        // The earlier lap's samples lie beyond the release beat on the timeline.
-        // They belong to the gesture that is ending, so restore the lane they
-        // covered to the pre-gesture curve.
-        restoreBaselineTail(laneId, baseline, lastThinned.beat);
-        session.touchSpannedLoop = false;
     }
 }
 
