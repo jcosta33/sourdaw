@@ -127,8 +127,9 @@ struct FakeState {
     /// Non-`kResultOk` leaves `FakeBus::active` unchanged to simulate a plugin
     /// refusing activation or deactivation.
     activate_bus_result: AtomicI32,
-    /// Set by `fake_process` if any active audio bus with `numChannels > 0`
-    /// is handed a null `channelBuffers32` pointer.
+    /// Set by `record_bus_shape` if any active audio bus with `numChannels > 0`
+    /// is handed a null or partial `channelBuffers32` table, or a channel
+    /// count that differs from its declared width.
     active_null_buffer_violation: AtomicBool,
     /// A plugin that will not change a bus arrangement for anybody.
     refuses_arrangements: AtomicBool,
@@ -3743,81 +3744,221 @@ fn detector_activation_rejects_a_descriptor_changed_by_set_active() {
 }
 
 /// Bus activation must drive `activateBus` strictly from the frozen `BusLayout`
-/// negotiated by `negotiate_bus_layout`. A component can change the count or
-/// reorder descriptors in `setBusArrangements`; the changed descriptions must
-/// be unavailable while activation still follows the frozen mapping.
+/// negotiated by `negotiate_bus_layout`. A component that only reorders its
+/// descriptors in `setBusArrangements` makes the changed descriptions
+/// unavailable while activation still follows the frozen mapping.
 #[test]
 fn audio_bus_activation_follows_the_frozen_layout_when_bus_info_changes_after_negotiation() {
-    for reordered_count in [2, 3] {
-        let state = FakeState::with_buses(
-            vec![
-                FakeBus::aux(SpeakerArr::kStereo),
-                FakeBus::main(SpeakerArr::kStereo),
-            ],
-            vec![
-                FakeBus::aux(SpeakerArr::kStereo),
-                FakeBus::main(SpeakerArr::kStereo),
-            ],
-        );
-        let mut reordered = vec![
+    let state = FakeState::with_buses(
+        vec![
+            FakeBus::aux(SpeakerArr::kStereo),
+            FakeBus::main(SpeakerArr::kStereo),
+        ],
+        vec![
+            FakeBus::aux(SpeakerArr::kStereo),
+            FakeBus::main(SpeakerArr::kStereo),
+        ],
+    );
+    let reordered = vec![
+        FakeBus::main(SpeakerArr::kStereo),
+        FakeBus::aux(SpeakerArr::kStereo),
+    ];
+    *state
+        .buses_after_arrangements
+        .lock()
+        .expect("bus mutation mutex") = Some(FakeBuses {
+        inputs: reordered.clone(),
+        outputs: reordered,
+    });
+    let mut wrapper = load(&state, COMBINED_CID);
+
+    assert_eq!(
+        wrapper.audio_ports(),
+        Err(AudioPortLayoutUnavailable::ChangedDuringNegotiation {
+            legacy_programme: crate::traits::LegacyProgramme {
+                input_channels: 2,
+                output_channels: 2,
+            },
+        }),
+    );
+    render(&mut wrapper, 1.0, 8);
+
+    let expected_frozen = vec![
+        BusGeometry {
+            channels: 2,
+            is_main: false,
+            default_active: false,
+            channels_known: true,
+        },
+        BusGeometry {
+            channels: 2,
+            is_main: true,
+            default_active: true,
+            channels_known: true,
+        },
+    ];
+    assert_eq!(wrapper.bus_layout.inputs, expected_frozen);
+    assert_eq!(wrapper.bus_layout.outputs, expected_frozen);
+    assert_eq!(
+        state.audio_bus_activations(),
+        vec![
+            (BusDirections_::kInput as int32, 0, false),
+            (BusDirections_::kInput as int32, 1, true),
+            (BusDirections_::kOutput as int32, 0, false),
+            (BusDirections_::kOutput as int32, 1, true),
+        ]
+    );
+    assert_eq!(state.observed_inputs(), vec![unfed(2), fed(2)]);
+    assert_eq!(state.observed_outputs(), vec![unfed(2), fed(2)]);
+    assert!(
+        !state.active_null_buffer_violation.load(Ordering::Acquire),
+        "an active bus with channels > 0 received a null channelBuffers32 pointer"
+    );
+}
+
+/// `setBusArrangements` may change the component's audio bus count, not only
+/// reorder its rows. The host froze its row table from the declared count
+/// before the call, so a changed count would leave ProcessData short of the
+/// buses the component now reports, or activation calling `activateBus` on
+/// rows the component no longer has. Load refuses before any activation or
+/// processing setup, whether or not the plugin accepted the arrangements.
+#[test]
+fn audio_bus_count_changes_after_arrangement_negotiation_are_refused() {
+    let main = || vec![FakeBus::main(SpeakerArr::kStereo)];
+    let main_and_aux = || {
+        vec![
+            FakeBus::main(SpeakerArr::kStereo),
+            FakeBus::aux(SpeakerArr::kMono),
+        ]
+    };
+    let reordered_two = || {
+        vec![
+            FakeBus::aux(SpeakerArr::kStereo),
+            FakeBus::main(SpeakerArr::kStereo),
+        ]
+    };
+    let reordered_three = || {
+        vec![
             FakeBus::main(SpeakerArr::kStereo),
             FakeBus::aux(SpeakerArr::kStereo),
-        ];
-        if reordered_count == 3 {
-            reordered.push(FakeBus::main(SpeakerArr::kStereo));
+            FakeBus::main(SpeakerArr::kStereo),
+        ]
+    };
+    let cases = [
+        (
+            "outputs grow 1 to 2",
+            main(),
+            main(),
+            main(),
+            main_and_aux(),
+            BusDirection::Output,
+            1,
+            2,
+        ),
+        (
+            "outputs shrink 2 to 1",
+            main(),
+            main_and_aux(),
+            main(),
+            main(),
+            BusDirection::Output,
+            2,
+            1,
+        ),
+        (
+            "inputs grow 1 to 2",
+            main(),
+            main(),
+            main_and_aux(),
+            main(),
+            BusDirection::Input,
+            1,
+            2,
+        ),
+        (
+            "inputs shrink 2 to 1",
+            main_and_aux(),
+            main(),
+            main(),
+            main(),
+            BusDirection::Input,
+            2,
+            1,
+        ),
+        (
+            "both directions grow 2 to 3",
+            reordered_two(),
+            reordered_two(),
+            reordered_three(),
+            reordered_three(),
+            BusDirection::Input,
+            2,
+            3,
+        ),
+    ];
+
+    for refuses_arrangements in [false, true] {
+        for (
+            label,
+            inputs,
+            outputs,
+            settled_inputs,
+            settled_outputs,
+            direction,
+            declared,
+            settled,
+        ) in &cases
+        {
+            let state = FakeState::with_buses(inputs.clone(), outputs.clone());
+            state
+                .refuses_arrangements
+                .store(refuses_arrangements, Ordering::Release);
+            *state
+                .buses_after_arrangements
+                .lock()
+                .expect("bus mutation mutex") = Some(FakeBuses {
+                inputs: settled_inputs.clone(),
+                outputs: settled_outputs.clone(),
+            });
+
+            let error = try_load(&state, COMBINED_CID).err().unwrap_or_else(|| {
+                panic!(
+                    "{label} (refuses_arrangements={refuses_arrangements}): \
+                     load must refuse a changed bus count"
+                )
+            });
+            assert!(
+                matches!(
+                    &error,
+                    Vst3Error::BusLayout(BusLayoutError::ChangedAudioBusCount {
+                        name,
+                        direction: got_direction,
+                        declared: got_declared,
+                        settled: got_settled,
+                    }) if name == "Fake Plugin"
+                        && got_direction == direction
+                        && got_declared == declared
+                        && got_settled == settled
+                ),
+                "{label} (refuses_arrangements={refuses_arrangements}): \
+                 unexpected error: {error}"
+            );
+            assert!(
+                state.audio_bus_activations().is_empty(),
+                "{label} (refuses_arrangements={refuses_arrangements}): \
+                 activateBus must not run after a count change"
+            );
+            assert_eq!(
+                state.setup_calls.load(Ordering::Acquire),
+                0,
+                "{label} (refuses_arrangements={refuses_arrangements})"
+            );
+            assert_eq!(
+                state.set_active_calls.load(Ordering::Acquire),
+                0,
+                "{label} (refuses_arrangements={refuses_arrangements})"
+            );
         }
-        *state
-            .buses_after_arrangements
-            .lock()
-            .expect("bus mutation mutex") = Some(FakeBuses {
-            inputs: reordered.clone(),
-            outputs: reordered,
-        });
-        let mut wrapper = load(&state, COMBINED_CID);
-
-        assert_eq!(
-            wrapper.audio_ports(),
-            Err(AudioPortLayoutUnavailable::ChangedDuringNegotiation {
-                legacy_programme: crate::traits::LegacyProgramme {
-                    input_channels: 2,
-                    output_channels: 2,
-                },
-            }),
-            "{reordered_count} buses after negotiation"
-        );
-        render(&mut wrapper, 1.0, 8);
-
-        let expected_frozen = vec![
-            BusGeometry {
-                channels: 2,
-                is_main: false,
-                default_active: false,
-                channels_known: true,
-            },
-            BusGeometry {
-                channels: 2,
-                is_main: true,
-                default_active: true,
-                channels_known: true,
-            },
-        ];
-        assert_eq!(wrapper.bus_layout.inputs, expected_frozen);
-        assert_eq!(wrapper.bus_layout.outputs, expected_frozen);
-        assert_eq!(
-            state.audio_bus_activations(),
-            vec![
-                (BusDirections_::kInput as int32, 0, false),
-                (BusDirections_::kInput as int32, 1, true),
-                (BusDirections_::kOutput as int32, 0, false),
-                (BusDirections_::kOutput as int32, 1, true),
-            ]
-        );
-        assert_eq!(state.observed_inputs(), vec![unfed(2), fed(2)]);
-        assert_eq!(state.observed_outputs(), vec![unfed(2), fed(2)]);
-        assert!(
-            !state.active_null_buffer_violation.load(Ordering::Acquire),
-            "an active bus with channels > 0 received a null channelBuffers32 pointer"
-        );
     }
 }
 

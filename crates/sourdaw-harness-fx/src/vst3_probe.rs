@@ -16,8 +16,10 @@
 //!   (`kReloadComponent`). Its output gain, `Level`, is held by the processor
 //!   alone, so the output shows which writes reached `process`.
 //!
-//! * **Detector** has a stereo programme and two mono auxiliary inputs.
-//!   Each key contributes to a different output channel at a different gain.
+//! * **Detector** has a stereo programme and two mono auxiliary inputs, plus
+//!   inactive auxiliary rows (a surround input and two outputs) that must stay
+//!   unmapped. Each key contributes to a different output channel at a
+//!   different gain.
 //!
 //! Like the rest of the crate, test-only.
 

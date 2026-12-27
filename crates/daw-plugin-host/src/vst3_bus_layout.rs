@@ -163,6 +163,16 @@ pub enum BusLayoutError {
         direction: BusDirection,
         count: int32,
     },
+    /// The component reported a different number of audio buses after the host
+    /// stated its arrangement. The frozen row table still has the declared
+    /// length, so a block would carry fewer buffers than the component expects
+    /// or activation would address rows the component no longer has.
+    ChangedAudioBusCount {
+        name: String,
+        direction: BusDirection,
+        declared: int32,
+        settled: int32,
+    },
     /// Neither metadata API supplied a usable channel count for this row.
     UnknownAudioBusWidth {
         name: String,
@@ -207,6 +217,17 @@ impl std::fmt::Display for BusLayoutError {
             } => write!(
                 f,
                 "[VST3] '{name}' reported {count} {} audio buses; the host supports 0 to {MAX_AUDIO_BUSES}",
+                direction.label()
+            ),
+            Self::ChangedAudioBusCount {
+                name,
+                direction,
+                declared,
+                settled,
+            } => write!(
+                f,
+                "[VST3] '{name}' changed its {} audio bus count from {declared} to {settled} \
+                 after the host negotiated the bus layout",
                 direction.label()
             ),
             Self::UnknownAudioBusWidth {
@@ -352,6 +373,27 @@ pub(crate) unsafe fn negotiate_bus_layout(
 
     let settled_input_count = read_count(BusDirection::Input)?;
     let settled_output_count = read_count(BusDirection::Output)?;
+
+    // The rows and the process tables keep the declared count: a later count
+    // change would leave them shorter than the component's own buses, and
+    // activation would index rows the component no longer has.
+    if settled_input_count != input_count {
+        return Err(BusLayoutError::ChangedAudioBusCount {
+            name: name.to_string(),
+            direction: BusDirection::Input,
+            declared: input_count,
+            settled: settled_input_count,
+        });
+    }
+    if settled_output_count != output_count {
+        return Err(BusLayoutError::ChangedAudioBusCount {
+            name: name.to_string(),
+            direction: BusDirection::Output,
+            declared: output_count,
+            settled: settled_output_count,
+        });
+    }
+
     // SAFETY: the component is still initialised and inactive, and both
     // settled counts were just read from it.
     let inputs_match = unsafe {
