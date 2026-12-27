@@ -49,6 +49,7 @@ import {
     resolveTrustedPowerShellExecutable,
     snapshotImportSpecifiers,
     trustedDependencyGraphs,
+    trustedSnapshotEnv,
     trustedSnapshotRunsDetached,
     TRUSTED_COMMON_DIR_ENV as BOOTSTRAP_TRUSTED_COMMON_DIR_ENV,
     TRUSTED_GATE_WORKFLOW_ENV as BOOTSTRAP_TRUSTED_GATE_WORKFLOW_ENV,
@@ -1811,5 +1812,48 @@ describe('verifiedObjectReader', () => {
         } finally {
             rmSync(root, { recursive: true, force: true });
         }
+    });
+});
+
+describe('trustedSnapshotEnv', () => {
+    const baseSnapshot = {
+        commit: 'a'.repeat(40),
+        sources: new Map<string, string>(),
+        launcher: {
+            primaryRoot: '/repo',
+            commonDir: '/repo/.git',
+            gitPath: '/usr/bin/git',
+            ghPath: '/usr/local/bin/gh',
+        },
+    };
+
+    it('includes dirname(pnpmPath) in PATH when pnpmPath is bound', () => {
+        const pnpmDir = join(tmpdir(), 'homebrew-pnpm-bin');
+        const env = trustedSnapshotEnv(
+            {
+                ...baseSnapshot,
+                launcher: {
+                    ...baseSnapshot.launcher,
+                    pnpmPath: join(pnpmDir, 'pnpm'),
+                },
+            },
+            { PATH: '/ignored/dir' }
+        );
+        const pathEntries = (env.PATH ?? '').split(delimiter);
+        expect(pathEntries).toContain(pnpmDir);
+        expect(pathEntries).not.toContain('/ignored/dir');
+    });
+
+    it('omits pnpm directory cleanly when pnpmPath is not bound', () => {
+        const env = trustedSnapshotEnv(baseSnapshot, { PATH: '/ignored/dir' });
+        expect(env.PATH).toBe(
+            [
+                ...new Set([
+                    dirname(baseSnapshot.launcher.gitPath),
+                    dirname(baseSnapshot.launcher.ghPath),
+                    dirname(process.execPath),
+                ]),
+            ].join(delimiter)
+        );
     });
 });

@@ -63,6 +63,7 @@ export type TrustedLauncherBinding = {
     ghPath: string;
     psPath?: string;
     powershellPath?: string;
+    pnpmPath?: string;
 };
 
 /**
@@ -1585,15 +1586,14 @@ export function trustedSnapshotEnv(
     if (launcher === undefined) {
         return env;
     }
-    env.PATH = [
-        ...new Set([
-            dirname(launcher.gitPath),
-            dirname(launcher.ghPath),
-            ...(launcher.psPath === undefined ? [] : [dirname(launcher.psPath)]),
-            ...(launcher.powershellPath === undefined ? [] : [dirname(launcher.powershellPath)]),
-            dirname(process.execPath),
-        ]),
-    ].join(delimiter);
+    const pathEntries = [dirname(launcher.gitPath), dirname(launcher.ghPath)];
+    for (const tool of [launcher.psPath, launcher.powershellPath, launcher.pnpmPath]) {
+        if (tool !== undefined) {
+            pathEntries.push(dirname(tool));
+        }
+    }
+    pathEntries.push(dirname(process.execPath));
+    env.PATH = [...new Set(pathEntries)].join(delimiter);
     env[TRUSTED_PRIMARY_ROOT_ENV] = launcher.primaryRoot;
     env[TRUSTED_COMMON_DIR_ENV] = launcher.commonDir;
     env[TRUSTED_GIT_PATH_ENV] = launcher.gitPath;
@@ -1670,8 +1670,12 @@ export function resolveTrustedExecutable(
  * the working directory, which a lane can populate, so it is skipped rather than resolved. The
  * protected launcher freezes the executable it finds before any lane-selected child starts.
  */
-function firstExecutableOnPath(name: string, parent: NodeJS.ProcessEnv, platform: NodeJS.Platform): string | undefined {
-    const suffix = platform === 'win32' ? '.exe' : '';
+function firstExecutableOnPath(
+    name: string,
+    parent: NodeJS.ProcessEnv,
+    platform: NodeJS.Platform,
+    suffix = platform === 'win32' ? '.exe' : ''
+): string | undefined {
     for (const directory of (parent.PATH ?? '').split(platform === 'win32' ? ';' : delimiter)) {
         if (!isAbsolute(directory)) {
             continue;
@@ -1721,24 +1725,18 @@ export function resolveTrustedLauncherBinding(
         commonDir,
         gitPath,
         ghPath: resolveTrustedExecutable('gh', parent, platform),
-        psPath: commandRequiresTrustedPs(command, platform)
-            ? resolveTrustedExecutable('ps', parent, platform)
-            : undefined,
-        powershellPath: commandRequiresTrustedPowerShell(command, platform)
-            ? resolveTrustedPowerShellExecutable(parent, platform)
-            : undefined,
+        psPath:
+            platform !== 'win32' && commandFencesItsLockOwner(command)
+                ? resolveTrustedExecutable('ps', parent, platform)
+                : undefined,
+        powershellPath:
+            platform === 'win32' && commandFencesItsLockOwner(command)
+                ? resolveTrustedPowerShellExecutable(parent, platform)
+                : undefined,
+        pnpmPath:
+            firstExecutableOnPath('pnpm', parent, platform) ??
+            (platform === 'win32' ? firstExecutableOnPath('pnpm', parent, platform, '.cmd') : undefined),
     };
-}
-
-function commandRequiresTrustedPs(command: TrustedGithubWriteCommand | undefined, platform: NodeJS.Platform): boolean {
-    return platform !== 'win32' && commandFencesItsLockOwner(command);
-}
-
-function commandRequiresTrustedPowerShell(
-    command: TrustedGithubWriteCommand | undefined,
-    platform: NodeJS.Platform
-): boolean {
-    return platform === 'win32' && commandFencesItsLockOwner(command);
 }
 
 /**

@@ -11963,6 +11963,46 @@ describe('delivery shell boundary', () => {
         expect(port.lintLedgerCrossing('head-oid').paths).toEqual([' x.ts']);
     });
 
+    it('plans stale-base spec verification against refs/remotes/origin/main with untrimmed git output and forwards alreadyVerified', () => {
+        const captures: Array<{ command: string; args: string[]; trim: boolean | undefined }> = [];
+        const port = shellPort('jcosta33/sourdaw', {
+            capture: (command, args, options) => {
+                captures.push({ command, args, trim: options?.trim });
+                if (args[0] === 'rev-parse') {
+                    return 'main-oid\n';
+                }
+                if (args[0] === 'merge-base') {
+                    return 'base-oid\n';
+                }
+                if (args[0] === 'diff') {
+                    return options?.trim === false ? 'src/foo.spec.ts\0' : 'wrong';
+                }
+                throw new Error(`unexpected capture: ${command} ${args.join(' ')}`);
+            },
+            run: () => {
+                throw new Error('cached stale-base verification must not run a command');
+            },
+        });
+
+        const result = port.verifyStaleBaseSpecs('head-oid', new Set(['main-oid:head-oid']));
+
+        expect(result).toEqual({
+            status: 'skipped-already-verified',
+            mainOid: 'main-oid',
+            mergeBase: 'base-oid',
+            specs: ['src/foo.spec.ts'],
+        });
+        expect(captures).toEqual([
+            { command: 'git', args: ['rev-parse', '--verify', 'refs/remotes/origin/main^{commit}'], trim: false },
+            { command: 'git', args: ['merge-base', 'main-oid', 'head-oid'], trim: false },
+            {
+                command: 'git',
+                args: ['diff', '--name-only', '-z', '--diff-filter=ACMR', 'base-oid', 'head-oid'],
+                trim: false,
+            },
+        ]);
+    });
+
     describe('ledger measurement branch shell port', () => {
         const head = 'b'.repeat(40);
         const main = 'c'.repeat(40);

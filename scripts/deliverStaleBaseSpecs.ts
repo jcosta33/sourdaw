@@ -7,35 +7,20 @@ import { trustedDeliveryGitEnv } from './deliveryGit.ts';
 import { fail } from './prContract.ts';
 
 const UNIT_SPEC_PATTERN = /\.(?:spec|test)\.(?:[cm]?[jt]sx?)$/u;
-const E2E_SPEC_PATTERN = /\.e2e\.(?:spec|test)\.(?:[cm]?[jt]sx?)$/u;
-const CONFIG_FILE_PATTERN =
-    /(?:^|\/)(?:karma|rollup|webpack|vite|vitest|jest|ava|babel|nyc|cypress|tsup|build|eslint|prettier)\.config\./u;
+const E2E_SPEC_PATTERN = /\.e2e\.spec\./u;
 
 const EXCLUDED_ROOT_PREFIXES = [
     'dist/',
     'electron/out/',
     'server/',
-    '.agents/',
+    '.agents/worktrees/',
+    '.agents/review-worktrees/',
     'tests/e2e/',
     'node_modules/',
-    'cypress/',
-    '.idea/',
     '.git/',
-    '.cache/',
-    '.output/',
-    '.temp/',
 ] as const;
 
-const EXCLUDED_SEGMENT_MARKERS = [
-    '/node_modules/',
-    '/dist/',
-    '/cypress/',
-    '/.idea/',
-    '/.git/',
-    '/.cache/',
-    '/.output/',
-    '/.temp/',
-] as const;
+const EXCLUDED_SEGMENT_MARKERS = ['/node_modules/', '/.git/'] as const;
 
 const MAX_BUFFER_BYTES = 64 * 1024 * 1024;
 const OUTPUT_SUMMARY_MAX_CHARS = 1600;
@@ -47,10 +32,7 @@ const TEMP_DIR_PREFIX = 'sourdaw-deliver-stale-base-';
  * `test.exclude` plus `vitest/config` `configDefaults.exclude`).
  */
 export function isRunnableVitestUnitSpec(repoPath: string): boolean {
-    if (!UNIT_SPEC_PATTERN.test(repoPath)) {
-        return false;
-    }
-    if (E2E_SPEC_PATTERN.test(repoPath) || CONFIG_FILE_PATTERN.test(repoPath)) {
+    if (!UNIT_SPEC_PATTERN.test(repoPath) || E2E_SPEC_PATTERN.test(repoPath)) {
         return false;
     }
     if (EXCLUDED_ROOT_PREFIXES.some((prefix) => repoPath.startsWith(prefix))) {
@@ -159,9 +141,25 @@ export function buildGuardedVitestArgs(guardScript: string, specs: readonly stri
     return [guardScript, '--profile', 'focused', '--', 'pnpm', 'exec', 'vitest', 'run', ...safeSpecs];
 }
 
-function runGuardedSpecs(context: StaleBaseSpecRunContext): StaleBaseSpecRunResult {
-    const guardScript = join(context.primaryRoot, 'scripts', 'resourceGuard.ts');
-    const installResult = spawnSync(
+export type GuardedSpawnResult = {
+    error?: Error;
+    status: number | null;
+    stdout: string;
+    stderr: string;
+};
+
+export type GuardedSpawnRunner = (
+    command: string,
+    args: readonly string[],
+    options: { cwd: string; encoding: 'utf8'; shell: false; maxBuffer: number }
+) => GuardedSpawnResult;
+
+export function runGuardedSpecs(
+    context: StaleBaseSpecRunContext,
+    spawn: GuardedSpawnRunner = spawnSync
+): StaleBaseSpecRunResult {
+    const guardScript = join(import.meta.dirname, 'resourceGuard.ts');
+    const installResult = spawn(
         process.execPath,
         [guardScript, '--profile', 'focused', '--', 'pnpm', 'install', '--offline', '--frozen-lockfile'],
         { cwd: context.worktreeDir, encoding: 'utf8', shell: false, maxBuffer: MAX_BUFFER_BYTES }
@@ -180,7 +178,7 @@ function runGuardedSpecs(context: StaleBaseSpecRunContext): StaleBaseSpecRunResu
         };
     }
 
-    const vitestResult = spawnSync(process.execPath, buildGuardedVitestArgs(guardScript, context.specs), {
+    const vitestResult = spawn(process.execPath, buildGuardedVitestArgs(guardScript, context.specs), {
         cwd: context.worktreeDir,
         encoding: 'utf8',
         shell: false,
@@ -204,7 +202,12 @@ function runGuardedSpecs(context: StaleBaseSpecRunContext): StaleBaseSpecRunResu
 
 function cleanupTempWorktree(primaryRoot: string, tempParent: string, worktreeDir: string): void {
     const removeResult = spawnGit(primaryRoot, ['worktree', 'remove', '--force', worktreeDir]);
-    rmSync(tempParent, { recursive: true, force: true });
+    try {
+        rmSync(tempParent, { recursive: true, force: true, maxRetries: 3, retryDelay: 20 });
+    } catch (error) {
+        const detail = error instanceof Error ? error.message : String(error);
+        process.stderr.write(`warning: failed to remove stale-base temp directory ${tempParent}: ${detail}\n`);
+    }
     if (removeResult.error !== undefined || removeResult.status !== 0) {
         spawnGit(primaryRoot, ['worktree', 'prune']);
     }

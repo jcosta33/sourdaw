@@ -9,6 +9,7 @@ import {
     buildGuardedVitestArgs,
     isRunnableVitestUnitSpec,
     planStaleBaseSpecCheck,
+    runGuardedSpecs,
     validateStaleBaseSpecs,
     verifyStaleBaseSpecsInWorktree,
     type StaleBaseSpecRunContext,
@@ -129,6 +130,7 @@ describe('isRunnableVitestUnitSpec', () => {
         'src/utils/baz.spec.cts',
         'src/utils/qux.spec.js',
         'src/utils/quux.test.jsx',
+        'src/app/smoke.e2e.test.tsx',
     ])('accepts runnable unit spec %s', (repoPath) => {
         expect(isRunnableVitestUnitSpec(repoPath)).toBe(true);
     });
@@ -136,7 +138,6 @@ describe('isRunnableVitestUnitSpec', () => {
     it.each([
         'tests/e2e/playback.spec.ts',
         'src/app/smoke.e2e.spec.ts',
-        'src/app/smoke.e2e.test.tsx',
         'server/room.spec.ts',
         'dist/assets/foo.spec.js',
         'electron/out/main.spec.js',
@@ -144,18 +145,8 @@ describe('isRunnableVitestUnitSpec', () => {
         '.agents/review-worktrees/r1/src/foo.spec.ts',
         'node_modules/pkg/index.spec.js',
         'src/node_modules/pkg/index.spec.js',
-        'src/dist/out.spec.js',
-        'cypress/e2e/app.spec.ts',
-        'src/cypress/app.spec.ts',
-        '.idea/thing.spec.ts',
         '.git/hooks/foo.spec.ts',
-        '.cache/foo.spec.ts',
-        '.output/foo.spec.ts',
-        '.temp/foo.spec.ts',
-        'src/.cache/foo.spec.ts',
-        'vite.config.spec.ts',
-        'packages/a/vitest.config.test.ts',
-        'scripts/eslint.config.spec.ts',
+        'src/.git/hooks/foo.spec.ts',
         'src/modules/Audio/foo.ts',
         'README.md',
         '',
@@ -220,6 +211,96 @@ describe('planStaleBaseSpecCheck', () => {
             mergeBase,
             specs: ['src/a.test.tsx', 'src/z.spec.ts'],
         });
+    });
+});
+
+describe('runGuardedSpecs', () => {
+    const pinnedGuardScript = join(import.meta.dirname, '../resourceGuard.ts');
+    const context: StaleBaseSpecRunContext = {
+        worktreeDir: '/tmp/detached-worktree',
+        primaryRoot: '/other/primary-root',
+        specs: ['src/modules/Audio/foo.spec.ts'],
+    };
+
+    it('runs offline install then vitest using the pinned snapshot resourceGuard.ts', () => {
+        const calls: Array<{ command: string; args: readonly string[]; cwd: string }> = [];
+        const result = runGuardedSpecs(context, (command, args, options) => {
+            calls.push({ command, args, cwd: options.cwd });
+            return { status: 0, stdout: '', stderr: '' };
+        });
+
+        expect(result).toEqual({ status: 'passed' });
+        expect(calls).toEqual([
+            {
+                command: process.execPath,
+                args: [
+                    pinnedGuardScript,
+                    '--profile',
+                    'focused',
+                    '--',
+                    'pnpm',
+                    'install',
+                    '--offline',
+                    '--frozen-lockfile',
+                ],
+                cwd: context.worktreeDir,
+            },
+            {
+                command: process.execPath,
+                args: buildGuardedVitestArgs(pinnedGuardScript, context.specs),
+                cwd: context.worktreeDir,
+            },
+        ]);
+    });
+
+    it('returns install-failed without spawning vitest on non-zero install exit', () => {
+        let count = 0;
+        const result = runGuardedSpecs(context, () => {
+            count += 1;
+            return { status: 1, stdout: '', stderr: 'ERR_PNPM_OFFLINE_FAILURE' };
+        });
+
+        expect(count).toBe(1);
+        expect(result).toEqual({ status: 'install-failed', detail: 'ERR_PNPM_OFFLINE_FAILURE' });
+    });
+
+    it('returns install-failed without spawning vitest on install spawn error', () => {
+        let count = 0;
+        const result = runGuardedSpecs(context, () => {
+            count += 1;
+            return { error: new Error('spawn ENOENT'), status: null, stdout: '', stderr: '' };
+        });
+
+        expect(count).toBe(1);
+        expect(result).toEqual({ status: 'install-failed', detail: 'spawn ENOENT' });
+    });
+
+    it('returns specs-failed on non-zero vitest exit', () => {
+        let count = 0;
+        const result = runGuardedSpecs(context, () => {
+            count += 1;
+            if (count === 1) {
+                return { status: 0, stdout: '', stderr: '' };
+            }
+            return { status: 1, stdout: 'FAIL src/modules/Audio/foo.spec.ts', stderr: '' };
+        });
+
+        expect(count).toBe(2);
+        expect(result).toEqual({ status: 'specs-failed', detail: 'FAIL src/modules/Audio/foo.spec.ts' });
+    });
+
+    it('returns specs-failed on vitest spawn error', () => {
+        let count = 0;
+        const result = runGuardedSpecs(context, () => {
+            count += 1;
+            if (count === 1) {
+                return { status: 0, stdout: '', stderr: '' };
+            }
+            return { error: new Error('vitest ENOENT'), status: null, stdout: '', stderr: '' };
+        });
+
+        expect(count).toBe(2);
+        expect(result).toEqual({ status: 'specs-failed', detail: 'vitest ENOENT' });
     });
 });
 
@@ -317,6 +398,9 @@ describe('verifyStaleBaseSpecsInWorktree', () => {
             headRefOid: headOid,
             runSpecs: (context) => {
                 observedWorktreeDir = context.worktreeDir;
+                expect(readFileSync(join(context.worktreeDir, 'contract.spec.mjs'), 'utf8')).toContain(
+                    'typeof count()'
+                );
                 return evaluateMergedSpecsWithNode(context);
             },
         });
@@ -535,6 +619,40 @@ describe('verifyStaleBaseSpecsInWorktree', () => {
         expect(third.mainOid).toBe(secondMainOid);
         expect(runs).toBe(2);
     });
+
+    it('removes the temporary worktree and directory even when runSpecs throws', () => {
+        const root = makeTempRepo();
+        writeRepoFile(root, 'lib.mjs', 'export const ok = true;\n');
+        commitAll(root, 'chore: base');
+
+        runGit(root, ['checkout', '-b', 'pr/throw', '--quiet']);
+        writeRepoFile(root, 'lib.spec.mjs', 'export {};\n');
+        const headOid = commitAll(root, 'test: spec');
+
+        runGit(root, ['checkout', 'main', '--quiet']);
+        writeRepoFile(root, 'main.txt', 'moved\n');
+        const mainOid = commitAll(root, 'chore: advance main');
+        runGit(root, ['update-ref', 'refs/remotes/origin/main', mainOid]);
+
+        const before = snapshotRepoState(root);
+        let observedWorktreeDir = '';
+        expect(() =>
+            verifyStaleBaseSpecsInWorktree({
+                primaryRoot: root,
+                mainRef: 'refs/remotes/origin/main',
+                headRefOid: headOid,
+                runSpecs: (context) => {
+                    observedWorktreeDir = context.worktreeDir;
+                    throw new Error('runner crashed');
+                },
+            })
+        ).toThrow('runner crashed');
+
+        expect(observedWorktreeDir).not.toBe('');
+        expect(existsSync(observedWorktreeDir)).toBe(false);
+        expect(existsSync(dirname(observedWorktreeDir))).toBe(false);
+        expect(snapshotRepoState(root)).toEqual(before);
+    });
 });
 
 describe('validateStaleBaseSpecs', () => {
@@ -581,5 +699,27 @@ describe('validateStaleBaseSpecs', () => {
                 }
             )
         ).toThrow(/\(\+2 more\).*Merge current origin\/main into the lane/s);
+    });
+
+    it('reports install-failed with actionable detail', () => {
+        const verification: StaleBaseSpecVerification = {
+            status: 'install-failed',
+            mainOid: 'a'.repeat(40),
+            mergeBase: 'c'.repeat(40),
+            specs: ['src/a.spec.ts'],
+            detail: 'ERR_PNPM_OFFLINE_FAILURE',
+        };
+
+        expect(() =>
+            validateStaleBaseSpecs(
+                { number: 6182, headRefOid: 'b'.repeat(40) },
+                {
+                    verifyStaleBaseSpecs: () => verification,
+                    log: () => undefined,
+                }
+            )
+        ).toThrow(
+            /failed offline dependency install on merged origin\/main.*ERR_PNPM_OFFLINE_FAILURE.*Merge current origin\/main into the lane/s
+        );
     });
 });
