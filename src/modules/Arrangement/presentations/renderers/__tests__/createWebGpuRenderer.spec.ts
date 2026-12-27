@@ -163,6 +163,8 @@ const create_test_model = (): TimelineRenderModel => ({
 /** A call the render pass took: the pipeline set, the vertex buffer bound, or a draw of vertices from a first one. */
 type PassStep = ['pipeline', string] | ['buffer', number] | ['draw', number, number];
 
+type FakeDeviceLostInfo = Pick<GPUDeviceLostInfo, 'reason' | 'message'>;
+
 type WebGpuMockHandles = {
     passLog: PassStep[];
     draw: ReturnType<typeof vi.fn>;
@@ -172,7 +174,7 @@ type WebGpuMockHandles = {
     getCurrentTexture: ReturnType<typeof vi.fn>;
     deviceDestroy: ReturnType<typeof vi.fn>;
     createRenderPipeline: ReturnType<typeof vi.fn>;
-    loseDevice: (info?: GPUDeviceLostInfo) => void;
+    loseDevice: (info?: FakeDeviceLostInfo) => void;
     rejectDeviceLost: (error: unknown) => void;
     /** Every `fillText` call made on a rasterised label's 2D context. */
     labelFillText: ReturnType<typeof vi.fn>;
@@ -352,14 +354,14 @@ function install_webgpu_mocks(canvas: HTMLCanvasElement, maxBufferSize = 268_435
         }
         return { size, bufferIndex, destroy: vi.fn() };
     });
-    let resolveLost!: (info: GPUDeviceLostInfo) => void;
+    let resolveLost!: (info: FakeDeviceLostInfo) => void;
     let rejectLost!: (reason?: unknown) => void;
-    const lost = new Promise<GPUDeviceLostInfo>((resolve, reject) => {
+    const lost = new Promise<FakeDeviceLostInfo>((resolve, reject) => {
         resolveLost = resolve;
         rejectLost = reject;
     });
     let lostSettled = false;
-    const loseDevice = (info: GPUDeviceLostInfo = { reason: 'unknown', message: 'gpu crash' }): void => {
+    const loseDevice = (info: FakeDeviceLostInfo = { reason: 'unknown', message: 'gpu crash' }): void => {
         if (!lostSettled) {
             lostSettled = true;
             resolveLost(info);

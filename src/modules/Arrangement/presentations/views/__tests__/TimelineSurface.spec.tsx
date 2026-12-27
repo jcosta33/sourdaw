@@ -1601,25 +1601,27 @@ describe('TimelineSurface — GPU device loss recovery', () => {
             dispose: vi.fn(),
         });
 
-    const defaultInteractionsImpl = () => ({
-        handleMouseDown: vi.fn<() => void>(),
-        handleMouseMove: vi.fn<() => void>(),
-        handleMouseUp: vi.fn<() => void>(),
-        handleMouseLeave: vi.fn<() => void>(),
-        handleDoubleClick: vi.fn<() => void>(),
-        handleContextMenu: vi.fn<() => void>(),
-        handlePointerDown: vi.fn<() => void>(),
-        handlePointerMove: vi.fn<() => void>(),
-        handlePointerUp: vi.fn<() => void>(),
-        handlePointerCancel: vi.fn<() => void>(),
-        handleFileDrop: vi.fn<() => void>(),
-        getCursor: vi.fn<() => string>(() => 'default'),
-        setIsDragOver: vi.fn<() => void>(),
+    type Interactions = ReturnType<typeof useTimelineInteractions>;
+
+    const defaultInteractionsImpl = (): Interactions => ({
+        handleMouseDown: vi.fn<Interactions['handleMouseDown']>(),
+        handleMouseMove: vi.fn<Interactions['handleMouseMove']>(),
+        handleMouseUp: vi.fn<Interactions['handleMouseUp']>(),
+        handleMouseLeave: vi.fn<Interactions['handleMouseLeave']>(),
+        handleDoubleClick: vi.fn<Interactions['handleDoubleClick']>(),
+        handleContextMenu: vi.fn<Interactions['handleContextMenu']>(),
+        handlePointerDown: vi.fn<Interactions['handlePointerDown']>(),
+        handlePointerMove: vi.fn<Interactions['handlePointerMove']>(),
+        handlePointerUp: vi.fn<Interactions['handlePointerUp']>(),
+        handlePointerCancel: vi.fn<Interactions['handlePointerCancel']>(),
+        handleFileDrop: vi.fn<Interactions['handleFileDrop']>(),
+        getCursor: vi.fn<Interactions['getCursor']>(() => 'default'),
+        setIsDragOver: vi.fn<Interactions['setIsDragOver']>(),
         isDragOver: false,
         isImporting: false,
         rubberBand: null,
         contextMenu: null,
-        setContextMenu: vi.fn<() => void>(),
+        setContextMenu: vi.fn<Interactions['setContextMenu']>(),
     });
 
     const makeStubRenderer = (backend: 'webgpu' | 'canvas2d' = 'webgpu') => ({
@@ -1654,12 +1656,10 @@ describe('TimelineSurface — GPU device loss recovery', () => {
             callbacks.push(options?.onDeviceLost);
             return Promise.resolve(renderer);
         });
-        vi.mocked(useTimelineInteractions).mockImplementation(
-            (canvasRef: React.RefObject<HTMLCanvasElement | null>, surfaceVersion?: number) => {
-                useTimelineGestures(canvasRef, surfaceVersion);
-                return defaultInteractionsImpl();
-            }
-        );
+        vi.mocked(useTimelineInteractions).mockImplementation((canvasRef, surfaceVersion) => {
+            useTimelineGestures(canvasRef, surfaceVersion);
+            return defaultInteractionsImpl();
+        });
 
         const { container } = renderWithTooltip(<TimelineSurface />);
         await waitFor(() => expect(mockCreate).toHaveBeenCalledTimes(1));
