@@ -1482,6 +1482,8 @@ describe('ChordTrackLane', () => {
             fireEvent.contextMenu(region, { clientX: 790, clientY: 380 });
             const menu = screen.getByRole('menu', { name: 'Add chord' });
 
+            expect(menu.parentElement).toBe(document.body);
+            expect(region).not.toContainElement(menu);
             expect(menu.style.left).toBe('600px');
             expect(menu.style.top).toBe('');
             expect(menu.style.bottom).toBe('20px');

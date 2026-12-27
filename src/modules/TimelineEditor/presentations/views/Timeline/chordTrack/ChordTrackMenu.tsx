@@ -1,6 +1,7 @@
 import { type KeyboardEvent, type ReactElement, type RefObject } from 'react';
 
 import { Check } from 'lucide-react';
+import { createPortal } from 'react-dom';
 
 import { menuPositionStyle } from '#/components/daw/DawContextMenuSurface';
 import { DawMenuMutedRow, DawMenuSeparator } from '#/components/daw/DawMenuParts';
@@ -240,8 +241,9 @@ export const ChordTrackMenu = ({
 }: ChordTrackMenuProps): ReactElement => {
     const handleBlur = useCloseOnFocusLeave({ surfaceRef: menuRef, pending, onLeave: onFocusLeave });
 
-    return (
-        // Uses menuPositionStyle directly: DawContextMenuSurface's unconditional unmount focus-return and blur close conflict with our focus, pending, and Tab contracts.
+    // Uses createPortal + menuPositionStyle directly (escaping #main-content's contain: content and overflow: hidden):
+    // DawContextMenuSurface's unconditional unmount focus-return and blur close conflict with our focus, pending, and Tab contracts.
+    return createPortal(
         <div
             ref={menuRef}
             className="daw-floating-surface fixed z-50 min-w-[140px] max-w-[calc(100vw-16px)] rounded-lg p-1"
@@ -284,7 +286,8 @@ export const ChordTrackMenu = ({
                     onDeleteChord={onDeleteChord}
                 />
             ) : null}
-        </div>
+        </div>,
+        document.body
     );
 };
 
