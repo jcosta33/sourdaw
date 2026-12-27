@@ -9,13 +9,13 @@ import { type LatencyCompensationInput } from '../latencyCompensation/compensati
 import { roundRouteDelayToWholeFrames } from '../latencyCompensation/compensation/roundRouteDelayToWholeFrames';
 
 import { type HostedTailSamplesByInstanceId } from './hostedPluginTail';
-import { projectDeviceTails } from './projectDeviceTails';
+import { projectDeviceTails, type TailAutomationLane } from './projectDeviceTails';
 import { shouldCreateOfflineStrip } from './shouldCreateOfflineStrip';
 
 type DeviceTailLookup = (deviceType: string) => TailDeclarationLike | undefined;
 /** What a hosted device's tail is read from: the instances' reports and the rate they are in. */
 type HostedTails = Pick<GetAutoDetectedTailSecondsInput, 'hostedTailSamplesByInstanceId' | 'engineSampleRate'>;
-type TailAutomationLane = { trackId: string; parameterId: string; enabled?: boolean };
+type TrackTailAutomationLane = TailAutomationLane & { trackId: string };
 
 type GetAutoDetectedTailSecondsInput = {
     /**
@@ -45,7 +45,7 @@ type GetAutoDetectedTailSecondsInput = {
     /** Explicit solo mode paired with `tracks`; defaults to the live workspace. */
     soloMode?: Parameters<typeof deriveEffectiveAudibility>[0]['soloMode'];
     /** Enabled automation lanes that can turn a state-backed effect on during this render. */
-    automationLanes?: readonly TailAutomationLane[];
+    automationLanes?: readonly TrackTailAutomationLane[];
 };
 
 /**
@@ -63,7 +63,7 @@ function projectDevices(
     track: Track,
     tailForDeviceType: DeviceTailLookup,
     hostedTails: HostedTails,
-    automationLanes: readonly TailAutomationLane[]
+    automationLanes: readonly TrackTailAutomationLane[]
 ) {
     return projectDeviceTails({
         devices: track.devices,
@@ -140,7 +140,7 @@ function projectTrack(params: {
     track: Track;
     tailForDeviceType: DeviceTailLookup;
     hostedTails: HostedTails;
-    automationLanes: readonly TailAutomationLane[];
+    automationLanes: readonly TrackTailAutomationLane[];
     routeLatencyInput: LatencyCompensationInput;
 }) {
     const { track, tailForDeviceType, hostedTails, automationLanes, routeLatencyInput } = params;

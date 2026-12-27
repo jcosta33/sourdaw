@@ -8,7 +8,7 @@ TypeScript tests use **Vitest** and live under **`__tests__/`** folders (see §3
 
 - **Unit tests by default.** A pure transform needs input/output assertions with no collaborators. When the failure depends on a boundary, keep the real collaborators needed to observe it, including cross-module action routing, Automerge authority, history, or store projection. Double external seams such as hardware, OS I/O, and hosted services. Use the narrowest real path that would fail if the invariant broke.
 - **Observe the outcome.** Assert both the promised result and ownership or non-effects when they matter: an earlier revision must not overwrite a newer one, a late async completion must not revive retired state, and grouped undo must preserve unrelated edits. Control completion explicitly and await the resulting observable; do not rely on fixed microtask counts. For combinatorial invariants, use reproducible seeded property cases and retain a failing seed.
-- **Unit-first.** Playwright E2E lives under `tests/e2e/`. Run only affected specs with `pnpm guard --profile broad -- pnpm test:e2e <spec>`. Prefer Vitest for behavior observable below the browser; use an environment that actually renders audio, uses hardware, or hosts the full UI when that is the claim.
+- **Unit-first.** Playwright E2E lives under `tests/e2e/` and runs in the nightly. Prefer Vitest for behavior observable below the browser; use an environment that actually renders audio, uses hardware, or hosts the full UI when that is the claim. For an explicit debugging need, run the affected specs with `pnpm guard --profile broad -- pnpm test:e2e <spec>`.
 - **E2E files take `test` and `expect` from `tests/e2e/e2eTest.ts`.** That module is the one place a per-test fixture reaches every test, so importing them from `@playwright/test` bypasses it; `scripts/__tests__/e2eSharedTestFixture.spec.ts` enforces the import. Type-only names still come from `@playwright/test`.
 - **Ad-hoc live-UI probes.** Keep one-off scripts and screenshots in the artifact workspace outside the checkout. Follow the lane setup and guarded execution steps in the [Playwright UI bridge skill](../.agents/skills/playwright-ui-bridge/SKILL.md).
 - **Production browser lint admission remains open.** `tests/production-e2e/` is covered by `tests/tsconfig.json` and its Playwright config, but the full Oxlint and ESLint targets and the ESLint browser override admit only `tests/e2e/`. Bring the production suite into both lint paths in a separate change.
@@ -771,13 +771,13 @@ autofixes to owned files. Run `format:full` only on explicit request.
 Use the pinned `pnpm exec ast-grep run` for read-only structural searches.
 Rewrite modes are forbidden.
 
-| Command                                                                      | Purpose                                                                                                            |
-| ---------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
-| `pnpm test:watch`                                                            | Vitest watch mode for active development                                                                           |
-| `pnpm guard --profile focused -- pnpm test:run <target>`                     | Focused local run; pass the exact changed spec.                                                                    |
-| `pnpm test:coverage`                                                         | Full Vitest coverage run.                                                                                          |
-| `pnpm guard --profile broad -- pnpm test:e2e <spec>`                         | Focused local run of the exact affected specs. Bare command runs the full suite and is for explicit debugging only |
-| `pnpm guard --profile focused -- pnpm cargo:test --package <crate> <filter>` | Run affected Rust tests in debug mode                                                                              |
+| Command                                                                      | Purpose                                                                                 |
+| ---------------------------------------------------------------------------- | --------------------------------------------------------------------------------------- |
+| `pnpm test:watch`                                                            | Vitest watch mode for active development                                                |
+| `pnpm guard --profile focused -- pnpm test:run <target>`                     | Focused local run; pass the exact changed spec.                                         |
+| `pnpm test:coverage`                                                         | Full Vitest coverage run.                                                               |
+| `pnpm guard --profile broad -- pnpm test:e2e <spec>`                         | Explicit debugging run of the exact affected specs. A bare command runs the full suite. |
+| `pnpm guard --profile focused -- pnpm cargo:test --package <crate> <filter>` | Run affected Rust tests in debug mode                                                   |
 
 Run only checks affected by the changed files. Keep local verification focused on tests and
 formatting; run a broader check locally only for an explicit, targeted debugging need. Run
@@ -1063,9 +1063,7 @@ skipped dependencies. Every non-draft pull request runs that full path. A draft 
 without running the selected checks, because a skipped required check would pass.
 
 Pull-request CI runs no end-to-end tests. The nightly owns the full E2E train and the Browser AI
-WebGPU hardware proof. An author who changes browser-visible behavior runs the exact affected
-specs locally through the guard (`pnpm guard --profile broad -- pnpm test:e2e <spec>`) and reports
-that evidence; reviewers rely on those runs and the latest nightly.
+WebGPU hardware proof.
 
 The deterministic selector in `scripts/prValidationScope.ts` reads the complete Git diff between
 immutable base/head revisions, including both rename paths. It publishes `pr-validation-scope`
