@@ -152,6 +152,7 @@ export type LowEndMonoWarning = {
 
 export type RelationalMixBalanceSummary = {
     readonly loudnessRanking: readonly LoudnessRankingEntry[];
+    readonly loudnessRankingMetric: 'lufs' | 'rms' | null;
     readonly panSpread: PanSpreadSummary;
     readonly lowEndMonoWarnings: readonly LowEndMonoWarning[];
     readonly master: RelationalAudioMetricsSummary | null;

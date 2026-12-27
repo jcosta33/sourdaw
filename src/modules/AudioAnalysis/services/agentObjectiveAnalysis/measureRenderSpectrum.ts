@@ -54,8 +54,10 @@ export type MeasureRenderSpectrumInput = {
 
 /** The two weightings the readings need: amplitudes for the centroid, squares for energy. */
 type SpectrumAccumulation = {
-    readonly amplitude: Float64Array;
+    readonly interiorAmplitude: Float64Array;
+    readonly fallbackAmplitude: Float64Array;
     readonly energy: Float64Array;
+    hasInterior: boolean;
 };
 
 /**
@@ -121,15 +123,23 @@ function amplitudeTotal(spectrum: Float64Array): number {
 function accumulateFrame(
     accumulated: SpectrumAccumulation | null,
     frame: Float64Array,
-    amplitudeScale: number
+    isInterior: boolean
 ): SpectrumAccumulation {
     const running = accumulated ?? {
-        amplitude: new Float64Array(frame.length),
+        interiorAmplitude: new Float64Array(frame.length),
+        fallbackAmplitude: new Float64Array(frame.length),
         energy: new Float64Array(frame.length),
+        hasInterior: false,
     };
+    if (isInterior) {
+        running.hasInterior = true;
+    }
     for (let bin = 0; bin < frame.length; bin++) {
-        const amplitude = (frame[bin] ?? 0) * amplitudeScale;
-        running.amplitude[bin] = (running.amplitude[bin] ?? 0) + amplitude;
+        const amplitude = frame[bin] ?? 0;
+        if (isInterior) {
+            running.interiorAmplitude[bin] = (running.interiorAmplitude[bin] ?? 0) + amplitude;
+        }
+        running.fallbackAmplitude[bin] = (running.fallbackAmplitude[bin] ?? 0) + amplitude;
         running.energy[bin] = (running.energy[bin] ?? 0) + amplitude ** 2;
     }
     return running;
@@ -231,17 +241,15 @@ export function measureRenderSpectrum({
         if (!Number.isFinite(amplitudeSum) || amplitudeSum <= 0) {
             continue;
         }
-        const validStart = Math.max(0, offset);
-        const validEnd = Math.min(length, offset + windowLength);
-        const validCount = validEnd - validStart;
-        const amplitudeScale = validCount > 0 && validCount < windowLength ? Math.sqrt(windowLength / validCount) : 1;
-        accumulated = accumulateFrame(accumulated, spectrum, amplitudeScale);
+        const isInterior = offset >= 0 && offset + windowLength <= length;
+        accumulated = accumulateFrame(accumulated, spectrum, isInterior);
     }
 
     if (!accumulated) {
         return null;
     }
-    const centroid = centroidHz(accumulated.amplitude, sampleRate);
+    const centroidSource = accumulated.hasInterior ? accumulated.interiorAmplitude : accumulated.fallbackAmplitude;
+    const centroid = centroidHz(centroidSource, sampleRate);
     const bandEnergy = bandEnergyProfile(accumulated.energy, sampleRate);
     if (centroid === null || !bandEnergy) {
         return null;

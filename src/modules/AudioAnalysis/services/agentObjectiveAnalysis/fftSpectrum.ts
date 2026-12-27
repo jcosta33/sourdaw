@@ -1,20 +1,20 @@
 /**
  * Pure TypeScript iterative Cooley-Tukey radix-2 FFT with Hann windowing.
  *
- * Zero global mutable state (never touches `Meyda` singletons). Computes the
- * one-sided magnitude spectrum (length `fftSize / 2 + 1`) for a frame of real
- * samples with per-frame DC mean removal over real samples, Hann windowing of
- * those real samples, and clean zero-padding when `windowLength < fftSize`.
+ * Uses a bounded module-level lookup table for power-of-two Hann windows up to
+ * 16384 samples (never mutates `Meyda` singletons). Computes the one-sided
+ * magnitude spectrum (length `fftSize / 2 + 1`) for a frame of real samples
+ * with per-frame DC mean removal over real samples and Hann windowing.
  */
 
+const MAX_CACHED_WINDOW_LENGTH = 16384;
 const hannWindowCache = new Map<number, Float64Array>();
 
-function getHannWindow(length: number): Float64Array {
-    const cached = hannWindowCache.get(length);
-    if (cached) {
-        return cached;
-    }
+function isPowerOfTwo(value: number): boolean {
+    return Number.isInteger(value) && value >= 2 && (value & (value - 1)) === 0;
+}
 
+function buildHannWindow(length: number): Float64Array {
     const window = new Float64Array(length);
     if (length === 1) {
         window[0] = 1;
@@ -24,13 +24,20 @@ function getHannWindow(length: number): Float64Array {
             window[index] = 0.5 * (1 - Math.cos((2 * Math.PI * index) / denom));
         }
     }
-
-    hannWindowCache.set(length, window);
     return window;
 }
 
-function isPowerOfTwo(value: number): boolean {
-    return Number.isInteger(value) && value >= 2 && (value & (value - 1)) === 0;
+function getHannWindow(length: number): Float64Array {
+    if (isPowerOfTwo(length) && length <= MAX_CACHED_WINDOW_LENGTH) {
+        const cached = hannWindowCache.get(length);
+        if (cached) {
+            return cached;
+        }
+        const window = buildHannWindow(length);
+        hannWindowCache.set(length, window);
+        return window;
+    }
+    return buildHannWindow(length);
 }
 
 function bitReversePermute(real: Float64Array, imag: Float64Array): void {
@@ -103,16 +110,6 @@ export type ComputeFrameMagnitudeSpectrumInput = {
     readonly fftSize: number;
 };
 
-/**
- * Computes the one-sided magnitude spectrum (length `fftSize / 2 + 1`) for a
- * frame starting at `offset` with `windowLength` samples, zero-padded to
- * `fftSize`.
- *
- * Non-finite samples are treated as `0`. Per-frame DC mean is removed over the
- * real samples in `[offset, offset + windowLength)` that fall within
- * `[0, channel.length)`, and the Hann window is applied to those real samples
- * before zero-padding so the taper reaches 0 smoothly without step leakage.
- */
 function computeFiniteMean(channel: Float32Array, validStart: number, validEnd: number): number {
     let sum = 0;
     for (let index = validStart; index < validEnd; index++) {
@@ -126,23 +123,43 @@ function computeFiniteMean(channel: Float32Array, validStart: number, validEnd: 
 
 type FillWindowedRealInput = {
     readonly channel: Float32Array;
+    readonly offset: number;
     readonly validStart: number;
     readonly validCount: number;
+    readonly effectiveWindow: number;
     readonly mean: number;
     readonly fftSize: number;
 };
 
-function fillWindowedReal({ channel, validStart, validCount, mean, fftSize }: FillWindowedRealInput): Float64Array {
+function fillWindowedReal({
+    channel,
+    offset,
+    validStart,
+    validCount,
+    effectiveWindow,
+    mean,
+    fftSize,
+}: FillWindowedRealInput): Float64Array {
     const real = new Float64Array(fftSize);
-    const window = getHannWindow(validCount);
+    const window = getHannWindow(effectiveWindow);
+    const windowOffset = validStart - offset;
     for (let i = 0; i < validCount; i++) {
         const raw = channel[validStart + i] ?? 0;
         const finite = Number.isFinite(raw) ? raw : 0;
-        real[i] = (finite - mean) * (window[i] ?? 0);
+        real[windowOffset + i] = (finite - mean) * (window[windowOffset + i] ?? 0);
     }
     return real;
 }
 
+/**
+ * Computes the one-sided magnitude spectrum (length `fftSize / 2 + 1`) for a
+ * frame aligned to `[offset, offset + windowLength)`, zero-padded to `fftSize`.
+ *
+ * Non-finite samples are treated as `0`. Per-frame DC mean is removed over the
+ * real samples in `[offset, offset + windowLength)` that fall within
+ * `[0, channel.length)`. The full `windowLength` Hann window is applied at its
+ * aligned position so COLA-overlapping frames weight every sample uniformly.
+ */
 export function computeFrameMagnitudeSpectrum({
     channel,
     offset,
@@ -164,7 +181,7 @@ export function computeFrameMagnitudeSpectrum({
     }
 
     const mean = computeFiniteMean(channel, validStart, validEnd);
-    const real = fillWindowedReal({ channel, validStart, validCount, mean, fftSize });
+    const real = fillWindowedReal({ channel, offset, validStart, validCount, effectiveWindow, mean, fftSize });
     const imag = new Float64Array(fftSize);
     runRadix2FftInPlace(real, imag);
 

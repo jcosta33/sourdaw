@@ -4,11 +4,12 @@ import {
     type CrossTrackMaskingResult,
 } from '../../models/RelationalMixDiagnosticsTypes';
 
-import { ISO_THIRD_OCTAVE_BANDS } from './computeThirdOctaveProfile';
 import { computeFrameMagnitudeSpectrum } from './fftSpectrum';
+import { hannEnergySum } from './hannWindowEnergy';
 import { readRenderChannels } from './readRenderChannels';
+import { type BandBinRange, buildThirdOctaveBinRanges, ISO_THIRD_OCTAVE_BANDS } from './thirdOctaveBands';
 
-const DEFAULT_WINDOW_SIZE = 4096;
+const DEFAULT_WINDOW_SIZE = 8192;
 const MIN_WINDOW_SIZE = 512;
 const MAX_WINDOW_SIZE = 16384;
 const DEFAULT_MAX_CONFLICTS = 20;
@@ -16,7 +17,6 @@ const AUDIBLE_FLOOR_DBFS = -60;
 const AUDIBLE_FLOOR_POWER = 10 ** (AUDIBLE_FLOOR_DBFS / 10);
 const FULL_LOUDNESS_DBFS = -18;
 const MIN_REPORTABLE_OVERLAP_SCORE = 0.05;
-const FIRST_TONAL_BIN = 1;
 
 function resolveWindowSize(requested: number | undefined): number {
     if (
@@ -45,40 +45,15 @@ function resolveMaxConflicts(requested: number | undefined): number {
     return DEFAULT_MAX_CONFLICTS;
 }
 
-function hannEnergySum(windowLength: number): number {
-    if (windowLength <= 1) {
-        return windowLength === 1 ? 1 : 0;
-    }
-    const denom = windowLength - 1;
-    let sum = 0;
-    for (let i = 0; i < windowLength; i++) {
-        const w = 0.5 * (1 - Math.cos((2 * Math.PI * i) / denom));
-        sum += w * w;
-    }
-    return sum;
+function safeRate(sampleRate: number | undefined): number {
+    return sampleRate !== undefined && Number.isFinite(sampleRate) && sampleRate > 0 ? sampleRate : 48000;
 }
-
-function buildBandBinRanges(
-    sampleRate: number,
-    fftSize: number
-): readonly { readonly startBin: number; readonly endBin: number }[] {
-    const nyquistBin = fftSize >> 1;
-    const binWidthHz = sampleRate / fftSize;
-    return ISO_THIRD_OCTAVE_BANDS.map((band) => ({
-        startBin: Math.max(FIRST_TONAL_BIN, Math.ceil(band.lowHz / binWidthHz)),
-        endBin: Math.min(nyquistBin, Math.floor(band.highHz / binWidthHz)),
-    }));
-}
-
-type BandBinRange = {
-    readonly startBin: number;
-    readonly endBin: number;
-};
 
 type TrackEnvelopeInput = {
     readonly channels: readonly Float32Array[];
     readonly trackLength: number;
-    readonly frameOffsets: readonly number[];
+    readonly trackSampleRate: number;
+    readonly frameTimesSec: readonly number[];
     readonly windowSize: number;
     readonly bandBinRanges: readonly BandBinRange[];
 };
@@ -119,12 +94,13 @@ function accumulateFrameBands({
 function computeTrackBandEnvelopes({
     channels,
     trackLength,
-    frameOffsets,
+    trackSampleRate,
+    frameTimesSec,
     windowSize,
     bandBinRanges,
 }: TrackEnvelopeInput): Float64Array[] {
     const bandCount = bandBinRanges.length;
-    const frameCount = frameOffsets.length;
+    const frameCount = frameTimesSec.length;
     const envelopes = Array.from({ length: bandCount }, () => new Float64Array(frameCount));
     if (channels.length === 0 || trackLength <= 0 || frameCount === 0) {
         return envelopes;
@@ -133,7 +109,8 @@ function computeTrackBandEnvelopes({
     const nyquistBin = windowSize >> 1;
 
     for (let frameIndex = 0; frameIndex < frameCount; frameIndex++) {
-        const offset = frameOffsets[frameIndex] ?? 0;
+        const frameTimeSec = frameTimesSec[frameIndex] ?? 0;
+        const offset = Math.round(frameTimeSec * trackSampleRate);
         const validLength = Math.min(windowSize, trackLength - offset);
         if (validLength <= 0) {
             continue;
@@ -186,19 +163,20 @@ function compareConflicts(a: CrossTrackMaskingConflict, b: CrossTrackMaskingConf
     return a.bandCenterHz - b.bandCenterHz;
 }
 
-function buildFrameOffsets(maxLength: number, windowSize: number, hopSize: number): number[] {
-    if (maxLength <= windowSize) {
+function buildFrameTimesSec(maxDurationSec: number, windowSec: number, hopSec: number): number[] {
+    if (maxDurationSec <= windowSec) {
         return [0];
     }
-    const frameOffsets: number[] = [];
-    for (let offset = 0; offset + windowSize <= maxLength; offset += hopSize) {
-        frameOffsets.push(offset);
+    const frameTimes: number[] = [];
+    for (let timeSec = 0; timeSec + windowSec <= maxDurationSec + 1e-9; timeSec += hopSec) {
+        frameTimes.push(timeSec);
     }
-    const finalStart = maxLength - windowSize;
-    if (finalStart > (frameOffsets[frameOffsets.length - 1] ?? 0)) {
-        frameOffsets.push(finalStart);
+    const finalStart = maxDurationSec - windowSec;
+    const lastTime = frameTimes[frameTimes.length - 1] ?? 0;
+    if (finalStart > lastTime + 1e-6) {
+        frameTimes.push(finalStart);
     }
-    return frameOffsets;
+    return frameTimes;
 }
 
 type PairBandConflictInput = {
@@ -346,11 +324,13 @@ export function computeCrossTrackMasking({
     const hopSize = resolveHopSize(requestedHopSize, windowSize);
     const maxConflicts = resolveMaxConflicts(requestedMaxConflicts);
 
-    const sampleRate = tracks[0]?.buffer.sampleRate ?? 48000;
-    const safeSampleRate = Number.isFinite(sampleRate) && sampleRate > 0 ? sampleRate : 48000;
-    const maxLength = tracks.reduce((max, track) => Math.max(max, track.buffer.length), 0);
+    const safeSampleRate = safeRate(tracks[0]?.buffer.sampleRate);
+    const maxDurationSec = tracks.reduce(
+        (max, track) => Math.max(max, track.buffer.length / safeRate(track.buffer.sampleRate)),
+        0
+    );
 
-    if (tracks.length < 2 || maxLength <= 0) {
+    if (tracks.length < 2 || maxDurationSec <= 0) {
         return {
             conflicts: [],
             analyzedTrackCount: tracks.length,
@@ -361,25 +341,26 @@ export function computeCrossTrackMasking({
         };
     }
 
-    const frameOffsets = buildFrameOffsets(maxLength, windowSize, hopSize);
-    const bandBinRanges = buildBandBinRanges(safeSampleRate, windowSize);
-    const trackEnvelopes = tracks.map((track) =>
-        computeTrackBandEnvelopes({
+    const frameTimesSec = buildFrameTimesSec(maxDurationSec, windowSize / safeSampleRate, hopSize / safeSampleRate);
+    const trackEnvelopes = tracks.map((track) => {
+        const trackSampleRate = safeRate(track.buffer.sampleRate);
+        return computeTrackBandEnvelopes({
             channels: readRenderChannels(track.buffer),
             trackLength: track.buffer.length,
-            frameOffsets,
+            trackSampleRate,
+            frameTimesSec,
             windowSize,
-            bandBinRanges,
-        })
-    );
+            bandBinRanges: buildThirdOctaveBinRanges(trackSampleRate, windowSize),
+        });
+    });
 
-    const conflicts = collectPairConflicts(tracks, trackEnvelopes, frameOffsets.length);
+    const conflicts = collectPairConflicts(tracks, trackEnvelopes, frameTimesSec.length);
     conflicts.sort(compareConflicts);
 
     return {
         conflicts: conflicts.slice(0, maxConflicts),
         analyzedTrackCount: tracks.length,
-        frameCount: frameOffsets.length,
+        frameCount: frameTimesSec.length,
         windowSize,
         hopSize,
         sampleRate: safeSampleRate,

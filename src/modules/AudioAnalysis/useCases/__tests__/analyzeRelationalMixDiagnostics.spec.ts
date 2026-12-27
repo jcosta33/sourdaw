@@ -1,22 +1,18 @@
 import { describe, expect, it } from 'vitest';
 
+import { MockAudioBuffer } from '#/helpers/__tests__/audioContext.mock';
+
 import { analyzeRelationalMixDiagnostics } from '../analyzeRelationalMixDiagnostics';
 
 const SAMPLE_RATE = 48000;
 
 function makeBuffer(channels: readonly Float32Array[], sampleRate = SAMPLE_RATE): AudioBuffer {
     const length = channels[0]?.length ?? 0;
-    return {
-        length,
-        duration: length / sampleRate,
-        sampleRate,
-        numberOfChannels: channels.length,
-        getChannelData(index: number) {
-            return channels[index] ?? new Float32Array(length);
-        },
-        copyFromChannel() {},
-        copyToChannel() {},
-    } as unknown as AudioBuffer;
+    const buffer = MockAudioBuffer.create(channels.length, length, sampleRate);
+    for (const [index, samples] of channels.entries()) {
+        buffer.getChannelData(index).set(samples);
+    }
+    return buffer;
 }
 
 function twoSectionTone(freqHz: number, verseAmp: number, chorusAmp: number): Float32Array {
@@ -29,6 +25,14 @@ function twoSectionTone(freqHz: number, verseAmp: number, chorusAmp: number): Fl
     return samples;
 }
 
+function sineChannel(freqHz: number, length: number, amplitude: number): Float32Array {
+    const samples = new Float32Array(length);
+    for (let i = 0; i < length; i++) {
+        samples[i] = amplitude * Math.sin((2 * Math.PI * freqHz * i) / SAMPLE_RATE);
+    }
+    return samples;
+}
+
 describe('analyzeRelationalMixDiagnostics', () => {
     it('measures Verse-vs-Chorus loudness contrast, relative loudness ranking, pan spread, and low-end mono warnings', () => {
         const length = SAMPLE_RATE * 2;
@@ -36,10 +40,15 @@ describe('analyzeRelationalMixDiagnostics', () => {
         const wideBassL = twoSectionTone(60, 0.3, 0.4);
         const wideBassR = new Float32Array(length);
         for (let i = 0; i < length; i++) {
-            // Out-of-phase right channel creates high lowFrequencyStereoContent
             wideBassR[i] = -(wideBassL[i] ?? 0);
         }
         const monoBassCh = twoSectionTone(60, 0.1, 0.15);
+
+        const wideHiL = twoSectionTone(4000, 0.02, 0.02);
+        const wideHiR = new Float32Array(length);
+        for (let i = 0; i < length; i++) {
+            wideHiR[i] = -(wideHiL[i] ?? 0);
+        }
 
         const masterCh = new Float32Array(length);
         for (let i = 0; i < length; i++) {
@@ -75,6 +84,12 @@ describe('analyzeRelationalMixDiagnostics', () => {
                     sendCount: 1,
                     buffer: makeBuffer([wideBassL, wideBassR]),
                 },
+                {
+                    trackId: 'wide-hi',
+                    name: 'Wide Shaker',
+                    role: 'percussion',
+                    buffer: makeBuffer([wideHiL, wideHiR]),
+                },
             ],
             masterBuffer: makeBuffer([masterCh, masterCh]),
             sections: [
@@ -93,13 +108,15 @@ describe('analyzeRelationalMixDiagnostics', () => {
         expect(chorus.deltaFromTrackRmsDb!).toBeGreaterThan(verse.deltaFromTrackRmsDb!);
         expect(chorus.crestFactorDb).not.toBeNull();
 
-        // Loudness ranking: loudest track has relativeToLoudestDb === 0, quieter tracks are negative
-        expect(result.mixBalance.loudnessRanking).toHaveLength(3);
+        // Loudness ranking uses uniform LUFS scale and exact expected order
+        expect(result.mixBalance.loudnessRankingMetric).toBe('lufs');
+        expect(result.mixBalance.loudnessRanking.slice(0, 3).map((e) => e.trackId)).toEqual([
+            'vocal',
+            'wide-bass',
+            'mono-bass',
+        ]);
         expect(result.mixBalance.loudnessRanking[0]!.relativeToLoudestDb).toBe(0);
         expect(result.mixBalance.loudnessRanking[1]!.relativeToLoudestDb).toBeLessThan(0);
-        expect(result.mixBalance.loudnessRanking[2]!.relativeToLoudestDb).toBeLessThan(
-            result.mixBalance.loudnessRanking[1]!.relativeToLoudestDb
-        );
 
         // Pan spread summary
         expect(result.mixBalance.panSpread).toEqual({
@@ -111,10 +128,11 @@ describe('analyzeRelationalMixDiagnostics', () => {
             averagePan: expect.closeTo(0.1 / 3, 6),
         });
 
-        // Low-end mono warnings: fires on wide-bass, NOT on mono-bass
+        // Low-end mono warnings: fires on wide-bass, NOT on mono-bass or wide-hi (4 kHz only)
         const warnedIds = result.mixBalance.lowEndMonoWarnings.map((w) => w.trackId);
         expect(warnedIds).toContain('wide-bass');
         expect(warnedIds).not.toContain('mono-bass');
+        expect(warnedIds).not.toContain('wide-hi');
 
         // Master buffer measured
         expect(result.mixBalance.master).not.toBeNull();
@@ -127,6 +145,25 @@ describe('analyzeRelationalMixDiagnostics', () => {
         expect(json).not.toContain('Infinity');
         expect(json).not.toContain('getChannelData');
         expect(JSON.parse(json)).toEqual(result);
+    });
+
+    it('falls back to uniform RMS ranking when any non-silent track lacks integrated LUFS', () => {
+        const ampMinus20 = 10 ** (-20 / 20);
+        const ampMinus19 = 10 ** (-19 / 20);
+        const longTrack = sineChannel(1000, SAMPLE_RATE, ampMinus20); // 1.0 s -> has LUFS
+        const shortLouderTrack = sineChannel(1000, Math.round(SAMPLE_RATE * 0.3), ampMinus19); // 0.3 s -> LUFS is null
+
+        const result = analyzeRelationalMixDiagnostics({
+            tracks: [
+                { trackId: 'long-quieter', name: 'Long Quieter', buffer: makeBuffer([longTrack]) },
+                { trackId: 'short-louder', name: 'Short Louder', buffer: makeBuffer([shortLouderTrack]) },
+            ],
+        });
+
+        expect(result.mixBalance.loudnessRankingMetric).toBe('rms');
+        expect(result.mixBalance.loudnessRanking.map((e) => e.trackId)).toEqual(['short-louder', 'long-quieter']);
+        expect(result.mixBalance.loudnessRanking[0]!.relativeToLoudestDb).toBe(0);
+        expect(result.mixBalance.loudnessRanking[1]!.relativeToLoudestDb).toBeLessThan(0);
     });
 
     it('returns null master when masterBuffer is omitted', () => {

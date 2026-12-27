@@ -184,17 +184,21 @@ function summarizeAudioBuffer(
     };
 }
 
-function primaryLoudnessValue(track: RelationalTrackSummary): number | null {
-    return track.integratedLufs ?? track.rmsDbfs;
-}
+function buildLoudnessRanking(tracks: readonly RelationalTrackSummary[]): {
+    readonly loudnessRanking: readonly LoudnessRankingEntry[];
+    readonly loudnessRankingMetric: 'lufs' | 'rms' | null;
+} {
+    const nonSilent = tracks.filter((track) => !track.silent);
+    if (nonSilent.length === 0) {
+        return { loudnessRanking: [], loudnessRankingMetric: null };
+    }
 
-function buildLoudnessRanking(tracks: readonly RelationalTrackSummary[]): readonly LoudnessRankingEntry[] {
+    const useLufs = nonSilent.every((track) => track.integratedLufs !== null);
+    const metric: 'lufs' | 'rms' = useLufs ? 'lufs' : 'rms';
+
     const scored: { track: RelationalTrackSummary; score: number }[] = [];
-    for (const track of tracks) {
-        if (track.silent) {
-            continue;
-        }
-        const score = primaryLoudnessValue(track);
+    for (const track of nonSilent) {
+        const score = useLufs ? track.integratedLufs : track.rmsDbfs;
         if (score !== null) {
             scored.push({ track, score });
         }
@@ -209,21 +213,24 @@ function buildLoudnessRanking(tracks: readonly RelationalTrackSummary[]): readon
 
     const top = scored[0];
     if (!top) {
-        return [];
+        return { loudnessRanking: [], loudnessRankingMetric: null };
     }
 
     const loudest = top.score;
     const average = scored.reduce((sum, entry) => sum + entry.score, 0) / scored.length;
 
-    return scored.map(({ track, score }) => ({
-        trackId: track.trackId,
-        name: track.name,
-        role: track.role,
-        integratedLufs: track.integratedLufs,
-        rmsDbfs: track.rmsDbfs,
-        relativeToLoudestDb: score - loudest,
-        relativeToMixAverageDb: score - average,
-    }));
+    return {
+        loudnessRankingMetric: metric,
+        loudnessRanking: scored.map(({ track, score }) => ({
+            trackId: track.trackId,
+            name: track.name,
+            role: track.role,
+            integratedLufs: track.integratedLufs,
+            rmsDbfs: track.rmsDbfs,
+            relativeToLoudestDb: score - loudest,
+            relativeToMixAverageDb: score - average,
+        })),
+    };
 }
 
 function buildPanSpread(tracks: readonly RelationalTrackSummary[]): PanSpreadSummary {
@@ -330,10 +337,13 @@ export function computeRelationalMixDiagnostics({
         maxConflicts: maxMaskingConflicts,
     });
 
+    const { loudnessRanking, loudnessRankingMetric } = buildLoudnessRanking(trackSummaries);
+
     return {
         tracks: trackSummaries,
         mixBalance: {
-            loudnessRanking: buildLoudnessRanking(trackSummaries),
+            loudnessRanking,
+            loudnessRankingMetric,
             panSpread: buildPanSpread(trackSummaries),
             lowEndMonoWarnings: buildLowEndMonoWarnings(trackSummaries),
             master: masterSummary,

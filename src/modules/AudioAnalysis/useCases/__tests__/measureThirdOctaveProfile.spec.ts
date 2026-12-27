@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
+import { MockAudioBuffer } from '#/helpers/__tests__/audioContext.mock';
+
 import { measureRenderSpectrum } from '../../services/agentObjectiveAnalysis/measureRenderSpectrum';
 import { measureThirdOctaveProfile } from '../measureThirdOctaveProfile';
 
@@ -7,17 +9,11 @@ const SAMPLE_RATE = 48000;
 
 function makeBuffer(channels: readonly Float32Array[], sampleRate = SAMPLE_RATE): AudioBuffer {
     const length = channels[0]?.length ?? 0;
-    return {
-        length,
-        duration: length / sampleRate,
-        sampleRate,
-        numberOfChannels: channels.length,
-        getChannelData(index: number) {
-            return channels[index] ?? new Float32Array(length);
-        },
-        copyFromChannel() {},
-        copyToChannel() {},
-    } as unknown as AudioBuffer;
+    const buffer = MockAudioBuffer.create(channels.length, length, sampleRate);
+    for (const [index, samples] of channels.entries()) {
+        buffer.getChannelData(index).set(samples);
+    }
+    return buffer;
 }
 
 function sineChannel(frequencyHz: number, length: number, amplitude = 0.5, sampleRate = SAMPLE_RATE): Float32Array {
@@ -57,7 +53,7 @@ describe('measureThirdOctaveProfile', () => {
         expect(spec55!.centroidHz - spec35!.centroidHz).toBeGreaterThan(15);
     });
 
-    it('peaks in the exact ISO 1/3-octave bands for 100 Hz, 1 kHz, and 8 kHz pure tones', () => {
+    it('peaks in the exact ISO 1/3-octave bands for 100 Hz, 1 kHz, and 8 kHz pure tones with Parseval dBFS accuracy', () => {
         const length = SAMPLE_RATE;
         for (const freqHz of [100, 1000, 8000]) {
             const profile = measureThirdOctaveProfile(makeBuffer([sineChannel(freqHz, length, 0.5)]));
@@ -68,10 +64,50 @@ describe('measureThirdOctaveProfile', () => {
             const peakBand = profile.bands.find((band) => band.centerHz === freqHz);
             expect(peakBand).toBeDefined();
             expect(peakBand!.relativeEnergy).toBeGreaterThan(0.8);
+            // amplitude 0.5 sine -> mean-square 0.125 -> -9.03 dBFS
+            expect(peakBand!.levelDbfs).toBeGreaterThan(-9.53);
+            expect(peakBand!.levelDbfs).toBeLessThan(-8.53);
 
             const sumRelative = profile.bands.reduce((sum, band) => sum + band.relativeEnergy, 0);
             expect(sumRelative).toBeCloseTo(1, 5);
         }
+    });
+
+    it('preserves total band power across adjacent band boundaries (14,140 Hz and 11,180 Hz) with zero gaps or double-counting', () => {
+        const length = SAMPLE_RATE;
+        for (const freqHz of [14140, 11180]) {
+            const profile = measureThirdOctaveProfile(makeBuffer([sineChannel(freqHz, length, 0.5)]));
+            const totalPower = profile.bands.reduce((sum, band) => sum + 10 ** (band.levelDbfs / 10), 0);
+            const totalDbfs = 10 * Math.log10(totalPower);
+            expect(totalDbfs).toBeGreaterThan(-10.03);
+            expect(totalDbfs).toBeLessThan(-8.03);
+        }
+    });
+
+    it('samples narrow low-frequency bands (40 Hz at 96 kHz) via nearest-bin fallback instead of dropping them', () => {
+        const sr96 = 96000;
+        const profile = measureThirdOctaveProfile(makeBuffer([sineChannel(40, sr96, 0.5, sr96)], sr96));
+        expect(profile.silent).toBe(false);
+        expect([31.5, 40]).toContain(profile.peakBandHz);
+        const band40 = profile.bands.find((band) => band.centerHz === 40);
+        expect(band40!.levelDbfs).toBeGreaterThan(-20);
+    });
+
+    it('does not amplify a 4-sample trailing impulse in measureRenderSpectrum', () => {
+        const baseLength = 49152;
+        const length = baseLength + 4;
+        const channel = new Float32Array(length);
+        for (let i = 0; i < baseLength; i++) {
+            channel[i] = 0.1 * Math.sin((2 * Math.PI * 1000 * i) / SAMPLE_RATE);
+        }
+        channel[baseLength] = 0;
+        channel[baseLength + 1] = 0.9;
+        channel[baseLength + 2] = -0.9;
+        channel[baseLength + 3] = 0;
+
+        const spectrum = measureRenderSpectrum({ channels: [channel], length, sampleRate: SAMPLE_RATE });
+        expect(spectrum).not.toBeNull();
+        expect(spectrum!.rolloffHz).toBeLessThan(1500);
     });
 
     it('reports negative tilt for warm/low-heavy spectra, positive tilt for bright spectra, and higher flatness for broadband noise than pure tones', () => {
@@ -130,6 +166,9 @@ describe('measureThirdOctaveProfile', () => {
         const short512 = measureThirdOctaveProfile(makeBuffer([sineChannel(1000, 512, 0.5)]));
         expect(short512.silent).toBe(false);
         expect(short512.peakBandHz).toBe(1000);
+        const short512Band = short512.bands.find((b) => b.centerHz === 1000);
+        expect(short512Band!.levelDbfs).toBeGreaterThan(-9.53);
+        expect(short512Band!.levelDbfs).toBeLessThan(-8.53);
         assertFiniteJsonSerializable(short512);
 
         const corrupt = sineChannel(1000, 4096, 0.5);

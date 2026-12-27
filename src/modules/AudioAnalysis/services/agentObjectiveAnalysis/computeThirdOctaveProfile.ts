@@ -1,65 +1,21 @@
 import { type ThirdOctaveBandReading, type ThirdOctaveProfileResult } from '../../models/RelationalMixDiagnosticsTypes';
 
 import { computeFrameMagnitudeSpectrum } from './fftSpectrum';
+import { hannEnergySum } from './hannWindowEnergy';
 import { RENDER_SILENCE_LINEAR } from './measureRenderLevels';
-
-/**
- * Standard 29 ISO 266 1/3-octave center frequencies from 25 Hz to 16 kHz.
- * Band edges follow IEC 61260 base-2 ratios: `centerHz / 2^(1/6)` to `centerHz * 2^(1/6)`.
- */
-export const ISO_THIRD_OCTAVE_CENTERS_HZ = [
-    25, 31.5, 40, 50, 63, 80, 100, 125, 160, 200, 250, 315, 400, 500, 630, 800, 1000, 1250, 1600, 2000, 2500, 3150,
-    4000, 5000, 6300, 8000, 10000, 12500, 16000,
-] as const;
+import { buildThirdOctaveBinRanges, ISO_THIRD_OCTAVE_BANDS } from './thirdOctaveBands';
 
 export const THIRD_OCTAVE_FFT_SIZE = 8192;
 const THIRD_OCTAVE_HOP = 2048;
 const FLOOR_DBFS = -120;
 const FLOOR_LINEAR_POWER = 10 ** (FLOOR_DBFS / 10);
-const HALF_THIRD_OCTAVE_RATIO = 2 ** (1 / 6);
 const FIRST_TONAL_BIN = 1;
-
-export type ThirdOctaveBandSpec = {
-    readonly centerHz: number;
-    readonly label: string;
-    readonly lowHz: number;
-    readonly highHz: number;
-};
-
-function formatBandLabel(centerHz: number): string {
-    if (centerHz >= 1000) {
-        const khz = centerHz / 1000;
-        const formatted = Number.isInteger(khz) && khz >= 10 ? String(khz) : khz.toFixed(1).replace(/\.0$/, '.0');
-        return `${formatted} kHz`;
-    }
-    return `${centerHz} Hz`;
-}
-
-export const ISO_THIRD_OCTAVE_BANDS: readonly ThirdOctaveBandSpec[] = ISO_THIRD_OCTAVE_CENTERS_HZ.map((centerHz) => ({
-    centerHz,
-    label: formatBandLabel(centerHz),
-    lowHz: centerHz / HALF_THIRD_OCTAVE_RATIO,
-    highHz: centerHz * HALF_THIRD_OCTAVE_RATIO,
-}));
 
 export type ComputeThirdOctaveProfileInput = {
     readonly channels: readonly Float32Array[];
     readonly length: number;
     readonly sampleRate: number;
 };
-
-function hannEnergySum(windowLength: number): number {
-    if (windowLength <= 1) {
-        return windowLength === 1 ? 1 : 0;
-    }
-    const denom = windowLength - 1;
-    let sum = 0;
-    for (let i = 0; i < windowLength; i++) {
-        const w = 0.5 * (1 - Math.cos((2 * Math.PI * i) / denom));
-        sum += w * w;
-    }
-    return sum;
-}
 
 function powerToDbfs(power: number): number {
     if (!Number.isFinite(power) || power <= FLOOR_LINEAR_POWER) {
@@ -215,20 +171,16 @@ function accumulateMeanPowerSpectrum(
 }
 
 function integrateBandPowers(accumulatedPower: Float64Array, sampleRate: number): Float64Array {
-    const nyquistBin = accumulatedPower.length - 1;
-    const bandPowers = new Float64Array(ISO_THIRD_OCTAVE_BANDS.length);
-    const binWidthHz = sampleRate / THIRD_OCTAVE_FFT_SIZE;
+    const binRanges = buildThirdOctaveBinRanges(sampleRate, THIRD_OCTAVE_FFT_SIZE);
+    const bandPowers = new Float64Array(binRanges.length);
 
-    for (let bandIndex = 0; bandIndex < ISO_THIRD_OCTAVE_BANDS.length; bandIndex++) {
-        const band = ISO_THIRD_OCTAVE_BANDS[bandIndex];
-        if (!band) {
+    for (let bandIndex = 0; bandIndex < binRanges.length; bandIndex++) {
+        const range = binRanges[bandIndex];
+        if (!range) {
             continue;
         }
-        const startBin = Math.max(FIRST_TONAL_BIN, Math.ceil(band.lowHz / binWidthHz));
-        const endBin = Math.min(nyquistBin, Math.floor(band.highHz / binWidthHz));
-
         let power = 0;
-        for (let bin = startBin; bin <= endBin; bin++) {
+        for (let bin = range.startBin; bin <= range.endBin; bin++) {
             power += accumulatedPower[bin] ?? 0;
         }
         bandPowers[bandIndex] = power;
