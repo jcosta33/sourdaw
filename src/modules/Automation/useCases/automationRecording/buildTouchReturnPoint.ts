@@ -56,10 +56,17 @@ export function buildTouchReturnPoint(
         return null;
     }
     const next = lanePoints[segmentIndex + 1];
+    const previous = lanePoints[segmentIndex - 1];
     // Smooth reads the point before its segment's anchor, so inserting a point
-    // here would move that neighbour (and changing an anchor's own shape when
-    // landing exactly would too). #4078: leave smooth outside this return.
-    if (start.curve === 'smooth' || next?.curve === 'smooth') {
+    // here would move a neighbour: the smooth segment ending at the insertion
+    // beat (its next point), one starting there, or the following smooth one
+    // (its previous point). #4078: leave smooth outside this return. An exact
+    // landing restores the old value, so a following smooth segment keeps the
+    // same previous-point input.
+    if (previous?.curve === 'smooth' || start.curve === 'smooth') {
+        return null;
+    }
+    if (returnBeat !== start.beat && next?.curve === 'smooth') {
         return null;
     }
     if (returnBeat === start.beat) {

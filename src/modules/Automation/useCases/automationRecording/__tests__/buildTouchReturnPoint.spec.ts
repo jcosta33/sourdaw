@@ -131,4 +131,19 @@ describe('buildTouchReturnPoint', () => {
         const smoothNext: AutomationPoint = { ...point(4, 1, 'smooth'), tension: 0.2 };
         expect(buildTouchReturnPoint([point(0, 0.2), smoothNext, point(8, 0)], 2)).toBeNull();
     });
+
+    it('declines when the smooth segment ending at the return would change its next point', () => {
+        const oldLane: AutomationPoint[] = [{ ...point(0, 0.4, 'smooth'), tension: 0.2 }, point(4, 0.4), point(8, 1)];
+        expect(buildTouchReturnPoint(oldLane, 6)).toBeNull();
+    });
+
+    it('allows an exact landing whose following smooth segment keeps its input', () => {
+        const oldLane: AutomationPoint[] = [
+            point(0, 0.2),
+            point(4, 0.4),
+            { ...point(8, 1, 'smooth'), tension: 0.2 },
+            point(12, 0.1),
+        ];
+        expect(buildTouchReturnPoint(oldLane, 4)).toEqual(oldLane[1]);
+    });
 });

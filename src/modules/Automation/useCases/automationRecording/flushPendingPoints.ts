@@ -24,6 +24,40 @@ function segmentCeiling(lane: AutomationLane, firstValue: number, secondValue: n
     return highest > lane.maxValue ? Math.min(derived, highest) : lane.maxValue;
 }
 
+function wouldRaiseSegmentCeiling(lane: AutomationLane, returnBeat: number, returnValue: number): boolean {
+    const beforeIndex = lane.points.findLastIndex((point) => point.beat <= returnBeat);
+    if (beforeIndex < 0) {
+        return false;
+    }
+    const before = lane.points[beforeIndex];
+    if (before === undefined) {
+        return false;
+    }
+    const after = lane.points[beforeIndex + 1];
+    const afterValue = after?.value ?? before.value;
+    return segmentCeiling(lane, returnValue, afterValue) > segmentCeiling(lane, before.value, afterValue);
+}
+
+function restoreBaselineTail(laneId: string, baseline: readonly AutomationPoint[], returnBeat: number): void {
+    const state = automationStore.value;
+    if (!state) {
+        return;
+    }
+    automationStore.set({
+        lanes: state.lanes.map((lane) =>
+            lane.id === laneId
+                ? {
+                      ...lane,
+                      points: [
+                          ...lane.points.filter((point) => point.beat <= returnBeat),
+                          ...baseline.filter((point) => point.beat > returnBeat),
+                      ],
+                  }
+                : lane
+        ),
+    });
+}
+
 function addTouchReturnPoint(laneId: string, session: RecordingSession, thinned: readonly AutomationPoint[]): void {
     if (!isTouchRecording(session.trackId)) {
         return;
@@ -39,27 +73,20 @@ function addTouchReturnPoint(laneId: string, session: RecordingSession, thinned:
 
     const baseline = session.gestureBaseline ?? lane.points;
     const returnPoint = buildTouchReturnPoint(baseline, lastThinned.beat);
-    if (returnPoint === null) {
-        return;
-    }
-    // A legacy gain lane lets a stored endpoint raise its segment ceiling. A
-    // sampled overshoot must not unclamp audio outside the gesture, but a
-    // return that changes no segment's existing ceiling is valid (the lane may
-    // already hold a point above its declared max).
-    const segmentIndex = baseline.findLastIndex((point) => point.beat <= lastThinned.beat);
-    const nextPoint = segmentIndex < 0 ? undefined : baseline[segmentIndex + 1];
-    if (nextPoint !== undefined && returnPoint.value > lane.maxValue) {
-        const ceilingWithout = segmentCeiling(lane, lastThinned.value, nextPoint.value);
-        const ceilingWith = segmentCeiling(lane, returnPoint.value, nextPoint.value);
-        if (ceilingWith > ceilingWithout) {
-            return;
-        }
+    if (returnPoint !== null && !wouldRaiseSegmentCeiling(lane, lastThinned.beat, returnPoint.value)) {
+        // Zero merge epsilon: the return point is the hard step back to the old
+        // curve at the last captured beat. It must follow that recorded point in
+        // the tied-point order, not replace it.
+        batchAddAutomationPoints(laneId, [returnPoint], 0);
     }
 
-    // Zero merge epsilon: the return point is the hard step back to the old
-    // curve at the last captured beat. It must follow that recorded point in
-    // the tied-point order, not replace it.
-    batchAddAutomationPoints(laneId, [returnPoint], 0);
+    if (session.touchSpannedLoop) {
+        // The earlier lap's samples lie beyond the release beat on the timeline.
+        // They belong to the gesture that is ending, so restore the lane they
+        // covered to the pre-gesture curve.
+        restoreBaselineTail(laneId, baseline, lastThinned.beat);
+        session.touchSpannedLoop = false;
+    }
 }
 
 export function flushPendingPoints(key: string, returnToCurve = false): void {

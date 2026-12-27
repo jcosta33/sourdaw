@@ -161,6 +161,9 @@ describe('a Touch ride returns to the pre-existing lane', () => {
         releaseTouchAutomation(TRACK_ID, 'gain');
 
         expect(getAutomationValueAtBeat(LANE_ID, 2.5)).toBeCloseTo(0.2, 10);
+        expect(getAutomationValueAtBeat(LANE_ID, 3.9)).toBeCloseTo(0.2, 10);
+        expect(getAutomationValueAtBeat(LANE_ID, 3.95)).toBeCloseTo(0.2, 10);
+        expect(getAutomationValueAtBeat(LANE_ID, 8)).toBeCloseTo(0.8, 10);
     });
 
     it('does not let a sampled spline overshoot raise a legacy gain lane ceiling', () => {
@@ -222,5 +225,18 @@ describe('a Touch ride returns to the pre-existing lane', () => {
             cp1: { x: 0.2, y: 0.9 },
             cp2: { x: 0.8, y: 0.1 },
         });
+    });
+
+    it('does not raise a held legacy gain lane ceiling from the lane tail', () => {
+        seedProject([
+            { beat: 0, value: 1.5, curve: 'linear', tension: 0 },
+            { beat: 4, value: 1.5, curve: 'linear', tension: 0 },
+        ]);
+
+        recordShortRide();
+        releaseTouchAutomation(TRACK_ID, 'gain');
+
+        expect(getAutomationValueAtBeat(LANE_ID, 6)).toBeLessThanOrEqual(1);
+        expect(storedLanePoints().some((point) => point.beat === 4.5 && point.value > 1)).toBe(false);
     });
 });
