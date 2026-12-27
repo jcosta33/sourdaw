@@ -52,13 +52,13 @@ import specifier whose Vite query carries `worker` or `sharedworker` (including 
 or `?sharedworker`) in production code under `src/`, resolves the target,
 and reports a row unless it lies under `src/modules/<Module>/workers/` or `src/infra/<area>/workers/`.
 Vite turns each matched glob file into a Worker constructor, so the gate resolves the glob pattern against
-the same `workers/` rule. A target
+the same `workers/` rule; a glob names a set, so only its location is checked. A target
 that is not a string literal is a row too, since nothing can check where it points; that includes a
 template-literal dynamic import whose literal text carries a worker query, such as
 ``import(`./${name}?worker&inline`)``. `?worker&url` is a worklet
 processor URL and is governed by `worklets/` instead. A specifier built at run time, such as `import(path)`, is
 invisible to static readers in general and stays a review matter outside the infra worker closure. For
-spawned infra workers, the gate resolves the entry and follows local imports, re-exports, type imports
+an explicitly named infra worker entry, the gate resolves it and follows local imports, re-exports, type imports
 and literal dynamic imports through helpers. It rejects unresolved dependencies, nonliteral dynamic
 imports, paths into `src/app`, `src/modules`, `src/helpers` or desktop IPC, and checkout files outside
 the source inventory. Packages resolved by
