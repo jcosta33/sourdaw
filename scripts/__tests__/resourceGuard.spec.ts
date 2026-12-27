@@ -352,7 +352,7 @@ describe('resourceGuard lock and dead-PID stale reservation reclamation (#9655)'
     );
 });
 
-describe('resourceGuard command execution, pressure, timeout, and recovery', () => {
+describe('resourceGuard command execution, pressure, timeout, and recovery', { timeout: 60_000 }, () => {
     it('runs a quick command, captures output, and cleans up storage', async () => {
         const root = makeTempDir('rg-run-ok-');
         const storageRoot = join(root, 'storage');

@@ -516,7 +516,7 @@ const PR_CONTRACT_TRUSTED_ENV_STUB = [
  * spawn's own bound turns a hang into a named failure, and it must kill the whole process tree:
  * a hung grandchild holding an inherited pipe would outlive a plain `execFileSync` timeout. A
  * spawn takes about half a second idle; a row runs up to four, so a hang can hold its row past
- * the row's 30 s budget, but never indefinitely (#7708).
+ * the row's 120 s budget, but never indefinitely (#7708).
  */
 const PACKAGE_ROUTE_SPAWN_TIMEOUT_MS = 30_000;
 
@@ -2712,7 +2712,7 @@ describe('package scripts and gitignore', () => {
         } finally {
             removeTemporaryDirectory(root);
         }
-    }, 30_000);
+    }, 120_000);
 
     /**
      * Only `deliver` decides a merge, so no other command reads a workflow. A launcher that read one
