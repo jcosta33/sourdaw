@@ -126,8 +126,20 @@ import { readNativeOfflineMidiSource } from './readNativeOfflineMidiSource';
 import { renderTempoTimeline } from './renderTempoTimeline';
 import { resolveTrackClipsWithComping } from './resolveTrackClipsWithComping';
 
+type NativeOfflineCapturedInput = Pick<
+    ReturnType<typeof captureOfflineRenderInput>,
+    'renderContext' | 'scheduling' | 'loadedExternalInstanceIds' | 'acquireNativeSampleBank'
+>;
+
 export type NativeOfflineRenderInput = Readonly<{
-    captured?: ReturnType<typeof captureOfflineRenderInput>;
+    captured?: NativeOfflineCapturedInput;
+    /** Prebuilt strip/routing batches (subgraph print); mixdown's own builder runs when absent. */
+    graphCommands?: Readonly<{
+        stripCommands: readonly AudioGraphCommand[];
+        routingCommands: readonly AudioGraphCommand[];
+    }>;
+    /** Reports each audio clip buffer this render schedules, once per clip. */
+    onBufferScheduled?: (buffer: AudioBuffer) => void;
     transport: NativeGraphTransport;
     sampleRate: number;
     frameCount: number;
@@ -333,14 +345,16 @@ export async function renderOfflineWithNativeEngine(
         input.hostedPluginRuntime ?? readNativeOfflineHostedRuntime(input.captured?.loadedExternalInstanceIds);
 
     // ── Strips and routing, on the same precedence the web path decides them ─
-    const { stripCommands, routingCommands } = buildNativeOfflineGraphCommands({
-        renderableTracks,
-        projectTracks: input.projectTracks,
-        captured: input.captured,
-        contributingTrackIds,
-        soloGatedByTrackId,
-        vcaMultiplierByTrackId,
-    });
+    const { stripCommands, routingCommands } =
+        input.graphCommands ??
+        buildNativeOfflineGraphCommands({
+            renderableTracks,
+            projectTracks: input.projectTracks,
+            captured: input.captured,
+            contributingTrackIds,
+            soloGatedByTrackId,
+            vcaMultiplierByTrackId,
+        });
 
     // ── Programme: automation writes and clip playbacks per scheduled track ─
     // The decoded audio an audio clip plays, or `null` (warned) when it has none worth scheduling.
@@ -517,6 +531,7 @@ export async function renderOfflineWithNativeEngine(
                 continue;
             }
             remainingClipSlots -= playbacks.length;
+            input.onBufferScheduled?.(source.buffer);
 
             commands.push(...playbacks.map((playback) => scheduleClipCommand(track.id, source, playback, sampleRate)));
         }

@@ -18,10 +18,12 @@ import { createDisabledSinkStripCommand } from './createDisabledSinkStripCommand
 import { expandRoutingStripIds } from './expandRoutingStripIds';
 import { resolveOutputTarget } from './resolveOutputTarget';
 
+type NativeOfflineGraphCaptured = Pick<ReturnType<typeof captureOfflineRenderInput>, 'nativeDevices' | 'renderContext'>;
+
 export type BuildNativeOfflineGraphCommandsInput = Readonly<{
     renderableTracks: readonly Track[];
     projectTracks?: readonly Track[];
-    captured?: ReturnType<typeof captureOfflineRenderInput>;
+    captured?: NativeOfflineGraphCaptured;
     contributingTrackIds: ReadonlySet<string>;
     soloGatedByTrackId: ReadonlyMap<string, boolean>;
     vcaMultiplierByTrackId: ReadonlyMap<string, number>;
@@ -87,7 +89,7 @@ function buildNativeStripCommands({
     contributingTrackIds: ReadonlySet<string>;
     soloGatedByTrackId: ReadonlyMap<string, boolean>;
     vcaMultiplierByTrackId: ReadonlyMap<string, number>;
-    captured?: ReturnType<typeof captureOfflineRenderInput>;
+    captured?: NativeOfflineGraphCaptured;
 }): AudioGraphCommand[] {
     const vcaCommands = buildActiveVcaTrackCommands(projectTracks, renderableTracks);
     const renderableCommands = renderableTracks.map((track): AudioGraphCommand => {

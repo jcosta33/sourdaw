@@ -34,6 +34,7 @@ import { prepareOfflineContext } from './prepareOfflineContext';
 import { projectStripTrack, type TargetMixerDisposition } from './projectStripTrack';
 import { readOfflineAdjustmentLayerSnapshot } from './readOfflineAdjustmentLayerSnapshot';
 import { renderInSegments } from './renderInSegments';
+import { renderNativeSubgraphOffline } from './renderNativeSubgraphOffline';
 import { resolveContributorVcaMultiplier } from './resolveContributorVcaMultiplier';
 import { resolveHistoryAwareRenderContext } from './resolveHistoryAwareRenderContext';
 import { resolveMuteHonoringTrackIds } from './resolveMuteHonoringTrackIds';
@@ -218,6 +219,41 @@ export async function renderTrackSubgraphOffline({
         baseFrameCount,
         onWarning,
     });
+    const projectTracks: readonly Track[] =
+        (source ? source.project.tracks?.tracks : trackStore.value?.tracks) ?? renderTracks;
+    // A track that qualifies for native Mixdown prints through the native
+    // engine first, carrying its loaded hosted plugins and their automation.
+    // Any gate decline, non-qualifying chain or native decline returns null
+    // here and takes the Web Audio graph below unchanged.
+    const nativeBuffer = await renderNativeSubgraphOffline({
+        targetTrackId,
+        renderTracks,
+        printTrackIds,
+        includeInserts,
+        includeAutomation,
+        includeSends,
+        targetMixer,
+        includeTargetVca,
+        cropPrintedLatency,
+        shiftFrames,
+        source,
+        capturedInput: captured,
+        latency,
+        renderContext,
+        baseFrameCount,
+        historyFrameCount,
+        outputFrameCount,
+        sampleRate,
+        projectTracks,
+        onProgress,
+        onWarning,
+        onScheduled,
+        onRenderedEdge,
+        abortSignal,
+    });
+    if (nativeBuffer) {
+        return nativeBuffer;
+    }
     const durationSeconds = baseDurationSeconds + shiftFrames / sampleRate;
     const offlineCtx = new OfflineAudioContext(TRACK_RENDER_CHANNEL_COUNT, baseFrameCount + shiftFrames, sampleRate);
     // The frame scheduler for this context. One instance per
@@ -240,8 +276,6 @@ export async function renderTrackSubgraphOffline({
     // contributor routed into a muted key source is silent here even though its
     // own mute is not the one that silenced it — the same answer the mixdown
     // reaches from the same computation.
-    const projectTracks: readonly Track[] =
-        (source ? source.project.tracks?.tracks : trackStore.value?.tracks) ?? renderTracks;
     const printedTrackIds = new Set([targetTrackId, ...printTrackIds]);
     const contributingTrackIds = resolvePrintReachability({
         tracks: renderTracks,
