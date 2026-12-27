@@ -11,6 +11,7 @@ import { runZeroTestGuard } from '../runVitestZeroTestGuard.ts';
 import { POST_KILL_WAIT_MS } from '../vitestChildStop.ts';
 import { UNIT_SHARD_EXCLUDED_SPECS, unitShardExcludeGlob } from '../vitestUnitShardExclusions.ts';
 import {
+    attachStderrMonitor,
     createVitestTeardownTimeoutTracker,
     executedAssertionCount,
     formatSilentZeroCollectionFailure,
@@ -1152,8 +1153,20 @@ describe('runZeroTestGuard', () => {
                 '',
             ].join('\n')
         );
+        const child = spawn(process.execPath, [driver], { stdio: 'pipe' });
+        const killIfAlive = (): void => {
+            if (child.exitCode !== null) {
+                return;
+            }
+            try {
+                child.kill('SIGKILL');
+            } catch (error) {
+                if (!(error instanceof Error && 'code' in error && error.code === 'ESRCH')) {
+                    throw error;
+                }
+            }
+        };
         try {
-            const child = spawn(process.execPath, [driver], { stdio: 'pipe' });
             child.stderr.once('data', () => {
                 child.stderr.destroy();
                 writeFileSync(readyPath, 'go');
@@ -1165,6 +1178,7 @@ describe('runZeroTestGuard', () => {
             expect(retainedProgress.length).toBeGreaterThan(0);
             expect(existsSync(retainedProgress)).toBe(true);
         } finally {
+            killIfAlive();
             rmSync(root, { recursive: true, force: true });
         }
     }, 30_000);
@@ -1458,6 +1472,243 @@ describe('runZeroTestGuard', () => {
             failingStderr.destroy();
             errorSpy.mockRestore();
             rmSync(root, { recursive: true, force: true });
+        }
+    });
+
+    it('exits 1 when child error precedes exit(0, null) during async stderr drain', async () => {
+        const root = mkdtempSync(join(tmpdir(), 'sourdaw-teardown-error-exit0-'));
+        const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+        const openStderr = new PassThrough();
+        try {
+            const status = await runZeroTestGuard({
+                vitestBin: 'fake-vitest',
+                args: [],
+                cwd: repoRoot,
+                stdio: 'pipe',
+                stderrDrainTimeoutMs: 5_000,
+                env: { SOURDAW_VITEST_DIAGNOSTICS_DIR: root },
+                spawnChild: () => {
+                    const child = new FakeChild(4510, (self) => {
+                        self.emit('error', Object.assign(new Error('late error'), { code: 'EIO' }));
+                        queueMicrotask(() => {
+                            Object.defineProperty(self, 'exitCode', { value: 0 });
+                            self.emit('exit', 0, null);
+                            openStderr.end();
+                        });
+                    });
+                    Object.defineProperty(child, 'stderr', { value: openStderr });
+                    return child;
+                },
+            });
+            expect(status).toBe(1);
+            const stderr = errorSpy.mock.calls.map(([value]) => String(value)).join('\n');
+            expect(stderr).toContain('code=0 signal=none error=EIO: late error');
+        } finally {
+            openStderr.destroy();
+            errorSpy.mockRestore();
+            rmSync(root, { recursive: true, force: true });
+        }
+    });
+
+    it('restores process.stderr error listener count after repeated default-stdio runs', async () => {
+        const fake = fakeVitest('listener-count');
+        const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+        const baseline = process.stderr.listenerCount('error');
+        try {
+            for (let run = 0; run < 2; run += 1) {
+                const status = await runZeroTestGuard({
+                    vitestBin: fake.bin,
+                    args: ['scripts/__tests__/prContract.spec.ts'],
+                    cwd: repoRoot,
+                    env: {
+                        FAKE_VITEST_JSON: passingJson,
+                        FAKE_VITEST_EXIT: '0',
+                        SOURDAW_VITEST_DIAGNOSTICS_DIR: fake.root,
+                    },
+                });
+                expect(status).toBe(0);
+                expect(process.stderr.listenerCount('error')).toBe(baseline);
+            }
+        } finally {
+            errorSpy.mockRestore();
+            rmSync(fake.root, { recursive: true, force: true });
+        }
+    });
+
+    it('keeps parent error listener across idle gaps and stops forwarding when parent stderr errors before chunk 2', async () => {
+        const childStderr = new PassThrough();
+        const errorListeners = new Set<(...args: unknown[]) => void>();
+        const drainListeners = new Set<(...args: unknown[]) => void>();
+        const writeCallbacks: Array<(error?: Error | null) => void> = [];
+        const writtenChunks: string[] = [];
+
+        const onSpy = vi.spyOn(process.stderr, 'on').mockImplementation(((
+            event: string,
+            listener: (...args: unknown[]) => void
+        ) => {
+            if (event === 'error') {
+                errorListeners.add(listener);
+            }
+            return process.stderr;
+        }) as typeof process.stderr.on);
+        const onceSpy = vi.spyOn(process.stderr, 'once').mockImplementation(((
+            event: string,
+            listener: (...args: unknown[]) => void
+        ) => {
+            if (event === 'drain') {
+                drainListeners.add(listener);
+            }
+            return process.stderr;
+        }) as typeof process.stderr.once);
+        const offSpy = vi.spyOn(process.stderr, 'off').mockImplementation(((
+            event: string,
+            listener: (...args: unknown[]) => void
+        ) => {
+            if (event === 'error') {
+                errorListeners.delete(listener);
+            } else if (event === 'drain') {
+                drainListeners.delete(listener);
+            }
+            return process.stderr;
+        }) as typeof process.stderr.off);
+        const writeSpy = vi.spyOn(process.stderr, 'write').mockImplementation(((
+            chunk: string | Uint8Array,
+            cb?: (error?: Error | null) => void
+        ) => {
+            writtenChunks.push(chunk.toString());
+            if (cb !== undefined) {
+                writeCallbacks.push(cb);
+            }
+            return false;
+        }) as typeof process.stderr.write);
+
+        try {
+            const monitor = attachStderrMonitor(childStderr, true, 5_000);
+            childStderr.write('chunk-1\n');
+            expect(writtenChunks).toEqual(['chunk-1\n']);
+            expect(childStderr.isPaused()).toBe(true);
+            expect(errorListeners.size).toBe(1);
+
+            writeCallbacks.shift()?.(null);
+            expect(errorListeners.size).toBe(1);
+
+            for (const listener of [...errorListeners]) {
+                listener(Object.assign(new Error('EPIPE'), { code: 'EPIPE' }));
+            }
+            expect(childStderr.isPaused()).toBe(false);
+            expect(drainListeners.size).toBe(0);
+
+            childStderr.write('chunk-2\n');
+            expect(writtenChunks).toEqual(['chunk-1\n']);
+            childStderr.end();
+            await monitor.finish();
+            expect(errorListeners.size).toBe(0);
+        } finally {
+            childStderr.destroy();
+            onSpy.mockRestore();
+            onceSpy.mockRestore();
+            offSpy.mockRestore();
+            writeSpy.mockRestore();
+        }
+    });
+
+    it('detaches parent error listener when a pending write errors after finish() times out', async () => {
+        vi.useFakeTimers();
+        const childStderr = new PassThrough();
+        const errorListeners = new Set<(...args: unknown[]) => void>();
+        let pendingCallback: ((error?: Error | null) => void) | undefined;
+
+        const onSpy = vi.spyOn(process.stderr, 'on').mockImplementation(((
+            event: string,
+            listener: (...args: unknown[]) => void
+        ) => {
+            if (event === 'error') {
+                errorListeners.add(listener);
+            }
+            return process.stderr;
+        }) as typeof process.stderr.on);
+        const onceSpy = vi
+            .spyOn(process.stderr, 'once')
+            .mockImplementation((() => process.stderr) as typeof process.stderr.once);
+        const offSpy = vi.spyOn(process.stderr, 'off').mockImplementation(((
+            event: string,
+            listener: (...args: unknown[]) => void
+        ) => {
+            if (event === 'error') {
+                errorListeners.delete(listener);
+            }
+            return process.stderr;
+        }) as typeof process.stderr.off);
+        const writeSpy = vi.spyOn(process.stderr, 'write').mockImplementation(((
+            _chunk: string | Uint8Array,
+            cb?: (error?: Error | null) => void
+        ) => {
+            pendingCallback = cb;
+            return true;
+        }) as typeof process.stderr.write);
+
+        try {
+            const monitor = attachStderrMonitor(childStderr, true, 50);
+            childStderr.write('slow-chunk\n');
+            childStderr.end();
+            expect(errorListeners.size).toBe(1);
+
+            const finished = monitor.finish();
+            await vi.advanceTimersByTimeAsync(50);
+            await finished;
+            expect(errorListeners.size).toBe(1);
+
+            pendingCallback?.(Object.assign(new Error('EPIPE'), { code: 'EPIPE' }));
+            expect(errorListeners.size).toBe(0);
+        } finally {
+            childStderr.destroy();
+            vi.useRealTimers();
+            onSpy.mockRestore();
+            onceSpy.mockRestore();
+            offSpy.mockRestore();
+            writeSpy.mockRestore();
+        }
+    });
+
+    it('settles immediately when child stderr emits error without close', async () => {
+        vi.useFakeTimers();
+        const childStderr = new PassThrough();
+        try {
+            const monitor = attachStderrMonitor(childStderr, false, 60_000);
+            let settled = false;
+            const finished = monitor.finish().then((result) => {
+                settled = true;
+                return result;
+            });
+            await vi.advanceTimersByTimeAsync(0);
+            expect(settled).toBe(false);
+
+            childStderr.emit('error', new Error('stream fault'));
+            await vi.advanceTimersByTimeAsync(0);
+            expect(settled).toBe(true);
+            expect(await finished).toEqual([]);
+        } finally {
+            childStderr.destroy();
+            vi.useRealTimers();
+        }
+    });
+
+    it('ignores late child stderr errors after drain timeout and detaches once closed', async () => {
+        vi.useFakeTimers();
+        const childStderr = new PassThrough();
+        try {
+            const monitor = attachStderrMonitor(childStderr, false, 50);
+            const finished = monitor.finish();
+            await vi.advanceTimersByTimeAsync(50);
+            expect(await finished).toEqual([]);
+            expect(childStderr.listenerCount('error')).toBe(1);
+
+            expect(() => childStderr.emit('error', new Error('late fault'))).not.toThrow();
+            childStderr.emit('close');
+            expect(childStderr.listenerCount('error')).toBe(0);
+        } finally {
+            childStderr.destroy();
+            vi.useRealTimers();
         }
     });
 });

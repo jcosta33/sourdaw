@@ -323,7 +323,7 @@ function runVitest(
             void Promise.all([Promise.resolve(terminating), stderrMonitor.finish()]).then(([, teardownTimeouts]) => {
                 if (observedExit !== undefined) {
                     const { code, signal } = observedExit;
-                    finish(code ?? 1, { code, signal, exitObserved: true }, teardownTimeouts);
+                    finish(code === 0 ? 1 : (code ?? 1), { code, signal, exitObserved: true }, teardownTimeouts);
                     return undefined;
                 }
                 const exitObserved = child.exitCode !== null || child.signalCode !== null;
@@ -490,23 +490,35 @@ function evaluateVitestOutcome(
     return vitestStatus;
 }
 
-let stderrErrorGuardInstalled = false;
+let activeStderrErrorGuards = 0;
 
-function ensureParentStderrErrorGuard(): void {
-    if (stderrErrorGuardInstalled) {
+function onParentStderrError(error: unknown): void {
+    if (
+        error instanceof Error &&
+        'code' in error &&
+        (error.code === 'EPIPE' || error.code === 'ERR_STREAM_DESTROYED')
+    ) {
         return;
     }
-    stderrErrorGuardInstalled = true;
-    process.stderr.on('error', (error: unknown) => {
-        if (
-            error instanceof Error &&
-            'code' in error &&
-            (error.code === 'EPIPE' || error.code === 'ERR_STREAM_DESTROYED')
-        ) {
+    throw error;
+}
+
+function acquireParentStderrErrorGuard(): () => void {
+    if (activeStderrErrorGuards === 0 || !process.stderr.listeners('error').includes(onParentStderrError)) {
+        process.stderr.on('error', onParentStderrError);
+    }
+    activeStderrErrorGuards += 1;
+    let released = false;
+    return () => {
+        if (released) {
             return;
         }
-        throw error;
-    });
+        released = true;
+        activeStderrErrorGuards = Math.max(0, activeStderrErrorGuards - 1);
+        if (activeStderrErrorGuards === 0) {
+            process.stderr.off('error', onParentStderrError);
+        }
+    };
 }
 
 export async function runZeroTestGuard(options: ZeroTestGuardOptions): Promise<number> {
@@ -524,9 +536,7 @@ export async function runZeroTestGuard(options: ZeroTestGuardOptions): Promise<n
         console.error('vitest watchdog disabled: no progress directory could be created');
     }
     let succeeded = false;
-    if (options.stdio !== 'pipe') {
-        ensureParentStderrErrorGuard();
-    }
+    const releaseStderrGuard = options.stdio !== 'pipe' ? acquireParentStderrErrorGuard() : undefined;
     try {
         const watch = progress === undefined ? undefined : createStallWatch(progress, options);
         const result = await runVitest(
@@ -562,6 +572,10 @@ export async function runZeroTestGuard(options: ZeroTestGuardOptions): Promise<n
             }
         }
         rmSync(directory, { recursive: true, force: true });
+        if (releaseStderrGuard !== undefined) {
+            await new Promise<void>((resolve) => setImmediate(resolve));
+            releaseStderrGuard();
+        }
     }
 }
 

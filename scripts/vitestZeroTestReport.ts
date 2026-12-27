@@ -344,7 +344,9 @@ function waitBounded(attach: (done: () => void) => () => void, timeoutMs: number
             resolve();
         };
         detach = attach(done);
-        if (!settled) {
+        if (settled) {
+            detach();
+        } else {
             timer = setTimeout(done, timeoutMs);
         }
     });
@@ -361,6 +363,7 @@ function createStderrForwarder(stderr: Readable | null, forward: boolean): Stder
     let pendingWrites = 0;
     let onWritesIdle: (() => void) | undefined;
     let pausedForBackpressure = false;
+    let disposed = false;
 
     const resumeChild = (): void => {
         if (pausedForBackpressure) {
@@ -381,12 +384,19 @@ function createStderrForwarder(stderr: Readable | null, forward: boolean): Stder
         resumeChild();
     };
 
+    const maybeDetachParentError = (): void => {
+        if (forward && disposed && (pendingWrites === 0 || forwardingStopped)) {
+            process.stderr.off('error', onParentError);
+        }
+    };
+
     const onParentError = (): void => {
         forwardingStopped = true;
         pendingWrites = 0;
         process.stderr.off('drain', onDrain);
         resumeChild();
         wakeIfIdle();
+        maybeDetachParentError();
     };
 
     if (forward) {
@@ -403,9 +413,7 @@ function createStderrForwarder(stderr: Readable | null, forward: boolean): Stder
         }
         pendingWrites -= 1;
         wakeIfIdle();
-        if (pendingWrites === 0 && onWritesIdle === undefined) {
-            process.stderr.off('error', onParentError);
-        }
+        maybeDetachParentError();
     };
 
     const write = (chunk: string | Uint8Array): void => {
@@ -442,11 +450,10 @@ function createStderrForwarder(stderr: Readable | null, forward: boolean): Stder
     };
 
     const dispose = (): void => {
+        disposed = true;
         process.stderr.off('drain', onDrain);
         pausedForBackpressure = false;
-        if (forward && (pendingWrites === 0 || forwardingStopped)) {
-            process.stderr.off('error', onParentError);
-        }
+        maybeDetachParentError();
     };
 
     return { write, drain, dispose };
@@ -490,18 +497,24 @@ export function attachStderrMonitor(stderr: Readable | null, forward: boolean, d
             await waitBounded((done) => {
                 stderr.once('end', done);
                 stderr.once('close', done);
+                stderr.once('error', done);
                 return () => {
                     stderr.off('end', done);
                     stderr.off('close', done);
+                    stderr.off('error', done);
                 };
             }, drainTimeoutMs);
         }
         stderr.off('data', onData);
         stderr.off('end', onEnd);
         stderr.off('close', onEnd);
-        stderr.off('error', onError);
         if (!ended && !stderr.readableEnded && !stderr.destroyed) {
+            stderr.once('close', () => {
+                stderr.off('error', onError);
+            });
             unrefIfSupported(stderr);
+        } else {
+            stderr.off('error', onError);
         }
     };
 
