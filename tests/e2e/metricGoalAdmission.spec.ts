@@ -29,7 +29,7 @@ async function projectTruth(page: Page) {
 }
 
 for (const entry of ['chat', 'prompt-bar'] as const) {
-    test(`keeps the ${entry} comparison visible until actual named-range proof enables approval`, async ({ page }) => {
+    test(`keeps the ${entry} constraint pending until its measured proof enables approval`, async ({ page }) => {
         test.setTimeout(180_000);
         await setupWorkspace(page);
         await launch_new_project(page);
@@ -109,10 +109,10 @@ for (const entry of ['chat', 'prompt-bar'] as const) {
                         constraints: {
                             constraints: [
                                 {
-                                    id: 'preserve-bass-tightness',
-                                    clause: 'Keep Drums punchy',
+                                    constraintId: 'loudness-not-raised-v1',
+                                    clause: 'Keep Drums from getting louder',
                                     scope: { kind: 'tracks', trackIds: [subjects.drumsId] },
-                                    source: 'explicit',
+                                    protection: { kind: 'measured' },
                                 },
                             ],
                             unsupported: [],
@@ -183,7 +183,7 @@ for (const entry of ['chat', 'prompt-bar'] as const) {
                     (candidate) => candidate.status === 'proposed'
                 );
                 if (pending === undefined) {
-                    throw new Error('Missing the actual persisted verified comparison.');
+                    throw new Error('Missing the actual persisted verified constraint.');
                 }
                 return {
                     view: runtime.getAgentApprovalView({ confirmationId: pending.id }),
@@ -194,21 +194,31 @@ for (const entry of ['chat', 'prompt-bar'] as const) {
             });
             expect(evidence.view?.metricGoals).toMatchObject({
                 status: 'verified',
-                criteria: [{ unit: 'LUFS', tolerance: 0.1 }],
+                criteria: [{ unit: 'LUFS', tolerance: 0.5 }],
             });
             const criterion = evidence.view?.metricGoals.criteria[0];
+            expect(criterion?.metricId).toBe('integratedLoudness');
+            expect(criterion?.relation).toBe('no-increase');
+            expect(criterion?.source).toEqual({
+                kind: 'constraint',
+                constraintId: 'loudness-not-raised-v1',
+                clause: 'Keep Drums from getting louder',
+            });
             expect(criterion?.targetIds).toEqual([subjects.drumsId]);
-            expect(criterion?.referenceTargetIds).toEqual([subjects.bassId]);
-            expect(criterion?.range).toEqual({ sectionId: subjects.sectionId, startBeat: 0, endBeat: 4 });
+            expect(criterion?.referenceTargetIds).toEqual([]);
+            expect(criterion?.range).toEqual({ sectionId: null, startBeat: 0, endBeat: 4 });
             expect(criterion?.observed).toHaveLength(1);
-            expect(criterion?.reference).toHaveLength(1);
+            expect(criterion?.baseline).toHaveLength(1);
+            expect(criterion?.reference).toEqual([]);
             expect(Number.isFinite(criterion?.observed[0])).toBe(true);
-            expect(Number.isFinite(criterion?.reference[0])).toBe(true);
+            expect(Number.isFinite(criterion?.baseline[0])).toBe(true);
+            expect(criterion?.observed[0]).toBeLessThan(criterion?.baseline[0] ?? 0);
             if (criterion === undefined) {
                 throw new Error('The verified view must expose the actual measured criterion.');
             }
             await expect(page.getByText(criterion.criterionText, { exact: true })).toBeVisible();
-            expect(evidence.state).toContain(subjects.sectionId);
+            expect(evidence.state).toContain(subjects.drumsId);
+            expect(evidence.state).toContain('loudness-not-raised-v1');
             expect(
                 evidence.receipts?.some(
                     (receipt) =>
@@ -217,7 +227,7 @@ for (const entry of ['chat', 'prompt-bar'] as const) {
                         receipt.origin === 'application-verification'
                 )
             ).toBe(true);
-            expect(provider.requests).toHaveLength(4);
+            expect(provider.requests).toHaveLength(1);
             await confirm.click();
             await expect
                 .poll(() =>
