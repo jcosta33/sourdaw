@@ -27,7 +27,7 @@ type UseLayerContextMenuOptions = {
     menuRef: RefObject<HTMLDivElement | null>;
 };
 
-export type UseLayerContextMenuResult = {
+type UseLayerContextMenuResult = {
     openMenu: OpenLayerMenu | null;
     opener: HTMLElement | null;
     openLayerMenu: (target: LayerMenuTarget) => void;
@@ -37,7 +37,7 @@ export type UseLayerContextMenuResult = {
 
 const CLOSED_MENU: LayerContextMenu = { kind: 'none' };
 
-export const resolveOpenLayerMenu = (
+const resolveOpenLayerMenu = (
     contextMenu: LayerContextMenu,
     layers: readonly AdjustmentLayer[]
 ): OpenLayerMenu | null => {

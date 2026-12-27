@@ -632,8 +632,43 @@ describe('layer region gestures against the real action path', () => {
             flushAutomergeStorageWrites();
         };
 
-        const openLayerMenuByPointer = (): HTMLElement => {
-            fireEvent.contextMenu(screen.getByRole('row'), { clientX: 20, clientY: 10 });
+        const seedTwoLayers = (): void => {
+            adjustmentLayerStore.set({
+                layers: [
+                    {
+                        id: 'l1',
+                        name: 'EQ',
+                        effectType: 'eq',
+                        parameters: [],
+                        affectedTrackIds: [],
+                        insertionIndex: 0,
+                        enabled: true,
+                        mix: 0.5,
+                        color: '#ff0000',
+                        regions: [{ id: 'r1', startBeat: 4, endBeat: 12, blend: 1, fadeInBeats: 1, fadeOutBeats: 1 }],
+                    },
+                    {
+                        id: 'l2',
+                        name: 'Reverb',
+                        effectType: 'reverb',
+                        parameters: [],
+                        affectedTrackIds: [],
+                        insertionIndex: 1,
+                        enabled: true,
+                        mix: 0.5,
+                        color: '#0088ff',
+                        regions: [],
+                    },
+                ],
+            });
+            flushAutomergeStorageWrites();
+        };
+
+        const openLayerMenuByPointer = (layerName = 'EQ'): HTMLElement => {
+            fireEvent.contextMenu(screen.getByRole('row', { name: `${layerName} adjustment layer` }), {
+                clientX: 20,
+                clientY: 10,
+            });
             return screen.getByRole('menu');
         };
 
@@ -670,11 +705,11 @@ describe('layer region gestures against the real action path', () => {
             expect(currentMix()).toBeCloseTo(0.49, 5);
 
             await press(slider, 'Home');
-            expect(Number(slider.getAttribute('aria-valuenow'))).toBe(0);
+            expect(slider).toHaveAttribute('aria-valuenow', '0');
             expect(currentMix()).toBe(0);
 
             await press(slider, 'End');
-            expect(Number(slider.getAttribute('aria-valuenow'))).toBe(1);
+            expect(slider).toHaveAttribute('aria-valuenow', '1');
             expect(currentMix()).toBe(1);
         });
 
@@ -731,23 +766,27 @@ describe('layer region gestures against the real action path', () => {
         });
 
         it('closes the layer menu when the layer is deleted and does not reopen it on undo', async () => {
+            seedTwoLayers();
             render(<Host />);
-            openLayerMenuByPointer();
+            openLayerMenuByPointer('EQ');
             expect(screen.getByRole('menu')).toBeInTheDocument();
 
             await act(async () => {
                 await executeAppAction({ type: 'removeAdjustmentLayer', payload: { layerId: 'l1' } });
             });
+            expect(adjustmentLayerStore.value?.layers).toHaveLength(1);
+            expect(screen.getByRole('row', { name: 'Reverb adjustment layer' })).toBeInTheDocument();
             expect(screen.queryByRole('menu')).not.toBeInTheDocument();
 
             await act(async () => {
                 await undo();
             });
-            expect(adjustmentLayerStore.value?.layers).toHaveLength(1);
+            expect(adjustmentLayerStore.value?.layers).toHaveLength(2);
             expect(screen.queryByRole('menu')).not.toBeInTheDocument();
         });
 
         it('closes the region menu when the layer is deleted and does not reopen it on undo', async () => {
+            seedTwoLayers();
             render(<Host />);
             openRegionMenuByPointer();
             expect(screen.getByRole('menu')).toBeInTheDocument();
@@ -755,12 +794,14 @@ describe('layer region gestures against the real action path', () => {
             await act(async () => {
                 await executeAppAction({ type: 'removeAdjustmentLayer', payload: { layerId: 'l1' } });
             });
+            expect(adjustmentLayerStore.value?.layers).toHaveLength(1);
+            expect(screen.getByRole('row', { name: 'Reverb adjustment layer' })).toBeInTheDocument();
             expect(screen.queryByRole('menu')).not.toBeInTheDocument();
 
             await act(async () => {
                 await undo();
             });
-            expect(adjustmentLayerStore.value?.layers).toHaveLength(1);
+            expect(adjustmentLayerStore.value?.layers).toHaveLength(2);
             expect(screen.queryByRole('menu')).not.toBeInTheDocument();
         });
 
@@ -800,6 +841,7 @@ describe('layer region gestures against the real action path', () => {
 
             await press(menu, 'Escape');
             expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+            expect(row).toHaveFocus();
 
             act(() => row.focus());
             await act(async () => {
