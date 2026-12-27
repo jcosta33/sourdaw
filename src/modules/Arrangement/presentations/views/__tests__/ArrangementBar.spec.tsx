@@ -1,4 +1,4 @@
-import { render, screen, fireEvent, act, within } from '@testing-library/react';
+import { render, screen, fireEvent, act, within, createEvent } from '@testing-library/react';
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
 
 import { useStore } from '#/infra/store/useStore';
@@ -968,6 +968,35 @@ describe('ArrangementBar', () => {
 
             expect(field.style.width).toBe('');
             expect(field.style.left).toBe('');
+        });
+
+        it('leaves right-click in the field to the browser text menu without opening the section menu', () => {
+            const field = rename({ startBeat: 0, endBeat: 16 });
+            fireEvent.change(field, { target: { value: 'Chorus' } });
+
+            const event = createEvent.contextMenu(field);
+            fireEvent(field, event);
+
+            expect(event.defaultPrevented).toBe(false);
+            expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+            expect(field).toBeInTheDocument();
+            expect(field).toHaveFocus();
+            expect(field).toHaveValue('Chorus');
+            expect(executeUserAppAction).not.toHaveBeenCalled();
+        });
+
+        it('still opens the section menu when right-clicking another section while renaming', () => {
+            vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 300, 21));
+            setSections([
+                section({ id: 's1', name: 'Intro', startBeat: 0, endBeat: 12 }),
+                section({ id: 's2', name: 'Verse', startBeat: 12, endBeat: 24 }),
+            ]);
+            render(<ArrangementBar pixelsPerBeat={10} scrollX={0} />);
+            fireEvent.doubleClick(screen.getByTitle('Intro'));
+
+            fireEvent.contextMenu(screen.getByTitle('Verse'), { clientX: 160, clientY: 10 });
+
+            expect(screen.getByRole('menu')).toHaveTextContent('Rename');
         });
     });
 });
