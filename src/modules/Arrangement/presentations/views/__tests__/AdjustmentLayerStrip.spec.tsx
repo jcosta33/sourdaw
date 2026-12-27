@@ -901,6 +901,19 @@ describe('AdjustmentLayerStrip', () => {
 
             expect(screen.getByRole('row').querySelector('[data-full-range]')).toHaveClass(...FORCED_EDGE);
         });
+
+        it('give the region edge and fade grips a system fill that forced colours keep', () => {
+            renderStrip();
+
+            for (const grip of [
+                screen.getByRole('separator', { name: 'Region start' }),
+                screen.getByRole('separator', { name: 'Region end' }),
+                screen.getByRole('slider', { name: 'Fade in' }),
+                screen.getByRole('slider', { name: 'Fade out' }),
+            ]) {
+                expect(grip).toHaveClass('forced-colors:bg-[CanvasText]');
+            }
+        });
     });
 
     describe('long press and the menu items that add a region', () => {
