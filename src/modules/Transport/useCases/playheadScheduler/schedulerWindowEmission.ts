@@ -151,15 +151,17 @@ function reconcileCompletedMidiWindow(
 }
 
 function stageUnstagedAudioSeamsBeforeSoundedMidi(tick: SchedulerTickContext): void {
-    if (!tick.browserCapture || tick.openedRecording) {
+    if (!tick.browserCapture) {
         return;
     }
-    for (const entry of tick.completedAudioSeamsBeforeJump) {
-        stageUnstagedSeamAudioTakes({ current: tick.current, seam: entry, planned: false });
+    if (!tick.openedRecording) {
+        for (const entry of tick.completedAudioSeamsBeforeJump) {
+            stageUnstagedSeamAudioTakes({ current: tick.current, seam: entry, planned: false });
+        }
     }
     // A cutover or mid-window recording start can leave an already scheduled
     // browser seam with no audio pass take yet. Give each unstaged recording
-    // clip its planned audio pass exactly once.
+    // clip its planned audio pass exactly once, even when a punch opens now.
     if (tick.seam || !schedulerSession.pendingSeam) {
         return;
     }
