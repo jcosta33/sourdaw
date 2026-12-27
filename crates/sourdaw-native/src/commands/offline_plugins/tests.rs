@@ -43,9 +43,12 @@ use sourdaw_harness_fx::{
     VST3_PROCESS_ERROR_CLASS_ID, VST3_START_REFUSED_CLASS_ID,
 };
 use std::cell::RefCell;
+use std::env;
+use std::ffi::OsString;
 use std::path::{Path, PathBuf};
+use std::process::Command;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::{mpsc, Mutex};
+use std::sync::{mpsc, Mutex, OnceLock};
 use std::thread::{self, ThreadId};
 
 const LIVE_RATE: f64 = 48_000.0;
@@ -71,23 +74,175 @@ enum Format {
 
 // ── The fixture plugin on disk ──────────────────────────────────────────
 
-/// The cdylib this test binary's build produced as a dev-dependency, found
-/// the way `sourdaw-harness-fx`'s own tests find it.
-fn built_cdylib_path() -> PathBuf {
-    let test_binary = std::env::current_exe().expect("the test binary path should resolve");
-    let deps_dir = test_binary
-        .parent()
-        .expect("the test binary should live in a deps directory");
-    let in_deps = deps_dir.join(cdylib_file_name());
-    if in_deps.exists() {
-        return in_deps;
-    }
-    deps_dir
-        .parent()
-        .expect("the deps directory should live in a profile directory")
-        .join(cdylib_file_name())
+static CDYLIB_PATH: OnceLock<PathBuf> = OnceLock::new();
+
+/// The cdylib `sourdaw-harness-fx` builds, resolved through Cargo's supported
+/// `--message-format=json-render-diagnostics` artifact stream and cached once
+/// per test process.
+fn built_cdylib_path() -> &'static Path {
+    CDYLIB_PATH.get_or_init(discover_built_cdylib).as_path()
 }
 
+fn discover_built_cdylib() -> PathBuf {
+    let cargo = env::var_os("CARGO").unwrap_or_else(|| OsString::from(env!("CARGO")));
+    let manifest_path = std::fs::canonicalize(
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../sourdaw-harness-fx/Cargo.toml"),
+    )
+    .expect("the harness-fx manifest path should resolve");
+
+    let mut command = Command::new(cargo);
+    command.args(["build", "--lib", "--manifest-path"]);
+    command.arg(&manifest_path);
+    command.args([
+        "--locked",
+        "--offline",
+        "--message-format=json-render-diagnostics",
+    ]);
+    if !cfg!(debug_assertions) {
+        command.arg("--release");
+    }
+
+    let output = command
+        .output()
+        .expect("cargo build should execute to locate the harness-fx cdylib");
+    assert!(
+        output.status.success(),
+        "cargo build failed with status {}: {}",
+        output.status,
+        String::from_utf8_lossy(&output.stderr)
+    );
+
+    let stdout = String::from_utf8(output.stdout)
+        .expect("cargo --message-format=json-render-diagnostics stdout should be valid UTF-8");
+    parse_cdylib_artifact_from_cargo_json(&stdout, &manifest_path, cdylib_file_name())
+        .expect("could not resolve the built harness-fx cdylib from cargo JSON")
+}
+
+fn parse_cdylib_artifact_from_cargo_json(
+    stdout: &str,
+    expected_manifest_path: &Path,
+    expected_file_name: &str,
+) -> Result<PathBuf, String> {
+    let mut build_succeeded: Option<bool> = None;
+    let mut matches: Vec<PathBuf> = Vec::new();
+
+    for (index, line) in stdout.lines().enumerate() {
+        let trimmed = line.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+
+        let value: serde_json::Value = serde_json::from_str(trimmed)
+            .map_err(|error| format!("line {} is not valid JSON: {error}", index + 1))?;
+        let Some(fields) = value.as_object() else {
+            return Err(format!("line {} is not a JSON object", index + 1));
+        };
+
+        let Some(reason) = fields.get("reason").and_then(serde_json::Value::as_str) else {
+            continue;
+        };
+
+        if reason == "build-finished" {
+            let Some(success) = fields.get("success").and_then(serde_json::Value::as_bool) else {
+                return Err(format!(
+                    "line {} build-finished message is missing boolean 'success'",
+                    index + 1
+                ));
+            };
+            build_succeeded = Some(success);
+            continue;
+        }
+
+        if reason != "compiler-artifact" {
+            continue;
+        }
+
+        let Some(manifest_path) = fields
+            .get("manifest_path")
+            .and_then(serde_json::Value::as_str)
+        else {
+            continue;
+        };
+        if !manifest_paths_match(Path::new(manifest_path), expected_manifest_path) {
+            continue;
+        }
+
+        let Some(profile) = fields.get("profile").and_then(serde_json::Value::as_object) else {
+            continue;
+        };
+        if profile.get("test").and_then(serde_json::Value::as_bool) != Some(false) {
+            continue;
+        }
+
+        let Some(target) = fields.get("target").and_then(serde_json::Value::as_object) else {
+            continue;
+        };
+        if !json_array_contains_str(target.get("crate_types"), "cdylib")
+            || !json_array_contains_str(target.get("kind"), "cdylib")
+        {
+            continue;
+        }
+
+        let Some(filenames) = fields
+            .get("filenames")
+            .and_then(serde_json::Value::as_array)
+        else {
+            continue;
+        };
+        for filename in filenames {
+            if let Some(path) = filename.as_str() {
+                if file_name_any_separator(path) == Some(expected_file_name) {
+                    matches.push(PathBuf::from(path));
+                }
+            }
+        }
+    }
+
+    match build_succeeded {
+        Some(true) => {}
+        Some(false) => {
+            return Err("cargo reported build-finished with success=false".to_owned());
+        }
+        None => {
+            return Err("cargo JSON output did not include a build-finished message".to_owned());
+        }
+    }
+
+    match matches.len() {
+        1 => Ok(matches.remove(0)),
+        0 => Err(format!(
+            "expected one cdylib artifact named '{expected_file_name}' for {expected_manifest_path:?}, found none"
+        )),
+        count => Err(format!(
+            "expected one cdylib artifact named '{expected_file_name}' for {expected_manifest_path:?}, found {count}: {matches:?}"
+        )),
+    }
+}
+
+fn manifest_paths_match(actual: &Path, expected: &Path) -> bool {
+    match (
+        std::fs::canonicalize(actual),
+        std::fs::canonicalize(expected),
+    ) {
+        (Ok(actual_canonical), Ok(expected_canonical)) => actual_canonical == expected_canonical,
+        _ => actual == expected,
+    }
+}
+
+fn json_array_contains_str(value: Option<&serde_json::Value>, expected: &str) -> bool {
+    value
+        .and_then(serde_json::Value::as_array)
+        .is_some_and(|items| items.iter().any(|item| item.as_str() == Some(expected)))
+}
+
+fn file_name_any_separator(path: &str) -> Option<&str> {
+    let file_name = path.rsplit(['/', '\\']).next()?;
+    if file_name.is_empty() {
+        None
+    } else {
+        Some(file_name)
+    }
+}
 fn cdylib_file_name() -> &'static str {
     if cfg!(target_os = "macos") {
         "libsourdaw_harness_fx.dylib"
@@ -125,9 +280,9 @@ impl InstalledFx {
             "the fixture cdylib must be built: {source:?}"
         );
         let clap_path = root.join("HarnessFx.clap");
-        std::fs::copy(&source, &clap_path).expect("the cdylib copies into the .clap path");
+        std::fs::copy(source, &clap_path).expect("the cdylib copies into the .clap path");
         let vst3_bundle = root.join("HarnessFx.vst3");
-        install_vst3_module(&source, &vst3_bundle);
+        install_vst3_module(source, &vst3_bundle);
         Self {
             root,
             clap_path,
@@ -5622,4 +5777,212 @@ fn a_re_read_the_ui_thread_does_not_start_in_time_leaves_the_export_its_map() {
         Some((1, modulated_at(0.5))),
         "one call was withdrawn, and the export keeps the map it was built with"
     );
+}
+
+#[cfg(test)]
+mod cargo_json_artifact_tests {
+    use super::*;
+
+    const MANIFEST: &str = "/workspace/crates/sourdaw-harness-fx/Cargo.toml";
+    const OTHER_MANIFEST: &str = "/workspace/crates/other-crate/Cargo.toml";
+
+    #[test]
+    fn resolves_cdylib_from_dependency_and_rlib_stream() {
+        let stdout = [
+            r#"{"reason":"compiler-artifact","manifest_path":"/workspace/crates/other-crate/Cargo.toml","target":{"kind":["lib"],"crate_types":["lib"],"name":"other"},"profile":{"test":false},"filenames":["/workspace/target/debug/deps/libother.rlib"]}"#,
+            r#"{"reason":"compiler-artifact","manifest_path":"/workspace/crates/sourdaw-harness-fx/Cargo.toml","target":{"kind":["cdylib","rlib"],"crate_types":["cdylib","rlib"],"name":"sourdaw_harness_fx"},"profile":{"test":false},"filenames":["/workspace/target/debug/deps/libsourdaw_harness_fx.rlib","/workspace/target/debug/deps/libsourdaw_harness_fx.dylib"]}"#,
+            r#"{"reason":"build-finished","success":true}"#,
+        ]
+        .join("\n");
+
+        let resolved = parse_cdylib_artifact_from_cargo_json(
+            &stdout,
+            Path::new(MANIFEST),
+            "libsourdaw_harness_fx.dylib",
+        )
+        .expect("should resolve the cdylib artifact");
+        assert_eq!(
+            resolved,
+            PathBuf::from("/workspace/target/debug/deps/libsourdaw_harness_fx.dylib")
+        );
+    }
+
+    #[test]
+    fn resolves_windows_cdylib_with_escaped_backslashes() {
+        let stdout = [
+            r#"{"reason":"compiler-artifact","manifest_path":"C:\\workspace\\crates\\sourdaw-harness-fx\\Cargo.toml","target":{"kind":["cdylib"],"crate_types":["cdylib"],"name":"sourdaw_harness_fx"},"profile":{"test":false},"filenames":["C:\\workspace\\target\\debug\\sourdaw_harness_fx.dll.lib","C:\\workspace\\target\\debug\\sourdaw_harness_fx.dll","C:\\workspace\\target\\debug\\libsourdaw_harness_fx.rlib"]}"#,
+            r#"{"reason":"build-finished","success":true}"#,
+        ]
+        .join("\n");
+
+        let resolved = parse_cdylib_artifact_from_cargo_json(
+            &stdout,
+            Path::new(r"C:\workspace\crates\sourdaw-harness-fx\Cargo.toml"),
+            "sourdaw_harness_fx.dll",
+        )
+        .expect("should resolve the Windows DLL artifact");
+        assert_eq!(
+            resolved,
+            PathBuf::from(r"C:\workspace\target\debug\sourdaw_harness_fx.dll")
+        );
+    }
+
+    #[test]
+    fn rejects_missing_cdylib_artifact() {
+        let stdout = [
+            r#"{"reason":"compiler-artifact","manifest_path":"/workspace/crates/sourdaw-harness-fx/Cargo.toml","target":{"kind":["rlib"],"crate_types":["rlib"],"name":"sourdaw_harness_fx"},"profile":{"test":false},"filenames":["/workspace/target/debug/libsourdaw_harness_fx.rlib"]}"#,
+            r#"{"reason":"build-finished","success":true}"#,
+        ]
+        .join("\n");
+
+        let error = parse_cdylib_artifact_from_cargo_json(
+            &stdout,
+            Path::new(MANIFEST),
+            "libsourdaw_harness_fx.so",
+        )
+        .expect_err("should reject missing cdylib");
+        assert!(error.contains("found none"), "unexpected error: {error}");
+    }
+
+    #[test]
+    fn rejects_ambiguous_cdylib_artifacts() {
+        let stdout = [
+            r#"{"reason":"compiler-artifact","manifest_path":"/workspace/crates/sourdaw-harness-fx/Cargo.toml","target":{"kind":["cdylib"],"crate_types":["cdylib"],"name":"sourdaw_harness_fx"},"profile":{"test":false},"filenames":["/workspace/target/debug/deps/libsourdaw_harness_fx.dylib"]}"#,
+            r#"{"reason":"compiler-artifact","manifest_path":"/workspace/crates/sourdaw-harness-fx/Cargo.toml","target":{"kind":["cdylib"],"crate_types":["cdylib"],"name":"sourdaw_harness_fx"},"profile":{"test":false},"filenames":["/workspace/target/debug/libsourdaw_harness_fx.dylib"]}"#,
+            r#"{"reason":"build-finished","success":true}"#,
+        ]
+        .join("\n");
+
+        let error = parse_cdylib_artifact_from_cargo_json(
+            &stdout,
+            Path::new(MANIFEST),
+            "libsourdaw_harness_fx.dylib",
+        )
+        .expect_err("should reject ambiguous cdylib matches");
+        assert!(error.contains("found 2"), "unexpected error: {error}");
+    }
+
+    #[test]
+    fn rejects_test_profile_artifacts() {
+        let stdout = [
+            r#"{"reason":"compiler-artifact","manifest_path":"/workspace/crates/sourdaw-harness-fx/Cargo.toml","target":{"kind":["cdylib"],"crate_types":["cdylib"],"name":"sourdaw_harness_fx"},"profile":{"test":true},"filenames":["/workspace/target/debug/deps/libsourdaw_harness_fx.dylib"]}"#,
+            r#"{"reason":"build-finished","success":true}"#,
+        ]
+        .join("\n");
+
+        let error = parse_cdylib_artifact_from_cargo_json(
+            &stdout,
+            Path::new(MANIFEST),
+            "libsourdaw_harness_fx.dylib",
+        )
+        .expect_err("should reject profile.test=true artifacts");
+        assert!(error.contains("found none"), "unexpected error: {error}");
+    }
+
+    #[test]
+    fn rejects_cdylib_from_another_manifest() {
+        let stdout = [
+            format!(
+                r#"{{"reason":"compiler-artifact","manifest_path":"{OTHER_MANIFEST}","target":{{"kind":["cdylib"],"crate_types":["cdylib"],"name":"sourdaw_harness_fx"}},"profile":{{"test":false}},"filenames":["/workspace/target/debug/libsourdaw_harness_fx.dylib"]}}"#
+            ),
+            r#"{"reason":"build-finished","success":true}"#.to_owned(),
+        ]
+        .join("\n");
+
+        let error = parse_cdylib_artifact_from_cargo_json(
+            &stdout,
+            Path::new(MANIFEST),
+            "libsourdaw_harness_fx.dylib",
+        )
+        .expect_err("should reject artifact from another manifest");
+        assert!(error.contains("found none"), "unexpected error: {error}");
+    }
+
+    #[test]
+    fn rejects_failed_or_missing_build_finished() {
+        let artifact = r#"{"reason":"compiler-artifact","manifest_path":"/workspace/crates/sourdaw-harness-fx/Cargo.toml","target":{"kind":["cdylib"],"crate_types":["cdylib"],"name":"sourdaw_harness_fx"},"profile":{"test":false},"filenames":["/workspace/target/debug/libsourdaw_harness_fx.dylib"]}"#;
+
+        let failed_stdout =
+            format!("{artifact}\n{{\"reason\":\"build-finished\",\"success\":false}}");
+        let failed_error = parse_cdylib_artifact_from_cargo_json(
+            &failed_stdout,
+            Path::new(MANIFEST),
+            "libsourdaw_harness_fx.dylib",
+        )
+        .expect_err("should reject build-finished success=false");
+        assert!(
+            failed_error.contains("success=false"),
+            "unexpected error: {failed_error}"
+        );
+
+        let missing_error = parse_cdylib_artifact_from_cargo_json(
+            artifact,
+            Path::new(MANIFEST),
+            "libsourdaw_harness_fx.dylib",
+        )
+        .expect_err("should reject missing build-finished");
+        assert!(
+            missing_error.contains("build-finished"),
+            "unexpected error: {missing_error}"
+        );
+    }
+
+    #[test]
+    fn rejects_malformed_json() {
+        let error = parse_cdylib_artifact_from_cargo_json(
+            "{not valid json",
+            Path::new(MANIFEST),
+            "libsourdaw_harness_fx.dylib",
+        )
+        .expect_err("should reject malformed JSON");
+        assert!(
+            error.contains("not valid JSON"),
+            "unexpected error: {error}"
+        );
+    }
+
+    #[test]
+    fn rejects_cdylib_crate_type_when_target_kind_is_rlib() {
+        let stdout = [
+            r#"{"reason":"compiler-artifact","manifest_path":"/workspace/crates/sourdaw-harness-fx/Cargo.toml","target":{"kind":["rlib"],"crate_types":["cdylib"],"name":"sourdaw_harness_fx"},"profile":{"test":false},"filenames":["/workspace/target/debug/libsourdaw_harness_fx.dylib"]}"#,
+            r#"{"reason":"build-finished","success":true}"#,
+        ]
+        .join("\n");
+
+        let error = parse_cdylib_artifact_from_cargo_json(
+            &stdout,
+            Path::new(MANIFEST),
+            "libsourdaw_harness_fx.dylib",
+        )
+        .expect_err("should reject target kind rlib even if crate_types includes cdylib");
+        assert!(error.contains("found none"), "unexpected error: {error}");
+    }
+
+    #[test]
+    fn rejects_non_object_json_line() {
+        let error = parse_cdylib_artifact_from_cargo_json(
+            "[]",
+            Path::new(MANIFEST),
+            "libsourdaw_harness_fx.dylib",
+        )
+        .expect_err("should reject non-object JSON line");
+        assert!(
+            error.contains("not a JSON object"),
+            "unexpected error: {error}"
+        );
+    }
+
+    #[test]
+    fn rejects_trailing_garbage_after_json() {
+        let error = parse_cdylib_artifact_from_cargo_json(
+            r#"{"reason":"build-finished","success":true} trailing"#,
+            Path::new(MANIFEST),
+            "libsourdaw_harness_fx.dylib",
+        )
+        .expect_err("should reject trailing garbage after valid JSON");
+        assert!(
+            error.contains("not valid JSON"),
+            "unexpected error: {error}"
+        );
+    }
 }
