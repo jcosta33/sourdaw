@@ -135,28 +135,87 @@ function readErrorMessage(error: unknown): string {
     return 'Denoise failed';
 }
 
+type CapturedClipAudio = {
+    audioBufferId: string;
+    originalAudioBufferId: string | undefined;
+    denoisedAudioBufferId: string | undefined;
+};
+
+function assertClipEligibleForDenoise(clipId: string): { clip: Clip; track: Track; audioBufferId: string } {
+    const found = findClipAndTrack(clipId);
+    if (!found) {
+        throw createAiGenerationError(`Clip "${clipId}" not found`);
+    }
+    const { clip, track } = found;
+    if (clip.type !== 'audio' || !clip.audioBufferId) {
+        throw createAiGenerationError('Audio buffer not found for clip');
+    }
+    if (clip.locked) {
+        throw createAiGenerationError(`Clip "${clip.name}" is locked`);
+    }
+    if (track.frozen) {
+        throw createAiGenerationError(`Track "${track.name}" is frozen`);
+    }
+    return { clip, track, audioBufferId: clip.audioBufferId };
+}
+
+function assertClipFreshForDenoise(
+    clipId: string,
+    captured: CapturedClipAudio,
+    capturedProjectIdentity: ReturnType<typeof captureProjectIdentity>
+): void {
+    if (captureProjectIdentity() !== capturedProjectIdentity) {
+        throw createAiGenerationError('Project changed while denoising clip');
+    }
+    const { clip } = assertClipEligibleForDenoise(clipId);
+    if (
+        clip.audioBufferId !== captured.audioBufferId ||
+        clip.originalAudioBufferId !== captured.originalAudioBufferId ||
+        clip.denoisedAudioBufferId !== captured.denoisedAudioBufferId
+    ) {
+        throw createAiGenerationError(`Clip "${clip.name}" audio source changed while denoising`);
+    }
+}
+
+function buildDenoiseActionPayload(
+    clipId: string,
+    sourceBufferId: string,
+    denoisedBufferId: string,
+    captured: CapturedClipAudio
+) {
+    const payload: {
+        clipId: string;
+        audioBufferId: string;
+        originalAudioBufferId: string;
+        denoisedAudioBufferId: string;
+        expectedAudioBufferId: string;
+        expectedOriginalAudioBufferId?: string;
+        expectedDenoisedAudioBufferId?: string;
+    } = {
+        clipId,
+        audioBufferId: denoisedBufferId,
+        originalAudioBufferId: sourceBufferId,
+        denoisedAudioBufferId: denoisedBufferId,
+        expectedAudioBufferId: captured.audioBufferId,
+    };
+    if (captured.originalAudioBufferId !== undefined) {
+        payload.expectedOriginalAudioBufferId = captured.originalAudioBufferId;
+    }
+    if (captured.denoisedAudioBufferId !== undefined) {
+        payload.expectedDenoisedAudioBufferId = captured.denoisedAudioBufferId;
+    }
+    return payload;
+}
+
 export async function handleAiDenoiseClip(clipId: string, strength: number = 0.7) {
     const taskId = addTask({ type: 'denoise', status: 'processing' });
     try {
         const start = performance.now();
-        const found = findClipAndTrack(clipId);
-        if (!found) {
-            throw createAiGenerationError(`Clip "${clipId}" not found`);
-        }
-        const { clip, track } = found;
-        if (clip.type !== 'audio' || !clip.audioBufferId) {
-            throw createAiGenerationError('Audio buffer not found for clip');
-        }
-        if (clip.locked) {
-            throw createAiGenerationError(`Clip "${clip.name}" is locked`);
-        }
-        if (track.frozen) {
-            throw createAiGenerationError(`Track "${track.name}" is frozen`);
-        }
+        const { clip, audioBufferId } = assertClipEligibleForDenoise(clipId);
 
         const capturedProjectIdentity = captureProjectIdentity();
-        const captured = {
-            audioBufferId: clip.audioBufferId,
+        const captured: CapturedClipAudio = {
+            audioBufferId,
             originalAudioBufferId: clip.originalAudioBufferId,
             denoisedAudioBufferId: clip.denoisedAudioBufferId,
         };
@@ -171,23 +230,12 @@ export async function handleAiDenoiseClip(clipId: string, strength: number = 0.7
         }
         const denoisedBufferId = `${sourceBufferId}-denoised-${crypto.randomUUID()}`;
         const { outBuffer, outNoiseFloor } = await renderDenoisedBuffer(buffer, strength);
+        assertClipFreshForDenoise(clipId, captured, capturedProjectIdentity);
         cacheAudioBuffer({ buffer: outBuffer, bufferId: denoisedBufferId });
-
-        if (captureProjectIdentity() !== capturedProjectIdentity) {
-            throw createAiGenerationError('Project changed while denoising clip');
-        }
 
         await executeAppAction({
             type: 'setClipDenoiseAudio',
-            payload: {
-                clipId: clip.id,
-                audioBufferId: denoisedBufferId,
-                originalAudioBufferId: sourceBufferId,
-                denoisedAudioBufferId: denoisedBufferId,
-                expectedAudioBufferId: captured.audioBufferId,
-                expectedOriginalAudioBufferId: captured.originalAudioBufferId,
-                expectedDenoisedAudioBufferId: captured.denoisedAudioBufferId,
-            },
+            payload: buildDenoiseActionPayload(clip.id, sourceBufferId, denoisedBufferId, captured),
         });
 
         updateTask(taskId, {

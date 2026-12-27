@@ -89,7 +89,7 @@ vi.mock('#/modules/AiGeneration/useCases', () => ({
 
 vi.mock('#/modules/AiRuntime/useCases', () => ({ notifyAiChange: vi.fn() }));
 vi.mock('#/utils/Notification/notifyUser', () => ({ notifyUser: vi.fn() }));
-vi.mock('#/modules/Command/useCases', () => ({ executeUserAppAction: vi.fn() }));
+vi.mock('#/modules/Command/useCases', () => ({ executeUserAppAction: vi.fn(() => Promise.resolve()) }));
 
 vi.mock('#/modules/AudioAnalysis/useCases', () => ({
     audioToMidi: vi.fn(),

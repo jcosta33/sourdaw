@@ -257,6 +257,33 @@ describe('clip denoise and A/B integration', () => {
         expect(readUndoHistoryAudioBufferIds()).toContain(firstDenoisedId);
         expect(readUndoHistoryAudioBufferIds()).toContain(secondDenoisedId);
 
+        // Session mirror preserves all three entries across serialization (no explicit undefined keys).
+        await new Promise((resolve) => queueMicrotask(resolve));
+        const rawMirror = sessionStorage.getItem('sourdaw-undo-session');
+        expect(rawMirror).not.toBeNull();
+        const parsedMirror: unknown = JSON.parse(rawMirror ?? '{}');
+        let past: unknown[] = [];
+        if (
+            parsedMirror !== null &&
+            typeof parsedMirror === 'object' &&
+            'past' in parsedMirror &&
+            Array.isArray(parsedMirror.past)
+        ) {
+            past = parsedMirror.past;
+        }
+        expect(
+            past.map((entry: unknown) => {
+                if (entry === null || typeof entry !== 'object' || !('action' in entry)) {
+                    return undefined;
+                }
+                const action = entry.action;
+                if (action !== null && typeof action === 'object' && 'type' in action) {
+                    return action.type;
+                }
+                return undefined;
+            })
+        ).toEqual(['setClipDenoiseAudio', 'setClipDenoiseAudio', 'setClipDenoiseAudio']);
+
         // Undo re-denoise -> back to A (original) with firstDenoisedId preserved
         await undo();
         expect(readClip('clip-1')).toMatchObject({

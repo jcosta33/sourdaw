@@ -136,7 +136,7 @@ vi.mock('#/modules/AiGeneration/useCases', () => ({
 vi.mock('#/modules/AiRuntime/useCases', () => ({ notifyAiChange: vi.fn() }));
 
 // Non-spread listing of executeUserAppAction — ClipAudioAiSection imports it for A/B denoise switching.
-vi.mock('#/modules/Command/useCases', () => ({ executeUserAppAction: vi.fn() }));
+vi.mock('#/modules/Command/useCases', () => ({ executeUserAppAction: vi.fn(() => Promise.resolve()) }));
 
 // Non-spread listing of audioToMidi, detectDominantPitch, insertPolyphonicMidiNotes, polyphonicAudioToMidi, and summarizeFeatures — ClipAudioAiSection imports each for MIDI (Basic), Analyze Clip, and Audio → MIDI (Poly).
 vi.mock('#/modules/AudioAnalysis/useCases', () => ({
@@ -230,6 +230,9 @@ describe('ClipAudioAiSection', () => {
                 audioBufferId: 'buffer-1',
                 originalAudioBufferId: 'buffer-1',
                 denoisedAudioBufferId: 'buffer-1-denoised-abc',
+                expectedAudioBufferId: 'buffer-1-denoised-abc',
+                expectedOriginalAudioBufferId: 'buffer-1',
+                expectedDenoisedAudioBufferId: 'buffer-1-denoised-abc',
             },
         });
 
@@ -251,7 +254,25 @@ describe('ClipAudioAiSection', () => {
                 audioBufferId: 'buffer-1-denoised-abc',
                 originalAudioBufferId: 'buffer-1',
                 denoisedAudioBufferId: 'buffer-1-denoised-abc',
+                expectedAudioBufferId: 'buffer-1',
+                expectedOriginalAudioBufferId: 'buffer-1',
+                expectedDenoisedAudioBufferId: 'buffer-1-denoised-abc',
             },
+        });
+    });
+
+    it('notifies the user if switching A/B audio rejects unexpectedly', async () => {
+        vi.mocked(executeUserAppAction).mockRejectedValueOnce(new Error('unexpected failure'));
+        const denoisedClip = {
+            ...defaultProps.clip,
+            audioBufferId: 'buffer-1-denoised-abc',
+            originalAudioBufferId: 'buffer-1',
+            denoisedAudioBufferId: 'buffer-1-denoised-abc',
+        };
+        render(<ClipAudioAiSection clip={denoisedClip} trackId="track-1" />);
+        fireEvent.click(screen.getByRole('button', { name: 'Listen to original audio' }));
+        await waitFor(() => {
+            expect(notifyUser).toHaveBeenCalledWith('Failed to switch clip audio', 'error');
         });
     });
 

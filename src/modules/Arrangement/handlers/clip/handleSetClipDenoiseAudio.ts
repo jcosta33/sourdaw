@@ -28,8 +28,16 @@ function findClip(clipId: string): Clip | undefined {
     return undefined;
 }
 
+function hasExpectedGuard(payload: DenoiseAudioPayload): boolean {
+    return (
+        payload.expectedAudioBufferId !== undefined ||
+        payload.expectedOriginalAudioBufferId !== undefined ||
+        payload.expectedDenoisedAudioBufferId !== undefined
+    );
+}
+
 function matchesExpected(clip: Clip, payload: DenoiseAudioPayload): boolean {
-    if (payload.expectedAudioBufferId === undefined) {
+    if (!hasExpectedGuard(payload)) {
         return true;
     }
     return (
@@ -47,6 +55,20 @@ function matchesTarget(clip: Clip, payload: DenoiseAudioPayload): boolean {
     );
 }
 
+function findExpectedGuardRefusal(payload: DenoiseAudioPayload): string | null {
+    if (
+        payload.expectedAudioBufferId === '' ||
+        payload.expectedOriginalAudioBufferId === '' ||
+        payload.expectedDenoisedAudioBufferId === ''
+    ) {
+        return 'Expected denoise audio buffer IDs cannot be empty';
+    }
+    if (hasExpectedGuard(payload) && payload.expectedAudioBufferId === undefined) {
+        return 'Expected audio buffer ID is required when expected denoise buffer IDs are provided';
+    }
+    return null;
+}
+
 function findRefusal(action: SetClipDenoiseAudioAction): string | null {
     const { payload } = action;
     const clip = findClip(payload.clipId);
@@ -61,6 +83,10 @@ function findRefusal(action: SetClipDenoiseAudioAction): string | null {
     }
     if (payload.originalAudioBufferId === '' || payload.denoisedAudioBufferId === '') {
         return 'Optional denoise audio buffer IDs cannot be empty';
+    }
+    const guardRefusal = findExpectedGuardRefusal(payload);
+    if (guardRefusal !== null) {
+        return guardRefusal;
     }
     const protectionRefusal = findWriteProtectionRefusal({ clipIds: [payload.clipId] });
     if (protectionRefusal !== null) {
@@ -127,7 +153,8 @@ export const handleSetClipDenoiseAudio = createHandler<'setClipDenoiseAudio'>({
     canReportConflict: true,
     batchExecution: 'singleton',
     admitForwardDispatch: admitWriteTargets((action) => ({ clipIds: [action.payload.clipId] })),
-    canReapplyAfterDivergence: (action) => action.payload.expectedAudioBufferId !== undefined,
+    canReapplyAfterDivergence: (action) =>
+        typeof action.payload.expectedAudioBufferId === 'string' && action.payload.expectedAudioBufferId.length > 0,
     validate: (action) => findRefusal(action) === null,
     validationRefusalReason: findRefusal,
     compensationRefusalReason: findRefusal,
@@ -159,7 +186,10 @@ export const handleSetClipDenoiseAudio = createHandler<'setClipDenoiseAudio'>({
     execute: (action) => {
         const { payload } = action;
         const clip = findClip(payload.clipId);
-        if (!clip || clip.type !== 'audio' || !payload.audioBufferId) {
+        if (!clip || clip.type !== 'audio') {
+            return payload.expectedAudioBufferId !== undefined ? { status: 'conflict' } : { status: 'no-write' };
+        }
+        if (!payload.audioBufferId) {
             return { status: 'no-write' };
         }
         if (!matchesExpected(clip, payload)) {

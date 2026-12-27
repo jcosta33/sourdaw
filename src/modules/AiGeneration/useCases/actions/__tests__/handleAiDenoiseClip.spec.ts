@@ -251,10 +251,11 @@ describe('handleAiDenoiseClip', () => {
                 originalAudioBufferId: 'buf-1',
                 denoisedAudioBufferId: cachedId,
                 expectedAudioBufferId: 'buf-1',
-                expectedOriginalAudioBufferId: undefined,
-                expectedDenoisedAudioBufferId: undefined,
             },
         });
+        const emittedPayload = executeAppActionMock.mock.calls[0]![0].payload as Record<string, unknown>;
+        expect(Object.hasOwn(emittedPayload, 'expectedOriginalAudioBufferId')).toBe(false);
+        expect(Object.hasOwn(emittedPayload, 'expectedDenoisedAudioBufferId')).toBe(false);
         expect(updateTaskMock).toHaveBeenCalledWith(
             'task-1',
             expect.objectContaining({
@@ -318,8 +319,52 @@ describe('handleAiDenoiseClip', () => {
         });
 
         await expect(handleAiDenoiseClip('clip-switch')).rejects.toThrow('Project changed while denoising clip');
+        expect(cacheAudioBufferMock).not.toHaveBeenCalled();
         expect(executeAppActionMock).not.toHaveBeenCalled();
         expect(updateTaskMock).toHaveBeenLastCalledWith('task-1', expect.objectContaining({ status: 'error' }));
+    });
+
+    it('aborts without caching when the clip audio source changes mid-DSP', async () => {
+        seedClip({ id: 'clip-mutated', audioBufferId: 'buf-orig' });
+        getCachedAudioBufferMock.mockReturnValue(create_test_audio_buffer(new Float32Array([0.1, -0.1])));
+        isDesktopMock.mockReturnValue(true);
+        denoiseAudioMock.mockImplementationOnce(async () => {
+            seedClip({ id: 'clip-mutated', audioBufferId: 'buf-other' });
+            return { noise_floor_db: -40, samples: new Float32Array([0.05, -0.05]) };
+        });
+
+        await expect(handleAiDenoiseClip('clip-mutated')).rejects.toThrow(/audio source changed/);
+        expect(cacheAudioBufferMock).not.toHaveBeenCalled();
+        expect(executeAppActionMock).not.toHaveBeenCalled();
+    });
+
+    it('re-denoises from originalAudioBufferId when active mode is original (A)', async () => {
+        seedClip({
+            id: 'clip-re-a',
+            audioBufferId: 'orig-buf',
+            originalAudioBufferId: 'orig-buf',
+            denoisedAudioBufferId: 'orig-buf-denoised-old',
+        });
+        getCachedAudioBufferMock.mockReturnValue(create_test_audio_buffer(new Float32Array([0.1, -0.1, 0.2, -0.2])));
+
+        await handleAiDenoiseClip('clip-re-a', 0.6);
+
+        expect(getCachedAudioBufferMock).toHaveBeenCalledWith({ bufferId: 'orig-buf' });
+        const cachedId = cacheAudioBufferMock.mock.calls[0]![0].bufferId as string;
+        expect(cachedId).toMatch(/^orig-buf-denoised-.+/);
+        expect(cachedId).not.toBe('orig-buf-denoised-old');
+        expect(executeAppActionMock).toHaveBeenCalledWith({
+            type: 'setClipDenoiseAudio',
+            payload: {
+                clipId: 'clip-re-a',
+                audioBufferId: cachedId,
+                originalAudioBufferId: 'orig-buf',
+                denoisedAudioBufferId: cachedId,
+                expectedAudioBufferId: 'orig-buf',
+                expectedOriginalAudioBufferId: 'orig-buf',
+                expectedDenoisedAudioBufferId: 'orig-buf-denoised-old',
+            },
+        });
     });
 
     it('records an error task and rethrows when setClipDenoiseAudio dispatch conflicts', async () => {
@@ -473,10 +518,11 @@ describe('handleAiDenoiseClip', () => {
                 originalAudioBufferId: 'buf-2',
                 denoisedAudioBufferId: cachedId,
                 expectedAudioBufferId: 'buf-2',
-                expectedOriginalAudioBufferId: undefined,
-                expectedDenoisedAudioBufferId: undefined,
             },
         });
+        const emittedPayload = executeAppActionMock.mock.calls[0]![0].payload as Record<string, unknown>;
+        expect(Object.hasOwn(emittedPayload, 'expectedOriginalAudioBufferId')).toBe(false);
+        expect(Object.hasOwn(emittedPayload, 'expectedDenoisedAudioBufferId')).toBe(false);
         expect(updateTaskMock).toHaveBeenCalledWith(
             'task-1',
             expect.objectContaining({

@@ -58,7 +58,7 @@ export const ClipAudioAiSection = ({ clip, trackId }: ClipAudioAiSectionProps): 
         hasDenoised && clip.audioBufferId === clip.denoisedAudioBufferId ? 'processed' : 'original';
 
     const switchDenoiseMode = (target: 'original' | 'processed'): void => {
-        if (!hasDenoised || !clip.originalAudioBufferId || !clip.denoisedAudioBufferId) {
+        if (!hasDenoised || !clip.audioBufferId || !clip.originalAudioBufferId || !clip.denoisedAudioBufferId) {
             return;
         }
         const targetBufferId = target === 'processed' ? clip.denoisedAudioBufferId : clip.originalAudioBufferId;
@@ -69,7 +69,12 @@ export const ClipAudioAiSection = ({ clip, trackId }: ClipAudioAiSectionProps): 
                 audioBufferId: targetBufferId,
                 originalAudioBufferId: clip.originalAudioBufferId,
                 denoisedAudioBufferId: clip.denoisedAudioBufferId,
+                expectedAudioBufferId: clip.audioBufferId,
+                expectedOriginalAudioBufferId: clip.originalAudioBufferId,
+                expectedDenoisedAudioBufferId: clip.denoisedAudioBufferId,
             },
+        }).catch(() => {
+            notifyUser('Failed to switch clip audio', 'error');
         });
     };
 

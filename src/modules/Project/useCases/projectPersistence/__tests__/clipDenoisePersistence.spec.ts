@@ -164,4 +164,23 @@ describe('clip denoise A/B persistence round-trip and buffer collection', () => 
         badClip.originalAudioBufferId = 123;
         expect(isHydratableProjectData(badData)).toBe(false);
     });
+
+    it('rejects freezeProjectId tagging on buffers referenced via originalAudioBufferId or denoisedAudioBufferId', () => {
+        const track = makeTrack({
+            audioBufferId: 'buf-orig',
+            originalAudioBufferId: 'buf-orig',
+            denoisedAudioBufferId: 'buf-orig-denoised-1',
+        });
+        track.freezeState = { status: 'unfrozen', frozenBufferId: 'buf-orig-denoised-1' };
+        const projectData = makeProjectData(serializeArrangementTracks([track]));
+        projectData.audioBuffers = {
+            'buf-orig-denoised-1': {
+                sampleRate: 48_000,
+                numberOfChannels: 1,
+                channelData: [''],
+                freezeProjectId: projectData.meta.createdAt,
+            },
+        };
+        expect(isHydratableProjectData(projectData)).toBe(false);
+    });
 });

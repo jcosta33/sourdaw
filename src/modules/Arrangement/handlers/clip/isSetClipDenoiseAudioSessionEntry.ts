@@ -71,6 +71,7 @@ export function isSetClipDenoiseAudioSessionEntry(entry: HandlerSessionActionEnt
     const redo = entry.redoAction.payload;
     return (
         hasValidReplayTriple(action, inverse, redo) &&
+        (action.expectedAudioBufferId === undefined || expectsTarget(action, inverse)) &&
         matchesTarget(redo, action) &&
         expectsTarget(inverse, redo) &&
         expectsTarget(redo, inverse)
