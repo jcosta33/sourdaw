@@ -1,6 +1,6 @@
 import { type Dispatch, type SetStateAction, useEffect } from 'react';
 
-import { createGrandBouleStore } from '../../stores/grandBouleStore';
+import type { createGrandBouleStore } from '../../stores/grandBouleStore';
 import { onMidiNoteOff } from '../../useCases/midiEventSubscribers/onMidiNoteOff';
 import { onMidiNoteOn } from '../../useCases/midiEventSubscribers/onMidiNoteOn';
 import { onMidiPedalCc } from '../../useCases/midiEventSubscribers/onMidiPedalCc';

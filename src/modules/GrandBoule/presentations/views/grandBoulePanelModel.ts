@@ -1,4 +1,4 @@
-import { defaultTrackState } from '#/modules/Arrangement/stores';
+import type { defaultTrackState } from '#/modules/Arrangement/stores';
 
 import { type TemperamentIndex } from '../../stores/grandBouleStore';
 

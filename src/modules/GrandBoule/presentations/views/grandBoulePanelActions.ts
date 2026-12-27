@@ -1,6 +1,6 @@
 import { type GrandBoulePerNoteMap, type GrandBoulePerNoteValues } from '../../models/GrandBoulePerNoteParams';
 import { type TemperamentIndex } from '../../stores/grandBouleStore';
-import { createGrandBouleStore } from '../../stores/grandBouleStore';
+import type { createGrandBouleStore } from '../../stores/grandBouleStore';
 import { resetMidiCalibration } from '../../useCases/calibrateGrandBouleMidi/resetMidiCalibration';
 import { setCcSmoothingMs } from '../../useCases/calibrateGrandBouleMidi/setCcSmoothingMs';
 import { setSustainThreshold } from '../../useCases/calibrateGrandBouleMidi/setSustainThreshold';

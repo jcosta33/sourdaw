@@ -77,44 +77,51 @@ function handlePanelKeyDown(context: ElasticEditorActionsContext, event: Keyboar
     event.preventDefault();
 }
 
+async function runElasticDetection(context: ElasticEditorActionsContext, clipId: string): Promise<void> {
+    const request = ++context.detectRequest.current;
+    context.setDetectionStatus('Detecting…');
+    let completed: boolean;
+    try {
+        completed = await detectElasticEditorTransients(clipId, context.transientSensitivity);
+    } catch (error) {
+        if (request === context.detectRequest.current) {
+            context.setDetectionStatus(
+                readReportedTransientDetectionReason(error) ?? 'Detection cancelled or failed. Try again.'
+            );
+        }
+        return;
+    }
+    if (request === context.detectRequest.current) {
+        context.setDetectionStatus(completed ? 'Detection complete' : '');
+    }
+}
+
 function beginDetect(context: ElasticEditorActionsContext): void {
     const clipId = context.clipId;
     if (clipId === null) {
         return;
     }
+    void runElasticDetection(context, clipId);
+}
+
+async function runElasticSensitivityUpdate(context: ElasticEditorActionsContext, value: number): Promise<void> {
     const request = ++context.detectRequest.current;
     context.setDetectionStatus('Detecting…');
-    void detectElasticEditorTransients(clipId, context.transientSensitivity).then(
-        (completed) => {
-            if (request === context.detectRequest.current) {
-                context.setDetectionStatus(completed ? 'Detection complete' : '');
-            }
-        },
-        (error: unknown) => {
-            if (request === context.detectRequest.current) {
-                context.setDetectionStatus(
-                    readReportedTransientDetectionReason(error) ?? 'Detection cancelled or failed. Try again.'
-                );
-            }
+    try {
+        await setElasticSensitivity(value);
+    } catch {
+        if (request === context.detectRequest.current) {
+            context.setDetectionStatus('Detection cancelled or failed. Try again.');
         }
-    );
+        return;
+    }
+    if (request === context.detectRequest.current) {
+        context.setDetectionStatus('');
+    }
 }
 
 function changeSensitivity(context: ElasticEditorActionsContext, value: number): void {
-    const request = ++context.detectRequest.current;
-    context.setDetectionStatus('Detecting…');
-    void setElasticSensitivity(value).then(
-        () => {
-            if (request === context.detectRequest.current) {
-                context.setDetectionStatus('');
-            }
-        },
-        () => {
-            if (request === context.detectRequest.current) {
-                context.setDetectionStatus('Detection cancelled or failed. Try again.');
-            }
-        }
-    );
+    void runElasticSensitivityUpdate(context, value);
 }
 
 function hitTestMarker(context: ElasticEditorActionsContext, x: number): WarpMarkerView | null {
