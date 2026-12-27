@@ -884,6 +884,20 @@ describe('AdjustmentLayerStrip', () => {
             expect(edge).not.toHaveClass('outline-none');
         });
 
+        it.each(['Fade in', 'Fade out'])('draw the ring of %s inside, with an outline', (name) => {
+            renderStrip();
+            const grip = screen.getByRole('slider', { name });
+
+            expect(grip).toHaveClass(
+                'focus-visible:ring-1',
+                'focus-visible:ring-inset',
+                'focus-visible:ring-ring',
+                'focus-visible:outline-hidden',
+                'focus-visible:-outline-offset-2'
+            );
+            expect(grip).not.toHaveClass('outline-none');
+        });
+
         it('give the region body an inset ring and an edge that forced colours keep', () => {
             renderStrip();
 
@@ -906,13 +920,17 @@ describe('AdjustmentLayerStrip', () => {
         it('give the region edge and fade grips a system fill that forced colours keep', () => {
             renderStrip();
 
-            for (const grip of [
+            for (const edge of [
                 screen.getByRole('separator', { name: 'Region start' }),
                 screen.getByRole('separator', { name: 'Region end' }),
+            ]) {
+                expect(edge).toHaveClass('forced-colors:bg-[CanvasText]');
+            }
+            for (const grip of [
                 screen.getByRole('slider', { name: 'Fade in' }),
                 screen.getByRole('slider', { name: 'Fade out' }),
             ]) {
-                expect(grip).toHaveClass('forced-colors:bg-[CanvasText]');
+                expect(grip.querySelector('[aria-hidden="true"]')).toHaveClass('forced-colors:bg-[CanvasText]');
             }
         });
     });
@@ -1717,6 +1735,180 @@ describe('AdjustmentLayerStrip', () => {
                 { regionId: 'r1', startBeat: 10.25, endBeat: 10.5 },
                 { regionId: 'r1', startBeat: 10, endBeat: 10.25 },
             ]);
+        });
+
+        describe('fade sliders keyboard and ARIA contract', () => {
+            const getFade = (name: 'Fade in' | 'Fade out') => screen.getByRole('slider', { name });
+            const seedFadeRegion = (fadeInBeats: number, fadeOutBeats: number, startBeat = 2, endBeat = 8) => {
+                mocks.layers = [
+                    {
+                        ...layerWithRegion(),
+                        regions: [{ id: 'r1', startBeat, endBeat, blend: 1, fadeInBeats, fadeOutBeats }],
+                    },
+                ];
+            };
+
+            it('exposes both fade grips as focusable horizontal sliders with full ARIA attributes', () => {
+                seedFadeRegion(1, 2, 2, 8);
+                renderStrip();
+
+                const fadeIn = getFade('Fade in');
+                expect(fadeIn).toHaveAttribute('tabindex', '0');
+                expect(fadeIn).toHaveAttribute('aria-orientation', 'horizontal');
+                expect(fadeIn).toHaveAttribute('aria-valuemin', '0');
+                expect(fadeIn).toHaveAttribute('aria-valuemax', '4');
+                expect(fadeIn).toHaveAttribute('aria-valuenow', '1');
+                expect(fadeIn).toHaveAttribute('aria-valuetext', '1.00 beats');
+                expect(fadeIn).toHaveAttribute('aria-keyshortcuts', 'ArrowLeft ArrowRight ArrowUp ArrowDown Home End');
+                expect(fadeIn).toHaveAttribute('data-header-item', 'true');
+
+                const fadeOut = getFade('Fade out');
+                expect(fadeOut).toHaveAttribute('tabindex', '0');
+                expect(fadeOut).toHaveAttribute('aria-orientation', 'horizontal');
+                expect(fadeOut).toHaveAttribute('aria-valuemin', '0');
+                expect(fadeOut).toHaveAttribute('aria-valuemax', '5');
+                expect(fadeOut).toHaveAttribute('aria-valuenow', '2');
+                expect(fadeOut).toHaveAttribute('aria-valuetext', '2.00 beats');
+                expect(fadeOut).toHaveAttribute('aria-keyshortcuts', 'ArrowLeft ArrowRight ArrowUp ArrowDown Home End');
+                expect(fadeOut).toHaveAttribute('data-header-item', 'true');
+            });
+
+            it.each([
+                { name: 'Fade in' as const, key: 'ArrowRight', shiftKey: false, fadeInBeats: 1.25, fadeOutBeats: 2 },
+                { name: 'Fade in' as const, key: 'ArrowUp', shiftKey: false, fadeInBeats: 1.25, fadeOutBeats: 2 },
+                { name: 'Fade in' as const, key: 'ArrowRight', shiftKey: true, fadeInBeats: 2, fadeOutBeats: 2 },
+                { name: 'Fade in' as const, key: 'ArrowUp', shiftKey: true, fadeInBeats: 2, fadeOutBeats: 2 },
+                { name: 'Fade in' as const, key: 'ArrowLeft', shiftKey: false, fadeInBeats: 0.75, fadeOutBeats: 2 },
+                { name: 'Fade in' as const, key: 'ArrowDown', shiftKey: false, fadeInBeats: 0.75, fadeOutBeats: 2 },
+                { name: 'Fade in' as const, key: 'ArrowLeft', shiftKey: true, fadeInBeats: 0, fadeOutBeats: 2 },
+                { name: 'Fade in' as const, key: 'ArrowDown', shiftKey: true, fadeInBeats: 0, fadeOutBeats: 2 },
+                { name: 'Fade in' as const, key: 'Home', shiftKey: false, fadeInBeats: 0, fadeOutBeats: 2 },
+                { name: 'Fade in' as const, key: 'End', shiftKey: false, fadeInBeats: 4, fadeOutBeats: 2 },
+                { name: 'Fade out' as const, key: 'ArrowRight', shiftKey: false, fadeInBeats: 1, fadeOutBeats: 2.25 },
+                { name: 'Fade out' as const, key: 'ArrowUp', shiftKey: false, fadeInBeats: 1, fadeOutBeats: 2.25 },
+                { name: 'Fade out' as const, key: 'ArrowRight', shiftKey: true, fadeInBeats: 1, fadeOutBeats: 3 },
+                { name: 'Fade out' as const, key: 'ArrowUp', shiftKey: true, fadeInBeats: 1, fadeOutBeats: 3 },
+                { name: 'Fade out' as const, key: 'ArrowLeft', shiftKey: false, fadeInBeats: 1, fadeOutBeats: 1.75 },
+                { name: 'Fade out' as const, key: 'ArrowDown', shiftKey: false, fadeInBeats: 1, fadeOutBeats: 1.75 },
+                { name: 'Fade out' as const, key: 'ArrowLeft', shiftKey: true, fadeInBeats: 1, fadeOutBeats: 1 },
+                { name: 'Fade out' as const, key: 'ArrowDown', shiftKey: true, fadeInBeats: 1, fadeOutBeats: 1 },
+                { name: 'Fade out' as const, key: 'Home', shiftKey: false, fadeInBeats: 1, fadeOutBeats: 0 },
+                { name: 'Fade out' as const, key: 'End', shiftKey: false, fadeInBeats: 1, fadeOutBeats: 5 },
+            ])('updates $name on $key (shift: $shiftKey)', ({ name, key, shiftKey, fadeInBeats, fadeOutBeats }) => {
+                seedFadeRegion(1, 2, 2, 8);
+                renderStrip();
+
+                expect(fireEvent.keyDown(getFade(name), { key, shiftKey })).toBe(false);
+
+                expect(findCall('setLayerFades')).toEqual({
+                    type: 'setLayerFades',
+                    payload: { regionId: 'r1', fadeInBeats, fadeOutBeats },
+                });
+            });
+
+            it('clamps fade adjustments so fades never go negative or overlap', () => {
+                seedFadeRegion(0.25, 5.5, 2, 8);
+                renderStrip();
+
+                fireEvent.keyDown(getFade('Fade in'), { key: 'ArrowLeft', shiftKey: true });
+                fireEvent.keyDown(getFade('Fade in'), { key: 'ArrowRight', shiftKey: true });
+                fireEvent.keyDown(getFade('Fade out'), { key: 'ArrowRight', shiftKey: true });
+
+                const calls = mocks.executeUserAppAction.mock.calls
+                    .map((call) => call[0] as { type: string; payload: unknown })
+                    .filter((action) => action.type === 'setLayerFades')
+                    .map((action) => action.payload);
+
+                expect(calls).toEqual([
+                    { regionId: 'r1', fadeInBeats: 0, fadeOutBeats: 5.5 },
+                    { regionId: 'r1', fadeInBeats: 0.5, fadeOutBeats: 5.5 },
+                    { regionId: 'r1', fadeInBeats: 0.25, fadeOutBeats: 5.75 },
+                ]);
+            });
+
+            it('does not shrink an overfaded region on increment, and clamps downward on decrement', () => {
+                seedFadeRegion(5, 3, 2, 8);
+                renderStrip();
+
+                expect(fireEvent.keyDown(getFade('Fade in'), { key: 'ArrowRight' })).toBe(false);
+                expect(fireEvent.keyDown(getFade('Fade in'), { key: 'ArrowUp' })).toBe(false);
+                expect(mocks.executeUserAppAction).not.toHaveBeenCalled();
+
+                expect(fireEvent.keyDown(getFade('Fade in'), { key: 'ArrowLeft' })).toBe(false);
+                expect(findCall('setLayerFades')).toEqual({
+                    type: 'setLayerFades',
+                    payload: { regionId: 'r1', fadeInBeats: 3, fadeOutBeats: 3 },
+                });
+            });
+
+            it.each([
+                { name: 'Fade in' as const, fadeIn: 0, fadeOut: 2, key: 'ArrowLeft' },
+                { name: 'Fade in' as const, fadeIn: 0, fadeOut: 2, key: 'Home' },
+                { name: 'Fade in' as const, fadeIn: 4, fadeOut: 2, key: 'ArrowRight' },
+                { name: 'Fade in' as const, fadeIn: 4, fadeOut: 2, key: 'End' },
+                { name: 'Fade out' as const, fadeIn: 2, fadeOut: 0, key: 'ArrowLeft' },
+                { name: 'Fade out' as const, fadeIn: 2, fadeOut: 0, key: 'Home' },
+                { name: 'Fade out' as const, fadeIn: 2, fadeOut: 4, key: 'ArrowRight' },
+                { name: 'Fade out' as const, fadeIn: 2, fadeOut: 4, key: 'End' },
+            ])(
+                'dispatches nothing when $name is already at its boundary for $key',
+                ({ name, fadeIn, fadeOut, key }) => {
+                    seedFadeRegion(fadeIn, fadeOut, 2, 8);
+                    renderStrip();
+
+                    expect(fireEvent.keyDown(getFade(name), { key })).toBe(false);
+                    expect(mocks.executeUserAppAction).not.toHaveBeenCalled();
+                }
+            );
+
+            it.each([
+                { label: 'Alt+ArrowRight', init: { key: 'ArrowRight', altKey: true } },
+                { label: 'Ctrl+ArrowRight', init: { key: 'ArrowRight', ctrlKey: true } },
+                { label: 'Meta+ArrowRight', init: { key: 'ArrowRight', metaKey: true } },
+                { label: 'Alt+Home', init: { key: 'Home', altKey: true } },
+                { label: 'Ctrl+End', init: { key: 'End', ctrlKey: true } },
+                { label: 'Shift+Home', init: { key: 'Home', shiftKey: true } },
+                { label: 'Shift+End', init: { key: 'End', shiftKey: true } },
+                { label: 'Space', init: { key: ' ' } },
+                { label: 'Enter', init: { key: 'Enter' } },
+            ])('leaves $label unclaimed without dispatching', ({ init }) => {
+                seedFadeRegion(1, 2, 2, 8);
+                renderStrip();
+
+                expect(fireEvent.keyDown(getFade('Fade in'), init)).toBe(true);
+                expect(fireEvent.keyDown(getFade('Fade out'), init)).toBe(true);
+                expect(mocks.executeUserAppAction).not.toHaveBeenCalled();
+            });
+
+            it.each([
+                { label: 'Delete', init: { key: 'Delete' } },
+                { label: 'Backspace', init: { key: 'Backspace' } },
+                { label: 'Cmd+Backspace', init: { key: 'Backspace', metaKey: true } },
+            ])('claims $label on both fade sliders without dispatching', ({ init }) => {
+                seedFadeRegion(1, 2, 2, 8);
+                renderStrip();
+
+                expect(fireEvent.keyDown(getFade('Fade in'), init)).toBe(false);
+                expect(fireEvent.keyDown(getFade('Fade out'), init)).toBe(false);
+                expect(mocks.executeUserAppAction).not.toHaveBeenCalled();
+            });
+
+            it('updates aria-valuemax live during an edge resize drag preview', () => {
+                seedFadeRegion(1, 1, 2, 8);
+                renderStrip();
+
+                expect(getFade('Fade in')).toHaveAttribute('aria-valuemax', '5');
+                expect(getFade('Fade out')).toHaveAttribute('aria-valuemax', '5');
+
+                const endEdge = getEdge('Region end');
+                fireEvent.mouseDown(endEdge, { button: 0, clientX: 80 });
+                fireEvent.mouseMove(window, { clientX: 120 });
+
+                expect(getFade('Fade in')).toHaveAttribute('aria-valuemax', '7');
+                expect(getFade('Fade out')).toHaveAttribute('aria-valuemax', '7');
+
+                fireEvent.mouseUp(window);
+            });
         });
     });
 });

@@ -295,9 +295,7 @@ const AdjustmentLayerRows = ({ pixelsPerBeat, scrollX, focus, menuRef }: Adjustm
             if (fadeInBeats === origFadeIn && fadeOutBeats === origFadeOut) {
                 return;
             }
-            // Fire-and-forget command dispatch from a mouseup handler; the
-            // store update is observed reactively, no rejection to await here.
-            void executeUserAppAction({ type: 'setLayerFades', payload: { regionId, fadeInBeats, fadeOutBeats } });
+            setRegionFades(regionId, fadeInBeats, fadeOutBeats);
         };
 
         windowDrag.start({ startClientX, onMove: handleMove, onRelease: handleUp, onCancel: endDragPreview });
@@ -381,6 +379,10 @@ const AdjustmentLayerRows = ({ pixelsPerBeat, scrollX, focus, menuRef }: Adjustm
 
     const moveRegion = (regionId: string, startBeat: number, endBeat: number) => {
         void executeUserAppAction({ type: 'moveAdjustmentRegion', payload: { regionId, startBeat, endBeat } });
+    };
+
+    const setRegionFades = (regionId: string, fadeInBeats: number, fadeOutBeats: number) => {
+        void executeUserAppAction({ type: 'setLayerFades', payload: { regionId, fadeInBeats, fadeOutBeats } });
     };
 
     const onRegionKeyDown = (
@@ -468,6 +470,7 @@ const AdjustmentLayerRows = ({ pixelsPerBeat, scrollX, focus, menuRef }: Adjustm
                             onRegionDoubleClick={handleRegionDoubleClick}
                             onRegionKeyDown={onRegionKeyDown}
                             onRegionEdgeKeyDown={onRegionEdgeKeyDown}
+                            onSetRegionFades={setRegionFades}
                             onRegionDragStart={startRegionDrag}
                             onFadeDragStart={startFadeDrag}
                             onToggleEnabled={() => toggleLayer(layer.id)}
@@ -535,6 +538,7 @@ type AdjustmentLayerRowProps = {
         region: AdjustmentRegion
     ) => void;
     onRegionEdgeKeyDown: (e: ReactKeyboardEvent<HTMLDivElement>, region: AdjustmentRegion, edge: RegionEdge) => void;
+    onSetRegionFades: (regionId: string, fadeInBeats: number, fadeOutBeats: number) => void;
     onRegionDragStart: (
         e: ReactMouseEvent,
         region: AdjustmentRegion,
@@ -566,6 +570,7 @@ const AdjustmentLayerRow = ({
     onRegionDoubleClick,
     onRegionKeyDown,
     onRegionEdgeKeyDown,
+    onSetRegionFades,
     onRegionDragStart,
     onFadeDragStart,
     onToggleEnabled,
@@ -707,6 +712,9 @@ const AdjustmentLayerRow = ({
                         onFadeDragStart={(e, kind) => onFadeDragStart(e, region, kind)}
                         onKeyDown={(e) => onRegionKeyDown(e, layer, region)}
                         onEdgeKeyDown={(e, edge) => onRegionEdgeKeyDown(e, region, edge)}
+                        onSetRegionFades={(fadeInBeats, fadeOutBeats) =>
+                            onSetRegionFades(region.id, fadeInBeats, fadeOutBeats)
+                        }
                     />
                 );
             })}

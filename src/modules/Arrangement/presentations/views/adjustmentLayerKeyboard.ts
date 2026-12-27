@@ -16,6 +16,13 @@ const NUDGE_BEATS = 0.25;
 const LARGE_NUDGE_BEATS = 1;
 
 export type RegionEdge = 'start' | 'end';
+export type RegionFade = 'fadeIn' | 'fadeOut';
+
+/** The longest fade allowed without overlapping the opposite fade inside the region. */
+export const getMaxFadeBeats = (region: { startBeat: number; endBeat: number }, otherFadeBeats: number): number => {
+    const regionWidthBeats = Math.max(0.0001, region.endBeat - region.startBeat);
+    return Math.max(0, regionWidthBeats - otherFadeBeats);
+};
 
 type MenuPosition = { x: number; y: number };
 
@@ -152,4 +159,53 @@ export const handleRegionEdgeKeyDown = (
     if (endBeat !== region.endBeat) {
         move(region.startBeat, endBeat);
     }
+};
+
+export const handleRegionFadeKeyDown = (
+    event: ReactKeyboardEvent<HTMLDivElement>,
+    region: AdjustmentRegion,
+    fade: RegionFade,
+    setFades: (fadeInBeats: number, fadeOutBeats: number) => void
+): void => {
+    if (isDestructiveKey(event)) {
+        claimKey(event);
+        return;
+    }
+    if (event.altKey || event.ctrlKey || event.metaKey) {
+        return;
+    }
+
+    const currentFade = fade === 'fadeIn' ? region.fadeInBeats : region.fadeOutBeats;
+    const otherFade = fade === 'fadeIn' ? region.fadeOutBeats : region.fadeInBeats;
+    const maxFade = getMaxFadeBeats(region, otherFade);
+    const step = event.shiftKey ? LARGE_NUDGE_BEATS : NUDGE_BEATS;
+
+    let nextFade: number;
+    if (event.key === 'ArrowRight' || event.key === 'ArrowUp') {
+        claimKey(event);
+        if (currentFade >= maxFade) {
+            return;
+        }
+        nextFade = Math.max(0, Math.min(maxFade, currentFade + step));
+    } else if (event.key === 'ArrowLeft' || event.key === 'ArrowDown') {
+        claimKey(event);
+        nextFade = Math.max(0, Math.min(maxFade, currentFade - step));
+    } else if (event.key === 'Home' && !event.shiftKey) {
+        claimKey(event);
+        nextFade = 0;
+    } else if (event.key === 'End' && !event.shiftKey) {
+        claimKey(event);
+        nextFade = maxFade;
+    } else {
+        return;
+    }
+
+    if (nextFade === currentFade) {
+        return;
+    }
+    if (fade === 'fadeIn') {
+        setFades(nextFade, otherFade);
+        return;
+    }
+    setFades(otherFade, nextFade);
 };

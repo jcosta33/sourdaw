@@ -381,6 +381,115 @@ describe('layer region gestures against the real action path', () => {
         expect(undoSteps()).toBe(0);
     });
 
+    describe('fade slider keyboard actions against the real action path', () => {
+        const seedFades = (fadeInBeats: number, fadeOutBeats: number, startBeat = 4, endBeat = 12) => {
+            adjustmentLayerStore.set({
+                layers: [
+                    {
+                        id: 'l1',
+                        name: 'EQ',
+                        effectType: 'eq',
+                        parameters: [],
+                        affectedTrackIds: [],
+                        insertionIndex: 0,
+                        enabled: true,
+                        mix: 1,
+                        color: '#ff0000',
+                        regions: [{ id: 'r1', startBeat, endBeat, blend: 1, fadeInBeats, fadeOutBeats }],
+                    },
+                ],
+            });
+            flushAutomergeStorageWrites();
+        };
+
+        it.each(['fade in', 'fade out'] as const)(
+            'commits one undo step per keyboard fade change on %s and reverts cleanly in one step',
+            async (handleName) => {
+                seedFades(1, 1, 4, 12);
+                render(<Host />);
+                const slider = handles[handleName]();
+                const isFadeIn = handleName === 'fade in';
+                const expectFades = (fadeIn: number, fadeOut: number) => {
+                    expect(regions()).toEqual([[4, 12, fadeIn, fadeOut]]);
+                    expect(slider).toHaveAttribute('aria-valuenow', String(isFadeIn ? fadeIn : fadeOut));
+                };
+
+                await press(slider, 'ArrowRight');
+                expectFades(isFadeIn ? 1.25 : 1, isFadeIn ? 1 : 1.25);
+                expect(undoSteps()).toBe(1);
+
+                await act(async () => {
+                    fireEvent.keyDown(slider, { key: 'ArrowRight', code: 'ArrowRight', shiftKey: true });
+                });
+                expectFades(isFadeIn ? 2.25 : 1, isFadeIn ? 1 : 2.25);
+                expect(undoSteps()).toBe(2);
+
+                await press(slider, 'ArrowLeft');
+                expectFades(isFadeIn ? 2 : 1, isFadeIn ? 1 : 2);
+                expect(undoSteps()).toBe(3);
+
+                await press(slider, 'Home');
+                expectFades(isFadeIn ? 0 : 1, isFadeIn ? 1 : 0);
+                expect(undoSteps()).toBe(4);
+
+                await press(slider, 'End');
+                expectFades(isFadeIn ? 7 : 1, isFadeIn ? 1 : 7);
+                expect(undoSteps()).toBe(5);
+
+                await act(async () => {
+                    await undo();
+                });
+                expectFades(isFadeIn ? 0 : 1, isFadeIn ? 1 : 0);
+                expect(undoSteps()).toBe(4);
+            }
+        );
+
+        it.each([
+            { name: 'fade in' as const, fadeIn: 0, fadeOut: 1, key: 'ArrowLeft' },
+            { name: 'fade in' as const, fadeIn: 0, fadeOut: 1, key: 'Home' },
+            { name: 'fade in' as const, fadeIn: 7, fadeOut: 1, key: 'ArrowRight' },
+            { name: 'fade in' as const, fadeIn: 7, fadeOut: 1, key: 'End' },
+            { name: 'fade out' as const, fadeIn: 1, fadeOut: 0, key: 'ArrowLeft' },
+            { name: 'fade out' as const, fadeIn: 1, fadeOut: 0, key: 'Home' },
+            { name: 'fade out' as const, fadeIn: 1, fadeOut: 7, key: 'ArrowRight' },
+            { name: 'fade out' as const, fadeIn: 1, fadeOut: 7, key: 'End' },
+            { name: 'fade in' as const, fadeIn: 6, fadeOut: 4, key: 'ArrowRight' },
+            { name: 'fade in' as const, fadeIn: 6, fadeOut: 4, key: 'ArrowUp' },
+        ])('adds no undo step for $key on $name at ($fadeIn, $fadeOut)', async ({ name, fadeIn, fadeOut, key }) => {
+            seedFades(fadeIn, fadeOut, 4, 12);
+            render(<Host />);
+
+            await press(handles[name](), key);
+
+            expect(regions()).toEqual([[4, 12, fadeIn, fadeOut]]);
+            expect(undoSteps()).toBe(0);
+        });
+
+        it.each(['fade in', 'fade out'] as const)(
+            'leaves Space unclaimed on focused %s so it bubbles to the strip host',
+            async (name) => {
+                const heard = vi.fn();
+                render(
+                    <div onKeyDown={(event) => heard(event.key, event.defaultPrevented)}>
+                        <AdjustmentLayerStrip pixelsPerBeat={10} scrollX={0} />
+                    </div>
+                );
+                const slider = handles[name]();
+                act(() => slider.focus());
+
+                let isUnclaimed = false;
+                await act(async () => {
+                    isUnclaimed = fireEvent.keyDown(slider, { key: ' ', code: 'Space' });
+                });
+
+                expect(isUnclaimed).toBe(true);
+                expect(heard).toHaveBeenCalledExactlyOnceWith(' ', false);
+                expect(regions()).toEqual([[4, 12, 1, 1]]);
+                expect(undoSteps()).toBe(0);
+            }
+        );
+    });
+
     describe('Delete and Backspace keys on focused adjustment layer elements', () => {
         const clipIds = () => trackStore.value?.tracks.flatMap((track) => track.clips.map((clip) => clip.id));
         const selectedClips = () => clipSelectionStore.value?.selectedClipIds;
@@ -392,6 +501,8 @@ describe('layer region gestures against the real action path', () => {
             'Remove layer': () => screen.getByRole('button', { name: 'Remove layer' }),
             'Region start': () => screen.getAllByRole('separator', { name: 'Region start' })[0]!,
             'Region end': () => screen.getAllByRole('separator', { name: 'Region end' })[0]!,
+            'Fade in': () => handles['fade in'](),
+            'Fade out': () => handles['fade out'](),
         };
 
         const modBackspaceTargets = {
@@ -399,6 +510,8 @@ describe('layer region gestures against the real action path', () => {
             'Disable layer': nonRegionTargets['Disable layer'],
             'Region start': nonRegionTargets['Region start'],
             'Region end': nonRegionTargets['Region end'],
+            'Fade in': nonRegionTargets['Fade in'],
+            'Fade out': nonRegionTargets['Fade out'],
             region: () => handles.body(),
         };
 
@@ -436,7 +549,16 @@ describe('layer region gestures against the real action path', () => {
 
         it.each(
             (
-                ['row', 'Disable layer', 'Affected tracks', 'Remove layer', 'Region start', 'Region end'] as const
+                [
+                    'row',
+                    'Disable layer',
+                    'Affected tracks',
+                    'Remove layer',
+                    'Region start',
+                    'Region end',
+                    'Fade in',
+                    'Fade out',
+                ] as const
             ).flatMap((targetName) => [
                 { targetName, key: 'Delete' as const },
                 { targetName, key: 'Backspace' as const },
@@ -457,7 +579,7 @@ describe('layer region gestures against the real action path', () => {
             }
         );
 
-        it.each(['row', 'Disable layer', 'Region start', 'Region end', 'region'] as const)(
+        it.each(['row', 'Disable layer', 'Region start', 'Region end', 'Fade in', 'Fade out', 'region'] as const)(
             'claims Cmd+Backspace on focused %s so the marquee selection and clips remain intact',
             async (targetName) => {
                 const marquee = { startBeat: 0, endBeat: 4, trackIds: ['track-1'] };
