@@ -1,7 +1,10 @@
+import { Component, type ReactNode } from 'react';
+
 import { render, screen, fireEvent, act, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 import { TooltipProvider } from '#/components/ui/tooltip';
+import { logger } from '#/infra/logger/appLogger';
 import { type Store } from '#/infra/store/types';
 import { automationStore } from '#/modules/Automation/stores';
 import { preferencesStore } from '#/modules/Preferences/stores';
@@ -178,6 +181,9 @@ vi.mock('#/utils/DOM/AnimationScheduler', () => ({
     },
 }));
 
+const presenceOverlayLoader = vi.hoisted(() => ({ loadPresenceOverlay: vi.fn<() => Promise<unknown>>() }));
+vi.mock('../loadPresenceOverlay', () => ({ loadPresenceOverlay: presenceOverlayLoader.loadPresenceOverlay }));
+
 vi.mock('../ClipContextMenu', () => ({
     ClipContextMenu: ({ onClose }: any) => (
         <div data-testid="clip-menu">
@@ -290,6 +296,33 @@ const renderWithTooltip = (ui: React.ReactElement) => {
     return render(<TooltipProvider>{ui}</TooltipProvider>);
 };
 
+class TestAppErrorBoundary extends Component<{ children: ReactNode }, { failed: boolean }> {
+    state: { failed: boolean } = { failed: false };
+
+    static getDerivedStateFromError(): { failed: boolean } {
+        return { failed: true };
+    }
+
+    render(): ReactNode {
+        if (this.state.failed) {
+            return <p>Something went wrong</p>;
+        }
+        return this.props.children;
+    }
+}
+
+const enablePresenceOverlayLoader = async (): Promise<void> => {
+    const { PresenceOverlay } = await import('#/modules/Collaboration/presentations/views');
+    presenceOverlayLoader.loadPresenceOverlay.mockImplementation(async () => PresenceOverlay);
+};
+
+beforeEach(() => {
+    // Tests that do not exercise presence keep its optional chunk pending, as it
+    // is before the browser has fetched it; presence tests opt in explicitly.
+    presenceOverlayLoader.loadPresenceOverlay.mockReset();
+    presenceOverlayLoader.loadPresenceOverlay.mockImplementation(() => new Promise<unknown>(() => undefined));
+});
+
 describe('TimelineSurface', () => {
     beforeEach(() => {
         vi.clearAllMocks();
@@ -395,8 +428,50 @@ describe('TimelineSurface', () => {
     });
 
     it('should render PresenceOverlay', async () => {
+        await enablePresenceOverlayLoader();
         renderWithTooltip(<TimelineSurface />);
         expect(await screen.findByTestId('presence-overlay')).toBeInTheDocument();
+    });
+
+    it('keeps the timeline usable when the optional presence overlay chunk rejects, then retries it', async () => {
+        vi.useFakeTimers();
+        const warn = vi.spyOn(logger, 'warn').mockImplementation(() => undefined);
+        const failure = new Error('Failed to fetch dynamically imported module');
+        presenceOverlayLoader.loadPresenceOverlay.mockRejectedValueOnce(failure).mockImplementationOnce(async () => {
+            const { PresenceOverlay } = await import('#/modules/Collaboration/presentations/views');
+            return PresenceOverlay;
+        });
+
+        try {
+            const { container } = renderWithTooltip(
+                <TestAppErrorBoundary>
+                    <TimelineSurface />
+                </TestAppErrorBoundary>
+            );
+            expect(container.querySelector('canvas')).toBeInTheDocument();
+
+            await act(async () => {});
+
+            expect(container.querySelector('canvas')).toBeInTheDocument();
+            expect(screen.queryByText('Something went wrong')).not.toBeInTheDocument();
+            expect(screen.queryByTestId('presence-overlay')).not.toBeInTheDocument();
+            expect(warn).toHaveBeenCalledExactlyOnceWith(
+                '[Arrangement] Could not load the presence overlay; retrying later',
+                failure
+            );
+
+            await act(async () => {
+                await vi.advanceTimersByTimeAsync(1_000);
+            });
+
+            expect(screen.getByTestId('presence-overlay')).toBeInTheDocument();
+            expect(container.querySelector('canvas')).toBeInTheDocument();
+            expect(screen.queryByText('Something went wrong')).not.toBeInTheDocument();
+            expect(presenceOverlayLoader.loadPresenceOverlay).toHaveBeenCalledTimes(2);
+        } finally {
+            warn.mockRestore();
+            vi.useRealTimers();
+        }
     });
 
     it('should handle drag over state', () => {
@@ -761,6 +836,7 @@ describe('TimelineSurface — marquee selection box', () => {
     });
 
     it('moves the following marquee and presence with automation layout changes alone', async () => {
+        await enablePresenceOverlayLoader();
         const track = { id: 'a', height: 40, variationLanes: [{}] };
         const following = { id: 'b', height: 50 };
         renderModelRef.tracks = [track, following];
@@ -1135,7 +1211,8 @@ describe('TimelineSurface — presence overlay coordinate callbacks', () => {
         delete (globalThis as { __presenceProps?: unknown }).__presenceProps;
     });
 
-    it('maps a beat to an x pixel via beatToX', () => {
+    it('maps a beat to an x pixel via beatToX', async () => {
+        await enablePresenceOverlayLoader();
         zoomHandlers.timelineViewStoreRef.current?.set({
             scrollX: 100,
             scrollY: 0,
@@ -1143,21 +1220,25 @@ describe('TimelineSurface — presence overlay coordinate callbacks', () => {
             autoScrollEnabled: true,
         });
         renderWithTooltip(<TimelineSurface />);
+        await screen.findByTestId('presence-overlay');
         const props = (globalThis as { __presenceProps?: Record<string, unknown> }).__presenceProps!;
         const beatToX = props.beatToX as (beat: number) => number;
         // beat 10, scrollX 100, ppb 10 → (10 - 100/10) * 10 = (10-10)*10 = 0.
         expect(beatToX(10)).toBe(0);
     });
 
-    it('returns 0 from beatToX when the view store is null', () => {
+    it('returns 0 from beatToX when the view store is null', async () => {
+        await enablePresenceOverlayLoader();
         zoomHandlers.timelineViewStoreRef.current?.set(null);
         renderWithTooltip(<TimelineSurface />);
+        await screen.findByTestId('presence-overlay');
         const props = (globalThis as { __presenceProps?: Record<string, unknown> }).__presenceProps!;
         const beatToX = props.beatToX as (beat: number) => number;
         expect(beatToX(5)).toBe(0);
     });
 
-    it('maps a track id to its center across alternative lanes and vertical scroll, or null when absent', () => {
+    it('maps a track id to its center across alternative lanes and vertical scroll, or null when absent', async () => {
+        await enablePresenceOverlayLoader();
         zoomHandlers.timelineViewStoreRef.current?.set({
             scrollX: 0,
             scrollY: 10,
@@ -1169,6 +1250,7 @@ describe('TimelineSurface — presence overlay coordinate callbacks', () => {
             { id: 'b', height: 60 },
         ];
         renderWithTooltip(<TimelineSurface />);
+        await screen.findByTestId('presence-overlay');
         const props = (globalThis as { __presenceProps?: Record<string, unknown> }).__presenceProps!;
         const trackIdToCenterY = props.trackIdToCenterY as (trackId: string) => number | null;
         expect(trackIdToCenterY('b')).toBe(40 + 24 + 30 - 10);
@@ -1176,9 +1258,11 @@ describe('TimelineSurface — presence overlay coordinate callbacks', () => {
         renderModelRef.tracks = [];
     });
 
-    it('returns null from trackIdToCenterY when the view store is null', () => {
+    it('returns null from trackIdToCenterY when the view store is null', async () => {
+        await enablePresenceOverlayLoader();
         zoomHandlers.timelineViewStoreRef.current?.set(null);
         renderWithTooltip(<TimelineSurface />);
+        await screen.findByTestId('presence-overlay');
         const props = (globalThis as { __presenceProps?: Record<string, unknown> }).__presenceProps!;
         const trackIdToCenterY = props.trackIdToCenterY as (trackId: string) => number | null;
         expect(trackIdToCenterY('a')).toBeNull();
