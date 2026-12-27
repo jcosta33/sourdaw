@@ -646,6 +646,169 @@ describe('hasProjectEntityIdCollision', () => {
         expect(hasProjectEntityIdCollision('clip-b1', context)).toBe(true);
     });
 
+    it('frees a duplicated clip id when its source track is removed earlier in the batch', () => {
+        const sourceClip = ClipDummy.create({ id: 'clip-source', trackId: 'track-live' });
+        seed([
+            TrackDummy.create({ id: 'track-live', kind: 'audio', clips: [sourceClip] }),
+            TrackDummy.create({ id: 'track-target', kind: 'audio' }),
+        ]);
+        const duplicate: Extract<AppAction, { type: 'duplicateClip' }> = {
+            type: 'duplicateClip',
+            payload: { clipId: 'clip-source', targetClipId: 'clip-copy' },
+        };
+        const remove: Extract<AppAction, { type: 'removeTrack' }> = {
+            type: 'removeTrack',
+            payload: { trackId: 'track-live' },
+        };
+        const current: Extract<AppAction, { type: 'addClip' }> = {
+            type: 'addClip',
+            payload: {
+                id: 'clip-copy',
+                trackId: 'track-target',
+                startBeat: 0,
+                endBeat: 4,
+                name: 'Copy',
+                type: 'audio',
+            },
+        };
+        const context = contextFor(current, [duplicate, remove]);
+
+        expect(hasProjectEntityIdCollision('clip-copy', context)).toBe(false);
+        expect(handleAddClip.validate?.(current, context)).toBe(true);
+    });
+
+    it('frees a duplicate-to-next-bar clip id when its source track is removed earlier in the batch', () => {
+        const sourceClip = ClipDummy.create({ id: 'clip-source', trackId: 'track-live' });
+        seed([
+            TrackDummy.create({ id: 'track-live', kind: 'audio', clips: [sourceClip] }),
+            TrackDummy.create({ id: 'track-target', kind: 'audio' }),
+        ]);
+        const duplicate: Extract<AppAction, { type: 'duplicateClipToNextBar' }> = {
+            type: 'duplicateClipToNextBar',
+            payload: { clipId: 'clip-source', targetClipId: 'clip-copy-next' },
+        };
+        const remove: Extract<AppAction, { type: 'removeTrack' }> = {
+            type: 'removeTrack',
+            payload: { trackId: 'track-live' },
+        };
+        const current: Extract<AppAction, { type: 'addClip' }> = {
+            type: 'addClip',
+            payload: {
+                id: 'clip-copy-next',
+                trackId: 'track-target',
+                startBeat: 0,
+                endBeat: 4,
+                name: 'Copy next',
+                type: 'audio',
+            },
+        };
+        const context = contextFor(current, [duplicate, remove]);
+
+        expect(hasProjectEntityIdCollision('clip-copy-next', context)).toBe(false);
+        expect(handleAddClip.validate?.(current, context)).toBe(true);
+    });
+
+    it('frees a split right clip id when its source track is removed earlier in the batch', () => {
+        const sourceClip = ClipDummy.create({ id: 'clip-source', trackId: 'track-live' });
+        seed([
+            TrackDummy.create({ id: 'track-live', kind: 'audio', clips: [sourceClip] }),
+            TrackDummy.create({ id: 'track-target', kind: 'audio' }),
+        ]);
+        const split: Extract<AppAction, { type: 'splitClip' }> = {
+            type: 'splitClip',
+            payload: { clipId: 'clip-source', beat: 2, rightClipId: 'clip-right' },
+        };
+        const remove: Extract<AppAction, { type: 'removeTrack' }> = {
+            type: 'removeTrack',
+            payload: { trackId: 'track-live' },
+        };
+        const current: Extract<AppAction, { type: 'addClip' }> = {
+            type: 'addClip',
+            payload: {
+                id: 'clip-right',
+                trackId: 'track-target',
+                startBeat: 0,
+                endBeat: 4,
+                name: 'Right',
+                type: 'audio',
+            },
+        };
+        const context = contextFor(current, [split, remove]);
+
+        expect(hasProjectEntityIdCollision('clip-right', context)).toBe(false);
+        expect(handleAddClip.validate?.(current, context)).toBe(true);
+    });
+
+    it('frees a glued clip id when its track is removed earlier in the batch', () => {
+        const sourceA = ClipDummy.create({ id: 'clip-glue-a', trackId: 'track-live' });
+        const sourceB = ClipDummy.create({ id: 'clip-glue-b', trackId: 'track-live' });
+        const glued = ClipDummy.create({ id: 'clip-glued', trackId: 'track-live' });
+        seed([
+            TrackDummy.create({ id: 'track-live', kind: 'midi', clips: [sourceA, sourceB] }),
+            TrackDummy.create({ id: 'track-target', kind: 'audio' }),
+        ]);
+        const glue: Extract<AppAction, { type: 'glueClips' }> = {
+            type: 'glueClips',
+            payload: {
+                clipIds: ['clip-glue-a', 'clip-glue-b'],
+                targetClipId: 'clip-glued',
+                expected: glueSnapshot('track-live', [sourceA, sourceB]),
+                replacement: glueSnapshot('track-live', [glued]),
+            },
+        };
+        const remove: Extract<AppAction, { type: 'removeTrack' }> = {
+            type: 'removeTrack',
+            payload: { trackId: 'track-live' },
+        };
+        const current: Extract<AppAction, { type: 'addClip' }> = {
+            type: 'addClip',
+            payload: {
+                id: 'clip-glued',
+                trackId: 'track-target',
+                startBeat: 0,
+                endBeat: 4,
+                name: 'Glued',
+                type: 'audio',
+            },
+        };
+        const context = contextFor(current, [glue, remove]);
+
+        expect(hasProjectEntityIdCollision('clip-glued', context)).toBe(false);
+        expect(handleAddClip.validate?.(current, context)).toBe(true);
+    });
+
+    it('frees a glued clip id without snapshot metadata when its shadow track is removed', () => {
+        const sourceA = ClipDummy.create({ id: 'clip-glue-a', trackId: 'track-live' });
+        const sourceB = ClipDummy.create({ id: 'clip-glue-b', trackId: 'track-live' });
+        seed([
+            TrackDummy.create({ id: 'track-live', kind: 'midi', clips: [sourceA, sourceB] }),
+            TrackDummy.create({ id: 'track-target', kind: 'audio' }),
+        ]);
+        const glue: Extract<AppAction, { type: 'glueClips' }> = {
+            type: 'glueClips',
+            payload: { clipIds: ['clip-glue-a', 'clip-glue-b'], targetClipId: 'clip-glued' },
+        };
+        const remove: Extract<AppAction, { type: 'removeTrack' }> = {
+            type: 'removeTrack',
+            payload: { trackId: 'track-live' },
+        };
+        const current: Extract<AppAction, { type: 'addClip' }> = {
+            type: 'addClip',
+            payload: {
+                id: 'clip-glued',
+                trackId: 'track-target',
+                startBeat: 0,
+                endBeat: 4,
+                name: 'Glued',
+                type: 'audio',
+            },
+        };
+        const context = contextFor(current, [glue, remove]);
+
+        expect(hasProjectEntityIdCollision('clip-glued', context)).toBe(false);
+        expect(handleAddClip.validate?.(current, context)).toBe(true);
+    });
+
     it('forgets a removed clip before switching alternatives away and back', () => {
         const sourceClip = ClipDummy.create({ id: 'clip-source', trackId: 'track-live' });
         const removedClip = ClipDummy.create({ id: 'clip-removable', trackId: 'track-live' });

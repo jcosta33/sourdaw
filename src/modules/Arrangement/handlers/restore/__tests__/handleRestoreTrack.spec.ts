@@ -1760,6 +1760,22 @@ describe('handleRestoreTrack', () => {
                 expect(handleRestoreTracks.validate?.(action, { actions: [action], actionIndex: 0 })).toBe(true);
             });
 
+            it('validates a batch restoring a track id removed earlier in the same batch', () => {
+                trackStoreThroughWrites();
+                const action: Parameters<NonNullable<typeof handleRestoreTracks.validate>>[0] = {
+                    type: 'restoreTracks',
+                    payload: { restores: [groupedRow(survivor.id, survivorClipId)] },
+                };
+                const remove: Extract<AppAction, { type: 'removeTrack' }> = {
+                    type: 'removeTrack',
+                    payload: { trackId: survivor.id },
+                };
+
+                expect(handleRestoreTracks.validate?.(action, { actions: [remove, action], actionIndex: 1 })).toBe(
+                    true
+                );
+            });
+
             it('rejects a snapshot id an earlier batch action introduced', () => {
                 trackStoreThroughWrites();
                 const action: Parameters<NonNullable<typeof handleRestoreTracks.validate>>[0] = {

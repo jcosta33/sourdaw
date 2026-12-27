@@ -140,6 +140,16 @@ function addRestoredTrack(state: BatchEntityIdState, trackId: string, trackSnaps
     }
 }
 
+function addShadowClipBesideSourceIntroduction(
+    state: BatchEntityIdState,
+    sourceClipId: string,
+    targetClipId: string | undefined
+): void {
+    const ownerTrackId = shadowTrackContainingClip(state.shadowTracks, [sourceClipId])?.id;
+    addIntroducedId(state, targetClipId, ownerTrackId);
+    addShadowClipBesideSource(state.shadowTracks, sourceClipId, targetClipId);
+}
+
 function collectClipCreateIntroductions(action: AppAction, state: BatchEntityIdState): boolean {
     if (action.type === 'addClip' || action.type === 'drawClip') {
         addIntroducedId(state, action.payload.id, action.payload.trackId);
@@ -147,8 +157,7 @@ function collectClipCreateIntroductions(action: AppAction, state: BatchEntityIdS
         return true;
     }
     if (action.type === 'duplicateClip' || action.type === 'duplicateClipToNextBar') {
-        addIntroducedId(state, action.payload.targetClipId);
-        addShadowClipBesideSource(state.shadowTracks, action.payload.clipId, action.payload.targetClipId);
+        addShadowClipBesideSourceIntroduction(state, action.payload.clipId, action.payload.targetClipId);
         return true;
     }
     if (action.type === 'duplicateClipAt') {
@@ -157,18 +166,18 @@ function collectClipCreateIntroductions(action: AppAction, state: BatchEntityIdS
         return true;
     }
     if (action.type === 'splitClip') {
-        addIntroducedId(state, action.payload.rightClipId);
-        addShadowClipBesideSource(state.shadowTracks, action.payload.clipId, action.payload.rightClipId);
+        addShadowClipBesideSourceIntroduction(state, action.payload.clipId, action.payload.rightClipId);
         return true;
     }
     if (action.type === 'glueClips') {
-        addIntroducedId(state, action.payload.targetClipId);
         const { expected, replacement } = action.payload;
         if (expected !== undefined && replacement !== undefined) {
+            addIntroducedId(state, action.payload.targetClipId, expected.trackId);
             addFreedClipIds(state, expected.trackId, expected.clips, replacement.clips);
             replaceShadowClips(state.shadowTracks, expected.trackId, expected.clips, replacement.clips);
         } else {
             const track = shadowTrackContainingClip(state.shadowTracks, action.payload.clipIds);
+            addIntroducedId(state, action.payload.targetClipId, track?.id);
             if (track !== undefined) {
                 addFreedIds(state, track.id, action.payload.clipIds);
                 replaceShadowClipIds(state.shadowTracks, track.id, action.payload.clipIds, action.payload.targetClipId);

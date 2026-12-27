@@ -3,6 +3,7 @@ import { type AppAction, type HandlerAfterCommit, type HandlerValidationContext 
 import { runAllAsyncEffects } from '#/utils/runEffects';
 
 import { getTrackStoreState } from '../../useCases/getTrackStoreState';
+import { getPlannedTrackState } from '../getPlannedTrackState';
 import { handleRestoreTrack } from '../restore/handleRestoreTrack';
 import { isRestoreTracksSessionPayload } from '../restore/isRestoreTrackSessionPayload';
 
@@ -29,7 +30,7 @@ function validateRestoreTracks(action: RestoreTracksAction, context: HandlerVali
         return false;
     }
     const ordered = sortRestores(restores);
-    if (ordered.some((restore) => state.tracks.some((track) => track.id === restore.trackId))) {
+    if (ordered.some((restore) => getPlannedTrackState(context, restore.trackId) !== null)) {
         return false;
     }
     if (!handleRestoreTrack.validate) {

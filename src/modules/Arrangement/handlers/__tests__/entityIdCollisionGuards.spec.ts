@@ -335,4 +335,29 @@ describe('project-wide entity id collision guards', () => {
         expect(handleCreateBus.validate?.(action, context)).toBe(true);
         expect(handleCreateBus.describe(action, context).inverseAction).not.toBeNull();
     });
+
+    it('reuses a track id removed earlier in the batch for addTrack', () => {
+        seed([TrackDummy.create({ id: 'track-same', kind: 'audio' })]);
+        const earlier: Extract<AppAction, { type: 'removeTrack' }> = {
+            type: 'removeTrack',
+            payload: { trackId: 'track-same' },
+        };
+        const action = addTrackAction({ id: 'track-same', name: 'Recreated', kind: 'audio' });
+        const context = contextFor(action, [earlier]);
+
+        expect(handleAddTrack.validate?.(action, context)).toBe(true);
+        expect(handleAddTrack.describe(action, context).inverseAction).not.toBeNull();
+    });
+
+    it('reuses a folderTrackId removed earlier in the batch for createFolder', () => {
+        seed([TrackDummy.create({ id: 'folder-reused', kind: 'folder' })]);
+        const earlier: Extract<AppAction, { type: 'removeTrack' }> = {
+            type: 'removeTrack',
+            payload: { trackId: 'folder-reused' },
+        };
+        const action = createFolderAction({ folderTrackId: 'folder-reused' });
+        const context = contextFor(action, [earlier]);
+
+        expect(handleCreateFolder.validate?.(action, context)).toBe(true);
+    });
 });

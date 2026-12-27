@@ -50,9 +50,6 @@ export const handleCreateFolder = createHandler<'createFolder'>({
             return false;
         }
         const { folderTrackId } = action.payload;
-        if (folderTrackId && state.tracks.some((track) => track.id === folderTrackId)) {
-            return false;
-        }
         const { initialAlternativeId } = pinCreationIdentity(action.payload);
         const ids = folderTrackId === undefined ? [initialAlternativeId] : [folderTrackId, initialAlternativeId];
         return !hasAnyProjectEntityIdCollision(ids, context);
