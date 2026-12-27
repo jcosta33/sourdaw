@@ -1252,14 +1252,7 @@ function handlePeerMessage(owner: InstalledSessionOwner, { peerId, message }: Ha
         // party. Without this a hostile joiner could eject any other peer by
         // id (closing the underlying connection).
         if (message.peerId === peerId) {
-            // The host is still in the roster here; capture that before
-            // removePeer drops it, so an intentional host leave ends the joined
-            // session the same way an elapsed host cleanup timer does.
-            const hostDeparted = isHostPeerOfJoinedSession(message.peerId);
-            removePeer(owner, message.peerId);
-            if (hostDeparted) {
-                endSessionAfterHostDeparture();
-            }
+            removeDepartedPeer(owner, message.peerId);
         }
     }
 }
@@ -1341,6 +1334,19 @@ function isHostPeerOfJoinedSession(peerId: PeerId): boolean {
 }
 
 /**
+ * Remove a peer that is gone for good, and end the session when it was the
+ * host of the session we joined. The host flag must be read before removePeer
+ * drops the peer's roster entry.
+ */
+function removeDepartedPeer(owner: InstalledSessionOwner, peerId: PeerId): void {
+    const hostDeparted = isHostPeerOfJoinedSession(peerId);
+    removePeer(owner, peerId);
+    if (hostDeparted) {
+        endSessionAfterHostDeparture();
+    }
+}
+
+/**
  * Declare the session over for a joiner whose host has gone for good.
  *
  * Host departure on a joiner ends the session as a matter of fact, not policy:
@@ -1379,11 +1385,7 @@ function handlePeerDisconnected(owner: InstalledSessionOwner, peerId: PeerId): v
         if (!canSessionOwnerWrite(owner)) {
             return;
         }
-        const hostDeparted = isHostPeerOfJoinedSession(peerId);
-        removePeer(owner, peerId);
-        if (hostDeparted) {
-            endSessionAfterHostDeparture();
-        }
+        removeDepartedPeer(owner, peerId);
     }, PEER_CLEANUP_DELAY_MS);
     peerCleanupTimers.set(peerId, timer);
 
