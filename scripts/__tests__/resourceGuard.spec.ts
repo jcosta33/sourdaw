@@ -225,7 +225,7 @@ describe('resourceGuard lock and dead-PID stale reservation reclamation (#9655)'
             cwd: '/tmp',
             command: 'dead-cmd',
             startedAt: new Date().toISOString(),
-            processStartedAt: 'Mon Jan  1 00:00:00 2026',
+            processStartedAt: '2026-01-01T00:00:00.000Z',
             reservedRssBytes: 2 * GIB,
             processToken: randomUUID(),
             orphanUntil: Date.now() + 600_000,
@@ -243,10 +243,14 @@ describe('resourceGuard lock and dead-PID stale reservation reclamation (#9655)'
         const reusedPidHost: ProcessTreeHost = {
             ...deadHost,
             kill: () => true,
-            processStartedAt: () => 'Tue Jan  2 00:00:00 2026',
-            processStartedAtInherited: () => 'Tue Jan  2 00:00:00 2026',
+            processStartedAt: () => '2026-01-02T00:00:00.000Z',
+            processStartedAtInherited: () => '2026-01-02T00:00:00.000Z',
         };
         expect(reservationIsLive(staleReservation, reusedPidHost)).toBe(false);
+
+        // Legacy localized text is unknown, not proven reuse, against a readable canonical current start.
+        const legacyStoredReservation = { ...staleReservation, processStartedAt: 'Mon Jan  1 00:00:00 2026' };
+        expect(reservationIsLive(legacyStoredReservation, reusedPidHost)).toBe(true);
     });
 
     it('enforces headroom across concurrent sessions and admits once the first releases', async () => {
@@ -466,7 +470,10 @@ describe('resourceGuard command execution, pressure, timeout, and recovery', () 
                 encoding: 'utf8',
                 env: psStartTimeEnvironment(),
             });
-            return out.status === 0 ? out.stdout.trim() || undefined : undefined;
+            if (out.status !== 0) {
+                return undefined;
+            }
+            return parseCLocaleStartTime(out.stdout.trim());
         };
         let blipCalls = 0;
         const transientHost: ProcessTreeHost = {
@@ -1604,6 +1611,20 @@ describe('process identity ownership', () => {
 
         expect(sampleProcessTree(100, tree, 'session', host)).toBeUndefined();
         expect(processTreeAlive(100, tree, 'session', host)).toBe(true);
+        expect(rootTreeSignalAuthorized(100, tree, undefined, host)).toBe(false);
+        terminateProcessTree(100, 'SIGTERM', tree, 'session', host);
+        expect(signals).toEqual([]);
+    });
+
+    it('withholds the root group signal when the root census row has no start and no start probe is available', () => {
+        const rows = [row(100, 1, 100, 1)];
+        const { host, signals } = fixture(rows, [], undefined, []);
+        const tracked = new Map([[100, originalStart]]);
+        const tree = createProcessTreeState(tracked);
+
+        expect(sampleProcessTree(100, tree, 'session', host)).toBeUndefined();
+        expect(processTreeAlive(100, tree, 'session', host)).toBe(true);
+        expect(rootTreeSignalAuthorized(100, tree, rows, host)).toBe(false);
         expect(rootTreeSignalAuthorized(100, tree, undefined, host)).toBe(false);
         terminateProcessTree(100, 'SIGTERM', tree, 'session', host);
         expect(signals).toEqual([]);

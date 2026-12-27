@@ -247,12 +247,18 @@ export function rootTreeSignalAuthorized(
     if (comparisonHasUnreadableEvidence(rootComparison, rootCurrentStart)) {
         return false;
     }
-    const rootRowStartedAt = rows?.find((row) => row.pid === pid)?.startedAt;
-    if (rootRowStartedAt === undefined || rootRowStartedAt === rootCurrentStart) {
+    const rootRow = rows?.find((row) => row.pid === pid);
+    if (rootRow !== undefined) {
+        const rootRowStartedAt = rootRow.startedAt;
+        if (rootRowStartedAt === undefined || rootRowStartedAt === rootCurrentStart) {
+            return rootComparison.state === 'match';
+        }
+        return compareStoredStartResult(host, pid, rootStoredStart, rootRowStartedAt).state === 'match';
+    }
+    if (rootComparison.state === 'match') {
         return true;
     }
-    const rowComparison = compareStoredStartResult(host, pid, rootStoredStart, rootRowStartedAt);
-    return rowComparison.state === 'match';
+    return rows !== undefined;
 }
 
 export function windowsProcessStartedAtArguments(pid: number): string[] {
