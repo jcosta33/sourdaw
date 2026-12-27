@@ -1,0 +1,588 @@
+import { execFileSync, spawnSync } from 'node:child_process';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+
+import { afterEach, describe, expect, it } from 'vitest';
+
+import {
+    buildGuardedVitestArgs,
+    isRunnableVitestUnitSpec,
+    planStaleBaseSpecCheck,
+    validateStaleBaseSpecs,
+    verifyStaleBaseSpecsInWorktree,
+    type StaleBaseSpecRunContext,
+    type StaleBaseSpecRunResult,
+    type StaleBaseSpecVerification,
+} from '../deliverStaleBaseSpecs.ts';
+import { resolveDefaultMaxRssBytes } from '../resourceGuardBudgets.ts';
+
+const HERMETIC_GIT_ENV = {
+    ...process.env,
+    GIT_CONFIG_GLOBAL: '/dev/null',
+    GIT_CONFIG_NOSYSTEM: '1',
+};
+
+const tempDirs: string[] = [];
+
+afterEach(() => {
+    while (tempDirs.length > 0) {
+        const dir = tempDirs.pop();
+        if (dir !== undefined) {
+            rmSync(dir, { recursive: true, force: true, maxRetries: 3, retryDelay: 20 });
+        }
+    }
+});
+
+function makeTempRepo(): string {
+    const root = mkdtempSync(join(tmpdir(), 'sourdaw-stale-base-spec-test-'));
+    tempDirs.push(root);
+    runGit(root, ['init', '--initial-branch=main', '--quiet']);
+    runGit(root, ['config', 'user.name', 'Test Fixture']);
+    runGit(root, ['config', 'user.email', 'fixture@sourdaw.invalid']);
+    return root;
+}
+
+function runGit(cwd: string, args: string[]): string {
+    return execFileSync('git', args, {
+        cwd,
+        env: HERMETIC_GIT_ENV,
+        encoding: 'utf8',
+    }).trim();
+}
+
+function writeRepoFile(root: string, relativePath: string, content: string): void {
+    const fullPath = join(root, relativePath);
+    mkdirSync(dirname(fullPath), { recursive: true });
+    writeFileSync(fullPath, content, 'utf8');
+}
+
+function commitAll(root: string, message: string): string {
+    runGit(root, ['add', '-A']);
+    runGit(root, ['commit', '--no-gpg-sign', '--quiet', '-m', message]);
+    return runGit(root, ['rev-parse', 'HEAD']);
+}
+
+function evaluateMergedSpecsWithNode(context: StaleBaseSpecRunContext): StaleBaseSpecRunResult {
+    for (const spec of context.specs) {
+        const specPath = join(context.worktreeDir, spec);
+        const result = spawnSync(process.execPath, [specPath], {
+            cwd: context.worktreeDir,
+            encoding: 'utf8',
+            shell: false,
+        });
+        if (result.error !== undefined) {
+            return { status: 'specs-failed', detail: result.error.message };
+        }
+        if (result.status !== 0) {
+            const detail = [result.stderr.trim(), result.stdout.trim()].filter(Boolean).join('\n');
+            return { status: 'specs-failed', detail };
+        }
+    }
+    return { status: 'passed' };
+}
+
+function snapshotRepoState(root: string): { head: string; status: string; worktrees: string } {
+    return {
+        head: runGit(root, ['rev-parse', 'HEAD']),
+        status: runGit(root, ['status', '--porcelain']),
+        worktrees: runGit(root, ['worktree', 'list', '--porcelain']),
+    };
+}
+
+describe('buildGuardedVitestArgs', () => {
+    it('omits -- after run so resourceGuard applies the focused 3072 MiB single-spec budget', () => {
+        const argv = buildGuardedVitestArgs('/repo/scripts/resourceGuard.ts', ['src/modules/Audio/foo.spec.ts']);
+        expect(argv).toEqual([
+            '/repo/scripts/resourceGuard.ts',
+            '--profile',
+            'focused',
+            '--',
+            'pnpm',
+            'exec',
+            'vitest',
+            'run',
+            'src/modules/Audio/foo.spec.ts',
+        ]);
+
+        const separatorIndex = argv.indexOf('--');
+        const command = argv[separatorIndex + 1] ?? '';
+        const args = argv.slice(separatorIndex + 2);
+        expect(resolveDefaultMaxRssBytes({ profile: 'focused', command, args })).toBe(3072 * 1024 ** 2);
+    });
+
+    it('prefixes leading-dash spec paths with ./ without inserting -- after run', () => {
+        const argv = buildGuardedVitestArgs('/repo/scripts/resourceGuard.ts', ['-edge.spec.ts']);
+        expect(argv.slice(-2)).toEqual(['run', './-edge.spec.ts']);
+
+        const separatorIndex = argv.indexOf('--');
+        const command = argv[separatorIndex + 1] ?? '';
+        const args = argv.slice(separatorIndex + 2);
+        expect(resolveDefaultMaxRssBytes({ profile: 'focused', command, args })).toBe(3072 * 1024 ** 2);
+    });
+});
+
+describe('isRunnableVitestUnitSpec', () => {
+    it.each([
+        'src/modules/Audio/foo.spec.ts',
+        'src/components/Button.spec.tsx',
+        'scripts/__tests__/deliverStaleBaseSpecs.spec.ts',
+        'electron/main.test.ts',
+        'src/utils/bar.test.mjs',
+        'src/utils/baz.spec.cts',
+        'src/utils/qux.spec.js',
+        'src/utils/quux.test.jsx',
+    ])('accepts runnable unit spec %s', (repoPath) => {
+        expect(isRunnableVitestUnitSpec(repoPath)).toBe(true);
+    });
+
+    it.each([
+        'tests/e2e/playback.spec.ts',
+        'src/app/smoke.e2e.spec.ts',
+        'src/app/smoke.e2e.test.tsx',
+        'server/room.spec.ts',
+        'dist/assets/foo.spec.js',
+        'electron/out/main.spec.js',
+        '.agents/worktrees/lane/src/foo.spec.ts',
+        '.agents/review-worktrees/r1/src/foo.spec.ts',
+        'node_modules/pkg/index.spec.js',
+        'src/node_modules/pkg/index.spec.js',
+        'src/dist/out.spec.js',
+        'cypress/e2e/app.spec.ts',
+        'src/cypress/app.spec.ts',
+        '.idea/thing.spec.ts',
+        '.git/hooks/foo.spec.ts',
+        '.cache/foo.spec.ts',
+        '.output/foo.spec.ts',
+        '.temp/foo.spec.ts',
+        'src/.cache/foo.spec.ts',
+        'vite.config.spec.ts',
+        'packages/a/vitest.config.test.ts',
+        'scripts/eslint.config.spec.ts',
+        'src/modules/Audio/foo.ts',
+        'README.md',
+        '',
+    ])('rejects excluded or non-spec path %s', (repoPath) => {
+        expect(isRunnableVitestUnitSpec(repoPath)).toBe(false);
+    });
+});
+
+describe('planStaleBaseSpecCheck', () => {
+    it('returns current-base without diffing when merge-base equals main', () => {
+        const mainOid = 'a'.repeat(40);
+        const headOid = 'b'.repeat(40);
+        const calls: string[][] = [];
+        const plan = planStaleBaseSpecCheck(
+            (args) => {
+                calls.push(args);
+                if (args[0] === 'rev-parse') {
+                    return `${mainOid}\n`;
+                }
+                if (args[0] === 'merge-base') {
+                    return `${mainOid}\n`;
+                }
+                throw new Error(`unexpected git call: ${args.join(' ')}`);
+            },
+            'refs/remotes/origin/main',
+            headOid
+        );
+
+        expect(plan).toEqual({ status: 'current-base', mainOid, mergeBase: mainOid, specs: [] });
+        expect(calls).toHaveLength(2);
+    });
+
+    it('filters, deduplicates, and sorts NUL-delimited spec paths', () => {
+        const mainOid = 'a'.repeat(40);
+        const mergeBase = 'c'.repeat(40);
+        const headOid = 'b'.repeat(40);
+        const plan = planStaleBaseSpecCheck(
+            (args) => {
+                if (args[0] === 'rev-parse') {
+                    return `${mainOid}\n`;
+                }
+                if (args[0] === 'merge-base') {
+                    return `${mergeBase}\n`;
+                }
+                return [
+                    'src/z.spec.ts',
+                    'tests/e2e/ignore.spec.ts',
+                    'src/a.test.tsx',
+                    'src/z.spec.ts',
+                    'server/ignore.spec.ts',
+                    'src/plain.ts',
+                    '',
+                ].join('\0');
+            },
+            'refs/remotes/origin/main',
+            headOid
+        );
+
+        expect(plan).toEqual({
+            status: 'run',
+            mainOid,
+            mergeBase,
+            specs: ['src/a.test.tsx', 'src/z.spec.ts'],
+        });
+    });
+});
+
+describe('verifyStaleBaseSpecsInWorktree', () => {
+    it('fails when main changes a contract after PR base and the new spec fails on the merged tree', () => {
+        const root = makeTempRepo();
+        writeRepoFile(root, 'contract.mjs', 'export function greet(name) { return `hi ${name}`; }\n');
+        const baseOid = commitAll(root, 'chore: initial contract');
+
+        // PR branch based on old contract adds a new spec that passes on old base.
+        runGit(root, ['checkout', '-b', 'pr/new-spec', '--quiet']);
+        writeRepoFile(
+            root,
+            'newContract.spec.mjs',
+            [
+                "import assert from 'node:assert/strict';",
+                "import { greet } from './contract.mjs';",
+                "assert.equal(greet('world'), 'hi world');",
+                '',
+            ].join('\n')
+        );
+        const headOid = commitAll(root, 'test: assert old greet contract');
+
+        // Main advances with a breaking contract change.
+        runGit(root, ['checkout', 'main', '--quiet']);
+        writeRepoFile(root, 'contract.mjs', 'export function greet(name) { return `hello ${name}!`; }\n');
+        const mainOid = commitAll(root, 'feat: change greet format');
+        runGit(root, ['update-ref', 'refs/remotes/origin/main', mainOid]);
+
+        const before = snapshotRepoState(root);
+        let observedWorktreeDir = '';
+        const result = verifyStaleBaseSpecsInWorktree({
+            primaryRoot: root,
+            mainRef: 'refs/remotes/origin/main',
+            headRefOid: headOid,
+            runSpecs: (context) => {
+                observedWorktreeDir = context.worktreeDir;
+                expect(readFileSync(join(context.worktreeDir, 'contract.mjs'), 'utf8')).toContain('hello ${name}!');
+                return evaluateMergedSpecsWithNode(context);
+            },
+        });
+
+        expect(result).toMatchObject({
+            status: 'specs-failed',
+            mainOid,
+            mergeBase: baseOid,
+            specs: ['newContract.spec.mjs'],
+            detail: expect.stringContaining('AssertionError'),
+        });
+        expect(observedWorktreeDir).not.toBe('');
+        expect(existsSync(observedWorktreeDir)).toBe(false);
+        expect(existsSync(dirname(observedWorktreeDir))).toBe(false);
+        expect(snapshotRepoState(root)).toEqual(before);
+    });
+
+    it('fails when main changes a contract and a modified existing spec breaks on the merged tree', () => {
+        const root = makeTempRepo();
+        writeRepoFile(root, 'contract.mjs', 'export function count() { return 1; }\n');
+        writeRepoFile(
+            root,
+            'contract.spec.mjs',
+            [
+                "import assert from 'node:assert/strict';",
+                "import { count } from './contract.mjs';",
+                'assert.equal(count(), 1);',
+                '',
+            ].join('\n')
+        );
+        commitAll(root, 'chore: base contract and spec');
+
+        runGit(root, ['checkout', '-b', 'pr/edit-spec', '--quiet']);
+        writeRepoFile(
+            root,
+            'contract.spec.mjs',
+            [
+                "import assert from 'node:assert/strict';",
+                "import { count } from './contract.mjs';",
+                'assert.equal(count(), 1);',
+                'assert.equal(typeof count(), "number");',
+                '',
+            ].join('\n')
+        );
+        const headOid = commitAll(root, 'test: expand contract assertion');
+
+        runGit(root, ['checkout', 'main', '--quiet']);
+        writeRepoFile(root, 'contract.mjs', 'export function count() { return 2; }\n');
+        const mainOid = commitAll(root, 'feat: bump count to 2');
+        runGit(root, ['update-ref', 'refs/remotes/origin/main', mainOid]);
+
+        const before = snapshotRepoState(root);
+        let observedWorktreeDir = '';
+        const result = verifyStaleBaseSpecsInWorktree({
+            primaryRoot: root,
+            mainRef: 'refs/remotes/origin/main',
+            headRefOid: headOid,
+            runSpecs: (context) => {
+                observedWorktreeDir = context.worktreeDir;
+                return evaluateMergedSpecsWithNode(context);
+            },
+        });
+
+        expect(result.status).toBe('specs-failed');
+        expect(result.specs).toEqual(['contract.spec.mjs']);
+        expect(existsSync(observedWorktreeDir)).toBe(false);
+        expect(snapshotRepoState(root)).toEqual(before);
+    });
+
+    it('returns merge-conflict without running specs and cleans up the temporary worktree', () => {
+        const root = makeTempRepo();
+        writeRepoFile(root, 'shared.mjs', 'export const value = "base";\n');
+        commitAll(root, 'chore: base');
+
+        runGit(root, ['checkout', '-b', 'pr/conflict', '--quiet']);
+        writeRepoFile(root, 'shared.mjs', 'export const value = "pr";\n');
+        writeRepoFile(root, 'shared.spec.mjs', 'export {};\n');
+        const headOid = commitAll(root, 'feat: pr change');
+
+        runGit(root, ['checkout', 'main', '--quiet']);
+        writeRepoFile(root, 'shared.mjs', 'export const value = "main";\n');
+        const mainOid = commitAll(root, 'feat: main change');
+        runGit(root, ['update-ref', 'refs/remotes/origin/main', mainOid]);
+
+        const before = snapshotRepoState(root);
+        let ranSpecs = false;
+        const result = verifyStaleBaseSpecsInWorktree({
+            primaryRoot: root,
+            mainRef: 'refs/remotes/origin/main',
+            headRefOid: headOid,
+            runSpecs: () => {
+                ranSpecs = true;
+                return { status: 'passed' };
+            },
+        });
+
+        expect(result).toMatchObject({
+            status: 'merge-conflict',
+            detail: expect.stringContaining('CONFLICT'),
+        });
+        expect(ranSpecs).toBe(false);
+        expect(snapshotRepoState(root)).toEqual(before);
+    });
+
+    it('passes when a new spec remains compatible with moved main and cleans up the worktree', () => {
+        const root = makeTempRepo();
+        writeRepoFile(root, 'math.mjs', 'export function add(a, b) { return a + b; }\n');
+        commitAll(root, 'chore: base');
+
+        runGit(root, ['checkout', '-b', 'pr/compatible', '--quiet']);
+        writeRepoFile(
+            root,
+            'math.spec.mjs',
+            [
+                "import assert from 'node:assert/strict';",
+                "import { add } from './math.mjs';",
+                'assert.equal(add(2, 3), 5);',
+                '',
+            ].join('\n')
+        );
+        const headOid = commitAll(root, 'test: add test');
+
+        runGit(root, ['checkout', 'main', '--quiet']);
+        writeRepoFile(root, 'other.txt', 'unrelated update\n');
+        const mainOid = commitAll(root, 'chore: unrelated main commit');
+        runGit(root, ['update-ref', 'refs/remotes/origin/main', mainOid]);
+
+        const before = snapshotRepoState(root);
+        let observedWorktreeDir = '';
+        const result = verifyStaleBaseSpecsInWorktree({
+            primaryRoot: root,
+            mainRef: 'refs/remotes/origin/main',
+            headRefOid: headOid,
+            runSpecs: (context) => {
+                observedWorktreeDir = context.worktreeDir;
+                return evaluateMergedSpecsWithNode(context);
+            },
+        });
+
+        expect(result).toEqual({
+            status: 'passed',
+            mainOid,
+            mergeBase: expect.any(String),
+            specs: ['math.spec.mjs'],
+        });
+        expect(existsSync(observedWorktreeDir)).toBe(false);
+        expect(snapshotRepoState(root)).toEqual(before);
+    });
+
+    it('skips without running specs when origin/main has not moved past the PR base', () => {
+        const root = makeTempRepo();
+        writeRepoFile(root, 'base.txt', 'base\n');
+        const baseOid = commitAll(root, 'chore: base');
+        runGit(root, ['update-ref', 'refs/remotes/origin/main', baseOid]);
+
+        runGit(root, ['checkout', '-b', 'pr/current', '--quiet']);
+        writeRepoFile(root, 'src/a.spec.ts', 'export {};\n');
+        const headOid = commitAll(root, 'test: spec on current base');
+        runGit(root, ['checkout', 'main', '--quiet']);
+
+        const before = snapshotRepoState(root);
+        let ranSpecs = false;
+        const result = verifyStaleBaseSpecsInWorktree({
+            primaryRoot: root,
+            mainRef: 'refs/remotes/origin/main',
+            headRefOid: headOid,
+            runSpecs: () => {
+                ranSpecs = true;
+                return { status: 'passed' };
+            },
+        });
+
+        expect(result).toEqual({ status: 'skipped-current-base', mainOid: baseOid, mergeBase: baseOid, specs: [] });
+        expect(ranSpecs).toBe(false);
+        expect(snapshotRepoState(root)).toEqual(before);
+    });
+
+    it('skips without running specs when a stale PR only changes non-spec, excluded, or deleted specs', () => {
+        const root = makeTempRepo();
+        writeRepoFile(root, 'src/deleted.spec.ts', 'export {};\n');
+        commitAll(root, 'chore: base');
+
+        runGit(root, ['checkout', '-b', 'pr/non-runnable', '--quiet']);
+        writeRepoFile(root, 'tests/e2e/flow.spec.ts', 'export {};\n');
+        writeRepoFile(root, 'server/api.spec.ts', 'export {};\n');
+        writeRepoFile(root, 'src/feature.ts', 'export const x = 1;\n');
+        rmSync(join(root, 'src/deleted.spec.ts'));
+        const headOid = commitAll(root, 'chore: non-unit changes');
+
+        runGit(root, ['checkout', 'main', '--quiet']);
+        writeRepoFile(root, 'main.txt', 'advanced\n');
+        const mainOid = commitAll(root, 'chore: advance main');
+        runGit(root, ['update-ref', 'refs/remotes/origin/main', mainOid]);
+
+        const before = snapshotRepoState(root);
+        let ranSpecs = false;
+        const result = verifyStaleBaseSpecsInWorktree({
+            primaryRoot: root,
+            mainRef: 'refs/remotes/origin/main',
+            headRefOid: headOid,
+            runSpecs: () => {
+                ranSpecs = true;
+                return { status: 'passed' };
+            },
+        });
+
+        expect(result.status).toBe('skipped-no-specs');
+        expect(result.mainOid).toBe(mainOid);
+        expect(ranSpecs).toBe(false);
+        expect(snapshotRepoState(root)).toEqual(before);
+    });
+
+    it('skips cached (mainOid, headRefOid) pairs and re-runs when mainOid advances', () => {
+        const root = makeTempRepo();
+        writeRepoFile(root, 'lib.mjs', 'export const ok = true;\n');
+        commitAll(root, 'chore: base');
+
+        runGit(root, ['checkout', '-b', 'pr/cached', '--quiet']);
+        writeRepoFile(
+            root,
+            'lib.spec.mjs',
+            [
+                "import assert from 'node:assert/strict';",
+                "import { ok } from './lib.mjs';",
+                'assert.equal(ok, true);',
+                '',
+            ].join('\n')
+        );
+        const headOid = commitAll(root, 'test: ok spec');
+
+        runGit(root, ['checkout', 'main', '--quiet']);
+        writeRepoFile(root, 'tick1.txt', '1\n');
+        const firstMainOid = commitAll(root, 'chore: main 1');
+        runGit(root, ['update-ref', 'refs/remotes/origin/main', firstMainOid]);
+
+        const verified = new Set<string>();
+        let runs = 0;
+        const runSpecs = (context: StaleBaseSpecRunContext) => {
+            runs += 1;
+            return evaluateMergedSpecsWithNode(context);
+        };
+
+        const first = verifyStaleBaseSpecsInWorktree({
+            primaryRoot: root,
+            mainRef: 'refs/remotes/origin/main',
+            headRefOid: headOid,
+            alreadyVerified: verified,
+            runSpecs,
+        });
+        expect(first.status).toBe('passed');
+        verified.add(`${firstMainOid}:${headOid}`);
+
+        const second = verifyStaleBaseSpecsInWorktree({
+            primaryRoot: root,
+            mainRef: 'refs/remotes/origin/main',
+            headRefOid: headOid,
+            alreadyVerified: verified,
+            runSpecs,
+        });
+        expect(second.status).toBe('skipped-already-verified');
+        expect(runs).toBe(1);
+
+        writeRepoFile(root, 'tick2.txt', '2\n');
+        const secondMainOid = commitAll(root, 'chore: main 2');
+        runGit(root, ['update-ref', 'refs/remotes/origin/main', secondMainOid]);
+
+        const third = verifyStaleBaseSpecsInWorktree({
+            primaryRoot: root,
+            mainRef: 'refs/remotes/origin/main',
+            headRefOid: headOid,
+            alreadyVerified: verified,
+            runSpecs,
+        });
+        expect(third.status).toBe('passed');
+        expect(third.mainOid).toBe(secondMainOid);
+        expect(runs).toBe(2);
+    });
+});
+
+describe('validateStaleBaseSpecs', () => {
+    it('records verified pairs on pass and logs a concise summary', () => {
+        const logs: string[] = [];
+        const verified = new Set<string>();
+        const mainOid = 'a'.repeat(40);
+        const headOid = 'b'.repeat(40);
+
+        validateStaleBaseSpecs(
+            { number: 6182, headRefOid: headOid },
+            {
+                verifyStaleBaseSpecs: () => ({
+                    status: 'passed',
+                    mainOid,
+                    mergeBase: 'c'.repeat(40),
+                    specs: ['src/a.spec.ts', 'src/b.spec.ts'],
+                }),
+                log: (message) => logs.push(message),
+            },
+            verified
+        );
+
+        expect(verified.has(`${mainOid}:${headOid}`)).toBe(true);
+        expect(logs).toEqual([`stale-base spec guard passed (2 spec(s) against origin/main ${mainOid.slice(0, 10)})`]);
+    });
+
+    it('bounds listed specs in failure messages and names the repair step', () => {
+        const specs = Array.from({ length: 12 }, (_, index) => `src/spec${index}.spec.ts`);
+        const verification: StaleBaseSpecVerification = {
+            status: 'specs-failed',
+            mainOid: 'a'.repeat(40),
+            mergeBase: 'c'.repeat(40),
+            specs,
+            detail: 'boom',
+        };
+
+        expect(() =>
+            validateStaleBaseSpecs(
+                { number: 6182, headRefOid: 'b'.repeat(40) },
+                {
+                    verifyStaleBaseSpecs: () => verification,
+                    log: () => undefined,
+                }
+            )
+        ).toThrow(/\(\+2 more\).*Merge current origin\/main into the lane/s);
+    });
+});

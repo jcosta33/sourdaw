@@ -1,0 +1,329 @@
+import { spawnSync } from 'node:child_process';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+import { trustedDeliveryGitEnv } from './deliveryGit.ts';
+import { fail } from './prContract.ts';
+
+const UNIT_SPEC_PATTERN = /\.(?:spec|test)\.(?:[cm]?[jt]sx?)$/u;
+const E2E_SPEC_PATTERN = /\.e2e\.(?:spec|test)\.(?:[cm]?[jt]sx?)$/u;
+const CONFIG_FILE_PATTERN =
+    /(?:^|\/)(?:karma|rollup|webpack|vite|vitest|jest|ava|babel|nyc|cypress|tsup|build|eslint|prettier)\.config\./u;
+
+const EXCLUDED_ROOT_PREFIXES = [
+    'dist/',
+    'electron/out/',
+    'server/',
+    '.agents/',
+    'tests/e2e/',
+    'node_modules/',
+    'cypress/',
+    '.idea/',
+    '.git/',
+    '.cache/',
+    '.output/',
+    '.temp/',
+] as const;
+
+const EXCLUDED_SEGMENT_MARKERS = [
+    '/node_modules/',
+    '/dist/',
+    '/cypress/',
+    '/.idea/',
+    '/.git/',
+    '/.cache/',
+    '/.output/',
+    '/.temp/',
+] as const;
+
+const MAX_BUFFER_BYTES = 64 * 1024 * 1024;
+const OUTPUT_SUMMARY_MAX_CHARS = 1600;
+const REFUSAL_SPEC_LIMIT = 10;
+const TEMP_DIR_PREFIX = 'sourdaw-deliver-stale-base-';
+
+/**
+ * Matches POSIX repo-relative paths collected by the root Vitest unit suite (`vite.config.ts`
+ * `test.exclude` plus `vitest/config` `configDefaults.exclude`).
+ */
+export function isRunnableVitestUnitSpec(repoPath: string): boolean {
+    if (!UNIT_SPEC_PATTERN.test(repoPath)) {
+        return false;
+    }
+    if (E2E_SPEC_PATTERN.test(repoPath) || CONFIG_FILE_PATTERN.test(repoPath)) {
+        return false;
+    }
+    if (EXCLUDED_ROOT_PREFIXES.some((prefix) => repoPath.startsWith(prefix))) {
+        return false;
+    }
+    return !EXCLUDED_SEGMENT_MARKERS.some((marker) => repoPath.includes(marker));
+}
+
+export type StaleBaseSpecPlan =
+    | { status: 'current-base'; mainOid: string; mergeBase: string; specs: readonly string[] }
+    | { status: 'no-specs'; mainOid: string; mergeBase: string; specs: readonly string[] }
+    | { status: 'run'; mainOid: string; mergeBase: string; specs: readonly string[] };
+
+export function planStaleBaseSpecCheck(
+    gitCapture: (args: string[]) => string,
+    mainRef: string,
+    headRefOid: string
+): StaleBaseSpecPlan {
+    const mainOid = gitCapture(['rev-parse', '--verify', `${mainRef}^{commit}`]).trim();
+    const mergeBase = gitCapture(['merge-base', mainOid, headRefOid]).trim();
+    if (mergeBase === mainOid) {
+        return { status: 'current-base', mainOid, mergeBase, specs: [] };
+    }
+
+    // Do not trim NUL-delimited output; trailing NUL belongs to the diff stream.
+    const rawChanged = gitCapture(['diff', '--name-only', '-z', '--diff-filter=ACMR', mergeBase, headRefOid]);
+    const matched = rawChanged.split('\0').filter((entry) => entry.length > 0 && isRunnableVitestUnitSpec(entry));
+    const specs = [...new Set(matched)].sort();
+    if (specs.length === 0) {
+        return { status: 'no-specs', mainOid, mergeBase, specs: [] };
+    }
+    return { status: 'run', mainOid, mergeBase, specs };
+}
+
+export type StaleBaseSpecRunResult =
+    { status: 'passed' } | { status: 'install-failed' | 'specs-failed'; detail: string };
+
+export type StaleBaseSpecRunContext = {
+    worktreeDir: string;
+    primaryRoot: string;
+    specs: readonly string[];
+};
+
+export type StaleBaseSpecVerification =
+    | { status: 'skipped-current-base'; mainOid: string; mergeBase: string; specs: readonly string[] }
+    | { status: 'skipped-no-specs'; mainOid: string; mergeBase: string; specs: readonly string[] }
+    | { status: 'skipped-already-verified'; mainOid: string; mergeBase: string; specs: readonly string[] }
+    | { status: 'passed'; mainOid: string; mergeBase: string; specs: readonly string[] }
+    | { status: 'merge-conflict'; mainOid: string; mergeBase: string; specs: readonly string[]; detail: string }
+    | { status: 'install-failed'; mainOid: string; mergeBase: string; specs: readonly string[]; detail: string }
+    | { status: 'specs-failed'; mainOid: string; mergeBase: string; specs: readonly string[]; detail: string };
+
+export type VerifyStaleBaseSpecsOptions = {
+    primaryRoot: string;
+    mainRef: string;
+    headRefOid: string;
+    alreadyVerified?: ReadonlySet<string>;
+    gitCapture?: (args: string[]) => string;
+    runSpecs?: (context: StaleBaseSpecRunContext) => StaleBaseSpecRunResult;
+};
+
+type StaleBaseSpecPort = {
+    verifyStaleBaseSpecs: (headRefOid: string, alreadyVerified?: ReadonlySet<string>) => StaleBaseSpecVerification;
+    log: (message: string) => void;
+};
+
+function summarizeOutput(stderr: string, stdout: string, fallback: string): string {
+    const combined = [stderr.trim(), stdout.trim()].filter((part) => part.length > 0).join('\n');
+    if (combined.length === 0) {
+        return fallback;
+    }
+    if (combined.length <= OUTPUT_SUMMARY_MAX_CHARS) {
+        return combined;
+    }
+    return `...${combined.slice(combined.length - OUTPUT_SUMMARY_MAX_CHARS)}`;
+}
+
+function spawnGit(cwd: string, args: string[]) {
+    return spawnSync('git', args, {
+        cwd,
+        env: trustedDeliveryGitEnv(),
+        encoding: 'utf8',
+        shell: false,
+        maxBuffer: MAX_BUFFER_BYTES,
+    });
+}
+
+function captureGit(cwd: string, args: string[]): string {
+    const result = spawnGit(cwd, args);
+    if (result.error !== undefined) {
+        throw result.error;
+    }
+    if (result.status !== 0) {
+        const detail = summarizeOutput(
+            result.stderr,
+            result.stdout,
+            `git ${args[0] ?? ''} exited ${result.status ?? 'signal'}`
+        );
+        throw new Error(`git ${args[0] ?? ''} failed: ${detail}`);
+    }
+    return result.stdout;
+}
+
+export function buildGuardedVitestArgs(guardScript: string, specs: readonly string[]): string[] {
+    const safeSpecs = specs.map((spec) => (spec.startsWith('-') ? `./${spec}` : spec));
+    return [guardScript, '--profile', 'focused', '--', 'pnpm', 'exec', 'vitest', 'run', ...safeSpecs];
+}
+
+function runGuardedSpecs(context: StaleBaseSpecRunContext): StaleBaseSpecRunResult {
+    const guardScript = join(context.primaryRoot, 'scripts', 'resourceGuard.ts');
+    const installResult = spawnSync(
+        process.execPath,
+        [guardScript, '--profile', 'focused', '--', 'pnpm', 'install', '--offline', '--frozen-lockfile'],
+        { cwd: context.worktreeDir, encoding: 'utf8', shell: false, maxBuffer: MAX_BUFFER_BYTES }
+    );
+    if (installResult.error !== undefined) {
+        return { status: 'install-failed', detail: installResult.error.message };
+    }
+    if (installResult.status !== 0) {
+        return {
+            status: 'install-failed',
+            detail: summarizeOutput(
+                installResult.stderr,
+                installResult.stdout,
+                `pnpm install exited ${installResult.status ?? 'signal'}`
+            ),
+        };
+    }
+
+    const vitestResult = spawnSync(process.execPath, buildGuardedVitestArgs(guardScript, context.specs), {
+        cwd: context.worktreeDir,
+        encoding: 'utf8',
+        shell: false,
+        maxBuffer: MAX_BUFFER_BYTES,
+    });
+    if (vitestResult.error !== undefined) {
+        return { status: 'specs-failed', detail: vitestResult.error.message };
+    }
+    if (vitestResult.status !== 0) {
+        return {
+            status: 'specs-failed',
+            detail: summarizeOutput(
+                vitestResult.stderr,
+                vitestResult.stdout,
+                `vitest run exited ${vitestResult.status ?? 'signal'}`
+            ),
+        };
+    }
+    return { status: 'passed' };
+}
+
+function cleanupTempWorktree(primaryRoot: string, tempParent: string, worktreeDir: string): void {
+    const removeResult = spawnGit(primaryRoot, ['worktree', 'remove', '--force', worktreeDir]);
+    rmSync(tempParent, { recursive: true, force: true });
+    if (removeResult.error !== undefined || removeResult.status !== 0) {
+        spawnGit(primaryRoot, ['worktree', 'prune']);
+    }
+}
+
+export function verifyStaleBaseSpecsInWorktree(options: VerifyStaleBaseSpecsOptions): StaleBaseSpecVerification {
+    const { primaryRoot, mainRef, headRefOid } = options;
+    const gitCapture = options.gitCapture ?? ((args) => captureGit(primaryRoot, args));
+    const plan = planStaleBaseSpecCheck(gitCapture, mainRef, headRefOid);
+    if (plan.status === 'current-base') {
+        return { status: 'skipped-current-base', mainOid: plan.mainOid, mergeBase: plan.mergeBase, specs: [] };
+    }
+    if (plan.status === 'no-specs') {
+        return { status: 'skipped-no-specs', mainOid: plan.mainOid, mergeBase: plan.mergeBase, specs: [] };
+    }
+
+    const pairKey = `${plan.mainOid}:${headRefOid}`;
+    if (options.alreadyVerified?.has(pairKey)) {
+        return {
+            status: 'skipped-already-verified',
+            mainOid: plan.mainOid,
+            mergeBase: plan.mergeBase,
+            specs: plan.specs,
+        };
+    }
+
+    const tempParent = mkdtempSync(join(tmpdir(), TEMP_DIR_PREFIX));
+    const worktreeDir = join(tempParent, 'worktree');
+    try {
+        captureGit(primaryRoot, ['worktree', 'add', '--detach', worktreeDir, plan.mainOid]);
+        const mergeResult = spawnGit(worktreeDir, [
+            '-c',
+            'user.name=sourdaw-delivery-check',
+            '-c',
+            'user.email=delivery-check@sourdaw.invalid',
+            'merge',
+            '--no-commit',
+            '--no-ff',
+            headRefOid,
+        ]);
+        if (mergeResult.error !== undefined) {
+            throw mergeResult.error;
+        }
+        if (mergeResult.status !== 0) {
+            return {
+                status: 'merge-conflict',
+                mainOid: plan.mainOid,
+                mergeBase: plan.mergeBase,
+                specs: plan.specs,
+                detail: summarizeOutput(
+                    mergeResult.stderr,
+                    mergeResult.stdout,
+                    `git merge exited ${mergeResult.status ?? 'signal'}`
+                ),
+            };
+        }
+
+        const runner = options.runSpecs ?? runGuardedSpecs;
+        const runResult = runner({ worktreeDir, primaryRoot, specs: plan.specs });
+        if (runResult.status === 'passed') {
+            return { status: 'passed', mainOid: plan.mainOid, mergeBase: plan.mergeBase, specs: plan.specs };
+        }
+        return {
+            status: runResult.status,
+            mainOid: plan.mainOid,
+            mergeBase: plan.mergeBase,
+            specs: plan.specs,
+            detail: runResult.detail,
+        };
+    } finally {
+        cleanupTempWorktree(primaryRoot, tempParent, worktreeDir);
+    }
+}
+
+function formatSpecList(specs: readonly string[]): string {
+    if (specs.length <= REFUSAL_SPEC_LIMIT) {
+        return specs.join(', ');
+    }
+    const visible = specs.slice(0, REFUSAL_SPEC_LIMIT).join(', ');
+    return `${visible} (+${specs.length - REFUSAL_SPEC_LIMIT} more)`;
+}
+
+function failureReasonLabel(status: 'merge-conflict' | 'install-failed' | 'specs-failed'): string {
+    switch (status) {
+        case 'merge-conflict':
+            return 'conflicted while merging onto current origin/main';
+        case 'install-failed':
+            return 'failed offline dependency install on merged origin/main';
+        case 'specs-failed':
+            return 'failed Vitest spec verification on merged origin/main';
+    }
+}
+
+export function validateStaleBaseSpecs(
+    pullRequest: { number: number; headRefOid: string },
+    port: StaleBaseSpecPort,
+    verifiedPairs?: Set<string>
+): void {
+    const result = port.verifyStaleBaseSpecs(pullRequest.headRefOid, verifiedPairs);
+    switch (result.status) {
+        case 'skipped-current-base':
+        case 'skipped-no-specs':
+        case 'skipped-already-verified':
+            return;
+        case 'passed':
+            verifiedPairs?.add(`${result.mainOid}:${pullRequest.headRefOid}`);
+            port.log(
+                `stale-base spec guard passed (${result.specs.length} spec(s) against origin/main ${result.mainOid.slice(0, 10)})`
+            );
+            return;
+        case 'merge-conflict':
+        case 'install-failed':
+        case 'specs-failed':
+            fail(
+                `PR #${pullRequest.number} stale-base spec guard ${failureReasonLabel(result.status)} ` +
+                    `(origin/main ${result.mainOid}, merge-base ${result.mergeBase}, ` +
+                    `specs: ${formatSpecList(result.specs)}). ` +
+                    `Detail: ${result.detail}\n` +
+                    'Merge current origin/main into the lane, repair the failing spec(s), and publish a fresh head.'
+            );
+    }
+}
