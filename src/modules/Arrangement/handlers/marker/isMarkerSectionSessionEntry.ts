@@ -202,7 +202,7 @@ function matchesMovePair(
     if (!replayMatches) {
         return false;
     }
-    return forward.expectedBeat === undefined || Object.is(inverse.beat, clampBeat(forward.expectedBeat));
+    return forward.expectedBeat === undefined || Object.is(inverse.beat, forward.expectedBeat);
 }
 
 function isMoveSessionEntry(
@@ -297,6 +297,16 @@ function matchesResizePair(forward: ResizePayload, inv: GuardedSectionBeats, red
     return startGuardMatches && endGuardMatches;
 }
 
+function isOrderedForDirection(
+    direction: 'left' | 'right',
+    current: GuardedSectionBeats,
+    neighbor: GuardedSectionBeats
+): boolean {
+    const first = direction === 'right' ? current : neighbor;
+    const second = direction === 'right' ? neighbor : current;
+    return first.startBeat < second.startBeat || (first.startBeat === second.startBeat && first.index < second.index);
+}
+
 function matchesReorderIdsAndIndices(
     forward: ReorderPayload,
     pair: { inverse: [GuardedSectionBeats, GuardedSectionBeats]; redo: [GuardedSectionBeats, GuardedSectionBeats] }
@@ -309,7 +319,7 @@ function matchesReorderIdsAndIndices(
         invNeighbor.sectionId === redoNeighbor.sectionId &&
         (forward.expectedNeighborId === undefined || invNeighbor.sectionId === forward.expectedNeighborId);
     const indicesSwapped = invCurrent.index === redoNeighbor.index && invNeighbor.index === redoCurrent.index;
-    return idsMatch && indicesSwapped;
+    return idsMatch && indicesSwapped && isOrderedForDirection(forward.direction, invCurrent, invNeighbor);
 }
 
 function matchesReorderPair(

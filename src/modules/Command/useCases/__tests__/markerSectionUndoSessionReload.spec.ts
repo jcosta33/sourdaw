@@ -464,7 +464,7 @@ describe('marker and section undo entries across session reload', () => {
             }),
         },
         {
-            name: 'resizeSection with unguarded inverse restoreSectionBeats',
+            name: 'resizeSection with mismatched expectedEndBeat in guarded inverse restoreSectionBeats',
             sections: [INTRO],
             action: { type: 'resizeSection', payload: { sectionId: 's1', startBeat: 4, endBeat: 12 } },
             expectedForward: 'resizeSection',
@@ -472,7 +472,18 @@ describe('marker and section undo entries across session reload', () => {
                 ...entry,
                 inverseAction: {
                     type: 'restoreSectionBeats',
-                    payload: { sections: [{ sectionId: 's1', startBeat: 0, endBeat: 16, index: 0 }] },
+                    payload: {
+                        sections: [
+                            {
+                                sectionId: 's1',
+                                startBeat: 0,
+                                endBeat: 16,
+                                index: 0,
+                                expectedStartBeat: 4,
+                                expectedEndBeat: 15,
+                            },
+                        ],
+                    },
                 },
             }),
         },
@@ -514,6 +525,7 @@ describe('marker and section undo entries across session reload', () => {
             }
             const beforeReloadSections = sectionSnapshot();
             const beforeReloadMarkers = structuredClone(markerStore.value?.markers ?? []);
+            const originalColor = trackStore.value?.tracks.find((track) => track.id === TRACK_ID)?.color;
             await executeAppAction({ type: 'setTrackColor', payload: { trackId: TRACK_ID, color: '#00ff00' } });
 
             const expectedBefore = ['renameTrack', expectedForward, 'setTrackColor'];
@@ -538,6 +550,12 @@ describe('marker and section undo entries across session reload', () => {
             });
 
             expect(pastTypes()).toEqual(['setTrackColor']);
+            expect(sectionSnapshot()).toEqual(beforeReloadSections);
+            expect(markerStore.value?.markers).toEqual(beforeReloadMarkers);
+
+            await undo();
+            expect(trackStore.value?.tracks.find((track) => track.id === TRACK_ID)?.color).toBe(originalColor);
+            expect(pastTypes()).toEqual([]);
             expect(sectionSnapshot()).toEqual(beforeReloadSections);
             expect(markerStore.value?.markers).toEqual(beforeReloadMarkers);
         }

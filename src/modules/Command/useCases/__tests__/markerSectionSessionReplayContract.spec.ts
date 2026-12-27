@@ -43,7 +43,15 @@ describe('marker and section session replay contracts and validation', () => {
         expect(getContract('resizeSection')).toMatchObject({ role: 'forward', operationVersion: 1 });
         expect(getContract('reorderSection')).toMatchObject({ role: 'forward', operationVersion: 1 });
         expect(getContract('restoreSectionBeats')).toMatchObject({ role: 'internal-replay', operationVersion: 1 });
-        expect(typeof getContract('restoreSectionBeats')?.validateEntry).toBe('function');
+        for (const actionType of [
+            'moveMarker',
+            'moveSection',
+            'resizeSection',
+            'reorderSection',
+            'restoreSectionBeats',
+        ] as const) {
+            expect(typeof getContract(actionType)?.validateEntry).toBe('function');
+        }
     });
 
     describe('restoreSectionBeats argument validation', () => {
@@ -659,6 +667,55 @@ describe('marker and section session replay contracts and validation', () => {
                                     index: 1,
                                     expectedStartBeat: 0,
                                     expectedEndBeat: 12,
+                                },
+                            ],
+                        },
+                    },
+                },
+                {
+                    action: { type: 'reorderSection', payload: { sectionId: 's1', direction: 'left' } },
+                    inverseAction: {
+                        type: 'restoreSectionBeats',
+                        payload: {
+                            sections: [
+                                {
+                                    sectionId: 's1',
+                                    startBeat: 0,
+                                    endBeat: 16,
+                                    index: 0,
+                                    expectedStartBeat: 20,
+                                    expectedEndBeat: 36,
+                                },
+                                {
+                                    sectionId: 's2',
+                                    startBeat: 20,
+                                    endBeat: 32,
+                                    index: 1,
+                                    expectedStartBeat: 36,
+                                    expectedEndBeat: 48,
+                                },
+                            ],
+                        },
+                    },
+                    redoAction: {
+                        type: 'restoreSectionBeats',
+                        payload: {
+                            sections: [
+                                {
+                                    sectionId: 's1',
+                                    startBeat: 20,
+                                    endBeat: 36,
+                                    index: 1,
+                                    expectedStartBeat: 0,
+                                    expectedEndBeat: 16,
+                                },
+                                {
+                                    sectionId: 's2',
+                                    startBeat: 36,
+                                    endBeat: 48,
+                                    index: 0,
+                                    expectedStartBeat: 20,
+                                    expectedEndBeat: 32,
                                 },
                             ],
                         },
