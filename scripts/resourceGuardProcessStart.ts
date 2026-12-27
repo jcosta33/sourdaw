@@ -285,7 +285,10 @@ export function parseWindowsProcessCensus(stdout: string): ProcessRow[] | undefi
     let parsed: unknown;
     try {
         parsed = JSON.parse(stdout) as unknown;
-    } catch {
+    } catch (error) {
+        if (!(error instanceof SyntaxError)) {
+            throw error;
+        }
         return undefined;
     }
     const entries = Array.isArray(parsed) ? parsed : [parsed];

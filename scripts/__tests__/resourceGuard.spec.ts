@@ -31,7 +31,6 @@ import {
     windowsProcessStartedAtArguments,
     writeGuardFailureReceipt,
 } from '../resourceGuard.ts';
-
 import { compareStoredStart, parseCLocaleStartTime, rootTreeSignalAuthorized } from '../resourceGuardProcessStart.ts';
 import {
     createProcessTreeState,
@@ -1636,14 +1635,19 @@ describe('process identity ownership', () => {
             ]);
             const tree = createProcessTreeState(tracked);
 
-            if (route === 'RSS sampling') {
-                expect(sampleProcessTree(100, tree, 'session', host)).toBe(1);
-            } else if (route === 'termination') {
-                terminateProcessTree(100, 'SIGTERM', tree, 'session', host);
-                expect(signals.some(([pid]) => pid === 200)).toBe(false);
-            } else {
-                expect(processTreeAlive(100, tree, 'session', host)).toBe(true);
-            }
+            const observation = (() => {
+                if (route === 'RSS sampling') {
+                    return sampleProcessTree(100, tree, 'session', host);
+                }
+                if (route === 'termination') {
+                    terminateProcessTree(100, 'SIGTERM', tree, 'session', host);
+                    return signals.some(([pid]) => pid === 200);
+                }
+                return processTreeAlive(100, tree, 'session', host);
+            })();
+            const expected = { 'RSS sampling': 1, termination: false, liveness: true }[route];
+
+            expect(observation).toBe(expected);
             expect(rows.find((entry) => entry.pid === 200)?.parentPid).toBe(1);
             expect(tracked.get(200)).toBe(originalStart);
         }
