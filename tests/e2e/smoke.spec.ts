@@ -1279,24 +1279,16 @@ test.describe('Offline project smoke', () => {
                     async ({ encoded, rate, frame }) => {
                         const binary = atob(encoded);
                         const bytes = Uint8Array.from(binary, (character) => character.charCodeAt(0));
-                        const sourceRate = new DataView(bytes.buffer).getUint32(24, true);
-                        const sourceContext = new OfflineAudioContext(1, 1, sourceRate);
-                        const decodedAtSourceRate = await sourceContext.decodeAudioData(bytes.buffer);
-                        if (decodedAtSourceRate.sampleRate === rate) {
-                            return Array.from(decodedAtSourceRate.getChannelData(0).subarray(frame, frame + 8));
+                        // Decode the saved bytes through the import path so the PCM comparison checks
+                        // the buffer that import produces.
+                        const { decodeAudioFileBuffer } = await import('/src/modules/AudioEngine/useCases/index.ts');
+                        const decoded = await decodeAudioFileBuffer(
+                            new File([bytes], 'saved-take.wav', { type: 'audio/wav' })
+                        );
+                        if (decoded.sampleRate !== rate) {
+                            throw new Error(`Decoded saved take at ${decoded.sampleRate} Hz, expected ${rate} Hz`);
                         }
-                        // Ingest converts a file decoded at another rate to the
-                        // project rate once, with the app's own resampler.
-                        const { resampleAudioBuffer } =
-                            await import('/src/modules/AudioEngine/repositories/audioDecoding/resampleAudioBuffer.ts');
-                        const targetContext = new OfflineAudioContext(1, 1, rate);
-                        const converted = await resampleAudioBuffer({
-                            buffer: decodedAtSourceRate,
-                            targetSampleRate: rate,
-                            createBuffer: (channels, length, sampleRate) =>
-                                targetContext.createBuffer(channels, length, sampleRate),
-                        });
-                        return Array.from(converted.getChannelData(0).subarray(frame, frame + 8));
+                        return Array.from(decoded.getChannelData(0).subarray(frame, frame + 8));
                     },
                     { encoded: original.toString('base64'), rate: sampleRate, frame }
                 );
