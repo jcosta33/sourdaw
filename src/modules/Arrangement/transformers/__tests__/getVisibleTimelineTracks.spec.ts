@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { createTrack, type Track } from '../../models/Track';
+import { filterTracksShownInViews } from '../filterTracksShownInViews';
 import { getVisibleTimelineTracks } from '../getVisibleTimelineTracks';
 
 function makeTrack(overrides: Partial<Track> & Pick<Track, 'id' | 'kind'>): Track {
@@ -17,13 +18,14 @@ function makeTrack(overrides: Partial<Track> & Pick<Track, 'id' | 'kind'>): Trac
 }
 
 describe('getVisibleTimelineTracks', () => {
-    it('filters out master tracks and children of collapsed folders', () => {
+    it('filters out master tracks, vca tracks, and children of collapsed folders', () => {
         const tracks = [
             makeTrack({ id: 'folder', kind: 'folder', collapsed: true }),
             makeTrack({ id: 'child', kind: 'midi', parentId: 'folder', height: 96 }),
             makeTrack({ id: 'open-folder', kind: 'folder', collapsed: false }),
             makeTrack({ id: 'open-child', kind: 'audio', parentId: 'open-folder', height: 80 }),
             makeTrack({ id: 'master', kind: 'master', height: 200 }),
+            makeTrack({ id: 'vca-1', kind: 'vca', height: 64 }),
             makeTrack({ id: 'root-track', kind: 'midi', height: 64 }),
         ];
 
@@ -33,6 +35,8 @@ describe('getVisibleTimelineTracks', () => {
             'open-child',
             'root-track',
         ]);
+        // VCA tracks remain visible to non-timeline views (Mixer, Inspector).
+        expect(filterTracksShownInViews(tracks, false).map((track) => track.id)).toContain('vca-1');
     });
 
     describe('hidden tracks', () => {

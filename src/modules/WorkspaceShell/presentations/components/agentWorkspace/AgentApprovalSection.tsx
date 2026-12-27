@@ -1,5 +1,6 @@
 import { type ReactElement, type ReactNode, useState } from 'react';
 
+import { DawCompactCheckbox } from '#/components/daw/DawCompactCheckbox';
 import { Row, Stack } from '#/components/layout';
 import { Button } from '#/components/ui/button';
 
@@ -306,8 +307,7 @@ function renderIntentGroups(
             {view.intentGroups.map((group, index) => (
                 <li key={group.id} className="flex flex-col gap-0.5">
                     <label className="flex items-center gap-1">
-                        <input
-                            type="checkbox"
+                        <DawCompactCheckbox
                             aria-label={`Include group ${index + 1}: ${group.summary}`}
                             checked={!excludedGroupIds.includes(group.id)}
                             disabled={!view.partialAcceptance.available}
@@ -443,7 +443,7 @@ const ApprovalCard = ({
                         <Button
                             type="button"
                             size="xs"
-                            variant="secondary"
+                            variant="default"
                             aria-label="Confirm agent actions"
                             disabled={!view.canConfirm}
                             className="motion-reduce:transition-none"

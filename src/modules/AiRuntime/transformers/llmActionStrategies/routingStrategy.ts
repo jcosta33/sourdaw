@@ -8,6 +8,7 @@ import { type LlmActionRejection, type SidechainRouteDeviceAdmission } from '../
 import { type ToolCallResult } from '../toolCallParser';
 
 import {
+    describeLevelArgumentRefusal,
     findProviderOutputTarget,
     findSend,
     findSidechainRoutes,
@@ -29,6 +30,42 @@ function toSendLevelPayload(trackId: string, busId: string, argument: LevelArgum
         return { trackId, busId, levelDb: argument.absoluteDb };
     }
     return { trackId, busId, deltaDb: argument.deltaDb };
+}
+
+function hasValidAddSendKeys(args: Record<string, unknown>, statedKey: string): boolean {
+    if (hasExactKeys(args, ['trackId', 'busId', statedKey])) {
+        return true;
+    }
+    return hasExactKeys(args, ['trackId', 'busId', statedKey, 'preFader']) && typeof args.preFader === 'boolean';
+}
+
+function isAddSidechainRouteAdmitted(
+    args: Record<string, unknown>,
+    sourceId: string,
+    targetId: string,
+    admissions: readonly SidechainRouteDeviceAdmission[]
+): boolean {
+    if (args.targetDeviceId === undefined) {
+        return true;
+    }
+    return admissions.some(
+        (admission) =>
+            admission.sourceTrackId === sourceId &&
+            admission.targetTrackId === targetId &&
+            admission.targetDeviceId === args.targetDeviceId
+    );
+}
+
+function resolveSidechainTargetDevice(
+    target: NonNullable<ReturnType<typeof findTrack>>,
+    targetDeviceId: unknown,
+    acceptsSidechainInput: (deviceType: string) => boolean
+) {
+    const supportedDevices = findSupportedSidechainDevices(target, acceptsSidechainInput);
+    if (targetDeviceId === undefined) {
+        return supportedDevices.length === 1 ? supportedDevices[0] : undefined;
+    }
+    return supportedDevices.find((device) => device.id === targetDeviceId);
 }
 
 export const routingActionNames = [
@@ -84,11 +121,9 @@ const routingStrategyDefinitions = [
             const source = findTrack(context, args.trackId);
             const bus = findProviderOutputTarget(context, args.busId);
             const existing = findSend(context, args.trackId, args.busId);
-            const level = readResolvedLevelArgument(
-                args,
-                { linear: 'level', absolute: 'levelDb', relative: 'deltaDb' },
-                { current: existing?.level, law: SEND_LEVEL_LAW, linearBounds: { min: 0, max: 1 } }
-            );
+            const keys = { linear: 'level', absolute: 'levelDb', relative: 'deltaDb' };
+            const control = { current: existing?.level, law: SEND_LEVEL_LAW, linearBounds: { min: 0, max: 1 } };
+            const level = readResolvedLevelArgument(args, keys, control);
             if (
                 level === null ||
                 !hasExactKeys(args, ['trackId', 'busId', level.statedKey]) ||
@@ -100,7 +135,8 @@ const routingStrategyDefinitions = [
                 return rejection(
                     index,
                     call.name,
-                    'Expected an available source track, distinct bus track, and finite level from 0 through 1'
+                    describeLevelArgumentRefusal(args, keys, control) ??
+                        'Expected an available source track, distinct bus track, and finite level from 0 through 1'
                 );
             }
             return {
@@ -123,23 +159,17 @@ const routingStrategyDefinitions = [
             // A send being created has no level of its own to move from, so a
             // change is measured from the full copy of the signal it taps, which
             // is what the handler resolves it against.
-            const level = readResolvedLevelArgument(
-                args,
-                { linear: 'level', absolute: 'levelDb', relative: 'deltaDb' },
-                { current: SEND_LEVEL_LAW.unity, law: SEND_LEVEL_LAW, linearBounds: { min: 0, max: 1 } }
-            );
-            if (
-                level === null ||
-                !hasExactKeys(args, ['trackId', 'busId', level.statedKey]) ||
-                !isProviderRoutableSource(source) ||
-                bus?.kind !== 'bus' ||
-                source.id === bus.id ||
-                existing
-            ) {
+            const keys = { linear: 'level', absolute: 'levelDb', relative: 'deltaDb' };
+            const control = { current: SEND_LEVEL_LAW.unity, law: SEND_LEVEL_LAW, linearBounds: { min: 0, max: 1 } };
+            const level = readResolvedLevelArgument(args, keys, control);
+            const validTargets =
+                isProviderRoutableSource(source) && bus?.kind === 'bus' && source.id !== bus.id && !existing;
+            if (level === null || !hasValidAddSendKeys(args, level.statedKey) || !validTargets) {
                 return rejection(
                     index,
                     call.name,
-                    'Expected an available source, a distinct bus without an existing send, and a finite level from 0 through 1'
+                    describeLevelArgumentRefusal(args, keys, control) ??
+                        'Expected an available source, a distinct bus without an existing send, and a finite level from 0 through 1'
                 );
             }
             if (
@@ -152,10 +182,14 @@ const routingStrategyDefinitions = [
             ) {
                 return rejection(index, call.name, 'Expected a new acyclic send route');
             }
-            return {
-                type: 'addSend',
-                payload: { ...toSendLevelPayload(source.id, bus.id, level.argument), expectedAbsent: true },
+            const payload: Extract<RuntimeAction, { type: 'addSend' }>['payload'] = {
+                ...toSendLevelPayload(source.id, bus.id, level.argument),
+                expectedAbsent: true,
             };
+            if (typeof args.preFader === 'boolean') {
+                payload.preFader = args.preFader;
+            }
+            return { type: 'addSend', payload };
         },
     },
     {
@@ -201,22 +235,10 @@ const routingStrategyDefinitions = [
             ) {
                 return rejection(index, call.name, 'Expected two distinct routable source and target tracks');
             }
-            if (
-                args.targetDeviceId !== undefined &&
-                !sidechainRouteDeviceAdmissions.some(
-                    (admission) =>
-                        admission.sourceTrackId === source.id &&
-                        admission.targetTrackId === target.id &&
-                        admission.targetDeviceId === args.targetDeviceId
-                )
-            ) {
+            if (!isAddSidechainRouteAdmitted(args, source.id, target.id, sidechainRouteDeviceAdmissions)) {
                 return rejection(index, call.name, 'targetDeviceId requires an exact application-owned capability');
             }
-            const supportedDevices = findSupportedSidechainDevices(target, acceptsSidechainInput);
-            let targetDevice = supportedDevices.find((device) => device.id === args.targetDeviceId);
-            if (args.targetDeviceId === undefined && supportedDevices.length === 1) {
-                targetDevice = supportedDevices[0];
-            }
+            const targetDevice = resolveSidechainTargetDevice(target, args.targetDeviceId, acceptsSidechainInput);
             if (!targetDevice) {
                 return rejection(
                     index,
@@ -224,26 +246,27 @@ const routingStrategyDefinitions = [
                     'Expected one exact supported sidechain compressor on the target track'
                 );
             }
-            const duplicate = (context.sidechainRoutes ?? []).some(
+            const sidechainRoutes = context.sidechainRoutes ?? [];
+            const duplicate = sidechainRoutes.some(
                 (route) => route.sourceTrackId === source.id && route.targetDeviceId === targetDevice.id
             );
             const closesCycle = wouldCreateRoutingCycle({
                 sourceId: source.id,
                 targetId: target.id,
                 tracks: context.tracks,
-                sidechainRoutes: context.sidechainRoutes ?? [],
+                sidechainRoutes,
             });
             if (duplicate || closesCycle) {
                 return rejection(index, call.name, 'Expected a new acyclic sidechain route');
             }
-            return {
-                type: 'addSidechainRoute',
-                payload: {
-                    sourceTrackId: source.id,
-                    targetTrackId: target.id,
-                    ...(args.targetDeviceId === undefined ? {} : { targetDeviceId: targetDevice.id }),
-                },
+            const payload: Extract<RuntimeAction, { type: 'addSidechainRoute' }>['payload'] = {
+                sourceTrackId: source.id,
+                targetTrackId: target.id,
             };
+            if (args.targetDeviceId !== undefined) {
+                payload.targetDeviceId = targetDevice.id;
+            }
+            return { type: 'addSidechainRoute', payload };
         },
     },
     {

@@ -20,8 +20,14 @@ type OfflineSidechainDeviceEntry = {
     node: OfflineDeviceNode;
 };
 
+/** The offline context's deterministic fan-in connector, injected so this repository stays out of use cases. */
+type OfflineSumConnector = {
+    connect(source: AudioNode, destination: AudioNode, inputIndex?: number): void;
+};
+
 type ConnectOfflineSidechainRoutesInput = {
     offlineCtx: OfflineAudioContext;
+    connector: OfflineSumConnector;
     routes: readonly OfflineSidechainRoute[];
     trackStripsById: ReadonlyMap<string, OfflineSidechainStrip>;
     deviceEntriesByTrack: ReadonlyMap<string, readonly OfflineSidechainDeviceEntry[]>;
@@ -34,6 +40,7 @@ type ConnectOfflineSidechainRoutesInput = {
 
 export function connectOfflineSidechainRoutes({
     offlineCtx,
+    connector,
     routes,
     trackStripsById,
     deviceEntriesByTrack,
@@ -67,7 +74,7 @@ export function connectOfflineSidechainRoutes({
         keyDelay.delayTime.value = Math.min(Math.max(keyDelaySecFor(route), 0), OFFLINE_KEY_MAX_DELAY_SECONDS);
         sourceStrip.outputNode.connect(keyDelay);
         keyDelay.connect(routeGain);
-        routeGain.connect(targetDevice.node.inputNode, 0, 1);
+        connector.connect(routeGain, targetDevice.node.inputNode, 1);
         connectedRoutes.add(routeKey);
     }
 }

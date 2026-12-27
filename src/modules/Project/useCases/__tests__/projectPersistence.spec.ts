@@ -117,6 +117,7 @@ vi.mock('#/modules/CrdtDocument/useCases', async (importOriginal) => ({
 }));
 
 vi.mock('#/modules/Command/useCases', () => ({
+    isAppActionConflictError: vi.fn(() => false),
     commitUndoEntry: vi.fn(),
     createUndoEntry: vi.fn(),
     clearUndoHistory: vi.fn(() => {
@@ -159,6 +160,9 @@ vi.mock('#/modules/MIDI/useCases', async () => ({
     isExactMidiClipDataActionSnapshot: (
         await vi.importActual<typeof import('#/modules/MIDI/useCases')>('#/modules/MIDI/useCases')
     ).isExactMidiClipDataActionSnapshot,
+    isValidMidiClipGlueTransition: (
+        await vi.importActual<typeof import('#/modules/MIDI/useCases')>('#/modules/MIDI/useCases')
+    ).isValidMidiClipGlueTransition,
     decodeMidiClipDataSnapshots: vi.fn(() => null),
     projectDrumPreviewCandidateNotes: vi.fn(() => {
         throw new Error('Unexpected projectDrumPreviewCandidateNotes in this fixture');
@@ -170,10 +174,22 @@ vi.mock('#/modules/MIDI/useCases', async () => ({
     projectChannelBend: vi.fn(),
     adaptGrooveTemplateForConsumer: vi.fn(),
     appendMidiNotes: vi.fn(),
-    arpeggiate: vi.fn(),
+    getMidiClipNotesSnapshot: vi.fn(),
+    matchesArpeggioProjection: vi.fn(),
+    areMidiNoteSnapshotsEqual: vi.fn(() => false),
+    projectArpeggio: vi.fn(),
+    readArpeggioSettings: vi.fn(),
+    isValidMidiNoteSnapshot: (
+        await vi.importActual<typeof import('#/modules/MIDI/useCases')>('#/modules/MIDI/useCases')
+    ).isValidMidiNoteSnapshot,
+    projectSyncopatedArpeggio: (
+        await vi.importActual<typeof import('#/modules/MIDI/useCases')>('#/modules/MIDI/useCases')
+    ).projectSyncopatedArpeggio,
     canPrepareMidiClipGlueState: vi.fn(),
     downloadMidiFile: vi.fn(),
     commitRecordedControllers: vi.fn(),
+    endRecordedControllerTake: vi.fn(() => Promise.resolve()),
+    takePendingOverdubPass: () => null,
     discardRecordedControllers: vi.fn(),
     planRecordedControllers: vi.fn(),
     isOverdubLanding: () => false,
@@ -439,7 +455,11 @@ describe('Project Persistence Use Cases', () => {
             // The recent-projects entry is recorded once persistence resolves, keyed
             // by the stable per-project createdAt (sourdaw:project:<createdAt>), not
             // the mutable display name.
-            expect(mocks.addToRecentProjects).toHaveBeenCalledWith('My Song', 'sourdaw:project:1700000000000');
+            expect(mocks.addToRecentProjects).toHaveBeenCalledWith(
+                'My Song',
+                'sourdaw:project:1700000000000',
+                undefined
+            );
         });
 
         // Regression companion (issue 3694): a capture rejected before commit

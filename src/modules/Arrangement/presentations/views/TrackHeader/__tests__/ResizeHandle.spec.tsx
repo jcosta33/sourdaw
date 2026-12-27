@@ -89,7 +89,7 @@ describe('ResizeHandle', () => {
     it('should have focus-visible styles', () => {
         const { container } = render(<ResizeHandle {...defaultProps} />);
         expect(container.firstChild).toHaveClass('focus-visible:opacity-100');
-        expect(container.firstChild).toHaveClass('focus-visible:bg-ring/40');
+        expect(container.firstChild).toHaveClass('focus-visible:bg-ring');
     });
 
     it('stops event propagation on mouseDown and pointerDown', () => {

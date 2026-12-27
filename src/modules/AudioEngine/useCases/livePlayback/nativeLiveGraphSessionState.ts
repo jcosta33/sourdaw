@@ -20,16 +20,19 @@ import { type EngineLoopRegion } from '../../models/EngineTransportPosition';
 import { type NativeRecordingAdmission } from '../../models/NativeRecordingCapture';
 
 /**
- * What the clip programme of the play now running was read from, so the
- * programme can be placed again when the loop region moves under it: the
- * seam law cuts a compensated clip where the loop is.
+ * The source of the last applied clip programme, including applied moves, so
+ * a loop edit can re-place the same material at the new seam.
  */
 export type NativeClipProgrammeSource = Readonly<{
     /** The strips the installed topology was built for, in project order. */
     stripTracks: readonly Track[];
     sampleRate: number;
-    /** The strips the installed batch scheduled clips on. */
+    /** Strips originally scheduled by this play retain ownership after a clear. */
     scheduledStripIds: ReadonlySet<string>;
+    /** Counts of actually installed native clip playbacks by strip. */
+    installedClipCounts: ReadonlyMap<string, number>;
+    /** Flat tempo the installed programme was projected against, or null. */
+    flatTempoBpm: number | null;
     /** The clips the installed programme dropped for want of native clip slots. */
     capacityExcludedClipIds: ReadonlySet<string>;
 }>;

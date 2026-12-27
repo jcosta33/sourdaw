@@ -1,6 +1,7 @@
 import { describe, it, expect, vi } from 'vitest';
 
 import { type Device } from '../../../models/TrackViewTypes';
+import { prepareOfflineWorkletPlans } from '../../offlineScheduler/prepareOfflineWorkletPlans';
 import { NativeDspDeviceStrategy, createNativeDspStrategy } from '../NativeDspDeviceStrategy';
 
 // --- factory tests: mock every engine node creator + predicate so the device-
@@ -35,8 +36,18 @@ const { creators } = vi.hoisted(() => {
             (_ctx?: BaseAudioContext, _wasmUrl?: string, _onFault?: (message: string) => void) =>
                 Promise.resolve(nodeMock)
         ),
-        createCrustNode: vi.fn((_ctx?: BaseAudioContext, _wasmUrl?: string, _onFault?: (message: string) => void) =>
-            Promise.resolve(nodeMock)
+        createCrustNode: vi.fn(
+            (
+                _ctx: BaseAudioContext,
+                _url?: string,
+                _signal?: AbortSignal,
+                _target?: unknown,
+                _onFault?: (message: string) => void,
+                _registerOfflinePlan?: (
+                    node: AudioWorkletNode,
+                    admit: (signal: AbortSignal) => Promise<void>
+                ) => () => void
+            ) => Promise.resolve(nodeMock)
         ),
         createKneadNode: vi.fn(() => Promise.resolve(nodeMock)),
     };
@@ -243,6 +254,62 @@ describe('NativeDspDeviceStrategy', () => {
         }
         expect(scheduleParam).toHaveBeenCalledWith('mix', segments);
     });
+
+    it('resolves an AudioParam-owning node to its exact audioParam identity and null otherwise', () => {
+        const audioParam = {} as AudioParam;
+        const offlineAutomationParam = vi.fn((name: string) => (name === 'gain' ? audioParam : null));
+        const strategy = new NativeDspDeviceStrategy(make_dsp_node({ offlineAutomationParam }));
+
+        const binding = strategy.resolveOfflineAutomation('gain');
+
+        expect(binding?.kind).toBe('audioParam');
+        if (binding?.kind !== 'audioParam') {
+            throw new Error('Expected an audioParam binding');
+        }
+        expect(binding.targets).toHaveLength(1);
+        expect(binding.targets[0]?.audioParam).toBe(audioParam);
+        expect(binding.targets[0]?.scale).toBe(1);
+        expect(binding.targets[0]?.offset).toBe(0);
+        expect(strategy.resolveOfflineAutomation('bright')).toBeNull();
+        expect(offlineAutomationParam).toHaveBeenCalledWith('gain');
+        expect(offlineAutomationParam).toHaveBeenCalledWith('bright');
+    });
+
+    it('prefers segments when both capabilities accept the same name and falls back to audioParam for others', () => {
+        const audioParam = {} as AudioParam;
+        const acceptsScheduledParam = vi.fn((name: string) => name === 'mix');
+        const scheduleParam = vi.fn();
+        const offlineAutomationParam = vi.fn((name: string) => (name === 'mix' || name === 'gain' ? audioParam : null));
+        const strategy = new NativeDspDeviceStrategy(
+            make_dsp_node({
+                acceptsScheduledParam,
+                scheduleParam,
+                offlineAutomationParam,
+            })
+        );
+
+        const segments = strategy.resolveOfflineAutomation('mix');
+        expect(segments?.kind).toBe('segments');
+        expect(offlineAutomationParam).not.toHaveBeenCalled();
+        const segmentList = [{ startFrame: 0, endFrame: 128, startValue: 0, endValue: 1 }];
+        if (segments?.kind === 'segments') {
+            segments.apply(segmentList);
+        }
+        expect(scheduleParam).toHaveBeenCalledWith('mix', segmentList);
+
+        const fallback = strategy.resolveOfflineAutomation('gain');
+        expect(fallback?.kind).toBe('audioParam');
+        if (fallback?.kind !== 'audioParam') {
+            throw new Error('Expected an audioParam fallback binding');
+        }
+        expect(fallback.targets).toHaveLength(1);
+        expect(fallback.targets[0]?.audioParam).toBe(audioParam);
+        expect(fallback.targets[0]?.scale).toBe(1);
+        expect(fallback.targets[0]?.offset).toBe(0);
+        expect(strategy.resolveOfflineAutomation('unknown')).toBeNull();
+        expect(offlineAutomationParam.mock.calls.map(([name]) => name)).toEqual(['gain', 'unknown']);
+        expect(scheduleParam).toHaveBeenCalledTimes(1);
+    });
 });
 
 describe('createNativeDspStrategy factory dispatch', () => {
@@ -425,6 +492,7 @@ describe('createNativeDspStrategy factory dispatch', () => {
             parameterValues: {
                 engineMode: 1,
                 neuralEnabled: 1,
+                neuralModelMode: 1,
                 neuralCustomOutputTrim: 0.2,
                 invalid: Number.NaN,
             },
@@ -436,11 +504,12 @@ describe('createNativeDspStrategy factory dispatch', () => {
             trackId: 'offline-grinder-track',
             deviceId: 'captured-grinder',
             deviceType: 'grinder',
-            parameterIds: ['engineMode', 'neuralEnabled', 'neuralCustomOutputTrim'],
+            parameterIds: ['engineMode', 'neuralEnabled', 'neuralModelMode', 'neuralCustomOutputTrim'],
         });
-        expect(setParam.mock.calls.slice(0, 3)).toEqual([
+        expect(setParam.mock.calls.slice(0, 4)).toEqual([
             ['neuralEnabled', 1],
             ['engineMode', 1],
+            ['neuralModelMode', 1],
             ['neuralCustomOutputTrim', 0.2],
         ]);
     });
@@ -478,8 +547,59 @@ describe('createNativeDspStrategy factory dispatch', () => {
         await rejection;
     });
 
+    it('registers Crust’s offline plan and rejects unhealthy renders', async () => {
+        class FakeOfflineContext {}
+        vi.stubGlobal('OfflineAudioContext', FakeOfflineContext);
+        try {
+            const offline = new FakeOfflineContext() as OfflineAudioContext;
+            const requestLatencySamples = vi
+                .fn()
+                .mockResolvedValueOnce(64)
+                .mockRejectedValueOnce(new Error('faulted Crust engine'));
+            const node = { workletNode: {} as AudioWorkletNode, ready: Promise.resolve({}), requestLatencySamples };
+            creators.createCrustNode.mockResolvedValueOnce(node);
+
+            const strategy = await createNativeDspStrategy(offline, {
+                id: 'offline-crust',
+                name: 'Crust',
+                type: 'crust',
+                bypassed: false,
+                parameterValues: {},
+            });
+            expect(creators.createCrustNode).toHaveBeenLastCalledWith(
+                offline,
+                undefined,
+                undefined,
+                undefined,
+                expect.any(Function),
+                expect.any(Function)
+            );
+            const [, , , , report, register] = creators.createCrustNode.mock.lastCall ?? [];
+            if (!report || !register || !strategy.runtimeHealthCheck) {
+                throw new Error('Missing offline Crust admission or fault handling');
+            }
+            const admit = vi.fn().mockResolvedValue(undefined);
+            const unregister = register(node.workletNode, admit);
+            const preparation = prepareOfflineWorkletPlans(offline, {
+                isCancelled: () => false,
+                createCancelError: () => new Error('Bounce cancelled'),
+            });
+            expect(preparation).toBeInstanceOf(Promise);
+            await preparation;
+            expect(admit).toHaveBeenCalledExactlyOnceWith(expect.any(AbortSignal));
+            unregister();
+
+            expect(strategy.offlineLatencySamples).toBe(64);
+            await expect(strategy.runtimeHealthCheck()).rejects.toThrow('faulted Crust engine');
+            const failure = expect(strategy.runtimeFailure).rejects.toThrow('Crust processor crashed');
+            report('Crust processor crashed');
+            await failure;
+        } finally {
+            vi.unstubAllGlobals();
+        }
+    });
+
     it.each([
-        ['crust', 'createCrustNode'],
         ['dutch-oven', 'createProofChamberNode'],
         ['native-scoring', 'createScoringNode'],
         ['knead', 'createKneadNode'],

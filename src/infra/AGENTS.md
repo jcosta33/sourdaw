@@ -20,7 +20,7 @@ Cross-cutting technical infrastructure: audio latency-profile preferences, Audio
 
 ## Verification
 
-PR CI owns broader unit and crate suites. Locally run only the exact changed spec or filtered Rust test.
+Locally run only the exact changed spec or filtered Rust test.
 
 ```bash
 pnpm guard --profile focused -- pnpm test:run <changed-spec>

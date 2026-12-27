@@ -59,6 +59,30 @@ describe('codec Worker sink acknowledgement and terminal ownership', () => {
             expect(source.pcm).toEqual(original);
         }
     );
+    it.each([audioBufferToVorbis, audioBufferToOpus])(
+        'hands the codec a hot source scaled to peak 1 and reports that gain',
+        async (encode) => {
+            const samples = Float32Array.from({ length: 137 }, (_, frame) => (frame === 3 ? -2.5 : 0.5));
+            const source = {
+                length: samples.length,
+                numberOfChannels: 1,
+                sampleRate: 48000,
+                getChannelData: () => samples,
+            };
+
+            await expect(encode(source, undefined, { write: async () => {} })).resolves.toEqual({ overGain: 0.4 });
+
+            const handed: number[] = [];
+            for (const request of OggCodecTestWorker.instances[0]!.requests) {
+                if (request.kind === 'encode') {
+                    handed.push(...request.channels[0]!);
+                }
+            }
+            expect(handed).toHaveLength(samples.length);
+            expect(handed[3]).toBe(-1);
+            expect(handed[0]).toBe(Math.fround(0.2));
+        }
+    );
     it('does not construct a Worker after an already aborted signal', async () => {
         const controller = new AbortController();
         controller.abort();

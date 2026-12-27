@@ -1,5 +1,6 @@
+import { collaborationAssetOwnership } from '../ports/collaborationAssetOwner';
+
 import { getAssetTransfer } from './collaboration/getAssetTransfer';
-import { collaborationAssetOwnership } from './collaboration/getCollaborationAssetOwnerId';
 
 type CapturedOriginals = {
     media: Map<string, Blob>;

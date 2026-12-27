@@ -8,6 +8,7 @@ const mocks = vi.hoisted(() => ({
     updateTrack: vi.fn(),
     engineRemoveSend: vi.fn(),
     engineSetSend: vi.fn(),
+    applySoloLogic: vi.fn(),
 }));
 
 vi.mock('../../../../repositories/track/updateTrack', () => ({
@@ -15,6 +16,9 @@ vi.mock('../../../../repositories/track/updateTrack', () => ({
 }));
 vi.mock('../../../../repositories/track/getTrackById', () => ({
     getTrackById: mocks.getTrackById,
+}));
+vi.mock('../../../toggleTrackState/applySoloLogic', () => ({
+    applySoloLogic: mocks.applySoloLogic,
 }));
 
 vi.mock('#/modules/Routing/useCases', async (importOriginal) => ({
@@ -45,6 +49,7 @@ describe('removeSend', () => {
 
             expect(mocks.engineRemoveSend).toHaveBeenCalledWith('t1', 'bus1');
             expect(mocks.engineRemoveSend).toHaveBeenCalledTimes(1);
+            expect(mocks.applySoloLogic).toHaveBeenCalledTimes(1);
         });
 
         it('still removes the send from project truth before tearing down the node', () => {
@@ -75,12 +80,14 @@ describe('removeSend', () => {
             runtimeEffect.afterCommit();
             expect(mocks.engineRemoveSend).toHaveBeenCalledOnce();
             expect(mocks.engineRemoveSend).toHaveBeenCalledWith('t1', 'bus1');
+            expect(mocks.applySoloLogic).toHaveBeenCalledTimes(1);
 
             mocks.getTrackById.mockReturnValue({
                 sends: [{ busId: 'bus1', level: 0.4, preFader: true }],
             });
             runtimeEffect.afterAmbiguousCommit();
             expect(mocks.engineSetSend).toHaveBeenCalledWith('t1', 'bus1', 0.4, true);
+            expect(mocks.applySoloLogic).toHaveBeenCalledTimes(2);
         });
 
         it('does not mutate project or engine state when the send does not exist', () => {

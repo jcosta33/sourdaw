@@ -303,4 +303,91 @@ describe('hitTestClip', () => {
         // In the lane row (Y=90) but past the clip's beat range (X=500 => beat 10).
         expect(hitTestClip(500, 90)).toBeNull();
     });
+
+    describe('overlapping clips', () => {
+        function makeClip(
+            id: string,
+            startBeat: number,
+            endBeat: number,
+            overrides: Partial<TrackRenderModel['clips'][number]> = {}
+        ): TrackRenderModel['clips'][number] {
+            return {
+                id,
+                startBeat,
+                endBeat,
+                name: id,
+                color: '#000',
+                type: 'midi',
+                muted: false,
+                isInlineEditing: false,
+                midiNotes: [],
+                fadeInBeats: 0,
+                fadeOutBeats: 0,
+                ...overrides,
+            };
+        }
+
+        it('hits the later (top) clip inside a main-track overlap and the covered clip outside it', () => {
+            const track = makeMidiTrack();
+            track.clips = [makeClip('c1', 0, 8), makeClip('c2', 4, 12)];
+            mocks.getTrackAtY.mockReturnValue({ index: 0, id: 'track-1' });
+            mocks.buildTimelineRenderModel.mockReturnValue(makeRenderModel([track]));
+
+            // Overlap spans beat 4..8 (X 200..400). X=300 => beat 6.
+            expect(hitTestClip(300, 40)).toEqual({ clipId: 'c2', trackId: 'track-1' });
+            // Uncovered left part of c1 spans beat 0..4 (X 0..200). X=100 => beat 2.
+            expect(hitTestClip(100, 40)).toEqual({ clipId: 'c1', trackId: 'track-1' });
+        });
+
+        it('hits the non-inline top clip instead of inline-edit notes on the covered clip', () => {
+            const track = makeMidiTrack();
+            const coveredNote = { id: 'covered-note', startBeat: 5, duration: 1, pitch: 60, velocity: 100 };
+            track.clips = [
+                makeClip('c1', 0, 8, { isInlineEditing: true, midiNotes: [coveredNote] }),
+                makeClip('c2', 4, 12, { isInlineEditing: false }),
+            ];
+            mocks.getTrackAtY.mockReturnValue({ index: 0, id: 'track-1' });
+            mocks.buildTimelineRenderModel.mockReturnValue(makeRenderModel([track]));
+
+            // Covered note is at beat 5..6 (X 250..300), pitch 60 (row Y ~72..78).
+            expect(hitTestClip(275, 75)).toEqual({ clipId: 'c2', trackId: 'track-1' });
+        });
+
+        it('hits an inline-edit note on the top clip inside an overlap', () => {
+            const track = makeMidiTrack();
+            const topNote = { id: 'top-note', startBeat: 1, duration: 1, pitch: 60, velocity: 100 };
+            track.clips = [
+                makeClip('c1', 0, 8),
+                makeClip('c2', 4, 12, { isInlineEditing: true, midiNotes: [topNote] }),
+            ];
+            mocks.getTrackAtY.mockReturnValue({ index: 0, id: 'track-1' });
+            mocks.buildTimelineRenderModel.mockReturnValue(makeRenderModel([track]));
+
+            // Top note is clip-relative beat 1..2 inside c2 starting at 4 => arrangement beat 5..6 (X 250..300).
+            expect(hitTestClip(275, 75)).toMatchObject({
+                clipId: 'c2',
+                trackId: 'track-1',
+                noteId: 'top-note',
+                pitch: 60,
+            });
+        });
+
+        it('hits the later (top) clip inside a variation-lane overlap', () => {
+            const track = makeMidiTrack();
+            track.clips = [];
+            track.height = 80;
+            track.variationLanes = [
+                {
+                    id: 'lane-1',
+                    name: 'Lane 1',
+                    clips: [makeClip('var-1', 0, 8), makeClip('var-2', 4, 12)],
+                },
+            ];
+            mocks.getTrackAtY.mockReturnValue({ index: 0, id: 'track-1' });
+            mocks.buildTimelineRenderModel.mockReturnValue(makeRenderModel([track]));
+
+            // Lane row is Y 80..104; overlap spans beat 4..8 (X 200..400). X=300 => beat 6.
+            expect(hitTestClip(300, 90)).toEqual({ clipId: 'var-2', trackId: 'track-1' });
+        });
+    });
 });

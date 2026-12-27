@@ -19,6 +19,7 @@
 import { type ReactElement, useRef, useEffect } from 'react';
 
 import { createCompactFloatBuffer } from '#/utils/createCompactFloatBuffer';
+import { canvasFont, fillTabularText } from '#/utils/UI/canvasFont';
 
 import { grColor } from './crustMeterColors';
 
@@ -140,7 +141,7 @@ export const CrustWaveformDisplay = ({
                 ctx.fill();
 
                 // Banner
-                ctx.font = '10px "JetBrains Mono", "IBM Plex Mono", monospace';
+                ctx.font = canvasFont({ family: 'mono', sizePx: 10 });
                 ctx.fillStyle = '#C44030';
                 ctx.fillText('◉  LISTENING TO GAIN REDUCTION ONLY', 10, 18);
             } else {
@@ -243,11 +244,11 @@ export const CrustWaveformDisplay = ({
             }
             labels.length = liveCount;
 
-            ctx.font = '9px "JetBrains Mono", "IBM Plex Mono", monospace';
+            ctx.font = canvasFont({ family: 'mono', sizePx: 9 });
             for (const label of peakLabels.current) {
                 const alpha = label.age > 120 ? Math.max(0, 1 - (label.age - 120) / 60) : 1;
                 ctx.fillStyle = `rgba(212,168,71,${alpha.toFixed(2)})`;
-                ctx.fillText(label.gr.toFixed(1), label.x, 28);
+                fillTabularText(ctx, label.gr.toFixed(1), label.x, 28);
             }
         }
 

@@ -31,7 +31,7 @@ describe('removeYeastProcessor', () => {
     it('writes the remaining projection and sends one complete runtime snapshot', () => {
         reconcileGrooveAssignments.mockReturnValueOnce(true);
         removeGrooveAssignments.mockReturnValueOnce(true);
-        expect(removeYeastProcessor('arp-1')).toBe(true);
+        expect(removeYeastProcessor(null, 'arp-1')).toBe(true);
 
         expect(yeastStore.value?.processors).toEqual([
             { id: 'filter-1', type: 'filter', name: 'Note Filter', bypassed: false, params: {} },
@@ -41,7 +41,7 @@ describe('removeYeastProcessor', () => {
     });
 
     it('does not write or issue a runtime command for an unknown id', () => {
-        expect(removeYeastProcessor('not-a-real-id')).toBe(false);
+        expect(removeYeastProcessor(null, 'not-a-real-id')).toBe(false);
 
         expect(yeastStore.value?.processors).toHaveLength(2);
         expect(setProjection).not.toHaveBeenCalled();

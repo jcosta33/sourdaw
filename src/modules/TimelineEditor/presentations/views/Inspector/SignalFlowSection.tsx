@@ -16,7 +16,7 @@ type SignalFlowSectionProps = {
 export const SignalFlowSection = ({ expanded, onExpandedChange }: SignalFlowSectionProps): ReactElement => {
     return (
         <div>
-            <DawHeaderBand compact className="mb-2 rounded-sm">
+            <DawHeaderBand compact placement="inPanel">
                 <Button
                     variant="bare"
                     size="bare"

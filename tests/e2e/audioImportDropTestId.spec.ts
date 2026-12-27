@@ -73,7 +73,10 @@ test.describe('Audio clip import — context menu Import Audio', () => {
         // The clip-count readout lives in the ClipView strip, mounted under the
         // bottom dock's Editor tab. Open the dock and select that tab.
         const trackList = page.getByRole('grid', { name: /Track list/i }).first();
-        await trackList.getByRole('row').first().click(); // re-select the track
+        await trackList
+            .getByRole('row')
+            .first()
+            .click({ position: { x: 8, y: 8 } }); // re-select the track
         const dockToggle = page.getByTestId('toggle-bottom-dock');
         if ((await dockToggle.getAttribute('aria-pressed')) !== 'true') {
             await dockToggle.click();

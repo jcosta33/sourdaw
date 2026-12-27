@@ -14,9 +14,16 @@ import {
 } from '#/modules/Arrangement/stores';
 
 import { defaultKneadState, kneadStore, type KneadClipState, type NoteBlob } from '../../stores/kneadStore';
+import { analyzeClipPitch } from '../analyzeClipPitch';
 import { expandClipKneadState } from '../expandClipKneadState';
 import { hydrateKneadFromTrackStore } from '../hydrateKneadFromTrackStore';
+import { kneadClipOperations } from '../kneadClipOperations';
 import { projectClipKneadState } from '../projectClipKneadState';
+
+const { analyzePitchForClip } = vi.hoisted(() => ({ analyzePitchForClip: vi.fn() }));
+
+// The engine boundary only: analysis, note segmentation and both stores stay real.
+vi.mock('#/modules/AudioEngine/useCases', () => ({ analyzePitchForClip }));
 
 const fakeDoc: Record<string, unknown> = {};
 
@@ -1351,6 +1358,59 @@ describe('hydrateKneadFromTrackStore', () => {
 
         hydrateKneadFromTrackStore();
         expect(setSpy).not.toHaveBeenCalled();
+    });
+
+    it('keeps freshly analysed notes when a clip with a cleared note list is projected', async () => {
+        kneadClipOperations.configure({
+            updateAudio: () => true,
+            updateState: () => true,
+            findWriteRefusal: () => null,
+            captureRootIdentity: () => 'test-root',
+        });
+        analyzePitchForClip.mockResolvedValue({
+            status: 'analyzed',
+            contour: {
+                points: [0, 10, 20, 30, 40, 50].map((time_ms) => ({
+                    time_ms,
+                    frequency_hz: 220,
+                    confidence: 0.9,
+                    voiced: true,
+                })),
+                sample_rate: 48_000,
+                hop_size: 256,
+            },
+        });
+        setTrackClips([{ id: 'clip-1', kneadState: projectClipKneadState(makeClipState('clip-1')) }]);
+        kneadStore.set({ ...defaultKneadState, clips: { 'clip-1': makeClipState('clip-1') }, contours: {} });
+        await analyzeClipPitch('clip-1');
+        const analysed = kneadStore.value?.clips['clip-1']?.blobs;
+        expect(analysed).toHaveLength(1);
+
+        hydrateKneadFromTrackStore();
+
+        expect(kneadStore.value?.clips['clip-1']?.blobs).toEqual(analysed);
+    });
+
+    it.each<[string, Partial<NoteBlob>]>([
+        ['moved pitch', { pitchCenterCents: 6100 }],
+        ['drift', { driftPercent: 10 }],
+        ['vibrato depth', { vibratoDepthPercent: 10 }],
+        ['vibrato rate', { vibratoRateHz: 5 }],
+        ['formant shift', { formantShiftCents: 20 }],
+        ['gain', { gainDb: -3 }],
+        ['mute', { muted: true }],
+    ])('clears a note edited by %s and keeps the untouched one for an empty note list', (_name, edit) => {
+        const untouched = makeBlob({ id: 'untouched', pitchCenterCents: 6000 });
+        const edited = makeBlob({ id: 'edited', pitchCenterCents: 6000, ...edit });
+        kneadStore.set({
+            ...defaultKneadState,
+            clips: { 'clip-1': makeClipState('clip-1', { blobs: [untouched, edited] }) },
+        });
+        setTrackClips([{ id: 'clip-1', kneadState: projectClipKneadState(makeClipState('clip-1')) }]);
+
+        hydrateKneadFromTrackStore();
+
+        expect(kneadStore.value?.clips['clip-1']?.blobs).toEqual([untouched]);
     });
 });
 

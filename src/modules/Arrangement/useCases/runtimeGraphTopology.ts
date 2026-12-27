@@ -5,13 +5,22 @@ import {
     isMidiTransformDevice,
 } from '#/modules/AudioEngine/useCases';
 
+import { FERMENTER_DESCRIPTOR } from '../models/PluginDescriptors/FermenterDescriptor';
 import { GRINDER_DESCRIPTOR } from '../models/PluginDescriptors/GrinderDescriptor';
 import { getAllTracks } from '../repositories/track/getAllTracks';
 
 import type { Track, TrackKind } from '../stores/trackStore';
 
-const GRINDER_WEB_AUDIO_CONTROL_IDS = Object.freeze(
-    GRINDER_DESCRIPTOR.parameters.map(({ id }) => id).sort((left, right) => left.localeCompare(right))
+const WEB_AUDIO_CONTROL_IDS = new Map(
+    [GRINDER_DESCRIPTOR, FERMENTER_DESCRIPTOR].map(
+        (descriptor) =>
+            [
+                descriptor.id,
+                Object.freeze(
+                    descriptor.parameters.map(({ id }) => id).sort((left, right) => left.localeCompare(right))
+                ),
+            ] as const
+    )
 );
 
 export type RuntimeGraphTopologyNode = Readonly<{
@@ -30,30 +39,31 @@ function createRuntimeGraphTopologyNode(track: Track): RuntimeGraphTopologyNode 
     return {
         id: track.id,
         kind: track.kind,
-        devices: track.devices
-            .filter((device) => !isMidiTransformDevice(device.type))
-            .map((device) => ({
-                id: device.id,
-                type: device.type,
-                ...(device.externalInstanceId !== undefined ? { externalInstanceId: device.externalInstanceId } : {}),
-                parameterIds: Object.keys(device.parameterValues).sort((left, right) => left.localeCompare(right)),
-            })),
+        devices: track.devices.map((device) => ({
+            id: device.id,
+            type: device.type,
+            ...(device.externalInstanceId !== undefined ? { externalInstanceId: device.externalInstanceId } : {}),
+            parameterIds: Object.keys(device.parameterValues).sort((left, right) => left.localeCompare(right)),
+        })),
     };
 }
 
-/** Scheduler instruments remain project/native truth but have no Web Audio chain node. */
+/** Scheduler instruments and MIDI-transform devices remain project/native truth but have no Web Audio chain node. */
 function createWebAudioGraphTopologyNode(track: Track): RuntimeGraphTopologyNode {
     const node = createRuntimeGraphTopologyNode(track);
     return {
         ...node,
         devices: node.devices
-            .filter((device) => !isBuiltinSynthDevice(device.type) && !isDrumDevice(device.type))
-            // Grinder presets persist additional patch fields without changing the node's declared controls.
+            .filter(
+                (device) =>
+                    !isBuiltinSynthDevice(device.type) &&
+                    !isDrumDevice(device.type) &&
+                    !isMidiTransformDevice(device.type)
+            )
+            // These devices persist sparse patch fields without changing the node's declared controls.
             .map((device) => {
-                if (device.type !== GRINDER_DESCRIPTOR.id) {
-                    return device;
-                }
-                return { ...device, parameterIds: GRINDER_WEB_AUDIO_CONTROL_IDS };
+                const parameterIds = WEB_AUDIO_CONTROL_IDS.get(device.type);
+                return parameterIds ? { ...device, parameterIds } : device;
             }),
     };
 }

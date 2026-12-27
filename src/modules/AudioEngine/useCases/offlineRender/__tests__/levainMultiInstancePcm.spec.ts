@@ -4,7 +4,8 @@ import { resolve } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { type Track } from '#/modules/Arrangement/stores';
-import { captureOfflineLevain, configureLevainZoneTableBuilder, prepareOfflineLevain } from '#/modules/Levain/useCases';
+import { configureLevainZoneTableBuilder } from '#/modules/Levain/ports';
+import { captureOfflineLevain, prepareOfflineLevain } from '#/modules/Levain/useCases';
 import { type MidiStoreState } from '#/modules/MIDI/stores';
 import * as synthVoices from '#/modules/Synth/useCases';
 
@@ -170,6 +171,7 @@ async function scheduleTrack(
         trackPanNode: makeAudioNode() as StereoPannerNode,
         destination: makeAudioNode(),
         durationSeconds: 2,
+        regionEndSeconds: 2,
         defaultTempo: 120,
         changes: [],
         projections: {
@@ -272,7 +274,11 @@ describe('two shipped Levain processors through the offline MIDI route', () => {
         const simulated: SimulatedNode[] = [];
         const decodedIdentities: number[] = [];
         class FakeAudioContext {}
-        class FakeOfflineAudioContext {
+        class FakeOfflineAudioContext extends EventTarget {
+            sampleRate = SAMPLE_RATE;
+            currentTime = 0;
+            state = 'running';
+            createGain = vi.fn(() => ({ gain: { value: 0 }, connect: vi.fn(), disconnect: vi.fn() }));
             decodeAudioData = vi.fn(async (encoded: ArrayBuffer) => {
                 const sample = new Float32Array(SAMPLE_FRAMES);
                 const identity = new Uint8Array(encoded)[0];
@@ -301,11 +307,16 @@ describe('two shipped Levain processors through the offline MIDI route', () => {
                     throw new Error(`Unexpected Levain sample request: ${url}`);
                 }
                 const instrumentId = match[1] as 'cello' | 'horn';
-                return {
-                    ok: true,
-                    json: async () => manifest(instrumentId),
-                    arrayBuffer: async () => new Uint8Array([instrumentId === 'cello' ? 1 : 2]).buffer,
-                } as Response;
+                if (match[2] === 'manifest.json') {
+                    return new Response(JSON.stringify(manifest(instrumentId)), {
+                        status: 200,
+                        headers: { 'content-type': 'application/json' },
+                    });
+                }
+                return new Response(new Uint8Array([instrumentId === 'cello' ? 1 : 2]), {
+                    status: 200,
+                    headers: { 'content-type': 'audio/wav' },
+                });
             })
         );
         class SimulatedAudioWorkletNode {
@@ -355,7 +366,7 @@ describe('two shipped Levain processors through the offline MIDI route', () => {
         vi.stubGlobal('AudioContext', FakeAudioContext);
         vi.stubGlobal('OfflineAudioContext', FakeOfflineAudioContext);
         vi.stubGlobal('AudioWorkletNode', SimulatedAudioWorkletNode);
-        const offlineCtx = { sampleRate: SAMPLE_RATE, currentTime: 0, state: 'running' } as OfflineAudioContext;
+        const offlineCtx = new OfflineAudioContext(2, SAMPLE_FRAMES, SAMPLE_RATE);
         const a = makeTrack('a', true);
         const b = makeTrack('b', false);
         const aCaptured = captureOfflineLevain({ deviceId: a.devices[0]!.id, device: a.devices[0], state: null });
