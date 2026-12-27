@@ -44,17 +44,18 @@ function restoreBaselineTail(laneId: string, baseline: readonly AutomationPoint[
         return;
     }
     automationStore.set({
-        lanes: state.lanes.map((lane) =>
-            lane.id === laneId
-                ? {
-                      ...lane,
-                      points: [
-                          ...lane.points.filter((point) => point.beat <= returnBeat),
-                          ...baseline.filter((point) => point.beat > returnBeat),
-                      ],
-                  }
-                : lane
-        ),
+        lanes: state.lanes.map((lane) => {
+            if (lane.id !== laneId) {
+                return lane;
+            }
+            return {
+                ...lane,
+                points: [
+                    ...lane.points.filter((point) => point.beat <= returnBeat),
+                    ...baseline.filter((point) => point.beat > returnBeat),
+                ],
+            };
+        }),
     });
 }
 

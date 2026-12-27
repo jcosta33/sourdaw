@@ -17,6 +17,59 @@ function pointWithShape(start: AutomationPoint, beat: number, value: number): Au
     return point;
 }
 
+function blocksSmoothReturn(
+    start: AutomationPoint,
+    previous: AutomationPoint | undefined,
+    next: AutomationPoint | undefined,
+    returnBeat: number
+): boolean {
+    // Smooth reads the point before its segment's anchor, so inserting a point
+    // here would move a neighbour: the smooth segment ending at the insertion
+    // beat (its next point), one starting there, or the following smooth one
+    // (its previous point). #4078: leave smooth outside this return. An exact
+    // landing restores the old value, so a following smooth segment keeps the
+    // same previous-point input.
+    if (previous?.curve === 'smooth' || start.curve === 'smooth') {
+        return true;
+    }
+    return returnBeat !== start.beat && next?.curve === 'smooth';
+}
+
+function continueInsideSegment(
+    lanePoints: readonly AutomationPoint[],
+    start: AutomationPoint,
+    next: AutomationPoint,
+    returnBeat: number
+): AutomationPoint | null {
+    if (start.curve === 'bezier') {
+        const controls = resolveBezierControls({ firstPoint: start, secondPoint: next });
+        const cutFraction = (returnBeat - start.beat) / (next.beat - start.beat);
+        const rightHalf = subdivideBezierRightHalf({
+            ...controls,
+            y0: start.value,
+            y3: next.value,
+            cutFraction,
+        });
+        return {
+            beat: returnBeat,
+            value: rightHalf.yAtCut,
+            curve: 'bezier',
+            tension: start.tension,
+            cp1: rightHalf.cp1,
+            cp2: rightHalf.cp2,
+        };
+    }
+
+    if (start.curve !== 'linear' && start.curve !== 'step') {
+        // Re-basing an exponential, s-curve, smooth or stairs segment on the
+        // shortened span draws a different curve inside a region the gesture
+        // never touched (#4078). Keep the lane's existing behavior there.
+        return null;
+    }
+
+    return pointWithShape(start, returnBeat, sampleStoredLaneCurve(lanePoints, start.value, returnBeat));
+}
+
 /**
  * The point that hands a Touch-released lane back to the curve it drew before
  * the gesture. Without it the last captured point — which carries the generic
@@ -57,16 +110,7 @@ export function buildTouchReturnPoint(
     }
     const next = lanePoints[segmentIndex + 1];
     const previous = lanePoints[segmentIndex - 1];
-    // Smooth reads the point before its segment's anchor, so inserting a point
-    // here would move a neighbour: the smooth segment ending at the insertion
-    // beat (its next point), one starting there, or the following smooth one
-    // (its previous point). #4078: leave smooth outside this return. An exact
-    // landing restores the old value, so a following smooth segment keeps the
-    // same previous-point input.
-    if (previous?.curve === 'smooth' || start.curve === 'smooth') {
-        return null;
-    }
-    if (returnBeat !== start.beat && next?.curve === 'smooth') {
+    if (blocksSmoothReturn(start, previous, next, returnBeat)) {
         return null;
     }
     if (returnBeat === start.beat) {
@@ -76,31 +120,5 @@ export function buildTouchReturnPoint(
         return { beat: returnBeat, value: start.value, curve: 'linear', tension: 0 };
     }
 
-    if (start.curve === 'bezier') {
-        const controls = resolveBezierControls({ firstPoint: start, secondPoint: next });
-        const cutFraction = (returnBeat - start.beat) / (next.beat - start.beat);
-        const rightHalf = subdivideBezierRightHalf({
-            ...controls,
-            y0: start.value,
-            y3: next.value,
-            cutFraction,
-        });
-        return {
-            beat: returnBeat,
-            value: rightHalf.yAtCut,
-            curve: 'bezier',
-            tension: start.tension,
-            cp1: rightHalf.cp1,
-            cp2: rightHalf.cp2,
-        };
-    }
-
-    if (start.curve !== 'linear' && start.curve !== 'step') {
-        // Re-basing an exponential, s-curve, smooth or stairs segment on the
-        // shortened span draws a different curve inside a region the gesture
-        // never touched (#4078). Keep the lane's existing behavior there.
-        return null;
-    }
-
-    return pointWithShape(start, returnBeat, sampleStoredLaneCurve(lanePoints, start.value, returnBeat));
+    return continueInsideSegment(lanePoints, start, next, returnBeat);
 }
