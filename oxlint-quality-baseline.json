@@ -11470,11 +11470,6 @@
             "count": 1
         }
     },
-    "src/modules/ElasticAudio/useCases/elasticAudio/setElasticSensitivity.ts": {
-        "eslint/complexity": {
-            "count": 1
-        }
-    },
     "src/modules/FactorySynthesis/repositories/factorySynthesisWorkerClient.ts": {
         "eslint/complexity": {
             "count": 1
