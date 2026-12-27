@@ -1084,10 +1084,20 @@ jobs:
         run: cargo install wasm-pack --version "$WASM_PACK_VERSION" --locked
 
       - name: Verify WASM artifact freshness
+        id: wasm-freshness-check
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: node scripts/wasmFreshness.ts check
+
+      - name: Upload rebuilt WASM on freshness failure
+        if: ${{ failure() && steps.wasm-freshness-check.outcome == 'failure' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: wasm-freshness-rebuild-${{ github.event.pull_request.head.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: public/wasm
+          if-no-files-found: ignore
+          retention-days: 1
 
   native-macos:
     name: Native audio backend (macOS)

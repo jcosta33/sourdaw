@@ -960,9 +960,19 @@ print('fixture passed')
             expect(pins?.run).toBe('node scripts/wasmFreshness.ts pins');
             const check = steps.find((step) => step.name === 'Verify WASM artifact freshness');
             expect(check?.run).toBe('node scripts/wasmFreshness.ts check');
+            expect(check?.id).toBe('wasm-freshness-check');
             expect(toObject(check?.env, 'wasm check env')).toEqual({
                 BASE_SHA: '${{ github.event.pull_request.base.sha }}',
                 HEAD_SHA: '${{ github.event.pull_request.head.sha }}',
+            });
+            const upload = steps.find((step) => step.name === 'Upload rebuilt WASM on freshness failure');
+            expect(upload?.if).toBe("${{ failure() && steps.wasm-freshness-check.outcome == 'failure' }}");
+            expect(upload?.uses).toBe('actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9');
+            expect(toObject(upload?.with, 'wasm freshness failure upload with')).toEqual({
+                name: 'wasm-freshness-rebuild-${{ github.event.pull_request.head.sha }}-${{ github.run_id }}-${{ github.run_attempt }}',
+                path: 'public/wasm',
+                'if-no-files-found': 'ignore',
+                'retention-days': 1,
             });
             expect(steps.find((step) => step.name === 'Add the WASM compilation target')?.run).toBe(
                 'rustup target add wasm32-unknown-unknown --toolchain "$RUST_TOOLCHAIN"'
