@@ -513,11 +513,6 @@
             "count": 2
         }
     },
-    "scripts/__tests__/wasmManifestProvenance.spec.ts": {
-        "sourdaw-craft/no-useless-clone-spread": {
-            "count": 2
-        }
-    },
     "scripts/__tests__/workletPolyfills.spec.ts": {
         "vitest/no-conditional-expect": {
             "count": 2
