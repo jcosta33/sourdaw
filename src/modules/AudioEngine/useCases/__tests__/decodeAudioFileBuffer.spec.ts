@@ -40,11 +40,11 @@ vi.mock('../../stores/audioBufferCache', () => ({
     audioBufferCache: { set: mocks.bufferCacheSet },
 }));
 
-function makeFile(name: string, bytes: Uint8Array = new Uint8Array(8)): File {
+function makeFile(name: string, bytes: Uint8Array<ArrayBuffer> = new Uint8Array(8)): File {
     return new File([bytes], name, { type: 'audio/wav' });
 }
 
-function makeWavHeader(sampleRate: number): Uint8Array {
+function makeWavHeader(sampleRate: number): Uint8Array<ArrayBuffer> {
     const out = new Uint8Array(44);
     const view = new DataView(out.buffer);
     out.set([0x52, 0x49, 0x46, 0x46], 0); // RIFF

@@ -72,13 +72,13 @@ function makeWav(sampleRate: number, options?: { rf64?: boolean; leadingJunk?: b
         u16le(16)
     );
     const fmtChunk = concatBytes(ascii('fmt '), u32le(fmtBody.length), fmtBody);
-    let junkChunk = new Uint8Array(0);
+    let junkChunk: Uint8Array = new Uint8Array(0);
     if (options?.leadingJunk) {
         junkChunk = concatBytes(ascii('JUNK'), u32le(3), new Uint8Array([0, 0, 0, 0]));
     }
     const dataChunk = concatBytes(ascii('data'), u32le(4), new Uint8Array(4));
     const header = options?.rf64 ? ascii('RF64') : ascii('RIFF');
-    let ds64Chunk = new Uint8Array(0);
+    let ds64Chunk: Uint8Array = new Uint8Array(0);
     if (options?.rf64) {
         ds64Chunk = concatBytes(ascii('ds64'), u32le(28), new Uint8Array(28));
     }
