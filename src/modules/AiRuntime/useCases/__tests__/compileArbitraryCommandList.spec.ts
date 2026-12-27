@@ -286,6 +286,50 @@ describe('compileArbitraryCommandList', () => {
         });
     });
 
+    it('accepts structured constraints alongside a semantic command list', () => {
+        const result = compileArbitraryCommandList({
+            context,
+            revision: 'revision-structured-constraints',
+            calls: [
+                {
+                    name: 'command.batch.propose',
+                    arguments: {
+                        plan: plan(['track-kick']),
+                        constraints: {
+                            constraints: [
+                                {
+                                    constraintId: 'loudness-not-raised-v1',
+                                    clause: "don't make Kick louder",
+                                    scope: { kind: 'tracks', trackIds: ['track-kick'] },
+                                    protection: { kind: 'measured' },
+                                },
+                            ],
+                            unsupported: [],
+                        },
+                        list: {
+                            schemaVersion: 1,
+                            items: [
+                                {
+                                    id: 'mute-kick',
+                                    name: 'muteTrack',
+                                    arguments: { muted: true },
+                                    selector: {
+                                        targetArgument: 'trackId',
+                                        entity: 'track',
+                                        where: { name: 'Kick' },
+                                        quantity: { unit: 'targets', exactly: 1 },
+                                    },
+                                },
+                            ],
+                        },
+                    },
+                },
+            ],
+        });
+
+        expect(result).toMatchObject({ status: 'accepted' });
+    });
+
     it('compiles a set larger than one batch for the run to propose as successive batches', () => {
         const compiled = compileBudgetMute(25);
 
