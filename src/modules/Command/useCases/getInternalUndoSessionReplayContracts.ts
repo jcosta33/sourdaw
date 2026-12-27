@@ -39,7 +39,9 @@ function createInternalReplayContract(actionType: InternalReplayActionType): Ses
  * A recorded automation pass begins its entry with this inverse; the owner keeps only the
  * pass whose undo restores exactly what it replaced.
  */
-function createEntryBeginningReplayContract(actionType: 'restoreAutomationLanePoints'): SessionActionContract {
+function createEntryBeginningReplayContract(
+    actionType: 'restoreAutomationLanePoints' | 'restoreSectionBeats'
+): SessionActionContract {
     return {
         ...createInternalReplayContract(actionType),
         validateEntry: (entry) => getHandlerByType(actionType)?.validateSessionEntry?.(entry) === true,
@@ -84,7 +86,11 @@ function createOwnerEntryReplayContract(
         | 'humanizeNotes'
         | 'insertTime'
         | 'moveChordEvent'
+        | 'moveMarker'
+        | 'moveSection'
         | 'removeChordEvent'
+        | 'reorderSection'
+        | 'resizeSection'
         | 'reverseClip'
         | 'scaleVelocities'
         | 'toggleChordTrack'
@@ -160,6 +166,16 @@ function createLoopAndSoloSafeReplayContracts(): readonly SessionActionContract[
         createOwnerEntryReplayContract('toggleSoloSafe'),
         createInternalReplayContract('restoreLoopRegion'),
         createInternalReplayContract('restoreSoloSafe'),
+    ];
+}
+
+function createMarkerAndSectionReplayContracts(): readonly SessionActionContract[] {
+    return [
+        createOwnerEntryReplayContract('moveMarker'),
+        createOwnerEntryReplayContract('moveSection'),
+        createOwnerEntryReplayContract('resizeSection'),
+        createOwnerEntryReplayContract('reorderSection'),
+        createEntryBeginningReplayContract('restoreSectionBeats'),
     ];
 }
 
@@ -275,6 +291,7 @@ export function getInternalUndoSessionReplayContracts(): readonly SessionActionC
         createOwnerEntryReplayContract('reverseClip'),
         createOwnerEntryReplayContract('unfreezeTrack'),
         ...createLoopAndSoloSafeReplayContracts(),
+        ...createMarkerAndSectionReplayContracts(),
         ...createTransportBarsReplayContracts(),
         ...createTransportToggleReplayContracts(),
         ...createTransportRenderBranchAndPointReplayContracts(),
