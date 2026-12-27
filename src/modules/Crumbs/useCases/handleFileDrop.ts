@@ -30,27 +30,7 @@ function categoryToMode(category: SampleCategory): CrumbsMode {
     }
 }
 
-export async function handleCrumbsFileDrop(instanceId: string, event: DragEvent): Promise<void> {
-    event.preventDefault();
-    event.stopPropagation();
-
-    const files = event.dataTransfer?.files;
-    if (!files || files.length === 0) {
-        return;
-    }
-
-    const file = files[0];
-    if (!file || !isAudioFile(file.name)) {
-        return;
-    }
-
-    if (!isCrumbsNativeAvailable()) {
-        logger.warn(
-            '[Crumbs] File drop is only supported in the desktop app. Use the sample browser to load audio on web.'
-        );
-        return;
-    }
-
+async function loadDroppedCrumbsSample(instanceId: string, file: File): Promise<void> {
     const captureOwner = crumbsSampleProjectAccess.current;
     const owner = captureOwner?.(instanceId);
     if (!captureOwner || owner === null || owner === undefined) {
@@ -73,4 +53,28 @@ export async function handleCrumbsFileDrop(instanceId: string, event: DragEvent)
     if (category !== undefined) {
         await switchCrumbsMode(instanceId, categoryToMode(category));
     }
+}
+
+export async function handleCrumbsFileDrop(instanceId: string, event: DragEvent): Promise<void> {
+    event.preventDefault();
+    event.stopPropagation();
+
+    const files = event.dataTransfer?.files;
+    if (!files || files.length === 0) {
+        return;
+    }
+
+    const file = files[0];
+    if (!file || !isAudioFile(file.name)) {
+        return;
+    }
+
+    if (!isCrumbsNativeAvailable()) {
+        logger.warn(
+            '[Crumbs] File drop is only supported in the desktop app. Use the sample browser to load audio on web.'
+        );
+        return;
+    }
+
+    await loadDroppedCrumbsSample(instanceId, file);
 }

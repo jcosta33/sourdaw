@@ -11426,9 +11426,6 @@
         "eslint/complexity": {
             "count": 1
         },
-        "eslint/max-lines-per-function": {
-            "count": 1
-        },
         "sourdaw-craft/no-silent-catch": {
             "count": 1
         }
