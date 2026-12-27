@@ -64,7 +64,17 @@ fn private_file() -> io::Result<File> {
     #[cfg(windows)]
     {
         use std::os::windows::fs::OpenOptionsExt;
-        options.share_mode(0).custom_flags(0x04000000); // FILE_FLAG_DELETE_ON_CLOSE
+        const GENERIC_READ: u32 = 0x8000_0000;
+        const GENERIC_WRITE: u32 = 0x4000_0000;
+        const DELETE: u32 = 0x0001_0000;
+        const FILE_FLAG_DELETE_ON_CLOSE: u32 = 0x0400_0000;
+
+        // FILE_FLAG_DELETE_ON_CLOSE requires DELETE in the desired access;
+        // std's read+write access mode does not include it.
+        options
+            .access_mode(GENERIC_READ | GENERIC_WRITE | DELETE)
+            .share_mode(0)
+            .custom_flags(FILE_FLAG_DELETE_ON_CLOSE);
         options.open(path)
     }
     #[cfg(not(any(unix, windows)))]
@@ -105,7 +115,13 @@ fn snapshot(
         remaining -= count as u64;
     }
     let mut trailing = [0u8; 1];
-    if input.read(&mut trailing)? != 0 || input.metadata()?.len() != bytes {
+    let trailing_bytes = loop {
+        match input.read(&mut trailing) {
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+            result => break result?,
+        }
+    };
+    if trailing_bytes != 0 || input.metadata()?.len() != bytes {
         return Err(SavedPcmError::Length);
     }
     if digest.finalize().as_slice() != expected {
@@ -386,6 +402,32 @@ mod tests {
         ));
     }
     #[test]
+    fn saved_pcm_admission_rejects_right_channel_corruption_and_length() {
+        let corrupted = files(8193);
+        let mut file = OpenOptions::new()
+            .write(true)
+            .open(&corrupted.paths[1])
+            .unwrap();
+        file.write_all(&[1, 2, 3, 4]).unwrap();
+        drop(file);
+        assert!(matches!(
+            admit(&corrupted, 8193),
+            Err(SavedPcmError::Identity)
+        ));
+
+        let truncated = files(8193);
+        OpenOptions::new()
+            .write(true)
+            .open(&truncated.paths[1])
+            .unwrap()
+            .set_len(4)
+            .unwrap();
+        assert!(matches!(
+            admit(&truncated, 8193),
+            Err(SavedPcmError::Length)
+        ));
+    }
+    #[test]
     fn saved_pcm_backing_truncation_is_a_read_failure_not_eof() {
         let files = files(8193);
         let (engine, device) = daw_engine::capture_lifecycle_fixture(64, false).unwrap();
@@ -478,6 +520,7 @@ mod tests {
             .unwrap()
             .write_all(&[0; 4])
             .unwrap();
+        assert!(matches!(admit(&files, frames), Err(SavedPcmError::Length)));
         engine
             .send_graph_batch(vec![
                 GraphCommand::AddTrack(TimelineTrack::new(11)),
