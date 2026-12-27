@@ -111,9 +111,13 @@ function buildStandardWav(
     options?: { legacy44?: boolean }
 ): Uint8Array {
     const frameCount = samples.length / channelCount;
-    const chunks = options?.legacy44
-        ? [fmtChunk({ size: 16, channelCount, sampleRate }), chunk(TAG_DATA, pcmBytes(samples))]
-        : [fmtChunk({ size: 18, channelCount, sampleRate }), factChunk(frameCount), chunk(TAG_DATA, pcmBytes(samples))];
+    const chunks: Uint8Array[] = [];
+    if (options?.legacy44) {
+        chunks.push(fmtChunk({ size: 16, channelCount, sampleRate }));
+    } else {
+        chunks.push(fmtChunk({ size: 18, channelCount, sampleRate }), factChunk(frameCount));
+    }
+    chunks.push(chunk(TAG_DATA, pcmBytes(samples)));
     return buildWav(chunks);
 }
 

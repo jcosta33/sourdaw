@@ -82,12 +82,7 @@ export async function readRecordingPcm(
     }
 }
 
-async function readBacking(
-    tempFile: string,
-    { frameCount, sampleRate, channelCount, prefixFrames = frameCount }: RecordingFormat,
-    context: AudioContext,
-    ownsSession: () => boolean
-): Promise<AudioBuffer | null> {
+function assertRequestedRange(frameCount: number, prefixFrames: number): void {
     if (
         !Number.isSafeInteger(frameCount) ||
         frameCount < 0 ||
@@ -97,6 +92,15 @@ async function readBacking(
     ) {
         throw new Error('Requested PCM is outside the finalized recording');
     }
+}
+
+async function readBacking(
+    tempFile: string,
+    { frameCount, sampleRate, channelCount, prefixFrames = frameCount }: RecordingFormat,
+    context: AudioContext,
+    ownsSession: () => boolean
+): Promise<AudioBuffer | null> {
+    assertRequestedRange(frameCount, prefixFrames);
     const root = await navigator.storage.getDirectory();
     if (!ownsSession()) {
         return null;
@@ -114,7 +118,23 @@ async function readBacking(
     if (dataOffset === null || prefixFrames === 0) {
         return null;
     }
+    return readPcmWindows(
+        file,
+        dataOffset,
+        { sampleRate, channelCount, prefixFrames, frameBytes },
+        context,
+        ownsSession
+    );
+}
 
+async function readPcmWindows(
+    file: File,
+    dataOffset: number,
+    format: { sampleRate: number; channelCount: 1 | 2; prefixFrames: number; frameBytes: number },
+    context: AudioContext,
+    ownsSession: () => boolean
+): Promise<AudioBuffer | null> {
+    const { sampleRate, channelCount, prefixFrames, frameBytes } = format;
     const buffer = context.createBuffer(channelCount, prefixFrames, sampleRate);
     const windowFrames = STOP_PCM_READ_BYTES / frameBytes;
     for (let frame = 0; frame < prefixFrames; frame += windowFrames) {
@@ -131,6 +151,77 @@ async function readBacking(
         copyPcm(buffer, pcm, frame, channelCount);
     }
     return buffer;
+}
+
+type ChunkBounds = {
+    id: number;
+    size: number;
+    bodyStart: number;
+    nextCursor: number;
+};
+
+async function readChunkBounds(reader: HeaderReader, cursor: number, fileSize: number): Promise<ChunkBounds | null> {
+    if (cursor + CHUNK_HEADER_BYTES > fileSize) {
+        throw new Error('Finalized recording WAV contains a truncated chunk header');
+    }
+    const chunkHeader = await reader.read(cursor, CHUNK_HEADER_BYTES);
+    if (chunkHeader === null) {
+        return null;
+    }
+    const id = chunkHeader.getUint32(0, false);
+    const size = chunkHeader.getUint32(4, true);
+    const bodyStart = cursor + CHUNK_HEADER_BYTES;
+    const bodyEnd = bodyStart + size;
+    const nextCursor = bodyEnd + (size % 2);
+    if (
+        !Number.isSafeInteger(bodyEnd) ||
+        !Number.isSafeInteger(nextCursor) ||
+        bodyEnd > fileSize ||
+        nextCursor > fileSize
+    ) {
+        throw new Error('Finalized recording WAV chunk extends beyond the backing file');
+    }
+    return { id, size, bodyStart, nextCursor };
+}
+
+async function readFmtChunkBody(
+    reader: HeaderReader,
+    hasFmt: boolean,
+    size: number,
+    bodyStart: number,
+    expected: ExpectedWavFormat
+): Promise<{ size: number } | null> {
+    if (hasFmt) {
+        throw new Error('Finalized recording WAV contains duplicate fmt chunks');
+    }
+    if (size !== 16 && size !== 18) {
+        throw new Error('Finalized recording WAV has an unsupported fmt chunk size');
+    }
+    const body = await reader.read(bodyStart, size);
+    if (body === null) {
+        return null;
+    }
+    validateFmtChunk(body, size, expected);
+    return { size };
+}
+
+async function readFactChunkBody(
+    reader: HeaderReader,
+    hasFact: boolean,
+    size: number,
+    bodyStart: number
+): Promise<number | null> {
+    if (hasFact) {
+        throw new Error('Finalized recording WAV contains duplicate fact chunks');
+    }
+    if (size !== 4) {
+        throw new Error('Finalized recording WAV has an unsupported fact chunk size');
+    }
+    const body = await reader.read(bodyStart, size);
+    if (body === null) {
+        return null;
+    }
+    return body.getUint32(0, true);
 }
 
 async function locateDataChunk(
@@ -152,58 +243,32 @@ async function locateDataChunk(
     let fmt: { size: number } | null = null;
     let factFrames: number | null = null;
     while (cursor < file.size) {
-        if (cursor + CHUNK_HEADER_BYTES > file.size) {
-            throw new Error('Finalized recording WAV contains a truncated chunk header');
-        }
-        const chunkHeader = await reader.read(cursor, CHUNK_HEADER_BYTES);
-        if (chunkHeader === null) {
+        const chunk = await readChunkBounds(reader, cursor, file.size);
+        if (chunk === null) {
             return null;
         }
-        const id = chunkHeader.getUint32(0, false);
-        const size = chunkHeader.getUint32(4, true);
-        const bodyStart = cursor + CHUNK_HEADER_BYTES;
-        const bodyEnd = bodyStart + size;
-        const nextCursor = bodyEnd + (size % 2);
-        if (
-            !Number.isSafeInteger(bodyEnd) ||
-            !Number.isSafeInteger(nextCursor) ||
-            bodyEnd > file.size ||
-            nextCursor > file.size
-        ) {
-            throw new Error('Finalized recording WAV chunk extends beyond the backing file');
-        }
-
-        if (id === TAG_FMT) {
-            if (fmt !== null) {
-                throw new Error('Finalized recording WAV contains duplicate fmt chunks');
-            }
-            if (size !== 16 && size !== 18) {
-                throw new Error('Finalized recording WAV has an unsupported fmt chunk size');
-            }
-            const body = await reader.read(bodyStart, size);
-            if (body === null) {
+        if (chunk.id === TAG_FMT) {
+            fmt = await readFmtChunkBody(reader, fmt !== null, chunk.size, chunk.bodyStart, expected);
+            if (fmt === null) {
                 return null;
             }
-            validateFmtChunk(body, size, expected);
-            fmt = { size };
-        } else if (id === TAG_FACT) {
-            if (factFrames !== null) {
-                throw new Error('Finalized recording WAV contains duplicate fact chunks');
-            }
-            if (size !== 4) {
-                throw new Error('Finalized recording WAV has an unsupported fact chunk size');
-            }
-            const body = await reader.read(bodyStart, size);
-            if (body === null) {
+        } else if (chunk.id === TAG_FACT) {
+            factFrames = await readFactChunkBody(reader, factFrames !== null, chunk.size, chunk.bodyStart);
+            if (factFrames === null) {
                 return null;
             }
-            factFrames = body.getUint32(0, true);
-        } else if (id === TAG_DATA) {
-            validateDataChunk({ fmt, factFrames, size, nextCursor, fileSize: file.size, expected });
-            return bodyStart;
+        } else if (chunk.id === TAG_DATA) {
+            validateDataChunk({
+                fmt,
+                factFrames,
+                size: chunk.size,
+                nextCursor: chunk.nextCursor,
+                fileSize: file.size,
+                expected,
+            });
+            return chunk.bodyStart;
         }
-
-        cursor = nextCursor;
+        cursor = chunk.nextCursor;
     }
     throw new Error('Finalized recording WAV is missing its data chunk');
 }

@@ -616,15 +616,11 @@ describe('startLoopStationCapture', () => {
         workers[0]!.emit({ type: 'ready' });
         nodes[0]!.port.publish(100, 8);
         slot.stop();
-        complete(
-            0,
-            100,
-            8,
-            2,
-            kind === 'backing'
-                ? makeBacking(8, 2).slice(0, WAV_HEADER_BYTES + 7 * Float32Array.BYTES_PER_ELEMENT)
-                : makeBacking(8, 2)
-        );
+        let backing = makeBacking(8, 2);
+        if (kind === 'backing') {
+            backing = backing.slice(0, WAV_HEADER_BYTES + 7 * Float32Array.BYTES_PER_ELEMENT);
+        }
+        complete(0, 100, 8, 2, backing);
         await expect(slot.terminal).resolves.toMatchObject({
             kind: 'failed',
             reason: 'Could not read the recorded PCM.',
