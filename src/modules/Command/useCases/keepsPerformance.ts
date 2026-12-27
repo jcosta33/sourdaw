@@ -1,5 +1,6 @@
-import { getExecutableAppActionEffect } from '#/modules/Command/useCases';
 import { type AppActionType } from '#/utils/handlerContract';
+
+import { getExecutableAppActionEffect } from './executableAppActionEffects';
 
 type ActionEffect = NonNullable<ReturnType<typeof getExecutableAppActionEffect>>;
 type EffectDimension = ActionEffect['dimensions'][number];
@@ -53,6 +54,9 @@ const TIMING_AUTOMATION_OPERATIONS: ReadonlySet<string> = new Set([
     'quantizeAutomation',
 ] satisfies AppActionType[]);
 const TIMING_DEVICE_PARAMETERS: ReadonlySet<string> = new Set(['humanize', 'ensembleTiming', 'swing']);
+// A new Levain starts with humanize 0.5, which delays fresh note starts, though addDevice declares
+// only the processing dimension. The registry accepts a device's display name as well as its id.
+const TIMING_ADDED_DEVICE_TYPES: ReadonlySet<string> = new Set(['levain']);
 
 // Command declares these under a dimension broader than what they do: the material already there plays
 // where and when it did. `splitClip` is not one, since splitting a MIDI clip shortens a note straddling
@@ -82,6 +86,14 @@ function readsTimingDeviceParameter(command: PerformanceCommand): boolean {
     return typeof paramId === 'string' && TIMING_DEVICE_PARAMETERS.has(paramId);
 }
 
+function addsTimingDevice(command: PerformanceCommand): boolean {
+    if (command.operation !== 'addDevice') {
+        return false;
+    }
+    const deviceType = command.arguments.deviceType;
+    return typeof deviceType === 'string' && TIMING_ADDED_DEVICE_TYPES.has(deviceType.toLowerCase());
+}
+
 function keepsCommandPerformance(command: string | PerformanceCommand): boolean {
     const operation = typeof command === 'string' ? command : command.operation;
     if (YEAST_RACK_OPERATIONS.has(operation) || YEAST_RACK_DEVICE_OPERATIONS.has(operation)) {
@@ -91,6 +103,9 @@ function keepsCommandPerformance(command: string | PerformanceCommand): boolean 
         return false;
     }
     if (typeof command !== 'string' && readsTimingDeviceParameter(command)) {
+        return false;
+    }
+    if (typeof command !== 'string' && addsTimingDevice(command)) {
         return false;
     }
     if (MATERIAL_IN_PLACE_OPERATIONS.has(operation)) {

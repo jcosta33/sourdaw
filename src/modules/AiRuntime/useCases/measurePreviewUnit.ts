@@ -1,5 +1,5 @@
 import { renderAgentPreviewMeasurementWindows, retainAgentMeasurementRenders } from '#/modules/AudioRendering/useCases';
-import { previewVersionedCommandBatchEnvelope } from '#/modules/Command/useCases';
+import { keepsPerformance, previewVersionedCommandBatchEnvelope } from '#/modules/Command/useCases';
 
 import { ANALYSIS_MEASURE_MAX_WARNING_LENGTH, ANALYSIS_MEASURE_MAX_WARNINGS } from '../models/AnalysisMeasureLimits';
 import { type MeasuredPreview } from '../models/MeasuredPreview';
@@ -17,7 +17,6 @@ import { beginMeasurementRun } from './beginMeasurementRun';
 import { compilePreviewPrefix, type CompiledPrefix } from './compilePreviewPrefix';
 import { countMeasurementUnitWork } from './countMeasurementUnitWork';
 import { type ExecutePreviewMeasurementInput } from './executePreviewMeasurement';
-import { keepsPerformance } from './keepsPerformance';
 import { measurePreviewTarget, type RenderedPreviewTarget } from './measurePreviewTarget';
 import { type MeasurementUnitProgress } from './measureProjectUnit';
 import { type MeasurementRenderGroup, type MeasurementUnit } from './planMetricMeasurementRequests';

@@ -1,5 +1,6 @@
 import { renderAgentPreviewMeasurementScope, retainAgentMeasurementRenders } from '#/modules/AudioRendering/useCases';
 import {
+    keepsPerformance,
     previewVersionedCommandBatchEnvelope,
     type parseVersionedCommandBatchEnvelope,
 } from '#/modules/Command/useCases';
@@ -25,7 +26,6 @@ import { artifactOf } from './artifactOf';
 import { beginMeasurementRun } from './beginMeasurementRun';
 import { compilePreviewMeasurementProposal } from './compilePreviewMeasurementProposal';
 import { digestCommandBatchContent } from './digestCommandBatchContent';
-import { keepsPerformance } from './keepsPerformance';
 import { measuredPreviewRead } from './measuredPreviewRead';
 import { measurePreviewTarget, type RenderedPreviewTarget } from './measurePreviewTarget';
 import { type parseAnalysisMeasureArguments } from './parseAnalysisMeasureArguments';

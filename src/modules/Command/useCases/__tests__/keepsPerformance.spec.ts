@@ -4,7 +4,30 @@ import { keepsPerformance } from '../keepsPerformance';
 
 describe('whether a batch keeps the performance', () => {
     it.each([
-        ['a compressor insert and its parameters', ['addDevice', 'setDeviceParameter', 'setDeviceParameter']],
+        [
+            'a compressor insert and its parameters',
+            [
+                { operation: 'addDevice', arguments: { trackId: 'drums', deviceType: 'builtin-compressor' } },
+                {
+                    operation: 'setDeviceParameter',
+                    arguments: { deviceId: 'drums-compressor', paramId: 'comp-threshold', value: -12 },
+                },
+                {
+                    operation: 'setDeviceParameter',
+                    arguments: { deviceId: 'drums-compressor', paramId: 'comp-ratio', value: 4 },
+                },
+            ],
+        ],
+        [
+            'a gain insert and its level',
+            [
+                { operation: 'addDevice', arguments: { trackId: 'drums', deviceType: 'builtin-gain' } },
+                {
+                    operation: 'setDeviceParameter',
+                    arguments: { deviceId: 'drums-gain', paramId: 'gain-level', value: -3 },
+                },
+            ],
+        ],
         ['a new send', ['addSend']],
         ['a fader move', ['setTrackGain']],
         ['an automation write', ['automateTrackGainRange']],
@@ -55,6 +78,15 @@ describe('whether a batch keeps the performance', () => {
     ])('does not hold for %s', (_label, operations) => {
         expect(keepsPerformance(operations)).toBe(false);
     });
+
+    it.each(['levain', 'Levain'])(
+        'does not hold for adding Levain by %s, whose default humanize delays fresh note starts',
+        (deviceType) => {
+            expect(keepsPerformance([{ operation: 'addDevice', arguments: { trackId: 'drums', deviceType } }])).toBe(
+                false
+            );
+        }
+    );
 
     it.each([
         ['humanize', { deviceId: 'levain', paramId: 'humanize', value: 1 }],
