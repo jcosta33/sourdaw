@@ -4,15 +4,14 @@ import { type Clip, type Track, trackStore } from './trackStore';
 /**
  * Efficient single-clip update. Owned by Arrangement (mutates `trackStore`'s
  * authoritative state). Colocated with the store — NOT in `useCases/` — so
- * cross-module writers (Knead) can update a clip
- * without importing `Arrangement/useCases` and re-forming the barrel cycles
- * those writers previously closed.
+ * Arrangement-owned operations can reuse one eligibility and replacement path.
+ * Returning null from the updater refuses without publishing a replacement.
  *
  * Only clones the one containing track and its clips array — avoids the
  * full-project re-map that a naive `trackStore.set({...state, tracks: ...})`
  * incurs.
  */
-export function updateClipInStore(clipId: string, updater: (clip: Clip) => Clip): boolean {
+export function updateClipInStoreIf(clipId: string, updater: (clip: Clip) => Clip | null): boolean {
     const target = resolveEligibleClipWriteTarget({ clipId });
     if (target.status !== 'eligible' || !('clipId' in target)) {
         return false;
@@ -35,6 +34,9 @@ export function updateClipInStore(clipId: string, updater: (clip: Clip) => Clip)
     }
 
     const updatedClip = updater(targetTrack.clips[clipIdx]!);
+    if (updatedClip === null) {
+        return false;
+    }
     const nextClips = targetTrack.clips.slice();
     nextClips[clipIdx] = updatedClip;
 
@@ -43,4 +45,9 @@ export function updateClipInStore(clipId: string, updater: (clip: Clip) => Clip)
 
     trackStore.set({ ...state, tracks: nextTracks });
     return true;
+}
+
+/** Replace an eligible clip through the shared Arrangement write path. */
+export function updateClipInStore(clipId: string, updater: (clip: Clip) => Clip): boolean {
+    return updateClipInStoreIf(clipId, updater);
 }

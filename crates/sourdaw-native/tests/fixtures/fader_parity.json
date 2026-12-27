@@ -1,0 +1,24 @@
+{
+    "cases": {
+        "silence": {
+            "input": 0,
+            "target": 0
+        },
+        "unity": {
+            "input": 1,
+            "target": 1
+        },
+        "boost": {
+            "input": 1.5,
+            "target": 1.5
+        },
+        "ceiling": {
+            "input": 3,
+            "target": 1.9952623149688795
+        }
+    },
+    "illegal": -0.1,
+    "rates": [44100, 48000, 96000],
+    "decay": [1, 0.36787944117144233, 0.1353352832366127],
+    "timeConstantSeconds": 0.01
+}

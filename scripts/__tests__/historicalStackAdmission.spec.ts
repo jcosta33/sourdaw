@@ -1,5 +1,14 @@
 import { execFileSync } from 'node:child_process';
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs';
+import {
+    chmodSync,
+    mkdirSync,
+    mkdtempSync,
+    readFileSync,
+    realpathSync,
+    rmSync,
+    symlinkSync,
+    writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { delimiter, dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -13,6 +22,7 @@ import {
     AUTHOR_BOT_COMMIT_NAME,
     AUTHOR_BOT_NODE_ID,
     REQUIRED_REPOSITORY,
+    spawnRun,
 } from '../githubAppIdentity.ts';
 import {
     laneStackPath,
@@ -767,6 +777,52 @@ describe('historical stack native admission', () => {
         expect(port.markers()).toEqual([anchor, anchor]);
         expect(() => port.addMarker(anchor)).toThrow();
         expect(port.markers()).toEqual([anchor, anchor]);
+    });
+
+    it('waits out a briefly held config lock when adding a stack-fork marker', () => {
+        const f = fixture();
+        const root = mkdtempSync(join(tmpdir(), 'sourdaw-native-admission-lock-'));
+        execFileSync('git', ['init', root], { stdio: 'pipe' });
+        const lockPath = join(root, '.git', 'config.lock');
+        writeFileSync(lockPath, '');
+        const seen: Array<[string | undefined, string | undefined]> = [];
+        const port = historicalAdmissionShellPort(
+            {
+                lane: root,
+                branch: childBranch,
+                primaryRoot: root,
+                gitPath: 'git',
+                ghPath: 'gh',
+                session: { configDir: join(root, 'session'), env: {}, dispose: () => undefined },
+                localEnv: {
+                    ...process.env,
+                    GIT_CONFIG_GLOBAL: '/dev/null',
+                    GIT_CONFIG_NOSYSTEM: '1',
+                    LC_ALL: 'other',
+                    TEST_SENTINEL: 'preserved',
+                },
+                run: (command, args, options) => {
+                    seen.push([options?.env?.LC_ALL, options?.env?.TEST_SENTINEL]);
+                    try {
+                        spawnRun(command, args, options);
+                    } catch (error) {
+                        rmSync(lockPath, { force: true });
+                        throw error;
+                    }
+                },
+            },
+            f.input
+        );
+        try {
+            port.addMarker(anchor);
+            expect(port.markers()).toEqual([anchor]);
+            expect(seen).toEqual([
+                ['C', 'preserved'],
+                ['C', 'preserved'],
+            ]);
+        } finally {
+            rmSync(root, { recursive: true, force: true });
+        }
     });
 
     it.each([

@@ -2,15 +2,11 @@ import { describe, expect, it } from 'vitest';
 
 import { applyTrackMidiFx as applyWithSelector } from '../applyTrackMidiFx';
 import { hashSeed } from '../hashSeed';
-import {
-    type TrackMidiFxDevice,
-    type TrackMidiFxPass,
-    type TrackMidiFxProbabilitySelector,
-} from '../trackMidiFxDevice';
+import { type TrackMidiFxDevice, type TrackMidiFxProbabilitySelector } from '../trackMidiFxDevice';
 
 type MidiNote = { id: string; pitch: number; startBeat: number; duration: number; velocity: number };
 
-const PASS: TrackMidiFxPass = { projectProbabilitySeed: 7, clipId: 'clip-1', absoluteOccurrenceIndex: 0 };
+const PASS = { projectProbabilitySeed: 7, clip: { id: 'clip-1' }, absoluteOccurrenceIndex: 0 };
 
 /** A stand-in roll that depends on every key the real one reads. */
 const selectProbability: TrackMidiFxProbabilitySelector = (input) =>
@@ -18,11 +14,9 @@ const selectProbability: TrackMidiFxProbabilitySelector = (input) =>
         100 <
     input.probabilityPercent;
 
-function applyTrackMidiFx(input: {
-    midiFx: readonly TrackMidiFxDevice[];
-    notes: readonly MidiNote[];
-    pass: TrackMidiFxPass;
-}): readonly MidiNote[] {
+function applyTrackMidiFx(
+    input: Omit<Parameters<typeof applyWithSelector<MidiNote>>[0], 'selectProbability'>
+): readonly MidiNote[] {
     return applyWithSelector({ ...input, selectProbability });
 }
 
@@ -53,7 +47,7 @@ describe('applyTrackMidiFx arpeggiator', () => {
         const result = applyTrackMidiFx({
             midiFx: [device('arp', { rate: 0.25, mode })],
             notes: CHORD,
-            pass: PASS,
+            ...PASS,
         });
         expect(summarize(result)).toEqual(pitches.map((pitch, index) => [pitch, index * 0.25, 0.25, 100]));
     });
@@ -62,7 +56,7 @@ describe('applyTrackMidiFx arpeggiator', () => {
         const result = applyTrackMidiFx({
             midiFx: [device('arp', { rate: 0.5, mode: 0 })],
             notes: [note('c', 60, 2, 1.25), note('e', 64, 2, 1.25)],
-            pass: PASS,
+            ...PASS,
         });
         expect(summarize(result)).toEqual([
             [60, 2, 0.5, 100],
@@ -73,8 +67,8 @@ describe('applyTrackMidiFx arpeggiator', () => {
 
     it('draws the random mode from the pass, the same way every time', () => {
         const midiFx = [device('arp', { rate: 0.125, mode: 3 })];
-        const first = applyTrackMidiFx({ midiFx, notes: CHORD, pass: PASS });
-        const again = applyTrackMidiFx({ midiFx, notes: CHORD, pass: PASS });
+        const first = applyTrackMidiFx({ midiFx, notes: CHORD, ...PASS });
+        const again = applyTrackMidiFx({ midiFx, notes: CHORD, ...PASS });
         expect(summarize(again)).toEqual(summarize(first));
         expect(first).toHaveLength(8);
         expect(first.every((step) => [60, 64, 67].includes(step.pitch))).toBe(true);
@@ -82,8 +76,8 @@ describe('applyTrackMidiFx arpeggiator', () => {
 
     it('draws a different order on the next pass of a loop', () => {
         const midiFx = [device('arp', { rate: 0.125, mode: 3 })];
-        const first = applyTrackMidiFx({ midiFx, notes: CHORD, pass: PASS });
-        const next = applyTrackMidiFx({ midiFx, notes: CHORD, pass: { ...PASS, absoluteOccurrenceIndex: 1 } });
+        const first = applyTrackMidiFx({ midiFx, notes: CHORD, ...PASS });
+        const next = applyTrackMidiFx({ midiFx, notes: CHORD, ...PASS, absoluteOccurrenceIndex: 1 });
         expect(next.map((step) => step.pitch)).not.toEqual(first.map((step) => step.pitch));
     });
 
@@ -91,7 +85,7 @@ describe('applyTrackMidiFx arpeggiator', () => {
         const result = applyTrackMidiFx({
             midiFx: [device('arp', { rate: 0.5, mode: 0 })],
             notes: [note('a', 60, 0, 1), note('b', 72, 2, 0.5)],
-            pass: PASS,
+            ...PASS,
         });
         expect(summarize(result)).toEqual([
             [60, 0, 0.5, 100],
@@ -111,7 +105,7 @@ describe('applyTrackMidiFx velocity', () => {
         const result = applyTrackMidiFx({
             midiFx: [device('velocity', parameterValues)],
             notes: [note('a', 60, 0, 1, velocity)],
-            pass: PASS,
+            ...PASS,
         });
         expect(result.map((entry) => entry.velocity)).toEqual([expected]);
     });
@@ -122,18 +116,18 @@ describe('applyTrackMidiFx probability', () => {
 
     it('keeps every note at 100 percent and none at 0', () => {
         expect(
-            applyTrackMidiFx({ midiFx: [device('probability', { chance: 100 })], notes: many, pass: PASS })
+            applyTrackMidiFx({ midiFx: [device('probability', { chance: 100 })], notes: many, ...PASS })
         ).toHaveLength(200);
-        expect(
-            applyTrackMidiFx({ midiFx: [device('probability', { chance: 0 })], notes: many, pass: PASS })
-        ).toHaveLength(0);
+        expect(applyTrackMidiFx({ midiFx: [device('probability', { chance: 0 })], notes: many, ...PASS })).toHaveLength(
+            0
+        );
     });
 
     it('drops the same notes every time and rolls afresh on the next pass', () => {
         const midiFx = [device('probability', { chance: 50, seed: 99 })];
-        const first = applyTrackMidiFx({ midiFx, notes: many, pass: PASS });
-        const again = applyTrackMidiFx({ midiFx, notes: many, pass: PASS });
-        const next = applyTrackMidiFx({ midiFx, notes: many, pass: { ...PASS, absoluteOccurrenceIndex: 1 } });
+        const first = applyTrackMidiFx({ midiFx, notes: many, ...PASS });
+        const again = applyTrackMidiFx({ midiFx, notes: many, ...PASS });
+        const next = applyTrackMidiFx({ midiFx, notes: many, ...PASS, absoluteOccurrenceIndex: 1 });
         expect(again.map((entry) => entry.id)).toEqual(first.map((entry) => entry.id));
         expect(first.length).toBeGreaterThan(70);
         expect(first.length).toBeLessThan(130);
@@ -146,7 +140,7 @@ describe('applyTrackMidiFx chain', () => {
         const result = applyTrackMidiFx({
             midiFx: [device('velocity', { scale: 0.1 }, { bypassed: true })],
             notes: CHORD,
-            pass: PASS,
+            ...PASS,
         });
         expect(result).toBe(CHORD);
     });
@@ -155,8 +149,8 @@ describe('applyTrackMidiFx chain', () => {
         const boost = device('velocity', { scale: 2, offset: 0 });
         const cut = device('velocity', { scale: 1, offset: -64 }, { id: 'fx-cut' });
         const input = [note('a', 60, 0, 1, 100)];
-        const boostThenCut = applyTrackMidiFx({ midiFx: [boost, cut], notes: input, pass: PASS });
-        const cutThenBoost = applyTrackMidiFx({ midiFx: [cut, boost], notes: input, pass: PASS });
+        const boostThenCut = applyTrackMidiFx({ midiFx: [boost, cut], notes: input, ...PASS });
+        const cutThenBoost = applyTrackMidiFx({ midiFx: [cut, boost], notes: input, ...PASS });
         expect(boostThenCut[0]!.velocity).toBe(63);
         expect(cutThenBoost[0]!.velocity).toBe(72);
     });

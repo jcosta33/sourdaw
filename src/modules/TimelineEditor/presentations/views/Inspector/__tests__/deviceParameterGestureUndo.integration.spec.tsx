@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
@@ -12,10 +12,10 @@ import { useStore } from '#/infra/store/useStore';
 import { type Device, type Track, trackStore } from '#/modules/Arrangement/stores';
 import { getArrangementHandlers, getPluginById, setDeviceParameter } from '#/modules/Arrangement/useCases';
 import {
-    audioEngine,
     getAudioContext,
     initEngineDeviceCollaborators,
     isDeviceCarriedByNativeSession,
+    readAudioEngine,
     updateDeviceParam,
 } from '#/modules/AudioEngine/useCases';
 import { automationStore } from '#/modules/Automation/stores';
@@ -45,6 +45,8 @@ import { defaultTransportState, setGestureClockSource, transportStore } from '#/
 import { seekPlayhead, stopPlayback } from '#/modules/Transport/useCases';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
+import { useDeviceParameterGesture } from '../../../hooks/useDeviceParameterGesture';
+import { formatDisplayValue } from '../deviceParameter/deviceParameterValueModel';
 import { DeviceParameterControl } from '../DeviceParameterControl';
 
 beforeEach(() => {
@@ -133,7 +135,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => ({
 }));
 
 function installEngineDevice(device: Device, trackId = 'track-1'): void {
-    const strip = audioEngine.ensureTrackStrip(trackId);
+    const strip = readAudioEngine().ensureTrackStrip(trackId);
     const node = new AudioContext().createGain();
     strip.deviceNodes.push({
         deviceId: device.id,
@@ -201,6 +203,13 @@ const compressor: Device = {
     bypassed: false,
     parameterValues: { 'comp-threshold': -20, 'comp-ratio': 4 },
 };
+const GLUTEN_ID = 'gluten-1';
+function placeGluten(parameterValues: Record<string, number>): void {
+    const gluten: Device = { id: GLUTEN_ID, name: 'Gluten', type: 'gluten', bypassed: false, parameterValues };
+    installEngineDevice(gluten);
+    trackStore.set({ tracks: [testTrack([gluten, compressor])], selectedTrackId: 'track-1', ghostClips: [] });
+    settlePendingProjectWritesAndCaptureRevision();
+}
 function values(deviceId = synth.id): Record<string, number> {
     const device = trackStore.value?.tracks[0]?.devices.find((candidate) => candidate.id === deviceId);
     if (!device) {
@@ -314,9 +323,9 @@ describe('Inspector continuous parameter gestures through real history', () => {
         afterEngineWrite = null;
         vi.clearAllMocks();
         vi.mocked(isDeviceCarriedByNativeSession).mockReturnValue(false);
-        Object.assign(audioEngine.context, createMockAudioContext());
-        vi.spyOn(audioEngine, 'updateDeviceParam');
-        audioEngine.ensureTrackStrip('track-1').deviceNodes.length = 0;
+        Object.assign(readAudioEngine().context, createMockAudioContext());
+        vi.spyOn(readAudioEngine(), 'updateDeviceParam');
+        readAudioEngine().ensureTrackStrip('track-1').deviceNodes.length = 0;
         installEngineDevice(synth);
         installEngineDevice(compressor);
         configureAutomergeStoragePort(null);
@@ -696,6 +705,171 @@ describe('Inspector continuous parameter gestures through real history', () => {
         }
     );
 
+    it.each<{ name: string; saved: Record<string, number>; played: number[] }>([
+        { name: 'an older Threshold and Ratio', saved: { threshold: -12, ratio: 3 }, played: [50, -12, 3] },
+        { name: 'nothing', saved: {}, played: [50, -18, 4] },
+        { name: 'Amount at the default', saved: { amount: 50, threshold: -12, ratio: 3 }, played: [50, -12, 3] },
+    ])('writes nothing when an Amount drag returns to the default over $name', async ({ saved, played }) => {
+        placeGluten(saved);
+        render(<Control deviceId={GLUTEN_ID} paramId="amount" />);
+        const control = screen.getByRole('slider', { name: 'Amount' });
+
+        beginKnob(control);
+        moveKnob(145, control);
+        moveKnob(100, control);
+        endKnob(control);
+        await executeUserAppAction({
+            type: 'setDeviceParameter',
+            payload: { deviceId: compressor.id, paramId: 'comp-ratio', value: 4 },
+        });
+
+        expect(values(GLUTEN_ID)).toEqual(saved);
+        expect(depth()).toBe(0);
+        expect(engineWrites.slice(-3).map((write) => write.value)).toEqual(played);
+        expect(control).toHaveAttribute('aria-valuenow', '50');
+    });
+
+    it('saves Amount with Threshold and Ratio in one undo step when the drag ends elsewhere', async () => {
+        placeGluten({ threshold: -12, ratio: 3 });
+        render(<Control deviceId={GLUTEN_ID} paramId="amount" />);
+        const control = screen.getByRole('slider', { name: 'Amount' });
+
+        beginKnob(control);
+        moveKnob(145, control);
+        endKnob(control);
+
+        await waitFor(() => expect(depth()).toBe(1));
+        expect(Object.keys(values(GLUTEN_ID)).sort()).toEqual(['amount', 'ratio', 'threshold']);
+        await act(() => undo());
+        expect(values(GLUTEN_ID)).toEqual({ threshold: -12, ratio: 3 });
+    });
+
+    it('commits the default over a saved Amount that was elsewhere', async () => {
+        placeGluten({ amount: 80, threshold: -12, ratio: 3 });
+        render(<Control deviceId={GLUTEN_ID} paramId="amount" />);
+        const control = screen.getByRole('slider', { name: 'Amount' });
+
+        beginKnob(control);
+        moveKnob(145, control);
+        endKnob(control);
+
+        await expectCommitted('amount', 50, 1, GLUTEN_ID);
+        expect(values(GLUTEN_ID)).toEqual({ amount: 50, threshold: -22.5, ratio: 5 });
+    });
+
+    it.each<{ name: string; saved: Record<string, number>; playing: number }>([
+        { name: 'what its Amount sets', saved: { amount: 90 }, playing: -36.5 },
+        { name: 'its own saved value', saved: { amount: 90, threshold: -10 }, playing: -10 },
+        { name: 'the default', saved: {}, playing: -18 },
+    ])('puts a cancelled Threshold drag back to $name', ({ saved, playing }) => {
+        placeGluten(saved);
+        const view = render(<Control deviceId={GLUTEN_ID} paramId="threshold" />);
+        const root = sliderTrack();
+
+        fireEvent.pointerDown(root, { button: 0, pointerId: 2, clientX: 40, clientY: 10 });
+        fireEvent.pointerMove(root, { pointerId: 2, clientX: 20, clientY: 10 });
+        view.unmount();
+
+        expect(writes(GLUTEN_ID)).toEqual([-36, -48, playing]);
+        expect(values(GLUTEN_ID)).toEqual(saved);
+        expect(depth()).toBe(0);
+    });
+
+    it.each<{ name: string; saved: Record<string, number>; paramId: string; shown: number }>([
+        { name: 'the Threshold its Amount sets', saved: { amount: 90 }, paramId: 'threshold', shown: -36.5 },
+        { name: 'the Ratio its Amount sets', saved: { amount: 90 }, paramId: 'ratio', shown: 7.4 },
+        {
+            name: 'a saved Threshold over its Amount',
+            saved: { amount: 90, threshold: -10 },
+            paramId: 'threshold',
+            shown: -10,
+        },
+        { name: 'the default with nothing saved', saved: {}, paramId: 'threshold', shown: -18 },
+        { name: 'the default of a parameter Amount does not set', saved: { amount: 90 }, paramId: 'attack', shown: 10 },
+    ])('shows $name', ({ saved, paramId, shown }) => {
+        placeGluten(saved);
+        const param = getPluginById('gluten')?.parameters.find((candidate) => candidate.id === paramId);
+        if (!param) {
+            throw new Error(`Missing declared parameter ${paramId}`);
+        }
+
+        render(<Control deviceId={GLUTEN_ID} paramId={paramId} />);
+
+        const unit = param.unit ? ` ${param.unit}` : '';
+        expect(screen.getAllByText(`${formatDisplayValue(shown, param)}${unit}`)).toHaveLength(1);
+    });
+
+    it.each<{
+        name: string;
+        saved: Record<string, number>;
+        end: number;
+        kept: Record<string, number>;
+        entries: number;
+    }>([
+        {
+            name: 'on the value its Amount sets',
+            saved: { amount: 90 },
+            end: -36.5,
+            kept: { amount: 90 },
+            entries: 0,
+        },
+        {
+            name: 'on the plain default',
+            saved: { amount: 90 },
+            end: -18,
+            kept: { amount: 90, threshold: -18 },
+            entries: 1,
+        },
+        {
+            name: 'on the saved value',
+            saved: { amount: 90, threshold: -10 },
+            end: -10,
+            kept: { amount: 90, threshold: -10 },
+            entries: 0,
+        },
+    ])('settles a Threshold gesture that ends $name', async ({ saved, end, kept, entries }) => {
+        placeGluten(saved);
+        const param = getPluginById('gluten')?.parameters.find((candidate) => candidate.id === 'threshold');
+        const device = trackStore.value?.tracks[0]?.devices.find((candidate) => candidate.id === GLUTEN_ID);
+        if (!param || !device) {
+            throw new Error('Missing the Gluten Threshold');
+        }
+        const { result } = renderHook(() => useDeviceParameterGesture({ param, device, trackId: 'track-1' }));
+
+        act(() => {
+            result.current.startGesture();
+        });
+        act(() => {
+            result.current.change(end, true);
+        });
+        act(() => {
+            result.current.settleGesture();
+        });
+        await act(async () => {
+            await executeUserAppAction({
+                type: 'setDeviceParameter',
+                payload: { deviceId: compressor.id, paramId: 'comp-ratio', value: 4 },
+            });
+        });
+
+        expect(values(GLUTEN_ID)).toEqual(kept);
+        expect(depth()).toBe(entries);
+        expect(writes(GLUTEN_ID).at(-1)).toBe(end);
+    });
+
+    it('still saves a parameter that sets nothing along when its drag returns to an unsaved default', async () => {
+        trackStore.set({ ...trackStore.value!, tracks: [testTrack([{ ...synth, parameterValues: { gain: 0.3 } }])] });
+        render(<Control />);
+
+        beginKnob();
+        moveKnob(85);
+        moveKnob(100);
+        endKnob();
+
+        await expectCommitted('detune', 0, 1);
+        expect(values()).toEqual({ gain: 0.3, detune: 0 });
+    });
+
     it('refuses an unmounted preview without committing a ghost edit', async () => {
         const view = render(<Control />);
         beginKnob();
@@ -732,7 +906,7 @@ describe('Inspector continuous parameter gestures through real history', () => {
             const view = render(<Control />);
             beginKnob();
             moveKnob(85);
-            vi.mocked(audioEngine.updateDeviceParam).mockImplementationOnce(() => {
+            vi.mocked(readAudioEngine().updateDeviceParam).mockImplementationOnce(() => {
                 if (refusal === 'throwing-controller') {
                     throw new Error('controller refused write');
                 }

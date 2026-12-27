@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDispatchRegisteredPorts';
+import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 import { registerSupportingServicePorts } from '#/app/registerSupportingServicePorts';
 import {
     configureAutomergeStoragePort,
@@ -29,9 +30,12 @@ import {
 } from '#/modules/Project/stores';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
-import { trackStore } from '../../../stores';
+import { trackStore } from '../../../stores/trackStore';
+import { setArrangementEventBus } from '../../arrangementEventBus';
+import { addClip } from '../../clip/addClip';
+import { removeClip } from '../../clip/removeClip';
 import { createTrack } from '../../createTrack';
-import { addClip, getArrangementHandlers, removeClip, setArrangementEventBus } from '../../index';
+import { getArrangementHandlers } from '../../getArrangementHandlers';
 import { runtimeGraphTopology } from '../../runtimeGraphTopology';
 import { renderTrackOffline } from '../renderOffline';
 
@@ -110,6 +114,7 @@ function addLateClip(kind: 'audio' | 'midi'): void {
 }
 
 beforeEach(() => {
+    fillAudioEngineToken();
     fillActionDispatchRegisteredPorts();
     vi.mocked(renderTrackOffline).mockReset();
     vi.mocked(notifyUser).mockReset();

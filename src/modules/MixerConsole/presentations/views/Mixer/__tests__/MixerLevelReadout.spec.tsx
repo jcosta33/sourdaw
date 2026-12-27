@@ -215,6 +215,7 @@ describe('MixerLevelReadout', () => {
         );
 
         expect(getPeakReadout().parentElement).toHaveClass('my-cluster');
-        expect(screen.getByText('1.0 dB')).toHaveClass('text-[9px]');
+        // Both sizes are 11px text; the small one has the tighter line.
+        expect(screen.getByText('1.0 dB')).toHaveClass('text-[11px]', 'leading-[13.5px]');
     });
 });

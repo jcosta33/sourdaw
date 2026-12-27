@@ -38,7 +38,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => ({
 }));
 
 const RUN_ID = 'prepare-metric-goal-preview-prefix-tempo';
-const PROMPT = 'Double the tempo and keep the master level';
+const PROMPT = 'Set the tempo to 127 BPM and keep the master level';
 const RECIPE_ID = 'bass-warm';
 
 /** A DSP layer whose one region starts at beat 16: steady across a mixdown span ending at or before it. */
@@ -159,6 +159,7 @@ describe('a metric-goal preview whose batch changes the tempo', () => {
             runId: RUN_ID,
         });
 
+        // At 48 kHz, the prefix's beat 16 rounds up to frame 514772 and crosses the EQ threshold.
         // One mixdown group per section: each group renders in the live project and in the prefix document.
         const spans = (calls: unknown[][]) =>
             calls.map((call) => {

@@ -11,6 +11,7 @@ import { MixerMicroReadout } from '../../components/Mixer/MixerMicroReadout';
 import { MixerSection } from '../../components/Mixer/MixerSection';
 import { useTracks } from '../../hooks/useTracks';
 
+import { BusInputRoute } from './BusInputRoute';
 import { MixerPopupMenu, MixerPopupOption } from './MixerPopupMenu';
 
 type IOSectionProps = {
@@ -44,7 +45,11 @@ export const IOSection = ({ track }: IOSectionProps): ReactElement => {
 
     return (
         <MixerSection label="I/O">
-            <MixerMicroReadout label="In" value={inputLabel} />
+            {track.kind === 'bus' ? (
+                <BusInputRoute busId={track.id} busName={track.name} tracks={tracks} />
+            ) : (
+                <MixerMicroReadout label="In" value={inputLabel} />
+            )}
             <div className="relative">
                 <MixerMicroReadout
                     label="Out"

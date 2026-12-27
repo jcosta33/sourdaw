@@ -209,7 +209,7 @@ describe('createWebAudioOfflineBackend', () => {
         expect([...(backend.getSendAutomationParams('t1') ?? new Map()).keys()]).toEqual(['send:bus']);
     });
 
-    it('clamps a fader write to the ceiling and folds in the VCA multiplier', async () => {
+    it('clamps a fader write to the ceiling and keeps VCA scaling on vcaGainNode', async () => {
         const { backend } = backendUnderTest();
 
         await backend.apply({
@@ -238,12 +238,49 @@ describe('createWebAudioOfflineBackend', () => {
         });
 
         const strip = backend.getTrackStrip('t1');
-        // 1.8 × 0.5 = 0.9, under the ceiling. Clamping before the fold would
-        // have produced 0.5, and skipping the fold entirely 1.
-        expect(strip?.faderNode.gain.value).toBeCloseTo(0.9, 10);
+        // Member fader holds its own clamped value (1.8); VCA multiplier (0.5)
+        // lives on the dedicated post-fader `vcaGainNode` in series, yielding 0.9.
+        expect(strip?.faderNode.gain.value).toBeCloseTo(1.8, 10);
+        expect(strip?.vcaGainNode.gain.value).toBeCloseTo(0.5, 10);
+        expect((strip?.faderNode.gain.value ?? 0) * (strip?.vcaGainNode.gain.value ?? 0)).toBeCloseTo(0.9, 10);
         // −75 is off this app's −50…50 scale; the write clamps where the strip
         // does rather than driving the panner past hard left.
         expect(strip?.panNode.pan.value).toBe(-1);
+    });
+
+    it.each([
+        {
+            kind: 'connect-clap-aux-return',
+            sourceTrackId: 'keys',
+            busId: 'return',
+            source: { deviceId: 'instrument', instanceId: 'live', layoutWitness: '57', portId: 12 },
+        },
+        { kind: 'disconnect-clap-aux-return' },
+    ] satisfies AudioGraphCommand[])('refuses $kind before applying an earlier strip', async (control) => {
+        const { backend } = backendUnderTest();
+        const result = await backend.apply({
+            schemaVersion: 1,
+            commands: [
+                {
+                    kind: 'create-track-strip',
+                    trackId: 'keys',
+                    name: 'Keys',
+                    state: REST,
+                    devices: [],
+                    honorMuted: true,
+                    contributesAudio: true,
+                },
+                control,
+            ],
+        });
+
+        expect(result).toMatchObject({
+            acceptance: 'rejected',
+            application: 'not-applied',
+            reason: expect.stringContaining('CLAP auxiliary returns require native desktop playback'),
+        });
+        expect(backend.getTrackStrip('keys')).toBeUndefined();
+        expect(buildDeviceChain).not.toHaveBeenCalled();
     });
 
     it('refuses the whole batch when one command names something an offline render cannot do', async () => {
@@ -382,6 +419,67 @@ describe('createWebAudioOfflineBackend', () => {
                     controller: 64,
                     value: 127,
                     channel: 0,
+                },
+            ],
+        });
+
+        expect(result).toMatchObject({
+            acceptance: 'accepted',
+            application: 'applied',
+            reports: [{ kind: 'track', id: 't1', deviceIds: ['d'] }],
+        });
+    });
+
+    it('accepts a live-hold release without applying it and without failing the batch', async () => {
+        const { backend } = backendUnderTest();
+
+        const result = await backend.apply({
+            schemaVersion: 1,
+            commands: [
+                {
+                    kind: 'create-track-strip',
+                    trackId: 't1',
+                    name: 'Fixture',
+                    state: REST,
+                    devices: [{ id: 'd', name: 'd', type: 'builtin-gain', bypassed: false, parameterValues: {} }],
+                    honorMuted: true,
+                    contributesAudio: true,
+                },
+                { kind: 'release-live-holds', channel: 0, holds: ['sustain'] },
+            ],
+        });
+
+        expect(result).toMatchObject({
+            acceptance: 'accepted',
+            application: 'applied',
+            reports: [{ kind: 'track', id: 't1', deviceIds: ['d'] }],
+        });
+    });
+
+    /**
+     * Accepted and ignored, on the live controller's terms: a channel message
+     * the player sent has no timeline position, and a render has no player.
+     */
+    it('accepts a live channel message without applying it and without failing the batch', async () => {
+        const { backend } = backendUnderTest();
+
+        const result = await backend.apply({
+            schemaVersion: 1,
+            commands: [
+                {
+                    kind: 'create-track-strip',
+                    trackId: 't1',
+                    name: 'Fixture',
+                    state: REST,
+                    devices: [{ id: 'd', name: 'd', type: 'builtin-gain', bypassed: false, parameterValues: {} }],
+                    honorMuted: true,
+                    contributesAudio: true,
+                },
+                {
+                    kind: 'send-midi-channel',
+                    target: { trackId: 't1', deviceId: 'd' },
+                    channel: 0,
+                    message: { kind: 'pitch-bend', value: 9000 },
                 },
             ],
         });

@@ -17,6 +17,7 @@ const RELEASE_ASSET_LIMIT = 2_147_483_648;
 const STREAM_STARTED = 'test observer: candidate stream started';
 const PINNED_SOURCE_ERROR = 'runtime provenance does not match pinned source';
 const LEGAL_FILES_ERROR = 'runtime legal provenance does not match pinned source';
+const OBSERVATION_ERROR = 'packaged runtime version observation';
 const INVALID_FILE_ERROR = 'malformed runtime provenance file observation';
 const roots: string[] = [];
 
@@ -25,7 +26,22 @@ const hash = (value: Buffer | string) => createHash('sha256').update(value).dige
 type FixtureAsset = { format: string; platform: string; arch: string; name: string; sha256: string; size: number };
 type RuntimeFile = { path: string; sha256: string };
 type RuntimeProvenance = { electronRevision: string; ffmpegRevision: string; files: RuntimeFile[] };
-type FixtureReceipt = { head: string; launchMethod: string; runtimeProvenance?: RuntimeProvenance };
+type RuntimeObservation = {
+    node: string;
+    electron: string;
+    channel: string;
+    artifactSha256: string;
+    head: string;
+    platform: string;
+    arch: string;
+    launchMethod: string;
+};
+type FixtureReceipt = {
+    head: string;
+    launchMethod: string;
+    runtimeProvenance?: RuntimeProvenance;
+    runtimeObservation?: RuntimeObservation;
+};
 
 const PACKAGES = [
     {
@@ -136,6 +152,8 @@ function strictFixture() {
     mkdirSync(legal, { recursive: true });
     const licenseSha256 = '2'.repeat(64);
     const contract = {
+        version: '45.6.1',
+        node: { version: 'v24.23.0' },
         revision: 'c'.repeat(40),
         licenseSha256,
         ffmpeg: { revision: 'f'.repeat(40) },
@@ -187,13 +205,26 @@ function strictFixture() {
         git(['commit', '-qm', message]);
         return git(['rev-parse', 'HEAD']);
     };
-    const receipts: { format: string; receipt: FixtureReceipt }[] = [];
+    const receipts: { format: string; receipt: FixtureReceipt & { runtimeObservation: RuntimeObservation } }[] = [];
     for (const item of PACKAGES) {
         const source = candidate.assets.find(({ asset }) => asset.format === item.format)?.receipt;
         if (!source) {
             throw new Error(`Missing ${item.format} fixture receipt`);
         }
-        const receipt: FixtureReceipt = { ...source, head: revision };
+        const receipt: typeof source & FixtureReceipt & { runtimeObservation: RuntimeObservation } = {
+            ...source,
+            head: revision,
+            runtimeObservation: {
+                node: '24.23.0',
+                electron: '45.6.1',
+                channel: 'stdout',
+                artifactSha256: source.artifact.sha256,
+                head: revision,
+                platform: source.platform,
+                arch: source.arch,
+                launchMethod: source.launchMethod,
+            },
+        };
         const prefix = item.platform === 'darwin' ? 'Contents/Resources/legal/' : 'resources/legal/';
         const legalBytes = item.platform === 'win32' ? crlfBytes : lfBytes;
         const ffmpegPath = FIXTURE_FFMPEG_PATHS[item.platform];
@@ -231,6 +262,7 @@ function strictFixture() {
         candidate.writeManifest();
         for (const { format, receipt } of receipts) {
             receipt.head = nextRevision;
+            receipt.runtimeObservation.head = nextRevision;
             writeFileSync(join(candidate.root, `${format}.json`), JSON.stringify(receipt));
         }
     };
@@ -354,6 +386,65 @@ describe('desktop release asset manifest assembly', () => {
         expect(JSON.parse(result.stdout)).toEqual(manifest);
         writeFileSync(join(root, MANIFEST), result.stdout);
         expect(run(root, VERSION, revision, undefined, true, checkout).status).toBe(0);
+    });
+
+    it.each([
+        ['missing', () => undefined],
+        ['malformed Node version', (value) => ({ ...value, node: 'v24.23' })],
+        ['duplicate', (value) => [value, { ...value, electron: '45.6.2' }]],
+        ['identical duplicate', (value) => [value, value]],
+        ['stderr decoy', (value) => ({ ...value, channel: 'stderr' })],
+        ['wrong Electron version', (value) => ({ ...value, electron: '45.6.2' })],
+        ['wrong Node version', (value) => ({ ...value, node: '24.23.1' })],
+        ['wrong artifact digest', (value) => ({ ...value, artifactSha256: '1'.repeat(64) })],
+        ['wrong revision', (value) => ({ ...value, head: OTHER_REVISION })],
+        ['short revision', (value) => ({ ...value, head: value.head.slice(0, 12) })],
+        ['wrong platform', (value) => ({ ...value, platform: 'win32' })],
+        ['wrong architecture', (value) => ({ ...value, arch: 'x64' })],
+        ['wrong launch method', (value) => ({ ...value, launchMethod: PACKAGES[1].launchMethod })],
+    ] satisfies [string, (value: RuntimeObservation) => unknown][])(
+        'rejects a runtime observation marked %s through both strict CLI routes',
+        (_name, mutate) => {
+            const { root, revision, checkout, receipts } = strictFixture();
+            const dmg = receipts.find(({ format }) => format === 'dmg');
+            if (dmg === undefined) {
+                throw new Error('Missing DMG fixture receipt');
+            }
+            const receipt = { ...dmg.receipt, runtimeObservation: mutate(dmg.receipt.runtimeObservation) };
+            writeFileSync(join(root, 'dmg.json'), JSON.stringify(receipt));
+            expectFailure(run(root, VERSION, revision, undefined, true, checkout), OBSERVATION_ERROR);
+            rmSync(join(root, MANIFEST));
+            expectFailure(assemble(root, revision, true, checkout), OBSERVATION_ERROR);
+        }
+    );
+
+    it('looks up version pins in the requested commit even when the source checkout has different pins', () => {
+        const { root, revision, checkout, contract } = strictFixture();
+        writeFileSync(
+            join(checkout, 'public/legal/ELECTRON-SOURCES.json'),
+            JSON.stringify({ ...contract, version: '45.6.2', node: { version: 'v24.23.1' } })
+        );
+        const result = run(root, VERSION, revision, undefined, true, checkout);
+        expect(result.status, result.stderr).toBe(0);
+    });
+
+    it.each([
+        ['missing', undefined],
+        ['malformed', 'vv24.23.0'],
+    ])('rejects a %s pinned Node version from the requested commit', (_name, nodeVersion) => {
+        const { root, checkout, contract, commitFile, rebindCandidate } = strictFixture();
+        const revision = commitFile(
+            'public/legal/ELECTRON-SOURCES.json',
+            JSON.stringify({ ...contract, node: { version: nodeVersion } }),
+            'change pinned Node version'
+        );
+        rebindCandidate(revision);
+        expectFailure(
+            run(root, VERSION, revision, undefined, true, checkout),
+            'invalid pinned Node or Electron version'
+        );
+        rmSync(join(root, MANIFEST));
+        expectFailure(assemble(root, revision, true, checkout), 'invalid pinned Node or Electron version');
     });
 
     it('binds both strict CLI paths to the independently requested source revision', () => {

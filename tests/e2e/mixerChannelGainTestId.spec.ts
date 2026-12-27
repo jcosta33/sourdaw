@@ -78,7 +78,7 @@ test.describe('Mixer channel gain — keyboard response', () => {
         await expect(firstMenu.getByRole('menuitem', { name: 'Reset to Default' })).toBeFocused();
         await page.keyboard.press('Enter');
         await expect(firstMenu).toHaveCount(0);
-        await expect(firstGain).toHaveAttribute('aria-valuenow', '0.8');
+        await expect(firstGain).toHaveAttribute('aria-valuenow', '1');
         await firstCap.click({ button: 'right' });
         await firstMenu.getByRole('menuitem', { name: 'Enter Value' }).click();
         await prompt.getByRole('textbox', { name: 'Enter Track Gain' }).fill('-6 dB');

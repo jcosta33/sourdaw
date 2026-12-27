@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest';
 
 import { type Device } from '../../models/TrackViewTypes';
 import { buildDeviceChain } from '../buildDeviceChain';
+import { engineDeviceCollaborators } from '../engineDeviceCollaborators';
 
 const { mocks } = vi.hoisted(() => ({
     mocks: {
@@ -48,6 +49,15 @@ vi.mock('#/modules/PluginHost/useCases', () => ({
     createFaustNode: mocks.createFaustNode,
     isFaustModule: mocks.isFaustModule,
     isFaustInstrumentModule: mocks.isFaustInstrumentModule,
+    get getFaustModuleLatencyMs() {
+        throw new Error('Unexpected read of getFaustModuleLatencyMs while loading device collaborators');
+    },
+    get setPluginBypass() {
+        throw new Error('Unexpected read of setPluginBypass while loading device collaborators');
+    },
+    get setPluginParameter() {
+        throw new Error('Unexpected read of setPluginParameter while loading device collaborators');
+    },
 }));
 
 vi.mock('../../repositories/faustDeviceFactory', () => ({
@@ -66,6 +76,10 @@ describe('buildDeviceChain', () => {
         mocks.isUnrenderableCatalogDeviceType.mockReturnValue(false);
         mocks.readLoadedExternalInstanceIds.mockReturnValue(new Set());
         mocks.isDesktopRuntime.mockReturnValue(true);
+    });
+
+    it('loads device collaborators without eagerly reading hosted plugin controls', () => {
+        expect(engineDeviceCollaborators.createBuiltinDeviceNode).toBeTypeOf('function');
     });
 
     it('should connect input to output when there are no active devices', async () => {

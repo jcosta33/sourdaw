@@ -2,8 +2,8 @@ import { writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { PR_UNIT_COVERAGE_SHARD_ENV } from './prUnitCoverageSequencer.ts';
-import { unitCoverageShardDirectory } from './unitCoveragePaths.ts';
+import { PR_UNIT_COVERAGE_SHARD_ENV, PR_UNIT_COVERAGE_SOURCE_HEAD_ENV } from './prUnitCoverageSequencer.ts';
+import { unitCoverageShardCount, unitCoverageShardDirectory } from './unitCoveragePaths.ts';
 import { copyUnitCheckout } from './unitExecutionCopy.ts';
 import { ownCheckoutDirectories } from './unitShardCheckoutOwnership.ts';
 import {
@@ -235,15 +235,16 @@ export function runUnitPhase(
         );
     }
     const reportsCoverage = phase === 'coverage-shard';
-    const runsShard = phase === 'shard' || reportsCoverage;
-    if (phase !== 'install' && phase !== 'browsers' && !runsShard) {
+    if (phase !== 'install' && phase !== 'browsers' && !reportsCoverage) {
         throw new Error('unit isolation phase is invalid');
     }
-    if (runsShard && !isValidUnitShard(shard)) {
-        throw new Error('unit shard must remain one of six');
+    if (reportsCoverage && !isValidUnitShard(shard, unitCoverageShardCount)) {
+        throw new Error(
+            `unit ${phase} requires a shard index from 1 through ${unitCoverageShardCount} with count ${unitCoverageShardCount}`
+        );
     }
     const options = { cwd: context.workspace, env: safeEnvironment(context), inheritOutput: true };
-    if (runsShard) {
+    if (reportsCoverage) {
         console.info(
             `unit isolation admitted: uid=${context.uid} gid=${context.gid} groups=empty caps=empty no-new-privs=1 phase=storage`
         );
@@ -267,6 +268,7 @@ export function runUnitPhase(
             `--coverage.reportsDirectory=${join(context.temp, unitCoverageShardDirectory)}`
         );
         options.env[PR_UNIT_COVERAGE_SHARD_ENV] = '1';
+        options.env[PR_UNIT_COVERAGE_SOURCE_HEAD_ENV] = context.sourceHead;
     }
     if (phase === 'install') {
         args = ['install', '--frozen-lockfile', '--store-dir', context.store];
@@ -330,7 +332,7 @@ async function main(args: string[], ports: MonitoredUnitIsolationPorts): Promise
     if (mode === 'execute') {
         return runUnitPhase(parseContext(argument(args, '--context-json')), argument(args, '--phase'), shard, ports);
     }
-    if (mode === 'install' || mode === 'browsers' || mode === 'shard' || mode === 'coverage-shard') {
+    if (mode === 'install' || mode === 'browsers' || mode === 'coverage-shard') {
         return await launchMonitoredUnitPhase(argument(args, '--context'), mode, shard, ports);
     }
     throw new Error('unit isolation command is invalid');

@@ -8,7 +8,7 @@ describe('Crust rotary accessible names', () => {
     it('names timing knobs with the labels visible beneath them', () => {
         render(
             <CrustControlZone
-                patch={{ ...DEFAULT_CRUST_PATCH, uiLevel: 2 }}
+                patch={DEFAULT_CRUST_PATCH}
                 setParam={vi.fn()}
                 lufsIntegrated={-14}
                 lufsShortTerm={-14}

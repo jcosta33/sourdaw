@@ -101,6 +101,47 @@ describe('editExternalPluginParameter', () => {
         expect(valueOf()).toBe(0);
     });
 
+    it.each([
+        ['above the maximum', 4, 1],
+        ['below the minimum', -3, 0],
+        ['inside the range', 0.4, 0.4],
+        ['at the minimum', 0, 0],
+        ['at the maximum', 1, 1],
+    ])('still clamps a finite range exactly as before for a value %s', async (_name, requested, expected) => {
+        await request(requested);
+
+        expect(setPluginParameter).toHaveBeenCalledExactlyOnceWith({
+            instanceId: INSTANCE,
+            paramId: 12,
+            value: expected,
+        });
+    });
+
+    it.each([
+        ['a NaN minimum', { minValue: Number.NaN, maxValue: 1 }, 0.5, 0.5],
+        ['a NaN maximum', { minValue: 0, maxValue: Number.NaN }, 0.5, 0.5],
+        ['a NaN range', { minValue: Number.NaN, maxValue: Number.NaN }, 0.5, 0.5],
+        ['an infinite maximum', { minValue: 0, maxValue: Number.POSITIVE_INFINITY }, -1, 0],
+        ['a NaN minimum with a finite maximum', { minValue: Number.NaN, maxValue: 1 }, 4, 1],
+    ])('never sends NaN for a parameter with %s', async (_name, range, requested, expected) => {
+        const [parameter] = externalPluginParameterStore.value?.byInstanceId[INSTANCE]?.parameters ?? [];
+        if (!parameter) {
+            throw new Error('the seeded parameter is missing');
+        }
+        writeExternalPluginParameterSnapshot(INSTANCE, {
+            engineAttached: true,
+            parameters: [{ ...parameter, ...range }],
+        });
+
+        await request(requested);
+
+        expect(setPluginParameter).toHaveBeenCalledExactlyOnceWith({
+            instanceId: INSTANCE,
+            paramId: 12,
+            value: expected,
+        });
+    });
+
     it('patches nothing and notifies nobody when the host refuses', async () => {
         vi.mocked(setPluginParameter).mockRejectedValue(new Error('refused'));
 

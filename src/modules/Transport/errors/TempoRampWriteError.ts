@@ -8,6 +8,10 @@ export type CreateTempoRampWriteErrorInput = {
     tempoChangeId: string;
 };
 
+/** The refusal text, shared by the thrown error and a batch's pre-write refusal reason. */
+export const describeTempoRampRefusal = (bpm: number): string =>
+    `Cannot set ${bpm} BPM here: the playhead is inside a tempo ramp, where no single tempo event carries the tempo in force. Edit the ramp's end points in the tempo map instead.`;
+
 /**
  * A tempo write was refused because the playhead sits strictly inside a `linear`
  * ramp, where the tempo in force is interpolated between two events and is not
@@ -23,8 +27,4 @@ export const createTempoRampWriteError = ({
     bpm,
     tempoChangeId,
 }: CreateTempoRampWriteErrorInput): TempoRampWriteError =>
-    createAppError(
-        'TempoRampWrite',
-        `Cannot set ${bpm} BPM here: the playhead is inside a tempo ramp, where no single tempo event carries the tempo in force. Edit the ramp's end points in the tempo map instead.`,
-        { bpm, tempoChangeId }
-    );
+    createAppError('TempoRampWrite', describeTempoRampRefusal(bpm), { bpm, tempoChangeId });

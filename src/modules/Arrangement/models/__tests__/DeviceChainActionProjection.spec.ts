@@ -221,6 +221,49 @@ describe('projectDeviceChainAction', () => {
         }
     });
 
+    it('projects a factory kit after a captured Toaster insertion', () => {
+        const trackId = 'track-1';
+        const toaster: Device = {
+            id: 'toaster',
+            name: DEVICE_TYPE_IDS.toaster,
+            type: DEVICE_TYPE_IDS.toaster,
+            bypassed: false,
+            parameterValues: {},
+        };
+        const before = { version: 1, data: { kit: { name: 'Plain Bread', voiceCalibration: 'balanced' } } };
+        const after = { version: 1, data: { kit: { name: 'Sourdough 808', voiceCalibration: 'balanced' } } };
+        const bareInsert = {
+            type: 'addDevice',
+            payload: { trackId, deviceType: toaster.type, deviceId: toaster.id },
+        } satisfies AppAction;
+        const capturedInsert = {
+            ...bareInsert,
+            payload: { ...bareInsert.payload, initialDeviceState: before },
+        } satisfies AppAction;
+        const loadKit = {
+            type: 'setToasterFactoryKit',
+            payload: {
+                trackId,
+                deviceId: toaster.id,
+                deviceIds: [toaster.id],
+                label: 'Load kit',
+                before,
+                after,
+            },
+        } satisfies AppAction;
+
+        const inserted = projectDeviceChainAction(trackId, [], capturedInsert, []);
+        if (!inserted) {
+            throw new Error('Expected the captured Toaster insertion to project');
+        }
+        expect(projectDeviceChainAction(trackId, inserted, loadKit, [])).toStrictEqual([
+            { ...toaster, deviceState: after },
+        ]);
+        expect(inserted).toStrictEqual([{ ...toaster, deviceState: before }]);
+        expect(inserted[0]?.deviceState?.data.kit).not.toBe(before.data.kit);
+        expect(projectDeviceChainAction(trackId, [], bareInsert, [])).toStrictEqual([toaster]);
+    });
+
     it('rejects a Toaster kit when the device type, chain order, or prior kit is stale', () => {
         const before = { version: 1, data: { kit: 'before' } };
         const after = { version: 1, data: { kit: 'after' } };

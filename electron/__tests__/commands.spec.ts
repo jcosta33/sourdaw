@@ -25,7 +25,14 @@ import { describe, expect, it } from 'vitest';
 // Relative on purpose: this project resolves as Node ESM, where `#/*` is the
 // package-imports namespace, not the renderer's bundler alias.
 import { SOURDAW_COMMAND_ARGUMENTS } from '../../src/utils/sourdawCommandArguments.js';
-import { addonMethodName, commandChannel, DENIED_COMMANDS, EXPOSED_COMMANDS, isExposedCommand } from '../commands.js';
+import {
+    addonMethodName,
+    commandChannel,
+    DENIED_COMMANDS,
+    EXPOSED_COMMANDS,
+    HOSTED_DOCUMENT_COMMANDS,
+    isExposedCommand,
+} from '../commands.js';
 
 import { readProductionTypescript, WHOLE_TREE_SCAN_TIMEOUT_MS } from './productionTypescript.js';
 
@@ -104,6 +111,8 @@ const SEAM_TABLE_PATH = join('src', 'utils', 'sourdawCommandArguments.ts');
 
 describe('the Electron command surface', () => {
     it.each([
+        'capture_grouped_project_take',
+        'capture_project_take',
         'collab_apply_change',
         'collab_create_project',
         'collab_get_document_state',
@@ -378,7 +387,7 @@ const COMMAND_ARGUMENTS: ReadonlyMap<string, readonly string[]> = new Map([
     ['analyze_pitch', ['analysis_id', 'audio_path']],
     ['append_export_file', ['token', 'data']],
     ['apply_graph_commands', ['batch']],
-    ['arm_recording', ['instance_id', 'threshold', 'target_pad', 'max_duration_secs']],
+    ['arm_recording', ['instance_id', 'threshold', 'target_pad', 'max_duration_secs', 'expected_incarnation']],
     ['arm_retrospective_capture', ['track_id', 'channels']],
     ['begin_export_file', ['path']],
     ['begin_levain_bank', ['bank_key', 'instrument_id']],
@@ -416,7 +425,7 @@ const COMMAND_ARGUMENTS: ReadonlyMap<string, readonly string[]> = new Map([
     ['list_directory', ['path']],
     ['list_midi_inputs', []],
     ['load_cached_whisper_model', []],
-    ['load_plugin', ['plugin_id', 'instance_id']],
+    ['load_plugin', ['plugin_id', 'instance_id', 'reload']],
     ['load_sample', ['instance_id', 'file_path']],
     ['map_graph_batch', ['prior', 'batch', 'sample_rate', 'session']],
     ['open_midi_input', ['port_index']],
@@ -425,6 +434,7 @@ const COMMAND_ARGUMENTS: ReadonlyMap<string, readonly string[]> = new Map([
     ['open_push_transport', ['model']],
     ['parse_scl', ['content', 'root_note', 'root_freq']],
     ['provider_gateway_request', ['request_id', 'session_id', 'operation', 'body']],
+    ['read_clap_aux_outputs', ['instance_id']],
     ['read_file_bytes', ['path']],
     ['read_plugin_tails', ['instance_ids']],
     ['register_levain_sample', ['bank_key', 'sample_id', 'sample_rate', 'channels', 'pcm']],
@@ -452,6 +462,8 @@ const COMMAND_ARGUMENTS: ReadonlyMap<string, readonly string[]> = new Map([
 
 describe('positional argument contract', () => {
     it.each([
+        'capture_grouped_project_take',
+        'capture_project_take',
         'collab_apply_change',
         'collab_create_project',
         'collab_get_document_state',
@@ -470,14 +482,21 @@ describe('positional argument contract', () => {
             signatures.get(command)?.parameters ?? ['<no signature found>'],
         ]);
 
-        expect(derived).toEqual([...COMMAND_ARGUMENTS.entries()].sort(([a], [b]) => a.localeCompare(b)));
+        const expected = Array.from(COMMAND_ARGUMENTS, ([command, parameters]): [string, readonly string[]] => {
+            if (HOSTED_DOCUMENT_COMMANDS.has(command)) {
+                return [command, ['hosted_window_id', 'hosted_document_id', ...parameters]];
+            }
+            return [command, parameters];
+        }).sort(([a], [b]) => a.localeCompare(b));
+
+        expect(derived).toEqual(expected);
     });
 
     it('pins the runs of same-typed parameters a transposition would hide', () => {
         // Named explicitly because these are the two the parity risk is real
         // for: everything in them is a `String`, so nothing downstream rejects
         // a swap.
-        expect(COMMAND_ARGUMENTS.get('load_plugin')).toEqual(['plugin_id', 'instance_id']);
+        expect(COMMAND_ARGUMENTS.get('load_plugin')).toEqual(['plugin_id', 'instance_id', 'reload']);
         expect(COMMAND_ARGUMENTS.get('provider_gateway_request')).toEqual([
             'request_id',
             'session_id',

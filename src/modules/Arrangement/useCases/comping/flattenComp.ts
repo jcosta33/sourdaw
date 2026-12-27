@@ -1,5 +1,6 @@
 import { logger } from '#/infra/logger/appLogger';
 import { pushUndoEntry, REDO_NOT_APPLIED } from '#/modules/Command/useCases';
+import { frozenMidiTakeSourceBeat } from '#/modules/MIDI/stores';
 import { prepareMidiClipFanOutState } from '#/modules/MIDI/useCases';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
@@ -31,17 +32,81 @@ type FlattenPlan = {
 /**
  * One resolved fragment as a clip the store can hold: a fresh identity, every
  * placement and media field copied through, and the resolver's own vocabulary
- * (`regionStartBeat`, `regionEndBeat`, `sourceStartBeat`) dropped — those are
- * not `Clip` fields and nothing downstream of the store reads them.
+ * (`regionStartBeat`, `regionEndBeat`, `sourceStartBeat`, `midiTakeSource`,
+ * `midiTakeId`, `midiTakeRecordingPassIndex`) dropped — those are not `Clip`
+ * fields, and `trackStore`'s CRDT projection strips them.
+ *
+ * A frozen MIDI take reads its captured rows from `sourceEntryBeat + (startBeat
+ * - phaseHeadBeat)` rather than the host clip's post-split offset, so its
+ * stored `midiOffsetBeats` is anchored to that exact source position.
  */
 function toStoredClip(resolved: ResolvedClip): Clip {
     const {
         regionStartBeat: _regionStart,
         regionEndBeat: _regionEnd,
         sourceStartBeat: _sourceStart,
+        midiTakeSource,
+        midiTakeId: _midiTakeId,
+        midiTakeRecordingPassIndex: _midiTakeRecordingPassIndex,
         ...clipFields
     } = resolved;
-    return { ...clipFields, id: getNextClipId() };
+    const stored: Clip = { ...clipFields, id: getNextClipId() };
+    if (midiTakeSource === undefined) {
+        return stored;
+    }
+    const frozenOffsetBeats = frozenMidiTakeSourceBeat(midiTakeSource, resolved.startBeat);
+    if (frozenOffsetBeats === 0) {
+        delete stored.midiOffsetBeats;
+    } else {
+        stored.midiOffsetBeats = frozenOffsetBeats;
+    }
+    return stored;
+}
+
+function assignMidiLoopFields(
+    copy: Parameters<typeof prepareMidiClipFanOutState>[0]['copies'][number],
+    resolved: ResolvedClip
+): void {
+    if (resolved.loopEnabled !== undefined) {
+        copy.loopEnabled = resolved.loopEnabled;
+    }
+    if (resolved.loopEnabled !== true) {
+        return;
+    }
+    if (resolved.loopLength !== undefined && Number.isFinite(resolved.loopLength) && resolved.loopLength > 0) {
+        copy.loopLength = resolved.loopLength;
+    }
+    if (resolved.loopOriginBeat !== undefined && Number.isFinite(resolved.loopOriginBeat)) {
+        copy.loopOriginBeat = resolved.loopOriginBeat;
+    }
+}
+
+function toMidiFanOutCopy(
+    resolved: ResolvedClip,
+    fragment: Clip
+): Parameters<typeof prepareMidiClipFanOutState>[0]['copies'][number] {
+    const copy: Parameters<typeof prepareMidiClipFanOutState>[0]['copies'][number] = {
+        sourceClipId: resolved.id,
+        targetClipId: fragment.id,
+    };
+    if (resolved.type !== 'midi') {
+        return copy;
+    }
+    copy.fragmentStartBeat = resolved.startBeat;
+    copy.fragmentEndBeat = resolved.endBeat;
+    if (resolved.midiTakeRecordingPassIndex !== undefined) {
+        copy.recordingPassIndex = resolved.midiTakeRecordingPassIndex;
+    }
+    if (resolved.midiTakeSource !== undefined) {
+        copy.frozenSource = resolved.midiTakeSource;
+    } else if (fragment.midiOffsetBeats !== undefined) {
+        copy.midiOffsetBeats = fragment.midiOffsetBeats;
+    }
+    assignMidiLoopFields(copy, resolved);
+    if (resolved.muted) {
+        copy.muted = true;
+    }
+    return copy;
 }
 
 function hasClipSatelliteData(clipIds: readonly string[]): boolean {
@@ -78,17 +143,18 @@ function planFlatten(track: Track): FlattenPlan | null {
         return null;
     }
 
-    const fragments = programme.map(toStoredClip);
+    const fragmentPairs = programme.map((resolved) => ({
+        resolved,
+        fragment: toStoredClip(resolved),
+    }));
+    const fragments = fragmentPairs.map(({ fragment }) => fragment);
     const fanOut = prepareMidiClipFanOutState({
         sourceClipIds,
         // Every fragment, not just the MIDI ones: the id lists of both
         // snapshots are what names the whole affected clip set to
         // `restoreClipGlueState`, and an unnamed clip would neither be retired
         // nor guarded.
-        copies: programme.map((resolved, index) => ({
-            sourceClipId: resolved.id,
-            targetClipId: fragments[index]!.id,
-        })),
+        copies: fragmentPairs.map(({ resolved, fragment }) => toMidiFanOutCopy(resolved, fragment)),
     });
     if (!fanOut) {
         logger.warn('flattenComp: this track’s MIDI data cannot be copied onto the comped fragments');

@@ -58,7 +58,7 @@ export const InlineTrackName = ({ track }: InlineTrackNameProps): ReactElement =
                 }}
                 onClick={(event) => event.stopPropagation()}
                 size="micro"
-                className="flex-1 min-w-0 truncate bg-transparent px-0.5 text-xs font-medium text-foreground"
+                className="flex-1 min-w-0 truncate bg-transparent px-0.5 text-[13px] font-[450] text-text-primary"
                 aria-label={`Rename track ${track.name}`}
                 autoFocus
             />
@@ -67,7 +67,7 @@ export const InlineTrackName = ({ track }: InlineTrackNameProps): ReactElement =
 
     return (
         <span
-            className="flex-1 truncate text-xs font-medium text-foreground"
+            className="min-w-0 flex-1 truncate text-[13px] font-[450] text-text-primary"
             onDoubleClick={(event) => {
                 event.stopPropagation();
                 setValue(track.name);

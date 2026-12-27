@@ -20,7 +20,7 @@ vi.mock('#/infra/archive/extractGuardedZip', () => ({
     },
 }));
 
-vi.mock('../extractDawProjectZipEntries', () => ({
+vi.mock('../../repositories/extractDawProjectZipEntries', () => ({
     extractDawProjectZipEntries: mocks.extractDawProjectZipEntries,
 }));
 
@@ -74,6 +74,23 @@ describe('readDawProjectZip — routes extraction through the guarded-zip worker
 });
 
 describe('readDawProjectZip — enforces the archive byte limit before copying', () => {
+    it('does not start a phase after cancellation', async () => {
+        mocks.extractDawProjectZipEntries.mockClear();
+        const controller = new AbortController();
+        controller.abort();
+        await expect(readDawProjectZip(new ArrayBuffer(8), controller.signal)).rejects.toMatchObject({
+            name: 'AbortError',
+        });
+        expect(mocks.extractDawProjectZipEntries).not.toHaveBeenCalled();
+
+        const later = new AbortController();
+        mocks.extractDawProjectZipEntries.mockResolvedValueOnce({ entries: { 'project.xml': utf8('<Project/>') } });
+        const archive = await readDawProjectZip(new ArrayBuffer(8), later.signal);
+        later.abort();
+        await expect(archive.readAudioAssets()).rejects.toMatchObject({ name: 'AbortError' });
+        expect(mocks.extractDawProjectZipEntries).toHaveBeenCalledTimes(1);
+    });
+
     it('rejects an oversized archive before creating a worker or copying the buffer', async () => {
         const maxArchiveBytes = DAW_PROJECT_ZIP_LIMITS.maxArchiveBytes;
         const oversized = new ArrayBuffer(maxArchiveBytes + 1);

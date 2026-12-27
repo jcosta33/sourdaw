@@ -2,6 +2,7 @@ import { type AppAction, type AppActionType, type HandlerValidationContext } fro
 import { DEVICE_TYPE_IDS } from '#/utils/nativeDspDeviceTypes';
 
 import { planDevicePatchWrite } from '../../models/DevicePatchWritePlan';
+import { asRecordedReplay } from '../../models/LinkedParameterWrites';
 import { readPlannedDeviceOwnerSource } from '../../models/PlannedDeviceOwnerSource';
 import { type PlannedDevicePresence, type PlannedDeviceWriteStep } from '../../models/PlannedDeviceWrite';
 import { getPlatformPlugins } from '../getPlatformPlugins';
@@ -155,6 +156,7 @@ export const plannedDeviceWriteStepByActionType: {
     setLoopEnabled: commandStep,
     setMetronomeEnabled: commandStep,
     restoreLoopRegion: commandStep,
+    restoreTimeSignatureChanges: commandStep,
     addClip: commandStep,
     moveClip: commandStep,
     restoreClipPlacement: commandStep,
@@ -272,6 +274,7 @@ export const plannedDeviceWriteStepByActionType: {
     importMidiFile: commandStep,
     normalizeClip: commandStep,
     relinkClipAudioSources: commandStep,
+    setClipDenoiseAudio: commandStep,
     reverseClip: commandStep,
     restoreReversedClip: commandStep,
     glueClips: commandStep,
@@ -395,12 +398,9 @@ export const plannedDeviceWriteStepByActionType: {
     createProjectFromTemplate: commandStep,
     setProductionBrief: commandStep,
     repairProjectData: commandStep,
-    createVcaGroup: commandStep,
-    assignToVca: commandStep,
-    removeFromVca: commandStep,
-    setVcaGain: commandStep,
-    restoreLegacyVcaState: commandStep,
+    setProjectTuning: commandStep,
     setMidiOutput: commandStep,
+    setTrackVca: commandStep,
     clearMidiOutput: commandStep,
     restoreMidiOutput: commandStep,
     addNotes: commandStep,
@@ -481,6 +481,7 @@ export const plannedDeviceWriteStepByActionType: {
     elasticToggleMarkerLock: commandStep,
     elasticSetTool: commandStep,
     toggleNodeView: commandStep,
+    setClapAuxReturn: commandStep,
     setControlSurface: commandStep,
     addCvOutput: commandStep,
     removeCvOutput: commandStep,
@@ -523,7 +524,7 @@ function adaptPriorSiblingActions(
 ): PlannedDeviceWriteStep[] | null {
     const steps: PlannedDeviceWriteStep[] = [];
     for (const action of context?.actions.slice(0, context.actionIndex) ?? []) {
-        const step = lookup(action, trackIds);
+        const step = lookup(asRecordedReplay(action, context?.replaysRecordedHistory), trackIds);
         if (!step) {
             return null;
         }

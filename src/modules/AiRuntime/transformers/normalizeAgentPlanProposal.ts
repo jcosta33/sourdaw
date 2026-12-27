@@ -1,6 +1,7 @@
 import {
     AGENT_PLAN_UNCERTAINTY,
     type AgentPlanProposal,
+    type AgentPlanUncertainty,
     type AgentRunPlanAlternative,
     type AgentRunScope,
 } from '../models/AgentRun';
@@ -21,6 +22,20 @@ function normalizeTextList(value: unknown, limit = MAX_PLAN_TEXT_ITEMS): string[
         typeof entry === 'string' && entry.length > 0 && entry.length <= MAX_PLAN_TEXT_LENGTH ? entry : null
     );
     return values.every((entry) => entry !== null) ? values : null;
+}
+
+/** Any wording outside the advertised values still says the model is unsure, so it is kept once. */
+function normalizeUncertainty(value: unknown): AgentPlanUncertainty[] | null {
+    if (!Array.isArray(value) || value.length > MAX_PLAN_TEXT_ITEMS) {
+        return null;
+    }
+    if (!value.every((entry) => typeof entry === 'string')) {
+        return null;
+    }
+    const uncertainty = value.map(
+        (entry): AgentPlanUncertainty => AGENT_PLAN_UNCERTAINTY.find((known) => known === entry) ?? 'unspecified'
+    );
+    return uncertainty.filter((entry, index) => entry !== 'unspecified' || uncertainty.indexOf(entry) === index);
 }
 
 function normalizeScope(value: unknown): AgentRunScope | null {
@@ -46,7 +61,7 @@ function normalizeScope(value: unknown): AgentRunScope | null {
         );
         return normalized.every((range) => range !== null) ? normalized : null;
     };
-    const targetRanges = normalizeRanges(value.targetRanges, true);
+    const targetRanges = normalizeRanges(value.targetRanges ?? [], true);
     const protectedRanges = normalizeRanges(value.protectedRanges, false);
     return targetIds && protectedTargetIds && targetRanges && protectedRanges
         ? { targetIds, targetRanges, protectedTargetIds, protectedRanges }
@@ -76,7 +91,7 @@ export function normalizeAgentPlanProposal(value: unknown): AgentPlanProposal | 
     if (!isRecord(value) || !isRecord(value.semantic)) {
         return null;
     }
-    const uncertainty = normalizeTextList(value.semantic.uncertainty);
+    const uncertainty = normalizeUncertainty(value.semantic.uncertainty);
     const constraints = normalizeTextList(value.constraints);
     const capabilityIds = normalizeTextList(value.capabilityIds);
     const assetIds = normalizeTextList(value.assetIds);
@@ -87,9 +102,6 @@ export function normalizeAgentPlanProposal(value: unknown): AgentPlanProposal | 
     if (
         (value.semantic.classification !== 'simple' && value.semantic.classification !== 'complex') ||
         uncertainty === null ||
-        uncertainty.some(
-            (entry) => !AGENT_PLAN_UNCERTAINTY.includes(entry as (typeof AGENT_PLAN_UNCERTAINTY)[number])
-        ) ||
         typeof value.objective !== 'string' ||
         value.objective.length === 0 ||
         value.objective.length > MAX_PLAN_TEXT_LENGTH ||
@@ -106,7 +118,7 @@ export function normalizeAgentPlanProposal(value: unknown): AgentPlanProposal | 
     return {
         semantic: {
             classification: value.semantic.classification,
-            uncertainty: uncertainty as AgentPlanProposal['semantic']['uncertainty'],
+            uncertainty,
         },
         objective: value.objective,
         constraints,

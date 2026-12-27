@@ -9,6 +9,7 @@ import { setGrandBouleSoundboardSend } from '../setGrandBouleSoundboardSend';
 const dispatched: { type: string; payload: unknown }[] = [];
 
 vi.mock('#/modules/Command/useCases', () => ({
+    isAppActionConflictError: vi.fn(() => false),
     commitUndoEntry: vi.fn(),
     createUndoEntry: vi.fn(),
     commitRedoInverseCapture: vi.fn(),
@@ -24,6 +25,7 @@ vi.mock('#/modules/Command/useCases', () => ({
         return Promise.resolve({ status: 'ok' });
     },
     REDO_NOT_APPLIED: Symbol('REDO_NOT_APPLIED'),
+    UNDO_CONFLICT: Symbol('UNDO_CONFLICT'),
     isAppActionCommittedError: vi.fn(() => false),
     pushUndoEntry: vi.fn(),
     resetActionReplayAuthority: vi.fn(),

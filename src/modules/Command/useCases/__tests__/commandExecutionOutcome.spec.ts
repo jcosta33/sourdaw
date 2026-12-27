@@ -41,8 +41,6 @@ type AddTrackAction = Extract<AppAction, { type: 'addTrack' }>;
 type IsolatedPreviewGainHandler = Extract<ActionHandler<SetTrackGainAction>, { previewExecution: 'isolated-project' }>;
 
 const mocks = vi.hoisted(() => ({
-    setSemanticContext: vi.fn(),
-    clearSemanticContext: vi.fn(),
     branchStore: { value: null, subscribe: vi.fn(() => vi.fn()) },
     actionHistoryStore: { value: null, subscribe: vi.fn(() => vi.fn()) },
 }));
@@ -51,8 +49,7 @@ vi.mock('#/modules/CrdtDocument/stores', () => ({
     agentProjectRepairStateStore: { value: null },
     captureProjectIdentity: vi.fn(() => 'command-outcome-project'),
     captureProjectRootIdentity: vi.fn(() => 'command-outcome-root'),
-    setSemanticContext: mocks.setSemanticContext,
-    clearSemanticContext: mocks.clearSemanticContext,
+
     branchStore: mocks.branchStore,
     actionHistoryStore: mocks.actionHistoryStore,
     MAIN_BRANCH_ID: 'main',
@@ -622,6 +619,33 @@ describe('command execution outcome vocabulary', () => {
 
             expect(result.status, JSON.stringify(result)).toBe('previewed');
             expect(projectDocument).toEqual({ trackGain: { value: 1 } });
+        });
+
+        it('judges a previewed step as a fresh request, not a replay of recorded history', async () => {
+            const isNoop = vi.fn<NonNullable<ActionHandler<SetTrackGainAction>['isNoop']>>(() => false);
+            registerHandlerMap({
+                setTrackGain: {
+                    canReapplyAfterDivergence: () => true,
+                    describe: () => ({ label: 'Set vocal gain', inverseAction: null }),
+                    execute: () => ({ status: 'no-write' }),
+                    isNoop,
+                    previewExecution: 'isolated-project',
+                    undoable: true,
+                    validate: () => true,
+                },
+            });
+            const batch = compileGainBatch('preview');
+
+            await executeApprovedVersionedCommandBatchEnvelope({
+                authority: batch.authority,
+                serialized: batch.serialized,
+            });
+
+            expect(isNoop).toHaveBeenCalled();
+            for (const [, context] of isNoop.mock.calls) {
+                expect(context).toBeDefined();
+                expect(context?.replaysRecordedHistory).not.toBe(true);
+            }
         });
 
         it('records a partially-committed receipt when a committed batch leaves an external effect pending', async () => {

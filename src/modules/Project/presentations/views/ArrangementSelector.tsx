@@ -159,7 +159,7 @@ export const ArrangementSelector = (): ReactElement | null => {
                     sideOffset={4}
                     role="menu"
                     aria-label="Arrangement menu"
-                    className="daw-floating-surface w-56 rounded-md border border-border bg-surface-overlay py-1 select-none"
+                    className="daw-floating-surface w-56 py-1 select-none"
                     onOpenAutoFocus={(event) => {
                         event.preventDefault();
                         const openingRadioId = activeRadioId ?? navigableArrangements[0]?.id;
@@ -212,7 +212,7 @@ export const ArrangementSelector = (): ReactElement | null => {
                                             ref={inputRef}
                                             type="text"
                                             size="micro"
-                                            className="mx-2 my-1 h-5 min-w-0 flex-1 border-primary/50 bg-background/50 px-1"
+                                            className="mx-2 my-1 h-5 min-w-0 flex-1 bg-background/50 px-1"
                                             value={editName}
                                             onChange={(event) => setEditName(event.target.value)}
                                             onKeyDown={(event) => {
@@ -241,9 +241,9 @@ export const ArrangementSelector = (): ReactElement | null => {
                                                 aria-checked={isActive}
                                                 tabIndex={arr.id === radioTabStopId ? 0 : -1}
                                                 className={cn(
-                                                    'flex-1 cursor-pointer rounded-sm px-2 py-1',
+                                                    'min-w-0 flex-1 cursor-pointer rounded-sm px-2 py-1',
                                                     isActive
-                                                        ? 'bg-primary/10 text-primary font-medium'
+                                                        ? 'bg-lit/10 text-lit font-medium'
                                                         : 'hover:bg-accent/50 text-foreground transition-colors'
                                                 )}
                                                 onClick={() => handleSwitch(arr.id, arr.name)}
@@ -261,6 +261,7 @@ export const ArrangementSelector = (): ReactElement | null => {
                                                 }}
                                             >
                                                 <DawPickerRow
+                                                    selection="pick-one"
                                                     heading={arr.name}
                                                     active={isActive}
                                                     compact
@@ -306,26 +307,16 @@ export const ArrangementSelector = (): ReactElement | null => {
 
                     <DawMenuSeparator role="separator" />
 
-                    <Button
-                        ref={newArrangementRef}
-                        variant="bare"
-                        size="bare"
-                        type="button"
-                        className="flex w-full items-center gap-2 px-3 py-1.5 text-xs text-foreground hover:bg-accent/50 transition-colors"
-                        role="menuitem"
-                        onClick={handleCreate}
-                    >
+                    <Button ref={newArrangementRef} variant="row" type="button" role="menuitem" onClick={handleCreate}>
                         <Plus className="size-3 text-muted-foreground shrink-0" />
                         <span>New Arrangement</span>
                     </Button>
 
                     <Button
                         ref={duplicateArrangementRef}
-                        variant="bare"
-                        size="bare"
+                        variant="row"
                         type="button"
                         disabled={!currentArrangement}
-                        className="flex w-full items-center gap-2 px-3 py-1.5 text-xs text-foreground hover:bg-accent/50 transition-colors"
                         role="menuitem"
                         onClick={handleDuplicate}
                     >

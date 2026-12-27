@@ -30,9 +30,53 @@ function incomingAnchor(boundary: NativeCaptureBoundary): NativeCaptureSnapshot 
     };
 }
 
+function hasWrapBoundaryAtOrBefore(boundaries: ReadonlyMap<string, NativeCaptureBoundary>, target: number): boolean {
+    for (const boundary of boundaries.values()) {
+        if (boundary.key.includes(':wrap:') && boundary.contextSeconds <= target) {
+            return true;
+        }
+    }
+    return false;
+}
+
+function hasLoopWrapsAdvanceAtOrBefore(epochs: ReadonlyMap<string, Epoch>, target: number): boolean {
+    const byClock = new Map<
+        string,
+        { earliestTime: number; earliestWraps: number; latestTime: number; latestWraps: number | null }
+    >();
+    for (const epoch of epochs.values()) {
+        for (const snapshot of [epoch.first, epoch.last]) {
+            const baseline = snapshot.observedFrom?.loopWraps ?? snapshot.loopWraps;
+            const entry = byClock.get(snapshot.clockIdentity) ?? {
+                earliestTime: Infinity,
+                earliestWraps: baseline,
+                latestTime: -Infinity,
+                latestWraps: null,
+            };
+            if (snapshot.contextSeconds < entry.earliestTime) {
+                entry.earliestTime = snapshot.contextSeconds;
+                entry.earliestWraps = baseline;
+            } else if (snapshot.contextSeconds === entry.earliestTime) {
+                entry.earliestWraps = Math.min(entry.earliestWraps, baseline);
+            }
+            if (snapshot.contextSeconds <= target) {
+                if (snapshot.contextSeconds > entry.latestTime) {
+                    entry.latestTime = snapshot.contextSeconds;
+                    entry.latestWraps = snapshot.loopWraps;
+                } else if (snapshot.contextSeconds === entry.latestTime) {
+                    entry.latestWraps = Math.max(entry.latestWraps ?? -Infinity, snapshot.loopWraps);
+                }
+            }
+            byClock.set(snapshot.clockIdentity, entry);
+        }
+    }
+    return [...byClock.values()].some((entry) => entry.latestWraps !== null && entry.latestWraps > entry.earliestWraps);
+}
+
 /** Confirmed native occurrences stay with the input that captured their PCM. */
 class NativeRecordingCaptureHistory {
     private projectionKnown = false;
+    private boundedByObservedDates = false;
     private historyComplete = true;
     private endingRefused = false;
     private automaticEnding: { outBeat: number; contextSeconds: number; anchor: NativeCaptureSnapshot } | null = null;
@@ -85,6 +129,9 @@ class NativeRecordingCaptureHistory {
             }
         }
         this.projectionKnown = snapshot.forwardAuthorized !== false;
+        if (this.projectionKnown) {
+            this.boundedByObservedDates = false;
+        }
     }
 
     isProjectionKnown(): boolean {
@@ -150,6 +197,14 @@ class NativeRecordingCaptureHistory {
         };
     }
 
+    boundProjectionByObservedDates(): void {
+        this.boundedByObservedDates = true;
+    }
+
+    isProjectionBoundedByObservedDates(): boolean {
+        return this.boundedByObservedDates;
+    }
+
     refuseProjection(reason: 'unavailable' | 'ending' = 'unavailable'): void {
         this.projectionKnown = false;
         if (reason === 'ending') {
@@ -185,6 +240,9 @@ class NativeRecordingCaptureHistory {
 
     entryAt(sampleZeroContextSeconds: number): Entry | null {
         const target = sampleZeroContextSeconds - this.latencySeconds;
+        if (this.boundedByObservedDates && target > (this.lastObservation?.contextSeconds ?? -Infinity)) {
+            return null;
+        }
         const anchors: NativeCaptureSnapshot[] = [];
         for (const epoch of this.epochs.values()) {
             for (const snapshot of [epoch.first, epoch.last]) {
@@ -223,6 +281,14 @@ class NativeRecordingCaptureHistory {
             }
         }
         return nativeRecordingEntry(anchor, target, this.witnessedWrapsAfter(anchor, target));
+    }
+
+    hasWrappedBefore(sampleZeroContextSeconds: number): boolean {
+        if (!this.historyComplete) {
+            return true;
+        }
+        const target = sampleZeroContextSeconds - this.latencySeconds;
+        return hasWrapBoundaryAtOrBefore(this.boundaries, target) || hasLoopWrapsAdvanceAtOrBefore(this.epochs, target);
     }
 
     private witnessedWrapsAfter(anchor: NativeCaptureSnapshot, target: number): number {

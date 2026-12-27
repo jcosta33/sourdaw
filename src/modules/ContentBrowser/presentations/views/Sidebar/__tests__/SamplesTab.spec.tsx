@@ -17,7 +17,7 @@ vi.mock('../../../../useCases/addBrowserSample', () => ({
 
 // Preview assertions spy through `getCachedAudioBuffer`; every other
 // AudioEngine key in this factory is an unread graph-coverage stub (`vi.fn()`
-// and `audioEngine: {}`).
+// and `AudioEngineToken: {}`).
 vi.mock('#/modules/AudioEngine/useCases', () => ({
     takesCarriedNativeNotes: vi.fn(() => false),
     writeNativeBuiltinParameters: vi.fn(),
@@ -32,7 +32,7 @@ vi.mock('#/modules/AudioEngine/useCases', () => ({
     analyzePitchForClip: vi.fn(),
     applyNoteExpression: vi.fn(),
     applyRuntimeGraphDelta: vi.fn(),
-    audioEngine: {},
+    AudioEngineToken: {},
     cacheAudioBuffer: vi.fn(),
     clearReportedLatency: vi.fn(),
     createRuntimeGraphTopologyFingerprint: vi.fn(),

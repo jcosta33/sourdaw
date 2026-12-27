@@ -60,8 +60,9 @@ cuts the other.
 
 **Plain Bread** pad names, left to right, top to bottom: **Kick**, **Snare**, **Closed HH**,
 **Open HH**, **Clap**, **Rim**, **Low Tom**, **Mid Tom**, **Hi Tom**, **Crash**, **Ride**,
-**Cowbell**, **Clave**, **Shaker**, **Perc 1**, **Perc 2**. Kick is MIDI note 36; each next pad is
-one semitone up.
+**Cowbell**, **Clave**, **Shaker**, **FM Block**, **FM Bell**. Kick is MIDI note 36, and each
+next pad is one semitone up. Older Toaster instances that use the original layout can still
+show **Perc 1** and **Perc 2**.
 
 A muted pad shows **Mute** over the button.
 
@@ -81,10 +82,10 @@ is no control on this panel to set those; they only show when a step already has
 
 ## Transport
 
-| Control           | What it does                                                                                                                                                                                                            |
-| ----------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Play**/**Stop** | Starts or stops Toaster's sequencer at the arrangement tempo. Disabled when the assigned groove is not usable. Live only — not part of export or native playback until **To timeline** writes the pattern to the track. |
-| **To timeline**   | Writes the pattern onto the track as MIDI notes. Same disable rule as **Play**.                                                                                                                                         |
+| Control           | What it does                                                                                                                                                                                                                                   |
+| ----------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Play**/**Stop** | Starts or stops Toaster's sequencer at the arrangement tempo. An unusable assigned groove disables **Play**. **Stop** stays available while the sequencer is running. Use **To timeline** to write the pattern for export and native playback. |
+| **To timeline**   | Writes the pattern onto the track as MIDI notes. Disabled when the assigned groove is not usable.                                                                                                                                              |
 
 Status copy includes **Straight timing is active; no groove is assigned.** when nothing is assigned,
 and **The assigned groove is compatible with this pattern.** when it is.

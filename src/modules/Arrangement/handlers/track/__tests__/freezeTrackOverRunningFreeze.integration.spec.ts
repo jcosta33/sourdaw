@@ -901,4 +901,31 @@ describe('freezeTrack started over a running freeze', () => {
         first.release();
         await running;
     });
+
+    it('cancels the running refresh, ends unfrozen, and undoes an unfreeze to the stale take the refresh started from', async () => {
+        const prior = TrackDummy.create({ id: 'freeze-track', ...STALE_TAKE });
+        seedTrack(prior);
+        const first = holdFirstRender();
+        const running = freeze();
+        await first.entered;
+        expect(projectedTrack().freezeState.status).toBe('freezing');
+
+        await executeAppAction({ type: 'unfreezeTrack', payload: { trackId: 'freeze-track' } });
+
+        expect(activeFreezeTasks.has('freeze-track')).toBe(false);
+        expect(render.mock.calls[0]?.[3]?.abortSignal?.aborted).toBe(true);
+        for (const track of [rawTrack(), projectedTrack()]) {
+            expect(track.freezeState).toEqual({ status: 'unfrozen' });
+            expect(track.frozen).toBe(false);
+        }
+
+        await undo();
+        for (const track of [rawTrack(), projectedTrack()]) {
+            expect(track.frozen).toBe(true);
+            expect(track.frozenBufferId).toBe('old-take');
+            expect(track.freezeState).toEqual(prior.freezeState);
+        }
+        first.release();
+        await running;
+    });
 });

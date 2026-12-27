@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeAll, beforeEach, vi } from 'vitest';
 
+import { createNoopAudioDeviceRuntimeSink } from '#/helpers/__tests__/audioDeviceRuntimeSink.mock';
 import { trackStore, type Track } from '#/modules/Arrangement/stores';
 import { freezeTrack } from '#/modules/Arrangement/useCases';
 import * as synthVoices from '#/modules/Synth/useCases';
@@ -8,7 +9,9 @@ import {
     createOfflineWorkletRenderHarness,
     harnessRmsBetween,
 } from '../../../../helpers/__tests__/offlineWorkletRenderHarness';
+import { registeredParameterChase } from '../../ports/registeredParameterChase';
 import { audioBufferCache } from '../../stores/audioBufferCache';
+import { configureAudioDeviceRuntimeSink } from '../../useCases/configureAudioDeviceRuntimeSink';
 import { builtinSynthVoice } from '../../useCases/scheduling/builtinSynthVoice';
 
 // The voices this spec's notes sound through, as the composition root registers them.
@@ -185,6 +188,7 @@ describe('freezing a Grand Boule track', () => {
     });
 
     beforeEach(async () => {
+        configureAudioDeviceRuntimeSink(createNoopAudioDeviceRuntimeSink());
         vi.stubGlobal('OfflineAudioContext', harness.OfflineAudioContext);
         vi.stubGlobal('AudioWorkletNode', harness.AudioWorkletNode);
         vi.stubGlobal(
@@ -217,6 +221,7 @@ describe('freezing a Grand Boule track', () => {
                 };
             },
         });
+        registeredParameterChase.fill(() => []);
         configureOfflineMidiEventProjection({
             createProjector: () => (input) => input.events,
             selectProbability: () => true,

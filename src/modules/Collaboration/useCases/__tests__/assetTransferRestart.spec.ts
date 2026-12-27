@@ -542,9 +542,9 @@ describe('persisted asset restart over production serialized frames', () => {
             Reflect.set(repository, 'remove', remove);
             const cleanupError = new Error('delayed cleanup refusal');
             const warning = vi.spyOn(logger, 'warn');
-            let cancellation: Promise<void> | undefined;
+            let cancellation: Promise<PromiseSettledResult<void>[]> | undefined;
             if (outcome === 'cancel') {
-                cancellation = expect(receiver.transfer.cancelAssetRequest(hash)).rejects.toThrow(cleanupError);
+                cancellation = Promise.allSettled([receiver.transfer.cancelAssetRequest(hash)]);
             } else {
                 await receiver.transfer.handleMessage('sender-before-reload', {
                     type: 'crdt-sync',
@@ -578,7 +578,9 @@ describe('persisted asset restart over production serialized frames', () => {
                 expect(await handoff.commit()).toMatchObject({ status: 'committed' });
             }
             cleanup.reject(cleanupError);
-            await cancellation;
+            if (outcome === 'cancel') {
+                expect(await cancellation).toEqual([{ status: 'rejected', reason: cleanupError }]);
+            }
             await vi.waitFor(() =>
                 expect(warning).toHaveBeenCalledWith('[AssetTransfer] Resume cleanup remains pending:', cleanupError)
             );

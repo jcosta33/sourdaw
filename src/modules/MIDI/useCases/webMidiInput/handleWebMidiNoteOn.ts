@@ -3,9 +3,9 @@ import { logger } from '#/infra/logger/appLogger';
 import { activeRecordingRef } from '#/modules/Arrangement/stores';
 import {
     applyNoteExpression,
-    audioEngine,
     findMidiTransformDevice,
     isBypassedNoteReceiver,
+    readAudioEngine,
     resolveDrumKitBy,
     resolveDrumKitOutputGain,
     resolveLiveNoteControls,
@@ -37,7 +37,7 @@ import { resolveInstrumentTrack } from './resolveInstrumentTrack';
 import { resolveLiveInputNoteReceiver } from './resolveLiveInputNoteReceiver';
 import { resolveNativeNoteSink } from './resolveNativeNoteSink';
 import { retireDrainOfRemovedYeast } from './retireDrainOfRemovedYeast';
-import { velocityCalibration } from './velocityCalibration';
+import { calibrateNativeLiveVelocity, velocityCalibration } from './velocityCalibration';
 import { voiceYeastNoteOn } from './voiceYeastNoteOn';
 
 /**
@@ -112,7 +112,7 @@ export const handleWebMidiNoteOn = inject({
                     ?.tracks.find((track) => track.id === targetTrackId)
                     ?.clips.find((clip) => clip.type === 'midi' && activeRecordingRef.current.includes(clip.id))?.id;
             }
-            const engine = audioEngine;
+            const engine = readAudioEngine();
             // When the key was struck, not when this handler got its turn on
             // the main thread (audit MD-1). Everything downstream — the voice
             // dispatch frame and the recorded note length — is measured from
@@ -385,12 +385,17 @@ export const handleWebMidiNoteOn = inject({
             // never fall into a built-in branch that would voice it there instead.
             const nativeSink = instrumentTrack ? resolveNativeNoteSink(instrumentTrack, deps) : null;
             if (nativeSink) {
+                let nativeVelocity = velocity;
+                if (nativeSink.type === 'grand-boule' && nativeSink.externalInstanceId === undefined) {
+                    nativeVelocity = calibrateNativeLiveVelocity(nativeSink.id, velocity);
+                }
+
                 noteData.nativeDeviceId = nativeSink.id;
                 void deps.sendNativeLiveMidiNote({
                     trackId: instrumentTrackId,
                     deviceId: nativeSink.id,
                     note,
-                    velocity,
+                    velocity: nativeVelocity,
                     channel,
                     isNoteOn: true,
                 });

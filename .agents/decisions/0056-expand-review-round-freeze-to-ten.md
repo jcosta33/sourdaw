@@ -2,7 +2,7 @@
 type: adr
 id: 0056
 title: Expand the review-round freeze to ten
-status: accepted
+status: partially superseded by 0070 (the hard freeze only; the ten-round threshold stays)
 date: 2026-11-09
 owner: The Sourdaw team
 sources:

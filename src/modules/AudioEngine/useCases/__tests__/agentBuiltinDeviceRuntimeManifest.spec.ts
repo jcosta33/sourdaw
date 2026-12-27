@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
+import { isFaustModule as matchesFaustModule } from '#/modules/PluginHost/useCases';
+
 import { findReleasedWasmDescriptor } from '../../engine/wasmDeviceRegistry';
 import { getBuiltinDeviceRuntimeVersion } from '../../models/BuiltinDeviceRuntime';
 import { BUILTIN_DEVICE_NODE_FACTORIES } from '../../repositories/deviceNodeFactory';
@@ -82,7 +84,7 @@ describe('built-in device runtime manifest', () => {
                     BUILTIN_DEVICE_NODE_FACTORIES.find((factory) => factory.type === runtime.type)?.runtime.live
                 ).toBe(runtime.live);
             } else {
-                expect(findReleasedWasmDescriptor(runtime.type)?.runtime).toBe(runtime.live);
+                expect(findReleasedWasmDescriptor(runtime.type, matchesFaustModule)?.runtime).toBe(runtime.live);
             }
 
             if (runtime.offline.source === 'AudioEngine.deviceNodeFactory') {

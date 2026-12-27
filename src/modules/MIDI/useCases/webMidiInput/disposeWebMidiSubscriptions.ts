@@ -5,10 +5,14 @@ export function disposeWebMidiSubscriptions(): void {
         disposeTrackStoreSubscription,
         disposeYeastNotesOffSubscription,
         disposeRecordedControllerTakeSubscription,
+        disposeHostedSinkMoveSubscription,
+        disposeInputResetListener,
     } = webMidiSubscriptionState;
     webMidiSubscriptionState.disposeTrackStoreSubscription = null;
     webMidiSubscriptionState.disposeYeastNotesOffSubscription = null;
     webMidiSubscriptionState.disposeRecordedControllerTakeSubscription = null;
+    webMidiSubscriptionState.disposeHostedSinkMoveSubscription = null;
+    webMidiSubscriptionState.disposeInputResetListener = null;
 
     try {
         disposeTrackStoreSubscription?.();
@@ -16,7 +20,15 @@ export function disposeWebMidiSubscriptions(): void {
         try {
             disposeYeastNotesOffSubscription?.();
         } finally {
-            disposeRecordedControllerTakeSubscription?.();
+            try {
+                disposeRecordedControllerTakeSubscription?.();
+            } finally {
+                try {
+                    disposeHostedSinkMoveSubscription?.();
+                } finally {
+                    disposeInputResetListener?.();
+                }
+            }
         }
     }
 }

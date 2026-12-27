@@ -33,6 +33,11 @@ source build. Model weights are separate artifacts with separate terms.
 | RAVE            | Unavailable; its model path is withheld from admission.                                                                                                             |
 | Stem separation | Unavailable; no compatible model is admitted.                                                                                                                       |
 
+Whisper download consent, release admission, size and digest checks, cancellation, and native
+installation remain in the operation; its repository reads the pinned artifact and computes the
+digest. Kokoro rendering admits the known voice and owns render cancellation, while its repository
+fetches and verifies the voice embedding before caching it and returning a separate style slice.
+
 The source tree can contain runtime code, manifests, and integration paths that
 are not release-admitted. Admission is the product boundary, not the import graph.
 Code licenses also do not settle the license or redistribution terms for model

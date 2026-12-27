@@ -23,6 +23,7 @@ import { captureAgentProjectInspectionState } from '../captureCommandBatchPrefli
 import { registerProjectSlotProjections } from '../registerProjectSlotProjections';
 
 import { fillActionDispatchRegisteredPorts } from './fillActionDispatchRegisteredPorts';
+import { fillAudioEngineToken } from './fillAudioEngineToken';
 
 // Two collaborators change the same field at once. Automerge resolves the
 // conflict to the same value on every peer, so each peer's stores must show
@@ -122,6 +123,7 @@ describe('a conflict two collaborators create by editing one field at once', () 
             vi.fn(() => undefined)
         );
         fillActionDispatchRegisteredPorts();
+        fillAudioEngineToken();
         registerCrdtStorageRuntime();
         registerProjectSlotProjections();
         agentProjectInspectionPort.setProvider(captureAgentProjectInspectionState);

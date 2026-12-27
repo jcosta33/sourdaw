@@ -20,10 +20,24 @@
  * already-mapped view between two `Atomics` counter bumps.
  */
 
+import {
+    advanceWorkletFrameClock,
+    createWorkletFrameClock,
+    nextWorkletFrame,
+    WORKLET_RENDER_QUANTUM_FRAMES,
+} from '#/infra/audioWorklet/workletFrameClock';
+
 import { FERMENTER_AUTOMATION_PARAM_IDS } from '../models/FermenterAutomationParams';
+import {
+    FERMENTER_OFFLINE_NOTES_ADMITTED,
+    type AdmitFermenterOfflineNotes,
+    type FermenterOfflineNote,
+    type FermenterNoteMessage,
+} from '../models/FermenterOfflineNotes';
 import { resolveProcessorWasmModule } from '../transformers/resolveProcessorWasmModule';
 import { initSync, FermenterInstance } from '../wasm/daw_dsp.js';
 
+import { assertFermenterOfflineNotePlan } from './assertFermenterOfflineNotePlan';
 import { beginTelemetryPublish, endTelemetryPublish } from './telemetrySeqlock';
 import { WasmView } from './wasmView';
 
@@ -65,6 +79,7 @@ const TELEMETRY_SLOT_FLOATS = 160;
 const TELEMETRY_PEAK_L_IDX = 0;
 const TELEMETRY_PEAK_R_IDX = 1;
 const TELEMETRY_LIFECYCLE_IDX = 2;
+const TELEMETRY_ACTIVE_VOICES_IDX = 3;
 const TELEMETRY_SCOPE_BASE = 32;
 const TELEMETRY_SCOPE_SAMPLES = 128;
 const PROCESS_LIFECYCLE_SLEEP = 3;
@@ -112,40 +127,21 @@ type ParamAutomationSchedule = {
     lastValue: number | undefined;
 };
 
-/**
- * MPE per-note expression (audit MD-2). Values arrive already normalised to
- * engine units by `applyNoteExpression`, so the worklet only routes them.
- */
-type NoteExpressionMsg = {
-    type: 'noteExpression';
-    note: number;
-    channel: number;
-    bendSemitones: number;
-    pressure: number;
-    slide: number;
-    sampleFrame?: number;
-};
 type FermenterControlMsg =
-    | { type: 'noteOn'; note: number; velocity: number; sampleFrame?: number; channel?: number }
-    | { type: 'noteOff'; note: number; sampleFrame?: number; channel?: number }
-    | NoteExpressionMsg
+    | FermenterNoteMessage
     | { type: 'allNotesOff' }
     | { type: 'param'; name: string; value: number }
     | { type: 'paramAutomation'; paramId: number; segments: ParamAutomationSegment[] }
     | { type: 'patch'; patch: Record<string, number | number[]> };
 
 type FermenterMsg =
+    | AdmitFermenterOfflineNotes
     | { type: 'init' }
     | { type: typeof INIT_SAB_MESSAGE_TYPE; sab: SharedArrayBuffer; byteOffset: number }
     | { type: 'dispose' }
     | FermenterControlMsg;
 
-type FermenterScheduledEvent =
-    | { type: 'noteOn'; note: number; velocity: number; sampleFrame: number; channel?: number }
-    | { type: 'noteOff'; note: number; sampleFrame: number; channel?: number }
-    | (NoteExpressionMsg & { sampleFrame: number });
-
-type FermenterQueued = FermenterScheduledEvent & { queueSequence: number };
+type FermenterQueued = FermenterOfflineNote & { queueSequence: number };
 type FermenterSchedulingMode = 'live' | 'offline';
 
 function resolveSchedulingMode(options: unknown): FermenterSchedulingMode {
@@ -190,11 +186,13 @@ class FermenterProcessor extends AudioWorkletProcessor {
     _instance: FermenterInstance | null = null;
     _memory: WebAssembly.Memory | null = null;
     _ready = false;
+    _clock = createWorkletFrameClock();
     _faulted = false;
     _disposed = false;
     _schedulingMode: FermenterSchedulingMode;
     _queue: FermenterQueued[] = [];
     _nextQueueSequence = 0;
+    _offlineNotesAdmitted = false;
     _paramAutomation: ParamAutomationSchedule[] = [];
     /** Telemetry slot floats (peaks + scope waveform); null until `init-sab`. */
     _telemetryView: Float32Array | null = null;
@@ -236,6 +234,8 @@ class FermenterProcessor extends AudioWorkletProcessor {
                     this._telemetryView = new Float32Array(msg.sab, msg.byteOffset, TELEMETRY_SLOT_FLOATS);
                     this._telemetrySeqView = new Int32Array(msg.sab, msg.byteOffset, TELEMETRY_SLOT_FLOATS);
                     this._lastPublishedLifecycleState = null;
+                } else if (msg.type === 'admit-offline-fermenter-notes') {
+                    this._admitOfflineNotes(msg.notes);
                 } else if (this._ready) {
                     this._handleMessage(msg);
                 }
@@ -308,7 +308,25 @@ class FermenterProcessor extends AudioWorkletProcessor {
         this.port.postMessage({ type: 'ready' });
     }
 
-    _enqueue(msg: FermenterScheduledEvent): void {
+    _admitOfflineNotes(notes: unknown): void {
+        if (this._schedulingMode !== 'offline' || this._isTerminated() || !this._ready) {
+            throw new Error('Fermenter offline processor is unavailable');
+        }
+        if (this._clock.started || currentFrame !== 0) {
+            throw new Error('Fermenter offline notes arrived after rendering started');
+        }
+        if (this._offlineNotesAdmitted || this._queue.length > 0) {
+            throw new Error('Fermenter offline notes were already queued');
+        }
+        assertFermenterOfflineNotePlan(notes);
+        for (const note of notes) {
+            this._enqueue(note);
+        }
+        this._offlineNotesAdmitted = true;
+        this.port.postMessage({ type: FERMENTER_OFFLINE_NOTES_ADMITTED });
+    }
+
+    _enqueue(msg: FermenterOfflineNote): void {
         if (this._schedulingMode === 'live' && this._queue.length >= MAX_PENDING_SCHEDULED_EVENTS) {
             throw new RangeError(
                 `Fermenter scheduled-event queue exceeded ${MAX_PENDING_SCHEDULED_EVENTS} pending events`
@@ -397,7 +415,7 @@ class FermenterProcessor extends AudioWorkletProcessor {
                 if (!Number.isSafeInteger(frame) || frame < 0) {
                     return;
                 }
-                if (frame >= currentFrame) {
+                if (frame >= nextWorkletFrame(this._clock, currentFrame)) {
                     this._enqueue({ ...msg, sampleFrame: frame });
                     return;
                 }
@@ -552,14 +570,29 @@ class FermenterProcessor extends AudioWorkletProcessor {
         }
     }
 
-    _publishTelemetry(outL: Float32Array, outR: Float32Array | null, frames: number, lifecycleState: number): void {
+    _publishTelemetry(
+        inst: FermenterInstance,
+        outL: Float32Array,
+        outR: Float32Array | null,
+        lifecycleState: number
+    ): void {
+        const frames = outL.length;
         const telemetryView = this._telemetryView;
         if (!telemetryView) {
             return;
         }
         const lifecycleChanged = lifecycleState !== this._lastPublishedLifecycleState;
-        const periodicPublishDue = currentFrame % TELEMETRY_PERIOD_FRAMES < frames;
-        if (!lifecycleChanged && (lifecycleState === PROCESS_LIFECYCLE_SLEEP || !periodicPublishDue)) {
+        const periodicPublishDue = this._clock.frame % TELEMETRY_PERIOD_FRAMES < frames;
+        if (!lifecycleChanged && !periodicPublishDue) {
+            return;
+        }
+        // Zero means the slot has never been published; store the DSP count plus one.
+        const activeVoices = inst.active_voices() + 1;
+        if (
+            !lifecycleChanged &&
+            lifecycleState === PROCESS_LIFECYCLE_SLEEP &&
+            telemetryView[TELEMETRY_ACTIVE_VOICES_IDX] === activeVoices
+        ) {
             return;
         }
         let peakL = 0;
@@ -581,6 +614,7 @@ class FermenterProcessor extends AudioWorkletProcessor {
         telemetryView[TELEMETRY_PEAK_L_IDX] = peakL;
         telemetryView[TELEMETRY_PEAK_R_IDX] = peakR;
         telemetryView[TELEMETRY_LIFECYCLE_IDX] = lifecycleState;
+        telemetryView[TELEMETRY_ACTIVE_VOICES_IDX] = activeVoices;
         for (let index = 0; index < TELEMETRY_SCOPE_SAMPLES; index++) {
             telemetryView[TELEMETRY_SCOPE_BASE + index] = outL[Math.floor(index * step)] ?? 0;
         }
@@ -589,6 +623,7 @@ class FermenterProcessor extends AudioWorkletProcessor {
     }
 
     process(_inputs: Float32Array[][], outputs: Float32Array[][]): boolean {
+        const blockStart = advanceWorkletFrameClock(this._clock, currentFrame, WORKLET_RENDER_QUANTUM_FRAMES);
         if (this._isTerminated()) {
             silenceOutput(outputs);
             return false;
@@ -618,15 +653,15 @@ class FermenterProcessor extends AudioWorkletProcessor {
             // Drained after every render guard and inside the WASM fault
             // boundary. A declined block leaves its events queued, while a trap
             // from an offset-carrying push faults and reports like process().
-            this._drainQueue(currentFrame, currentFrame + frames);
-            this._applyParamAutomation(currentFrame);
+            this._drainQueue(blockStart, blockStart + frames);
+            this._applyParamAutomation(blockStart);
             const lifecycleState = inst.lifecycle_state();
             const out1 = output[1] ?? null;
             if (lifecycleState === PROCESS_LIFECYCLE_SLEEP) {
                 inst.advance_silence();
                 out0.fill(0);
                 out1?.fill(0);
-                this._publishTelemetry(out0, out1, frames, lifecycleState);
+                this._publishTelemetry(inst, out0, out1, lifecycleState);
                 return true;
             }
             const leftPtr = inst.process(frames);
@@ -654,7 +689,7 @@ class FermenterProcessor extends AudioWorkletProcessor {
             // bracketing it are the shared seqlock, so a main-thread poll landing
             // mid-publish retries instead of pairing a new peak with a half-written
             // waveform. Skipped entirely when no slot was supplied.
-            this._publishTelemetry(outL, outR, frames, lifecycleState);
+            this._publishTelemetry(inst, outL, outR, lifecycleState);
         } catch (error) {
             silenceOutput(outputs);
             this._fault(error);

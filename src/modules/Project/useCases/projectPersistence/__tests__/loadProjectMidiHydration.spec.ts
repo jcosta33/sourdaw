@@ -1,6 +1,7 @@
 import { change, from, type Doc } from '@automerge/automerge';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 import { registerProjectLifecycle } from '#/app/registerProjectLifecycle';
 import { registerProjectSlotProjections } from '#/app/registerProjectSlotProjections';
 import {
@@ -101,6 +102,7 @@ describe('project-load MIDI hydration', () => {
     const frameCallbacks: FrameRequestCallback[] = [];
 
     beforeEach(() => {
+        fillAudioEngineToken();
         configureAutomergeStoragePort(null);
         registerProjectSlotProjections();
         registerProjectLifecycle();

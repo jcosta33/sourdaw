@@ -1,5 +1,6 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { defaultTrackState, trackStore } from '#/modules/Arrangement/stores';
 import {
     getAudioContext,
     importCachedAudioBuffers,
@@ -7,6 +8,7 @@ import {
     resetAudioGraph,
 } from '#/modules/AudioEngine/useCases';
 import { compactProject, resetCrdtProject, startCrdtAutoSave } from '#/modules/CrdtDocument/useCases';
+import { tempoProjectRevisionStore } from '#/modules/Transport/stores';
 import { ensureTrackStrips, stopPlayback } from '#/modules/Transport/useCases';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
@@ -22,6 +24,7 @@ import { unsavedClosedTakes } from '../../projectPersistence/helpers/unsavedClos
 import { loadProject } from '../../projectPersistence/loadProject';
 import { prepareProjectDirectoryRead } from '../../projectPersistence/projectDirectoryRead';
 import { setProjectIdentityTransitionDependencies } from '../../projectPersistence/projectIdentityTransitionDependencies';
+import { initProjectDirtyTracking } from '../../projectPersistence/saveProject/initProjectDirtyTracking';
 import { saveProject } from '../../projectPersistence/saveProject/saveProject';
 import { loadRecentProject } from '../loadRecentProject';
 
@@ -79,6 +82,10 @@ vi.mock('#/modules/Transport/useCases', () => ({
 vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
     const actual = await importOriginal<typeof import('#/modules/AudioEngine/useCases')>();
     return {
+        setTrackVcaMultiplier: vi.fn(),
+        isNativeProgrammeOutputOwned: () => false,
+        requestNativeLiveClipMove: vi.fn(),
+        clearParkedNativeClapAuxReturn: vi.fn<() => Promise<void>>().mockResolvedValue(undefined),
         resolveStoredControllerHosting: actual.resolveStoredControllerHosting,
         engineSampleRateOf: vi.fn((): number | null => null),
         acceptsSidechainInput: actual.acceptsSidechainInput,
@@ -127,12 +134,16 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         importCachedAudioBuffers: vi.fn().mockResolvedValue({ persist: () => Promise.resolve(true), publish: () => 0 }),
         prepareCachedAudioBuffersFromIdb: vi.fn().mockResolvedValue({ cancel: () => undefined, publish: () => 0 }),
         applyNoteExpression: vi.fn(),
-        audioEngine: {},
+        AudioEngineToken: {},
+        readAudioEngine: vi.fn(),
         clearRuntimeCachedAudioBuffers: vi.fn(),
         getCompensationDelay: vi.fn(),
         getDefaultBendRangeSemitones: vi.fn(),
         getFactoryDrumKitByIndex: vi.fn(),
         isDeviceCarriedByNativeSession: () => false,
+        sendNativeLiveMidiChannel: () => Promise.resolve(true),
+        releaseNativeLiveHolds: () => Promise.resolve(),
+        discardNativeLiveHoldReleases: () => Promise.resolve(),
         sendNativeLiveMidiControl: () => Promise.resolve(true),
         sendNativeLiveMidiNote: () => Promise.resolve(true),
         // Reached transitively through the load graph but never invoked by these
@@ -154,6 +165,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         restoreUnpinnedAudioBuffersFromIdb: vi.fn(),
         holdAudioBufferForSession: vi.fn(),
         getDeviceChainTailSeconds: vi.fn(),
+        getFrozenTrackPrintedLatency: vi.fn(() => 0),
         getEngineState: vi.fn(),
         getRuntimeGraphRevision: vi.fn(),
         getTrackStrip: vi.fn(),
@@ -188,6 +200,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
     };
 });
 vi.mock('#/modules/Command/useCases', () => ({
+    isAppActionConflictError: vi.fn(() => false),
     commitUndoEntry: vi.fn(),
     createUndoEntry: vi.fn(),
     reconcileSessionUndoForProject: vi.fn(() => {
@@ -207,6 +220,7 @@ vi.mock('#/modules/Command/useCases', () => ({
     executeAppActionBatch: vi.fn(),
     isAppActionCommittedError: vi.fn(() => false),
     REDO_NOT_APPLIED: Symbol('REDO_NOT_APPLIED'),
+    UNDO_CONFLICT: Symbol('UNDO_CONFLICT'),
     syncActionReplayMetadata: vi.fn(),
 }));
 vi.mock('#/modules/CrdtDocument/useCases', async (importOriginal) => ({
@@ -326,6 +340,18 @@ describe('loadRecentProject', () => {
         vi.mocked(prepareCachedAudioBuffersFromIdb)
             .mockReset()
             .mockResolvedValue({ cancel: () => undefined, publish: () => 0 });
+    });
+
+    it('reports the load and warns when the previous folder cannot be forgotten', async () => {
+        vi.mocked(readNamedProjectJson).mockResolvedValue(validProject);
+        directoryMocks.clearLastProjectDirectoryBinding.mockRejectedValueOnce(new Error('IndexedDB unavailable'));
+
+        await expect(loadRecentProject('sourdaw:project:Large Project')).resolves.toBe('committed');
+
+        expect(notifyUser).toHaveBeenCalledExactlyOnceWith(
+            'Project opened, but this browser could not update its startup folder.',
+            'warning'
+        );
     });
 
     it('loads a named project that resolves only from the IndexedDB fallback', async () => {
@@ -468,6 +494,25 @@ describe('loadRecentProject', () => {
         vi.mocked(compactProject).mockRejectedValueOnce(new Error('snapshot persistence failed'));
 
         await expect(loadRecentProject('durability-required', { requireDurable: true })).resolves.toBe('failed');
+    });
+
+    it('returns failed for a requireDurable load superseded after authority switch before compaction', async () => {
+        vi.mocked(readNamedProjectJson).mockResolvedValue(validProject);
+        vi.mocked(compactProject).mockClear();
+        let newerLoad: ReturnType<typeof runProjectLoadTransaction> | undefined;
+        vi.mocked(writeProjectJson).mockImplementationOnce(async () => {
+            newerLoad = runProjectLoadTransaction();
+            await newerLoad.prepare();
+        });
+
+        try {
+            await expect(loadRecentProject('superseded-after-switch', { requireDurable: true })).resolves.toBe(
+                'failed'
+            );
+            expect(compactProject).not.toHaveBeenCalled();
+        } finally {
+            newerLoad?.abandon();
+        }
     });
 
     it('does not falsify a committed load when recent-project publication throws', async () => {
@@ -1041,6 +1086,43 @@ describe('loadRecentProject', () => {
                 configurable: true,
                 value: previousPicker,
             });
+        }
+    });
+
+    it('reflects an ordinary outgoing edit made during a pre-switch wait when the recent load fails', async () => {
+        vi.mocked(readNamedProjectJson).mockResolvedValueOnce(validProject);
+        const bufferRead = Promise.withResolvers<{ cancel: () => void; publish: () => number } | null>();
+        vi.mocked(prepareCachedAudioBuffersFromIdb).mockReturnValueOnce(bufferRead.promise);
+
+        projectStore.set({
+            ...structuredClone(defaultProjectStoreState),
+            name: 'Outgoing Project',
+            loading: false,
+            initialized: true,
+            dirty: false,
+        });
+        trackStore.set(structuredClone(defaultTrackState));
+        const stopDirtyTracking = initProjectDirtyTracking();
+        try {
+            const loading = loadRecentProject('failing-recent');
+            await vi.waitFor(() => expect(prepareCachedAudioBuffersFromIdb).toHaveBeenCalledTimes(1));
+            expect(projectStore.value).toMatchObject({ loading: true, initialized: false, dirty: false });
+
+            trackStore.set({ ...structuredClone(defaultTrackState), selectedTrackId: 'edited-track' });
+            tempoProjectRevisionStore.set((tempoProjectRevisionStore.value ?? 0) + 1);
+            expect(projectStore.value?.dirty).toBe(false);
+
+            bufferRead.reject(new Error('idb buffer read failed'));
+
+            await expect(loading).resolves.toBe('failed');
+            expect(projectStore.value).toMatchObject({
+                name: 'Outgoing Project',
+                loading: false,
+                initialized: true,
+                dirty: true,
+            });
+        } finally {
+            stopDirtyTracking();
         }
     });
 });

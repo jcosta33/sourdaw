@@ -32,9 +32,12 @@ describe('syncSoloModePreference', () => {
     });
 
     it('applies the saved mode and synchronously follows preference updates and reset', () => {
-        updatePreferences({ patch: { soloMode: 'afl' } });
+        updatePreferences({ patch: { soloMode: 'pfl' } });
         unsubscribe = syncSoloModePreference();
-        expect(soloModeStore.value?.soloMode).toBe('afl');
+        expect(soloModeStore.value?.soloMode).toBe('pfl');
+
+        updatePreferences({ patch: { soloMode: 'sip' } });
+        expect(soloModeStore.value?.soloMode).toBe('sip');
 
         updatePreferences({ patch: { soloMode: 'pfl' } });
         expect(soloModeStore.value?.soloMode).toBe('pfl');
@@ -44,7 +47,7 @@ describe('syncSoloModePreference', () => {
 
         unsubscribe();
         unsubscribe = null;
-        updatePreferences({ patch: { soloMode: 'afl' } });
+        updatePreferences({ patch: { soloMode: 'pfl' } });
         expect(soloModeStore.value?.soloMode).toBe(defaultPreferences.soloMode);
     });
 
@@ -63,18 +66,18 @@ describe('syncSoloModePreference', () => {
     });
 
     it('reapplies an explicit saved choice after a session-only toolbar choice', () => {
-        updatePreferences({ patch: { soloMode: 'afl' } });
+        updatePreferences({ patch: { soloMode: 'pfl' } });
         unsubscribe = syncSoloModePreference();
-        setSoloMode('pfl');
+        setSoloMode('sip');
 
-        updatePreferences({ patch: { soloMode: 'afl' } });
+        updatePreferences({ patch: { soloMode: 'pfl' } });
 
-        expect(soloModeStore.value?.soloMode).toBe('afl');
+        expect(soloModeStore.value?.soloMode).toBe('pfl');
     });
 
     it('reapplies the default on Reset even when the saved value is already default', () => {
         unsubscribe = syncSoloModePreference();
-        setSoloMode('afl');
+        setSoloMode('pfl');
 
         resetPreferences();
 
@@ -94,7 +97,7 @@ describe('syncSoloModePreference', () => {
             updatePreferences({ patch: { soloMode: 'sip' } });
             expect(soloModeStore.value?.soloMode).toBe('sip');
 
-            setSoloMode('afl');
+            setSoloMode('pfl');
             resetPreferences();
             expect(soloModeStore.value?.soloMode).toBe('sip');
         } finally {
@@ -113,7 +116,7 @@ describe('syncSoloModePreference', () => {
         });
         unsubscribe = syncSoloModePreference();
         try {
-            setSoloMode('afl');
+            setSoloMode('pfl');
             resetPreferences();
             expect(soloModeStore.value?.soloMode).toBe('sip');
             expect(warning).toHaveBeenCalledWith('Error in event handler for preferences.soloModeApplied:', error);
@@ -124,6 +127,28 @@ describe('syncSoloModePreference', () => {
     });
 
     it('loads an already saved mode from the client preferences key on a fresh mount', async () => {
+        window.localStorage.setItem('sourdaw-preferences', stringify({ ...defaultPreferences, soloMode: 'pfl' }));
+        vi.resetModules();
+        const [
+            { preferencesStore: loadedPreferences },
+            { soloModeStore: freshSoloMode },
+            { syncSoloModePreference: sync },
+        ] = await Promise.all([
+            import('#/modules/Preferences/stores'),
+            import('../../../stores/soloModeStore'),
+            import('../syncSoloModePreference'),
+        ]);
+        const stop = sync();
+        try {
+            expect(loadedPreferences.value?.soloMode).toBe('pfl');
+            expect(freshSoloMode.value?.soloMode).toBe('pfl');
+        } finally {
+            stop();
+            window.localStorage.removeItem('sourdaw-preferences');
+        }
+    });
+
+    it('migrates legacy persisted soloMode "afl" from client preferences key to "sip" on a fresh mount', async () => {
         window.localStorage.setItem('sourdaw-preferences', stringify({ ...defaultPreferences, soloMode: 'afl' }));
         vi.resetModules();
         const [
@@ -137,8 +162,8 @@ describe('syncSoloModePreference', () => {
         ]);
         const stop = sync();
         try {
-            expect(loadedPreferences.value?.soloMode).toBe('afl');
-            expect(freshSoloMode.value?.soloMode).toBe('afl');
+            expect(loadedPreferences.value?.soloMode).toBe('sip');
+            expect(freshSoloMode.value?.soloMode).toBe('sip');
         } finally {
             stop();
             window.localStorage.removeItem('sourdaw-preferences');
