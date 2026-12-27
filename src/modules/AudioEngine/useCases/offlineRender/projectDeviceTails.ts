@@ -1,5 +1,6 @@
 import { getDeviceAutomationParameterId, resolveDeviceAutomationTargetIndex } from '#/utils/automationDeviceTarget';
 
+import { isBuiltinSynthDevice } from '../../models/NoteInputKindByDeviceType';
 import { isEngineHostedPluginDeviceType } from '../../repositories/deviceStrategy/isEngineHostedPluginDeviceType';
 import { type TailDeclarationLike } from '../../services/estimateRenderTailSeconds';
 
@@ -14,9 +15,18 @@ type DeviceChainEntry = {
     externalInstanceId?: string;
 };
 
+/** What a tail estimate reads of a lane: what it targets, and how far its values go. */
+export type TailAutomationLane = {
+    parameterId: string;
+    enabled?: boolean;
+    linkedLaneId?: string;
+    maxValue?: number;
+    points?: ReadonlyArray<{ value: number; curve: string }>;
+};
+
 export type ProjectDeviceTailsInput = {
     devices: ReadonlyArray<DeviceChainEntry>;
-    automationLanes?: ReadonlyArray<{ parameterId: string; enabled?: boolean }>;
+    automationLanes?: ReadonlyArray<TailAutomationLane>;
     /**
      * Resolves a device type to its declared tail. Injected rather than looked
      * up here: the descriptors live in Arrangement's models, and AudioEngine
@@ -57,6 +67,34 @@ function declarationUsesAutomatedGate(tail: TailDeclarationLike | undefined, par
     return tail.kind === 'stateFeedbackLoop' && tail.automatableEnabledParameterId === parameterId;
 }
 
+/** Curves that never leave the range of the two points they join. */
+const CONTAINED_CURVES: ReadonlySet<string> = new Set(['linear', 'exponential', 'step', 's-curve', 'stairs']);
+
+/** The longest value a lane can reach: its points where its curves stay between them, else its range. */
+function longestLaneValue({ linkedLaneId, maxValue, points = [] }: TailAutomationLane): number | undefined {
+    const contained = !linkedLaneId && points.every((point) => CONTAINED_CURVES.has(point.curve));
+    if (!contained) {
+        return maxValue;
+    }
+    if (points.length === 0) {
+        return undefined;
+    }
+    const longest = Math.max(...points.map((point) => point.value));
+    return maxValue === undefined ? longest : Math.min(longest, maxValue);
+}
+
+/** A built-in synth's values with its release raised to the longest a lane reaches; any other device's as stored. */
+function withAutomatedRelease(
+    device: Pick<DeviceChainEntry, 'type' | 'parameterValues'>,
+    release: number | undefined
+): DeviceChainEntry['parameterValues'] {
+    const stored = device.parameterValues.release;
+    if (release === undefined || !isBuiltinSynthDevice(device.type) || stored === undefined) {
+        return device.parameterValues;
+    }
+    return { ...device.parameterValues, release: Math.max(stored, release) };
+}
+
 /**
  * Carry each device's declared tail from its descriptor into the estimator's
  * shape.
@@ -84,6 +122,8 @@ export function projectDeviceTails({
     }));
 
     const automatedParameterIds = projected.map(() => new Set<string>());
+    // The built-in synth's release is its tail, so a lane on it can ring longer than the stored setting.
+    const automatedReleases = new Map<number, number>();
     for (const lane of automationLanes) {
         if (lane.enabled === false) {
             continue;
@@ -91,20 +131,27 @@ export function projectDeviceTails({
         const deviceIndex = resolveDeviceAutomationTargetIndex(lane.parameterId, projected, (device, parameterId) => {
             return (
                 device.parameterValues[parameterId] !== undefined &&
-                declarationUsesAutomatedGate(device.tail, parameterId)
+                (declarationUsesAutomatedGate(device.tail, parameterId) ||
+                    (parameterId === 'release' && isBuiltinSynthDevice(device.type)))
             );
         });
         if (deviceIndex < 0) {
             continue;
         }
         const parameterId = getDeviceAutomationParameterId(lane.parameterId);
-        if (parameterId) {
-            automatedParameterIds[deviceIndex]?.add(parameterId);
+        if (!parameterId) {
+            continue;
+        }
+        automatedParameterIds[deviceIndex]?.add(parameterId);
+        const longest = longestLaneValue(lane);
+        if (parameterId === 'release' && longest !== undefined) {
+            automatedReleases.set(deviceIndex, Math.max(longest, automatedReleases.get(deviceIndex) ?? 0));
         }
     }
 
     return projected.map((device, index) => ({
         ...device,
+        parameterValues: withAutomatedRelease(device, automatedReleases.get(index)),
         automatedParameterIds: Array.from(automatedParameterIds[index] ?? []),
     }));
 }

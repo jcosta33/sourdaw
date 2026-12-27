@@ -266,7 +266,7 @@ function uploadSample(proc: LevainProcessorLike, loadToken: number, sampleId: nu
         channels: 1,
         sampleRate: 48_000,
     });
-    send(proc, { type: 'sampleChunk', loadToken, sampleId, data: new Float32Array(pcm) });
+    send(proc, { type: 'sampleChunk', loadToken, sampleId, floatOffset: 0, data: new Float32Array(pcm) });
     send(proc, { type: 'sealSample', loadToken, sampleId });
 }
 
@@ -509,8 +509,8 @@ describe('LevainProcessor message handling', () => {
             return { type: 'beginSample', loadToken: 1, sampleId, frameCount, channels: 1, sampleRate: 48000 };
         }
 
-        function chunkMessage(pcm: number[], sampleId = 0): unknown {
-            return { type: 'sampleChunk', loadToken: 1, sampleId, data: new Float32Array(pcm) };
+        function chunkMessage(pcm: number[], sampleId = 0, floatOffset = 0): unknown {
+            return { type: 'sampleChunk', loadToken: 1, sampleId, floatOffset, data: new Float32Array(pcm) };
         }
 
         function isChunkAnswer(message: unknown): boolean {
@@ -531,7 +531,7 @@ describe('LevainProcessor message handling', () => {
 
             send(proc, beginMessage(4));
             send(proc, chunkMessage([0.25, 0.5, 0.75]));
-            send(proc, chunkMessage([1]));
+            send(proc, chunkMessage([1], 0, 3));
             send(proc, { type: 'sealSample', loadToken: 1, sampleId: 0 });
 
             expect(method('begin_sample')!.args).toEqual([4, 1, 48000]);
@@ -542,8 +542,8 @@ describe('LevainProcessor message handling', () => {
             expect(method('seal_sample')!.args).toEqual([0]);
             expect(sampleBankErrors(proc)).toEqual([]);
             expect(proc.port.postMessage.mock.calls.filter(([message]) => isChunkAnswer(message))).toEqual([
-                [{ type: 'sampleChunkWritten', loadToken: 1, sampleId: 0 }],
-                [{ type: 'sampleChunkWritten', loadToken: 1, sampleId: 0 }],
+                [{ type: 'sampleChunkWritten', loadToken: 1, sampleId: 0, floatOffset: 0 }],
+                [{ type: 'sampleChunkWritten', loadToken: 1, sampleId: 0, floatOffset: 3 }],
             ]);
         });
 
@@ -553,7 +553,7 @@ describe('LevainProcessor message handling', () => {
             send(proc, chunkMessage([0.25, 0.5, 0.75]));
 
             memory.buffer = memory.buffer.transfer(HEAP_BYTES * 2);
-            send(proc, chunkMessage([1]));
+            send(proc, chunkMessage([1], 0, 3));
             send(proc, { type: 'sealSample', loadToken: 1, sampleId: 0 });
 
             expect(sampleBankErrors(proc)).toEqual([]);
@@ -594,7 +594,7 @@ describe('LevainProcessor message handling', () => {
             send(proc, beginMessage(4));
             send(proc, chunkMessage([1, 2, 3]));
 
-            send(proc, chunkMessage([4, 5]));
+            send(proc, chunkMessage([4, 5], 0, 3));
 
             expect(sampleBankErrors(proc)).toEqual(['Levain sample chunk does not fit the open sample']);
             expect(calls.filter((call) => call.method === 'commit_sample_frames')).toHaveLength(1);
@@ -1093,9 +1093,9 @@ describe('LevainProcessor message handling', () => {
         ]);
         const answers = proc.port.postMessage.mock.calls.map(([message]) => message as { type?: string });
         expect(answers.filter((message) => message.type === 'zoneTableChunkWritten')).toEqual([
-            { type: 'zoneTableChunkWritten', loadToken: 1 },
-            { type: 'zoneTableChunkWritten', loadToken: 1 },
-            { type: 'zoneTableChunkWritten', loadToken: 1 },
+            { type: 'zoneTableChunkWritten', loadToken: 1, table: 'lut', start: 0 },
+            { type: 'zoneTableChunkWritten', loadToken: 1, table: 'lut', start: 2 },
+            { type: 'zoneTableChunkWritten', loadToken: 1, table: 'arena', start: 0 },
         ]);
     });
 

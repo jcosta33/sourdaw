@@ -2,6 +2,8 @@ import { inject } from '#/infra/di/inject';
 
 import { AudioEngineToken } from '../engineAccess/audioEngineToken';
 
+import type { TrackSoloGateOptions } from '../../models/AudioEngineState';
+
 /**
  * FX-8 — apply solo-in-place gating to a track's strip.
  *
@@ -12,7 +14,11 @@ import { AudioEngineToken } from '../engineAccess/audioEngineToken';
  */
 export const setTrackSoloGate = inject({ audioEngine: AudioEngineToken })(
     ({ audioEngine }) =>
-        function setTrackSoloGate(trackId: string, gated: boolean): void {
+        function setTrackSoloGate(trackId: string, gated: boolean, options?: TrackSoloGateOptions): void {
+            if (options !== undefined) {
+                audioEngine.setTrackSoloGate(trackId, gated, options);
+                return;
+            }
             audioEngine.setTrackSoloGate(trackId, gated);
         }
 );

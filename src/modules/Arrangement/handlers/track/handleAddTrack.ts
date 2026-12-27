@@ -13,9 +13,10 @@ import {
     type RuntimeTrackStripInitializationPostCommitError,
 } from '../../useCases/runtimeTrackStripPostCommit';
 import { planDefaultTrackName } from '../planDefaultTrackName';
+import { hasAnyProjectEntityIdCollision } from '../projectEntityIdCollision';
 import { isAddTrackSessionEntry } from '../validateCreationSessionEntries';
 
-import { ensureStableCreationInputs } from './pinTrackCreationInputs';
+import { ensureStableCreationInputs, pinCreationIdentity } from './pinTrackCreationInputs';
 
 type AddTrackAction = Extract<AppAction, { type: 'addTrack' }>;
 
@@ -34,8 +35,31 @@ function ensureTrackName(action: AddTrackAction, context?: HandlerMaterializatio
 // reapply-guarded inside atomic batches.
 const pendingCreatedTrackGuards = new WeakMap<object, { entityJson: string; midiByClipIdJson: string }>();
 
+function addTrackCreationIds(action: AddTrackAction): { trackId: string; entityIds: string[] } {
+    const trackId = ensureStableCreationInputs(action);
+    const identity = pinCreationIdentity(action.payload);
+    const entityIds = [trackId, identity.initialAlternativeId];
+    if (action.payload.initialDeviceId !== undefined) {
+        entityIds.push(action.payload.initialDeviceId);
+    }
+    return { trackId, entityIds };
+}
+
 function executeAddTrackAction(action: AddTrackAction, context?: HandlerMaterializationContext) {
-    ensureStableCreationInputs(action);
+    const providedId = action.payload.id;
+    if (providedId !== undefined && getTrackStoreState()?.tracks.some((candidate) => candidate.id === providedId)) {
+        pendingCreatedTrackGuards.delete(action);
+        return { status: 'conflict' as const };
+    }
+    const { trackId, entityIds } = addTrackCreationIds(action);
+    if (providedId === undefined && getTrackStoreState()?.tracks.some((candidate) => candidate.id === trackId)) {
+        pendingCreatedTrackGuards.delete(action);
+        return { status: 'conflict' as const };
+    }
+    if (hasAnyProjectEntityIdCollision(entityIds)) {
+        pendingCreatedTrackGuards.delete(action);
+        return { status: 'conflict' as const };
+    }
     const name = ensureTrackName(action, context);
     const projectRoot = action.payload.parentId ? captureProjectRootIdentity() : undefined;
     const track = addTrack({ ...action.payload, name });
@@ -95,6 +119,7 @@ function createRoutedPadStripEffect(track: Track, projectRoot: string | undefine
 }
 
 export const handleAddTrack = createHandler<'addTrack'>({
+    canReportConflict: true,
     validateSessionEntry: isAddTrackSessionEntry,
     materializeCommandArgumentsAt: 'execution',
     materializeCommandArguments: (action, context) => {
@@ -102,16 +127,16 @@ export const handleAddTrack = createHandler<'addTrack'>({
     },
     validate: (action, context) => {
         ensureTrackName(action, context);
-        const trackId = ensureStableCreationInputs(action);
+        const { entityIds } = addTrackCreationIds(action);
         const state = getTrackStoreState();
-        return state !== null && !state.tracks.some((track) => track.id === trackId);
+        return state !== null && !hasAnyProjectEntityIdCollision(entityIds, context);
     },
     execute: executeAddTrackAction,
     describe: (action, context) => {
         const name = ensureTrackName(action, context);
-        const trackId = ensureStableCreationInputs(action);
+        const { trackId, entityIds } = addTrackCreationIds(action);
         const state = getTrackStoreState();
-        const collides = state?.tracks.some((track) => track.id === trackId) ?? true;
+        const collides = state === null || hasAnyProjectEntityIdCollision(entityIds, context);
         if (collides) {
             return {
                 label: `Add ${action.payload.kind} track "${name}"`,
@@ -136,7 +161,10 @@ export const handleAddTrack = createHandler<'addTrack'>({
             },
         };
     },
-    isNoop: (action) => {
+    isNoop: (action, context) => {
+        if (context?.replaysRecordedHistory === true) {
+            return false;
+        }
         const state = getTrackStoreState();
         if (!state) {
             return true;

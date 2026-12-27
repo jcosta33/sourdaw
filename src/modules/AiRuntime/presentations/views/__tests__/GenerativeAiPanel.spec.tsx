@@ -127,6 +127,19 @@ describe('GenerativeAiPanel', () => {
         fireEvent.click(aiTab);
         expect(screen.getByText('Describe the Music')).toBeInTheDocument();
     });
+
+    it('announces which sub-tab is on', () => {
+        render(<GenerativeAiPanel />);
+        const patterns = screen.getByRole('button', { name: 'Patterns' });
+        const ai = screen.getByRole('button', { name: 'AI' });
+        expect(patterns).toHaveAttribute('aria-pressed', 'true');
+        expect(ai).toHaveAttribute('aria-pressed', 'false');
+
+        fireEvent.click(ai);
+
+        expect(patterns).toHaveAttribute('aria-pressed', 'false');
+        expect(ai).toHaveAttribute('aria-pressed', 'true');
+    });
 });
 
 describe('GenerativeAiPanel — option grid semantics', () => {
@@ -179,25 +192,25 @@ describe('GenerativeAiPanel — option grid semantics', () => {
         expect(screen.queryByRole('button', { name: 'Clear' })).toBeNull();
     });
 
-    it('uses the primary variant for Generate MIDI and disables it until input', () => {
+    it('uses the default variant for Generate MIDI and disables it until input', () => {
         renderAndSwitchToAi();
         const generateMidi = screen.getByRole('button', { name: /Generate MIDI/ });
 
-        expect(generateMidi).toHaveAttribute('data-variant', 'primary');
+        expect(generateMidi).toHaveAttribute('data-variant', 'default');
         expect(generateMidi).toBeDisabled();
 
         fireEvent.click(within(screen.getByTestId('genre-grid')).getByRole('button', { name: 'Lo-Fi' }));
         expect(generateMidi).toBeEnabled();
-        expect(generateMidi).toHaveAttribute('data-variant', 'primary');
+        expect(generateMidi).toHaveAttribute('data-variant', 'default');
     });
 
-    it('uses the primary variant for a disabled Generating button while a task is processing', () => {
+    it('uses the default variant for a disabled Generating button while a task is processing', () => {
         mockAiState.tasks = [{ id: 'task-1', type: 'midi-generation', status: 'processing', timestamp: 1 }];
         renderAndSwitchToAi();
 
         const generating = screen.getByRole('button', { name: /Generating/ });
         expect(generating).toBeDisabled();
-        expect(generating).toHaveAttribute('data-variant', 'primary');
+        expect(generating).toHaveAttribute('data-variant', 'default');
     });
 
     it('Chill and Drum Kit flip their own pressed states independently', () => {

@@ -39,7 +39,7 @@ function edges(container: HTMLElement): string[] {
         }
         return [
             {
-                label: label.textContent!,
+                label: label.textContent,
                 x: Number(rect.getAttribute('x')),
                 y: Number(rect.getAttribute('y')),
                 width: Number(rect.getAttribute('width')),
@@ -68,11 +68,11 @@ function edges(container: HTMLElement): string[] {
 }
 
 function serialEdges(count: number): string[] {
-    const nodes = ['Input', ...Array.from({ length: count }, (_, i) => `Band ${i + 1}`), 'Output'];
-    return nodes
-        .slice(1)
-        .map((node, i) => `${nodes[i]} → ${node}`)
-        .sort();
+    return Array.from({ length: count + 1 }, (_, index) => {
+        const from = index === 0 ? 'Input' : `Band ${index}`;
+        const to = index === count ? 'Output' : `Band ${index + 1}`;
+        return `${from} → ${to}`;
+    }).sort();
 }
 
 function parallelEdges(count: number): string[] {
@@ -95,6 +95,12 @@ describe('NodeGraphEditor', () => {
         expect(container.querySelector('svg')).toHaveClass('bg-surface-inset');
         expect(container.querySelector('svg > rect[fill="url(#grid)"]')).not.toBeNull();
         expect(container).toHaveTextContent('mid-side');
+    });
+
+    it('sets the routing-mode label in the app mono font class', () => {
+        const { container } = render(<NodeGraphEditor {...props(1, 'mid-side')} />);
+        const label = [...container.querySelectorAll('text')].find((t) => t.textContent === 'mid-side');
+        expect(label).toHaveClass('font-mono');
     });
 
     it.each([1, 2, 6])('connects %i serial bands in order', (count) => {
@@ -330,9 +336,7 @@ describe('NodeGraphEditor', () => {
             labels
                 .map((text) => text.textContent)
                 .filter((label) =>
-                    ['Dist', 'Filter', 'Chorus', 'Phaser', 'Grain', 'Spectral', 'FShift', 'Lo-Fi', 'Body'].includes(
-                        label ?? ''
-                    )
+                    ['Dist', 'Filter', 'Chorus', 'Phaser', 'Grain', 'Spectral', 'FShift', 'Lo-Fi', 'Body'].includes(label)
                 )
         ).toEqual(['Dist', 'Filter', 'Chorus', 'Phaser', 'Grain', 'Spectral', 'FShift', 'Lo-Fi', 'Body']);
         expect(node).not.toHaveTextContent('Modulation');

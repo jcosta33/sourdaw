@@ -141,7 +141,10 @@ export function referenceSignalGuidance(
         capabilities: {
             instrumentGeneration: unavailable('This reference utility does not accept note events.'),
             audioProcessing: unavailable('This reference utility does not process incoming audio.'),
-            audioAnalysis: unavailable('This reference utility does not publish analysis output.'),
+            audioAnalysis: {
+                availability: 'available',
+                detail: 'Publishes live pitch readings in the tuner. Web Audio also provides per-string readings in Poly mode.',
+            },
             referenceSignalGeneration: {
                 availability: 'available',
                 detail: 'Generates a calibration reference tone when enabled.',

@@ -351,6 +351,7 @@ function RoutingGraphNode({
                     dominantBaseline="middle"
                     fill="currentColor"
                     fontSize={index === 0 ? 10 : 9}
+                    style={{ fontWeight: 'var(--weight-small)' }}
                 >
                     {label}
                 </text>
@@ -425,7 +426,15 @@ export const NodeGraphEditor = ({
                 {graph.nodes.map((node) => (
                     <RoutingGraphNode key={node.id} node={node} hovered={hovered === node.id} onHover={setHovered} />
                 ))}
-                <text x={graph.width - 8} y={12} textAnchor="end" fill="currentColor" fontSize={9}>
+                <text
+                    x={graph.width - 8}
+                    y={12}
+                    textAnchor="end"
+                    fill="currentColor"
+                    fontSize={9}
+                    style={{ fontWeight: 'var(--weight-small)' }}
+                    className="font-mono"
+                >
                     {globalRouting}
                 </text>
                 {soloIgnored ? (

@@ -291,7 +291,7 @@ describe('projectMidiClipPlayback', () => {
         expect(headAnchoredDecimal.controlChanges.map((cc) => cc.beat)).toEqual([0.3, 0.6]);
     });
 
-    it('keeps (1e-12, 1e-9] trailing loop passes for both notes and controllers on unanchored and headOnSeam clips', () => {
+    it('keeps (4e-11, 1e-9] trailing loop passes for both notes and controllers on unanchored and headOnSeam clips', () => {
         const unanchoredTrailing = projectMidiClipPlayback({
             notes: [kick(0, 0.1)],
             controlChanges: [{ id: 'cc', controller: 1, value: 64, beat: 0, channel: 0 }],
@@ -395,5 +395,33 @@ describe('projectMidiClipPlayback', () => {
         expect(played.notes.map((n) => n.startBeat)).toEqual([0.3 + 1e-10, 0.6, 0.3 + 1e-10, 0.6]);
         expect(played.notes.filter((n) => n.beatsIntoNote === undefined).map((n) => n.startBeat)).toEqual([0.6, 0.6]);
         expect(played.controlChanges.map((cc) => cc.beat)).toEqual([0.3 + 1e-10, 0.6, 0.6 + 1e-10]);
+    });
+});
+
+describe('projectMidiClipPlayback on a triplet loop far along the timeline', () => {
+    it('plays one note and one controller move per whole loop and none for a rounding pass', () => {
+        const mismatches: Array<{ startSteps: number; loopSteps: number; loops: number; played: number[] }> = [];
+        for (let startSteps = 0; startSteps < 6; startSteps++) {
+            for (let loopSteps = 1; loopSteps <= 4; loopSteps++) {
+                for (let loops = 2; loops <= 12; loops++) {
+                    const played = projectMidiClipPlayback({
+                        notes: [kick(0, 0.25)],
+                        controlChanges: [{ id: 'move', controller: 1, value: 64, beat: 0, channel: 0 }],
+                        clip: {
+                            id: 'clip',
+                            startBeat: 10_000 + startSteps / 3,
+                            endBeat: 10_000 + (startSteps + loops * loopSteps) / 3,
+                            loopEnabled: true,
+                            loopLength: loopSteps / 3,
+                        },
+                    });
+                    const counts = [played.notes.length, played.controlChanges.length];
+                    if (counts[0] !== loops || counts[1] !== loops) {
+                        mismatches.push({ startSteps, loopSteps, loops, played: counts });
+                    }
+                }
+            }
+        }
+        expect(mismatches).toEqual([]);
     });
 });

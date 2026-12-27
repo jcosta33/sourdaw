@@ -14,7 +14,7 @@ export function updateAutomationPoint(
         return false;
     }
     const lane = lanes[0];
-    if (!lane) {
+    if (!lane || Boolean(lane.linkedLaneId)) {
         return false;
     }
     const candidates = lane.points.filter((point) => {

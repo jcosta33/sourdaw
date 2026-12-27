@@ -1,40 +1,51 @@
+import { isValidClaimToken, type ClaimCommentVersion } from './claimTrackerIssue.ts';
+
+import type { IssueNativeState, IssueNativeStatus, WorkflowStatusName } from './issueStatus.ts';
+
+export type HandbackDisposition = 'ready' | 'tracking' | 'needs-evidence';
 export type HandbackRequest = {
     issue: number;
     pullRequest: number;
     claim: string;
-    disposition: 'ready' | 'tracking' | 'needs-evidence';
+    disposition: HandbackDisposition;
 };
-export type HandbackClaimEvent = { id: string; kind: 'claim'; token: string; createdAt: string };
-export type HandbackEvent =
-    | HandbackClaimEvent
-    | { id: string; kind: 'labeled' | 'unlabeled'; actor: string; label: string }
-    | { id: string; kind: 'closed' | 'reopened'; actor: string };
-export type HandbackBoard = { itemId: string; projectId: string; archived: boolean; status: string };
-export type HandbackState = { open: boolean; statusLabels: string[]; events: HandbackEvent[]; boards: HandbackBoard[] };
+export type HandbackClaim = {
+    commentId: number;
+    token: string;
+    version: ClaimCommentVersion;
+    released: boolean;
+    createdAt: string;
+};
+export type HandbackState = { open: boolean; native: IssueNativeState; claims: HandbackClaim[] };
 export type HandbackProof = { receiptId: string; head: string; branch: string };
 export type HandbackIntent = {
     request: HandbackRequest;
     initialState: HandbackState;
-    claimId: string;
+    claimId: number;
     proof: HandbackProof;
 };
+export type HandbackCompletion = { request: HandbackRequest; claimId: number; proof: HandbackProof };
 export type HandbackPort = {
-    writerActor: string;
     withLease(callback: () => void): void;
     readState(): HandbackState;
-    verifyDelivery(claim: HandbackClaimEvent): HandbackProof;
+    verifyDelivery(claim: HandbackClaim): HandbackProof;
     assertNoSuccessor(proof: HandbackProof): void;
     readIntent(): HandbackIntent | null;
     writeIntent(intent: HandbackIntent): void;
-    swapStatusLabels(destination: string): void;
-    moveBoardStatus(board: HandbackBoard, destination: string): void;
+    readCompletion(): HandbackCompletion | null;
+    writeCompletion(completion: HandbackCompletion): void;
+    plainLabelExists(label: string): boolean;
+    releaseClaim(claim: HandbackClaim): void;
+    setNativeStatus(state: IssueNativeState, destination: WorkflowStatusName): void;
+    addPlainLabel(label: string): void;
     log(message: string): void;
 };
-export const HAND_BACK_STATUS = {
-    ready: { label: 'status:ready', board: 'Ready' },
-    tracking: { label: 'status:tracking', board: 'Tracking' },
-    'needs-evidence': { label: 'status:needs-evidence', board: 'Needs evidence' },
-} as const;
+export const HANDBACK_DESTINATIONS: Record<HandbackDisposition, { nativeStatus: WorkflowStatusName; label?: string }> =
+    {
+        ready: { nativeStatus: 'Todo' },
+        tracking: { nativeStatus: 'Backlog', label: 'tracking' },
+        'needs-evidence': { nativeStatus: 'Backlog', label: 'needs-evidence' },
+    };
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 function stopHandback(reason: string): never {
@@ -43,208 +54,219 @@ function stopHandback(reason: string): never {
     );
 }
 
-function validateInitial(state: HandbackState, request: HandbackRequest, operator: string): HandbackClaimEvent {
-    if (!state.open || !same(state.statusLabels, ['status:active'])) {
-        stopHandback('issue is closed or does not have exactly status:active');
-    }
-    if (state.boards.some((board) => board.archived || board.status !== 'In progress')) {
-        stopHandback('a board is archived or is not In progress');
-    }
-    if (new Set(state.boards.map((board) => `${board.projectId}/${board.itemId}`)).size !== state.boards.length) {
-        stopHandback('duplicate board membership');
-    }
-    return validateEpoch(state.events, request, operator);
+function isClaimedStatus(status: IssueNativeStatus): boolean {
+    return status.kind === 'workflow' && (status.name === 'In progress' || status.name === 'In review');
 }
 
-function validateEpoch(events: HandbackEvent[], request: HandbackRequest, operator: string): HandbackClaimEvent {
-    let boundary = -1;
-    for (const [index, event] of events.entries()) {
-        if (
-            event.kind === 'closed' ||
-            event.kind === 'reopened' ||
-            (event.kind === 'unlabeled' && event.label === 'status:active')
-        ) {
-            boundary = index;
+function sortedLabels(labels: string[]): string[] {
+    return [...new Set(labels)].sort();
+}
+
+function sameLabels(left: string[], right: string[]): boolean {
+    return same(sortedLabels(left), sortedLabels(right));
+}
+
+function validateInitial(state: HandbackState, request: HandbackRequest): HandbackClaim {
+    if (!state.open || state.native.state !== 'OPEN') {
+        stopHandback('issue is closed');
+    }
+    if (!isClaimedStatus(state.native.status)) {
+        stopHandback('native status is not In progress or In review');
+    }
+    const seen = new Set<number>();
+    for (const claim of state.claims) {
+        if (seen.has(claim.commentId)) {
+            stopHandback('duplicate claim comment');
         }
+        seen.add(claim.commentId);
     }
-    const epoch = events.slice(boundary + 1);
-    const activeAdds = epoch.filter((event) => event.kind === 'labeled' && event.label === 'status:active');
-    const activeAdd = activeAdds[0];
-    if (activeAdds.length !== 1 || !activeAdd || activeAdd.kind !== 'labeled' || activeAdd.actor !== operator) {
-        stopHandback('current epoch does not contain the sole matching claim after active addition');
-    }
-    const activeIndex = epoch.indexOf(activeAdd);
-    const claims = epoch.filter((event): event is HandbackClaimEvent => event.kind === 'claim');
-    const claim = claims[0];
-    if (
-        claims.length !== 1 ||
-        !claim ||
-        claim.token !== request.claim ||
-        epoch.indexOf(claim) <= activeIndex ||
-        !claim.id ||
-        !claim.createdAt
-    ) {
-        stopHandback('current epoch does not contain the sole matching claim after active addition');
+    const active = state.claims.filter((claim) => !claim.released);
+    const claim = active[0];
+    if (active.length !== 1 || !claim || claim.token !== request.claim) {
+        stopHandback('current epoch does not contain exactly one active claim for this token');
     }
     return claim;
 }
 
-function validateState(state: HandbackState, intent: HandbackIntent, actor: string): 'initial' | 'swapped' {
-    const initial = intent.initialState;
-    const target = HAND_BACK_STATUS[intent.request.disposition];
-    if (!state.open) {
+function releasedClaims(claims: HandbackClaim[], claimId: number): HandbackClaim[] {
+    return claims.map((claim) => (claim.commentId === claimId ? { ...claim, released: true } : claim));
+}
+
+type Phase = 'initial' | 'released' | 'status' | 'final';
+
+function validateState(state: HandbackState, intent: HandbackIntent, winning: HandbackClaim): Phase {
+    if (!state.open || state.native.state !== 'OPEN') {
         stopHandback('issue closed');
     }
-    if (state.boards.length !== initial.boards.length) {
-        stopHandback('board membership changed');
+    if (state.native.issueId !== intent.initialState.native.issueId) {
+        stopHandback('issue identity changed');
     }
-    for (const board of initial.boards) {
-        const current = state.boards.find(
-            (candidate) => candidate.itemId === board.itemId && candidate.projectId === board.projectId
-        );
-        if (!current || current.archived || (current.status !== 'In progress' && current.status !== target.board)) {
-            stopHandback('board replaced, archived, Done, or in an unexpected status');
+    const initialClaims = intent.initialState.claims;
+    const afterRelease = releasedClaims(initialClaims, winning.commentId);
+    const claimsNotReleased = same(state.claims, initialClaims);
+    const claimsReleased = same(state.claims, afterRelease) && state.claims.every((claim) => claim.released);
+    if (!claimsNotReleased && !claimsReleased) {
+        stopHandback('claim comments changed unexpectedly');
+    }
+    const initialLabels = intent.initialState.native.labels;
+    const destination = HANDBACK_DESTINATIONS[intent.request.disposition];
+    if (claimsNotReleased) {
+        if (!isClaimedStatus(state.native.status)) {
+            stopHandback('native status changed before the claim was released');
         }
-    }
-    if (same(state.events, initial.events) && same(state.statusLabels, ['status:active'])) {
-        if (state.boards.some((board) => board.status !== 'In progress')) {
-            stopHandback('board moved before label swap');
+        if (!sameLabels(state.native.labels, initialLabels)) {
+            stopHandback('labels changed before the claim was released');
         }
         return 'initial';
     }
-    if (
-        !same(state.events.slice(0, initial.events.length), initial.events) ||
-        state.events.length !== initial.events.length + 2 ||
-        !same(state.statusLabels, [target.label])
-    ) {
-        stopHandback('timeline or labels changed unexpectedly');
+    if (isClaimedStatus(state.native.status)) {
+        if (!sameLabels(state.native.labels, initialLabels)) {
+            stopHandback('labels changed before the native status update');
+        }
+        return 'released';
     }
-    const tail = state.events.slice(initial.events.length);
-    const added = tail.filter(
-        (event) => event.kind === 'labeled' && event.label === target.label && event.actor === actor
-    );
-    const removed = tail.filter(
-        (event) => event.kind === 'unlabeled' && event.label === 'status:active' && event.actor === actor
-    );
-    if (added.length !== 1 || removed.length !== 1) {
-        stopHandback('label transition is partial or has an unexpected actor');
+    if (state.native.status.kind !== 'workflow' || state.native.status.name !== destination.nativeStatus) {
+        stopHandback('native status is not the handback destination');
     }
-    return 'swapped';
+    const finalLabels = destination.label === undefined ? initialLabels : [...initialLabels, destination.label];
+    if (sameLabels(state.native.labels, finalLabels)) {
+        return 'final';
+    }
+    if (destination.label !== undefined && sameLabels(state.native.labels, initialLabels)) {
+        return 'status';
+    }
+    return stopHandback('labels changed unexpectedly');
 }
 
-function prepareIntent(request: HandbackRequest, port: HandbackPort): HandbackIntent {
+function validateRequest(request: HandbackRequest): void {
     if (
         !Number.isSafeInteger(request.issue) ||
         request.issue <= 0 ||
         !Number.isSafeInteger(request.pullRequest) ||
         request.pullRequest <= 0 ||
-        !request.claim ||
-        !Object.hasOwn(HAND_BACK_STATUS, request.disposition) ||
-        !port.writerActor
+        !isValidClaimToken(request.claim) ||
+        !Object.hasOwn(HANDBACK_DESTINATIONS, request.disposition)
     ) {
-        stopHandback('invalid request or writer identity');
+        stopHandback('invalid request');
     }
+}
+
+function requirePlainLabel(request: HandbackRequest, port: HandbackPort): void {
+    const label = HANDBACK_DESTINATIONS[request.disposition].label;
+    if (label !== undefined && !port.plainLabelExists(label)) {
+        stopHandback(
+            `plain label "${label}" does not exist in the repository; create that label, then replay the same handback`
+        );
+    }
+}
+
+function prepareIntent(request: HandbackRequest, port: HandbackPort): HandbackIntent {
+    validateRequest(request);
     let intent = port.readIntent();
     const replay = intent !== null;
     if (!intent) {
         const initialState = port.readState();
-        const claim = validateInitial(initialState, request, port.writerActor);
+        const claim = validateInitial(initialState, request);
         const proof = port.verifyDelivery(claim);
         if (!proof.receiptId || !proof.head || !proof.branch) {
             stopHandback('delivery proof missing');
         }
         port.assertNoSuccessor(proof);
-        intent = structuredClone({ request, initialState, claimId: claim.id, proof });
+        intent = structuredClone({ request, initialState, claimId: claim.commentId, proof });
         port.writeIntent(intent);
     }
     if (!same(intent.request, request)) {
         stopHandback('persisted intent belongs to a different request');
     }
-    const claim = validateInitial(intent.initialState, request, port.writerActor);
-    if (claim.id !== intent.claimId || (replay && !same(port.verifyDelivery(claim), intent.proof))) {
+    const claim = validateInitial(intent.initialState, request);
+    if (claim.commentId !== intent.claimId || (replay && !same(port.verifyDelivery(claim), intent.proof))) {
         stopHandback('delivery proof or original claim changed');
     }
     return intent;
 }
 
-type Inspection = { phase: 'initial' | 'swapped'; state: HandbackState };
-function transitionLabels(request: HandbackRequest, port: HandbackPort, inspect: () => Inspection): void {
-    if (inspect().phase === 'initial') {
-        try {
-            port.swapStatusLabels(HAND_BACK_STATUS[request.disposition].label);
-        } catch (error) {
-            stopHandback(`label write failed: ${String(error)}`);
-        }
-        if (inspect().phase !== 'swapped') {
-            stopHandback('label swap did not settle');
-        }
-    }
-}
-
-function transitionBoards(
-    request: HandbackRequest,
-    port: HandbackPort,
-    intent: HandbackIntent,
-    inspect: () => Inspection
-): void {
-    for (const original of intent.initialState.boards) {
-        const snapshot = inspect();
-        if (snapshot.phase !== 'swapped') {
-            stopHandback('label swap no longer present');
-        }
-        const current = snapshot.state.boards.find(
-            (board) => board.itemId === original.itemId && board.projectId === original.projectId
-        );
-        if (!current) {
-            stopHandback('board disappeared');
-        }
-        if (current.status === HAND_BACK_STATUS[request.disposition].board) {
-            continue;
-        }
-        try {
-            port.moveBoardStatus(current, HAND_BACK_STATUS[request.disposition].board);
-        } catch (error) {
-            stopHandback(`board write failed: ${String(error)}`);
-        }
-        const readback = inspect();
-        if (readback.phase !== 'swapped') {
-            stopHandback('board move changed issue state');
-        }
-        const moved = readback.state.boards.find(
-            (board) => board.itemId === original.itemId && board.projectId === original.projectId
-        );
-        if (!moved || moved.status !== HAND_BACK_STATUS[request.disposition].board) {
-            stopHandback('board move did not settle');
-        }
-    }
-}
-
-function reportReadback(request: HandbackRequest, port: HandbackPort, inspect: () => Inspection): void {
-    const final = inspect();
-    if (
-        final.phase !== 'swapped' ||
-        final.state.boards.some((board) => board.status !== HAND_BACK_STATUS[request.disposition].board)
-    ) {
-        stopHandback('not all boards reached the destination');
-    }
-    const descriptions = final.state.boards.map(
-        (board) => `project ${board.projectId}, item ${board.itemId}: ${board.status}`
+function report(request: HandbackRequest, winning: HandbackClaim, port: HandbackPort): void {
+    const destination = HANDBACK_DESTINATIONS[request.disposition];
+    const labelText = destination.label === undefined ? '' : `; ${destination.label} label present`;
+    port.log(
+        `Issue #${request.issue} OPEN, native status ${destination.nativeStatus}${labelText}; ` +
+            `released claim comment ${winning.commentId}`
     );
-    const cardDescriptions = descriptions.join('; ');
-    const cards = descriptions.length === 0 ? 'no project cards' : cardDescriptions;
-    port.log(`Issue #${request.issue} OPEN, ${final.state.statusLabels.join(', ')}; ${cards}`);
 }
 
 export function executeIssueHandback(request: HandbackRequest, port: HandbackPort): void {
     port.withLease(() => {
+        validateRequest(request);
+        const completion = port.readCompletion();
+        if (completion === null) {
+            requirePlainLabel(request, port);
+        }
         const intent = prepareIntent(request, port);
+        const winning = validateInitial(intent.initialState, request);
         const inspect = () => {
             port.assertNoSuccessor(intent.proof);
             const state = port.readState();
-            return { phase: validateState(state, intent, port.writerActor), state };
+            return { phase: validateState(state, intent, winning), state };
         };
-        transitionLabels(request, port, inspect);
-        transitionBoards(request, port, intent, inspect);
-        reportReadback(request, port, inspect);
+        if (completion !== null) {
+            if (
+                !same(completion.request, request) ||
+                completion.claimId !== intent.claimId ||
+                !same(completion.proof, intent.proof)
+            ) {
+                stopHandback('persisted completion belongs to a different request');
+            }
+            const snapshot = inspect();
+            if (snapshot.phase !== 'final') {
+                stopHandback('completed handback state changed');
+            }
+            report(request, winning, port);
+            return;
+        }
+        let snapshot = inspect();
+        if (snapshot.phase === 'initial') {
+            try {
+                port.releaseClaim(winning);
+            } catch (error) {
+                stopHandback(`claim release write failed: ${String(error)}`);
+            }
+            snapshot = inspect();
+            if (snapshot.phase !== 'released') {
+                stopHandback('claim release did not settle');
+            }
+        }
+        if (snapshot.phase === 'released') {
+            const destination = HANDBACK_DESTINATIONS[request.disposition];
+            try {
+                port.setNativeStatus(snapshot.state.native, destination.nativeStatus);
+            } catch (error) {
+                stopHandback(`native status write failed: ${String(error)}`);
+            }
+            snapshot = inspect();
+            if (snapshot.phase !== 'status' && snapshot.phase !== 'final') {
+                stopHandback('native status did not settle');
+            }
+        }
+        if (snapshot.phase === 'status') {
+            const label = HANDBACK_DESTINATIONS[request.disposition].label;
+            if (label === undefined) {
+                stopHandback('no plain label is required for this destination');
+            }
+            try {
+                port.addPlainLabel(label);
+            } catch (error) {
+                stopHandback(`plain label write failed: ${String(error)}`);
+            }
+            snapshot = inspect();
+            if (snapshot.phase !== 'final') {
+                stopHandback('plain label did not settle');
+            }
+        }
+        try {
+            port.writeCompletion(structuredClone({ request, claimId: intent.claimId, proof: intent.proof }));
+        } catch (error) {
+            stopHandback(`completion boundary write failed: ${String(error)}`);
+        }
+        report(request, winning, port);
     });
 }

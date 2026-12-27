@@ -15,7 +15,7 @@ type Activations = Readonly<Record<string, ExternalPluginActivationStatus>>;
 type EditorAccessRow = {
     case: string;
     plugins: ScannedEntry[];
-    device: Pick<Device, 'externalPluginId' | 'externalInstanceId'>;
+    device: Pick<Device, 'externalPluginId' | 'externalPluginPortableId' | 'externalInstanceId'>;
     activations: Activations;
     expected: ExternalPluginEditorAccess;
 };
@@ -26,7 +26,9 @@ const clap: ScannedEntry = {
     format: 'clap',
     has_custom_ui: true,
 };
-const device = (overrides: Partial<Device> = {}): Pick<Device, 'externalPluginId' | 'externalInstanceId'> => ({
+const device = (
+    overrides: Partial<Device> = {}
+): Pick<Device, 'externalPluginId' | 'externalPluginPortableId' | 'externalInstanceId'> => ({
     externalPluginId: 'reverb-plugin',
     externalInstanceId: 'instance-1',
     ...overrides,
@@ -48,6 +50,16 @@ describe('resolveExternalPluginEditorAccess', () => {
             case: 'a plugin matched by its descriptor id',
             plugins: [clap],
             device: device({ externalPluginId: 'com.vendor.reverb' }),
+            activations: active,
+            expected: 'openable',
+        },
+        {
+            case: 'a moved plugin matched by its portable id',
+            plugins: [clap],
+            device: device({
+                externalPluginId: 'old-path-id',
+                externalPluginPortableId: 'clap:com.vendor.reverb',
+            }),
             activations: active,
             expected: 'openable',
         },

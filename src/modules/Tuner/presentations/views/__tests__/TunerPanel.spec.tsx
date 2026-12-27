@@ -2,6 +2,8 @@ import { render, screen, act, createEvent, fireEvent } from '@testing-library/re
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 import { useStoreSelector } from '#/infra/store/useStoreSelector';
+import { canvasFont } from '#/utils/UI/canvasFont';
+import { resetResolvedTokenCache } from '#/utils/UI/resolveToken';
 
 import { DEFAULT_A4_REFERENCE_HZ, MAX_A4_REFERENCE_HZ, MIN_A4_REFERENCE_HZ } from '../../../models/A4Reference';
 import { getTunerState } from '../../../stores/tunerStore';
@@ -151,6 +153,7 @@ describe('TunerPanel', () => {
         vi.clearAllMocks();
         delete fixtureState.scaleName;
         fixtureState.confidence = 0.95;
+        fixtureState.frequency = 440;
         fixtureState.mode = 'needle';
         fixtureState.active = true;
         fixtureState.cents = 0;
@@ -168,6 +171,41 @@ describe('TunerPanel', () => {
         viewport.focus();
         return { viewport, scrollBy };
     }
+
+    it('reads its waiting-for-signal font from the app sans token on every frame', () => {
+        document.documentElement.style.setProperty('--font-sans', 'Made Up Sans');
+        resetResolvedTokenCache();
+        const frames: FrameRequestCallback[] = [];
+        const rafSpy = vi.spyOn(window, 'requestAnimationFrame').mockImplementation((callback) => {
+            frames.push(callback);
+            return frames.length;
+        });
+        try {
+            // The strobe display owns the waiting-for-signal label.
+            fixtureState.mode = 'strobe';
+            fixtureState.active = false;
+            render(<TunerPanel deviceId={mockDeviceId} />);
+            const ctx = document.createElement('canvas').getContext('2d');
+            if (!ctx) {
+                throw new Error('expected the 2d canvas stub');
+            }
+            ctx.font = '';
+
+            act(() => {
+                for (const callback of frames.splice(0)) {
+                    callback(0);
+                }
+            });
+
+            expect(ctx.font).toContain('Made Up Sans');
+        } finally {
+            fixtureState.mode = 'needle';
+            fixtureState.active = true;
+            rafSpy.mockRestore();
+            document.documentElement.style.removeProperty('--font-sans');
+            resetResolvedTokenCache();
+        }
+    });
 
     it('should render without crashing', () => {
         render(<TunerPanel deviceId={mockDeviceId} />);
@@ -341,7 +379,7 @@ describe('TunerPanel', () => {
 
     it('shows frequency and confidence in the pitch readout', () => {
         render(<TunerPanel deviceId={mockDeviceId} />);
-        expect(screen.getAllByText('Cents').length).toBeGreaterThan(0);
+        expect(screen.getByText('+0.0¢')).toBeInTheDocument();
         expect(screen.getByText('Pitch')).toBeInTheDocument();
         expect(screen.getByText('440.0 Hz')).toBeInTheDocument();
         expect(screen.getByText('Confidence')).toBeInTheDocument();
@@ -360,7 +398,7 @@ describe('TunerPanel', () => {
             cents: 0,
             toneClass: 'text-text-secondary',
             note: 'Waiting for pitch',
-            centsText: '—',
+            expectedReadoutText: 'Waiting for pitch',
         },
         {
             state: 'in-tune',
@@ -368,7 +406,7 @@ describe('TunerPanel', () => {
             cents: 0,
             toneClass: 'text-[var(--color-accent-mint)]',
             note: 'A4',
-            centsText: '+0.0',
+            expectedReadoutText: '+0.0¢',
         },
         {
             state: 'warning',
@@ -376,7 +414,7 @@ describe('TunerPanel', () => {
             cents: 6,
             toneClass: 'text-[var(--color-state-warning)]',
             note: 'A4',
-            centsText: '+6.0',
+            expectedReadoutText: '+6.0¢',
         },
         {
             state: 'danger',
@@ -384,18 +422,82 @@ describe('TunerPanel', () => {
             cents: -18,
             toneClass: 'text-[var(--color-state-danger)]',
             note: 'A4',
-            centsText: '-18.0',
+            expectedReadoutText: '-18.0¢',
         },
-    ])('routes both main readouts to the $state tone color', ({ active, cents, toneClass, note, centsText }) => {
-        fixtureState.active = active;
-        fixtureState.cents = cents;
-        render(<TunerPanel deviceId={mockDeviceId} />);
+    ])(
+        'routes both main readouts to the $state tone color',
+        ({ active, cents, toneClass, note, expectedReadoutText }) => {
+            fixtureState.active = active;
+            fixtureState.cents = cents;
+            render(<TunerPanel deviceId={mockDeviceId} />);
 
-        const noteReadout = screen.getByText(note, { selector: 'dd, dd span' });
-        const centsReadout = screen.getByText('Cents').nextElementSibling;
-        expect(centsReadout).toHaveTextContent(centsText);
-        expect(noteReadout.closest('dd')).toHaveClass(toneClass);
-        expect(centsReadout).toHaveClass(toneClass);
+            const noteReadout = screen.getByText(note, { selector: 'dd, dd span' });
+            const readout = screen.getByText('Pitch status').nextElementSibling;
+            expect(noteReadout.closest('dd')).toBe(readout);
+            expect(readout).toHaveClass(toneClass);
+            expect(readout).toHaveTextContent(expectedReadoutText);
+        }
+    );
+
+    it.each([
+        { confidence: Math.fround(0.3), frequency: 440, cents: 4 },
+        { confidence: 0.2, frequency: 440, cents: 4 },
+        { confidence: Number.NaN, frequency: 440, cents: 4 },
+        { confidence: 0.9, frequency: 0, cents: 4 },
+        { confidence: 0.9, frequency: 440, cents: Number.NaN },
+    ])('marks an active but ineligible pitch uncertain', ({ confidence, frequency, cents }) => {
+        fixtureState.confidence = confidence;
+        fixtureState.frequency = frequency;
+        fixtureState.cents = cents;
+        const view = render(<TunerPanel deviceId={mockDeviceId} />);
+        expect(screen.getByText('Pitch status').nextElementSibling).toHaveTextContent('Pitch uncertain');
+        expect(screen.queryByText('A4')).not.toBeInTheDocument();
+        expect(screen.queryByText('440.0 Hz')).not.toBeInTheDocument();
+        view.unmount();
+        fixtureState.frequency = 440;
+    });
+
+    it('shows an em dash for non-finite confidence', () => {
+        fixtureState.confidence = Number.NaN;
+        render(<TunerPanel deviceId={mockDeviceId} />);
+        expect(screen.getByText('Confidence').nextElementSibling).toHaveTextContent('—');
+    });
+
+    it('hides the needle tip when confidence falls to the detector floor', () => {
+        const context = document.createElement('canvas').getContext('2d');
+        if (!context) {
+            throw new Error('Canvas test context unavailable');
+        }
+        const arc = vi.spyOn(context, 'arc');
+        const frames: FrameRequestCallback[] = [];
+        const raf = vi.spyOn(window, 'requestAnimationFrame').mockImplementation((callback) => {
+            frames.push(callback);
+            return frames.length;
+        });
+        try {
+            const view = render(<TunerPanel deviceId={mockDeviceId} />);
+            const draw = frames[0];
+            if (!draw) {
+                throw new Error('Needle frame missing');
+            }
+            draw(0);
+            expect(arc.mock.calls.some(([, , radius]) => radius === 3)).toBe(true);
+            arc.mockClear();
+            fixtureState.confidence = Math.fround(0.3);
+            view.rerender(<TunerPanel deviceId={mockDeviceId} />);
+            draw(16);
+            expect(arc.mock.calls.some(([, , radius]) => radius === 3)).toBe(false);
+        } finally {
+            arc.mockRestore();
+            raf.mockRestore();
+        }
+    });
+
+    it('accepts confidence just above the detector floor', () => {
+        fixtureState.confidence = Math.fround(0.30000004);
+        render(<TunerPanel deviceId={mockDeviceId} />);
+        expect(screen.getByText('A4')).toBeInTheDocument();
+        expect(screen.getByText('440.0 Hz')).toBeInTheDocument();
     });
 
     it('should display confidence value', () => {
@@ -468,6 +570,392 @@ describe('TunerPanel', () => {
         expect(screen.getByRole('button', { name: 'Poly display mode' })).toHaveAttribute('aria-pressed', 'false');
     });
 
+    it('keeps history time-based and separates inactive and suspended intervals', () => {
+        const context = document.createElement('canvas').getContext('2d');
+        if (!context) {
+            throw new Error('Canvas test context unavailable');
+        }
+        const move = vi.spyOn(context, 'moveTo');
+        const line = vi.spyOn(context, 'lineTo');
+        let nextFrame: FrameRequestCallback | undefined;
+        const raf = vi.spyOn(window, 'requestAnimationFrame').mockImplementation((callback) => {
+            nextFrame = callback;
+            return 1;
+        });
+        const frame = (time: number): void => {
+            const callback = nextFrame;
+            if (!callback) {
+                throw new Error('History frame missing');
+            }
+            callback(time);
+        };
+        try {
+            fixtureState.mode = 'poly';
+            fixtureState.active = true;
+            fixtureState.cents = 10;
+            const view = render(<TunerPanel deviceId={mockDeviceId} />);
+            for (let i = 0; i <= 120; i += 1) {
+                frame((i * 1000) / 120);
+            }
+            const highRefreshEnd = line.mock.calls.at(-1)?.[0];
+            expect(highRefreshEnd).toBeCloseTo(716);
+            fixtureState.active = false;
+            view.rerender(<TunerPanel deviceId={mockDeviceId} />);
+            frame(1017);
+            frame(1034);
+            fixtureState.active = true;
+            view.rerender(<TunerPanel deviceId={mockDeviceId} />);
+            move.mockClear();
+            line.mockClear();
+            frame(1084);
+            expect(move.mock.calls.filter(([, y]) => Math.abs(y - 45.2) < 0.01).length).toBeGreaterThanOrEqual(2);
+            move.mockClear();
+            frame(5000);
+            expect(move.mock.calls.filter(([, y]) => Math.abs(y - 45.2) < 0.01).length).toBeGreaterThanOrEqual(2);
+            view.unmount();
+
+            const oldestPositions: number[] = [];
+            for (const rate of [60, 120]) {
+                const comparison = render(<TunerPanel deviceId={mockDeviceId} />);
+                for (let i = 0; i < rate * 6; i += 1) {
+                    frame((i * 1000) / rate);
+                }
+                move.mockClear();
+                frame(6000);
+                const traceStarts = move.mock.calls.filter(([, y]) => Math.abs(y - 45.2) < 0.01);
+                expect(traceStarts.length).toBeGreaterThan(0);
+                oldestPositions.push(traceStarts[0]![0]);
+                comparison.unmount();
+            }
+            expect(oldestPositions[0]).toBeCloseTo(42);
+            expect(oldestPositions[1]).toBeCloseTo(oldestPositions[0]!);
+        } finally {
+            fixtureState.mode = 'needle';
+            fixtureState.active = true;
+            fixtureState.cents = 0;
+            raf.mockRestore();
+            move.mockRestore();
+            line.mockRestore();
+        }
+    });
+
+    it('connects normal frame jitter and clamps out-of-range history to the plot', () => {
+        const context = document.createElement('canvas').getContext('2d');
+        if (!context) {
+            throw new Error('Canvas test context unavailable');
+        }
+        const move = vi.spyOn(context, 'moveTo');
+        const line = vi.spyOn(context, 'lineTo');
+        let nextFrame: FrameRequestCallback | undefined;
+        const raf = vi.spyOn(window, 'requestAnimationFrame').mockImplementation((callback) => {
+            nextFrame = callback;
+            return 1;
+        });
+        const frame = (time: number): void => {
+            if (!nextFrame) {
+                throw new Error('History frame missing');
+            }
+            nextFrame(time);
+        };
+        try {
+            fixtureState.mode = 'poly';
+            fixtureState.active = true;
+            fixtureState.cents = 10;
+            const view = render(<TunerPanel deviceId={mockDeviceId} />);
+            frame(0);
+            frame(16.6);
+            frame(33.5);
+            move.mockClear();
+            line.mockClear();
+            frame(50);
+            expect(move.mock.calls.filter(([, y]) => Math.abs(y - 45.2) < 0.01)).toHaveLength(1);
+            expect(line.mock.calls.filter(([, y]) => Math.abs(y - 45.2) < 0.01)).toHaveLength(3);
+            expect(line.mock.calls.at(-1)?.[0]).toBeCloseTo(716);
+            fixtureState.cents = 100;
+            view.rerender(<TunerPanel deviceId={mockDeviceId} />);
+            line.mockClear();
+            frame(67);
+            expect(line.mock.calls.at(-1)?.[1]).toBe(14);
+            fixtureState.cents = -100;
+            view.rerender(<TunerPanel deviceId={mockDeviceId} />);
+            line.mockClear();
+            frame(84);
+            expect(line.mock.calls.at(-1)?.[1]).toBe(92);
+            view.unmount();
+        } finally {
+            fixtureState.mode = 'needle';
+            fixtureState.active = true;
+            fixtureState.cents = 0;
+            raf.mockRestore();
+            move.mockRestore();
+            line.mockRestore();
+        }
+    });
+
+    it('keeps observed same-bucket gaps and connects ordinary 25 fps samples', () => {
+        const context = document.createElement('canvas').getContext('2d');
+        if (!context) {
+            throw new Error('Canvas test context unavailable');
+        }
+        const move = vi.spyOn(context, 'moveTo');
+        const line = vi.spyOn(context, 'lineTo');
+        let nextFrame: FrameRequestCallback | undefined;
+        const raf = vi.spyOn(window, 'requestAnimationFrame').mockImplementation((callback) => {
+            nextFrame = callback;
+            return 1;
+        });
+        const frame = (time: number): void => {
+            if (!nextFrame) {
+                throw new Error('History frame missing');
+            }
+            nextFrame(time);
+        };
+        try {
+            fixtureState.mode = 'poly';
+            fixtureState.active = true;
+            fixtureState.cents = 10;
+            const view = render(<TunerPanel deviceId={mockDeviceId} />);
+            frame(0);
+            frame(40);
+            move.mockClear();
+            line.mockClear();
+            frame(80);
+            expect(move.mock.calls.filter(([, y]) => Math.abs(y - 45.2) < 0.01)).toHaveLength(1);
+            expect(line.mock.calls.filter(([, y]) => Math.abs(y - 45.2) < 0.01).length).toBeGreaterThan(1);
+            fixtureState.active = false;
+            view.rerender(<TunerPanel deviceId={mockDeviceId} />);
+            frame(81);
+            fixtureState.active = true;
+            view.rerender(<TunerPanel deviceId={mockDeviceId} />);
+            frame(82);
+            move.mockClear();
+            frame(120);
+            expect(move.mock.calls.filter(([, y]) => Math.abs(y - 45.2) < 0.01)).toHaveLength(2);
+            view.unmount();
+            const thirtyFps = render(<TunerPanel deviceId={mockDeviceId} />);
+            frame(0);
+            frame(100 / 3);
+            frame(200 / 3);
+            move.mockClear();
+            frame(100);
+            expect(move.mock.calls.filter(([, y]) => Math.abs(y - 45.2) < 0.01)).toHaveLength(1);
+            thirtyFps.unmount();
+        } finally {
+            fixtureState.mode = 'needle';
+            fixtureState.active = true;
+            fixtureState.cents = 0;
+            raf.mockRestore();
+            move.mockRestore();
+            line.mockRestore();
+        }
+    });
+
+    it.each(['inactive', 'uncertain'])('retains a %s observation inside the same history bucket', (kind) => {
+        const context = document.createElement('canvas').getContext('2d');
+        if (!context) {
+            throw new Error('Canvas test context unavailable');
+        }
+        const move = vi.spyOn(context, 'moveTo');
+        let nextFrame: FrameRequestCallback | undefined;
+        const raf = vi.spyOn(window, 'requestAnimationFrame').mockImplementation((callback) => {
+            nextFrame = callback;
+            return 1;
+        });
+        const frame = (time: number): void => {
+            if (!nextFrame) {
+                throw new Error('History frame missing');
+            }
+            nextFrame(time);
+        };
+        try {
+            fixtureState.mode = 'poly';
+            fixtureState.active = true;
+            fixtureState.cents = 10;
+            const view = render(<TunerPanel deviceId={mockDeviceId} />);
+            frame(0);
+            frame(17);
+            frame(34);
+            if (kind === 'inactive') {
+                fixtureState.active = false;
+            } else {
+                fixtureState.confidence = Math.fround(0.3);
+            }
+            view.rerender(<TunerPanel deviceId={mockDeviceId} />);
+            frame(35);
+            fixtureState.active = true;
+            fixtureState.confidence = 0.95;
+            view.rerender(<TunerPanel deviceId={mockDeviceId} />);
+            frame(36);
+            move.mockClear();
+            frame(51);
+            expect(move.mock.calls.filter(([, y]) => Math.abs(y - 45.2) < 0.01)).toHaveLength(2);
+            view.unmount();
+        } finally {
+            fixtureState.mode = 'needle';
+            fixtureState.confidence = 0.95;
+            fixtureState.active = true;
+            fixtureState.cents = 0;
+            raf.mockRestore();
+            move.mockRestore();
+        }
+    });
+
+    it('leaves a suspension gap before the current history endpoint', () => {
+        const context = document.createElement('canvas').getContext('2d');
+        if (!context) {
+            throw new Error('Canvas test context unavailable');
+        }
+        const move = vi.spyOn(context, 'moveTo');
+        const fill = vi.spyOn(context, 'fillRect');
+        let nextFrame: FrameRequestCallback | undefined;
+        const raf = vi.spyOn(window, 'requestAnimationFrame').mockImplementation((callback) => {
+            nextFrame = callback;
+            return 1;
+        });
+        const frame = (time: number): void => {
+            if (!nextFrame) {
+                throw new Error('History frame missing');
+            }
+            nextFrame(time);
+        };
+        try {
+            fixtureState.mode = 'poly';
+            fixtureState.active = true;
+            fixtureState.cents = 10;
+            const view = render(<TunerPanel deviceId={mockDeviceId} />);
+            frame(0);
+            frame(17);
+            frame(34);
+            move.mockClear();
+            fill.mockClear();
+            frame(1034);
+            const starts = move.mock.calls.filter(([, y]) => Math.abs(y - 45.2) < 0.01);
+            expect(starts).toHaveLength(2);
+            expect(starts[1]![0]).toBeCloseTo(716);
+            expect(starts[1]![0] - starts[0]![0]).toBeGreaterThan(100);
+            expect(fill).toHaveBeenCalledWith(715, expect.closeTo(44.2), 2, 2);
+            view.unmount();
+        } finally {
+            fill.mockRestore();
+            fixtureState.mode = 'needle';
+            fixtureState.active = true;
+            fixtureState.cents = 0;
+            raf.mockRestore();
+            move.mockRestore();
+        }
+    });
+
+    it('keeps compact canvas labels at readable logical size on a high-DPI display', () => {
+        const context = document.createElement('canvas').getContext('2d');
+        if (!context) {
+            throw new Error('Canvas test context unavailable');
+        }
+        const labels: { text: string; x: number; y: number; font: string }[] = [];
+        const fillText = vi.spyOn(context, 'fillText').mockImplementation((text, x, y) => {
+            labels.push({ text, x, y, font: context.font });
+        });
+        const width = vi.spyOn(HTMLCanvasElement.prototype, 'clientWidth', 'get').mockReturnValue(269);
+        const frames: FrameRequestCallback[] = [];
+        const raf = vi.spyOn(window, 'requestAnimationFrame').mockImplementation((callback) => {
+            frames.push(callback);
+            return frames.length;
+        });
+        vi.stubGlobal('devicePixelRatio', 2);
+        try {
+            const view = render(<TunerPanel deviceId={mockDeviceId} />);
+            expect(screen.getByRole('img', { name: 'Needle tuner display' })).toHaveAttribute('width', '538');
+            expect(screen.getByRole('img', { name: 'Pitch history graph' })).toHaveAttribute('width', '538');
+            for (const callback of frames.slice()) {
+                callback(0);
+            }
+            const needleLabels = labels.filter((label) => label.font === canvasFont({ family: 'sans', sizePx: 12 }));
+            expect(needleLabels.map((label) => label.text)).toEqual(['-50', '-25', '0', '+25', '+50']);
+            for (const label of needleLabels) {
+                expect(label.x).toBeGreaterThan(15);
+                expect(label.x).toBeLessThan(254);
+                expect(label.y).toBeGreaterThanOrEqual(6);
+                expect(label.y).toBeLessThanOrEqual(106);
+            }
+            const historyLabels = labels.filter((label) => label.font === canvasFont({ family: 'sans', sizePx: 14 }));
+            expect(historyLabels.map((label) => label.text)).toEqual(['+50¢', '0¢', '−50¢', 'now', '−5s']);
+            for (const label of historyLabels) {
+                expect(label.y).toBeGreaterThan(0);
+                expect(label.y).toBeLessThanOrEqual(110);
+            }
+            view.unmount();
+        } finally {
+            vi.unstubAllGlobals();
+            raf.mockRestore();
+            width.mockRestore();
+            fillText.mockRestore();
+        }
+    });
+
+    it('recovers the needle after an extremely narrow resize', () => {
+        const context = document.createElement('canvas').getContext('2d');
+        if (!context) {
+            throw new Error('Canvas test context unavailable');
+        }
+        let canvasWidth = 269;
+        const width = vi.spyOn(HTMLCanvasElement.prototype, 'clientWidth', 'get').mockImplementation(() => canvasWidth);
+        const arc = vi.spyOn(context, 'arc').mockImplementation((_x, _y, radius) => {
+            if (radius < 0) {
+                throw new DOMException('Negative radius', 'IndexSizeError');
+            }
+        });
+        const labels = vi.spyOn(context, 'fillText');
+        const frames: FrameRequestCallback[] = [];
+        const raf = vi.spyOn(window, 'requestAnimationFrame').mockImplementation((callback) => {
+            frames.push(callback);
+            return frames.length;
+        });
+        const observers: ResizeObserverCallback[] = [];
+        vi.stubGlobal(
+            'ResizeObserver',
+            class {
+                constructor(callback: ResizeObserverCallback) {
+                    observers.push(callback);
+                }
+                observe(): void {}
+                disconnect(): void {}
+                unobserve(): void {}
+            }
+        );
+        try {
+            const view = render(<TunerPanel deviceId={mockDeviceId} />);
+            const draw = frames[0];
+            const resize = observers[0];
+            if (!draw || !resize) {
+                throw new Error('Needle animation or resize observer missing');
+            }
+            draw(0);
+            expect(labels).toHaveBeenCalledWith('0', expect.any(Number), expect.any(Number));
+            labels.mockClear();
+            canvasWidth = 57;
+            resize([], {} as ResizeObserver);
+            const scheduledBefore = frames.length;
+            expect(() => draw(16)).not.toThrow();
+            expect(frames.length).toBeGreaterThan(scheduledBefore);
+            expect(labels).not.toHaveBeenCalledWith('0', expect.any(Number), expect.any(Number));
+            const nextNeedleFrame = frames[scheduledBefore];
+            if (!nextNeedleFrame) {
+                throw new Error('Needle did not schedule its next frame');
+            }
+            canvasWidth = 269;
+            resize([], {} as ResizeObserver);
+            nextNeedleFrame(32);
+            expect(labels).toHaveBeenCalledWith('0', expect.any(Number), expect.any(Number));
+            expect(arc.mock.calls.every(([, , radius]) => radius >= 0)).toBe(true);
+            view.unmount();
+        } finally {
+            vi.unstubAllGlobals();
+            raf.mockRestore();
+            labels.mockRestore();
+            arc.mockRestore();
+            width.mockRestore();
+        }
+    });
+
     // Fix 4: each tuner canvas is a labelled image for assistive tech.
     it('labels the active display canvas for assistive tech', () => {
         render(<TunerPanel deviceId={mockDeviceId} />);
@@ -527,13 +1015,243 @@ describe('TunerPanel', () => {
 
             const liveRegion = screen.getByRole('status');
             expect(liveRegion).toHaveAttribute('aria-live', 'polite');
-            // Fixture: A4, 0 cents → "A4, sharp 0 cents" once the debounce fires.
+            // A centered reading is announced after it settles.
             act(() => {
                 vi.advanceTimersByTime(1000);
             });
-            expect(liveRegion).toHaveTextContent('A4, sharp 0 cents');
+            expect(liveRegion).toHaveTextContent('A4, center');
         } finally {
             vi.useRealTimers();
+        }
+    });
+
+    it('clears stale announcements across reversal, uncertainty, idle and reacquisition', () => {
+        vi.useFakeTimers();
+        try {
+            fixtureState.cents = 8;
+            const view = render(<TunerPanel deviceId={mockDeviceId} />);
+            const live = screen.getByRole('status');
+            act(() => {
+                vi.advanceTimersByTime(750);
+            });
+            expect(live).toHaveTextContent('A4, sharp 8 cents');
+            fixtureState.cents = -8;
+            view.rerender(<TunerPanel deviceId={mockDeviceId} />);
+            expect(live).not.toHaveTextContent('sharp');
+            act(() => {
+                vi.advanceTimersByTime(750);
+            });
+            expect(live).toHaveTextContent('A4, flat 8 cents');
+            fixtureState.confidence = 0.2;
+            view.rerender(<TunerPanel deviceId={mockDeviceId} />);
+            expect(live).toHaveTextContent('Pitch uncertain');
+            fixtureState.active = false;
+            view.rerender(<TunerPanel deviceId={mockDeviceId} />);
+            expect(live).toHaveTextContent('Waiting for pitch');
+            fixtureState.active = true;
+            fixtureState.confidence = 0.9;
+            fixtureState.cents = 0;
+            view.rerender(<TunerPanel deviceId={mockDeviceId} />);
+            expect(live).not.toHaveTextContent('flat');
+            act(() => {
+                vi.advanceTimersByTime(750);
+            });
+            expect(live).toHaveTextContent('A4, center');
+        } finally {
+            vi.useRealTimers();
+        }
+    });
+
+    it('announces the stable direction during vibrato before its magnitude settles', () => {
+        vi.useFakeTimers();
+        try {
+            fixtureState.cents = 8;
+            const view = render(<TunerPanel deviceId={mockDeviceId} />);
+            const live = screen.getByRole('status');
+            act(() => {
+                vi.advanceTimersByTime(500);
+            });
+            fixtureState.cents = 9;
+            view.rerender(<TunerPanel deviceId={mockDeviceId} />);
+            act(() => {
+                vi.advanceTimersByTime(250);
+            });
+            expect(live).toHaveTextContent('A4, sharp');
+            expect(live).not.toHaveTextContent('8 cents');
+            act(() => {
+                vi.advanceTimersByTime(500);
+            });
+            expect(live).toHaveTextContent('A4, sharp 9 cents');
+        } finally {
+            vi.useRealTimers();
+        }
+    });
+
+    it.each([-2, -0, 2])('announces %s cents as center', (cents) => {
+        vi.useFakeTimers();
+        try {
+            fixtureState.cents = cents;
+            render(<TunerPanel deviceId={mockDeviceId} />);
+            act(() => {
+                vi.advanceTimersByTime(750);
+            });
+            expect(screen.getByRole('status')).toHaveTextContent('A4, center');
+        } finally {
+            vi.useRealTimers();
+        }
+    });
+
+    it('shows finite low confidence while marking the pitch uncertain', () => {
+        fixtureState.confidence = 0.2;
+        render(<TunerPanel deviceId={mockDeviceId} />);
+        expect(screen.getByText('Confidence').nextElementSibling).toHaveTextContent('20%');
+        expect(screen.getByText('Pitch status').nextElementSibling).toHaveTextContent('Pitch uncertain');
+    });
+
+    it.each([
+        { cents: -2.1, direction: 'flat' },
+        { cents: 2.1, direction: 'sharp' },
+    ])('announces $cents outside center as $direction', ({ cents, direction }) => {
+        vi.useFakeTimers();
+        try {
+            fixtureState.cents = cents;
+            render(<TunerPanel deviceId={mockDeviceId} />);
+            act(() => {
+                vi.advanceTimersByTime(750);
+            });
+            expect(screen.getByRole('status')).toHaveTextContent(`A4, ${direction}`);
+        } finally {
+            vi.useRealTimers();
+        }
+    });
+
+    it('preserves poly readings while the mono reading is uncertain', () => {
+        fixtureState.mode = 'poly';
+        fixtureState.confidence = 0.2;
+        fixtureState.polyStrings = [{ active: true, cents: 5, confidence: 0.9 }];
+        try {
+            render(<TunerPanel deviceId={mockDeviceId} />);
+            expect(screen.getByTestId('tuner-poly-display')).toHaveTextContent('+5');
+            expect(screen.getByText('Pitch status').nextElementSibling).toHaveTextContent('Pitch uncertain');
+        } finally {
+            fixtureState.polyStrings = [];
+        }
+    });
+
+    it('clears a pending direction on reversal and reacquires after a fade', () => {
+        vi.useFakeTimers();
+        try {
+            fixtureState.cents = 8;
+            const view = render(<TunerPanel deviceId={mockDeviceId} />);
+            const live = screen.getByRole('status');
+            act(() => {
+                vi.advanceTimersByTime(500);
+            });
+            fixtureState.cents = -8;
+            view.rerender(<TunerPanel deviceId={mockDeviceId} />);
+            act(() => {
+                vi.advanceTimersByTime(250);
+            });
+            expect(live).not.toHaveTextContent('sharp');
+            act(() => {
+                vi.advanceTimersByTime(500);
+            });
+            expect(live).toHaveTextContent('flat 8 cents');
+            fixtureState.confidence = 0.2;
+            view.rerender(<TunerPanel deviceId={mockDeviceId} />);
+            expect(live).toHaveTextContent('Pitch uncertain');
+            fixtureState.confidence = 0.95;
+            view.rerender(<TunerPanel deviceId={mockDeviceId} />);
+            expect(live).not.toHaveTextContent('flat');
+            act(() => {
+                vi.advanceTimersByTime(750);
+            });
+            expect(live).toHaveTextContent('flat 8 cents');
+        } finally {
+            vi.useRealTimers();
+        }
+    });
+
+    it('does not revive a previously settled magnitude during jitter', () => {
+        vi.useFakeTimers();
+        try {
+            fixtureState.cents = 8;
+            const view = render(<TunerPanel deviceId={mockDeviceId} />);
+            const live = screen.getByRole('status');
+            act(() => {
+                vi.advanceTimersByTime(750);
+            });
+            expect(live).toHaveTextContent('sharp 8 cents');
+            fixtureState.cents = 9;
+            view.rerender(<TunerPanel deviceId={mockDeviceId} />);
+            expect(live).toHaveTextContent('A4, sharp');
+            expect(live).not.toHaveTextContent('8 cents');
+            act(() => {
+                vi.advanceTimersByTime(250);
+            });
+            fixtureState.cents = 8;
+            view.rerender(<TunerPanel deviceId={mockDeviceId} />);
+            expect(live).toHaveTextContent('A4, sharp');
+            expect(live).not.toHaveTextContent('8 cents');
+            act(() => {
+                vi.advanceTimersByTime(750);
+            });
+            expect(live).toHaveTextContent('sharp 8 cents');
+        } finally {
+            vi.useRealTimers();
+        }
+    });
+
+    it('keeps the settled summary text node during magnitude jitter', () => {
+        vi.useFakeTimers();
+        try {
+            fixtureState.cents = 8;
+            const view = render(<TunerPanel deviceId={mockDeviceId} />);
+            const live = screen.getByRole('status');
+            act(() => {
+                vi.advanceTimersByTime(750);
+            });
+            fixtureState.cents = 9;
+            view.rerender(<TunerPanel deviceId={mockDeviceId} />);
+            const summaryNode = live.firstChild;
+            expect(live).toHaveTextContent('A4, sharp');
+            fixtureState.cents = 8;
+            view.rerender(<TunerPanel deviceId={mockDeviceId} />);
+            expect(live.firstChild).toBe(summaryNode);
+            expect(live).toHaveTextContent('A4, sharp');
+        } finally {
+            vi.useRealTimers();
+        }
+    });
+
+    it('stops the strobe when confidence falls below the detector floor', () => {
+        const context = document.createElement('canvas').getContext('2d');
+        if (!context) {
+            throw new Error('Canvas test context unavailable');
+        }
+        const labels = vi.spyOn(context, 'fillText');
+        const frames: FrameRequestCallback[] = [];
+        const raf = vi.spyOn(window, 'requestAnimationFrame').mockImplementation((callback) => {
+            frames.push(callback);
+            return frames.length;
+        });
+        try {
+            fixtureState.mode = 'strobe';
+            fixtureState.cents = 8;
+            const view = render(<TunerPanel deviceId={mockDeviceId} />);
+            const draw = frames[0];
+            if (!draw) {
+                throw new Error('Strobe frame missing');
+            }
+            draw(0);
+            expect(labels).not.toHaveBeenCalledWith('Waiting for signal...', expect.any(Number), expect.any(Number));
+            fixtureState.confidence = Math.fround(0.3);
+            view.rerender(<TunerPanel deviceId={mockDeviceId} />);
+            draw(16);
+            expect(labels).toHaveBeenCalledWith('Waiting for signal...', expect.any(Number), expect.any(Number));
+        } finally {
+            labels.mockRestore();
+            raf.mockRestore();
         }
     });
 

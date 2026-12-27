@@ -1,5 +1,7 @@
 import { clampVelocity } from '#/utils/midiData';
 
+import { midiStore } from '../../stores/midiStore';
+
 import { updateNotesForClip } from './updateNotesForClip';
 
 export function setNoteVelocity(clipId: string, noteId: string, velocity: number): void {
@@ -9,6 +11,14 @@ export function setNoteVelocity(clipId: string, noteId: string, velocity: number
     // enforcing the velocity >= 1 invariant here keeps this in step with
     // addMidiNote/batchAddMidiNotes/duplicateClipNotes/stampChord.
     const clamped = Math.round(clampVelocity(velocity));
+    const existingNotes = midiStore.value?.notesByClipId[clipId];
+    if (!existingNotes) {
+        return;
+    }
+    const target = existingNotes.find((node) => node.id === noteId);
+    if (!target || target.velocity === clamped) {
+        return;
+    }
     updateNotesForClip(clipId, (notes) =>
         notes.map((node) => (node.id === noteId ? { ...node, velocity: clamped } : node))
     );

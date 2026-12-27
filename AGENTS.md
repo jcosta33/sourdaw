@@ -30,6 +30,11 @@ outcomes and exceptions. See [ADR 0026](.agents/decisions/0026-ownership-by-exce
   contradictory contracts. Check existing ownership first. Keep the assignment focused.
   Within scope, give sizeable fixes their own lanes and batch small unrelated fixes in a hygiene lane.
   For work left behind, file or update an actionable issue with evidence and a next step.
+- If you encounter a problem or an area needing attention, handle it without filing an issue when
+  it is within your assignment, or when it is close to that work and a quick win. If it is outside
+  your scope and not a quick win, file an actionable issue. Do not file an issue for work you are
+  about to take on anyway. Issues are a backlog drawn from later, not a list of current work: create
+  them for posterity. When the owner explicitly asks for issue-led work, follow that request.
 
 ### Decisions
 
@@ -91,16 +96,28 @@ public types before and after through the entry point callers use.
 ## Resource Safety
 
 All lanes share RAM, disk, processes, stash and author locks. Run commands sequentially
-within a lane. Use the [resource guard](docs/06-testing.md#9-running-tests) for every
-compute-heavy run. Never bypass it. Follow its install and recovery rules before continuing
-after a stop. Other lanes may validate concurrently only when admitted.
+within a lane. Use the resource guard (`pnpm guard --profile <focused|broad|extended> -- <command>`)
+for every compute-heavy run. Never bypass it. Follow its install and recovery rules before
+continuing after a stop. Other lanes may validate concurrently only when admitted.
+
+In a fresh or pruned lane, `node_modules` may be absent: run the guard directly with
+`node scripts/resourceGuard.ts --profile focused -- pnpm install --offline --frozen-lockfile`.
+If the store lacks a package, omit only `--offline`. A timeout, RSS kill or failed memory monitor
+stops guarded work in that lane. A failure receipt blocks further runs until a relevant commit
+lands or `pnpm guard:recover` reruns the recorded command successfully in the lane. If a failed
+install left a receipt and no `node_modules`, use `node scripts/resourceGuard.ts --recover`. The
+guard retains the output tail by default; `--show-output` prints it in full.
 
 ## Checks
 
 Run exact affected tests and format owned changes. Never guess broader scope for shared
-code. PR CI owns broad suites, lint, all TypeScript checks, builds, boundaries, barrel mocks
-and release inventory. Inspect those results, including boundaries on cross-module changes.
-Follow the [local checks](docs/06-testing.md#9-running-tests) and
+code. Name exact affected test files or a filtered Rust test; shared code alone never
+justifies widening the run. Let CI do its job: do not waste local resources on checks it
+will run. Inspect those results, including boundaries on cross-module changes. Never
+verify in watch mode. Start a server only when needed, use at most two test workers and
+one for Playwright, and run local browser, build or measurement diagnostics only for an
+explicit targeted debugging need.
+Follow the
 [generation rules](.agents/skills/delivery-orchestration/references/delivery-checks.md#generated-artifacts-before-publication).
 Never hide failures with unsafe casts, suppressions, weakened tests or baseline edits.
 
@@ -126,8 +143,9 @@ Every changed head requires fresh CI and review.
 
 After ten `REQUEST_CHANGES` rounds, explain why and ask whether to continue or consolidate
 and supersede after replacement merges. The warning is advisory. Repair and confirmation
-remain available. For defects reaching `main`, identify what verification missed and add
-the regression lesson to each relevant domain guide.
+remain available. For defects reaching `main`, identify what verification missed and prevent recurrence with an
+executable test, boundary check or lint rule; update a skill only when a general rule is
+missing, never with per-incident logs or PR ID lists.
 
 ## Delivery
 
@@ -151,10 +169,26 @@ Verify the receipt, tracker outcome and [cleanup](.agents/skills/delivery-orches
 
 ## Artifacts
 
-Keep private scratch work outside checkouts in the [artifact workspace](docs/agent-artifacts.md).
+Keep private scratch work outside checkouts in the artifact workspace on the primary
+checkout's drive: `<root>/.agents/artifacts/sourdaw/`, where `<root>` is the home directory
+when it is on that drive and otherwise the drive's mount point. If the primary checkout is
+itself the mount point, ask the owner for a directory on that drive outside the checkout.
+Never fall back to another drive.
 Use [GitHub issues](.agents/skills/delivery-orchestration/references/lane-publication.md#issue-filing-and-reconciliation)
 for future work. Limit manual corrections to the [allowed operations](.agents/skills/delivery-orchestration/references/trust-boundary.md#identities-and-permissions).
 The tracker is public. Record durable decisions in `.agents/decisions/` and its ledger.
+
+The native issue status is the workflow state: Todo is validated and claimable, In progress is
+claimed, In review is GitHub-advanced, and Backlog is not ready. The `status:*` labels are retired.
+Tracker-facing vocabulary is "epic", not "campaign".
+
+A session board is a user-level GitHub Project one orchestrator session uses as a view of its work.
+Membership defines session scope, not workflow truth or a claim. A session board may hold
+project-only drafts, issue-backed items and optional PR items; issues are backlog for future work,
+not mandatory task cards. Native Issue.status stays canonical through issue-status sync; a draft's
+Project Status is its only state. Run `pnpm session-board` from the protected primary for the board
+lifecycle; `issue:claim`, `issue:release` and `issue:handback` apply only to real issues.
+See [session boards](.agents/skills/delivery-orchestration/references/session-boards.md).
 
 ### Docs
 
@@ -163,10 +197,8 @@ Fix or file defects before removing drift notes. Preserve deliberate, test-guard
 
 ## Map
 
-- [System](docs/architecture/01-system.md) and [TypeScript modules](docs/architecture/03-typescript-module.md).
-  Domains live in `src/modules/`. Compose them in `src/app/`. Never import domains from
-  `src/infra/`, `src/helpers/` or `src/utils/`. Shared UI in `src/components/` must never
-  import stores or use cases directly.
-- [Rust backend](docs/architecture/02-rust-backend.md). Native audio and DSP live in
-  `crates/`. Desktop main, preload and IPC live in `electron/`.
-- [Conventions](docs/07-conventions.md) and [testing](docs/06-testing.md).
+Domains live in `src/modules/`. Compose them in `src/app/`. Never import domains from
+`src/infra/`, `src/helpers/` or `src/utils/`. Shared UI in `src/components/` must never
+import stores or use cases directly.
+
+Native audio and DSP live in `crates/`. Desktop main, preload and IPC live in `electron/`.

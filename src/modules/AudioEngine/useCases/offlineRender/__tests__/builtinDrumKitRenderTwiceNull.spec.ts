@@ -167,6 +167,7 @@ async function renderDrumTrack(): Promise<RenderedBuffer> {
         trackPanNode: {} as StereoPannerNode,
         destination: {} as AudioNode,
         durationSeconds: RENDER_SECONDS,
+        regionEndSeconds: RENDER_SECONDS,
         defaultTempo: TEMPO,
         changes: [],
         projections: {

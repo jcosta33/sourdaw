@@ -89,6 +89,15 @@ describe('AutomationModeControl', () => {
 
         expect(screen.getByText('Touch').closest('[role="menu"]')).not.toBeNull();
     });
+
+    it('draws the current mode as the chosen row', () => {
+        render(<AutomationModeControl {...defaultProps} />);
+        fireEvent.click(screen.getByLabelText('Automation mode: read'));
+
+        const chosen = screen.getByText('Touch').closest('[role="menu"]')?.firstElementChild;
+        expect(chosen?.className).toContain('bg-choice-fill daw-forced-on');
+        expect(screen.getByText('Touch').closest('button')?.className).not.toContain('bg-choice-fill');
+    });
 });
 
 describe('AutomationAddLaneControl', () => {

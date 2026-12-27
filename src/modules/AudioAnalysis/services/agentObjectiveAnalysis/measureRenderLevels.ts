@@ -5,8 +5,8 @@
 
 /** 100 ms — the frame a silence detector needs to be shorter than a musical rest. */
 const SILENCE_FRAME_SECONDS = 0.1;
-/** Below this, a 100 ms frame carries no programme material. */
-const SILENCE_FRAME_DBFS = -70;
+/** Below this RMS, a frame carries no programme material. */
+export const SILENCE_FRAME_DBFS = -70;
 /** A render that still has this much level in its last 10 ms was cut off mid-sound. */
 const TAIL_SECONDS = 0.01;
 const TAIL_ENERGY_DBFS = -60;

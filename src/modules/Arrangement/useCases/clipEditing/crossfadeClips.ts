@@ -1,3 +1,5 @@
+import { stripPartialFadeEndpoints } from '#/utils/clipFadeEnvelope';
+
 import { type Clip } from '../../models/Track';
 import { getTrackState } from '../../repositories/track/getTrackState';
 import { mapAllTracks } from '../../repositories/track/mapAllTracks';
@@ -102,16 +104,22 @@ export function crossfadeClips(clipAId: string, clipBId: string, durationBeats =
         ...time,
         clips: time.clips.map((context) => {
             if (context.id === clipAId) {
-                return { ...context, endBeat: newClipAEnd, fadeOutBeats: actualOverlap };
+                return stripPartialFadeEndpoints(
+                    { ...context, endBeat: newClipAEnd, fadeOutBeats: actualOverlap },
+                    { fadeIn: false, fadeOut: true }
+                );
             }
             if (context.id === clipBId) {
-                const updated: Clip = {
-                    ...context,
-                    startBeat: newClipBStart,
-                    fadeInBeats: actualOverlap,
-                    ...clipBLoopOriginEntry,
-                    ...newAudioSource,
-                };
+                const updated: Clip = stripPartialFadeEndpoints(
+                    {
+                        ...context,
+                        startBeat: newClipBStart,
+                        fadeInBeats: actualOverlap,
+                        ...clipBLoopOriginEntry,
+                        ...newAudioSource,
+                    },
+                    { fadeIn: true, fadeOut: false }
+                );
                 if (newAudioOffsetBeats !== undefined) {
                     updated.audioOffsetBeats = newAudioOffsetBeats;
                 }

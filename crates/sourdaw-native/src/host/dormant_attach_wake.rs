@@ -29,6 +29,11 @@
 //! wake due at once: room frees as the callback drains, with no release to
 //! count, and the next pass reserves again before it pushes.
 //!
+//! A pass that finds the output stream stalled installs a recovery observer on
+//! the engine and owes [`AttachHold::RenderStall`]. Once callbacks resume, the
+//! watchdog invokes [`note_hold_released`] for that hold so the worker wakes
+//! without waiting for an unrelated graph batch.
+//!
 //! A release only wakes what it is owed: an editor snapshot dropping clones
 //! never re-runs a pass that another instance's call or a held lease refused,
 //! so no release that a pass itself causes can keep a refused instance spinning.
@@ -46,15 +51,18 @@ pub(crate) enum AttachHold {
     LifecycleLease,
     /// The unload-all writer held the plugin-runtime gate.
     RuntimeGate,
+    /// The output stream stopped rendering and has not yet resumed.
+    RenderStall,
 }
 
-const HOLD_KINDS: usize = 2;
+const HOLD_KINDS: usize = 3;
 
 impl AttachHold {
     fn slot(self) -> usize {
         match self {
             Self::LifecycleLease => 0,
             Self::RuntimeGate => 1,
+            Self::RenderStall => 2,
         }
     }
 }
@@ -121,6 +129,15 @@ pub(crate) fn owe_reattach(holds: impl IntoIterator<Item = AttachHold>, since: R
             mark_due(&mut state);
         }
     }
+}
+
+/// Drop an owed debt without counting a release or raising a wake.
+///
+/// Used when retiring a stalled engine cancels its pending
+/// [`AttachHold::RenderStall`] debt so it does not carry over to a
+/// replacement engine.
+pub(crate) fn clear_owed_hold(hold: AttachHold) {
+    wake_state().owed[hold.slot()] = false;
 }
 
 /// Owe a re-attach to command-ring room, which is due at once.

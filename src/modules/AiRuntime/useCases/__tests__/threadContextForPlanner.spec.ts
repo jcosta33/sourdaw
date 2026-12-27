@@ -23,7 +23,7 @@ import {
 } from '../../stores/pendingActionConfirmationStore';
 import { buildThreadContext, type ThreadContextSources } from '../../transformers/buildThreadContext';
 import { fitThreadContext, MAX_THREAD_REQUEST_LENGTH } from '../../transformers/fitThreadContext';
-import { tryCompoundFastPath, tryParameterizedPath, tryPresetMatch } from '../../transformers/promptParser/parsing';
+import { tryPresetMatch } from '../../transformers/promptParser/parsing';
 import { orchestratePromptChatRequest } from '../agentRequestOrchestration/orchestratePromptChatRequest';
 import { agentRunLifecycle } from '../agentRunLifecycle';
 import { buildAgentContext } from '../buildAgentContext';
@@ -64,8 +64,6 @@ vi.mock('../../transformers/promptParser/parsing', async (importOriginal) => {
     return {
         ...original,
         tryPresetMatch: vi.fn(original.tryPresetMatch),
-        tryParameterizedPath: vi.fn(original.tryParameterizedPath),
-        tryCompoundFastPath: vi.fn(original.tryCompoundFastPath),
     };
 });
 
@@ -1688,8 +1686,6 @@ describe('thread context for the planner', () => {
         beforeEach(() => {
             vi.clearAllMocks();
             vi.mocked(tryPresetMatch).mockReturnValue([]);
-            vi.mocked(tryParameterizedPath).mockReturnValue([]);
-            vi.mocked(tryCompoundFastPath).mockReturnValue(null);
             mocks.getProjectContext.mockReturnValue(context);
             clearPendingActionConfirmations();
             clearChatMessages();

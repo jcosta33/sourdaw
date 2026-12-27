@@ -39,6 +39,8 @@ export { readPluginState } from './pluginLifecycle/readPluginState';
 export { readExternalPluginStateForCapture } from './pluginLifecycle/readExternalPluginStateForCapture';
 export { restorePluginState } from './pluginLifecycle/restorePluginState';
 export { activateExternalPlugin } from './pluginLifecycle/activateExternalPlugin';
+export { reconcileExternalPluginState } from './pluginLifecycle/reconcileExternalPluginState';
+export { recordAcceptedExternalPluginState } from './pluginLifecycle/recordAcceptedExternalPluginState';
 export { clearExternalPluginRestoreFailure } from './pluginLifecycle/clearExternalPluginRestoreFailure';
 export { hasUnresolvedExternalPluginRestoreFailure } from './pluginLifecycle/hasUnresolvedExternalPluginRestoreFailure';
 export { markExternalPluginEngineAttached } from './pluginLifecycle/markExternalPluginEngineAttached';
@@ -49,6 +51,8 @@ export { beginProjectSessionPluginRetirement } from './pluginLifecycle/beginProj
 
 export { findPluginByName } from './pluginScan/queries';
 export { findSupportedPlugin } from './pluginScan/findSupportedPlugin';
+export { findScannedPluginForDevice } from './pluginScan/findScannedPluginForDevice';
+export { buildPortablePluginId } from './pluginScan/buildPortablePluginId';
 export { resolvePluginEditorCapability } from './pluginScan/resolvePluginEditorCapability';
 export { SUPPORTED_PLUGIN_FORMATS, isSupportedPluginFormat } from './pluginScan/supportedPluginFormats';
 export { getExternalPluginContractVersionForCommand } from './pluginScan/getExternalPluginContractVersionForCommand';

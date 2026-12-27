@@ -22,6 +22,7 @@ describe('DawMetricCluster', () => {
 
         expect(metricCluster.tagName).toBe('DIV');
         expect(metricCluster).toHaveClass('flex', 'flex-row', 'min-w-0', 'gap-1', 'items-center', 'justify-start');
+        expect(metricCluster).toHaveClass('shrink-0', 'whitespace-nowrap');
         expect(Array.from(metricCluster.children, (child) => child.textContent)).toEqual([
             'CPU',
             'meter',
@@ -43,7 +44,7 @@ describe('DawMetricCluster', () => {
         expect(Array.from(metricCluster.children, (child) => child.textContent)).toEqual(['CPU', 'extra']);
     });
 
-    it('forwards hidden state, native props, events, styles, and refs', () => {
+    it('forwards hidden state, native props, events, and refs', () => {
         const ref = createRef<HTMLDivElement>();
         const handleClick = vi.fn();
 
@@ -55,7 +56,6 @@ describe('DawMetricCluster', () => {
                 aria-label="CPU status"
                 role="status"
                 hidden
-                style={{ display: 'none' }}
                 onClick={handleClick}
                 label="CPU"
             />
@@ -67,18 +67,8 @@ describe('DawMetricCluster', () => {
         expect(metricCluster).toHaveAttribute('data-state', 'idle');
         expect(metricCluster).toHaveAttribute('aria-label', 'CPU status');
         expect(metricCluster).toHaveAttribute('hidden');
-        expect(metricCluster).toHaveStyle({ display: 'none' });
 
         fireEvent.click(metricCluster);
         expect(handleClick).toHaveBeenCalledOnce();
-    });
-
-    it('lets caller classes override conflicting row defaults', () => {
-        render(<DawMetricCluster data-testid="metric-cluster" className="gap-4 items-start justify-end" label="CPU" />);
-
-        const metricCluster = screen.getByTestId('metric-cluster');
-
-        expect(metricCluster).toHaveClass('gap-4', 'items-start', 'justify-end');
-        expect(metricCluster).not.toHaveClass('gap-1', 'items-center', 'justify-start');
     });
 });

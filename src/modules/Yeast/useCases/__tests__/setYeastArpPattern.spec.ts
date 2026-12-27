@@ -121,4 +121,17 @@ describe('setYeastArpPattern', () => {
 
         expect(commit).not.toHaveBeenCalled();
     });
+
+    it('commits with deferRuntime without pushing to the live runtime when deferRuntime is true', async () => {
+        const pattern = [
+            { ...defaultStep(), octaveOffset: 1 },
+            { ...defaultStep(), stepType: 'rest' as const },
+        ];
+
+        expect(await setYeastArpPattern(null, 'arp-1', pattern, { deferRuntime: true })).toBe(true);
+
+        expect(decodeArpPatternParams(committedArpParams())).toEqual(pattern);
+        expect(commit).toHaveBeenCalledWith(expect.any(Array), { deferRuntime: true });
+        expect(runtimeMocks.applyYeastRuntimeProjection).not.toHaveBeenCalled();
+    });
 });

@@ -109,6 +109,18 @@ describe('MorphPanel — knob accessible names', () => {
     });
 });
 
+describe('MorphPanel — chosen model', () => {
+    it('keeps a forced-colours foot on the chosen models only', () => {
+        render(<MorphPanel {...defaultProps()} />);
+        const models = screen.getAllByRole('button').filter((button) => button.hasAttribute('aria-pressed'));
+        const modelButtons = models.filter((button) => button.getAttribute('aria-label') !== 'Enable morph');
+        for (const button of modelButtons) {
+            expect(button.classList.contains('daw-forced-on')).toBe(button.getAttribute('aria-pressed') === 'true');
+        }
+        expect(modelButtons.some((button) => button.classList.contains('daw-forced-on'))).toBe(true);
+    });
+});
+
 describe('MorphPanel — disabled state', () => {
     it('dims the knob area when morph is disabled', () => {
         const { container } = render(<MorphPanel {...defaultProps({ morph: morph({ enabled: false }) })} />);

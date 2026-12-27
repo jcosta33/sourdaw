@@ -40,6 +40,7 @@ import { WaveshaperEditor } from '../components/WaveshaperEditor';
 import { XYMorphPad } from '../components/XYMorphPad';
 
 import { BacteriaInputGainKnob } from './BacteriaInputGainKnob';
+import { BacteriaMixKnob } from './BacteriaMixKnob';
 
 const TASKS = ['Morph', 'Bands', 'Split', 'Route', 'Mod'] as const;
 type Task = (typeof TASKS)[number];
@@ -362,7 +363,7 @@ const PresetRail = ({
                     const isActive = category === entry;
 
                     return (
-                        <BChip key={entry} active={isActive} onClick={() => onCategoryChange(entry)}>
+                        <BChip key={entry} choice active={isActive} onClick={() => onCategoryChange(entry)}>
                             {entry}
                         </BChip>
                     );
@@ -416,8 +417,8 @@ const PresetRail = ({
 };
 
 const PlayHero = ({ deviceId, state }: { deviceId: string; state: BacteriaState }): ReactElement => (
-    <Grid gap={2.5} className="grid-cols-[repeat(auto-fit,minmax(min(100%,14rem),1fr))] p-2.5">
-        <Stack gap={3} className="bacteria-window min-w-0 p-3">
+    <Grid gap={2} className="p-2 @[36rem]/morph:grid-cols-2">
+        <Stack gap={2} className="bacteria-window min-w-0 p-2 @[36rem]/morph:col-start-1 @[36rem]/morph:row-start-1">
             <SectionHeader
                 eyebrow="Petri pad"
                 title="Morph field"
@@ -438,7 +439,13 @@ const PlayHero = ({ deviceId, state }: { deviceId: string; state: BacteriaState 
                     )}
                 </FitRendererWidth>
             </Stack>
-            <Grid gap={2} className="grid-cols-[repeat(auto-fit,minmax(min(100%,5rem),1fr))]">
+        </Stack>
+        <div
+            role="group"
+            aria-label="Morph snapshots"
+            className="@container/snapshots @[36rem]/morph:col-span-2 @[36rem]/morph:row-start-2"
+        >
+            <Grid gap={2} className="grid-cols-2 @[24rem]/snapshots:grid-cols-4">
                 {state.patch.snapshots.slice(0, 4).map((snapshot, index) => {
                     const populated = Object.keys(snapshot.paramValues).length > 0;
                     return (
@@ -450,11 +457,12 @@ const PlayHero = ({ deviceId, state }: { deviceId: string; state: BacteriaState 
                                 {snapshot.name}
                             </span>
                             <BChip
-                                className={
+                                className={`focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-offset-2 focus-visible:outline-border-focus ${
                                     populated
                                         ? 'border-[var(--color-accent-mint)]/60 bg-[var(--color-accent-mint)]/12 text-[var(--color-accent-mint)]'
-                                        : undefined
-                                }
+                                        : ''
+                                }`}
+                                caps={false}
                                 aria-label={`Capture snapshot ${snapshot.id}`}
                                 aria-description={
                                     populated ? 'Populated; capturing overwrites the stored snapshot' : undefined
@@ -467,9 +475,9 @@ const PlayHero = ({ deviceId, state }: { deviceId: string; state: BacteriaState 
                     );
                 })}
             </Grid>
-        </Stack>
+        </div>
 
-        <Stack gap={2.5} className="min-w-0">
+        <Stack gap={2.5} className="min-w-0 @[36rem]/morph:col-start-2 @[36rem]/morph:row-start-1">
             <Stack gap={3} className="bacteria-window p-3">
                 <SectionHeader
                     eyebrow="Quick read"
@@ -517,14 +525,14 @@ const PlayHero = ({ deviceId, state }: { deviceId: string; state: BacteriaState 
 
 const PlayDeck = ({ deviceId, state }: { deviceId: string; state: BacteriaState }): ReactElement => (
     <Stack gap={2} className="gap-2.5 p-2.5">
-        <Stack gap={3} className="bacteria-window p-3">
+        <Stack gap={3} className="@container/macros bacteria-window min-w-0 p-3">
             <SectionHeader
                 eyebrow="Macros"
                 title="Performance cluster"
                 description="Eight knobs for pushing the patch around without diving into the microscope."
                 detail="8 slots"
             />
-            <Grid gapX={2} gapY={4} className="grid-cols-[repeat(auto-fit,minmax(min(100%,4rem),1fr))]">
+            <Grid gapX={2} gapY={4} className="grid-cols-2 @[18rem]/macros:grid-cols-4 @[36rem]/macros:grid-cols-8">
                 {([1, 2, 3, 4, 5, 6, 7, 8] as const).map((index) => (
                     <K
                         key={index}
@@ -891,6 +899,7 @@ function renderShapeControls(deviceId: string, state: BacteriaState): ReactEleme
                                 {DISTORTION_MODES.map((mode) => (
                                     <BChip
                                         key={mode}
+                                        choice
                                         active={band.distortionMode === mode}
                                         onClick={() => setBandParam('distortionMode', mode)}
                                     >
@@ -986,6 +995,7 @@ function renderShapeControls(deviceId: string, state: BacteriaState): ReactEleme
                                 {FILTER_MODES.map((mode) => (
                                     <BChip
                                         key={mode}
+                                        choice
                                         active={band.filterMode === mode}
                                         onClick={() => setBandParam('filterMode', mode)}
                                     >
@@ -1460,6 +1470,7 @@ const BuildDeck = ({ deviceId, state }: { deviceId: string; state: BacteriaState
                 {[1, 2, 3, 4, 5, 6].map((count) => (
                     <BChip
                         key={count}
+                        choice
                         active={state.patch.bandCount === count}
                         onClick={() => {
                             setGlobalParam(deviceId, 'bandCount', count);
@@ -1476,6 +1487,7 @@ const BuildDeck = ({ deviceId, state }: { deviceId: string; state: BacteriaState
                 {['12', '24', '36', '48'].map((slope, index) => (
                     <BChip
                         key={slope}
+                        choice
                         active={state.patch.crossoverSlope === index}
                         onClick={() => setGlobalParam(deviceId, 'crossoverSlope', index)}
                     >
@@ -1487,6 +1499,7 @@ const BuildDeck = ({ deviceId, state }: { deviceId: string; state: BacteriaState
                 {(['lr4', 'linear-phase'] as const).map((mode) => (
                     <BChip
                         key={mode}
+                        choice
                         active={state.patch.crossoverMode === mode}
                         onClick={() => setBacteriaParamWithAudio(deviceId, 'crossoverMode', mode)}
                     >
@@ -1535,6 +1548,7 @@ const RouteDeck = ({ deviceId, state }: { deviceId: string; state: BacteriaState
                     return (
                         <BChip
                             key={mode}
+                            choice
                             active={state.patch.globalRouting === mode}
                             onClick={() => setBacteriaParamWithAudio(deviceId, 'globalRouting', mode)}
                         >
@@ -1560,6 +1574,7 @@ const RouteDeck = ({ deviceId, state }: { deviceId: string; state: BacteriaState
                             {ROUTING_MODES.map((mode) => (
                                 <BChip
                                     key={mode}
+                                    choice
                                     active={state.patch.bands[index]?.routingMode === mode}
                                     onClick={() => setBacteriaBandParamWithAudio(deviceId, index, 'routingMode', mode)}
                                 >
@@ -1630,6 +1645,7 @@ const LabDeck = ({ deviceId, state }: { deviceId: string; state: BacteriaState }
                 {['Sin', 'Tri', 'Saw', 'Sq', 'S&H'].map((shape, index) => (
                     <BChip
                         key={`lfo1-${shape}`}
+                        choice
                         active={state.patch.lfo1Shape === index}
                         onClick={() => setGlobalParam(deviceId, 'lfo1Shape', index)}
                     >
@@ -1641,6 +1657,7 @@ const LabDeck = ({ deviceId, state }: { deviceId: string; state: BacteriaState }
                 {['Sin', 'Tri', 'Saw', 'Sq', 'S&H'].map((shape, index) => (
                     <BChip
                         key={`lfo2-${shape}`}
+                        choice
                         active={state.patch.lfo2Shape === index}
                         onClick={() => setGlobalParam(deviceId, 'lfo2Shape', index)}
                     >
@@ -1860,6 +1877,7 @@ export const BacteriaPanel = ({ deviceId }: { deviceId: string }): ReactElement 
                     {TASKS.map((entry) => (
                         <BChip
                             key={entry}
+                            choice
                             size="xs"
                             caps={false}
                             className="min-w-0 px-1"
@@ -1880,6 +1898,7 @@ export const BacteriaPanel = ({ deviceId }: { deviceId: string }): ReactElement 
                 {Array.from({ length: state.patch.bandCount }, (_, index) => (
                     <BChip
                         key={index}
+                        choice
                         active={state.activeBand === index}
                         onClick={() => setBacteriaActiveBand(deviceId, index)}
                     >
@@ -1889,7 +1908,7 @@ export const BacteriaPanel = ({ deviceId }: { deviceId: string }): ReactElement 
                 <DawPluginLed tone="mint">{moduleMeta.label}</DawPluginLed>
             </Row>
             <Stack gap={1} className="bacteria-window min-h-0 p-2">
-                <Row wrap gap={3}>
+                <Grid gap={3} className="grid-cols-3 justify-items-center">
                     <BacteriaInputGainKnob key={deviceId} deviceId={deviceId} committedValue={state.patch.inputGain} />
                     <K
                         deviceId={deviceId}
@@ -1902,17 +1921,8 @@ export const BacteriaPanel = ({ deviceId }: { deviceId: string }): ReactElement 
                         def={0}
                         unit="dB"
                     />
-                    <K
-                        deviceId={deviceId}
-                        v={state.patch.mix}
-                        k="mix"
-                        label="Mix"
-                        min={0}
-                        max={1}
-                        step={0.01}
-                        def={1}
-                    />
-                </Row>
+                    <BacteriaMixKnob key={`${deviceId}:mix`} deviceId={deviceId} committedValue={state.patch.mix} />
+                </Grid>
             </Stack>
             {pickerOpen ? (
                 <PresetRail
@@ -1927,7 +1937,9 @@ export const BacteriaPanel = ({ deviceId }: { deviceId: string }): ReactElement 
                 />
             ) : null}
             <Grid gap={2.5} className="@[52rem]/bacteria-controls:grid-cols-[minmax(0,1.45fr)_minmax(0,1fr)]">
-                <section className="bacteria-window min-w-0">{renderHero(deviceId, state, task)}</section>
+                <section className="@container/morph bacteria-window min-w-0">
+                    {renderHero(deviceId, state, task)}
+                </section>
                 <section className="bacteria-window min-w-0">{renderDeck(deviceId, state, task)}</section>
             </Grid>
             <Grid gap={2.5} className="grid-cols-[repeat(auto-fit,minmax(min(100%,6rem),1fr))]">
