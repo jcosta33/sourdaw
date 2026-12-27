@@ -8,15 +8,16 @@ import { assertOutsideCheckout } from '../runListen';
 import { parseScenario } from '../scenario';
 
 import { analyzeCaptures } from './analysisStage';
-import { stopLaunchedApp, type TreeStop } from './appProcessTree';
 import { openTemplateFixture } from './appStartup';
-import { BLACKHOLE_DEVICE, setDefaultOutput, snapshotDevices, type DeviceSnapshot } from './audioDevices';
+import { BLACKHOLE_DEVICE, snapshotDevices } from './audioDevices';
 import { collectBuildInputs, laneRoot, type BuildInput } from './buildInputs';
-import { installEmergencyHandlers, settleOutput, type EmergencyState } from './deviceSession';
 import { describeError, HarnessError } from './harnessError';
-import { createRuntimeScope, launchApp, quitApp, type AppSession } from './launchApp';
-import { acquireLock, LIVE_CAPTURE_LOCK } from './lockFile';
+import { appMainScript, createRuntimeScope, launchApp, quitApp, type AppSession } from './launchApp';
+import { assembleLiveRun, launchInOrder, type LaunchHooks, type LiveRun } from './liveRunAssembly';
+import { createLiveWiring, type LiveWiring } from './liveSessionWiring';
+import { acquireLock, LIVE_CAPTURE_LOCK, type HeldLock } from './lockFile';
 import { watchOutput, type OutputWatch } from './outputGuard';
+import { HELD_OUTPUT_ADVICE, LIVE_CAPTURE_RESTORE, RESTORE_COMMAND } from './pendingRestore';
 import {
     diffSnapshots,
     listScopeFiles,
@@ -26,7 +27,17 @@ import {
     type LocationListing,
 } from './registryVerification';
 import { runDirectoryPath } from './runDirectory';
-import { createRunRecord, recordStep, writeRunRecord, type RunRecord } from './runRecord';
+import { createRunProgress } from './runProgress';
+import {
+    createRunRecord,
+    outputOutcomeOf,
+    outputStopOf,
+    recordStep,
+    writeRunRecord,
+    type OutputStop,
+    type RunProgress,
+    type RunRecord,
+} from './runRecord';
 import { executeSteps } from './stepRunner';
 import { renderSummary } from './summary';
 import { createTripHandler, describeTreeStop } from './watchdogTrip';
@@ -43,8 +54,15 @@ export type ScenarioOutcome = {
     runDir: string | null;
     exitCode: 0 | 1 | 2;
     failure: string | null;
-    /** The output was left on BlackHole because the app tree was not confirmed gone; later scenarios must not run. */
+    /**
+     * Later scenarios must not run: the output was left on BlackHole (app tree not confirmed gone, a
+     * refused start that found it held, or a preset not yet cleared by a restore), or it may be
+     * audible (a failed hold, or a refusal that attempted none). Equals `outputStop !== null`. A
+     * restore that fails after a confirmed stop is not one of these: the tree is gone, so the batch goes on.
+     */
     outputHeld: boolean;
+    /** Which of those cases it was, so the batch tells the user the right next step; null when it need not stop. */
+    outputStop: OutputStop | null;
 };
 
 type LoadedScenario = { scenario: Scenario; sha256: string };
@@ -81,22 +99,13 @@ function laneHead(lane: string): string {
 }
 
 type Session = {
-    emergency: EmergencyState;
-    removeHandlers: () => void;
+    /** The pending-restore record, the emergency handlers and the settle's effect on them. */
+    wiring: LiveWiring;
     /** Set as soon as the app exists, so a failing step can still quit it. */
     app: AppSession | null;
 };
 
-export type LiveRun = {
-    /** Puts the default output on BlackHole and starts the output watch; runs before the app is launched. */
-    armWatch: () => OutputWatch;
-    /** Launches the app and runs the scenario with the watch armed. */
-    drive: (watch: OutputWatch) => Promise<void>;
-    /** Quits the app and stops its whole process tree; null when no launch was started. */
-    stopApp: () => Promise<TreeStop | null>;
-    /** Restores the default output, or holds it on BlackHole when the tree was not confirmed gone. */
-    settle: (tree: TreeStop | null) => void;
-};
+export type { LiveRun };
 
 /**
  * The one lifecycle of a live run, and the only place the output watch is disarmed. The watch
@@ -124,17 +133,15 @@ export async function runLive(run: LiveRun): Promise<string | null> {
 }
 
 function armOutputWatch(record: RunRecord, session: Session): OutputWatch {
-    const switched = setDefaultOutput(BLACKHOLE_DEVICE);
-    if (switched !== BLACKHOLE_DEVICE) {
-        throw new HarnessError(`Could not switch the default output to ${BLACKHOLE_DEVICE}; it reads "${switched}".`);
-    }
+    const { emergency } = session.wiring;
+    session.wiring.arm();
     record.devices.during = snapshotDevices();
     return watchOutput(
         createTripHandler({
             record,
-            snapshot: session.emergency.snapshot,
-            appPid: () => session.emergency.appPid,
-            launchStarted: () => session.emergency.launchStarted,
+            snapshot: emergency.snapshot,
+            state: emergency,
+            saveSurvivors: session.wiring.saveSurvivors,
         })
     );
 }
@@ -144,16 +151,22 @@ async function driveApp(
     runDir: string,
     scenario: Scenario,
     record: RunRecord,
+    progress: RunProgress,
     session: Session,
-    watch: OutputWatch
+    watch: OutputWatch,
+    hooks: LaunchHooks
 ): Promise<void> {
     const scope = createRuntimeScope(join(runDir, 'app'));
     record.runtimeScope = scope;
-    session.emergency.launchStarted = true;
-    const app = await launchApp(lane, scope, SCRATCH_TMP, (pid) => {
-        session.emergency.appPid = pid;
+    // The step records only the pid: the session holds Playwright handles that run.json cannot hold.
+    await recordStep(record, progress, 'launch', 'launch the app', async () => {
+        session.app = await launchInOrder(hooks, (onAppPid) => launchApp(lane, scope, SCRATCH_TMP, onAppPid));
+        return { pid: session.wiring.emergency.appPid };
     });
-    session.app = app;
+    const { app } = session;
+    if (app === null) {
+        throw new HarnessError('The launch step finished without an app session.');
+    }
     record.droppedEnv = app.droppedEnv;
     const context: RunContext = {
         lane,
@@ -162,32 +175,19 @@ async function driveApp(
         page: app.page,
         app: app.app,
         record,
+        progress,
         state: { calibration: null, watch, loopBeats: null },
     };
-    await recordStep(record, 'fixture', `open ${scenario.fixture.template}`, () =>
+    await recordStep(record, progress, 'fixture', `open ${scenario.fixture.template}`, () =>
         openTemplateFixture(app.page, scenario.fixture.template)
     );
     await executeSteps(context);
 }
 
-/**
- * Quits the app when it got as far as a window, then stops its whole process tree, which
- * also covers a launch that failed after the process was spawned. A started launch whose
- * pid was never learned yields an unconfirmed stop, so the output is held on BlackHole.
- * The pid is kept in the emergency state until the tree is confirmed gone.
- */
-async function finishApp(record: RunRecord, session: Session): Promise<void> {
+/** Quits the app when it got as far as a window; the tree stop that follows is in `assembleLiveRun`. */
+async function quitSession(record: RunRecord, session: Session): Promise<void> {
     if (session.app !== null) {
-        try {
-            record.appQuit = await quitApp(session.app);
-        } catch (error) {
-            record.failure ??= `Quitting the app failed: ${describeError(error)}`;
-        }
-    }
-    record.appTree = stopLaunchedApp(session.emergency);
-    if (record.appTree?.confirmed === true) {
-        session.emergency.appPid = null;
-        session.emergency.launchStarted = false;
+        record.appQuit = await quitApp(session.app);
     }
 }
 
@@ -212,18 +212,34 @@ function verifyRealLocations(
     }
 }
 
+function startSession(lane: string, runDir: string, scenario: Scenario, record: RunRecord, lock: HeldLock): Session {
+    const wiring = createLiveWiring({
+        record,
+        runDir,
+        scenarioId: scenario.id,
+        appMarker: appMainScript(lane),
+        lock,
+        restorePath: LIVE_CAPTURE_RESTORE,
+    });
+    return { wiring, app: null };
+}
+
 async function liveSession(
     lane: string,
     runDir: string,
     scenario: Scenario,
     record: RunRecord,
-    snapshot: DeviceSnapshot
+    progress: RunProgress
 ): Promise<void> {
     const lock = acquireLock(LIVE_CAPTURE_LOCK, scenario.id);
     record.lock.tookOverStale = lock.tookOverStale;
-    const emergency: EmergencyState = { snapshot, appPid: null, launchStarted: false, lock };
-    const session: Session = { emergency, removeHandlers: installEmergencyHandlers(emergency), app: null };
-    const locations = realLocations();
+    let session: Session;
+    try {
+        session = startSession(lane, runDir, scenario, record, lock);
+    } catch (error) {
+        lock.release();
+        throw error;
+    }
     const registry: NonNullable<RunRecord['registry']> = {
         before: [],
         after: [],
@@ -233,29 +249,50 @@ async function liveSession(
         scopeFiles: [],
     };
     record.registry = registry;
-    const listed: { before: LocationListing[] | null } = { before: null };
+    const listed: { before: LocationListing[] | null; locations: readonly string[] } = { before: null, locations: [] };
     try {
-        // Listed inside the try so that a refusal (past the entry cap) still releases the lock and
-        // restores the output; the app is never launched when the real locations cannot be proved.
-        listed.before = snapshotLocations(locations);
+        // Resolved and listed inside the try so that a throw (or a refusal past the entry cap) still
+        // releases the lock and removes the handlers; the app is never launched when the real
+        // locations cannot be proved.
+        listed.locations = realLocations();
+        listed.before = snapshotLocations(listed.locations);
         registry.before = listed.before.map(summarizeLocation);
-        // Held until the settle proves otherwise: a throw while stopping the app leaves the output on BlackHole.
-        record.outputHeld = true;
-        const failure = await runLive({
-            armWatch: () => armOutputWatch(record, session),
-            drive: (watch) => driveApp(lane, runDir, scenario, record, session, watch),
-            stopApp: async () => {
-                await finishApp(record, session);
-                return record.appTree;
-            },
-            settle: (tree) => {
-                const settled = settleOutput(snapshot, tree);
-                record.deviceRestore = settled.restore;
-                record.outputHeld = settled.held;
-            },
-        });
+        const failure = await runLive(
+            assembleLiveRun({
+                wiring: session.wiring,
+                record,
+                armWatch: () => armOutputWatch(record, session),
+                // The original drive failure wins; the quit-note error is only the failure when the
+                // drive succeeded. Both happen inside drive, which runLive guards, so neither can
+                // skip the tree stop or the output settle.
+                drive: async (watch, hooks) => {
+                    let failure: { error: unknown } | null = null;
+                    try {
+                        await driveApp(lane, runDir, scenario, record, progress, session, watch, hooks);
+                    } catch (error) {
+                        failure = { error };
+                    }
+                    try {
+                        progress.note('quitting the app and stopping its process tree');
+                    } catch (error) {
+                        failure ??= { error };
+                    }
+                    if (failure !== null) {
+                        throw failure.error;
+                    }
+                },
+                quit: () => quitSession(record, session),
+            })
+        );
         if (failure !== null) {
             record.failure = failure;
+        }
+        // The output is settled: a run killed during analysis must not leave run.json saying it is held.
+        try {
+            writeRunRecord(runDir, record);
+        } catch (error) {
+            // Not the run's failure: the analysis still runs, and the write that concludes the run decides.
+            console.error(`Could not write the settled run.json in ${runDir}: ${describeError(error)}`);
         }
     } catch (error) {
         record.failure = describeError(error);
@@ -264,13 +301,13 @@ async function liveSession(
         // cleaning up cannot leave the lock held or the handlers installed.
         try {
             record.devices.after = snapshotDevices();
-            verifyRealLocations(registry, locations, listed.before);
+            verifyRealLocations(registry, listed.locations, listed.before);
             if (record.runtimeScope !== null) {
                 registry.scopeFiles = listScopeFiles(realpathSync(record.runtimeScope));
             }
         } finally {
             lock.release();
-            session.removeHandlers();
+            session.wiring.removeHandlers();
         }
     }
 }
@@ -311,12 +348,68 @@ function hasNoApplicableExpectations(results: readonly ExpectationResult[]): boo
     return results.length > 0 && applicableResults(results).length === 0;
 }
 
-function describeProblems(record: RunRecord): string | null {
-    if (record.watchdog !== null) {
-        return record.watchdog.message;
+/** The output was left held, or the app tree was not confirmed gone: sound could follow the output. */
+function treeMayBeAlive(record: RunRecord): boolean {
+    // A start refused with no hold read back leaves the output possibly audible: no later scenario may start.
+    return outputStopOf(record) !== null;
+}
+
+/**
+ * The end-of-run settle is the last word on the output: the failure text states its outcome (via
+ * `outputOutcomeOf`, the classifier the batch headline and `summary.md` use), never the watchdog's
+ * own precomputed claim, which a later restore or hold may have overturned. A tripped watchdog only
+ * adds the neutral fact that it tripped. The watchdog's message stands alone only when no settle
+ * result was recorded at all; `runScenario` always settles after a trip, so that is a guard, not a path.
+ */
+export function describeProblems(record: RunRecord): string | null {
+    const trip = record.watchdog;
+    if (trip === null) {
+        return describeRunProblems(record);
     }
-    if (record.outputHeld || (record.appTree !== null && !record.appTree.confirmed)) {
-        return `app processes were not confirmed gone, so the default output was left on ${BLACKHOLE_DEVICE}: ${describeTreeStop(record.appTree)}`;
+    if (record.deviceRestore === null && outputStopOf(record) === null) {
+        return trip.message;
+    }
+    return `${describeSettledOutput(record)} The output watchdog tripped on "${trip.observedOutput}" during the run.`;
+}
+
+/** What the end-of-run settle did to the output, stated from the shared classifier. */
+function describeSettledOutput(record: RunRecord): string {
+    if (outputOutcomeOf(record) === 'restored') {
+        return `The end-of-run settle restored the default output (read back "${String(record.deviceRestore?.readBack ?? null)}").`;
+    }
+    return asSentence(describeRunProblems(record) ?? `the default output was left on ${BLACKHOLE_DEVICE}`);
+}
+
+/** Another sentence follows, so this one must end in terminal punctuation. */
+function asSentence(text: string): string {
+    const trimmed = text.trimEnd();
+    return /[.!?]$/u.test(trimmed) ? trimmed : `${trimmed}.`;
+}
+
+/** The run's cause, plus a restore that did not read back, which no earlier cause may hide. */
+function describeRunProblems(record: RunRecord): string | null {
+    const cause = describeOtherProblems(record);
+    if (outputOutcomeOf(record) !== 'restore-failed') {
+        return cause;
+    }
+    const restore = `the default output was not restored; the pending-restore record stays, so run \`${RESTORE_COMMAND}\` or reset it by hand.`;
+    if (cause === null) {
+        return restore;
+    }
+    return `${asSentence(cause)} ${restore.charAt(0).toUpperCase()}${restore.slice(1)}`;
+}
+
+function describeOtherProblems(record: RunRecord): string | null {
+    if (record.refusedAtStart && record.failure !== null) {
+        // No app was launched; the refusal already says what was left behind and what to do.
+        return record.failure;
+    }
+    if (treeMayBeAlive(record)) {
+        if (outputStopOf(record) === 'not-confirmed-held') {
+            // The settle ran and the hold did not read back BlackHole, so nothing is silencing the host.
+            return `app processes were not confirmed gone and the hold on ${BLACKHOLE_DEVICE} FAILED (read back "${String(record.deviceRestore?.readBack ?? null)}"), so the default output may be audible: ${describeTreeStop(record.appTree)}. Mute it. ${HELD_OUTPUT_ADVICE}`;
+        }
+        return `app processes were not confirmed gone, so the default output was left on ${BLACKHOLE_DEVICE}: ${describeTreeStop(record.appTree)}. ${HELD_OUTPUT_ADVICE}`;
     }
     if (record.appQuit !== null && !record.appQuit.exited) {
         return `the app process was not confirmed to have exited${record.appQuit.error === null ? '' : ` (${record.appQuit.error})`}`;
@@ -331,9 +424,6 @@ function describeProblems(record: RunRecord): string | null {
     if (registry !== null && registry.problemCount > 0) {
         return `real application locations changed (${registry.problemCount}): ${registry.problems.join('; ')}`;
     }
-    if (record.deviceRestore !== null && !record.deviceRestore.ok) {
-        return 'the default output was not restored';
-    }
     const broken = record.analyses.find((analysis) => analysis.error !== null);
     if (broken !== undefined) {
         return `analysis of "${broken.captureId}" failed: ${String(broken.error)}`;
@@ -341,9 +431,31 @@ function describeProblems(record: RunRecord): string | null {
     return hasNoApplicableExpectations(allResults(record)) ? 'no applicable expectations' : null;
 }
 
-function conclude(runDir: string, scenarioPath: string, scenario: Scenario, record: RunRecord): void {
+function noteFailure(progress: RunProgress, line: string): string | null {
+    try {
+        progress.note(line);
+        return null;
+    } catch (error) {
+        return describeError(error);
+    }
+}
+
+function conclude(
+    runDir: string,
+    scenarioPath: string,
+    scenario: Scenario,
+    record: RunRecord,
+    progress: RunProgress,
+    initialProgressFailure: string | null
+): void {
+    let progressFailure = initialProgressFailure;
     if (record.failure === null) {
+        progressFailure ??= noteFailure(progress, `analyzing ${record.captures.length} capture(s)`);
         analyzeCaptures(runDir, scenarioPath, scenario, record);
+        progressFailure ??= noteFailure(progress, 'analysis finished');
+    }
+    if (record.failure === null) {
+        record.failure = progressFailure;
     }
     record.exitCode = finalExitCode(record);
     record.failure = describeProblems(record);
@@ -367,20 +479,31 @@ export async function runScenarioFile(scenarioPath: string, out: string): Promis
         laneHead: laneHead(lane),
         buildInputs: inputs,
         lockPath: LIVE_CAPTURE_LOCK,
+        restorePath: LIVE_CAPTURE_RESTORE,
     });
-    const snapshot = snapshotDevices();
-    record.devices.before = snapshot;
+    const progress = createRunProgress(runDir, record);
+    const progressFailure = noteFailure(progress, `run directory ${runDir}`);
     try {
-        await liveSession(lane, runDir, scenario, record, snapshot);
+        await liveSession(lane, runDir, scenario, record, progress);
     } catch (error) {
         record.failure = describeError(error);
     }
-    conclude(runDir, scenarioPath, scenario, record);
+    conclude(runDir, scenarioPath, scenario, record, progress, progressFailure);
+    return outcomeOf(record, runDir);
+}
+
+/**
+ * What the batch needs from a finished run. `outputHeld` stops the remaining scenarios: it is
+ * true when the output was left on BlackHole, and also when the app tree may be alive with the
+ * hold having failed, because the next scenario must not start while sound could follow it.
+ */
+export function outcomeOf(record: RunRecord, runDir: string | null): ScenarioOutcome {
     return {
-        scenarioId: scenario.id,
+        scenarioId: record.scenarioId,
         runDir,
         exitCode: record.exitCode ?? 2,
         failure: record.failure,
-        outputHeld: record.outputHeld,
+        outputHeld: treeMayBeAlive(record),
+        outputStop: outputStopOf(record),
     };
 }

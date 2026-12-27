@@ -21,7 +21,7 @@ export const AutoScrollToggle = (): ReactElement => {
         <Tooltip>
             <TooltipTrigger asChild>
                 <Button
-                    variant={autoScrollEnabled ? 'secondary' : 'ghost'}
+                    variant={autoScrollEnabled ? 'default' : 'ghost'}
                     size="icon-sm"
                     aria-label="Auto-scroll follows playhead"
                     aria-pressed={autoScrollEnabled ? 'true' : 'false'}

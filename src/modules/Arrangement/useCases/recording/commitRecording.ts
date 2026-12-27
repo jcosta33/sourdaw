@@ -1,14 +1,16 @@
-import { executeAppAction } from '#/modules/Command/useCases';
+import { executeAppAction, isAppActionAdmissionRefusal, isAppActionConflictError } from '#/modules/Command/useCases';
 import { readSecondsAtBeat, readTempoAtBeat } from '#/modules/Transport/stores';
 import { CLIP_LOOP_WINDOW_BEAT_TOLERANCE } from '#/utils/clipLoopOrigin';
 
 import { startFirstPassAtRecordPoint } from '../../models/TakeLane';
 import { clipEntrySeconds } from '../../models/TempoTimeline';
+import { getTrackState } from '../../repositories/track/getTrackState';
 import { takeLaneStore } from '../../stores/takeLaneStore';
 import { type Clip } from '../../stores/trackStore';
 import { liveTempoTimeline } from '../liveTempoTimeline';
 
 import { fitFlatTakesToClip } from './fitFlatTakesToClip';
+import { missingCommitRecordingTrackReason } from './missingCommitRecordingTrackReason';
 import { placeRecordingClipStart } from './placeRecordingClipStart';
 import { placeRecordingTakes } from './placeRecordingTakes';
 import { RecordingRootMovedRefusal, recordingCommitGroups } from './recordingCommitGroup';
@@ -117,6 +119,32 @@ function coverRecordedPasses(clip: Clip, capture: RecordedCapture): Clip {
     return endBeat === clip.endBeat ? clip : { ...clip, endBeat };
 }
 
+async function dispatchCommitRecording(
+    action: { type: 'commitRecording'; payload: { clip: Clip } },
+    submit: ReturnType<typeof recordingCommitGroups.captureSubmission>,
+    dispatchOptions: { shouldExecute: () => boolean } | undefined
+): Promise<void> {
+    try {
+        await (submit ? submit(action, dispatchOptions?.shouldExecute) : executeAppAction(action, dispatchOptions));
+    } catch (error: unknown) {
+        if (!isAppActionConflictError(error)) {
+            throw error;
+        }
+        const reason = error.reason;
+        if (isAppActionAdmissionRefusal(error)) {
+            throw error;
+        }
+        const trackState = getTrackState();
+        const isMissingTrackConflict =
+            reason === missingCommitRecordingTrackReason(action.payload.clip.trackId) &&
+            trackState !== null &&
+            !trackState.tracks.some((track) => track.id === action.payload.clip.trackId);
+        if (!isMissingTrackConflict) {
+            throw error;
+        }
+    }
+}
+
 /**
  * Commit one completed recording gesture as a single semantic unit.
  *
@@ -161,7 +189,7 @@ export async function commitRecording(
     };
     if (capture === undefined) {
         const action = { type: 'commitRecording' as const, payload: { clip } };
-        await (submit ? submit(action, dispatchOptions?.shouldExecute) : executeAppAction(action, dispatchOptions));
+        await dispatchCommitRecording(action, submit, dispatchOptions);
         recordingPassTiming.retireIfOwner(clip.id, passOwner);
         return;
     }
@@ -181,6 +209,6 @@ export async function commitRecording(
     const committed = withMinimumRecordingLength(coverRecordedPasses(placed, capture));
     fitFlatTakesToClip(committed);
     const action = { type: 'commitRecording' as const, payload: { clip: committed } };
-    await (submit ? submit(action, dispatchOptions?.shouldExecute) : executeAppAction(action, dispatchOptions));
+    await dispatchCommitRecording(action, submit, dispatchOptions);
     recordingPassTiming.retireIfOwner(clip.id, passOwner);
 }

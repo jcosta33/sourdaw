@@ -53,6 +53,11 @@ export function captureTrackTakeReKeyTransitions(input: {
         deleteStartBeat: input.deleteStartBeat,
         deleteEndBeat: input.deleteEndBeat,
     });
+    for (const owner of input.owners) {
+        if (!windowsByTrackId.has(owner.id) && owner.clips.some((clip) => input.removedClipIds.has(clip.source.id))) {
+            windowsByTrackId.set(owner.id, []);
+        }
+    }
     return captureTakeReKeyTransitions({
         sourceClips: input.owners.flatMap((owner) => owner.clips.map((clip) => clip.source)),
         windowsByTrackId,

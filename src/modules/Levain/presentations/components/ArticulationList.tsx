@@ -73,6 +73,7 @@ export const ArticulationList = ({ articulations, current, grid, onSelect }: Art
                     return (
                         <DawPluginChip
                             key={art.type}
+                            choice
                             active={isActive}
                             aria-pressed={isActive}
                             tone="amber"
@@ -105,6 +106,7 @@ export const ArticulationList = ({ articulations, current, grid, onSelect }: Art
                 return (
                     <DawPluginChip
                         key={art.type}
+                        choice
                         active={isActive}
                         aria-pressed={isActive}
                         tone="amber"

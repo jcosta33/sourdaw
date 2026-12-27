@@ -330,7 +330,7 @@ describe('handleSplitClip atomic integration', () => {
         await undo();
         expectWarningNotification(
             staleUndoNotification,
-            'Cannot undo "Split clip "Intro" (clip-1) at beat 4": project state has changed'
+            'Cannot undo "Split clip "Intro" at 2.1.1": project state has changed'
         );
 
         expect(undoStore.value!.past).toHaveLength(1);
@@ -1514,7 +1514,7 @@ describe('handleSplitClip atomic integration', () => {
 
         expectWarningNotification(
             staleUndoNotification,
-            'Cannot undo "Split clip "Audio Intro" (clip-1) near requested beat 4 at beat 5": project state has changed'
+            'Cannot undo "Split clip "Audio Intro" at 2.2.1": project state has changed'
         );
         expect(trackStore.value!.tracks[0]!.clips).toHaveLength(2);
         expect(readClipSatelliteEntry(rightClip.id).gainEnvelope?.points).toEqual([

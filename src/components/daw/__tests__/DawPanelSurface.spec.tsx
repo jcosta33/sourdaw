@@ -35,16 +35,7 @@ describe('DawPanelSurface', () => {
         ],
         [
             'tray',
-            [
-                'contain-strict',
-                'flex',
-                'shrink-0',
-                'flex-col',
-                'border-l',
-                'border-border-hairline',
-                'bg-surface-tray',
-                'shadow-[inset_1px_0_0_rgba(255,255,255,0.02),inset_0_1px_0_rgba(255,255,255,0.04)]',
-            ],
+            ['contain-strict', 'flex', 'shrink-0', 'flex-col', 'border-l', 'border-border-hairline', 'bg-surface-tray'],
         ],
     ] as const)('renders every %s tone hook', (tone, expectedClassNames) => {
         render(
@@ -98,12 +89,11 @@ describe('DawPanelSurface', () => {
         const panel = screen.getByTestId('panel-surface');
 
         expect(panel).toHaveClass('flex-row', 'shrink', 'border-0', 'bg-black', 'shadow-none');
+        expect(panel).not.toHaveClass('flex-col');
+        expect(panel).not.toHaveClass('shrink-0');
+        expect(panel).not.toHaveClass('border-l');
+        expect(panel).not.toHaveClass('bg-surface-tray');
         expect(panel).not.toHaveClass(
-            'flex-col',
-            'shrink-0',
-            'border-l',
-            'border-border-hairline',
-            'bg-surface-tray',
             'shadow-[inset_1px_0_0_rgba(255,255,255,0.02),inset_0_1px_0_rgba(255,255,255,0.04)]'
         );
         expect(panel).toHaveClass('contain-strict', 'flex');

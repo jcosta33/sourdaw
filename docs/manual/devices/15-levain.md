@@ -80,6 +80,10 @@ Brass starts **Long**, **Long (nv)**, **Staccato**, **Marcato**, **Sforzando**, 
 **Flutter**, **Muted** from **C1**. Woodwinds start **Long**, **Staccato**, **Legato**,
 **Trill (half)**, **Flutter** from **C1**. Percussion is a single **Hit** with no keyswitch.
 
+A technique the loaded bank has no zones for plays its **Sustain** layer. **Legato** also needs
+recorded transition samples: the shipped banks carry none, so overlapping notes use the engine's
+synthetic glide on the Sustain layer.
+
 ## Expression
 
 Section **Expression**. Curve chips **Linear**, **S-Curve**,

@@ -1,6 +1,12 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
+import { getLevainPortCloseSignal } from '#/infra/audioWorklet/levainPortLifetime';
+
 import { createLevainNode, isLevainDevice } from '../LevainNode';
+
+function makeRunningContext(): BaseAudioContext {
+    return Object.assign(new EventTarget(), { currentTime: 0, state: 'running' }) as unknown as BaseAudioContext;
+}
 
 describe('isLevainDevice', () => {
     it('should return true only for the levain device type string', () => {
@@ -66,7 +72,7 @@ describe('createLevainNode runtime-fault notification', () => {
 
     it('invokes onFault with the message when the worklet posts a post-ready error', async () => {
         const onFault = vi.fn();
-        const ctx = { currentTime: 0, state: 'running' } as unknown as BaseAudioContext;
+        const ctx = makeRunningContext();
 
         await createLevainNode(ctx, undefined, onFault);
 
@@ -79,7 +85,7 @@ describe('createLevainNode runtime-fault notification', () => {
 
     it('does not invoke onFault for a non-error late message', async () => {
         const onFault = vi.fn();
-        const ctx = { currentTime: 0, state: 'running' } as unknown as BaseAudioContext;
+        const ctx = makeRunningContext();
 
         await createLevainNode(ctx, undefined, onFault);
 
@@ -90,7 +96,7 @@ describe('createLevainNode runtime-fault notification', () => {
 
     it('reports "Unknown error" for an error event that omits the message field', async () => {
         const onFault = vi.fn();
-        const ctx = { currentTime: 0, state: 'running' } as unknown as BaseAudioContext;
+        const ctx = makeRunningContext();
 
         await createLevainNode(ctx, undefined, onFault);
 
@@ -163,6 +169,7 @@ describe('createLevainNode disposal release', () => {
         expect(disconnect).toHaveBeenCalledTimes(1);
         expect(postMessage).toHaveBeenCalledTimes(1);
         expect(postMessage).toHaveBeenCalledWith({ type: 'dispose' });
+        expect(getLevainPortCloseSignal(result.workletNode.port).aborted).toBe(false);
         expect(close).not.toHaveBeenCalled();
         postMessage.mockClear();
 
@@ -180,6 +187,7 @@ describe('createLevainNode disposal release', () => {
 
         receive({ type: 'disposedBanksReleased', done: true });
 
+        expect(getLevainPortCloseSignal(result.workletNode.port).aborted).toBe(true);
         expect(close).toHaveBeenCalledTimes(1);
         expect(postMessage).toHaveBeenCalledTimes(3);
         expect(removeEventListener).toHaveBeenCalledWith('statechange', expect.any(Function));
@@ -229,6 +237,22 @@ describe('createLevainNode disposal release', () => {
 
         receive({ type: 'disposedBanksReleased', done: true });
         expect(close).toHaveBeenCalledTimes(1);
+    });
+
+    it('closes when the live context ends before destroy and never posts dispose afterwards', async () => {
+        const result = await createLevainNode(ctx as unknown as BaseAudioContext);
+        postMessage.mockClear();
+        ctx.state = 'closed';
+        for (const listener of [...stateListeners]) {
+            listener();
+        }
+
+        expect(close).toHaveBeenCalledTimes(1);
+        expect(getLevainPortCloseSignal(result.workletNode.port).aborted).toBe(true);
+        result.destroy();
+        result.destroy();
+        expect(close).toHaveBeenCalledTimes(1);
+        expect(postMessage).not.toHaveBeenCalled();
     });
 
     it('closes the port at once when destroyed on a closed live AudioContext', async () => {
@@ -334,7 +358,7 @@ describe('createLevainNode bypass and allNotesOff surfaces', () => {
     });
 
     it('allNotesOff posts the silent release message the worklet honors', async () => {
-        const ctx = { currentTime: 0, state: 'running' } as unknown as BaseAudioContext;
+        const ctx = makeRunningContext();
         const result = await createLevainNode(ctx);
         postMessage.mockClear();
 
@@ -344,7 +368,7 @@ describe('createLevainNode bypass and allNotesOff surfaces', () => {
     });
 
     it('setBypass posts only the bypass mute — release is TrackNode-owned', async () => {
-        const ctx = { currentTime: 0, state: 'running' } as unknown as BaseAudioContext;
+        const ctx = makeRunningContext();
         const result = await createLevainNode(ctx);
         postMessage.mockClear();
 
@@ -355,7 +379,7 @@ describe('createLevainNode bypass and allNotesOff surfaces', () => {
     });
 
     it('un-bypass posts only the bypass unmute', async () => {
-        const ctx = { currentTime: 0, state: 'running' } as unknown as BaseAudioContext;
+        const ctx = makeRunningContext();
         const result = await createLevainNode(ctx);
         postMessage.mockClear();
 
@@ -366,7 +390,7 @@ describe('createLevainNode bypass and allNotesOff surfaces', () => {
     });
 
     it('noteOn posts while unbypassed and is suppressed while bypassed', async () => {
-        const ctx = { currentTime: 0, state: 'running' } as unknown as BaseAudioContext;
+        const ctx = makeRunningContext();
         const result = await createLevainNode(ctx);
         postMessage.mockClear();
 
@@ -383,7 +407,7 @@ describe('createLevainNode bypass and allNotesOff surfaces', () => {
     });
 
     it('posts the immutable per-note articulation without changing note timing or channel', async () => {
-        const ctx = { currentTime: 0, state: 'running' } as unknown as BaseAudioContext;
+        const ctx = makeRunningContext();
         const result = await createLevainNode(ctx);
         postMessage.mockClear();
 
@@ -400,7 +424,7 @@ describe('createLevainNode bypass and allNotesOff surfaces', () => {
     });
 
     it('noteOff always forwards regardless of bypass state', async () => {
-        const ctx = { currentTime: 0, state: 'running' } as unknown as BaseAudioContext;
+        const ctx = makeRunningContext();
         const result = await createLevainNode(ctx);
         postMessage.mockClear();
 
@@ -409,7 +433,7 @@ describe('createLevainNode bypass and allNotesOff surfaces', () => {
     });
 
     it('handleCc posts the controller with the frame it should land on', async () => {
-        const ctx = { currentTime: 0, state: 'running' } as unknown as BaseAudioContext;
+        const ctx = makeRunningContext();
         const result = await createLevainNode(ctx);
         postMessage.mockClear();
 
@@ -422,7 +446,7 @@ describe('createLevainNode bypass and allNotesOff surfaces', () => {
     });
 
     it('handleCc marks a move stored playback posts, and only that one, and discardStoredCc posts the discard', async () => {
-        const ctx = { currentTime: 0, state: 'running' } as unknown as BaseAudioContext;
+        const ctx = makeRunningContext();
         const result = await createLevainNode(ctx);
         postMessage.mockClear();
 
@@ -440,7 +464,7 @@ describe('createLevainNode bypass and allNotesOff surfaces', () => {
     });
 
     it('setParam forwards finite values and drops non-finite ones', async () => {
-        const ctx = { currentTime: 0, state: 'running' } as unknown as BaseAudioContext;
+        const ctx = makeRunningContext();
         const result = await createLevainNode(ctx);
         postMessage.mockClear();
 
@@ -459,6 +483,8 @@ describe('createLevainNode bypass and allNotesOff surfaces', () => {
         const suspendedCtx = {
             currentTime: 0,
             state: 'suspended',
+            addEventListener: vi.fn(),
+            removeEventListener: vi.fn(),
             resume,
         } as unknown as AudioContext;
         // Stub the global so `instanceof AudioContext` holds for the fake ctx.

@@ -2,9 +2,9 @@ import { type ReactElement, useState } from 'react';
 
 import { KeyboardMusic, AudioLines, Keyboard, Palette, Cpu, Sparkles, Settings, LayoutTemplate } from 'lucide-react';
 
-import { DawDialogBody } from '#/components/daw/DawDialogBody';
 import { DawDialogFooter } from '#/components/daw/DawDialogFooter';
 import { DawSideRail } from '#/components/daw/DawSideRail';
+import { FOCUS_ROW_CLASS_NAME } from '#/components/daw/rowState';
 import { Row, Stack } from '#/components/layout';
 import { Button } from '#/components/ui/button';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '#/components/ui/dialog';
@@ -25,7 +25,8 @@ import { GeneralSection } from './preferences/GeneralSection';
 import { LayoutSection } from './preferences/LayoutSection';
 import { MidiSection } from './preferences/MidiSection';
 import { PerformanceSection } from './preferences/PerformanceSection';
-import { SectionTitle, FieldGroup } from './preferencesShared';
+import { PreferencesPage } from './PreferencesPage';
+import { FieldGroup } from './preferencesShared';
 import { ShortcutsSection } from './ShortcutsSection';
 
 // ── Types ─────────────────────────────────────────────────────────────
@@ -36,6 +37,15 @@ type PreferencesDialogProps = {
     /** Section to show each time the dialog opens; absent keeps the section the user last viewed. */
     requestedSection?: PreferencesSection;
 };
+
+// The page list is this window's main tabs, so the chosen page stays pressed in where other chosen items lie flat.
+const PAGE_TAB_CLASS_NAMES = {
+    selected: 'font-medium daw-recess daw-forced-on text-choice',
+    idle: 'text-choice-idle hover:bg-surface-raised/60 hover:text-text-primary',
+} as const;
+
+// Button's own classes hide the outline, so the row's has to be turned back on.
+const PAGE_FOCUS_CLASS_NAME = `${FOCUS_ROW_CLASS_NAME} focus-visible:ring-0 focus-visible:outline-solid`;
 
 type NavItem = {
     id: PreferencesSection;
@@ -92,8 +102,8 @@ export const PreferencesDialog = ({ open, onClose, requestedSection }: Preferenc
                     {/* ── Sidebar navigation ── */}
                     <DawSideRail className="w-[180px] overflow-y-auto p-3">
                         <Stack as="nav" aria-label="Preferences sections" gap={0.5} className="h-max min-h-full">
-                            <DialogHeader className="mb-3">
-                                <DialogTitle className="text-sm font-semibold">Preferences</DialogTitle>
+                            <DialogHeader className="mb-3 pt-2">
+                                <DialogTitle>Preferences</DialogTitle>
                             </DialogHeader>
                             {NAV_ITEMS.map((item) => (
                                 <Button
@@ -104,9 +114,8 @@ export const PreferencesDialog = ({ open, onClose, requestedSection }: Preferenc
                                     aria-current={section === item.id ? 'page' : undefined}
                                     className={cn(
                                         'flex items-center justify-start gap-2 rounded-md px-2.5 py-1.5 text-left text-xs transition-colors',
-                                        section === item.id
-                                            ? 'bg-primary/10 font-medium text-primary'
-                                            : 'text-muted-foreground hover:bg-muted/40 hover:text-foreground'
+                                        PAGE_FOCUS_CLASS_NAME,
+                                        section === item.id ? PAGE_TAB_CLASS_NAMES.selected : PAGE_TAB_CLASS_NAMES.idle
                                     )}
                                     onClick={() => setSection(item.id)}
                                 >
@@ -119,7 +128,6 @@ export const PreferencesDialog = ({ open, onClose, requestedSection }: Preferenc
                                 align="start"
                                 className="mt-auto flex-col items-stretch gap-1.5 border-border-soft bg-transparent px-0 py-3 shadow-none"
                             >
-                                <Separator className="daw-seam h-px" />
                                 <Button
                                     variant="ghost"
                                     size="sm"
@@ -136,16 +144,14 @@ export const PreferencesDialog = ({ open, onClose, requestedSection }: Preferenc
                     </DawSideRail>
 
                     {/* ── Content area ── */}
-                    <DawDialogBody scrollable className="flex-1 gap-5 bg-surface-base/60 p-5 [&>*]:shrink-0">
-                        {section === 'general' ? <GeneralSection prefs={prefs} update={update} /> : null}
-                        {section === 'appearance' ? <AppearanceSection prefs={prefs} update={update} /> : null}
-                        {section === 'layout' ? <LayoutSection prefs={prefs} update={update} /> : null}
-                        {section === 'audio' ? <AudioSection prefs={prefs} update={update} /> : null}
-                        {section === 'midi' ? <MidiSection prefs={prefs} update={update} /> : null}
-                        {section === 'performance' ? <PerformanceSection prefs={prefs} update={update} /> : null}
-                        {section === 'ai' ? <AiSection /> : null}
-                        {section === 'shortcuts' ? <ShortcutsSection /> : null}
-                    </DawDialogBody>
+                    {section === 'general' ? <GeneralSection prefs={prefs} update={update} /> : null}
+                    {section === 'appearance' ? <AppearanceSection prefs={prefs} update={update} /> : null}
+                    {section === 'layout' ? <LayoutSection prefs={prefs} update={update} /> : null}
+                    {section === 'audio' ? <AudioSection prefs={prefs} update={update} /> : null}
+                    {section === 'midi' ? <MidiSection prefs={prefs} update={update} /> : null}
+                    {section === 'performance' ? <PerformanceSection prefs={prefs} update={update} /> : null}
+                    {section === 'ai' ? <AiSection /> : null}
+                    {section === 'shortcuts' ? <ShortcutsSection /> : null}
                 </Row>
             </DialogContent>
         </Dialog>
@@ -155,9 +161,7 @@ export const PreferencesDialog = ({ open, onClose, requestedSection }: Preferenc
 // ── Audio (kept inline — only 13 lines) ──────────────────────────────
 
 const AudioSection = (_props: SectionProps): ReactElement => (
-    <>
-        <SectionTitle icon={<AudioLines className="size-4" />} title="Audio" />
-
+    <PreferencesPage icon={<AudioLines className="size-4" />} title="Audio">
         <FieldGroup label="Audio Devices">
             <AudioDevicePicker />
         </FieldGroup>
@@ -165,5 +169,5 @@ const AudioSection = (_props: SectionProps): ReactElement => (
         <Separator />
 
         <PluginScanSettings />
-    </>
+    </PreferencesPage>
 );

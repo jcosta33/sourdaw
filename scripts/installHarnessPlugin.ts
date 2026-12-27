@@ -13,9 +13,10 @@
  */
 
 import { spawnSync } from 'node:child_process';
-import { copyFileSync, existsSync, mkdirSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, realpathSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { join, posix, resolve, win32 } from 'node:path';
+import { dirname, join, posix, resolve, win32 } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 export function cdylibFileName(platform: NodeJS.Platform): string {
     if (platform === 'darwin') {
@@ -46,12 +47,160 @@ export function harnessPluginDestination(
     return posix.join(home, '.clap', ...fixture);
 }
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+    return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function stringArrayContains(value: unknown, needle: string): boolean {
+    return Array.isArray(value) && value.some((item) => item === needle);
+}
+
+function fileNameAnySeparator(path: string): string | undefined {
+    const parts = path.split(/[/\\]/);
+    const name = parts[parts.length - 1];
+    return name === undefined || name.length === 0 ? undefined : name;
+}
+
+function manifestPathsMatch(actual: string, expected: string, platform: NodeJS.Platform): boolean {
+    if (existsSync(actual) && existsSync(expected)) {
+        const actualCanonical = realpathSync.native(actual);
+        const expectedCanonical = realpathSync.native(expected);
+        if (platform === 'win32') {
+            return actualCanonical.toLowerCase() === expectedCanonical.toLowerCase();
+        }
+        return actualCanonical === expectedCanonical;
+    }
+    if (platform === 'win32') {
+        return win32.resolve(actual).toLowerCase() === win32.resolve(expected).toLowerCase();
+    }
+    return resolve(actual) === resolve(expected);
+}
+
+function parseCargoJsonLine(line: string, lineNumber: number): Record<string, unknown> {
+    let parsed: unknown;
+    try {
+        parsed = JSON.parse(line);
+    } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        throw new Error(`cargo JSON line ${lineNumber} is not valid JSON: ${message}`, { cause: error });
+    }
+
+    if (!isRecord(parsed)) {
+        throw new Error(`cargo JSON line ${lineNumber} is not a JSON object`);
+    }
+    return parsed;
+}
+
+function collectMatchingCdylibFilenames(
+    record: Record<string, unknown>,
+    expectedFileName: string,
+    expectedManifestPath: string | undefined,
+    platform: NodeJS.Platform
+): string[] {
+    const { profile, target, filenames } = record;
+    if (!isRecord(profile) || profile.test !== false) {
+        return [];
+    }
+    if (
+        !isRecord(target) ||
+        !stringArrayContains(target.crate_types, 'cdylib') ||
+        !stringArrayContains(target.kind, 'cdylib')
+    ) {
+        return [];
+    }
+
+    if (expectedManifestPath !== undefined) {
+        if (typeof record.manifest_path !== 'string') {
+            return [];
+        }
+        if (!manifestPathsMatch(record.manifest_path, expectedManifestPath, platform)) {
+            return [];
+        }
+    } else if (target.name !== 'sourdaw_harness_tone') {
+        return [];
+    }
+
+    if (!Array.isArray(filenames)) {
+        return [];
+    }
+
+    const found: string[] = [];
+    for (const filename of filenames) {
+        if (typeof filename === 'string' && fileNameAnySeparator(filename) === expectedFileName) {
+            found.push(filename);
+        }
+    }
+    return found;
+}
+
+export function extractHarnessCdylibArtifact(
+    stdout: string,
+    expectedFileName: string,
+    expectedManifestPath?: string,
+    platform: NodeJS.Platform = process.platform
+): string {
+    let buildSucceeded: boolean | undefined;
+    const matches: string[] = [];
+
+    const lines = stdout.split(/\r?\n/);
+    for (const [index, line] of lines.entries()) {
+        const trimmed = line.trim();
+        if (trimmed.length === 0) {
+            continue;
+        }
+
+        const parsed = parseCargoJsonLine(trimmed, index + 1);
+        const { reason } = parsed;
+        if (reason === 'build-finished') {
+            if (typeof parsed.success !== 'boolean') {
+                throw new TypeError(`cargo JSON line ${index + 1} build-finished message is missing boolean 'success'`);
+            }
+            buildSucceeded = parsed.success;
+            continue;
+        }
+
+        if (reason === 'compiler-artifact') {
+            matches.push(...collectMatchingCdylibFilenames(parsed, expectedFileName, expectedManifestPath, platform));
+        }
+    }
+
+    if (buildSucceeded === false) {
+        throw new Error('cargo reported build-finished with success=false');
+    }
+    if (buildSucceeded !== true) {
+        throw new Error('cargo JSON output did not include a build-finished message');
+    }
+    const [artifact] = matches;
+    if (artifact === undefined) {
+        throw new Error(`expected one cdylib artifact named '${expectedFileName}', found none`);
+    }
+    if (matches.length > 1) {
+        throw new Error(
+            `expected one cdylib artifact named '${expectedFileName}', found ${matches.length}: ${matches.join(', ')}`
+        );
+    }
+    return artifact;
+}
+
 function main(): number {
-    const repoRoot = process.cwd();
-    const build = spawnSync('cargo', ['build', '--release', '--package', 'sourdaw-harness-tone'], {
-        cwd: repoRoot,
-        stdio: 'inherit',
-    });
+    const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+    const build = spawnSync(
+        'cargo',
+        [
+            'build',
+            '--release',
+            '--lib',
+            '--package',
+            'sourdaw-harness-tone',
+            '--message-format=json-render-diagnostics',
+        ],
+        {
+            cwd: repoRoot,
+            encoding: 'utf8',
+            maxBuffer: 16 * 1024 * 1024,
+            stdio: ['inherit', 'pipe', 'inherit'],
+        }
+    );
     if (build.error !== undefined) {
         console.error(`cargo failed to start: ${build.error.message}`);
         return 1;
@@ -61,8 +210,19 @@ function main(): number {
         return 1;
     }
 
-    const targetDir = process.env.CARGO_TARGET_DIR ?? join(repoRoot, 'target');
-    const artifact = join(targetDir, 'release', cdylibFileName(process.platform));
+    let artifact: string;
+    try {
+        artifact = extractHarnessCdylibArtifact(
+            build.stdout,
+            cdylibFileName(process.platform),
+            join(repoRoot, 'crates', 'sourdaw-harness-tone', 'Cargo.toml')
+        );
+    } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        console.error(`could not resolve the built harness-tone cdylib: ${message}`);
+        return 1;
+    }
+
     if (!existsSync(artifact)) {
         console.error(`the cargo build produced no cdylib at ${artifact}`);
         return 1;

@@ -2,11 +2,11 @@ import { expect, test } from './e2eTest';
 import { launch_from_template, setupWorkspace, wait_for_workspace_ready } from './e2eUtils';
 
 // ---------------------------------------------------------------------------
-// Chord track (Pop Song) — lane renders with chord content + add button.
+// Chord track (Pop Song) — lane renders with chord content + its options.
 // ---------------------------------------------------------------------------
 
 test.describe('Chord track content', () => {
-    test('Pop Song template shows chord track with seeded chords and add button', async ({ page }) => {
+    test('Pop Song template shows chord track with seeded chords and offers adding one', async ({ page }) => {
         test.setTimeout(60000);
         await setupWorkspace(page);
         await page.getByLabel('Sourdaw — start a project').waitFor({ state: 'visible' });
@@ -18,8 +18,10 @@ test.describe('Chord track content', () => {
         await expect(chord_track).toBeVisible();
         // Seeded chords exist.
         expect(await chord_track.getByRole('button', { name: /chord at beat/i }).count()).toBeGreaterThan(0);
-        // Add button is present.
-        await expect(chord_track.getByRole('button', { name: /Add chord event/i })).toBeVisible();
+        // Adding is offered by the track's options key.
+        await chord_track.hover();
+        await page.getByRole('button', { name: 'Chord track options' }).click();
+        await expect(page.getByRole('menuitem', { name: 'Add chord', exact: true })).toBeVisible();
     });
 });
 

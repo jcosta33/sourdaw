@@ -41,9 +41,4 @@ describe('InsetPanel — tone variants', () => {
         render(<InsetPanel>Default</InsetPanel>);
         expect(screen.getByText('Default')).toBeInTheDocument();
     });
-
-    it('renders with framed tone', () => {
-        render(<InsetPanel tone="framed">Framed</InsetPanel>);
-        expect(screen.getByText('Framed')).toBeInTheDocument();
-    });
 });

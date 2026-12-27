@@ -115,7 +115,7 @@ describe('arpeggiate saved session entries', () => {
         expect(validateWith(entry)).toBe(true);
     });
 
-    it('accepts only the inverse-less legacy entry its handler still describes', () => {
+    it('accepts the inverse-less entry an older session saved, but never one restore leg of it', () => {
         const action: ArpeggiateAction = {
             type: 'arpeggiate',
             payload: { clipId: CLIP_ID, pattern: 'up' },
@@ -289,7 +289,7 @@ describe('arpeggiate saved session entries', () => {
 
         const refused: Record<string, HandlerSessionActionEntry> = {
             'a forward action of another type': wrongForward,
-            'an unguarded legacy action paired with a guarded restore': unguarded,
+            'an unguarded action paired with a guarded restore': unguarded,
             'a partially guarded action without added notes': partialWithoutAdded,
             'a partially guarded action without expected notes': partialWithoutExpected,
             'a partially guarded action without a track name': partialWithoutTrackName,
@@ -322,5 +322,101 @@ describe('arpeggiate saved session entries', () => {
             const entry = describedEntry(arpeggiateAction(flags));
             expect(validateWith(entry), JSON.stringify(flags)).toBe(false);
         }
+    });
+});
+
+const DIRECT_CLIP_ID = 'clip-direct';
+
+function directEntry(
+    pattern: 'up' | 'random',
+    resultPitches: readonly number[],
+    duration = 0.25
+): HandlerSessionActionEntry {
+    const replayGuard = { trackId: TRACK_ID, expectedTrackFrozen: false, expectedClipLocked: false };
+    const result: MidiClipNoteSnapshot[] = resultPitches.map((pitch, index) => ({
+        id: `arp-${String(index)}`,
+        pitch,
+        startBeat: index * 0.5,
+        duration,
+        velocity: 100,
+    }));
+    const restore = (notes: MidiClipNoteSnapshot[], expectedNotes: MidiClipNoteSnapshot[]): AppAction => ({
+        type: 'restoreMidiClipNotes',
+        payload: {
+            clipId: DIRECT_CLIP_ID,
+            notes: structuredClone(notes),
+            expectedNotes: structuredClone(expectedNotes),
+            noteTransformReplayGuard: structuredClone(replayGuard),
+        },
+    });
+    return {
+        action: { type: 'arpeggiate', payload: { clipId: DIRECT_CLIP_ID, pattern, rate: 8, gate: 50 } },
+        inverseAction: restore(SOURCE_NOTES, result),
+        redoAction: restore(result, SOURCE_NOTES),
+    };
+}
+
+describe('direct arpeggiate saved session entries', () => {
+    it.each([
+        ['up', [60, 64, 60, 64]],
+        ['random', [64, 60, 64, 60]],
+    ] as const)('accepts the "%s" restore pair of a direct arpeggio', (pattern, pitches) => {
+        expect(validateWith(directEntry(pattern, pitches))).toBe(true);
+    });
+
+    it('refuses a tampered result, a forged guard, a non-swapped redo and a single leg', () => {
+        const entry = directEntry('up', [60, 64, 60, 64]);
+
+        const tampered = directEntry('up', [60, 64, 60, 127]);
+
+        const forgedGuard = cloneEntry(entry);
+        const forgedPair = restorePair(forgedGuard);
+        forgedPair.inverse.noteTransformReplayGuard = {
+            trackId: TRACK_ID,
+            expectedTrackFrozen: true,
+            expectedClipLocked: false,
+        };
+        forgedPair.redo.noteTransformReplayGuard = structuredClone(forgedPair.inverse.noteTransformReplayGuard);
+
+        const unswapped = cloneEntry(entry);
+        const unswappedPair = restorePair(unswapped);
+        unswappedPair.redo.notes = structuredClone(unswappedPair.inverse.notes);
+
+        const unknownPattern = entryWith(entry, {
+            action: { type: 'arpeggiate', payload: { clipId: DIRECT_CLIP_ID, pattern: 'sideways' } },
+        });
+
+        const refused: Record<string, HandlerSessionActionEntry> = {
+            'a result that is no arpeggio of the source': tampered,
+            'a guard for a frozen track': forgedGuard,
+            'a redo that does not swap the inverse': unswapped,
+            'a pattern the handler does not know': unknownPattern,
+            'an inverse without a redo': withoutRedoAction(entry),
+            'a redo without an inverse': entryWith(entry, { inverseAction: null }),
+        };
+
+        expect(validateWith(entry)).toBe(true);
+        for (const [reason, forged] of Object.entries(refused)) {
+            expect(validateWith(forged), reason).toBe(false);
+        }
+    });
+});
+
+describe('direct arpeggiate settings out of range', () => {
+    // Each stored result is what the out-of-range setting would produce, so only the range refuses it.
+    it.each([
+        ['octaves', 1.5, [60, 64, 72, 76], 0.25],
+        ['octaves', 5, [60, 64, 72, 76], 0.25],
+        ['octaves', 1e8, [60, 64, 72, 76], 0.25],
+        ['gate', 0, [60, 64, 60, 64], 0],
+        ['gate', 101, [60, 64, 60, 64], 0.505],
+    ] as const)('refuses a saved entry with %s of %s', (setting, value, pitches, duration) => {
+        const entry = directEntry('up', pitches, duration);
+        const action: ArpeggiateAction = {
+            type: 'arpeggiate',
+            payload: { clipId: DIRECT_CLIP_ID, pattern: 'up', rate: 8, gate: 50, [setting]: value },
+        };
+
+        expect(validateWith(entryWith(entry, { action }))).toBe(false);
     });
 });

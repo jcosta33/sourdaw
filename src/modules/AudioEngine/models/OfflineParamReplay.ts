@@ -9,14 +9,16 @@ import { type ParamEngine } from './ParamEngine';
  * writes the render's own instance receives.
  *
  * Proof's A/B is a runtime comparison, so a saved Proof record always renders
- * wet and its `ab_bypass` is never replayed.
+ * wet and its `ab_bypass` is never replayed. Grinder's active neural-source
+ * filtering is enforced uniformly by `orderDeviceParametersForReplay`.
  */
 export function listOfflineReplayedParameters(
     deviceType: string,
     parameterValues: Readonly<Record<string, number>>
 ): Array<[string, number]> {
+    const isProof = deviceType.toLowerCase() === 'proof';
     return orderDeviceParametersForReplay(deviceType, parameterValues).filter(
-        ([name]) => !(deviceType === 'proof' && name === 'ab_bypass')
+        ([name]) => !(isProof && name === 'ab_bypass')
     );
 }
 

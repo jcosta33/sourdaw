@@ -13,7 +13,7 @@ import { trackStore } from '#/modules/Arrangement/stores';
 import { getAutomationDeviceDescriptor, getDeviceAutomationUnavailableReason } from '#/modules/Arrangement/useCases';
 import { automationStore } from '#/modules/Automation/stores';
 import { toggleAutomationVisibility, removeAutomationLane } from '#/modules/Automation/useCases';
-import { executeUserAppAction } from '#/modules/Command/useCases';
+import { executeUserAppAction, executeUserAppActionBatch } from '#/modules/Command/useCases';
 import { externalPluginParameterStore, defaultExternalPluginParameterState } from '#/modules/PluginHost/stores';
 import { refreshExternalPluginParameters } from '#/modules/PluginHost/useCases';
 import { captureProjectTransitionAuthority } from '#/modules/Project/useCases';
@@ -21,6 +21,7 @@ import { createDeviceAutomationTargetId, resolveDeviceAutomationTargetIndex } fr
 
 import { type Track } from '../../../models/TrackViewTypes';
 import { SurfaceCard } from '../../components/Inspector/SurfaceCard';
+import { buildMissingBuiltinBaseValueAction } from '../../helpers/addBuiltinAutomationLane';
 import { findEquivalentAutomationLane } from '../../helpers/automationViewHelpers';
 
 type TrackAutomationSectionProps = {
@@ -122,10 +123,27 @@ const TrackAutomation = ({ track }: TrackAutomationSectionProps): ReactElement =
             );
         };
         try {
-            await executeUserAppAction(
-                { type: 'addAutomationLane', payload: { trackId: track.id, parameterId, parameterName, laneId } },
-                { shouldExecute: canAdd, shouldCommit: canAdd }
-            );
+            const currentTrack = trackStore.value?.tracks.find((candidate) => candidate.id === track.id);
+            let baseAction: ReturnType<typeof buildMissingBuiltinBaseValueAction> = null;
+            if (currentTrack) {
+                baseAction = buildMissingBuiltinBaseValueAction({
+                    trackId: track.id,
+                    parameterId,
+                    track: currentTrack,
+                });
+            }
+            const addLaneAction = {
+                type: 'addAutomationLane' as const,
+                payload: { trackId: track.id, parameterId, parameterName, laneId },
+            };
+            if (baseAction) {
+                await executeUserAppActionBatch([baseAction, addLaneAction], {
+                    shouldExecute: canAdd,
+                    groupLabel: `Add ${parameterName} automation lane`,
+                });
+            } else {
+                await executeUserAppAction(addLaneAction, { shouldExecute: canAdd, shouldCommit: canAdd });
+            }
             const settled = menuAuthority.isCurrent() && existingLane(parameterId, currentLanes(), track);
             if (settled) {
                 setAddedLaneId(settled.id);
@@ -188,7 +206,7 @@ const TrackAutomation = ({ track }: TrackAutomationSectionProps): ReactElement =
         <div className="overflow-visible">
             <DawHeaderBand
                 compact
-                className="mb-2 rounded-sm"
+                placement="inPanel"
                 title="Automation"
                 actions={
                     <Popover
@@ -211,11 +229,11 @@ const TrackAutomation = ({ track }: TrackAutomationSectionProps): ReactElement =
                             sideOffset={4}
                             role="menu"
                             aria-label="Add automation lane"
-                            className="daw-floating-surface w-48 p-0 py-1 rounded-md"
+                            className="daw-floating-surface w-48 p-0 py-1"
                         >
                             <DawMenuSectionLabel>Track</DawMenuSectionLabel>
                             {parameterButton('gain', 'Gain')}
-                            {parameterButton('pan', 'Pan')}
+                            {track.kind === 'vca' ? null : parameterButton('pan', 'Pan')}
                             {track.devices.length > 0 ? (
                                 <>
                                     <DawMenuSeparator />
@@ -313,12 +331,13 @@ const TrackAutomation = ({ track }: TrackAutomationSectionProps): ReactElement =
                     })}
                 </div>
             ) : (
-                <DawEmptyState
-                    compact
-                    className="mx-1"
-                    title="No automation lanes yet"
-                    description="Add gain, pan, or device automation from the + menu."
-                />
+                <div className="mx-1">
+                    <DawEmptyState
+                        compact
+                        title="No automation lanes yet"
+                        description="Add gain, pan, or device automation from the + menu."
+                    />
+                </div>
             )}
             {unsupportedClipLanes.length > 0 ? (
                 <div className="mt-2 space-y-1" aria-label="Unavailable clip automation">

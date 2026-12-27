@@ -13,10 +13,17 @@ const mocks = vi.hoisted(() => ({
     settleProjectSwitchPluginTeardown: vi.fn<(outcome: 'switched' | 'refused') => void>(),
     unloadPlugin: vi.fn(),
     unloadPluginsBeforeProjectSwitch: vi.fn(),
+    lostBranches: [] as { branchId: string; name: string }[],
+    confirmUser: vi.fn<(options: { title?: string }) => Promise<boolean>>(),
 }));
 
 vi.mock('#/modules/AudioEngine/useCases', () => ({ resetAudioGraph: mocks.resetAudioGraph }));
-vi.mock('#/modules/CrdtDocument/useCases', () => ({ resetCrdtProject: mocks.resetCrdtProject }));
+vi.mock('#/modules/CrdtDocument/useCases', () => ({
+    captureProjectRootIdentity: () => 'root-identity',
+    getBranchesLostOnReplacement: () => ({ lost: mocks.lostBranches }),
+    resetCrdtProject: mocks.resetCrdtProject,
+}));
+vi.mock('#/utils/Notification/confirmUser', () => ({ confirmUser: mocks.confirmUser }));
 vi.mock('#/modules/PluginHost/useCases', () => ({
     settleProjectSwitchPluginTeardown: mocks.settleProjectSwitchPluginTeardown,
     unloadPlugin: mocks.unloadPlugin,
@@ -30,6 +37,7 @@ vi.mock('#/modules/Transport/useCases', () => ({
 vi.mock('#/utils/Notification/notifyUser', () => ({ notifyUser: mocks.notifyUser }));
 vi.mock('../../saveProject/saveProject', () => ({ saveProject: mocks.saveProject }));
 
+import { approvedBranchLoss } from '../approvedBranchLoss';
 import { committedProject } from '../committedProjectAuthority';
 import { resetCrdtProjectWithTransportStopped } from '../resetCrdtProjectWithTransportStopped';
 import { unsavedClosedTakes } from '../unsavedClosedTakes';
@@ -71,6 +79,58 @@ describe('resetCrdtProjectWithTransportStopped', () => {
         });
         mocks.saveProject.mockImplementation(() => saveThroughSnapshot());
         mocks.resetCrdtProject.mockResolvedValue(replaced);
+        mocks.lostBranches = [];
+        approvedBranchLoss.clear();
+    });
+
+    /** A reset that asks its switch check, as the real one does, before it replaces anything. */
+    function resetHonouringTheSwitchCheck(beforeFirstCheck: () => void): void {
+        let attempts = 0;
+        mocks.resetCrdtProject.mockImplementation(
+            (_name: string, onAuthorityReplaced: () => void, isQuietAtSwitch: () => boolean) => {
+                attempts++;
+                if (attempts === 1) {
+                    beforeFirstCheck();
+                }
+                if (!isQuietAtSwitch()) {
+                    return Promise.resolve({ status: 'transport-active' });
+                }
+                onAuthorityReplaced();
+                return Promise.resolve(replaced);
+            }
+        );
+    }
+
+    it('asks again for a branch that appeared after the approval, and keeps the project on Cancel', async () => {
+        mocks.lostBranches = [{ branchId: 'idea', name: 'Idea' }];
+        mocks.confirmUser.mockResolvedValueOnce(true).mockResolvedValueOnce(false);
+        const onReplaced = vi.fn();
+        resetHonouringTheSwitchCheck(() => {
+            mocks.lostBranches = [
+                { branchId: 'idea', name: 'Idea' },
+                { branchId: 'late', name: 'Late' },
+            ];
+        });
+
+        await expect(resetCrdtProjectWithTransportStopped('Song', onReplaced, () => true)).resolves.toEqual({
+            status: 'refused',
+            reason: 'superseded',
+        });
+
+        expect(mocks.confirmUser).toHaveBeenCalledTimes(2);
+        expect(mocks.confirmUser.mock.calls[1]?.[0].title).toContain('delete 2 branches?');
+        expect(onReplaced).not.toHaveBeenCalled();
+    });
+
+    it('replaces the project once the user approved the branch that appeared', async () => {
+        mocks.confirmUser.mockResolvedValue(true);
+        resetHonouringTheSwitchCheck(() => {
+            mocks.lostBranches = [{ branchId: 'late', name: 'Late' }];
+        });
+
+        await expect(resetCrdtProjectWithTransportStopped('Song', vi.fn(), () => true)).resolves.toBe(replaced);
+
+        expect(mocks.confirmUser).toHaveBeenCalledOnce();
     });
 
     it('resets once, without stopping or saving anything, when the transport is idle and no take closed', async () => {

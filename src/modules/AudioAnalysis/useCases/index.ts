@@ -16,6 +16,9 @@ export { measureAgentScopeRender } from './measureAgentScopeRender';
 export { compareAgentScopeMeasurements } from './compareAgentScopeMeasurements';
 export { analyzeAgentReferenceBuffer } from './analyzeAgentReferenceBuffer';
 export { compareAgentReferenceToProject } from './compareAgentReferenceToProject';
+export { measureThirdOctaveProfile } from './measureThirdOctaveProfile';
+export { analyzeCrossTrackMasking } from './analyzeCrossTrackMasking';
+export { analyzeRelationalMixDiagnostics } from './analyzeRelationalMixDiagnostics';
 
 export { audioToMidi } from './audioToMidi';
 export { detectOnsets } from './detectOnsets';

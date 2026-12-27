@@ -1,13 +1,38 @@
 import { captureAudioSourceState } from '#/utils/audioSourceTime';
+import { PARTIAL_FADE_ENDPOINT_KEYS } from '#/utils/clipFadeEnvelope';
 import { loopingMidiLengthEntry } from '#/utils/clipLoopOrigin';
 import { projectClipLoopExpansion } from '#/utils/clipLoopProjection';
 import { isRecord, valuesEqual } from '#/utils/structuralEquality';
 
 import { isExactClipSnapshot as isClipSnapshot } from '../../stores/isExactClipSnapshot';
 
-function preservedSplitFields(clip: Record<string, unknown>): Record<string, unknown> {
-    return Object.fromEntries(
-        Object.entries(clip).filter(([key]) => key !== 'name' && key !== 'endBeat' && key !== 'fadeOutBeats')
+const MIDI_SPLIT_REWRITTEN_FIELDS = new Set<string>(['name', 'endBeat', 'fadeOutBeats']);
+const AUDIO_SPLIT_REWRITTEN_FIELDS = new Set<string>([
+    'name',
+    'endBeat',
+    'fadeInBeats',
+    'fadeOutBeats',
+    ...PARTIAL_FADE_ENDPOINT_KEYS,
+]);
+
+function preservedSplitFields(clip: Record<string, unknown>, isAudio: boolean): Record<string, unknown> {
+    const excluded = isAudio ? AUDIO_SPLIT_REWRITTEN_FIELDS : MIDI_SPLIT_REWRITTEN_FIELDS;
+    return Object.fromEntries(Object.entries(clip).filter(([key]) => !excluded.has(key)));
+}
+
+function isValidAudioSplitSource(
+    original: Record<string, unknown>,
+    split: Record<string, unknown>
+): original is Record<string, unknown> & { trackId: string; leftClip: Record<string, unknown> } {
+    return (
+        original.rightClip === null &&
+        split.rightClip !== null &&
+        typeof original.trackId === 'string' &&
+        isRecord(original.leftClip) &&
+        typeof original.leftClip.id === 'string' &&
+        isClipSnapshot(original.leftClip, original.leftClip.id, original.trackId) &&
+        original.leftClip.type === 'audio' &&
+        isRecord(split.leftClip)
     );
 }
 
@@ -16,19 +41,13 @@ function splitAudioSourceFieldsMatch(
     split: Record<string, unknown>,
     tempo: number
 ): boolean {
-    if (
-        original.rightClip !== null ||
-        split.rightClip === null ||
-        typeof original.trackId !== 'string' ||
-        !isRecord(original.leftClip) ||
-        typeof original.leftClip.id !== 'string' ||
-        !isClipSnapshot(original.leftClip, original.leftClip.id, original.trackId) ||
-        original.leftClip.type !== 'audio' ||
-        !isRecord(split.leftClip)
-    ) {
+    if (!isValidAudioSplitSource(original, split) || !isRecord(split.leftClip)) {
         return false;
     }
     const clip = original.leftClip;
+    if (typeof clip.id !== 'string' || !isClipSnapshot(clip, clip.id, original.trackId)) {
+        return false;
+    }
     const loop = projectClipLoopExpansion({
         clipDurationBeats: clip.endBeat - clip.startBeat,
         configuredLoopLengthBeats: clip.loopLength,
@@ -46,7 +65,7 @@ function splitAudioSourceFieldsMatch(
         promoted.loopLength = loop.loopLengthBeats;
         promoted.loopOriginBeat = clip.loopOriginBeat ?? clip.startBeat;
     }
-    return valuesEqual(preservedSplitFields(promoted), preservedSplitFields(split.leftClip));
+    return valuesEqual(preservedSplitFields(promoted, true), preservedSplitFields(split.leftClip, true));
 }
 
 /**
@@ -71,8 +90,22 @@ function splitLeftMidiLoopLengthMatches(
     ) {
         return false;
     }
+    const isAudio = whole.leftClip.type === 'audio';
     const derived = { ...whole.leftClip, ...loopingMidiLengthEntry(whole.leftClip) };
-    return valuesEqual(preservedSplitFields(derived), preservedSplitFields(split.leftClip));
+    return valuesEqual(preservedSplitFields(derived, isAudio), preservedSplitFields(split.leftClip, isAudio));
+}
+
+function historicalLeftMatches(
+    expected: Record<string, unknown>,
+    replacement: Record<string, unknown>,
+    left: Record<string, unknown>,
+    otherLeft: Record<string, unknown>
+): boolean {
+    const isAudio = left.type === 'audio' && otherLeft.type === 'audio';
+    return (
+        valuesEqual(preservedSplitFields(left, isAudio), preservedSplitFields(otherLeft, isAudio)) ||
+        splitLeftMidiLoopLengthMatches(expected, replacement)
+    );
 }
 
 /** Whether a split capture's two snapshots hold the same left source, up to what the split itself writes. */
@@ -89,10 +122,7 @@ export function splitLeftSourceMatches(
     // writes its derived loop length. New audio captures prove their
     // additional source promotion against the stored old governing tempo.
     if (expected.audioSourceTempoAtStart === undefined && replacement.audioSourceTempoAtStart === undefined) {
-        return (
-            valuesEqual(preservedSplitFields(left), preservedSplitFields(otherLeft)) ||
-            splitLeftMidiLoopLengthMatches(expected, replacement)
-        );
+        return historicalLeftMatches(expected, replacement, left, otherLeft);
     }
     const tempo = expected.audioSourceTempoAtStart;
     if (

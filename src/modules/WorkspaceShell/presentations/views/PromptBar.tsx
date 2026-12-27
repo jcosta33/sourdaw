@@ -71,7 +71,7 @@ const SelectionTagChip = ({ tag, onRemove }: { tag: SelectionTag; onRemove: () =
                     event.stopPropagation();
                     onRemove();
                 }}
-                className="ml-0.5 hover:text-primary transition-colors"
+                className="ml-0.5 hover:text-text-primary transition-colors"
                 aria-label={`Remove ${tag.label} from context`}
             >
                 <X className="size-2.5" />
@@ -94,14 +94,8 @@ const FuzzyResultItem = ({
     const Icon = CATEGORY_ICONS[result.preset.category] ?? Zap;
     return (
         <Button
-            variant="bare"
-            size="bare"
+            variant="row"
             type="button"
-            className={`w-full flex items-center gap-2.5 px-3 py-1.5 text-xs transition-colors ${
-                isSelected
-                    ? 'bg-white/[0.08] text-foreground'
-                    : 'text-muted-foreground hover:bg-white/[0.06] hover:text-foreground'
-            }`}
             onMouseDown={(event) => {
                 event.preventDefault();
                 onExecute();
@@ -171,7 +165,7 @@ export const PromptBar = ({ onReviewRun }: { onReviewRun: (runId: string) => voi
             );
         }
         if (prompt.willUseLlm) {
-            return <Brain className="size-3.5 shrink-0 text-primary" aria-hidden="true" />;
+            return <Brain className="size-3.5 shrink-0 text-lit" aria-hidden="true" />;
         }
         return <Zap className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />;
     };
@@ -189,7 +183,7 @@ export const PromptBar = ({ onReviewRun }: { onReviewRun: (runId: string) => voi
             return null;
         }
         return (
-            <div className="daw-floating-surface absolute top-full left-0 right-0 z-50 mt-1 max-h-80 overflow-y-auto rounded-md py-1">
+            <div className="daw-floating-surface absolute top-full left-0 right-0 z-50 mt-1 max-h-80 overflow-y-auto rounded-lg py-1">
                 {listboxOpen && !hasQuery ? (
                     <div className="px-3 py-1 text-[9px] uppercase tracking-wider text-muted-foreground/50 font-medium">
                         Available commands
@@ -222,7 +216,7 @@ export const PromptBar = ({ onReviewRun }: { onReviewRun: (runId: string) => voi
             <Row
                 as="form"
                 gap={1.5}
-                className="daw-readout-well rounded-sm px-2 py-0.5"
+                className="daw-readout-well h-8 rounded-sm px-2 py-0.5"
                 ref={prompt.formRef}
                 onSubmit={prompt.handleSubmit}
             >
@@ -241,7 +235,7 @@ export const PromptBar = ({ onReviewRun }: { onReviewRun: (runId: string) => voi
                         setTimeout(() => prompt.setIsFocused(false), 200);
                     }}
                     placeholder={inputPlaceholder()}
-                    className="h-7 border-0 bg-transparent text-xs shadow-none focus-visible:ring-0 placeholder:text-muted-foreground/60"
+                    variant="inline"
                     aria-label="Prompt command input"
                     data-testid="prompt-input"
                     role="combobox"

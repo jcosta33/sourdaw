@@ -32,10 +32,34 @@ function buildLoopedSinePcm() {
 function createLoopedSineInstance(pcm) {
     const instance = new LevainInstance(SAMPLE_RATE, 8);
     instance.begin_sample_bank('sustain-parity');
-    const sampleId = instance.add_sample(pcm, SAMPLE_FRAMES, 1, SAMPLE_RATE);
+    const sampleId = instance.begin_sample(SAMPLE_FRAMES, 1, SAMPLE_RATE);
     if (sampleId === undefined) {
         instance.free();
-        throw new Error('WASM Levain add_sample returned undefined');
+        throw new Error('WASM Levain begin_sample returned undefined');
+    }
+    let offset = 0;
+    while (offset < pcm.length) {
+        const maxFloats = instance.sample_write_floats(sampleId);
+        if (maxFloats === 0) {
+            instance.free();
+            throw new Error(`WASM Levain sample_write_floats returned 0 at offset ${offset}`);
+        }
+        const chunkFloats = Math.min(maxFloats, pcm.length - offset);
+        const ptr = instance.sample_write_ptr(sampleId);
+        if (ptr === 0) {
+            instance.free();
+            throw new Error(`WASM Levain sample_write_ptr returned 0 at offset ${offset}`);
+        }
+        new Float32Array(wasm.memory.buffer, ptr, chunkFloats).set(pcm.subarray(offset, offset + chunkFloats));
+        if (!instance.commit_sample_frames(sampleId, chunkFloats)) {
+            instance.free();
+            throw new Error(`WASM Levain commit_sample_frames failed at offset ${offset}`);
+        }
+        offset += chunkFloats;
+    }
+    if (!instance.seal_sample(sampleId)) {
+        instance.free();
+        throw new Error('WASM Levain seal_sample failed');
     }
     instance.add_zone(
         0, // zone_id

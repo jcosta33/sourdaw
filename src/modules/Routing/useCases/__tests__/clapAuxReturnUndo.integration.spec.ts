@@ -99,7 +99,10 @@ function hydratePeerDuringCommit(
 
 async function selectInPeer(shared: Doc<Record<string, unknown>>, actor: string, selection: ClapAuxReturn) {
     hydratePeer(clone(shared, { actor }));
-    await executeAppAction({ type: 'setClapAuxReturn', payload: { route: selection, expectedRoute: null } });
+    await executeAppAction(
+        { type: 'setClapAuxReturn', payload: { route: selection, expectedRoute: null } },
+        { skipUndo: true }
+    );
     expect(getClapAuxReturn(selection.busId)).toEqual(selection);
     return currentRouteDocument();
 }

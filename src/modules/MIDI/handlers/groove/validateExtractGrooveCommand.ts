@@ -40,6 +40,7 @@ export function isExtractGrooveSessionEntry(entry: HandlerSessionActionEntry): b
         redoAction === undefined &&
         inverseAction?.type === 'deleteGrooveTemplate' &&
         inverseAction.payload.templateId === action.payload.proposal?.id &&
+        inverseAction.payload.expectedAssignments === undefined &&
         valuesEqual(inverseAction.payload.expectedTemplate, action.payload.proposal)
     );
 }
