@@ -566,11 +566,16 @@ describe('exportProjectFile', () => {
     });
 
     it('says the project holds too much for one file when its download rejects as too large', async () => {
-        vi.mocked(downloadProjectFile).mockRejectedValueOnce(new ProjectFileTooLargeError('bundle exceeds limit'));
+        const tooLarge = new ProjectFileTooLargeError('bundle exceeds limit');
+        vi.mocked(downloadProjectFile).mockRejectedValueOnce(tooLarge);
 
         await expect(exportProjectFile()).resolves.toBe('refused');
 
-        expect(logger.error).not.toHaveBeenCalled();
+        expect(logger.error).toHaveBeenCalledTimes(1);
+        expect(vi.mocked(logger.error).mock.calls[0]?.[0]).toMatchObject({
+            message: 'Project export failed',
+            cause: tooLarge,
+        });
         expect(notifyUser).toHaveBeenCalledExactlyOnceWith(TOO_LARGE, 'error');
     });
 });
