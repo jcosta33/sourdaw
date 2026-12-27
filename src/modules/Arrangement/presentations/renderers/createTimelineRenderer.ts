@@ -9,49 +9,57 @@ export type TimelineRendererOptions = {
     preferredBackend?: RendererBackend;
 };
 
+function buildWebGpuOptions(
+    options: TimelineRendererOptions | undefined,
+    onContextLocked: () => void
+): WebGpuRendererOptions | undefined {
+    if (!options?.onDeviceLost && !options?.onWebGpuContextLocked) {
+        return undefined;
+    }
+    const webGpuOptions: WebGpuRendererOptions = {};
+    if (options.onDeviceLost) {
+        webGpuOptions.onDeviceLost = options.onDeviceLost;
+    }
+    if (options.onWebGpuContextLocked) {
+        webGpuOptions.onContextLocked = onContextLocked;
+    }
+    return webGpuOptions;
+}
+
 export async function createTimelineRenderer(
     canvas: HTMLCanvasElement,
     options?: TimelineRendererOptions
 ): Promise<TimelineRenderer> {
     const backend = options?.preferredBackend ?? getPreferredRendererBackend();
-    let renderer: TimelineRenderer | null = null;
 
-    if (backend === 'webgpu') {
-        let webGpuLockedCanvas = false;
-        const webGpuOptions: WebGpuRendererOptions = {};
-        let hasWebGpuOptions = false;
-
-        if (options?.onDeviceLost) {
-            webGpuOptions.onDeviceLost = options.onDeviceLost;
-            hasWebGpuOptions = true;
-        }
-        if (options?.onWebGpuContextLocked) {
-            webGpuOptions.onContextLocked = () => {
-                webGpuLockedCanvas = true;
-            };
-            hasWebGpuOptions = true;
-        }
-
-        if (hasWebGpuOptions) {
-            renderer = await createWebGpuRenderer(canvas, webGpuOptions);
-        } else {
-            renderer = await createWebGpuRenderer(canvas);
-        }
-
-        if (!renderer && webGpuLockedCanvas && options?.onWebGpuContextLocked) {
-            options.onWebGpuContextLocked();
-            return {
-                backend: 'canvas2d',
-                render: () => {},
-                resize: () => {},
-                dispose: () => {},
-            };
-        }
+    if (backend !== 'webgpu') {
+        return createCanvasRenderer(canvas);
     }
 
-    if (!renderer) {
-        renderer = createCanvasRenderer(canvas);
+    let webGpuLockedCanvas = false;
+    const webGpuOptions = buildWebGpuOptions(options, () => {
+        webGpuLockedCanvas = true;
+    });
+    let renderer: TimelineRenderer | null;
+    if (webGpuOptions) {
+        renderer = await createWebGpuRenderer(canvas, webGpuOptions);
+    } else {
+        renderer = await createWebGpuRenderer(canvas);
     }
 
-    return renderer;
+    if (renderer) {
+        return renderer;
+    }
+
+    if (webGpuLockedCanvas && options?.onWebGpuContextLocked) {
+        options.onWebGpuContextLocked();
+        return {
+            backend: 'canvas2d',
+            render: () => {},
+            resize: () => {},
+            dispose: () => {},
+        };
+    }
+
+    return createCanvasRenderer(canvas);
 }
