@@ -258,7 +258,7 @@ export function rootTreeSignalAuthorized(
     if (rootComparison.state === 'match') {
         return true;
     }
-    return rows !== undefined;
+    return rows !== undefined && !rows.some((row) => row.parentPid === pid);
 }
 
 export function windowsProcessStartedAtArguments(pid: number): string[] {

@@ -1630,6 +1630,19 @@ describe('process identity ownership', () => {
         expect(signals).toEqual([]);
     });
 
+    it('withholds the root group signal when a census row links to the unresolved root as parent', () => {
+        const rows = [row(400, 100, 100, 1)];
+        const { host, signals } = fixture(rows, [], undefined, []);
+        const tracked = new Map([[100, originalStart]]);
+        const tree = createProcessTreeState(tracked);
+
+        expect(sampleProcessTree(100, tree, 'session', host)).toBeUndefined();
+        expect(processTreeAlive(100, tree, 'session', host)).toBe(true);
+        expect(rootTreeSignalAuthorized(100, tree, rows, host)).toBe(false);
+        terminateProcessTree(100, 'SIGTERM', tree, 'session', host);
+        expect(signals).toEqual([]);
+    });
+
     it.each(['RSS sampling', 'termination', 'liveness'] as const)(
         'rejects replacement readmission from a parent edge observed before its identity change: %s',
         (route) => {
