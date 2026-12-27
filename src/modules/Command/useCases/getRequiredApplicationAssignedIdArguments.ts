@@ -214,6 +214,7 @@ const REQUIRED_ID_ARGUMENTS: { readonly [Type in AppActionType]: RequiredIdArgum
     importMidiFile: ruleDrivenArguments,
     normalizeClip: ruleDrivenArguments,
     relinkClipAudioSources: ruleDrivenArguments,
+    setClipDenoiseAudio: ruleDrivenArguments,
     reverseClip: ruleDrivenArguments,
     restoreReversedClip: ruleDrivenArguments,
     glueClips: ruleDrivenArguments,

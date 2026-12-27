@@ -27,7 +27,7 @@ const commonJsRuntimeNames = new Set(['exports', 'module', 'require']);
 const globalObjectNames = new Set(['global', 'globalThis', 'self', 'window']);
 const commonJsSurfaceReason = 'CommonJS module, exports, and require are not available under src';
 
-const gates = {
+export const gates = {
     main: {
         baseline: null,
     },
@@ -51,6 +51,7 @@ const gates = {
     tests: {
         baseline: null,
         config: 'scripts/boundaries/dependency-cruiser.tests.cjs',
+        roots: ['src', 'tests', 'scripts/__tests__'],
     },
 };
 
@@ -2499,7 +2500,7 @@ function formatCruiseErrorDetail(stderr, stdout) {
 }
 
 export function runCruise(gate, { spawn = spawnSync } = {}) {
-    const args = ['src'];
+    const args = [...(gate.roots ?? ['src'])];
     if (gate.config) {
         args.push('--config', resolve(root, gate.config));
     }

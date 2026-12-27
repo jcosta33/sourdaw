@@ -1237,7 +1237,6 @@
                 "scripts/__tests__/retirePullRequest.spec.ts",
                 "scripts/__tests__/supersedePullRequest.spec.ts",
                 "scripts/__tests__/verifyNativeTransportMutations.spec.ts",
-                "scripts/agent-campaign/evidenceManifest.ts",
                 "scripts/checkReleaseInventory.ts",
                 "scripts/dependencyLicenseReport.ts",
                 "scripts/fileTrackerIssue.ts",

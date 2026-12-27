@@ -236,7 +236,7 @@ describe('project license', () => {
     });
 
     // Cold live node_modules crawl (359 packages / 1,267 dirs / 22,595 files) plus `pnpm licenses list --prod --json`:
-    // ~3.4s cold / 5.5s uncontended, 14.7s under parallel native builds (#5898), and 27.6s under host contention; matches evidenceClosure.spec.ts (60s).
+    // ~3.4s cold / 5.5s uncontended, 14.7s under parallel native builds (#5898), and 27.6s under host contention.
     it('validates the locked Cargo inventory without invoking cargo', { timeout: 60_000 }, () => {
         const unavailableCargoPath = mkdtempSync(join(tmpdir(), 'sourdaw-unavailable-cargo-'));
         const originalPath = process.env.PATH;

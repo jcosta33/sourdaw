@@ -1,5 +1,9 @@
-import { render, screen, fireEvent } from '@testing-library/react';
+import { type ReactElement } from 'react';
+
+import { render as renderBare, screen, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+
+import { TooltipProvider } from '#/components/ui/tooltip';
 
 import { setlistStore, type SetlistItem, type SetlistState } from '../../../stores/setlistStore';
 import { addSetlistItem } from '../../../useCases/setlist/addSetlistItem';
@@ -15,6 +19,11 @@ import { setCountIn } from '../../../useCases/setlist/setCountIn';
 import { toggleAutoAdvance } from '../../../useCases/setlist/toggleAutoAdvance';
 import { updateSetlistItem } from '../../../useCases/setlist/updateSetlistItem';
 import { SetlistPanel } from '../SetlistPanel';
+
+// src/setupTests.ts stubs tooltips; this spec asserts the real tooltip behavior.
+vi.unmock('#/components/ui/tooltip');
+
+const render = (ui: ReactElement) => renderBare(ui, { wrapper: TooltipProvider });
 
 // Mock the mutation use cases so we assert the panel wires callbacks to the
 // correct handlers, without depending on DI/undo machinery. The read-side
@@ -309,49 +318,41 @@ describe('SetlistPanel', () => {
     });
 
     describe('count-in control', () => {
-        it('reflects the store countInBars value in the spinbutton', () => {
+        const UNAVAILABLE_REASON =
+            'Setlist count-in is not yet applied to playback or cues. Recording count-in is configured separately.';
+
+        it('reflects the store countInBars value in a disabled spinbutton', () => {
             seed({ countInBars: 4 });
             render(<SetlistPanel />);
             const input = screen.getByRole('spinbutton', { name: 'Count-in bars' }) as HTMLInputElement;
             expect(input.value).toBe('4');
+            expect(input).toBeDisabled();
         });
 
-        it('commits an in-range value through setCountIn', () => {
+        it('links the disabled spinbutton to an explanation of why count-in is unavailable', () => {
+            render(<SetlistPanel />);
+            const input = screen.getByRole('spinbutton', { name: 'Count-in bars' });
+            const describedBy = input.getAttribute('aria-describedby');
+            expect(describedBy).toBeTruthy();
+            const description = document.getElementById(describedBy!);
+            expect(description?.textContent).toContain(UNAVAILABLE_REASON);
+        });
+
+        it('does not call setCountIn when a change event fires on the disabled spinbutton', () => {
             seed({ countInBars: 2 });
             render(<SetlistPanel />);
             const input = screen.getByLabelText('Count-in bars') as HTMLInputElement;
             fireEvent.change(input, { target: { value: '5' } });
-            expect(setCountIn).toHaveBeenCalledWith(5);
-        });
-
-        it('rejects out-of-range and non-numeric values without calling setCountIn', () => {
-            seed({ countInBars: 2 });
-            render(<SetlistPanel />);
-            const input = screen.getByLabelText('Count-in bars') as HTMLInputElement;
-            fireEvent.change(input, { target: { value: '9' } });
-            fireEvent.change(input, { target: { value: 'abc' } });
             expect(setCountIn).not.toHaveBeenCalled();
-        });
-
-        it('keeps the typed out-of-range text visible instead of silently snapping back (F12)', () => {
-            // Regression: the input was controlled directly on state.countInBars,
-            // so an invalid keystroke was dropped with no feedback and the field
-            // just reverted to the last committed value.
-            seed({ countInBars: 2 });
-            render(<SetlistPanel />);
-            const input = screen.getByLabelText('Count-in bars') as HTMLInputElement;
-            fireEvent.change(input, { target: { value: '9' } });
-            expect(input.value).toBe('9');
-            expect(setCountIn).not.toHaveBeenCalled();
-        });
-
-        it('reverts the field to the last committed value on blur when still invalid', () => {
-            seed({ countInBars: 2 });
-            render(<SetlistPanel />);
-            const input = screen.getByLabelText('Count-in bars') as HTMLInputElement;
-            fireEvent.change(input, { target: { value: '9' } });
-            fireEvent.blur(input);
             expect(input.value).toBe('2');
+        });
+
+        it('shows the unavailability explanation when the info button receives focus', async () => {
+            render(<SetlistPanel />);
+            const infoButton = screen.getByRole('button', { name: 'Why Setlist count-in is unavailable' });
+            infoButton.focus();
+            const tooltip = await screen.findByRole('tooltip');
+            expect(tooltip.textContent).toContain(UNAVAILABLE_REASON);
         });
     });
 

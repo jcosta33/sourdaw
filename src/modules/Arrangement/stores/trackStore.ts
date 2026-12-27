@@ -288,11 +288,10 @@ function normalize_clip(value: unknown): Clip | null {
         muted: typeof value.muted === 'boolean' ? value.muted : false,
     };
 
-    if (typeof value.audioBufferId === 'string') {
-        clip.audioBufferId = value.audioBufferId;
-    }
-    if (typeof value.fileId === 'string') {
-        clip.fileId = value.fileId;
+    for (const key of ['audioBufferId', 'originalAudioBufferId', 'denoisedAudioBufferId', 'fileId'] as const) {
+        if (typeof value[key] === 'string') {
+            clip[key] = value[key];
+        }
     }
     if (typeof value.assetHash === 'string') {
         clip.assetHash = value.assetHash;

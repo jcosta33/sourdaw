@@ -1682,6 +1682,21 @@ const CONFLICT_CAPABLE_FIXTURES: readonly DivergedFixture[] = [
         },
     },
     {
+        // Live clip carries no matching expected audioBufferId; the guard expects 'stale-buf'.
+        title: 'setClipDenoiseAudio refuses to write against a diverged audio buffer',
+        actionType: 'setClipDenoiseAudio',
+        divergedAction: {
+            type: 'setClipDenoiseAudio',
+            payload: {
+                clipId: 'clip-live',
+                audioBufferId: 'denoised-buf',
+                originalAudioBufferId: 'stale-buf',
+                denoisedAudioBufferId: 'denoised-buf',
+                expectedAudioBufferId: 'stale-buf',
+            },
+        },
+    },
+    {
         // The write was planned over a linear pan lane; live, the segment its range starts in has
         // since been reshaped to exponential, which the write cannot cut without redrawing the
         // curve outside the range, so it writes nothing.

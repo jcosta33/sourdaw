@@ -162,22 +162,15 @@ async function importIntoTrack(page: Page, trackName: string, kind: 'Audio' | 'M
 async function readSnapshot(page: Page): Promise<Snapshot> {
     const serializedSnapshot = await page.evaluate(async () => {
         const entryPath = '/e2e/persisted-hydration.js';
-        const {
-            arrangement,
-            midi,
-            automation,
-            project,
-            crdt,
-            inspection: { agentProjectInspectionPort },
-            audio,
-        }: typeof import('./persistedHydrationEntry') = await import(entryPath);
+        const { arrangement, midi, automation, project, crdt, audio }: typeof import('./persistedHydrationEntry') =
+            await import(entryPath);
         const document = crdt.getCrdtDoc('root');
         const projectState = project.projectStore.value;
         const tracks = arrangement.trackStore.value?.tracks;
         if (!document || !tracks || !projectState?.projectId || !projectState.initialized || projectState.loading) {
             throw new Error('The actual saved project has not hydrated');
         }
-        const inspection = agentProjectInspectionPort.inspector()({ projectDocument: document, targetIds: [] });
+        const inspection = crdt.agentProjectInspectionPort.inspector()({ projectDocument: document, targetIds: [] });
         const witness = crdt.captureDurableDocumentWitness();
         const rootTracks = document.tracks;
         if (typeof rootTracks !== 'object' || rootTracks === null || !('tracks' in rootTracks)) {

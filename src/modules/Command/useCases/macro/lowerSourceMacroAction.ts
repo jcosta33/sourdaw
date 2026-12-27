@@ -283,6 +283,7 @@ const lowerByActionType: {
     importMidiFile: cloneForReplay,
     normalizeClip: cloneForReplay,
     relinkClipAudioSources: cloneForReplay,
+    setClipDenoiseAudio: cloneForReplay,
     reverseClip: cloneForReplay,
     restoreReversedClip: cloneForReplay,
     glueClips: cloneForReplay,

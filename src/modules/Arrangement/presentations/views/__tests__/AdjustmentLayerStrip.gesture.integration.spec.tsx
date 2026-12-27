@@ -34,8 +34,13 @@ import {
     setNotificationEventBus,
 } from '#/utils/Notification/notificationEventBus';
 
+import { ClipDummy } from '../../../__tests__/ClipDummy';
+import { TrackDummy } from '../../../__tests__/TrackDummy';
 import { adjustmentLayerStore } from '../../../stores/adjustmentLayer';
+import { clipSelectionStore, defaultClipSelectionState } from '../../../stores/clipSelectionStore';
+import { defaultTrackState, trackStore } from '../../../stores/trackStore';
 import { setArrangementEventBus } from '../../../useCases/arrangementEventBus';
+import { setTrackStoreState } from '../../../useCases/setTrackStoreState';
 import { cancelActiveTimelineGesture } from '../../../useCases/timelineInteractions/cancelActiveTimelineGesture';
 import { AdjustmentLayerStrip } from '../AdjustmentLayerStrip';
 
@@ -374,5 +379,235 @@ describe('layer region gestures against the real action path', () => {
 
         expect(regions()).toEqual([[seed.startBeat, seed.endBeat, 1, 1]]);
         expect(undoSteps()).toBe(0);
+    });
+
+    describe('Delete and Backspace keys on focused adjustment layer elements', () => {
+        const clipIds = () => trackStore.value?.tracks.flatMap((track) => track.clips.map((clip) => clip.id));
+        const selectedClips = () => clipSelectionStore.value?.selectedClipIds;
+
+        const nonRegionTargets = {
+            row: () => screen.getByRole('row'),
+            'Disable layer': () => screen.getByRole('button', { name: 'Disable layer' }),
+            'Affected tracks': () => screen.getByRole('button', { name: 'Affected tracks' }),
+            'Remove layer': () => screen.getByRole('button', { name: 'Remove layer' }),
+            'Region start': () => screen.getAllByRole('separator', { name: 'Region start' })[0]!,
+            'Region end': () => screen.getAllByRole('separator', { name: 'Region end' })[0]!,
+        };
+
+        const modBackspaceTargets = {
+            row: nonRegionTargets.row,
+            'Disable layer': nonRegionTargets['Disable layer'],
+            'Region start': nonRegionTargets['Region start'],
+            'Region end': nonRegionTargets['Region end'],
+            region: () => handles.body(),
+        };
+
+        const pressKey = async (target: HTMLElement, init: KeyboardEventInit): Promise<boolean> => {
+            act(() => target.focus());
+            let isUnclaimed = true;
+            await act(async () => {
+                isUnclaimed = fireEvent.keyDown(target, init);
+            });
+            return isUnclaimed;
+        };
+
+        beforeEach(() => {
+            setTrackStoreState({
+                ...structuredClone(defaultTrackState),
+                tracks: [
+                    TrackDummy.create({
+                        clips: [ClipDummy.create({ id: 'clip-1', startBeat: 0, endBeat: 4 })],
+                    }),
+                ],
+                selectedTrackId: 'track-1',
+            });
+            clipSelectionStore.set({
+                selectedClipId: 'clip-1',
+                selectedClipIds: ['clip-1'],
+                marqueeSelection: null,
+            });
+            flushAutomergeStorageWrites();
+        });
+
+        afterEach(() => {
+            setTrackStoreState(structuredClone(defaultTrackState));
+            clipSelectionStore.set(structuredClone(defaultClipSelectionState));
+        });
+
+        it.each(
+            (
+                ['row', 'Disable layer', 'Affected tracks', 'Remove layer', 'Region start', 'Region end'] as const
+            ).flatMap((targetName) => [
+                { targetName, key: 'Delete' as const },
+                { targetName, key: 'Backspace' as const },
+            ])
+        )(
+            'claims $key on focused $targetName so selected clips and the layer remain intact',
+            async ({ targetName, key }) => {
+                render(<Host />);
+
+                const isUnclaimed = await pressKey(nonRegionTargets[targetName](), { key, code: key });
+
+                expect(isUnclaimed).toBe(false);
+                expect(clipIds()).toEqual(['clip-1']);
+                expect(selectedClips()).toEqual(['clip-1']);
+                expect(adjustmentLayerStore.value?.layers).toHaveLength(1);
+                expect(regions()).toEqual([[4, 12, 1, 1]]);
+                expect(undoSteps()).toBe(0);
+            }
+        );
+
+        it.each(['row', 'Disable layer', 'Region start', 'Region end', 'region'] as const)(
+            'claims Cmd+Backspace on focused %s so the marquee selection and clips remain intact',
+            async (targetName) => {
+                const marquee = { startBeat: 0, endBeat: 4, trackIds: ['track-1'] };
+                clipSelectionStore.set({
+                    selectedClipId: 'clip-1',
+                    selectedClipIds: ['clip-1'],
+                    marqueeSelection: marquee,
+                });
+                render(<Host />);
+
+                const isUnclaimed = await pressKey(modBackspaceTargets[targetName](), {
+                    key: 'Backspace',
+                    code: 'Backspace',
+                    metaKey: true,
+                });
+
+                expect(isUnclaimed).toBe(false);
+                expect(clipSelectionStore.value?.marqueeSelection).toEqual(marquee);
+                expect(clipIds()).toEqual(['clip-1']);
+                expect(adjustmentLayerStore.value?.layers).toHaveLength(1);
+                expect(regions()).toEqual([[4, 12, 1, 1]]);
+                expect(undoSteps()).toBe(0);
+            }
+        );
+
+        it.each(['Delete', 'Backspace'] as const)(
+            'removes the focused region on %s without deleting the selected clip',
+            async (key) => {
+                render(<Host />);
+
+                const isUnclaimed = await pressKey(handles.body(), { key, code: key });
+
+                expect(isUnclaimed).toBe(false);
+                expect(regions()).toEqual([]);
+                expect(clipIds()).toEqual(['clip-1']);
+                expect(selectedClips()).toEqual(['clip-1']);
+                expect(undoSteps()).toBe(1);
+            }
+        );
+    });
+
+    describe('Alt+click and Alt+drag on adjustment layer rows and regions', () => {
+        it.each(HANDLE_NAMES)('does not add a region on Alt+click on the %s', async (name) => {
+            render(<Host />);
+            const target = handles[name]();
+
+            await act(async () => {
+                fireEvent.mouseDown(target, { altKey: true, button: 0, clientX: 60 });
+                fireEvent.mouseUp(window, { button: 0, clientX: 60 });
+                fireEvent.click(target, { altKey: true, button: 0, clientX: 60 });
+            });
+
+            expect(regions()).toEqual([[4, 12, 1, 1]]);
+            expect(undoSteps()).toBe(0);
+        });
+
+        it.each([
+            { name: 'body', startX: 50, releaseX: 70, expected: [6, 14, 1, 1] },
+            { name: 'start grip', startX: 40, releaseX: 50, expected: [5, 12, 1, 1] },
+            { name: 'end grip', startX: 120, releaseX: 140, expected: [4, 14, 1, 1] },
+            { name: 'fade in', startX: 50, releaseX: 70, expected: [4, 12, 3, 1] },
+            { name: 'fade out', startX: 110, releaseX: 90, expected: [4, 12, 1, 3] },
+        ] as const)(
+            'does not add a duplicate region when Alt+dragging the $name and releasing over free space',
+            async ({ name, startX, releaseX, expected }) => {
+                render(<Host />);
+                const handle = handles[name]();
+
+                fireEvent.mouseDown(handle, { altKey: true, button: 0, clientX: startX });
+                await movePointer(releaseX);
+                await act(async () => {
+                    fireEvent.mouseUp(window, { button: 0, clientX: releaseX });
+                    fireEvent.click(screen.getByRole('row'), { altKey: true, button: 0, clientX: releaseX });
+                });
+
+                expect(regions()).toEqual([expected]);
+                expect(undoSteps()).toBe(1);
+            }
+        );
+
+        it.each(['Disable layer', 'Affected tracks', 'Remove layer'] as const)(
+            'does not add a region when Alt+clicking the %s button and releasing on the row',
+            async (buttonName) => {
+                render(<Host />);
+                const button = screen.getByRole('button', { name: buttonName });
+                const row = screen.getByRole('row');
+
+                await act(async () => {
+                    fireEvent.mouseDown(button, { altKey: true, button: 0, clientX: 200 });
+                    fireEvent.click(row, { altKey: true, button: 0, clientX: 200 });
+                });
+
+                expect(regions()).toEqual([[4, 12, 1, 1]]);
+                expect(undoSteps()).toBe(0);
+            }
+        );
+
+        it('adds a region at the pressed beat when mousedown and click beats differ on free space', async () => {
+            render(<Host />);
+            const row = screen.getByRole('row');
+
+            await act(async () => {
+                fireEvent.mouseDown(row, { altKey: true, button: 0, clientX: 200 });
+                fireEvent.click(row, { altKey: true, button: 0, clientX: 280 });
+            });
+
+            expect(regions()).toHaveLength(2);
+            expect(regions()).toContainEqual([20, 24, 0.25, 0.25]);
+            expect(undoSteps()).toBe(1);
+        });
+
+        it('adds a region at the pressed beat when Alt+click starts on free space and releases over a region', async () => {
+            render(<Host />);
+            const row = screen.getByRole('row');
+
+            await act(async () => {
+                fireEvent.mouseDown(row, { altKey: true, button: 0, clientX: 200 });
+                fireEvent.click(row, { altKey: true, button: 0, clientX: 60 });
+            });
+
+            expect(regions()).toHaveLength(2);
+            expect(regions()).toContainEqual([20, 24, 0.25, 0.25]);
+            expect(undoSteps()).toBe(1);
+        });
+
+        it.each([
+            { label: 'mousedown without Alt and click with Alt', downAlt: false, clickAlt: true },
+            { label: 'mousedown with Alt and click without Alt', downAlt: true, clickAlt: false },
+        ])('does not add a region on $label', async ({ downAlt, clickAlt }) => {
+            render(<Host />);
+            const row = screen.getByRole('row');
+
+            await act(async () => {
+                fireEvent.mouseDown(row, { altKey: downAlt, button: 0, clientX: 200 });
+                fireEvent.click(row, { altKey: clickAlt, button: 0, clientX: 200 });
+            });
+
+            expect(regions()).toEqual([[4, 12, 1, 1]]);
+            expect(undoSteps()).toBe(0);
+        });
+
+        it('does not add a region on a synthetic Alt+click directly on a region body with no mousedown', async () => {
+            render(<Host />);
+
+            await act(async () => {
+                fireEvent.click(handles.body(), { altKey: true, button: 0, clientX: 200 });
+            });
+
+            expect(regions()).toEqual([[4, 12, 1, 1]]);
+            expect(undoSteps()).toBe(0);
+        });
     });
 });

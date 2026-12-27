@@ -382,6 +382,7 @@ export const trackProjectionByActionType: {
     importMidiFile: keepTrack,
     normalizeClip: keepTrack,
     relinkClipAudioSources: keepTrack,
+    setClipDenoiseAudio: keepTrack,
     reverseClip: keepTrack,
     restoreReversedClip: keepTrack,
     glueClips: keepTrack,

@@ -703,6 +703,7 @@
                 "desktop"
             ],
             "paths": [
+                "src/infra/release/kokoroModelArtifact.ts",
                 "src/infra/release/modelReleaseAdmission.ts",
                 "src/modules/BrowserAi/models/KokoroArtifactManifest.ts",
                 "src/modules/BrowserAi/presentations/views/KokoroVoiceSelector.tsx",
@@ -2166,7 +2167,7 @@
         },
         {
             "surface": "kokoro-model",
-            "file": "src/modules/BrowserAi/models/KokoroArtifactManifest.ts",
+            "file": "src/infra/release/kokoroModelArtifact.ts",
             "value": "https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX/resolve/${slot}",
             "templateSha256": "439de0d3111c11751a7cdb270a5ed577de628e32c85049c906d5619db6199da7"
         },
@@ -2480,6 +2481,11 @@
             "file": "scripts/run-gitleaks-history-scan.sh",
             "value": "https://github.com/gitleaks/gitleaks/releases/download/v${slot}/gitleaks_${slot}_linux_x64.tar.gz",
             "templateSha256": "cd2621ab9d84245475d6cb77f9d11a1663552fbcc42a5873573cab2e7daafee4"
+        },
+        {
+            "surface": "project-source",
+            "file": "scripts/sessionBoard.ts",
+            "value": "https://github.com/users/jcosta33/projects/"
         },
         {
             "surface": "project-source",

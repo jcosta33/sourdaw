@@ -1,17 +1,6 @@
-import { type ReactElement, type DragEvent, type KeyboardEvent, useEffect, useRef, useState } from 'react';
+import { type ReactElement, type DragEvent, type KeyboardEvent, useRef, useState } from 'react';
 
-import {
-    Plus,
-    Trash2,
-    ChevronUp,
-    ChevronDown,
-    SkipBack,
-    SkipForward,
-    Play,
-    Timer,
-    Repeat,
-    GripVertical,
-} from 'lucide-react';
+import { Plus, Trash2, ChevronUp, ChevronDown, SkipBack, SkipForward, Play, Repeat, GripVertical } from 'lucide-react';
 
 import { DawCompactInput } from '#/components/daw/DawCompactInput';
 import { DawEmptyState } from '#/components/daw/DawEmptyState';
@@ -33,9 +22,9 @@ import { previousItem } from '../../useCases/setlist/previousItem';
 import { removeSetlistItem } from '../../useCases/setlist/removeSetlistItem';
 import { renameSetlist } from '../../useCases/setlist/renameSetlist';
 import { reorderSetlistItems } from '../../useCases/setlist/reorderSetlistItems';
-import { setCountIn } from '../../useCases/setlist/setCountIn';
 import { toggleAutoAdvance } from '../../useCases/setlist/toggleAutoAdvance';
 import { updateSetlistItem } from '../../useCases/setlist/updateSetlistItem';
+import { SetlistCountInControl } from '../components/SetlistCountInControl';
 
 const DEFAULT_STATE: SetlistState = {
     name: 'Untitled Setlist',
@@ -85,7 +74,6 @@ export const SetlistPanel = (): ReactElement => {
     const activeDurationSessionIdRef = useRef<number | null>(null);
     const [durationEdit, setDurationEdit] = useState<DurationEditSession | null>(null);
     const [editingSetlistName, setEditingSetlistName] = useState(false);
-    const [countInText, setCountInText] = useState<string>(String(state.countInBars));
 
     const hasItems = state.items.length > 0;
     const progress = buildProgressDisplay(state);
@@ -199,28 +187,6 @@ export const SetlistPanel = (): ReactElement => {
         });
     };
 
-    useEffect(() => {
-        setCountInText(String(state.countInBars));
-    }, [state.countInBars]);
-
-    const handleCountInChange = (raw: string): void => {
-        // Hold the transient text locally so an out-of-range keystroke stays
-        // visible instead of silently snapping back to the committed value
-        // (the input was previously controlled directly on state.countInBars).
-        setCountInText(raw);
-        const parsed = Number.parseInt(raw, 10);
-        if (Number.isFinite(parsed) && parsed >= 0 && parsed <= 8) {
-            setCountIn(parsed);
-        }
-    };
-
-    const handleCountInBlur = (): void => {
-        const parsed = Number.parseInt(countInText, 10);
-        if (!Number.isFinite(parsed) || parsed < 0 || parsed > 8) {
-            setCountInText(String(state.countInBars));
-        }
-    };
-
     return (
         <Stack className="h-full bg-surface-base">
             <Row gap={2} shrink={false} className="border-b border-border-hairline px-3 py-1.5">
@@ -309,23 +275,7 @@ export const SetlistPanel = (): ReactElement => {
                         <TooltipContent>Auto-advance to next item</TooltipContent>
                     </Tooltip>
 
-                    <Row gap={1} className="text-[10px] text-muted-foreground">
-                        <Timer className="size-3" aria-hidden="true" />
-                        <span>Count-in</span>
-                        <DawCompactInput
-                            size="micro"
-                            align="center"
-                            className="w-10"
-                            type="number"
-                            min={0}
-                            max={8}
-                            value={countInText}
-                            onChange={(event) => handleCountInChange(event.target.value)}
-                            onBlur={handleCountInBlur}
-                            aria-label="Count-in bars"
-                        />
-                        <span>bars</span>
-                    </Row>
+                    <SetlistCountInControl countInBars={state.countInBars} />
 
                     <div className="mx-1 h-4 w-px bg-border-hairline" aria-hidden="true" />
 
