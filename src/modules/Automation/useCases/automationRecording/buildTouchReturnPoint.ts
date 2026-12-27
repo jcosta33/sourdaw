@@ -73,13 +73,15 @@ function continueInsideSegment(
     return pointWithShape(start, returnBeat, sampleStoredLaneCurve(lanePoints, start.value, returnBeat));
 }
 
-function returnFromSegment(
-    lanePoints: readonly AutomationPoint[],
-    start: AutomationPoint,
-    next: AutomationPoint | undefined,
-    previous: AutomationPoint | undefined,
-    returnBeat: number
-): AutomationPoint | null {
+type ReturnSegment = {
+    lanePoints: readonly AutomationPoint[];
+    start: AutomationPoint;
+    next: AutomationPoint | undefined;
+    previous: AutomationPoint | undefined;
+    returnBeat: number;
+};
+
+function returnFromSegment({ lanePoints, start, next, previous, returnBeat }: ReturnSegment): AutomationPoint | null {
     if (start.curve === 'smooth') {
         return null;
     }
@@ -143,5 +145,5 @@ export function buildTouchReturnPoint(
     }
     const next = lanePoints[segmentIndex + 1];
     const previous = lanePoints[segmentIndex - 1];
-    return returnFromSegment(lanePoints, start, next, previous, returnBeat);
+    return returnFromSegment({ lanePoints, start, next, previous, returnBeat });
 }

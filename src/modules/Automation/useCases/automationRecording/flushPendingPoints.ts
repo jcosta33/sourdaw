@@ -108,6 +108,22 @@ function restoreBaselineTail(laneId: string, baseline: readonly AutomationPoint[
     });
 }
 
+function reconcileLoopTail(
+    session: RecordingSession,
+    lane: AutomationLane,
+    thinned: readonly AutomationPoint[],
+    returnBeat: number
+): void {
+    if (!session.touchSpannedLoop) {
+        return;
+    }
+    const expected = expectedAfterGesture(session, thinned);
+    if (expected !== undefined && sameTail(lane.points, expected, returnBeat)) {
+        restoreBaselineTail(lane.id, session.gestureBaseline ?? lane.points, returnBeat);
+    }
+    session.touchSpannedLoop = false;
+}
+
 function addTouchReturnPoint(laneId: string, session: RecordingSession, thinned: readonly AutomationPoint[]): void {
     if (session.touchGesture !== true) {
         return;
@@ -121,18 +137,12 @@ function addTouchReturnPoint(laneId: string, session: RecordingSession, thinned:
         return;
     }
 
-    const baseline = session.gestureBaseline ?? lane.points;
-    if (session.touchSpannedLoop) {
-        // Restore only if the tail is still exactly what this gesture's own
-        // earlier laps produced. Someone else's edit is newer than the
-        // pre-gesture baseline and must not be replaced by it.
-        const expected = expectedAfterGesture(session, thinned);
-        if (expected !== undefined && sameTail(lane.points, expected, lastThinned.beat)) {
-            restoreBaselineTail(laneId, baseline, lastThinned.beat);
-        }
-        session.touchSpannedLoop = false;
-    }
+    // Restore only if the tail is still exactly what this gesture's own earlier
+    // laps produced. Someone else's edit is newer than the pre-gesture baseline
+    // and must not be replaced by it.
+    reconcileLoopTail(session, lane, thinned, lastThinned.beat);
     const reconciledLane = automationStore.value?.lanes.find((candidate) => candidate.id === laneId) ?? lane;
+    const baseline = session.gestureBaseline ?? lane.points;
     const returnPoint = buildTouchReturnPoint(baseline, lastThinned.beat);
     if (returnPoint !== null && !wouldRaiseSegmentCeiling(reconciledLane, lastThinned.beat, returnPoint.value)) {
         // Zero merge epsilon: the return point is the hard step back to the old
