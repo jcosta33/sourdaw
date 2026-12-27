@@ -18,7 +18,10 @@ import { reconcileYeastGrooveAssignments } from './reconcileYeastGrooveAssignmen
  * shrink the list, which previously relied on an unrelated document change
  * eventually triggering a full re-projection.
  */
-export function commitYeastProjection(processors: readonly YeastProcessorInfo[]): boolean {
+export function commitYeastProjection(
+    processors: readonly YeastProcessorInfo[],
+    options?: { readonly deferRuntime?: boolean }
+): boolean {
     const state = yeastStore.value;
     if (!state) {
         return false;
@@ -33,6 +36,8 @@ export function commitYeastProjection(processors: readonly YeastProcessorInfo[])
         });
         grooveChanged = reconcileYeastGrooveAssignments();
     });
-    setYeastRuntimeProjection(createYeastRuntimeProjection(nextProcessors));
+    if (!options?.deferRuntime) {
+        setYeastRuntimeProjection(createYeastRuntimeProjection(nextProcessors));
+    }
     return grooveChanged;
 }

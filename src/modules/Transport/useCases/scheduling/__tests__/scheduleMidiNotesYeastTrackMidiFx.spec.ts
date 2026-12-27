@@ -66,6 +66,7 @@ const registerScheduledSourceMock = vi.hoisted(() => vi.fn<(node: AudioScheduled
 vi.mock('#/modules/Arrangement/stores', async (importOriginal) => {
     const actual = await importOriginal<typeof import('#/modules/Arrangement/stores')>();
     return {
+        findActiveVcaTrack: vi.fn(),
         getHeldClips: actual.getHeldClips,
         sanitizeTrackSnapshot: actual.sanitizeTrackSnapshot,
         isFrozenTrackRefusingRecording: actual.isFrozenTrackRefusingRecording,
@@ -83,7 +84,6 @@ vi.mock('#/modules/Arrangement/stores', async (importOriginal) => {
         getGainEnvelopeSeries: actual.getGainEnvelopeSeries,
         getStoredWarpState: actual.getStoredWarpState,
         getTrackEligibility: actual.getTrackEligibility,
-        getVcaGroupsState: actual.getVcaGroupsState,
         getWarpState: actual.getWarpState,
         setWarpState: actual.setWarpState,
         shouldCreateLiveTrackStrip: actual.shouldCreateLiveTrackStrip,
@@ -141,6 +141,11 @@ vi.mock('../../../stores/timeSignatureMapStore', () => ({
     timeSignatureMapStore: { value: { changes: [] } },
 }));
 vi.mock('#/modules/Arrangement/useCases', () => ({
+    acceptsExternalPluginAutomationParameter: vi.fn(),
+    clampDeviceParameterValue: vi.fn(),
+    clampExternalPluginAutomationValue: vi.fn(),
+    getAutomationDeviceDescriptor: vi.fn(),
+    isDeviceParameterAutomatable: vi.fn(),
     resolveClipsWithComping: vi.fn((_trackId: string, clips: Clip[]) =>
         clips.map((clip) => ({
             ...clip,
@@ -154,6 +159,7 @@ vi.mock('#/modules/Arrangement/useCases', () => ({
 vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
     const actual = await importOriginal<typeof import('#/modules/AudioEngine/useCases')>();
     return {
+        isBuiltinSynthDevice: actual.isBuiltinSynthDevice,
         findPadOutputHost: actual.findPadOutputHost,
         hostsStoredControllers: actual.hostsStoredControllers,
         readStoredControllerDefault: actual.readStoredControllerDefault,

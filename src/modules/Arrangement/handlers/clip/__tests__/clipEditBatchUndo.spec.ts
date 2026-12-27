@@ -9,7 +9,13 @@ import {
     flushAutomergeStorageWrites,
 } from '#/infra/store/storage/createAutomergeStorage';
 import { automationStore } from '#/modules/Automation/stores';
-import { clearHandlerRegistry, macroStore, registerHandlerMap, undoStore } from '#/modules/Command/stores';
+import {
+    clearHandlerRegistry,
+    macroStore,
+    registerHandlerMap,
+    undoHistoryStore,
+    undoStore,
+} from '#/modules/Command/stores';
 import {
     clearUndoHistory,
     executeAppAction,
@@ -22,6 +28,7 @@ import {
 } from '#/modules/Command/useCases';
 import {
     createCrdtDoc,
+    getCrdtDoc,
     registerCrdtStorageRuntime,
     removeCrdtDoc,
     resetCrdtProjectAuthority,
@@ -99,8 +106,8 @@ function seedMidiClip(overrides: Partial<Clip> = {}, omitOffsetKeys = false): vo
 const LOOP_LENGTH_BEATS = 4;
 
 /** A looped MIDI clip (0 to 12, loop of four beats) holding one note at beat 1 and one at beat 3. */
-function seedLoopedMidiClip(overrides: Partial<Clip> = {}): void {
-    seedMidiClip({ endBeat: 12, loopEnabled: true, loopLength: LOOP_LENGTH_BEATS, ...overrides });
+function seedLoopedMidiClip(): void {
+    seedMidiClip({ endBeat: 12, loopEnabled: true, loopLength: LOOP_LENGTH_BEATS });
     midiStore.set({
         probabilitySeed: 1,
         notesByClipId: {
@@ -115,12 +122,9 @@ function seedLoopedMidiClip(overrides: Partial<Clip> = {}): void {
     flushAutomergeStorageWrites();
 }
 
-/**
- * A looped MIDI clip (0 to 12, loop of four beats) holding notes on the triplet grid, at beats 1/3 and 2/3.
- * `overrides` moves it, for the rows that reveal space before the loop.
- */
-function seedTripletLoopedMidiClip(overrides: Partial<Clip> = {}): void {
-    seedMidiClip({ endBeat: 12, loopEnabled: true, loopLength: LOOP_LENGTH_BEATS, ...overrides });
+/** A looped MIDI clip (0 to 12, loop of four beats) holding notes on the triplet grid, at beats 1/3 and 2/3. */
+function seedTripletLoopedMidiClip(): void {
+    seedMidiClip({ endBeat: 12, loopEnabled: true, loopLength: LOOP_LENGTH_BEATS });
     midiStore.set({
         probabilitySeed: 1,
         notesByClipId: {
@@ -134,11 +138,6 @@ function seedTripletLoopedMidiClip(overrides: Partial<Clip> = {}): void {
     });
     flushAutomergeStorageWrites();
 }
-
-/** Where a clip sits to have room before its loop: a start trim back from here lifts the offset and shifts rows. */
-const LATE_START = { startBeat: 4 };
-const seedLateLoopedMidiClip = (): void => seedLoopedMidiClip(LATE_START);
-const seedLateTripletLoopedMidiClip = (): void => seedTripletLoopedMidiClip(LATE_START);
 
 function seedAudioClip(): void {
     const clip = ClipDummy.create({ id: CLIP_ID, name: 'Intro', trackId: 'track-1', startBeat: 0, endBeat: 8 });
@@ -303,14 +302,9 @@ type LiveCaptureRow = { name: string; seed: () => void; batch: AppAction[] };
  */
 const LIVE_CAPTURE_REFUSED_ROWS: LiveCaptureRow[] = [
     {
-        name: 'a looped start trim that reveals space before the loop shifts the stored rows before a split',
-        seed: seedLateLoopedMidiClip,
-        batch: [trimStartTo(2), splitAt(8)],
-    },
-    {
-        name: 'a looped slip whose wrap raises the phase lifts the stored rows before a split',
+        name: 'a looped start trim past one loop length shifts the stored rows before a split',
         seed: seedLoopedMidiClip,
-        batch: [midiSlipTo(-1), splitAt(8)],
+        batch: [trimStartTo(5), splitAt(8)],
     },
     {
         name: 'a nudge of a MIDI clip shifts its clip-scoped lane before a split',
@@ -324,9 +318,9 @@ const LIVE_CAPTURE_REFUSED_ROWS: LiveCaptureRow[] = [
         batch: [nudgeBy(1), splitAt(5)],
     },
     {
-        name: 'a looped start trim back to a triplet offset shifts the stored rows before a split',
-        seed: seedLateTripletLoopedMidiClip,
-        batch: [trimStartTo(2 + 2 / 3), splitAt(8)],
+        name: 'a looped start trim past one loop length on a triplet offset shifts the stored rows before a split',
+        seed: seedTripletLoopedMidiClip,
+        batch: [trimStartTo(LOOP_LENGTH_BEATS + 2 / 3), splitAt(8)],
     },
 ];
 
@@ -342,14 +336,9 @@ const SPLIT_THEN_LIVE_CAPTURE_MOVE_ROWS: LiveCaptureRow[] = [
         batch: [splitAt(4), nudgeBy(1)],
     },
     {
-        name: 'a looped start trim that reveals space before the loop of the left fragment of a split',
-        seed: seedLateLoopedMidiClip,
-        batch: [splitAt(8), trimStartTo(2)],
-    },
-    {
-        name: 'a looped slip whose wrap raises the phase of the left fragment of a split',
+        name: 'a looped start trim past one loop length of the left fragment of a split',
         seed: seedLoopedMidiClip,
-        batch: [splitAt(8), midiSlipTo(-1)],
+        batch: [splitAt(8), trimStartTo(5)],
     },
 ];
 
@@ -384,6 +373,16 @@ const LIVE_CAPTURE_EXACT_ROWS: LiveCaptureRow[] = [
         name: 'a looped start trim within one loop length before a split',
         seed: seedLoopedMidiClip,
         batch: [trimStartTo(2), splitAt(8)],
+    },
+    {
+        name: 'a looped negative slip rotates via loopOriginBeat with no row shift before a split',
+        seed: seedLoopedMidiClip,
+        batch: [midiSlipTo(-1), splitAt(8)],
+    },
+    {
+        name: 'a looped negative slip rotates the left fragment of a split with no row shift',
+        seed: seedLoopedMidiClip,
+        batch: [splitAt(8), midiSlipTo(-1)],
     },
     {
         name: 'a looped slip that does not raise the phase before a split',
@@ -446,9 +445,8 @@ const LIVE_CAPTURE_EXACT_ROWS: LiveCaptureRow[] = [
 type ClipKind = 'MIDI' | 'audio' | 'looped MIDI' | 'MIDI owning a clip-scoped lane';
 
 /**
- * Each clip kind with the edit payloads the table applies to it. The looped clip's slip (whose wrap raises the
- * phase) moves its stored rows; its forward start trim past one loop length moves none; the lane clip's nudge
- * moves its lane.
+ * Each clip kind with the edit payloads the table applies to it. The looped clip's start trim (past one loop
+ * length) and slip (whose wrap raises the phase) move its stored rows; the lane clip's nudge moves its lane.
  */
 type ClipKindFixture = { seed: () => void; splitBeat: number; endBeat: number; startBeat: number; slip: AppAction };
 
@@ -561,7 +559,7 @@ const EVERY_KIND_REFUSES_EVERY_EDIT: Record<ClipKind, readonly EditName[]> = {
 const BESIDE_A_SPLIT: Record<ClipKind, readonly EditName[]> = {
     MIDI: MIDI_FADE,
     audio: AUDIO_CAPTURED_EDITS,
-    'looped MIDI': [...MIDI_FADE, 'slipClipContent'],
+    'looped MIDI': [...MIDI_FADE, 'trimClipStart'],
     'MIDI owning a clip-scoped lane': [...MIDI_FADE, 'nudgeClip'],
 };
 /** Beside an edit the plan projects: only what the clip kind itself refuses. */
@@ -643,9 +641,9 @@ const UNRECORDABLE_CHAINS: LiveCaptureRow[] = [
         ],
     },
     {
-        name: 'a split, a looped start trim that reveals space before the loop, then a slip of the fragment',
-        seed: seedLateLoopedMidiClip,
-        batch: [splitAt(8), trimStartTo(2), midiSlipTo(1)],
+        name: 'a split, a looped start trim past one loop length, then a slip of the fragment',
+        seed: seedLoopedMidiClip,
+        batch: [splitAt(8), trimStartTo(5), midiSlipTo(1)],
     },
 ];
 
@@ -908,9 +906,9 @@ describe('clip edits batched with actions the plan does not project', () => {
             { type: 'trimClipStart', payload: { clipId: CLIP_ID, newStartBeat } },
             { type: 'splitClip', payload: { clipId: CLIP_ID, beat: 8 } },
         ];
-        // A trim back before the loop lifts the offset and shifts the stored rows, which the plan does not carry.
-        const SHIFTING_TRIM_START = 2;
-        const NON_SHIFTING_TRIM_STARTS = [2, 5];
+        // A trim past one loop length wraps the offset and shifts the stored rows, which the plan does not carry.
+        const SHIFTING_TRIM_START = 5;
+        const NON_SHIFTING_TRIM_START = 2;
 
         it.each([
             {
@@ -921,7 +919,7 @@ describe('clip edits batched with actions the plan does not project', () => {
             // Without compensation required, the split's own validation refuses the batch as a conflict.
             { mode: 'non-atomic', options: { source: 'prompt' }, status: 'conflicted' },
         ] as const)('refuses the $mode batch when the trim shifts the stored rows', async ({ options, status }) => {
-            seedLateLoopedMidiClip();
+            seedLoopedMidiClip();
             const before = captureProject();
 
             const result = await executeAppActionBatch(batchOf(SHIFTING_TRIM_START), options);
@@ -931,15 +929,12 @@ describe('clip edits batched with actions the plan does not project', () => {
             expect(undoStore.value?.past).toHaveLength(0);
         });
 
-        it.each(NON_SHIFTING_TRIM_STARTS)(
-            'commits and undoes exactly when the trim to beat %d shifts no rows',
-            async (newStartBeat) => {
-                seedLoopedMidiClip();
-                const { observed, expected } = await runBatchRoundTrip(batchOf(newStartBeat), { atomic: true });
-                expect(observed).toEqual(expected);
-                expect(clipA()).toMatchObject({ startBeat: newStartBeat, endBeat: 8 });
-            }
-        );
+        it('commits and undoes exactly when the trim shifts no rows', async () => {
+            seedLoopedMidiClip();
+            const { observed, expected } = await runBatchRoundTrip(batchOf(NON_SHIFTING_TRIM_START), { atomic: true });
+            expect(observed).toEqual(expected);
+            expect(clipA()).toMatchObject({ startBeat: NON_SHIFTING_TRIM_START, endBeat: 8 });
+        });
     });
 
     describe.each(LIVE_CAPTURE_REFUSED_ROWS)('$name', ({ seed, batch }) => {
@@ -1064,6 +1059,209 @@ describe('clip edits batched with actions the plan does not project', () => {
             split,
         ]);
         expect(observed).toEqual(expected);
+    });
+
+    describe('batched clip nudge automation undo accuracy (#7725)', () => {
+        function seedMidiClipWithPoints(startBeat: number, endBeat: number, beats: number[]): void {
+            seedMidiClip({ startBeat, endBeat });
+            automationStore.set({
+                lanes: [
+                    {
+                        id: 'clip-lane',
+                        trackId: 'track-1',
+                        clipId: CLIP_ID,
+                        parameterId: 'gain',
+                        parameterName: 'Gain',
+                        points: beats.map((beat, index) => ({
+                            id: `pt-${index + 1}`,
+                            beat,
+                            value: (index + 1) / (beats.length + 1),
+                            curve: 'linear' as const,
+                            tension: 0,
+                        })),
+                        objects: [],
+                        visible: true,
+                        enabled: true,
+                        collapsed: false,
+                        minValue: 0,
+                        maxValue: 1,
+                    },
+                ],
+            });
+            flushAutomergeStorageWrites();
+        }
+
+        function readStoreLaneBeats(): number[] {
+            const lane = automationStore.value?.lanes.find((candidate) => candidate.clipId === CLIP_ID);
+            return (lane?.points ?? []).map((point) => point.beat);
+        }
+
+        function readCrdtLaneBeats(): number[] {
+            const doc = getCrdtDoc<{
+                automation?: { lanes?: Array<{ clipId?: string; points: Array<{ beat: number }> }> };
+            }>('root');
+            const lane = doc?.automation?.lanes?.find((candidate) => candidate.clipId === CLIP_ID);
+            return (lane?.points ?? []).map((point) => point.beat);
+        }
+
+        function readUndoNudgePayloads(): Array<Extract<AppAction, { type: 'nudgeClip' }>['payload']> {
+            const entries = undoHistoryStore.value?.past ?? [];
+            return entries
+                .filter(
+                    (
+                        entry
+                    ): entry is Extract<(typeof entries)[number], { kind: 'action' }> & {
+                        inverseAction: Extract<AppAction, { type: 'nudgeClip' }>;
+                    } =>
+                        entry.kind === 'action' &&
+                        entry.groupId === ATOMIC_OPTIONS.groupId &&
+                        entry.inverseAction?.type === 'nudgeClip'
+                )
+                .map((entry) => entry.inverseAction.payload);
+        }
+
+        it('restores exact pre-batch automation points after a clamped-to-0 double nudge batch', async () => {
+            seedMidiClipWithPoints(1, 9, [0.5, 1.25]);
+
+            const result = await executeAppActionBatch([nudgeBy(-2), nudgeBy(0)], ATOMIC_OPTIONS);
+            expect(result.status).toBe('committed');
+            expect([clipA()?.startBeat, clipA()?.endBeat]).toEqual([0, 8]);
+            expect(readStoreLaneBeats()).toEqual([0, 0.25]);
+            expect(readCrdtLaneBeats()).toEqual([0, 0.25]);
+
+            const nudgeInverses = readUndoNudgePayloads();
+            expect(nudgeInverses).toHaveLength(2);
+            expect(nudgeInverses[0]?.expectedAutomationLanes?.[0]?.points.map((p) => p.beat)).toEqual([0, 0.25]);
+            expect(nudgeInverses[0]?.automationLanes?.[0]?.points.map((p) => p.beat)).toEqual([0.5, 1.25]);
+            expect(nudgeInverses[1]?.expectedAutomationLanes?.[0]?.points.map((p) => p.beat)).toEqual([0, 0.25]);
+            expect(nudgeInverses[1]?.automationLanes?.[0]?.points.map((p) => p.beat)).toEqual([0, 0.25]);
+
+            await undo();
+            expect(notifications).toEqual([]);
+            expect([clipA()?.startBeat, clipA()?.endBeat]).toEqual([1, 9]);
+            expect(readStoreLaneBeats()).toEqual([0.5, 1.25]);
+            expect(readCrdtLaneBeats()).toEqual([0.5, 1.25]);
+
+            await redo();
+            expect(notifications).toEqual([]);
+            expect([clipA()?.startBeat, clipA()?.endBeat]).toEqual([0, 8]);
+            expect(readStoreLaneBeats()).toEqual([0, 0.25]);
+            expect(readCrdtLaneBeats()).toEqual([0, 0.25]);
+        });
+
+        it('restores exact pre-batch automation points after a trimClipStart then clamped nudgeClip batch', async () => {
+            seedMidiClipWithPoints(0, 8, [1]);
+
+            const result = await executeAppActionBatch([trimStartTo(2), nudgeBy(-2)], ATOMIC_OPTIONS);
+            expect(result.status).toBe('committed');
+            expect([clipA()?.startBeat, clipA()?.endBeat]).toEqual([0, 6]);
+            expect(readStoreLaneBeats()).toEqual([0]);
+            expect(readCrdtLaneBeats()).toEqual([0]);
+
+            const nudgeInverses = readUndoNudgePayloads();
+            expect(nudgeInverses).toHaveLength(1);
+            expect(nudgeInverses[0]?.expectedAutomationLanes?.[0]?.points.map((p) => p.beat)).toEqual([0]);
+            expect(nudgeInverses[0]?.automationLanes?.[0]?.points.map((p) => p.beat)).toEqual([1]);
+
+            await undo();
+            expect(notifications).toEqual([]);
+            expect([clipA()?.startBeat, clipA()?.endBeat]).toEqual([0, 8]);
+            expect(readStoreLaneBeats()).toEqual([1]);
+            expect(readCrdtLaneBeats()).toEqual([1]);
+
+            await redo();
+            expect(notifications).toEqual([]);
+            expect([clipA()?.startBeat, clipA()?.endBeat]).toEqual([0, 6]);
+            expect(readStoreLaneBeats()).toEqual([0]);
+            expect(readCrdtLaneBeats()).toEqual([0]);
+        });
+
+        it('chains prefix projections across multiple nudges so clamped points restore exactly', async () => {
+            seedMidiClipWithPoints(1, 9, [0.5, 1.25]);
+
+            const result = await executeAppActionBatch([nudgeBy(-2), nudgeBy(1)], ATOMIC_OPTIONS);
+            expect(result.status).toBe('committed');
+            expect([clipA()?.startBeat, clipA()?.endBeat]).toEqual([1, 9]);
+            expect(readStoreLaneBeats()).toEqual([1, 1.25]);
+            expect(readCrdtLaneBeats()).toEqual([1, 1.25]);
+
+            const nudgeInverses = readUndoNudgePayloads();
+            expect(nudgeInverses).toHaveLength(2);
+            expect(nudgeInverses[0]?.expectedAutomationLanes?.[0]?.points.map((p) => p.beat)).toEqual([0, 0.25]);
+            expect(nudgeInverses[0]?.automationLanes?.[0]?.points.map((p) => p.beat)).toEqual([0.5, 1.25]);
+            expect(nudgeInverses[1]?.expectedAutomationLanes?.[0]?.points.map((p) => p.beat)).toEqual([1, 1.25]);
+            expect(nudgeInverses[1]?.automationLanes?.[0]?.points.map((p) => p.beat)).toEqual([0, 0.25]);
+
+            await undo();
+            expect(notifications).toEqual([]);
+            expect([clipA()?.startBeat, clipA()?.endBeat]).toEqual([1, 9]);
+            expect(readStoreLaneBeats()).toEqual([0.5, 1.25]);
+            expect(readCrdtLaneBeats()).toEqual([0.5, 1.25]);
+
+            await redo();
+            expect(notifications).toEqual([]);
+            expect([clipA()?.startBeat, clipA()?.endBeat]).toEqual([1, 9]);
+            expect(readStoreLaneBeats()).toEqual([1, 1.25]);
+            expect(readCrdtLaneBeats()).toEqual([1, 1.25]);
+        });
+
+        it('refuses undo when a peer mutates the clip automation lane after a batched trim and nudge', async () => {
+            seedMidiClipWithPoints(0, 8, [1]);
+
+            const result = await executeAppActionBatch([trimStartTo(2), nudgeBy(-2)], ATOMIC_OPTIONS);
+            expect(result.status).toBe('committed');
+            expect([clipA()?.startBeat, clipA()?.endBeat]).toEqual([0, 6]);
+
+            const current = automationStore.value;
+            if (!current) {
+                throw new Error('Expected automation store state');
+            }
+            automationStore.set({
+                lanes: current.lanes.map((lane) => ({
+                    ...lane,
+                    points: lane.points.map((point) => ({ ...point, beat: 3 })),
+                })),
+            });
+            flushAutomergeStorageWrites();
+
+            await undo();
+
+            expect([clipA()?.startBeat, clipA()?.endBeat]).toEqual([0, 6]);
+            expect(readStoreLaneBeats()).toEqual([3]);
+            expect(readCrdtLaneBeats()).toEqual([3]);
+            expect(notifications).toEqual([
+                expect.objectContaining({ level: 'warning', message: expect.stringContaining('Cannot undo') }),
+            ]);
+        });
+
+        it('refuses undo when a peer mutates the clip automation lane after a batched nudge and trim', async () => {
+            seedMidiClipWithPoints(1, 9, [0.5, 1.25]);
+
+            const result = await executeAppActionBatch([nudgeBy(-2), trimStartTo(2)], ATOMIC_OPTIONS);
+            expect(result.status).toBe('committed');
+            expect([clipA()?.startBeat, clipA()?.endBeat]).toEqual([2, 8]);
+
+            const current = automationStore.value;
+            if (!current) {
+                throw new Error('Expected automation store state');
+            }
+            automationStore.set({
+                lanes: current.lanes.map((lane) => ({
+                    ...lane,
+                    points: lane.points.map((point, index) => ({ ...point, beat: index === 0 ? 4 : 5 })),
+                })),
+            });
+            flushAutomergeStorageWrites();
+
+            await undo();
+
+            expect([clipA()?.startBeat, clipA()?.endBeat]).toEqual([2, 8]);
+            expect(readStoreLaneBeats()).toEqual([4, 5]);
+            expect(readCrdtLaneBeats()).toEqual([4, 5]);
+            expect(notifications).toEqual([
+                expect.objectContaining({ level: 'warning', message: expect.stringContaining('Cannot undo') }),
+            ]);
+        });
     });
 
     describe('edits a peer makes are still refused', () => {

@@ -6,7 +6,6 @@ import {
     configureAutomergeStoragePort,
     flushAutomergeStorageWrites,
 } from '#/infra/store/storage/createAutomergeStorage';
-import { type Clip, trackStore } from '#/modules/Arrangement/stores';
 import { clearHandlerRegistry, macroStore } from '#/modules/Command/stores';
 import {
     clearUndoHistory,
@@ -29,6 +28,9 @@ import { type AppAction } from '#/utils/handlerContract';
 
 import { ClipDummy } from '../../../__tests__/ClipDummy';
 import { TrackDummy } from '../../../__tests__/TrackDummy';
+import { trackStore } from '../../../stores/trackStore';
+
+import type { Clip } from '../../../stores/trackStore';
 
 type MidiNote = MidiStoreState['notesByClipId'][string][number];
 
@@ -204,8 +206,8 @@ describe('trimming the start of a looped MIDI clip moves its controller and bend
 
         await trimStart(10);
 
-        // 10 beats into an 8-beat loop: the offset follows the start and the rows stay put.
-        expect(readClip().midiOffsetBeats).toBe(10);
+        // 10 beats into an 8-beat loop: the offset wraps from 10 back to 2.
+        expect(readClip().midiOffsetBeats).toBe(2);
         const after = readSounding();
         expect(after.noteBeats).toEqual(survivingNoteBeats);
         // A press under note A and a bend under note B, in force exactly where they were.
@@ -215,15 +217,14 @@ describe('trimming the start of a looped MIDI clip moves its controller and bend
     });
 
     it('restores the exact rows through undo and again through redo', async () => {
-        // Revealing space before the loop is what still moves rows: the offset goes negative and is lifted.
-        seedLoopedMidiClip({ startBeat: 8 });
+        seedLoopedMidiClip();
         const stored = {
             notes: structuredClone(midiStore.value?.notesByClipId[CLIP_ID]),
             ccs: structuredClone(midiStore.value?.ccByClipId[CLIP_ID]),
             bends: structuredClone(midiStore.value?.pitchBendByClipId[CLIP_ID]),
         };
 
-        await trimStart(2);
+        await trimStart(10);
         const trimmed = {
             notes: structuredClone(midiStore.value?.notesByClipId[CLIP_ID]),
             ccs: structuredClone(midiStore.value?.ccByClipId[CLIP_ID]),
@@ -233,7 +234,7 @@ describe('trimming the start of a looped MIDI clip moves its controller and bend
 
         await undo();
         flushAutomergeStorageWrites();
-        expect(readClip().startBeat).toBe(8);
+        expect(readClip().startBeat).toBe(0);
         expect(readClip().midiOffsetBeats).toBe(0);
         expect(midiStore.value?.notesByClipId[CLIP_ID]).toEqual(stored.notes);
         expect(midiStore.value?.ccByClipId[CLIP_ID]).toEqual(stored.ccs);

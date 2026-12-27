@@ -1,6 +1,13 @@
 import { spawnSync } from 'node:child_process';
 
-import { assertListsThisProcess, escapeRegExp, listProcesses, type ListSpawn, type ProcessRow } from './appProcessTree';
+import {
+    assertListsThisProcess,
+    escapeRegExp,
+    isAnotherProcess,
+    listProcesses,
+    type ListSpawn,
+    type ProcessRow,
+} from './appProcessTree';
 import { BLACKHOLE_DEVICE, readDefaultDevice, type DeviceSnapshot } from './audioDevices';
 import { holdOnBlackHole, restoreOutput, type DeviceRestore } from './deviceSession';
 import { describeError, RecoveryRefusal } from './harnessError';
@@ -11,6 +18,7 @@ import {
     readPendingRestore,
     RESTORE_COMMAND,
     type PendingRestore,
+    type SavedSurvivor,
 } from './pendingRestore';
 
 /** What the start of a run did about the record a killed run left behind. */
@@ -73,18 +81,22 @@ const DEFAULT_RECOVERY: RecoveryDependencies = {
 
 /**
  * Pure: the pids that keep the old app tree from counting as gone. A process counts when it
- * is not a zombie and is the recorded app pid, a member of its process group, or matches the
- * marker. A marker match that `ps` no longer lists is kept: it may have just been spawned.
+ * is not a zombie and is the recorded app pid, a member of its process group, a survivor the
+ * run saved (the same process, not a reuse of its pid), or matches the marker. A marker match
+ * that `ps` no longer lists is kept: it may have just been spawned.
  */
 export function survivingMembers(
     rows: readonly ProcessRow[],
     appPid: number | null,
-    markerPids: readonly number[]
+    markerPids: readonly number[],
+    saved: readonly SavedSurvivor[] = []
 ): number[] {
     const zombies = new Set(rows.filter((row) => row.zombie).map((row) => row.pid));
     const survivors = new Set<number>();
     for (const row of rows) {
-        if (!row.zombie && appPid !== null && (row.pid === appPid || row.pgid === appPid)) {
+        const inApp = appPid !== null && (row.pid === appPid || row.pgid === appPid);
+        const wasSaved = saved.some(({ pid, start }) => pid === row.pid && !isAnotherProcess(start, row.start));
+        if (!row.zombie && (inApp || wasSaved)) {
             survivors.add(row.pid);
         }
     }
@@ -153,7 +165,7 @@ function confirmAppGone(pending: PendingRestore, deps: RecoveryDependencies): vo
     try {
         const rows = deps.list();
         assertListsThisProcess(rows);
-        survivors = survivingMembers(rows, pending.appPid, deps.findByMarker(pending.appMarker));
+        survivors = survivingMembers(rows, pending.appPid, deps.findByMarker(pending.appMarker), pending.survivors);
     } catch (error) {
         refuseWhileAlive(
             pending,

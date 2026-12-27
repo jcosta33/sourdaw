@@ -9,7 +9,9 @@ import { streamExportToNative } from '../../repositories/audioExport/streamExpor
 import { audioBufferToMp3 } from '../audioBufferToMp3';
 import { type resolveDeliveryTargets } from '../resolveDeliveryTargets';
 
+import { createStemSet } from './createStemSet';
 import { prepareDeliveryTarget } from './prepareDeliveryTarget';
+import { resolveDeliveryRate } from './resolveDeliveryRate';
 import { validateWavLoudnessReportPlan } from './validateWavLoudnessReportPlan';
 import { writeReportedWav } from './writeReportedWav';
 
@@ -36,8 +38,6 @@ type StreamExportAudioOptions = {
 };
 
 const SHIPPED_FORMATS: readonly string[] = ['wav', 'mp3', 'flac', 'ogg', 'opus'];
-// The Opus encoder only accepts 48 kHz input; other formats keep the target's rate.
-const OPUS_SAMPLE_RATE = 48000;
 
 type StreamExportInput = {
     destination:
@@ -250,6 +250,34 @@ async function writeDeliveryPass(input: {
     return { fileName, overGain, stagedReport: false };
 }
 
+/** What decides whether a file is turned down for its peaks, known before any audio arrives. */
+function plannedDeliveries(
+    targets: readonly Target[] | undefined,
+    input: StreamExportInput
+): Parameters<typeof createStemSet>[0]['deliveries'] {
+    if (targets !== undefined) {
+        return targets;
+    }
+    if (!('formats' in input)) {
+        return [];
+    }
+    const normalization = input.normalization ? 'r128' : 'off';
+    return [{ formats: input.formats, bitDepth: input.bitDepth, normalization }];
+}
+
+function openStemSet(
+    targets: readonly Target[] | undefined,
+    input: StreamExportInput,
+    write: Parameters<typeof createStemSet>[0]['write']
+) {
+    return createStemSet({
+        deliveries: plannedDeliveries(targets, input),
+        layOut: (source) => createExportPlan(targets, input, source),
+        write,
+        checkCancelled: input.checkCancelled,
+    });
+}
+
 /** Storage precedes rendering; each borrowed render drains all targets before its owner continues. */
 export async function streamExport(input: StreamExportInput) {
     const targets = 'targets' in input ? copyTargets(input.targets) : undefined;
@@ -271,7 +299,13 @@ export async function streamExport(input: StreamExportInput) {
     const destination = await openExportDestination(input, requireReportPairs);
     let stagedReports = 0;
     let committed = false;
+    let stemSet: ReturnType<typeof createStemSet> | undefined;
     return {
+        /** A stem export's steps: `write` is this export's per-stem delivery, run once the set is known. */
+        holdStems(write: Parameters<typeof createStemSet>[0]['write']) {
+            stemSet = openStemSet(targets, input, write);
+            return stemSet;
+        },
         async writeAudio(options: StreamExportAudioOptions) {
             input.checkCancelled();
             const plan = createExportPlan(targets, input, options.source);
@@ -284,7 +318,7 @@ export async function streamExport(input: StreamExportInput) {
                 let reportedCeiling = false;
                 for (const format of target.formats) {
                     input.checkCancelled();
-                    const rate = format === 'opus' ? OPUS_SAMPLE_RATE : target.sampleRate;
+                    const rate = resolveDeliveryRate(format, target.sampleRate);
                     if (rate !== preparedRate) {
                         // Each codec rate starts at the borrowed render, never previously converted PCM.
                         prepared = await awaitExportOperation(
@@ -336,6 +370,13 @@ export async function streamExport(input: StreamExportInput) {
         },
         /** Reports delivered by a completed commit; none before it. */
         reportedFiles: () => (committed ? stagedReports : 0),
-        abort: destination.abort,
+        /** Discards anything uncommitted and removes the stems held on disk. Safe after a commit. */
+        async abort() {
+            try {
+                await destination.abort();
+            } finally {
+                await stemSet?.dispose();
+            }
+        },
     };
 }

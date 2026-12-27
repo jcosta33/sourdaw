@@ -6,6 +6,8 @@ import { setClipLoop } from '../../useCases/clipLoop/setClipLoop';
 import { getTrackStoreState } from '../../useCases/getTrackStoreState';
 import { toHandlerExecutionResult } from '../toHandlerExecutionResult';
 
+import { isSetClipLoopSessionEntry } from './isClipLoopSessionEntry';
+
 /** The loop length the clip stores once the toggle has run (#8996). */
 function readLoopLengthAfterToggle(clip: Clip, enabled: boolean): number | null {
     if (!enabled) {
@@ -86,5 +88,6 @@ export const handleSetClipLoop = createHandler<'setClipLoop'>({
             .find((candidate) => candidate.id === action.payload.clipId);
         return clip ? (clip.loopEnabled ?? false) === action.payload.enabled : false;
     },
+    validateSessionEntry: isSetClipLoopSessionEntry,
     undoable: true,
 });

@@ -20,6 +20,7 @@ mod gui;
 mod instance;
 mod params;
 mod plugin;
+mod report;
 mod tone;
 
 use clap_sys::entry::clap_plugin_entry;

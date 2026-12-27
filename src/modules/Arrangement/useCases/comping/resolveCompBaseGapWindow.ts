@@ -8,6 +8,13 @@ import { type Clip } from '../../models/Track';
 import { clipMediaOffsetAt } from '../clipMediaOffsetAt';
 import { withMediaOffsetBeats } from '../withMediaOffsetBeats';
 
+function shouldCaptureBaseGapSnapshot(clip: Clip, rate: number): boolean {
+    if (clip.type !== 'audio') {
+        return false;
+    }
+    return clip.audioOffsetSeconds !== undefined || (Boolean(clip.loopEnabled) && rate !== 1);
+}
+
 /** The actual base-gap window producer, also used to authenticate support conversions. */
 export function resolveCompBaseGapWindow(
     clip: Clip,
@@ -20,7 +27,7 @@ export function resolveCompBaseGapWindow(
 ): ResolvedClip {
     const rate = clip.stretchMode && clip.stretchMode !== 'off' ? boundStretchRatio(clip.stretchRatio ?? 1) : 1;
     let snapshot = window.audioSource ?? null;
-    if (snapshot === null && clip.type === 'audio' && clip.audioOffsetSeconds !== undefined) {
+    if (snapshot === null && shouldCaptureBaseGapSnapshot(clip, rate)) {
         snapshot = captureAudioSourceSnapshot(
             clip,
             clip.loopLength ?? clip.endBeat - clip.startBeat,

@@ -4,6 +4,7 @@ import { Plus } from 'lucide-react';
 
 import { DawEmptyState } from '#/components/daw/DawEmptyState';
 import { DawHeaderBand } from '#/components/daw/DawHeaderBand';
+import { DawHitArea } from '#/components/daw/DawHitArea';
 import { DawMicroBadge } from '#/components/daw/DawMicroBadge';
 import { Row, Stack } from '#/components/layout';
 import { Button } from '#/components/ui/button';
@@ -13,6 +14,7 @@ import {
     commitSendLevel,
     compileSendPreFaderAction,
     listSendDestinations,
+    nextDefaultTrackName,
 } from '#/modules/Arrangement/useCases';
 import { executeUserAppAction } from '#/modules/Command/useCases';
 import { setSend as previewSend } from '#/modules/Routing/useCases';
@@ -104,22 +106,20 @@ const SendCard = ({ track, bus, send }: SendCardProps): ReactElement => {
                             <span className="text-[10px] font-mono text-muted-foreground w-8 text-right">
                                 {formatSendLevel(level)}
                             </span>
-                            <Button
-                                variant="bare"
-                                size="bare"
-                                type="button"
-                                className="shrink-0"
-                                onClick={togglePreFader}
-                                aria-label={`Toggle send to ${bus.name} ${isPreFader ? 'post' : 'pre'}-fader`}
-                                title={isPreFader ? 'Pre-fader (click for post)' : 'Post-fader (click for pre)'}
-                            >
-                                <DawMicroBadge
-                                    tone={isPreFader ? 'peach' : 'muted'}
-                                    className={cn('transition-colors', !isPreFader && 'hover:text-foreground')}
+                            <span className="shrink-0 rounded">
+                                <DawHitArea
+                                    onClick={togglePreFader}
+                                    aria-label={`Toggle send to ${bus.name} ${isPreFader ? 'post' : 'pre'}-fader`}
+                                    title={isPreFader ? 'Pre-fader (click for post)' : 'Post-fader (click for pre)'}
                                 >
-                                    {isPreFader ? 'PRE' : 'POST'}
-                                </DawMicroBadge>
-                            </Button>
+                                    <DawMicroBadge
+                                        tone={isPreFader ? 'peach' : 'muted'}
+                                        className={cn('flex transition-colors', !isPreFader && 'hover:text-foreground')}
+                                    >
+                                        {isPreFader ? 'PRE' : 'POST'}
+                                    </DawMicroBadge>
+                                </DawHitArea>
+                            </span>
                         </Row>
                     }
                     valueClassName="font-normal"
@@ -151,13 +151,37 @@ const SendCard = ({ track, bus, send }: SendCardProps): ReactElement => {
     );
 };
 
+function getEmptySendState(trackId: string, tracks: readonly Track[]): { title: string; description: string } {
+    const hasBusTrack = tracks.some((candidate) => candidate.kind === 'bus');
+    if (!hasBusTrack) {
+        return {
+            title: 'No bus tracks yet',
+            description: 'Create a bus to start sharing signal between tracks.',
+        };
+    }
+
+    const hasOtherBusTrack = tracks.some((candidate) => candidate.kind === 'bus' && candidate.id !== trackId);
+    if (!hasOtherBusTrack) {
+        return {
+            title: 'No other bus tracks',
+            description: 'Create another bus to send signal from this bus.',
+        };
+    }
+
+    return {
+        title: 'No available send destinations',
+        description: 'Existing buses would create a routing loop. Create a new bus to add a send.',
+    };
+}
+
 export const SendsEditor = ({ track }: SendsEditorProps): ReactElement => {
     const { tracks: allTracks } = useTracks();
     const buses = listSendDestinations(track.id, allTracks);
+    const emptyState = getEmptySendState(track.id, allTracks);
 
     return (
         <div>
-            <DawHeaderBand compact className="mb-2 rounded-sm" title="Sends" />
+            <DawHeaderBand compact placement="inPanel" title="Sends" />
             {buses.length > 0 ? (
                 <div className="grid grid-cols-1 @md:grid-cols-2 gap-2">
                     {buses.map((bus) => (
@@ -170,31 +194,32 @@ export const SendsEditor = ({ track }: SendsEditorProps): ReactElement => {
                     ))}
                 </div>
             ) : (
-                <DawEmptyState
-                    compact
-                    className="mx-1"
-                    title="No bus tracks yet"
-                    description="Create a bus to start sharing signal between tracks."
-                    action={
-                        <Button
-                            variant="outline"
-                            size="xs"
-                            onClick={() => {
-                                // The registered bus-creation action, not the
-                                // bare addTrack use case, so the bus enters
-                                // undo history (#4618) — the same gesture the
-                                // empty-timeline menu's Add Bus Track takes.
-                                void executeUserAppAction({
-                                    type: 'createBus',
-                                    payload: { name: `Bus ${buses.length + 1}` },
-                                });
-                            }}
-                        >
-                            <Plus className="size-3 mr-1" />
-                            Create Bus
-                        </Button>
-                    }
-                />
+                <div className="mx-1">
+                    <DawEmptyState
+                        compact
+                        title={emptyState.title}
+                        description={emptyState.description}
+                        action={
+                            <Button
+                                variant="default"
+                                size="xs"
+                                onClick={() => {
+                                    // The registered bus-creation action, not the
+                                    // bare addTrack use case, so the bus enters
+                                    // undo history (#4618) — the same gesture the
+                                    // empty-timeline menu's Add Bus Track takes.
+                                    void executeUserAppAction({
+                                        type: 'createBus',
+                                        payload: { name: nextDefaultTrackName('bus', allTracks) },
+                                    });
+                                }}
+                            >
+                                <Plus className="size-3 mr-1" />
+                                Create Bus
+                            </Button>
+                        }
+                    />
+                </div>
             )}
         </div>
     );

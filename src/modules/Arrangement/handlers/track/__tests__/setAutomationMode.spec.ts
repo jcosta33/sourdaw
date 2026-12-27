@@ -48,6 +48,10 @@ describe('handleSetAutomationMode', () => {
                 type: 'setAutomationMode',
                 payload: { trackId: 't1', mode: 'read', expectedMode: 'touch' },
             },
+            redoAction: {
+                type: 'setAutomationMode',
+                payload: { trackId: 't1', mode: 'touch', expectedMode: 'read' },
+            },
         });
     });
 
@@ -72,6 +76,10 @@ describe('handleSetAutomationMode', () => {
         expect(desc.inverseAction).toEqual({
             type: 'setAutomationMode',
             payload: { trackId: 't1', mode: 'write', expectedMode: 'touch' },
+        });
+        expect(desc.redoAction).toEqual({
+            type: 'setAutomationMode',
+            payload: { trackId: 't1', mode: 'touch', expectedMode: 'write' },
         });
     });
 
@@ -165,8 +173,9 @@ describe('handleSetAutomationMode', () => {
         ).toBe(false);
     });
 
-    it('is undoable and relies on transaction rollback for aborted batches', () => {
+    it('is undoable, conflict-capable, and relies on transaction rollback for aborted batches', () => {
         expect(handleSetAutomationMode.undoable).toBe(true);
+        expect(handleSetAutomationMode.canReportConflict).toBe(true);
         expect(handleSetAutomationMode.requiresAbortCompensation).toBe(false);
     });
 });

@@ -1,16 +1,20 @@
 import { type Dispatch, type DragEvent, type SetStateAction, useEffect, useRef, useState } from 'react';
 
 import { executeUserAppAction } from '#/modules/Command/useCases';
+import { getBranchesLostOnReplacement } from '#/modules/CrdtDocument/useCases';
 import { pickAndImportDawProject } from '#/modules/DawInterchange/useCases';
 import {
+    confirmBranchLoss,
     createFromTemplate,
     getRecentProjects,
     getTemplates,
+    listStoredProjects,
     loadRecentProject,
     newProject,
 } from '#/modules/Project/useCases';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
+import { onDialogOpenAllProjects } from '../../../useCases/dialogs/onDialogOpenAllProjects';
 import { importDroppedLaunchFiles } from '../../../useCases/importDroppedLaunchFiles';
 
 import {
@@ -20,10 +24,13 @@ import {
     UNSUPPORTED_DROP_MESSAGE,
     type GalleryCategory,
     type LaunchView,
+    type ReadableStoredProject,
     type RecentProject,
+    type StoredProject,
 } from './LaunchCards';
 
 const QUIP_ROTATION_MS = 2200;
+const STORED_PROJECTS_LOAD_ERROR = 'Could not load stored projects. Please try again.';
 
 type LaunchTemplate = ReturnType<typeof getTemplates>[number];
 
@@ -47,6 +54,7 @@ const useQuipRotation = (view: LaunchView): number => {
 
 type LaunchProjectActionsInput = {
     templates: LaunchTemplate[];
+    setOpeningKey: Dispatch<SetStateAction<string | null>>;
     setView: Dispatch<SetStateAction<LaunchView>>;
     setLoadingName: Dispatch<SetStateAction<string>>;
     setRecentProjects: Dispatch<SetStateAction<RecentProject[]>>;
@@ -55,6 +63,7 @@ type LaunchProjectActionsInput = {
 type LaunchProjectActions = {
     handleNewProject: () => void;
     handleRecentProjectSelect: (entry: RecentProject) => void;
+    handleStoredProjectSelect: (entry: ReadableStoredProject) => void;
     handleTemplateSelect: (templateId: string) => void;
 };
 
@@ -62,13 +71,80 @@ const refreshRecentProjects = (setRecentProjects: Dispatch<SetStateAction<Recent
     setRecentProjects(getRecentProjects().slice(0, RECENT_PROJECTS_LIMIT));
 };
 
-const createLaunchProjectActions = ({
+/**
+ * Start a replacement from the launch screen once the user accepts what it
+ * deletes. With nothing to delete it starts in the click handler itself, before
+ * a shortcut can run; Cancel leaves the view as it was.
+ */
+const leaveThen = (replace: () => void): void => {
+    if (getBranchesLostOnReplacement().lost.length === 0) {
+        replace();
+        return;
+    }
+    void (async () => {
+        if ((await confirmBranchLoss()) === 'leave') {
+            replace();
+        }
+    })();
+};
+
+type LoadLaunchProjectInput = {
+    key: string;
+    name: string;
+    isMounted: () => boolean;
+    setRecentProjects: Dispatch<SetStateAction<RecentProject[]>>;
+    setView: Dispatch<SetStateAction<LaunchView>>;
+    onSettled: () => void;
+};
+
+async function runLaunchProjectLoad({
+    key,
+    name,
+    isMounted,
+    setRecentProjects,
+    setView,
+    onSettled,
+}: LoadLaunchProjectInput): Promise<void> {
+    try {
+        await new Promise<void>((resolve) => setTimeout(resolve, 80));
+        const outcome = await loadRecentProject(key);
+        if (outcome === 'aborted' || !isMounted()) {
+            return;
+        }
+        if (outcome !== 'committed') {
+            notifyUser(`Failed to open "${name}"`, 'error');
+            refreshRecentProjects(setRecentProjects);
+            setView('home');
+        }
+    } catch {
+        if (isMounted()) {
+            notifyUser(`Failed to open "${name}"`, 'error');
+            refreshRecentProjects(setRecentProjects);
+            setView('home');
+        }
+    } finally {
+        onSettled();
+    }
+}
+
+const useLaunchProjectActions = ({
     templates,
+    setOpeningKey,
     setView,
     setLoadingName,
     setRecentProjects,
 }: LaunchProjectActionsInput): LaunchProjectActions => {
-    const handleNewProject = (): void => {
+    const openingRef = useRef(false);
+    const mountedRef = useRef(true);
+
+    useEffect(() => {
+        mountedRef.current = true;
+        return () => {
+            mountedRef.current = false;
+        };
+    }, []);
+
+    const startNewProject = (): void => {
         setLoadingName('New Project');
         setView('loading');
         void (async () => {
@@ -79,25 +155,30 @@ const createLaunchProjectActions = ({
         })();
     };
 
-    const handleRecentProjectSelect = (entry: RecentProject): void => {
-        setLoadingName(entry.name);
-        setView('loading');
-        void (async () => {
-            await new Promise<void>((resolve) => setTimeout(resolve, 80));
-            const ok = (await loadRecentProject(entry.key)) === 'committed';
-            if (!ok) {
-                notifyUser(`Failed to open "${entry.name}"`, 'error');
-                refreshRecentProjects(setRecentProjects);
-                setView('home');
-            }
-        })();
-    };
-
-    const handleTemplateSelect = (templateId: string): void => {
-        const template = templates.find((candidate) => candidate.id === templateId);
-        if (!template) {
+    const openProjectByKey = (key: string, name: string): void => {
+        if (openingRef.current) {
             return;
         }
+        openingRef.current = true;
+        setOpeningKey(key);
+        setLoadingName(name);
+        setView('loading');
+        void runLaunchProjectLoad({
+            key,
+            name,
+            isMounted: () => mountedRef.current,
+            setRecentProjects,
+            setView,
+            onSettled: () => {
+                openingRef.current = false;
+                if (mountedRef.current) {
+                    setOpeningKey(null);
+                }
+            },
+        });
+    };
+
+    const startFromTemplate = (template: LaunchTemplate): void => {
         setLoadingName(template.name);
         setView('loading');
         void (async () => {
@@ -109,7 +190,27 @@ const createLaunchProjectActions = ({
         })();
     };
 
-    return { handleNewProject, handleRecentProjectSelect, handleTemplateSelect };
+    const handleNewProject = (): void => {
+        leaveThen(startNewProject);
+    };
+
+    const handleRecentProjectSelect = (entry: RecentProject): void => {
+        leaveThen(() => openProjectByKey(entry.key, entry.name));
+    };
+
+    const handleStoredProjectSelect = (entry: ReadableStoredProject): void => {
+        leaveThen(() => openProjectByKey(entry.key, entry.name));
+    };
+
+    const handleTemplateSelect = (templateId: string): void => {
+        const template = templates.find((candidate) => candidate.id === templateId);
+        if (!template) {
+            return;
+        }
+        leaveThen(() => startFromTemplate(template));
+    };
+
+    return { handleNewProject, handleRecentProjectSelect, handleStoredProjectSelect, handleTemplateSelect };
 };
 
 type LaunchDropInput = {
@@ -127,12 +228,25 @@ const createLaunchDropHandler = ({
         event.preventDefault();
         event.stopPropagation();
         setIsDragOver(false);
-        setLoadingName('Importing files…');
-        setView('loading');
+        const showLoading = (): void => {
+            setLoadingName('Importing files…');
+            setView('loading');
+        };
+        // With branches to lose, the loading view waits for the user's answer.
+        const asksFirst = getBranchesLostOnReplacement().lost.length > 0;
+        if (!asksFirst) {
+            showLoading();
+        }
         const files = Array.from(event.dataTransfer.files);
         void (async () => {
             await new Promise<void>((resolve) => setTimeout(resolve, 100));
-            const result = await importDroppedLaunchFiles({ files });
+            const result = await importDroppedLaunchFiles(
+                asksFirst ? { files, onReplacementApproved: showLoading } : { files }
+            );
+            if (result.status === 'kept-open') {
+                setView('home');
+                return;
+            }
             if (result.status === 'unsupported') {
                 notifyUser(UNSUPPORTED_DROP_MESSAGE, 'warning');
                 setView('home');
@@ -209,6 +323,10 @@ export type LaunchFlow = {
     isDragOver: boolean;
     quipIndex: number;
     recentProjects: RecentProject[];
+    storedProjects: readonly StoredProject[];
+    storedProjectsLoading: boolean;
+    storedProjectsError: string | null;
+    openingKey: string | null;
     templates: LaunchTemplate[];
     setView: Dispatch<SetStateAction<LaunchView>>;
     setIsDragOver: Dispatch<SetStateAction<boolean>>;
@@ -216,23 +334,110 @@ export type LaunchFlow = {
     handleImportDawProject: () => void;
     handleExportDawProject: () => void;
     handleOpenGrid: (category: GalleryCategory) => void;
+    handleOpenAllProjects: () => void;
+    handleRetryStoredProjects: () => void;
     handleRecentProjectSelect: (entry: RecentProject) => void;
+    handleStoredProjectSelect: (entry: ReadableStoredProject) => void;
     handleTemplateSelect: (templateId: string) => void;
     handleDrop: (event: DragEvent<HTMLDivElement>) => void;
+};
+
+const useStoredProjectsState = () => {
+    const [storedProjects, setStoredProjects] = useState<readonly StoredProject[]>([]);
+    const [storedProjectsLoading, setStoredProjectsLoading] = useState(true);
+    const [storedProjectsError, setStoredProjectsError] = useState<string | null>(null);
+    const [storedLoadGeneration, setStoredLoadGeneration] = useState(0);
+    const mountedRef = useRef(true);
+
+    const requestRefresh = (): void => {
+        setStoredProjectsError(null);
+        setStoredProjectsLoading(true);
+        setStoredLoadGeneration((generation) => generation + 1);
+    };
+
+    useEffect(() => {
+        mountedRef.current = true;
+        return () => {
+            mountedRef.current = false;
+        };
+    }, []);
+
+    useEffect(() => {
+        const controller = new AbortController();
+        void (async () => {
+            try {
+                const nextEntries = await listStoredProjects();
+                if (controller.signal.aborted || !mountedRef.current) {
+                    return;
+                }
+                setStoredProjects(nextEntries);
+                setStoredProjectsError(null);
+                setStoredProjectsLoading(false);
+            } catch {
+                if (controller.signal.aborted || !mountedRef.current) {
+                    return;
+                }
+                setStoredProjects([]);
+                setStoredProjectsError(STORED_PROJECTS_LOAD_ERROR);
+                setStoredProjectsLoading(false);
+            }
+        })();
+        return () => {
+            controller.abort();
+        };
+    }, [storedLoadGeneration]);
+
+    return { storedProjects, storedProjectsLoading, storedProjectsError, requestRefresh };
+};
+
+const useLaunchLifecycle = (
+    view: LaunchView,
+    setView: Dispatch<SetStateAction<LaunchView>>,
+    onOpenAllProjects: () => void
+): void => {
+    const viewRef = useRef<LaunchView>(view);
+    const onOpenAllProjectsRef = useRef(onOpenAllProjects);
+
+    useEffect(() => {
+        viewRef.current = view;
+    }, [view]);
+
+    useEffect(() => {
+        onOpenAllProjectsRef.current = onOpenAllProjects;
+    }, [onOpenAllProjects]);
+
+    useEffect(() => {
+        return onDialogOpenAllProjects(() => {
+            if (viewRef.current === 'loading') {
+                return;
+            }
+            setView('all-projects');
+            onOpenAllProjectsRef.current();
+        });
+    }, [setView]);
 };
 
 export const useLaunchFlow = (): LaunchFlow => {
     const [view, setView] = useState<LaunchView>('home');
     const [galleryCategory, setGalleryCategory] = useState<GalleryCategory>('all');
     const [loadingName, setLoadingName] = useState('');
+    const [openingKey, setOpeningKey] = useState<string | null>(null);
     const [importingDawProject, setImportingDawProject] = useState(false);
     const [isDragOver, setIsDragOver] = useState(false);
     const [recentProjects, setRecentProjects] = useState<RecentProject[]>(() =>
         getRecentProjects().slice(0, RECENT_PROJECTS_LIMIT)
     );
+    const stored = useStoredProjectsState();
+    useLaunchLifecycle(view, setView, stored.requestRefresh);
     const templates = getTemplates();
     const quipIndex = useQuipRotation(view);
-    const projectActions = createLaunchProjectActions({ templates, setView, setLoadingName, setRecentProjects });
+    const projectActions = useLaunchProjectActions({
+        templates,
+        setOpeningKey,
+        setView,
+        setLoadingName,
+        setRecentProjects,
+    });
     const handleDrop = createLaunchDropHandler({ setView, setLoadingName, setIsDragOver });
     const dawActions = createLaunchDawActions({
         importingDawProject,
@@ -247,6 +452,11 @@ export const useLaunchFlow = (): LaunchFlow => {
         setView('grid');
     };
 
+    const handleOpenAllProjects = (): void => {
+        setView('all-projects');
+        stored.requestRefresh();
+    };
+
     return {
         view,
         galleryCategory,
@@ -255,10 +465,16 @@ export const useLaunchFlow = (): LaunchFlow => {
         isDragOver,
         quipIndex,
         recentProjects,
+        storedProjects: stored.storedProjects,
+        storedProjectsLoading: stored.storedProjectsLoading,
+        storedProjectsError: stored.storedProjectsError,
+        openingKey,
         templates,
         setView,
         setIsDragOver,
         handleOpenGrid,
+        handleOpenAllProjects,
+        handleRetryStoredProjects: stored.requestRefresh,
         handleDrop,
         ...projectActions,
         ...dawActions,

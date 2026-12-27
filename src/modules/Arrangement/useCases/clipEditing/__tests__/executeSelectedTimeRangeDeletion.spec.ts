@@ -349,7 +349,7 @@ describe('executeSelectedTimeRangeDeletion', () => {
         expect(midiStore.value).toBe(originalMidiState);
     });
 
-    it('passes a complete ordered ownership snapshot, including dormant owners, to MIDI', () => {
+    it('passes a complete ordered ownership snapshot, including canonical vca owners, to MIDI', () => {
         const targetClip = createClip({
             id: 'drop',
             trackId: 'target',
@@ -363,17 +363,8 @@ describe('executeSelectedTimeRangeDeletion', () => {
             startBeat: 8,
             endBeat: 10,
         });
-        const dormantClip = createClip({
-            id: 'dormant-clip',
-            trackId: 'dormant',
-            startBeat: 12,
-            endBeat: 14,
-        });
-        setArrangement([
-            createTrack('target', [targetClip]),
-            createTrack('other', [otherClip]),
-            createDormantTrack('dormant', [dormantClip]),
-        ]);
+        const vcaTrack = TrackDummy.create({ id: 'vca-owner', kind: 'vca', gain: 1, outputId: '', clips: [] });
+        setArrangement([createTrack('target', [targetClip]), createTrack('other', [otherClip]), vcaTrack]);
         const prepareMidi = vi.fn(() => noChangePreparation());
         installMidiPreparation(prepareMidi);
 
@@ -404,9 +395,9 @@ describe('executeSelectedTimeRangeDeletion', () => {
                     clips: [{ clipId: 'other-clip', startBeat: 8, endBeat: 10 }],
                 },
                 {
-                    trackId: 'dormant',
+                    trackId: 'vca-owner',
                     eligible: false,
-                    clips: [{ clipId: 'dormant-clip', startBeat: 12, endBeat: 14 }],
+                    clips: [],
                 },
             ],
         });

@@ -1,12 +1,27 @@
 import { getMidiInputTrack, getMidiInputTrackOwnerId } from '#/modules/MIDI/useCases';
 import { createHandler } from '#/utils/createHandler';
+import { type AppAction, type HandlerValidationContext } from '#/utils/handlerContract';
 
+import { getTrackEligibility } from '../../stores/trackEligibility';
 import { getTrackStoreState } from '../../useCases/getTrackStoreState';
 import { armTrack } from '../../useCases/recording/armTrack';
-
-import type { AppAction } from '#/utils/handlerContract';
+import { getPlannedTrackState } from '../getPlannedTrackState';
 
 type ArmTrackAction = Extract<AppAction, { type: 'armTrack' }>;
+
+function findArmTrackRefusal(action: ArmTrackAction, context: HandlerValidationContext): string | null {
+    const track = getPlannedTrackState(context, action.payload.trackId);
+    if (!track) {
+        return `Track "${action.payload.trackId}" does not exist`;
+    }
+    if (action.payload.armed && !getTrackEligibility(track.kind).acceptsArm) {
+        return `Track "${track.name}" cannot be record-armed`;
+    }
+    if (action.payload.expectedArmed !== undefined && track.armed !== action.payload.expectedArmed) {
+        return `Track "${action.payload.trackId}" arm state changed after the edit this restores`;
+    }
+    return null;
+}
 
 function ensureMidiInputOwnerId(action: ArmTrackAction): string | null {
     if (action.payload.midiInputOwnerId === undefined) {
@@ -15,8 +30,106 @@ function ensureMidiInputOwnerId(action: ArmTrackAction): string | null {
     return action.payload.midiInputOwnerId;
 }
 
+function readTrackForDescribe(action: ArmTrackAction, context: HandlerValidationContext | undefined) {
+    if (context) {
+        return getPlannedTrackState(context, action.payload.trackId);
+    }
+    return getTrackStoreState()?.tracks.find((candidate) => candidate.id === action.payload.trackId) ?? null;
+}
+
+function hasExpectedMidiInputRoute(action: ArmTrackAction, trackId: string | null, ownerId: string | null): boolean {
+    const trackMatches =
+        action.payload.expectedMidiInputTrackId === undefined || trackId === action.payload.expectedMidiInputTrackId;
+    const ownerMatches =
+        action.payload.expectedMidiInputOwnerId === undefined || ownerId === action.payload.expectedMidiInputOwnerId;
+    return trackMatches && ownerMatches;
+}
+
+function isArmMidiRouteNoop(action: ArmTrackAction): boolean {
+    const currentMidiInputTrackId = getMidiInputTrack();
+    const currentMidiInputOwnerId = getMidiInputTrackOwnerId();
+    if (!hasExpectedMidiInputRoute(action, currentMidiInputTrackId, currentMidiInputOwnerId)) {
+        return true;
+    }
+    let desiredMidiInputOwnerId: string | null = null;
+    if (action.payload.midiInputOwnerId !== undefined) {
+        desiredMidiInputOwnerId = action.payload.midiInputOwnerId;
+    }
+    return (
+        currentMidiInputTrackId === action.payload.midiInputTrackId &&
+        currentMidiInputOwnerId === desiredMidiInputOwnerId
+    );
+}
+
+function buildExpectedPostRoute(input: {
+    readonly action: ArmTrackAction;
+    readonly previousTrack: { readonly id: string; readonly kind: string };
+    readonly previousMidiInputTrackId: string | null;
+    readonly previousMidiInputOwnerId: string | null;
+    readonly midiInputOwnerId: string | null;
+}): { expectedMidiInputTrackId: string | null; expectedMidiInputOwnerId: string | null } {
+    const { action, previousTrack, previousMidiInputTrackId, previousMidiInputOwnerId, midiInputOwnerId } = input;
+    if (!hasExpectedMidiInputRoute(action, previousMidiInputTrackId, previousMidiInputOwnerId)) {
+        return {
+            expectedMidiInputTrackId: previousMidiInputTrackId,
+            expectedMidiInputOwnerId: previousMidiInputOwnerId,
+        };
+    }
+    if (action.payload.midiInputTrackId !== undefined) {
+        return {
+            expectedMidiInputTrackId: action.payload.midiInputTrackId,
+            expectedMidiInputOwnerId: midiInputOwnerId,
+        };
+    }
+    if (action.payload.armed && previousTrack.kind === 'midi') {
+        return { expectedMidiInputTrackId: previousTrack.id, expectedMidiInputOwnerId: midiInputOwnerId };
+    }
+    if (!action.payload.armed && previousMidiInputTrackId === previousTrack.id) {
+        return { expectedMidiInputTrackId: null, expectedMidiInputOwnerId: midiInputOwnerId };
+    }
+    return {
+        expectedMidiInputTrackId: previousMidiInputTrackId,
+        expectedMidiInputOwnerId: previousMidiInputOwnerId,
+    };
+}
+
+function buildRedoPayload(
+    action: ArmTrackAction,
+    previousTrack: { readonly id: string; readonly armed: boolean },
+    midiInputOwnerId: string | null
+): ArmTrackAction['payload'] {
+    const payload: ArmTrackAction['payload'] = {
+        trackId: previousTrack.id,
+        armed: action.payload.armed,
+        expectedArmed: previousTrack.armed,
+        midiInputOwnerId,
+    };
+    if (action.payload.midiInputTrackId !== undefined) {
+        payload.midiInputTrackId = action.payload.midiInputTrackId;
+    }
+    if (action.payload.expectedMidiInputTrackId !== undefined) {
+        payload.expectedMidiInputTrackId = action.payload.expectedMidiInputTrackId;
+    }
+    if (action.payload.expectedMidiInputOwnerId !== undefined) {
+        payload.expectedMidiInputOwnerId = action.payload.expectedMidiInputOwnerId;
+    }
+    return payload;
+}
+
 export const handleArmTrack = createHandler<'armTrack'>({
+    // Conflicts when `expectedArmed` no longer matches the live track. Proven by
+    // the `canReportConflict` registry honesty spec; undo/redo step-over (#2881/#2878) relies on it.
+    canReportConflict: true,
+    canReapplyAfterDivergence: (action) => action.payload.expectedArmed !== undefined,
+    validate: (action, context) => findArmTrackRefusal(action, context) === null,
+    validationRefusalReason: findArmTrackRefusal,
     execute: (action) => {
+        if (action.payload.expectedArmed !== undefined) {
+            const liveTrack = getTrackStoreState()?.tracks.find((candidate) => candidate.id === action.payload.trackId);
+            if (!liveTrack || liveTrack.armed !== action.payload.expectedArmed) {
+                return { status: 'conflict' };
+            }
+        }
         const midiInputOwnerId = ensureMidiInputOwnerId(action);
         const runtimeEffect = armTrack(action.payload.trackId, action.payload.armed, {
             deferRuntimeEffect: true,
@@ -36,78 +149,58 @@ export const handleArmTrack = createHandler<'armTrack'>({
     },
     isNoop: (action) => {
         const track = getTrackStoreState()?.tracks.find((candidate) => candidate.id === action.payload.trackId);
-        if (!track || track.armed !== action.payload.armed) {
+        if (!track) {
+            return false;
+        }
+        if (action.payload.expectedArmed !== undefined && track.armed !== action.payload.expectedArmed) {
+            return false;
+        }
+        if (track.armed !== action.payload.armed) {
             return false;
         }
         if (action.payload.midiInputTrackId === undefined) {
             return true;
         }
-
-        const currentMidiInputTrackId = getMidiInputTrack();
-        const currentMidiInputOwnerId = getMidiInputTrackOwnerId();
-        if (
-            action.payload.expectedMidiInputTrackId !== undefined &&
-            currentMidiInputTrackId !== action.payload.expectedMidiInputTrackId
-        ) {
-            return true;
-        }
-        if (
-            action.payload.expectedMidiInputOwnerId !== undefined &&
-            currentMidiInputOwnerId !== action.payload.expectedMidiInputOwnerId
-        ) {
-            return true;
-        }
-        const desiredMidiInputOwnerId =
-            action.payload.midiInputOwnerId === undefined ? null : action.payload.midiInputOwnerId;
-        return (
-            currentMidiInputTrackId === action.payload.midiInputTrackId &&
-            currentMidiInputOwnerId === desiredMidiInputOwnerId
-        );
+        return isArmMidiRouteNoop(action);
     },
-    describe: (action) => {
-        const midiInputOwnerId = ensureMidiInputOwnerId(action);
-        const previousTrack = getTrackStoreState()?.tracks.find((candidate) => candidate.id === action.payload.trackId);
+    describe: (action, context) => {
+        let midiInputOwnerId = action.payload.midiInputOwnerId ?? null;
+        if (action.payload.expectedArmed === undefined) {
+            midiInputOwnerId = ensureMidiInputOwnerId(action);
+        }
+        const label = action.payload.armed ? 'Arm track' : 'Disarm track';
+        const previousTrack = readTrackForDescribe(action, context);
+        if (!previousTrack) {
+            return { label, inverseAction: null };
+        }
         const previousMidiInputTrackId = getMidiInputTrack();
         const previousMidiInputOwnerId = getMidiInputTrackOwnerId();
-        let expectedMidiInputTrackId = previousMidiInputTrackId;
-        let expectedMidiInputOwnerId = previousMidiInputOwnerId;
-        const expectedRouteMatches =
-            (action.payload.expectedMidiInputTrackId === undefined ||
-                previousMidiInputTrackId === action.payload.expectedMidiInputTrackId) &&
-            (action.payload.expectedMidiInputOwnerId === undefined ||
-                previousMidiInputOwnerId === action.payload.expectedMidiInputOwnerId);
-        if (previousTrack && expectedRouteMatches) {
-            let changesRuntimeRoute = false;
-            if (action.payload.midiInputTrackId !== undefined) {
-                expectedMidiInputTrackId = action.payload.midiInputTrackId;
-                changesRuntimeRoute = true;
-            } else if (action.payload.armed && previousTrack.kind === 'midi') {
-                expectedMidiInputTrackId = previousTrack.id;
-                changesRuntimeRoute = true;
-            } else if (!action.payload.armed && previousMidiInputTrackId === previousTrack.id) {
-                expectedMidiInputTrackId = null;
-                changesRuntimeRoute = true;
-            }
-            if (changesRuntimeRoute) {
-                expectedMidiInputOwnerId = midiInputOwnerId;
-            }
-        }
+        const { expectedMidiInputTrackId, expectedMidiInputOwnerId } = buildExpectedPostRoute({
+            action,
+            previousTrack,
+            previousMidiInputTrackId,
+            previousMidiInputOwnerId,
+            midiInputOwnerId,
+        });
 
         return {
-            label: action.payload.armed ? 'Arm track' : 'Disarm track',
-            inverseAction: previousTrack
-                ? {
-                      type: 'armTrack',
-                      payload: {
-                          trackId: previousTrack.id,
-                          armed: previousTrack.armed,
-                          midiInputTrackId: previousMidiInputTrackId,
-                          expectedMidiInputTrackId,
-                          midiInputOwnerId: previousMidiInputOwnerId,
-                          expectedMidiInputOwnerId,
-                      },
-                  }
-                : null,
+            label,
+            inverseAction: {
+                type: 'armTrack',
+                payload: {
+                    trackId: previousTrack.id,
+                    armed: previousTrack.armed,
+                    expectedArmed: action.payload.armed,
+                    midiInputTrackId: previousMidiInputTrackId,
+                    expectedMidiInputTrackId,
+                    midiInputOwnerId: previousMidiInputOwnerId,
+                    expectedMidiInputOwnerId,
+                },
+            },
+            redoAction: {
+                type: 'armTrack',
+                payload: buildRedoPayload(action, previousTrack, midiInputOwnerId),
+            },
         };
     },
     previewExecution: 'isolated-project',

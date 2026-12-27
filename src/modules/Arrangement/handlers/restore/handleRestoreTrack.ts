@@ -1,4 +1,8 @@
-import { getTrackStrip, rearmCommittedTrackInputMonitoring } from '#/modules/AudioEngine/useCases';
+import {
+    getTrackStrip,
+    rearmCommittedTrackInputMonitoring,
+    setTrackVcaMultiplier as engineSetTrackVcaMultiplier,
+} from '#/modules/AudioEngine/useCases';
 import { restoreAutomationLanes, restoreTrackModulationReferences } from '#/modules/Automation/useCases';
 import { restoreMidiClipData } from '#/modules/MIDI/useCases';
 import { ensureBusStrip, restoreSidechainRoutes, wireSidechainRoutes } from '#/modules/Routing/useCases';
@@ -7,7 +11,9 @@ import { type AppAction, type HandlerValidationContext } from '#/utils/handlerCo
 import { resolveCapturedInsertionIndex } from '#/utils/resolveCapturedInsertionIndex';
 import { runAllAsyncEffects } from '#/utils/runEffects';
 
+import { hasRepeatedEntityId } from '../../models/ProjectEntityIds';
 import { getHeldClips } from '../../models/TrackAlternativeClips';
+import { trackEntityIds } from '../../models/TrackUsesEntityId';
 import { writeClipSatelliteEntry } from '../../stores/clipSatelliteState';
 import { takeLaneStore } from '../../stores/takeLaneStore';
 import { type Track } from '../../stores/trackStore';
@@ -21,8 +27,72 @@ import { readCreatedTrackIdFromAction } from '../../useCases/readCreatedTrackIdF
 import { refreshToasterPadBindings } from '../../useCases/refreshToasterPadBindings';
 import { restoreTrackMatchesState } from '../../useCases/restoreTrackMatchesState';
 import { setTrackState } from '../../useCases/setTrackState';
+import { applySoloLogic } from '../../useCases/toggleTrackState/applySoloLogic';
 import { getPlannedTrackState } from '../getPlannedTrackState';
+import { hasAnyProjectEntityIdCollision } from '../projectEntityIdCollision';
 import { forgetDiscardedPluginStates, overlayDiscardedPluginStates } from '../track/discardedPluginStateCarry';
+
+import { isRestoreTrackSessionPayload } from './isRestoreTrackSessionPayload';
+
+function restoreTrackSatellitesAndMidi(
+    payload: Extract<AppAction, { type: 'restoreTrack' }>['payload'],
+    restoredTakeLanes: ReturnType<typeof decodeRestoredTrackRows> extends infer R
+        ? R extends { takeLanes: infer L }
+            ? L
+            : never
+        : never
+): void {
+    const {
+        automationLaneSnapshots,
+        clipSatellites,
+        midiNotesByClipId,
+        midiCcByClipId,
+        midiPitchBendByClipId,
+        listOrder,
+    } = payload;
+    if (automationLaneSnapshots.length > 0) {
+        restoreAutomationLanes(automationLaneSnapshots, listOrder?.automationLaneIds);
+    }
+    for (const entry of clipSatellites) {
+        writeClipSatelliteEntry(entry);
+    }
+    const midiClipIds = new Set([
+        ...Object.keys(midiNotesByClipId),
+        ...Object.keys(midiCcByClipId),
+        ...Object.keys(midiPitchBendByClipId),
+    ]);
+    for (const clipId of midiClipIds) {
+        restoreMidiClipData({
+            clipId,
+            notesSnapshot: midiNotesByClipId[clipId] ?? null,
+            controlChangeSnapshot: midiCcByClipId[clipId] ?? null,
+            pitchBendSnapshot: midiPitchBendByClipId[clipId] ?? null,
+        });
+    }
+    for (const lane of restoredTakeLanes) {
+        const laneIds = takeLaneStore.value?.lanes.map(({ id }) => id) ?? [];
+        insertTakeLane(lane, resolveCapturedInsertionIndex(laneIds, lane.id, listOrder?.takeLaneIds), {
+            preserveCliplessTakes: true,
+        });
+    }
+}
+
+function appendRestoredVcaEffects(
+    effects: Array<() => void | Promise<void>>,
+    restoredTrack: Track,
+    allTracks: readonly Track[]
+): void {
+    if (restoredTrack.kind !== 'vca') {
+        return;
+    }
+    const multiplier = restoredTrack.disabled ? 1 : restoredTrack.gain;
+    for (const member of allTracks) {
+        if (member.kind !== 'vca' && member.vcaGroupId === restoredTrack.id) {
+            effects.push(() => engineSetTrackVcaMultiplier(member.id, multiplier));
+        }
+    }
+    effects.push(() => applySoloLogic());
+}
 
 /**
  * Inverse-action handler for `removeTrack`. Replays snapshot data carried in the
@@ -31,6 +101,8 @@ import { forgetDiscardedPluginStates, overlayDiscardedPluginStates } from '../tr
  * `undoable: false` — invoked only by undo machinery; must not create new undo entries.
  */
 export const handleRestoreTrack = createHandler<'restoreTrack'>({
+    canReportConflict: true,
+    validateSessionActionArguments: isRestoreTrackSessionPayload,
     canReapplyAfterDivergence: () => true,
     // The removal this undoes recorded plugin state that may be newer than the snapshot.
     materializeCommandArguments: (action, context) => {
@@ -45,11 +117,6 @@ export const handleRestoreTrack = createHandler<'restoreTrack'>({
             trackParentId,
             wasSelected,
             routingPatches,
-            automationLaneSnapshots,
-            clipSatellites,
-            midiNotesByClipId,
-            midiCcByClipId,
-            midiPitchBendByClipId,
             sidechainRouteSnapshots,
             ownedModulatorSnapshots,
             incomingModulationMappingSnapshots,
@@ -73,38 +140,7 @@ export const handleRestoreTrack = createHandler<'restoreTrack'>({
             selectedTrackId,
         });
 
-        if (automationLaneSnapshots.length > 0) {
-            restoreAutomationLanes(automationLaneSnapshots, listOrder?.automationLaneIds);
-        }
-
-        for (const entry of clipSatellites) {
-            writeClipSatelliteEntry(entry);
-        }
-
-        const midiClipIds = new Set([
-            ...Object.keys(midiNotesByClipId),
-            ...Object.keys(midiCcByClipId),
-            ...Object.keys(midiPitchBendByClipId),
-        ]);
-        for (const clipId of midiClipIds) {
-            restoreMidiClipData({
-                clipId,
-                notesSnapshot: midiNotesByClipId[clipId] ?? null,
-                controlChangeSnapshot: midiCcByClipId[clipId] ?? null,
-                pitchBendSnapshot: midiPitchBendByClipId[clipId] ?? null,
-            });
-        }
-
-        if (restored.takeLanes.length > 0) {
-            // Merge each captured lane through the shared insert instead of
-            // appending: a projection may have given the track a lane while it
-            // was absent, and a second lane for one track is dead state that
-            // `getTakeLaneForTrack` and the comp resolver never read (#4527).
-            for (const lane of restored.takeLanes) {
-                const laneIds = takeLaneStore.value?.lanes.map(({ id }) => id) ?? [];
-                insertTakeLane(lane, resolveCapturedInsertionIndex(laneIds, lane.id, listOrder?.takeLaneIds));
-            }
-        }
+        restoreTrackSatellitesAndMidi(alpha.payload, restored.takeLanes);
 
         restoreTrackModulationReferences({
             ownedModulators: ownedModulatorSnapshots,
@@ -138,6 +174,7 @@ export const handleRestoreTrack = createHandler<'restoreTrack'>({
                         }
                     });
                 }
+                appendRestoredVcaEffects(effects, restored.track, tracks);
                 effects.push(
                     ...routingPatches.map((patch) => () => {
                         projectTrackToLiveStrip({ trackId: patch.trackId, deferSidechainWiring: true });
@@ -174,6 +211,7 @@ export const handleRestoreTrack = createHandler<'restoreTrack'>({
                         }
                     });
                 }
+                appendRestoredVcaEffects(effects, committedTrack, committedState.tracks);
                 for (const patch of routingPatches) {
                     if (committedState.tracks.some((track) => track.id === patch.trackId)) {
                         effects.push(() => {
@@ -247,6 +285,20 @@ function applyTrackPresencePrefixAction(
         occupiedByTrack.delete(prior.payload.trackId);
         return true;
     }
+    if (prior.type === 'discardCreatedTracks') {
+        for (const trackId of prior.payload.trackIds) {
+            presentTrackIds.delete(trackId);
+            occupiedByTrack.delete(trackId);
+        }
+        return true;
+    }
+    if (prior.type === 'discardImportedStemSet') {
+        for (const trackId of [prior.payload.folderId, ...prior.payload.stemTrackIds]) {
+            presentTrackIds.delete(trackId);
+            occupiedByTrack.delete(trackId);
+        }
+        return true;
+    }
     if (prior.type === 'removeAllTracks') {
         presentTrackIds.clear();
         occupiedByTrack.clear();
@@ -309,6 +361,15 @@ function resolveRestorePrefixState(
     return { presentTrackIds, occupiedClipIds };
 }
 
+// The active alternative's stored clips array is a stale snapshot whose ids
+// are intentionally outside the global namespace, but the preflight still
+// scans that scope by itself and refuses duplicates inside it.
+function activeAlternativeStoredClipsRepeatId(track: Track): boolean {
+    return track.alternatives
+        .filter((alternative) => alternative.id === track.activeAlternativeId)
+        .some((alternative) => hasRepeatedEntityId(alternative.clips.map((clip) => clip.id)));
+}
+
 /**
  * #3814 order sensitivity: a group's inverse batch replays newest-first, so a
  * `restoreTrack` whose `removeTrack` member committed LAST validates first,
@@ -329,6 +390,12 @@ function restoreStateMatches(
     if (!state || !restored) {
         return false;
     }
+    if (
+        activeAlternativeStoredClipsRepeatId(restored.track) ||
+        hasAnyProjectEntityIdCollision(trackEntityIds(restored.track), context)
+    ) {
+        return false;
+    }
     if (!context) {
         return restoreTrackMatchesState({
             payload: action.payload,
@@ -344,5 +411,9 @@ function restoreStateMatches(
         presentTrackIds,
         occupiedClipIds,
         resolvePatchTargetRouting: (trackId) => getPlannedTrackState(context, trackId) ?? undefined,
+        resolvePatchTargetVcaGroupId: (trackId) => {
+            const planned = getPlannedTrackState(context, trackId);
+            return planned ? (planned.vcaGroupId ?? null) : undefined;
+        },
     });
 }

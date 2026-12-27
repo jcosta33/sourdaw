@@ -52,7 +52,7 @@ skips `Gate` can pass a red head (a `pull_request_review` trigger did, in produc
   for every non-draft pull request. It runs no macOS native addon parity proof: that belongs to
   Nightly's `native-parity` job, which builds the addon, requires the artifact the parity specs
   probe for, and runs the addon parity specs. Nightly and `release:proof:assemble` also run release
-  inventory; the release owner still assembles proof before `release:cut` as described in `docs/release.md`.
+  inventory; the release owner still assembles proof before `release:cut`.
 - No pull-request workflow runs end-to-end (Playwright) tests: the PR path has no browser matrix,
   smoke job or shared E2E build. Pull requests run no CodeQL analysis either: the Nightly
   security-extended job is the only CodeQL producer, so findings for pull-request changes are detected
@@ -82,12 +82,10 @@ No job outside `health-gates.yml` may be named `Gate`.
 
 `scripts/prValidationScope.ts` records the affected validation profile and lint
 plan with reasons. Documentation and explicitly known review tooling take the narrow profiles;
-everything else keeps broad validation. No path selects end-to-end tests. An author who changes
-browser-visible behavior runs the exact affected specs locally through the guard
-(`pnpm guard --profile broad -- pnpm test:e2e <spec>`), and the latest nightly is the unconditional
-full-load end-to-end gate. A change that touches only `tests/e2e/**` or `playwright.config.ts` still
-selects lint and boundaries. Required selected jobs must succeed, and scope resolution or missing
-evidence fails closed.
+everything else keeps broad validation. No path selects end-to-end tests. The latest nightly is
+the unconditional full-load end-to-end gate; rely on it instead of local E2E runs. A change that
+touches only `tests/e2e/**` or `playwright.config.ts` still selects lint and boundaries. Required
+selected jobs must succeed, and scope resolution or missing evidence fails closed.
 The ruleset requires the single `Gate`; review must catch heads weakening their own workflow.
 
 ## Ruleset and shadow status
@@ -311,14 +309,8 @@ must change, then rewrite and verify the manifest. PR CI checks committed WASM f
 `pnpm wasm:all` as a broad local fallback. Clean rebases can leave wasm stale; only
 `pnpm wasm:verify` proves freshness after generation or staging.
 
-### Agent evidence manifest and release tracked sets
+### Release tracked sets
 
-- **Agent evidence manifest**: `evidence/agent-campaign/manifest.json` pins the SHA-256 of every
-  fixture its suites read, and `scripts/__tests__/agentCampaignHarness.spec.ts` fails in the
-  pull request's static validation when a pinned file changes. `pnpm evidence:gate --manifest evidence/agent-campaign/manifest.json`
-  lists stale digests; regenerate with
-  `pnpm evidence:gate --manifest evidence/agent-campaign/manifest.json --write` and commit the
-  rewrite.
 - **Release tracked sets**: the `gitPathspecs` of `GRAND_BOULE_RELEASE_REGISTRY` in
   `scripts/checkReleaseInventory.ts` reach outside the Grand Boule module into Transport MIDI
   scheduling, AudioEngine runtime and worklet files, and the command handler maps and argument

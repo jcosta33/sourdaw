@@ -1,7 +1,4 @@
-import { afterEach, describe, expect, it } from 'vitest';
-
-import { type Clip, defaultTrackState, trackStore } from '#/modules/Arrangement/stores';
-import { createTrack, trimClipStart } from '#/modules/Arrangement/useCases';
+import { describe, expect, it } from 'vitest';
 
 import { type ClipPlacement, resolveAudibleNoteWindow } from '../audibleNoteWindow';
 
@@ -11,48 +8,6 @@ const placement = (overrides: Partial<ClipPlacement> = {}): ClipPlacement => ({
     midiOffsetBeats: 0,
     loopEnabled: false,
     ...overrides,
-});
-
-describe('the window of a looped clip whose start was trimmed by a whole loop', () => {
-    afterEach(() => {
-        trackStore.set(structuredClone(defaultTrackState));
-    });
-
-    it('still opens on the rows the loop was written on', () => {
-        const track = createTrack({ id: 't-keys', name: 'Keys', kind: 'midi', withoutDefaultDevice: true });
-        const riff: Clip = {
-            id: 'c-keys',
-            trackId: 't-keys',
-            name: 'Riff',
-            type: 'midi',
-            startBeat: 4,
-            endBeat: 18,
-            loopEnabled: true,
-            loopLength: 4,
-            loopOriginBeat: 4,
-            fadeInBeats: 0,
-            fadeOutBeats: 0,
-            gain: 1,
-            color: '',
-            locked: false,
-            muted: false,
-        };
-        trackStore.set({ ...defaultTrackState, tracks: [{ ...track, clips: [riff] }] });
-
-        expect(trimClipStart('c-keys', 8)).toBe(true);
-
-        const trimmed = trackStore.value!.tracks[0]!.clips[0]!;
-        expect(
-            resolveAudibleNoteWindow({
-                startBeat: trimmed.startBeat,
-                endBeat: trimmed.endBeat,
-                midiOffsetBeats: trimmed.midiOffsetBeats ?? 0,
-                loopEnabled: true,
-                configuredLoopLengthBeats: trimmed.loopLength,
-                loopOriginBeat: trimmed.loopOriginBeat,
-            })
-        ).toEqual({ startBeat: 0, endBeat: 4, windowLengthBeats: 4 });
-    });
 });
 
 describe('resolveAudibleNoteWindow', () => {

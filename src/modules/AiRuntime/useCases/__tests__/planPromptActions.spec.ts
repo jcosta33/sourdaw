@@ -78,16 +78,16 @@ vi.mock('#/modules/Project/useCases', async (importOriginal) => ({
 vi.mock('../parsePromptToActions', () => ({
     parsePromptToActions: mocks.parsePromptToActions,
 }));
-vi.mock('../agentReference/prepareStemImport', () => ({
+vi.mock('../stemImport/prepareStemImport', () => ({
     prepareStemImport: mocks.prepareStemImport,
 }));
-vi.mock('../agentReference/createStemImportPromptScope', () => ({
+vi.mock('../stemImport/createStemImportPromptScope', () => ({
     createStemImportPromptScope: mocks.createStemImportPromptScope,
 }));
-vi.mock('../agentReference/discardPreparedStemImportResources', () => ({
+vi.mock('../stemImport/discardPreparedStemImportResources', () => ({
     discardPreparedStemImportResources: mocks.discardRawPreparedStemImportResources,
 }));
-vi.mock('../agentReference/registerPreparedStemImportResources', () => ({
+vi.mock('../stemImport/registerPreparedStemImportResources', () => ({
     preparedStemImportResources: {
         register: mocks.registerPreparedStemImportResources,
         discard: mocks.discardRegisteredPreparedStemImportResources,

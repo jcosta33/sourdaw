@@ -57,8 +57,6 @@ import {
     configureAiWorkflowCommandPreflightFixture,
     resetAiWorkflowCommandPreflightFixture,
 } from './aiWorkflowCommandPreflightFixture';
-import { advertisedAnswerSchema } from './answerWireFixture';
-import { literalMetricIntakeTurn } from './metricGoalWorkflowFixture';
 
 beforeEach(() => {
     fillCommandRegisteredPorts();
@@ -218,22 +216,6 @@ function getHostedRequestBody(): string {
     return body;
 }
 
-function assertAdvertisedToolSchema(
-    schema: ReturnType<typeof advertisedAnswerSchema>
-): asserts schema is ReturnType<typeof advertisedAnswerSchema> &
-    import('../../models/ToolDefinitions').ToolSchema['function'] {
-    const parameters = schema.parameters;
-    if (
-        parameters.type !== 'object' ||
-        !isRecord(parameters.properties) ||
-        !Array.isArray(parameters.required) ||
-        !parameters.required.every((entry: unknown) => typeof entry === 'string') ||
-        (parameters.additionalProperties !== undefined && typeof parameters.additionalProperties !== 'boolean')
-    ) {
-        throw new TypeError('Expected the actual advertised object tool schema.');
-    }
-}
-
 function isRecord(value: unknown): value is Record<string, unknown> {
     return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
@@ -251,7 +233,7 @@ function getProviderSection(userMessage: string, section: string): Record<string
     return parsed;
 }
 
-function asCommandBatchProposal(plan: readonly ProviderCall[]): ProviderCall[] {
+function asCommandBatchProposal(plan: readonly ProviderCall[], protectedTargetIds: readonly string[]): ProviderCall[] {
     return [
         {
             name: 'command.batch.propose',
@@ -275,7 +257,7 @@ function asCommandBatchProposal(plan: readonly ProviderCall[]): ProviderCall[] {
                                 ? [{ startBeat: call.arguments.beat, endBeat: call.arguments.beat }]
                                 : []
                         ),
-                        protectedTargetIds: ['track-drum-bus'],
+                        protectedTargetIds: [...protectedTargetIds],
                         protectedRanges: [],
                     },
                     capabilityIds: [...new Set(plan.map((call) => call.name))],
@@ -333,7 +315,7 @@ function assertDiscoveredCommandSchemas(receipts: readonly unknown[], names: rea
     if (
         !isRecord(discovery) ||
         discovery.status !== 'success' ||
-        discovery.turn !== 2 ||
+        discovery.turn !== 1 ||
         !isRecord(discovery.data) ||
         discovery.data.schema !== 'sourdaw.agent-tool-catalog' ||
         discovery.data.schemaVersion !== 1 ||
@@ -375,57 +357,37 @@ function toolCallsResponse(calls: readonly ProviderCall[]): Response {
     );
 }
 
-function setProviderPlan(plan: readonly ProviderCall[]): void {
+function setProviderPlan(
+    plan: readonly ProviderCall[],
+    protectedTargetIds: readonly string[] = ['track-drum-bus']
+): void {
     const names = [...new Set(plan.map((call) => call.name))];
     let webLlmTurn = 0;
-    runtimeMocks.generateWebLlmCompletion.mockImplementation((systemPrompt, userMessage) => {
-        const phase = webLlmTurn % 3;
+    runtimeMocks.generateWebLlmCompletion.mockImplementation((_systemPrompt, userMessage) => {
+        const phase = webLlmTurn % 2;
         webLlmTurn += 1;
-        // The exact mixer controls are literal; every correction still enters through live intake.
         if (phase === 0) {
-            return Promise.resolve(JSON.stringify(literalMetricIntakeTurn(userMessage, systemPrompt)));
-        }
-        if (phase === 1) {
             return Promise.resolve(
                 JSON.stringify([{ name: 'agent.catalog.discover', arguments: { category: 'command', names } }])
             );
         }
         assertDiscoveredCommandSchemas(getApplicationToolReceipts(userMessage), names);
-        return Promise.resolve(JSON.stringify(asCommandBatchProposal(plan)));
+        return Promise.resolve(JSON.stringify(asCommandBatchProposal(plan, protectedTargetIds)));
     });
     let hostedTurn = 0;
     runtimeMocks.fetch.mockImplementation((_input, init) => {
         if (typeof init?.body !== 'string') {
             throw new TypeError('Expected hosted provider request body');
         }
-        const phase = hostedTurn % 3;
+        const phase = hostedTurn % 2;
         hostedTurn += 1;
-        const request: unknown = JSON.parse(init.body);
-        const userMessage =
-            isRecord(request) && Array.isArray(request.messages)
-                ? request.messages.find(
-                      (message) => isRecord(message) && message.role === 'user' && typeof message.content === 'string'
-                  )
-                : undefined;
-        if (!isRecord(userMessage) || typeof userMessage.content !== 'string') {
-            throw new TypeError('Expected hosted provider user message');
-        }
         if (phase === 0) {
-            const schema = advertisedAnswerSchema(request);
-            assertAdvertisedToolSchema(schema);
-            return Promise.resolve(
-                toolCallsResponse(
-                    literalMetricIntakeTurn(userMessage.content, [{ type: 'function', function: schema }])
-                )
-            );
-        }
-        if (phase === 1) {
             return Promise.resolve(
                 toolCallsResponse([{ name: 'agent.catalog.discover', arguments: { category: 'command', names } }])
             );
         }
         assertDiscoveredCommandSchemas(getReplayedToolReceipts(init.body), names);
-        return Promise.resolve(toolCallsResponse(asCommandBatchProposal(plan)));
+        return Promise.resolve(toolCallsResponse(asCommandBatchProposal(plan, protectedTargetIds)));
     });
 }
 
@@ -896,6 +858,34 @@ describe('mix prompt workflow', () => {
         expect(receipt?.content).toContain('Outcome: committed');
         expect(receipt?.content).toContain('Protected unchanged: "Drum Bus" (track-drum-bus)');
     });
+
+    it.each([{ label: 'declares the Drum Bus protected', protectedTargetIds: ['track-drum-bus'] }])(
+        'proposes the mix naming the Drum Bus unchanged when the proposal $label',
+        async ({ protectedTargetIds }) => {
+            setProviderPlan(providerPlan, protectedTargetIds);
+
+            await sendChatMessage(PROMPT);
+
+            const confirmation = getPendingActionConfirmation(getConfirmationId());
+            expect(confirmation?.actions.map((action) => action.type)).toEqual([
+                'setTrackGain',
+                'setTrackPan',
+                'setTrackPan',
+                'muteTrack',
+            ]);
+            expect(confirmation?.protectedUnchanged).toEqual([{ id: 'track-drum-bus', name: 'Drum Bus' }]);
+
+            await expect(confirmPendingChatActions({ confirmationId: confirmation?.id ?? '' })).resolves.toEqual({
+                status: 'executed',
+            });
+
+            expectExactMix();
+            const receipt = chatStore.value?.messages.find(
+                (message) => message.pendingActionConfirmationId === confirmation?.id
+            );
+            expect(receipt?.content).toContain('Protected unchanged: "Drum Bus" (track-drum-bus)');
+        }
+    );
 
     it('rejects provider enlargement that targets the protected Drum Bus', async () => {
         setProviderPlan([

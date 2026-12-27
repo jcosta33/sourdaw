@@ -1,48 +1,39 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDispatchRegisteredPorts';
+import { registerDeviceEnginePorts } from '#/app/registerDeviceEnginePorts';
 import { createMockAudioContext, createMockAudioNode, MockAudioBuffer } from '#/helpers/__tests__/audioContext.mock';
 import {
     configureAutomergeStoragePort,
     flushAutomergeStorageWrites,
 } from '#/infra/store/storage/createAutomergeStorage';
+import { takeLaneStore, trackStore, type Clip } from '#/modules/Arrangement/stores';
+import { createTrack, runtimeGraphTopology } from '#/modules/Arrangement/useCases';
+import {
+    cacheAudioBuffer,
+    configureRuntimeGraphProjectRevisionValidator,
+    configureRuntimeGraphTopologyValidator,
+    initEngineDeviceCollaborators,
+    readAudioEngine,
+    removeTrackStrip,
+} from '#/modules/AudioEngine/useCases';
+import {
+    captureProjectRevision,
+    createCrdtDoc,
+    registerCrdtStorageRuntime,
+    removeCrdtDoc,
+    resetCrdtProjectAuthority,
+} from '#/modules/CrdtDocument/useCases';
 
 import { defaultTransportState } from '../../../models/TransportState';
+import { playheadClockRef } from '../../../stores/playheadClockRef';
+import { tempoMapStore } from '../../../stores/tempoMapStore';
+import { transportStore } from '../../../stores/transportStore';
+import { startPlayback } from '../../transportControls/startPlayback';
+import { stopPlayback } from '../../transportControls/stopPlayback';
+import { disposePlayheadScheduler } from '../disposePlayheadScheduler';
+import { schedulerSession } from '../schedulerSession';
 
-import type { Clip } from '#/modules/Arrangement/stores';
-
-async function importRuntime() {
-    // Construct the real singleton only after its external AudioContext exists.
-    // Enter one graph before its barrels, as the Scoring composition test does.
-    await import('#/app/registerProjectLifecycle');
-    const devices = await import('#/app/registerDeviceEnginePorts');
-    const arrangement = await import('#/modules/Arrangement/useCases');
-    const arrangementStores = await import('#/modules/Arrangement/stores');
-    const audio = await import('#/modules/AudioEngine/useCases');
-    const crdt = await import('#/modules/CrdtDocument/useCases');
-    const clock = await import('../../../stores/playheadClockRef');
-    const tempo = await import('../../../stores/tempoMapStore');
-    const transport = await import('../../../stores/transportStore');
-    const start = await import('../../transportControls/startPlayback');
-    const stop = await import('../../transportControls/stopPlayback');
-    const disposal = await import('../disposePlayheadScheduler');
-    const session = await import('../schedulerSession');
-    return {
-        devices,
-        arrangement,
-        arrangementStores,
-        audio,
-        crdt,
-        clock,
-        tempo,
-        transport,
-        start,
-        stop,
-        disposal,
-        session,
-    };
-}
-
-let runtime: Awaited<ReturnType<typeof importRuntime>>;
 let setupComplete = false;
 
 class SchedulerWorker {
@@ -105,7 +96,7 @@ describe('audio admission at an off-grid transport loop end', () => {
     let clockMs = 0;
     let firstSourceCostMs = 0;
 
-    beforeAll(async () => {
+    beforeAll(() => {
         context.currentTime = 8;
         context.createBufferSource.mockImplementation(() => {
             if (sources.length === 0) {
@@ -126,24 +117,22 @@ describe('audio admission at an off-grid transport loop end', () => {
                 }
             }
         );
-        runtime = await importRuntime();
-        runtime.devices.registerDeviceEnginePorts();
-        // Imported here, after the AudioContext stub, so the fill's barrels do not construct the singleton earlier.
-        const { fillActionDispatchRegisteredPorts } = await import('#/app/__tests__/fillActionDispatchRegisteredPorts');
+        // Stub AudioContext globals before registerDeviceEnginePorts constructs the engine.
+        registerDeviceEnginePorts();
         fillActionDispatchRegisteredPorts();
         setupComplete = true;
-    }, 30_000);
+    });
 
     beforeEach(() => {
         sources.length = 0;
         workers.length = 0;
         context.currentTime = 8;
         configureAutomergeStoragePort(null);
-        runtime.crdt.resetCrdtProjectAuthority('audio loop-end admission');
-        runtime.crdt.removeCrdtDoc('root');
-        runtime.crdt.createCrdtDoc('root');
-        runtime.crdt.registerCrdtStorageRuntime();
-        expect(runtime.audio.readAudioEngine().context).toBe(context);
+        resetCrdtProjectAuthority('audio loop-end admission');
+        removeCrdtDoc('root');
+        createCrdtDoc('root');
+        registerCrdtStorageRuntime();
+        expect(readAudioEngine().context).toBe(context);
         vi.stubGlobal(
             'Worker',
             class extends SchedulerWorker {
@@ -153,15 +142,11 @@ describe('audio admission at an off-grid transport loop end', () => {
                 }
             }
         );
-        runtime.audio.configureRuntimeGraphProjectRevisionValidator(
-            (revision) => runtime.crdt.captureProjectRevision() === revision
-        );
-        runtime.audio.configureRuntimeGraphTopologyValidator(
-            runtime.arrangement.runtimeGraphTopology.matchesCurrentProject
-        );
-        runtime.audio.initEngineDeviceCollaborators();
-        runtime.arrangementStores.takeLaneStore.set({ lanes: [] });
-        runtime.tempo.tempoMapStore.set({ changes: [] });
+        configureRuntimeGraphProjectRevisionValidator((revision) => captureProjectRevision() === revision);
+        configureRuntimeGraphTopologyValidator(runtimeGraphTopology.matchesCurrentProject);
+        initEngineDeviceCollaborators();
+        takeLaneStore.set({ lanes: [] });
+        tempoMapStore.set({ changes: [] });
         clockMs = performance.now();
         firstSourceCostMs = 0;
         vi.spyOn(performance, 'now').mockImplementation(() => clockMs);
@@ -172,23 +157,23 @@ describe('audio admission at an off-grid transport loop end', () => {
         if (!setupComplete) {
             return;
         }
-        await runtime.stop.stopPlayback();
-        runtime.disposal.disposePlayheadScheduler();
-        runtime.audio.removeTrackStrip('seam-audio');
-        runtime.audio.readAudioEngine().setUseCaseDeviceCollaborators(null);
-        runtime.audio.configureRuntimeGraphProjectRevisionValidator(null);
-        runtime.audio.configureRuntimeGraphTopologyValidator(null);
-        runtime.arrangementStores.trackStore.set({ tracks: [], selectedTrackId: null, ghostClips: [] });
-        runtime.transport.transportStore.set(defaultTransportState);
+        await stopPlayback();
+        disposePlayheadScheduler();
+        removeTrackStrip('seam-audio');
+        readAudioEngine().setUseCaseDeviceCollaborators(null);
+        configureRuntimeGraphProjectRevisionValidator(null);
+        configureRuntimeGraphTopologyValidator(null);
+        trackStore.set({ tracks: [], selectedTrackId: null, ghostClips: [] });
+        transportStore.set(defaultTransportState);
         flushAutomergeStorageWrites();
         configureAutomergeStoragePort(null);
-        runtime.crdt.removeCrdtDoc('root');
+        removeCrdtDoc('root');
     });
 
     afterAll(async () => {
         try {
             if (setupComplete) {
-                await runtime.audio.readAudioEngine().dispose();
+                await readAudioEngine().dispose();
             }
         } finally {
             vi.unstubAllGlobals();
@@ -199,16 +184,16 @@ describe('audio admission at an off-grid transport loop end', () => {
         const dying = MockAudioBuffer.create(1, 48_000, 48_000);
         const incoming = MockAudioBuffer.create(1, 24_000, 48_000);
         const excluded = MockAudioBuffer.create(1, 12_000, 48_000);
-        runtime.audio.cacheAudioBuffer({ bufferId: 'dying', buffer: dying });
-        runtime.audio.cacheAudioBuffer({ bufferId: 'incoming', buffer: incoming });
-        runtime.audio.cacheAudioBuffer({ bufferId: 'excluded', buffer: excluded });
-        const track = runtime.arrangement.createTrack({
+        cacheAudioBuffer({ bufferId: 'dying', buffer: dying });
+        cacheAudioBuffer({ bufferId: 'incoming', buffer: incoming });
+        cacheAudioBuffer({ bufferId: 'excluded', buffer: excluded });
+        const track = createTrack({
             id: 'seam-audio',
             name: 'Seam audio',
             kind: 'audio',
             withoutDefaultDevice: true,
         });
-        runtime.arrangementStores.trackStore.set({
+        trackStore.set({
             tracks: [
                 {
                     ...track,
@@ -218,7 +203,7 @@ describe('audio admission at an off-grid transport loop end', () => {
             selectedTrackId: track.id,
             ghostClips: [],
         });
-        runtime.transport.transportStore.set({
+        transportStore.set({
             ...defaultTransportState,
             tempo: 120,
             playheadPosition: 1.525,
@@ -230,21 +215,21 @@ describe('audio admission at an off-grid transport loop end', () => {
         flushAutomergeStorageWrites();
         const onRoll = vi.fn<(seconds: number, beat: number) => void>();
 
-        await runtime.start.startPlayback(onRoll);
+        await startPlayback(onRoll);
         return { dying, incoming, excluded, onRoll };
     }
 
     async function deliverTickAt(audioSeconds: number): Promise<void> {
         context.currentTime = audioSeconds;
         workers[0]!.deliver();
-        expect(runtime.session.schedulerSession.tickInFlight).toBe(true);
-        await vi.waitFor(() => expect(runtime.session.schedulerSession.tickInFlight).toBe(false));
+        expect(schedulerSession.tickInFlight).toBe(true);
+        await vi.waitFor(() => expect(schedulerSession.tickInFlight).toBe(false));
     }
 
     it('excludes the loopEnd clip from the dying pass and starts loopStart once in the incoming pass', async () => {
         const { dying, incoming, excluded, onRoll } = await startBeforeLoopEnd();
 
-        expect(runtime.transport.transportStore.value?.isPlaying).toBe(true);
+        expect(transportStore.value?.isPlaying).toBe(true);
         expect(onRoll).toHaveBeenCalledExactlyOnceWith(8.1, 1.525);
         expect(sources).toHaveLength(2);
         expect(sources[0]?.buffer).toBe(dying);
@@ -256,7 +241,7 @@ describe('audio admission at an off-grid transport loop end', () => {
         expect(sources.map((source) => Math.round(Number(source.start.mock.calls[0]?.[0]) * 48_000))).toEqual([
             388_800, 392_400,
         ]);
-        expect(runtime.clock.playheadClockRef.pendingLoopSeam).toMatchObject({
+        expect(playheadClockRef.pendingLoopSeam).toMatchObject({
             loopStart: 0.125,
             loopEnd: 1.675,
             passIndex: 1,
@@ -265,8 +250,8 @@ describe('audio admission at an off-grid transport loop end', () => {
 
         await deliverTickAt(8.175);
 
-        expect(runtime.clock.playheadClockRef.pendingLoopSeam).toBeNull();
-        expect(runtime.clock.playheadClockRef.beat).toBeCloseTo(0.125, 12);
+        expect(playheadClockRef.pendingLoopSeam).toBeNull();
+        expect(playheadClockRef.beat).toBeCloseTo(0.125, 12);
         expect(sources).toHaveLength(2);
         expect(sources.map((source) => source.start.mock.calls.length)).toEqual([1, 1]);
         expect(sources.map((source) => source.buffer)).not.toContain(excluded);

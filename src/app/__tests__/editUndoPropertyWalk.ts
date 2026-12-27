@@ -36,30 +36,6 @@ export const HISTORY_METADATA_FIELDS = [
     'actionHistory',
 ] as const;
 
-export type KnownUndoDefect = {
-    symptom: string;
-    /** The walk that found it: seed, and the failing prefix by action type. */
-    foundBy: { seed: number; prefix: string };
-    /** The narrow handling that keeps the walks passing meanwhile. */
-    handling: string;
-};
-
-/**
- * Real product defects the walks found. Each is excluded as narrowly as possible, and has a pinned
- * reproduction in the spec that runs the shortest explicit action list and asserts the exact wrong
- * result observed today (it is not the specification). A fix, and an unrelated break, both change that
- * result and turn the case red; the fix PR replaces the pin with the correct exact-undo assertion and
- * deletes the matching handling below. Product code is out of scope for this lane, so nothing is fixed here.
- */
-export const KNOWN_UNDO_DEFECTS = {
-    'D1-move-marker-rounds-undo': {
-        symptom:
-            'moveMarker rounds to a whole beat and is its own inverse, so undoing a move off a fractional beat restores the rounded beat (markers.markers[0].beat: expected 2.5, got 3)',
-        foundBy: { seed: 1, prefix: 'addMarker {beat:2.5}, moveMarker {beat:10.5}, undo (13 steps in all)' },
-        handling: 'editUndoWalkActions.ts generates marker beats as whole numbers (markerBeat)',
-    },
-} as const satisfies Record<string, KnownUndoDefect>;
-
 export type WalkProperty = 'undo-all' | 'redo-all' | 'save-reopen' | 'interleaved';
 
 export type WalkStep = { kind: 'action'; family: string; action: AppAction } | { kind: 'undo' } | { kind: 'redo' };

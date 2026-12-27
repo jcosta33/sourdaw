@@ -7,6 +7,7 @@ use crate::audio_ports::AUDIO_PORTS;
 use crate::gui::GUI;
 use crate::instance::Instance;
 use crate::params::{LEVEL_PARAM_ID, PARAMS};
+use crate::report::report_process_environment;
 use crate::tone::{Tone, LEVEL_MAX, LEVEL_MIN};
 use clap_sys::events::{
     clap_event_param_value, clap_input_events, CLAP_CORE_EVENT_SPACE_ID, CLAP_EVENT_PARAM_VALUE,
@@ -67,6 +68,7 @@ pub(crate) unsafe fn tone_from_plugin<'a>(plugin: *const clap_plugin) -> Option<
 }
 
 pub(crate) unsafe extern "C" fn init(_plugin: *const clap_plugin) -> bool {
+    report_process_environment();
     true
 }
 

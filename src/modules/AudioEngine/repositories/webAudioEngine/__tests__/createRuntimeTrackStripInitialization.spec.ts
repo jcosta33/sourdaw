@@ -662,4 +662,110 @@ describe('createRuntimeTrackStripInitialization', () => {
         expect(existing.strip.outputId).toBe('master');
         expect(revision.current()).toBe(0);
     });
+
+    it('rejects and disposes the private strip when addDevice returns false for an admitted device during fresh build', () => {
+        const { initialization, ports, revision, calls, nodes } = createFixture();
+        const createdNodes: FakeTrackNode[] = [];
+        vi.mocked(ports.createTrackNode).mockImplementation((trackId: string) => {
+            calls.push(`create:${trackId}`);
+            const node = createFakeTrackNode(trackId);
+            const defaultAddDevice = node.addDevice.getMockImplementation()!;
+            node.addDevice.mockImplementation((id, type, externalInstanceId, preceding, parameterIds) => {
+                if (id === 'comp-1') {
+                    return false;
+                }
+                return defaultAddDevice(id, type, externalInstanceId, preceding, parameterIds);
+            });
+            node.dispose.mockImplementation(() => calls.push(`dispose:${trackId}`));
+            createdNodes.push(node);
+            return node as unknown as TrackNode;
+        });
+
+        const result = initialization.apply(createDelta([EQ, COMP]));
+
+        expect(result).toEqual({
+            acceptance: 'rejected',
+            application: 'not-applied',
+            reason: 'Track track-1 could not construct admitted device comp-1 (compressor)',
+        });
+        expect(calls).toEqual(['create:track-1', 'unregister:track-1', 'dispose:track-1']);
+        expect(nodes.has('track-1')).toBe(false);
+        expect(createdNodes[0]?.dispose).toHaveBeenCalledOnce();
+        expect(revision.current()).toBe(0);
+        expect(notifyUser).not.toHaveBeenCalled();
+    });
+
+    it('rolls back earlier admitted devices and rejects when addDevice returns false for an admitted device during unrouted strip hydration', () => {
+        const existing = createFakeTrackNode('track-1', [], undefined);
+        const defaultAddDevice = existing.addDevice.getMockImplementation()!;
+        existing.addDevice.mockImplementation((id, type, externalInstanceId, preceding, parameterIds) => {
+            if (id === 'comp-1') {
+                return false;
+            }
+            return defaultAddDevice(id, type, externalInstanceId, preceding, parameterIds);
+        });
+        const { initialization, revision, calls, nodes } = createFixture([existing]);
+
+        const result = initialization.apply(createDelta([EQ, COMP]));
+
+        expect(result).toEqual({
+            acceptance: 'rejected',
+            application: 'not-applied',
+            reason: 'Track track-1 could not construct admitted device comp-1 (compressor)',
+        });
+        expect(existing.detachTransientDevice).toHaveBeenCalledExactlyOnceWith('eq-1');
+        expect(existing.dispose).not.toHaveBeenCalled();
+        expect(calls).toEqual([]);
+        expect(nodes.has('track-1')).toBe(true);
+        expect(existing.strip.deviceNodes).toEqual([]);
+        expect(existing.strip.outputId).toBeUndefined();
+        expect(revision.current()).toBe(0);
+        expect(notifyUser).not.toHaveBeenCalled();
+    });
+
+    it('escalates to needs-reconcile with failed compensation when rollback throws after an admitted device returns false', () => {
+        const existing = createFakeTrackNode('track-1', [], undefined);
+        const defaultAddDevice = existing.addDevice.getMockImplementation()!;
+        existing.addDevice.mockImplementation((id, type, externalInstanceId, preceding, parameterIds) => {
+            if (id === 'comp-1') {
+                return false;
+            }
+            return defaultAddDevice(id, type, externalInstanceId, preceding, parameterIds);
+        });
+        existing.detachTransientDevice.mockImplementationOnce(() => {
+            throw new Error('detach failed');
+        });
+        const { initialization, revision, nodes } = createFixture([existing]);
+
+        expect(initialization.apply(createDelta([EQ, COMP]))).toMatchObject({
+            acceptance: 'accepted',
+            application: 'needs-reconcile',
+            compensation: 'failed',
+            runtimeRevision: 0,
+        });
+        expect(nodes.has('track-1')).toBe(true);
+        expect(revision.current()).toBe(0);
+        expect(notifyUser).not.toHaveBeenCalled();
+    });
+
+    it('skips scheduler instruments without calling addDevice and applies persistent devices', () => {
+        const synth: RuntimeGraphDeltaDevice = { id: 'synth-1', type: 'builtin-synth', parameterIds: [] };
+        const { initialization, revision, created } = createFixture();
+        const delta = createDelta([synth, EQ]);
+
+        const result = initialization.apply(delta);
+
+        expect(result).toEqual({
+            acceptance: 'accepted',
+            application: 'applied',
+            correlation: delta.correlation,
+            runtimeRevision: 1,
+        });
+        expect(created[0]?.addDevice).toHaveBeenCalledExactlyOnceWith('eq-1', 'equalizer', undefined, undefined, [
+            'gain',
+        ]);
+        expect(created[0]?.strip.deviceNodes.map((device) => device.deviceId)).toEqual(['eq-1']);
+        expect(revision.current()).toBe(1);
+        expect(notifyUser).not.toHaveBeenCalled();
+    });
 });

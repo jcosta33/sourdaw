@@ -9,11 +9,13 @@ import { cn } from '#/utils/Styles/cn';
 import { SourdawLogo } from '../../components/SourdawLogo';
 
 import type { TemplateGallery } from '#/modules/Project/presentations/views';
-import type { getRecentProjects } from '#/modules/Project/useCases';
+import type { getRecentProjects, listStoredProjects } from '#/modules/Project/useCases';
 
-export type LaunchView = 'home' | 'grid' | 'loading';
+export type LaunchView = 'home' | 'grid' | 'all-projects' | 'loading';
 export type GalleryCategory = NonNullable<ComponentProps<typeof TemplateGallery>['initialCategory']>;
 export type RecentProject = ReturnType<typeof getRecentProjects>[number];
+export type StoredProject = Awaited<ReturnType<typeof listStoredProjects>>[number];
+export type ReadableStoredProject = Extract<StoredProject, { readonly status: 'readable' }>;
 
 export const LOADING_QUIPS = [
     'Preheating the oven…',

@@ -2,14 +2,23 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import {
+    stopAppTree,
+    type KnownProcesses,
+    type ProcessRow,
+    type TreeDependencies,
+    type TreeStop,
+} from '../listening/runner/appProcessTree.ts';
+import { installEmergencyHandlers } from '../listening/runner/deviceSession.ts';
 import { assembleLiveRun, launchInOrder, type LaunchHooks } from '../listening/runner/liveRunAssembly.ts';
 import { createLiveWiring, type LiveWiring } from '../listening/runner/liveSessionWiring.ts';
+import { recoverPendingRestore } from '../listening/runner/pendingRecovery.ts';
 import { readPendingRestore } from '../listening/runner/pendingRestore.ts';
 import { createRunRecord } from '../listening/runner/runRecord.ts';
+import { createTripHandler } from '../listening/runner/watchdogTrip.ts';
 
-import type { TreeStop } from '../listening/runner/appProcessTree.ts';
 import type { OutputWatch } from '../listening/runner/outputGuard.ts';
 
 const SNAPSHOT = { output: 'Built-in Speakers', input: 'Built-in Microphone' };
@@ -36,7 +45,7 @@ describe('the live run assembled from its wiring (#8651)', () => {
     /** The real wiring over doubles, with `settle` observed; nothing touches a real device or lock. */
     function build(options: {
         drive: (watch: OutputWatch, hooks: LaunchHooks, wiring: LiveWiring) => Promise<void>;
-        stopTree?: (root: number) => TreeStop;
+        stopTree?: (root: number, known: KnownProcesses) => TreeStop;
     }) {
         const record = createRunRecord({
             scenarioId: 'assembly',
@@ -87,9 +96,9 @@ describe('the live run assembled from its wiring (#8651)', () => {
             armWatch: () => WATCH,
             drive: (watch, hooks) => options.drive(watch, hooks, wiring),
             quit: () => Promise.resolve(),
-            stopTree: (root) => {
+            stopTree: (root, known) => {
                 stopped.push(root);
-                return options.stopTree?.(root) ?? treeOf(root, true);
+                return options.stopTree?.(root, known) ?? treeOf(root, true);
             },
         });
         return { run, record, wiring, calls, settled, stopped };
@@ -237,6 +246,260 @@ describe('the live run assembled from its wiring (#8651)', () => {
         await run.stopApp();
 
         expect(wiring.emergency).toMatchObject({ appPid: 4242, launchStarted: true });
+    });
+
+    const STARTED = 'Tue Dec 22 10:00:00 2026';
+
+    /**
+     * The app's root (100) and a helper (200) that left its group and ignores SIGKILL, over a fake
+     * process table. `orphan` is what the table shows once the root has exited.
+     */
+    function survivorHost() {
+        // The stop trusts only a listing that shows this running process.
+        const self: ProcessRow = { pid: process.pid, ppid: 1, pgid: process.pid, zombie: false };
+        const host = {
+            rows: [
+                self,
+                { pid: 100, ppid: 50, pgid: 100, zombie: false, start: STARTED },
+                { pid: 200, ppid: 100, pgid: 200, zombie: false, start: STARTED },
+            ] as ProcessRow[],
+            signals: [] as string[],
+            clock: 0,
+        };
+        const dependencies: TreeDependencies = {
+            list: () => host.rows,
+            signal: (pid, group) => {
+                host.signals.push(`${group ? 'group' : 'pid'} ${String(pid)}`);
+                for (const row of host.rows) {
+                    if (row.pid !== 200 && (group ? row.pgid : row.pid) === pid) {
+                        row.zombie = true;
+                    }
+                }
+            },
+            sleep: (ms) => {
+                host.clock += ms;
+            },
+            now: () => host.clock,
+        };
+        const orphan: ProcessRow = { pid: 200, ppid: 1, pgid: 200, zombie: false, start: STARTED };
+        const stopTree = (root: number, known: KnownProcesses): TreeStop => stopAppTree(root, dependencies, 100, known);
+        return { host, self, orphan, dependencies, stopTree };
+    }
+
+    /** A launched run whose watchdog has tripped: the first stop of the run, which cannot kill pid 200. */
+    async function tripped() {
+        const fake = survivorHost();
+        const built = build({
+            drive: (_watch, hooks) => {
+                hooks.beforeLaunch();
+                hooks.onAppPid(100);
+                return Promise.resolve();
+            },
+            stopTree: fake.stopTree,
+        });
+        await built.run.drive(WATCH);
+        createTripHandler({
+            record: built.record,
+            snapshot: SNAPSHOT,
+            state: built.wiring.emergency,
+            saveSurvivors: built.wiring.saveSurvivors,
+            stopTree: fake.stopTree,
+            restore: (snapshot) => {
+                built.calls.push(`restore ${snapshot.output}`);
+                return OK;
+            },
+            hold: () => {
+                built.calls.push('hold');
+                return { ok: true, readBack: 'BlackHole 2ch', error: null };
+            },
+            readInput: () => 'BlackHole 2ch',
+        })('Elsewhere');
+        fake.host.signals.length = 0;
+        return { ...built, ...fake };
+    }
+
+    it('keeps the output held while a process an earlier stop could not kill is alive (#8965)', async () => {
+        const { run, host, self, orphan, calls } = await tripped();
+        host.rows = [self, orphan];
+
+        const tree = await run.stopApp();
+        run.settle(tree);
+
+        expect(tree).toMatchObject({ confirmed: false, survivors: [200] });
+        expect(calls).toEqual(['hold', 'hold']);
+    });
+
+    it('restores once a process an earlier stop could not kill has exited (#8965)', async () => {
+        const { run, host, self, calls } = await tripped();
+        host.rows = [self];
+
+        const tree = await run.stopApp();
+        run.settle(tree);
+
+        expect(tree).toMatchObject({ confirmed: true, survivors: [] });
+        expect(calls).toEqual(['hold', 'restore Built-in Speakers']);
+    });
+
+    it('neither waits for nor signals a new process that reused the pid (#8965)', async () => {
+        const { run, host, self, orphan, calls } = await tripped();
+        host.rows = [self, { ...orphan, start: 'Tue Dec 22 10:05:00 2026' }];
+
+        const tree = await run.stopApp();
+        run.settle(tree);
+
+        expect(tree).toMatchObject({ confirmed: true, survivors: [] });
+        expect(host.signals).not.toContain('pid 200');
+        expect(calls).toEqual(['hold', 'restore Built-in Speakers']);
+    });
+
+    it('still holds when the later listing gives no start time for the pid (#8965)', async () => {
+        const { run, host, self, calls } = await tripped();
+        host.rows = [self, { pid: 200, ppid: 1, pgid: 200, zombie: false }];
+
+        const tree = await run.stopApp();
+        run.settle(tree);
+
+        expect(tree).toMatchObject({ confirmed: false, survivors: [200] });
+        expect(calls).toEqual(['hold', 'hold']);
+    });
+
+    it('leaves an unrelated group leader that reused the root pid, and its group, alone (#8965)', async () => {
+        const { run, host, self, calls } = await tripped();
+        const start = 'Tue Dec 22 10:05:00 2026';
+        host.rows = [
+            self,
+            { pid: 100, ppid: 1, pgid: 100, zombie: false, start },
+            { pid: 101, ppid: 100, pgid: 100, zombie: false, start },
+        ];
+
+        const tree = await run.stopApp();
+        run.settle(tree);
+
+        expect(tree).toMatchObject({ confirmed: true, survivors: [] });
+        expect(host.signals).toEqual([]);
+        expect(calls).toEqual(['hold', 'restore Built-in Speakers']);
+    });
+
+    it('holds in the emergency cleanup that follows an unconfirmed trip (#8965)', async () => {
+        const { wiring, host, self, orphan, dependencies, calls } = await tripped();
+        host.rows = [self, orphan];
+        const handlers = new Map<string, (signal: string) => void>();
+        vi.spyOn(process, 'on').mockImplementation((event, listener) => {
+            handlers.set(String(event), listener as (signal: string) => void);
+            return process;
+        });
+        vi.spyOn(process, 'off').mockImplementation(() => process);
+        const remove = installEmergencyHandlers(wiring.emergency, {
+            stopTree: (root, timeoutMs, known) => stopAppTree(root, dependencies, timeoutMs, known),
+            restore: (snapshot) => {
+                calls.push(`restore ${snapshot.output}`);
+                return OK;
+            },
+            hold: () => {
+                calls.push('hold');
+                return { ok: true, readBack: 'BlackHole 2ch', error: null };
+            },
+            exit: () => undefined,
+            log: () => undefined,
+        });
+
+        handlers.get('SIGTERM')?.('SIGTERM');
+        remove();
+        vi.restoreAllMocks();
+
+        expect(calls).toEqual(['hold', 'hold']);
+    });
+
+    /** The next run's recovery over the record, listing `rows`; nothing matches the app marker. */
+    const recoveryOver = (calls: string[]) => (rows: ProcessRow[]) =>
+        recoverPendingRestore(recordPath(), {
+            isAlive: () => false,
+            list: () => rows,
+            findByMarker: () => [],
+            readOutput: () => 'BlackHole 2ch',
+            readInput: () => 'Built-in Microphone',
+            restore: (snapshot) => {
+                calls.push(`restore ${snapshot.output}`);
+                return OK;
+            },
+            hold: () => {
+                calls.push('hold');
+                return { ok: true, readBack: 'BlackHole 2ch', error: null };
+            },
+        });
+
+    /** A run that ended held because pid 200 outlived both stops; its pending-restore record stays. */
+    async function endedHeld() {
+        const fake = await tripped();
+        fake.host.rows = [fake.self, fake.orphan];
+        fake.run.settle(await fake.run.stopApp());
+        fake.calls.length = 0;
+        return { ...fake, recover: recoveryOver(fake.calls) };
+    }
+
+    it('has saved the survivor at the trip, so a runner killed before its end-of-run stop leaves it (#8965)', async () => {
+        const { self, orphan, calls } = await tripped();
+        calls.length = 0;
+
+        expect(readPendingRestore(recordPath())).toMatchObject({
+            kind: 'pending',
+            pending: { survivors: [{ pid: 200, start: STARTED }] },
+        });
+        expect(() => recoveryOver(calls)([self, orphan])).toThrow(/still alive \(200\)/u);
+        expect(calls).toEqual([]);
+    });
+
+    it('saves no survivors at a trip whose stop is confirmed (#8965)', async () => {
+        const { run, record, wiring } = build({
+            drive: (_watch, hooks) => {
+                hooks.beforeLaunch();
+                hooks.onAppPid(4242);
+                return Promise.resolve();
+            },
+        });
+        await run.drive(WATCH);
+
+        createTripHandler({
+            record,
+            snapshot: SNAPSHOT,
+            state: wiring.emergency,
+            saveSurvivors: wiring.saveSurvivors,
+            stopTree: (root) => treeOf(root, true),
+            restore: () => OK,
+            hold: () => ({ ok: true, readBack: 'BlackHole 2ch', error: null }),
+            readInput: () => 'BlackHole 2ch',
+        })('Elsewhere');
+
+        expect(readPendingRestore(recordPath())).toMatchObject({ kind: 'pending' });
+        expect(readPendingRestore(recordPath())).not.toHaveProperty('pending.survivors');
+    });
+
+    it('does not count a saved survivor that is now a zombie (#8965)', async () => {
+        const { recover, self, orphan } = await endedHeld();
+
+        expect(recover([self, { ...orphan, zombie: true }])).toMatchObject({ action: 'restored' });
+    });
+
+    it('refuses recovery while a process the dead run could not kill is alive (#8965)', async () => {
+        const { recover, self, orphan, calls } = await endedHeld();
+
+        expect(() => recover([self, orphan])).toThrow(/still alive \(200\)/u);
+        expect(calls).toEqual([]);
+        expect(readPendingRestore(recordPath()).kind).toBe('pending');
+    });
+
+    it('recovers once that process has exited (#8965)', async () => {
+        const { recover, self, calls } = await endedHeld();
+
+        expect(recover([self])).toMatchObject({ action: 'restored' });
+        expect(calls).toEqual(['restore Built-in Speakers']);
+    });
+
+    it('recovers when another process has since reused the saved pid (#8965)', async () => {
+        const { recover, self, orphan, calls } = await endedHeld();
+
+        expect(recover([self, { ...orphan, start: 'Tue Dec 22 10:05:00 2026' }])).toMatchObject({ action: 'restored' });
+        expect(calls).toEqual(['restore Built-in Speakers']);
     });
 });
 

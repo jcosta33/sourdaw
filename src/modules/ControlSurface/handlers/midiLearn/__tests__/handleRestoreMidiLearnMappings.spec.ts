@@ -598,6 +598,51 @@ describe('handleRemoveMidiMapping — isNoop', () => {
             false
         );
     });
+
+    it('emits a guarded redoAction that refuses via restoreMidiLearnMappings when a collaborator edits the restored mapping', () => {
+        setState({ mappingsSchemaVersion: 1, mappings: [mappingA, mappingB], isLearning: false, learningTarget: null });
+        const action = { type: 'removeMidiMapping' as const, payload: { mappingId: 'm1' } };
+
+        const description = handleRemoveMidiMapping.describe(action);
+        expect(description.inverseAction).toEqual({
+            type: 'restoreMidiLearnMappings',
+            payload: { expected: { mappings: [mappingB] }, replacement: { mappings: [mappingA, mappingB] } },
+        });
+        expect(description.redoAction).toEqual({
+            type: 'restoreMidiLearnMappings',
+            payload: { expected: { mappings: [mappingA, mappingB] }, replacement: { mappings: [mappingB] } },
+        });
+
+        expect(handleRemoveMidiMapping.execute(action)).toEqual({ status: 'written' });
+        const inverseAction = description.inverseAction;
+        const redoAction = description.redoAction;
+        if (inverseAction?.type !== 'restoreMidiLearnMappings' || redoAction?.type !== 'restoreMidiLearnMappings') {
+            throw new Error('Expected guarded restoreMidiLearnMappings inverse and redo actions');
+        }
+
+        expect(handleRestoreMidiLearnMappings.execute(inverseAction)).toEqual({ status: 'written' });
+        expect(mockValue?.mappings).toEqual([mappingA, mappingB]);
+
+        // Collaborator modifies mappingA before Redo runs.
+        const collaboratorEdited = { ...mappingA, maxValue: 0.75 };
+        setState({
+            mappingsSchemaVersion: 1,
+            mappings: [collaboratorEdited, mappingB],
+            isLearning: false,
+            learningTarget: null,
+        });
+        mockedSet.mockClear();
+
+        expect(handleRestoreMidiLearnMappings.execute(redoAction)).toEqual({ status: 'conflict' });
+        expect(mockedSet).not.toHaveBeenCalled();
+        expect(mockValue?.mappings).toEqual([collaboratorEdited, mappingB]);
+    });
+});
+
+describe('handleRestoreMidiLearnMappings — conflict capability', () => {
+    it('declares canReportConflict: true', () => {
+        expect(handleRestoreMidiLearnMappings.canReportConflict).toBe(true);
+    });
 });
 
 describe('handleRestoreMidiLearnMappings — execute', () => {

@@ -1,13 +1,11 @@
 import { logger } from '#/infra/logger/appLogger';
 import { batchStoreUpdates } from '#/infra/store/createStore';
+import { flushAutomergeStorageWrites } from '#/infra/store/storage/createAutomergeStorage';
 import { trackStore } from '#/modules/Arrangement/stores';
 import { rearmInputMonitoring } from '#/modules/Arrangement/useCases';
 import {
     clearRuntimeCachedAudioBuffers,
     forgetProjectLatchedPedals,
-    getAudioContext,
-    importCachedAudioBuffers,
-    prepareCachedAudioBuffersFromIdb,
     resetAudioGraph,
 } from '#/modules/AudioEngine/useCases';
 import { clearUndoHistory } from '#/modules/Command/useCases';
@@ -22,11 +20,15 @@ import { projectStore } from '../../../stores/projectStore';
 import { finishProjectLoading } from '../../finishProjectLoading';
 
 import { setAutoSaveHandle } from './autoSaveHandle';
-import { collectProjectAudioBufferIds } from './collectProjectAudioBufferIds';
 import { hydrateArrangementStoreFromProjectData } from './hydrateArrangementStoreFromProjectData';
 import { hydrateModuleStoresFromProjectData } from './hydrateModuleStoresFromProjectData';
 import { markOutgoingProjectDirtyAfterAbort } from './markOutgoingProjectDirtyAfterAbort';
 import { markProjectDurabilityPending } from './markProjectDurabilityPending';
+import {
+    prepareReplacementAudioBuffers,
+    type PreparedEmbeddedAudioBuffers,
+    type PreparedReplacementAudio,
+} from './prepareReplacementAudioBuffers';
 import {
     resetCrdtProjectWithTransportStopped,
     type OutgoingProjectDisposition,
@@ -50,6 +52,8 @@ type ReplaceProjectDataInput = {
     /** Buffers an importer already decoded, keyed by buffer id — staged and
      * persisted through the same candidate as the embedded ones. */
     decodedAudioBuffers?: Record<string, AudioBuffer>;
+    decodedDurabilitySources?: Parameters<typeof prepareReplacementAudioBuffers>[0]['decodedDurabilitySources'];
+    decodedFreezeProjectIds?: Parameters<typeof prepareReplacementAudioBuffers>[0]['decodedFreezeProjectIds'];
     /** `discard` when the replacement exists to drop the outgoing project's unsaved state. */
     outgoingProject?: OutgoingProjectDisposition;
     /** External authority that must remain current until this load switches project truth. */
@@ -66,13 +70,6 @@ type ProjectReplacementResult =
     | { status: 'failed' };
 
 type ReplacementContext = ReplaceProjectDataInput['context'];
-type PreparedEmbeddedAudioBuffers = NonNullable<Awaited<ReturnType<typeof importCachedAudioBuffers>>>;
-type PreparedStoredAudioBuffers = NonNullable<Awaited<ReturnType<typeof prepareCachedAudioBuffersFromIdb>>>;
-type PreparedReplacementAudio = {
-    preparedEmbeddedBuffers: PreparedEmbeddedAudioBuffers;
-    preparedStoredBuffers: PreparedStoredAudioBuffers;
-    referencedIds: string[];
-};
 
 function logPreparationFailure(context: ReplacementContext, error: unknown): void {
     logger.error(new Error(`[${context}] Project replacement preparation failed`, { cause: error }));
@@ -92,54 +89,6 @@ function createCommittedStepRunner(
             );
         }
     };
-}
-
-async function prepareReplacementAudioBuffers(input: {
-    context: ReplacementContext;
-    data: HydratableProjectData;
-    decodedAudioBuffers: Record<string, AudioBuffer> | undefined;
-    isCurrent: () => boolean;
-    canProceed: () => boolean;
-}): Promise<{ status: 'aborted'; cancelStored?: () => void } | ({ status: 'ready' } & PreparedReplacementAudio)> {
-    const { context, data, decodedAudioBuffers, isCurrent, canProceed } = input;
-    let preparedEmbeddedBuffers: PreparedEmbeddedAudioBuffers;
-    let preparedStoredBuffers: Awaited<ReturnType<typeof prepareCachedAudioBuffersFromIdb>>;
-    let referencedIds: string[];
-    try {
-        const audioContext = getAudioContext();
-        const embeddedAudioBuffers = data.audioBuffers ?? {};
-        referencedIds = collectProjectAudioBufferIds({ data });
-        const embeddedBufferIds = new Set([
-            ...Object.keys(embeddedAudioBuffers),
-            ...Object.keys(decodedAudioBuffers ?? {}),
-        ]);
-        const embeddedCandidate = await importCachedAudioBuffers({
-            audioContext,
-            buffers: embeddedAudioBuffers,
-            decodedBuffers: decodedAudioBuffers,
-            cacheIds: referencedIds,
-            shouldContinue: isCurrent,
-        });
-        if (!embeddedCandidate) {
-            return { status: 'aborted' };
-        }
-        preparedEmbeddedBuffers = embeddedCandidate;
-
-        preparedStoredBuffers = await prepareCachedAudioBuffersFromIdb({
-            audioContext,
-            bufferIds: referencedIds.filter((id) => !embeddedBufferIds.has(id)),
-            shouldContinue: isCurrent,
-        });
-    } catch (error) {
-        logPreparationFailure(context, error);
-        return { status: 'aborted' };
-    }
-
-    if (!preparedStoredBuffers || !canProceed()) {
-        return { status: 'aborted', cancelStored: preparedStoredBuffers?.cancel };
-    }
-
-    return { status: 'ready', preparedEmbeddedBuffers, preparedStoredBuffers, referencedIds };
 }
 
 async function teardownRuntimeForProjectSwitch(
@@ -223,6 +172,11 @@ async function commitHydratedProjectStores(
             );
             runCommittedStep('audio buffer verification', verifyAudioBufferReferences);
             runCommittedStep('undo history reset', clearUndoHistory);
+            // Hydration and metadata publication enqueue CRDT-backed store writes.
+            // Drain them while `loading` is still true so their terminal projection
+            // cannot mark an unedited loaded project dirty when `compactProject()`
+            // or a later animation frame flushes them (#8460).
+            runCommittedStep('hydrated Automerge storage write drain', flushAutomergeStorageWrites);
         });
     } catch (error) {
         degraded = true;
@@ -290,14 +244,13 @@ async function settleCommittedProjectPersistence(input: {
         degraded = true;
     });
 
-    let durable = true;
+    let compacted = false;
     if (isCurrent()) {
         try {
             await compactProject();
+            compacted = true;
         } catch (error) {
             degraded = true;
-            durable = false;
-            runCommittedStep('project durability pending', markProjectDurabilityPending);
             logger.error(new Error(`[${context}] Initial CRDT snapshot persistence failed`, { cause: error }));
         }
     }
@@ -306,12 +259,12 @@ async function settleCommittedProjectPersistence(input: {
     // then the loaded project is not the durable one, and an autosave
     // compacting it would move the authority past the one the reset recorded.
     const finalized = await finalizeProjectReset();
-    if (!finalized) {
-        durable = false;
+    const durable = compacted && finalized;
+    if (!durable && isCurrent()) {
         runCommittedStep('project durability pending', markProjectDurabilityPending);
     }
 
-    if (finalized && isCurrent()) {
+    if (durable && isCurrent()) {
         runCommittedStep('CRDT durability lifecycle start', () => setAutoSaveHandle(startCrdtAutoSave()));
     }
 
@@ -358,6 +311,8 @@ export async function replaceProjectData({
     context,
     data,
     decodedAudioBuffers,
+    decodedDurabilitySources,
+    decodedFreezeProjectIds,
     outgoingProject,
     shouldProceed,
     transaction,
@@ -494,11 +449,13 @@ export async function replaceProjectData({
         return transaction.isCurrent() && (shouldProceed === undefined || shouldProceed());
     }
     const preparedAudio = await prepareReplacementAudioBuffers({
-        context,
         data,
         decodedAudioBuffers,
+        decodedDurabilitySources,
+        decodedFreezeProjectIds,
         isCurrent: transaction.isCurrent,
         canProceed,
+        onError: (error) => logPreparationFailure(context, error),
     });
     if (preparedAudio.status === 'aborted') {
         cancelPreparedStoredCandidate = preparedAudio.cancelStored;

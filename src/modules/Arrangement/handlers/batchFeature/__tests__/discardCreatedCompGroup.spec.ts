@@ -69,4 +69,60 @@ describe('handleDiscardCreatedCompGroup', () => {
     it('is an internal non-undoable compensation action', () => {
         expect(handleDiscardCreatedCompGroup.undoable).toBe(false);
     });
+
+    it('declares conflict reporting and structural divergence guards', () => {
+        expect(handleDiscardCreatedCompGroup.canReportConflict).toBe(true);
+        expect(
+            handleDiscardCreatedCompGroup.canReapplyAfterDivergence?.(
+                {
+                    type: 'discardCreatedCompGroup',
+                    payload: { groupId: 'grp-1', expectedActiveGroupId: 'grp-1', replacementActiveGroupId: null },
+                },
+                { actions: [], actionIndex: 0 }
+            )
+        ).toBe(true);
+        expect(
+            handleDiscardCreatedCompGroup.canReapplyAfterDivergence?.(
+                {
+                    type: 'discardCreatedCompGroup',
+                    payload: { groupId: '', expectedActiveGroupId: null, replacementActiveGroupId: null },
+                },
+                { actions: [], actionIndex: 0 }
+            )
+        ).toBe(false);
+    });
+
+    it('validates against live state and prior createCompGroup actions', () => {
+        const action = {
+            type: 'discardCreatedCompGroup' as const,
+            payload: { groupId: 'grp-1', expectedActiveGroupId: 'grp-1', replacementActiveGroupId: 'grp-existing' },
+        };
+        expect(handleDiscardCreatedCompGroup.validate?.(action, { actions: [action], actionIndex: 0 })).toBe(true);
+
+        const diverged = {
+            type: 'discardCreatedCompGroup' as const,
+            payload: { groupId: 'grp-1', expectedActiveGroupId: 'grp-stale', replacementActiveGroupId: null },
+        };
+        expect(handleDiscardCreatedCompGroup.validate?.(diverged, { actions: [diverged], actionIndex: 0 })).toBe(false);
+
+        const createAction = {
+            type: 'createCompGroup' as const,
+            payload: {
+                name: 'Vocals',
+                trackIds: ['t1'],
+                groupId: 'grp-new',
+                expectedActiveGroupId: 'grp-1',
+            },
+        };
+        const discardAfterCreate = {
+            type: 'discardCreatedCompGroup' as const,
+            payload: { groupId: 'grp-new', expectedActiveGroupId: 'grp-new', replacementActiveGroupId: 'grp-1' },
+        };
+        expect(
+            handleDiscardCreatedCompGroup.validate?.(discardAfterCreate, {
+                actions: [createAction, discardAfterCreate],
+                actionIndex: 1,
+            })
+        ).toBe(true);
+    });
 });

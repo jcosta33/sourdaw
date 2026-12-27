@@ -1,15 +1,22 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
-    subscribe: vi.fn((_listener: (docId?: string) => void) => vi.fn()),
+    subscribe: vi.fn((_listener: (docId?: string, hint?: { readonly localSlots: readonly string[] }) => void) =>
+        vi.fn()
+    ),
     getDocument: vi.fn((_id: string) => undefined),
     captureRootIdentity: vi.fn(() => JSON.stringify({ rootIdentityEpoch: 0 })),
     toasterSweep: vi.fn(),
     levainSweep: vi.fn(),
     crumbsSweep: vi.fn(),
     grinderSweep: vi.fn(),
+    externalPluginSweep: vi.fn(),
     configureSampleAccess: vi.fn((_capture: (deviceId: string) => number | null) => vi.fn()),
     initSamplePush: vi.fn(() => vi.fn()),
+}));
+
+vi.mock('#/modules/Arrangement/useCases', () => ({
+    reconcileExternalPluginStatesFromProject: mocks.externalPluginSweep,
 }));
 
 vi.mock('#/modules/CrdtDocument/useCases', () => ({
@@ -38,7 +45,7 @@ function flushSweep(): Promise<void> {
     return Promise.resolve();
 }
 
-function documentOriginListener(): (docId?: string) => void {
+function documentOriginListener(): (docId?: string, hint?: { readonly localSlots: readonly string[] }) => void {
     const listener = mocks.subscribe.mock.calls.at(-1)?.[0];
     if (listener === undefined) {
         throw new Error('subscription was not registered');
@@ -66,6 +73,25 @@ describe('initDeviceStateReconciliation', () => {
         expect(mocks.levainSweep).toHaveBeenCalledTimes(1);
         expect(mocks.crumbsSweep).toHaveBeenCalledTimes(1);
         expect(mocks.grinderSweep).toHaveBeenCalledTimes(1);
+        expect(mocks.externalPluginSweep).toHaveBeenCalledTimes(1);
+    });
+
+    it('skips external plugin reconciliation on local-slot changes while still running owner sweeps', async () => {
+        documentOriginListener()('root', { localSlots: ['tracks'] });
+        await flushSweep();
+
+        expect(mocks.toasterSweep).toHaveBeenCalledTimes(1);
+        expect(mocks.externalPluginSweep).not.toHaveBeenCalled();
+    });
+
+    it('runs external plugin reconciliation when a burst includes a document-origin change after a local-slot change', async () => {
+        const listener = documentOriginListener();
+        listener('root', { localSlots: ['tracks'] });
+        listener('root');
+        listener('root', { localSlots: ['mixer'] });
+        await flushSweep();
+
+        expect(mocks.externalPluginSweep).toHaveBeenCalledTimes(1);
     });
 
     it('registers the current sample owner reader and disposes that registration', () => {
@@ -103,6 +129,7 @@ describe('initDeviceStateReconciliation', () => {
 
         expect(mocks.toasterSweep).toHaveBeenCalledTimes(1);
         expect(mocks.crumbsSweep).toHaveBeenCalledTimes(1);
+        expect(mocks.externalPluginSweep).toHaveBeenCalledTimes(1);
     });
 
     it('ignores a change to a document that backs no project store', async () => {
@@ -113,6 +140,7 @@ describe('initDeviceStateReconciliation', () => {
         expect(mocks.levainSweep).not.toHaveBeenCalled();
         expect(mocks.crumbsSweep).not.toHaveBeenCalled();
         expect(mocks.grinderSweep).not.toHaveBeenCalled();
+        expect(mocks.externalPluginSweep).not.toHaveBeenCalled();
     });
 
     it('coalesces a burst of notifications into one sweep', async () => {
@@ -125,6 +153,7 @@ describe('initDeviceStateReconciliation', () => {
 
         expect(mocks.toasterSweep).toHaveBeenCalledTimes(1);
         expect(mocks.crumbsSweep).toHaveBeenCalledTimes(1);
+        expect(mocks.externalPluginSweep).toHaveBeenCalledTimes(1);
     });
 
     it('stops sweeping after the subscription is released', async () => {

@@ -60,6 +60,7 @@ function hasExpectedRoutingState(current: RoutingState, expected: RoutingState):
 }
 
 type RoutingPatch = RestoreTrackPayload['routingPatches'][number];
+type VcaMemberPatch = NonNullable<RestoreTrackPayload['vcaMemberPatches']>[number];
 
 /**
  * A sibling restore earlier in the batch may already have put the track back
@@ -68,6 +69,36 @@ type RoutingPatch = RestoreTrackPayload['routingPatches'][number];
  */
 function routingPatchTargetMatches(current: RoutingState, patch: RoutingPatch): boolean {
     return hasExpectedRoutingState(current, patch.expected) || hasExpectedRoutingState(current, patch.replacement);
+}
+
+function vcaMemberPatchTargetMatches(currentVcaGroupId: string | null, patch: VcaMemberPatch): boolean {
+    return currentVcaGroupId === patch.expectedVcaGroupId || currentVcaGroupId === patch.replacementVcaGroupId;
+}
+
+function vcaMemberPatchesMatch(options: {
+    readonly payload: RestoreTrackPayload;
+    readonly tracks: readonly Track[];
+    readonly batchRestoreTrackIds: ReadonlySet<string>;
+    readonly resolvePatchTargetVcaGroupId?: (trackId: string) => string | null | undefined;
+}): boolean {
+    const patches = options.payload.vcaMemberPatches;
+    if (!patches || patches.length === 0) {
+        return true;
+    }
+    return patches.every((patch) => {
+        if (options.batchRestoreTrackIds.has(patch.trackId)) {
+            return true;
+        }
+        if (options.resolvePatchTargetVcaGroupId) {
+            const resolved = options.resolvePatchTargetVcaGroupId(patch.trackId);
+            return resolved !== undefined && vcaMemberPatchTargetMatches(resolved, patch);
+        }
+        const current = options.tracks.find((track) => track.id === patch.trackId);
+        if (current === undefined) {
+            return false;
+        }
+        return vcaMemberPatchTargetMatches(current.vcaGroupId ?? null, patch);
+    });
 }
 
 function isTrackPresent(trackId: string, tracks: readonly Track[], presentTrackIds?: ReadonlySet<string>): boolean {
@@ -100,6 +131,7 @@ export function restoreTrackMatchesState(options: {
     readonly occupiedClipIds?: ReadonlySet<string>;
     readonly extraOccupiedClipIds?: ReadonlySet<string>;
     readonly resolvePatchTargetRouting?: (trackId: string) => RoutingState | undefined;
+    readonly resolvePatchTargetVcaGroupId?: (trackId: string) => string | null | undefined;
 }): boolean {
     const {
         payload,
@@ -109,6 +141,7 @@ export function restoreTrackMatchesState(options: {
         occupiedClipIds,
         extraOccupiedClipIds,
         resolvePatchTargetRouting,
+        resolvePatchTargetVcaGroupId,
     } = options;
     if (isTrackPresent(payload.trackId, tracks, presentTrackIds)) {
         return false;
@@ -121,7 +154,7 @@ export function restoreTrackMatchesState(options: {
         return false;
     }
     const batchRestoreTrackIds = new Set(payload.batchRestoreTracks?.map((track) => track.trackId) ?? []);
-    return payload.routingPatches.every((patch) => {
+    const routingMatches = payload.routingPatches.every((patch) => {
         if (batchRestoreTrackIds.has(patch.trackId)) {
             return true;
         }
@@ -134,5 +167,14 @@ export function restoreTrackMatchesState(options: {
             return false;
         }
         return routingPatchTargetMatches(current, patch);
+    });
+    if (!routingMatches) {
+        return false;
+    }
+    return vcaMemberPatchesMatch({
+        payload,
+        tracks,
+        batchRestoreTrackIds,
+        resolvePatchTargetVcaGroupId,
     });
 }

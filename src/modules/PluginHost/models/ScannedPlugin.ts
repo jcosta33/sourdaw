@@ -33,8 +33,8 @@ export type ScannedPlugin = {
      * hash of the current file path, this survives the plugin being moved or
      * reinstalled under a new path. Each format has one — CLAP's reverse-DNS
      * plugin id, VST3's class CID — and it is empty when the scan read no
-     * usable descriptor. The host resolves either one, so `id` remains the
-     * value to persist.
+     * usable descriptor. The host resolves either one. A project keeps `id` as
+     * its plugin id and stores this one beside it as the portable id.
      */
     descriptor_id: string;
     /**

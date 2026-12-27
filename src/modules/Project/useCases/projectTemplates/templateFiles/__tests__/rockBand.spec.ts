@@ -3,7 +3,6 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const { builderMocks } = vi.hoisted(() => ({
     builderMocks: {
         addDeviceChain: vi.fn(),
-        addMarkers: vi.fn(),
         addSections: vi.fn(),
         addSend: vi.fn(),
         createAudioTrack: vi.fn(() => ({ id: 'track-audio' })),
@@ -27,7 +26,6 @@ vi.mock('#/modules/Transport/useCases', () => ({
     replaceTimeSignatureMap: vi.fn(),
 }));
 vi.mock('../../templateHelpers/addDeviceChain', () => ({ addDeviceChain: builderMocks.addDeviceChain }));
-vi.mock('../../templateHelpers/addMarkers', () => ({ addMarkers: builderMocks.addMarkers }));
 vi.mock('../../templateHelpers/addSections', () => ({ addSections: builderMocks.addSections }));
 vi.mock('../../templateHelpers/addSend', () => ({ addSend: builderMocks.addSend }));
 vi.mock('../../templateHelpers/createAudioTrack', () => ({ createAudioTrack: builderMocks.createAudioTrack }));

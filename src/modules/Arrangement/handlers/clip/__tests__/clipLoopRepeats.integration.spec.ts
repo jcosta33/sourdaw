@@ -120,7 +120,7 @@ function drawnNoteBeats(): number[] {
         frame,
         resolveMidiPitchWindow(clip.midiNotes, false, frame.contentHeight),
         { inline: false },
-        (_note, x) => beats.push(x / 100)
+        (_note, box) => beats.push(box.x / 100)
     );
     return beats.sort((left, right) => left - right);
 }

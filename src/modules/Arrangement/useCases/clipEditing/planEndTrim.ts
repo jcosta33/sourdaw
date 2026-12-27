@@ -7,17 +7,21 @@ import { type ClipEndTrimLoopWrite } from './readEndTrimLoopWrite';
 
 /**
  * The clip a trim of the end leaves, as a pure law over the clip as it stands. Null when the
- * request is not finite or not past the clip's start, so nothing is written. A looped clip with
- * no stored loop length takes the one it played, so the new end repeats it (#8996). Audio also
- * takes an anchor on the head if it has none, so a later start trim reveals that loop. MIDI
- * takes none here: an anchored window drops the rows before its content offset, so leaving it
- * unanchored keeps every row playing; the start trim that needs an anchor mints it.
+ * request is not finite or not past the clip's start, so nothing is written. A changed end drops
+ * `skipMicroFadeOut`. A looped clip with no stored loop length takes the one it played, so the
+ * new end repeats it (#8996). Audio also takes an anchor on the head if it has none, so a later
+ * start trim reveals that loop. MIDI takes none here: an anchored window drops the rows before
+ * its content offset, so leaving it unanchored keeps every row playing; the start trim that
+ * needs an anchor mints it.
  */
 export function planEndTrim(clip: Clip, newEndBeat: number, loopWrite: ClipEndTrimLoopWrite = 'played'): Clip | null {
     if (!Number.isFinite(newEndBeat) || newEndBeat <= clip.startBeat) {
         return null;
     }
-    const trimmed = { ...clip, endBeat: newEndBeat };
+    const trimmed: Clip = { ...clip, endBeat: newEndBeat };
+    if (newEndBeat !== clip.endBeat && Object.hasOwn(trimmed, 'skipMicroFadeOut')) {
+        delete trimmed.skipMicroFadeOut;
+    }
     if (loopWrite === 'unchanged') {
         return trimmed;
     }

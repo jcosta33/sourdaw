@@ -37,6 +37,13 @@ syscall pathname requires separately authorized observation arranged before the 
 later trace cannot recover it. Do not retry an unchanged failure or change a shared daemon to collect
 evidence.
 
+Shared-checkout checkpoints require a Git runtime that carries the reviewed
+loose-object creation repair. Selecting or verifying that runtime is an
+operator-owned, reversible change; it is not automatic and is not part of a lane
+edit. Follow the [Git runtime protocol](git-runtime.md) before changing PATH or
+launcher resolution, and keep the owning issue open until activation and a
+normal shared-writer verification succeed.
+
 ## Local cleanup after delivery
 
 Successful delivery queues local cleanup after merge, receipt and tracker bookkeeping and after the
@@ -50,6 +57,8 @@ retain work. Safety refusals recheck on the normal schedule; unavailable inspect
 backoff. Successful delivery wakes its matching head without bypassing shared inspection backoff.
 An old queued identity never authorizes a replacement
 lane; discovery gives the replacement its own record and fresh proof after a delay.
+Cleanup also retires registered lanes whose folders are gone by binding them to their surviving
+administration directory identity, without ever treating a recreated folder as the same lane.
 
 Install or refresh the macOS user job with `pnpm lane:cleanup:install` from an approved current
 checkout. It runs at login and periodically, using a verified `origin/main` runtime under the primary
@@ -98,3 +107,13 @@ Both commands accept a lane that is still registered but whose folder is gone. T
 the worktree registry, apply the same lock, ownership and open-PR checks to its registered head,
 still refuse an in-flight operation recorded in its administration directory, and unregister it
 natively.
+When `lane:remove` unlocks an author-locked branch lane or an owned detached review lane (under
+`.agents/review-worktrees/` or expected `.agents/worktrees/` review paths, whether unlocked or
+`active:sourdaw-author`-locked) and native `git worktree remove` fails after Git has already dropped
+the worktree registration while leaving the directory on disk (with or without `.git`), it records
+durable remainder ownership under the common Git directory (`sourdaw-failed-removal-ownership/`),
+including the incomplete-deletion digest and failure reason. Retrying `pnpm lane:remove <path>` (or
+`pnpm lane:cleanup`) re-proves live PR/supersession ownership (or merged-to-`main` PR proof for
+detached review lanes) and deletes only that exact unchanged directory, refusing unknown owners,
+foreign locks, symlinked roots or targets, replaced, recreated, tampered, or dirty-changed
+remainders.

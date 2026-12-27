@@ -36,7 +36,7 @@ import {
 } from '#/utils/Notification/notificationEventBus';
 
 import { TrackDummy } from '../../__tests__/TrackDummy';
-import { type Clip } from '../../models/Track';
+import { type Clip, type Track } from '../../models/Track';
 import { trackStore } from '../../stores/trackStore';
 import { setArrangementEventBus } from '../arrangementEventBus';
 import { captureRelinkAudioSourceCommitValidation } from '../clipEditing/captureRelinkAudioSourceCommitValidation';
@@ -111,6 +111,15 @@ const clipB: Clip = {
     endBeat: 12,
     audioOffsetBeats: 0.5,
 };
+
+function dummyTrack(overrides: Partial<Track> & { id: string }): Track {
+    const id = overrides.id;
+    return TrackDummy.create({
+        activeAlternativeId: `alt-${id}`,
+        alternatives: [{ id: `alt-${id}`, name: 'Alternative 1', clips: [] }],
+        ...overrides,
+    });
+}
 
 function storedClip(overrides?: Partial<StoredClip>): StoredClip {
     return {
@@ -224,10 +233,7 @@ describe('relinkClipAudioSource', () => {
             clipId,
         }));
         trackStore.set({
-            tracks: [
-                TrackDummy.create({ id: 'track-1', clips: [clipA] }),
-                TrackDummy.create({ id: 'track-2', clips: [clipB] }),
-            ],
+            tracks: [dummyTrack({ id: 'track-1', clips: [clipA] }), dummyTrack({ id: 'track-2', clips: [clipB] })],
             selectedTrackId: null,
         });
         arrangementStore.set({ arrangements: [], activeArrangementId: defaultArrangementId });
@@ -640,7 +646,7 @@ describe('relinkClipAudioSource', () => {
     });
 
     it('rejects active-snapshot addresses at projected and raw publication boundaries', () => {
-        const owner = TrackDummy.create({
+        const owner = dummyTrack({
             id: 'track-1',
             clips: [clipA],
             activeAlternativeId: 'active',
@@ -674,7 +680,7 @@ describe('relinkClipAudioSource', () => {
     it('restores an omitted source pointer exactly when the clip ID is its missing cache key', async () => {
         const { audioBufferId: _source, ...withoutPointer } = clipA;
         trackStore.set({
-            tracks: [TrackDummy.create({ id: 'track-1', clips: [withoutPointer] })],
+            tracks: [dummyTrack({ id: 'track-1', clips: [withoutPointer] })],
             selectedTrackId: null,
         });
         flushAutomergeStorageWrites();
@@ -703,8 +709,8 @@ describe('relinkClipAudioSource', () => {
     it('does not clobber a clip already repaired onto the replacement buffer', async () => {
         trackStore.set({
             tracks: [
-                TrackDummy.create({ id: 'track-1', clips: [clipA] }),
-                TrackDummy.create({ id: 'track-2', clips: [{ ...clipB, audioBufferId: 'buf-new' }] }),
+                dummyTrack({ id: 'track-1', clips: [clipA] }),
+                dummyTrack({ id: 'track-2', clips: [{ ...clipB, audioBufferId: 'buf-new' }] }),
             ],
             selectedTrackId: null,
         });
@@ -735,7 +741,7 @@ describe('relinkClipAudioSource', () => {
         const alternativeClip: Clip = { ...clipA, id: 'clip-alt' };
         trackStore.set({
             tracks: [
-                TrackDummy.create({
+                dummyTrack({
                     id: 'track-1',
                     clips: [clipA],
                     activeAlternativeId: 'alt-1',

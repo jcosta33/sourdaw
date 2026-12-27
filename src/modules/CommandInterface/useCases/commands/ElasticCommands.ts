@@ -1,4 +1,5 @@
 import { defaultTimelineEditingState, timelineEditingStore } from '#/modules/Arrangement/stores';
+import { detectTransientsFromCommand } from '#/modules/ElasticAudio/useCases';
 
 import { executeCommandAction } from '../executeCommandAction';
 import { type CallableCommandEntry } from '../searchCommandRegistry';
@@ -15,7 +16,7 @@ export const elasticCommands: CallableCommandEntry[] = [
         action: (onCommitted?: () => void) => {
             const clipId = getSelectedClipIdOfType('audio');
             if (clipId) {
-                void executeCommandAction(onCommitted, { type: 'detectTransients', payload: { clipId } });
+                void detectTransientsFromCommand(clipId, onCommitted);
             }
         },
     },

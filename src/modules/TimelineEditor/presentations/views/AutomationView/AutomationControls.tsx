@@ -3,6 +3,7 @@ import { type KeyboardEvent, type ReactElement, useState } from 'react';
 import { Plus } from 'lucide-react';
 
 import { DawEyebrowLabel } from '#/components/daw/DawEyebrowLabel';
+import { PICK_ONE_ROW_CLASS_NAMES } from '#/components/daw/rowState';
 import { Button } from '#/components/ui/button';
 import { cn } from '#/utils/Styles/cn';
 
@@ -100,7 +101,7 @@ export const AutomationModeControl = ({
                     <MenuBackdrop onClose={() => setOpen(false)} />
                     <div
                         className={cn(
-                            'daw-floating-surface absolute top-full z-50 mt-1 min-w-[100px] rounded-md py-1',
+                            'daw-floating-surface absolute top-full z-50 mt-1 min-w-[100px] rounded-lg py-1',
                             menuPositionClassName
                         )}
                         role="menu"
@@ -117,7 +118,7 @@ export const AutomationModeControl = ({
                                     key={option.value}
                                     className={cn(
                                         'flex w-full items-center gap-2 px-3 py-1.5 text-left text-xs transition-colors hover:bg-accent/50',
-                                        automationMode === option.value ? 'font-medium' : ''
+                                        automationMode === option.value ? PICK_ONE_ROW_CLASS_NAMES.selected : ''
                                     )}
                                     onClick={(event) => {
                                         event.stopPropagation();
@@ -184,7 +185,7 @@ export const AutomationAddLaneControl = ({
                 <>
                     <MenuBackdrop onClose={() => setOpen(false)} />
                     <div
-                        className="daw-floating-surface absolute left-0 top-full z-50 mt-1 max-h-[300px] min-w-[200px] overflow-y-auto rounded-md py-1"
+                        className="daw-floating-surface absolute left-0 top-full z-50 mt-1 max-h-[300px] min-w-[200px] overflow-y-auto rounded-lg py-1"
                         role="menu"
                         tabIndex={-1}
                         onKeyDown={(event) => closeMenuOnEscape(event, open, setOpen)}
