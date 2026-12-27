@@ -101,14 +101,19 @@ export function scanRealFaustDeviceParams(): Map<string, Map<string, RegisteredF
                 }
                 const label = text.match(/label:\s*'([^']*)'/)?.[1];
                 const type = text.match(/type:\s*'([^']+)'/)?.[1];
-                params.set(id, {
+                const param: RegisteredFaustParam = {
                     min,
                     max,
                     defaultValue,
-                    ...(label === undefined ? {} : { label }),
-                    ...(type === undefined ? {} : { type }),
                     ...scalingOf(text),
-                });
+                };
+                if (label !== undefined) {
+                    param.label = label;
+                }
+                if (type !== undefined) {
+                    param.type = type;
+                }
+                params.set(id, param);
             }
             paramsByDevice.set(deviceId, params);
         }
