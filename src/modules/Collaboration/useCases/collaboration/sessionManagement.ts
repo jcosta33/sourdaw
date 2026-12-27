@@ -194,7 +194,7 @@ const sessionState: {
     assetOwnershipTask: Promise.resolve(),
 };
 
-/** Shown to a joiner once the host has really gone — see the cleanup timer. */
+/** Shown to a joiner once the host has really gone — by peer-leave or the cleanup timer. */
 const HOST_DEPARTED_MESSAGE =
     'The session host disconnected — this session has ended. Your local copy of the project is intact; leave the session to continue working on it.';
 
@@ -1252,7 +1252,14 @@ function handlePeerMessage(owner: InstalledSessionOwner, { peerId, message }: Ha
         // party. Without this a hostile joiner could eject any other peer by
         // id (closing the underlying connection).
         if (message.peerId === peerId) {
+            // The host is still in the roster here; capture that before
+            // removePeer drops it, so an intentional host leave ends the joined
+            // session the same way an elapsed host cleanup timer does.
+            const hostDeparted = isHostPeerOfJoinedSession(message.peerId);
             removePeer(owner, message.peerId);
+            if (hostDeparted) {
+                endSessionAfterHostDeparture();
+            }
         }
     }
 }
@@ -1325,6 +1332,15 @@ function handlePeerConnected(owner: InstalledSessionOwner, peerId: PeerId): void
 }
 
 /**
+ * True when `peerId` is the host of the session this node joined. A host has
+ * no host record in its own roster, so this is always false for its session.
+ */
+function isHostPeerOfJoinedSession(peerId: PeerId): boolean {
+    const state = collaborationStore.value;
+    return state !== null && !state.isHost && state.peers.some((param) => param.id === peerId && param.isHost);
+}
+
+/**
  * Declare the session over for a joiner whose host has gone for good.
  *
  * Host departure on a joiner ends the session as a matter of fact, not policy:
@@ -1363,9 +1379,7 @@ function handlePeerDisconnected(owner: InstalledSessionOwner, peerId: PeerId): v
         if (!canSessionOwnerWrite(owner)) {
             return;
         }
-        const current = collaborationStore.value;
-        const hostDeparted =
-            current !== null && !current.isHost && current.peers.some((param) => param.id === peerId && param.isHost);
+        const hostDeparted = isHostPeerOfJoinedSession(peerId);
         removePeer(owner, peerId);
         if (hostDeparted) {
             endSessionAfterHostDeparture();

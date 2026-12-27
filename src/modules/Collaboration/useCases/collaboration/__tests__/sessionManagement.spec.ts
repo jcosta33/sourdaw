@@ -1577,6 +1577,124 @@ describe('sessionRuntimePrimitives runtime wiring', () => {
             expect(latestPeerManager().removePeer).toHaveBeenCalledWith('peer-2');
         });
 
+        it('ends the joined session when the host leaves via a self-issued peer-leave message', async () => {
+            vi.useFakeTimers();
+            await sessionRuntimePrimitives.initialize('project-owner-1');
+            latestPeerManager().getConnectedPeerIds.mockReturnValue(['host-1']);
+            collaborationStore.set(
+                makeState({
+                    isHost: false,
+                    localPeerId: 'local-1',
+                    connectionStatus: 'connected',
+                    peers: [makePeer({ id: 'host-1', isHost: true })],
+                })
+            );
+            sessionRuntimePrimitives.startPlayheadBroadcast();
+            vi.advanceTimersByTime(250);
+            const callsWhileConnected = latestPeerManager().broadcastPresence.mock.calls.length;
+            expect(callsWhileConnected).toBeGreaterThan(0);
+
+            latestPeerManager().callbacks.onMessage({
+                peerId: 'host-1',
+                message: { type: 'peer-leave', peerId: 'host-1' },
+            });
+
+            expect(collaborationStore.value?.peers).toEqual([]);
+            expect(latestPeerManager().removePeer).toHaveBeenCalledWith('host-1');
+            expect(collaborationStore.value?.connectionStatus).toBe('disconnected');
+            expect(collaborationStore.value?.error).toMatch(/host disconnected/i);
+            expect(collaborationStore.value?.error).toMatch(/session has ended/i);
+            expect(collaborationStore.value?.error).toMatch(/local copy of the project is intact/i);
+            // The ending is not an auto-leave: the local copy and the Leave action stay.
+            expect(collaborationStore.value?.isEnabled).toBe(true);
+
+            vi.advanceTimersByTime(1000);
+            expect(latestPeerManager().broadcastPresence).toHaveBeenCalledTimes(callsWhileConnected);
+
+            await leaveSession();
+
+            expect(collaborationStore.value).toMatchObject({
+                isEnabled: false,
+                sessionId: null,
+                connectionStatus: 'disconnected',
+                error: null,
+                peers: [],
+            });
+        });
+
+        it('keeps the joined session running when a non-host peer leaves via a self-issued peer-leave message', async () => {
+            vi.useFakeTimers();
+            await sessionRuntimePrimitives.initialize('project-owner-1');
+            latestPeerManager().getConnectedPeerIds.mockReturnValue(['host-1', 'peer-2']);
+            collaborationStore.set(
+                makeState({
+                    isHost: false,
+                    localPeerId: 'local-1',
+                    connectionStatus: 'connected',
+                    peers: [makePeer({ id: 'host-1', isHost: true }), makePeer({ id: 'peer-2' })],
+                })
+            );
+            sessionRuntimePrimitives.startPlayheadBroadcast();
+            vi.advanceTimersByTime(250);
+
+            latestPeerManager().callbacks.onMessage({
+                peerId: 'peer-2',
+                message: { type: 'peer-leave', peerId: 'peer-2' },
+            });
+
+            expect(collaborationStore.value?.peers.map((peer) => peer.id)).toEqual(['host-1']);
+            expect(collaborationStore.value?.connectionStatus).toBe('connected');
+            expect(collaborationStore.value?.error).toBeNull();
+            expect(collaborationStore.value?.isEnabled).toBe(true);
+
+            const callsAfterLeave = latestPeerManager().broadcastPresence.mock.calls.length;
+            vi.advanceTimersByTime(250);
+            expect(latestPeerManager().broadcastPresence.mock.calls.length).toBeGreaterThan(callsAfterLeave);
+        });
+
+        it('ignores a third-party peer-leave that names the host', async () => {
+            await sessionRuntimePrimitives.initialize('project-owner-1');
+            collaborationStore.set(
+                makeState({
+                    isHost: false,
+                    localPeerId: 'local-1',
+                    connectionStatus: 'connected',
+                    peers: [makePeer({ id: 'host-1', isHost: true }), makePeer({ id: 'peer-2' })],
+                })
+            );
+
+            latestPeerManager().callbacks.onMessage({
+                peerId: 'peer-2',
+                message: { type: 'peer-leave', peerId: 'host-1' },
+            });
+
+            expect(collaborationStore.value?.peers.map((peer) => peer.id)).toEqual(['host-1', 'peer-2']);
+            expect(collaborationStore.value?.connectionStatus).toBe('connected');
+            expect(collaborationStore.value?.error).toBeNull();
+        });
+
+        it('does not end the host session when a joined peer leaves via a self-issued peer-leave message', async () => {
+            await sessionRuntimePrimitives.initialize('project-owner-1');
+            collaborationStore.set(
+                makeState({
+                    isHost: true,
+                    localPeerId: 'host-1',
+                    connectionStatus: 'connected',
+                    peers: [makePeer({ id: 'peer-2' })],
+                })
+            );
+
+            latestPeerManager().callbacks.onMessage({
+                peerId: 'peer-2',
+                message: { type: 'peer-leave', peerId: 'peer-2' },
+            });
+
+            expect(collaborationStore.value?.peers).toEqual([]);
+            expect(collaborationStore.value?.connectionStatus).toBe('connected');
+            expect(collaborationStore.value?.error).toBeNull();
+            expect(collaborationStore.value?.isEnabled).toBe(true);
+        });
+
         it('ignores a peer-leave message impersonating a different peer', async () => {
             await sessionRuntimePrimitives.initialize('project-owner-1');
             collaborationStore.set(makeState({ peers: [makePeer({ id: 'peer-2' })] }));
