@@ -123,16 +123,13 @@ export async function resampleAudioBuffer(input: ResampleAudioBufferInput): Prom
 
     const inputRate = buffer.sampleRate;
     const inputLength = buffer.length;
-    const outputLength = resampledFrameCount(inputLength, inputRate, targetSampleRate);
-    if (!Number.isSafeInteger(outputLength) || outputLength < 0) {
+    const outputLength = Math.max(1, resampledFrameCount(inputLength, inputRate, targetSampleRate));
+    if (!Number.isSafeInteger(outputLength)) {
         throw new TypeError('Resampled audio buffer exceeds the frame limit.');
     }
 
     const channelCount = buffer.numberOfChannels;
     const outputBuffer = createBuffer(channelCount, outputLength, targetSampleRate);
-    if (outputLength === 0) {
-        return outputBuffer;
-    }
 
     const design = designKaiserSincFilter(inputRate, targetSampleRate);
     const weightsAt = createKaiserSincWeightsCache(design);

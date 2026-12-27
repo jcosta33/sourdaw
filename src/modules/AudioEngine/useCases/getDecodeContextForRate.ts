@@ -1,6 +1,7 @@
 const MAX_CACHED_DECODE_CONTEXTS = 8;
 
 const decodeContextsByRate = new Map<number, OfflineAudioContext>();
+let cachedConstructor: typeof OfflineAudioContext | null = null;
 
 /**
  * Return a cached 1-frame OfflineAudioContext at `sampleRate` for decoding
@@ -10,6 +11,10 @@ const decodeContextsByRate = new Map<number, OfflineAudioContext>();
 export function getDecodeContextForRate(sampleRate: number): OfflineAudioContext | null {
     if (typeof OfflineAudioContext !== 'function') {
         return null;
+    }
+    if (OfflineAudioContext !== cachedConstructor) {
+        decodeContextsByRate.clear();
+        cachedConstructor = OfflineAudioContext;
     }
     const cached = decodeContextsByRate.get(sampleRate);
     if (cached) {

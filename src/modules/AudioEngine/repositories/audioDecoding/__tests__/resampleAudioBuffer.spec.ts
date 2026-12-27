@@ -100,7 +100,7 @@ function measureSpectrum(
         if (mag > maxTotalMag) {
             maxTotalMag = mag;
         }
-        if (Math.abs(bin - expectedBin) <= 12) {
+        if (Math.abs(bin - expectedBin) <= 6) {
             mainlobePowerSum += mag2 * edgeWeight;
         } else if (mag > maxSpuriousMag) {
             maxSpuriousMag = mag;
@@ -201,9 +201,18 @@ describe('resampleAudioBuffer', () => {
         ).toBe(empty);
     });
 
-    it('preserves all channels (1, 2, 4) and exact frame count', async () => {
+    it('preserves all channels (1, 2, 4) with distinct frequencies and exact frame count', async () => {
+        const freqs = [1000, 3000, 5000, 7000];
         for (const channels of [1, 2, 4]) {
-            const input = makeToneBuffer(44_100, 1000, channels, 0.1);
+            const length = Math.round(44_100 * 0.5);
+            const input = MockAudioBuffer.create(channels, length, 44_100);
+            for (let ch = 0; ch < channels; ch++) {
+                const hz = freqs[ch] ?? 1000;
+                const data = input.getChannelData(ch);
+                for (let i = 0; i < length; i++) {
+                    data[i] = 0.5 * Math.cos((2 * Math.PI * hz * i) / 44_100);
+                }
+            }
             const output = await resampleAudioBuffer({
                 buffer: input,
                 targetSampleRate: 48_000,
@@ -212,8 +221,59 @@ describe('resampleAudioBuffer', () => {
             expect(output.numberOfChannels).toBe(channels);
             expect(output.length).toBe(Math.round((input.length * 48_000) / 44_100));
             for (let ch = 0; ch < channels; ch++) {
-                expect(Math.max(...output.getChannelData(ch).map(Math.abs))).toBeGreaterThan(0.4);
+                const expectedHz = freqs[ch] ?? 1000;
+                const spectrum = measureSpectrum(output.getChannelData(ch), 48_000, expectedHz);
+                const inputRefDb = 20 * Math.log10(0.5);
+                expect(Math.abs(spectrum.fundamentalDb - inputRefDb)).toBeLessThanOrEqual(0.1);
+                expect(spectrum.maxSpuriousDb - inputRefDb).toBeLessThanOrEqual(-90);
             }
+        }
+    });
+
+    it('clamps non-empty downsampled buffers to at least 1 frame for spec-compliant createBuffer', async () => {
+        function strictCreateBuffer(channels: number, length: number, sampleRate: number): AudioBuffer {
+            if (length < 1) {
+                throw new DOMException('length must be at least 1', 'NotSupportedError');
+            }
+            return MockAudioBuffer.create(channels, length, sampleRate);
+        }
+
+        const oneFrame192k = MockAudioBuffer.create(2, 1, 192_000);
+        oneFrame192k.getChannelData(0)[0] = 0.5;
+        const out48k = await resampleAudioBuffer({
+            buffer: oneFrame192k,
+            targetSampleRate: 48_000,
+            createBuffer: strictCreateBuffer,
+        });
+        expect(out48k.length).toBe(1);
+        expect(out48k.sampleRate).toBe(48_000);
+
+        const oneFrame96k = MockAudioBuffer.create(1, 1, 96_000);
+        oneFrame96k.getChannelData(0)[0] = 0.25;
+        const out8k = await resampleAudioBuffer({
+            buffer: oneFrame96k,
+            targetSampleRate: 8_000,
+            createBuffer: strictCreateBuffer,
+        });
+        expect(out8k.length).toBe(1);
+        expect(out8k.sampleRate).toBe(8_000);
+    });
+
+    it('sanitizes NaN and Infinity input samples to finite output', async () => {
+        const input = makeToneBuffer(44_100, 1000, 1, 0.1);
+        const data = input.getChannelData(0);
+        data[100] = Number.NaN;
+        data[200] = Number.POSITIVE_INFINITY;
+        data[300] = Number.NEGATIVE_INFINITY;
+
+        const output = await resampleAudioBuffer({
+            buffer: input,
+            targetSampleRate: 48_000,
+            createBuffer: MockAudioBuffer.create,
+        });
+        const outData = output.getChannelData(0);
+        for (let i = 0; i < outData.length; i++) {
+            expect(Number.isFinite(outData[i])).toBe(true);
         }
     });
 

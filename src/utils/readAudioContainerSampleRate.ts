@@ -57,6 +57,10 @@ function readU32LE(bytes: Uint8Array, offset: number): number {
     );
 }
 
+function readU16BE(bytes: Uint8Array, offset: number): number {
+    return ((byteAt(bytes, offset) << 8) | byteAt(bytes, offset + 1)) >>> 0;
+}
+
 function readU32BE(bytes: Uint8Array, offset: number): number {
     return (
         (byteAt(bytes, offset) * 0x1000000 +
@@ -193,7 +197,7 @@ function parseOggSampleRate(bytes: Uint8Array): number | null {
     if (available >= 8 && matchesAscii(bytes, payloadOffset, 'OpusHead')) {
         return 48000;
     }
-    if (available >= 9 && bytes[payloadOffset] === 0x7f && matchesAscii(bytes, payloadOffset + 1, 'FLAC')) {
+    if (available >= 51 && bytes[payloadOffset] === 0x7f && matchesAscii(bytes, payloadOffset + 1, 'FLAC')) {
         return parseFlacStreamInfoAt(bytes, payloadOffset + 9);
     }
     return null;
@@ -310,14 +314,12 @@ function parseMp3SampleRate(bytes: Uint8Array): number | null {
             continue;
         }
         const secondPos = pos + first.frameLength;
-        if (secondPos + 4 <= bytes.length) {
-            const nb0 = byteAt(bytes, secondPos);
-            const nb1 = byteAt(bytes, secondPos + 1);
-            const nb2 = byteAt(bytes, secondPos + 2);
-            const nextSig = ((nb1 & 0xfe) << 8) | (nb2 & 0x0c);
-            if (nb0 !== 0xff || (nb1 & 0xe0) !== 0xe0 || nextSig !== first.sig) {
-                continue;
-            }
+        if (secondPos + 4 > bytes.length) {
+            continue;
+        }
+        const second = parseMp3FrameHeader(bytes, secondPos);
+        if (!second || second.sig !== first.sig) {
+            continue;
         }
         return validateSampleRate(first.sampleRate);
     }
@@ -410,6 +412,14 @@ function readStsdAudioInfo(bytes: Uint8Array, stsd: BoxHeader): { isOpus: boolea
         return null;
     }
     const fixedRate = readU32BE(bytes, entry.dataStart + 24);
+    if (
+        entry.boxEnd - entry.dataStart >= 40 &&
+        readU16BE(bytes, entry.dataStart + 8) === 2 &&
+        fixedRate === 0x00010000
+    ) {
+        const floatRate = new DataView(bytes.buffer, bytes.byteOffset + entry.dataStart + 32, 8).getFloat64(0, false);
+        return { isOpus: false, sampleRate: Number.isFinite(floatRate) ? Math.round(floatRate) : 0 };
+    }
     return { isOpus: false, sampleRate: fixedRate >>> 16 };
 }
 
@@ -500,6 +510,17 @@ function parseAdtsAacSampleRate(bytes: Uint8Array): number | null {
     return validateSampleRate(sampleRate);
 }
 
+function parseId3TaggedSampleRate(bytes: Uint8Array): number | null {
+    const afterId3 = skipId3v2Header(bytes);
+    if (afterId3 === null) {
+        return null;
+    }
+    if (matchesAscii(bytes, afterId3, 'fLaC')) {
+        return parseFlacStreamInfoAt(bytes, afterId3);
+    }
+    return parseMp3SampleRate(bytes);
+}
+
 /**
  * Parse the native sample rate from untrusted audio container bytes.
  * Returns an integer in [3000, 768000], or `null` if unknown or malformed.
@@ -523,6 +544,9 @@ export function readAudioContainerSampleRate(bytes: Uint8Array): number | null {
     }
     if (bytes.length >= 8 && matchesAscii(bytes, 4, 'ftyp')) {
         return parseMp4SampleRate(bytes);
+    }
+    if (matchesAscii(bytes, 0, 'ID3')) {
+        return parseId3TaggedSampleRate(bytes);
     }
 
     const adts = parseAdtsAacSampleRate(bytes);

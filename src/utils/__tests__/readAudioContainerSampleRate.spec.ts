@@ -354,4 +354,61 @@ describe('readAudioContainerSampleRate', () => {
         const badMp4 = concatBytes(box('ftyp', ascii('M4A ')), u32be(0), ascii('moov'));
         expect(readAudioContainerSampleRate(badMp4)).toBeNull();
     });
+
+    it('rejects FLAC-in-Ogg whose first packet ends before the embedded STREAMINFO', () => {
+        const firstPage = makeOggPage(concatBytes(new Uint8Array([0x7f]), ascii('FLAC'), new Uint8Array([1, 0, 0, 1])));
+        const secondPage = makeOggPage(makeFlac(88200));
+        expect(readAudioContainerSampleRate(concatBytes(firstPage, secondPage))).toBeNull();
+    });
+
+    it('reads sample rate from an ID3v2-tagged FLAC file', () => {
+        const id3Body = new Uint8Array(64);
+        const id3 = concatBytes(ascii('ID3'), new Uint8Array([4, 0, 0]), synchsafe32(id3Body.length), id3Body);
+        expect(readAudioContainerSampleRate(concatBytes(id3, makeFlac(96000)))).toBe(96000);
+    });
+
+    it('rejects unconfirmed single-frame MP3 sync and invalid second-frame header', () => {
+        const garbage = new Uint8Array(34);
+        garbage[0] = 0xff;
+        garbage[1] = 0xfb;
+        garbage[2] = 0x90;
+        garbage[3] = 0x00;
+        expect(readAudioContainerSampleRate(garbage)).toBeNull();
+
+        const firstFrame = makeMp3Frame({ versionBits: 3, layerBits: 1, bitrateIndex: 9, srIndex: 0 });
+        const invalidSecond = new Uint8Array([0xff, 0xfb, 0xf0, 0x00]); // bitrateIndex = 15 (invalid)
+        expect(readAudioContainerSampleRate(concatBytes(firstFrame, invalidSecond))).toBeNull();
+    });
+
+    it('reads QuickTime SoundDescription v2 IEEE 754 float64 sample rate in MP4', () => {
+        const ftyp = box('ftyp', ascii('qt  '), u32be(0), ascii('qt  '));
+        const mdhd = box(
+            'mdhd',
+            new Uint8Array([0, 0, 0, 0]),
+            u32be(0),
+            u32be(0),
+            u32be(22050),
+            u32be(1000),
+            u16be(0),
+            u16be(0)
+        );
+        const hdlr = box(
+            'hdlr',
+            new Uint8Array([0, 0, 0, 0]),
+            u32be(0),
+            ascii('soun'),
+            new Uint8Array(12),
+            new Uint8Array([0])
+        );
+        const entryBody = new Uint8Array(64);
+        const entryView = new DataView(entryBody.buffer);
+        entryView.setUint16(6, 1, false); // data_reference_index
+        entryView.setUint16(8, 2, false); // QuickTime SoundDescription version 2
+        entryView.setUint32(24, 0x00010000, false); // v2 sentinel 1.0 in 16.16 fixed-point field
+        entryView.setFloat64(32, 22050, false); // true sampleRate as float64 BE
+        const stsd = box('stsd', new Uint8Array([0, 0, 0, 0]), u32be(1), box('lpcm', entryBody));
+        const trak = box('trak', box('mdia', mdhd, hdlr, box('minf', box('stbl', stsd))));
+        const mp4V2 = concatBytes(ftyp, box('moov', trak));
+        expect(readAudioContainerSampleRate(mp4V2)).toBe(22050);
+    });
 });

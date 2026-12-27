@@ -88,10 +88,9 @@ export const decodeAudioFileBuffer = inject({ audioEngine: AudioEngineToken })(
             assertNotAborted(options);
 
             const decodeCtx = selectDecodeContext(ctx, fileBytes, targetSampleRate);
+            let decoded: AudioBuffer | undefined;
             try {
-                const decoded = await decodeCtx.decodeAudioData(fileBytes);
-                assertNotAborted(options);
-                return await resampleIfNeeded({ buffer: decoded, ctx, targetSampleRate, options });
+                decoded = await decodeCtx.decodeAudioData(fileBytes);
             } catch (error) {
                 if (isAbortError(error)) {
                     throw error;
@@ -101,6 +100,11 @@ export const decodeAudioFileBuffer = inject({ audioEngine: AudioEngineToken })(
                     `[decodeAudioFile] Web Audio decode failed for "${file.name}" — trying Symphonia WASM decoder:`,
                     error
                 );
+            }
+
+            if (decoded !== undefined) {
+                assertNotAborted(options);
+                return resampleIfNeeded({ buffer: decoded, ctx, targetSampleRate, options });
             }
 
             // decodeAudioData detaches its input, so re-read the File for the WASM fallback.

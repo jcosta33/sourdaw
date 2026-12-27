@@ -262,4 +262,44 @@ describe('decodeAudioFileBuffer', () => {
         );
         expect(mocks.bufferCacheSet).not.toHaveBeenCalled();
     });
+
+    it('propagates a non-abort resampling failure after Web Audio succeeds without invoking WASM fallback', async () => {
+        const decodedNative = makeToneBuffer(44_100, 1000, 0.1);
+        mocks.offlineDecodeAudioData.mockResolvedValue(decodedNative);
+        const resampleError = new Error('createBuffer out of memory');
+        const createBufferSpy = vi.spyOn(audioEngine.context, 'createBuffer').mockImplementationOnce(() => {
+            throw resampleError;
+        });
+
+        await expect(decodeAudioFileBuffer(makeFile('resample-fail.wav', makeWavHeader(44_100)))).rejects.toBe(
+            resampleError
+        );
+        expect(mocks.decodeAudioBytesWasm).not.toHaveBeenCalled();
+        createBufferSpy.mockRestore();
+    });
+
+    it('invalidates the cached decode context when globalThis.OfflineAudioContext is replaced', async () => {
+        const secondRates: number[] = [];
+        const secondDecode = vi.fn().mockResolvedValue(makeToneBuffer(44_100, 1000, 0.05));
+        mocks.offlineDecodeAudioData.mockResolvedValue(makeToneBuffer(44_100, 1000, 0.05));
+
+        await decodeAudioFileBuffer(makeFile('first-44k.wav', makeWavHeader(44_100)));
+        expect(mocks.offlineRates).toEqual([44_100]);
+
+        vi.stubGlobal(
+            'OfflineAudioContext',
+            class ReplacementOfflineDecodeContext {
+                sampleRate: number;
+                constructor(_channels: number, _length: number, sampleRate: number) {
+                    this.sampleRate = sampleRate;
+                    secondRates.push(sampleRate);
+                }
+                decodeAudioData = secondDecode;
+            }
+        );
+
+        await decodeAudioFileBuffer(makeFile('second-44k.wav', makeWavHeader(44_100)));
+        expect(secondRates).toEqual([44_100]);
+        expect(secondDecode).toHaveBeenCalledTimes(1);
+    });
 });
