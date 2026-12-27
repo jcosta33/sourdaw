@@ -5,10 +5,12 @@ import { type OfflineDeviceNode } from '../../types';
 import { applyDistortionParams } from '../applyDistortionParams';
 import { createDistortion } from '../createDistortion';
 
-type ConnectedNode = AudioNode & { connectedTo: AudioNode[] };
-
-function connections(node: AudioNode): AudioNode[] {
-    return (node as unknown as ConnectedNode).connectedTo;
+function connections(node: AudioNode): readonly unknown[] {
+    const value: unknown = Reflect.get(node, 'connectedTo');
+    if (!Array.isArray(value)) {
+        throw new TypeError('Expected a mock audio node that records its connections');
+    }
+    return value;
 }
 
 function namedNode(device: OfflineDeviceNode, name: string): AudioNode {

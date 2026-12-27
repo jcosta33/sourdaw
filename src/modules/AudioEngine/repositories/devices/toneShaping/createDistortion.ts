@@ -6,9 +6,9 @@ const OVERSAMPLE: OverSampleType = '4x';
 
 /**
  * A WaveShaper takes its curve over [-1, 1] and clamps the input to that
- * domain. The dry branch is trimmed by this power of two before its identity
- * shaper and restored after it, keeping loud dry signals linear while the
- * scale itself stays exact in float.
+ * domain. Trimming the dry branch by this power of two before its identity
+ * shaper leaves 48 dB of headroom above full scale; restoring it afterwards
+ * keeps the dry gain and the float scale exact.
  */
 const DRY_SHAPER_HEADROOM = 256;
 
