@@ -37,6 +37,7 @@ export type TrustedGithubWriteCommand =
     | 'issue:migrate-status'
     | 'issue:handback'
     | 'issue:reconcile'
+    | 'session-board'
     | 'lane:publish'
     | 'lane:sync-parent'
     | 'pr:supersede'
@@ -350,6 +351,9 @@ export const trustedDependencyGraphs: Record<TrustedGithubWriteCommand, readonly
         'scripts/tokenBearingChildPlacement.ts',
         ...prContractSources,
     ],
+    // prettier-ignore
+    'session-board': ['scripts/trustedGithubWriteBootstrap.ts', 'scripts/sessionBoard.ts', 'scripts/sessionBoardGithub.ts',
+        'scripts/githubAppIdentity.ts', 'scripts/tokenBearingChildPlacement.ts', ...prContractSources],
     'lane:publish': [
         'scripts/trustedGithubWriteBootstrap.ts',
         'scripts/publishLane.ts',
@@ -536,6 +540,7 @@ export const commandEntries: Record<TrustedGithubWriteCommand, { path: string; r
     'issue:migrate-status': { path: 'scripts/migrateTrackerStatus.ts', runner: 'runMigrateTrackerStatusCli' },
     'issue:handback': { path: 'scripts/handbackTrackerIssue.ts', runner: 'runHandbackTrackerIssueCli' },
     'issue:reconcile': { path: 'scripts/reconcileTrackerIssue.ts', runner: 'runReconcileTrackerIssueCli' },
+    'session-board': { path: 'scripts/sessionBoard.ts', runner: 'runSessionBoardCli' },
     'lane:publish': { path: 'scripts/publishLane.ts', runner: 'runPublishLaneCli' },
     'lane:sync-parent': { path: 'scripts/syncParentLane.ts', runner: 'runSyncParentCli' },
     'review:accept': { path: 'scripts/acceptReview.ts', runner: 'runAcceptReviewCli' },
@@ -2007,6 +2012,7 @@ function parseCommand(value: string | undefined): TrustedGithubWriteCommand {
         value === 'issue:migrate-status' ||
         value === 'issue:handback' ||
         value === 'issue:reconcile' ||
+        value === 'session-board' ||
         value === 'lane:publish' ||
         value === 'lane:sync-parent' ||
         value === 'pr:supersede' ||
@@ -2025,7 +2031,7 @@ function parseCommand(value: string | undefined): TrustedGithubWriteCommand {
         return value;
     }
     throw new Error(
-        'usage: trustedGithubWriteBootstrap.ts <deliver|issue:claim|issue:release|issue:migrate-status|issue:handback|issue:reconcile|lane:publish|lane:sync-parent|pr:supersede|review:accept|review:publish|review:publish:recover|review:repair|review:confirm|review:resolve|review:shadow-status|pr:retire|ruleset:harden|branch:prune|release:cut> [args...]'
+        'usage: trustedGithubWriteBootstrap.ts <deliver|issue:claim|issue:release|issue:migrate-status|issue:handback|issue:reconcile|session-board|lane:publish|lane:sync-parent|pr:supersede|review:accept|review:publish|review:publish:recover|review:repair|review:confirm|review:resolve|review:shadow-status|pr:retire|ruleset:harden|branch:prune|release:cut> [args...]'
     );
 }
 
