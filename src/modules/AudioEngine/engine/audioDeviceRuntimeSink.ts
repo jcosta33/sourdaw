@@ -166,6 +166,11 @@ export type AudioDeviceRuntimeSink = {
          * per-device state that shares its id.
          */
         projectOnly?: boolean;
+        /**
+         * Captured runtime calibration for a supplied document. Null means
+         * explicitly absent; omission asks the device owner to resolve it.
+         */
+        calibration?: Readonly<Record<string, number>> | null;
     }) => Readonly<Record<string, number>> | null;
     /**
      * A bacteria device's whole modulation-assignment table, mapped onto the

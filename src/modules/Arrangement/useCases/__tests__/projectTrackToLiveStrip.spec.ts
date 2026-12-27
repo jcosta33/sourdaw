@@ -70,6 +70,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         ensureTrackStrip: mocks.ensureTrackStrip,
         setTrackOutput: mocks.setTrackOutput,
         setTrackGain: mocks.setTrackGain,
+        setTrackVcaMultiplier: vi.fn(),
         setTrackPan: mocks.setTrackPan,
         setTrackMute: mocks.setTrackMute,
         setTrackSoloGate: mocks.setTrackSoloGate,

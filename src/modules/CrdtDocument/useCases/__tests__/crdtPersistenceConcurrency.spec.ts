@@ -29,6 +29,9 @@ vi.mock('../sessionUndoWitnessStampPort', () => ({
 vi.mock('#/utils/HMR/createHmrPersistentState', () => ({
     createHmrPersistentState: <State>(_key: string, factory: () => State): State => factory(),
 }));
+vi.mock('#/utils/Notification/notifyUser', () => ({
+    notifyUser: vi.fn(),
+}));
 
 type PersistenceContext = {
     queue: {
@@ -496,7 +499,7 @@ describe('CRDT persistence across independent queue contexts', () => {
     });
 
     it.each(['incremental', 'compact'] as const)(
-        'rejects a stale Feature root during $0 persistence after another context switches to Main',
+        'saves a stale Feature root into branch_feature during $0 persistence after another context switches to Main',
         async (operation) => {
             const first = await importContext();
             const second = await importContext();
@@ -560,40 +563,46 @@ describe('CRDT persistence across independent queue contexts', () => {
             switchedMainTransaction.complete();
             await switchedMainPersist;
 
+            const durableMainBefore = await first.snapshot.loadPersistenceSnapshotFromIdb();
+            const durableMainRootBefore = durableMainBefore?.bundle?.get('root');
+            if (!durableMainRootBefore) {
+                throw new Error('Expected durable Main root bytes');
+            }
+
             second.repository.automergeRepository.changeDoc('root', (doc: Record<string, unknown>) => {
                 doc.staleFeatureEdit = true;
             });
             const stalePersist = second.queue.runCrdtPersistenceOperation(operation);
-            const attempt = await finishConflictAttempt({
-                persistence,
-                operation: stalePersist,
-                conflictOccurrence: 4,
-            });
+            const conflictTransaction = await persistence.waitForTransaction('readwrite', 4);
+            expect(conflictTransaction.writes).toEqual([]);
+            conflictTransaction.complete();
 
-            expect(attempt.error).toMatchObject({ _tag: 'CrdtPersistenceRootLineageConflict' });
-            expect(attempt.unexpectedWrites).toEqual([]);
-            const writeCountAfterConflict = persistence.getTransactions('readwrite').length;
-            await expect(second.queue.runCrdtPersistenceOperation('compact')).rejects.toMatchObject({
-                _tag: 'CrdtPersistenceRootLineageConflict',
-            });
-            expect(persistence.getTransactions('readwrite')).toHaveLength(writeCountAfterConflict);
+            const detachedTransaction = await persistence.waitForTransaction('readwrite', 5);
+            expect(
+                detachedTransaction.writes.some((write) => write.kind === 'put' && write.key === 'branch_feature')
+            ).toBe(true);
+            detachedTransaction.complete();
+            await stalePersist;
 
-            const durableMain = await first.snapshot.loadPersistenceSnapshotFromIdb();
-            if (!durableMain?.bundle) {
-                throw new Error('Expected the durable Main snapshot');
+            // Queue is not poisoned: a follow-up save keeps writing to branch_feature.
+            second.repository.automergeRepository.changeDoc('root', (doc: Record<string, unknown>) => {
+                doc.laterStaleFeatureEdit = true;
+            });
+            const followUpPersist = second.queue.runCrdtPersistenceOperation('compact');
+            const followUpTransaction = await persistence.waitForTransaction('readwrite', 6);
+            followUpTransaction.complete();
+            await followUpPersist;
+
+            const durableAfter = await first.snapshot.loadPersistenceSnapshotFromIdb();
+            if (!durableAfter?.bundle) {
+                throw new Error('Expected the durable snapshot after detached saves');
             }
-            await loadContextSnapshot({ context: second, snapshot: durableMain });
-            expect(second.repository.automergeRepository.getDoc<Record<string, unknown>>('root')).toMatchObject({
-                sharedBeforeFork: true,
-                mainAfterSwitch: true,
-            });
-            expect(second.repository.automergeRepository.getDoc<Record<string, unknown>>('root')).not.toHaveProperty(
-                'staleFeatureEdit'
-            );
+            expect(durableAfter.authority.rootLineage).toBe('main');
+            expect(durableAfter.bundle.get('root')).toEqual(durableMainRootBefore);
 
             const reload = await importContext();
             await reload.repository.automergeRepository.loadAll({
-                bundle: durableMain.bundle,
+                bundle: durableAfter.bundle,
                 shouldCommit: () => true,
             });
             expect(reload.repository.automergeRepository.getDoc<Record<string, unknown>>('root')).toMatchObject({
@@ -603,8 +612,87 @@ describe('CRDT persistence across independent queue contexts', () => {
             expect(reload.repository.automergeRepository.getDoc<Record<string, unknown>>('root')).not.toHaveProperty(
                 'staleFeatureEdit'
             );
+            expect(
+                reload.repository.automergeRepository.getDoc<Record<string, unknown>>('branch_feature')
+            ).toMatchObject({
+                sharedBeforeFork: true,
+                featureBeforeSwitch: true,
+                staleFeatureEdit: true,
+                laterStaleFeatureEdit: true,
+            });
         }
     );
+
+    it('still rejects and poisons an active root-lineage transition conflict', async () => {
+        const { first, second } = await createSharedContexts({ persistence });
+
+        void first.queue.runCrdtPersistenceOperation({
+            type: 'root-lineage-transition',
+            from: 'main',
+            to: 'other',
+        });
+        first.repository.automergeRepository.changeDoc('root', (doc: Record<string, unknown>) => {
+            doc.otherEdit = true;
+        });
+        const firstPersist = first.queue.runCrdtPersistenceOperation('compact');
+        const firstTx = await persistence.waitForTransaction('readwrite', 2);
+        firstTx.complete();
+        await firstPersist;
+
+        void second.queue.runCrdtPersistenceOperation({
+            type: 'root-lineage-transition',
+            from: 'main',
+            to: 'feature',
+        });
+        second.repository.automergeRepository.changeDoc('root', (doc: Record<string, unknown>) => {
+            doc.featureEdit = true;
+        });
+        const transitionPersist = second.queue.runCrdtPersistenceOperation('compact');
+        const attempt = await finishConflictAttempt({
+            persistence,
+            operation: transitionPersist,
+            conflictOccurrence: 3,
+        });
+
+        expect(attempt.error).toMatchObject({ _tag: 'CrdtPersistenceRootLineageConflict' });
+        expect(attempt.unexpectedWrites).toEqual([]);
+        await expect(second.queue.runCrdtPersistenceOperation('compact')).rejects.toMatchObject({
+            _tag: 'CrdtPersistenceRootLineageConflict',
+        });
+    });
+
+    it('still rejects and poisons an unrecoverable headless lineage conflict with no backing doc', async () => {
+        const { first, second } = await createSharedContexts({ persistence });
+
+        void first.queue.runCrdtPersistenceOperation({
+            type: 'root-lineage-transition',
+            from: 'main',
+            to: 'feature',
+        });
+        first.repository.automergeRepository.changeDoc('root', (doc: Record<string, unknown>) => {
+            doc.featureEdit = true;
+        });
+        const firstPersist = first.queue.runCrdtPersistenceOperation('compact');
+        const firstTx = await persistence.waitForTransaction('readwrite', 2);
+        firstTx.complete();
+        await firstPersist;
+
+        second.repository.automergeRepository.changeDoc('root', (doc: Record<string, unknown>) => {
+            doc.staleMainEdit = true;
+        });
+        const stalePersist = second.queue.runCrdtPersistenceOperation('compact');
+        const attempt = await finishConflictAttempt({
+            persistence,
+            operation: stalePersist,
+            conflictOccurrence: 3,
+        });
+
+        expect(attempt.error).toMatchObject({ _tag: 'CrdtPersistenceRootLineageConflict' });
+        expect(attempt.unexpectedWrites).toEqual([]);
+        await expect(second.queue.runCrdtPersistenceOperation('compact')).rejects.toMatchObject({
+            _tag: 'CrdtPersistenceRootLineageConflict',
+        });
+    });
 
     it('serializes back-to-back lineage transitions after the first full snapshot commits', async () => {
         const context = await importContext();

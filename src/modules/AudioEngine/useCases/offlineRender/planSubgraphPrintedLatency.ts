@@ -11,6 +11,8 @@ type PlanSubgraphPrintedLatencyInput = Readonly<{
     targetTrackId: string;
     renderTracks: readonly Track[];
     includeInserts: boolean;
+    /** Include the target strip's output route delay in the printed shift (defaults to `true`). */
+    includeOutputRouteDelay?: boolean;
     /** The device latencies the render aligns its strips by, latent built-ins resolved. */
     latency: LatencyCompensationInput;
     sampleRate: number;
@@ -27,6 +29,7 @@ export function planSubgraphPrintedLatency({
     targetTrackId,
     renderTracks,
     includeInserts,
+    includeOutputRouteDelay,
     latency,
     sampleRate,
     baseFrameCount,
@@ -40,6 +43,7 @@ export function planSubgraphPrintedLatency({
         trackId: targetTrackId,
         latency,
         unprintedDeviceTypes: unprintedDeviceTypes(targetDevices, includeInserts),
+        includeOutputRouteDelay,
         sampleRate,
         baseFrameCount,
         onWarning,

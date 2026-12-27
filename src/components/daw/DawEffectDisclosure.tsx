@@ -1,18 +1,19 @@
 import { type ReactElement } from 'react';
 
+import { type ClosedProps } from '#/components/closedProps';
 import { Row } from '#/components/layout';
 import { EFFECT_DISCLOSURE_TIERS, type EffectDisclosureTier } from '#/utils/UI/effectDisclosureTier';
 
 import { DawPluginChip } from './DawPluginChip';
 
-type Props = {
+type Props = ClosedProps<{
     tier: EffectDisclosureTier;
     onChange: (tier: EffectDisclosureTier) => void;
     tone?: 'copper' | 'neutral' | 'amber';
     options?: readonly EffectDisclosureTier[];
     labels?: Partial<Record<EffectDisclosureTier, string>>;
     groupLabel?: string;
-};
+}>;
 
 export function DawEffectDisclosure({
     tier,
@@ -27,6 +28,7 @@ export function DawEffectDisclosure({
             {options.map((option) => (
                 <DawPluginChip
                     key={option}
+                    choice
                     active={tier === option}
                     aria-pressed={tier === option}
                     tone={tone}

@@ -23,14 +23,6 @@ export const trackDisplayDescriptors = [
         description: "Hide a track's row from the arrangement and mixer, or show it again; a hidden track still plays.",
         intentPhrases: ['hide', 'unhide'],
         targetRules: existingHideableTrackTargetRules,
-        valueRules: [
-            {
-                argument: 'hidden',
-                kind: 'boolean-intent',
-                truePhrases: ['hide'],
-                falsePhrases: ['unhide'],
-            },
-        ],
         parameters: {
             properties: {
                 trackId: { type: 'string', description: 'Existing track ID' },
@@ -54,14 +46,6 @@ export const trackDisplayDescriptors = [
             'expand the folder',
         ],
         targetRules: existingFolderTargetRules,
-        valueRules: [
-            {
-                argument: 'folded',
-                kind: 'boolean-intent',
-                truePhrases: ['fold folder', 'fold the folder', 'collapse folder', 'collapse the folder'],
-                falsePhrases: ['unfold folder', 'unfold the folder', 'expand folder', 'expand the folder'],
-            },
-        ],
         parameters: {
             properties: {
                 trackId: { type: 'string', description: 'Existing folder track ID' },
@@ -76,7 +60,7 @@ export const trackDisplayDescriptors = [
         description: `Set a track's row height in pixels, from ${MIN_TRACK_HEIGHT} to ${MAX_TRACK_HEIGHT}.`,
         intentPhrases: ['track height', 'row height', 'resize track'],
         targetRules: existingTrackTargetRules,
-        valueRules: [{ argument: 'height', kind: 'number-if-present', requiredInPrompt: true }],
+        valueRules: [{ argument: 'height', kind: 'number-if-present' }],
         parameters: {
             properties: {
                 trackId: { type: 'string', description: 'Existing track ID' },

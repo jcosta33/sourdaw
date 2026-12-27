@@ -1,6 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { writeActiveArrangementEntry } from '#/app/__tests__/writeActiveArrangementEntry';
 import { registerSupportingServicePorts } from '#/app/registerSupportingServicePorts';
 import {
     configureAutomergeStoragePort,
@@ -20,9 +19,10 @@ import {
     defaultProjectStoreState,
     projectStore,
 } from '#/modules/Project/stores';
+import { buildProjectData } from '#/modules/Project/useCases';
 import { type AgentRenderReceipt } from '#/utils/agentRenderReceipt';
 
-import { trackStore } from '../../../stores';
+import { trackStore } from '../../../stores/trackStore';
 import { createTrack } from '../../createTrack';
 import { admitAgentRenderReceipt, type AgentRenderArtifactSnapshot } from '../admitAgentRenderReceipt';
 
@@ -68,11 +68,12 @@ function admit(sourceRevision: string) {
     });
 }
 
-/** The root writes `saveProject` performs: a fresh save timestamp, then the active arrangement's entry. */
+/** The root writes `saveProject` performs: a fresh save timestamp, then `buildProjectData`'s arrangement refresh. */
 async function writeSave(): Promise<void> {
     const project = projectStore.value ?? defaultProjectStoreState;
     projectStore.set({ ...project, updatedAt: project.updatedAt + 30_000, dirty: true });
-    writeActiveArrangementEntry();
+    await buildProjectData({ includeAudioBuffers: false });
+    flushAutomergeStorageWrites();
 }
 
 function moveFader(gain: number): void {

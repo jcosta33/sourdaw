@@ -10,6 +10,7 @@ import { type HostedToolPlan } from '../../../repositories/cloudLlm/cloudInferen
 import { getCloudProviderInfo } from '../../../repositories/cloudLlm/getCloudProviderInfo';
 import { extractAgentPlanProposal, normalizeAgentPlanProposal } from '../../../transformers/normalizeAgentPlanProposal';
 import { type ToolCallResult, type ToolPlanningOutcome } from '../../../transformers/toolCallParser';
+import { matchesJsonSchema } from '../../../validators/matchesJsonSchema';
 import { ANALYSIS_MEASURE_TOOL_NAME, COMMAND_BATCH_PROPOSAL_TOOL_NAME } from '../../agentToolCatalog';
 import { decodeHostedProposalWireCall } from '../decodeHostedProposalWireCall';
 
@@ -98,16 +99,39 @@ function normalizeGeneratedToolPlanningOutcome(value: unknown): ToolPlanningOutc
  * conforming strict reply carries an explicit `null` for an argument the caller never meant
  * to set — including inside array-of-object properties like `command.batch.propose`'s
  * `items` — but `admitEvent` validates against the source schema's non-nullable type, which
- * rejects `null`. This walk mirrors `matchesJsonSchema`'s own recursion into `properties` and
- * `items` so the drop happens everywhere that validator will look. Only an optional
- * property's `null` is dropped; a `null` on a property the enclosing source object requires
- * is left in place so the existing validator still rejects it, and values the schema does not
- * describe (no matching `properties` or `items` entry) are returned unchanged.
+ * rejects `null`. This walk follows that validator into `properties`, `items`, `oneOf` and
+ * `anyOf`. Only an optional property's `null` is dropped; a `null` on a property the
+ * enclosing source object requires is left in place so the existing validator still rejects
+ * it, and values the schema does not describe are returned unchanged.
  */
 function admissibleSchemaValue(value: unknown, schema: unknown): unknown {
     if (!isRecord(schema)) {
         return value;
     }
+    const declared = admissibleDeclaredValue(value, schema);
+    const oneOfAdmissible = admissibleBranchValue(declared, schema.oneOf);
+    return admissibleBranchValue(oneOfAdmissible, schema.anyOf);
+}
+
+/**
+ * Drops nulls as the first branch of a `oneOf` or `anyOf` that the result then matches reads
+ * them. A value that already matches a branch, or that no branch can be satisfied by this
+ * way, is returned unchanged so the validator decides.
+ */
+function admissibleBranchValue(value: unknown, branches: unknown): unknown {
+    if (!isUnknownArray(branches) || branches.some((branch) => matchesJsonSchema(value, branch))) {
+        return value;
+    }
+    for (const branch of branches) {
+        const candidate = admissibleSchemaValue(value, branch);
+        if (matchesJsonSchema(candidate, branch)) {
+            return candidate;
+        }
+    }
+    return value;
+}
+
+function admissibleDeclaredValue(value: unknown, schema: Record<string, unknown>): unknown {
     if (Array.isArray(value) && schema.items !== undefined) {
         return value.map((item) => admissibleSchemaValue(item, schema.items));
     }

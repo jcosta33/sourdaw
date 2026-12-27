@@ -1,4 +1,3 @@
-import { createAudioExportTooLargeError } from '../errors/AudioExportTooLargeError';
 import { STORED_PCM_RANGE_BYTES } from '../models/AudioBufferStorageSchema';
 
 import type { OrdinaryStoredBuffer } from '../transformers/ordinaryStoredAudioPcm';
@@ -18,39 +17,21 @@ export type ExportedAudioBuffer = {
     freezeProjectId?: number;
 };
 
-/** A resident buffer taken at the start of an export, with the freeze owner it had then. */
-export type CapturedResidentAudio = {
-    buffer: AudioBuffer;
-    /** Undefined when no resident owner was known; a known owner can itself be no project. */
-    owner: { freezeProjectId: number | undefined } | undefined;
-};
-
 /** Base64-encode one channel of PCM for the `.sourdaw` export. The only caller
- * is `encodeResidentAudioRecord`; nothing on a live persistence path may reach this. */
-async function float32ToBase64(arr: Float32Array): Promise<string> {
+ * is `exportBuffers`; nothing on a live persistence path may reach this. */
+export async function float32ToBase64(arr: Float32Array): Promise<string> {
     const bytes = new Uint8Array(arr.buffer, arr.byteOffset, arr.byteLength);
     const CHUNK = 8192;
     const YIELD_EVERY = 32; // yield to main thread every 32 chunks (~256 KB)
     let binary = '';
     let chunkIndex = 0;
     for (let index = 0; index < bytes.length; index += CHUNK) {
-        const chunk = bytes.subarray(index, index + CHUNK);
-        binary = buildText(() => binary + String.fromCharCode.apply(null, Array.from(chunk)));
+        binary += String.fromCharCode.apply(null, Array.from(bytes.subarray(index, index + CHUNK)));
         if (++chunkIndex % YIELD_EVERY === 0) {
             await new Promise<void>((resolve) => setTimeout(resolve, 0));
         }
     }
-    return buildText(() => btoa(binary));
-}
-
-/** Turn bytes already in memory into text. That can only fail because the text
- * is longer than this engine holds, whose limit and error differ by engine. */
-function buildText(build: () => string): string {
-    try {
-        return build();
-    } catch (error) {
-        throw createAudioExportTooLargeError(error);
-    }
+    return btoa(binary);
 }
 
 /** Base64 pieces join without intermediate padding when non-final ranges end on 3-byte boundaries. */
@@ -63,17 +44,13 @@ async function blobPcmToBase64(blob: Blob): Promise<string> {
         if (bytes.length !== end - start) {
             throw new Error('Stored PCM range has an unexpected length');
         }
-        encoded.push(
-            buildText(() => {
-                let binary = '';
-                for (let offset = 0; offset < bytes.length; offset += 8192) {
-                    binary += String.fromCharCode(...bytes.subarray(offset, offset + 8192));
-                }
-                return btoa(binary);
-            })
-        );
+        let binary = '';
+        for (let offset = 0; offset < bytes.length; offset += 8192) {
+            binary += String.fromCharCode(...bytes.subarray(offset, offset + 8192));
+        }
+        encoded.push(btoa(binary));
     }
-    return buildText(() => encoded.join(''));
+    return encoded.join('');
 }
 
 export async function encodeStoredPcmChannels(data: OrdinaryStoredBuffer): Promise<string[]> {
@@ -85,42 +62,6 @@ export async function encodeStoredPcmChannels(data: OrdinaryStoredBuffer): Promi
         channels.push(await blobPcmToBase64(blob));
     }
     return channels;
-}
-
-function withFreezeProjectId(record: ExportedAudioBuffer, freezeProjectId: number | undefined): ExportedAudioBuffer {
-    if (freezeProjectId !== undefined) {
-        record.freezeProjectId = freezeProjectId;
-    }
-    return record;
-}
-
-/** The owner is read after the encoding, which yields to the main thread. */
-export async function encodeResidentAudioRecord(
-    buffer: AudioBuffer,
-    readFreezeProjectId: () => number | undefined
-): Promise<ExportedAudioBuffer> {
-    const record: ExportedAudioBuffer = {
-        sampleRate: buffer.sampleRate,
-        numberOfChannels: buffer.numberOfChannels,
-        channelData: await Promise.all(
-            Array.from({ length: buffer.numberOfChannels }, (_, ch) =>
-                float32ToBase64(new Float32Array(buffer.getChannelData(ch)))
-            )
-        ),
-    };
-    return withFreezeProjectId(record, readFreezeProjectId());
-}
-
-export async function encodeStoredAudioRecord(
-    data: OrdinaryStoredBuffer,
-    freezeProjectId: number | undefined
-): Promise<ExportedAudioBuffer> {
-    const record: ExportedAudioBuffer = {
-        sampleRate: data.sampleRate,
-        numberOfChannels: data.numberOfChannels,
-        channelData: await encodeStoredPcmChannels(data),
-    };
-    return withFreezeProjectId(record, freezeProjectId);
 }
 
 export function base64ToFloat32(b64: string): Float32Array {

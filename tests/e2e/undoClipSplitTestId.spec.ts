@@ -45,7 +45,9 @@ async function addAudioTrack(page: Page): Promise<void> {
     await page.getByPlaceholder('Type a command...', { exact: true }).fill('Add Audio Track');
     await page.getByRole('option', { name: 'Add Audio Track' }).click();
     await expect.poll(() => trackList.getByRole('row').count()).toBeGreaterThan(before);
-    await audioHeaderRow(page).getByText('Audio 1', { exact: true }).click();
+    await audioHeaderRow(page)
+        .getByText('Audio 1', { exact: true })
+        .click({ position: { x: 4, y: 6 } });
 }
 
 async function openBottomTab(page: Page, name: string): Promise<void> {
@@ -60,7 +62,9 @@ async function openBottomTab(page: Page, name: string): Promise<void> {
 }
 
 async function importToneClip(page: Page): Promise<void> {
-    await audioHeaderRow(page).getByText('Audio 1', { exact: true }).click({ button: 'right' });
+    await audioHeaderRow(page)
+        .getByText('Audio 1', { exact: true })
+        .click({ button: 'right', position: { x: 4, y: 6 } });
     await expect(page.getByRole('menuitem', { name: /Import Audio/i })).toBeVisible();
     const chooser = page.waitForEvent('filechooser');
     await page.getByRole('menuitem', { name: /Import Audio/i }).click();

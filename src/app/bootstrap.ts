@@ -115,6 +115,7 @@ import {
     agentCapabilityDiscoveryPort,
     getDurableProjectOwnerId,
     initGrooveTemplateDirtyTracking,
+    initMissingMediaTracking,
     initPluginStateDirtyTracking,
     initProjectDirtyTracking,
     setProjectIdentityTransitionDependencies,
@@ -135,6 +136,7 @@ import {
     reconcileVcaRuntimeGain,
     stopPlayback,
     repairRuntimeGraphFromProject,
+    forgetHeldSynthVoices,
 } from '#/modules/Transport/useCases';
 import { setWorkspaceEventBus } from '#/modules/WorkspaceShell/useCases';
 import { setYeastEventBus } from '#/modules/Yeast/stores';
@@ -248,7 +250,12 @@ function wireModuleEventBuses(): void {
     });
     setYeastEventBus(eventBus);
     setCrumbsEventBus(eventBus);
-    configureYeastRuntime({ panicOutputNotes: stopAllScheduled });
+    configureYeastRuntime({
+        panicOutputNotes: () => {
+            stopAllScheduled();
+            forgetHeldSynthVoices();
+        },
+    });
     configureLevainZoneTableBuilder(buildLevainZoneTables);
 }
 
@@ -487,6 +494,7 @@ function startProjectObservers(): void {
     // main-thread long-task coverage from startup regardless of what is mounted.
     startMainThreadLongTaskObservation();
     initProjectDirtyTracking();
+    initMissingMediaTracking();
     initGrooveTemplateDirtyTracking();
     // Edits made inside a hosted plugin's own editor never pass through this app,
     // so no store changes and neither subscription above sees them.

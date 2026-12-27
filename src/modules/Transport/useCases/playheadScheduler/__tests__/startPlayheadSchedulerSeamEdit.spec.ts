@@ -5,6 +5,7 @@ import { logger } from '#/infra/logger/appLogger';
 import { activeRecordingRef, type Track } from '#/modules/Arrangement/stores';
 import { startRecording, stopRecording, stageRecordingTake } from '#/modules/Arrangement/useCases';
 
+import { holdSynthVoice } from '../../../__tests__/holdSynthVoice';
 import { BEAT_EPSILON } from '../../../models/TempoMap';
 import { defaultTransportState } from '../../../models/TransportState';
 import { forgetStoredControllerEngagements } from '../../../services/storedControllerEngagement';
@@ -63,6 +64,7 @@ vi.mock('#/modules/CrdtDocument/useCases', async (importOriginal) => {
 vi.mock('#/modules/Arrangement/stores', async (importOriginal) => {
     const actual = await importOriginal<typeof import('#/modules/Arrangement/stores')>();
     return {
+        findActiveVcaTrack: vi.fn(),
         getHeldClips: actual.getHeldClips,
         sanitizeTrackSnapshot: actual.sanitizeTrackSnapshot,
         isFrozenTrackRefusingRecording: actual.isFrozenTrackRefusingRecording,
@@ -75,7 +77,6 @@ vi.mock('#/modules/Arrangement/stores', async (importOriginal) => {
         deriveVcaMultiplier: actual.deriveVcaMultiplier,
         getGainEnvelopeSeries: actual.getGainEnvelopeSeries,
         getStoredWarpState: actual.getStoredWarpState,
-        getVcaGroupsState: actual.getVcaGroupsState,
         getWarpState: actual.getWarpState,
         setWarpState: actual.setWarpState,
         shouldCreateLiveTrackStrip: actual.shouldCreateLiveTrackStrip,
@@ -154,6 +155,11 @@ vi.mock('#/modules/Automation/useCases', async (importOriginal) => {
     };
 });
 vi.mock('#/modules/Arrangement/useCases', () => ({
+    acceptsExternalPluginAutomationParameter: vi.fn(),
+    clampDeviceParameterValue: vi.fn(),
+    clampExternalPluginAutomationValue: vi.fn(),
+    getAutomationDeviceDescriptor: vi.fn(),
+    isDeviceParameterAutomatable: vi.fn(),
     // This component fixture owns audio capture only; no Arrangement publication or MIDI target exists.
     captureRecordingCommitRetirement: () => () => {},
     hasAutomaticRecordingMidiCapture: () => false,
@@ -182,6 +188,7 @@ const scheduleClickSpy = vi.hoisted(() => vi.fn<(time: number, isAccent: boolean
 vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
     const actual = await importOriginal<typeof import('#/modules/AudioEngine/useCases')>();
     return {
+        isBuiltinSynthDevice: actual.isBuiltinSynthDevice,
         findPadOutputHost: actual.findPadOutputHost,
         hostsStoredControllers: actual.hostsStoredControllers,
         readStoredControllerDefault: actual.readStoredControllerDefault,
@@ -293,6 +300,7 @@ const synthVoices = vi.hoisted(() => ({
 vi.mock('#/modules/PluginHost/useCases', async (importOriginal) => {
     const actual = await importOriginal<typeof import('#/modules/PluginHost/useCases')>();
     return {
+        registerFaustDSP: actual.registerFaustDSP,
         compileFaustDSP: actual.compileFaustDSP,
         createFaustNode: actual.createFaustNode,
         forgetRetiredPluginInstances: actual.forgetRetiredPluginInstances,
@@ -472,6 +480,24 @@ describe('startPlayheadScheduler seam vs mid-playback edit', () => {
     afterEach(() => {
         disposePlayheadScheduler();
         vi.unstubAllGlobals();
+    });
+
+    it('forgets a held synth voice when an edit tears down the scheduled sources', async () => {
+        midiStoreState.value = { notesByClipId: {}, probabilitySeed: 1 };
+        transportStoreState.value = playingState();
+        startPlayheadScheduler();
+        const advance = holdSynthVoice();
+        await runTick(schedulerWorker());
+        expect(advance).toHaveBeenCalled();
+        advance.mockClear();
+
+        tempoMapStoreState.value = {
+            changes: [{ id: 'tempo-edit', beat: 0, tempo: EDITED_BPM, curve: 'instant' }],
+        };
+        await runTick(schedulerWorker());
+        await runTick(schedulerWorker());
+
+        expect(advance).not.toHaveBeenCalled();
     });
 
     // A tempo edit landing between the seam tick and the stale seam instant used

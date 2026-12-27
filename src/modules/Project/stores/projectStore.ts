@@ -4,9 +4,9 @@ import { SCALE_PATTERNS } from '#/utils/Music/MusicalScale';
 
 import { createDefaultProductionBrief, isProductionBrief, type ProductionBrief } from '../models/ProductionBrief';
 import { createProjectId, isCanonicalProjectId } from '../models/ProjectData';
+import { isValidProjectTuning, TUNING_FREQUENCY_COUNT } from '../models/ScalaTuning';
 
 const DOC_PREFIX_ROOT = 'root';
-const TUNING_FREQUENCY_COUNT = 128;
 
 export type ProjectStoreState = {
     /** Present on every sanitized state; optional here so legacy-shaped project activators migrate on set. */
@@ -167,16 +167,8 @@ function is_valid_scale_name(value: unknown): value is string {
     return typeof value === 'string' && Object.hasOwn(SCALE_PATTERNS, value);
 }
 
-function is_valid_tuning_frequencies(value: unknown): value is number[] {
-    return (
-        Array.isArray(value) &&
-        value.length === TUNING_FREQUENCY_COUNT &&
-        value.every((frequency) => is_finite_number(frequency) && frequency > 0)
-    );
-}
-
 function is_valid_tuning(value: unknown): value is ProjectStoreState['tuning'] {
-    return is_plain_object(value) && typeof value.name === 'string' && is_valid_tuning_frequencies(value.frequencies);
+    return isValidProjectTuning(value);
 }
 
 function is_exact_tuning(value: unknown): value is ProjectStoreState['tuning'] {

@@ -104,7 +104,7 @@ function projectInvariantsAreValid(context: ReturnType<typeof getProjectContext>
     ) {
         return false;
     }
-    return context.vcaGroups?.every((group) => group.trackIds.every((trackId) => trackIds.has(trackId))) ?? true;
+    return true;
 }
 
 function recordId(id: unknown, ids: Set<string>, duplicates: Set<string>): void {
@@ -340,8 +340,7 @@ function inspectStagedProjectDocument(document: Readonly<Record<string, unknown>
     const rawSidechainRoutes = getSlotRows(document, 'sidechainRoutes', 'routes');
     const rawAutomationLanes = getSlotRows(document, 'automation', 'lanes');
     const rawSections = getSlotRows(document, 'markers', 'sections');
-    const rawVcaGroups = getSlotRows(document, 'vcaGroups', 'groups');
-    if (!rawTracks || !rawSidechainRoutes || !rawAutomationLanes || !rawSections || !rawVcaGroups) {
+    if (!rawTracks || !rawSidechainRoutes || !rawAutomationLanes || !rawSections) {
         return { audioGraphValid: false, projectInvariantsValid: false };
     }
 
@@ -492,16 +491,6 @@ function inspectStagedProjectDocument(document: Readonly<Record<string, unknown>
             !Number.isFinite(section.endBeat) ||
             (section.startBeat as number) < 0 ||
             (section.endBeat as number) <= (section.startBeat as number)
-        ) {
-            projectInvariantsValid = false;
-        }
-    }
-    for (const rawGroup of rawVcaGroups) {
-        const group = asRecord(rawGroup);
-        if (
-            !group ||
-            !Array.isArray(group.trackIds) ||
-            group.trackIds.some((trackId) => typeof trackId !== 'string' || !trackIds.has(trackId))
         ) {
             projectInvariantsValid = false;
         }

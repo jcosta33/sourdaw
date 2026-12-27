@@ -39,6 +39,8 @@ export { readPluginState } from './pluginLifecycle/readPluginState';
 export { readExternalPluginStateForCapture } from './pluginLifecycle/readExternalPluginStateForCapture';
 export { restorePluginState } from './pluginLifecycle/restorePluginState';
 export { activateExternalPlugin } from './pluginLifecycle/activateExternalPlugin';
+export { reconcileExternalPluginState } from './pluginLifecycle/reconcileExternalPluginState';
+export { recordAcceptedExternalPluginState } from './pluginLifecycle/recordAcceptedExternalPluginState';
 export { clearExternalPluginRestoreFailure } from './pluginLifecycle/clearExternalPluginRestoreFailure';
 export { hasUnresolvedExternalPluginRestoreFailure } from './pluginLifecycle/hasUnresolvedExternalPluginRestoreFailure';
 export { markExternalPluginEngineAttached } from './pluginLifecycle/markExternalPluginEngineAttached';

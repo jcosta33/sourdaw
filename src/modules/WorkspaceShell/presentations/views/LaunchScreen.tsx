@@ -8,7 +8,11 @@ import { cn } from '#/utils/Styles/cn';
 
 import { AmbientGlows } from './launchScreen/LaunchCards';
 import { LaunchHomeView } from './launchScreen/LaunchHomeView';
-import { LaunchLoadingView, LaunchTemplateGalleryView } from './launchScreen/LaunchSupportingViews';
+import {
+    LaunchAllProjectsView,
+    LaunchLoadingView,
+    LaunchTemplateGalleryView,
+} from './launchScreen/LaunchSupportingViews';
 import { type LaunchFlow, useLaunchFlow } from './launchScreen/useLaunchFlow';
 
 export type LaunchScreenProps = {
@@ -50,6 +54,7 @@ export const LaunchScreen = ({ exiting }: LaunchScreenProps): ReactElement => {
                 role="dialog"
                 aria-modal="true"
                 aria-label="Sourdaw — start a project"
+                data-surface-theme="dark"
                 className={cn(
                     'fixed inset-0 z-[9999] overflow-hidden transition-[opacity,scale] duration-650 ease-in-out motion-reduce:transition-none',
                     exiting && 'pointer-events-none scale-[1.03] opacity-0 motion-reduce:scale-100'
@@ -66,6 +71,7 @@ export const LaunchScreen = ({ exiting }: LaunchScreenProps): ReactElement => {
                 <Row justify="center" className="h-full p-6">
                     {isHome ? <LaunchHomeView flow={flow} /> : null}
                     {flow.view === 'grid' ? <LaunchTemplateGalleryView flow={flow} /> : null}
+                    {flow.view === 'all-projects' ? <LaunchAllProjectsView flow={flow} /> : null}
                     {flow.view === 'loading' ? (
                         <LaunchLoadingView loadingName={flow.loadingName} quipIndex={flow.quipIndex} />
                     ) : null}

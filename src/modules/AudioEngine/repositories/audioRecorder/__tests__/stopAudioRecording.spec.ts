@@ -6,6 +6,7 @@ import { logger } from '#/infra/logger/appLogger';
 
 import { type AudioEngine } from '../../../models/AudioEngineState';
 import { storeRecordingSampleCount, storeRecordingSampleZeroContextFrame } from '../../../models/RecordingRingProtocol';
+import { WAV_HEADER_BYTES } from '../../../models/RecordingWavLimits';
 import { audioRecordingStore } from '../../../stores/audioRecordingStore';
 import { cleanupNodesForRecordingSession } from '../cleanupNodesForRecordingSession';
 import { startAudioRecording } from '../recording';
@@ -112,16 +113,41 @@ function session_temp_file(worker: FakeWorker): string {
     return init.tempFile;
 }
 
-const WAV_HEADER_BYTES = 44;
 const MAX_PCM_READ_BYTES = 256 * 1024;
 const FRAMES_PER_READ = MAX_PCM_READ_BYTES / Float32Array.BYTES_PER_ELEMENT;
 
+function writeFloat32WavHeader(target: Uint8Array, frameCount: number, channelCount: 1 | 2, sampleRate: number): void {
+    const view = new DataView(target.buffer, target.byteOffset, WAV_HEADER_BYTES);
+    const frameBytes = channelCount * Float32Array.BYTES_PER_ELEMENT;
+    const dataBytes = frameCount * frameBytes;
+    view.setUint32(0, 0x52494646, false); // "RIFF"
+    view.setUint32(4, WAV_HEADER_BYTES - 8 + dataBytes, true);
+    view.setUint32(8, 0x57415645, false); // "WAVE"
+    view.setUint32(12, 0x666d7420, false); // "fmt "
+    view.setUint32(16, 18, true);
+    view.setUint16(20, 3, true); // IEEE float
+    view.setUint16(22, channelCount, true);
+    view.setUint32(24, sampleRate, true);
+    view.setUint32(28, sampleRate * frameBytes, true);
+    view.setUint16(32, frameBytes, true);
+    view.setUint16(34, 32, true);
+    view.setUint16(36, 0, true); // cbSize
+    view.setUint32(38, 0x66616374, false); // "fact"
+    view.setUint32(42, 4, true);
+    view.setUint32(46, frameCount, true);
+    view.setUint32(50, 0x64617461, false); // "data"
+    view.setUint32(54, dataBytes, true);
+}
+
 function mock_recording_storage(pcm = Float32Array.of(0.25, -0.5)) {
     const bytes = new Uint8Array(WAV_HEADER_BYTES + pcm.byteLength);
+    writeFloat32WavHeader(bytes, pcm.length, 1, 48000);
     bytes.set(new Uint8Array(pcm.buffer, pcm.byteOffset, pcm.byteLength), WAV_HEADER_BYTES);
     const read = vi.fn((start: number, end: number) => Promise.resolve(bytes.buffer.slice(start, end)));
     const slice = vi.fn((start: number, end: number) => {
-        if (start < WAV_HEADER_BYTES || end - start > MAX_PCM_READ_BYTES || end > bytes.length) {
+        const isHeaderRead = start === 0 && end === WAV_HEADER_BYTES;
+        const isPcmRead = start >= WAV_HEADER_BYTES && end - start <= MAX_PCM_READ_BYTES && end <= bytes.length;
+        if (!isHeaderRead && !isPcmRead) {
             throw new Error(`Read exceeded the permitted PCM window: ${start}..${end}`);
         }
         return { arrayBuffer: () => read(start, end) };
@@ -293,7 +319,10 @@ describe('stopAudioRecording', () => {
         );
         const { getFileHandle, getFile, snapshot, slice, read, removeEntry } = mock_recording_storage(pcm);
         const firstRead = Promise.withResolvers<ArrayBuffer>();
-        read.mockReturnValueOnce(firstRead.promise);
+        const defaultRead = read.getMockImplementation()!;
+        read.mockImplementation((start: number, end: number) =>
+            start === WAV_HEADER_BYTES ? firstRead.promise : defaultRead(start, end)
+        );
         const deliveryOrder: string[] = [];
         const onTerminal = vi.fn((_result: RecordingResult) => {
             deliveryOrder.push('callback');
@@ -307,8 +336,9 @@ describe('stopAudioRecording', () => {
         expect(media_track_stop).toHaveBeenCalledOnce();
         const zeroFrame = 0x1_0000_0000 + 5;
         worker.emit(finalized(pcm.length, zeroFrame));
-        await vi.waitFor(() => expect(read).toHaveBeenCalledOnce());
-        expect(read).toHaveBeenCalledWith(WAV_HEADER_BYTES, WAV_HEADER_BYTES + MAX_PCM_READ_BYTES);
+        await vi.waitFor(() =>
+            expect(read).toHaveBeenCalledWith(WAV_HEADER_BYTES, WAV_HEADER_BYTES + MAX_PCM_READ_BYTES)
+        );
         expect(removeEntry).not.toHaveBeenCalled();
         expect(deliveryOrder).toEqual([]);
         vi.advanceTimersByTime(5_000);
@@ -320,6 +350,7 @@ describe('stopAudioRecording', () => {
         expect(getFileHandle.mock.calls).toEqual([[session_temp_file(worker)]]);
         expect(getFile).toHaveBeenCalledOnce();
         expect(slice.mock.calls).toEqual([
+            [0, WAV_HEADER_BYTES],
             [WAV_HEADER_BYTES, WAV_HEADER_BYTES + MAX_PCM_READ_BYTES],
             [WAV_HEADER_BYTES + MAX_PCM_READ_BYTES, WAV_HEADER_BYTES + 2 * MAX_PCM_READ_BYTES],
             [WAV_HEADER_BYTES + 2 * MAX_PCM_READ_BYTES, WAV_HEADER_BYTES + pcm.byteLength],
@@ -533,12 +564,32 @@ describe('stopAudioRecording', () => {
                 snapshot.size -= Float32Array.BYTES_PER_ELEMENT;
             }
             if (failure === 'truncated window') {
-                read.mockReturnValueOnce(Promise.resolve(pcm.slice(0, FRAMES_PER_READ).buffer));
-                read.mockReturnValueOnce(Promise.resolve(Float32Array.of(0.25).buffer));
+                let pcmRead = 0;
+                const defaultRead = read.getMockImplementation()!;
+                read.mockImplementation((start: number, end: number) => {
+                    if (start < WAV_HEADER_BYTES) {
+                        return defaultRead(start, end);
+                    }
+                    pcmRead += 1;
+                    if (pcmRead === 2) {
+                        return Promise.resolve(Float32Array.of(0.25).buffer);
+                    }
+                    return Promise.resolve(pcm.slice(0, FRAMES_PER_READ).buffer);
+                });
             }
             if (failure === 'failed read') {
-                read.mockReturnValueOnce(Promise.resolve(pcm.slice(0, FRAMES_PER_READ).buffer));
-                read.mockRejectedValueOnce(new Error('Backing read failed'));
+                let pcmRead = 0;
+                const defaultRead = read.getMockImplementation()!;
+                read.mockImplementation((start: number, end: number) => {
+                    if (start < WAV_HEADER_BYTES) {
+                        return defaultRead(start, end);
+                    }
+                    pcmRead += 1;
+                    if (pcmRead === 2) {
+                        return Promise.reject(new Error('Backing read failed'));
+                    }
+                    return Promise.resolve(pcm.slice(0, FRAMES_PER_READ).buffer);
+                });
             }
             if (failure === 'failed copy') {
                 const buffer = make_audio_buffer(pcm.length, 48000);
@@ -558,7 +609,8 @@ describe('stopAudioRecording', () => {
             worker.emit(finalized(pcm.length));
             await stopping;
 
-            expect(read).toHaveBeenCalledTimes(failure === 'truncated snapshot' ? 0 : 2);
+            const pcmReads = read.mock.calls.filter(([start]) => start >= WAV_HEADER_BYTES);
+            expect(pcmReads).toHaveLength(failure === 'truncated snapshot' ? 0 : 2);
             expect(onTerminal).toHaveBeenCalledOnce();
             expect(onTerminal).toHaveBeenCalledWith({ kind: 'failed', reason: 'pcm-read-failed' });
             expect(worker.terminate).toHaveBeenCalledOnce();
@@ -615,7 +667,10 @@ describe('stopAudioRecording', () => {
         const pcm = new Float32Array(FRAMES_PER_READ + 2).fill(0.5);
         const { getFileHandle, read, removeEntry } = mock_recording_storage(pcm);
         const firstRead = Promise.withResolvers<ArrayBuffer>();
-        read.mockReturnValueOnce(firstRead.promise);
+        const defaultRead = read.getMockImplementation()!;
+        read.mockImplementation((start: number, end: number) =>
+            start === WAV_HEADER_BYTES ? firstRead.promise : defaultRead(start, end)
+        );
         const originalTerminal = vi.fn();
         const original = await startAndArm('track-stale-read', originalTerminal);
         const tempFile = session_temp_file(original.worker);
@@ -623,7 +678,9 @@ describe('stopAudioRecording', () => {
         const originalStopping = stopAudioRecording();
         original.worklet.emit({ type: 'stopped', publishedSampleCount: pcm.length });
         original.worker.emit(finalized(pcm.length));
-        await vi.waitFor(() => expect(read).toHaveBeenCalledOnce());
+        await vi.waitFor(() =>
+            expect(read).toHaveBeenCalledWith(WAV_HEADER_BYTES, WAV_HEADER_BYTES + MAX_PCM_READ_BYTES)
+        );
 
         original.worker.emit(finalized(1));
         expect(originalTerminal).not.toHaveBeenCalled();
@@ -642,7 +699,7 @@ describe('stopAudioRecording', () => {
         await vi.waitFor(() => expect(removeEntry.mock.calls).toEqual([[tempFile]]));
 
         expect(getFileHandle.mock.calls).toEqual([[tempFile]]);
-        expect(read).toHaveBeenCalledOnce();
+        expect(read.mock.calls.filter(([start]) => start >= WAV_HEADER_BYTES)).toHaveLength(1);
         expect(originalTerminal).toHaveBeenCalledOnce();
         expect(successorTerminal).not.toHaveBeenCalled();
         expect(activeSessions.get('track-stale-read')).toBe(successorSession);

@@ -1,6 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { writeActiveArrangementEntry } from '#/app/__tests__/writeActiveArrangementEntry';
 import { registerSupportingServicePorts } from '#/app/registerSupportingServicePorts';
 import { createStore } from '#/infra/store/createStore';
 import {
@@ -23,6 +22,7 @@ import {
     serializeVersionedCommandEnvelope,
 } from '#/modules/Command/useCases';
 import { arrangementStore, defaultProjectStoreState, projectStore } from '#/modules/Project/stores';
+import { buildProjectData } from '#/modules/Project/useCases';
 import { tempoMapStore, transportStore } from '#/modules/Transport/stores';
 import { defaultTransportState, getTransportHandlers } from '#/modules/Transport/useCases';
 
@@ -65,7 +65,8 @@ async function writeSaveCheckpoint(): Promise<void> {
         throw new Error('Expected a savable project');
     }
     projectStore.set({ ...project, updatedAt: project.updatedAt + 30_000 });
-    writeActiveArrangementEntry();
+    await buildProjectData({ includeAudioBuffers: false });
+    flushAutomergeStorageWrites();
 }
 
 describe('command preview save and content authority', () => {

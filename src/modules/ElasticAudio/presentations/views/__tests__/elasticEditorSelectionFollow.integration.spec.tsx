@@ -149,6 +149,56 @@ describe('Elastic editor following the clip selection', () => {
         expect(screen.getByRole('button', { name: 'Quantize' })).toBeEnabled();
     });
 
+    it('enables Quantize from stored transient-auto markers without openElasticEditor', () => {
+        const detected = warpStateWithMarker('kick-transient', 1);
+        setWarpState('kick', {
+            ...detected,
+            markers: detected.markers.map((marker) => ({ ...marker, origin: 'transient-auto' })),
+        });
+        elasticAudioStore.set(defaultElasticAudioState);
+        flushAutomergeStorageWrites();
+        render(<ElasticEditorPanel />);
+
+        expect(elasticAudioStore.value?.openClipId).toBeNull();
+        expect(screen.getByRole('button', { name: 'Quantize' })).toBeEnabled();
+    });
+
+    it('disables Quantize when switching to a clip with only user markers without openElasticEditor', () => {
+        const detected = warpStateWithMarker('kick-transient', 1);
+        setWarpState('kick', {
+            ...detected,
+            markers: detected.markers.map((marker) => ({ ...marker, origin: 'transient-auto' })),
+        });
+        elasticAudioStore.set(defaultElasticAudioState);
+        flushAutomergeStorageWrites();
+        render(<ElasticEditorPanel />);
+        expect(screen.getByRole('button', { name: 'Quantize' })).toBeEnabled();
+
+        act(() => selectClip('snare'));
+        expect(screen.getByRole('button', { name: 'Quantize' })).toBeDisabled();
+    });
+
+    it('disables Quantize only while the shown clip is re-detecting', () => {
+        const detected = warpStateWithMarker('kick-transient', 1);
+        setWarpState('kick', {
+            ...detected,
+            markers: detected.markers.map((marker) => ({ ...marker, origin: 'transient-auto' })),
+        });
+        flushAutomergeStorageWrites();
+        render(<ElasticEditorPanel />);
+        expect(screen.getByRole('button', { name: 'Quantize' })).toBeEnabled();
+
+        act(() => {
+            elasticAudioStore.update((state) => (state ? { ...state, redetectingClipId: 'kick' } : state));
+        });
+        expect(screen.getByRole('button', { name: 'Quantize' })).toBeDisabled();
+
+        act(() => {
+            elasticAudioStore.update((state) => (state ? { ...state, redetectingClipId: 'snare' } : state));
+        });
+        expect(screen.getByRole('button', { name: 'Quantize' })).toBeEnabled();
+    });
+
     it('adds a marker to the newly selected clip only, and undo restores it', async () => {
         const kickBefore = structuredClone(rawWarpState('kick'));
         const snareBefore = structuredClone(rawWarpState('snare'));

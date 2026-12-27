@@ -1,4 +1,3 @@
-import { writeActiveArrangementEntry } from '#/app/__tests__/writeActiveArrangementEntry';
 import { flushAutomergeStorageWrites } from '#/infra/store/storage/createAutomergeStorage';
 import { trackStore } from '#/modules/Arrangement/stores';
 import {
@@ -7,6 +6,7 @@ import {
     defaultProjectStoreState,
     projectStore,
 } from '#/modules/Project/stores';
+import { buildProjectData } from '#/modules/Project/useCases';
 
 /**
  * The project metadata and the one active arrangement a real project carries, written to the
@@ -30,13 +30,15 @@ export function seedSavableProject(): void {
 }
 
 /**
- * The root writes `saveProject` performs, in its order: it publishes a fresh save timestamp, then
- * rewrites the active arrangement's entry from the live slots. Nothing a musician edited moves.
+ * The root writes `saveProject` performs, in its order: a fresh save timestamp, then
+ * `buildProjectData`'s refresh of the active arrangement's entry from the live slots. Nothing a
+ * musician edited moves.
  */
 export async function writeProjectSave(): Promise<void> {
     const project = projectStore.value ?? defaultProjectStoreState;
     projectStore.set({ ...project, updatedAt: project.updatedAt + 30_000, dirty: true });
-    writeActiveArrangementEntry();
+    await buildProjectData({ includeAudioBuffers: false });
+    flushAutomergeStorageWrites();
 }
 
 /** A content edit: one track's fader moves and reaches the document. */

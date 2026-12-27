@@ -10,6 +10,7 @@ const mocks = vi.hoisted(() => ({
     restorePluginState: vi.fn<(instanceId: string, stateChunk: string) => Promise<void>>(),
     hasUnresolvedExternalPluginRestoreFailure: vi.fn<(instanceId: string) => boolean>(),
     clearExternalPluginRestoreFailure: vi.fn<(instanceId: string) => void>(),
+    recordAcceptedExternalPluginState: vi.fn<(instanceId: string, stateChunk: string) => void>(),
 }));
 
 vi.mock('../../../repositories/track/getTrackState', () => ({ getTrackState: mocks.getTrackState }));
@@ -18,6 +19,7 @@ vi.mock('#/modules/PluginHost/useCases', () => ({
     restorePluginState: mocks.restorePluginState,
     hasUnresolvedExternalPluginRestoreFailure: mocks.hasUnresolvedExternalPluginRestoreFailure,
     clearExternalPluginRestoreFailure: mocks.clearExternalPluginRestoreFailure,
+    recordAcceptedExternalPluginState: mocks.recordAcceptedExternalPluginState,
 }));
 
 function deviceOnly(id: string, extra: Partial<Track['devices'][number]> = {}): Track['devices'][number] {
@@ -154,6 +156,7 @@ describe('setExternalPluginState', () => {
 
         expect(mocks.restorePluginState).toHaveBeenCalledExactlyOnceWith('inst-1', 'Y2h1bms=');
         expect(mocks.clearExternalPluginRestoreFailure).toHaveBeenCalledExactlyOnceWith('inst-1');
+        expect(mocks.recordAcceptedExternalPluginState).toHaveBeenCalledExactlyOnceWith('inst-1', 'Y2h1bms=');
     });
 
     it('keeps the marker when the host rejects the replacement push', async () => {
@@ -169,6 +172,7 @@ describe('setExternalPluginState', () => {
 
         expect(mocks.restorePluginState).toHaveBeenCalledExactlyOnceWith('inst-1', 'Y2h1bms=');
         expect(mocks.clearExternalPluginRestoreFailure).not.toHaveBeenCalled();
+        expect(mocks.recordAcceptedExternalPluginState).not.toHaveBeenCalled();
     });
 
     it('does not push or clear for a device with no failed-restore marker', () => {
@@ -182,6 +186,7 @@ describe('setExternalPluginState', () => {
         expect(result.pushReplacementToHost).toBeUndefined();
         expect(mocks.restorePluginState).not.toHaveBeenCalled();
         expect(mocks.clearExternalPluginRestoreFailure).not.toHaveBeenCalled();
+        expect(mocks.recordAcceptedExternalPluginState).not.toHaveBeenCalled();
     });
 
     it('does not push or clear when the written device carries no instance', () => {

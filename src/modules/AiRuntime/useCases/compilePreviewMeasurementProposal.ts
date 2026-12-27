@@ -13,8 +13,8 @@ import {
 } from '../models/RetainedCompilation';
 import { type ToolCallResult } from '../transformers/toolCallParser';
 
-import { bridgeGroundedLlmToolCalls } from './agentReference/bridgeGroundedLlmToolCalls';
-import { materializeBatchLocalActionIdentities } from './agentReference/materializeBatchLocalActionIdentities';
+import { materializeBatchLocalActionIdentities } from './batchBindings/materializeBatchLocalActionIdentities';
+import { bridgeLlmCommandBatch } from './bridgeLlmCommandBatch';
 import { compileArbitraryCommandList } from './compileArbitraryCommandList';
 import { compilePlannedActionCommandBatch } from './compilePlannedActionCommandBatch';
 import { describeProposalValidationRefusal } from './describeProposalValidationRefusal';
@@ -22,7 +22,6 @@ import { listRejectedActions } from './listRejectedActions';
 import { materializeActionStateGuards } from './materializeActionStateGuards';
 import { materializeTransformToolCalls } from './materializeTransformToolCalls';
 import { findExcludedDimensionEdit } from './perceptualConstraints/findExcludedDimensionEdit';
-import { readRequestPerceptualConstraints } from './perceptualConstraints/readRequestPerceptualConstraints';
 import { readPlanningMarkerSignatures } from './readPlanningMarkerSignatures';
 import { validateActions } from './validateActions';
 
@@ -112,11 +111,10 @@ function toRetainedCommands(commands: readonly ToolCallResult[]): RetainedComman
 
 function groundRetainedCommands(input: CompilePreviewMeasurementProposalInput, retained: RetainedCommandSet) {
     const compilations = 'retained' in input.source ? input.source.retained : [retained];
-    return bridgeGroundedLlmToolCalls({
+    return bridgeLlmCommandBatch({
         calls: materializeTransformToolCalls(compilations),
         context: input.context,
         ...readPlanningMarkerSignatures(),
-        prompt: input.prompt,
         transformProof: {
             revision: input.revision,
             creativeAuthorityId: input.creativeAuthority?.authorityId ?? null,
@@ -172,11 +170,7 @@ function admitRetainedCommands(input: CompilePreviewMeasurementProposalInput, re
         return { status: 'rejected' as const, reason: 'The proposal list conflicts with locked production intent.' };
     }
     const excludedEdit = findExcludedDimensionEdit({
-        constraints: readRequestPerceptualConstraints({
-            prompt: input.prompt,
-            context: input.context,
-            recorded: input.recordedConstraints,
-        }).constraints,
+        constraints: input.recordedConstraints?.constraints ?? [],
         actions: guarded.actions,
         context: input.context,
     });

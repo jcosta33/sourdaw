@@ -118,13 +118,12 @@ function buildInvocations(): Record<string, () => unknown> {
                 disposition: 'discard',
             }),
         getWaveformPeaks: () => audioBufferCache.getWaveformPeaks('pcm', 4),
+        captureBuffersForExport: () => audioBufferCache.captureBuffersForExport(['pcm']),
         restoreFromIdb: () => audioBufferCache.restoreFromIdb({ context: makeContext() }),
         prepareFromIdb: () => audioBufferCache.prepareFromIdb({ context: makeContext() }),
         readTransitionRevision: () => audioBufferCache.readTransitionRevision(),
         restoreUnpinned: () => audioBufferCache.restoreUnpinned(['pcm']),
         clear: () => audioBufferCache.clear(),
-        // Opening holds the audio; only the returned `exportBuffers` encodes it.
-        openExport: () => audioBufferCache.openExport(['pcm']).release(),
         cancelPendingImport: () => audioBufferCache.cancelPendingImport(),
         importBuffers: () => {
             const candidate = audioBufferCache.importBuffers({

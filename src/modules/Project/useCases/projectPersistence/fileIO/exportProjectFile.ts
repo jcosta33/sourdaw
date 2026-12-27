@@ -1,70 +1,58 @@
 import { logger } from '#/infra/logger/appLogger';
-import { isAudioExportTooLargeError, openCachedAudioBufferExport } from '#/modules/AudioEngine/useCases';
-import { agentProjectRepairStateStore, branchStore } from '#/modules/CrdtDocument/stores';
-import { settledProjectRevisionMatchesLiveIgnoringSaveWrites } from '#/modules/CrdtDocument/useCases';
+import { flushAutomergeStorageWrites } from '#/infra/store/storage/createAutomergeStorage';
+import { captureCachedAudioBuffersForExport } from '#/modules/AudioEngine/useCases';
+import { agentProjectRepairStateStore } from '#/modules/CrdtDocument/stores';
+import { captureProjectRevision, exportRootCrdtDocument } from '#/modules/CrdtDocument/useCases';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
+import { type ProjectData } from '../../../models/ProjectData';
+import { projectOriginalMediaPort } from '../../../ports/projectOriginalMediaPort';
 import { downloadProjectFile } from '../../../repositories/project/downloadProjectFile';
-import { ProjectFileTooLargeError } from '../../../repositories/project/serializeProjectFile';
-import { projectLoadFailureStore } from '../../../stores/projectLoadFailureStore';
-import { projectStore } from '../../../stores/projectStore';
+import { writePortableProjectBundle } from '../../../repositories/project/portableProjectBundleWriter';
+import { collectProjectAllBufferIds } from '../helpers/collectProjectAllBufferIds';
+import { collectProjectOriginalHashes } from '../helpers/collectProjectOriginalHashes';
+import { type HydratableProjectData, type HydratableProjectTrack } from '../helpers/isHydratableProjectData';
+import { isProjectLoadSettled } from '../helpers/isProjectLoadSettled';
 import { captureExternalPluginStates } from '../saveProject/captureExternalPluginStates';
 import { pluginStateEditCount } from '../saveProject/pluginStateEditCount';
 
-import { captureProjectSnapshot, type ProjectSnapshot } from './captureProjectSnapshot';
-import { embedProjectAudio } from './embedProjectAudio';
-import { buildProjectOriginalMediaArchive, type ProjectDataWithOriginalMedia } from './projectOriginalMediaArchive';
+import { buildProjectData } from './buildProjectData';
 
-type ExportRefusal = 'load-failed' | 'not-ready' | 'needs-repair' | 'project-changed' | 'too-large' | 'failed';
-
-const REFUSAL_MESSAGES: Record<ExportRefusal, string> = {
-    'load-failed': 'Project not exported — it did not load completely. Reload and try again.',
-    'not-ready': 'Project not exported — it is still loading. Try again in a moment.',
-    'needs-repair': 'Project not exported — the project needs repair first.',
-    'project-changed': 'Project not exported — another project or branch was opened before the file was ready.',
-    'too-large': 'Project not exported — it holds too much audio for one project file.',
-    failed: 'Failed to export project',
-};
-
-type PackedProject = {
-    status: 'packed';
-    data: ProjectDataWithOriginalMedia;
-    missingBufferCount: number;
-    snapshotRevision: string;
-    selection: OpenSelection;
-};
-
-/**
- * The project and branch open here, which is what an export is of. Documents a
- * peer adds or removes move the document-set identity but none of these.
- */
-type OpenSelection = Readonly<{
-    projectId: string | undefined;
-    createdAt: number | undefined;
-    branchId: string | undefined;
-}>;
-
-function captureOpenSelection(): OpenSelection {
-    return {
-        projectId: projectStore.value?.projectId,
-        createdAt: projectStore.value?.createdAt,
-        branchId: branchStore.value?.activeBranchId,
-    };
+function classifyBufferOwnership(data: HydratableProjectData): {
+    frozenBufferIds: Set<string>;
+    ordinaryBufferIds: Set<string>;
+} {
+    const frozenBufferIds = new Set<string>();
+    const ordinaryBufferIds = new Set<string>();
+    function visit(tracks: readonly HydratableProjectTrack[]): void {
+        for (const track of tracks) {
+            const frozenBufferId = track.freezeState?.frozenBufferId ?? track.frozenBufferId;
+            if (frozenBufferId) {
+                frozenBufferIds.add(frozenBufferId);
+            }
+            for (const clip of [
+                ...track.clips,
+                ...(track.alternatives ?? []).flatMap((alternative) => alternative.clips),
+            ]) {
+                const bufferId = clip.bufferId ?? clip.audioBufferId;
+                if (bufferId) {
+                    ordinaryBufferIds.add(bufferId);
+                }
+                if (clip.originalAudioBufferId) {
+                    ordinaryBufferIds.add(clip.originalAudioBufferId);
+                }
+                if (clip.denoisedAudioBufferId) {
+                    ordinaryBufferIds.add(clip.denoisedAudioBufferId);
+                }
+            }
+        }
+    }
+    visit(data.arrangement.tracks);
+    for (const arrangement of data.arrangements ?? []) {
+        visit(arrangement.tracks?.tracks ?? []);
+    }
+    return { frozenBufferIds, ordinaryBufferIds };
 }
-
-function isStillOpen(selection: OpenSelection): boolean {
-    const open = captureOpenSelection();
-    return (
-        open.projectId === selection.projectId &&
-        open.createdAt === selection.createdAt &&
-        open.branchId === selection.branchId
-    );
-}
-
-type Refused = { status: 'refused'; reason: ExportRefusal };
-
-/** How an export ended. `refused` is every ending that shows an error. */
-type ExportProjectFileOutcome = 'written' | 'cancelled' | 'refused';
 
 /**
  * Capture live native plugin state into project truth first, so an export that
@@ -82,174 +70,184 @@ async function captureEveryPluginState(): Promise<boolean> {
     }
 }
 
-function reportRefusal(reason: ExportRefusal): 'refused' {
-    notifyUser(REFUSAL_MESSAGES[reason], 'error');
-    return 'refused';
-}
-
-/** Why the open stores are not the project that was asked for, read right before the snapshot. */
-function refusalBeforeSnapshot(selection: OpenSelection): ExportRefusal | null {
-    // A load that failed halfway leaves emptied stores under the old name.
-    // Checked first, because a failed replacement can leave `loading` set.
-    if (projectLoadFailureStore.value !== null) {
-        return 'load-failed';
-    }
-    // A switch replaces the documents before it hydrates the stores, so a
-    // snapshot taken in between could hold an emptied project.
-    if (projectStore.value?.loading) {
-        return 'not-ready';
-    }
-    if (!isStillOpen(selection)) {
-        return 'project-changed';
-    }
-    return null;
-}
-
-/**
- * Pack the audio and original media of a snapshot. Edits, saves and synced
- * changes made meanwhile neither stop it nor reach it; opening another project
- * or branch, or the project going into repair, does.
- */
-async function packSnapshot(snapshot: ProjectSnapshot, selection: OpenSelection): Promise<PackedProject | Refused> {
-    function interruption(): ExportRefusal | null {
-        if (agentProjectRepairStateStore.value !== null) {
-            return 'needs-repair';
-        }
-        if (!isStillOpen(selection)) {
-            return 'project-changed';
-        }
-        return null;
-    }
-    // Both taken before the first await: the audio as it is now, and a copy of
-    // the project that no later write to a live store can reach.
-    const audio = openCachedAudioBufferExport({ bufferIds: [...snapshot.audioBufferIds] });
-    try {
-        const detached = { ...snapshot, data: structuredClone(snapshot.data) };
-        const { data, missingBufferCount } = embedProjectAudio(detached, await audio.exportBuffers());
-        const archive = await buildProjectOriginalMediaArchive(data, () => interruption() === null);
-        const reason = interruption();
-        if (reason) {
-            return { status: 'refused', reason };
-        }
-        return {
-            status: 'packed',
-            data: archive,
-            missingBufferCount,
-            snapshotRevision: snapshot.snapshotRevision,
-            selection,
-        };
-    } catch (error) {
-        const reason = interruption();
-        if (reason) {
-            return { status: 'refused', reason };
-        }
-        throw error;
-    } finally {
-        audio.release();
-    }
-}
-
-/** Whether the open project moved on from the snapshot. A save's own writes do
- * not count, and another project being open says nothing about this one. */
-function editedSinceSnapshot(packed: PackedProject): boolean {
-    return (
-        isStillOpen(packed.selection) && !settledProjectRevisionMatchesLiveIgnoringSaveWrites(packed.snapshotRevision)
-    );
-}
-
-type WrittenExport = {
-    fileName: string;
+function notifyExportOutcome(input: {
     missingBufferCount: number;
     unavailableOriginalCount: number;
     everyPluginCaptured: boolean;
     pluginEditedDuringExport: boolean;
-    editedDuringExport: boolean;
-};
-
-function announceWritten(written: WrittenExport): void {
-    const { fileName, missingBufferCount, unavailableOriginalCount } = written;
-    const exported = `Project exported to "${fileName}"`;
-    const warnings: string[] = [];
+}): void {
+    const { missingBufferCount, unavailableOriginalCount, everyPluginCaptured, pluginEditedDuringExport } = input;
     if (missingBufferCount > 0) {
-        warnings.push(
-            `${exported}, but ${missingBufferCount} audio file${missingBufferCount > 1 ? 's' : ''} could not be bundled — the project may not play back correctly on another machine.`
+        notifyUser(
+            `${missingBufferCount} audio file${missingBufferCount > 1 ? 's' : ''} could not be bundled with the export — the project may not play back correctly on another machine.`,
+            'warning'
         );
     }
-    if (!written.everyPluginCaptured) {
-        warnings.push(
-            `${exported}, but the latest state of one or more plugins could not be read — the file holds their last captured state.`
+    if (!everyPluginCaptured) {
+        notifyUser(
+            'Project exported, but the latest state of one or more plugins could not be read — the file holds their last captured state.',
+            'warning'
         );
-    } else if (written.pluginEditedDuringExport) {
-        warnings.push(
-            `${exported}, but one or more plugins reported changes during export — the file may contain an earlier plugin state.`
+    } else if (pluginEditedDuringExport) {
+        notifyUser(
+            'Project exported, but one or more plugins reported changes during export — the file may contain an earlier plugin state.',
+            'warning'
         );
     }
     if (unavailableOriginalCount > 0) {
-        warnings.push(
-            `${exported} with ${unavailableOriginalCount} unavailable original audio file${unavailableOriginalCount === 1 ? '' : 's'} — ${missingBufferCount === 0 ? 'playable audio is included, but ' : ''}the original source files cannot be recovered from this export.`
-        );
-    }
-    const changes = written.editedDuringExport
-        ? ' Changes made during the export are not in it — the file holds the project from when the export began.'
-        : '';
-    const [first, ...others] = warnings;
-    if (first === undefined) {
-        // Export serializes the project document; the Setlist and Loop Station
-        // setups are in-memory live-session state and must not be implied as included.
         notifyUser(
-            `${exported}. Setlist and Loop Station setups are not included in the exported project file — they stay in this live session only.${changes}`,
-            'info'
+            `Project exported with ${unavailableOriginalCount} unavailable original audio file${unavailableOriginalCount === 1 ? '' : 's'} — ${missingBufferCount === 0 ? 'playable audio is included, but ' : ''}the original source files cannot be recovered from this export.`,
+            'warning'
         );
         return;
     }
-    notifyUser(`${first}${changes}`, 'warning');
-    for (const warning of others) {
-        notifyUser(warning, 'warning');
+    if (missingBufferCount > 0 || !everyPluginCaptured || pluginEditedDuringExport) {
+        return;
     }
+    // Export serializes the project document; the Setlist and Loop Station
+    // setups are in-memory live-session state and must not be implied as included.
+    notifyUser(
+        'Project exported successfully. Setlist and Loop Station setups are not included in the exported project file — they stay in this live session only.',
+        'info'
+    );
 }
 
-export async function exportProjectFile(): Promise<ExportProjectFileOutcome> {
-    const selection = captureOpenSelection();
+async function captureAudioForExport(
+    data: HydratableProjectData,
+    allBufferIds: string[],
+    isSnapshotCurrent: () => boolean
+): Promise<{
+    capturedAudio: Awaited<ReturnType<typeof captureCachedAudioBuffersForExport>>;
+    missingBufferIds: string[];
+} | null> {
+    const { frozenBufferIds, ordinaryBufferIds } = classifyBufferOwnership(data);
+    let capturedAudio: Awaited<ReturnType<typeof captureCachedAudioBuffersForExport>> = {};
+    if (allBufferIds.length > 0) {
+        capturedAudio = await captureCachedAudioBuffersForExport({ bufferIds: allBufferIds });
+    }
+    if (!isSnapshotCurrent()) {
+        return null;
+    }
+    for (const id of frozenBufferIds) {
+        const buffer = capturedAudio[id];
+        if (buffer && !ordinaryBufferIds.has(id)) {
+            capturedAudio[id] = { ...buffer, freezeProjectId: data.meta.createdAt };
+        }
+    }
+    return {
+        capturedAudio,
+        missingBufferIds: allBufferIds.filter((id) => !(id in capturedAudio)),
+    };
+}
+
+async function writeCapturedPortableProject(input: {
+    projectId: string;
+    data: ProjectData;
+    capturedAudio: Awaited<ReturnType<typeof captureCachedAudioBuffersForExport>>;
+    missingBufferIds: string[];
+    isSnapshotCurrent: () => boolean;
+}): Promise<{ outcome: Awaited<ReturnType<typeof downloadProjectFile>>; unavailableOriginalCount: number }> {
+    const { projectId, data, capturedAudio, missingBufferIds, isSnapshotCurrent } = input;
+    const rootDocumentBytes = exportRootCrdtDocument();
+    if (!isSnapshotCurrent()) {
+        throw new Error('Project changed during document export');
+    }
+
+    const originalHashes = collectProjectOriginalHashes(data);
+    let originals = { media: new Map<string, Blob>(), unavailable: [] as string[] };
+    if (originalHashes.length > 0) {
+        originals = await projectOriginalMediaPort.capture(projectId, originalHashes, isSnapshotCurrent);
+    }
+    if (!isSnapshotCurrent()) {
+        throw new Error('Project changed during original media export');
+    }
+
+    const outcome = await downloadProjectFile({
+        projectName: data.meta.name,
+        shouldWrite: () => isProjectLoadSettled() && agentProjectRepairStateStore.value === null,
+        writeBundle: async (sink, checkContinue) => {
+            await writePortableProjectBundle({
+                projectId,
+                snapshot: data,
+                audioBuffers: capturedAudio,
+                missingBufferIds,
+                originalMedia: originals.media,
+                unavailableOriginals: originals.unavailable,
+                rootDocumentBytes,
+                sink,
+                checkContinue,
+            });
+        },
+    });
+    return { outcome, unavailableOriginalCount: originals.unavailable.length };
+}
+
+export async function exportProjectFile(): Promise<void> {
+    if (!isProjectLoadSettled()) {
+        return;
+    }
+    const pluginEditsAtCapture = pluginStateEditCount.read();
+    const everyPluginCaptured = await captureEveryPluginState();
+    if (!isProjectLoadSettled()) {
+        return;
+    }
+    const built = await buildProjectData({ includeAudioBuffers: false });
+    if (!built || !isProjectLoadSettled()) {
+        return;
+    }
+
+    const { data, snapshotRevision } = built;
+    const projectId = data.meta.projectId;
+    if (!projectId) {
+        logger.error(new Error('Project export has no stable project identity'));
+        notifyUser('Failed to export project', 'error');
+        return;
+    }
+
+    function isSnapshotCurrent(): boolean {
+        flushAutomergeStorageWrites();
+        return (
+            isProjectLoadSettled() &&
+            agentProjectRepairStateStore.value === null &&
+            captureProjectRevision() === snapshotRevision
+        );
+    }
+
+    const allBufferIds = collectProjectAllBufferIds(data);
+    let audioResult: Awaited<ReturnType<typeof captureAudioForExport>>;
     try {
-        const pluginEditsAtCapture = pluginStateEditCount.read();
-        const everyPluginCaptured = await captureEveryPluginState();
-
-        const refusal = refusalBeforeSnapshot(selection);
-        if (refusal) {
-            return reportRefusal(refusal);
+        if (!isSnapshotCurrent()) {
+            return;
         }
-        const capture = captureProjectSnapshot();
-        if (capture.status === 'refused') {
-            return reportRefusal(capture.reason === 'changed' ? 'project-changed' : capture.reason);
-        }
-        const packed = await packSnapshot(capture.snapshot, selection);
-        if (packed.status === 'refused') {
-            return reportRefusal(packed.reason);
-        }
-        const editedWhilePacking = editedSinceSnapshot(packed);
-
-        const outcome = await downloadProjectFile({
-            data: packed.data,
-            shouldWrite: () => agentProjectRepairStateStore.value === null,
-        });
-        if (outcome.status === 'cancelled') {
-            return 'cancelled';
-        }
-        if (outcome.status === 'rejected-stale') {
-            return reportRefusal('needs-repair');
-        }
-        announceWritten({
-            fileName: outcome.fileName,
-            missingBufferCount: packed.missingBufferCount,
-            unavailableOriginalCount: packed.data.originalMedia.unavailable.length,
-            everyPluginCaptured,
-            pluginEditedDuringExport: pluginStateEditCount.read() !== pluginEditsAtCapture,
-            editedDuringExport: editedWhilePacking || editedSinceSnapshot(packed),
-        });
-        return 'written';
+        audioResult = await captureAudioForExport(data, allBufferIds, isSnapshotCurrent);
     } catch (error) {
         logger.error(new Error('Project export failed', { cause: error }));
-        const tooLarge = error instanceof ProjectFileTooLargeError || isAudioExportTooLargeError(error);
-        return reportRefusal(tooLarge ? 'too-large' : 'failed');
+        notifyUser('Failed to export project', 'error');
+        return;
+    }
+    if (!audioResult) {
+        return;
+    }
+
+    try {
+        const { outcome, unavailableOriginalCount } = await writeCapturedPortableProject({
+            projectId,
+            data,
+            capturedAudio: audioResult.capturedAudio,
+            missingBufferIds: audioResult.missingBufferIds,
+            isSnapshotCurrent,
+        });
+        if (outcome !== 'written') {
+            return;
+        }
+        notifyExportOutcome({
+            missingBufferCount: audioResult.missingBufferIds.length,
+            unavailableOriginalCount,
+            everyPluginCaptured,
+            pluginEditedDuringExport: pluginStateEditCount.read() !== pluginEditsAtCapture,
+        });
+    } catch (error) {
+        logger.error(new Error('Project export failed', { cause: error }));
+        notifyUser('Failed to export project', 'error');
     }
 }

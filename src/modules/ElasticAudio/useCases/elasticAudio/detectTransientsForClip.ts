@@ -1,7 +1,7 @@
 import { trackStore } from '#/modules/Arrangement/stores';
 import { preferencesStore } from '#/modules/Preferences/stores';
 import { getSettledProjectId } from '#/modules/Project/stores';
-import { transportStore } from '#/modules/Transport/stores';
+import { readTempoAtBeat, tempoMapStore, transportStore } from '#/modules/Transport/stores';
 
 import { cancelTransientDetection } from './cancelTransientDetection';
 import { elasticRootIdentityProviderState } from './elasticRootIdentityProviderState';
@@ -67,6 +67,45 @@ type DetectionLifetime = {
     waitForFrame(): Promise<boolean>;
 };
 
+function findClipStartBeat(clipId: string): number | undefined {
+    for (const track of trackStore.value?.tracks ?? []) {
+        const clip = track.clips.find((entry) => entry.id === clipId && entry.type === 'audio');
+        if (clip) {
+            return clip.startBeat;
+        }
+    }
+    return undefined;
+}
+
+function readClipDetectionTempo(clipId: string): { baseTempo: number; clipTempo: number } | undefined {
+    const baseTempo = transportStore.value?.tempo;
+    if (!baseTempo || !Number.isFinite(baseTempo) || baseTempo <= 0) {
+        return undefined;
+    }
+    const startBeat = findClipStartBeat(clipId);
+    let clipTempo = baseTempo;
+    if (startBeat !== undefined) {
+        clipTempo = readTempoAtBeat({
+            beat: startBeat,
+            clock: { tempo: baseTempo, changes: tempoMapStore.value?.changes ?? [] },
+        });
+    }
+    if (!Number.isFinite(clipTempo) || clipTempo <= 0) {
+        return undefined;
+    }
+    return { baseTempo, clipTempo };
+}
+
+function isTempoCurrent(clipId: string, initialTempo: { baseTempo: number; clipTempo: number } | undefined): boolean {
+    if (!initialTempo) {
+        return false;
+    }
+    return (
+        transportStore.value?.tempo === initialTempo.baseTempo &&
+        readClipDetectionTempo(clipId)?.clipTempo === initialTempo.clipTempo
+    );
+}
+
 function createDetectionAuthority(
     clipId: string,
     controller: AbortController,
@@ -85,10 +124,15 @@ function createDetectionAuthority(
     }
     const projectId = getSettledProjectId();
     const root = captureRootIdentity();
-    const tempo = transportStore.value?.tempo;
+    const initialTempo = readClipDetectionTempo(clipId);
     const preference = preferencesStore.value?.elasticTransientSensitivity;
     const unsubscribePreference = preferencesStore.subscribe((state) => {
         if (state?.elasticTransientSensitivity !== preference) {
+            abort();
+        }
+    });
+    const unsubscribeTempoMap = tempoMapStore.subscribe(() => {
+        if (!initialTempo || readClipDetectionTempo(clipId)?.clipTempo !== initialTempo.clipTempo) {
             abort();
         }
     });
@@ -109,7 +153,7 @@ function createDetectionAuthority(
         elasticRootIdentityProviderState.captureRootIdentity === captureRootIdentity &&
         captureRootIdentity() === root &&
         getSettledProjectId() === projectId &&
-        transportStore.value?.tempo === tempo;
+        isTempoCurrent(clipId, initialTempo);
     const dispose = (): void => {
         if (deadlineTimer !== undefined) {
             clearTimeout(deadlineTimer);
@@ -117,9 +161,10 @@ function createDetectionAuthority(
         window.removeEventListener('pagehide', abort);
         signal?.removeEventListener('abort', abort);
         unsubscribePreference();
+        unsubscribeTempoMap();
         unsubscribeSource?.();
     };
-    if (!projectId || !tempo || !Number.isFinite(tempo) || tempo <= 0) {
+    if (!projectId || !initialTempo) {
         dispose();
         return undefined;
     }
@@ -130,7 +175,15 @@ function createDetectionAuthority(
         },
         Math.max(0, deadline - performance.now())
     );
-    return { projectId, tempo, expired, isCurrent, dispose, abort, observeSourceOwnership };
+    return {
+        projectId,
+        tempo: initialTempo.clipTempo,
+        expired,
+        isCurrent,
+        dispose,
+        abort,
+        observeSourceOwnership,
+    };
 }
 
 export function detectTransientsForClip(

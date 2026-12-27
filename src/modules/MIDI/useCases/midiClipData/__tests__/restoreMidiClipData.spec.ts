@@ -470,6 +470,28 @@ describe('restoreMidiClipData', () => {
         }).toThrow(INVALID_MIDI_CLIP_DATA_SNAPSHOT);
     });
 
+    it('restores a pitch bend with noteStartOnly alone or with channelScoped, and rejects non-boolean noteStartOnly', () => {
+        const switchOnly = { ...createPitchBend('pb-switch-only'), noteStartOnly: true };
+        const switchAndScope = { ...createPitchBend('pb-switch-scope'), channelScoped: true, noteStartOnly: true };
+
+        restoreMidiClipData({
+            clipId: 'clip-restore',
+            notesSnapshot: null,
+            controlChangeSnapshot: null,
+            pitchBendSnapshot: [switchOnly, switchAndScope],
+        });
+
+        expect(mocks.state.value?.pitchBendByClipId['clip-restore']).toEqual([switchOnly, switchAndScope]);
+        expect(() => {
+            restoreMidiClipData({
+                clipId: 'clip-restore',
+                notesSnapshot: null,
+                controlChangeSnapshot: null,
+                pitchBendSnapshot: [{ ...createPitchBend('pb-bad-note-start'), noteStartOnly: 'true' }],
+            });
+        }).toThrow(INVALID_MIDI_CLIP_DATA_SNAPSHOT);
+    });
+
     it('copies supplied arrays without cloning their row objects', () => {
         const note = createNote('note-restored');
         const controlChange = createControlChange('cc-restored');

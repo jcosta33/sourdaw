@@ -438,7 +438,7 @@ export const ExternalPluginParameterList = ({ device }: ExternalPluginParameterL
             {shown.length < rows.length && (
                 <Button
                     type="button"
-                    variant="outline"
+                    variant="default"
                     size="xs"
                     className="self-start"
                     onClick={() => {

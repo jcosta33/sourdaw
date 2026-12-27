@@ -307,11 +307,16 @@ describe('two shipped Levain processors through the offline MIDI route', () => {
                     throw new Error(`Unexpected Levain sample request: ${url}`);
                 }
                 const instrumentId = match[1] as 'cello' | 'horn';
-                return {
-                    ok: true,
-                    json: async () => manifest(instrumentId),
-                    arrayBuffer: async () => new Uint8Array([instrumentId === 'cello' ? 1 : 2]).buffer,
-                } as Response;
+                if (match[2] === 'manifest.json') {
+                    return new Response(JSON.stringify(manifest(instrumentId)), {
+                        status: 200,
+                        headers: { 'content-type': 'application/json' },
+                    });
+                }
+                return new Response(new Uint8Array([instrumentId === 'cello' ? 1 : 2]), {
+                    status: 200,
+                    headers: { 'content-type': 'audio/wav' },
+                });
             })
         );
         class SimulatedAudioWorkletNode {

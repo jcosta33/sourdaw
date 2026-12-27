@@ -2,6 +2,7 @@ import { bytesToBase64 } from '#/utils/base64';
 
 import { getPluginState } from '../../repositories/pluginBridge/getPluginState';
 
+import { acceptedExternalPluginStates } from './acceptedExternalPluginStates';
 import { externalPluginActivationTasks } from './externalPluginActivationTasks';
 import { externalPluginRestoreFailures } from './externalPluginRestoreFailures';
 import { externalPluginStateCaptureAuthority } from './externalPluginStateCaptureAuthority';
@@ -18,6 +19,8 @@ export function readExternalPluginStateForCapture(instanceId: string): Promise<
     | Readonly<{
           status: 'captured';
           stateChunk: string;
+          /** The accepted baseline chunk for this native generation, when known. */
+          acceptedStateChunk?: string;
           /** The portable id of the plugin that produced the state, when its scanned row was known at load. */
           portableId?: string;
           authorityToken: object;
@@ -64,7 +67,15 @@ export function readExternalPluginStateForCapture(instanceId: string): Promise<
             return { status: 'preserve' as const, reason: 'empty' as const };
         }
 
-        return {
+        const accepted = acceptedExternalPluginStates.get(instanceId);
+        const capturedResult: {
+            status: 'captured';
+            stateChunk: string;
+            acceptedStateChunk?: string;
+            portableId?: string;
+            authorityToken: object;
+            isCurrent: () => boolean;
+        } = {
             status: 'captured' as const,
             stateChunk: bytesToBase64(bytes),
             portableId: loadedExternalInstancePortableIds.get(instanceId),
@@ -75,5 +86,9 @@ export function readExternalPluginStateForCapture(instanceId: string): Promise<
                 !externalPluginRestoreFailures.has(instanceId) &&
                 externalPluginStateCaptureAuthority.isCurrent(instanceId, authorityToken),
         };
+        if (accepted?.authorityToken === authorityToken) {
+            capturedResult.acceptedStateChunk = accepted.stateChunk;
+        }
+        return capturedResult;
     });
 }

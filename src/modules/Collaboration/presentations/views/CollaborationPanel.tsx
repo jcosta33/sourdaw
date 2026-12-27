@@ -225,7 +225,7 @@ export const CollaborationPanel = (): ReactElement | null => {
                             >
                                 <Row align="stretch" gap={1}>
                                     <Button
-                                        variant="outline"
+                                        variant="default"
                                         size="xs"
                                         onClick={handleGenerateInvite}
                                         disabled={isGeneratingInvite}
@@ -239,7 +239,7 @@ export const CollaborationPanel = (): ReactElement | null => {
                                         {isGeneratingInvite ? 'Gathering...' : 'Copy Invite'}
                                     </Button>
                                     <Button
-                                        variant="outline"
+                                        variant="default"
                                         size="xs"
                                         onClick={handleShowQr}
                                         disabled={isGeneratingInvite}
@@ -270,10 +270,10 @@ export const CollaborationPanel = (): ReactElement | null => {
                                     value={answerString}
                                     onChange={(event) => setAnswerString(event.target.value)}
                                     placeholder="Paste answer here"
-                                    monospace
+                                    className="font-code"
                                 />
                                 <Button
-                                    variant="outline"
+                                    variant="default"
                                     size="xs"
                                     onClick={handleAcceptAnswer}
                                     disabled={!answerString.trim()}
@@ -296,7 +296,7 @@ export const CollaborationPanel = (): ReactElement | null => {
                         ) : null}
 
                         <Button
-                            variant="outline"
+                            variant="default"
                             size="xs"
                             onClick={handleLeave}
                             disabled={isLeaving}
@@ -346,10 +346,10 @@ export const CollaborationPanel = (): ReactElement | null => {
                                 value={joinInvite}
                                 onChange={(event) => setJoinInvite(event.target.value)}
                                 placeholder="Paste invite"
-                                monospace
+                                className="font-code"
                             />
                             <Button
-                                variant="outline"
+                                variant="default"
                                 size="xs"
                                 onClick={handleJoin}
                                 disabled={!joinInvite.trim() || isJoining}

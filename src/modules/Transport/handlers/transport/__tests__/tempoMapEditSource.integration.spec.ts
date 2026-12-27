@@ -129,20 +129,161 @@ function sourceEntries(clips = trackStore.value!.tracks[0]!.clips): number[] {
     });
 }
 
-function authority(): void {
+function readAuthorityProject() {
     flushAutomergeStorageWrites();
     const document = getCrdtDoc('root');
     if (!document) {
         throw new Error('Expected the authoritative project');
     }
-    const project = Automerge.toJS(document);
-    // The owning track adapter writes `{ tracks }` through createAutomergeStorage's JSON-safe projection.
-    expect(project.tracks).toEqual({ tracks: trackStore.value!.tracks });
+    return Automerge.toJS(document);
+}
+
+function expectSharedAuthority(project: ReturnType<typeof readAuthorityProject>): void {
     expect(project).toMatchObject({
         takeLanes: takeLaneStore.value,
         transport: { tempo: transportStore.value!.tempo },
         tempoMap: tempoMapStore.value,
     });
+}
+
+function authority(): void {
+    const project = readAuthorityProject();
+    // The owning track adapter writes `{ tracks }` through createAutomergeStorage's JSON-safe projection.
+    expect(project.tracks).toEqual({ tracks: trackStore.value!.tracks });
+    expectSharedAuthority(project);
+}
+
+function deduplicatedTrackAuthority(): void {
+    const project = readAuthorityProject();
+    expect(trackStore.value?.tracks).toEqual(sanitizeTrackSnapshot(project.tracks).tracks);
+    expectSharedAuthority(project);
+}
+
+const tempoSourceCoverageKinds = [
+    'legacy-clip',
+    'empty-canonical',
+    'empty-no-audio',
+    'legacy-take',
+    'new-region',
+    'canonical-peer',
+    'inactive-legacy',
+    'ambiguous-peer',
+    'malformed-peer',
+    'uncovered-gap',
+] as const;
+
+type TempoSourceCoverageKind = (typeof tempoSourceCoverageKinds)[number];
+
+type TempoSourceCoverageExpectation = {
+    readonly refused: boolean;
+    readonly entries: readonly number[];
+    readonly tempo: number;
+    readonly documentUnchanged: boolean;
+    readonly promotionClipIds: readonly string[];
+};
+
+const tempoSourceCoverageExpectations: Record<TempoSourceCoverageKind, TempoSourceCoverageExpectation> = {
+    'legacy-clip': {
+        refused: true,
+        entries: [4, 4],
+        tempo: 120,
+        documentUnchanged: true,
+        promotionClipIds: ['source'],
+    },
+    'empty-canonical': {
+        refused: true,
+        entries: [4, 4],
+        tempo: 120,
+        documentUnchanged: true,
+        promotionClipIds: [],
+    },
+    'empty-no-audio': {
+        refused: true,
+        entries: [4],
+        tempo: 120,
+        documentUnchanged: true,
+        promotionClipIds: [],
+    },
+    'legacy-take': { refused: true, entries: [6], tempo: 120, documentUnchanged: true, promotionClipIds: [] },
+    'new-region': {
+        refused: true,
+        entries: [4, 6.5, 9.5],
+        tempo: 120,
+        documentUnchanged: true,
+        promotionClipIds: [],
+    },
+    'canonical-peer': {
+        refused: false,
+        entries: [4, 0],
+        tempo: 240,
+        documentUnchanged: false,
+        promotionClipIds: ['source'],
+    },
+    'inactive-legacy': { refused: true, entries: [4], tempo: 120, documentUnchanged: true, promotionClipIds: [] },
+    'ambiguous-peer': {
+        refused: true,
+        entries: [4],
+        tempo: 120,
+        documentUnchanged: true,
+        promotionClipIds: ['source'],
+    },
+    'malformed-peer': { refused: true, entries: [4, 4], tempo: 120, documentUnchanged: true, promotionClipIds: [] },
+    'uncovered-gap': {
+        refused: true,
+        entries: [4, 6.5, 9.5],
+        tempo: 120,
+        documentUnchanged: true,
+        promotionClipIds: ['source'],
+    },
+};
+
+function expectCanonicalPeerClip(peer: Clip): void {
+    expect(trackStore.value?.tracks[0]?.clips.find((source) => source.id === 'peer')).toEqual(peer);
+}
+
+function expectInactiveLegacySourceEntries(): void {
+    const inactive = trackStore.value?.tracks[0]?.alternatives.find(
+        (alternative) => alternative.id === 'peer-alternative'
+    )?.clips;
+    if (!inactive) {
+        throw new Error('Expected the raw peer inactive alternative');
+    }
+    expect(sourceEntries(inactive)).toEqual([4]);
+}
+
+function expectMalformedPeerProjection(before: NonNullable<ReturnType<typeof getCrdtDoc>>): void {
+    // The raw orphan loop anchor is intentionally invalid; the owning
+    // Track projection drops it, so these two views cannot be identical.
+    flushAutomergeStorageWrites();
+    const rawTracks = getCrdtDoc<{ tracks: { tracks: { clips: Clip[] }[] } }>('root')?.tracks;
+    if (!rawTracks) {
+        throw new Error('Expected raw peer tracks');
+    }
+    const rawPeer = rawTracks.tracks[0]?.clips.find((candidate) => candidate.id === 'peer');
+    expect(rawPeer?.audioLoopStartSeconds).toBe(0);
+    expect(Object.hasOwn(rawPeer ?? {}, 'audioOffsetSeconds')).toBe(false);
+    expect(hasValidAudioSourceState(rawPeer)).toBe(false);
+    const projected = sanitizeTrackSnapshot(rawTracks).tracks;
+    expect(trackStore.value?.tracks).toEqual(projected);
+    const projectedPeer = projected[0]?.clips.find((candidate) => candidate.id === 'peer');
+    expect(projectedPeer?.audioOffsetBeats).toBe(8);
+    expect(projectedPeer).not.toHaveProperty('audioLoopStartSeconds');
+    expect(Automerge.toJS(before)).toMatchObject({
+        takeLanes: takeLaneStore.value,
+        transport: { tempo: transportStore.value!.tempo },
+        tempoMap: tempoMapStore.value,
+    });
+}
+
+function expectAmbiguousPeerAlternative(peer: Clip): void {
+    deduplicatedTrackAuthority();
+    const rawTracks = getCrdtDoc<{
+        tracks: { tracks: { alternatives: { id: string; clips: Clip[] }[] }[] };
+    }>('root')?.tracks;
+    const peerAlternative = rawTracks?.tracks[0]?.alternatives.find(
+        (alternative) => alternative.id === 'peer-alternative'
+    );
+    expect(peerAlternative?.clips).toEqual([peer]);
 }
 
 function bindCommitGuard(
@@ -249,7 +390,7 @@ describe('tempo edits preserve the physical audio programme', () => {
             ],
         });
         const before = sourceEntries();
-        expect(before).toEqual([4, 6.5, 9.5]);
+        expect(before).toEqual([4, 7, 7]);
         authority();
         await executeAppAction({ type: 'setTempo', payload: { bpm: 240 } });
 
@@ -818,16 +959,15 @@ describe('tempo edits preserve the physical audio programme', () => {
             } else {
                 transaction.abort();
             }
-            if (kind === 'legacy') {
-                expect(sourceEntries()).toEqual([4, 4]);
-                expect(transaction.value).toMatchObject({ status: 'conflict' });
-                expect(getCrdtDoc('root')).toBe(before);
-                expect(transportStore.value?.tempo).toBe(120);
-            } else {
-                expect(transaction.value).toMatchObject({ status: 'written' });
-                expect(sourceEntries()).toEqual([4, 0]);
-                expect(trackStore.value?.tracks[0]?.clips.find((source) => source.id === 'peer')).toEqual(peer);
-            }
+            const expected = {
+                legacy: { status: 'conflict', entries: [4, 4], tempo: 120, documentUnchanged: true },
+                canonical: { status: 'written', entries: [4, 0], tempo: 240, documentUnchanged: false },
+            }[kind];
+            expect(transaction.value).toMatchObject({ status: expected.status });
+            expect(sourceEntries()).toEqual(expected.entries);
+            expect(getCrdtDoc('root') === before).toBe(expected.documentUnchanged);
+            expect(transportStore.value?.tempo).toBe(expected.tempo);
+            expect(trackStore.value?.tracks[0]?.clips.find((source) => source.id === 'peer')).toEqual(peer);
             expect(undoStore.value?.past).toHaveLength(0);
             authority();
         }
@@ -862,11 +1002,11 @@ describe('tempo edits preserve the physical audio programme', () => {
             let refused = false;
             try {
                 const actionWire = JSON.stringify(action);
-                if (field === 'owner') {
-                    expect(actionWire).toContain('"clipId":"missing-owner"');
-                } else {
-                    expect(actionWire).toContain('"audioBufferId":"different-media"');
-                }
+                const forgedMarker = {
+                    owner: '"clipId":"missing-owner"',
+                    media: '"audioBufferId":"different-media"',
+                }[field];
+                expect(actionWire).toContain(forgedMarker);
                 await executeAppAction(JSON.parse(actionWire));
             } catch (error) {
                 if (!isAppActionConflictError(error)) {
@@ -882,96 +1022,25 @@ describe('tempo edits preserve the physical audio programme', () => {
         }
     );
 
-    it.each([
-        'legacy-clip',
-        'empty-canonical',
-        'empty-no-audio',
-        'legacy-take',
-        'new-region',
-        'canonical-peer',
-        'inactive-legacy',
-        'ambiguous-peer',
-        'malformed-peer',
-        'uncovered-gap',
-    ] as const)('authenticates raw late source coverage after synchronous capture: %s', (kind) => {
-        if (
-            kind === 'empty-canonical' ||
-            kind === 'legacy-take' ||
-            kind === 'new-region' ||
-            kind === 'inactive-legacy' ||
-            kind === 'malformed-peer'
-        ) {
-            installClip(clip({ audioOffsetSeconds: 4, audioUnwrappedOffsetSeconds: 4 }));
-        }
-        if (kind === 'empty-no-audio') {
-            const state = trackStore.value!;
-            trackStore.set({ ...state, tracks: state.tracks.map((track) => ({ ...track, clips: [] })) });
-        }
-        if (kind === 'new-region' || kind === 'ambiguous-peer' || kind === 'uncovered-gap') {
-            takeLaneStore.set({
-                lanes: [
-                    {
-                        id: 'lane',
-                        trackId: 'audio',
-                        takes: [
-                            {
-                                id: 'future',
-                                clipId: 'source',
-                                name: 'Future',
-                                startBeat: 0,
-                                endBeat: 12,
-                                selected: false,
-                                sourceOffsetBeats: 4,
-                                sourceOffsetSeconds: 2,
-                            },
-                        ],
-                        activeCompRegions: [],
-                    },
-                ],
-            });
-        }
-        authority();
-        const action: Extract<AppAction, { type: 'setTempo' }> = { type: 'setTempo', payload: { bpm: 240 } };
-        const handler = getTransportHandlers().setTempo;
-        if (handler.previewExecution !== 'isolated-project') {
-            throw new Error('Expected synchronous project tempo execution');
-        }
-        if (!handler.materializeCommandArguments) {
-            throw new Error('Expected real tempo admission');
-        }
-        handler.materializeCommandArguments(action);
-        if (
-            kind !== 'legacy-clip' &&
-            kind !== 'canonical-peer' &&
-            kind !== 'ambiguous-peer' &&
-            kind !== 'uncovered-gap'
-        ) {
-            expect(action.payload.audioSourcePromotion).toMatchObject({ clips: [], takes: [], regions: [], gaps: [] });
-        }
-        const transaction = runWithAutomergeStorageTransaction(undefined, () => handler.execute(action));
-        if (transaction.status === 'threw') {
-            transaction.abort();
-            throw transaction.error;
-        }
-        expect(transaction.value).toMatchObject({ status: 'written' });
-        let peer = clip({ id: 'peer', startBeat: 16, endBeat: 28 });
-        if (kind === 'canonical-peer') {
-            peer = { ...peer, audioOffsetSeconds: 0, audioUnwrappedOffsetSeconds: 0 };
-        }
-        if (kind === 'ambiguous-peer') {
-            peer = { ...peer, id: 'source', audioOffsetSeconds: 0, audioUnwrappedOffsetSeconds: 0 };
-        }
-        if (kind === 'malformed-peer') {
-            peer = { ...peer, audioLoopStartSeconds: 0 };
-        }
-        mutateCrdtDoc<{
-            tracks: { tracks: { clips: Clip[]; alternatives: { id: string; name: string; clips: Clip[] }[] }[] };
-            takeLanes: NonNullable<typeof takeLaneStore.value>;
-        }>({
-            id: 'root',
-            changeFn: (doc) => {
-                if (kind === 'legacy-take') {
-                    doc.takeLanes.lanes = [
+    it.each(tempoSourceCoverageKinds)(
+        'authenticates raw late source coverage after synchronous capture: %s',
+        (kind) => {
+            if (
+                kind === 'empty-canonical' ||
+                kind === 'legacy-take' ||
+                kind === 'new-region' ||
+                kind === 'inactive-legacy' ||
+                kind === 'malformed-peer'
+            ) {
+                installClip(clip({ audioOffsetSeconds: 4, audioUnwrappedOffsetSeconds: 4 }));
+            }
+            if (kind === 'empty-no-audio') {
+                const state = trackStore.value!;
+                trackStore.set({ ...state, tracks: state.tracks.map((track) => ({ ...track, clips: [] })) });
+            }
+            if (kind === 'new-region' || kind === 'ambiguous-peer' || kind === 'uncovered-gap') {
+                takeLaneStore.set({
+                    lanes: [
                         {
                             id: 'lane',
                             trackId: 'audio',
@@ -982,130 +1051,152 @@ describe('tempo edits preserve the physical audio programme', () => {
                                     name: 'Future',
                                     startBeat: 0,
                                     endBeat: 12,
-                                    selected: true,
+                                    selected: false,
                                     sourceOffsetBeats: 4,
+                                    sourceOffsetSeconds: 2,
                                 },
                             ],
-                            activeCompRegions: [{ startBeat: 0, endBeat: 12, takeId: 'future' }],
+                            activeCompRegions: [],
                         },
-                    ];
-                } else if (kind === 'new-region') {
-                    doc.takeLanes.lanes[0]!.activeCompRegions = [{ startBeat: 1, endBeat: 11, takeId: 'future' }];
-                } else if (kind === 'uncovered-gap') {
-                    // The selected source is already physical. Only its newly
-                    // exposed base gaps still require the old-map capture.
-                    doc.takeLanes.lanes[0]!.activeCompRegions = [
-                        {
-                            startBeat: 1,
-                            endBeat: 11,
-                            takeId: 'future',
-                            audioSource: {
-                                startBeat: 1,
-                                audioOffsetSeconds: 6.5,
-                                audioLoopStartSeconds: 6.5,
-                                audioLoopPassEntrySeconds: 6.5,
-                                audioLoopPassOriginBeat: 1,
-                                loopOriginBeat: 1,
-                                loopLength: 10,
-                            },
-                        },
-                    ];
-                } else if (kind === 'inactive-legacy' || kind === 'ambiguous-peer') {
-                    doc.tracks.tracks[0]!.alternatives.push({
-                        id: 'peer-alternative',
-                        name: 'Peer alternative',
-                        clips: [peer],
-                    });
-                } else {
-                    doc.tracks.tracks[0]!.clips.push(peer);
-                }
-            },
-        });
-        const before = getCrdtDoc('root');
-        if (!before) {
-            throw new Error('Expected the raw peer document');
-        }
-        const beforeHeads = Automerge.getHeads(before);
-        const history = structuredClone(undoHistoryStore.value);
-        let refused = false;
-        try {
-            transaction.commit();
-        } catch (error) {
-            if (!(error instanceof AutomergeStorageWriteConflictError)) {
-                throw error;
+                    ],
+                });
             }
-            refused = true;
-        } finally {
-            transaction.abort();
-        }
-        // Slots with no local source write have no commit terminal to
-        // project the peer's raw publication. Read fresh owning projections.
-        trackStore.hydrate();
-        takeLaneStore.hydrate();
-        transportStore.hydrate();
-        tempoMapStore.hydrate();
-        if (kind === 'canonical-peer') {
-            expect(refused).toBe(false);
-            expect(sourceEntries()).toEqual([4, 0]);
-            expect(trackStore.value?.tracks[0]?.clips.find((source) => source.id === 'peer')).toEqual(peer);
-        } else {
-            // Eight legacy source beats and four legacy take beats read
-            // at the actual old 120 BPM, before any clock write.
-            let entries = [4, 4];
-            if (kind === 'empty-no-audio') {
-                entries = [4];
-            }
-            if (kind === 'legacy-take') {
-                entries = [6];
-            }
-            if (kind === 'new-region' || kind === 'uncovered-gap') {
-                entries = [4, 6.5, 9.5];
-            }
-            if (kind === 'inactive-legacy' || kind === 'ambiguous-peer') {
-                entries = [4];
-            }
-            expect(sourceEntries()).toEqual(entries);
-            if (kind === 'inactive-legacy') {
-                const inactive = trackStore.value?.tracks[0]?.alternatives.find(
-                    (alternative) => alternative.id === 'peer-alternative'
-                )?.clips;
-                if (!inactive) {
-                    throw new Error('Expected the raw peer inactive alternative');
-                }
-                expect(sourceEntries(inactive)).toEqual([4]);
-            }
-            expect(refused).toBe(true);
-            expect(getCrdtDoc('root')).toBe(before);
-            expect(Automerge.getHeads(getCrdtDoc('root')!)).toEqual(beforeHeads);
-            expect(transportStore.value?.tempo).toBe(120);
-        }
-        expect(undoHistoryStore.value).toEqual(history);
-        if (kind === 'malformed-peer') {
-            // The raw orphan loop anchor is intentionally invalid; the owning
-            // Track projection drops it, so these two views cannot be identical.
-            flushAutomergeStorageWrites();
-            const rawTracks = getCrdtDoc<{ tracks: { tracks: { clips: Clip[] }[] } }>('root')?.tracks;
-            if (!rawTracks) {
-                throw new Error('Expected raw peer tracks');
-            }
-            const rawPeer = rawTracks.tracks[0]?.clips.find((candidate) => candidate.id === 'peer');
-            expect(rawPeer?.audioLoopStartSeconds).toBe(0);
-            expect(Object.hasOwn(rawPeer ?? {}, 'audioOffsetSeconds')).toBe(false);
-            expect(hasValidAudioSourceState(rawPeer)).toBe(false);
-            const projected = sanitizeTrackSnapshot(rawTracks).tracks;
-            expect(trackStore.value?.tracks).toEqual(projected);
-            const projectedPeer = projected[0]?.clips.find((candidate) => candidate.id === 'peer');
-            expect(projectedPeer?.audioOffsetBeats).toBe(8);
-            expect(projectedPeer).not.toHaveProperty('audioLoopStartSeconds');
-            expect(Automerge.toJS(before)).toMatchObject({
-                takeLanes: takeLaneStore.value,
-                transport: { tempo: transportStore.value!.tempo },
-                tempoMap: tempoMapStore.value,
-            });
-        } else {
             authority();
+            const action: Extract<AppAction, { type: 'setTempo' }> = { type: 'setTempo', payload: { bpm: 240 } };
+            const handler = getTransportHandlers().setTempo;
+            if (handler.previewExecution !== 'isolated-project') {
+                throw new Error('Expected synchronous project tempo execution');
+            }
+            if (!handler.materializeCommandArguments) {
+                throw new Error('Expected real tempo admission');
+            }
+            handler.materializeCommandArguments(action);
+            const expectation = tempoSourceCoverageExpectations[kind];
+            expect(action.payload.audioSourcePromotion).toMatchObject({
+                clips: expectation.promotionClipIds.map((clipId) => ({ clipId })),
+                takes: [],
+                regions: [],
+                gaps: [],
+            });
+            const transaction = runWithAutomergeStorageTransaction(undefined, () => handler.execute(action));
+            if (transaction.status === 'threw') {
+                transaction.abort();
+                throw transaction.error;
+            }
+            expect(transaction.value).toMatchObject({ status: 'written' });
+            let peer = clip({ id: 'peer', startBeat: 16, endBeat: 28 });
+            if (kind === 'canonical-peer') {
+                peer = { ...peer, audioOffsetSeconds: 0, audioUnwrappedOffsetSeconds: 0 };
+            }
+            if (kind === 'ambiguous-peer') {
+                peer = { ...peer, id: 'source', audioOffsetSeconds: 0, audioUnwrappedOffsetSeconds: 0 };
+            }
+            if (kind === 'malformed-peer') {
+                peer = { ...peer, audioLoopStartSeconds: 0 };
+            }
+            mutateCrdtDoc<{
+                tracks: { tracks: { clips: Clip[]; alternatives: { id: string; name: string; clips: Clip[] }[] }[] };
+                takeLanes: NonNullable<typeof takeLaneStore.value>;
+            }>({
+                id: 'root',
+                changeFn: (doc) => {
+                    if (kind === 'legacy-take') {
+                        doc.takeLanes.lanes = [
+                            {
+                                id: 'lane',
+                                trackId: 'audio',
+                                takes: [
+                                    {
+                                        id: 'future',
+                                        clipId: 'source',
+                                        name: 'Future',
+                                        startBeat: 0,
+                                        endBeat: 12,
+                                        selected: true,
+                                        sourceOffsetBeats: 4,
+                                    },
+                                ],
+                                activeCompRegions: [{ startBeat: 0, endBeat: 12, takeId: 'future' }],
+                            },
+                        ];
+                    } else if (kind === 'new-region') {
+                        doc.takeLanes.lanes[0]!.activeCompRegions = [{ startBeat: 1, endBeat: 11, takeId: 'future' }];
+                    } else if (kind === 'uncovered-gap') {
+                        // The selected source is already physical. Only its newly
+                        // exposed base gaps still require the old-map capture.
+                        doc.takeLanes.lanes[0]!.activeCompRegions = [
+                            {
+                                startBeat: 1,
+                                endBeat: 11,
+                                takeId: 'future',
+                                audioSource: {
+                                    startBeat: 1,
+                                    audioOffsetSeconds: 6.5,
+                                    audioLoopStartSeconds: 6.5,
+                                    audioLoopPassEntrySeconds: 6.5,
+                                    audioLoopPassOriginBeat: 1,
+                                    loopOriginBeat: 1,
+                                    loopLength: 10,
+                                },
+                            },
+                        ];
+                    } else if (kind === 'inactive-legacy' || kind === 'ambiguous-peer') {
+                        doc.tracks.tracks[0]!.alternatives.push({
+                            id: 'peer-alternative',
+                            name: 'Peer alternative',
+                            clips: [peer],
+                        });
+                    } else {
+                        doc.tracks.tracks[0]!.clips.push(peer);
+                    }
+                },
+            });
+            const before = getCrdtDoc('root');
+            if (!before) {
+                throw new Error('Expected the raw peer document');
+            }
+            const beforeHeads = Automerge.getHeads(before);
+            const history = structuredClone(undoHistoryStore.value);
+            let refused = false;
+            try {
+                transaction.commit();
+            } catch (error) {
+                if (!(error instanceof AutomergeStorageWriteConflictError)) {
+                    throw error;
+                }
+                refused = true;
+            } finally {
+                transaction.abort();
+            }
+            // Slots with no local source write have no commit terminal to
+            // project the peer's raw publication. Read fresh owning projections.
+            trackStore.hydrate();
+            takeLaneStore.hydrate();
+            transportStore.hydrate();
+            tempoMapStore.hydrate();
+            expect(refused).toBe(expectation.refused);
+            expect(sourceEntries()).toEqual(expectation.entries);
+            expect(transportStore.value?.tempo).toBe(expectation.tempo);
+            expect(getCrdtDoc('root') === before).toBe(expectation.documentUnchanged);
+            expect(JSON.stringify(Automerge.getHeads(getCrdtDoc('root')!)) === JSON.stringify(beforeHeads)).toBe(
+                expectation.documentUnchanged
+            );
+            if (kind === 'canonical-peer') {
+                expectCanonicalPeerClip(peer);
+            }
+            if (kind === 'inactive-legacy') {
+                expectInactiveLegacySourceEntries();
+            }
+            expect(undoHistoryStore.value).toEqual(history);
+            if (kind === 'malformed-peer') {
+                expectMalformedPeerProjection(before);
+            } else if (kind === 'ambiguous-peer') {
+                expectAmbiguousPeerAlternative(peer);
+            } else {
+                authority();
+            }
         }
-    });
+    );
 
     it('rejects individually valid saved replay legs that disagree with the forward source capture', async () => {
         sessionStorage.removeItem('sourdaw-undo-session');

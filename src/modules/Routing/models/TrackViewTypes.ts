@@ -6,7 +6,7 @@
  * consumption site — the intended signal.
  */
 
-export type TrackKind = 'audio' | 'midi' | 'bus' | 'master' | 'folder';
+export type TrackKind = 'audio' | 'midi' | 'bus' | 'master' | 'folder' | 'vca';
 
 export type Send = {
     busId: string;

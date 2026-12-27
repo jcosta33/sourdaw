@@ -1,30 +1,51 @@
 import { createHandler } from '#/utils/createHandler';
+import { type HandlerValidationContext } from '#/utils/handlerContract';
 
-import { modulationStore } from '../../stores/modulationStore';
 import { addMapping } from '../../useCases/modulation/addMapping';
 import { type MappingTarget } from '../../useCases/modulation/removeMapping';
 
-function getMappingTarget(modulatorId: string, target: MappingTarget) {
-    const modulator = modulationStore.value?.modulators.find((source) => source.id === modulatorId);
-    const isNoop =
-        !modulator ||
-        modulator.mappings.some(
-            (mapping) =>
-                mapping.targetTrackId === target.targetTrackId &&
-                mapping.targetDeviceId === target.targetDeviceId &&
-                mapping.targetParamId === target.targetParamId
-        );
-    return { modulator, isNoop };
+import { cloneMappingSnapshot, projectModulatorState, sameMappingTarget } from './modulationConflictGuards';
+
+function getMappingTarget(modulatorId: string, target: MappingTarget, context?: HandlerValidationContext) {
+    const modulator = projectModulatorState(modulatorId, context);
+    const existingMapping = modulator?.mappings.find((mapping) => sameMappingTarget(mapping, target));
+    return { modulator, existingMapping, isNoop: !modulator || existingMapping !== undefined };
 }
 
 export const handleAddMapping = createHandler<'addMapping'>({
-    isNoop: ({ payload }) => getMappingTarget(payload.modulatorId, payload.mapping).isNoop,
-    execute: (action) => {
-        addMapping(action.payload.modulatorId, action.payload.mapping);
-        return undefined;
+    canReportConflict: true,
+    canReapplyAfterDivergence: (action) => action.payload.expectedAbsent === true,
+    validate: (action, context) => {
+        if (action.payload.expectedAbsent !== true) {
+            return true;
+        }
+        const { modulator, existingMapping } = getMappingTarget(
+            action.payload.modulatorId,
+            action.payload.mapping,
+            context
+        );
+        return modulator !== undefined && existingMapping === undefined;
     },
-    describe: (action) => {
-        const { modulator, isNoop } = getMappingTarget(action.payload.modulatorId, action.payload.mapping);
+    isNoop: ({ payload }) => {
+        const { modulator, existingMapping, isNoop } = getMappingTarget(payload.modulatorId, payload.mapping);
+        if (payload.expectedAbsent === true && (!modulator || existingMapping !== undefined)) {
+            return false;
+        }
+        return isNoop;
+    },
+    execute: (action) => {
+        const { modulator, existingMapping } = getMappingTarget(action.payload.modulatorId, action.payload.mapping);
+        if (action.payload.expectedAbsent === true && (!modulator || existingMapping !== undefined)) {
+            return { status: 'conflict' };
+        }
+        if (!modulator || existingMapping !== undefined) {
+            return { status: 'no-write' };
+        }
+        addMapping(action.payload.modulatorId, action.payload.mapping);
+        return { status: 'written' };
+    },
+    describe: (action, context) => {
+        const { modulator, isNoop } = getMappingTarget(action.payload.modulatorId, action.payload.mapping, context);
         const label = modulator
             ? `Map ${modulator.name} (${modulator.id}) to ${action.payload.mapping.targetTrackId}/${action.payload.mapping.targetDeviceId}/${action.payload.mapping.targetParamId}`
             : 'Add modulation mapping';
@@ -42,6 +63,15 @@ export const handleAddMapping = createHandler<'addMapping'>({
                         targetDeviceId: action.payload.mapping.targetDeviceId,
                         targetParamId: action.payload.mapping.targetParamId,
                     },
+                    expectedMapping: cloneMappingSnapshot(action.payload.mapping),
+                },
+            },
+            redoAction: {
+                type: 'addMapping',
+                payload: {
+                    modulatorId: action.payload.modulatorId,
+                    mapping: cloneMappingSnapshot(action.payload.mapping),
+                    expectedAbsent: true,
                 },
             },
         };

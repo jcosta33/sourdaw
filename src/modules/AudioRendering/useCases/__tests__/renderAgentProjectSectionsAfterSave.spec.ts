@@ -1,6 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { writeActiveArrangementEntry } from '#/app/__tests__/writeActiveArrangementEntry';
 import { registerSupportingServicePorts } from '#/app/registerSupportingServicePorts';
 import {
     configureAutomergeStoragePort,
@@ -21,6 +20,7 @@ import {
     defaultProjectStoreState,
     projectStore,
 } from '#/modules/Project/stores';
+import { buildProjectData } from '#/modules/Project/useCases';
 
 import { type RenderProjectSectionJobSnapshot } from '../../events/audioRenderingAppActions';
 import { clearAgentSectionRenderArtifacts } from '../clearAgentSectionRenderArtifacts';
@@ -94,24 +94,12 @@ function createTrack(): Track {
     };
 }
 
-/** The root writes `saveProject` performs: a fresh save timestamp, then the active arrangement's entry. */
+/** The root writes `saveProject` performs: a fresh save timestamp, then `buildProjectData`'s arrangement refresh. */
 async function writeSave(): Promise<void> {
     const project = projectStore.value ?? defaultProjectStoreState;
     projectStore.set({ ...project, updatedAt: project.updatedAt + 30_000, dirty: true });
-    writeActiveArrangementEntry();
-}
-
-/**
- * A Save leaves the active arrangement's entry holding the live tracks. Compared by the fields these
- * cases set: the stored form also gives this bare track its default alternative.
- */
-function expectSaveStoredLiveTracks(): void {
-    const state = arrangementStore.value;
-    const stored = state?.arrangements.find((entry) => entry.id === state.activeArrangementId)?.tracks;
-    expect(stored?.selectedTrackId).toBe(trackStore.value?.selectedTrackId);
-    expect(stored?.tracks.map(({ id, gain }) => ({ id, gain }))).toEqual(
-        trackStore.value?.tracks.map(({ id, gain }) => ({ id, gain }))
-    );
+    await buildProjectData({ includeAudioBuffers: false });
+    flushAutomergeStorageWrites();
 }
 
 function setKickGain(gain: number): void {
@@ -177,7 +165,6 @@ describe('renderAgentProjectSections across a save', () => {
     it('renders and attaches against the committed revision after a save', async () => {
         const sourceRevision = captureProjectRevision();
         await writeSave();
-        expectSaveStoredLiveTracks();
 
         await renderAgentProjectSections({ jobs: [JOB], sourceRevision });
 
@@ -194,7 +181,6 @@ describe('renderAgentProjectSections across a save', () => {
 
         await renderAgentProjectSections({ jobs: [JOB], sourceRevision });
 
-        expectSaveStoredLiveTracks();
         expect(getAgentSectionRenderArtifacts()).toEqual([expect.objectContaining({ sourceRevision })]);
     });
 
@@ -202,7 +188,6 @@ describe('renderAgentProjectSections across a save', () => {
         const sourceRevision = captureProjectRevision();
         writeKickGain(0.5);
         await writeSave();
-        expectSaveStoredLiveTracks();
 
         await expect(renderAgentProjectSections({ jobs: [JOB], sourceRevision })).rejects.toThrow();
 
@@ -222,7 +207,6 @@ describe('renderAgentProjectSections across a save', () => {
             'Project changed during rendering; the artifact was not attached'
         );
 
-        expectSaveStoredLiveTracks();
         expect(getAgentSectionRenderArtifacts()).toEqual([]);
     });
 

@@ -1,6 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { writeActiveArrangementEntry } from '#/app/__tests__/writeActiveArrangementEntry';
 import { registerSupportingServicePorts } from '#/app/registerSupportingServicePorts';
 import {
     configureAutomergeStoragePort,
@@ -23,6 +22,7 @@ import {
     defaultProjectStoreState,
     projectStore,
 } from '#/modules/Project/stores';
+import { buildProjectData } from '#/modules/Project/useCases';
 
 import { executeTransientOnsetRead } from '../executeTransientOnsetRead';
 
@@ -44,11 +44,12 @@ vi.mock('#/modules/Project/stores', async (importOriginal) => ({
 
 const PROJECT_ID = 'aaaaaaaa-aaaa-8aaa-8aaa-aaaaaaaaaaaa';
 
-/** The root writes `saveProject` performs: a fresh save timestamp, then the active arrangement's entry. */
+/** The root writes `saveProject` performs: a fresh save timestamp, then `buildProjectData`'s arrangement refresh. */
 async function writeSave(): Promise<void> {
     const project = projectStore.value ?? defaultProjectStoreState;
     projectStore.set({ ...project, updatedAt: project.updatedAt + 30_000, dirty: true });
-    writeActiveArrangementEntry();
+    await buildProjectData({ includeAudioBuffers: false });
+    flushAutomergeStorageWrites();
 }
 
 function moveFader(gain: number): void {

@@ -1,4 +1,5 @@
 import { CLIP_GAIN_LAW, resolveLevelFields } from '#/utils/audioLevelLaw';
+import { copyPartialFadeEndpoints, stripPartialFadeEndpoints } from '#/utils/clipFadeEnvelope';
 import { type AppAction, type AppActionType } from '#/utils/handlerContract';
 
 import { type Track } from '../../stores/trackStore';
@@ -7,8 +8,8 @@ import { clampClipGain } from '../../transformers/clampClipGain';
 import { assignClipLoopAnchors } from './assignClipLoopAnchors';
 import { planClipNudge } from './planClipNudge';
 import { planEndTrim } from './planEndTrim';
+import { planMidiSlip } from './planMidiSlip';
 import { planStartTrim } from './planStartTrim';
-import { slippedMidiOffset } from './slippedMidiOffset';
 
 type ActionOf<Type extends AppActionType> = Extract<AppAction, { type: Type }>;
 
@@ -60,12 +61,30 @@ function projectClipColor(action: ActionOf<'setClipColor'>, projected: Track): v
 }
 
 function projectClipFade(action: ActionOf<'setClipFade'>, projected: Track): void {
-    const clip = findProjectedClip(projected, action.payload.clipId);
+    const index = projected.clips.findIndex((candidate) => candidate.id === action.payload.clipId);
+    const clip = projected.clips[index];
     // The writer refuses a MIDI clip and clamps both fades at zero.
-    if (clip && clip.type !== 'midi') {
-        clip.fadeInBeats = Math.max(0, action.payload.fadeInBeats);
-        clip.fadeOutBeats = Math.max(0, action.payload.fadeOutBeats);
+    if (!clip || clip.type === 'midi') {
+        return;
     }
+    const nextFadeIn = Math.max(0, action.payload.fadeInBeats);
+    const nextFadeOut = Math.max(0, action.payload.fadeOutBeats);
+    if (action.payload.partialFadeCapture !== undefined) {
+        const next = stripPartialFadeEndpoints(
+            { ...clip, fadeInBeats: nextFadeIn, fadeOutBeats: nextFadeOut },
+            { fadeIn: true, fadeOut: true }
+        );
+        copyPartialFadeEndpoints(action.payload.partialFadeCapture, next);
+        projected.clips[index] = next;
+        return;
+    }
+    projected.clips[index] = stripPartialFadeEndpoints(
+        { ...clip, fadeInBeats: nextFadeIn, fadeOutBeats: nextFadeOut },
+        {
+            fadeIn: nextFadeIn !== clip.fadeInBeats || nextFadeIn === 0,
+            fadeOut: nextFadeOut !== clip.fadeOutBeats || nextFadeOut === 0,
+        }
+    );
 }
 
 function projectClipGain(action: ActionOf<'setClipGain'>, projected: Track): void {
@@ -95,6 +114,9 @@ function projectClipEnd(action: ActionOf<'trimClipEnd'>, projected: Track): void
     const plan = clip && planEndTrim(clip, action.payload.newEndBeat);
     if (clip && plan) {
         clip.endBeat = plan.endBeat;
+        if (!Object.hasOwn(plan, 'skipMicroFadeOut')) {
+            delete clip.skipMicroFadeOut;
+        }
     }
 }
 
@@ -110,12 +132,19 @@ function projectClipNudge(action: ActionOf<'nudgeClip'>, projected: Track): void
 }
 
 function projectClipSlip(action: ActionOf<'slipClipContent'>, projected: Track): void {
-    const clip = findProjectedClip(projected, action.payload.clipId);
-    // An audio slip is captured whole by its own restore action, so only the MIDI offset projects.
+    const index = projected.clips.findIndex((candidate) => candidate.id === action.payload.clipId);
+    const clip = projected.clips[index];
+    // An audio slip is captured whole by its own restore action, so only MIDI slips project.
     if (!clip || action.payload.clipType !== 'midi' || !Number.isFinite(action.payload.offset)) {
         return;
     }
-    clip.midiOffsetBeats = slippedMidiOffset(action.payload, clip);
+    const plan = planMidiSlip(clip, action.payload.offset, {
+        rowLiftBeats: action.payload.rowLiftBeats,
+        loopOriginBeat: action.payload.loopOriginBeat,
+    });
+    if (plan !== 'refused') {
+        projected.clips[index] = plan.clip;
+    }
 }
 
 function projectMidiClipStart(action: ActionOf<'trimClipStart'>, projected: Track): void {

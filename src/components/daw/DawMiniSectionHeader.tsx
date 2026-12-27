@@ -1,22 +1,15 @@
 import { type HTMLAttributes, type ReactElement, type ReactNode } from 'react';
 
-import { cn } from '#/utils/Styles/cn';
+import { type ClosedProps } from '#/components/closedProps';
 
-type DawMiniSectionHeaderProps = HTMLAttributes<HTMLDivElement> & {
+type DawMiniSectionHeaderProps = ClosedProps<HTMLAttributes<HTMLDivElement>> & {
     label: ReactNode;
     showSeam?: boolean;
 };
 
-export const DawMiniSectionHeader = ({
-    label,
-    showSeam = true,
-    className,
-    ...props
-}: DawMiniSectionHeaderProps): ReactElement => (
-    <div className={cn('w-full space-y-0.5', className)} {...props}>
+export const DawMiniSectionHeader = ({ label, showSeam = true, ...props }: DawMiniSectionHeaderProps): ReactElement => (
+    <div {...props} className="w-full space-y-0.5">
         {showSeam ? <div className="daw-seam my-1 h-px" /> : null}
-        <div className="block text-center text-[10px] font-semibold uppercase tracking-wider text-muted-foreground/60">
-            {label}
-        </div>
+        <div className="block text-center text-caption font-medium text-text-tertiary">{label}</div>
     </div>
 );
