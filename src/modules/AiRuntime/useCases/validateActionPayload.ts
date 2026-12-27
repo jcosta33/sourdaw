@@ -433,13 +433,14 @@ const validators = {
     duplicateClip: hasClipId,
     drawClip: (param): param is PayloadOf<'drawClip'> =>
         isObj(param) &&
-        hasOnlyKeys(param, ['trackId', 'startBeat', 'endBeat', 'name', 'type']) &&
+        hasExactKeys(param, ['trackId', 'startBeat', 'endBeat', 'name', 'type', 'ripple']) &&
         isNonEmptyString(param.trackId) &&
         isNonNegativeNumber(param.startBeat) &&
         isNumber(param.endBeat) &&
         param.endBeat > param.startBeat &&
         normalizeSafeProjectName(param.name) !== null &&
-        (param.type === 'audio' || param.type === 'midi'),
+        (param.type === 'audio' || param.type === 'midi') &&
+        param.ripple === false,
     duplicateClipAt: (param): param is PayloadOf<'duplicateClipAt'> =>
         isObj(param) &&
         hasOnlyKeys(param, ['clipId', 'destinationTrackId', 'startBeat']) &&

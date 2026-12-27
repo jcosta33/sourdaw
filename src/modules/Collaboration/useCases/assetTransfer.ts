@@ -393,7 +393,7 @@ export class AssetTransfer {
         this.assertLocalAssetAuthority(ownerId, lifetime);
         const hash = await hashBlob(blob);
         this.assertLocalAssetAuthority(ownerId, lifetime);
-        await this.retainOriginal(blob, name, hash, ownerId, lifetime);
+        await this.retainOriginal(blob, name, hash, ownerId, lifetime, { onlyWithDirectoryPicker: true });
         this.assertLocalAssetAuthority(ownerId, lifetime);
         const existing = this.localAssets.get(hash);
         if (existing) {
@@ -439,9 +439,18 @@ export class AssetTransfer {
         name: string,
         hash: string,
         expectedOwnerId = this.ownerId,
-        expectedLifetime = this.transferLifetime
+        expectedLifetime = this.transferLifetime,
+        options: { onlyWithDirectoryPicker?: boolean } = {}
     ): Promise<void> {
-        if (typeof window === 'undefined' || typeof window.showDirectoryPicker !== 'function') {
+        // Originals live in the IndexedDB durableAssets store, not a directory handle, so
+        // stageLocalAsset and retainLocalOriginal only require IndexedDB (works in Firefox).
+        // addLocalAsset and peer receive keep the prior directory-picker gate to preserve
+        // their session-local and peer-receive storage behavior.
+        if (
+            typeof window === 'undefined' ||
+            typeof indexedDB === 'undefined' ||
+            (options.onlyWithDirectoryPicker && typeof window.showDirectoryPicker !== 'function')
+        ) {
             return;
         }
         const isCurrent = () =>
@@ -1120,7 +1129,7 @@ export class AssetTransfer {
 
     /** Carry a verified resident original forward when opening an older project. */
     async retainLocalOriginal(hash: string): Promise<boolean> {
-        if (typeof window === 'undefined' || typeof window.showDirectoryPicker !== 'function') {
+        if (typeof window === 'undefined' || typeof indexedDB === 'undefined') {
             return false;
         }
         const blob = this.getAsset(hash);
@@ -1379,7 +1388,9 @@ export class AssetTransfer {
         if (!this.attemptIsCurrent(hash, attempt)) {
             return;
         }
-        await this.retainOriginal(blob, name, hash);
+        await this.retainOriginal(blob, name, hash, this.ownerId, this.transferLifetime, {
+            onlyWithDirectoryPicker: true,
+        });
         if (!this.attemptIsCurrent(hash, attempt)) {
             return;
         }
