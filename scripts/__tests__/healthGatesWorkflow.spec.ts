@@ -218,6 +218,21 @@ function assertExplicitLeastPrivilegePermissions(workflows: WorkflowSnapshot): v
     }
 }
 
+type ValidationShadowJob = { id: string; name: string };
+
+/**
+ * Shadow-only validation jobs that plan or measure without gating. Each named job must exist,
+ * keep its exact check name, and stay OUT of validation-gate.needs until it is promoted; the
+ * gate's jq key list never mentions it. Every other validation job must stay in needs.
+ */
+const VALIDATION_SHADOW_JOBS: readonly ValidationShadowJob[] = [
+    { id: 'affected-unit', name: 'Affected unit selection (shadow)' },
+];
+
+function isAllowedContinueOnErrorJob(file: string, jobId: string): boolean {
+    return file === 'validation.yml' && VALIDATION_SHADOW_JOBS.some((shadow) => shadow.id === jobId);
+}
+
 function isAllowedContinueOnErrorStep(file: string, jobId: string, step: JsonObject): boolean {
     if (step.name === 'Set up Node') {
         return true;
@@ -235,7 +250,9 @@ function assertNoContinueOnError(workflows: WorkflowSnapshot, actions: readonly 
         for (const [jobId, rawJob] of Object.entries(jobs)) {
             const job = toObject(rawJob, `${file} job ${jobId}`);
             if (job['continue-on-error'] !== undefined && job['continue-on-error'] !== false) {
-                throw new Error(`${file} job ${jobId} must not set continue-on-error`);
+                if (!(job['continue-on-error'] === true && isAllowedContinueOnErrorJob(file, jobId))) {
+                    throw new Error(`${file} job ${jobId} must not set continue-on-error`);
+                }
             }
             const steps = Array.isArray(job.steps) ? job.steps : [];
             for (const [index, rawStep] of steps.entries()) {
@@ -260,17 +277,6 @@ function assertNoContinueOnError(workflows: WorkflowSnapshot, actions: readonly 
         }
     }
 }
-
-type ValidationShadowJob = { id: string; name: string };
-
-/**
- * Shadow-only validation jobs that plan or measure without gating. Each named job must exist,
- * keep its exact check name, and stay OUT of validation-gate.needs until it is promoted; the
- * gate's jq key list never mentions it. Every other validation job must stay in needs.
- */
-const VALIDATION_SHADOW_JOBS: readonly ValidationShadowJob[] = [
-    { id: 'affected-unit', name: 'Affected unit selection (shadow)' },
-];
 
 function assertValidationGateSummary(
     validationWorkflow: unknown,
@@ -304,6 +310,11 @@ function assertValidationGateSummary(
             if (needs.includes(jobId)) {
                 throw new Error(
                     `validation.yml validation-gate must NOT require shadow job ${jobId} while it is shadow-only`
+                );
+            }
+            if (job['continue-on-error'] !== true) {
+                throw new Error(
+                    `validation.yml shadow job ${jobId} must declare job-level continue-on-error: true so a failure cannot fail the reusable workflow`
                 );
             }
             continue;
@@ -837,6 +848,16 @@ print('fixture passed')
             expect(() => assertNoContinueOnError(workflows, localActions)).not.toThrow();
         });
 
+        it('rejects job-level continue-on-error on a non-shadow validation job', () => {
+            const softValidationJob = cloneWorkflows(workflows);
+            const lintJob = getJob(softValidationJob, 'validation.yml', 'lint');
+            lintJob['continue-on-error'] = true;
+            setJob(softValidationJob, 'validation.yml', 'lint', lintJob);
+            expect(() => assertNoContinueOnError(softValidationJob, localActions)).toThrow(
+                'validation.yml job lint must not set continue-on-error'
+            );
+        });
+
         it('rejects continue-on-error on a job, non-allowlisted workflow step, or composite action step', () => {
             const softJob = cloneWorkflows(workflows);
             const scopeJob = getJob(softJob, 'health-gates.yml', 'scope');
@@ -1355,6 +1376,15 @@ print('fixture passed')
             expect(toArray(gate.needs, 'validation-gate needs')).not.toContain('affected-unit');
             const shadow = getJob(workflows, 'validation.yml', 'affected-unit');
             expect(shadow.name).toBe('Affected unit selection (shadow)');
+            expect(shadow['continue-on-error']).toBe(true);
+
+            const unsoftened = cloneWorkflows(workflows);
+            const unsoftenedShadow = getJob(unsoftened, 'validation.yml', 'affected-unit');
+            delete unsoftenedShadow['continue-on-error'];
+            setJob(unsoftened, 'validation.yml', 'affected-unit', unsoftenedShadow);
+            expect(() => assertValidationGateSummary(unsoftened['validation.yml'])).toThrow(
+                'must declare job-level continue-on-error: true'
+            );
 
             const promoted = cloneWorkflows(workflows);
             const promotedGate = getJob(promoted, 'validation.yml', 'validation-gate');

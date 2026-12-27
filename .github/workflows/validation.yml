@@ -826,14 +826,18 @@ jobs:
         run: pnpm test:run scripts --exclude='**/releaseProof.spec.ts' --exclude='**/agentDeliveryScripts.spec.ts' --exclude='**/resourceGuardStorage.spec.ts' --exclude='**/resourceGuard.spec.ts' --exclude='**/resourceGuardShowOutput.spec.ts'
 
   # Shadow planning only: this job records an affected-unit plan and runs no unit tests.
-  # It stays out of validation-gate.needs and the gate assertion while in shadow, so it cannot
-  # block a merge. Nightly remains the complete unit-suite and coverage authority.
+  # It stays out of validation-gate.needs and the gate assertion while in shadow.
+  # Job-level continue-on-error is required because this is a reusable workflow: without it a
+  # failed shadow job fails the called workflow, then health-gates.yml's validation job and Gate.
+  # The failed shadow check stays visible while the shadow cannot block a merge. Nightly remains
+  # the complete unit-suite and coverage authority.
   affected-unit:
     name: Affected unit selection (shadow)
     needs: decide
     if: needs.decide.outputs.web == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    continue-on-error: true
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
