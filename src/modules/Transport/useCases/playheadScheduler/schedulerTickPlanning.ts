@@ -9,6 +9,7 @@ import { tempoMapStore, type TempoChange } from '../../stores/tempoMapStore';
 import { transportStore } from '../../stores/transportStore';
 import { discardStaleStoredMoves } from '../scheduling/discardStaleStoredMoves';
 import { forgetHeldNoteExpression } from '../scheduling/forgetHeldNoteExpression';
+import { forgetHeldSynthVoices } from '../scheduling/forgetHeldSynthVoices';
 import { resetMetronomeBeat } from '../scheduling/resetMetronomeBeat';
 import { recordingLifecycle } from '../transportControls/recordingLifecycle';
 
@@ -324,6 +325,7 @@ function applyTempoOrLoopEdit(runtime: SchedulerRuntime, state: PlanningState): 
     schedulerSession.lastLoopSeamAudioTime = null;
     stopAllScheduled();
     forgetHeldNoteExpression();
+    forgetHeldSynthVoices();
     discardStaleStoredMoves();
     state.reemitAfterEdit = true;
     stopActiveSources(schedulerSession.activeAudioSources, runtime.ctx);
@@ -411,6 +413,7 @@ function applyLateWrap(runtime: SchedulerRuntime, state: PlanningState): void {
     resetMetronomeBeat(state.newPosition);
     stopAllScheduled();
     forgetHeldNoteExpression();
+    forgetHeldSynthVoices();
     discardStaleStoredMoves();
     stopActiveSources(schedulerSession.activeAudioSources, runtime.ctx, seamAudioTime);
     schedulerSession.scheduledAudioClips.clear();

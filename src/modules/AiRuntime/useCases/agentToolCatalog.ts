@@ -59,6 +59,7 @@ import { SEMANTIC_COMMAND_LIST_V1_JSON_SCHEMA } from '../models/SemanticCommandL
 import { PROPOSAL_REFINES_MAX_LENGTH } from '../models/ThreadContext';
 import { type ToolSchema } from '../models/ToolDefinitions';
 
+import { AGENT_PLAN_PROPOSAL_JSON_SCHEMA } from './agentPlanProposalSchema';
 import { getBriefMixIntentSchema } from './getBriefMixIntentSchema';
 
 export {
@@ -434,54 +435,7 @@ export function getAgentToolCatalogSchemas(): readonly ToolSchema[] {
                         'Only when this request refines the pending proposal in thread_context: the confirmation id that pending proposal carries. This batch then replaces it whole, so it holds every pending command with only the requested change. Omit for any other request.',
                 },
                 constraints: PERCEPTUAL_CONSTRAINT_READING_JSON_SCHEMA,
-                plan: {
-                    type: 'object',
-                    properties: {
-                        semantic: {
-                            type: 'object',
-                            properties: {
-                                classification: { type: 'string', enum: ['simple', 'complex'] },
-                                uncertainty: { type: 'array', maxItems: 32, items: { type: 'string' } },
-                            },
-                            required: ['classification', 'uncertainty'],
-                            additionalProperties: false,
-                        },
-                        objective: { type: 'string', minLength: 1, maxLength: 512 },
-                        constraints: { type: 'array', maxItems: 32, items: { type: 'string', maxLength: 512 } },
-                        scope: {
-                            type: 'object',
-                            properties: {
-                                targetIds: { type: 'array', maxItems: 128, items: { type: 'string', maxLength: 512 } },
-                                targetRanges: { type: 'array', maxItems: 128, items: { type: 'object' } },
-                                protectedTargetIds: {
-                                    type: 'array',
-                                    maxItems: 128,
-                                    items: { type: 'string', maxLength: 512 },
-                                },
-                                protectedRanges: { type: 'array', maxItems: 128, items: { type: 'object' } },
-                            },
-                            required: ['targetIds', 'targetRanges', 'protectedTargetIds', 'protectedRanges'],
-                            additionalProperties: false,
-                        },
-                        capabilityIds: { type: 'array', maxItems: 32, items: { type: 'string', maxLength: 512 } },
-                        assetIds: { type: 'array', maxItems: 32, items: { type: 'string', maxLength: 512 } },
-                        alternatives: { type: 'array', maxItems: 32, items: { type: 'object' } },
-                        validationStrategy: { type: 'array', maxItems: 32, items: { type: 'string', maxLength: 512 } },
-                        stoppingConditions: { type: 'array', maxItems: 32, items: { type: 'string', maxLength: 512 } },
-                    },
-                    required: [
-                        'semantic',
-                        'objective',
-                        'constraints',
-                        'scope',
-                        'capabilityIds',
-                        'assetIds',
-                        'alternatives',
-                        'validationStrategy',
-                        'stoppingConditions',
-                    ],
-                    additionalProperties: false,
-                },
+                plan: AGENT_PLAN_PROPOSAL_JSON_SCHEMA,
             },
             []
         ),

@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { registerDeviceEnginePorts } from '#/app/registerDeviceEnginePorts';
 import { registerSupportingServicePorts } from '#/app/registerSupportingServicePorts';
+import { fadingPhraseInNoise, PHRASE_SAMPLE_RATE } from '#/helpers/__tests__/phraseSignals';
 import {
     configureAutomergeStoragePort,
     flushAutomergeStorageWrites,
@@ -17,6 +18,7 @@ import {
 import * as audioAnalysisUseCases from '#/modules/AudioAnalysis/useCases';
 import { removeTrackStrip } from '#/modules/AudioEngine/useCases';
 import { clearAgentMeasurementArtifacts, getAgentMeasurementArtifact } from '#/modules/AudioRendering/useCases';
+import { getAutomationHandlers } from '#/modules/Automation/useCases';
 import { clearHandlerRegistry, registerHandlerMap, undoHistoryStore } from '#/modules/Command/stores';
 import {
     clearUndoHistory,
@@ -34,6 +36,7 @@ import {
 } from '#/modules/CrdtDocument/useCases';
 import { defaultProjectStoreState, projectStore } from '#/modules/Project/stores';
 import { defaultTransportState, transportStore } from '#/modules/Transport/stores';
+import { type AppAction } from '#/utils/handlerContract';
 
 import { type AnalysisMeasureRead } from '../../models/AnalysisMeasureRead';
 import { type HostedTurnHistory } from '../../models/HostedTurnHistory';
@@ -70,6 +73,7 @@ import {
     configureAiWorkflowCommandPreflightFixture,
     resetAiWorkflowCommandPreflightFixture,
 } from './aiWorkflowCommandPreflightFixture';
+import { metricGoalAudioBuffer } from './metricGoalWorkflowFixture';
 import { moveTrackFader, seedSavableProject, writeProjectSave } from './projectSaveFixture';
 
 registerDeviceEnginePorts();
@@ -183,6 +187,7 @@ type SubgraphRequest = {
 };
 
 const DRUMS_TRIM_ID = 'drums-trim';
+const DRUMS_LEVAIN_ID = 'drums-levain';
 const DEVICE_NAMES: Readonly<Record<string, string>> = {
     [DRUMS_GAIN_ID]: 'Drums Gain',
     [DRUMS_TRIM_ID]: 'Drums Trim',
@@ -196,6 +201,16 @@ function gainDevice(id: string): Track['devices'][number] {
         type: 'builtin-gain',
         bypassed: false,
         parameterValues: { 'gain-level': 0 },
+    };
+}
+
+function levainDevice(): Track['devices'][number] {
+    return {
+        id: DRUMS_LEVAIN_ID,
+        name: 'Levain',
+        type: 'levain',
+        bypassed: false,
+        parameterValues: { humanize: 0, ensembleTiming: 0 },
     };
 }
 
@@ -572,6 +587,7 @@ beforeEach(() => {
     registerCrdtStorageRuntime();
     clearHandlerRegistry();
     registerHandlerMap(getArrangementHandlers());
+    registerHandlerMap(getAutomationHandlers());
     setArrangementEventBus({ emit: () => Promise.resolve() });
     // A palette that advances on every draw, as the session's does.
     let drawnColors = 0;
@@ -867,6 +883,151 @@ describe('analysis.measure of a proposal preview', () => {
         expect(captureProjectRevision()).toBe(revision);
         expect(drumsLevel()).toBe(0);
         expect(engine.updateDeviceParam).not.toHaveBeenCalled();
+    });
+
+    // The take fades over steady room noise, so reading a moved take where it used to be sung would read the noise.
+    it.each([
+        {
+            edit: 'a level cut on the frames that count in the baseline',
+            actions: [
+                { type: 'setDeviceParameter', payload: { deviceId: DRUMS_GAIN_ID, paramId: 'gain-level', value: -3 } },
+            ],
+            observed: 41.18,
+        },
+        {
+            edit: 'a level cut beside a new bus on the frames that count in the baseline',
+            actions: [
+                { type: 'setDeviceParameter', payload: { deviceId: DRUMS_GAIN_ID, paramId: 'gain-level', value: -3 } },
+                { type: 'createBus', payload: { name: 'Parallel' } },
+            ],
+            observed: 41.18,
+        },
+        // An isolated preview has no undo-owned audio source proof, so the clip it splits is MIDI.
+        {
+            edit: 'a level cut beside a split MIDI clip on its own frames',
+            actions: [
+                { type: 'setDeviceParameter', payload: { deviceId: DRUMS_GAIN_ID, paramId: 'gain-level', value: -3 } },
+                { type: 'splitClip', payload: { clipId: 'drums-clip', beat: 2 } },
+            ],
+            observed: 37.44,
+            clipType: 'midi',
+        },
+        {
+            edit: 'a level cut beside a humanize change on its own frames',
+            actions: [
+                { type: 'setDeviceParameter', payload: { deviceId: DRUMS_GAIN_ID, paramId: 'gain-level', value: -3 } },
+                { type: 'setDeviceParameter', payload: { deviceId: DRUMS_LEVAIN_ID, paramId: 'humanize', value: 1 } },
+            ],
+            observed: 37.44,
+            withLevain: true,
+        },
+        {
+            edit: 'a level cut beside an automation range on its own frames',
+            actions: [
+                { type: 'setDeviceParameter', payload: { deviceId: DRUMS_GAIN_ID, paramId: 'gain-level', value: -3 } },
+                {
+                    type: 'automateParameterRange',
+                    payload: {
+                        trackId: 'drums',
+                        parameterId: 'pan',
+                        range: { startBeat: 0, endBeat: 4 },
+                        value: 0.5,
+                    },
+                },
+            ],
+            observed: 37.44,
+        },
+        {
+            edit: 'a moved clip on its own frames',
+            actions: [{ type: 'moveClip', payload: { clipId: 'drums-clip', trackId: 'drums', startBeat: 1 } }],
+            observed: 40.62,
+        },
+    ] satisfies {
+        edit: string;
+        actions: AppAction[];
+        observed: number;
+        clipType?: 'audio' | 'midi';
+        withLevain?: boolean;
+    }[])('reads the dynamic range of $edit', async ({ actions, observed, clipType, withLevain }) => {
+        const clip: Track['clips'][number] = {
+            id: 'drums-clip',
+            trackId: 'drums',
+            name: 'Take',
+            type: clipType === 'midi' ? 'midi' : 'audio',
+            audioBufferId: 'drums-buffer',
+            startBeat: 0,
+            endBeat: 4,
+            fadeInBeats: 0,
+            fadeOutBeats: 0,
+            gain: 1,
+            color: '#ffffff',
+            locked: false,
+            muted: false,
+        };
+        trackStore.set({
+            ...trackStore.value!,
+            tracks: (trackStore.value?.tracks ?? []).map((track) => {
+                if (track.id !== 'drums') {
+                    return track;
+                }
+                const devices = [...track.devices];
+                if (withLevain) {
+                    devices.push(levainDevice());
+                }
+                return { ...track, clips: [clip], devices };
+            }),
+        });
+        flushAutomergeStorageWrites();
+        const sungAtStart = fadingPhraseInNoise(0, -75);
+        const sungLater = fadingPhraseInNoise(0.5, -75);
+        engine.renderTrackSubgraphOffline.mockImplementation((request: SubgraphRequest) => {
+            const drums = request.renderTracks.find((track) => track.id === 'drums');
+            const sung = drums?.clips[0]?.startBeat === 0 ? sungAtStart : sungLater;
+            const levelDb = drums?.devices[0]?.parameterValues['gain-level'] ?? 0;
+            return Promise.resolve(
+                metricGoalAudioBuffer(
+                    (time) => (sung[Math.round(time * PHRASE_SAMPLE_RATE)] ?? 0) * 10 ** (levelDb / 20),
+                    sung.length / PHRASE_SAMPLE_RATE
+                )
+            );
+        });
+        const revision = captureProjectRevision();
+        const compiled = compileAgentActionExecution({
+            actions,
+            actionLabels: actions.map((action) => action.type),
+            context: getProjectContext(),
+            intent: PROMPT,
+            projectRevision: revision,
+            runId: RUN_ID,
+            group: { groupId: 'group-preview', groupLabel: PROMPT },
+            requiresConfirmation: true,
+        });
+        const parsed = parseVersionedCommandBatchEnvelope(
+            compiled.commandBatch.serialized,
+            compiled.commandBatch.authority
+        );
+        if (parsed.status === 'invalid') {
+            throw new Error(parsed.reason);
+        }
+        const context = getProjectContext();
+
+        const read = await executeAnalysisMeasure({
+            call: {
+                name: 'analysis.measure',
+                arguments: previewArgs(proposalOf(lowerGain(DRUMS_GAIN_ID, -6)), ['dynamicRangeEstimate']),
+            },
+            callId: 'measure-1',
+            turn: 1,
+            projectRevision: revision,
+            sections: context.sections ?? [],
+            preview: { ...previewDependencies(), preparedBatch: parsed.envelope },
+        });
+
+        expect(read.receipt.error).toBeNull();
+        expect(read.measuredPreview?.targets[0]).toMatchObject({
+            baseline: { dynamicRangeEstimate: { value: expect.closeTo(41.18, 1) } },
+            preview: { dynamicRangeEstimate: { value: expect.closeTo(observed, 1) } },
+        });
     });
 
     it('retains the exact differing render pair and private match figures without widening requested metrics', async () => {

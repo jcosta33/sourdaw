@@ -39,6 +39,7 @@ export const handleRetrogradeNotes = createHandler<'retrogradeNotes'>({
     },
     validate: (action, context) => findRetrogradeNotesRefusal(action, context) === null,
     validationRefusalReason: findRetrogradeNotesRefusal,
+    compensationRefusalReason: findRetrogradeNotesRefusal,
     describe: (action, context) => prepareRetrogradeNotes(action, context).description,
     isNoop: (action, context) => prepareRetrogradeNotes(action, context).isNoop,
     validateSessionEntry: (entry) => {
