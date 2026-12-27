@@ -607,7 +607,6 @@
                 "src/modules/Arrangement/presentations/hooks/__tests__/useTimelineInteractions.selectionDrag.spec.tsx",
                 "src/modules/Arrangement/presentations/hooks/useTrackMuteToggle.ts",
                 "src/modules/Arrangement/presentations/renderers/createWebGpuRenderer.ts",
-                "src/modules/Arrangement/presentations/views/AdjustmentLayerStrip.tsx",
                 "src/modules/Arrangement/presentations/views/ClipContextMenu.tsx",
                 "src/modules/Arrangement/presentations/views/TimelineSurface.tsx",
                 "src/modules/Arrangement/presentations/views/TrackHeader/LevainLoadingSpinner.tsx",

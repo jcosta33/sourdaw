@@ -212,7 +212,8 @@ function scopedFixture(
     title: string,
     actionType: string,
     build: () => AppAction | Promise<AppAction>,
-    reason?: string
+    reason?: string,
+    reported?: true
 ): Slice1DivergedFixture {
     let verify: (() => void) | undefined;
     const fixture: Slice1DivergedFixture = {
@@ -230,7 +231,7 @@ function scopedFixture(
         },
     };
     if (reason !== undefined) {
-        return { ...fixture, reason };
+        return reported === true ? { ...fixture, reason, reported: true } : { ...fixture, reason };
     }
     return fixture;
 }
@@ -713,7 +714,8 @@ export const CLIP_PROCESSING_CONFLICT_FIXTURES: readonly Slice1DivergedFixture[]
             flushAutomergeStorageWrites();
             return { type: 'detectTransients', payload: { clipId: 'cp-dt-missing' } };
         },
-        describeTransientDetectionFailure({ code: 'clip-not-found' }).reason
+        describeTransientDetectionFailure({ code: 'clip-not-found' }).reason,
+        true
     ),
     scopedFixture(
         'detectTransients refuses when target clip is not an audio clip',
@@ -729,7 +731,8 @@ export const CLIP_PROCESSING_CONFLICT_FIXTURES: readonly Slice1DivergedFixture[]
             setElasticRootIdentityProvider(captureProjectRootIdentity);
             return { type: 'detectTransients', payload: { clipId: 'cp-dt-midi' } };
         },
-        describeTransientDetectionFailure({ code: 'clip-not-audio' }).reason
+        describeTransientDetectionFailure({ code: 'clip-not-audio' }).reason,
+        true
     ),
     scopedFixture(
         'quantizeTransients refuses a stale carried plan',

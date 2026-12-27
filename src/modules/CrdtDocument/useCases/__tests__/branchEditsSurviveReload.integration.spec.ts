@@ -1457,27 +1457,58 @@ describe('branch edits across a reload', () => {
         expect(page.recoveredBranches()).toEqual([]);
     });
 
-    it.each<[string, (store: IDBObjectStore) => void]>([
-        ["Main's snapshot is unreadable", (store) => store.put(new Uint8Array([1, 2, 3, 4]), 'branch_main')],
+    it.each<[string, (store: IDBObjectStore) => void, 'corrupt-document' | 'orphan-incremental', string[]]>([
+        [
+            "Main's snapshot is unreadable",
+            (store) => store.put(new Uint8Array([1, 2, 3, 4]), 'branch_main'),
+            'corrupt-document',
+            ['branch_main'],
+        ],
         [
             "Main's snapshot has an incremental chunk and no base",
             (store) => {
                 store.delete('branch_main');
                 store.put(new Uint8Array([1, 2, 3, 4]), 'branch_main:incremental:1-0');
             },
+            'orphan-incremental',
+            ['branch_main:incremental:1-0'],
         ],
-    ])('rejects a disputed load and changes nothing stored when %s', async (_name, damage) => {
-        const { page } = await crashBetweenListAndRoot();
-        await page.writeRecords(damage);
-        const records = await page.storedRecords();
-        const list = JSON.stringify(window.localStorage);
-        const damaged = await openPage();
+    ])(
+        'opens the readable root and preserves the damaged records when %s',
+        async (_name, damage, reason, damagedKeys) => {
+            const { page } = await crashBetweenListAndRoot();
+            await page.writeRecords(damage);
+            const before = await page.storedRecords();
+            const damagedBefore = before.filter(([key]) => damagedKeys.includes(key));
+            expect(damagedBefore.map(([key]) => key)).toEqual(damagedKeys);
+            const damaged = await openPage();
+            const { unreadableStoredDocumentsStore } = await import('../../stores/unreadableStoredDocumentsStore');
+            notifyUser.mockClear();
 
-        await expect(damaged.loadCrdtProject()).rejects.toThrow();
+            await expect(damaged.loadCrdtProject()).resolves.toBe(true);
 
-        await expect(damaged.storedRecords()).resolves.toEqual(records);
-        expect(JSON.stringify(window.localStorage)).toBe(list);
-    });
+            // The unreadable backing doc counts as a snapshot, so the disputed root is
+            // recovered into a new branch rather than handed to Main.
+            expect(damaged.edits()).toEqual({ shared: true, mainOnly: true });
+            const recoveredId = soleRecoveredBranch(damaged);
+            expect(damaged.recoveredBranches()).toHaveLength(1);
+            await expect(damaged.storedLineage()).resolves.toBe(recoveredId);
+            expect(unreadableStoredDocumentsStore.value).toEqual([{ docId: 'branch_main', keys: damagedKeys, reason }]);
+            expect(notifyUser).toHaveBeenCalledWith(
+                'Branch "Main" could not be read from storage. The project opened with the remaining readable branches, and the damaged data was left untouched in storage.',
+                'warning'
+            );
+
+            const preservedRecordsAfter = async () =>
+                (await damaged.storedRecords()).filter(([key]) => damagedKeys.includes(key));
+            await expect(preservedRecordsAfter()).resolves.toEqual(damagedBefore);
+
+            await damaged.compactProject();
+
+            await expect(preservedRecordsAfter()).resolves.toEqual(damagedBefore);
+            expect(unreadableStoredDocumentsStore.value).toEqual([{ docId: 'branch_main', keys: damagedKeys, reason }]);
+        }
+    );
 
     describe('when a second tab loads between a switch committing the list and saving the root', () => {
         /** Tab A, on the fork with an unsaved edit, held after its switch to Main committed the list. */

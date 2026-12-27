@@ -1412,13 +1412,13 @@
                 "wasm-pack 0.15.1",
                 "wasm-bindgen 0.2.130",
                 "wasm-opt bundled-by-wasm-pack@0.15.1",
-                "daw-dsp sha256:c53291060aed233fe051e2522d8b52d97d0e249d71989494acd4039e7ab12298",
+                "daw-dsp sha256:9a67fd122f7f3405c9997330e7e2d4ae4d4bc258712c3837123dee32f2b25dc2",
                 "daw-wasm-decoder sha256:8480178847a2baf751289eb5bfefb43097f250958f0f6393d645962ea4620e5b",
                 "proof-chamber sha256:787e33751b74f14fe3d6a6270c91c89c3eba8d6bdb79f0df7aa91b1055f0a9b5",
-                "scoring sha256:4a4112048b19ab6178c32ad7a70d26611fc1fc52daf8e5898a89721501ba4de0"
+                "scoring sha256:882c0c809be963502babfd495a8f947ec3a5278768e44f764d3fb1a788e8a984"
             ],
             "digests": [
-                "sha256:23e2d9076670b63f5fdfe6716cb4a9ad20879ff2a6b67b8a9056920ec5c72d32:public/wasm/manifest.json"
+                "sha256:2f8ffca86e7f8deb3ea08cb466624654880464f57fc263527ad0970efd42a32b:public/wasm/manifest.json"
             ],
             "licenses": [
                 "Apache-2.0",
@@ -1974,7 +1974,7 @@
         },
         {
             "path": "public/wasm/manifest.json",
-            "sha256": "23e2d9076670b63f5fdfe6716cb4a9ad20879ff2a6b67b8a9056920ec5c72d32"
+            "sha256": "2f8ffca86e7f8deb3ea08cb466624654880464f57fc263527ad0970efd42a32b"
         }
     ],
     "externalReferences": [

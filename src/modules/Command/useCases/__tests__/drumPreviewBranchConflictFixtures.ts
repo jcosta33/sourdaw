@@ -31,6 +31,7 @@ export type Slice1DivergedFixture = {
     readonly divergedAction?: AppAction;
     readonly createDivergedAction?: () => AppAction | Promise<AppAction>;
     readonly reason?: string;
+    readonly reported?: true;
     readonly verifyRefusalNonEffects?: () => void;
     readonly cleanup?: () => void;
 };
