@@ -110,6 +110,22 @@ describe('measureThirdOctaveProfile', () => {
         expect(spectrum!.rolloffHz).toBeLessThan(1500);
     });
 
+    it('falls back to boundary centroid when interior tonal amplitude is negligible compared to a trailing impulse', () => {
+        const channel = new Float32Array(49156);
+        channel.fill(0.1);
+        channel[0] = 0.1 + 1e-6;
+        channel[49153] = 0.9;
+        channel[49154] = -0.9;
+
+        const spectrum = measureRenderSpectrum({
+            channels: [channel],
+            length: channel.length,
+            sampleRate: SAMPLE_RATE,
+        });
+        expect(spectrum).not.toBeNull();
+        expect(spectrum!.centroidHz).toBeGreaterThan(5000);
+    });
+
     it('reports negative tilt for warm/low-heavy spectra, positive tilt for bright spectra, and higher flatness for broadband noise than pure tones', () => {
         const length = SAMPLE_RATE;
         const warm = new Float32Array(length);

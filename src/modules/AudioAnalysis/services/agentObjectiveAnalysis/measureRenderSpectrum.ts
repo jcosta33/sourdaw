@@ -6,7 +6,7 @@ import { computeFrameMagnitudeSpectrum } from './fftSpectrum';
  * Spectral centroid, rolloff and per-band energy of a render.
  *
  * Uses an 8192-point Hann-windowed multi-frame radix-2 FFT (~5.86 Hz bin
- * spacing at 48 kHz) with zero global mutable state.
+ * spacing at 48 kHz) that never mutates `Meyda` singletons.
  *
  * Every frame is measured from the elementwise sum of the per-channel amplitude
  * spectra. Channel 0 alone describes half a stereo render — a hard-panned tone
@@ -57,7 +57,6 @@ type SpectrumAccumulation = {
     readonly interiorAmplitude: Float64Array;
     readonly fallbackAmplitude: Float64Array;
     readonly energy: Float64Array;
-    hasInterior: boolean;
 };
 
 /**
@@ -113,8 +112,8 @@ function sumChannelSpectra(
 
 function amplitudeTotal(spectrum: Float64Array): number {
     let total = 0;
-    for (const amplitude of spectrum) {
-        total += amplitude;
+    for (let bin = FIRST_TONAL_BIN; bin < spectrum.length; bin++) {
+        total += spectrum[bin] ?? 0;
     }
     return total;
 }
@@ -129,11 +128,7 @@ function accumulateFrame(
         interiorAmplitude: new Float64Array(frame.length),
         fallbackAmplitude: new Float64Array(frame.length),
         energy: new Float64Array(frame.length),
-        hasInterior: false,
     };
-    if (isInterior) {
-        running.hasInterior = true;
-    }
     for (let bin = 0; bin < frame.length; bin++) {
         const amplitude = frame[bin] ?? 0;
         if (isInterior) {
@@ -248,7 +243,10 @@ export function measureRenderSpectrum({
     if (!accumulated) {
         return null;
     }
-    const centroidSource = accumulated.hasInterior ? accumulated.interiorAmplitude : accumulated.fallbackAmplitude;
+    const interiorTonal = amplitudeTotal(accumulated.interiorAmplitude);
+    const fallbackTonal = amplitudeTotal(accumulated.fallbackAmplitude);
+    const centroidSource =
+        interiorTonal >= 0.05 * fallbackTonal ? accumulated.interiorAmplitude : accumulated.fallbackAmplitude;
     const centroid = centroidHz(centroidSource, sampleRate);
     const bandEnergy = bandEnergyProfile(accumulated.energy, sampleRate);
     if (centroid === null || !bandEnergy) {
