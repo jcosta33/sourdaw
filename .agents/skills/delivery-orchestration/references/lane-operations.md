@@ -37,6 +37,13 @@ syscall pathname requires separately authorized observation arranged before the 
 later trace cannot recover it. Do not retry an unchanged failure or change a shared daemon to collect
 evidence.
 
+Shared-checkout checkpoints require a Git runtime that carries the reviewed
+loose-object creation repair. Selecting or verifying that runtime is an
+operator-owned, reversible change; it is not automatic and is not part of a lane
+edit. Follow the [Git runtime protocol](git-runtime.md) before changing PATH or
+launcher resolution, and keep the owning issue open until activation and a
+normal shared-writer verification succeed.
+
 ## Local cleanup after delivery
 
 Successful delivery queues local cleanup after merge, receipt and tracker bookkeeping and after the
