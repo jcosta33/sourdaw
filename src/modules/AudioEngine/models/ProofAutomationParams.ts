@@ -70,3 +70,14 @@ function isProofAutomationSegment(value: unknown): boolean {
 export function isProofAutomationSegments(value: unknown): value is ProofAutomationSegment[] {
     return Array.isArray(value) && value.length > 0 && value.every(isProofAutomationSegment);
 }
+
+export function proofAutomationValueAtFrame(segment: ProofAutomationSegment, frame: number): number {
+    if (segment.endFrame <= segment.startFrame || frame >= segment.endFrame) {
+        return segment.endValue;
+    }
+    if (frame === segment.startFrame) {
+        return segment.startValue;
+    }
+    const fraction = (frame - segment.startFrame) / (segment.endFrame - segment.startFrame);
+    return segment.startValue + (segment.endValue - segment.startValue) * fraction;
+}

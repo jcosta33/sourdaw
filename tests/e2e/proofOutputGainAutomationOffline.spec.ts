@@ -110,10 +110,10 @@ test('public Web Audio mixdown binds a Master Proof Output Gain lane to the expo
                 ): number {
                     let difference = 0;
                     for (let channel = 0; channel < a.length; channel++) {
-                        const left = a[channel]!;
-                        const right = b[channel]!;
+                        const left = a[channel];
+                        const right = b[channel];
                         for (let frame = startFrame; frame < endFrame; frame++) {
-                            difference = Math.max(difference, Math.abs(left[frame]! - right[frame]!));
+                            difference = Math.max(difference, Math.abs(left[frame] - right[frame]));
                         }
                     }
                     return difference;
@@ -124,7 +124,7 @@ test('public Web Audio mixdown binds a Master Proof Output Gain lane to the expo
                     let count = 0;
                     for (const channel of channels) {
                         for (let frame = startFrame; frame < endFrame; frame++) {
-                            const value = channel[frame]!;
+                            const value = channel[frame];
                             energy += value * value;
                             count++;
                         }
@@ -202,7 +202,7 @@ test('public Web Audio mixdown binds a Master Proof Output Gain lane to the expo
                 const staticLateRms = rmsOf(staticMinus24Render, lateStart, lateEnd);
                 const overridesStaticEarlyRms = rmsOf(laneOverridesStaticRender, earlyStart, earlyEnd);
                 const overridesStaticLateRms = rmsOf(laneOverridesStaticRender, lateStart, lateEnd);
-                const disabledPeakDifference = maxDifferenceInRange(baseline, disabledRender, 0, baseline[0]!.length);
+                const disabledPeakDifference = maxDifferenceInRange(baseline, disabledRender, 0, baseline[0].length);
                 const laneEarlyPeakDifference = maxDifferenceInRange(baseline, laneRender, earlyStart, earlyEnd);
                 const lateDifferencePeak = maxDifferenceInRange(baseline, laneRender, lateStart, lateEnd);
 

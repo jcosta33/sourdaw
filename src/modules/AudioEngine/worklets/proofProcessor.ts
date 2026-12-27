@@ -19,6 +19,7 @@ import { createLatencyReport, isLatencyReportRequest } from '../models/OfflineLa
 import {
     isProofAutomationParamId,
     isProofAutomationSegments,
+    proofAutomationValueAtFrame,
     type ProofAutomationSegment,
 } from '../models/ProofAutomationParams';
 import {
@@ -60,17 +61,6 @@ type ProofParamAutomationSchedule = {
     segmentIndex: number;
     lastValue: number | undefined;
 };
-
-function proofAutomationValueAtFrame(segment: ProofAutomationSegment, frame: number): number {
-    if (segment.endFrame <= segment.startFrame || frame >= segment.endFrame) {
-        return segment.endValue;
-    }
-    if (frame === segment.startFrame) {
-        return segment.startValue;
-    }
-    const fraction = (frame - segment.startFrame) / (segment.endFrame - segment.startFrame);
-    return segment.startValue + (segment.endValue - segment.startValue) * fraction;
-}
 
 /**
  * Telemetry slot geometry, mirroring `engine/telemetryAllocator.ts`. The slot
