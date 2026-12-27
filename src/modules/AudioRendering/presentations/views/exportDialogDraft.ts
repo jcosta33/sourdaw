@@ -1,6 +1,11 @@
-import { type SoloMode, type Track } from '#/modules/Arrangement/stores';
+import {
+    deriveEffectiveAudibility,
+    shouldCreateLiveTrackStrip,
+    type SoloMode,
+    type Track,
+} from '#/modules/Arrangement/stores';
 import { getPluginById } from '#/modules/Arrangement/useCases';
-import { getAudioContext, getAutoDetectedTailSeconds } from '#/modules/AudioEngine/useCases';
+import { getAudioContext, getAutoDetectedTailSeconds, hostsPadOutputs } from '#/modules/AudioEngine/useCases';
 import { type AutomationLane } from '#/modules/Automation/stores';
 
 import { type DeliveryPreset, type DeliverySettings } from '../../models/DeliveryTarget';
@@ -36,6 +41,9 @@ export type ExportRangeContext = {
     loopStart: number;
     loopEnd: number;
     marqueeSelection: { startBeat: number; endBeat: number } | null;
+    /** Whether this export silences muted tracks: mixdown and Render to clip do, stems do not. */
+    honorMuted: boolean;
+    soloMode: SoloMode;
 };
 
 export const DEFAULT_EXPORT_TAIL_SECONDS = 2;
@@ -112,11 +120,70 @@ export const withChannelsSetting = (settings: DeliverySettings, channels: string
     channels: channels === '1' ? 1 : 2,
 });
 
+// Mirrors the offline mixdown's scheduled tracks (resolveOfflineMixAudibility):
+// audible sources plus non-solo-gated muted tracks whose pre-fader cue sends feed
+// a live bus. Audibility itself comes from Arrangement's read model.
+const resolveMixdownContributingTrackIds = (tracks: readonly Track[], soloMode: SoloMode): ReadonlySet<string> => {
+    const renderableTracks = tracks.filter(
+        (track) => !track.disabled && shouldCreateLiveTrackStrip(track, hostsPadOutputs)
+    );
+    const stripTrackIds = new Set(
+        renderableTracks
+            .filter((track) => tracks.filter((candidate) => candidate.id === track.id).length === 1)
+            .map((track) => track.id)
+    );
+    const { audibleByTrackId, soloGatedByTrackId } = deriveEffectiveAudibility({
+        tracks,
+        soloMode,
+        stripTrackIds,
+    });
+    const busTrackIds = new Set(renderableTracks.filter((track) => track.kind === 'bus').map((track) => track.id));
+    const sourceTrackIds = new Set(
+        renderableTracks.filter((track) => audibleByTrackId.get(track.id) ?? !track.muted).map((track) => track.id)
+    );
+    const contributing = renderableTracks.filter(
+        (track) =>
+            sourceTrackIds.has(track.id) ||
+            (!(soloGatedByTrackId.get(track.id) ?? false) &&
+                track.sends.some((send) => send.preFader && busTrackIds.has(send.busId)))
+    );
+    return new Set(contributing.map((track) => track.id));
+};
+
+const resolveProjectRangeTracks = (
+    input: Pick<ExportRangeContext, 'honorMuted' | 'soloMode'> & { tracks: readonly Track[] }
+): readonly Track[] => {
+    if (!input.honorMuted) {
+        return input.tracks.filter((track) => !track.disabled);
+    }
+    const contributingTrackIds = resolveMixdownContributingTrackIds(input.tracks, input.soloMode);
+    return input.tracks.filter((track) => contributingTrackIds.has(track.id));
+};
+
+// A whole-project print of unchanged material must not grow each time a previous
+// print is muted: only clips that can sound in this export set its musical end.
+const resolveProjectEndBeat = (
+    input: Pick<ExportRangeContext, 'honorMuted' | 'soloMode'> & { tracks: readonly Track[] }
+): number => {
+    const rangeTracks = resolveProjectRangeTracks(input);
+    let endBeat: number | null = null;
+    for (const track of rangeTracks) {
+        for (const clip of track.clips) {
+            // The offline scheduler skips muted clips in every export mode.
+            if (clip.muted) {
+                continue;
+            }
+            if (endBeat === null || clip.endBeat > endBeat) {
+                endBeat = clip.endBeat;
+            }
+        }
+    }
+    return endBeat ?? EMPTY_PROJECT_EXPORT_BEATS;
+};
+
 export const resolveExportRange = (
     input: ExportRangeContext & { tracks: readonly Track[] }
 ): { startBeat: number; durationBeats: number } => {
-    const clipEndBeats = input.tracks.flatMap((track) => track.clips.map((clip) => clip.endBeat));
-    const projectBeats = clipEndBeats.length > 0 ? Math.max(...clipEndBeats) : EMPTY_PROJECT_EXPORT_BEATS;
     if (input.range === 'loop' && input.loopAvailable) {
         return {
             startBeat: input.loopStart,
@@ -130,7 +197,7 @@ export const resolveExportRange = (
             durationBeats: Math.max(0.0001, selection.endBeat - selection.startBeat),
         };
     }
-    return { startBeat: 0, durationBeats: projectBeats };
+    return { startBeat: 0, durationBeats: resolveProjectEndBeat(input) };
 };
 
 export const resolveEffectiveTailSeconds = (input: {

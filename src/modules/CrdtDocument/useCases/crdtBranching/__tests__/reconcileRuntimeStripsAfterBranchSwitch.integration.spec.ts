@@ -35,6 +35,7 @@ import {
 import { DOC_PREFIX_ROOT } from '../../../models/CrdtDocumentTypes';
 import { automergeRepository } from '../../../repositories/automergeRepository';
 import { branchStore } from '../../../stores/branchStore';
+import { captureProjectRevision } from '../../captureProjectRevision';
 import { setupProjectionBridge } from '../../projection/setupProjectionBridge';
 import { registerCrdtStorageRuntime } from '../../registerCrdtStorageRuntime';
 import { forkProjectBranch } from '../forkProjectBranch';
@@ -366,6 +367,23 @@ describe('reconcile runtime Web Audio strips after a branch switch', () => {
         // Remove devices via branch switch.
         await switchBranch(branchRemove);
         assertStripsMatchOrder('lead', ['dev-eq']);
+        expect(ensureTrackStrips().status).toBe('ready');
+    });
+
+    it('initializes live strips for Play after a fork when the revision lists the branch documents', async () => {
+        const track = createTrack({ id: 'lead', name: 'Lead', kind: 'audio', withoutDefaultDevice: true });
+        track.devices = [createEqDevice('dev-eq', 2)];
+        installTracks([track]);
+        expect(ensureTrackStrips().status).toBe('ready');
+        const beforeFork = captureProjectRevision();
+
+        await forkProjectBranch('playable-fork');
+
+        // The fork adds its own backing document, so the captured project revision now lists
+        // several Automerge documents instead of only the fresh project's root.
+        expect(captureProjectRevision()).not.toBe(beforeFork);
+        expect(automergeRepository.getDocIds().length).toBeGreaterThan(1);
+        expect(getBranchIdByName('playable-fork')).toBe(branchStore.value?.activeBranchId);
         expect(ensureTrackStrips().status).toBe('ready');
     });
 
