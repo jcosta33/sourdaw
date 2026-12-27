@@ -1,6 +1,11 @@
-import { deriveEffectiveAudibility, type SoloMode, type Track } from '#/modules/Arrangement/stores';
+import {
+    deriveEffectiveAudibility,
+    shouldCreateLiveTrackStrip,
+    type SoloMode,
+    type Track,
+} from '#/modules/Arrangement/stores';
 import { getPluginById } from '#/modules/Arrangement/useCases';
-import { getAudioContext, getAutoDetectedTailSeconds, shouldCreateOfflineStrip } from '#/modules/AudioEngine/useCases';
+import { getAudioContext, getAutoDetectedTailSeconds, hostsPadOutputs } from '#/modules/AudioEngine/useCases';
 import { type AutomationLane } from '#/modules/Automation/stores';
 
 import { type DeliveryPreset, type DeliverySettings } from '../../models/DeliveryTarget';
@@ -119,7 +124,9 @@ export const withChannelsSetting = (settings: DeliverySettings, channels: string
 // audible sources plus non-solo-gated muted tracks whose pre-fader cue sends feed
 // a live bus. Audibility itself comes from Arrangement's read model.
 const resolveMixdownContributingTrackIds = (tracks: readonly Track[], soloMode: SoloMode): ReadonlySet<string> => {
-    const renderableTracks = tracks.filter((track) => !track.disabled && shouldCreateOfflineStrip(track));
+    const renderableTracks = tracks.filter(
+        (track) => !track.disabled && shouldCreateLiveTrackStrip(track, hostsPadOutputs)
+    );
     const stripTrackIds = new Set(
         renderableTracks
             .filter((track) => tracks.filter((candidate) => candidate.id === track.id).length === 1)

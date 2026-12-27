@@ -591,7 +591,6 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         findPadOutputHost: actual.findPadOutputHost,
         hasPadOutputHost: actual.hasPadOutputHost,
         hostsPadOutputs: actual.hostsPadOutputs,
-        shouldCreateOfflineStrip: actual.shouldCreateOfflineStrip,
         findMidiTransformDevice: actual.findMidiTransformDevice,
         isMidiTransformDevice: actual.isMidiTransformDevice,
         commitPitchEdit: vi.fn(),
