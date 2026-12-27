@@ -1,11 +1,11 @@
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
-import type { ConfirmUserOptions } from '#/utils/Notification/confirmUser';
-
 import { branchStore } from '../../../stores/branchStore';
 import { unreadableStoredDocumentsStore } from '../../../stores/unreadableStoredDocumentsStore';
 import { BranchManagerDialog } from '../BranchManagerDialog';
+
+import type { ConfirmUserOptions } from '#/utils/Notification/confirmUser';
 
 const mocks = vi.hoisted(() => ({
     useStore: vi.fn(),
