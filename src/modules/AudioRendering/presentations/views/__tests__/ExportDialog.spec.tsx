@@ -705,7 +705,7 @@ function setProjectTracks(tracks: TestTrack[]): void {
 }
 
 async function startRenderToClip(): Promise<number> {
-    vi.mocked(renderToClip).mockReturnValue({ trackId: 'track-1', clipId: 'clip-new', audioBufferId: 'rendered-1' });
+    vi.mocked(renderToClip).mockResolvedValue({ trackId: 'track-1', clipId: 'clip-new', audioBufferId: 'rendered-1' });
     fireEvent.click(screen.getByRole('button', { name: /render to clip/i }));
     fireEvent.click(screen.getByRole('button', { name: 'Render to clip' }));
 
@@ -1826,7 +1826,7 @@ describe('ExportDialog', () => {
 
         it('ends a Render to clip of a short arrangement at its last clip', async () => {
             setProjectClips(fourBarsOfThreeFour());
-            vi.mocked(renderToClip).mockReturnValue({
+            vi.mocked(renderToClip).mockResolvedValue({
                 trackId: 'track-1',
                 clipId: 'clip-new',
                 audioBufferId: 'rendered-1',
@@ -2525,7 +2525,7 @@ describe('ExportDialog', () => {
         });
 
         it('keeps the cancelled state when the clip render reports progress after the cancel', async () => {
-            vi.mocked(renderToClip).mockReturnValue({
+            vi.mocked(renderToClip).mockResolvedValue({
                 trackId: 'track-1',
                 clipId: 'clip-new',
                 audioBufferId: 'rendered-1',
@@ -3702,7 +3702,7 @@ describe('ExportDialog', () => {
             startFakeTimerSession();
             try {
                 const onClose = vi.fn();
-                vi.mocked(renderToClip).mockReturnValue({
+                vi.mocked(renderToClip).mockResolvedValue({
                     trackId: 'track-1',
                     clipId: 'clip-new',
                     audioBufferId: 'rendered-1',
