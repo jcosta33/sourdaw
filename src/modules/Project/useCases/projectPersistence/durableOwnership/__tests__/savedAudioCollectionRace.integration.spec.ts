@@ -196,6 +196,21 @@ describe('saved audio collection race', () => {
         window.localStorage.clear();
         lockManager = createControlledLockManager();
         vi.stubGlobal('navigator', { ...navigator, locks: lockManager.locks });
+        const nativeClone = structuredClone;
+        vi.stubGlobal('structuredClone', (value: unknown) => {
+            const cloned: unknown = nativeClone(value);
+            if (
+                typeof value === 'object' &&
+                value !== null &&
+                'blob' in value &&
+                value.blob instanceof Blob &&
+                typeof cloned === 'object' &&
+                cloned !== null
+            ) {
+                Reflect.set(cloned, 'blob', value.blob.slice(0, value.blob.size, value.blob.type));
+            }
+            return cloned;
+        });
         installation = installTransactionalIndexedDb();
         injectDependencies(notifyUser, { eventBus: { emit: vi.fn(() => Promise.resolve()) } });
     });
@@ -209,6 +224,7 @@ describe('saved audio collection race', () => {
         vi.restoreAllMocks();
         await installation.dispose();
         window.localStorage.clear();
+        vi.unstubAllGlobals();
     });
 
     it('never publishes a named snapshot without PCM when collection wins admission before the first save', async () => {
