@@ -453,6 +453,9 @@ const openChordMenuFromKeyboard = (
     }
     keyboardEvent.preventDefault();
     keyboardEvent.stopPropagation();
+    if (context.pendingRef.current) {
+        return;
+    }
     const rect = keyboardEvent.currentTarget.getBoundingClientRect();
     context.menuByPointerRef.current = false;
     context.menuOpenerRef.current = keyboardEvent.currentTarget;
@@ -515,12 +518,12 @@ const handleChordKeyDown = (
     keyboardEvent: KeyboardEvent<HTMLButtonElement>,
     event: ChordTrackEvent
 ): void => {
-    if (context.pendingRef.current) {
-        return;
-    }
     if (keyboardEvent.key === 'ArrowLeft' || keyboardEvent.key === 'ArrowRight') {
         keyboardEvent.preventDefault();
         keyboardEvent.stopPropagation();
+        if (context.pendingRef.current) {
+            return;
+        }
         let direction = 1;
         if (keyboardEvent.key === 'ArrowLeft') {
             direction = -1;
@@ -545,6 +548,9 @@ const handleChordKeyDown = (
     if (keyboardEvent.key === 'Delete' || keyboardEvent.key === 'Backspace') {
         keyboardEvent.preventDefault();
         keyboardEvent.stopPropagation();
+        if (context.pendingRef.current) {
+            return;
+        }
         context.menuByPointerRef.current = false;
         removeChord(context, event);
         return;
