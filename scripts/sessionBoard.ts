@@ -286,16 +286,14 @@ function assertIssueStatusMatched(
     }
 }
 
-export const AUTO_ADD_SUB_ISSUES_WORKFLOW = 'Auto-add sub-issues to project';
+export const AUTOMATIC_INTAKE_WORKFLOWS: readonly string[] = ['Auto-add sub-issues to project', 'Auto-add to project'];
 
-function assertNoAutoAddSubIssuesWorkflow(workflows: readonly SessionBoardWorkflow[], boardLabel: string): void {
-    const autoAddSubIssues = workflows.find(
-        (workflow) => workflow.name === AUTO_ADD_SUB_ISSUES_WORKFLOW && workflow.enabled
-    );
-    if (autoAddSubIssues !== undefined) {
+function assertNoAutomaticIntakeWorkflows(workflows: readonly SessionBoardWorkflow[], boardLabel: string): void {
+    const intake = workflows.find((workflow) => workflow.enabled && AUTOMATIC_INTAKE_WORKFLOWS.includes(workflow.name));
+    if (intake !== undefined) {
         fail(
-            `${boardLabel} has the enabled workflow "${AUTO_ADD_SUB_ISSUES_WORKFLOW}"; remove that workflow before ` +
-                'adding issues: it can auto-add unlisted sub-issues outside the board membership'
+            `${boardLabel} has the enabled workflow "${intake.name}"; remove that workflow before adding issues: ` +
+                'automatic intake can add items (for example unlisted sub-issues) outside the board membership'
         );
     }
 }
@@ -322,7 +320,7 @@ export function openSessionBoard(
                 'refusing to copy an unlinked template'
         );
     }
-    assertNoAutoAddSubIssuesWorkflow(readProjectWorkflows(gh, template.number), `template project #${template.number}`);
+    assertNoAutomaticIntakeWorkflows(readProjectWorkflows(gh, template.number), `template project #${template.number}`);
     const liveStatusNames = readLivePlanningStatusNames(gh);
     const templateStatusOptions = readProjectStatusOptions(gh, template.number);
     assertStatusOptionCoverage(templateStatusOptions, liveStatusNames, `template project #${template.number}`);
@@ -366,7 +364,7 @@ export function addSessionBoardIssues(
     log: (message: string) => void
 ): void {
     const board = requireOpenSessionBoard(gh, boardNumber);
-    assertNoAutoAddSubIssuesWorkflow(readProjectWorkflows(gh, board.number), `session board #${board.number}`);
+    assertNoAutomaticIntakeWorkflows(readProjectWorkflows(gh, board.number), `session board #${board.number}`);
     const liveStatusNames = readLivePlanningStatusNames(gh);
     const boardStatusOptions = readProjectStatusOptions(gh, board.number);
     assertStatusOptionCoverage(boardStatusOptions, liveStatusNames, `session board #${board.number}`);

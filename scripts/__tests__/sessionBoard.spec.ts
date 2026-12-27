@@ -1,7 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import {
-    AUTO_ADD_SUB_ISSUES_WORKFLOW,
     SESSION_BOARD_MARKER,
     SESSION_BOARD_TEMPLATE_TITLE,
     assertTrustedSessionBoardLauncherBinding,
@@ -1338,7 +1337,8 @@ describe('session-board status validation', () => {
 });
 
 describe('session-board workflow guard', () => {
-    const autoAddSubIssues = { name: AUTO_ADD_SUB_ISSUES_WORKFLOW, enabled: true };
+    const autoAddSubIssues = { name: 'Auto-add sub-issues to project', enabled: true };
+    const autoAddToProject = { name: 'Auto-add to project', enabled: true };
 
     it('refuses open before copy when the template enables Auto-add sub-issues to project', async () => {
         const template = templateProject({
@@ -1364,10 +1364,37 @@ describe('session-board workflow guard', () => {
         expect(mutationQueries(backend.calls)).toEqual([]);
     });
 
-    it('allows a disabled Auto-add sub-issues to project workflow for open and add-issues', async () => {
-        const disabled = { name: AUTO_ADD_SUB_ISSUES_WORKFLOW, enabled: false };
+    it('refuses open before copy when the template enables Auto-add to project', async () => {
         const template = templateProject({
-            workflows: [...DEFAULT_WORKFLOWS.map((workflow) => ({ ...workflow })), disabled],
+            workflows: [...DEFAULT_WORKFLOWS.map((workflow) => ({ ...workflow })), autoAddToProject],
+        });
+        const backend = fakeGithub({ projects: [template] });
+        await expect(runSessionBoardCli(['open', 'Guarded template'], depsFor(backend.gh, [], []))).rejects.toThrow(
+            /template project #42 has the enabled workflow "Auto-add to project"/
+        );
+        expect(copyQueries(backend.calls)).toEqual([]);
+        expect(mutationQueries(backend.calls)).toEqual([]);
+    });
+
+    it('refuses add-issues before any add when the board enables Auto-add to project', async () => {
+        const board = boardProject(10, {
+            workflows: [...DEFAULT_WORKFLOWS.map((workflow) => ({ ...workflow })), autoAddToProject],
+        });
+        const backend = fakeGithub({ projects: [board], issues: [{ id: 'I_issue_7', number: 7 }] });
+        await expect(runSessionBoardCli(['add-issues', '10', '7'], depsFor(backend.gh, [], []))).rejects.toThrow(
+            /session board #10 has the enabled workflow "Auto-add to project"/
+        );
+        expect(board.items).toEqual([]);
+        expect(mutationQueries(backend.calls)).toEqual([]);
+    });
+
+    it('allows disabled automatic-intake workflows for open and add-issues', async () => {
+        const disabled = [
+            { name: 'Auto-add sub-issues to project', enabled: false },
+            { name: 'Auto-add to project', enabled: false },
+        ];
+        const template = templateProject({
+            workflows: [...DEFAULT_WORKFLOWS.map((workflow) => ({ ...workflow })), ...disabled],
         });
         const openBackend = fakeGithub({ projects: [template] });
         await expect(runSessionBoardCli(['open', 'Disabled workflow'], depsFor(openBackend.gh, [], []))).resolves.toBe(
@@ -1375,7 +1402,7 @@ describe('session-board workflow guard', () => {
         );
 
         const board = boardProject(10, {
-            workflows: [...DEFAULT_WORKFLOWS.map((workflow) => ({ ...workflow })), disabled],
+            workflows: [...DEFAULT_WORKFLOWS.map((workflow) => ({ ...workflow })), ...disabled],
         });
         const addBackend = fakeGithub({ projects: [board], issues: [{ id: 'I_issue_7', number: 7 }] });
         await expect(runSessionBoardCli(['add-issues', '10', '7'], depsFor(addBackend.gh, [], []))).resolves.toBe(0);

@@ -54,14 +54,15 @@ Template contents:
 - The template short description begins `Template:`. Its README has no mutable counts.
 
 The CLI reads project workflows before mutating: `open` reads the template's workflows and
-`add-issues` reads the target board's. Both refuse before any mutation when a workflow named exactly
-`Auto-add sub-issues to project` is enabled; the same workflow with `enabled: false` is allowed. This
-protects ordering mistakes as well as the operator upgrade procedure: adding Draft/Duplicate to the
-template without removing that workflow is refused by the CLI until the workflow is removed.
-Pre-repair boards still carry that workflow and the older option set, so this guard and the Status
-coverage check refuse them until the operator upgrade; they are the follow-up adoption set and are
-not edited here. GraphQL does not expose the repository-filter `Auto-add to project` workflow at
-all, so the guard cannot see it; the copy path never carries it.
+`add-issues` reads the target board's. Both refuse before any mutation when an automatic-intake
+workflow named exactly `Auto-add sub-issues to project` or `Auto-add to project` is enabled; either
+workflow with `enabled: false` is allowed. This protects ordering mistakes as well as the operator
+upgrade procedure: adding Draft/Duplicate to the template without removing `Auto-add sub-issues to
+project` is refused by the CLI until the workflow is removed. Pre-repair boards still carry that
+workflow and the older option set, so this guard and the Status coverage check refuse them until the
+operator upgrade; they are the follow-up adoption set and are not edited here. The template has
+neither automatic-intake workflow enabled, and a copy does not carry the repository-filter
+`Auto-add to project` workflow.
 
 `pnpm session-board open` copies the template with `copyProjectV2`, then sets the new board's short
 description to the session-board marker, links it back to `jcosta33/sourdaw` and adds the requested
@@ -124,9 +125,10 @@ documented sync matching also ignores case, extra spaces and emoji, so the CLI's
 such as `🚀 Todo` is safety margin, not GitHub's matching rule. Punctuation, full-width variants and
 emoji differences are refused by the coverage and issue checks.
 
-`open` also reads the template's workflows before the copy and refuses an enabled `Auto-add
-sub-issues to project` workflow (see Template). The workflow list is read through the project's
-paginated `workflows` connection and malformed or partial data fails closed.
+`open` also reads the template's workflows before the copy and refuses an enabled automatic-intake
+workflow (`Auto-add sub-issues to project` or `Auto-add to project`); see Template. The workflow
+list is read through the project's paginated `workflows` connection and malformed or partial data
+fails closed.
 
 A fully draft-only session:
 
@@ -151,8 +153,8 @@ invocation are refused. `add-issues` applies the same preflight as `open` agains
 `Status` options: every live planning status must be covered and every issue must have a non-null
 native status matching an option before any item is added. `add-pr` only accepts a pull request, not
 an issue number. `add-issues` also reads the target board's workflows and refuses an enabled
-`Auto-add sub-issues to project` workflow before any add. `add-draft` creates a project-only draft,
-with an optional body. `list` is
+automatic-intake workflow (`Auto-add sub-issues to project` or `Auto-add to project`) before any
+add. `add-draft` creates a project-only draft, with an optional body. `list` is
 read-only and prints number, state (open or closed), title and URL for every project whose short
 description starts with `Sourdaw session board`; it shows open and closed session boards and never
 lists the template or legacy boards.

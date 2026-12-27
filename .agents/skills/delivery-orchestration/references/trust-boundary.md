@@ -27,8 +27,9 @@ Lanes predating the launcher or trailing `main` can publish and deliver without 
   issue-status mutation; with issue-status sync on, GitHub may mirror a board Status move, or the
   `Item added to project` workflow result for an added issue, to the native status. It also reads
   the template's or target board's workflows and refuses before any mutation when
-  `Auto-add sub-issues to project` is enabled. `lane:publish` reads or writes project membership
-  only for an explicit `--project <title>` PR link, through the verified operator credential.
+  an automatic-intake workflow (`Auto-add sub-issues to project` or `Auto-add to project`) is
+  enabled. `lane:publish` reads or writes project membership only for an explicit
+  `--project <title>` PR link, through the verified operator credential.
 
 ## Measurement branch writes
 
