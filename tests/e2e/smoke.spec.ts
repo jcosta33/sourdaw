@@ -1279,9 +1279,24 @@ test.describe('Offline project smoke', () => {
                     async ({ encoded, rate, frame }) => {
                         const binary = atob(encoded);
                         const bytes = Uint8Array.from(binary, (character) => character.charCodeAt(0));
-                        const context = new OfflineAudioContext(1, 1, rate);
-                        const decoded = await context.decodeAudioData(bytes.buffer);
-                        return Array.from(decoded.getChannelData(0).subarray(frame, frame + 8));
+                        const sourceRate = new DataView(bytes.buffer).getUint32(24, true);
+                        const sourceContext = new OfflineAudioContext(1, 1, sourceRate);
+                        const decodedAtSourceRate = await sourceContext.decodeAudioData(bytes.buffer);
+                        if (decodedAtSourceRate.sampleRate === rate) {
+                            return Array.from(decodedAtSourceRate.getChannelData(0).subarray(frame, frame + 8));
+                        }
+                        // Ingest converts a file decoded at another rate to the
+                        // project rate once, with the app's own resampler.
+                        const { resampleAudioBuffer } =
+                            await import('/src/modules/AudioEngine/repositories/audioDecoding/resampleAudioBuffer.ts');
+                        const targetContext = new OfflineAudioContext(1, 1, rate);
+                        const converted = await resampleAudioBuffer({
+                            buffer: decodedAtSourceRate,
+                            targetSampleRate: rate,
+                            createBuffer: (channels, length, sampleRate) =>
+                                targetContext.createBuffer(channels, length, sampleRate),
+                        });
+                        return Array.from(converted.getChannelData(0).subarray(frame, frame + 8));
                     },
                     { encoded: original.toString('base64'), rate: sampleRate, frame }
                 );
