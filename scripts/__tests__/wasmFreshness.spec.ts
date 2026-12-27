@@ -5,10 +5,10 @@ import { join } from 'node:path';
 
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { hostedWasmTriggerPaths, wasmFreshnessTriggerPaths } from '../hostedWasmWorkflowContract.ts';
 import { selectWasmPackagesForRebuild } from '../hostedWasmArtifacts.ts';
-import { formatStaleWasmArtifacts, staleWasmArtifacts } from '../wasmFreshness.ts';
+import { hostedWasmTriggerPaths, wasmFreshnessTriggerPaths } from '../hostedWasmWorkflowContract.ts';
 import { wasmArtifacts } from '../wasm-artifacts.ts';
+import { formatStaleWasmArtifacts, staleWasmArtifacts } from '../wasmFreshness.ts';
 
 const directories: string[] = [];
 afterEach(() => {
