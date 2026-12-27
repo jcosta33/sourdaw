@@ -91,6 +91,12 @@ describe('createEdmTemplate', () => {
         expect(calls.map((c) => c[0]?.name)).toEqual(['Drums VCA', 'Bass VCA', 'Leads VCA', 'Pads VCA']);
     });
 
+    // The second drop repeats the section name "Drop", so only this marker tells them apart.
+    it('marks the second drop', async () => {
+        await createEdmTemplate();
+        expect(builderMocks.addMarkers).toHaveBeenCalledExactlyOnceWith([{ beat: 96, name: 'Drop 2' }]);
+    });
+
     it('finalizes with sidechain routes for kick ducking', async () => {
         await createEdmTemplate();
         const call = builderMocks.finalizeTemplate.mock.calls[0]?.[0];

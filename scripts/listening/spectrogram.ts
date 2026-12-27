@@ -24,7 +24,7 @@ export function chooseHop(length: number): number {
     return Math.max(MIN_HOP, Math.ceil(Math.max(0, length - FRAME_SIZE) / (MAX_IMAGE_WIDTH - 1)));
 }
 
-function hannWindow(): Float64Array {
+export function hannWindow(): Float64Array {
     return Float64Array.from({ length: FRAME_SIZE }, (_, n) => 0.5 - 0.5 * Math.cos((2 * Math.PI * n) / FRAME_SIZE));
 }
 

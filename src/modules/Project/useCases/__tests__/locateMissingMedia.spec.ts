@@ -632,6 +632,11 @@ describe('locateMissingMedia', () => {
         expectOnlyInitialRepair(['buf-bass', 'buf-peer']);
         expect(mocks.discardDecodedAudioFile).toHaveBeenCalledExactlyOnceWith(id);
         expect(mocks.buffers.has(id)).toBe(false);
+        expect(missingMediaStore.value?.items.map((item) => item.bufferId)).toEqual(['buf-bass', 'buf-peer']);
+        expect(notifyUser).toHaveBeenCalledWith(
+            '1 selected file did not uniquely match a missing clip name and was left unchanged.',
+            'warning'
+        );
     });
 
     it('refuses a same-folder relink when its name becomes ambiguous after command staging', async () => {
@@ -661,5 +666,6 @@ describe('locateMissingMedia', () => {
         expect(handler.execute).toHaveBeenCalledTimes(2);
         expectOnlyInitialRepair(['buf-bass', 'buf-peer']);
         expect(mocks.discardDecodedAudioFile).toHaveBeenCalledExactlyOnceWith('decoded-Bass.wav');
+        expect(missingMediaStore.value?.items.map((item) => item.bufferId)).toEqual(['buf-bass', 'buf-peer']);
     });
 });

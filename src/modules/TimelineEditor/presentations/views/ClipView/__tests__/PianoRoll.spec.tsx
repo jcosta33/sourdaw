@@ -1,6 +1,6 @@
 import { type ReactElement, useState } from 'react';
 
-import { render, screen, fireEvent, act } from '@testing-library/react';
+import { render, screen, fireEvent, act, within } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 import { dispatchCanvasEditorCommand } from '#/modules/CommandInterface/useCases';
@@ -459,6 +459,11 @@ describe('PianoRoll', () => {
         expect(first).toHaveAttribute('aria-selected', 'true');
         expect(second).toHaveAttribute('aria-selected', 'false');
         expect(status).toHaveTextContent('Selected C4, starts at clip beat 0, duration 1 beat');
+        const selectedMarks = ['bg-choice-fill', 'daw-forced-on', 'shadow-[inset_2px_0_0_var(--color-lit)]'];
+        for (const mark of selectedMarks) {
+            expect(first.className).toContain(mark);
+            expect(second.className).not.toContain(mark);
+        }
 
         fireEvent.click(second);
         expect(list).toHaveAttribute('aria-activedescendant', second.id);
@@ -470,6 +475,124 @@ describe('PianoRoll', () => {
         expect(first).toHaveAttribute('aria-selected', 'true');
         expect(second).toHaveAttribute('aria-selected', 'false');
         expect(status).toHaveTextContent('Selected C4, starts at clip beat 0, duration 1 beat');
+    });
+
+    it('shows navigator beats to three decimals and keeps the exact values as the option description', () => {
+        pianoRollStoreState.midi.notesByClipId = {
+            'clip-1': [{ id: 'humanized', pitch: 64, startBeat: 1.981603614, duration: 0.512345678, velocity: 100 }],
+        };
+        render(<PianoRoll {...defaultProps} selectedNoteIds={new Set(['humanized'])} />);
+        fireEvent.click(screen.getByRole('button', { name: 'Note navigator' }));
+
+        const option = screen.getByRole('option', { name: 'E4, starts at clip beat 1.982, duration 0.512 beats' });
+        expect(option).toHaveAccessibleDescription('E4, starts at clip beat 1.981603614, duration 0.512345678 beats');
+        expect(screen.getByRole('status').textContent).toBe(
+            'Selected E4, starts at clip beat 1.982, duration 0.512 beats'
+        );
+    });
+
+    it('gives a navigator option no title when its visible text is already exact', () => {
+        pianoRollStoreState.midi.notesByClipId = {
+            'clip-1': [{ id: 'exact', pitch: 60, startBeat: 4.25, duration: 2, velocity: 100 }],
+        };
+        render(<PianoRoll {...defaultProps} />);
+        fireEvent.click(screen.getByRole('button', { name: 'Note navigator' }));
+
+        expect(
+            screen.getByRole('option', { name: 'C4, starts at clip beat 4.25, duration 2 beats' })
+        ).not.toHaveAttribute('title');
+    });
+
+    it('words the navigator beat unit after the shown number and shows a tiny positive value as below 0.001', () => {
+        pianoRollStoreState.midi.notesByClipId = {
+            'clip-1': [
+                { id: 'nearly-one', pitch: 60, startBeat: -0, duration: 0.9999, velocity: 100 },
+                { id: 'tiny', pitch: 62, startBeat: 2, duration: 0.0004, velocity: 100 },
+                { id: 'early', pitch: 64, startBeat: 3, duration: 1.0004, velocity: 100 },
+                { id: 'before-start', pitch: 65, startBeat: -0.0004, duration: 0.5, velocity: 100 },
+            ],
+        };
+        render(<PianoRoll {...defaultProps} />);
+        fireEvent.click(screen.getByRole('button', { name: 'Note navigator' }));
+
+        expect(screen.getAllByRole('option').map((option) => option.textContent)).toEqual([
+            'F4, starts at clip beat 0, duration 0.5 beats',
+            'C4, starts at clip beat 0, duration 1 beat',
+            'D4, starts at clip beat 2, duration <0.001 beats',
+            'E4, starts at clip beat 3, duration 1 beat',
+        ]);
+        expect(screen.getByRole('option', { name: /^C4,/ })).toHaveAccessibleDescription(
+            'C4, starts at clip beat 0, duration 0.9999 beats'
+        );
+    });
+
+    it('keeps the clip label in a navigator row name, text and exact description', () => {
+        pianoRollStoreState.midi.notesByClipId = {
+            'clip-1': [{ id: 'first', pitch: 60, startBeat: 0.333333333, duration: 0.5, velocity: 100 }],
+            'clip-2': [{ id: 'second', pitch: 62, startBeat: 2, duration: 0.5, velocity: 100 }],
+        };
+        render(<PianoRoll {...defaultProps} openedClipIds={['clip-2']} />);
+        fireEvent.click(screen.getByRole('button', { name: 'Note navigator' }));
+
+        const rounded = screen.getByRole('option', {
+            name: 'C4, starts at clip beat 0.333, duration 0.5 beats, Clip 1',
+        });
+        expect(rounded.textContent).toBe('C4, starts at clip beat 0.333, duration 0.5 beats, Clip 1');
+        expect(rounded).toHaveAccessibleDescription('C4, starts at clip beat 0.333333333, duration 0.5 beats, Clip 1');
+        const exact = screen.getByRole('option', { name: 'D4, starts at clip beat 2, duration 0.5 beats, Clip 2' });
+        expect(exact).not.toHaveAttribute('title');
+    });
+
+    it('toggles a note and makes it active from a click on its clip name, not on the list padding', () => {
+        pianoRollStoreState.midi.notesByClipId = {
+            'clip-1': [{ id: 'first', pitch: 60, startBeat: 0, duration: 1, velocity: 100 }],
+            'clip-2': [{ id: 'second', pitch: 62, startBeat: 2, duration: 0.5, velocity: 100 }],
+        };
+
+        function ControlledPianoRoll(): ReactElement {
+            const [selection, setSelection] = useState(() => new Set<string>());
+            return (
+                <PianoRoll
+                    {...defaultProps}
+                    openedClipIds={['clip-2']}
+                    selectedNoteIds={selection}
+                    onSelectedNoteIdsChange={setSelection}
+                />
+            );
+        }
+
+        render(<ControlledPianoRoll />);
+        fireEvent.click(screen.getByRole('button', { name: 'Note navigator' }));
+        const list = screen.getByRole('listbox', { name: 'Piano roll notes' });
+        const [first, second] = screen.getAllByRole('option');
+        const clipName = within(second!).getByText('Clip 2');
+
+        fireEvent.click(clipName);
+        expect(second).toHaveAttribute('aria-selected', 'true');
+        expect(list).toHaveAttribute('aria-activedescendant', second!.id);
+
+        fireEvent.click(list);
+        expect(first).toHaveAttribute('aria-selected', 'false');
+        expect(second).toHaveAttribute('aria-selected', 'true');
+        expect(list).toHaveAttribute('aria-activedescendant', second!.id);
+
+        fireEvent.click(clipName);
+        expect(second).toHaveAttribute('aria-selected', 'false');
+        expect(list).toHaveAttribute('aria-activedescendant', second!.id);
+    });
+
+    it('wraps the selected note in the status line and truncates only its clip name', () => {
+        pianoRollStoreState.midi.notesByClipId = {
+            'clip-1': [{ id: 'first', pitch: 61, startBeat: 0, duration: 0.5, velocity: 100 }],
+            'clip-2': [{ id: 'second', pitch: 62, startBeat: 2, duration: 0.5, velocity: 100 }],
+        };
+        render(<PianoRoll {...defaultProps} openedClipIds={['clip-2']} selectedNoteIds={new Set(['first'])} />);
+        fireEvent.click(screen.getByRole('button', { name: 'Note navigator' }));
+
+        const status = screen.getByRole('status');
+        expect(status.textContent).toBe('Selected C sharp 4, starts at clip beat 0, duration 0.5 beats, Clip 1');
+        expect(status).not.toHaveClass('truncate');
+        expect(within(status).getByText('Clip 1')).toHaveClass('truncate');
     });
 
     it('reveals the active note on navigation and resize while preserving manual scrolling at the same size', () => {
@@ -547,6 +670,14 @@ describe('PianoRoll', () => {
             fireEvent.keyDown(list, { key: 'Home' });
             expect(list).toHaveAttribute('aria-activedescendant', options[0]?.id);
             expect(list.scrollTop).toBe(0);
+
+            // Shorter than one row: the row's start stays in view.
+            viewportHeight = 20;
+            deliverResize();
+            expect(list.scrollTop).toBe(0);
+
+            fireEvent.keyDown(list, { key: 'End' });
+            expect(list.scrollTop).toBe(150);
         } finally {
             height.mockRestore();
             vi.unstubAllGlobals();

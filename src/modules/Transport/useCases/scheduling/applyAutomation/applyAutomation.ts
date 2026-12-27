@@ -1,12 +1,5 @@
 import { resolveEligibleDeviceWriteTarget, trackStore } from '#/modules/Arrangement/stores';
-import {
-    acceptsExternalPluginAutomationParameter,
-    clampDeviceParameterValue,
-    clampExternalPluginAutomationValue,
-    getAutomationDeviceDescriptor,
-    isDeviceParameterAutomatable,
-    quantiseDeviceParameterValue,
-} from '#/modules/Arrangement/useCases';
+import { quantiseDeviceParameterValue } from '#/modules/Arrangement/useCases';
 import {
     getCompensationDelay,
     getCurrentTime,
@@ -25,6 +18,7 @@ import {
 } from '#/modules/Automation/useCases';
 import { captureProjectRootIdentity } from '#/modules/CrdtDocument/useCases';
 import { fromStereoPan } from '#/utils/audioLevelLaw';
+import { automationCurveCoversNoSpan } from '#/utils/automationCurveCoversNoSpan';
 import {
     getDeviceAutomationParameterId,
     resolveDeviceAutomationTargetIndex,
@@ -40,100 +34,16 @@ import { beatAtSecondsFromAnchor } from '../../playheadScheduler/beatAtSecondsFr
 import { schedulerSession } from '../../playheadScheduler/schedulerSession';
 
 import { appliedAutomationBases, clearAppliedAutomationBases } from './appliedAutomationBases';
+import { clampToDeclaredParameterRange } from './clampToDeclaredParameterRange';
+import { deviceAcceptsAutomationParameter } from './deviceAcceptsAutomationParameter';
 import { clearDeviceReadBeatByTrack, deviceReadBeatByTrack } from './deviceReadBeatByTrack';
 import { deviceRuntimeParameterWriters } from './deviceRuntimeParameterWriters';
 import { recordAppliedAutomationWrite } from './recordAppliedAutomationWrite';
 import { restoreAutomationBaseValue } from './restoreAutomationBaseValue';
 import { scheduleComposedTrackGainAutomation } from './scheduleComposedTrackGainAutomation';
-
-/**
- * Whether a lane is allowed to drive this parameter on this device.
- *
- * Key presence alone used to be the whole test, and the key is present for any
- * parameter a panel has ever written — so a lane the picker would refuse to
- * create drove the parameter at full range once it arrived from a preset, a
- * project file or a model action. The declared flag is now read here, where the
- * decision is actually made, rather than only where lanes are offered.
- *
- * An external plugin device is decided by its instance instead. Key presence
- * cannot decide it: such a device is created with an empty `parameterValues`
- * and gains a key only once something writes that parameter by hand, so this
- * rule would refuse every plugin lane until its parameter had already been
- * moved — and would then accept ids the plugin never declared, because no
- * descriptor answers for `external-plugin`.
- */
-function deviceAcceptsAutomationParameter(
-    device: { type: string; parameterValues: Record<string, number>; externalInstanceId?: string },
-    parameterId: string
-): boolean {
-    if (device.externalInstanceId !== undefined) {
-        return acceptsExternalPluginAutomationParameter(device.externalInstanceId, parameterId);
-    }
-
-    if (device.parameterValues[parameterId] === undefined) {
-        return false;
-    }
-
-    if (!isDeviceParameterAutomatable({ deviceType: device.type, paramId: parameterId })) {
-        return false;
-    }
-    const descriptor = getAutomationDeviceDescriptor(device.type);
-    return (
-        descriptor === undefined ||
-        descriptor.parameters.some((parameter) => parameter.id === parameterId && parameter.automatable)
-    );
-}
-
-/**
- * Hold the value about to be delivered inside the range its owner declared.
- *
- * Which side declares it is the whole of the split: a builtin device's range
- * lives in its static descriptor, and a hosted plugin instance publishes its
- * own. `clampDeviceParameterValue` reads descriptors only, so handing it an
- * external plugin device returns the value untouched — the family has no
- * descriptor to resolve — and the lane would deliver whatever the curve asked
- * for.
- */
-function clampToDeclaredParameterRange(
-    device: { type: string; externalInstanceId?: string },
-    paramId: string,
-    value: number
-): number {
-    if (device.externalInstanceId !== undefined) {
-        return clampExternalPluginAutomationValue({
-            externalInstanceId: device.externalInstanceId,
-            parameterId: paramId,
-            value,
-        });
-    }
-
-    return clampDeviceParameterValue({ deviceType: device.type, paramId, value });
-}
+import { scheduleVcaTrackGainAutomation } from './scheduleVcaTrackGainAutomation';
 
 type SchedulerAutomationLane = NonNullable<typeof automationStore.value>['lanes'][number];
-
-/**
- * Whether a track-level lane's curve normalizes to a single point — the
- * zero-material shape the export compile produces (sort by beat, collapse
- * same-beat points, emit the held seed, add no segment). Such a lane compiles
- * to a lone zero-length terminator covering no span, wherever its point sits.
- */
-function laneCurveCoversNoSpan(points: SchedulerAutomationLane['points']): boolean {
-    if (points.length === 0) {
-        return false;
-    }
-    let firstBeat = points[0]!.beat;
-    let lastBeat = firstBeat;
-    for (const point of points) {
-        if (point.beat < firstBeat) {
-            firstBeat = point.beat;
-        }
-        if (point.beat > lastBeat) {
-            lastBeat = point.beat;
-        }
-    }
-    return firstBeat === lastBeat;
-}
 
 /**
  * Which export merge group a track-level lane competes under — the group key
@@ -230,7 +140,7 @@ function resolveZeroSpanDuplicateTrackLanes(lanes: readonly SchedulerAutomationL
         if (sourcePoints.length === 0) {
             continue;
         }
-        if (laneCurveCoversNoSpan(sourcePoints)) {
+        if (automationCurveCoversNoSpan(sourcePoints)) {
             const groupIds = noSpanLaneIdsByGroup.get(groupKey);
             if (groupIds) {
                 groupIds.push(lane.id);
@@ -355,6 +265,39 @@ function forgetBypassStateOfAbsentDevices(): void {
     }
 }
 
+function applyRuntimeDeviceParameterWrite(input: {
+    runtimeWriter: NonNullable<ReturnType<typeof deviceRuntimeParameterWriters.read>>;
+    carried: boolean;
+    released: boolean;
+    moved: boolean;
+    deviceId: string;
+    paramId: string;
+    delivered: number;
+    targetOwner: { trackId: string; deviceId: string };
+}): void {
+    const { runtimeWriter, carried, released, moved, deviceId, paramId, delivered, targetOwner } = input;
+    // A device whose module owns its runtime write (Fermenter) spells its
+    // parameters differently on the engine, and its module translates them —
+    // the same translation its panel applies. Runtime automation bypasses UI
+    // state and persistence so the user's manual base and CRDT history remain
+    // unchanged.
+    const shouldWrite = carried ? released : moved;
+    if (shouldWrite) {
+        recordAppliedAutomationWrite(deviceId, paramId);
+        runtimeWriter.write({ deviceId, paramId, value: delivered });
+        return;
+    }
+    if (carried && moved) {
+        recordAppliedAutomationWrite(deviceId, paramId);
+        holdWebFallbackDeviceParam(
+            targetOwner.trackId,
+            targetOwner.deviceId,
+            runtimeWriter.engineParameterName(paramId),
+            delivered
+        );
+    }
+}
+
 export function applyAutomation(currentBeat: number): Set<string> {
     // Track ids whose fader gain this tick's automation composed and wrote.
     // applyVcaGains skips these so the VCA writer defers to the composed value
@@ -403,12 +346,13 @@ export function applyAutomation(currentBeat: number): Set<string> {
     // track's compensation so every lane schedules at `now + compensation`.
     const now = getCurrentTime();
     const compensationByTrack = new Map<string, number>();
+    const livePass = { livePass: true } as const;
     function compensationFor(trackId: string): number {
         const cached = compensationByTrack.get(trackId);
         if (cached !== undefined) {
             return cached;
         }
-        const compensation = getCompensationDelay(trackId);
+        const compensation = getCompensationDelay(trackId, undefined, undefined, livePass);
         compensationByTrack.set(trackId, compensation);
         return compensation;
     }
@@ -539,6 +483,8 @@ export function applyAutomation(currentBeat: number): Set<string> {
                 lane: previousLane,
                 track,
                 landTime: now + compensationFor(previousLane.trackId),
+                memberLandTime: (memberId) => now + compensationFor(memberId),
+                gainAutomationTrackIds,
             });
         }
     }
@@ -629,6 +575,8 @@ export function applyAutomation(currentBeat: number): Set<string> {
                     lane,
                     track,
                     landTime: now + compensationFor(lane.trackId),
+                    memberLandTime: (memberId) => now + compensationFor(memberId),
+                    gainAutomationTrackIds,
                 });
             }
             continue;
@@ -725,14 +673,25 @@ export function applyAutomation(currentBeat: number): Set<string> {
         // (scheduleAutomationOnParam); this closes the live half, on its own clock
         // per family.
         if (lane.parameterId === 'gain') {
-            scheduleComposedTrackGainAutomation({
-                trackId: lane.trackId,
-                vcaGroupId: track.vcaGroupId,
-                value,
-                minValue: lane.minValue,
-                time: now + compensationFor(lane.trackId),
-            });
-            gainAutomationTrackIds.add(lane.trackId);
+            if (track.kind === 'vca') {
+                scheduleVcaTrackGainAutomation({
+                    vcaTrack: track,
+                    tracks: tracks ?? [],
+                    value,
+                    minValue: lane.minValue,
+                    now,
+                    compensationFor,
+                    gainAutomationTrackIds,
+                });
+            } else {
+                scheduleComposedTrackGainAutomation({
+                    trackId: lane.trackId,
+                    value,
+                    minValue: lane.minValue,
+                    time: now + compensationFor(lane.trackId),
+                });
+                gainAutomationTrackIds.add(lane.trackId);
+            }
         } else if (lane.parameterId === 'pan') {
             scheduleTrackPan(lane.trackId, fromStereoPan(value), now + compensationFor(lane.trackId));
         } else {
@@ -882,24 +841,16 @@ export function applyAutomation(currentBeat: number): Set<string> {
                 const carried = isDeviceCarriedByNativeSession(lane.trackId, device.id, 'signal-path');
                 const runtimeWriter = deviceRuntimeParameterWriters.read('applyAutomation', device.type);
                 if (runtimeWriter !== null) {
-                    // A device whose module owns its runtime write (Fermenter)
-                    // spells its parameters differently on the engine, and
-                    // its module translates them — the same translation its
-                    // panel applies. Runtime automation bypasses UI state and
-                    // persistence so the user's manual base and CRDT history
-                    // remain unchanged.
-                    if (carried ? released : moved) {
-                        recordAppliedAutomationWrite(device.id, paramId);
-                        runtimeWriter.write({ deviceId: device.id, paramId, value: delivered });
-                    } else if (carried && moved) {
-                        recordAppliedAutomationWrite(device.id, paramId);
-                        holdWebFallbackDeviceParam(
-                            targetOwner.trackId,
-                            targetOwner.deviceId,
-                            runtimeWriter.engineParameterName(paramId),
-                            delivered
-                        );
-                    }
+                    applyRuntimeDeviceParameterWrite({
+                        runtimeWriter,
+                        carried,
+                        released,
+                        moved,
+                        deviceId: device.id,
+                        paramId,
+                        delivered,
+                        targetOwner,
+                    });
                     continue;
                 }
                 if (carried ? released : moved) {

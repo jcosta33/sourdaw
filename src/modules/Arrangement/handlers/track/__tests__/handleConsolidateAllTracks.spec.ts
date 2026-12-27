@@ -39,6 +39,68 @@ const mixedTracks = () => [
     TrackDummy.create({ id: 't4', kind: 'bus', clips: [ClipDummy.create()] }), // wrong kind, excluded
 ];
 
+const tracksWithDrumPadAndRegularFolder = () => {
+    const drumParent = TrackDummy.create({
+        id: 'drum-parent',
+        kind: 'folder',
+        devices: [{ id: 'dev-toaster', type: 'toaster', name: 'Toaster', bypassed: false, parameterValues: {} }],
+    });
+    const drumPadChild = TrackDummy.create({
+        id: 'pad-child',
+        kind: 'midi',
+        parentId: drumParent.id,
+        devices: [],
+        clips: [ClipDummy.create({ id: 'pad-clip', trackId: 'pad-child', type: 'midi', audioBufferId: undefined })],
+    });
+    const regularFolder = TrackDummy.create({
+        id: 'regular-folder',
+        kind: 'folder',
+        devices: [],
+    });
+    const regularFolderChild = TrackDummy.create({
+        id: 'regular-child',
+        kind: 'midi',
+        parentId: regularFolder.id,
+        devices: [],
+        clips: [
+            ClipDummy.create({
+                id: 'regular-child-clip',
+                trackId: 'regular-child',
+                type: 'midi',
+                audioBufferId: undefined,
+            }),
+        ],
+    });
+    return [
+        TrackDummy.create({ id: 't1', kind: 'audio', clips: [ClipDummy.create({ id: 'c1', trackId: 't1' })] }),
+        TrackDummy.create({
+            id: 't2',
+            kind: 'midi',
+            clips: [ClipDummy.create({ id: 'c2', trackId: 't2', type: 'midi', audioBufferId: undefined })],
+        }),
+        drumParent,
+        drumPadChild,
+        regularFolder,
+        regularFolderChild,
+    ];
+};
+
+const onlyDrumPadTracks = () => {
+    const drumParent = TrackDummy.create({
+        id: 'drum-parent',
+        kind: 'folder',
+        devices: [{ id: 'dev-toaster', type: 'toaster', name: 'Toaster', bypassed: false, parameterValues: {} }],
+    });
+    const drumPadChild = TrackDummy.create({
+        id: 'pad-child',
+        kind: 'midi',
+        parentId: drumParent.id,
+        devices: [],
+        clips: [ClipDummy.create({ id: 'pad-clip', trackId: 'pad-child', type: 'midi', audioBufferId: undefined })],
+    });
+    return [drumParent, drumPadChild];
+};
+
 describe('handleConsolidateAllTracks', () => {
     beforeEach(() => {
         vi.clearAllMocks();
@@ -211,6 +273,59 @@ describe('handleConsolidateAllTracks', () => {
             expect(mocks.bounceInPlace).toHaveBeenCalledTimes(2);
             expect(result).toEqual({ status: 'written' });
         });
+
+        it('forwards retiredAutomationLaneIds from deferred bounce writes into commitValidation', async () => {
+            mocks.getTrackStoreState.mockReturnValue({ tracks: mixedTracks() });
+            const commitValidation = vi.fn().mockReturnValue({
+                documentId: 'root',
+                beforeCommit: () => null,
+                beforeMutation: () => null,
+                validateDocument: () => null,
+                release: () => undefined,
+            });
+            mocks.captureBounceTrackSource.mockReturnValue({
+                track: TrackDummy.create({ id: 't1', kind: 'audio', clips: [ClipDummy.create()] }),
+                isCurrentProject: () => true,
+                matches: () => true,
+                commitValidation,
+            });
+            mocks.bounceInPlace
+                .mockImplementationOnce(async (_trackId, options) => {
+                    options?.deferTrackWrite?.({
+                        trackId: 't1',
+                        applyWrite: () => ({
+                            trackId: 't1',
+                            addedClipId: 'bounced-t1',
+                            retiredAutomationLaneIds: ['lane-gain-t1', 'lane-pan-t1'],
+                        }),
+                    });
+                    return true;
+                })
+                .mockImplementationOnce(async (_trackId, options) => {
+                    options?.deferTrackWrite?.({
+                        trackId: 't2',
+                        applyWrite: () => ({
+                            trackId: 't2',
+                            addedClipId: 'bounced-t2',
+                            retiredAutomationLaneIds: ['lane-gain-t2'],
+                        }),
+                    });
+                    return true;
+                });
+
+            const result = await handleConsolidateAllTracks.execute({
+                type: 'consolidateAllTracks',
+                payload: undefined,
+            });
+
+            expect(result).toMatchObject({ status: 'written' });
+            expect(commitValidation).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    addedClipIds: ['bounced-t1', 'bounced-t2'],
+                    retiredAutomationLaneIds: ['lane-gain-t1', 'lane-pan-t1', 'lane-gain-t2'],
+                })
+            );
+        });
     });
 
     describe('describe', () => {
@@ -239,7 +354,9 @@ describe('handleConsolidateAllTracks', () => {
 
             const desc = handleConsolidateAllTracks.describe({ type: 'consolidateAllTracks', payload: undefined });
 
-            expect(mocks.captureTrackClipStates).toHaveBeenCalledWith(['t1', 't2'], expect.any(Array));
+            expect(mocks.captureTrackClipStates).toHaveBeenCalledWith(['t1', 't2'], expect.any(Array), {
+                includeMixerState: true,
+            });
             if (!desc.inverseAction || desc.inverseAction.type !== 'restoreTrackClipStates') {
                 throw new Error('expected a restoreTrackClipStates inverse action');
             }
@@ -304,7 +421,7 @@ describe('handleConsolidateAllTracks', () => {
 
         expect(result).toEqual({ status: 'written' });
         expect(mocks.bounceInPlace).toHaveBeenCalledTimes(2);
-        expect(mocks.captureTrackClipStates).toHaveBeenLastCalledWith(['t1', 't2']);
+        expect(mocks.captureTrackClipStates).toHaveBeenLastCalledWith(['t1', 't2'], [], { includeMixerState: true });
         expect(desc.inverseAction.payload.expected).toEqual(postConsolidateState);
         expect(desc.inverseAction.payload.replacement).toEqual(preConsolidateState);
         expect(desc.redoAction.payload.expected).toEqual(preConsolidateState);
@@ -396,7 +513,9 @@ describe('handleConsolidateAllTracks', () => {
             handleConsolidateAllTracks.describe({ type: 'consolidateAllTracks', payload: undefined });
 
             const [, capturedRetiringIds] = mocks.captureTrackClipStates.mock.calls[0]!;
-            expect(mocks.captureTrackClipStates).toHaveBeenCalledWith(['t1', 't2'], expect.any(Array));
+            expect(mocks.captureTrackClipStates).toHaveBeenCalledWith(['t1', 't2'], expect.any(Array), {
+                includeMixerState: true,
+            });
             expect(capturedRetiringIds).toEqual(expect.arrayContaining(['t1-clip', 't2-clip']));
             expect(capturedRetiringIds).not.toContain('t1-hidden');
         });
@@ -422,6 +541,57 @@ describe('handleConsolidateAllTracks', () => {
             expect(handleConsolidateAllTracks.isNoop?.({ type: 'consolidateAllTracks', payload: undefined })).toBe(
                 false
             );
+        });
+
+        it('is true when the only tracks with clips are drum pad child tracks', () => {
+            mocks.getTrackStoreState.mockReturnValue({ tracks: onlyDrumPadTracks() });
+
+            expect(handleConsolidateAllTracks.isNoop?.({ type: 'consolidateAllTracks', payload: undefined })).toBe(
+                true
+            );
+        });
+    });
+
+    describe('drum pad child tracks (#9050)', () => {
+        it('bounces normal tracks and regular-folder children while skipping drum pad child tracks', async () => {
+            const tracks = tracksWithDrumPadAndRegularFolder();
+            const drumPadBefore = structuredClone(tracks.find((track) => track.id === 'pad-child'));
+            mocks.getTrackStoreState.mockReturnValue({ tracks });
+
+            const result = await handleConsolidateAllTracks.execute({
+                type: 'consolidateAllTracks',
+                payload: undefined,
+            });
+
+            expect(result).toEqual({ status: 'written' });
+            expect(mocks.bounceInPlace.mock.calls.map((call) => call[0])).toEqual(['t1', 't2', 'regular-child']);
+            expect(tracks.find((track) => track.id === 'pad-child')).toEqual(drumPadBefore);
+        });
+
+        it('excludes drum pad child tracks from describe captureTrackClipStates so describe and execute match', async () => {
+            mocks.getTrackStoreState.mockReturnValue({ tracks: tracksWithDrumPadAndRegularFolder() });
+
+            const action = { type: 'consolidateAllTracks' as const, payload: undefined };
+            handleConsolidateAllTracks.describe(action);
+            const [describedTrackIds] = mocks.captureTrackClipStates.mock.calls[0]!;
+
+            await handleConsolidateAllTracks.execute(action);
+            const executedTrackIds = mocks.bounceInPlace.mock.calls.map((call) => call[0]);
+
+            expect(describedTrackIds).toEqual(['t1', 't2', 'regular-child']);
+            expect(executedTrackIds).toEqual(['t1', 't2', 'regular-child']);
+        });
+
+        it('returns no-write without calling bounceInPlace when only drum pad child tracks have clips', async () => {
+            mocks.getTrackStoreState.mockReturnValue({ tracks: onlyDrumPadTracks() });
+
+            const result = await handleConsolidateAllTracks.execute({
+                type: 'consolidateAllTracks',
+                payload: undefined,
+            });
+
+            expect(result).toEqual({ status: 'no-write' });
+            expect(mocks.bounceInPlace).not.toHaveBeenCalled();
         });
     });
 

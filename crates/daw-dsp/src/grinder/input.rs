@@ -263,6 +263,9 @@ impl InputConditioner {
     }
 
     pub fn set_param(&mut self, name: &str, value: f32) {
+        if !value.is_finite() {
+            return;
+        }
         match name {
             "inputGain" => self.gain_linear = db_to_linear(value),
             "inputImpedance" => self.impedance = value,
@@ -272,6 +275,12 @@ impl InputConditioner {
     }
 
     pub fn process_sample(&mut self, input: f32) -> f32 {
+        // Leave invalid samples for the output-boundary scrub without poisoning recursive
+        // impedance/tilt filter state. Resume conditioning when finite audio returns.
+        if !input.is_finite() {
+            return input;
+        }
+
         let (impedance_scale, mode_gain, low_mix, edge_mix) = match self.input_mode {
             InputMode::Instrument => (1.0, 1.06, 1.0, 1.14),
             InputMode::Line => (1.8, 0.82, 0.97, 0.90),
@@ -310,6 +319,11 @@ impl InputConditioner {
         self.impedance_filter_state = 0.0;
         self.mode_tilt_state = 0.0;
         self.dc_block.reset();
+    }
+
+    #[cfg(test)]
+    pub(super) fn filter_states(&self) -> (f32, f32) {
+        (self.impedance_filter_state, self.mode_tilt_state)
     }
 }
 
@@ -867,6 +881,134 @@ mod tests {
             line_peak + 0.02 < instrument_peak && line_body + 0.015 < instrument_body,
             "line mode should stay more padded than instrument (instrument_peak={instrument_peak}, line_peak={line_peak}, instrument_body={instrument_body}, line_body={line_body})"
         );
+    }
+
+    fn assert_conditioner_recovers_after_non_finite_input(
+        input_mode: f32,
+        invalid: f32,
+        warmed_up: bool,
+    ) {
+        let sample_rate = 48_000.0;
+        let configured = || {
+            let mut cond = InputConditioner::new(sample_rate);
+            cond.set_param("inputMode", input_mode);
+            cond.set_param("inputGain", 6.0);
+            cond.set_param("inputImpedance", 1_000.0);
+            if warmed_up {
+                for n in 0..256 {
+                    let phase = (n as f32 * 2.0 * std::f32::consts::PI * 220.0) / sample_rate;
+                    cond.process_sample(phase.sin() * 0.35);
+                }
+            }
+            cond
+        };
+
+        let mut cond = configured();
+        let mut reference = configured();
+        let (pre_imp, pre_tilt) = cond.filter_states();
+        if warmed_up {
+            assert!(
+                pre_imp != 0.0 && pre_tilt != 0.0,
+                "warmed-up conditioner must have nonzero filter state (imp={pre_imp}, tilt={pre_tilt})"
+            );
+        } else {
+            assert_eq!(pre_imp, 0.0);
+            assert_eq!(pre_tilt, 0.0);
+        }
+
+        let invalid_out = cond.process_sample(invalid);
+        if invalid.is_nan() {
+            assert!(
+                invalid_out.is_nan(),
+                "mode {input_mode}, warmed_up {warmed_up}: NaN must survive for output-boundary scrub"
+            );
+        } else {
+            assert_eq!(
+                invalid_out.to_bits(),
+                invalid.to_bits(),
+                "mode {input_mode}, warmed_up {warmed_up}: infinity must survive for output-boundary scrub"
+            );
+        }
+
+        let (imp_state, tilt_state) = cond.filter_states();
+        assert!(
+            imp_state.is_finite() && tilt_state.is_finite(),
+            "mode {input_mode}, warmed_up {warmed_up}, invalid {invalid}: conditioner states poisoned (imp={imp_state}, tilt={tilt_state})"
+        );
+        assert_eq!(imp_state.to_bits(), pre_imp.to_bits());
+        assert_eq!(tilt_state.to_bits(), pre_tilt.to_bits());
+
+        for n in 0..512 {
+            let phase = (n as f32 * 2.0 * std::f32::consts::PI * 330.0) / sample_rate;
+            let sample = phase.sin() * 0.25;
+            let actual = cond.process_sample(sample);
+            let expected = reference.process_sample(sample);
+            assert!(actual.is_finite());
+            assert_eq!(
+                actual.to_bits(),
+                expected.to_bits(),
+                "mode {input_mode}, warmed_up {warmed_up}, invalid {invalid}: finite sample {n} diverged from healthy reference"
+            );
+        }
+
+        let mut last_silence = 0.0_f32;
+        // The 15 Hz DC blocker's tail decays slower than the filter states it replaces.
+        for n in 0..8_192 {
+            let actual = cond.process_sample(0.0);
+            let expected = reference.process_sample(0.0);
+            assert!(actual.is_finite());
+            assert_eq!(
+                actual.to_bits(),
+                expected.to_bits(),
+                "mode {input_mode}, warmed_up {warmed_up}, invalid {invalid}: silence sample {n} diverged from healthy reference"
+            );
+            last_silence = actual;
+        }
+        assert!(
+            last_silence.abs() < 1.0e-5,
+            "mode {input_mode}, warmed_up {warmed_up}, invalid {invalid}: silence should decay cleanly, got {last_silence}"
+        );
+    }
+
+    #[test]
+    fn input_conditioner_recovers_after_non_finite_inputs_across_modes_and_states() {
+        for input_mode in [0.0_f32, 1.0, 2.0] {
+            for warmed_up in [false, true] {
+                for invalid in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
+                    assert_conditioner_recovers_after_non_finite_input(
+                        input_mode, invalid, warmed_up,
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn input_conditioner_set_param_ignores_non_finite_values() {
+        let mut cond = InputConditioner::new(48_000.0);
+        cond.set_param("inputMode", 2.0);
+        cond.set_param("inputGain", 6.0);
+        cond.set_param("inputImpedance", 2_500.0);
+
+        let mut reference = InputConditioner::new(48_000.0);
+        reference.set_param("inputMode", 2.0);
+        reference.set_param("inputGain", 6.0);
+        reference.set_param("inputImpedance", 2_500.0);
+
+        for invalid in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
+            cond.set_param("inputMode", invalid);
+            cond.set_param("inputGain", invalid);
+            cond.set_param("inputImpedance", invalid);
+        }
+
+        for n in 0..64 {
+            let phase = (n as f32 * 2.0 * std::f32::consts::PI * 220.0) / 48_000.0;
+            let sample = phase.sin() * 0.25;
+            assert_eq!(
+                cond.process_sample(sample).to_bits(),
+                reference.process_sample(sample).to_bits()
+            );
+        }
     }
 
     const DC_BLOCK_TEST_SAMPLE_RATE: f32 = 48_000.0;

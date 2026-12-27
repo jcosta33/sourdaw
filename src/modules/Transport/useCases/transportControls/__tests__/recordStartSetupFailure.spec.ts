@@ -57,6 +57,7 @@ vi.mock('#/modules/Arrangement/useCases', () => ({
     stopRecording: fixture.stopRecording,
     takeOwnsRecordingRoot: () => true,
     commitRecording: fixture.commitRecording,
+    placeRecordingClipStart: vi.fn((_clipId: string, openingBeat: number) => openingBeat),
     discardRecording: fixture.discardRecording,
     prepareRecoveredRecording: vi.fn(),
 }));
