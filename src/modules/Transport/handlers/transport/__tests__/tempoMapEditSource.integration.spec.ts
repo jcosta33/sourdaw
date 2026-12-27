@@ -129,15 +129,19 @@ function sourceEntries(clips = trackStore.value!.tracks[0]!.clips): number[] {
     });
 }
 
-function authority(): void {
+function authority(options: { deduplicatedTrackClips?: boolean } = {}): void {
     flushAutomergeStorageWrites();
     const document = getCrdtDoc('root');
     if (!document) {
         throw new Error('Expected the authoritative project');
     }
     const project = Automerge.toJS(document);
-    // The owning track adapter writes `{ tracks }` through createAutomergeStorage's JSON-safe projection.
-    expect(project.tracks).toEqual({ tracks: trackStore.value!.tracks });
+    if (options.deduplicatedTrackClips) {
+        expect(trackStore.value?.tracks).toEqual(sanitizeTrackSnapshot(project.tracks).tracks);
+    } else {
+        // The owning track adapter writes `{ tracks }` through createAutomergeStorage's JSON-safe projection.
+        expect(project.tracks).toEqual({ tracks: trackStore.value!.tracks });
+    }
     expect(project).toMatchObject({
         takeLanes: takeLaneStore.value,
         transport: { tempo: transportStore.value!.tempo },
@@ -1102,6 +1106,15 @@ describe('tempo edits preserve the physical audio programme', () => {
                 transport: { tempo: transportStore.value!.tempo },
                 tempoMap: tempoMapStore.value,
             });
+        } else if (kind === 'ambiguous-peer') {
+            authority({ deduplicatedTrackClips: true });
+            const rawTracks = getCrdtDoc<{
+                tracks: { tracks: { alternatives: { id: string; clips: Clip[] }[] }[] };
+            }>('root')?.tracks;
+            const peerAlternative = rawTracks?.tracks[0]?.alternatives.find(
+                (alternative) => alternative.id === 'peer-alternative'
+            );
+            expect(peerAlternative?.clips).toEqual([peer]);
         } else {
             authority();
         }

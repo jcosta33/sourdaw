@@ -1,5 +1,7 @@
 import { readUndoEntryForInverse } from '#/modules/Command/useCases';
+import { getCrdtDoc } from '#/modules/CrdtDocument/useCases';
 import { type AppAction, type HandlerValidationContext } from '#/utils/handlerContract';
+import { isRecord } from '#/utils/structuralEquality';
 
 import { getTrackStoreState } from '../../useCases/getTrackStoreState';
 
@@ -28,13 +30,22 @@ export function recordingDiscardOwnerMatches(
         return false;
     }
     const owner = originalRecordingOwner(action);
-    const state = getTrackStoreState();
-    if (owner === null || !state) {
+    if (owner === null) {
+        return false;
+    }
+    const snapshot = getCrdtDoc('root')?.tracks;
+    if (!isRecord(snapshot) || !Array.isArray(snapshot.tracks)) {
         return false;
     }
     let occurrences = 0;
-    for (const track of state.tracks) {
+    for (const track of snapshot.tracks) {
+        if (!isRecord(track) || !Array.isArray(track.clips)) {
+            return false;
+        }
         for (const clip of track.clips) {
+            if (!isRecord(clip)) {
+                return false;
+            }
             if (clip.id !== action.payload.clipId) {
                 continue;
             }
