@@ -370,6 +370,11 @@ export async function scheduleTrackClips({
     // Offline read no mode at all, so a track the monitor plays flat bounced
     // fully automated. The bounce follows the monitor.
     const trackReadsAutomation = track.automationMode !== 'off';
+    const modulatorPlans = includeAutomation
+        ? buildOfflineModulatorPlans({ tracks: allTracks ?? [track], modulators: captured?.modulators }).filter(
+              (plan) => plan.targetTrackId === track.id
+          )
+        : [];
     if (includeAutomation) {
         // The modulator rack's mappings resolved once against the project's
         // tracks; this pass carries only the ones aimed at this track. Live
@@ -379,10 +384,6 @@ export async function scheduleTrackClips({
         // `applyModulationToEngine` has no automationMode gate (mode `off`
         // stops the track's lanes, never the mappings aimed at it), so a
         // track automated out still has its mappings evaluated here.
-        const modulatorPlans = buildOfflineModulatorPlans({
-            tracks: allTracks ?? [track],
-            modulators: captured?.modulators,
-        }).filter((plan) => plan.targetTrackId === track.id);
         scheduleTrackAutomation({
             // The mode gate stops the track's own lanes; passing none is how
             // the scheduler skips them while the modulator plans — grouped
@@ -530,6 +531,7 @@ export async function scheduleTrackClips({
     const followSynthNote = createOfflineSynthAutomation({
         track,
         lanes: automationLanes,
+        modulators: modulatorPlans,
         params: synthParams,
         includeAutomation,
         deviceParameterLaw,

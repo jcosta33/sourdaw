@@ -37,6 +37,8 @@ export type OfflineModulatorParamPlan = {
     baseValue: number;
     paramMin: number;
     paramMax: number;
+    canModulate: boolean;
+    canIncrease: boolean;
     /** The live delta at a project beat, in device units: curve × amount × (max − min). */
     deltaAtBeat: (beat: number) => number;
 };
@@ -63,6 +65,9 @@ export function buildOfflineModulatorPlans(input: {
     modulators?: readonly Modulator[];
 }): OfflineModulatorParamPlan[] {
     const modulators = input.modulators ?? modulationStore.value?.modulators ?? [];
+    if (modulators.length === 0) {
+        return [];
+    }
     const trackById = new Map(input.tracks.map((track) => [track.id, track]));
     const plans: OfflineModulatorParamPlan[] = [];
 
@@ -81,6 +86,9 @@ export function buildOfflineModulatorPlans(input: {
                 continue;
             }
             const paramSpan = range.max - range.min;
+            const stepValues = modulator.config.kind === 'step'
+                ? (modulator.config.rate <= 0 ? modulator.config.steps.slice(0, 1) : modulator.config.steps)
+                : [];
             plans.push({
                 targetTrackId: track.id,
                 deviceId: device.id,
@@ -89,6 +97,15 @@ export function buildOfflineModulatorPlans(input: {
                 baseValue: device.parameterValues[mapping.targetParamId] ?? range.defaultValue,
                 paramMin: range.min,
                 paramMax: range.max,
+                canModulate:
+                    mapping.amount !== 0 &&
+                    ((modulator.config.kind === 'lfo' && modulator.config.depth !== 0 && modulator.config.rate > 0) ||
+                        (modulator.config.kind === 'step' && stepValues.some((step) => step !== 0))),
+                canIncrease:
+                    (modulator.config.kind === 'lfo' &&
+                        modulator.config.rate > 0 && mapping.amount * modulator.config.depth > 0) ||
+                    (modulator.config.kind === 'step' &&
+                        stepValues.some((step) => step * mapping.amount > 0)),
                 deltaAtBeat: (beat: number) => computeModulatorValue(modulator, beat) * mapping.amount * paramSpan,
             });
         }

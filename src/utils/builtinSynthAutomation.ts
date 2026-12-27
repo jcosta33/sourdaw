@@ -39,6 +39,7 @@ type ProjectBuiltinSynthAutomationInput<Device extends BuiltinSynthAutomationDev
     clampValue: (parameterId: string, value: number) => number;
     isAutomationRecording?: (trackId: string, parameterId: string) => boolean;
     baseValue: (parameterId: string) => number;
+    modulators?: readonly { targetTrackId: string; deviceId: string; parameterId: string; paramMin: number; paramMax: number; canModulate: boolean; deltaAtBeat: (beat: number) => number }[];
 };
 
 export type BuiltinSynthAutomation = {
@@ -48,6 +49,8 @@ export type BuiltinSynthAutomation = {
      * strictly overlaps its clip.
      */
     parametersDrivenDuring: (startBeat: number, endBeat: number) => ReadonlySet<string>;
+    parametersForNote: (startBeat: number, endBeat: number) => { laneParams: ReadonlySet<string>; followedParams: ReadonlySet<string> };
+    modulatedValueAtBeat: (parameterId: string, beat: number, base: number) => number;
     valueAtBeat: (parameterId: string, beat: number) => number;
     /** `held` is what a sounding voice read last, kept while the clip lane that supplied it still lies ahead. */
     readAtBeat: (
@@ -237,9 +240,10 @@ export function projectBuiltinSynthAutomation<Device extends BuiltinSynthAutomat
     clampValue,
     isAutomationRecording,
     baseValue,
+    modulators = [],
 }: ProjectBuiltinSynthAutomationInput<Device>): BuiltinSynthAutomation | null {
     const synthBypassed = devices.some((device) => device.id === synthDeviceId && device.bypassed);
-    if (automationMode === 'off' || synthBypassed) {
+    if (synthBypassed) {
         return null;
     }
 
@@ -248,11 +252,23 @@ export function projectBuiltinSynthAutomation<Device extends BuiltinSynthAutomat
         trackId,
         devices,
         synthDeviceId,
-        lanes,
+        lanes: automationMode === 'off' ? [] : lanes,
         acceptsParameter,
         laneById,
     });
-    if (lanesByParameter.size === 0) {
+    const plansByParameter = new Map<string, typeof modulators[number][]>();
+    for (const plan of modulators) {
+        if (plan.targetTrackId !== trackId || plan.deviceId !== synthDeviceId || !plan.canModulate) {
+            continue;
+        }
+        const existing = plansByParameter.get(plan.parameterId);
+        if (existing) {
+            existing.push(plan);
+        } else {
+            plansByParameter.set(plan.parameterId, [plan]);
+        }
+    }
+    if (lanesByParameter.size === 0 && plansByParameter.size === 0) {
         return null;
     }
 
@@ -298,7 +314,7 @@ export function projectBuiltinSynthAutomation<Device extends BuiltinSynthAutomat
         return clip !== undefined && clip.startBeat < endBeat && clip.endBeat > startBeat;
     }
 
-    function parametersDrivenDuring(startBeat: number, endBeat: number): ReadonlySet<string> {
+    function laneParametersDrivenDuring(startBeat: number, endBeat: number): ReadonlySet<string> {
         const driven = new Set<string>();
         for (const [parameterId, parameterLanes] of lanesByParameter) {
             if (parameterLanes.some((lane) => drivesNote(lane, startBeat, endBeat))) {
@@ -308,5 +324,31 @@ export function projectBuiltinSynthAutomation<Device extends BuiltinSynthAutomat
         return driven;
     }
 
-    return { parametersDrivenDuring, valueAtBeat, readAtBeat };
+    function parametersForNote(startBeat: number, endBeat: number) {
+        const laneParams = laneParametersDrivenDuring(startBeat, endBeat);
+        const followedParams = new Set(laneParams);
+        for (const parameterId of plansByParameter.keys()) {
+            followedParams.add(parameterId);
+        }
+        return { laneParams, followedParams };
+    }
+
+    function parametersDrivenDuring(startBeat: number, endBeat: number): ReadonlySet<string> {
+        return parametersForNote(startBeat, endBeat).followedParams;
+    }
+
+    function modulatedValueAtBeat(parameterId: string, beat: number, base: number): number {
+        const plans = plansByParameter.get(parameterId);
+        if (!plans) {
+            return base;
+        }
+        let value = base;
+        for (const plan of plans) {
+            value += plan.deltaAtBeat(beat);
+        }
+        const { paramMin, paramMax } = plans[0]!;
+        return Math.max(paramMin, Math.min(paramMax, value));
+    }
+
+    return { parametersDrivenDuring, parametersForNote, modulatedValueAtBeat, valueAtBeat, readAtBeat };
 }

@@ -146,3 +146,61 @@ describe('what a frozen synth track signs', () => {
         expect(signed([after]).automationLanes).not.toEqual(signed([before]).automationLanes);
     });
 });
+
+describe('the render tail of a synth with mapped release', () => {
+    const releasePlan = {
+        targetTrackId: 'track-1',
+        deviceId: 'synth-1',
+        parameterId: 'release',
+        paramMax: 5,
+        canIncrease: true,
+    };
+
+    function chain(plans: readonly typeof releasePlan[], devices: Parameters<typeof getDeviceChainTailSeconds>[0]['devices'] = [synth]) {
+        return getDeviceChainTailSeconds({
+            devices,
+            tailForDeviceType,
+            hostedTailSamplesByInstanceId: {},
+            engineSampleRate: 48_000,
+            modulatorPlans: plans,
+        }).seconds;
+    }
+
+    it('reserves the release upper bound for freeze and auto export', () => {
+        const stored = chain([]);
+        expect(chain([releasePlan])).toBeCloseTo(stored + 4.7, 6);
+        const exportTail = (modulatorPlans: readonly typeof releasePlan[]) => getAutoDetectedTailSeconds({
+            tailForDeviceType,
+            hostedTailSamplesByInstanceId: {},
+            engineSampleRate: 48_000,
+            honorMuted: false,
+            tracks: [track],
+            modulatorPlans,
+        }).seconds;
+        expect(exportTail([releasePlan])).toBeCloseTo(exportTail([]) + 4.7, 6);
+    });
+
+    it('reserves the mapped release for a legacy synth without a stored release', () => {
+        const legacy = { ...synth, parameterValues: { filterCutoff: 3000 } };
+        expect(chain([releasePlan], [legacy])).toBeCloseTo(chain([], [legacy]) + 4.7, 6);
+    });
+
+    it('leaves inert, unrelated and bypassed routes at their existing estimate', () => {
+        const stored = chain([]);
+        expect(chain([{ ...releasePlan, canIncrease: false }])).toBe(stored);
+        expect(chain([{ ...releasePlan, parameterId: 'filterCutoff' }])).toBe(stored);
+        expect(chain([{ ...releasePlan, deviceId: 'other' }])).toBe(stored);
+        expect(chain([releasePlan], [{ ...synth, bypassed: true }])).toBe(chain([], [{ ...synth, bypassed: true }]));
+        const exportTail = getAutoDetectedTailSeconds({
+            tailForDeviceType,
+            hostedTailSamplesByInstanceId: {},
+            engineSampleRate: 48_000,
+            honorMuted: false,
+            tracks: [track],
+            modulatorPlans: [{ ...releasePlan, targetTrackId: 'other' }],
+        });
+        expect(exportTail.seconds).toBe(getAutoDetectedTailSeconds({
+            tailForDeviceType, hostedTailSamplesByInstanceId: {}, engineSampleRate: 48_000, honorMuted: false, tracks: [track],
+        }).seconds);
+    });
+});

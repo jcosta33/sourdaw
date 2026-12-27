@@ -7,7 +7,8 @@ import {
     renderOffline,
     restoreCachedAudioBuffersFromIdb,
 } from '#/modules/AudioEngine/useCases';
-import { automationStore } from '#/modules/Automation/stores';
+import { automationStore, modulationStore } from '#/modules/Automation/stores';
+import { buildOfflineModulatorPlans } from '#/modules/Automation/useCases';
 import { defaultExternalPluginTailState, externalPluginTailStore } from '#/modules/PluginHost/stores';
 import { refreshExternalPluginTails } from '#/modules/PluginHost/useCases';
 import { isNativeProjectRuntimeAvailable } from '#/modules/Project/useCases';
@@ -226,6 +227,9 @@ const prepareRenderPlan = (run: ExportRunContext): void => {
         tracks,
         soloMode,
         automationLanes: automationStore.value?.lanes ?? [],
+        modulatorPlans: run.input.draft.autoTail
+            ? buildOfflineModulatorPlans({ tracks, modulators: modulationStore.value?.modulators ?? [] })
+            : [],
         hostedTailSamplesByInstanceId: (externalPluginTailStore.value ?? defaultExternalPluginTailState)
             .tailSamplesByInstanceId,
         engineSampleRate: engineSampleRateOf(engineRtDiagnosticsStore.value),

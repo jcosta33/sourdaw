@@ -24,9 +24,12 @@ export type TailAutomationLane = {
     points?: ReadonlyArray<{ value: number; curve: string }>;
 };
 
+export type TailModulatorPlan = { deviceId: string; parameterId: string; paramMax: number; canIncrease: boolean };
+
 export type ProjectDeviceTailsInput = {
     devices: ReadonlyArray<DeviceChainEntry>;
     automationLanes?: ReadonlyArray<TailAutomationLane>;
+    modulatorPlans?: ReadonlyArray<TailModulatorPlan>;
     /**
      * Resolves a device type to its declared tail. Injected rather than looked
      * up here: the descriptors live in Arrangement's models, and AudioEngine
@@ -85,10 +88,11 @@ function longestLaneValue({ linkedLaneId, maxValue, points = [] }: TailAutomatio
 
 /** A built-in synth's values with its release raised to the longest a lane reaches; any other device's as stored. */
 function withAutomatedRelease(
-    device: Pick<DeviceChainEntry, 'type' | 'parameterValues'>,
+    device: Pick<DeviceChainEntry, 'type' | 'parameterValues'> & { tail: TailDeclarationLike | undefined },
     release: number | undefined
 ): DeviceChainEntry['parameterValues'] {
-    const stored = device.parameterValues.release;
+    const stored = device.parameterValues.release ??
+        (device.tail?.kind === 'decaySeconds' ? device.tail.defaultSeconds : undefined);
     if (release === undefined || !isBuiltinSynthDevice(device.type) || stored === undefined) {
         return device.parameterValues;
     }
@@ -108,6 +112,7 @@ function withAutomatedRelease(
 export function projectDeviceTails({
     devices,
     automationLanes = [],
+    modulatorPlans = [],
     tailForDeviceType,
     hostedTailSamplesByInstanceId,
     engineSampleRate,
@@ -146,6 +151,16 @@ export function projectDeviceTails({
         const longest = longestLaneValue(lane);
         if (parameterId === 'release' && longest !== undefined) {
             automatedReleases.set(deviceIndex, Math.max(longest, automatedReleases.get(deviceIndex) ?? 0));
+        }
+    }
+
+    for (const plan of modulatorPlans) {
+        if (plan.parameterId !== 'release' || !plan.canIncrease) {
+            continue;
+        }
+        const index = projected.findIndex((device) => device.id === plan.deviceId && !device.bypassed && isBuiltinSynthDevice(device.type));
+        if (index >= 0) {
+            automatedReleases.set(index, Math.max(plan.paramMax, automatedReleases.get(index) ?? 0));
         }
     }
 

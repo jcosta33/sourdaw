@@ -11,6 +11,6 @@ import { heldSynthVoicesByTrack, type HeldSynthVoice } from '../useCases/schedul
 export function holdSynthVoice() {
     const advance = vi.fn<HeldSynthVoice['advance']>(() => false);
     const params = getSynthParamsFromDevices([]);
-    heldSynthVoicesByTrack.set('held-track', [{ deviceId: 'synth-1', params, lastRead: new Map(), advance }]);
+    heldSynthVoicesByTrack.set('held-track', [{ deviceId: 'synth-1', params, lastRead: new Map(), laneParams: new Set(), advance }]);
     return advance;
 }

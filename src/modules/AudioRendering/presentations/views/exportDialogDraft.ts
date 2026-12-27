@@ -7,6 +7,7 @@ import {
 import { getPluginById } from '#/modules/Arrangement/useCases';
 import { getAudioContext, getAutoDetectedTailSeconds, hostsPadOutputs } from '#/modules/AudioEngine/useCases';
 import { type AutomationLane } from '#/modules/Automation/stores';
+import { type buildOfflineModulatorPlans } from '#/modules/Automation/useCases';
 
 import { type DeliveryPreset, type DeliverySettings } from '../../models/DeliveryTarget';
 import {
@@ -31,6 +32,7 @@ export type TailDetectionSnapshot = {
     tracks: readonly Track[];
     soloMode: SoloMode;
     automationLanes: readonly AutomationLane[];
+    modulatorPlans: ReturnType<typeof buildOfflineModulatorPlans>;
     hostedTailSamplesByInstanceId: Readonly<Record<string, number>>;
     engineSampleRate: number | null;
 };
@@ -219,6 +221,7 @@ export const resolveEffectiveTailSeconds = (input: {
         tracks: input.snapshot.tracks,
         soloMode: input.snapshot.soloMode,
         automationLanes: input.snapshot.automationLanes,
+        modulatorPlans: input.snapshot.modulatorPlans,
     });
     return Math.max(DEFAULT_EXPORT_TAIL_SECONDS, detected.seconds);
 };
