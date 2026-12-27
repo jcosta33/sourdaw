@@ -47,14 +47,18 @@ export function isProofAutomationSegments(value: unknown): value is ProofAutomat
         if (typeof candidate !== 'object' || candidate === null) {
             return false;
         }
-        const segment = candidate as Partial<ProofAutomationSegment>;
+        const { startFrame, endFrame, startValue, endValue } = candidate as Partial<ProofAutomationSegment>;
         if (
-            !Number.isInteger(segment.startFrame) ||
-            !Number.isInteger(segment.endFrame) ||
-            segment.startFrame! < 0 ||
-            segment.endFrame! < segment.startFrame! ||
-            !Number.isFinite(segment.startValue) ||
-            !Number.isFinite(segment.endValue)
+            typeof startFrame !== 'number' ||
+            typeof endFrame !== 'number' ||
+            typeof startValue !== 'number' ||
+            typeof endValue !== 'number' ||
+            !Number.isInteger(startFrame) ||
+            !Number.isInteger(endFrame) ||
+            startFrame < 0 ||
+            endFrame < startFrame ||
+            !Number.isFinite(startValue) ||
+            !Number.isFinite(endValue)
         ) {
             return false;
         }

@@ -328,7 +328,11 @@ class ProofProcessor extends AudioWorkletProcessor {
                 only(msg, ['schemaVersion', 'command', 'target', 'correlation', 'scheduling']) &&
                 validIdentity('reset-integrated')
             ) {
-                this._lastFallbackControlSequence = correlation!.controlSequence as number;
+                const controlSequence = correlation?.controlSequence;
+                if (typeof controlSequence !== 'number') {
+                    return;
+                }
+                this._lastFallbackControlSequence = controlSequence;
                 inst.reset_integrated();
                 return;
             }
@@ -338,7 +342,11 @@ class ProofProcessor extends AudioWorkletProcessor {
                 order &&
                 validIdentity('reorder-modules')
             ) {
-                this._lastFallbackControlSequence = correlation!.controlSequence as number;
+                const controlSequence = correlation?.controlSequence;
+                if (typeof controlSequence !== 'number') {
+                    return;
+                }
+                this._lastFallbackControlSequence = controlSequence;
                 inst.reorder(order[0], order[1], order[2], order[3], order[4]);
                 return;
             }
@@ -444,16 +452,13 @@ class ProofProcessor extends AudioWorkletProcessor {
         if (!inst) {
             return;
         }
-        for (let scheduleIndex = 0; scheduleIndex < this._paramAutomation.length; scheduleIndex++) {
-            const schedule = this._paramAutomation[scheduleIndex]!;
-            while (
-                schedule.segmentIndex < schedule.segments.length - 1 &&
-                frame >= schedule.segments[schedule.segmentIndex]!.endFrame
-            ) {
-                schedule.segmentIndex++;
+        for (const schedule of this._paramAutomation) {
+            let segment = schedule.segments[schedule.segmentIndex];
+            while (segment && schedule.segmentIndex < schedule.segments.length - 1 && frame >= segment.endFrame) {
+                schedule.segmentIndex += 1;
+                segment = schedule.segments[schedule.segmentIndex];
             }
-            const segment = schedule.segments[schedule.segmentIndex]!;
-            if (frame < segment.startFrame) {
+            if (!segment || frame < segment.startFrame) {
                 continue;
             }
             let value = segment.startValue;

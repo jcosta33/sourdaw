@@ -1289,6 +1289,11 @@ describe('ProofProcessor offline output_gain automation', () => {
         for (const message of [
             {
                 type: 'paramAutomation',
+                paramId: 3,
+                segments: [{ startFrame: 0, endFrame: 10, startValue: 0, endValue: 1 }],
+            },
+            {
+                type: 'paramAutomation',
                 paramId: 2,
                 segments: [{ startFrame: 0, endFrame: 10, startValue: 0, endValue: 1 }],
             },
@@ -1307,11 +1312,6 @@ describe('ProofProcessor offline output_gain automation', () => {
                 type: 'paramAutomation',
                 paramId: 3,
                 segments: [{ startFrame: 0, endFrame: 10, startValue: 0, endValue: Number.NaN }],
-            },
-            {
-                type: 'paramAutomation',
-                paramId: 3,
-                segments: [{ startFrame: 0, endFrame: 10, startValue: 0, endValue: 1 }],
             },
         ]) {
             send(proc, message);

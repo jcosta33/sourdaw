@@ -10,14 +10,14 @@ import { scheduleTrackAutomationFixture } from './scheduleTrackAutomationFixture
 const SAMPLE_RATE = 48_000;
 const BEAT_SECONDS_AT_120_BPM = 0.5;
 
-function makeLane(parameterId: string, points: AutomationLane['points']): AutomationLane {
+function makeLane(parameterId: string, points: AutomationLane['points'], enabled = true): AutomationLane {
     return {
         id: 'lane-1',
         trackId: 'track-1',
         parameterId,
         parameterName: 'Output Gain',
         points,
-        enabled: true,
+        enabled,
         minValue: -24,
         maxValue: 24,
     };
@@ -105,28 +105,29 @@ describe('Proof output_gain offline automation (#9755)', () => {
     });
 
     it('schedules nothing for a disabled lane or a Proof parameter outside the binding', () => {
-        const record = (): void => {
-            throw new Error('scheduler must not write an unbound Proof lane');
+        const writes: string[] = [];
+        const record = (parameterId: string): void => {
+            writes.push(parameterId);
         };
 
         scheduleThroughProof(
-            {
-                ...makeLane('proof-1:output_gain', [
+            makeLane(
+                'proof-1:output_gain',
+                [
                     { id: 'start', beat: 0, value: 0, curve: 'linear', tension: 0 },
                     { id: 'end', beat: 2, value: -24, curve: 'linear', tension: 0 },
-                ]),
-                enabled: false,
-            },
+                ],
+                false
+            ),
             record
         );
         scheduleThroughProof(
-            {
-                ...makeLane('proof-1:input_gain', [
-                    { id: 'start', beat: 0, value: 0, curve: 'linear', tension: 0 },
-                    { id: 'end', beat: 2, value: 6, curve: 'linear', tension: 0 },
-                ]),
-            },
+            makeLane('proof-1:input_gain', [
+                { id: 'start', beat: 0, value: 0, curve: 'linear', tension: 0 },
+                { id: 'end', beat: 2, value: 6, curve: 'linear', tension: 0 },
+            ]),
             record
         );
+        expect(writes).toEqual([]);
     });
 });
