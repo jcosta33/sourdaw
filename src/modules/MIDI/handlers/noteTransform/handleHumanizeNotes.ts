@@ -81,6 +81,7 @@ export const handleHumanizeNotes = createHandler<'humanizeNotes'>({
     },
     validate: (action, context) => findHumanizeRefusal(action, context) === null,
     validationRefusalReason: findHumanizeRefusal,
+    compensationRefusalReason: findHumanizeRefusal,
     describe: (action, context) => prepareHumanizeNotes(action, context).description,
     isNoop: (action, context) => prepareHumanizeNotes(action, context).isNoop,
     validateSessionEntry: (entry) => {
