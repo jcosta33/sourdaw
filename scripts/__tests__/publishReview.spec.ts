@@ -9122,19 +9122,49 @@ describe('fresh reviewer dossier publication', () => {
         }
     });
 
-    it('keeps the whole-round fallback working when the dossier draws carry no authoring-model draw', () => {
+    it('keeps the whole-round fallback working and records its reason as a round limitation', () => {
+        const reason = 'every other harness on this machine is logged out or broken';
         const fixture = dossierFixture({
             plan: riskPlan(),
             labels: [{ name: 'claude-sonnet-4.5', description: 'Authored by claude-sonnet-4.5' }],
             document: {
                 ...reviewDocument,
                 body: 'Whole-round fallback: reviewed on claude-sonnet-4.5 after every other harness was unavailable.',
-                modelExhaustion: 'every other harness on this machine is logged out or broken',
+                modelExhaustion: reason,
             },
         });
         try {
             expect(publishReview(number, fixture.port)).toBe(99);
             expect(fixture.posted.review?.event).toBe('APPROVE');
+            const persisted = parseReviewDossier(fixture.readDossier());
+            expect(completedStances(persisted).every((stance) => stance.exhaustion === undefined)).toBe(true);
+            expect(persisted.limitations).toEqual([`same-model reviewer fallback: ${reason}`]);
+        } finally {
+            removeTemporaryDirectory(fixture.root);
+        }
+    });
+
+    it('refuses a same-head replay whose whole-round fallback reason changed and preserves the dossier', () => {
+        const reason = 'every other harness on this machine is logged out or broken';
+        const fixture = dossierFixture({
+            plan: riskPlan(),
+            labels: [{ name: 'claude-sonnet-4.5', description: 'Authored by claude-sonnet-4.5' }],
+            document: {
+                ...reviewDocument,
+                body: 'Whole-round fallback: reviewed on claude-sonnet-4.5 after every other harness was unavailable.',
+                modelExhaustion: reason,
+            },
+        });
+        try {
+            expect(publishReview(number, fixture.port)).toBe(99);
+            const dossierPath = join(fixture.bundle, 'dossier.json');
+            const before = readFileSync(dossierPath, 'utf8');
+            const reviewPath = join(fixture.bundle, 'review.json');
+            const document = JSON.parse(readFileSync(reviewPath, 'utf8')) as Record<string, unknown>;
+            writeFileSync(reviewPath, JSON.stringify({ ...document, modelExhaustion: 'a different reason' }));
+
+            expect(() => publishReview(number, fixture.port)).toThrow(/modelExhaustion mismatch for round limitation/u);
+            expect(readFileSync(dossierPath, 'utf8')).toBe(before);
         } finally {
             removeTemporaryDirectory(fixture.root);
         }

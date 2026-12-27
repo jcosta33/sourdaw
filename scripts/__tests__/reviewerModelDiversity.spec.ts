@@ -503,4 +503,16 @@ describe('authorMatchedReviewerModels', () => {
             )
         ).toEqual(new Set());
     });
+
+    it('matches a summary reviewer model that reuses an authoring model with no matching draw', () => {
+        expect(
+            authorMatchedReviewerModels(
+                {
+                    reviewerModel: 'gpt-6-luna',
+                    draws: [{ stance: 'correctness', reviewerModel: 'claude-sonnet-4.5' }],
+                },
+                [authorLabel]
+            )
+        ).toEqual(new Set(['gpt-6-luna']));
+    });
 });

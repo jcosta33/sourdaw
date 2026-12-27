@@ -365,7 +365,7 @@ describe('buildReviewDossier', () => {
         });
 
         expect(completedStances(result.dossier).every((stance) => stance.exhaustion === undefined)).toBe(true);
-        expect(result.dossier.limitations).toEqual([reason]);
+        expect(result.dossier.limitations).toEqual([`same-model reviewer fallback: ${reason}`]);
         expect(serializeReviewDossier(parseReviewDossier(JSON.parse(result.canonical)))).toBe(result.canonical);
     });
 
@@ -402,6 +402,37 @@ describe('buildReviewDossier', () => {
         expect(replay(reason).fromPersisted).toBe(true);
         expect(replay(reason).canonical).toBe(serializeReviewDossier(persisted));
         expect(() => replay('a different reason')).toThrow(/modelExhaustion mismatch/u);
+    });
+
+    it('refuses a changed reason for a summary-only fallback replayed from its round limitation', () => {
+        const reason = 'every other harness on this machine is logged out or broken';
+        const first = buildReviewDossier({
+            plan: PLAN,
+            persisted: undefined,
+            draws: DRAWS,
+            evidence: EVIDENCE,
+            comments: [],
+            recommendation: 'approve',
+            modelExhaustion: reason,
+            authorMatchedModels: ['model-summary'],
+        });
+        const persisted = appendReviewDossierEvents(first.dossier, [
+            { kind: 'review-published', reviewId: 5272945685 },
+        ]);
+        const replay = (modelExhaustion: string) =>
+            buildReviewDossier({
+                plan: PLAN,
+                persisted,
+                draws: DRAWS,
+                evidence: EVIDENCE,
+                comments: [],
+                recommendation: 'approve',
+                modelExhaustion,
+                authorMatchedModels: ['model-summary'],
+            });
+
+        expect(replay(reason).canonical).toBe(serializeReviewDossier(persisted));
+        expect(() => replay('a different reason')).toThrow(/modelExhaustion mismatch for round limitation/u);
     });
 
     it('recognizes only the canonical format as a persisted record', () => {

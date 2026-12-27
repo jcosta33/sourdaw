@@ -45,6 +45,13 @@ const DRAW_OUTCOMES: Record<ReviewDraw['outcome'], 'blocker-found' | 'clean'> = 
     findings: 'blocker-found',
 };
 
+/** Marks a round-level same-model fallback limitation and separates its bounded reason. */
+const MODEL_EXHAUSTION_LIMITATION_PREFIX = 'same-model reviewer fallback: ';
+
+function modelExhaustionLimitation(reason: string): string {
+    return `${MODEL_EXHAUSTION_LIMITATION_PREFIX}${reason}`;
+}
+
 function describeValue(value: unknown): string {
     return JSON.stringify(value) ?? typeof value;
 }
@@ -97,7 +104,7 @@ function assembleFromDraws(input: ReviewDossierBuildInput, draws: readonly Revie
     // stance-completed exhaustion event for a draw that did not fall back.
     const limitations =
         fallbackReason !== undefined && authorMatchedModels.size > 0 && !fallbackRepresentedByDraw
-            ? [fallbackReason]
+            ? [modelExhaustionLimitation(fallbackReason)]
             : [];
     const findingEvents = input.comments.map((comment, index): ReviewDossierEvent => ({
         kind: 'finding-accepted',
@@ -205,6 +212,15 @@ function assertRecordedModelExhaustion(dossier: ReviewDossier, modelExhaustion: 
             fail(
                 `review dossier publication modelExhaustion mismatch for stance "${event.stance}": ` +
                     `record has ${describeValue(event.exhaustion)}, expected ${describeValue(modelExhaustion)}`
+            );
+        }
+    }
+    const expectedLimitation = modelExhaustionLimitation(modelExhaustion);
+    for (const limitation of dossier.limitations) {
+        if (limitation.startsWith(MODEL_EXHAUSTION_LIMITATION_PREFIX) && limitation !== expectedLimitation) {
+            fail(
+                `review dossier publication modelExhaustion mismatch for round limitation: ` +
+                    `record has ${describeValue(limitation)}, expected ${describeValue(expectedLimitation)}`
             );
         }
     }
