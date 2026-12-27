@@ -218,13 +218,8 @@ export async function createCinematicTemplate(): Promise<void> {
         { startBeat: 84, endBeat: totalBeats, name: 'Coda', color: 'oklch(0.38 0.08 270)' },
     ]);
     addMarkers([
-        { beat: 0, name: 'Opening' },
-        { beat: 16, name: 'Theme' },
-        { beat: 40, name: 'Development' },
         { beat: 48, name: '6/8 Bridge' },
-        { beat: 64, name: 'Climax' },
         { beat: 72, name: '4/4 Return' },
-        { beat: 84, name: 'Coda' },
     ]);
 
     setMasterChain(masterTrack, 'cinematic');

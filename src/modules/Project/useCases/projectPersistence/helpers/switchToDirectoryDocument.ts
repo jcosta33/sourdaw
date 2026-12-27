@@ -17,7 +17,8 @@ import {
     type OutgoingProjectDisposition,
     type ReplacedProject,
 } from './replaceCrdtProjectWithTransportStopped';
-import { projectLoadEpoch } from './runProjectLoadTransaction';
+import { retainedProjectTransition } from './retainedProjectTransition';
+import { projectLoadEpoch, type ProjectLoadTransaction } from './runProjectLoadTransaction';
 import { stopActiveAutoSave } from './stopActiveAutoSave';
 
 export type DirectorySwitchOutcome =
@@ -29,6 +30,7 @@ type SwitchDirectoryInput = {
     outgoingProject: OutgoingProjectDisposition | undefined;
     canProceedBeforeSwitch: () => boolean;
     isTransactionCurrent: () => boolean;
+    transaction: ProjectLoadTransaction;
 };
 
 type TransientProjectFlags = { initialized: boolean; loading: boolean };
@@ -48,7 +50,8 @@ type SwitchState = {
 function restorePreviousAudioGraph(): void {
     let stripsRestored = false;
     try {
-        stripsRestored = ensureTrackStrips().status === 'ready';
+        stripsRestored =
+            retainedProjectTransition.runWithoutOutgoingEditTracking(() => ensureTrackStrips()).status === 'ready';
     } catch (error) {
         logger.error(new Error('[loadProject] Previous audio graph restoration failed', { cause: error }));
     }
@@ -69,12 +72,14 @@ function restartPreviousProjectPersistence(): void {
 }
 
 function shouldRestoreTransientState(
-    previousTransientState: TransientProjectFlags,
-    claimedProjectState: ProjectStoreState | null,
+    {
+        previousTransientState,
+        claimedProjectState,
+    }: Pick<SwitchState, 'previousTransientState' | 'claimedProjectState'>,
     project: ProjectStoreState,
-    current: boolean
+    canRestoreAsOwner: boolean
 ): boolean {
-    if (current || project === claimedProjectState) {
+    if (canRestoreAsOwner || project === claimedProjectState) {
         return true;
     }
     // `settleClosedTakes()` can call `saveProject()`, writing a fresh
@@ -82,7 +87,25 @@ function shouldRestoreTransientState(
     // superseding `newProject` / `replaceProjectData` claims
     // `initialized: false`, so requiring both flags restores `loading: false`
     // without clobbering the successor.
-    return previousTransientState.initialized && project.loading && project.initialized;
+    return Boolean(previousTransientState?.initialized) && project.loading && project.initialized;
+}
+
+function restoreRetainedStateIfOwned(state: SwitchState, current: boolean, transaction: ProjectLoadTransaction): void {
+    if (!retainedProjectTransition.isOwner(transaction)) {
+        return;
+    }
+    const canRestoreAsOwner = current || transaction.canActivate();
+    if (state.previousTransientState) {
+        const project = projectStore.value;
+        if (!project || !shouldRestoreTransientState(state, project, canRestoreAsOwner)) {
+            return;
+        }
+    } else if (!canRestoreAsOwner) {
+        return;
+    }
+    if (retainedProjectTransition.restoreAfterAbort(transaction)) {
+        markOutgoingProjectDirtyAfterAbort();
+    }
 }
 
 /**
@@ -92,7 +115,12 @@ function shouldRestoreTransientState(
  * still live, and without clobbering a superseding transition's
  * `{ loading: true, initialized: false }` flags.
  */
-function restorePreSwitchState(state: SwitchState, explicit: boolean, isTransactionCurrent: () => boolean): void {
+function restorePreSwitchState(
+    state: SwitchState,
+    explicit: boolean,
+    isTransactionCurrent: () => boolean,
+    transaction: ProjectLoadTransaction
+): void {
     if (state.restored) {
         return;
     }
@@ -101,18 +129,10 @@ function restorePreSwitchState(state: SwitchState, explicit: boolean, isTransact
     if (!current && captureProjectIdentity() !== state.outgoingProjectIdentity) {
         return;
     }
-    const project = projectStore.value;
-    if (
-        project &&
-        state.previousTransientState &&
-        shouldRestoreTransientState(state.previousTransientState, state.claimedProjectState, project, current)
-    ) {
-        projectStore.set({ ...project, ...state.previousTransientState });
-        markOutgoingProjectDirtyAfterAbort();
-    }
     if (explicit && state.graphTeardownStarted) {
         restorePreviousAudioGraph();
     }
+    restoreRetainedStateIfOwned(state, current, transaction);
     if (state.previousPersistenceStopped) {
         restartPreviousProjectPersistence();
     }
@@ -146,7 +166,7 @@ async function teardownBeforeDirectorySwitch(
         }
     }
     onGraphTeardownStarted();
-    resetAudioGraph();
+    retainedProjectTransition.runWithoutOutgoingEditTracking(resetAudioGraph);
     if (explicit) {
         await unloadPluginsBeforeProjectSwitch();
         if (!canProceedBeforeSwitch()) {
@@ -156,21 +176,20 @@ async function teardownBeforeDirectorySwitch(
     return true;
 }
 
-function claimLoadingTransition(state: SwitchState): void {
+function claimLoadingTransition(state: SwitchState, transaction: ProjectLoadTransaction): void {
     // Publish the transition while the outgoing arrangement still owns the
     // current offsets, so working-view persistence can flush before the
     // authority switch resets root projections.
     const outgoingProjectState = projectStore.value;
-    if (!outgoingProjectState || outgoingProjectState.loading) {
+    if (!outgoingProjectState || (outgoingProjectState.loading && !retainedProjectTransition.hasActiveClaim())) {
         return;
     }
-    state.previousTransientState = {
-        initialized: outgoingProjectState.initialized,
-        loading: outgoingProjectState.loading,
-    };
-    const claimedState = { ...outgoingProjectState, loading: true };
-    state.claimedProjectState = claimedState;
-    projectStore.set(claimedState);
+    state.previousTransientState = retainedProjectTransition.claimLoading(
+        outgoingProjectState,
+        { loading: true },
+        transaction
+    );
+    state.claimedProjectState = projectStore.value;
     state.loadingSetByThisLoad = true;
 }
 
@@ -182,7 +201,11 @@ async function handleDirectorySwitchError(
         explicit,
         canProceedBeforeSwitch,
         isTransactionCurrent,
-    }: Pick<SwitchDirectoryInput, 'directory' | 'explicit' | 'canProceedBeforeSwitch' | 'isTransactionCurrent'>
+        transaction,
+    }: Pick<
+        SwitchDirectoryInput,
+        'directory' | 'explicit' | 'canProceedBeforeSwitch' | 'isTransactionCurrent' | 'transaction'
+    >
 ): Promise<DirectorySwitchOutcome> {
     if (state.authorityReplaced) {
         await settleAbandonedDirectoryReset(state.replaced);
@@ -198,7 +221,7 @@ async function handleDirectorySwitchError(
         );
         throw error;
     }
-    restorePreSwitchState(state, explicit, isTransactionCurrent);
+    restorePreSwitchState(state, explicit, isTransactionCurrent, transaction);
     if (!canProceedBeforeSwitch()) {
         return { status: 'aborted' };
     }
@@ -216,6 +239,7 @@ export async function switchToDirectoryDocument({
     outgoingProject,
     canProceedBeforeSwitch,
     isTransactionCurrent,
+    transaction,
 }: SwitchDirectoryInput): Promise<DirectorySwitchOutcome> {
     const releaseRuntimeTransition = await projectLoadEpoch.acquireRuntimeTransition();
     const state: SwitchState = {
@@ -232,6 +256,7 @@ export async function switchToDirectoryDocument({
 
     try {
         if (!canProceedBeforeSwitch()) {
+            restorePreSwitchState(state, explicit, isTransactionCurrent, transaction);
             return { status: 'aborted' };
         }
         stopActiveAutoSave();
@@ -240,10 +265,10 @@ export async function switchToDirectoryDocument({
             state.graphTeardownStarted = true;
         });
         if (!tornDown) {
-            restorePreSwitchState(state, explicit, isTransactionCurrent);
+            restorePreSwitchState(state, explicit, isTransactionCurrent, transaction);
             return { status: 'aborted' };
         }
-        claimLoadingTransition(state);
+        claimLoadingTransition(state, transaction);
         const reset = await replaceCrdtProjectWithTransportStopped({
             replaceProject: (onAuthorityReplaced, isQuietAtSwitch) =>
                 directory.commitDocument({ onAuthorityReplaced, isQuietAtSwitch }),
@@ -255,7 +280,7 @@ export async function switchToDirectoryDocument({
         });
         if (reset.status === 'refused') {
             if (reset.reason === 'superseded' || !canProceedBeforeSwitch()) {
-                restorePreSwitchState(state, explicit, isTransactionCurrent);
+                restorePreSwitchState(state, explicit, isTransactionCurrent, transaction);
                 return { status: 'aborted' };
             }
             throw new Error(`[loadProject] Project directory replacement refused (${reset.reason})`);
@@ -269,6 +294,7 @@ export async function switchToDirectoryDocument({
             explicit,
             canProceedBeforeSwitch,
             isTransactionCurrent,
+            transaction,
         });
     } finally {
         releaseRuntimeTransition();

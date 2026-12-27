@@ -25,8 +25,17 @@ export function computeLevainZoneTables(
                 zone.loVel,
                 zone.hiVel
             );
+            if (zone.isRelease) {
+                builder.mark_last_zone_release();
+            }
         }
-        if (!builder.build(request.numArticulations, request.numMics)) {
+        let built: boolean;
+        if (request.velocityFallback) {
+            built = builder.build_with_velocity_fallback(request.numArticulations, request.numMics);
+        } else {
+            built = builder.build(request.numArticulations, request.numMics);
+        }
+        if (!built) {
             throw new Error('Levain zone tables exceed the DSP dimension or capacity limits');
         }
         return { lut: builder.lut(), arena: builder.arena() };

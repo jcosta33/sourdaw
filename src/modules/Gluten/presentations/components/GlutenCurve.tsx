@@ -52,7 +52,7 @@ export const GlutenCurve = ({
     accentColor,
 }: GlutenCurveProps): ReactElement => {
     const canvasRef = useRef<HTMLCanvasElement>(null);
-    const isDragging = useRef<'threshold' | null>(null);
+    const drag = useRef<{ pointerId: number; startY: number; threshold: number; anchored: boolean } | null>(null);
     const draggedThreshold = useRef<number | null>(null);
 
     useEffect(() => {
@@ -236,14 +236,24 @@ export const GlutenCurve = ({
             return;
         }
 
-        isDragging.current = 'threshold';
+        if (drag.current) {
+            return;
+        }
+        const rect = canvas.getBoundingClientRect();
+        const startY = ((event.clientY - rect.top) * height) / rect.height;
+        const output = computeOutput(threshold, threshold, ratio, knee) + makeup;
+        const handleY = 10 + ((DB_MAX - output) / (DB_MAX - DB_MIN)) * (height - 20);
+        // Keep absolute positioning for clicks away from the handle. Grabbing
+        // the dot moves from its input threshold, even when makeup shifts it.
+        drag.current = { pointerId: event.pointerId, startY, threshold, anchored: Math.abs(startY - handleY) <= 6.2 };
         draggedThreshold.current = null;
         canvas.setPointerCapture(event.pointerId);
         canvas.style.cursor = 'grabbing';
     }
 
     function handlePointerMove(event: React.PointerEvent<HTMLCanvasElement>): void {
-        if (isDragging.current !== 'threshold' || !onThresholdChange) {
+        const active = drag.current;
+        if (!active || active.pointerId !== event.pointerId || !onThresholdChange) {
             return;
         }
 
@@ -253,41 +263,39 @@ export const GlutenCurve = ({
         }
 
         const rect = canvas.getBoundingClientRect();
-        if (rect.height <= 0) {
+        if (rect.height <= 0 || height <= 20) {
             return;
         }
 
         const plotH = height - 20;
-        const logicalY = ((event.clientY - rect.top) / rect.height) * height;
-        const yRatio = (logicalY - 10) / plotH;
-        const db = DB_MAX - yRatio * (DB_MAX - DB_MIN);
+        const logicalY = ((event.clientY - rect.top) * height) / rect.height;
+        const originY = active.anchored ? active.startY : 10;
+        const originDb = active.anchored ? active.threshold : DB_MAX;
+        const db = originDb + ((originY - logicalY) / plotH) * (DB_MAX - DB_MIN);
         const next = Math.max(-60, Math.min(0, db));
+        if (next === (draggedThreshold.current ?? active.threshold)) {
+            return;
+        }
         draggedThreshold.current = next;
         onThresholdChange(next, true);
     }
 
-    function handlePointerUp(event: React.PointerEvent<HTMLCanvasElement>): void {
-        if (!onThresholdChange) {
+    function endDrag(event: React.PointerEvent<HTMLCanvasElement>): void {
+        const active = drag.current;
+        if (!active || active.pointerId !== event.pointerId) {
             return;
         }
-
-        const canvas = canvasRef.current;
-        if (!canvas) {
-            return;
-        }
-
-        const wasDragging = isDragging.current === 'threshold';
         const settled = draggedThreshold.current;
-        isDragging.current = null;
+        drag.current = null;
         draggedThreshold.current = null;
-        canvas.releasePointerCapture(event.pointerId);
-        canvas.style.cursor = 'grab';
-
-        // The commit. A press that never moved has no settled value and must not
-        // write anything — otherwise a stray click would land an undo entry that
-        // changes nothing.
-        if (wasDragging && settled !== null) {
-            onThresholdChange(settled, false);
+        event.currentTarget.style.cursor = 'grab';
+        if (settled === null || settled === active.threshold) {
+            return;
+        }
+        if (event.type === 'pointerup') {
+            onThresholdChange?.(settled, false);
+        } else {
+            onThresholdChange?.(active.threshold, true);
         }
     }
 
@@ -302,7 +310,9 @@ export const GlutenCurve = ({
             role="img"
             onPointerDown={handlePointerDown}
             onPointerMove={handlePointerMove}
-            onPointerUp={handlePointerUp}
+            onPointerUp={endDrag}
+            onPointerCancel={endDrag}
+            onLostPointerCapture={endDrag}
         />
     );
 };

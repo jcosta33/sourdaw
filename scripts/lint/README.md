@@ -4,7 +4,8 @@ For checks, `scripts/runLint.ts` runs the existing native `.oxlintrc.json` pass,
 plugins in `.oxlint-plugins.json`, then the retained `eslint.config.mjs` pass and the
 read-only quality pass in `.oxlint-quality.json`. The plugin
 and final ESLint passes retain the previous ESLint targets and ignore set, with
-`scripts/lint/sourdaw.mjs` explicitly added to their full targets. The native pass
+`scripts/lint/sourdaw.mjs` explicitly added to their full targets. The final ESLint pass also
+names `releasingTypeScriptParser.mjs` and `reportPeakHeap.mjs` from that directory. The native pass
 excludes some JavaScript tooling and existing TypeScript debt that still needs these checks.
 The native phase permits an unmatched selection so an intentionally ignored focused
 target can reach those enforcing passes. The plugin phase still rejects an empty

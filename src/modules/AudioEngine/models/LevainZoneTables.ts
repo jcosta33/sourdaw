@@ -11,12 +11,14 @@ export type LevainZoneSpan = {
     hiKey: number;
     loVel: number;
     hiVel: number;
+    isRelease?: boolean;
 };
 
 export type LevainZoneTableRequest = {
     zones: readonly LevainZoneSpan[];
     numArticulations: number;
     numMics: number;
+    velocityFallback?: boolean;
 };
 
 /**

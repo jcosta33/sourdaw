@@ -1,7 +1,7 @@
 import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 import { captureAgentProjectInspectionState } from '#/app/captureCommandBatchPreflightState';
 import { createNoopAudioDeviceRuntimeSink } from '#/helpers/__tests__/audioDeviceRuntimeSink.mock';
-import { runtimeGraphTopology } from '#/modules/Arrangement/useCases';
+import { ensureSendTargetLiveStrip, runtimeGraphTopology } from '#/modules/Arrangement/useCases';
 import {
     configureAudioDeviceRuntimeSink,
     configureRuntimeGraphProjectRevisionValidator,
@@ -21,6 +21,7 @@ import {
     getCrdtDoc,
     inspectAgentProjectDivergence,
 } from '#/modules/CrdtDocument/useCases';
+import { sendTargetStripProjection } from '#/modules/Routing/useCases';
 
 import {
     configureAiWorkflowCommandCheckpointRuntime,
@@ -66,6 +67,7 @@ export function configureAiWorkflowCommandPreflightFixture(projectId?: string): 
         (expectedProjectRevision) => captureProjectRevision() === expectedProjectRevision
     );
     configureRuntimeGraphTopologyValidator(runtimeGraphTopology.matchesCurrentProject);
+    sendTargetStripProjection.configure(ensureSendTargetLiveStrip);
     commandBatchPreflightPort.setProvider(captureFixturePreflightState);
     // Bootstrap wires these three from the same providers. A fixture that supplies only the preflight
     // seam leaves divergence classification, project inspection and command preview answering from

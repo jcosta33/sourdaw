@@ -43,7 +43,7 @@ vi.mock('../../../repositories/peerConnection', () => ({
     }),
 }));
 
-vi.mock('../getCollaborationAssetOwnerId', () => ({
+vi.mock('../../../ports/collaborationAssetOwner', () => ({
     collaborationAssetOwnership: { getOwnerId: () => 'project-owner-1' },
 }));
 

@@ -18,4 +18,5 @@ export { setYeastProcessorParam } from './setYeastProcessorParam';
 export { getYeastHandlers } from './getYeastHandlers';
 export { captureOfflineYeastProjections } from './captureOfflineYeastProjections';
 export { findYeastDevice } from './findYeastDevice';
+export { getYeastCommandDeviceTypes } from './getYeastCommandDeviceTypes';
 export { copyYeastRack } from './copyYeastRack';

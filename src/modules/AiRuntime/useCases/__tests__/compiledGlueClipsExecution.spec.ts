@@ -9,7 +9,7 @@ import {
 import { trackStore, type Clip, type Track } from '#/modules/Arrangement/stores';
 import { getArrangementHandlers } from '#/modules/Arrangement/useCases';
 import { automationStore } from '#/modules/Automation/stores';
-import { configureCollaborationAssetOwner } from '#/modules/Collaboration/useCases';
+import { configureCollaborationAssetOwner } from '#/modules/Collaboration/ports';
 import { clearHandlerRegistry, registerHandlerMap } from '#/modules/Command/stores';
 import {
     clearUndoHistory,

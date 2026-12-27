@@ -366,9 +366,35 @@ type IntegrationFromZero = {
     boundaries: readonly number[];
     clocks: readonly IntegrationClock[];
     segments: readonly SegmentShape[];
+    invertible: boolean;
 };
 
 const integrationsFromZero = new WeakMap<readonly TempoChange[], IntegrationFromZero>();
+
+function isPositiveFinite(value: number): boolean {
+    return Number.isFinite(value) && value > 0;
+}
+
+function isFlatSegment({ active, target }: SegmentShape): boolean {
+    return !active || active.curve === 'instant' || !target || target.tempo === active.tempo;
+}
+
+function isTableInvertible(clocks: readonly IntegrationClock[], segments: readonly SegmentShape[]): boolean {
+    return (
+        clocks.every((clock) => Number.isFinite(clock.seconds)) &&
+        segments.every(
+            (segment) =>
+                isPositiveFinite(segment.startTempo) &&
+                (isFlatSegment(segment) ||
+                    (segment.active !== undefined &&
+                        segment.target !== undefined &&
+                        Number.isFinite(segment.active.beat) &&
+                        Number.isFinite(segment.target.beat) &&
+                        isPositiveFinite(segment.active.tempo) &&
+                        isPositiveFinite(segment.target.tempo)))
+        )
+    );
+}
 
 /**
  * Only a non-empty searchable list has a table. A non-empty list always has a
@@ -406,7 +432,7 @@ function buildIntegrationFromZero(sortedChanges: readonly TempoChange[]): Integr
             )
         );
     }
-    return { boundaries, clocks, segments };
+    return { boundaries, clocks, segments, invertible: isTableInvertible(clocks, segments) };
 }
 
 function secondsFromZero({ boundaries, clocks, segments }: IntegrationFromZero, toBeat: number): number {
@@ -507,17 +533,141 @@ export function beatToSamples(
     return Math.round(secondsAcrossSortedTempoRange(sortedChanges, 0, beat, defaultTempo) * sampleRate);
 }
 
-export function samplesToBeat(
-    changes: readonly TempoChange[],
-    samples: number,
-    defaultTempo: number,
-    sampleRate: number
-): number {
-    if (samples === 0) {
-        return 0;
+function findLastBoundaryAtOrBeforeSeconds(clocks: readonly IntegrationClock[], targetSeconds: number): number {
+    let low = 1;
+    let high = clocks.length;
+    while (low < high) {
+        const middle = (low + high) >>> 1;
+        const clock = clocks[middle];
+        if (clock !== undefined && clock.seconds <= targetSeconds) {
+            low = middle + 1;
+        } else {
+            high = middle;
+        }
     }
-    const sortedChanges = sortTempoChanges(changes);
-    const targetSeconds = samples / sampleRate;
+    return low;
+}
+
+function findSnappedBoundaryBeat(
+    table: IntegrationFromZero,
+    segIndex: number,
+    targetSeconds: number,
+    zeroBeat: number | undefined
+): number | undefined {
+    if (zeroBeat !== undefined && Math.abs(targetSeconds) < 1e-12) {
+        return zeroBeat;
+    }
+    const segClock = segIndex > 0 ? table.clocks[segIndex] : undefined;
+    if (segClock !== undefined && Math.abs(segClock.seconds - targetSeconds) < 1e-12) {
+        let earliest = segIndex;
+        while (earliest > 1 && Math.abs((table.clocks[earliest - 1]?.seconds ?? Number.NaN) - targetSeconds) < 1e-12) {
+            earliest--;
+        }
+        return table.boundaries[earliest];
+    }
+    const nextClock = table.clocks[segIndex + 1];
+    if (nextClock !== undefined && Math.abs(nextClock.seconds - targetSeconds) < 1e-12) {
+        return table.boundaries[segIndex + 1];
+    }
+    return undefined;
+}
+
+function bisectRampSegment(
+    segment: SegmentShape,
+    baseClock: IntegrationClock,
+    range: readonly [number, number],
+    targetSeconds: number
+): number {
+    const [baseBeat, nextBeat] = range;
+    function secondsAt(beat: number): number {
+        return advanceClock(baseClock, segmentSecondsOf(segment, baseBeat, beat)).seconds;
+    }
+    let lowerBeat = baseBeat;
+    let upperBeat = Math.min(nextBeat, baseBeat + 1);
+    let step = 1;
+    while (upperBeat < nextBeat && secondsAt(upperBeat) < targetSeconds) {
+        lowerBeat = upperBeat;
+        while (Number.isFinite(step) && baseBeat + step <= upperBeat && baseBeat + step < nextBeat) {
+            step *= 2;
+        }
+        upperBeat = Number.isFinite(baseBeat + step) ? Math.min(nextBeat, baseBeat + step) : nextBeat;
+    }
+    for (let iteration = 0; iteration < 64; iteration++) {
+        const midpoint = (lowerBeat + upperBeat) / 2;
+        if (midpoint === lowerBeat || midpoint === upperBeat) {
+            const lowerErr = Math.abs(secondsAt(lowerBeat) - targetSeconds);
+            const upperErr = Math.abs(secondsAt(upperBeat) - targetSeconds);
+            return upperErr <= lowerErr ? upperBeat : lowerBeat;
+        }
+        if (secondsAt(midpoint) < targetSeconds) {
+            lowerBeat = midpoint;
+        } else {
+            upperBeat = midpoint;
+        }
+    }
+    return (lowerBeat + upperBeat) / 2;
+}
+
+function invertFromZeroTable(
+    table: IntegrationFromZero,
+    zeroBeat: number | undefined,
+    targetSeconds: number
+): number | undefined {
+    const low = findLastBoundaryAtOrBeforeSeconds(table.clocks, targetSeconds);
+    const segIndex = low - 1;
+    const snapped = findSnappedBoundaryBeat(table, segIndex, targetSeconds, zeroBeat);
+    if (snapped !== undefined) {
+        return snapped;
+    }
+    const segment = table.segments[segIndex];
+    const baseClock = table.clocks[segIndex];
+    const baseBeat = table.boundaries[segIndex];
+    if (segment === undefined || baseClock === undefined || baseBeat === undefined) {
+        return undefined;
+    }
+    if (isFlatSegment(segment)) {
+        return baseBeat + (targetSeconds - baseClock.seconds + baseClock.compensation) / (60 / segment.startTempo);
+    }
+    const nextBeat = table.boundaries[low];
+    if (nextBeat === undefined) {
+        return undefined;
+    }
+    return bisectRampSegment(segment, baseClock, [baseBeat, nextBeat], targetSeconds);
+}
+
+function invertNegativeBeforeFirstChange(firstChange: TempoChange, targetSeconds: number): number | undefined {
+    if (!isPositiveFinite(firstChange.tempo)) {
+        return undefined;
+    }
+    if (firstChange.beat === 0 && Math.abs(targetSeconds) < 1e-12) {
+        return firstChange.beat;
+    }
+    if (firstChange.beat === 0 || Math.abs(targetSeconds) >= 1e-12) {
+        return targetSeconds / (60 / firstChange.tempo);
+    }
+    return undefined;
+}
+
+function tryInvertSortedChanges(sortedChanges: readonly TempoChange[], targetSeconds: number): number | undefined {
+    const firstChange = sortedChanges[0];
+    if (!searchableSortedLists.has(sortedChanges) || firstChange === undefined || firstChange.beat < 0) {
+        return undefined;
+    }
+    if (targetSeconds < 0) {
+        return invertNegativeBeforeFirstChange(firstChange, targetSeconds);
+    }
+    const table = getIntegrationFromZero(sortedChanges);
+    if (!table?.invertible) {
+        return undefined;
+    }
+    return invertFromZeroTable(table, firstChange.beat === 0 ? firstChange.beat : undefined, targetSeconds);
+}
+
+function bisectSamplesToBeat(
+    sortedChanges: readonly TempoChange[],
+    targetSeconds: number,
+    defaultTempo: number
+): number {
     for (const change of sortedChanges) {
         if (
             Math.abs(secondsAcrossSortedTempoRange(sortedChanges, 0, change.beat, defaultTempo) - targetSeconds) < 1e-12
@@ -548,6 +698,29 @@ export function samplesToBeat(
         }
     }
     return (lowerBeat + upperBeat) / 2;
+}
+
+export function samplesToBeat(
+    changes: readonly TempoChange[],
+    samples: number,
+    defaultTempo: number,
+    sampleRate: number
+): number {
+    if (samples === 0) {
+        return 0;
+    }
+    const targetSeconds = samples / sampleRate;
+    if (!Number.isFinite(targetSeconds)) {
+        return targetSeconds;
+    }
+    const sortedChanges = sortTempoChanges(changes);
+    if (sortedChanges.length === 0 && isPositiveFinite(defaultTempo)) {
+        return targetSeconds / (60 / defaultTempo);
+    }
+    return (
+        tryInvertSortedChanges(sortedChanges, targetSeconds) ??
+        bisectSamplesToBeat(sortedChanges, targetSeconds, defaultTempo)
+    );
 }
 
 export function splitRangeAtTempoChanges(

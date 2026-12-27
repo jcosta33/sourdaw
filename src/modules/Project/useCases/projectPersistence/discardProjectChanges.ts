@@ -1,4 +1,4 @@
-import { captureProjectIdentity, compactProject } from '#/modules/CrdtDocument/useCases';
+import { captureProjectRootIdentity, compactProject } from '#/modules/CrdtDocument/useCases';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
 import { readNamedProjectJson } from '../../repositories/project/readNamedProjectJson';
@@ -33,15 +33,18 @@ export async function discardProjectChanges(): Promise<boolean> {
     // and activates after the checks below. A transaction allocated only for the
     // saved-copy load would let such a transition lose to the discard.
     const transaction = runProjectLoadTransaction();
-    const projectIdentity = captureProjectIdentity();
+    const projectRootIdentity = captureProjectRootIdentity();
     // Identity, not revision: Don't Save already discards every edit, and the
     // native close request is only honoured while the document is unchanged from
     // the dialog. The discard's own writes (the stop's transport halt, the
     // replacement's `loading` publication, a closing take's commit) move the
     // revision and the store object, and must never refuse it; only another
-    // project, which moves the document identity, does.
+    // project, which installs another root document, does. The root document's
+    // identity, unlike the document-set epoch, also ignores the discard's own
+    // prepare: leaving a collaboration session removes the branch document
+    // without replacing the open project.
     const stillOwnsProject = (): boolean =>
-        projectStore.value?.createdAt === project.createdAt && captureProjectIdentity() === projectIdentity;
+        projectStore.value?.createdAt === project.createdAt && captureProjectRootIdentity() === projectRootIdentity;
     // Checked only before this discard's load transaction prepares. Its
     // prepare() claims the newest epoch, so the captured one reads as superseded
     // by the discard itself; from then on the transaction's own supersession is

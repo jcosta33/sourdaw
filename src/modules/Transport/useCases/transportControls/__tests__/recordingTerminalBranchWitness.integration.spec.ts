@@ -29,8 +29,8 @@ import {
     replaceCrdtDoc,
     resetCrdtProjectAuthority,
 } from '#/modules/CrdtDocument/useCases';
-import { transportStore } from '#/modules/Transport/stores';
 
+import { transportStore } from '../../../stores/transportStore';
 import { createNativeRecordingPassClock } from '../../playheadScheduler/createNativeRecordingPassClock';
 import { createRecordingCaptureClocks } from '../createRecordingCaptureClocks';
 import { recordingLifecycle } from '../recordingLifecycle';
@@ -350,7 +350,10 @@ describe('recording terminal publishes only under its captured root (issue #5289
 
         mocks.releaseHeldTerminal(completedAudioRecording());
         await vi.waitFor(() => {
-            expect(mocks.notifyUser).toHaveBeenCalled();
+            expect(mocks.notifyUser).toHaveBeenCalledWith(
+                'Recording stopped — the project switched branches while the take was finishing, so it was not kept.',
+                'warning'
+            );
         });
 
         expect(documentClipIds()).toEqual(successorClipIdsBeforeRelease);
@@ -457,7 +460,10 @@ describe('recording terminal publishes only under its captured root (issue #5289
 
         rejectCommit?.(new Error('commit refused'));
         await vi.waitFor(() => {
-            expect(mocks.notifyUser).toHaveBeenCalled();
+            expect(mocks.notifyUser).toHaveBeenCalledWith(
+                'Recording failed — the take was not kept on this branch.',
+                'error'
+            );
         });
 
         // The catch's guarded discard never ran: the successor keeps its clip in
@@ -466,10 +472,6 @@ describe('recording terminal publishes only under its captured root (issue #5289
         expect(storeClipIds()).toEqual(successorClipsWithProvisional);
         expect(documentClipIds()).toEqual(successorClipsWithProvisional);
         expect(committedEntryCount()).toBe(0);
-        expect(mocks.notifyUser).toHaveBeenCalledWith(
-            'Recording failed — the take was not kept on this branch.',
-            'error'
-        );
     });
 
     it('keeps the successor untouched through a real native wrap producer', async () => {

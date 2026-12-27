@@ -7,6 +7,7 @@ import { handleRemoveDevice } from '../handleRemoveDevice';
 const mocks = vi.hoisted(() => ({
     prepareRemoveDevice: vi.fn(),
     getTrackStoreState: vi.fn(),
+    getDevicePatchOwnerIncarnation: vi.fn(),
 }));
 
 vi.mock('../../../useCases/device/prepareRemoveDevice', () => ({
@@ -15,6 +16,10 @@ vi.mock('../../../useCases/device/prepareRemoveDevice', () => ({
 
 vi.mock('../../../useCases/getTrackStoreState', () => ({
     getTrackStoreState: mocks.getTrackStoreState,
+}));
+
+vi.mock('../../../useCases/device/getDevicePatchOwnerIncarnation', () => ({
+    getDevicePatchOwnerIncarnation: mocks.getDevicePatchOwnerIncarnation,
 }));
 
 describe('handleRemoveDevice', () => {
@@ -80,6 +85,58 @@ describe('handleRemoveDevice', () => {
                 deviceIndex: 1,
                 expectedDeviceIds: ['before', 'after'],
             },
+        });
+    });
+
+    describe('patch-owner tracking', () => {
+        const owner = { trackObjectId: 'track-object', deviceObjectId: 'device-object' };
+
+        function removalDescribedFor(type: string) {
+            const device = { id: 'd1', name: type, type, bypassed: false, parameterValues: {} };
+            mocks.getTrackStoreState.mockReturnValue({ tracks: [{ id: 't1', devices: [device] }] });
+            mocks.getDevicePatchOwnerIncarnation.mockReturnValue(owner);
+            return handleRemoveDevice.describe({ type: 'removeDevice', payload: { deviceId: 'd1' } }).inverseAction;
+        }
+
+        it('records the owner a Grinder removal retires', () => {
+            const inverse = removalDescribedFor('grinder');
+
+            expect(mocks.getDevicePatchOwnerIncarnation).toHaveBeenCalledExactlyOnceWith({
+                trackId: 't1',
+                deviceId: 'd1',
+            });
+            expect(inverse?.type === 'restoreDevice' && inverse.payload.removedOwner).toEqual(owner);
+        });
+
+        it('records no owner for a device whose history does not track one', () => {
+            const inverse = removalDescribedFor('builtin-eq');
+
+            expect(mocks.getDevicePatchOwnerIncarnation).not.toHaveBeenCalled();
+            expect(inverse?.type === 'restoreDevice' && Object.hasOwn(inverse.payload, 'removedOwner')).toBe(false);
+        });
+
+        function persistedRemoval(type: string) {
+            return {
+                action: { type: 'removeDevice', payload: { deviceId: 'd1' } },
+                inverseAction: {
+                    type: 'restoreDevice',
+                    payload: {
+                        trackId: 't1',
+                        deviceSnapshot: { id: 'd1', name: type, type, bypassed: false, parameterValues: {} },
+                        deviceIndex: 0,
+                        expectedDeviceIds: [],
+                        removedOwner: owner,
+                    },
+                },
+            } as const;
+        }
+
+        it('accepts a persisted Grinder removal that carries its retired owner', () => {
+            expect(handleRemoveDevice.validateSessionEntry?.(persistedRemoval('grinder'))).toBe(true);
+        });
+
+        it('rejects a persisted removal that carries an owner for a device whose history does not track one', () => {
+            expect(handleRemoveDevice.validateSessionEntry?.(persistedRemoval('builtin-eq'))).toBe(false);
         });
     });
 

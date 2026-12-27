@@ -10,8 +10,9 @@ import { Input } from '#/components/ui/input';
 import { Popover, PopoverContent, PopoverTrigger } from '#/components/ui/popover';
 import { Tooltip, TooltipContent, TooltipTrigger } from '#/components/ui/tooltip';
 import { useStore } from '#/infra/store/useStore';
+import { executeUserAppAction } from '#/modules/Command/useCases';
 import { transportStore } from '#/modules/Transport/stores';
-import { defaultTransportState, setPunchIn, setPunchOut } from '#/modules/Transport/useCases';
+import { defaultTransportState } from '#/modules/Transport/useCases';
 import { cn } from '#/utils/Styles/cn';
 
 import { punchRecordingStore, type PunchRecordingState } from '../../stores/punchRecordingStore';
@@ -33,7 +34,7 @@ type NumberFieldProps = {
     value: number;
     min?: number;
     step?: number;
-    onCommit: (value: number) => void;
+    onCommit: (value: number) => void | Promise<number | undefined>;
     tooltip: string;
     ariaLabel: string;
     testId?: string;
@@ -55,11 +56,21 @@ const NumberField = ({
         setDraft(String(value));
     }, [value]);
 
+    const syncCommittedDraft = async (pending: Promise<number | undefined>): Promise<void> => {
+        const committed = await pending;
+        if (committed !== undefined) {
+            setDraft(String(committed));
+        }
+    };
+
     const commit = (): void => {
         const parsed = Number.parseFloat(draft);
         const next = Number.isFinite(parsed) ? Math.max(min, parsed) : min;
-        onCommit(next);
         setDraft(String(next));
+        const result = onCommit(next);
+        if (result && typeof result.then === 'function') {
+            void syncCommittedDraft(result);
+        }
     };
 
     return (
@@ -110,13 +121,23 @@ export const PunchRecordingControls = ({ compact = false }: PunchRecordingContro
         definePunchRegion(activeCapture.id, transport.punchInBeat, transport.punchOutBeat);
     };
 
+    const commitPunchIn = async (beat: number): Promise<number | undefined> => {
+        await executeUserAppAction({ type: 'setPunchIn', payload: { beat } });
+        return transportStore.value?.punchInBeat;
+    };
+
+    const commitPunchOut = async (beat: number): Promise<number | undefined> => {
+        await executeUserAppAction({ type: 'setPunchOut', payload: { beat } });
+        return transportStore.value?.punchOutBeat;
+    };
+
     const punchFields = (
         <>
             <NumberField
                 label="In"
                 value={transport.punchInBeat}
                 step={0.25}
-                onCommit={setPunchIn}
+                onCommit={commitPunchIn}
                 tooltip="Punch-in beat"
                 ariaLabel="Punch-in beat"
                 testId="punch-in-beat"
@@ -125,7 +146,7 @@ export const PunchRecordingControls = ({ compact = false }: PunchRecordingContro
                 label="Out"
                 value={transport.punchOutBeat}
                 step={0.25}
-                onCommit={setPunchOut}
+                onCommit={commitPunchOut}
                 tooltip="Punch-out beat"
                 ariaLabel="Punch-out beat"
                 testId="punch-out-beat"
@@ -186,7 +207,7 @@ export const PunchRecordingControls = ({ compact = false }: PunchRecordingContro
                 <TooltipTrigger asChild>
                     <LatchButton
                         active={punch.enabled}
-                        variant="red"
+                        variant="record"
                         size="icon-sm"
                         aria-label={punch.enabled ? 'Disable background capture' : 'Enable background capture'}
                         aria-pressed={punch.enabled}

@@ -69,7 +69,7 @@ const PREFERENCES_SCHEMA: { [K in keyof Preferences]: (value: unknown) => boolea
     recordCountIn: isOneOf(0, 1, 2, 4),
     defaultVelocity: isFiniteNumber,
     midiInputChannel: (value) => value === 'all' || isFiniteNumber(value),
-    soloMode: isOneOf('sip', 'afl', 'pfl'),
+    soloMode: isOneOf('sip', 'pfl'),
     preRollEnabled: (value) => typeof value === 'boolean',
     preRollBars: isOneOf(1, 2, 4),
     hostedBackendQuestionAsked: isHostedBackendQuestionIdentityList,
@@ -100,6 +100,15 @@ function migrateLegacyCountInDefault(record: Record<string, unknown>): Record<st
     return { ...record, recordCountIn: 0 };
 }
 
+function migrateLegacyAflSoloMode(record: Record<string, unknown>): Record<string, unknown> {
+    if (record.soloMode !== 'afl') {
+        return record;
+    }
+    // AFL solo mode was removed (#6125); rewrite persisted `'afl'` to `'sip'`
+    // cleanly so upgrading users land on SIP without an invalid-field warning.
+    return { ...record, soloMode: defaultPreferences.soloMode };
+}
+
 /**
  * Validate a raw persisted value against the schema, field by field. Returns a
  * complete Preferences object: every valid stored field is preserved, every
@@ -113,7 +122,7 @@ export function validateStoredPreferences(stored: unknown): Preferences {
         return defaultPreferences;
     }
 
-    const record = migrateLegacyCountInDefault(stored as Record<string, unknown>);
+    const record = migrateLegacyAflSoloMode(migrateLegacyCountInDefault(stored as Record<string, unknown>));
     const storedSchemaVersion = record.preferencesSchemaVersion;
     const futureSchemaVersion =
         isValidPreferencesSchemaVersion(storedSchemaVersion) && storedSchemaVersion > PREFERENCES_SCHEMA_VERSION;

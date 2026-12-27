@@ -3,7 +3,10 @@ import { createHandler } from '#/utils/createHandler';
 import { type AppAction, type HandlerValidationContext } from '#/utils/handlerContract';
 
 import { addAutomationLane } from '../../useCases/automation/addAutomationLane';
-import { automationParameterRangePort } from '../../useCases/automation/automationParameterRangeDependencies';
+import {
+    automationParameterRangePort,
+    automationParameterUnavailableReasonPort,
+} from '../../useCases/automation/automationParameterRangeDependencies';
 import { getSendAutomationBusId } from '../../useCases/automation/getSendAutomationBusId';
 import { getAutomationStoreState } from '../../useCases/getAutomationStoreState';
 
@@ -71,6 +74,10 @@ function isAutomatableTarget({ trackId, parameterId }: AddAutomationLaneAction['
     return resolveParameterRange({ trackId, parameterTargetId: parameterId }) !== null;
 }
 
+function findUnavailableReason({ trackId, parameterId }: AddAutomationLaneAction['payload']): string | null {
+    return automationParameterUnavailableReasonPort.read()({ trackId, parameterTargetId: parameterId });
+}
+
 function referencesLane(candidate: AppAction, laneId: string): boolean {
     const payload: unknown = 'payload' in candidate ? candidate.payload : undefined;
     return typeof payload === 'object' && payload !== null && 'laneId' in payload && payload.laneId === laneId;
@@ -128,35 +135,60 @@ function findDisplacedTrackLevelLaneId(
     return storedLane?.id ?? findEarlierBatchLaneId(action, context);
 }
 
+function findAddAutomationLaneTargetRefusal(payload: AddAutomationLaneAction['payload']): string | null {
+    const { trackId, parameterId } = payload;
+    if (!trackStore.value?.tracks.some((track) => track.id === trackId)) {
+        return `Track is unavailable: ${trackId}`;
+    }
+    const unavailableReason = findUnavailableReason(payload);
+    if (unavailableReason) {
+        return `Automation is unavailable: ${unavailableReason}`;
+    }
+    if (!isAutomatableTarget(payload)) {
+        return `Parameter ${parameterId} is not an automatable target on track ${trackId}.`;
+    }
+    return null;
+}
+
 function findAddAutomationLaneRefusal(
     action: AddAutomationLaneAction,
     context: HandlerValidationContext
 ): string | null {
-    const { trackId, parameterId } = action.payload;
-    if (!trackStore.value?.tracks.some((track) => track.id === trackId)) {
-        return `Track is unavailable: ${trackId}`;
-    }
-    if (!isAutomatableTarget(action.payload)) {
-        return `Parameter ${parameterId} is not an automatable target on track ${trackId}.`;
+    const targetRefusal = findAddAutomationLaneTargetRefusal(action.payload);
+    if (targetRefusal) {
+        return targetRefusal;
     }
     const displacedLaneId = findDisplacedTrackLevelLaneId(action, context);
     if (displacedLaneId) {
-        return `Track ${trackId} already automates ${parameterId} on lane ${displacedLaneId}; write points to that lane instead.`;
+        return `Track ${action.payload.trackId} already automates ${action.payload.parameterId} on lane ${displacedLaneId}; write points to that lane instead.`;
     }
     return null;
 }
 
 export const handleAddAutomationLane = createHandler<'addAutomationLane'>({
+    canReportConflict: true,
     execute: (action) => {
+        const targetRefusal = findAddAutomationLaneTargetRefusal(action.payload);
+        if (targetRefusal) {
+            return { status: 'conflict', reason: targetRefusal };
+        }
+        if (isAddAutomationLaneNoop(action)) {
+            return { status: 'no-write' };
+        }
         addAutomationLane(
             action.payload.trackId,
             action.payload.parameterId,
             action.payload.parameterName,
             ensureLaneId(action)
         );
+        return { status: 'written' };
     },
     validate: (action, context) => findAddAutomationLaneRefusal(action, context) === null,
     validationRefusalReason: findAddAutomationLaneRefusal,
+    admitForwardDispatch: (action) => {
+        const reason = findUnavailableReason(action.payload);
+        return reason ? `Automation is unavailable: ${reason}` : null;
+    },
     describe: (action, context) => {
         const label = `Add automation: ${action.payload.parameterName}`;
         // A displaced lane must keep its own id, so validation can still see the

@@ -421,7 +421,7 @@ describe('tracker issue reconciliation', () => {
                 expect(() =>
                     withRepositoryTrackerMutationLease(root, () => undefined, { processIsProvenDead: dead })
                 ).toThrow(
-                    /lease is busy.*unprovable; remove it manually after confirming no reconcile or deliver is running/
+                    /lease is busy.*unprovable; remove it manually after confirming no reconcile, deliver, claim, or handback is running/
                 );
             });
         });

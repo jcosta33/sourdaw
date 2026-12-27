@@ -7,9 +7,76 @@ export type BranchRevisionReader = {
     baseBranchTip: () => RemoteBranch;
     branchHoldsRevision: (branch: RemoteBranch, revision: string) => boolean;
 };
-export type BranchClass = 'protected' | 'unlisted' | 'open' | 'unpublished' | 'moved' | 'unmerged' | 'spent';
+export type BranchClass =
+    'protected' | 'unlisted' | 'open' | 'unpublished' | 'moved' | 'unmerged' | 'superseded' | 'spent';
+
+/** The classes `branch:prune` deletes: both lose the branch once nothing else needs its commits. */
+export function isDeletableClass(branchClass: BranchClass | undefined): boolean {
+    return branchClass === 'spent' || branchClass === 'superseded';
+}
 
 type Gh = (args: string[]) => string;
+
+export type CompareRetryOptions = {
+    retryDelaysMs?: readonly number[];
+    sleep?: (ms: number) => void;
+};
+
+const DEFAULT_COMPARE_RETRY_DELAYS_MS: readonly number[] = [250, 1000];
+
+const TRANSIENT_HTTP_5XX = /\bHTTP 5\d\d\b/u;
+const TRANSIENT_UNPARSEABLE_BODY =
+    /unexpected end of JSON input|unexpected EOF|\bEOF\b|invalid character .* looking for beginning/iu;
+const TRANSIENT_NETWORK_ERROR =
+    /ECONNRESET|ETIMEDOUT|EPIPE|ENOTFOUND|EAI_AGAIN|ECONNREFUSED|socket hang up|connection reset|TLS handshake timeout|i\/o timeout|timed out/iu;
+const HTTP_4XX = /\bHTTP 4\d\d\b/u;
+
+function defaultSyncSleep(ms: number): void {
+    if (Number.isFinite(ms) && ms > 0) {
+        Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+    }
+}
+
+export class MeasurementCompareError extends Error {
+    override readonly name = 'MeasurementCompareError';
+    readonly branch: RemoteBranch;
+    readonly revision: string;
+    readonly attempts: number;
+
+    constructor(branch: RemoteBranch, revision: string, cause: unknown, attempts = 1) {
+        const detail = cause instanceof Error ? cause.message : String(cause);
+        const attemptSuffix = attempts > 1 ? ` after ${attempts} attempts` : '';
+        super(
+            `measurement revision compare failed for branch ${branch.name} (${branch.tip}) against ${revision}${attemptSuffix}: ${detail}`,
+            { cause }
+        );
+        this.branch = branch;
+        this.revision = revision;
+        this.attempts = attempts;
+    }
+}
+
+export function isTransientCompareError(error: unknown): boolean {
+    if (!(error instanceof Error)) {
+        return false;
+    }
+    const { message } = error;
+    if (isUnresolvableRevisionError(error) || HTTP_4XX.test(message)) {
+        return false;
+    }
+    return (
+        TRANSIENT_HTTP_5XX.test(message) ||
+        TRANSIENT_UNPARSEABLE_BODY.test(message) ||
+        TRANSIENT_NETWORK_ERROR.test(message)
+    );
+}
+
+function wrapCompareError(branch: RemoteBranch, revision: string, error: unknown): Error {
+    if (error instanceof MeasurementCompareError) {
+        return error;
+    }
+    return new MeasurementCompareError(branch, revision, error);
+}
 
 /**
  * The tracked tables that record the source revision their measured digests were taken against.
@@ -50,9 +117,42 @@ export function fetchRecordedMeasurementRevisions(gh: Gh): string[] {
  * property the admission depends on. A comparison that cannot be answered throws rather than
  * guessing about an irreversible delete.
  */
-export function branchHoldsRevision(branch: RemoteBranch, revision: string, gh: Gh): boolean {
-    const status = gh(['api', `repos/${REQUIRED_REPOSITORY}/compare/${revision}...${branch.tip}`, '--jq', '.status']);
-    return status === 'ahead' || status === 'identical';
+export function branchHoldsRevision(
+    branch: RemoteBranch,
+    revision: string,
+    gh: Gh,
+    options?: CompareRetryOptions
+): boolean {
+    const retryDelaysMs = options?.retryDelaysMs ?? DEFAULT_COMPARE_RETRY_DELAYS_MS;
+    const sleep = options?.sleep ?? defaultSyncSleep;
+
+    for (let attempt = 1; attempt <= retryDelaysMs.length + 1; attempt += 1) {
+        if (attempt > 1) {
+            const delay = retryDelaysMs[attempt - 2];
+            if (delay !== undefined) {
+                sleep(delay);
+            }
+        }
+        try {
+            const status = gh([
+                'api',
+                `repos/${REQUIRED_REPOSITORY}/compare/${revision}...${branch.tip}`,
+                '--jq',
+                '.status',
+            ]);
+            return status === 'ahead' || status === 'identical';
+        } catch (error) {
+            if (isUnresolvableRevisionError(error)) {
+                throw error;
+            }
+            if (isTransientCompareError(error) && attempt <= retryDelaysMs.length) {
+                continue;
+            }
+            throw new MeasurementCompareError(branch, revision, error, attempt);
+        }
+    }
+
+    throw new MeasurementCompareError(branch, revision, new Error('retry loop exited unexpectedly'), 0);
 }
 
 /**
@@ -65,6 +165,9 @@ export function branchHoldsRevision(branch: RemoteBranch, revision: string, gh: 
  * never proves a revision gone: it only means the pair could not be compared.
  */
 export function isUnresolvableRevisionError(error: unknown): error is Error {
+    if (error instanceof MeasurementCompareError) {
+        return false;
+    }
     return error instanceof Error && /\bHTTP 404\b/u.test(error.message);
 }
 
@@ -79,30 +182,20 @@ function revisionMissingFromBase(
     port: BranchRevisionReader,
     compare: (branch: RemoteBranch, revision: string) => boolean
 ): boolean {
+    const baseBranch = port.baseBranchTip();
     try {
-        return !compare(port.baseBranchTip(), revision);
+        return !compare(baseBranch, revision);
     } catch (error) {
         if (isUnresolvableRevisionError(error)) {
             return true;
         }
-        throw error;
+        throw wrapCompareError(baseBranch, revision, error);
     }
 }
 
-/**
- * Every branch whose tip reaches the revision, scanning all of them so a branch that cannot be
- * compared never hides a later holder. A 404 on one branch means that pair cannot be compared, not
- * that the revision is gone, so it is held back while the scan continues. If no branch anywhere
- * holds the revision, the base comparison decides whether the revision itself is missing and the
- * run reports and skips it, or the comparison was merely unanswerable and the failure propagates.
- * Any non-404 comparison failure propagates immediately, deleting nothing.
- */
-function resolveRevisionHolders(
-    branches: RemoteBranch[],
-    revision: string,
-    port: BranchRevisionReader,
-    log: (message: string) => void
-): RemoteBranch[] {
+type Comparisons = { holding: RemoteBranch[]; unresolved: Error | undefined };
+
+function compareWithRevision(branches: RemoteBranch[], revision: string, port: BranchRevisionReader): Comparisons {
     const holding: RemoteBranch[] = [];
     let unresolved: Error | undefined;
     for (const branch of branches) {
@@ -112,11 +205,39 @@ function resolveRevisionHolders(
             }
         } catch (error) {
             if (!isUnresolvableRevisionError(error)) {
-                throw error;
+                throw wrapCompareError(branch, revision, error);
             }
             unresolved = error;
         }
     }
+    return { holding, unresolved };
+}
+
+/**
+ * The branches whose tips reach the revision. Candidates go first: a revision none of them holds
+ * cannot be lost by this run, so the rest of the remote is not compared. Otherwise every other
+ * branch is compared too, so a branch that cannot be compared never hides a later holder. A 404 on
+ * one branch means that pair cannot be compared, not that the revision is gone, so it is held back
+ * while the scan continues. If no branch anywhere holds the revision, the base comparison decides
+ * whether the revision itself is missing and the run reports and skips it, or the comparison was
+ * merely unanswerable and the failure propagates. Any non-404 comparison failure propagates
+ * immediately, deleting nothing.
+ */
+function resolveRevisionHolders(
+    branches: RemoteBranch[],
+    candidates: RemoteBranch[],
+    revision: string,
+    port: BranchRevisionReader,
+    log: (message: string) => void
+): RemoteBranch[] {
+    const fromCandidates = compareWithRevision(candidates, revision, port);
+    if (fromCandidates.holding.length === 0 && fromCandidates.unresolved === undefined) {
+        return [];
+    }
+    const others = branches.filter((branch) => !candidates.includes(branch));
+    const fromOthers = compareWithRevision(others, revision, port);
+    const holding = [...fromCandidates.holding, ...fromOthers.holding];
+    const unresolved = fromOthers.unresolved ?? fromCandidates.unresolved;
     if (holding.length > 0 || unresolved === undefined) {
         return holding;
     }
@@ -131,7 +252,7 @@ function resolveRevisionHolders(
 }
 
 /**
- * Retains a spent branch when deleting it would make a recorded measurement source revision
+ * Retains a spent or superseded branch when deleting it would make a recorded measurement source revision
  * unreachable. `assertGrandBouleMeasurementAdmission` resolves that revision by SHA, and a squash
  * merge never makes a measured lane head an ancestor of `main`, so its lane branch is often the
  * only remote holder; pruning it breaks the required Gate on `main` for every later pull request
@@ -142,16 +263,24 @@ function resolveRevisionHolders(
  * (kept) exactly like the base-dependent guard, leaving the plan's shape intact. A revision proven
  * gone from the remote is reported by name and skipped, because a stale table entry must not abort
  * a plan that has no other reason to stop; a comparison nothing can answer still refuses.
+ *
+ * `runBranches` are the only ones this run may delete, so they alone decide whether a revision
+ * is at risk. A holder survives only if `holderClass` says no prune could delete it: another run
+ * may delete a branch this one was not asked for.
  */
 export function retainMeasurementRevisionHolders(
     branches: RemoteBranch[],
+    runBranches: RemoteBranch[],
     classes: Map<string, BranchClass>,
+    holderClass: (branch: RemoteBranch) => BranchClass | undefined,
     port: BranchRevisionReader & { recordedMeasurementRevisions: () => string[] },
     log: (message: string) => void
 ): void {
     for (const revision of port.recordedMeasurementRevisions()) {
-        const holders = resolveRevisionHolders(branches, revision, port, log);
-        if (holders.some((branch) => classes.get(branch.name) !== 'spent')) {
+        // Read per revision: an earlier one may have reclassified a branch as `open`.
+        const candidates = runBranches.filter((branch) => isDeletableClass(classes.get(branch.name)));
+        const holders = resolveRevisionHolders(branches, candidates, revision, port, log);
+        if (holders.some((branch) => !isDeletableClass(holderClass(branch)))) {
             continue;
         }
         for (const branch of holders) {

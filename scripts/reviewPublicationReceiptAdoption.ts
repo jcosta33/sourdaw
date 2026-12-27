@@ -14,7 +14,7 @@ import {
     withPullRequestReviewPublicationMutationLock,
 } from './pullRequestMutationLock.ts';
 import { afterApprovalRoundFor, excludePriorApproval } from './reviewAfterApproval.ts';
-import { recordRecoveredPublicationBindings } from './reviewPublicationBinding.ts';
+import { recordRecoveredPublicationBindings } from './reviewPublicationRecoveryBinding.ts';
 import { hasExactRecoveryReceipt, type RecoveryReceipt } from './reviewPublicationRecoveryReceipt.ts';
 import {
     exactOrDismissedCopy,
@@ -33,7 +33,12 @@ type AdoptionChecks = {
         dependencies: RecoverPublishReviewDependencies
     ) => AttestedRecoveryOwner;
     readDocument: (primaryRoot: string, number: number, attestation: AttestedRecoveryOwner) => ReviewDocument;
-    requireDigest: (number: number, attestation: AttestedRecoveryOwner, document: ReviewDocument) => string;
+    requireDigest: (
+        primaryRoot: string,
+        number: number,
+        attestation: AttestedRecoveryOwner,
+        document: ReviewDocument
+    ) => string;
 };
 
 function requireReviewOwner(primaryRoot: string, number: number, oid: string) {
@@ -86,7 +91,7 @@ export async function adoptLandedRecoveryReceipt(
                 }
                 assertRequiredRepository(dependencies.repositoryName(auth.session, primaryRoot));
                 const document = checks.readDocument(primaryRoot, number, attestation);
-                checks.requireDigest(number, attestation, document);
+                checks.requireDigest(primaryRoot, number, attestation, document);
                 const second = inspectLandedReceipt(
                     number,
                     primaryRoot,
@@ -103,6 +108,7 @@ export async function adoptLandedRecoveryReceipt(
                         state: second.state,
                         reviewId: second.reviews[0]!.id,
                         actorNodeId: attestation.expectedActorNodeId,
+                        expectedGeneral: originalOwner.payloadDigest.startsWith('general-v1:'),
                         roundBundle: afterApprovalRoundFor(
                             primaryRoot,
                             number,

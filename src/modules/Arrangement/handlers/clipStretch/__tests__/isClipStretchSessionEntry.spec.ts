@@ -1,0 +1,171 @@
+import { describe, expect, it } from 'vitest';
+
+import { type HandlerSessionActionEntry } from '#/utils/handlerContract';
+
+import {
+    isFitClipToBeatsSessionEntry,
+    isRestoreClipStretchStatePayload,
+    isSetClipStretchModeSessionEntry,
+    isSetClipStretchRatioSessionEntry,
+} from '../isClipStretchSessionEntry';
+
+function asEntry(entry: unknown): HandlerSessionActionEntry {
+    return entry as HandlerSessionActionEntry;
+}
+
+function makeStretchEntry(
+    type: 'setClipStretchMode' | 'setClipStretchRatio' | 'fitClipToBeats',
+    payload: Record<string, unknown>,
+    previous: Record<string, unknown>,
+    next: Record<string, unknown>
+) {
+    return asEntry({
+        action: { type, payload },
+        inverseAction: {
+            type: 'restoreClipStretchState',
+            payload: { clipId: payload.clipId, expected: next, replacement: previous },
+        },
+        redoAction: {
+            type: 'restoreClipStretchState',
+            payload: { clipId: payload.clipId, expected: previous, replacement: next },
+        },
+    });
+}
+
+describe('clip stretch session validators (#8312 slice 2)', () => {
+    const base = {
+        startBeat: 0,
+        endBeat: 4,
+        mode: { present: true, value: 'repitch' as const },
+        ratio: { present: false, value: 1 },
+    };
+
+    it('validates restoreClipStretchState bounds, absent defaults, and no-op rejection', () => {
+        const halved = { ...base, endBeat: 2, ratio: { present: true, value: 2 } };
+        expect(isRestoreClipStretchStatePayload({ clipId: 'c1', expected: halved, replacement: base })).toBe(true);
+        expect(isRestoreClipStretchStatePayload({ clipId: 'c1', expected: base, replacement: base })).toBe(false);
+        expect(
+            isRestoreClipStretchStatePayload({
+                clipId: 'c1',
+                expected: { ...halved, startBeat: 1 },
+                replacement: base,
+            })
+        ).toBe(false);
+        expect(
+            isRestoreClipStretchStatePayload({
+                clipId: 'c1',
+                expected: { ...halved, mode: { present: false, value: 'repitch' } },
+                replacement: base,
+            })
+        ).toBe(false);
+        expect(
+            isRestoreClipStretchStatePayload({
+                clipId: 'c1',
+                expected: { ...halved, ratio: { present: false, value: 2 } },
+                replacement: base,
+            })
+        ).toBe(false);
+    });
+
+    it('validates setClipStretchMode and rejects no-ops, wrong next mode, and altered endBeat', () => {
+        const next = { ...base, mode: { present: true, value: 'timestretch' as const } };
+        expect(
+            isSetClipStretchModeSessionEntry(
+                makeStretchEntry('setClipStretchMode', { clipId: 'c1', mode: 'timestretch' }, base, next)
+            )
+        ).toBe(true);
+        expect(
+            isSetClipStretchModeSessionEntry(
+                makeStretchEntry('setClipStretchMode', { clipId: 'c1', mode: 'repitch' }, base, base)
+            )
+        ).toBe(false);
+        expect(
+            isSetClipStretchModeSessionEntry(
+                makeStretchEntry('setClipStretchMode', { clipId: 'c1', mode: 'off' }, base, next)
+            )
+        ).toBe(false);
+        expect(
+            isSetClipStretchModeSessionEntry(
+                makeStretchEntry('setClipStretchMode', { clipId: 'c1', mode: 'timestretch' }, base, {
+                    ...next,
+                    endBeat: 5,
+                })
+            )
+        ).toBe(false);
+    });
+
+    it('validates setClipStretchRatio for repitch geometry, timestretch invariance, and clamped no-ops', () => {
+        const halved = { ...base, endBeat: 2, ratio: { present: true, value: 2 } };
+        expect(
+            isSetClipStretchRatioSessionEntry(
+                makeStretchEntry('setClipStretchRatio', { clipId: 'c1', ratio: 2 }, base, halved)
+            )
+        ).toBe(true);
+        expect(
+            isSetClipStretchRatioSessionEntry(
+                makeStretchEntry('setClipStretchRatio', { clipId: 'c1', ratio: 2 }, base, { ...halved, endBeat: 4 })
+            )
+        ).toBe(false);
+
+        const tsBase = { ...base, mode: { present: true, value: 'timestretch' as const } };
+        const tsNext = { ...tsBase, ratio: { present: true, value: 2 } };
+        expect(
+            isSetClipStretchRatioSessionEntry(
+                makeStretchEntry('setClipStretchRatio', { clipId: 'c1', ratio: 2 }, tsBase, tsNext)
+            )
+        ).toBe(true);
+        expect(
+            isSetClipStretchRatioSessionEntry(
+                makeStretchEntry('setClipStretchRatio', { clipId: 'c1', ratio: 2 }, tsBase, { ...tsNext, endBeat: 2 })
+            )
+        ).toBe(false);
+
+        const maxed = { ...base, endBeat: 1, ratio: { present: true, value: 4 } };
+        expect(
+            isSetClipStretchRatioSessionEntry(
+                makeStretchEntry('setClipStretchRatio', { clipId: 'c1', ratio: 10 }, maxed, maxed)
+            )
+        ).toBe(false);
+    });
+
+    it('validates fitClipToBeats off-to-repitch promotion and rejects absent promotion, wrong ratio, and no-op', () => {
+        const offPrev = { ...base, mode: { present: true, value: 'off' as const } };
+        const fitNext = {
+            startBeat: 0,
+            endBeat: 8,
+            mode: { present: true, value: 'repitch' as const },
+            ratio: { present: true, value: 0.5 },
+        };
+        expect(
+            isFitClipToBeatsSessionEntry(
+                makeStretchEntry('fitClipToBeats', { clipId: 'c1', targetBeats: 8 }, offPrev, fitNext)
+            )
+        ).toBe(true);
+
+        const absentPrev = { ...base, mode: { present: false, value: 'off' as const } };
+        const absentNext = { ...fitNext, mode: absentPrev.mode };
+        expect(
+            isFitClipToBeatsSessionEntry(
+                makeStretchEntry('fitClipToBeats', { clipId: 'c1', targetBeats: 8 }, absentPrev, absentNext)
+            )
+        ).toBe(true);
+        expect(
+            isFitClipToBeatsSessionEntry(
+                makeStretchEntry('fitClipToBeats', { clipId: 'c1', targetBeats: 8 }, absentPrev, fitNext)
+            )
+        ).toBe(false);
+        expect(
+            isFitClipToBeatsSessionEntry(
+                makeStretchEntry('fitClipToBeats', { clipId: 'c1', targetBeats: 8 }, offPrev, {
+                    ...fitNext,
+                    ratio: { present: true, value: 0.75 },
+                })
+            )
+        ).toBe(false);
+        expect(
+            isFitClipToBeatsSessionEntry(
+                makeStretchEntry('fitClipToBeats', { clipId: 'c1', targetBeats: 4 }, offPrev, offPrev)
+            )
+        ).toBe(false);
+    });
+});

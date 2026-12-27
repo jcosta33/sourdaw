@@ -1,4 +1,4 @@
-import { spawnSync } from 'node:child_process';
+import { spawnSync, type SpawnSyncReturns } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { basename, join, relative, resolve } from 'node:path';
 
@@ -15,6 +15,40 @@ function isolateTypeScriptProject(directory: string, parent: string, files: stri
         join(directory, 'tsconfig.json'),
         JSON.stringify({ extends: resolve(root, parent), files, include: [], exclude: [] })
     );
+}
+
+function formatSpawnFailure(
+    result: SpawnSyncReturns<string>,
+    elapsedMs: number,
+    command: string,
+    args: readonly string[]
+): string {
+    const errorCode = result.error !== undefined && 'code' in result.error ? String(result.error.code) : undefined;
+    return [
+        `command: ${command} ${args.join(' ')}`,
+        `elapsedMs: ${Math.round(elapsedMs)}`,
+        `error: ${result.error === undefined ? 'none' : result.error.message}`,
+        `errorCode: ${errorCode ?? 'none'}`,
+        `status: ${result.status === null ? 'null' : String(result.status)}`,
+        `signal: ${result.signal ?? 'none'}`,
+        `stdout:\n${result.stdout}`,
+        `stderr:\n${result.stderr}`,
+    ].join('\n');
+}
+
+function runSpawn(command: string, args: readonly string[], timeout: number, cwd: string = root) {
+    const startedAt = performance.now();
+    const result = spawnSync(command, args, { cwd, encoding: 'utf8', timeout });
+    const elapsedMs = performance.now() - startedAt;
+    const failureMessage = formatSpawnFailure(result, elapsedMs, command, args);
+    return { result, elapsedMs, failureMessage };
+}
+
+function expectSpawn(command: string, args: readonly string[], timeout: number, expectedStatus: number) {
+    const { result, failureMessage } = runSpawn(command, args, timeout);
+    expect(result.error, failureMessage).toBeUndefined();
+    expect(result.status, failureMessage).toBe(expectedStatus);
+    return { result, failureMessage };
 }
 
 describe('production quality lint', () => {
@@ -49,24 +83,12 @@ describe('production quality lint', () => {
             }
 
             const oxlint = resolve(root, 'node_modules/.bin/oxlint');
-            const fix = spawnSync(oxlint, buildOxlintArgv({ fix: true }, targets).slice(2), {
-                cwd: root,
-                encoding: 'utf8',
-                timeout: 30_000,
-            });
-            expect(fix.error).toBeUndefined();
-            expect(fix.status, fix.stdout + fix.stderr).toBe(0);
+            expectSpawn(oxlint, buildOxlintArgv({ fix: true }, targets).slice(2), 30_000, 0);
             expect(targets.map((target) => readFileSync(resolve(root, target), 'utf8'))).toEqual(
                 targets.map(() => source)
             );
 
-            const result = spawnSync(oxlint, buildQualityLintArgv(targets).slice(2), {
-                cwd: root,
-                encoding: 'utf8',
-                timeout: 30_000,
-            });
-            expect(result.error).toBeUndefined();
-            expect(result.status, result.stdout + result.stderr).toBe(1);
+            const { result } = expectSpawn(oxlint, buildQualityLintArgv(targets).slice(2), 30_000, 1);
             const report = parseQualityReport(result.stdout, root);
             const rule = 'unicorn/no-useless-fallback-in-spread';
             expect(report.fileCount).toBe(targets.length);
@@ -122,9 +144,7 @@ console.log(JSON.stringify([missing, absent, keys, entries, reads, first !== val
             isolateTypeScriptProject(directory, 'tsconfig.app.json', ['fixture.ts']);
             writeFileSync(target, source);
             const run = (command: string, args: string[]) => {
-                const result = spawnSync(command, args, { cwd: root, encoding: 'utf8', timeout: 30_000 });
-                expect(result.error).toBeUndefined();
-                expect(result.status, result.stdout + result.stderr).toBe(0);
+                const { result } = expectSpawn(command, args, 30_000, 0);
                 return result.stdout;
             };
             const declaration = () => {
@@ -227,18 +247,14 @@ it.each([1])('parameterized case', (value) => expect(value).toBe(1));
                     fixtures.filter(([dir]) => dir === directory).map(([, file]) => file)
                 );
             }
-            const result = spawnSync(
+            const { result, failureMessage } = runSpawn(
                 resolve(root, 'node_modules/.bin/oxlint'),
                 buildQualityLintArgv(targets).slice(2),
-                {
-                    cwd: root,
-                    encoding: 'utf8',
-                    timeout: 60_000,
-                }
+                60_000
             );
-            expect(result.error).toBeUndefined();
+            expect(result.error, failureMessage).toBeUndefined();
             const report = parseQualityReport(result.stdout, root);
-            expect(report.fileCount).toBe(targets.length);
+            expect(report.fileCount, failureMessage).toBe(targets.length);
             const focused = 'vitest/no-focused-tests';
             const disabled = 'vitest/no-disabled-tests';
             const expected = ['vitest.spec.ts', 'vitest.test.ts'].flatMap((file) => [
@@ -248,10 +264,11 @@ it.each([1])('parameterized case', (value) => expect(value).toBe(1));
                 [file, disabled, 5],
                 [file, disabled, 6],
             ]);
-            expect(report.diagnostics.map(({ file, rule, line }) => [basename(file), rule, line]).toSorted()).toEqual(
-                expected.toSorted()
-            );
-            expect(result.status, result.stdout + result.stderr).toBe(1);
+            expect(
+                report.diagnostics.map(({ file, rule, line }) => [basename(file), rule, line]).toSorted(),
+                failureMessage
+            ).toEqual(expected.toSorted());
+            expect(result.status, failureMessage).toBe(1);
         } finally {
             for (const directory of directories) {
                 rmSync(directory, { recursive: true, force: true });
@@ -616,13 +633,7 @@ it.each([1])('parameterized case', (value) => expect(value).toBe(1));
                     'export function pause(ms: number) { return timer(ms); }\n'
             );
             const argv = buildQualityLintArgv([runTime, unit, browser, unitHelper, sourceHelper]).slice(2);
-            const result = spawnSync(resolve(root, 'node_modules/.bin/oxlint'), argv, {
-                cwd: root,
-                encoding: 'utf8',
-                timeout: 60_000,
-            });
-            expect(result.error).toBeUndefined();
-            expect(result.status, result.stdout + result.stderr).toBe(1);
+            const { result, failureMessage } = expectSpawn(resolve(root, 'node_modules/.bin/oxlint'), argv, 60_000, 1);
             const report = parseQualityReport(result.stdout, root);
             expect(report.fileCount).toBe(5);
             const diagnosticLines = (file: string, rule: string) => {
@@ -651,7 +662,7 @@ it.each([1])('parameterized case', (value) => expect(value).toBe(1));
             );
             expect(
                 report.diagnostics.map(({ file, rule }) => [basename(file), rule]).toSorted(),
-                `Oxlint stdout:\n${result.stdout}\nOxlint stderr:\n${result.stderr}`
+                failureMessage
             ).toEqual(
                 [
                     ['browser.spec.ts', 'sourdaw-craft/no-conditional-playwright-admission'],
@@ -783,13 +794,7 @@ export function helper(a: number, b: number, c: number, d: number, e: number) { 
             );
 
             const argv = buildQualityLintArgv([product, unit, helper, excluded, browser]).slice(2);
-            const result = spawnSync(resolve(root, 'node_modules/.bin/oxlint'), argv, {
-                cwd: root,
-                encoding: 'utf8',
-                timeout: 60_000,
-            });
-            expect(result.error).toBeUndefined();
-            expect(result.status, result.stdout + result.stderr).toBe(1);
+            const { result } = expectSpawn(resolve(root, 'node_modules/.bin/oxlint'), argv, 60_000, 1);
             const report = parseQualityReport(result.stdout, root);
             expect(report.fileCount).toBe(5);
             const productLines = readFileSync(product, 'utf8').split('\n');
@@ -880,16 +885,12 @@ export function stayedInside(event: DragEvent<HTMLDivElement>) {
                     files
                 );
             }
-            const result = spawnSync(
+            const { result, failureMessage } = runSpawn(
                 resolve(root, 'node_modules/.bin/oxlint'),
                 buildQualityLintArgv(targets).slice(2),
-                {
-                    cwd: root,
-                    encoding: 'utf8',
-                    timeout: 60_000,
-                }
+                60_000
             );
-            expect(result.error).toBeUndefined();
+            expect(result.error, failureMessage).toBeUndefined();
             const report = parseQualityReport(result.stdout, root);
             const rule = 'typescript/no-unsafe-type-assertion';
             const unsafeTargets = [
@@ -899,11 +900,12 @@ export function stayedInside(event: DragEvent<HTMLDivElement>) {
                 join(shellUseCases, 'product.ts'),
                 join(sharedUi, 'product.tsx'),
             ].map((path) => relative(root, path).replaceAll('\\', '/'));
-            expect(report.fileCount).toBe(targets.length);
-            expect(report.diagnostics.map(({ file, rule, line }) => [file, rule, line]).toSorted()).toEqual(
-                unsafeTargets.map((path) => [path, rule, 1]).toSorted()
-            );
-            expect(result.status, result.stdout + result.stderr).toBe(1);
+            expect(report.fileCount, failureMessage).toBe(targets.length);
+            expect(
+                report.diagnostics.map(({ file, rule, line }) => [file, rule, line]).toSorted(),
+                failureMessage
+            ).toEqual(unsafeTargets.map((path) => [path, rule, 1]).toSorted());
+            expect(result.status, failureMessage).toBe(1);
             const unseeded = reconcileQualityBudget(report, new Map(), targets, root);
             expect(unseeded.failed).toBe(true);
             const column = narrow.indexOf('value as string') + 1;
@@ -969,13 +971,7 @@ export function guard(enabled: boolean): number {
 }
 `
             );
-            const result = spawnSync('pnpm', buildQualityLintArgv([target]), {
-                cwd: root,
-                encoding: 'utf8',
-                timeout: 60_000,
-            });
-            expect(result.error).toBeUndefined();
-            expect(result.status, result.stdout + result.stderr).toBe(1);
+            const { result } = expectSpawn('pnpm', buildQualityLintArgv([target]), 60_000, 1);
             const report = parseQualityReport(result.stdout, root);
             expect(report.fileCount).toBe(1);
             expect(report.diagnostics.map(({ rule, line, column }) => [rule, line, column])).toEqual([
@@ -1025,17 +1021,11 @@ console.log(JSON.stringify(effects));
             writeFileSync(target, source);
             writeFileSync(neighbor, source);
             const runFixture = (code: string) => {
-                const result = spawnSync(process.execPath, ['--input-type=module', '--eval', code], {
-                    cwd: root,
-                    encoding: 'utf8',
-                    timeout: 10_000,
-                });
-                expect(result.error).toBeUndefined();
-                expect(result.status, result.stderr).toBe(0);
+                const { result } = expectSpawn(process.execPath, ['--input-type=module', '--eval', code], 10_000, 0);
                 return JSON.parse(result.stdout);
             };
             const fixTarget = () => {
-                const result = spawnSync(
+                const { result } = expectSpawn(
                     'pnpm',
                     [
                         'exec',
@@ -1048,10 +1038,9 @@ console.log(JSON.stringify(effects));
                         '--format=json',
                         target,
                     ],
-                    { cwd: root, encoding: 'utf8', timeout: 60_000 }
+                    60_000,
+                    1
                 );
-                expect(result.error).toBeUndefined();
-                expect(result.status, result.stdout + result.stderr).toBe(1);
                 const report = parseQualityReport(result.stdout, root);
                 expect(report.fileCount).toBe(1);
                 expect(report.diagnostics.map((diagnostic) => diagnostic.rule)).toEqual([
@@ -1147,9 +1136,7 @@ console.log(JSON.stringify([Boolean(boxed[0]), ...output]));
             writeFileSync(neighbor, source);
 
             const execute = (command: string, args: string[], status = 0) => {
-                const result = spawnSync(command, args, { cwd: root, encoding: 'utf8', timeout: 60_000 });
-                expect(result.error).toBeUndefined();
-                expect(result.status, result.stdout + result.stderr).toBe(status);
+                const { result } = expectSpawn(command, args, 60_000, status);
                 return result.stdout;
             };
             const declaration = () => {
@@ -1273,30 +1260,76 @@ test('observes the whole window', async ({ page }) => {
                     args.push('--fix');
                 }
                 args.push(fixture);
-                return spawnSync(process.execPath, args, {
-                    cwd: root,
-                    encoding: 'utf8',
-                    timeout: 75_000,
-                });
+                return runSpawn(process.execPath, args, 75_000);
             };
             const fixed = runLint(true);
-            expect(fixed.error).toBeUndefined();
-            expect(fixed.status, fixed.stdout + fixed.stderr).toBe(0);
-            expect(fixed.stdout).toMatch(/lint: eslint passed[^]*lint: oxlint-quality passed/);
+            expect(fixed.result.error, fixed.failureMessage).toBeUndefined();
+            expect(fixed.result.status, fixed.failureMessage).toBe(0);
+            expect(fixed.result.stdout).toMatch(/lint: eslint passed[^]*lint: oxlint-quality passed/);
             expect(readFileSync(fixture, 'utf8')).toBe(formatted);
             const checked = runLint(false);
-            expect(checked.error).toBeUndefined();
-            expect(checked.status, checked.stdout + checked.stderr).toBe(0);
-            expect(checked.stdout).toContain('lint: oxlint-quality passed');
+            expect(checked.result.error, checked.failureMessage).toBeUndefined();
+            expect(checked.result.status, checked.failureMessage).toBe(0);
+            expect(checked.result.stdout).toContain('lint: oxlint-quality passed');
             expect(readFileSync(ledgerPath)).toEqual(ledger);
 
             writeFileSync(fixture, formatted.replace('sourdaw-craft/no-fixed-test-sleep', 'sourdaw-craft/not-a-rule'));
             const unknown = runLint(false);
-            expect(unknown.status).toBe(1);
-            expect(unknown.stdout + unknown.stderr).toContain('sourdaw-craft/not-a-rule');
+            expect(unknown.result.error, unknown.failureMessage).toBeUndefined();
+            expect(unknown.result.status, unknown.failureMessage).toBe(1);
+            expect(unknown.result.stdout + unknown.result.stderr, unknown.failureMessage).toContain(
+                'sourdaw-craft/not-a-rule'
+            );
             expect(readFileSync(ledgerPath)).toEqual(ledger);
         } finally {
             rmSync(e2e, { recursive: true, force: true });
         }
     }, 225_000);
+});
+
+describe('spawn failure diagnostics', () => {
+    it('retains timeout error code, elapsed time, status, signal, and partial output', () => {
+        const stdoutMarker = 'PARTIAL_STDOUT_MARKER_7373';
+        const stderrMarker = 'PARTIAL_STDERR_MARKER_7373';
+        const { result, elapsedMs, failureMessage } = runSpawn(
+            process.execPath,
+            [
+                '--eval',
+                `process.stdout.write(${JSON.stringify(stdoutMarker)}); process.stderr.write(${JSON.stringify(stderrMarker)}); setTimeout(() => {}, 5000);`,
+            ],
+            250
+        );
+
+        expect(result.error).toBeDefined();
+        expect(result.error !== undefined && 'code' in result.error ? result.error.code : undefined).toBe('ETIMEDOUT');
+        expect(elapsedMs).toBeGreaterThan(0);
+        expect(failureMessage).toContain('errorCode: ETIMEDOUT');
+        expect(failureMessage).toContain('elapsedMs: ');
+        expect(failureMessage).toContain('status: null');
+        expect(result.signal).not.toBeNull();
+        expect(failureMessage).toContain(`signal: ${String(result.signal)}`);
+        expect(failureMessage).toContain(stdoutMarker);
+        expect(failureMessage).toContain(stderrMarker);
+    });
+
+    it('retains exit status, elapsed time, stdout, and stderr on unexpected exit', () => {
+        const stdoutMarker = 'EXIT_STDOUT_MARKER_7373';
+        const stderrMarker = 'EXIT_STDERR_MARKER_7373';
+        const { result, elapsedMs, failureMessage } = runSpawn(
+            process.execPath,
+            [
+                '--eval',
+                `process.stdout.write(${JSON.stringify(stdoutMarker)}); process.stderr.write(${JSON.stringify(stderrMarker)}); process.exit(42);`,
+            ],
+            5_000
+        );
+
+        expect(result.error).toBeUndefined();
+        expect(result.status).toBe(42);
+        expect(elapsedMs).toBeGreaterThan(0);
+        expect(failureMessage).toContain('status: 42');
+        expect(failureMessage).toContain('elapsedMs: ');
+        expect(failureMessage).toContain(stdoutMarker);
+        expect(failureMessage).toContain(stderrMarker);
+    });
 });

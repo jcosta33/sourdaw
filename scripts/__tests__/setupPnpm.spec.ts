@@ -726,18 +726,32 @@ writeFileSync(join(directory,'index.js'),${JSON.stringify(downloader)});`;
             engines: { node: '>=26.13.1 <27' },
         });
         const action: unknown = parseDocument(readFileSync(join(directory, 'action.yml'), 'utf8')).toJS();
-        expect(action).toMatchObject({
-            runs: {
-                using: 'composite',
-                steps: [
-                    {
-                        uses: 'actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1',
-                        with: { 'node-version': '26.13.1', 'package-manager-cache': false },
+        expect(typeof action === 'object' && action !== null && !Array.isArray(action)).toBe(true);
+        const runs =
+            typeof action === 'object' && action !== null && !Array.isArray(action) && 'runs' in action
+                ? action.runs
+                : undefined;
+        expect(runs).toEqual({
+            using: 'composite',
+            steps: [
+                {
+                    uses: 'actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1',
+                    with: { 'node-version': '26.13.1', 'package-manager-cache': false },
+                },
+                {
+                    shell: 'bash',
+                    run: 'node "$GITHUB_ACTION_PATH/../../../scripts/setupPnpm.ts" --prepare-node',
+                },
+                {
+                    id: 'install',
+                    shell: 'bash',
+                    env: {
+                        SOURDAW_PNPM_MANIFEST: '${{ inputs.package_json_file }}',
+                        SOURDAW_PNPM_DEST: '${{ inputs.dest }}',
                     },
-                    { run: 'node "$GITHUB_ACTION_PATH/../../../scripts/setupPnpm.ts" --prepare-node' },
-                    { run: 'node "$GITHUB_ACTION_PATH/../../../scripts/setupPnpm.ts"' },
-                ],
-            },
+                    run: 'node "$GITHUB_ACTION_PATH/../../../scripts/setupPnpm.ts"',
+                },
+            ],
         });
     });
 });

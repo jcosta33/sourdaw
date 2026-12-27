@@ -45,6 +45,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => ({
     getAudioContext: vi.fn(() => ({ currentTime: 0, sampleRate: 48000 })),
     getAudioDevices: vi.fn(() => Promise.resolve([])),
     getTrackAnalyser: vi.fn(() => null),
+    getTrackStrip: vi.fn(),
     getMasterAnalyser: vi.fn(() => null),
     initializeTrackStripFromSnapshot: vi.fn(() => ({ acceptance: 'accepted', application: 'applied' })),
 }));

@@ -1,8 +1,18 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, it, expect, vi } from 'vitest';
 
-import { defaultPreferences } from '../../../../models/Preferences';
+import { useStore } from '#/infra/store/useStore';
+
+import { defaultPreferences, type Preferences } from '../../../../models/Preferences';
+import { preferencesStore } from '../../../../stores/preferencesStore';
+import { resetPreferences } from '../../../../useCases/resetPreferences';
+import { updatePreferences } from '../../../../useCases/updatePreferences';
 import { LayoutSection } from '../LayoutSection';
+
+const StoredLayoutSection = () => {
+    const prefs = useStore<Preferences>(preferencesStore, defaultPreferences);
+    return <LayoutSection prefs={prefs} update={(patch) => updatePreferences({ patch })} />;
+};
 
 function findButtonByRow(rowLabel: string, buttonText: 'Left' | 'Right'): HTMLElement | undefined {
     const row = screen.getByText(rowLabel).closest('div');
@@ -22,10 +32,10 @@ describe('LayoutSection', () => {
             />
         );
 
-        expect(findButtonByRow('Browser (Sidebar)', 'Left')).toHaveAttribute('data-variant', 'secondary');
-        expect(findButtonByRow('Browser (Sidebar)', 'Right')).toHaveAttribute('data-variant', 'outline');
-        expect(findButtonByRow('Inspector', 'Right')).toHaveAttribute('data-variant', 'secondary');
-        expect(findButtonByRow('Inspector', 'Left')).toHaveAttribute('data-variant', 'outline');
+        expect(findButtonByRow('Browser (Sidebar)', 'Left')).toHaveAttribute('aria-pressed', 'true');
+        expect(findButtonByRow('Browser (Sidebar)', 'Right')).toHaveAttribute('aria-pressed', 'false');
+        expect(findButtonByRow('Inspector', 'Right')).toHaveAttribute('aria-pressed', 'true');
+        expect(findButtonByRow('Inspector', 'Left')).toHaveAttribute('aria-pressed', 'false');
     });
 
     it('calls update with the clicked side for the Browser panel', () => {
@@ -65,5 +75,41 @@ describe('LayoutSection', () => {
         }
 
         expect(update).toHaveBeenCalledWith({ panelPlacementAi: 'left' });
+    });
+
+    it.each(['Browser (Sidebar)', 'Inspector', 'Chat Panel', 'AI Generation'])(
+        'presses exactly the chosen side of the %s row',
+        (rowLabel) => {
+            resetPreferences();
+            render(<StoredLayoutSection />);
+            const pressed = () =>
+                (['Left', 'Right'] as const).map((side) =>
+                    findButtonByRow(rowLabel, side)?.getAttribute('aria-pressed')
+                );
+            const choose = (side: 'Left' | 'Right') => {
+                const button = findButtonByRow(rowLabel, side);
+                if (button === undefined) {
+                    throw new Error(`${rowLabel} has no ${side} button`);
+                }
+                fireEvent.click(button);
+            };
+
+            choose('Right');
+            expect(pressed()).toEqual(['false', 'true']);
+
+            choose('Left');
+            expect(pressed()).toEqual(['true', 'false']);
+        }
+    );
+
+    it('draws every side as a segment at the key height', () => {
+        render(<LayoutSection prefs={defaultPreferences} update={vi.fn()} />);
+
+        const sides = screen.getAllByRole('button');
+        expect(sides).toHaveLength(8);
+        for (const side of sides) {
+            expect(side).toHaveAttribute('data-variant', 'segment');
+            expect(side).toHaveAttribute('data-size', 'sm');
+        }
     });
 });

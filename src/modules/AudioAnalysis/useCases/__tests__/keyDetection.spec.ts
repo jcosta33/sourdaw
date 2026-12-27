@@ -104,6 +104,8 @@ vi.mock('#/modules/AudioEngine/useCases', () => ({
 
 import { getCachedAudioBuffer } from '#/modules/AudioEngine/useCases';
 
+import { chromaFromSamples, type ChromaFromSamplesInput } from '../../transformers/chromaFromSamples';
+import { detectKeyAsync } from '../detectKeyAsync';
 import { detectKey } from '../keyDetection';
 
 function label(result: ReturnType<typeof detectKey>): string {
@@ -229,4 +231,77 @@ describe('detectKey', () => {
     it('returns null for silence, distinct from the atonal answer', () => {
         expect(detectKey('silent')).toBeNull();
     });
+});
+
+it('avoids worker startup for missing audio or an already cancelled request', async () => {
+    const worker = vi.fn();
+    vi.stubGlobal('Worker', worker);
+    try {
+        await expect(detectKeyAsync('missing', new AbortController().signal)).resolves.toBeNull();
+        await expect(detectKeyAsync('c-major', AbortSignal.abort())).resolves.toBeNull();
+        expect(worker).not.toHaveBeenCalled();
+    } finally {
+        vi.unstubAllGlobals();
+    }
+});
+
+it.each(['c-major', 'silent', 'noise'])(
+    'compares worker analysis with the synchronous classifier for %s',
+    async (id) => {
+        const terminate = vi.fn();
+        const samples = BUFFERS[id]?.getChannelData();
+        const original = samples?.slice();
+        class ChromaWorker {
+            onmessage?: (message: MessageEvent<number[] | null>) => void;
+            terminate = terminate;
+            postMessage(input: ChromaFromSamplesInput, transfer: Transferable[]) {
+                expect(input.samples.buffer).not.toBe(samples?.buffer);
+                expect(transfer).toEqual([input.samples.buffer]);
+                const data = chromaFromSamples(structuredClone(input, { transfer }));
+                this.onmessage?.(new MessageEvent('message', { data }));
+            }
+        }
+        vi.stubGlobal('Worker', ChromaWorker);
+        try {
+            const expected = detectKey(id);
+            await expect(detectKeyAsync(id, new AbortController().signal)).resolves.toEqual(expected);
+            expect(terminate).toHaveBeenCalledOnce();
+            expect(samples).toEqual(original);
+        } finally {
+            vi.unstubAllGlobals();
+        }
+    }
+);
+
+it('settles a pending analysis on abort and terminates once despite a late worker error', async () => {
+    const controller = new AbortController();
+    const added = vi.spyOn(controller.signal, 'addEventListener');
+    const removed = vi.spyOn(controller.signal, 'removeEventListener');
+    const terminate = vi.fn();
+    const postMessage = vi.fn();
+    class PendingWorker {
+        postMessage = postMessage;
+        terminate = terminate;
+        onerror = vi.fn();
+    }
+    const worker = new PendingWorker();
+    vi.stubGlobal(
+        'Worker',
+        vi.fn().mockImplementation(function () {
+            return worker;
+        })
+    );
+    try {
+        const result = detectKeyAsync('c-major', controller.signal);
+        expect(postMessage).toHaveBeenCalledOnce();
+        expect(terminate).not.toHaveBeenCalled();
+        expect(added).toHaveBeenCalledWith('abort', expect.any(Function));
+        controller.abort();
+        worker.onerror();
+        await expect(result).resolves.toBeNull();
+        expect(removed).toHaveBeenCalledWith('abort', added.mock.calls[0]?.[1]);
+        expect(terminate).toHaveBeenCalledOnce();
+    } finally {
+        vi.unstubAllGlobals();
+    }
 });

@@ -23,6 +23,7 @@ function clipWriteOverlapsAudioClip(
                 | 'moveClip'
                 | 'restoreClipPlacement'
                 | 'reverseClip'
+                | 'setClipDenoiseAudio'
                 | 'setClipLoop'
                 | 'restoreClipLoop'
                 | 'setClipLoopLength'
@@ -50,10 +51,7 @@ function compRegionOverlapsAudioClip(
     );
 }
 
-function trackHasAudioClip(
-    action: Extract<AppAction, { type: 'selectTake' | 'switchTrackAlternative' }>,
-    state: ClipOwners
-): boolean {
+function trackHasAudioClip(action: Extract<AppAction, { type: 'switchTrackAlternative' }>, state: ClipOwners): boolean {
     return state.clips.some((owner) => owner.owningTrackId === action.payload.trackId && isAudioClip(owner.clip));
 }
 
@@ -78,7 +76,7 @@ const hasUnprojectedAudioSourceWriteByActionType: {
     selectTrack: noUnprojectedWrite,
     muteTrack: noUnprojectedWrite,
     soloTrack: noUnprojectedWrite,
-    selectTake: trackHasAudioClip,
+    selectTake: noUnprojectedWrite,
     replaceOriginalMidiTakeRow: noUnprojectedWrite,
     replaceOriginalMidiBaseRow: noUnprojectedWrite,
     toggleSoloSafe: noUnprojectedWrite,
@@ -229,6 +227,7 @@ const hasUnprojectedAudioSourceWriteByActionType: {
     normalizeClip: noUnprojectedWrite,
     relinkClipAudioSources: noUnprojectedWrite,
     reverseClip: clipWriteOverlapsAudioClip,
+    setClipDenoiseAudio: clipWriteOverlapsAudioClip,
     restoreReversedClip: noUnprojectedWrite,
     glueClips: noUnprojectedWrite,
     restoreClipGlueState: noUnprojectedWrite,
@@ -351,12 +350,9 @@ const hasUnprojectedAudioSourceWriteByActionType: {
     createProjectFromTemplate: noUnprojectedWrite,
     setProductionBrief: noUnprojectedWrite,
     repairProjectData: noUnprojectedWrite,
-    createVcaGroup: noUnprojectedWrite,
-    assignToVca: noUnprojectedWrite,
-    removeFromVca: noUnprojectedWrite,
-    setVcaGain: noUnprojectedWrite,
-    restoreLegacyVcaState: noUnprojectedWrite,
+    setProjectTuning: noUnprojectedWrite,
     setMidiOutput: noUnprojectedWrite,
+    setTrackVca: noUnprojectedWrite,
     clearMidiOutput: noUnprojectedWrite,
     restoreMidiOutput: noUnprojectedWrite,
     addNotes: noUnprojectedWrite,

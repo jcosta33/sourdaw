@@ -26,12 +26,19 @@ on:
       - scripts/buildNativeAddon.ts
       - scripts/desktopLatencyDiagnostics.ts
       - scripts/desktopLatencyLaunch.ts
+      - scripts/desktopLatencyPlayStart.ts
+      - scripts/desktopLatencyReadings.ts
+      - scripts/desktopLatencyRecord.ts
+      - scripts/desktopLatencySleep.ts
       - scripts/desktopReleaseFile.ts
       - scripts/electronRuntimeContract.ts
       - scripts/flipElectronFuses.ts
       - scripts/installHarnessPlugin.ts
+      - scripts/linuxAppImageSmoke.ts
+      - scripts/nestedWaylandCompositor.ts
       - scripts/nsisDefaultLifecycle.ts
       - scripts/packagedAppSession.ts
+      - scripts/packagedHarnessPlugin.ts
       - scripts/packagedLegalPayload.ts
       - scripts/packagedRuntimeObservation.ts
       - scripts/releaseVersion.ts
@@ -106,7 +113,7 @@ jobs:
           SOURCES
           printf 'Dir::Etc::sourcelist "%s";\nDir::Etc::sourceparts "%s";\n' \
             "$apt_input/sources.list" "$apt_input/sources.list.d" > "$apt_input/apt.conf"
-          sudo env "PATH=$PATH" "APT_CONFIG=$apt_input/apt.conf" bash scripts/aptWithoutMicrosoftFeed.sh bash -c 'apt-get update && apt-get install -y libasound2-dev xvfb xauth libfuse2'
+          sudo env "PATH=$PATH" "APT_CONFIG=$apt_input/apt.conf" bash scripts/aptWithoutMicrosoftFeed.sh bash -c 'apt-get update && apt-get install -y libasound2-dev xvfb xauth libfuse2 weston'
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile

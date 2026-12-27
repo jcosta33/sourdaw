@@ -65,20 +65,22 @@ const LufsMeterLayout = ({ device }: DeviceLayoutProps): ReactElement => {
 
     return (
         <Stack gap={3}>
-            <SectionHeader title="Loudness" />
-            <SurfaceCard className="rounded-md bg-surface-base p-2">
-                <Stack gap={2}>
-                    {READOUTS.map(({ paramId, label }) => (
-                        <DawReadoutRow
-                            key={paramId}
-                            label={label}
-                            value={formatReading(readings[paramId])}
-                            data-testid={`lufs-reading-${paramId}`}
-                            valueClassName="text-[11px] text-foreground"
-                        />
-                    ))}
-                </Stack>
-            </SurfaceCard>
+            <div>
+                <SectionHeader title="Loudness" />
+                <SurfaceCard className="rounded-md bg-surface-base p-2">
+                    <Stack gap={2}>
+                        {READOUTS.map(({ paramId, label }) => (
+                            <DawReadoutRow
+                                key={paramId}
+                                label={label}
+                                value={formatReading(readings[paramId])}
+                                data-testid={`lufs-reading-${paramId}`}
+                                valueClassName="text-[11px] text-foreground"
+                            />
+                        ))}
+                    </Stack>
+                </SurfaceCard>
+            </div>
         </Stack>
     );
 };

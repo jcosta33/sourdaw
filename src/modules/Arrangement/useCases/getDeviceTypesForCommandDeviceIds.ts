@@ -1,3 +1,6 @@
+import { defaultPluginScanState, pluginScanStore } from '#/modules/PluginHost/stores';
+import { findScannedPluginForDevice } from '#/modules/PluginHost/useCases';
+
 import { getTrackStoreState } from './getTrackStoreState';
 
 function readNonEmptyStringProp(value: object, key: string): string | undefined {
@@ -11,8 +14,21 @@ function readNonEmptyStringProp(value: object, key: string): string | undefined 
     return undefined;
 }
 
+/** The id of the scanned plugin a hosted device resolves to, else the one it saved. */
+function resolvedPluginId(device: {
+    externalPluginId?: string;
+    externalPluginPortableId?: string;
+}): string | undefined {
+    const scanned = (pluginScanStore.value ?? defaultPluginScanState).scannedPlugins;
+    return findScannedPluginForDevice(device, scanned)?.id ?? device.externalPluginId;
+}
+
 function contractIdentityFromDeviceSnapshot(snapshot: object): string | undefined {
-    return readNonEmptyStringProp(snapshot, 'externalPluginId') ?? readNonEmptyStringProp(snapshot, 'type');
+    const pluginId = resolvedPluginId({
+        externalPluginId: readNonEmptyStringProp(snapshot, 'externalPluginId'),
+        externalPluginPortableId: readNonEmptyStringProp(snapshot, 'externalPluginPortableId'),
+    });
+    return pluginId ?? readNonEmptyStringProp(snapshot, 'type');
 }
 
 function resolveDeviceSnapshotTypes(
@@ -45,7 +61,7 @@ export function getDeviceTypesForCommandDeviceIds(input: {
     for (const track of getTrackStoreState()?.tracks ?? []) {
         for (const device of track.devices) {
             if (requestedIds.has(device.id)) {
-                resolved[device.id] = device.externalPluginId ?? device.type;
+                resolved[device.id] = resolvedPluginId(device) ?? device.type;
             }
         }
     }

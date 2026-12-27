@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { executeUserAppAction } from '#/modules/Command/useCases';
+import { detectTransientsFromCommand } from '#/modules/ElasticAudio/useCases';
 import { chordTrackStore } from '#/modules/MIDI/stores';
 import { openPreferencesDialog } from '#/modules/WorkspaceShell/useCases';
 
@@ -27,6 +28,9 @@ vi.mock('../../patternInstance/createPatternInstanceFromSelection', () => ({
 }));
 
 vi.mock('#/modules/Command/useCases', () => ({ executeUserAppAction: vi.fn().mockResolvedValue(undefined) }));
+vi.mock('#/modules/ElasticAudio/useCases', () => ({
+    detectTransientsFromCommand: vi.fn().mockResolvedValue(undefined),
+}));
 vi.mock('#/modules/WorkspaceShell/useCases', () => ({ openPreferencesDialog: vi.fn() }));
 vi.mock('../../selectionHelpers/getSelectedClipId', () => ({ getSelectedClipId: vi.fn() }));
 
@@ -236,10 +240,11 @@ describe('miscCommands', () => {
         expect(executeUserAppAction).not.toHaveBeenCalled();
     });
 
-    it('quantize-to-grid-elastic dispatches detectTransients for the selected clip', () => {
+    it('quantize-to-grid-elastic runs palette detection for the selected clip', () => {
         runAction('quantize-to-grid-elastic');
 
-        expect(executeUserAppAction).toHaveBeenCalledWith({ type: 'detectTransients', payload: { clipId: 'clip-1' } });
+        expect(detectTransientsFromCommand).toHaveBeenCalledExactlyOnceWith('clip-1', undefined);
+        expect(executeUserAppAction).not.toHaveBeenCalled();
     });
 
     it('enable-warping dispatches enableWarping for the selected clip', () => {

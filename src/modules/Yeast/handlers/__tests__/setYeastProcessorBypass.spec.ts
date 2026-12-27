@@ -17,6 +17,13 @@ vi.mock('../../stores/yeastStore', () => ({
         }),
     },
     setActiveYeastDevice: vi.fn(),
+    // One Yeast device in the project: every action edits its rack, which the store holds as the active one.
+    getActiveYeastDeviceId: () => 'yeast-1',
+    nonActiveYeastDeviceId: () => null,
+    yeastDeviceIdsInProjectOrder: () => ['yeast-1'],
+    // No device racks are stored, so no deleted device left a rack behind.
+    readAllYeastRackEntries: () => [],
+    LEGACY_SHARED_RACK_DEVICE_ID: '__legacy_shared_rack__',
 }));
 vi.mock('../../useCases/setYeastProcessorBypass', () => ({
     setYeastProcessorBypass: mocks.bypassUseCase,
@@ -44,7 +51,7 @@ describe('handleSetYeastProcessorBypass', () => {
         });
 
         expect(result).toEqual({ status: 'written' });
-        expect(mocks.bypassUseCase).toHaveBeenCalledWith('filter-1', true);
+        expect(mocks.bypassUseCase).toHaveBeenCalledWith('yeast-1', 'filter-1', true);
     });
 
     it('refuses with nothing written when the live flag diverged', () => {
@@ -92,13 +99,31 @@ describe('handleSetYeastProcessorBypass', () => {
 
         expect(described.inverseAction).toEqual({
             type: 'setYeastProcessorBypass',
-            payload: { processorId: 'filter-1', bypassed: false, expectedBypassed: true },
+            payload: { processorId: 'filter-1', bypassed: false, expectedBypassed: true, deviceId: 'yeast-1' },
         });
         expect(described.redoAction).toEqual({
             type: 'setYeastProcessorBypass',
-            payload: { processorId: 'filter-1', bypassed: true, expectedBypassed: false },
+            payload: { processorId: 'filter-1', bypassed: true, expectedBypassed: false, deviceId: 'yeast-1' },
         });
     });
+
+    it.each([true, false])(
+        'describes an inverse restoring the expected flag %s when the processor is missing',
+        (expectedBypassed) => {
+            seedRack(false);
+            mocks.storeValue.value!.processors = [];
+
+            const described = handleSetYeastProcessorBypass.describe({
+                type: 'setYeastProcessorBypass',
+                payload: { processorId: 'filter-1', bypassed: !expectedBypassed, expectedBypassed },
+            });
+
+            expect(described.inverseAction).toMatchObject({
+                type: 'setYeastProcessorBypass',
+                payload: { bypassed: expectedBypassed, expectedBypassed: !expectedBypassed },
+            });
+        }
+    );
 
     it('validates against a prior same-processor sibling in the batch', () => {
         seedRack(false);
@@ -135,5 +160,22 @@ describe('handleSetYeastProcessorBypass', () => {
     it('is undoable and declares conflict capability', () => {
         expect(handleSetYeastProcessorBypass.undoable).toBe(true);
         expect(handleSetYeastProcessorBypass.canReportConflict).toBe(true);
+    });
+
+    it('defers live runtime projection during isolated-preview', () => {
+        seedRack(false);
+        const action = {
+            type: 'setYeastProcessorBypass' as const,
+            payload: { processorId: 'filter-1', bypassed: true, expectedBypassed: false },
+        };
+
+        const result = handleSetYeastProcessorBypass.execute(action, {
+            actions: [action],
+            actionIndex: 0,
+            executionMode: 'isolated-preview',
+        });
+
+        expect(result).toEqual({ status: 'written' });
+        expect(mocks.bypassUseCase).toHaveBeenCalledWith('yeast-1', 'filter-1', true, { deferRuntime: true });
     });
 });

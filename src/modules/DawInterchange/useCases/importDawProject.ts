@@ -78,8 +78,17 @@ async function parseDawProjectSafe(
     transaction: ProjectLoadTransaction,
     shouldContinue: () => boolean
 ): Promise<ParsedDawProject | null> {
+    const controller = new AbortController();
+    function checkAuthority(): void {
+        if (!shouldContinue()) {
+            controller.abort();
+        }
+    }
+    checkAuthority();
+    // Before preparation the replacement authority is a predicate with no revocation event.
+    const authorityTimer = setInterval(checkAuthority, 200);
     try {
-        const parsed = await parseDawProject(buffer);
+        const parsed = await parseDawProject(buffer, controller.signal);
         if (!shouldContinue()) {
             transaction.abandon();
             return null;
@@ -92,8 +101,12 @@ async function parseDawProjectSafe(
         if (stillCurrent) {
             notifyUser(`Failed to read DAWproject file: ${message}`, 'error');
         }
-        logger.warn('[importDawProject] parse failure', error);
+        if (!(controller.signal.aborted && error instanceof DOMException && error.name === 'AbortError')) {
+            logger.warn('[importDawProject] parse failure', error);
+        }
         return null;
+    } finally {
+        clearInterval(authorityTimer);
     }
 }
 
@@ -121,7 +134,7 @@ async function decodeAndMapDawProject(input: DecodeAndMapInput): Promise<Prepare
     const { fileName, parsed, shouldContinue, transaction, warnings } = input;
     let completed = false;
     try {
-        const { audioBuffers, bufferIdsByPath, failedPaths } = await decodeDawProjectAssets({
+        const { audioBuffers, bufferIdsByPath, assetHashesByPath, failedPaths } = await decodeDawProjectAssets({
             audioAssets: parsed.audioAssets,
             shouldContinue,
         });
@@ -140,6 +153,7 @@ async function decodeAndMapDawProject(input: DecodeAndMapInput): Promise<Prepare
         const projectData = mapToProjectData({
             parsed,
             bufferIdsByPath,
+            assetHashesByPath,
             fileName,
             warnings,
         });

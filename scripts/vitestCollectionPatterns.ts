@@ -43,17 +43,6 @@ export const serverTestCommand = 'tsx --test __tests__/*.spec.ts';
 /** The directory the server command's non-recursive glob points at (`server/__tests__`). */
 export const serverTestDirectory = 'server/__tests__';
 
-/** Whether Vitest's root run collects the path (`vite.config.ts` include and exclude). */
-export function isVitestCollected(path: string): boolean {
-    if (!specFilePattern.test(path)) {
-        return false;
-    }
-    if (e2eSpecPattern.test(path)) {
-        return false;
-    }
-    return !vitestExcludePrefixes.some((prefix) => path.startsWith(prefix));
-}
-
 /** Whether Playwright collects the path (`playwright.config.ts` testDir and testIgnore). */
 export function isPlaywrightCollected(path: string): boolean {
     // Match the glob first, then Playwright's separate, case-sensitive extension filter.

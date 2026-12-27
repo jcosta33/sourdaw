@@ -8,12 +8,18 @@ import {
     flushAutomergeStorageWrites,
 } from '#/infra/store/storage/createAutomergeStorage';
 import { trackStore } from '#/modules/Arrangement/stores';
-import { createTrack, getArrangementHandlers } from '#/modules/Arrangement/useCases';
+import {
+    createTrack,
+    getArrangementHandlers,
+    getAutomationParameterRange,
+    getAutomationParameterUnavailableReason,
+} from '#/modules/Arrangement/useCases';
 import { getAudioRenderingHandlers } from '#/modules/AudioRendering/useCases';
 import { automationStore } from '#/modules/Automation/stores';
 import {
     getAutomationHandlers,
     recordAutomationValue,
+    setAutomationParameterRangeResolver,
     setAutomationRecordingDependencies,
     startAutomationRecording,
     stopAutomationRecording,
@@ -29,7 +35,7 @@ import {
     replaceCrdtDoc,
     resetCrdtProjectAuthority,
 } from '#/modules/CrdtDocument/useCases';
-import { getMidiGrooveHandlers, getMidiNoteTransformHandlers } from '#/modules/MIDI/useCases';
+import { getChordTrackHandlers, getMidiGrooveHandlers, getMidiNoteTransformHandlers } from '#/modules/MIDI/useCases';
 import { getProjectHandlers } from '#/modules/Project/useCases';
 import { defaultTransportState, transportStore } from '#/modules/Transport/stores';
 import { getTransportHandlers } from '#/modules/Transport/useCases';
@@ -113,6 +119,7 @@ function registerProduction(deferSessionRestore = false): void {
             getAutomationHandlers(),
             getDrumPreviewBranchHandlers({ canMutateBranchMetadata: () => true }),
             getMidiNoteTransformHandlers(),
+            getChordTrackHandlers(),
             getMidiGrooveHandlers(),
             getProjectHandlers(),
             getTransportHandlers(),
@@ -231,6 +238,7 @@ const ENTRY_KINDS: readonly EntryKind[] = [
 
 beforeEach(() => {
     fillActionDispatchRegisteredPorts();
+    setAutomationParameterRangeResolver(getAutomationParameterRange, getAutomationParameterUnavailableReason);
 });
 
 describe('automation undo entries in the history a project reload restores', () => {
@@ -470,8 +478,32 @@ describe('the saved-history contracts of automation undo entries', () => {
             payload: { laneId: LANE_ID, points: [POINT, LATER_POINT], expectedPoints: [LATER_POINT] },
         } satisfies AppAction;
 
+        const withExpectedPoints = (expectedPoints: readonly (typeof POINT | typeof LATER_POINT)[]): AppAction => {
+            switch (action.type) {
+                case 'reverseAutomation':
+                    return { ...action, payload: { ...action.payload, expectedPoints } };
+                case 'invertAutomation':
+                    return { ...action, payload: { ...action.payload, expectedPoints } };
+                case 'scaleAutomation':
+                    return { ...action, payload: { ...action.payload, expectedPoints } };
+                case 'stretchAutomation':
+                    return { ...action, payload: { ...action.payload, expectedPoints } };
+                case 'thinAutomation':
+                    return { ...action, payload: { ...action.payload, expectedPoints } };
+                case 'quantizeAutomation':
+                    return { ...action, payload: { ...action.payload, expectedPoints } };
+            }
+            throw new Error('Unexpected automation transform');
+        };
+
         expect(validate({ action, inverseAction })).toBe(true);
         expect(validate({ action, inverseAction: null })).toBe(true);
+        expect(
+            validate({
+                action: withExpectedPoints([POINT, LATER_POINT]),
+                inverseAction,
+            })
+        ).toBe(true);
         expectRefusals(validate, {
             'an undo of another type': {
                 action,
@@ -491,6 +523,18 @@ describe('the saved-history contracts of automation undo entries', () => {
                     ...inverseAction,
                     payload: { ...inverseAction.payload, points: [LATER_POINT, POINT] },
                 },
+            },
+            'mismatched forward expectedPoints': {
+                action: withExpectedPoints([POINT]),
+                inverseAction,
+            },
+            'malformed forward expectedPoints': {
+                action: withExpectedPoints([LATER_POINT, POINT]),
+                inverseAction,
+            },
+            'forward expectedPoints with null inverse': {
+                action: withExpectedPoints([POINT, LATER_POINT]),
+                inverseAction: null,
             },
             'a redo': { action, inverseAction, redoAction: action },
         });

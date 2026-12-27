@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { type AutomationLane, automationStore } from '#/modules/Automation/stores';
@@ -262,6 +262,7 @@ describe('ExternalPluginParameterList', () => {
     });
 
     afterEach(() => {
+        cleanup();
         vi.unstubAllGlobals();
         automationStore.set({ lanes: [] });
         transportStore.set(defaultTransportState);
@@ -280,6 +281,18 @@ describe('ExternalPluginParameterList', () => {
         expect(slider).toHaveAttribute('min', '0');
         expect(slider).toHaveAttribute('max', '1');
         expect(slider).toHaveValue('0.5');
+    });
+
+    it('renders the parameters of a moved plugin that only its portable id finds', () => {
+        seed([parameter({ id: 7, name: 'Decay' })]);
+
+        render(
+            <ExternalPluginParameterList
+                device={{ ...device, externalPluginId: 'old-path', externalPluginPortableId: 'clap:com.vendor.reverb' }}
+            />
+        );
+
+        expect(screen.getByRole('slider', { name: 'Decay' })).toBeInTheDocument();
     });
 
     it.each([
@@ -404,22 +417,28 @@ describe('ExternalPluginParameterList', () => {
         expect(slider).toHaveValue('0.9');
     });
 
-    it('sends the keyed value of a slider change to the plugin', () => {
+    it('sends the keyed value of a slider change to the plugin', async () => {
         seed([parameter({ id: 7, name: 'Decay' })]);
         render(<ExternalPluginParameterList device={device} />);
 
-        fireEvent.change(screen.getByRole('slider', { name: 'Decay' }), { target: { value: '0.75' } });
+        await act(async () => {
+            fireEvent.change(screen.getByRole('slider', { name: 'Decay' }), { target: { value: '0.75' } });
+            await sentPromise(0);
+        });
 
         expect(mockEdit).toHaveBeenCalledExactlyOnceWith({ instanceId: INSTANCE_ID, parameterId: 7, value: 0.75 });
     });
 
-    it('renders a stepped two-value parameter as a switch that sends its range ends', () => {
+    it('renders a stepped two-value parameter as a switch that sends its range ends', async () => {
         seed([parameter({ id: 3, name: 'Freeze', value: 0, stepCount: 1 })]);
         render(<ExternalPluginParameterList device={device} />);
 
         const toggle = screen.getByRole('switch', { name: 'Freeze' });
         expect(toggle).not.toBeChecked();
-        fireEvent.click(toggle);
+        await act(async () => {
+            fireEvent.click(toggle);
+            await sentPromise(0);
+        });
 
         expect(mockEdit).toHaveBeenCalledExactlyOnceWith({ instanceId: INSTANCE_ID, parameterId: 3, value: 1 });
         expect(screen.queryByRole('slider', { name: 'Freeze' })).not.toBeInTheDocument();
@@ -778,6 +797,25 @@ describe('ExternalPluginParameterList', () => {
         expect(screen.queryByRole('searchbox')).not.toBeInTheDocument();
     });
 
+    it('shows why a plugin that is not among the scanned ones did not load', () => {
+        const message =
+            'Reverb (CLAP) is not among the scanned plugins. Its settings are kept in the project. ' +
+            'Install it and scan plugin folders. Plugin com.vendor.reverb is not in the plugin registry.';
+        seed([], { status: 'error', message, snapshot: false });
+        pluginScanStore.set(defaultPluginScanState);
+        render(<ExternalPluginParameterList device={device} />);
+
+        expect(screen.getByText(`This plugin failed to load: ${message}`)).toBeVisible();
+    });
+
+    it.each(['loading', 'active'] as const)('says an %s instance with no scanned plugin is not loaded', (status) => {
+        seed([], { status, snapshot: false });
+        pluginScanStore.set(defaultPluginScanState);
+        render(<ExternalPluginParameterList device={device} />);
+
+        expect(screen.getByText('This plugin is not loaded, so its parameters are not listed.')).toBeVisible();
+    });
+
     describe('following automation', () => {
         const seedAutomated = (): void => {
             seed([parameter({ id: 7, name: 'Decay', value: 0.25 }), parameter({ id: 8, name: 'Mix', value: 0.25 })]);
@@ -921,10 +959,14 @@ describe('ExternalPluginParameterList', () => {
             const readGate = new Promise<void>((resolve) => {
                 releaseRead = resolve;
             });
-            mockRefresh.mockImplementation(async () => {
+            let refreshDone: Promise<readonly ExternalPluginParameter[]> = Promise.resolve([]);
+            mockRefresh.mockImplementation(() => {
                 const issuedAt = mockWriteSequence;
-                await readGate;
-                return publishTagged(issuedAt, 7, 'Decay', 0.9);
+                refreshDone = (async () => {
+                    await readGate;
+                    return publishTagged(issuedAt, 7, 'Decay', 0.9);
+                })();
+                return refreshDone;
             });
             seedAutomated();
             setPlaying(true);
@@ -940,7 +982,7 @@ describe('ExternalPluginParameterList', () => {
             runFrame(50);
             await act(async () => {
                 releaseRead();
-                await readGate;
+                await refreshDone;
             });
             runFrame(100);
             runFrame(150);
@@ -955,10 +997,14 @@ describe('ExternalPluginParameterList', () => {
             const readGate = new Promise<void>((resolve) => {
                 releaseRead = resolve;
             });
-            mockRefresh.mockImplementation(async () => {
+            let refreshDone: Promise<readonly ExternalPluginParameter[]> = Promise.resolve([]);
+            mockRefresh.mockImplementation(() => {
                 const issuedAt = mockWriteSequence;
-                await readGate;
-                return publishTagged(issuedAt, 7, 'Decay', 0.9);
+                refreshDone = (async () => {
+                    await readGate;
+                    return publishTagged(issuedAt, 7, 'Decay', 0.9);
+                })();
+                return refreshDone;
             });
             seedAutomated();
             setPlaying(true);
@@ -971,7 +1017,7 @@ describe('ExternalPluginParameterList', () => {
             runFrame(50);
             await act(async () => {
                 releaseRead();
-                await readGate;
+                await refreshDone;
             });
             runFrame(100);
 

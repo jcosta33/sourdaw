@@ -6,6 +6,8 @@ import { restoreClipStretchState } from '../../useCases/clipStretch/restoreClipS
 import { getTrackStoreState } from '../../useCases/getTrackStoreState';
 import { toHandlerExecutionResult } from '../toHandlerExecutionResult';
 
+import { isRestoreClipStretchStatePayload } from './isClipStretchSessionEntry';
+
 type StretchableClip = {
     endBeat: number;
     startBeat: number;
@@ -45,6 +47,7 @@ function expectedStretchStateMatches(action: RestoreClipStretchStateAction): boo
 }
 
 export const handleRestoreClipStretchState = createHandler<'restoreClipStretchState'>({
+    canReportConflict: true,
     // `expected` is mandatory on this payload — `restoreClipStretchState` is a single-purpose
     // internal inverse, never a user-issued forward action, so every instance carries a real
     // precondition `validate` re-checks.
@@ -65,5 +68,6 @@ export const handleRestoreClipStretchState = createHandler<'restoreClipStretchSt
             .find((candidate) => candidate.id === action.payload.clipId);
         return clip ? statesMatch(readStretchState(clip), action.payload.replacement) : false;
     },
+    validateSessionActionArguments: isRestoreClipStretchStatePayload,
     undoable: false,
 });

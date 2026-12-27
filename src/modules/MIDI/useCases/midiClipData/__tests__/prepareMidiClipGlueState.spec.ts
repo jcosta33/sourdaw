@@ -591,6 +591,105 @@ describe('prepareMidiClipGlueState', () => {
                 expect(rangesPlayed(plan)).toEqual([{ beat: 0, rangeSemitones: 12 }]);
             });
 
+            it('keeps distinct bend ranges for an unscoped and a channel-scoped carry on a glued head, and the cut state after', () => {
+                const drawn = { id: 'drawn', value: 4096, beat: 1, channel: 0 };
+                const wheel = { id: 'wheel', value: 8191, beat: 2, channel: 0, channelScoped: true };
+                const later = { id: 'later', value: 2048, beat: 3.5, channel: 0 };
+                mocks.state.value = {
+                    notesByClipId: {},
+                    ccByClipId: { 'source-a': rangeAt('twelve', 1.5, 12) },
+                    pitchBendByClipId: { 'source-a': [drawn, wheel, later] },
+                };
+                const plan = prepareMidiClipGlueState({
+                    sources: [
+                        { clipId: 'source-a', beatOffset: -3, visibleStartBeat: 3, visibleEndBeat: 6 },
+                        { clipId: 'source-b', beatOffset: 3, visibleStartBeat: 0, visibleEndBeat: 4 },
+                    ],
+                    targetClipId: 'target',
+                });
+                const target = plan?.next.clips.find((clip) => clip.clipId === 'target');
+                const played = projectChannelBend({
+                    clips: [
+                        {
+                            clip: { startBeat: 0, endBeat: 8 },
+                            controlChanges: target?.data.controlChanges.value ?? [],
+                            pitchBends: target?.data.pitchBends.value ?? [],
+                        },
+                    ],
+                    frameAtBeat: (beat) => Math.round(beat * 24_000),
+                });
+
+                expect(
+                    played.map(({ frame, value, channelScoped, rangeSemitones }) => ({
+                        frame,
+                        value,
+                        channelScoped,
+                        rangeSemitones,
+                    }))
+                ).toEqual([
+                    { frame: 0, value: 4096, channelScoped: false, rangeSemitones: 2 },
+                    { frame: 0, value: 8191, channelScoped: true, rangeSemitones: 12 },
+                    { frame: 12_000, value: 2048, channelScoped: false, rangeSemitones: 12 },
+                ]);
+            });
+
+            it('keeps three distinct bend ranges across two carries and a later bend on a glued head, and reconciles hand-edited CC 6', () => {
+                const drawn = { id: 'drawn', value: 4096, beat: 1, channel: 0 };
+                const wheel = { id: 'wheel', value: 8191, beat: 1.5, channel: 0, channelScoped: true };
+                const later = { id: 'later', value: 2048, beat: 3.5, channel: 0 };
+                mocks.state.value = {
+                    notesByClipId: {},
+                    ccByClipId: {
+                        'source-a': [
+                            ...rangeAt('two', 0.1, 2),
+                            ...rangeAt('five', 1.25, 5),
+                            ...rangeAt('twelve', 2, 12),
+                        ],
+                    },
+                    pitchBendByClipId: { 'source-a': [drawn, wheel, later] },
+                };
+                const plan = prepareMidiClipGlueState({
+                    sources: [
+                        { clipId: 'source-a', beatOffset: -3, visibleStartBeat: 3, visibleEndBeat: 6 },
+                        { clipId: 'source-b', beatOffset: 3, visibleStartBeat: 0, visibleEndBeat: 4 },
+                    ],
+                    targetClipId: 'target',
+                });
+                const target = plan?.next.clips.find((clip) => clip.clipId === 'target');
+                const played = projectChannelBend({
+                    clips: [
+                        {
+                            clip: { startBeat: 0, endBeat: 8 },
+                            controlChanges: target?.data.controlChanges.value ?? [],
+                            pitchBends: target?.data.pitchBends.value ?? [],
+                        },
+                    ],
+                    frameAtBeat: (beat) => Math.round(beat * 24_000),
+                });
+
+                expect(
+                    played.map(({ frame, value, channelScoped, rangeSemitones }) => ({
+                        frame,
+                        value,
+                        channelScoped,
+                        rangeSemitones,
+                    }))
+                ).toEqual([
+                    { frame: 0, value: 4096, channelScoped: false, rangeSemitones: 2 },
+                    { frame: 0, value: 8191, channelScoped: true, rangeSemitones: 5 },
+                    { frame: 12_000, value: 2048, channelScoped: false, rangeSemitones: 12 },
+                ]);
+
+                mocks.state.value = {
+                    notesByClipId: {},
+                    ccByClipId: { target: Array.from(target?.data.controlChanges.value ?? []) },
+                    pitchBendByClipId: { target: Array.from(target?.data.pitchBends.value ?? []) },
+                };
+                expect(createStoredBendRangeReader(mocks.state.value.ccByClipId.target ?? [])(0, 0.5)).toBe(12);
+                addMidiCC('target', 6, 7, 0, 0);
+                expect(createStoredBendRangeReader(mocks.state.value.ccByClipId.target ?? [])(0, 0.5)).toBe(7);
+            });
+
             it('plays the window’s own later rows at the range in force at the window start', () => {
                 const later = { id: 'later', value: 4096, beat: 2, channel: 0 };
                 const dataEntry = row('data-entry-after', 3, 6, 5);
@@ -1086,5 +1185,176 @@ describe('prepareMidiClipGlueState', () => {
 
             expect(target?.data.controlChanges.value.map(({ id }) => id)).toEqual(['pedal']);
         });
+    });
+    it('places closing lift, synthetic RPN, carried CC, head CC and head note at exact owner start 0.05 with midiOffsetBeats 0.2', () => {
+        expect(0.2 + (0.05 - 0.2)).not.toBe(0.05);
+        mocks.state.value = {
+            notesByClipId: {
+                'source-b': [{ id: 'head-note', pitch: 60, startBeat: 0.2, duration: 0.5, velocity: 100 }],
+            },
+            ccByClipId: {
+                'source-a': [{ id: 'lift-a', controller: 64, value: 0, beat: 0.05, channel: 0 }],
+                'source-b': [
+                    { id: 'rpn-msb', controller: 101, value: 0, beat: 0.1, channel: 0 },
+                    { id: 'rpn-lsb', controller: 100, value: 0, beat: 0.1, channel: 0 },
+                    { id: 'data-msb', controller: 6, value: 12, beat: 0.1, channel: 0 },
+                    { id: 'carried-pedal', controller: 64, value: 127, beat: 0.15, channel: 0 },
+                    { id: 'head-cc', controller: 1, value: 64, beat: 0.2, channel: 0 },
+                ],
+            },
+            pitchBendByClipId: {},
+        };
+
+        const plan = prepareMidiClipGlueState({
+            sources: [
+                {
+                    clipId: 'source-a',
+                    beatOffset: 0,
+                    timelineStartBeat: 0,
+                    timelineEndBeat: 0.05,
+                    visibleStartBeat: 0,
+                    visibleEndBeat: 0.05,
+                },
+                {
+                    clipId: 'source-b',
+                    beatOffset: 0.05 - 0.2,
+                    timelineStartBeat: 0.05,
+                    timelineEndBeat: 1,
+                    visibleStartBeat: 0.2,
+                    visibleEndBeat: 1.15,
+                },
+            ],
+            targetClipId: 'target',
+        });
+
+        const targetData = plan?.next.clips.at(-1)?.data;
+        expect(targetData?.notes.value.map((n) => [n.id, n.startBeat])).toEqual([['head-note', 0.05]]);
+        expect(targetData?.controlChanges.value.map((cc) => [cc.id, cc.beat])).toEqual([
+            ['lift-a', 0.05],
+            ['cc-glue:target:1:rpn-0', 0.05],
+            ['cc-glue:target:1:rpn-1', 0.05],
+            ['cc-glue:target:1:rpn-2', 0.05],
+            ['cc-glue:target:1:rpn-3', 0.05],
+            ['carried-pedal', 0.05],
+            ['head-cc', 0.05],
+        ]);
+    });
+
+    it.each([
+        {
+            name: 'equal explicit timeline bounds',
+            source: {
+                clipId: 'source-a',
+                beatOffset: 0,
+                timelineStartBeat: 2,
+                timelineEndBeat: 2,
+                visibleStartBeat: 0,
+                visibleEndBeat: 4,
+            },
+        },
+        {
+            name: 'strictly reversed explicit timeline bounds',
+            source: {
+                clipId: 'source-a',
+                beatOffset: 0,
+                timelineStartBeat: 4,
+                timelineEndBeat: 2,
+                visibleStartBeat: 0,
+                visibleEndBeat: 4,
+            },
+        },
+        {
+            name: 'only timelineStartBeat equal to resolved timelineEndBeat',
+            source: {
+                clipId: 'source-a',
+                beatOffset: 0,
+                timelineStartBeat: 4,
+                visibleStartBeat: 0,
+                visibleEndBeat: 4,
+            },
+        },
+        {
+            name: 'only timelineStartBeat past resolved timelineEndBeat',
+            source: {
+                clipId: 'source-a',
+                beatOffset: 0,
+                timelineStartBeat: 5,
+                visibleStartBeat: 0,
+                visibleEndBeat: 4,
+            },
+        },
+        {
+            name: 'only timelineEndBeat equal to resolved timelineStartBeat',
+            source: {
+                clipId: 'source-a',
+                beatOffset: 2,
+                timelineEndBeat: 2,
+                visibleStartBeat: 0,
+                visibleEndBeat: 4,
+            },
+        },
+        {
+            name: 'only timelineEndBeat before resolved timelineStartBeat',
+            source: {
+                clipId: 'source-a',
+                beatOffset: 2,
+                timelineEndBeat: 1,
+                visibleStartBeat: 0,
+                visibleEndBeat: 4,
+            },
+        },
+    ])('returns null when a source has $name', ({ source }) => {
+        expect(
+            prepareMidiClipGlueState({
+                sources: [source, { clipId: 'source-b', beatOffset: 4, visibleStartBeat: 0, visibleEndBeat: 4 }],
+                targetClipId: 'target',
+            })
+        ).toBeNull();
+    });
+
+    it.each([
+        { field: 'timelineStartBeat', value: Number.NaN, timelineStartBeat: Number.NaN, timelineEndBeat: 4 },
+        {
+            field: 'timelineStartBeat',
+            value: Number.POSITIVE_INFINITY,
+            timelineStartBeat: Number.POSITIVE_INFINITY,
+            timelineEndBeat: 4,
+        },
+        {
+            field: 'timelineStartBeat',
+            value: Number.NEGATIVE_INFINITY,
+            timelineStartBeat: Number.NEGATIVE_INFINITY,
+            timelineEndBeat: 4,
+        },
+        { field: 'timelineEndBeat', value: Number.NaN, timelineStartBeat: 0, timelineEndBeat: Number.NaN },
+        {
+            field: 'timelineEndBeat',
+            value: Number.POSITIVE_INFINITY,
+            timelineStartBeat: 0,
+            timelineEndBeat: Number.POSITIVE_INFINITY,
+        },
+        {
+            field: 'timelineEndBeat',
+            value: Number.NEGATIVE_INFINITY,
+            timelineStartBeat: 0,
+            timelineEndBeat: Number.NEGATIVE_INFINITY,
+        },
+    ])('returns null when $field is non-finite ($value)', ({ timelineStartBeat, timelineEndBeat }) => {
+        expect(
+            prepareMidiClipGlueState({
+                sources: [
+                    {
+                        clipId: 'source-a',
+                        beatOffset: 0,
+                        timelineStartBeat,
+                        timelineEndBeat,
+                        visibleStartBeat: 0,
+                        visibleEndBeat: 4,
+                    },
+                    { clipId: 'source-b', beatOffset: 4, visibleStartBeat: 0, visibleEndBeat: 4 },
+                ],
+                targetClipId: 'target',
+            })
+        ).toBeNull();
     });
 });

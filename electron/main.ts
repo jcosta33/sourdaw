@@ -25,7 +25,6 @@ import {
     screen,
     session,
     shell,
-    utilityProcess,
 } from 'electron';
 
 import {
@@ -50,6 +49,7 @@ import { APPLY_GRAPH_COMMANDS, EXPOSED_COMMANDS, RETIRE_NATIVE_ENGINE, SCAN_PLUG
 import { createScopedNativeAddon } from './createScopedNativeAddon.js';
 import { createCommandStream, createEventForwarder } from './events.js';
 import { createHostedPluginDocument } from './hostedPluginDocument.js';
+import { processDisplayServerHost, startOnX11WhenPossible } from './linuxDisplayServer.js';
 import {
     bindMainWindowOwnerTeardown,
     destroyCrashedMainWindow,
@@ -57,8 +57,8 @@ import {
     notifyCurrentWindowDestroying,
 } from './mainWindowTeardown.js';
 import {
+    formatNativeAddonLoadError,
     loadNativeAddon,
-    NATIVE_ADDON_PATH_ENV,
     readGpuMemoryBudget,
     resolveNativeAddonPath,
     resolveScanHelperPath,
@@ -70,6 +70,7 @@ import { createNativeMenuActionDispatcher } from './nativeMenuActionDispatcher.j
 import { createNativeMenuProjectStateController } from './nativeMenuProjectState.js';
 import { PACKAGED_RUNTIME_MARKER } from './packagedRuntimeVersion.js';
 import { createPluginCommandAdmission } from './pluginCommandAdmission.js';
+import { pluginEditorEmbeddingRefusal } from './pluginEditorEmbedding.js';
 import { createEditorWindow } from './pluginEditorWindow.js';
 import { registerPluginWindowHost, type EditorWindow, type PluginWindowHost } from './pluginGui.js';
 import { createPowerSaveController } from './powerSave.js';
@@ -87,17 +88,25 @@ import { completeMacCloseAfterSessionQuiesce, createRendererSessionQuiescer } fr
 import { activateRendererWindow } from './rendererWindowActivation.js';
 import { registerCommandRouter } from './router.js';
 import { resolveRuntimeScope } from './runtimeScope.js';
-import { createScanSupervisor, type ScanSupervisor } from './scan.js';
-import { publishScanWorkerLaunch } from './scanWorker.js';
-import { applyPermissionPolicy, decideWindowOpen, isNavigationAllowed, trustedFrameGuard } from './security.js';
+import { publishScanWorkerLaunch, SCAN_WORKER_COMMAND_ENV, scanWorkerLaunchEnvironment } from './scanWorker.js';
+import {
+    applyPermissionPolicy,
+    decideWindowOpen,
+    DEV_SERVER_URL_ENV,
+    isNavigationAllowed,
+    resolveDesktopShellLaunchConfig,
+    trustedFrameGuard,
+} from './security.js';
 import { createProductionShellComposition, requestApprovedWindowClose } from './shellComposition.js';
 import { runBeforeQuitCascade, type QuitPreparationOutcome, type ShutdownOutcome } from './shutdown.js';
 import { systemTimers } from './timers.js';
+import { createUtilityScanSupervisor } from './utilityScanSupervisor.js';
 import { registerVoiceDictation } from './voiceDictation.js';
 import { getWindowChromeOptions } from './windowChrome.js';
 import { createWindowCloseCoordinator } from './windowCloseCoordinator.js';
 import { askToSaveBeforeClose } from './windowCloseDialog.js';
 
+import type { ScanSupervisor } from './scan.js';
 import type { BrowserWindowConstructorOptions, WebContents } from 'electron';
 
 // Logging must never crash the shell. When stdout or stderr is a closed pipe
@@ -106,10 +115,17 @@ import type { BrowserWindowConstructorOptions, WebContents } from 'electron';
 process.stdout.on('error', () => undefined);
 process.stderr.on('error', () => undefined);
 
-// Before anything that can await. Chromium builds its privileged-scheme table
-// once, at `ready`; the ESM main entry resumes after `ready` at the first await,
-// and a scheme registered then is silently an ordinary opaque scheme.
+// Before any await. Chromium builds its privileged-scheme table once, at
+// `ready`, and a scheme registered later is silently an ordinary opaque scheme.
+// On macOS with Electron 45 a top-level await here finished before `ready`; on
+// Linux the package smoke is what proves it.
 registerAppScheme();
+
+// Ahead of the profile lock, so a process about to be replaced never takes it.
+const displayServer = startOnX11WhenPossible(
+    processDisplayServerHost(() => app.commandLine.getSwitchValue('ozone-platform'))
+);
+const waylandStay = displayServer.kind === 'pending' ? await displayServer.restart() : displayServer.stay;
 
 // Profile selection must precede Chromium's profile lock and every ready callback.
 const runtimeScope = resolveRuntimeScope(process.env);
@@ -129,12 +145,24 @@ if (!isPrimaryApplicationInstance) {
 // (crbug 485292589). Re-add it when the engine actually requests a quantum, or
 // drop the idea entirely once Electron ships a Chromium where it is default-on.
 
-/** Set by `pnpm desktop:dev`. Turns on renderer log forwarding and the isolation probe. */
-const isDevShell = process.env.SOURDAW_DESKTOP_DEV === '1';
-/** Optional: load the Vite dev server instead of the built `dist/`. It already sends COOP/COEP. */
-const devServerUrl = isDevShell ? process.env.SOURDAW_DEV_SERVER_URL : undefined;
-/** Verification aid: quit after the isolation probe instead of waiting for a human. */
-const probeExitMs = Number.parseInt(process.env.SOURDAW_DESKTOP_PROBE_EXIT_MS ?? '', 10);
+/**
+ * Dev-shell launch configuration (`SOURDAW_DESKTOP_DEV`, loopback
+ * `SOURDAW_DEV_SERVER_URL`, `SOURDAW_DESKTOP_PROBE_EXIT_MS`). Packaged builds
+ * ignore all three unconditionally so external env vars cannot bypass fuses,
+ * ASAR integrity, `PRODUCTION_CSP`, or origin isolation.
+ */
+const { isDevShell, devServerUrl, probeExitMs } = resolveDesktopShellLaunchConfig({
+    isPackaged: app.isPackaged,
+    env: process.env,
+});
+if (
+    isDevShell &&
+    process.env[DEV_SERVER_URL_ENV] !== undefined &&
+    process.env[DEV_SERVER_URL_ENV] !== '' &&
+    devServerUrl === undefined
+) {
+    console.warn(`[shell] ignored non-loopback or invalid ${DEV_SERVER_URL_ENV}; falling back to ${APP_ENTRY_URL}`);
+}
 
 const entryUrl = devServerUrl ?? APP_ENTRY_URL;
 
@@ -678,46 +706,6 @@ shellComposition = createProductionShellComposition({
 });
 
 /**
- * The plugin-scan supervisor, over a real `utilityProcess`.
- *
- * The adapter is here rather than in `scan.ts` so that the supervisor's logic —
- * single-flight, timeout, crash-is-a-failed-scan, next-scan-works — is testable
- * without an Electron process, and this is the only code that has to know what
- * Electron calls those two signals.
- */
-const createUtilityScanSupervisor = (addonPath: string): ScanSupervisor =>
-    createScanSupervisor({
-        timers: systemTimers,
-        fork: () => {
-            // The fork inherits the leaf launch command through `...process.env`
-            // rather than recomputing it: `startNativeSurface` publishes it into
-            // the main process's own environment once, before this supervisor is
-            // built, and that one publish is the only place the command is
-            // computed.
-            const child = utilityProcess.fork(join(import.meta.dirname, 'scanWorker.js'), [], {
-                env: {
-                    ...process.env,
-                    [NATIVE_ADDON_PATH_ENV]: addonPath,
-                    ...runtimeScope?.environment,
-                },
-                stdio: 'ignore',
-            });
-            return {
-                postMessage: (message) => child.postMessage(message),
-                onMessage: (listener) => {
-                    child.on('message', listener);
-                },
-                onExit: (listener) => {
-                    child.on('exit', listener);
-                },
-                kill: () => {
-                    child.kill();
-                },
-            };
-        },
-    });
-
-/**
  * The scale of the display a plugin editor window is on.
  *
  * The editor's own window when there is one, because an editor dragged to a
@@ -753,7 +741,9 @@ const startNativeSurface = (): void => {
     // scanning call that can follow: the batch scan through the forked
     // supervisor and the targeted rescan `load_plugin` runs directly on this
     // host. The addon load itself does not depend on it.
-    publishScanWorkerLaunch(process.env, scanHelperPath());
+    const helperPath = scanHelperPath();
+    publishScanWorkerLaunch(process.env, helperPath);
+    const scanWorkerCommand = scanWorkerLaunchEnvironment(helperPath)[SCAN_WORKER_COMMAND_ENV];
 
     const addonPath = nativeAddonPath();
     try {
@@ -769,10 +759,7 @@ const startNativeSurface = (): void => {
         if (runtimeScope !== undefined) {
             throw error;
         }
-        console.error(
-            `[shell] the native addon at ${addonPath} did not load: ${String(error)}. ` +
-                `Set ${NATIVE_ADDON_PATH_ENV} to a built addon; native commands are unavailable until then.`
-        );
+        console.error(formatNativeAddonLoadError({ addonPath, error, isPackaged: app.isPackaged }));
     }
 
     // Registration is unconditional. A known command whose backend is missing
@@ -814,7 +801,11 @@ const startNativeSurface = (): void => {
 
     registerVoiceDictation({ ipcMain, native: () => nativeHost, isTrustedFrameUrl: isAllowedFrameUrl });
 
-    scanSupervisor = createUtilityScanSupervisor(addonPath);
+    scanSupervisor = createUtilityScanSupervisor({
+        addonPath,
+        scanWorkerCommand,
+        runtimeScopeEnv: runtimeScope?.environment,
+    });
     registerScanCommand({
         ipcMain,
         isTrustedFrameUrl: isAllowedFrameUrl,
@@ -825,6 +816,12 @@ const startNativeSurface = (): void => {
     if (nativeHost !== undefined) {
         pluginWindowHost = registerPluginWindowHost(nativeHost, {
             createWindow: createEditorWindow,
+            editorEmbeddingRefusal: () =>
+                pluginEditorEmbeddingRefusal(
+                    process.platform,
+                    app.commandLine.getSwitchValue('ozone-platform'),
+                    waylandStay
+                ),
             getParentWindow: () => (mainWindow !== undefined && !mainWindow.isDestroyed() ? mainWindow : undefined),
             getScaleFactor: editorWindowScaleFactor,
             // A display added, removed, or rescaled changes the density under

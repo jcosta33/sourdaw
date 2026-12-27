@@ -2000,6 +2000,19 @@ describe('AgentWorkspace', () => {
         expect(comparisonRegion.getByRole('status')).toHaveTextContent('Switching sides');
     });
 
+    it.each(['A', 'B'] as const)('keeps side %s readable as a value while the sides switch', (side) => {
+        agentRunControlsMock.list.mockReturnValue([projection()]);
+        setRuns([run()]);
+        aiActionHistoryStore.set({ groups: [historyGroup({ groupId: 'g1' })], panelOpen: false });
+        setComparisonView(comparisonSession({ groupId: 'g1', side, transitioning: true }));
+
+        render(<AgentWorkspace />);
+
+        const toggle = screen.getByRole('button', { name: 'Switch comparison side' });
+        expect(toggle).toBeDisabled();
+        expect(toggle).toHaveClass('daw-quiet-chosen');
+    });
+
     it('renders loudness and match readouts, including the fader-headroom note and the not-playing measurement note', () => {
         // Mutation: dropping the `matchLimited` suffix in `formatMatch` turns the first assertion red.
         agentRunControlsMock.list.mockReturnValue([projection()]);

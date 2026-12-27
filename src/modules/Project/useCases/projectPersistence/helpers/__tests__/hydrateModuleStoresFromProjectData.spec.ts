@@ -12,7 +12,6 @@ const mocks = vi.hoisted(() => ({
     replaceChordTrackState: vi.fn(),
     hydrateGrooveTemplates: vi.fn(),
     hydrateYeastState: vi.fn(),
-    hydrateVcaGroups: vi.fn(),
     hydrateClipGainEnvelopes: vi.fn(),
     hydrateClipWarpStates: vi.fn(),
     hydrateModulationState: vi.fn(),
@@ -24,7 +23,6 @@ const mocks = vi.hoisted(() => ({
 vi.mock('#/modules/Arrangement/useCases', async (importOriginal) => ({
     ...(await importOriginal<typeof import('#/modules/Arrangement/useCases')>()),
     restoreAdjustmentLayerSnapshot: mocks.restoreAdjustmentLayerSnapshot,
-    hydrateVcaGroups: mocks.hydrateVcaGroups,
     hydrateClipGainEnvelopes: mocks.hydrateClipGainEnvelopes,
     hydrateClipWarpStates: mocks.hydrateClipWarpStates,
 }));
@@ -196,7 +194,6 @@ describe('hydrateModuleStoresFromProjectData', () => {
     });
 
     it('routes every persisted mix-state field to the module that owns it', () => {
-        const vcaGroups = [{ id: 'vca-drums', name: 'Drums', gain: 0.5, muted: false, trackIds: ['track-kick'] }];
         const gainEnvelopes = [
             { clipId: 'clip-vox', enabled: true, points: [{ id: 'point-a', beatOffset: 2, gainDb: -4 }] },
         ];
@@ -231,10 +228,9 @@ describe('hydrateModuleStoresFromProjectData', () => {
         };
 
         hydrateModuleStoresFromProjectData(
-            createHydratableProjectData({ vcaGroups, gainEnvelopes, warpStates, modulation, cvGate })
+            createHydratableProjectData({ gainEnvelopes, warpStates, modulation, cvGate })
         );
 
-        expect(mocks.hydrateVcaGroups).toHaveBeenCalledWith(vcaGroups);
         expect(mocks.hydrateClipGainEnvelopes).toHaveBeenCalledWith(gainEnvelopes);
         expect(mocks.hydrateClipWarpStates).toHaveBeenCalledWith(warpStates);
         expect(mocks.hydrateModulationState).toHaveBeenCalledWith(modulation);
@@ -247,7 +243,6 @@ describe('hydrateModuleStoresFromProjectData', () => {
     it('still reaches every mix-state owner when the file carries none', () => {
         hydrateModuleStoresFromProjectData(createHydratableProjectData());
 
-        expect(mocks.hydrateVcaGroups).toHaveBeenCalledWith(undefined);
         expect(mocks.hydrateClipGainEnvelopes).toHaveBeenCalledWith(undefined);
         expect(mocks.hydrateClipWarpStates).toHaveBeenCalledWith(undefined);
         expect(mocks.hydrateModulationState).toHaveBeenCalledWith(undefined);

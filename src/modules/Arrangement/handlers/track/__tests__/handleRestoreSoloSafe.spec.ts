@@ -63,25 +63,10 @@ describe('handleRestoreSoloSafe — execute', () => {
     });
 });
 
-describe('handleRestoreSoloSafe — isNoop', () => {
-    it('returns true when replacement matches current', () => {
-        setTrack(true);
-        expect(
-            handleRestoreSoloSafe.isNoop!({
-                type: 'restoreSoloSafe',
-                payload: { trackId: 't1', expected: true, replacement: true },
-            })
-        ).toBe(true);
-    });
-
-    it('returns false when replacement differs', () => {
-        setTrack(false);
-        expect(
-            handleRestoreSoloSafe.isNoop!({
-                type: 'restoreSoloSafe',
-                payload: { trackId: 't1', expected: false, replacement: true },
-            })
-        ).toBe(false);
+describe('handleRestoreSoloSafe — conflict guard', () => {
+    it('omits isNoop and reports conflicts so divergence is never swallowed', () => {
+        expect(handleRestoreSoloSafe.isNoop).toBeUndefined();
+        expect(handleRestoreSoloSafe.canReportConflict).toBe(true);
     });
 });
 

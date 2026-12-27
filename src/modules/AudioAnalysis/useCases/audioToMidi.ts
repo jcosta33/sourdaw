@@ -6,14 +6,12 @@ import {
     settlePendingProjectWritesAndCaptureRevision,
 } from '#/modules/CrdtDocument/useCases';
 import { readBeatAtSamples, readSecondsAtBeat, readTempoAtBeat } from '#/modules/Transport/stores';
-import { projectAudioLoopPassSegments } from '#/utils/audioSourceTime';
-import { projectClipLoopExpansion } from '#/utils/clipLoopProjection';
 import { type AppAction } from '#/utils/handlerContract';
 import { ADD_NOTES_MAX_NOTES_PER_COMMAND } from '#/utils/midiNoteBatchLimits';
 import { frequencyToMidiNote } from '#/utils/pitch';
-import { boundStretchRatio } from '#/utils/stretchRatioBound';
 
 import { detectOnsets, type DetectedOnset, type OnsetDetectionSource } from './detectOnsets';
+import { projectAudibleClipWindow } from './projectAudibleClipWindow';
 import { resolveMidiTrackId } from './resolveMidiTrackId';
 
 export type AudioToMidiOptions = {
@@ -27,6 +25,15 @@ export type AudioToMidiOptions = {
 };
 
 const FRAME_SIZE = 1024;
+const HOP_SIZE = 512;
+const PRE_ENTRY_CONTEXT_SAMPLES = FRAME_SIZE + HOP_SIZE;
+const PRE_ENTRY_RECENT_PEAK_SAMPLES = 64;
+
+type WindowedOnsetSource = {
+    analysisSource: OnsetDetectionSource;
+    audibleSource: OnsetDetectionSource;
+    leadSec: number;
+};
 
 /**
  * Autocorrelation-based pitch estimation on a windowed sample region.
@@ -79,95 +86,30 @@ function estimatePitch(data: Float32Array, start: number, length: number, sample
     return sampleRate / bestLag;
 }
 
-type ClipPlaybackFields = ReturnType<typeof getAllTracks>[number]['clips'][number];
-
-type AudibleSourceSpan = {
-    /** Absolute song second where this source read first sounds, pre-roll included. */
-    timelineStartSec: number;
-    /** The first source second this segment reads. */
-    startSec: number;
-    /** The source seconds this segment reads. */
-    durationSec: number;
-};
-
-type AudibleClipWindow = {
-    clipBeats: number;
-    secondsPerBeat: number;
-    stretchRatio: number;
-    spans: AudibleSourceSpan[];
-};
-
-/**
- * The physical source spans live playback reads for a raw clip. The shared
- * projector owns its canonical entry, wrap, and original pass seams; the
- * Transport reader owns the tempo map along each destination span.
- */
-function projectAudibleClipWindow(
-    clip: ClipPlaybackFields,
-    tempo: number,
-    bufferDurationSec: number,
-    secondsAtBeat: (beat: number) => number
-): AudibleClipWindow | null {
-    const clipBeats = clip.endBeat - clip.startBeat;
-    if (!Number.isFinite(clipBeats) || clipBeats <= 0) {
-        return null;
+function preEntryBaselineLevel(channel: Float32Array, startSample: number): number {
+    if (startSample <= 0) {
+        return 0;
     }
+    const longStart = Math.max(0, startSample - FRAME_SIZE);
+    let sumSquares = 0;
+    for (let index = longStart; index < startSample; index++) {
+        const sample = channel[index] ?? 0;
+        sumSquares += sample * sample;
+    }
+    const longRms = Math.sqrt(sumSquares / (startSample - longStart));
 
-    const secondsPerBeat = 60 / tempo;
-    const stretchRatio = clip.stretchMode && clip.stretchMode !== 'off' ? boundStretchRatio(clip.stretchRatio ?? 1) : 1;
-    const loop = projectClipLoopExpansion({
-        clipDurationBeats: clipBeats,
-        configuredLoopLengthBeats: clip.loopLength,
-        loopEnabled: clip.loopEnabled ?? false,
-    });
-    const loopLen = loop.loopLengthBeats;
-
-    const spans: AudibleSourceSpan[] = [];
-    for (let iteration = 0; iteration < loop.iterationCount && iteration * loopLen < clipBeats; iteration++) {
-        const iterationStartBeat = clip.startBeat + iteration * loopLen;
-        const iterationEndBeat = Math.min(clip.endBeat, iterationStartBeat + loopLen);
-        const segments = projectAudioLoopPassSegments({
-            clip,
-            loopLengthBeats: loopLen,
-            iterationStartBeat,
-            iterationEndBeat,
-            stretchRatio,
-            tempoAtClipStart: tempo,
-            secondsAtBeat,
-        });
-        for (const segment of segments) {
-            const segmentSourceStartSec = segment.sourceStartSeconds;
-            const segmentStartSec = secondsAtBeat(iterationStartBeat + segment.startOffsetBeats);
-            const segmentEndSec = secondsAtBeat(iterationStartBeat + segment.endOffsetBeats);
-            const segmentPreRollSec = Math.max(0, -segmentSourceStartSec) / stretchRatio;
-            const timelineStartSec = segmentStartSec + segmentPreRollSec;
-            const audibleDestSec = segmentEndSec - timelineStartSec;
-            if (!(audibleDestSec > 0)) {
-                continue;
-            }
-            const segmentBufferStartSec = Math.max(0, segmentSourceStartSec);
-            const remainingBufferSourceSec = Math.max(0, bufferDurationSec - segmentBufferStartSec);
-            const sourceDurationSec = Math.min(audibleDestSec * stretchRatio, remainingBufferSourceSec);
-            if (!(sourceDurationSec > 0)) {
-                continue;
-            }
-            spans.push({
-                timelineStartSec,
-                startSec: segmentBufferStartSec,
-                durationSec: sourceDurationSec,
-            });
+    const recentStart = Math.max(0, startSample - PRE_ENTRY_RECENT_PEAK_SAMPLES);
+    let recentPeak = 0;
+    for (let index = recentStart; index < startSample; index++) {
+        const abs = Math.abs(channel[index] ?? 0);
+        if (abs > recentPeak) {
+            recentPeak = abs;
         }
     }
-
-    return {
-        clipBeats,
-        secondsPerBeat,
-        stretchRatio,
-        spans,
-    };
+    return Math.max(longRms, recentPeak);
 }
 
-function windowedOnsetSource(buffer: AudioBuffer, startSec: number, durationSec: number): OnsetDetectionSource | null {
+function windowedOnsetSource(buffer: AudioBuffer, startSec: number, durationSec: number): WindowedOnsetSource | null {
     if (!Number.isFinite(startSec) || !Number.isFinite(durationSec) || durationSec <= 0) {
         return null;
     }
@@ -181,10 +123,29 @@ function windowedOnsetSource(buffer: AudioBuffer, startSec: number, durationSec:
     if (endSample <= startSample) {
         return null;
     }
-    const samples = channel.subarray(startSample, endSample);
-    return {
+    const audibleSamples = channel.subarray(startSample, endSample);
+    const audibleSource: OnsetDetectionSource = {
         sampleRate,
-        getChannelData: () => samples,
+        getChannelData: () => audibleSamples,
+    };
+    if (startSample === 0) {
+        return {
+            analysisSource: audibleSource,
+            audibleSource,
+            leadSec: 0,
+        };
+    }
+    const baseline = preEntryBaselineLevel(channel, startSample);
+    const analysisSamples = new Float32Array(PRE_ENTRY_CONTEXT_SAMPLES + audibleSamples.length);
+    analysisSamples.fill(baseline, 0, PRE_ENTRY_CONTEXT_SAMPLES);
+    analysisSamples.set(audibleSamples, PRE_ENTRY_CONTEXT_SAMPLES);
+    return {
+        analysisSource: {
+            sampleRate,
+            getChannelData: () => analysisSamples,
+        },
+        audibleSource,
+        leadSec: PRE_ENTRY_CONTEXT_SAMPLES / sampleRate,
     };
 }
 
@@ -265,18 +226,21 @@ export async function audioToMidi(options: AudioToMidiOptions): Promise<boolean>
         const transcribed: Array<{ startBeat: number; amplitude: number; pitch?: number }> = [];
 
         for (const span of audible.spans) {
-            const source = windowedOnsetSource(buffer, span.startSec, span.durationSec);
-            if (!source) {
+            const window = windowedOnsetSource(buffer, span.startSec, span.durationSec);
+            if (!window) {
                 continue;
             }
 
-            let onsets = detectOnsets(source, sensitivity, minIntervalSec);
+            let onsets = detectOnsets(window.analysisSource, sensitivity, minIntervalSec).map((onset) => ({
+                ...onset,
+                timeSec: Math.max(0, onset.timeSec - window.leadSec),
+            }));
             if (mode === 'pitched') {
-                onsets = detectPitchForOnsets(onsets, source, targetPitch);
+                onsets = detectPitchForOnsets(onsets, window.audibleSource, targetPitch);
             }
 
             for (const onset of onsets) {
-                const onsetSongSeconds = span.timelineStartSec + onset.timeSec / audible.stretchRatio;
+                const onsetSongSeconds = audible.windowSecondsToSongSeconds(span, onset.timeSec);
                 const noteStartBeat = readBeatAtSamples({ samples: onsetSongSeconds, sampleRate: 1 }) - clip.startBeat;
                 if (noteStartBeat < 0 || noteStartBeat >= audible.clipBeats) {
                     continue;

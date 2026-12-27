@@ -132,5 +132,6 @@ export const handleRemoveTrackGainAutomationRange = createHandler<'removeTrackGa
         inverseAction: currentStateMatches(action) ? { type: 'automateTrackGainRange', payload: action.payload } : null,
     }),
     validateSessionActionArguments: isRemoveTrackGainAutomationRangePayload,
+    canReportConflict: true,
     undoable: true,
 });

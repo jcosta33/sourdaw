@@ -57,6 +57,52 @@ describe('prepareOfflineGrandBoule', () => {
         }
     });
 
+    it('keeps each captured session voicing independent and excludes it from project-only and absent stores', () => {
+        const first = createDefaultGrandBouleState();
+        first.config.stretchAmount = 0;
+        first.config.attackBite = 0.3;
+        const second = createDefaultGrandBouleState();
+        second.config.stretchAmount = 1.5;
+        second.config.attackBite = 0;
+        createGrandBouleStore('session-first').set(first);
+        createGrandBouleStore('session-second').set(second);
+        const firstCapture = captureOfflineGrandBoule({ deviceId: 'session-first', deviceState: undefined });
+        const secondCapture = captureOfflineGrandBoule({ deviceId: 'session-second', deviceState: undefined });
+        const projectCapture = captureOfflineGrandBoule({
+            deviceId: 'session-first',
+            deviceState: undefined,
+            projectOnly: true,
+        });
+        const absentCapture = captureOfflineGrandBoule({ deviceId: 'session-absent', deviceState: undefined });
+        first.config.attackBite = 2;
+        second.config.stretchAmount = 0;
+        createGrandBouleStore('session-first').set(createDefaultGrandBouleState());
+        createGrandBouleStore('session-second').set(createDefaultGrandBouleState());
+
+        function messages(deviceId: string, captured: ReturnType<typeof captureOfflineGrandBoule>) {
+            const postMessage = vi.fn();
+            prepareOfflineGrandBoule({
+                deviceId,
+                deviceState: undefined,
+                port: { postMessage } as unknown as MessagePort,
+                captured,
+            });
+            return postMessage.mock.calls
+                .map(([message]) => message)
+                .filter((message) => message.name === 'stretch_amount' || message.name === 'attack_bite');
+        }
+        expect(messages('session-first', firstCapture)).toEqual([
+            { type: 'param', name: 'stretch_amount', value: 0 },
+            { type: 'param', name: 'attack_bite', value: 0.3 },
+        ]);
+        expect(messages('session-second', secondCapture)).toEqual([
+            { type: 'param', name: 'stretch_amount', value: 1.5 },
+            { type: 'param', name: 'attack_bite', value: 0 },
+        ]);
+        expect(messages('session-first', projectCapture)).toEqual([]);
+        expect(messages('session-absent', absentCapture)).toEqual([]);
+    });
+
     it('captures explicit calibration without writing the live store and preserves explicit absence', () => {
         const state = createDefaultGrandBouleState();
         createGrandBouleStore('same-id').set(state);
@@ -154,6 +200,7 @@ describe('prepareOfflineGrandBoule', () => {
         const state = createDefaultGrandBouleState();
         createGrandBouleStore(deviceId).set({
             ...state,
+            config: { ...state.config, stretchAmount: 0, attackBite: 0.4 },
             midiCalibration: { ...state.midiCalibration, sustainThreshold: 0.6, ccSmoothingMs: 40 },
         });
         const morph = {
@@ -180,6 +227,8 @@ describe('prepareOfflineGrandBoule', () => {
             { type: 'param', name: 'tone_tilt', value: NEUTRAL_PARAMETERS.toneTilt },
             { type: 'param', name: 'stereo_width', value: NEUTRAL_PARAMETERS.stereoWidth },
             { type: 'param', name: 'velocity_curve', value: NEUTRAL_PARAMETERS.velocityCurve },
+            { type: 'param', name: 'stretch_amount', value: 0 },
+            { type: 'param', name: 'attack_bite', value: 0.4 },
             { type: 'param', name: 'sustain_threshold', value: 0.6 },
             { type: 'param', name: 'cc_smoothing_ms', value: 40 },
         ]);

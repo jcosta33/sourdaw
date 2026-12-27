@@ -1,6 +1,8 @@
 use crate::clap_host::create_host_descriptor;
 use crate::clap_module::{ClapModule, ClapModuleError};
-use crate::pinned_directory::{EntryKind, PinRefusal, PinnedDirectory};
+use crate::pinned_directory::{
+    DirectoryIdentity, EntryIdentity, EntryKind, PinRefusal, PinnedDirectory,
+};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::BTreeSet;
@@ -917,6 +919,70 @@ fn plugin_name_from_path(path: &Path) -> String {
 pub struct ScanCandidate {
     pub path: PathBuf,
     pub format: PluginFormat,
+    pub parent_identity: DirectoryIdentity,
+    pub entry_kind: EntryKind,
+    pub entry_identity: EntryIdentity,
+}
+
+impl ScanCandidate {
+    /// Re-open this candidate's parent directory without following links,
+    /// confirming it still has the authorized `parent_identity`, and verify
+    /// that the candidate entry itself is still a non-link of the same kind
+    /// and identity observed during the walk.
+    ///
+    /// Keeping the returned [`PinnedDirectory`] alive pins the parent
+    /// directory handle across the subsequent read/helper step.
+    pub fn bind(&self) -> Result<PinnedDirectory, PinRefusal> {
+        let parent = self.path.parent().ok_or(PinRefusal::NotCanonical)?;
+        let name = self.path.file_name().ok_or(PinRefusal::NotCanonical)?;
+        let pinned_parent = PinnedDirectory::open_with_identity(parent, self.parent_identity)?;
+        pinned_parent.verify_entry(name, self.entry_kind, self.entry_identity)?;
+        Ok(pinned_parent)
+    }
+}
+
+/// Scan walk error collector that caps stored error rows at production time so
+/// formatting and allocation stop once `limit` is reached while omitted rows
+/// remain counted accurately.
+#[derive(Debug)]
+pub struct BoundedScanErrors {
+    limit: usize,
+    reported: Vec<String>,
+    omitted: usize,
+}
+
+impl BoundedScanErrors {
+    pub fn new(limit: usize) -> Self {
+        Self {
+            limit,
+            reported: Vec::new(),
+            omitted: 0,
+        }
+    }
+
+    pub fn push(&mut self, row: impl FnOnce() -> String) {
+        if self.reported.len() >= self.limit {
+            self.omitted = self.omitted.saturating_add(1);
+            return;
+        }
+        self.reported.push(row());
+    }
+
+    pub fn reported(&self) -> &[String] {
+        &self.reported
+    }
+
+    pub fn omitted(&self) -> usize {
+        self.omitted
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.reported.is_empty() && self.omitted == 0
+    }
+
+    pub fn into_parts(self) -> (Vec<String>, usize) {
+        (self.reported, self.omitted)
+    }
 }
 
 /// The bounded walk over `dir`, which must be canonical: a root reached
@@ -936,8 +1002,16 @@ fn scan_directory(
             return;
         }
     };
+    let mut bounded_errors = BoundedScanErrors::new(usize::MAX);
     let deadline = Instant::now() + std::time::Duration::from_secs(5);
-    let _ = scan_directory_bounded(&root, candidates, errors, notices, (usize::MAX, deadline));
+    let _ = scan_directory_bounded(
+        &root,
+        candidates,
+        &mut bounded_errors,
+        notices,
+        (usize::MAX, deadline),
+    );
+    errors.extend(bounded_errors.into_parts().0);
 }
 
 /// Walk one authorized root, collecting loadable candidates.
@@ -955,7 +1029,7 @@ fn scan_directory(
 pub fn scan_directory_bounded(
     dir: &PinnedDirectory,
     candidates: &mut Vec<ScanCandidate>,
-    errors: &mut Vec<String>,
+    errors: &mut BoundedScanErrors,
     notices: &mut Vec<String>,
     budget: (usize, Instant),
 ) -> bool {
@@ -967,17 +1041,24 @@ fn walk_folder(
     dir: &PinnedDirectory,
     depth: usize,
     candidates: &mut Vec<ScanCandidate>,
-    errors: &mut Vec<String>,
+    errors: &mut BoundedScanErrors,
     notices: &mut Vec<String>,
     budget: (usize, Instant),
 ) -> bool {
     if candidates.len() >= budget.0 || Instant::now() >= budget.1 {
         return false;
     }
+    let parent_identity = match dir.identity() {
+        Ok(identity) => identity,
+        Err(e) => {
+            errors.push(|| format!("Cannot inspect {}: {}", dir.path().display(), e));
+            return true;
+        }
+    };
     let entries = match dir.entries() {
         Ok(entries) => entries,
         Err(e) => {
-            errors.push(format!("Cannot read {}: {}", dir.path().display(), e));
+            errors.push(|| format!("Cannot read {}: {}", dir.path().display(), e));
             return true;
         }
     };
@@ -989,7 +1070,7 @@ fn walk_folder(
         let entry = match entry {
             Ok(entry) => entry,
             Err(e) => {
-                errors.push(format!("Cannot read {}: {}", dir.path().display(), e));
+                errors.push(|| format!("Cannot read {}: {}", dir.path().display(), e));
                 break;
             }
         };
@@ -997,12 +1078,12 @@ fn walk_folder(
         let kind = match &entry.kind {
             Ok(kind) => *kind,
             Err(e) => {
-                errors.push(format!("Cannot inspect {}: {}", entry_path.display(), e));
+                errors.push(|| format!("Cannot inspect {}: {}", entry_path.display(), e));
                 continue;
             }
         };
         if kind == EntryKind::Link {
-            errors.push(open_refusal_row(&entry_path, &PinRefusal::Link));
+            errors.push(|| open_refusal_row(&entry_path, &PinRefusal::Link));
             continue;
         }
 
@@ -1021,10 +1102,27 @@ fn walk_folder(
                     }
                     continue;
                 }
-                FormatScanSupport::Extractor => candidates.push(ScanCandidate {
-                    path: entry_path,
-                    format,
-                }),
+                FormatScanSupport::Extractor => match dir.inspect_entry(&entry.name) {
+                    Err(refusal) => {
+                        errors.push(|| open_refusal_row(&entry_path, &refusal));
+                        continue;
+                    }
+                    Ok((EntryKind::Link, _)) => {
+                        errors.push(|| open_refusal_row(&entry_path, &PinRefusal::Link));
+                        continue;
+                    }
+                    Ok((actual_kind, _)) if actual_kind != kind => {
+                        errors.push(|| open_refusal_row(&entry_path, &PinRefusal::Moved));
+                        continue;
+                    }
+                    Ok((entry_kind, entry_identity)) => candidates.push(ScanCandidate {
+                        path: entry_path,
+                        format,
+                        parent_identity,
+                        entry_kind,
+                        entry_identity,
+                    }),
+                },
             }
             continue;
         }
@@ -1032,16 +1130,18 @@ fn walk_folder(
             continue;
         }
         if depth == MAX_WALK_DEPTH {
-            errors.push(format!(
-                "Skipping plugin folder nested deeper than {MAX_WALK_DEPTH} levels: {}",
-                entry_path.display()
-            ));
+            errors.push(|| {
+                format!(
+                    "Skipping plugin folder nested deeper than {MAX_WALK_DEPTH} levels: {}",
+                    entry_path.display()
+                )
+            });
             continue;
         }
         let child = match dir.open_child(&entry) {
             Ok(child) => child,
             Err(refusal) => {
-                errors.push(open_refusal_row(&entry_path, &refusal));
+                errors.push(|| open_refusal_row(&entry_path, &refusal));
                 continue;
             }
         };
@@ -1054,7 +1154,7 @@ fn walk_folder(
 
 /// The walk's row for a directory it would not open. A folder the OS refuses
 /// to open is one the walk cannot read, and says so as a listing failure does.
-fn open_refusal_row(path: &Path, refusal: &PinRefusal) -> String {
+pub fn open_refusal_row(path: &Path, refusal: &PinRefusal) -> String {
     match refusal {
         PinRefusal::Link => format!("Skipping symlinked plugin path: {}", path.display()),
         PinRefusal::Io(error) => format!("Cannot read {}: {error}", path.display()),
@@ -1238,7 +1338,7 @@ mod tests {
 
     fn walk(root: &PinnedDirectory) -> (Vec<String>, Vec<String>) {
         let mut candidates = Vec::new();
-        let mut errors = Vec::new();
+        let mut errors = BoundedScanErrors::new(usize::MAX);
         let mut notices = Vec::new();
         let deadline = Instant::now() + std::time::Duration::from_secs(5);
         let _ = scan_directory_bounded(
@@ -1253,7 +1353,83 @@ mod tests {
             .filter_map(|candidate| candidate.path.file_name())
             .map(|name| name.to_string_lossy().into_owned())
             .collect();
-        (names, errors)
+        (names, errors.into_parts().0)
+    }
+
+    #[test]
+    fn bounded_scan_errors_caps_stored_rows_and_skips_formatting_past_limit() {
+        let mut errors = BoundedScanErrors::new(2);
+        let mut formatted = 0usize;
+
+        for index in 0..5 {
+            errors.push(|| {
+                formatted += 1;
+                format!("row-{index}")
+            });
+        }
+
+        assert_eq!(errors.reported(), &["row-0", "row-1"]);
+        assert_eq!(errors.omitted(), 3);
+        assert!(!errors.is_empty());
+        assert_eq!(formatted, 2);
+
+        let (reported, omitted) = errors.into_parts();
+        assert_eq!(reported, vec!["row-0".to_string(), "row-1".to_string()]);
+        assert_eq!(omitted, 3);
+    }
+
+    #[test]
+    fn scan_directory_bounded_caps_walk_errors_at_production_while_collecting_valid_candidates() {
+        let temp_root = canonical(&{
+            let root = unique_temp_scan_root("bounded-walk-errors");
+            fs::create_dir_all(root.join("root1")).expect("root1 created");
+            fs::create_dir_all(root.join("root2")).expect("root2 created");
+            fs::create_dir_all(root.join("outside")).expect("outside created");
+            root
+        });
+        let root1 = temp_root.join("root1");
+        let root2 = temp_root.join("root2");
+        let outside = temp_root.join("outside");
+        fs::write(root1.join("Kept.clap"), b"kept").expect("kept fixture written");
+        for index in 0..10 {
+            link_directory(&outside, &root1.join(format!("Link{index:02}")));
+        }
+        for index in 0..4 {
+            link_directory(&outside, &root2.join(format!("Link{index:02}")));
+        }
+
+        let mut candidates = Vec::new();
+        let mut errors = BoundedScanErrors::new(3);
+        let mut notices = Vec::new();
+        let deadline = Instant::now() + std::time::Duration::from_secs(5);
+        assert!(scan_directory_bounded(
+            &PinnedDirectory::open(&root1).expect("root1 opens"),
+            &mut candidates,
+            &mut errors,
+            &mut notices,
+            (usize::MAX, deadline),
+        ));
+        assert_eq!(errors.reported().len(), 3);
+        assert_eq!(errors.omitted(), 7);
+        assert!(
+            candidates.iter().any(
+                |candidate| candidate.path.file_name().and_then(|n| n.to_str())
+                    == Some("Kept.clap")
+            ),
+            "{candidates:?}"
+        );
+
+        assert!(scan_directory_bounded(
+            &PinnedDirectory::open(&root2).expect("root2 opens"),
+            &mut candidates,
+            &mut errors,
+            &mut notices,
+            (usize::MAX, deadline),
+        ));
+        let _ = fs::remove_dir_all(&temp_root);
+
+        assert_eq!(errors.reported().len(), 3);
+        assert_eq!(errors.omitted(), 11);
     }
 
     /// The window between authorizing a root and walking it: the root is
@@ -1386,13 +1562,10 @@ mod tests {
             "canonicalized root should scan: {errors:?}"
         );
         assert!(notices.is_empty(), "CLAP should be supported: {notices:?}");
-        assert_eq!(
-            candidates,
-            vec![ScanCandidate {
-                path: plugin,
-                format: PluginFormat::Clap,
-            }]
-        );
+        assert_eq!(candidates.len(), 1, "{candidates:?}");
+        assert_eq!(candidates[0].path, plugin);
+        assert_eq!(candidates[0].format, PluginFormat::Clap);
+        assert_eq!(candidates[0].entry_kind, EntryKind::Other);
     }
 
     #[cfg(unix)]
@@ -2146,6 +2319,67 @@ mod tests {
         assert_eq!(
             category_from_clap_features(&features(&["audio-effect", "instrument"])),
             "instrument"
+        );
+    }
+
+    #[test]
+    fn scan_candidate_bind_succeeds_unchanged_and_refuses_swapped_parent_or_replaced_entry() {
+        let temp_root = canonical(&{
+            let root = unique_temp_scan_root("candidate-bind");
+            fs::create_dir_all(root.join("root").join("Vendor")).expect("vendor created");
+            fs::create_dir_all(root.join("outside")).expect("outside created");
+            root
+        });
+        let root = temp_root.join("root");
+        let vendor = root.join("Vendor");
+        let outside = temp_root.join("outside");
+        let kept = vendor.join("Kept.clap");
+        let replaced = vendor.join("Replaced.clap");
+        fs::write(&kept, b"kept").expect("kept written");
+        fs::write(&replaced, b"replaced").expect("replaced written");
+        fs::write(outside.join("New.clap"), b"new").expect("new written");
+        fs::hard_link(&kept, outside.join("Kept.clap")).expect("hard link created");
+
+        let mut candidates = Vec::new();
+        let mut errors = BoundedScanErrors::new(usize::MAX);
+        let mut notices = Vec::new();
+        let pinned_root = PinnedDirectory::open(&root).expect("root opens");
+        let deadline = Instant::now() + std::time::Duration::from_secs(5);
+        assert!(scan_directory_bounded(
+            &pinned_root,
+            &mut candidates,
+            &mut errors,
+            &mut notices,
+            (usize::MAX, deadline),
+        ));
+        drop(pinned_root);
+        assert!(errors.is_empty(), "{errors:?}");
+        candidates.sort();
+        assert_eq!(candidates.len(), 2, "{candidates:?}");
+
+        let kept_candidate = candidates[0].clone();
+        let replaced_candidate = candidates[1].clone();
+        assert!(kept_candidate.bind().is_ok());
+
+        fs::rename(outside.join("New.clap"), &replaced).expect("replaced overwritten");
+        assert!(matches!(replaced_candidate.bind(), Err(PinRefusal::Moved)));
+
+        #[cfg(unix)]
+        {
+            fs::remove_file(&replaced).expect("replaced removed");
+            std::os::unix::fs::symlink(outside.join("Kept.clap"), &replaced)
+                .expect("replaced symlinked");
+            assert!(matches!(replaced_candidate.bind(), Err(PinRefusal::Link)));
+        }
+
+        fs::rename(&vendor, temp_root.join("moved")).expect("vendor moved");
+        fs::rename(&outside, &vendor).expect("outside moved into place");
+        let parent_swap = kept_candidate.bind();
+        let _ = fs::remove_dir_all(&temp_root);
+
+        assert!(
+            matches!(parent_swap, Err(PinRefusal::Moved)),
+            "{parent_swap:?}"
         );
     }
 }

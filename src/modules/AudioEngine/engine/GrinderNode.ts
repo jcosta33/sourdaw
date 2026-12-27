@@ -8,7 +8,11 @@ import { INIT_SAB_MESSAGE_TYPE, LATENCY_CHANGED_MESSAGE_TYPE } from '#/infra/aud
 import { logger } from '#/infra/logger/appLogger';
 
 import { STEREO_CHANNEL_COUNT } from '../models/ChannelLaw';
-import { GRINDER_LIVE_PARAMETER_IDS, isGrinderRuntimeParameter } from '../models/GrinderRuntimeControl';
+import {
+    GRINDER_LIVE_PARAMETER_IDS,
+    isGrinderAudioParam,
+    isGrinderRuntimeParameter,
+} from '../models/GrinderRuntimeControl';
 import { GRINDER_PARAMETER_TIME_CONSTANT } from '../models/GrinderTimedParameterControl';
 import { SET_FALLBACK_PARAM_COMMAND, type RuntimeDeviceControlTarget } from '../models/RuntimeDeviceControl';
 import { GRINDER_PRESET_RESULT, type RuntimeGrinderPresetInput } from '../models/RuntimeGrinderPreset';
@@ -45,7 +49,10 @@ export type GrinderNodeResult = {
     ready: Promise<Record<string, unknown>>;
     /** The engine's latency in frames after every parameter already posted. */
     requestLatencySamples?: () => Promise<number>;
+    applyOfflineNeuralPatch?: (patch: Record<string, unknown>) => void;
     completeOfflineSetup?: () => Promise<void>;
+    /** The contract's a-rate AudioParam for `name`, or null when it has none. */
+    offlineAutomationParam?: (name: string) => AudioParam | null;
 };
 
 const CONTROL_DEADLINE_FRAMES = 128;
@@ -264,8 +271,37 @@ export async function createGrinderNode(
         node.port.postMessage(result.control);
     };
 
-    const postNeuralPatch = (patch: Record<string, unknown>): void => {
+    const assertOfflinePatchReady = (): void => {
+        if (destroyed || runtimeError) {
+            throw runtimeError ?? new Error('GrinderNode destroyed before offline neural patch applied');
+        }
+        if (setupPromise !== undefined) {
+            throw new Error('GrinderNode offline neural patch must apply before setup completion');
+        }
+    };
+
+    const flushParamPosts = (): void => {
+        if (paramFlushRafId !== null) {
+            cancelAnimationFrame(paramFlushRafId);
+        }
+        paramFlushRafId = null;
+        for (const [name, pending] of pendingParamPosts) {
+            postFallbackControl(name, pending);
+        }
+        pendingParamPosts.clear();
+    };
+
+    const postNeuralPatch = (patch: Record<string, unknown>, strict = false): void => {
+        if (strict) {
+            assertOfflinePatchReady();
+        } else if (destroyed || ctx.state === 'closed') {
+            return;
+        }
+        flushParamPosts();
         if (!fallbackControlTarget || sequence.next > Number.MAX_SAFE_INTEGER) {
+            if (strict) {
+                throw new Error('GrinderNode offline neural patch requires an open control target');
+            }
             return;
         }
         const result = compileRuntimeGrinderNeuralPatch({
@@ -284,21 +320,13 @@ export async function createGrinderNode(
             scheduling: { targetFrame: null, deadlineFrame: null },
         });
         if (result.status !== 'compiled') {
+            if (strict) {
+                throw new Error(result.reason);
+            }
             return;
         }
         sequence.next++;
         node.port.postMessage(result.patch);
-    };
-
-    const flushParamPosts = (): void => {
-        if (paramFlushRafId !== null) {
-            cancelAnimationFrame(paramFlushRafId);
-        }
-        paramFlushRafId = null;
-        for (const [name, pending] of pendingParamPosts) {
-            postFallbackControl(name, pending);
-        }
-        pendingParamPosts.clear();
     };
 
     const presetControl = createGrinderPresetControl({
@@ -552,8 +580,10 @@ export async function createGrinderNode(
         },
         ready: readyPromise,
         requestLatencySamples: () => requestLatencyReport(node.port, 'grinder'),
+        offlineAutomationParam: (name) => (isGrinderAudioParam(name) ? (node.parameters.get(name) ?? null) : null),
     };
     if (offline) {
+        result.applyOfflineNeuralPatch = (patch) => postNeuralPatch(patch, true);
         result.completeOfflineSetup = completeOfflineSetup;
     }
     attachPresetControl(result, presetControl);

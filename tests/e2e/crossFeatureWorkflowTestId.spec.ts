@@ -37,7 +37,7 @@ async function openPianoRollOnNewClip(page: Page): Promise<void> {
     await addMidiTrack(page);
     const trackList = page.getByRole('grid', { name: /Track list/i }).first();
     const row = trackList.getByRole('row').last();
-    await row.click();
+    await row.click({ position: { x: 8, y: 8 } });
     const rowBox = await row.boundingBox();
     const canvas = page.getByLabel('Timeline editor surface');
     await expect(canvas).toBeVisible();
@@ -105,7 +105,10 @@ test.describe('Cross-feature workflow — EDM template', () => {
     test('add track → add device → bypass → open export → cancel', async ({ page }) => {
         await addMidiTrack(page);
         const trackList = page.getByRole('grid', { name: /Track list/i }).first();
-        await trackList.getByRole('row').last().click();
+        await trackList
+            .getByRole('row')
+            .last()
+            .click({ position: { x: 8, y: 8 } });
         await openInspector(page);
 
         const inspector = page.getByRole('complementary', { name: 'Inspector panel' });
@@ -145,10 +148,10 @@ test.describe('Cross-feature workflow — EDM template', () => {
 
     test('solo mode cycle → BPM increment → metronome → play', async ({ page }) => {
         const sip = page.getByTestId('solo-mode-sip');
-        const afl = page.getByTestId('solo-mode-afl');
+        const pfl = page.getByTestId('solo-mode-pfl');
         await expect(sip).toHaveAttribute('aria-checked', 'true');
-        await afl.click();
-        await expect(afl).toHaveAttribute('aria-checked', 'true');
+        await pfl.click();
+        await expect(pfl).toHaveAttribute('aria-checked', 'true');
         await sip.click();
         await expect(sip).toHaveAttribute('aria-checked', 'true');
 

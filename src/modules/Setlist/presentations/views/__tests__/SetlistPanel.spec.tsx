@@ -1,5 +1,9 @@
-import { render, screen, fireEvent } from '@testing-library/react';
+import { type ReactElement } from 'react';
+
+import { render as renderBare, screen, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+
+import { TooltipProvider } from '#/components/ui/tooltip';
 
 import { setlistStore, type SetlistItem, type SetlistState } from '../../../stores/setlistStore';
 import { addSetlistItem } from '../../../useCases/setlist/addSetlistItem';
@@ -15,6 +19,11 @@ import { setCountIn } from '../../../useCases/setlist/setCountIn';
 import { toggleAutoAdvance } from '../../../useCases/setlist/toggleAutoAdvance';
 import { updateSetlistItem } from '../../../useCases/setlist/updateSetlistItem';
 import { SetlistPanel } from '../SetlistPanel';
+
+// src/setupTests.ts stubs tooltips; this spec asserts the real tooltip behavior.
+vi.unmock('#/components/ui/tooltip');
+
+const render = (ui: ReactElement) => renderBare(ui, { wrapper: TooltipProvider });
 
 // Mock the mutation use cases so we assert the panel wires callbacks to the
 // correct handlers, without depending on DI/undo machinery. The read-side
@@ -152,12 +161,15 @@ describe('SetlistPanel', () => {
             expect(screen.getByText('2:05')).toBeTruthy();
         });
 
-        it('clamps negative/NaN durations to 0:00 via formatDuration', () => {
+        it('clamps negative/NaN durations to 0:00 via formatSetlistDuration', () => {
             seed({
-                items: [makeItem({ id: 'a', name: 'Opener', estimatedDuration: -40 })],
+                items: [
+                    makeItem({ id: 'a', name: 'Opener', estimatedDuration: -40 }),
+                    makeItem({ id: 'b', name: 'Interlude', estimatedDuration: Number.NaN }),
+                ],
             });
             render(<SetlistPanel />);
-            expect(screen.getByText('0:00')).toBeTruthy();
+            expect(screen.getAllByText('0:00')).toHaveLength(2);
         });
 
         it('renders the remaining duration across items from currentIndex onward', () => {
@@ -295,7 +307,7 @@ describe('SetlistPanel', () => {
             const toggle = screen.getByRole('button', { name: 'Auto-advance: on' });
             expect(toggle.getAttribute('aria-pressed')).toBe('true');
             // secondary variant maps to a filled surface with semantic primary text
-            expect(toggle.className).toContain('text-text-primary');
+            expect(toggle.className).toContain('aria-pressed:[--key-text:var(--color-text-primary)]');
         });
 
         it('calls toggleAutoAdvance when clicked', () => {
@@ -306,49 +318,41 @@ describe('SetlistPanel', () => {
     });
 
     describe('count-in control', () => {
-        it('reflects the store countInBars value in the spinbutton', () => {
+        const UNAVAILABLE_REASON =
+            'Setlist count-in is not yet applied to playback or cues. Recording count-in is configured separately.';
+
+        it('reflects the store countInBars value in a disabled spinbutton', () => {
             seed({ countInBars: 4 });
             render(<SetlistPanel />);
             const input = screen.getByRole('spinbutton', { name: 'Count-in bars' }) as HTMLInputElement;
             expect(input.value).toBe('4');
+            expect(input).toBeDisabled();
         });
 
-        it('commits an in-range value through setCountIn', () => {
+        it('links the disabled spinbutton to an explanation of why count-in is unavailable', () => {
+            render(<SetlistPanel />);
+            const input = screen.getByRole('spinbutton', { name: 'Count-in bars' });
+            const describedBy = input.getAttribute('aria-describedby');
+            expect(describedBy).toBeTruthy();
+            const description = document.getElementById(describedBy!);
+            expect(description?.textContent).toContain(UNAVAILABLE_REASON);
+        });
+
+        it('does not call setCountIn when a change event fires on the disabled spinbutton', () => {
             seed({ countInBars: 2 });
             render(<SetlistPanel />);
             const input = screen.getByLabelText('Count-in bars') as HTMLInputElement;
             fireEvent.change(input, { target: { value: '5' } });
-            expect(setCountIn).toHaveBeenCalledWith(5);
-        });
-
-        it('rejects out-of-range and non-numeric values without calling setCountIn', () => {
-            seed({ countInBars: 2 });
-            render(<SetlistPanel />);
-            const input = screen.getByLabelText('Count-in bars') as HTMLInputElement;
-            fireEvent.change(input, { target: { value: '9' } });
-            fireEvent.change(input, { target: { value: 'abc' } });
             expect(setCountIn).not.toHaveBeenCalled();
-        });
-
-        it('keeps the typed out-of-range text visible instead of silently snapping back (F12)', () => {
-            // Regression: the input was controlled directly on state.countInBars,
-            // so an invalid keystroke was dropped with no feedback and the field
-            // just reverted to the last committed value.
-            seed({ countInBars: 2 });
-            render(<SetlistPanel />);
-            const input = screen.getByLabelText('Count-in bars') as HTMLInputElement;
-            fireEvent.change(input, { target: { value: '9' } });
-            expect(input.value).toBe('9');
-            expect(setCountIn).not.toHaveBeenCalled();
-        });
-
-        it('reverts the field to the last committed value on blur when still invalid', () => {
-            seed({ countInBars: 2 });
-            render(<SetlistPanel />);
-            const input = screen.getByLabelText('Count-in bars') as HTMLInputElement;
-            fireEvent.change(input, { target: { value: '9' } });
-            fireEvent.blur(input);
             expect(input.value).toBe('2');
+        });
+
+        it('shows the unavailability explanation when the info button receives focus', async () => {
+            render(<SetlistPanel />);
+            const infoButton = screen.getByRole('button', { name: 'Why Setlist count-in is unavailable' });
+            infoButton.focus();
+            const tooltip = await screen.findByRole('tooltip');
+            expect(tooltip.textContent).toContain(UNAVAILABLE_REASON);
         });
     });
 
@@ -458,6 +462,199 @@ describe('SetlistPanel', () => {
             expect(updateSetlistItem).not.toHaveBeenCalled();
             // original name is preserved
             expect(screen.getByRole('button', { name: 'Opener' })).toBeTruthy();
+        });
+    });
+
+    describe('per-item duration editing', () => {
+        it('renders each item duration as a focusable button containing the visible duration text', () => {
+            seed({ items: [makeItem({ id: 'a', name: 'Opener', estimatedDuration: 125 })] });
+            render(<SetlistPanel />);
+            const button = screen.getByRole('button', { name: 'Duration for Opener: 2:05' });
+            expect(button.textContent).toBe('2:05');
+            button.focus();
+            expect(document.activeElement).toBe(button);
+        });
+
+        it('opens the inline duration editor on click without calling goToItem', () => {
+            seed({ items: [makeItem({ id: 'a', name: 'Opener', estimatedDuration: 125 })] });
+            render(<SetlistPanel />);
+            fireEvent.click(screen.getByRole('button', { name: 'Duration for Opener: 2:05' }));
+            const input = screen.getByRole('textbox', { name: 'Duration for Opener' }) as HTMLInputElement;
+            expect(input.value).toBe('2:05');
+            expect(goToItem).not.toHaveBeenCalled();
+        });
+
+        it('does not call goToItem when the duration button is double-clicked', () => {
+            seed({ items: [makeItem({ id: 'a', name: 'Opener', estimatedDuration: 125 })] });
+            render(<SetlistPanel />);
+            const button = screen.getByRole('button', { name: 'Duration for Opener: 2:05' });
+            fireEvent.doubleClick(button);
+            expect(goToItem).not.toHaveBeenCalled();
+            fireEvent.click(button);
+            const input = screen.getByRole('textbox', { name: 'Duration for Opener' }) as HTMLInputElement;
+            expect(input.value).toBe('2:05');
+            fireEvent.doubleClick(input);
+            expect(goToItem).not.toHaveBeenCalled();
+        });
+
+        it('commits a valid duration on Enter followed by blur exactly once', () => {
+            seed({ items: [makeItem({ id: 'a', name: 'Opener', estimatedDuration: 180 })] });
+            render(<SetlistPanel />);
+            fireEvent.click(screen.getByRole('button', { name: 'Duration for Opener: 3:00' }));
+            const input = screen.getByRole('textbox', { name: 'Duration for Opener' });
+            fireEvent.change(input, { target: { value: '0:05' } });
+            fireEvent.keyDown(input, { key: 'Enter' });
+            fireEvent.blur(input);
+            expect(updateSetlistItem).toHaveBeenCalledExactlyOnceWith('a', { estimatedDuration: 5 });
+        });
+
+        it('commits a valid m:ss duration on Enter and exits edit mode', () => {
+            seed({ items: [makeItem({ id: 'a', name: 'Opener', estimatedDuration: 180 })] });
+            render(<SetlistPanel />);
+            fireEvent.click(screen.getByRole('button', { name: 'Duration for Opener: 3:00' }));
+            const input = screen.getByRole('textbox', { name: 'Duration for Opener' });
+            fireEvent.change(input, { target: { value: '0:05' } });
+            fireEvent.keyDown(input, { key: 'Enter' });
+            expect(updateSetlistItem).toHaveBeenCalledExactlyOnceWith('a', { estimatedDuration: 5 });
+            expect(screen.queryByRole('textbox', { name: 'Duration for Opener' })).toBeNull();
+        });
+
+        it('commits plain seconds on Enter', () => {
+            seed({ items: [makeItem({ id: 'a', name: 'Opener', estimatedDuration: 180 })] });
+            render(<SetlistPanel />);
+            fireEvent.click(screen.getByRole('button', { name: 'Duration for Opener: 3:00' }));
+            const input = screen.getByRole('textbox', { name: 'Duration for Opener' });
+            fireEvent.change(input, { target: { value: '8' } });
+            fireEvent.keyDown(input, { key: 'Enter' });
+            expect(updateSetlistItem).toHaveBeenCalledExactlyOnceWith('a', { estimatedDuration: 8 });
+        });
+
+        it('commits a valid duration on blur', () => {
+            seed({ items: [makeItem({ id: 'a', name: 'Opener', estimatedDuration: 180 })] });
+            render(<SetlistPanel />);
+            fireEvent.click(screen.getByRole('button', { name: 'Duration for Opener: 3:00' }));
+            const input = screen.getByRole('textbox', { name: 'Duration for Opener' });
+            fireEvent.change(input, { target: { value: '1:30' } });
+            fireEvent.blur(input);
+            expect(updateSetlistItem).toHaveBeenCalledExactlyOnceWith('a', { estimatedDuration: 90 });
+        });
+
+        it('does not call updateSetlistItem when the committed duration is unchanged', () => {
+            seed({ items: [makeItem({ id: 'a', name: 'Opener', estimatedDuration: 180 })] });
+            render(<SetlistPanel />);
+            fireEvent.click(screen.getByRole('button', { name: 'Duration for Opener: 3:00' }));
+            const input = screen.getByRole('textbox', { name: 'Duration for Opener' });
+            fireEvent.keyDown(input, { key: 'Enter' });
+            expect(updateSetlistItem).not.toHaveBeenCalled();
+
+            fireEvent.click(screen.getByRole('button', { name: 'Duration for Opener: 3:00' }));
+            fireEvent.blur(screen.getByRole('textbox', { name: 'Duration for Opener' }));
+            expect(updateSetlistItem).not.toHaveBeenCalled();
+        });
+
+        it('keeps the editor open with aria-invalid on invalid Enter, clears it on typing, and discards on blur', () => {
+            seed({ items: [makeItem({ id: 'a', name: 'Opener', estimatedDuration: 180 })] });
+            render(<SetlistPanel />);
+            fireEvent.click(screen.getByRole('button', { name: 'Duration for Opener: 3:00' }));
+            const input = screen.getByRole('textbox', { name: 'Duration for Opener' });
+            fireEvent.change(input, { target: { value: '1:99' } });
+            fireEvent.keyDown(input, { key: 'Enter' });
+            expect(updateSetlistItem).not.toHaveBeenCalled();
+            expect(input.getAttribute('aria-invalid')).toBe('true');
+
+            fireEvent.change(input, { target: { value: '1:30' } });
+            expect(input.getAttribute('aria-invalid')).toBeNull();
+
+            fireEvent.change(input, { target: { value: 'nope' } });
+            fireEvent.blur(input);
+            expect(updateSetlistItem).not.toHaveBeenCalled();
+            expect(screen.queryByRole('textbox', { name: 'Duration for Opener' })).toBeNull();
+        });
+
+        it('cancels editing on Escape without committing even when blur fires afterward', () => {
+            seed({ items: [makeItem({ id: 'a', name: 'Opener', estimatedDuration: 180 })] });
+            render(<SetlistPanel />);
+            fireEvent.click(screen.getByRole('button', { name: 'Duration for Opener: 3:00' }));
+            const input = screen.getByRole('textbox', { name: 'Duration for Opener' });
+            fireEvent.change(input, { target: { value: '0:05' } });
+            fireEvent.keyDown(input, { key: 'Escape' });
+            fireEvent.blur(input);
+            expect(updateSetlistItem).not.toHaveBeenCalled();
+            expect(screen.getByRole('button', { name: 'Duration for Opener: 3:00' })).toBeTruthy();
+        });
+
+        it('stops composing Enter from committing or propagating', () => {
+            seed({ items: [makeItem({ id: 'a', name: 'Opener', estimatedDuration: 180 })] });
+            const onKeyDown = vi.fn();
+            render(
+                <div onKeyDown={onKeyDown}>
+                    <SetlistPanel />
+                </div>
+            );
+            fireEvent.click(screen.getByRole('button', { name: 'Duration for Opener: 3:00' }));
+            const input = screen.getByRole('textbox', { name: 'Duration for Opener' });
+            fireEvent.change(input, { target: { value: '0:05' } });
+            fireEvent.keyDown(input, { key: 'Enter', isComposing: true });
+            expect(updateSetlistItem).not.toHaveBeenCalled();
+            expect(onKeyDown).not.toHaveBeenCalled();
+            expect(screen.getByRole('textbox', { name: 'Duration for Opener' })).toHaveValue('0:05');
+        });
+
+        it('stops ArrowUp, ArrowDown, Space, and Enter from propagating to row or parent handlers', () => {
+            seed({
+                items: [
+                    makeItem({ id: 'a', name: 'Opener', estimatedDuration: 180 }),
+                    makeItem({ id: 'b', name: 'Closer', estimatedDuration: 120 }),
+                ],
+            });
+            const onKeyDown = vi.fn();
+            render(
+                <div onKeyDown={onKeyDown}>
+                    <SetlistPanel />
+                </div>
+            );
+            fireEvent.click(screen.getByRole('button', { name: 'Duration for Opener: 3:00' }));
+            const input = screen.getByRole('textbox', { name: 'Duration for Opener' });
+            fireEvent.keyDown(input, { key: 'ArrowUp' });
+            fireEvent.keyDown(input, { key: 'ArrowDown' });
+            fireEvent.keyDown(input, { key: ' ' });
+            fireEvent.keyDown(input, { key: 'Enter' });
+            expect(goToItem).not.toHaveBeenCalled();
+            expect(onKeyDown).not.toHaveBeenCalled();
+        });
+
+        it('keeps item B editor open on stale blur from item A and commits only item B', () => {
+            seed({
+                items: [
+                    makeItem({ id: 'a', name: 'Opener', estimatedDuration: 180 }),
+                    makeItem({ id: 'b', name: 'Closer', estimatedDuration: 120 }),
+                ],
+            });
+            render(<SetlistPanel />);
+            fireEvent.click(screen.getByRole('button', { name: 'Duration for Opener: 3:00' }));
+            const inputA = screen.getByRole('textbox', { name: 'Duration for Opener' });
+            fireEvent.change(inputA, { target: { value: '0:05' } });
+            fireEvent.click(screen.getByRole('button', { name: 'Duration for Closer: 2:00' }));
+            fireEvent.blur(inputA);
+            const inputB = screen.getByRole('textbox', { name: 'Duration for Closer' });
+            expect(inputB).toHaveValue('2:00');
+            expect(updateSetlistItem).not.toHaveBeenCalled();
+
+            fireEvent.change(inputB, { target: { value: '4:00' } });
+            fireEvent.blur(inputB);
+            expect(updateSetlistItem).toHaveBeenCalledExactlyOnceWith('b', { estimatedDuration: 240 });
+            expect(screen.queryByRole('textbox', { name: 'Duration for Closer' })).toBeNull();
+        });
+
+        it('does not overwrite an externally updated duration when blurring an unchanged draft', () => {
+            seed({ items: [makeItem({ id: 'a', name: 'Opener', estimatedDuration: 180 })] });
+            render(<SetlistPanel />);
+            fireEvent.click(screen.getByRole('button', { name: 'Duration for Opener: 3:00' }));
+            const input = screen.getByRole('textbox', { name: 'Duration for Opener' });
+
+            seed({ items: [makeItem({ id: 'a', name: 'Opener', estimatedDuration: 90 })] });
+            fireEvent.blur(input);
+            expect(updateSetlistItem).not.toHaveBeenCalled();
         });
     });
 

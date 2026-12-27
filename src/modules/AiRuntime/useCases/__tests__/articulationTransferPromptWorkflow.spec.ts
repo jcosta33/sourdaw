@@ -26,7 +26,6 @@ import { getMidiNoteTransformHandlers } from '#/modules/MIDI/useCases';
 import { BUILTIN_DEVICE_TYPES } from '#/utils/builtinDeviceTypes';
 import { setNotificationEventBus } from '#/utils/Notification/notificationEventBus';
 
-import { type ToolSchema } from '../../models/ToolDefinitions';
 import { cloudSession } from '../../repositories/cloudLlm/cloudSession';
 import { clearAiHistory } from '../../stores/aiActionHistoryStore';
 import { chatStore } from '../../stores/chatStore';
@@ -45,7 +44,6 @@ import {
     resetAiWorkflowCommandPreflightFixture,
 } from './aiWorkflowCommandPreflightFixture';
 import { landProjectEdit } from './landProjectEdit';
-import { literalMetricIntakeTurn } from './metricGoalWorkflowFixture';
 import { withWorkflowCapabilitySelection } from './workflowCapabilitySelectionFixture';
 
 beforeEach(() => {
@@ -304,7 +302,7 @@ function assertDiscoveredCommandSchema(receipts: readonly unknown[]): void {
     if (
         !isRecord(discovery) ||
         discovery.status !== 'success' ||
-        discovery.turn !== 2 ||
+        discovery.turn !== 1 ||
         !isRecord(discovery.data) ||
         discovery.data.schema !== 'sourdaw.agent-tool-catalog' ||
         discovery.data.schemaVersion !== 1 ||
@@ -424,13 +422,9 @@ function toolCallsResponse(calls: readonly { name: string; arguments: Record<str
 
 function createWebLlmResponder() {
     let turn = 0;
-    return (systemPrompt: string, userMessage: string) => {
+    return (_systemPrompt: string, userMessage: string) => {
         if (turn === 0) {
             turn = 1;
-            return Promise.resolve(JSON.stringify(literalMetricIntakeTurn(userMessage, systemPrompt)));
-        }
-        if (turn === 1) {
-            turn = 2;
             return Promise.resolve(
                 JSON.stringify([
                     {
@@ -459,13 +453,6 @@ function createHostedResponder(): (...args: Parameters<typeof fetch>) => ReturnT
         }
         if (turn === 0) {
             turn = 1;
-            const request = JSON.parse(init.body) as { tools: ToolSchema[] };
-            return Promise.resolve(
-                toolCallsResponse(literalMetricIntakeTurn(getHostedUserMessage(init.body), request.tools))
-            );
-        }
-        if (turn === 1) {
-            turn = 2;
             return Promise.resolve(
                 toolCallsResponse([
                     {
@@ -710,7 +697,7 @@ describe('MF-03 articulation transfer prompt workflow', () => {
                 }),
             }),
         ]);
-        expect(runtimeMocks.fetch).toHaveBeenCalledTimes(3);
+        expect(runtimeMocks.fetch).toHaveBeenCalledTimes(2);
     });
 
     it('normalizes a single-onset articulation-transfer target range', async () => {

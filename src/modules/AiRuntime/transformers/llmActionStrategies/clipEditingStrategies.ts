@@ -4,6 +4,7 @@ import { type ProjectContext, type ProjectContextClip } from '../../models/Proje
 import { normalizeSafeProjectName } from '../../validators/normalizeSafeProjectName';
 
 import {
+    describeLevelArgumentRefusal,
     findClip,
     hasExactKeys,
     isFiniteNumber,
@@ -257,18 +258,25 @@ export const clipEditingStrategyDefinitions = [
         transform: ({ call, context, index }) => {
             const args = call.arguments;
             const source = findClip(context, args.clipId);
-            const level = readResolvedLevelArgument(
-                args,
-                { linear: 'gain', absolute: 'gainDb', relative: 'deltaDb' },
-                { current: source?.clip.gain, law: CLIP_GAIN_LAW, linearBounds: { min: 0, max: CLIP_MAX_GAIN } }
-            );
+            const keys = { linear: 'gain', absolute: 'gainDb', relative: 'deltaDb' };
+            const control = {
+                current: source?.clip.gain,
+                law: CLIP_GAIN_LAW,
+                linearBounds: { min: 0, max: CLIP_MAX_GAIN },
+            };
+            const level = readResolvedLevelArgument(args, keys, control);
             if (
                 level === null ||
                 !hasExactKeys(args, ['clipId', level.statedKey]) ||
                 !source ||
                 source.clip.locked === true
             ) {
-                return rejection(index, call.name, 'Expected an unlocked clipId and finite gain from 0 through 2');
+                return rejection(
+                    index,
+                    call.name,
+                    describeLevelArgumentRefusal(args, keys, control) ??
+                        'Expected an unlocked clipId and finite gain from 0 through 2'
+                );
             }
             return { type: 'setClipGain', payload: toClipGainPayload(source.clip.id, level.argument) };
         },

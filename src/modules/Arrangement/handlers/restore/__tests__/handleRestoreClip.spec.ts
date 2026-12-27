@@ -5,6 +5,7 @@ import { type MidiStoreState } from '#/modules/MIDI/stores';
 import { type AppAction } from '#/utils/handlerContract';
 
 import { ClipDummy } from '../../../__tests__/ClipDummy';
+import { TrackDummy } from '../../../__tests__/TrackDummy';
 import { createTrack } from '../../../models/Track';
 import { takeLaneStore } from '../../../stores/takeLaneStore';
 import { trackStore } from '../../../stores/trackStore';
@@ -191,6 +192,37 @@ function expectMidiRestoreFromAction(action: RestoreClipAction): number {
     }
 
     return ownerOrder;
+}
+
+function createRestoreTrackActionForClipTests(
+    trackId: string,
+    overrides: Partial<Extract<AppAction, { type: 'restoreTrack' }>['payload']> = {}
+): Extract<AppAction, { type: 'restoreTrack' }> {
+    const track = TrackDummy.create({ id: trackId, kind: 'midi', name: `Track ${trackId}` });
+    return {
+        type: 'restoreTrack',
+        payload: {
+            trackId,
+            trackSnapshot: track,
+            trackName: track.name,
+            trackKind: track.kind,
+            trackGain: track.gain,
+            trackParentId: track.parentId,
+            trackIndex: 1,
+            wasSelected: false,
+            routingPatches: [],
+            automationLaneSnapshots: [],
+            clipSatellites: [],
+            midiNotesByClipId: {},
+            midiCcByClipId: {},
+            midiPitchBendByClipId: {},
+            takeLaneSnapshots: [],
+            sidechainRouteSnapshots: [],
+            ownedModulatorSnapshots: [],
+            incomingModulationMappingSnapshots: [],
+            ...overrides,
+        },
+    };
 }
 
 describe('handleRestoreClip', () => {
@@ -447,4 +479,84 @@ describe('handleRestoreClip', () => {
             expect(mocks.restoreMidiClipData).not.toHaveBeenCalled();
         }
     );
+
+    describe('grouped replay with restoreTrack / removeTrack', () => {
+        it('admits restoreClip following an earlier restoreTrack on its owning track', () => {
+            const restoreTrack = createRestoreTrackActionForClipTests('t2', {
+                trackSnapshot: TrackDummy.create({
+                    id: 't2',
+                    kind: 'midi',
+                    clips: [ClipDummy.create({ id: 'c-other', trackId: 't2', startBeat: 8, endBeat: 12 })],
+                }),
+            });
+            const restoreClip = createRestoreClipAction({
+                trackId: 't2',
+                clipId: 'c1',
+                clipSnapshot: ClipDummy.create({ id: 'c1', trackId: 't2', startBeat: 0, endBeat: 1 }),
+            });
+
+            expect(
+                handleRestoreClip.validate?.(restoreClip, { actions: [restoreTrack, restoreClip], actionIndex: 1 })
+            ).toBe(true);
+        });
+
+        it('refuses restoreClip when restoreTrack on its owning track appears after it', () => {
+            const existingTracks = trackStore.value?.tracks ?? [];
+            trackStore.set({
+                tracks: [...existingTracks, createTrack({ id: 't2', name: 'Track 2', kind: 'midi' })],
+                selectedTrackId: 't1',
+            });
+            flushAutomergeStorageWrites();
+            const restoreTrack = createRestoreTrackActionForClipTests('t2');
+            const restoreClip = createRestoreClipAction({
+                trackId: 't2',
+                clipId: 'c1',
+                clipSnapshot: ClipDummy.create({ id: 'c1', trackId: 't2', startBeat: 0, endBeat: 1 }),
+            });
+
+            expect(
+                handleRestoreClip.validate?.(restoreClip, { actions: [restoreClip, restoreTrack], actionIndex: 0 })
+            ).toBe(false);
+        });
+
+        it('refuses restoreClip when any removeTrack targets its owning track', () => {
+            const removeTrack: AppAction = { type: 'removeTrack', payload: { trackId: 't1' } };
+            const restoreClip = createRestoreClipAction({ trackId: 't1', clipId: 'c1' });
+
+            expect(
+                handleRestoreClip.validate?.(restoreClip, { actions: [removeTrack, restoreClip], actionIndex: 1 })
+            ).toBe(false);
+            expect(
+                handleRestoreClip.validate?.(restoreClip, { actions: [restoreClip, removeTrack], actionIndex: 0 })
+            ).toBe(false);
+        });
+
+        it('refuses restoreClip when an earlier restoreTrack carries a colliding MIDI note identity', () => {
+            const restoreTrack = createRestoreTrackActionForClipTests('t2', {
+                trackSnapshot: TrackDummy.create({
+                    id: 't2',
+                    kind: 'midi',
+                    clips: [ClipDummy.create({ id: 'c-other', trackId: 't2', startBeat: 8, endBeat: 12 })],
+                }),
+                midiNotesByClipId: {
+                    'c-other': [{ id: 'note-1' }],
+                },
+            });
+            const restoreClip = createRestoreClipAction({
+                trackId: 't2',
+                clipId: 'c1',
+                clipSnapshot: ClipDummy.create({ id: 'c1', trackId: 't2', startBeat: 0, endBeat: 1 }),
+                ...createMidiSnapshots({
+                    label: 'colliding-note',
+                    notes: true,
+                    controlChanges: false,
+                    pitchBends: false,
+                }),
+            });
+
+            expect(
+                handleRestoreClip.validate?.(restoreClip, { actions: [restoreTrack, restoreClip], actionIndex: 1 })
+            ).toBe(false);
+        });
+    });
 });

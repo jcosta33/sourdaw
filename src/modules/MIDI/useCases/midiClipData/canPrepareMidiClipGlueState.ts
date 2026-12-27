@@ -5,6 +5,8 @@ import { prepareMidiClipGlueState } from './prepareMidiClipGlueState';
 type MidiGlueSource = {
     beatOffset: number;
     clipId: string;
+    timelineEndBeat?: number;
+    timelineStartBeat?: number;
     visibleEndBeat: number;
     visibleStartBeat: number;
 };

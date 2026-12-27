@@ -3,7 +3,10 @@ import { resolve } from 'node:path';
 
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { createNoopAudioDeviceRuntimeSink } from '#/helpers/__tests__/audioDeviceRuntimeSink.mock';
 import { trackStore, type Track } from '#/modules/Arrangement/stores';
+import { createGrandBouleStore, resetGrandBouleStores } from '#/modules/GrandBoule/stores';
+import { captureOfflineGrandBoule, prepareOfflineGrandBoule } from '#/modules/GrandBoule/useCases';
 import { midiStore, type MidiStoreState } from '#/modules/MIDI/stores';
 import { projectChannelBend, projectClipControllerEvents } from '#/modules/MIDI/useCases';
 import * as synthVoices from '#/modules/Synth/useCases';
@@ -13,10 +16,13 @@ import {
     createOfflineWorkletRenderHarness,
     harnessRmsBetween,
 } from '../../../../helpers/__tests__/offlineWorkletRenderHarness';
+import { registeredParameterChase } from '../../ports/registeredParameterChase';
+import { configureAudioDeviceRuntimeSink } from '../../useCases/configureAudioDeviceRuntimeSink';
 import { configureOfflineMidiEventProjection } from '../../useCases/configureOfflineMidiEventProjection';
 import { configureOfflinePpqEndpointProjection } from '../../useCases/configureOfflinePpqEndpointProjection';
 import { configureOfflineYeastMidiProcessing } from '../../useCases/configureOfflineYeastMidiProcessing';
 import { renderTrackSubgraphOffline } from '../../useCases/offlineRender/renderTrackSubgraphOffline';
+import { renderOffline } from '../../useCases/renderOffline';
 import { builtinSynthVoice } from '../../useCases/scheduling/builtinSynthVoice';
 
 /**
@@ -143,56 +149,58 @@ async function renderClip(controlChanges: MidiStoreState['ccByClipId'][string]):
     };
 }
 
+beforeAll(async () => {
+    harness.installWorkletGlobals({ sampleRate: SAMPLE_RATE });
+    await import('../grandBouleOfflineProcessor');
+});
+
+beforeEach(() => {
+    configureAudioDeviceRuntimeSink(createNoopAudioDeviceRuntimeSink());
+    const wasmBytes = readFileSync(WASM_PATH);
+    vi.stubGlobal('OfflineAudioContext', harness.OfflineAudioContext);
+    vi.stubGlobal('AudioWorkletNode', harness.AudioWorkletNode);
+    vi.stubGlobal(
+        'fetch',
+        vi.fn().mockResolvedValue({
+            ok: true,
+            arrayBuffer: () =>
+                Promise.resolve(
+                    wasmBytes.buffer.slice(wasmBytes.byteOffset, wasmBytes.byteOffset + wasmBytes.byteLength)
+                ),
+        })
+    );
+
+    configureOfflinePpqEndpointProjection({
+        resolveTempoAtBeat: ({ defaultTempo: tempo }) => tempo,
+        project: ({ startPpq, endPpq, defaultTempo, sampleRate: rate }) => {
+            const startSamples = Math.round((startPpq / defaultTempo) * 60 * rate);
+            const endSamples = Math.round((endPpq / defaultTempo) * 60 * rate);
+            return {
+                startSamples,
+                endSamples,
+                durationSamples: endSamples - startSamples,
+                startSeconds: startSamples / rate,
+                endSeconds: endSamples / rate,
+                durationSeconds: (endSamples - startSamples) / rate,
+            };
+        },
+    });
+    registeredParameterChase.fill(() => []);
+    configureOfflineMidiEventProjection({
+        createProjector: () => (input) => input.events,
+        selectProbability: () => true,
+        createChordPitchProjector: () => (input) => input.pitch,
+        evaluateAutomationValue: () => 0,
+        projectClipControllers: projectClipControllerEvents,
+        projectChannelBend,
+    });
+    configureOfflineYeastMidiProcessing({ createProcessor: () => () => [] });
+
+    trackStore.set({ tracks: [], selectedTrackId: null, ghostClips: [] });
+    transportStore.set({ ...transportStore.value!, tempo: TEMPO });
+});
+
 describe('a stored sustain pedal in the Grand Boule export (#7685)', () => {
-    beforeAll(async () => {
-        harness.installWorkletGlobals({ sampleRate: SAMPLE_RATE });
-        await import('../grandBouleOfflineProcessor');
-    });
-
-    beforeEach(() => {
-        const wasmBytes = readFileSync(WASM_PATH);
-        vi.stubGlobal('OfflineAudioContext', harness.OfflineAudioContext);
-        vi.stubGlobal('AudioWorkletNode', harness.AudioWorkletNode);
-        vi.stubGlobal(
-            'fetch',
-            vi.fn().mockResolvedValue({
-                ok: true,
-                arrayBuffer: () =>
-                    Promise.resolve(
-                        wasmBytes.buffer.slice(wasmBytes.byteOffset, wasmBytes.byteOffset + wasmBytes.byteLength)
-                    ),
-            })
-        );
-
-        configureOfflinePpqEndpointProjection({
-            resolveTempoAtBeat: ({ defaultTempo: tempo }) => tempo,
-            project: ({ startPpq, endPpq, defaultTempo, sampleRate: rate }) => {
-                const startSamples = Math.round((startPpq / defaultTempo) * 60 * rate);
-                const endSamples = Math.round((endPpq / defaultTempo) * 60 * rate);
-                return {
-                    startSamples,
-                    endSamples,
-                    durationSamples: endSamples - startSamples,
-                    startSeconds: startSamples / rate,
-                    endSeconds: endSamples / rate,
-                    durationSeconds: (endSamples - startSamples) / rate,
-                };
-            },
-        });
-        configureOfflineMidiEventProjection({
-            createProjector: () => (input) => input.events,
-            selectProbability: () => true,
-            createChordPitchProjector: () => (input) => input.pitch,
-            evaluateAutomationValue: () => 0,
-            projectClipControllers: projectClipControllerEvents,
-            projectChannelBend,
-        });
-        configureOfflineYeastMidiProcessing({ createProcessor: () => () => [] });
-
-        trackStore.set({ tracks: [], selectedTrackId: null, ghostClips: [] });
-        transportStore.set({ ...transportStore.value!, tempo: TEMPO });
-    });
-
     it(
         'keeps a note released under the pedal ringing well past its note-off',
         async () => {
@@ -204,6 +212,103 @@ describe('a stored sustain pedal in the Grand Boule export (#7685)', () => {
             expect(sustained.strikeRms).toBeGreaterThan(0.01);
             expect(damped.tailRms).toBeGreaterThan(0);
             expect(sustained.tailRms).toBeGreaterThan(damped.tailRms * 10);
+        },
+        RENDER_TIMEOUT_MS
+    );
+});
+
+describe('session voicing in the ordinary Grand Boule render', () => {
+    async function renderVoicing(input: {
+        pitch: number;
+        name: 'stretchAmount' | 'attackBite';
+        value: number;
+        direct?: boolean;
+        projectOnly?: boolean;
+    }): Promise<Float32Array> {
+        resetGrandBouleStores();
+        const store = createGrandBouleStore('gb-device');
+        const state = store.value;
+        if (!state) {
+            throw new Error('Grand Boule store unavailable');
+        }
+        store.set({ ...state, config: { ...state.config, [input.name]: input.value } });
+        let captures = 0;
+        configureAudioDeviceRuntimeSink({
+            ...createNoopAudioDeviceRuntimeSink(),
+            captureOfflineInstrument: (device, source) => {
+                captures++;
+                let setupSource = source;
+                if (input.projectOnly) {
+                    setupSource = { projectOnly: true, calibration: null };
+                }
+                const captured = captureOfflineGrandBoule({
+                    deviceId: device.id,
+                    deviceState: device.deviceState,
+                    ...setupSource,
+                });
+                return async ({ port }) => {
+                    prepareOfflineGrandBoule({ deviceId: device.id, deviceState: device.deviceState, port, captured });
+                    if (input.direct) {
+                        port.postMessage({ type: 'param', name: input.name, value: input.value });
+                    }
+                };
+            },
+        });
+        trackStore.set({ tracks: [grandBouleTrack()], selectedTrackId: null, ghostClips: [] });
+        midiStore.set({
+            probabilitySeed: 1,
+            notesByClipId: { 'gb-clip': [{ ...NOTE, pitch: input.pitch, duration: 1 }] },
+            ccByClipId: {},
+            pitchBendByClipId: {},
+        });
+        const warnings: string[] = [];
+        const buffer = await renderOffline({
+            durationBeats: 4,
+            sampleRate: SAMPLE_RATE,
+            onWarning: (warning) => warnings.push(warning),
+        });
+        expect(captures).toBe(1);
+        expect(warnings).toEqual([]);
+        expect(harnessRmsBetween({ buffer, startSeconds: 0.5, endSeconds: 1 })).toBeGreaterThan(0.0001);
+        return buffer.getChannelData(0).slice();
+    }
+
+    function differenceRms(a: Float32Array, b: Float32Array, windowSeconds: number, derivative: boolean): number {
+        const start = Math.round(NOTE_ON_SECONDS * SAMPLE_RATE);
+        const end = start + Math.round(windowSeconds * SAMPLE_RATE);
+        let sum = 0;
+        for (let frame = start + 1; frame < end; frame++) {
+            const difference = (a[frame] ?? 0) - (b[frame] ?? 0);
+            const previous = (a[frame - 1] ?? 0) - (b[frame - 1] ?? 0);
+            sum += (derivative ? difference - previous : difference) ** 2;
+        }
+        return Math.sqrt(sum / (end - start - 1));
+    }
+
+    it.each([
+        { name: 'stretchAmount' as const, pitch: 108, windowSeconds: 0.02, derivative: false },
+        { name: 'attackBite' as const, pitch: 60, windowSeconds: 0.006, derivative: true },
+    ])(
+        '$name reaches a fresh note in the session export',
+        async ({ name, pitch, windowSeconds, derivative }) => {
+            const zero = await renderVoicing({ name, pitch, value: 0 });
+            const repeat = await renderVoicing({ name, pitch, value: 0 });
+            const one = await renderVoicing({ name, pitch, value: 1 });
+            const directZero = await renderVoicing({ name, pitch, value: 0, direct: true });
+            const directOne = await renderVoicing({ name, pitch, value: 1, direct: true });
+            expect(differenceRms(zero, repeat, windowSeconds, derivative)).toBe(0);
+            expect(differenceRms(directZero, directOne, windowSeconds, derivative)).toBeGreaterThan(0);
+            expect(differenceRms(zero, one, windowSeconds, derivative)).toBeGreaterThan(0);
+        },
+        RENDER_TIMEOUT_MS
+    );
+
+    it(
+        'does not take session voicing into project-only capture',
+        async () => {
+            const zero = await renderVoicing({ name: 'stretchAmount', pitch: 108, value: 0, projectOnly: true });
+            const one = await renderVoicing({ name: 'stretchAmount', pitch: 108, value: 1, projectOnly: true });
+            expect(one).toEqual(zero);
         },
         RENDER_TIMEOUT_MS
     );

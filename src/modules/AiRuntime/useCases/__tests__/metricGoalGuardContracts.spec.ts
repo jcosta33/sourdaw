@@ -97,7 +97,7 @@ describe('bound measured-goal completeness', () => {
         expect(f.evaluate(withFinal(950))).toMatchObject({
             status: 'blocked',
             failure: 'out-of-tolerance',
-            reason: expect.stringContaining('do not satisfy'),
+            reason: expect.stringContaining('spectral centroid'),
         });
     });
     it('rejects independently admitted opposed goals on the same subjects', () => {

@@ -17,6 +17,7 @@ const liveMidi = vi.hoisted(() => {
 
 import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { registerDeviceEnginePorts } from '#/app/registerDeviceEnginePorts';
+import { registerKernelPorts } from '#/app/registerKernelPorts';
 import { registerSupportingServicePorts } from '#/app/registerSupportingServicePorts';
 import { createEventBus } from '#/infra/events/createEventBus';
 import { logger } from '#/infra/logger/appLogger';
@@ -35,9 +36,11 @@ import {
     resetActionReplayAuthority,
     setActionHistoryMetadataPort,
     undo,
+    undoRecordingSettlementPort,
 } from '#/modules/Command/useCases';
 import {
     createCrdtDoc,
+    getCrdtDoc,
     registerCrdtStorageRuntime,
     removeCrdtDoc,
     resetCrdtProjectAuthority,
@@ -59,6 +62,7 @@ import { defaultProjectStoreState, projectStore } from '#/modules/Project/stores
 import { productionBriefActionBatchAdmission } from '#/modules/Project/useCases';
 import { transportStore } from '#/modules/Transport/stores';
 import { countSettledTakes, isTransportIdle, stopPlayback } from '#/modules/Transport/useCases';
+import { setNotificationEventBus } from '#/utils/Notification/notificationEventBus';
 
 import { TrackDummy } from '../../../__tests__/TrackDummy';
 import { takeLaneStore } from '../../../stores/takeLaneStore';
@@ -81,6 +85,7 @@ import { takeOwnsRecordingRoot } from '../../../useCases/recording/takeOwnsRecor
 
 beforeEach(() => {
     fillCommandRegisteredPorts();
+    registerKernelPorts();
 });
 
 registerDeviceEnginePorts();
@@ -113,6 +118,17 @@ function readRows(clipId: string): ClipRows {
  * pass added, Redo restores the same rows with the same ids.
  */
 describe('overdubbed controller rows and undo', () => {
+    let onNotify: ((payload: unknown) => void) | null = null;
+    const notificationBus = {
+        emit: (event: string, payload: unknown) => {
+            if (event === 'ui.notify' && onNotify) {
+                onNotify(payload);
+            }
+            return Promise.resolve();
+        },
+        on: () => () => {},
+    };
+
     beforeEach(() => {
         configureAutomergeStoragePort(null);
         resetCrdtProjectAuthority('overdub controller undo integration');
@@ -154,9 +170,19 @@ describe('overdubbed controller rows and undo', () => {
         });
         resetMidiState();
         setWebMidiRuntimeEventBus({ eventBus: { emit: () => Promise.resolve(), on: () => () => {} } });
+        onNotify = null;
+        setNotificationEventBus(notificationBus);
     });
 
-    afterEach(() => {
+    afterEach(async () => {
+        if (activeSnapshotHolds.some((hold) => !hold.released)) {
+            for (const hold of activeSnapshotHolds) {
+                hold.release();
+            }
+            await Promise.allSettled(activeSnapshotHolds.map((hold) => hold.settled));
+            await transactSnapshot(async () => undefined);
+        }
+        activeSnapshotHolds.length = 0;
         transportStore.set({ ...transportStore.value!, isRecording: false, overdubEnabled: false });
         destroyWebMidi();
         clearHandlerRegistry();
@@ -538,11 +564,13 @@ describe('overdubbed controller rows and undo', () => {
         expect(remaining.map((row) => row.id)).toEqual([firstRow!.id, 'peer-cc']);
     });
 
+    const activeSnapshotHolds: Array<{ released: boolean; release: () => void; settled: Promise<unknown> }> = [];
+
     /** Hold the project's snapshot transaction, as a collaboration persist does, until `release` is called. */
     async function holdSnapshotTransaction(): Promise<{ release: () => void; settled: Promise<unknown> }> {
-        let release!: () => void;
+        let releaseImpl!: () => void;
         const released = new Promise<void>((resolve) => {
-            release = resolve;
+            releaseImpl = resolve;
         });
         let markStarted!: () => void;
         const started = new Promise<void>((resolve) => {
@@ -553,10 +581,21 @@ describe('overdubbed controller rows and undo', () => {
             await released;
         });
         await started;
-        return { release, settled };
+        const entry = {
+            released: false,
+            release: () => {
+                entry.released = true;
+                releaseImpl();
+            },
+            settled,
+        };
+        activeSnapshotHolds.push(entry);
+        return { release: entry.release, settled };
     }
 
     describe('under a production brief lock', () => {
+        const notifications: unknown[] = [];
+
         /** Lock a timeline range, with the admission the app installs at bootstrap. */
         function lockRange(startBeat: number, endBeat: number): void {
             productionBriefAdmissionPort.setGuard(productionBriefActionBatchAdmission.capture);
@@ -576,7 +615,15 @@ describe('overdubbed controller rows and undo', () => {
             });
         }
 
+        beforeEach(() => {
+            notifications.length = 0;
+            onNotify = (payload) => {
+                notifications.push(payload);
+            };
+        });
+
         afterEach(() => {
+            onNotify = null;
             productionBriefAdmissionPort.setGuard(() => ({ allowsCurrent: () => true }));
             projectStore.set(structuredClone(defaultProjectStoreState));
         });
@@ -590,6 +637,7 @@ describe('overdubbed controller rows and undo', () => {
 
             expect(readRows(clipId).cc.length).toBeGreaterThan(1);
             expect(readRows(clipId).pitchBend).toHaveLength(2);
+            expect(notifications).toEqual([]);
         });
 
         it('refuses an overdub into a clip the lock covers and leaves its rows as the take left them', async () => {
@@ -609,6 +657,10 @@ describe('overdubbed controller rows and undo', () => {
 
             expect(readRows(clipId)).toEqual(takeRows);
             expect(undoHistoryStore.value?.past ?? []).toHaveLength(1);
+            expect(notifications).toContainEqual({
+                message: 'Overdub recording could not be saved — its controller data was not kept.',
+                level: 'warning',
+            });
             warn.mockRestore();
         });
     });
@@ -767,6 +819,463 @@ describe('overdubbed controller rows and undo', () => {
 
             expect(countSettledTakes()).toBe(settledBefore);
             expect(isTransportIdle()).toBe(true);
+        });
+
+        it('Delayed overdub landing behind transactSnapshot', async () => {
+            const clipId = await recordFirstTake();
+            const takeRows = readRows(clipId);
+            const held = await holdSnapshotTransaction();
+            playOverdubPass();
+            const waitForSettlement = undoRecordingSettlementPort.read('spec');
+            const enteredWait = Promise.withResolvers<void>();
+            undoRecordingSettlementPort.setProvider(() => {
+                const pending = waitForSettlement();
+                if (pending) {
+                    enteredWait.resolve();
+                }
+                return pending;
+            });
+            let undone = false;
+            let waitState: 'waiting' | 'settled-early';
+            let undoneBeforeRelease: boolean;
+            const stopping = stopPlayback();
+            const undoing = undo().then(() => {
+                undone = true;
+            });
+            try {
+                waitState = await Promise.race([
+                    enteredWait.promise.then(() => 'waiting' as const),
+                    undoing.then(() => 'settled-early' as const),
+                ]);
+                undoneBeforeRelease = undone;
+            } finally {
+                undoRecordingSettlementPort.setProvider(waitForSettlement);
+                held.release();
+            }
+            await held.settled;
+            await stopping;
+            await undoing;
+            flushAutomergeStorageWrites();
+
+            expect(waitState).toBe('waiting');
+            expect(undoneBeforeRelease).toBe(false);
+            expect(readRows(clipId)).toEqual(takeRows);
+            expect(undoHistoryStore.value?.past).toHaveLength(1);
+
+            await redo();
+            flushAutomergeStorageWrites();
+            expect(readRows(clipId)).not.toEqual(takeRows);
+        });
+
+        it('Normal Stop (no transactSnapshot barrier)', async () => {
+            const clipId = await recordFirstTake();
+            const takeRows = readRows(clipId);
+            playOverdubPass();
+            const stopping = stopPlayback();
+            const undoing = undo();
+            await Promise.all([stopping, undoing]);
+            flushAutomergeStorageWrites();
+
+            expect(readRows(clipId)).toEqual(takeRows);
+            expect(undoHistoryStore.value?.past).toHaveLength(1);
+        });
+
+        it('In-flight take commit behind transactSnapshot', async () => {
+            const clipId = await startLiveTake();
+            sendLive(4.5, 0xb0, 1, 55);
+            sendLive(8, 0xe0, 104, 71);
+            const held = await holdSnapshotTransaction();
+            const waitForSettlement = undoRecordingSettlementPort.read('spec');
+            const enteredWait = Promise.withResolvers<void>();
+            undoRecordingSettlementPort.setProvider(() => {
+                const pending = waitForSettlement();
+                if (pending) {
+                    enteredWait.resolve();
+                }
+                return pending;
+            });
+            let undone = false;
+            let waitState: 'waiting' | 'settled-early';
+            let undoneBeforeRelease: boolean;
+            const stopping = stopPlayback();
+            const undoing = undo().then(() => {
+                undone = true;
+            });
+            try {
+                waitState = await Promise.race([
+                    enteredWait.promise.then(() => 'waiting' as const),
+                    undoing.then(() => 'settled-early' as const),
+                ]);
+                undoneBeforeRelease = undone;
+            } finally {
+                undoRecordingSettlementPort.setProvider(waitForSettlement);
+                held.release();
+            }
+            await held.settled;
+            await stopping;
+            await undoing;
+            flushAutomergeStorageWrites();
+
+            expect(waitState).toBe('waiting');
+            expect(undoneBeforeRelease).toBe(false);
+            expect(undoHistoryStore.value?.past ?? []).toHaveLength(0);
+            expect(undoHistoryStore.value?.future ?? []).toHaveLength(1);
+            expect(midiStore.value?.ccByClipId[clipId]).toBeUndefined();
+        });
+    });
+
+    function readRawRows(clipId: string): ClipRows {
+        const raw = getCrdtDoc<{
+            midi?: {
+                ccByClipId?: Record<string, unknown[]>;
+                pitchBendByClipId?: Record<string, unknown[]>;
+            };
+        }>('root');
+        return {
+            cc: structuredClone(raw?.midi?.ccByClipId?.[clipId] ?? []),
+            pitchBend: structuredClone(raw?.midi?.pitchBendByClipId?.[clipId] ?? []),
+        };
+    }
+
+    function readRawClipIds(): string[] {
+        const raw = getCrdtDoc<{ tracks?: { tracks?: { clips: { id: string }[] }[] } }>('root');
+        return raw?.tracks?.tracks?.flatMap((track) => track.clips.map((clip) => clip.id)) ?? [];
+    }
+
+    function readStoreClipIds(): string[] {
+        return trackStore.value?.tracks.flatMap((track) => track.clips.map((clip) => clip.id)) ?? [];
+    }
+
+    async function recordClipAt(startBeat: number, endBeat: number): Promise<string> {
+        await initWebMidi();
+        setMidiInputTrack(TRACK_ID);
+        const [provisional] = startRecording(startBeat);
+        if (!provisional) {
+            throw new Error('expected a provisional recording clip');
+        }
+        transportStore.set({ ...transportStore.value!, isRecording: true });
+        sendLive(startBeat + 0.5, 0xb0, 1, 55);
+        sendLive(startBeat + 1, 0xe0, 104, 71);
+        await stopRecording(endBeat);
+        transportStore.set({ ...transportStore.value!, isRecording: false });
+        flushAutomergeStorageWrites();
+        return provisional.id;
+    }
+
+    describe('a spanning overdub that opens a clip and runs into an existing clip', () => {
+        it('lands both the opened clip and the existing clip overdub rows as one undo step', async () => {
+            const existingClipId = await recordClipAt(8, 16);
+            const existingBefore = readRows(existingClipId);
+            expect(existingBefore.cc).toHaveLength(1);
+            expect(existingBefore.pitchBend).toHaveLength(1);
+            expect(undoHistoryStore.value?.past ?? []).toHaveLength(1);
+            const settledBefore = countSettledTakes();
+
+            // Recentre the pitch wheel left off-centre by the first take before opening N.
+            sendLive(2, 0xe0, 0, 64);
+
+            // Start recording with overdub enabled in empty space before [8, 16], opening new clip N.
+            transportStore.set({ ...transportStore.value!, overdubEnabled: true, playheadPosition: 2 });
+            const [openedClip] = startRecording(2);
+            if (!openedClip) {
+                throw new Error('expected a newly opened provisional clip');
+            }
+            const newClipId = openedClip.id;
+            transportStore.set({ ...transportStore.value!, isRecording: true });
+
+            // Record CC + pitch bend in the opened clip N (beat 3), then advance into existing clip X (beat 10).
+            sendLive(3, 0xb0, 1, 64);
+            sendLive(3, 0xe0, 0, 80);
+            sendLive(10, 0xb0, 1, 96);
+            sendLive(10, 0xe0, 0, 96);
+
+            // Stop via the real transport entry point.
+            transportStore.set({ ...transportStore.value!, playheadPosition: 12 });
+            await stopPlayback();
+            flushAutomergeStorageWrites();
+
+            expect(countSettledTakes()).toBe(settledBefore + 1);
+            expect(readStoreClipIds()).toContain(newClipId);
+            expect(readStoreClipIds()).toContain(existingClipId);
+            expect(readRawClipIds()).toContain(newClipId);
+            expect(readRawClipIds()).toContain(existingClipId);
+
+            const openedRows = readRows(newClipId);
+            expect(openedRows.cc).toHaveLength(1);
+            expect(openedRows.pitchBend).toHaveLength(1);
+            const existingAfter = readRows(existingClipId);
+            expect(existingAfter.cc).toHaveLength(2);
+            expect(existingAfter.pitchBend).toHaveLength(2);
+            expect(readRawRows(existingClipId)).toEqual(existingAfter);
+            const pastBeforeUndo = undoHistoryStore.value?.past ?? [];
+            expect(pastBeforeUndo).toHaveLength(3);
+            const [openedEntry, overdubEntry] = pastBeforeUndo.slice(-2);
+            expect(openedEntry?.groupId).toBeDefined();
+            expect(openedEntry?.groupId).toBe(overdubEntry?.groupId);
+
+            await undo();
+            flushAutomergeStorageWrites();
+
+            expect(readStoreClipIds()).toEqual([existingClipId]);
+            expect(readRawClipIds()).toEqual([existingClipId]);
+            expect(midiStore.value?.ccByClipId[newClipId]).toBeUndefined();
+            expect(midiStore.value?.pitchBendByClipId[newClipId]).toBeUndefined();
+            expect(readRawRows(newClipId)).toEqual({ cc: [], pitchBend: [] });
+            expect(readRows(existingClipId)).toEqual(existingBefore);
+            expect(readRawRows(existingClipId)).toEqual(existingBefore);
+            expect(undoHistoryStore.value?.past ?? []).toHaveLength(1);
+
+            await redo();
+            flushAutomergeStorageWrites();
+
+            expect(readStoreClipIds()).toContain(newClipId);
+            expect(readStoreClipIds()).toContain(existingClipId);
+            expect(readRawClipIds()).toContain(newClipId);
+            expect(readRawClipIds()).toContain(existingClipId);
+            expect(readRows(newClipId)).toEqual(openedRows);
+            expect(readRawRows(newClipId)).toEqual(openedRows);
+            expect(readRows(existingClipId)).toEqual(existingAfter);
+            expect(readRawRows(existingClipId)).toEqual(existingAfter);
+        });
+
+        it('keeps the newly opened clip and warns when a production brief lock refuses the existing clip overdub', async () => {
+            const warn = vi.spyOn(logger, 'warn').mockImplementation(() => undefined);
+            const notifications: unknown[] = [];
+            onNotify = (payload) => {
+                notifications.push(payload);
+            };
+            productionBriefAdmissionPort.setGuard(productionBriefActionBatchAdmission.capture);
+            try {
+                const existingClipId = await recordClipAt(8, 16);
+                const existingBefore = readRows(existingClipId);
+                expect(undoHistoryStore.value?.past ?? []).toHaveLength(1);
+
+                // Lock [12, 16]: overlaps existing clip X ([8, 16]) while leaving N ([2, 12]) unlocked.
+                projectStore.set({
+                    ...structuredClone(defaultProjectStoreState),
+                    productionBrief: {
+                        ...structuredClone(defaultProjectStoreState.productionBrief),
+                        locks: [
+                            {
+                                id: 'lock-existing',
+                                scope: { kind: 'range', startBeat: 12, endBeat: 16 },
+                                statement: 'Keep existing clip',
+                                createdAt: 1,
+                            },
+                        ],
+                    },
+                });
+
+                sendLive(2, 0xe0, 0, 64);
+                transportStore.set({ ...transportStore.value!, overdubEnabled: true, playheadPosition: 2 });
+                const [openedClip] = startRecording(2);
+                if (!openedClip) {
+                    throw new Error('expected a newly opened provisional clip');
+                }
+                const newClipId = openedClip.id;
+                transportStore.set({ ...transportStore.value!, isRecording: true });
+
+                sendLive(3, 0xb0, 1, 64);
+                sendLive(3, 0xe0, 0, 80);
+                sendLive(10, 0xb0, 1, 96);
+                sendLive(10, 0xe0, 0, 96);
+
+                transportStore.set({ ...transportStore.value!, playheadPosition: 12 });
+                await stopPlayback();
+                flushAutomergeStorageWrites();
+
+                // N commits and is kept; X is untouched; #5584 warning notification is emitted.
+                expect(readStoreClipIds()).toContain(newClipId);
+                expect(readRawClipIds()).toContain(newClipId);
+                expect(readRows(newClipId).cc).toHaveLength(1);
+                expect(readRows(newClipId).pitchBend).toHaveLength(1);
+                expect(readRows(existingClipId)).toEqual(existingBefore);
+                expect(readRawRows(existingClipId)).toEqual(existingBefore);
+                expect(warn).toHaveBeenCalledWith(
+                    '[MIDI] Recording the overdub controllers failed:',
+                    expect.anything()
+                );
+                expect(notifications).toContainEqual({
+                    message: 'Overdub recording could not be saved — its controller data was not kept.',
+                    level: 'warning',
+                });
+                expect(undoHistoryStore.value?.past ?? []).toHaveLength(2);
+
+                // Clear the lock before undoing N; discardRecording's retiredTakeLanes carries X's lane.
+                projectStore.set(structuredClone(defaultProjectStoreState));
+                await undo();
+                flushAutomergeStorageWrites();
+                expect(readStoreClipIds()).toEqual([existingClipId]);
+                expect(readRawClipIds()).toEqual([existingClipId]);
+                expect(readRows(existingClipId)).toEqual(existingBefore);
+                expect(readRawRows(existingClipId)).toEqual(existingBefore);
+            } finally {
+                onNotify = null;
+                productionBriefAdmissionPort.setGuard(() => ({ allowsCurrent: () => true }));
+                projectStore.set(structuredClone(defaultProjectStoreState));
+                warn.mockRestore();
+            }
+        });
+
+        it('lands both the opened clip and the existing clip overdub rows as one undo step with an automatic punch bound', async () => {
+            const trackBId = 'track-midi-b';
+            const existingClipId = 'clip-existing-b';
+            await executeAppAction(
+                { type: 'addTrack', payload: { id: trackBId, kind: 'midi', name: 'Track B' } },
+                { skipUndo: true }
+            );
+            await executeAppAction(
+                { type: 'armTrack', payload: { trackId: trackBId, armed: true } },
+                { skipUndo: true }
+            );
+            await executeAppAction(
+                {
+                    type: 'addClip',
+                    payload: {
+                        id: existingClipId,
+                        trackId: trackBId,
+                        startBeat: 0,
+                        endBeat: 12,
+                        name: 'Existing B',
+                        type: 'midi',
+                    },
+                },
+                { skipUndo: true }
+            );
+            const existingBefore = readRows(existingClipId);
+            const descriptor = Object.getOwnPropertyDescriptor(readAudioEngine().context, 'currentTime');
+            let now = 10;
+            Object.defineProperty(readAudioEngine().context, 'currentTime', { configurable: true, get: () => now });
+            try {
+                await initWebMidi();
+                setMidiInputTrack(TRACK_ID);
+                transportStore.set({ ...transportStore.value!, overdubEnabled: true, playheadPosition: 2 });
+                const provider = () => ({
+                    status: 'bounded' as const,
+                    startContextSeconds: 10,
+                    ending: { contextSeconds: 15, midiPosition: { beat: 12, passIndex: 0 } },
+                });
+                const [openedClip] = startRecording(2, undefined, undefined, provider);
+                if (!openedClip) {
+                    throw new Error('expected a newly opened provisional clip');
+                }
+                const newClipId = openedClip.id;
+                transportStore.set({ ...transportStore.value!, isRecording: true });
+
+                now = 10.5;
+                sendLive(3, 0xb0, 1, 64);
+                sendLive(3, 0xe0, 0, 80);
+                setMidiInputTrack(trackBId);
+                now = 14;
+                sendLive(10, 0xb0, 1, 96);
+                sendLive(10, 0xe0, 0, 96);
+
+                now = 15;
+                transportStore.set({ ...transportStore.value!, playheadPosition: 12 });
+                await stopPlayback();
+                flushAutomergeStorageWrites();
+
+                const openedRows = readRows(newClipId);
+                expect(openedRows.cc).toHaveLength(1);
+                expect(openedRows.pitchBend).toHaveLength(1);
+                const existingAfter = readRows(existingClipId);
+                expect(existingAfter.cc).toHaveLength(1);
+                expect(existingAfter.pitchBend).toHaveLength(1);
+                const pastBeforeUndo = undoHistoryStore.value?.past ?? [];
+                expect(pastBeforeUndo).toHaveLength(2);
+                expect(pastBeforeUndo[0]?.groupId).toBeDefined();
+                expect(pastBeforeUndo[0]?.groupId).toBe(pastBeforeUndo[1]?.groupId);
+
+                await undo();
+                flushAutomergeStorageWrites();
+                expect(readStoreClipIds()).toEqual([existingClipId]);
+                expect(readRawClipIds()).toEqual([existingClipId]);
+                expect(readRows(existingClipId)).toEqual(existingBefore);
+                expect(readRawRows(existingClipId)).toEqual(existingBefore);
+                expect(undoHistoryStore.value?.past ?? []).toHaveLength(0);
+
+                await redo();
+                flushAutomergeStorageWrites();
+                expect(readStoreClipIds()).toContain(newClipId);
+                expect(readStoreClipIds()).toContain(existingClipId);
+                expect(readRawClipIds()).toContain(newClipId);
+                expect(readRawClipIds()).toContain(existingClipId);
+                expect(readRows(newClipId)).toEqual(openedRows);
+                expect(readRawRows(newClipId)).toEqual(openedRows);
+                expect(readRows(existingClipId)).toEqual(existingAfter);
+                expect(readRawRows(existingClipId)).toEqual(existingAfter);
+            } finally {
+                if (descriptor) {
+                    Object.defineProperty(readAudioEngine().context, 'currentTime', descriptor);
+                } else {
+                    Reflect.deleteProperty(readAudioEngine().context, 'currentTime');
+                }
+            }
+        });
+
+        it('reports the detached overdub failure when the opened clip is also refused on the same root', async () => {
+            const warn = vi.spyOn(logger, 'warn').mockImplementation(() => undefined);
+            const notifications: unknown[] = [];
+            onNotify = (payload) => {
+                notifications.push(payload);
+            };
+            productionBriefAdmissionPort.setGuard(productionBriefActionBatchAdmission.capture);
+            try {
+                const existingClipId = await recordClipAt(8, 16);
+                const existingBefore = readRows(existingClipId);
+
+                // Lock [2, 8]: covers N ([2, 12]) while leaving X ([8, 16]) unlocked.
+                projectStore.set({
+                    ...structuredClone(defaultProjectStoreState),
+                    productionBrief: {
+                        ...structuredClone(defaultProjectStoreState.productionBrief),
+                        locks: [
+                            {
+                                id: 'lock-opened',
+                                scope: { kind: 'range', startBeat: 2, endBeat: 8 },
+                                statement: 'Keep opened range',
+                                createdAt: 1,
+                            },
+                        ],
+                    },
+                });
+
+                sendLive(2, 0xe0, 0, 64);
+                transportStore.set({ ...transportStore.value!, overdubEnabled: true, playheadPosition: 2 });
+                const [openedClip] = startRecording(2);
+                if (!openedClip) {
+                    throw new Error('expected a newly opened provisional clip');
+                }
+                const newClipId = openedClip.id;
+                transportStore.set({ ...transportStore.value!, isRecording: true });
+
+                sendLive(3, 0xb0, 1, 64);
+                sendLive(3, 0xe0, 0, 80);
+                sendLive(10, 0xb0, 1, 96);
+                sendLive(10, 0xe0, 0, 96);
+
+                transportStore.set({ ...transportStore.value!, playheadPosition: 12 });
+                await stopPlayback();
+                flushAutomergeStorageWrites();
+
+                expect(readStoreClipIds()).not.toContain(newClipId);
+                expect(readRawClipIds()).not.toContain(newClipId);
+                expect(readRows(existingClipId)).toEqual(existingBefore);
+                expect(readRawRows(existingClipId)).toEqual(existingBefore);
+                expect(warn).toHaveBeenCalledWith(
+                    '[MIDI] Recording the overdub controllers failed:',
+                    expect.anything()
+                );
+                expect(notifications).toContainEqual({
+                    message: 'Overdub recording could not be saved — its controller data was not kept.',
+                    level: 'warning',
+                });
+            } finally {
+                onNotify = null;
+                productionBriefAdmissionPort.setGuard(() => ({ allowsCurrent: () => true }));
+                projectStore.set(structuredClone(defaultProjectStoreState));
+                warn.mockRestore();
+            }
         });
     });
 

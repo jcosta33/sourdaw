@@ -165,26 +165,6 @@ impl LevainInstance {
         self.engine.handle_cc(cc, value);
     }
 
-    /// Add a whole sample to the uniquely-owned loading bank in one call. `data`
-    /// is interleaved f32 PCM. Returns `None` if the bank is already shared or
-    /// exceeds limits.
-    ///
-    /// Not what the worklet calls: copying a whole sample is one message-sized
-    /// cost on the render thread, which `begin_sample`, `sample_write_ptr` and
-    /// `commit_sample_frames` bound to one chunk. The native host (which builds
-    /// banks on a control thread) and the pinned wasm measurement recipes
-    /// (`benches/wasm/deviceRecipes.js`) still use this one.
-    pub fn add_sample(
-        &mut self,
-        data: Vec<f32>,
-        frame_count: u32,
-        channels: u8,
-        sample_rate: f32,
-    ) -> Option<u32> {
-        self.engine
-            .add_sample(data, frame_count, channels, sample_rate)
-    }
-
     /// Start uploading a sample into the staged bank, reserving storage for
     /// all of its PCM. Returns the id the sample will have once sealed, or
     /// `None` when the engine refuses (no staged bank, a sample already open,
@@ -456,6 +436,20 @@ impl LevainInstance {
             .is_ok()
     }
 
+    pub fn build_zone_map_with_velocity_fallback(
+        &mut self,
+        num_articulations: u32,
+        num_mics: u32,
+    ) -> bool {
+        self.engine
+            .build_zone_map_with_velocity_fallback(
+                num_articulations as usize,
+                num_mics as usize,
+                true,
+            )
+            .is_ok()
+    }
+
     /// Reserve the staged bank's zone tables: `lut_entries` LUT slots, which
     /// must be the size the dimensions imply, and `arena_entries` arena
     /// entries. The staging's only allocation. Refuses (false), reserving
@@ -587,6 +581,31 @@ impl LevainInstance {
     }
 }
 
+/// Native-only helpers on `LevainInstance` that JavaScript callers do not use.
+///
+/// Deliberately outside the `#[wasm_bindgen]` block so the WASM glue does not
+/// export whole-sample copying.
+impl LevainInstance {
+    /// Add a whole sample to the uniquely-owned loading bank in one call. `data`
+    /// is interleaved f32 PCM. Returns `None` if the bank is already shared or
+    /// exceeds limits.
+    ///
+    /// Kept outside `#[wasm_bindgen]` for native callers (the control-thread
+    /// bank builder and native tests/benches). WASM and browser callers use the
+    /// bounded chunked upload (`begin_sample`, `sample_write_ptr`,
+    /// `sample_write_floats`, `commit_sample_frames`, `seal_sample`).
+    pub fn add_sample(
+        &mut self,
+        data: Vec<f32>,
+        frame_count: u32,
+        channels: u8,
+        sample_rate: f32,
+    ) -> Option<u32> {
+        self.engine
+            .add_sample(data, frame_count, channels, sample_rate)
+    }
+}
+
 /// Computes a bank's zone tables away from the render thread.
 ///
 /// The browser host runs this in a Worker on its own module instance, then
@@ -641,7 +660,25 @@ impl LevainZoneTableBuilder {
                 lo: lo_vel,
                 hi: hi_vel,
             },
+            is_release: false,
         });
+    }
+
+    pub fn mark_last_zone_release(&mut self) {
+        if let Some(zone) = self.zones.last_mut() {
+            zone.is_release = true;
+        }
+    }
+
+    pub fn build_with_velocity_fallback(&mut self, num_articulations: u32, num_mics: u32) -> bool {
+        self.tables = zone::build_zone_tables_with_velocity_fallback(
+            self.zones.iter().copied(),
+            num_articulations as usize,
+            num_mics as usize,
+            true,
+        )
+        .ok();
+        self.tables.is_some()
     }
 
     /// Compute the tables for the zones added so far. Returns false, keeping

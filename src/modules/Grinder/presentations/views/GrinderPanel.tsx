@@ -15,6 +15,7 @@ import { trackStore, type TrackStoreState } from '#/modules/Arrangement/stores';
 import { captureProjectIdentity } from '#/modules/CrdtDocument/useCases';
 import { canonicalJson } from '#/utils/canonicalDigest';
 
+import { getAppliedGrinderSnapshotIndex } from '../../models/GrinderAppliedSnapshot';
 import {
     GRINDER_CAB_LIBRARY,
     GRINDER_NEURAL_LIBRARY,
@@ -52,6 +53,8 @@ import { restoreGrinderNeuralLibrary } from '../../useCases/restoreGrinderNeural
 import { selectRectifierHeavyPreset } from '../../useCases/selectRectifierHeavyPreset';
 import { ImportedNeuralLibraryCard } from '../components/ImportedNeuralLibraryCard';
 
+import { getGrinderNeuralCostFeedback } from './neuralCostFeedback';
+import { SpeakerField } from './SpeakerField';
 import { useGrinderGainControl } from './useGrinderGainControl';
 
 const SECTION_TABS: ReadonlyArray<{ id: GrinderUiSection; label: string }> = [
@@ -644,15 +647,6 @@ function DriveStage({ patch }: { patch: GrinderPatch }): ReactElement {
     );
 }
 function CabStage({ deviceId, patch }: { deviceId: string; patch: GrinderPatch }): ReactElement {
-    const handleDrag = (micIndex: 1 | 2, event: React.MouseEvent) => {
-        const rect = event.currentTarget.getBoundingClientRect();
-        const x = Math.max(0, Math.min(1, (event.clientX - rect.left) / rect.width));
-        const y = Math.max(0, Math.min(1, (event.clientY - rect.top) / rect.height));
-
-        setGrinderMicParamWithAudio(deviceId, micIndex, 'positionX', x);
-        setGrinderMicParamWithAudio(deviceId, micIndex, 'positionY', y);
-    };
-
     return (
         <div className={STAGE_GRID_CLASSES}>
             <Stack gap={3} className="grinder-window p-3">
@@ -665,37 +659,7 @@ function CabStage({ deviceId, patch }: { deviceId: string; patch: GrinderPatch }
                     </div>
                     <DawPluginLed tone="amber">{patch.cabEnabled ? 'Cab In' : 'Cab Out'}</DawPluginLed>
                 </Row>
-                <Row
-                    justify="center"
-                    className="relative h-[180px] w-full overflow-hidden rounded-[20px] border border-white/8 bg-[radial-gradient(circle_at_50%_42%,rgba(111,177,198,0.18),transparent_34%),radial-gradient(circle_at_50%_50%,rgba(229,168,75,0.14),transparent_54%),linear-gradient(180deg,rgba(255,255,255,0.03),rgba(255,255,255,0.01))]"
-                    aria-label="Speaker field preview"
-                    onMouseMove={(event) => {
-                        if (event.buttons === 1) {
-                            handleDrag(1, event);
-                        }
-                    }}
-                >
-                    <div className="absolute inset-[14%] rounded-full border border-white/8" />
-                    <div className="absolute inset-[24%] rounded-full border border-white/12" />
-                    <div className="absolute inset-[36%] rounded-full border border-[var(--color-accent-amber)]/30" />
-                    <Row
-                        justify="center"
-                        className="absolute size-5 -translate-x-1/2 -translate-y-1/2 cursor-move rounded-full border border-[var(--color-accent-cyan)]/60 bg-[var(--color-accent-cyan)]/18 shadow-[0_0_24px_rgba(111,177,198,0.25)]"
-                        style={{ left: `${patch.mic1.positionX * 100}%`, top: `${patch.mic1.positionY * 100}%` }}
-                    >
-                        <span className="text-dense font-semibold text-[var(--color-accent-cyan)]">1</span>
-                    </Row>
-                    {patch.mic2.enabled ? (
-                        <Row
-                            justify="center"
-                            className="absolute size-5 -translate-x-1/2 -translate-y-1/2 cursor-move rounded-full border border-[var(--color-accent-peach)]/60 bg-[var(--color-accent-peach)]/18"
-                            style={{ left: `${patch.mic2.positionX * 100}%`, top: `${patch.mic2.positionY * 100}%` }}
-                            onMouseDown={(event) => event.stopPropagation()}
-                        >
-                            <span className="text-dense font-semibold text-[var(--color-accent-peach)]">2</span>
-                        </Row>
-                    ) : null}
-                </Row>
+                <SpeakerField key={deviceId} deviceId={deviceId} patch={patch} />
                 <Grid gap={2} className="grid-cols-[repeat(auto-fit,minmax(min(100%,4.5rem),1fr))]">
                     <StatusMeter label="Thump" value={patch.backEmf} accent="var(--color-accent-cyan)" />
                     <StatusMeter label="Breakup" value={patch.coneBreakup} accent="var(--color-accent-peach)" />
@@ -833,7 +797,7 @@ function NeuralStage({ deviceId, patch }: { deviceId: string; patch: GrinderPatc
                     <Grid gap={2} className="grid-cols-[repeat(auto-fit,minmax(min(100%,4.5rem),1fr))] mt-4">
                         <GrinderTelemetryMeter
                             deviceId={deviceId}
-                            label="CPU"
+                            label="Est. cost"
                             telemetryKey="neuralCpuPercent"
                             accent="var(--color-accent-lavender)"
                             transform={(value) => value / 100}
@@ -888,12 +852,19 @@ function TelemetryReadout({ deviceId }: { deviceId: string }): ReactElement {
     );
 }
 
-function NeuralTelemetryReadout({ deviceId }: { deviceId: string }): ReactElement {
+function NeuralTelemetryReadout({
+    deviceId,
+    engineMode,
+}: {
+    deviceId: string;
+    engineMode: GrinderEngineMode;
+}): ReactElement {
     const allTelemetry = useStore(grinderTelemetryStore, {});
     const telemetry = allTelemetry?.[deviceId] ?? getGrinderTelemetry(deviceId);
+    const feedback = getGrinderNeuralCostFeedback(engineMode, telemetry.neuralCpuPercent);
     return (
         <>
-            Warmup {Math.round(telemetry.neuralWarmupProgress * 100)}% · CPU {Math.round(telemetry.neuralCpuPercent)}%
+            Warmup {Math.round(telemetry.neuralWarmupProgress * 100)}% · {feedback}
         </>
     );
 }
@@ -957,19 +928,20 @@ function LabStage({ deviceId, patch }: { deviceId: string; patch: GrinderPatch }
 
 function BrowserRail({
     deviceId,
-    patch,
+    state: { patch, basePatch },
     replacePatch,
     query,
     category,
     setCategory,
 }: {
     deviceId: string;
-    patch: GrinderPatch;
+    state: GrinderState;
     replacePatch: (next: GrinderPatch) => void;
     query: string;
     category: string;
     setCategory: (category: string) => void;
 }): ReactElement {
+    const appliedSnapshot = getAppliedGrinderSnapshotIndex(patch, basePatch);
     const categories = ['All', ...Array.from(new Set(GRINDER_PRESETS.map((preset) => preset.category)))];
     const filteredPresets = GRINDER_PRESETS.filter(
         (preset) =>
@@ -996,6 +968,7 @@ function BrowserRail({
                     {categories.map((item) => (
                         <DawPluginChip
                             key={item}
+                            choice
                             active={category === item}
                             tone="amber"
                             size="sm"
@@ -1015,7 +988,7 @@ function BrowserRail({
                                 <DawPluginToggle
                                     key={snapshot.id}
                                     className="max-w-full wrap-anywhere"
-                                    pressed={patch.activeSnapshot === index}
+                                    pressed={appliedSnapshot === index}
                                     tone="cyan"
                                     size="sm"
                                     caps={false}
@@ -1431,6 +1404,7 @@ function ControlDeck({
                         {[0, 1, 2].map((channel) => (
                             <DawPluginChip
                                 key={channel}
+                                choice
                                 active={patch.channel === channel}
                                 tone="amber"
                                 size="sm"
@@ -1460,6 +1434,7 @@ function ControlDeck({
                         {POWER_TUBES.map((tube) => (
                             <DawPluginChip
                                 key={tube}
+                                choice
                                 active={patch.powerTubeType === tube}
                                 tone="peach"
                                 size="sm"
@@ -1473,6 +1448,7 @@ function ControlDeck({
                         {RECTIFIERS.map((rectifier) => (
                             <DawPluginChip
                                 key={rectifier}
+                                choice
                                 active={patch.rectifierType === rectifier}
                                 tone="cyan"
                                 size="sm"
@@ -1591,6 +1567,7 @@ function ControlDeck({
                             {GRINDER_CAB_LIBRARY.map((cabinet) => (
                                 <DawPluginChip
                                     key={cabinet.id}
+                                    choice
                                     active={patch.cabIrId === cabinet.id}
                                     tone="cyan"
                                     size="sm"
@@ -1611,6 +1588,7 @@ function ControlDeck({
                             {CAB_MODES.map((mode) => (
                                 <DawPluginChip
                                     key={mode.id}
+                                    choice
                                     active={patch.cabType === mode.id}
                                     tone="amber"
                                     size="sm"
@@ -1631,6 +1609,7 @@ function ControlDeck({
                             {ROUTING_PRESETS.map((preset) => (
                                 <DawPluginChip
                                     key={preset.id}
+                                    choice
                                     active={patch.routingMode === preset.id}
                                     tone="peach"
                                     size="sm"
@@ -1735,7 +1714,7 @@ function ControlDeck({
                             ))}
                         </div>
                         <div className="text-xs text-text-primary">
-                            <NeuralTelemetryReadout deviceId={deviceId} />
+                            <NeuralTelemetryReadout deviceId={deviceId} engineMode={patch.engineMode} />
                         </div>
                     </Stack>
                 </Row>
@@ -2043,7 +2022,7 @@ function StatusStrip({ deviceId }: { deviceId: string }): ReactElement {
             />
             <GrinderTelemetryMeter
                 deviceId={deviceId}
-                label="CPU"
+                label="Est. cost"
                 telemetryKey="neuralCpuPercent"
                 accent="var(--color-accent-lavender)"
                 transform={(value) => value / 100}
@@ -2137,6 +2116,7 @@ function AmpLineup({
 
 export const GrinderPanel = ({ deviceId }: { deviceId: string }): ReactElement => {
     const allInstances = useStore(grinderStore, {});
+    const neuralLibraryHydrated = useStoreSelector(grinderNeuralLibraryStore, (library) => library?.hydrated ?? false);
     const projectParameterSnapshot = useStoreSelector(trackStore, (state) =>
         selectProjectParameterSnapshot(state, deviceId)
     );
@@ -2156,7 +2136,7 @@ export const GrinderPanel = ({ deviceId }: { deviceId: string }): ReactElement =
 
     useEffect(() => {
         hydrateGrinderPatchFromProject(deviceId);
-    }, [deviceId, projectParameterSnapshot]);
+    }, [deviceId, projectParameterSnapshot, neuralLibraryHydrated]);
 
     function replacePatch(next: GrinderPatch): void {
         loadGrinderPatchWithAudio(deviceId, next);
@@ -2203,7 +2183,7 @@ export const GrinderPanel = ({ deviceId }: { deviceId: string }): ReactElement =
                 <div hidden={section !== 'browse'}>
                     <BrowserRail
                         deviceId={deviceId}
-                        patch={patch}
+                        state={state}
                         replacePatch={replacePatch}
                         query={query}
                         category={category}

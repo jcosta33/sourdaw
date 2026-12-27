@@ -6,6 +6,7 @@ import { captureDeviceParameterRuntimeWriteReceipt } from './deviceControls/capt
 import { applyParams } from './deviceResolvers/applyParams';
 import { createBuiltinDeviceNode } from './deviceResolvers/createBuiltinDeviceNode';
 import { createFaustDeviceNode } from './deviceResolvers/createFaustDeviceNode';
+import { tryRefreshRouteDelays } from './engineAccess/tryRefreshRouteDelays';
 import { clearReportedLatency } from './latencyCompensation/compensation/clearReportedLatency';
 import { reportLatency } from './latencyCompensation/compensation/reportLatency';
 
@@ -18,6 +19,12 @@ export const engineDeviceCollaborators: BuiltinDeviceNodeFactory & EngineUseCase
     getFaustModuleLatencyMs: (deviceType) => getFaustModuleLatencyMs(deviceType),
     setHostedPluginParameter: (input) => setPluginParameter(input),
     setHostedPluginBypass: (input) => setPluginBypass(input),
-    reportLatency,
-    clearReportedLatency,
+    reportLatency: (deviceId, latencyMs) => {
+        reportLatency(deviceId, latencyMs);
+        tryRefreshRouteDelays();
+    },
+    clearReportedLatency: (deviceId) => {
+        clearReportedLatency(deviceId);
+        tryRefreshRouteDelays();
+    },
 };

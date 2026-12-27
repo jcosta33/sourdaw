@@ -131,43 +131,53 @@ function resolveSelectedTakeRegion(
     return fragment;
 }
 
+type CompingWindow = { fromBeat: number; toBeat: number };
+type CompingInput = Clip[] | { clips: Clip[]; window: CompingWindow };
+
+function normalizeCompingInput(input: CompingInput): { clips: Clip[]; window?: CompingWindow } {
+    return Array.isArray(input) ? { clips: input } : input;
+}
+
+function overlapsWindow(clip: Clip, window?: CompingWindow): boolean {
+    return !window || (clip.startBeat < window.toBeat && clip.endBeat > window.fromBeat);
+}
+
+function projectOrdinaryClips(clips: Clip[], window?: CompingWindow): ResolvedClip[] {
+    const resolved: ResolvedClip[] = [];
+    for (const context of clips) {
+        if (!overlapsWindow(context, window)) {
+            continue;
+        }
+        resolved.push({
+            ...context,
+            regionStartBeat: context.startBeat,
+            regionEndBeat: context.endBeat,
+            // A start trim must not reset the loop's pass count (#4988).
+            sourceStartBeat: resolveLoopAnchoredStartBeat({
+                startBeat: context.startBeat,
+                loopOriginBeat: context.loopOriginBeat,
+                loopEnabled: context.loopEnabled ?? false,
+            }),
+        });
+    }
+    return resolved;
+}
+
+function filterResolvedWindow(resolved: ResolvedClip[], window?: CompingWindow): ResolvedClip[] {
+    return window ? resolved.filter((clip) => overlapsWindow(clip, window)) : resolved;
+}
+
 /** Private value projection used while materializing a prefix's source owners. */
 export function resolveCompingProgramme(
     trackId: string,
-    clips: Clip[],
+    input: CompingInput,
     laneState: TakeLaneStoreState | null,
     timeline: TempoTimeline
 ): ResolvedClip[] {
-    if (!laneState) {
-        return clips.map((context) => ({
-            ...context,
-            regionStartBeat: context.startBeat,
-            regionEndBeat: context.endBeat,
-            // The pass count measures from the loop anchor, not the current
-            // placement: a start trim must not re-roll which passes sound
-            // (#4988). Unanchored clips anchor at their current start, which is
-            // exactly the pre-anchor reading — and a stale anchor from a past
-            // enable is inert while the loop is off.
-            sourceStartBeat: resolveLoopAnchoredStartBeat({
-                startBeat: context.startBeat,
-                loopOriginBeat: context.loopOriginBeat,
-                loopEnabled: context.loopEnabled ?? false,
-            }),
-        }));
-    }
-
-    const lane = laneState.lanes.find((length) => length.trackId === trackId);
+    const { clips, window } = normalizeCompingInput(input);
+    const lane = laneState?.lanes.find((candidate) => candidate.trackId === trackId);
     if (!lane || (lane.activeCompRegions.length === 0 && !lane.baseGapAudioSources?.length)) {
-        return clips.map((context) => ({
-            ...context,
-            regionStartBeat: context.startBeat,
-            regionEndBeat: context.endBeat,
-            sourceStartBeat: resolveLoopAnchoredStartBeat({
-                startBeat: context.startBeat,
-                loopOriginBeat: context.loopOriginBeat,
-                loopEnabled: context.loopEnabled ?? false,
-            }),
-        }));
+        return projectOrdinaryClips(clips, window);
     }
 
     const resolved: ResolvedClip[] = [];
@@ -199,5 +209,6 @@ export function resolveCompingProgramme(
         }
     }
 
-    return resolved.sort((alpha, buffer) => alpha.startBeat - buffer.startBeat);
+    resolved.sort((alpha, buffer) => alpha.startBeat - buffer.startBeat);
+    return filterResolvedWindow(resolved, window);
 }

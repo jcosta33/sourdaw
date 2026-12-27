@@ -104,6 +104,10 @@ function executeSetTempo(
     };
 }
 
+function findTempoRampRefusal(action: SetTempoAction, context: HandlerValidationContext): string | null {
+    return tempoPrefixTarget(action, context)?.writable === false ? describeTempoRampRefusal(action.payload.bpm) : null;
+}
+
 export const handleSetTempo = createHandler<'setTempo'>({
     previewExecution: 'isolated-project',
     requiresAbortCompensation: false,
@@ -123,8 +127,8 @@ export const handleSetTempo = createHandler<'setTempo'>({
                 (replay !== null && tempoAudioSourcesApply(replay.payload, context)))
         );
     },
-    validationRefusalReason: (action, context) =>
-        tempoPrefixTarget(action, context)?.writable === false ? describeTempoRampRefusal(action.payload.bpm) : null,
+    validationRefusalReason: findTempoRampRefusal,
+    compensationRefusalReason: findTempoRampRefusal,
     execute: executeSetTempo,
     // Compare against the governing tempo, not `transport.tempo`: with a tempo
     // map the base tempo is inert, so comparing against it would call a real

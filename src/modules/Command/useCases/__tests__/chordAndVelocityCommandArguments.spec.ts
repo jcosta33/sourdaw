@@ -11,6 +11,8 @@ import { type AppAction } from '#/utils/handlerContract';
 import { fillCommandRegisteredPorts } from '../../__tests__/fillRegisteredPorts';
 import { clearHandlerRegistry, registerHandlerMap } from '../../stores/handlerRegistry';
 import { executeAppActionBatch } from '../executeAppActionBatch';
+import { redo } from '../redo';
+import { undo } from '../undo';
 import { validateVersionedCommandArguments } from '../versionedCommandArgumentKeys';
 
 const BASE_CHORDS = {
@@ -130,5 +132,42 @@ describe('chord-track and velocity commands refuse invalid arguments on the batc
         await expect(executeAppActionBatch([action])).resolves.toMatchObject({ status: 'conflicted' });
 
         expect(midiStore.value?.notesByClipId['clip-midi']).toEqual(BASE_NOTES);
+    });
+});
+
+describe('several chord adds in one batch are one undo step', () => {
+    beforeEach(() => {
+        fillCommandRegisteredPorts();
+        setArrangementEventBus({ emit: async () => undefined });
+        clearHandlerRegistry();
+        registerHandlerMap({ ...getMidiNoteTransformHandlers(), ...getChordTrackHandlers() });
+        createMidiClipFixture();
+        chordTrackStore.set(structuredClone(BASE_CHORDS));
+    });
+
+    afterEach(() => {
+        clearHandlerRegistry();
+        sessionStorage.removeItem('sourdaw-undo-session');
+    });
+
+    it('restores the chord track exactly with one undo and replays all three with one redo', async () => {
+        const before = structuredClone(chordTrackStore.value);
+        const adds = [
+            { type: 'addChordEvent', payload: { eventId: 'c-a', beat: 4, root: 0, quality: 'major' } },
+            { type: 'addChordEvent', payload: { eventId: 'c-b', beat: 8, root: 5, quality: 'major' } },
+            { type: 'addChordEvent', payload: { eventId: 'c-c', beat: 12, root: 7, quality: 'major' } },
+        ] satisfies AppAction[];
+
+        await expect(
+            executeAppActionBatch(adds, { groupId: 'chord-adds', groupLabel: 'Add chords' })
+        ).resolves.toMatchObject({ status: 'committed' });
+        const after = structuredClone(chordTrackStore.value);
+        expect(after?.events.map((event) => event.id)).toEqual(['c-1', 'c-a', 'c-b', 'c-c']);
+
+        await undo();
+        expect(chordTrackStore.value).toEqual(before);
+
+        await redo();
+        expect(chordTrackStore.value).toEqual(after);
     });
 });

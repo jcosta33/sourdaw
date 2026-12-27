@@ -9,7 +9,8 @@ import { Slider } from '#/components/ui/slider';
 import { MidiDevicePicker } from '#/modules/AudioEngine/presentations/views';
 import { HardwareMappingManager } from '#/modules/ControlSurface/presentations/views';
 
-import { SectionTitle, FieldGroup } from '../preferencesShared';
+import { PreferencesPage } from '../PreferencesPage';
+import { FieldGroup } from '../preferencesShared';
 
 import type { Preferences } from '../../../models/Preferences';
 
@@ -19,9 +20,7 @@ type SectionProps = {
 };
 
 export const MidiSection = ({ prefs, update }: SectionProps): ReactElement => (
-    <>
-        <SectionTitle icon={<KeyboardMusic className="size-4" />} title="MIDI" />
-
+    <PreferencesPage icon={<KeyboardMusic className="size-4" />} title="MIDI">
         <FieldGroup label="MIDI Input">
             <MidiDevicePicker />
         </FieldGroup>
@@ -43,7 +42,7 @@ export const MidiSection = ({ prefs, update }: SectionProps): ReactElement => (
                     className="flex-1"
                     aria-label="Default MIDI velocity"
                 />
-                <span className="text-[10px] font-mono text-muted-foreground w-6 text-right">
+                <span className="text-caption font-mono text-muted-foreground w-6 text-right">
                     {prefs.defaultVelocity}
                 </span>
             </Row>
@@ -55,6 +54,7 @@ export const MidiSection = ({ prefs, update }: SectionProps): ReactElement => (
                 onChange={(event) =>
                     update({ midiInputChannel: event.target.value === 'all' ? 'all' : Number(event.target.value) })
                 }
+                size="md"
                 className="w-full"
                 aria-label="MIDI input channel"
             >
@@ -67,5 +67,5 @@ export const MidiSection = ({ prefs, update }: SectionProps): ReactElement => (
             </DawCompactSelect>
         </FieldGroup>
         <HardwareMappingManager />
-    </>
+    </PreferencesPage>
 );

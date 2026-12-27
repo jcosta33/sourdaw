@@ -237,6 +237,7 @@ describe('registerNativeSampleBanks', () => {
                         legatoTransitions: [],
                         numArticulations: 5,
                         numMics: 3,
+                        velocityFallback: true,
                     })
                 ),
             backendId: LIVE_BACKEND_ID,
@@ -246,7 +247,7 @@ describe('registerNativeSampleBanks', () => {
         // `instrumentId` or `samples` riding along would refuse the commit.
         expect(commitLevainBank).toHaveBeenCalledWith({
             bankKey: 'levain:violin-1',
-            layout: { numArticulations: 5, numMics: 3, zones: [], legatoTransitions: [] },
+            layout: { numArticulations: 5, numMics: 3, velocityFallback: true, zones: [], legatoTransitions: [] },
         });
     });
 

@@ -11,7 +11,7 @@ type RestoreGrooveAssignmentInput = {
     consumerType: GrooveConsumerType;
     consumerId: string;
     assignment: GrooveTemplateAssignment | null;
-    expectedAssignment?: GrooveTemplateAssignment;
+    expectedAssignment?: GrooveTemplateAssignment | null;
 };
 
 export function restoreGrooveAssignment({
@@ -28,7 +28,7 @@ export function restoreGrooveAssignment({
         (candidate) => candidate.consumerType === consumerType && candidate.consumerId === consumerId
     );
     const currentAssignment = existingIndex === -1 ? null : state.assignments[existingIndex]!;
-    if (expectedAssignment && !valuesEqual(currentAssignment, expectedAssignment)) {
+    if (expectedAssignment !== undefined && !valuesEqual(currentAssignment, expectedAssignment)) {
         throw new Error('Cannot restore groove assignment: current value diverged from the action result');
     }
     if (assignment && !isGrooveTemplateAssignment(assignment)) {

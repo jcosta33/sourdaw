@@ -2,7 +2,7 @@ import { resolveClipLoopPassGrid } from '#/utils/clipLoopOrigin';
 import { projectClipLoopExpansion } from '#/utils/clipLoopProjection';
 
 import { type MidiCC, type MidiNote } from '../../models/MidiNote';
-import { getGrooveProjection } from '../grooveTemplates/getGrooveProjection';
+import { getGrooveProjection, type ProjectedSegment } from '../grooveTemplates/getGrooveProjection';
 
 import { projectClipControllerEvents } from './projectClipControllerEvents';
 
@@ -43,7 +43,7 @@ const straightProjection = getGrooveProjection({ templates: [], assignments: [] 
  * projected here.
  */
 export function projectMidiClipPlayback({ notes, controlChanges, clip }: ProjectMidiClipPlaybackInput): {
-    notes: MidiNote[];
+    notes: ProjectedSegment<MidiNote>[];
     controlChanges: MidiCC[];
 } {
     const midiOffsetBeats = clip.midiOffsetBeats ?? 0;
@@ -63,7 +63,7 @@ export function projectMidiClipPlayback({ notes, controlChanges, clip }: Project
         iterationCount: expansion.iterationCount,
     });
 
-    const playedNotes: MidiNote[] = [];
+    const playedNotes: ProjectedSegment<MidiNote>[] = [];
     for (let iteration = 0; iteration < loopPassGrid.passCount; iteration++) {
         playedNotes.push(
             ...straightProjection.projectClipMidiEvents({

@@ -594,4 +594,188 @@ describe('prepareTimelineMapStateRestore', () => {
         expect(transaction.apply()).toBe(false);
         expect(transaction.revert()).toBe(false);
     });
+
+    it('applies and reverts while preserving disjoint peer edits and writing only changed owners', () => {
+        const fixture = createAppliedPlan({
+            tempo: tempoState([tempoChange('tempo-zero', 0, 120)]),
+            timeSignature: timeSignatureState([timeSignatureChange('meter-zero', 0, 4)]),
+            durationBeats: 2,
+        });
+        const peerTempo = tempoState([tempoChange('tempo-zero', 0, 100)]);
+        const peerMeters = timeSignatureState([
+            ...fixture.appliedTimeSignature.changes,
+            { id: 'peer-meter-64', beat: 64, numerator: 6, denominator: 8 },
+        ]);
+        setStoreStates(peerTempo, peerMeters);
+
+        const tempoSet = vi.spyOn(tempoMapStore, 'set');
+        const timeSignatureSet = vi.spyOn(timeSignatureMapStore, 'set');
+        const transaction = prepareTimelineMapStateRestore(fixture.plan);
+
+        expect(transaction.status).toBe('ready');
+        expect(transaction.hasChanges).toBe(true);
+        expect(transaction.apply()).toBe(true);
+        expect(tempoSet).not.toHaveBeenCalled();
+        expect(timeSignatureSet).toHaveBeenCalledOnce();
+        expect(tempoMapStore.value).toBe(peerTempo);
+        expect(timeSignatureMapStore.value?.changes).toEqual([
+            timeSignatureChange('meter-zero', 0, 4),
+            { id: 'peer-meter-64', beat: 64, numerator: 6, denominator: 8 },
+        ]);
+
+        expect(transaction.revert()).toBe(true);
+        expect(tempoMapStore.value).toBe(peerTempo);
+        expect(timeSignatureMapStore.value).toBe(peerMeters);
+    });
+
+    it.each([
+        {
+            name: 'carried meter edited by peer',
+            setup: () => {
+                const fixture = createAppliedPlan({
+                    tempo: tempoState([tempoChange('tempo-zero', 0, 120)]),
+                    timeSignature: timeSignatureState([timeSignatureChange('meter-zero', 0, 4)]),
+                    durationBeats: 2,
+                });
+                const carried = fixture.appliedTimeSignature.changes[1]!;
+                timeSignatureMapStore.set(
+                    timeSignatureState([fixture.appliedTimeSignature.changes[0]!, { ...carried, numerator: 3 }])
+                );
+                return fixture.plan;
+            },
+        },
+        {
+            name: 'shifted tempo edited by peer',
+            setup: () => {
+                const fixture = createAppliedPlan({
+                    tempo: tempoState([tempoChange('tempo-zero', 0, 120), tempoChange('tempo-shifted', 4, 140)]),
+                    timeSignature: timeSignatureState([timeSignatureChange('meter-zero', 0, 4)]),
+                    durationBeats: 4,
+                });
+                tempoMapStore.set(
+                    tempoState([tempoChange('tempo-zero', 0, 120), tempoChange('tempo-shifted', 8, 150)])
+                );
+                return fixture.plan;
+            },
+        },
+        {
+            name: 'peer row added on a touched beat',
+            setup: () => {
+                const fixture = createAppliedPlan({
+                    tempo: tempoState([tempoChange('tempo-zero', 0, 120)]),
+                    timeSignature: timeSignatureState([timeSignatureChange('meter-zero', 0, 4)]),
+                    durationBeats: 2,
+                });
+                const carried = fixture.appliedTimeSignature.changes[1]!;
+                timeSignatureMapStore.set(
+                    timeSignatureState([
+                        fixture.appliedTimeSignature.changes[0]!,
+                        carried,
+                        { id: 'peer-same-beat', beat: carried.beat, numerator: 5, denominator: 4 },
+                    ])
+                );
+                return fixture.plan;
+            },
+        },
+        {
+            name: 'peer edits predecessor of a split linear ramp',
+            setup: () => {
+                const fixture = createAppliedPlan({
+                    tempo: tempoState([
+                        { id: 'ramp-start', beat: 0, tempo: 100, curve: 'linear' },
+                        { id: 'ramp-end', beat: 8, tempo: 140, curve: 'instant' },
+                    ]),
+                    timeSignature: timeSignatureState([timeSignatureChange('meter-zero', 0, 4)]),
+                    durationBeats: 4,
+                });
+                tempoMapStore.set(
+                    tempoState(
+                        fixture.appliedTempo.changes.map((row) =>
+                            row.id === 'ramp-start' ? { ...row, tempo: 110 } : row
+                        )
+                    )
+                );
+                return fixture.plan;
+            },
+        },
+        {
+            name: 'peer edits governing meter predecessor before carried meter',
+            setup: () => {
+                const fixture = createAppliedPlan({
+                    tempo: tempoState([tempoChange('tempo-zero', 0, 120)]),
+                    timeSignature: timeSignatureState([timeSignatureChange('meter-zero', 0, 4)]),
+                    durationBeats: 2,
+                });
+                timeSignatureMapStore.set(
+                    timeSignatureState(
+                        fixture.appliedTimeSignature.changes.map((row) =>
+                            row.id === 'meter-zero' ? { ...row, numerator: 3 } : row
+                        )
+                    )
+                );
+                return fixture.plan;
+            },
+        },
+        {
+            name: 'peer inserts intervening meter before carried meter',
+            setup: () => {
+                const fixture = createAppliedPlan({
+                    tempo: tempoState([tempoChange('tempo-zero', 0, 120)]),
+                    timeSignature: timeSignatureState([timeSignatureChange('meter-zero', 0, 4)]),
+                    durationBeats: 2,
+                });
+                const [first, carried] = fixture.appliedTimeSignature.changes;
+                if (!first || !carried) {
+                    throw new Error('Expected initial and carried meters');
+                }
+                timeSignatureMapStore.set(
+                    timeSignatureState([first, { id: 'peer-meter-2', beat: 2, numerator: 3, denominator: 4 }, carried])
+                );
+                return fixture.plan;
+            },
+        },
+    ])('rejects with zero writes on true conflict: $name', ({ setup }) => {
+        const plan = setup();
+        const capturedTempo = tempoMapStore.value;
+        const capturedTimeSignature = timeSignatureMapStore.value;
+        const tempoSet = vi.spyOn(tempoMapStore, 'set');
+        const timeSignatureSet = vi.spyOn(timeSignatureMapStore, 'set');
+
+        const transaction = prepareTimelineMapStateRestore(plan);
+
+        expect(transaction.status).toBe('rejected');
+        expect(transaction.hasChanges).toBe(false);
+        expect(transaction.apply()).toBe(false);
+        expect(transaction.revert()).toBe(false);
+        expect(tempoMapStore.value).toBe(capturedTempo);
+        expect(timeSignatureMapStore.value).toBe(capturedTimeSignature);
+        expect(tempoSet).not.toHaveBeenCalled();
+        expect(timeSignatureSet).not.toHaveBeenCalled();
+    });
+
+    it('compensates publication failure to the captured live state with peer edits intact', () => {
+        const fixture = createAppliedPlan({
+            tempo: tempoState([tempoChange('tempo-zero', 0, 120), tempoChange('tempo-shifted', 4, 140)]),
+            timeSignature: timeSignatureState([timeSignatureChange('meter-zero', 0, 4)]),
+            durationBeats: 2,
+        });
+        const liveTempo = tempoState([...fixture.appliedTempo.changes, tempoChange('peer-tempo', 32, 95)]);
+        const liveMeters = timeSignatureState([
+            ...fixture.appliedTimeSignature.changes,
+            { id: 'peer-meter', beat: 64, numerator: 6, denominator: 8 },
+        ]);
+        setStoreStates(liveTempo, liveMeters);
+
+        const transaction = prepareTimelineMapStateRestore(fixture.plan);
+        const publicationFailure = new Error('time-signature restore failed with peer edits');
+        const publishTimeSignature = timeSignatureMapStore.set.bind(timeSignatureMapStore);
+        vi.spyOn(timeSignatureMapStore, 'set').mockImplementationOnce((state) => {
+            publishTimeSignature(state);
+            throw publicationFailure;
+        });
+
+        expect(() => transaction.apply()).toThrow(publicationFailure);
+        expect(tempoMapStore.value).toBe(liveTempo);
+        expect(timeSignatureMapStore.value).toBe(liveMeters);
+    });
 });

@@ -1,0 +1,132 @@
+import { type ReactElement } from 'react';
+
+import { Fader } from '#/components/daw/Fader';
+import { MixerStripValue } from '#/components/daw/MixerStripValue';
+import { RotaryKnob } from '#/components/daw/RotaryKnob';
+import { Stack } from '#/components/layout';
+import { FADER_MAX_GAIN, formatGainDb } from '#/utils/audioLevelLaw';
+
+import { type Track } from '../../../../models/TrackViewTypes';
+import { type ChannelStripActions } from '../../../hooks/useChannelStripActions';
+import { MixerLevelReadout } from '../MixerLevelReadout';
+
+import { type ChannelValueMenuController } from './useChannelValueMenu';
+
+type ValueControlProps = {
+    track: Track;
+    actions: ChannelStripActions;
+};
+
+type ChannelStripValueControlsProps = ValueControlProps & {
+    gainMenu: ChannelValueMenuController;
+    panMenu: ChannelValueMenuController;
+};
+
+function formatPanReadout(pan: number): string {
+    if (pan === 0) {
+        return 'C';
+    }
+    if (pan > 0) {
+        return `R${Math.round(pan)}`;
+    }
+    return `L${Math.abs(Math.round(pan))}`;
+}
+
+function GainControl({ track, actions, menu }: ValueControlProps & { menu: ChannelValueMenuController }): ReactElement {
+    const { controlRef, onControlContextMenu, onControlKeyDown, invalidate } = menu;
+    return (
+        <MixerLevelReadout
+            trackId={track.id}
+            control={
+                /*
+                 * audit M-083: the fader is keyboard-operable, and a keyboard write
+                 * never produces a pointerup. The matching `onKeyUp` keeps a touch-mode
+                 * gain change made from the keyboard from leaving the automation lane
+                 * latched until transport stop. The wrapper is a delegation container
+                 * for events bubbling out of the fader, so it is marked presentational —
+                 * the slider inside carries the semantics.
+                 */
+                <div
+                    ref={controlRef}
+                    role="presentation"
+                    className="shrink-0"
+                    data-testid={`channel-gain-${track.id}`}
+                    onPointerUp={actions.releaseGainAutomation}
+                    onKeyUp={actions.releaseGainAutomation}
+                    onContextMenu={onControlContextMenu}
+                    onKeyDown={onControlKeyDown}
+                >
+                    <Fader
+                        // Mid-drag the strip draws the gesture, not project truth: the
+                        // transient half of the gesture only reaches the audio engine,
+                        // so reading `track.gain` here would leave the cap pinned while
+                        // the level moved.
+                        value={actions.displayGain}
+                        onChange={(value, isTransient) => {
+                            invalidate();
+                            actions.setGain(value, isTransient);
+                        }}
+                        min={0}
+                        // The fader law's own ceiling — the same bound the writer clamps
+                        // to, so this control can never ask for a value `setTrackGain`
+                        // would refuse and strand the undo entry's `expectedGain`.
+                        max={FADER_MAX_GAIN}
+                        valueScale="gain"
+                        unityValue={1}
+                        step={0.01}
+                        fineStep={0.001}
+                        defaultValue={1}
+                        height={100}
+                        aria-label={`${track.name} gain`}
+                    />
+                </div>
+            }
+            value={<>{formatGainDb(actions.displayGain)} dB</>}
+        />
+    );
+}
+
+function PanControl({ track, actions, menu }: ValueControlProps & { menu: ChannelValueMenuController }): ReactElement {
+    const { controlRef, onControlContextMenu, onControlKeyDown, invalidate } = menu;
+    return (
+        <Stack align="center" className="mt-2 mb-2 w-full px-1">
+            <div
+                ref={controlRef}
+                role="presentation"
+                className="shrink-0"
+                data-testid={`channel-pan-${track.id}`}
+                onPointerUp={actions.releasePanAutomation}
+                onKeyUp={actions.releasePanAutomation}
+                onContextMenu={onControlContextMenu}
+                onKeyDown={onControlKeyDown}
+            >
+                <RotaryKnob
+                    value={actions.displayPan}
+                    onChange={(value, isTransient) => {
+                        invalidate();
+                        actions.setPan(value, isTransient);
+                    }}
+                    min={-50}
+                    max={50}
+                    defaultValue={0}
+                    size="sm"
+                    aria-label={`${track.name} pan`}
+                    bipolar
+                />
+            </div>
+            <MixerStripValue size="sm">{formatPanReadout(actions.displayPan)}</MixerStripValue>
+        </Stack>
+    );
+}
+
+export const ChannelStripValueControls = ({
+    track,
+    actions,
+    gainMenu,
+    panMenu,
+}: ChannelStripValueControlsProps): ReactElement => (
+    <>
+        <GainControl track={track} actions={actions} menu={gainMenu} />
+        <PanControl track={track} actions={actions} menu={panMenu} />
+    </>
+);

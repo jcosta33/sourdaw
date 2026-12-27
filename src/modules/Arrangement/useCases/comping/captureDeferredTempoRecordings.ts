@@ -1,6 +1,6 @@
 import { getCrdtDoc } from '#/modules/CrdtDocument/useCases';
 import {
-    captureTempoSourceOwnerValue,
+    captureTempoSourceOwnerValues,
     type DeferredTempoRecordingSources,
     type TempoSourceOwner,
 } from '#/modules/Transport/stores';
@@ -208,11 +208,13 @@ export function captureDeferredTempoRecordings(
                 });
             }
         }
-        const captured = entries.map(({ owner, fields }) => ({
+        const rawValues = captureTempoSourceOwnerValues(document, entries);
+        const stagedValues = captureTempoSourceOwnerValues({ tracks: { tracks }, takeLanes: { lanes } }, entries);
+        const captured = entries.map(({ owner, fields }, index) => ({
             owner,
             fields,
-            value: captureTempoSourceOwnerValue(document, owner, fields),
-            staged: captureTempoSourceOwnerValue({ tracks: { tracks }, takeLanes: { lanes } }, owner, fields),
+            value: rawValues[index] ?? null,
+            staged: stagedValues[index] ?? null,
         }));
         if (
             captured.some(

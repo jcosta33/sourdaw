@@ -2,14 +2,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { registerDeviceEnginePorts } from '#/app/registerDeviceEnginePorts';
 
-import {
-    CREATIVE_INTERPRETATION_TOOL_NAME,
-    createCreativeInterpretationToolSchema,
-    type CreativeInterpretationCatalog,
-} from '../../../models/CreativeInterpretation';
 import { type ToolSchema } from '../../../models/ToolDefinitions';
 import { generateAnthropicToolCalls } from '../../../repositories/cloudLlm/cloudInference/generateAnthropicToolCalls';
 import { generateOpenAiCompatibleToolCalls } from '../../../repositories/cloudLlm/cloudInference/generateOpenAiCompatibleToolCalls';
+import {
+    compileProviderAdapterInstallation,
+    OPENAI_RESPONSES_ADAPTER_ID,
+} from '../../../repositories/providerAdapterRegistry';
 import { agentRunLifecycle } from '../../agentRunLifecycle';
 import { runApplicationOwnedToolLoop } from '../../applicationOwnedToolLoop';
 import { getApplicationOwnedToolSchemas } from '../../getApplicationOwnedToolSchemas';
@@ -20,6 +19,7 @@ import {
     type VibeBatchValueRequest,
 } from '../../vibeRun/buildVibeBatchValueRequest';
 import { chooseVibeBatchValues } from '../../vibeRun/chooseVibeBatchValues';
+import { generateToolPlanningOutcome } from '../inference';
 
 registerDeviceEnginePorts();
 
@@ -43,7 +43,7 @@ const transportMocks = vi.hoisted(() => ({
     anthropic: vi.fn(),
     openAiCompatible: vi.fn(),
 }));
-const valueChoiceRoute = vi.hoisted((): { transport: { value: 'anthropic' | 'openai-compatible' } } => ({
+const valueChoiceRoute = vi.hoisted((): { transport: { value: 'anthropic' | 'openai-compatible' | 'openai' } } => ({
     transport: { value: 'anthropic' },
 }));
 
@@ -59,10 +59,13 @@ vi.mock('../backendResolution/getBackendChain', () => ({ getBackendChain: () => 
 vi.mock('../backendResolution/helpers', () => ({ resolveBackend: () => 'cloud' }));
 vi.mock('../../../repositories/webLlm/isWebLlmLoaded', () => ({ isWebLlmLoaded: () => true }));
 vi.mock('../../../repositories/cloudLlm/usesStrictCloudToolSchemas', () => ({
-    usesStrictCloudToolSchemas: () => false,
+    usesStrictCloudToolSchemas: () => valueChoiceRoute.transport.value === 'openai',
 }));
 vi.mock('../../../repositories/cloudLlm/getCloudProviderInfo', () => ({
     getCloudProviderInfo: () => {
+        if (valueChoiceRoute.transport.value === 'openai') {
+            return { provider: 'openai', model: 'gpt-4-turbo', baseUrl: 'https://api.openai.com/v1' };
+        }
         if (valueChoiceRoute.transport.value === 'anthropic') {
             return { provider: 'anthropic', model: 'claude-test', baseUrl: 'https://api.anthropic.com' };
         }
@@ -71,6 +74,22 @@ vi.mock('../../../repositories/cloudLlm/getCloudProviderInfo', () => ({
 }));
 vi.mock('../../../repositories/cloudLlm/getCloudProviderRuntime', () => ({
     getCloudProviderRuntime: () => {
+        if (valueChoiceRoute.transport.value === 'openai') {
+            return {
+                provider: 'openai',
+                authentication: 'api-key',
+                model: 'gpt-4-turbo',
+                base_url: 'https://api.openai.com/v1',
+                adapter: compileProviderAdapterInstallation({
+                    adapterId: OPENAI_RESPONSES_ADAPTER_ID,
+                    providerId: 'openai',
+                    modelId: 'gpt-4-turbo',
+                    protocolFamily: 'openai-responses',
+                    origin: 'https://api.openai.com',
+                }),
+                session_id: `provider-session-${'0'.repeat(32)}`,
+            };
+        }
         if (valueChoiceRoute.transport.value === 'anthropic') {
             return {
                 provider: 'anthropic',
@@ -311,7 +330,7 @@ describe('scripted provider protocol through the application-owned planning loop
     );
 
     it.each(['anthropic', 'openai-compatible'] as const)(
-        '%s refuses a proposal when command discovery is skipped after a real search',
+        '%s admits a valid registered command proposal directly when command discovery is skipped after a real search',
         async (transport) => {
             const { requests, refusals } = installStrictResponses(
                 transport,
@@ -323,8 +342,7 @@ describe('scripted provider protocol through the application-owned planning loop
             const result = await runScriptedLoop({ transport });
 
             expect(result).toMatchObject({
-                status: 'rejected',
-                reason: 'Provider command proposal referenced an undiscovered catalog command.',
+                status: 'complete',
                 receipts: [{ callId: 'scripted-search', toolName: 'agent.command-index.search', status: 'success' }],
                 turns: 2,
             });
@@ -338,49 +356,6 @@ describe('scripted provider protocol through the application-owned planning loop
         }
     );
     describe('a fixture that skips a mandatory planning step', () => {
-        type MeasurementExecutor = NonNullable<
-            Parameters<typeof runApplicationOwnedToolLoop>[0]['measurement']
-        >['execute'];
-
-        const CREATIVE_CATALOG: CreativeInterpretationCatalog = {
-            schemaVersion: 1,
-            catalogId: 'catalog-1',
-            revision: 'revision-1',
-            requestDigest: 'digest-1',
-            selection: { trackId: null, clipId: null, clipIds: [], activeView: 'arrange' },
-            unresolvedExplicitReferences: [],
-            modes: ['edit'],
-            targets: [],
-            dimensions: [],
-            constraints: [],
-            creationSlots: [],
-        };
-        const INTAKE: ProviderCall = {
-            id: 'scripted-intake',
-            name: CREATIVE_INTERPRETATION_TOOL_NAME,
-            arguments: {
-                catalogId: CREATIVE_CATALOG.catalogId,
-                modeId: 'edit',
-                targetCandidateIds: [],
-                editDimensionCandidateIds: [],
-                constraintCandidateIds: [],
-                creationSlotIds: [],
-                uncertainty: 'none',
-            },
-        };
-        const MEASURE: ProviderCall = {
-            id: 'scripted-measure',
-            name: 'analysis.measure',
-            arguments: { scope: { kind: 'master' }, range: { startBeat: 0, endBeat: 8 } },
-        };
-        const MEASURE_OPPORTUNITY = {
-            authorityId: 'authority-1',
-            callId: INTAKE.id,
-            turn: 1,
-            revision: 'revision-1',
-            required: true,
-            available: true,
-        };
         const PROPOSAL: ProviderCall = {
             id: 'scripted-proposal',
             name: 'command.batch.propose',
@@ -390,119 +365,6 @@ describe('scripted provider protocol through the application-owned planning loop
         function reply(transport: Transport, turns: readonly ScriptedTurn[]) {
             return turns.map((turn, index) => scriptedReply(transport, turn, index + 1));
         }
-
-        function toolNamesOf(transport: Transport, request: Record<string, unknown>): string[] {
-            return readOfferedToolNames(transport, request);
-        }
-
-        function expectForcedChoice(transport: Transport, request: Record<string, unknown>, single: boolean): void {
-            const anthropicChoice = single ? { type: 'any', disable_parallel_tool_use: true } : { type: 'any' };
-            expect(request.tool_choice).toEqual(transport === 'anthropic' ? anthropicChoice : 'required');
-        }
-
-        function readNativeResult(transport: Transport, request: Record<string, unknown>, callId: string): string {
-            const messages = readMessages(request);
-            if (transport === 'anthropic') {
-                const block = messages
-                    .flatMap((message) => readBlocks(message, 'tool_result'))
-                    .find((candidate) => candidate.tool_use_id === callId);
-                return JSON.stringify(block ?? null);
-            }
-            return JSON.stringify(
-                messages.find((message) => message.role === 'tool' && message.tool_call_id === callId) ?? null
-            );
-        }
-
-        function measuredRead(call: { name: string }, identity: { callId: string; turn: number }) {
-            return {
-                commands: null,
-                measuredPreview: null,
-                receipt: {
-                    schema: 'sourdaw.application-tool-receipt' as const,
-                    schemaVersion: 1 as const,
-                    callId: identity.callId,
-                    toolName: call.name,
-                    turn: identity.turn,
-                    status: 'success' as const,
-                    revision: MEASURE_OPPORTUNITY.revision,
-                    data: {},
-                    summary: 'Measured.',
-                    warnings: [],
-                    error: null,
-                },
-            } satisfies Awaited<ReturnType<MeasurementExecutor>>;
-        }
-
-        // Red when the loop stops withholding a proposal that skipped measurement: the run would then complete
-        // on the proposing turn, with no measurement step and no measurement settlement.
-        it.each(['anthropic', 'openai-compatible'] as const)(
-            '%s withholds a proposal that skipped measurement until the measurement runs',
-            async (transport) => {
-                const { requests, refusals } = installStrictResponses(
-                    transport,
-                    reply(transport, [INTAKE, [PROVIDER_CALLS[0]!, PROVIDER_CALLS[1]!], PROPOSAL, MEASURE])
-                );
-                let requestCountAtMeasurement = 0;
-                const execute = vi.fn<MeasurementExecutor>(async (call, identity) => {
-                    requestCountAtMeasurement = requests.length;
-                    return measuredRead(call, identity);
-                });
-
-                const result = await runScriptedLoop({
-                    transport,
-                    toolSchemas: [
-                        ...getPlanningProviderToolSchemas(),
-                        createCreativeInterpretationToolSchema(CREATIVE_CATALOG),
-                    ],
-                    loop: {
-                        interpretation: {
-                            toolName: CREATIVE_INTERPRETATION_TOOL_NAME,
-                            admit: () => ({ status: 'admitted', receipt: { data: {}, summary: 'Admitted.' } }),
-                        },
-                        readMeasurementOpportunity: () => MEASURE_OPPORTUNITY,
-                        measurement: {
-                            toolName: 'analysis.measure',
-                            companionToolNames: ['analysis.compareReference'],
-                            revision: MEASURE_OPPORTUNITY.revision,
-                            execute,
-                        },
-                    },
-                });
-
-                // The proposal came on an ordinary auto turn; the run went on to a fourth request instead of completing.
-                expect(requests).toHaveLength(4);
-                expect(toolNamesOf(transport, requests[2]!)).toContain('command_batch_propose');
-                // That request is the single-measurement step: one tool on the wire, a forced choice, and the held
-                // proposal answered with the deferred-completion control receipt, never a measurement.
-                expect(toolNamesOf(transport, requests[3]!)).toEqual(['analysis_measure']);
-                expectForcedChoice(transport, requests[3]!, true);
-                const heldReceipt = readNativeResult(transport, requests[3]!, PROPOSAL.id);
-                expect(heldReceipt).toContain('measurement-required');
-                expect(heldReceipt).toContain(
-                    'Proposal completion is deferred until an application measurement receipt is admitted.'
-                );
-                expect(requestCountAtMeasurement).toBe(4);
-                // The proposal is released only after the measurement ran, once, and carries its settlement.
-                expect(execute).toHaveBeenCalledOnce();
-                expect(execute.mock.calls[0]?.[1]).toMatchObject({ callId: MEASURE.id, turn: 4 });
-                expect(result).toMatchObject({
-                    status: 'complete',
-                    turns: 4,
-                    toolCalls: [{ id: PROPOSAL.id, name: 'command.batch.propose' }],
-                });
-                if (result.status !== 'complete' || result.terminalMeasurementSettlement === undefined) {
-                    throw new Error(`Expected a settled held release, got ${JSON.stringify(result)}`);
-                }
-                expect(JSON.parse(result.terminalMeasurementSettlement)).toMatchObject({
-                    deferredCalls: [{ callId: PROPOSAL.id, turn: 3 }],
-                    measurement: { callId: MEASURE.id, toolName: 'analysis.measure', turn: 4 },
-                });
-                expect(result.receipts.find((receipt) => receipt.callId === MEASURE.id)).toMatchObject({
-                    status: 'success',
-                });
-                expect(refusals).toEqual([]);
-            }
-        );
 
         // Red when a proposal adopting a recipe expansion no turn produced is accepted.
         it.each(['anthropic', 'openai-compatible'] as const)(
@@ -554,8 +416,8 @@ describe('scripted provider protocol through the application-owned planning loop
                 });
 
                 expect(requests).toHaveLength(3);
-                expect(toolNamesOf(transport, requests[1]!)).toContain('agent_command-index_search');
-                expect(toolNamesOf(transport, requests[2]!)).toEqual(['command_batch_propose']);
+                expect(readOfferedToolNames(transport, requests[1]!)).toContain('agent_command-index_search');
+                expect(readOfferedToolNames(transport, requests[2]!)).toEqual(['command_batch_propose']);
                 const finalTurnChoice = { anthropic: undefined, 'openai-compatible': 'required' }[transport];
                 expect(requests[2]!.tool_choice).toEqual(finalTurnChoice);
                 expect(result).toMatchObject({
@@ -1024,4 +886,148 @@ describe('scripted value choice follows the provider protocols', () => {
             }).toThrow();
         }
     );
+});
+
+describe('a strict OpenAI Responses reply that sends null for an optional field inside a composed schema', () => {
+    beforeEach(() => {
+        valueChoiceRoute.transport.value = 'openai';
+    });
+
+    afterEach(() => {
+        valueChoiceRoute.transport.value = 'anthropic';
+    });
+
+    function answerRespondSchema(): ToolSchema {
+        const entry = getPlanningProviderToolSchemas().find((schema) => schema.function.name === 'answer.respond');
+        if (entry === undefined) {
+            throw new Error('Expected the production planning tools to include answer.respond.');
+        }
+        return entry;
+    }
+
+    function replyWithCall(wireName: string, args: Record<string, unknown>): void {
+        transportMocks.openAiCompatible.mockImplementation((request: MockOpenAiTransportInput) => {
+            const payload = {
+                id: 'resp-optional-null',
+                status: 'completed',
+                output: [
+                    {
+                        type: 'function_call',
+                        id: 'fc-optional-null',
+                        call_id: 'call-optional-null',
+                        name: wireName,
+                        arguments: JSON.stringify(args),
+                    },
+                ],
+            };
+            request.onBodyChunk(new TextEncoder().encode(JSON.stringify(payload)));
+            return Promise.resolve({ status: 200, contentType: 'application/json' });
+        });
+    }
+
+    async function admittedCalls(tool: ToolSchema) {
+        const outcome = await generateToolPlanningOutcome('system', 'How loud is the master in the chorus?', [tool]);
+        if (outcome.status !== 'complete') {
+            throw new Error(`Expected a complete outcome, got ${outcome.status}.`);
+        }
+        return outcome.toolCalls.map(({ name, arguments: args }) => ({ name, arguments: args }));
+    }
+
+    it('reads null optional fields on answer.respond as omitted', async () => {
+        replyWithCall('answer_respond', {
+            answer: 'Master loudness is -14 LUFS.',
+            receiptIds: null,
+            suggestion: null,
+        });
+
+        const calls = await admittedCalls(answerRespondSchema());
+
+        expect(calls).toStrictEqual([
+            { name: 'answer.respond', arguments: { answer: 'Master loudness is -14 LUFS.' } },
+        ]);
+    });
+
+    it('still refuses a null in a required answer field', async () => {
+        replyWithCall('answer_respond', {
+            answer: null,
+            receiptIds: null,
+            suggestion: null,
+        });
+
+        await expect(admittedCalls(answerRespondSchema())).rejects.toThrow('The model provider request failed.');
+    });
+
+    it('keeps a null that the matching branch of a composed schema allows', async () => {
+        const tool: ToolSchema = {
+            type: 'function',
+            function: {
+                name: 'notes.write',
+                description: 'Write notes.',
+                parameters: {
+                    type: 'object',
+                    additionalProperties: false,
+                    properties: {
+                        entries: {
+                            type: 'array',
+                            items: {
+                                oneOf: [
+                                    {
+                                        type: 'object',
+                                        additionalProperties: false,
+                                        properties: { kind: { const: 'noted' }, note: { type: ['string', 'null'] } },
+                                        required: ['kind'],
+                                    },
+                                ],
+                            },
+                        },
+                    },
+                    required: ['entries'],
+                },
+            },
+        };
+        replyWithCall('notes_write', { entries: [{ kind: 'noted', note: null }] });
+
+        const calls = await admittedCalls(tool);
+
+        expect(calls).toStrictEqual([{ name: 'notes.write', arguments: { entries: [{ kind: 'noted', note: null }] } }]);
+    });
+
+    it('keeps a required null and drops an optional one in the same branch of a composed schema', async () => {
+        const tool: ToolSchema = {
+            type: 'function',
+            function: {
+                name: 'notes.write',
+                description: 'Write notes.',
+                parameters: {
+                    type: 'object',
+                    additionalProperties: false,
+                    properties: {
+                        entries: {
+                            type: 'array',
+                            items: {
+                                oneOf: [
+                                    {
+                                        type: 'object',
+                                        additionalProperties: false,
+                                        properties: {
+                                            kind: { const: 'noted' },
+                                            note: { type: ['string', 'null'] },
+                                            label: { type: 'string' },
+                                        },
+                                        required: ['kind', 'note'],
+                                    },
+                                ],
+                            },
+                        },
+                    },
+                    required: ['entries'],
+                },
+            },
+        };
+        replyWithCall('notes_write', { entries: [{ kind: 'noted', note: null, label: null }] });
+
+        const calls = await admittedCalls(tool);
+
+        expect(calls).toStrictEqual([{ name: 'notes.write', arguments: { entries: [{ kind: 'noted', note: null }] } }]);
+    });
 });

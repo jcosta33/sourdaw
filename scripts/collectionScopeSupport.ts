@@ -19,7 +19,7 @@ export type ExcludeClassification = {
 /**
  * Sorts every resolved `exclude` entry into a known file-level glob (ignored here, declared by the
  * caller), a plain directory prefix, or unrecognised. Nothing is dropped silently: a shape this does
- * not understand (`dir/**\/*`, a bare `dir`) can exclude specs that `isVitestCollected` still reports.
+ * not understand (`dir/**\/*`, a bare `dir`) can exclude specs the mirrored prefixes still report as collected.
  */
 export function classifyExcludeGlobs(
     globs: readonly string[],

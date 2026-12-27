@@ -22,6 +22,7 @@ vi.mock('#/modules/Arrangement/useCases', async (importOriginal) => {
 });
 
 vi.mock('#/modules/Command/useCases', () => ({
+    isAppActionConflictError: vi.fn(() => false),
     commitUndoEntry: vi.fn(),
     createUndoEntry: vi.fn(),
     commitRedoInverseCapture: vi.fn(),
@@ -34,6 +35,7 @@ vi.mock('#/modules/Command/useCases', () => ({
     executeAppActionBatch: vi.fn(),
     getExecutableAppActionEffect: vi.fn(),
     REDO_NOT_APPLIED: Symbol('REDO_NOT_APPLIED'),
+    UNDO_CONFLICT: Symbol('UNDO_CONFLICT'),
     isAppActionCommittedError: vi.fn(() => false),
     pushUndoEntry: vi.fn(),
     resetActionReplayAuthority: vi.fn(),
@@ -47,6 +49,7 @@ vi.mock('#/modules/Automation/useCases', async (importOriginal) => {
         captureAutomationRecordingRollback: vi.fn(),
         clipAutomationMoveStateMatches: vi.fn(),
         cloneClipAutomationLanes: vi.fn(),
+        cloneTrackAutomationLanes: vi.fn(() => []),
         duplicateClipAutomation: vi.fn(),
         duplicateClipAutomationBatch: vi.fn(),
         getAutomationLaneCeiling: vi.fn(),
@@ -275,5 +278,13 @@ describe('TrackLevelSection', () => {
         render(<TrackLevelSection track={mockTrack} />);
         const surfaceCards = screen.getAllByTestId('surface-card');
         expect(surfaceCards.length).toBe(2);
+    });
+
+    it('omits the pan card and renders only gain for vca tracks', () => {
+        render(<TrackLevelSection track={{ ...mockTrack, kind: 'vca' }} />);
+        expect(screen.getByTestId('slider')).toBeInTheDocument();
+        expect(screen.queryByTestId('rotary-knob')).not.toBeInTheDocument();
+        expect(screen.queryByText('Pan')).not.toBeInTheDocument();
+        expect(screen.getAllByTestId('surface-card')).toHaveLength(1);
     });
 });

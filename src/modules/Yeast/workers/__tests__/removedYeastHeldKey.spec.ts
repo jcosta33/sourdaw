@@ -21,11 +21,15 @@ import {
 import { defaultTransportState, transportStore } from '#/modules/Transport/stores';
 
 import { applyYeastRuntimeProjection, destroyYeastRuntime } from '../../engine/yeastRuntime';
-import { type YeastNotesOffPayload } from '../../events';
+import { type YeastNotesOffPayload } from '../../events/YeastNotesOffPayload';
 import { type MidiEvent, type TransportInfo } from '../../models/MidiEvent';
 import { type YeastProcessorProjectionItem } from '../../models/YeastProcessorProjection';
-import { setYeastEventBus, yeastStore, type YeastProcessorInfo } from '../../stores';
-import { configureYeastRuntime, hydrateYeastState, processRealtimeMidiInput, processYeastMidi } from '../../useCases';
+import { setYeastEventBus } from '../../stores/yeastEventBus';
+import { yeastStore, type YeastProcessorInfo } from '../../stores/yeastStore';
+import { configureYeastRuntime } from '../../useCases/configureYeastRuntime';
+import { hydrateYeastState } from '../../useCases/hydrateYeastState';
+import { processRealtimeMidiInput } from '../../useCases/yeastSchedulingBridge/processRealtimeMidiInput';
+import { processYeastMidi } from '../../useCases/yeastSchedulingBridge/processYeastMidi';
 import { MidiRack } from '../MidiRack';
 import { createProcessor } from '../processorFactory';
 

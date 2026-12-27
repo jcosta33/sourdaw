@@ -5,6 +5,7 @@
 use super::*;
 use std::sync::{Arc, Mutex};
 
+mod chase;
 mod live_hold_sequences;
 mod overflow;
 mod release_live_holds;
