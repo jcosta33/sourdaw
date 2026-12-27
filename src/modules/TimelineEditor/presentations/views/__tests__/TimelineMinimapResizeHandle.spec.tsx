@@ -35,12 +35,23 @@ describe('TimelineMinimapResizeHandle — slider structure', () => {
         expect(screen.getByLabelText('Resize timeline minimap')).toBeInTheDocument();
     });
 
-    it('aria-valuemin equals TIMELINE_MINIMAP_MIN_HEIGHT', () => {
+    it('aria-valuemin is the 18px the strip rests at', () => {
         renderHandle();
-        expect(screen.getByLabelText('Resize timeline minimap')).toHaveAttribute(
-            'aria-valuemin',
-            String(TIMELINE_MINIMAP_MIN_HEIGHT)
-        );
+        expect(screen.getByLabelText('Resize timeline minimap')).toHaveAttribute('aria-valuemin', '18');
+    });
+
+    it('speaks of the height on screen while a stored 28 shows as 18', () => {
+        renderHandle({ height: 28 });
+        expect(screen.getByLabelText('Resize timeline minimap')).toHaveAttribute('aria-valuenow', '18');
+    });
+
+    it('straddles the top edge and draws no line at rest', () => {
+        renderHandle();
+        const handle = screen.getByLabelText('Resize timeline minimap');
+
+        expect(handle).toHaveClass('-top-0.5', 'h-1');
+        expect(handle).not.toHaveClass('bottom-0');
+        expect(handle.firstElementChild).toHaveClass('bg-transparent', 'group-hover:bg-ring/60');
     });
 
     it('aria-valuemax equals TIMELINE_MINIMAP_MAX_HEIGHT', () => {
@@ -108,6 +119,34 @@ describe('TimelineMinimapResizeHandle — keyboard Home/End', () => {
         const { onCommit } = renderHandle({ height: 80 });
         fireEvent.keyDown(screen.getByLabelText('Resize timeline minimap'), { key: 'End' });
         expect(onCommit).toHaveBeenCalledWith(TIMELINE_MINIMAP_MAX_HEIGHT);
+    });
+});
+
+describe('TimelineMinimapResizeHandle — pointer drag from the compact strip', () => {
+    beforeEach(() => {
+        HTMLElement.prototype.setPointerCapture = vi.fn();
+        HTMLElement.prototype.releasePointerCapture = vi.fn();
+        HTMLElement.prototype.hasPointerCapture = () => true;
+    });
+
+    const drag = (height: number, dy: number) => {
+        const { onCommit } = renderHandle({ height, persistedHeight: height });
+        const handle = screen.getByLabelText('Resize timeline minimap');
+        fireEvent.pointerDown(handle, { button: 0, pointerId: 1, isPrimary: true, clientY: 500 });
+        fireEvent.pointerUp(handle, { pointerId: 1, clientY: 500 - dy });
+        return onCommit;
+    };
+
+    it.each([
+        // Starting on screen at 18, the edge follows the pointer.
+        { from: 28, dy: 20, stored: 38 },
+        { from: 28, dy: 11, stored: 29 },
+        // Between 18 and 28 the strip rests at 18 and stores 28.
+        { from: 28, dy: 10, stored: 28 },
+        { from: 28, dy: 0, stored: 28 },
+        { from: 40, dy: -30, stored: 28 },
+    ])('stores $stored after a $dy px drag up from a stored $from', ({ from, dy, stored }) => {
+        expect(drag(from, dy)).toHaveBeenCalledExactlyOnceWith(stored);
     });
 });
 

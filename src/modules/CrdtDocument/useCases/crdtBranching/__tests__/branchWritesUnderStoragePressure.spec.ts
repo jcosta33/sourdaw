@@ -10,6 +10,7 @@ const { mockAutomergeRepo, mockCompactProject, mockLoadCrdtProject, mockProjectC
     vi.hoisted(() => ({
         mockAutomergeRepo: {
             getDoc: vi.fn(() => null),
+            getDocumentIdentityEpoch: vi.fn(() => 1),
             getRootId: vi.fn(() => 'root'),
             getRootIdentityEpoch: vi.fn(() => 1),
             hasDoc: vi.fn(() => false),

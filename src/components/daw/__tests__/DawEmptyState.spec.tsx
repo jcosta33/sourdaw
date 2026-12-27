@@ -30,7 +30,7 @@ describe('DawEmptyState', () => {
 
     it('should wrap icon in muted foreground container', () => {
         render(<DawEmptyState title="T" icon={<span data-testid="ico">i</span>} />);
-        expect(screen.getByTestId('ico').parentElement).toHaveClass('text-muted-foreground/55');
+        expect(screen.getByTestId('ico').parentElement).toHaveClass('text-text-tertiary');
     });
 
     it('should not render an icon row when icon is omitted', () => {
@@ -47,16 +47,24 @@ describe('DawEmptyState', () => {
         expect(screen.getByText('Desc')).toHaveClass('text-xs');
     });
 
+    it('draws its surface unless it is plain', () => {
+        const { container } = render(<DawEmptyState title="T" />);
+
+        expect(container.firstElementChild).toHaveClass('daw-empty-state-surface');
+    });
+
+    it('draws no surface when plain, and keeps the same layout', () => {
+        const { container } = render(<DawEmptyState title="T" compact plain />);
+
+        expect(container.firstElementChild).not.toHaveClass('daw-empty-state-surface');
+        expect(container.firstElementChild).toHaveClass('gap-1.5', 'p-4', 'text-center');
+    });
+
     it('should apply compact spacing and typography when compact is true', () => {
         const { container } = render(<DawEmptyState title="Title" description="Desc" compact />);
         const root = container.firstElementChild as HTMLElement;
         expect(root).toHaveClass('gap-1.5', 'p-4');
         expect(screen.getByText('Title')).toHaveClass('text-xs');
-        expect(screen.getByText('Desc')).toHaveClass('text-[10px]');
-    });
-
-    it('should merge custom className onto the root', () => {
-        const { container } = render(<DawEmptyState title="T" className="extra-root" />);
-        expect(container.firstElementChild).toHaveClass('extra-root', 'daw-empty-state-surface');
+        expect(screen.getByText('Desc')).toHaveClass('text-caption');
     });
 });

@@ -70,7 +70,7 @@ export async function openProjectDirectoryFromPicker(): Promise<boolean> {
         const recentKey = getProjectSnapshotKey(directory.createdAt);
         try {
             await bindProjectDirectoryRoot(directory.projectId, root, recentKey);
-            addToRecentProjects(directory.projectName, recentKey);
+            addToRecentProjects(directory.projectName, recentKey, directory.projectId);
         } catch (error) {
             logger.warn('Opened project folder could not be remembered:', error);
             notifyUser('Project opened, but this browser could not remember its folder.', 'warning');

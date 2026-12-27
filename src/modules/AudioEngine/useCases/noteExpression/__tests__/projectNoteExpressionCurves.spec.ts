@@ -789,6 +789,125 @@ describe('projectNoteExpressionCurves', () => {
                 [frameAtBeat(2), 300],
             ]);
         });
+
+        describe('noteStartOnly switch rows', () => {
+            const switchMove = (
+                beat: number,
+                value: number,
+                rangeSemitones = 2,
+                channel = 0,
+                channelScoped = false
+            ) => ({
+                ...move(beat, value, rangeSemitones, channel, channelScoped),
+                noteStartOnly: true as const,
+            });
+
+            it('keeps a note held across an MPE off-to-on switch at its pre-switch bend while new notes start at the switch value', () => {
+                const channelBend = [
+                    move(0, 4_096, 2, 1, true),
+                    switchMove(2, 0, 2, 0, false),
+                    move(2.5, -2_048, 2, 0, false),
+                ];
+
+                const held = projectNoteExpressionCurves({
+                    note: { pressure: 10, slide: 64, channel: 1 },
+                    channelBend,
+                    startBeat: 1,
+                    releaseFrame: frameAtBeat(3),
+                    frameAtBeat,
+                });
+                const struckAtSwitchCh1 = projectNoteExpressionCurves({
+                    note: { pressure: 10, slide: 64, channel: 1 },
+                    channelBend,
+                    startBeat: 2,
+                    releaseFrame: frameAtBeat(3),
+                    frameAtBeat,
+                });
+                const struckAfterSwitchCh2 = projectNoteExpressionCurves({
+                    note: { pressure: 10, slide: 64, channel: 2 },
+                    channelBend,
+                    startBeat: 2.2,
+                    releaseFrame: frameAtBeat(3),
+                    frameAtBeat,
+                });
+
+                expect(held.atStart?.pitchBend).toBe(4_096);
+                expect(held.changes.map((change) => [change.beat, change.expression.pitchBend])).toEqual([
+                    [2.5, -2_048],
+                ]);
+                expect(struckAtSwitchCh1.atStart?.pitchBend).toBe(0);
+                expect(struckAfterSwitchCh2.atStart?.pitchBend).toBe(0);
+            });
+
+            it('keeps a note held across an MPE on-to-off switch at its pre-switch bend while new notes start under the channel wheel', () => {
+                const channelBend = [
+                    move(0, 4_096, 2, 0, false),
+                    switchMove(2, 0, 2, 0, false),
+                    switchMove(2, 4_096, 2, 0, true),
+                    switchMove(2, -1_024, 2, 2, true),
+                    move(2.5, 512, 2, 2, true),
+                ];
+
+                const heldWithoutOwn = projectNoteExpressionCurves({
+                    note: { pressure: 10, slide: 64, channel: 2 },
+                    channelBend,
+                    startBeat: 1,
+                    releaseFrame: frameAtBeat(3),
+                    frameAtBeat,
+                });
+                const heldWithOwn = projectNoteExpressionCurves({
+                    note: {
+                        pressure: 10,
+                        slide: 64,
+                        channel: 2,
+                        pitchBend: 1_500,
+                        pitchBendRangeSemitones: 48,
+                    },
+                    channelBend,
+                    startBeat: 1,
+                    releaseFrame: frameAtBeat(3),
+                    frameAtBeat,
+                });
+                const struckAtSwitchCh2 = projectNoteExpressionCurves({
+                    note: { pressure: 10, slide: 64, channel: 2 },
+                    channelBend,
+                    startBeat: 2,
+                    releaseFrame: frameAtBeat(3),
+                    frameAtBeat,
+                });
+                const struckAtSwitchCh3 = projectNoteExpressionCurves({
+                    note: { pressure: 10, slide: 64, channel: 3 },
+                    channelBend,
+                    startBeat: 2,
+                    releaseFrame: frameAtBeat(3),
+                    frameAtBeat,
+                });
+
+                expect(heldWithoutOwn.atStart?.pitchBend).toBe(4_096);
+                expect(heldWithoutOwn.changes.map((change) => [change.beat, change.expression.pitchBend])).toEqual([
+                    [2.5, 512],
+                ]);
+                expect(heldWithOwn.atStart).toBeUndefined();
+                expect(heldWithOwn.changes.map((change) => [change.beat, change.expression.pitchBend])).toEqual([
+                    [2.5, 512],
+                ]);
+                expect(struckAtSwitchCh2.atStart?.pitchBend).toBe(-1_024);
+                expect(struckAtSwitchCh3.atStart?.pitchBend).toBe(0);
+            });
+
+            it('ignores switch rows after a cut note’s uncut start when playback starts past the switch', () => {
+                const { atStart } = projectNoteExpressionCurves({
+                    note: { pressure: 10, slide: 64, channel: 1 },
+                    channelBend: [move(0, 4_096, 2, 1, true), switchMove(2, 0, 2, 0, false)],
+                    startBeat: 2.5,
+                    beatsIntoNote: 1.5,
+                    releaseFrame: frameAtBeat(4),
+                    frameAtBeat,
+                });
+
+                expect(atStart?.pitchBend).toBe(4_096);
+            });
+        });
     });
 
     describe('on a looping clip whose head is cut a loop or more past its anchor', () => {

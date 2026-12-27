@@ -59,6 +59,7 @@ const createHostStub = (
     exists: () => false,
     setSize: () => {},
     setResizable: () => {},
+    setAspectRatio: () => {},
     showAndFocus: () => {},
     destroy: () => {},
     hide: () => {},

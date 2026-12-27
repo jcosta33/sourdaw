@@ -447,7 +447,7 @@ Subject: `src/modules/AudioEngine/engine/TrackNode.ts` — constructs an audio g
 
 Pass a mock `AudioContext` (see §7.4) via the constructor `deps`. Assert on the node connections and parameter calls — these are the only observable outputs of the class until the audio thread runs.
 
-Assert a parameter call's time only when the claim is timing, and then assert the frame it lands on, never the raw `ctx.currentTime` (`.agents/skills/review-stances/audio-timing-format-laws.md` probes 5 to 7). The clamp case below claims the value, so its time argument is `expect.any(Number)`.
+Assert a parameter call's time only when the claim is timing, and then assert the frame it lands on, never the raw `ctx.currentTime` (see `.agents/skills/test-design/SKILL.md` rule 8). The clamp case below claims the value, so its time argument is `expect.any(Number)`.
 
 ```typescript
 // src/modules/AudioEngine/engine/__tests__/TrackNode.spec.ts
@@ -789,14 +789,22 @@ within each lane through `package.json`. Other lanes may validate concurrently o
 Wrap compute-heavy agent runs with
 `pnpm guard --profile <focused|broad|extended> [--max-rss-mib <estimate>] [--require-target] -- <command>`.
 Estimate peak RAM from the
-latest observed guard peak or the nearest command; without an estimate the guard applies the
-profile ceiling, raised to the measured budget it records for known heavy scripts, and an RSS
+latest observed guard peak or the nearest command; without an estimate the guard uses the
+measured budget it records for known scripts (with a lower focused budget for a single ordinary
+Vitest spec file), or the profile ceiling otherwise, and an RSS
 kill prints the budget it applied — record a budget above the observed peak in the guard's
 `measuredScriptBudgets`, never in a note. The guard reserves that budget and waits until measured
 free RAM covers active unused headroom, the new command, and the 2 GiB system reserve. It still
 enforces timeouts, process cleanup, host pressure, and the command RSS ceiling. Admission waits up to
 30 seconds for each continuous validation-lock recovery contention, then fails with the recovery cause.
 Never bypass it.
+
+After ten minutes waiting for RAM, a request that fits without active reservations can claim a
+two-minute advisory priority window to let existing reservations drain. Compatible work can still
+start. After expiry, ordinary work gets 30 seconds, then another aged waiter gets 30 seconds before
+all may contend. Polling and changing memory prevent a guarantee on total waiting time. The ten-minute
+threshold preserves the earlier backfill policy. The windows allow bounded draining and multiple
+admission polls.
 
 Each guarded command inherits `TMPDIR`, `TMP`, and `TEMP` before startup, pointing to its own
 private directory under `<root>/.agents/artifacts/sourdaw/guard-storage/`, the artifacts root on the
@@ -958,10 +966,13 @@ Each other selected specification runs in exactly one shard.
 
 No hosted Linux route runs those three files as the runner account. That account holds same-UID
 processes the guard cannot fully inspect, so the guard correctly retains the storage it creates
-there and each cleanup case reports a leak. The nightly unit shards are the only hosted unit route
-and use this fresh-account helper. The review tooling script suite excludes the three files: guard
-sources are not review tooling, so a head that changes them takes the broad profile; Nightly then
-runs its isolated unit shards.
+there and each cleanup case reports a leak. The nightly unit shards are the only hosted Linux unit
+route and use this fresh-account helper. To exercise the Darwin-only `lsof` and file-use census
+cases directly, `guard-storage-macos` runs the whole `scripts/__tests__/resourceGuardStorage.spec.ts`
+on `macos-latest` with `VITEST_MAX_WORKERS: 1` in pull-request validation when its closure, test
+configuration or workflow definitions change, and unconditionally in Nightly. The review tooling
+script suite excludes the three files: guard sources are not review tooling, so a head that changes
+them takes the broad profile; Nightly then runs its isolated unit shards and `guard-storage-macos`.
 
 Before install or Vitest concurrency, mandatory native verification starts a nondumpable same-UID
 Python consumer with cwd and an open file in owned storage. It requires denied cwd inspection and
@@ -1199,8 +1210,8 @@ loops, loudness normalisation on the written file, and headers, channel layout a
 ### Nightly parity with PR validation
 
 Nightly carries the non-diff-specific proofs that pull-request validation also runs, with the
-same commands: the complete `native-linux` and `native-windows-crate` jobs, the macOS
-native-crate clippy step, the Windows audio-crate clippy and plugin-host test steps, the
+same commands: the complete `native-linux` and `native-windows-crate` jobs, `guard-storage-macos`,
+the macOS native-crate clippy step, the Windows audio-crate clippy and plugin-host test steps, the
 Hosted installer systemd proof, and `scripts/checkSizeBaselineShrinks.ts`. A scheduled checkout's
 `origin/main` equals `HEAD`, so an `origin/main` merge base would compare `HEAD` with itself.
 Nightly static's `Resolve the Nightly size baseline base` step keeps the `origin/main` merge base
@@ -1209,9 +1220,9 @@ against `origin/main`; only when that merge base equals `HEAD` does it fall back
 immediately prior main revision (the first parent, `HEAD^1`). It verifies the chosen base is a
 strict ancestor of `HEAD` and passes it as `SOURDAW_SIZE_BASELINE_BASE`. The size-baseline,
 quality-budget and native-exception comparisons all use that explicit base. Pull-request
-validation keeps the default per-PR `origin/main` merge-base comparison. The two new native legs
-join `nightly-report` needs but never `deploy-web` needs, because they validate the desktop shell
-rather than the web artifact.
+validation keeps the default per-PR `origin/main` merge-base comparison. The two new native legs and `guard-storage-macos` join `nightly-report` needs but never
+`deploy-web` needs, because they validate the desktop shell and guard tooling rather than the web
+artifact.
 
 The pull-request-only checks stay PR-only because they judge the pull request's base, head or
 payload: `dependency-review`, the PR diff secret scan (`pr-secrets`), native transport mutation

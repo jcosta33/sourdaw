@@ -3,7 +3,7 @@ import { canonicalJson } from '#/utils/canonicalDigest';
 
 import { type ProjectContext } from '../../models/ProjectContext';
 import { type ToolCallResult } from '../../transformers/toolCallParser';
-import { findTargetOwnerTrackIds } from '../agentReference/findTargetOwnerTrackIds';
+import { findTargetOwnerTrackIds } from '../proposalShape/findTargetOwnerTrackIds';
 
 import { arbitraryCommandListRules } from './arbitraryCommandListRules';
 import {

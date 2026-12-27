@@ -1,7 +1,6 @@
 import { getMixRecipeCatalog } from '#/modules/Arrangement/useCases';
 
 import { type ProjectContext, type ProjectContextProductionBrief } from '../../models/ProjectContext';
-import { readExplicitProtections } from '../agentReference/readExplicitProtections';
 import { BRIEF_ALTERNATIVE_NAME_MAX_LENGTH, type CatalogBriefMixAlternative } from '../readBriefMixAlternatives';
 import { type CatalogBriefMixIntent } from '../readBriefMixIntent';
 
@@ -9,7 +8,6 @@ import { partitionOpposingVibeQualities } from './partitionOpposingVibeQualities
 import { readContestedVibeCharacters } from './readContestedVibeCharacters';
 import { readOpposingVibeQualities } from './readOpposingVibeQualities';
 import { readVibeRunCandidates } from './readVibeRunCandidates';
-import { withBriefRoleContext } from './withBriefRoleContext';
 
 type MixDescriptor = CatalogBriefMixIntent['requestedDescriptors'][number];
 
@@ -31,14 +29,10 @@ export function readOpposingBriefAlternatives(input: {
     if (requestedDescriptors.length < 2) {
         return [];
     }
-    const protections = readExplicitProtections(input.prompt, withBriefRoleContext(input.context, input.brief));
-    if (protections.unresolved.length > 0 || protections.unreadHeldClauses.length > 0) {
-        return [];
-    }
     const candidate = readVibeRunCandidates(
         { context: input.context, brief: input.brief, descriptors: requestedDescriptors },
         getMixRecipeCatalog(),
-        protections.protectedTrackIds
+        []
     );
     const opposing = readOpposingVibeQualities(candidate.plan.batches);
     const readings = partitionOpposingVibeQualities(requestedDescriptors, opposing);

@@ -12,16 +12,19 @@ const storage = vi.hoisted(() => ({
     readFailed: false,
     superseded: false,
     transitionRevision: 0,
-    restoreUnpinnedImpl: undefined as (() => Promise<RestoreUnpinnedResult>) | undefined,
+    lastIsCurrent: undefined as (() => boolean) | undefined,
+    restoreUnpinnedImpl: undefined as
+        ((ids: readonly string[], isCurrent?: () => boolean) => Promise<RestoreUnpinnedResult>) | undefined,
 }));
 
 vi.mock('../../stores/audioBufferCache', () => ({
     audioBufferCache: {
         has: () => false,
         readTransitionRevision: () => storage.transitionRevision,
-        restoreUnpinned: () => {
+        restoreUnpinned: (ids: readonly string[], isCurrent?: () => boolean) => {
+            storage.lastIsCurrent = isCurrent;
             if (storage.restoreUnpinnedImpl) {
-                return storage.restoreUnpinnedImpl();
+                return storage.restoreUnpinnedImpl(ids, isCurrent);
             }
             return Promise.resolve({
                 absent: storage.readFailed || storage.superseded ? [] : ['lost-take'],
@@ -50,6 +53,7 @@ describe('prepareCachedAudioBuffersForReplay', () => {
         storage.readFailed = false;
         storage.superseded = false;
         storage.transitionRevision = 0;
+        storage.lastIsCurrent = undefined;
         storage.restoreUnpinnedImpl = undefined;
     });
 
@@ -123,6 +127,72 @@ describe('prepareCachedAudioBuffersForReplay', () => {
             reason: 'the project changed before the audio finished loading',
         });
 
+        expect(isAudioBufferHeld('cached-take')).toBe(false);
+    });
+
+    it('passes a combined isCurrent guard to restoreUnpinned', async () => {
+        let current = true;
+        setLiveAudioBufferReferenceReader(() => []);
+
+        const preparation = await prepareCachedAudioBuffersForReplay(['lost-take'], {
+            isCurrent: () => current,
+        });
+        expect(preparation.status).toBe('ready');
+        if (preparation.status === 'ready') {
+            preparation.release();
+        }
+        expect(typeof storage.lastIsCurrent).toBe('function');
+        expect(storage.lastIsCurrent?.()).toBe(true);
+
+        storage.transitionRevision += 1;
+        expect(storage.lastIsCurrent?.()).toBe(false);
+
+        storage.transitionRevision = 0;
+        expect(storage.lastIsCurrent?.()).toBe(true);
+
+        current = false;
+        expect(storage.lastIsCurrent?.()).toBe(false);
+    });
+
+    it('refuses without calling restoreUnpinned when options.isCurrent is already false', async () => {
+        const restoreSpy =
+            vi.fn<(ids: readonly string[], isCurrent?: () => boolean) => Promise<RestoreUnpinnedResult>>();
+        storage.restoreUnpinnedImpl = restoreSpy;
+        setLiveAudioBufferReferenceReader(() => []);
+
+        await expect(prepareCachedAudioBuffersForReplay(['cached-take'], { isCurrent: () => false })).resolves.toEqual({
+            status: 'refused',
+            reason: 'the project changed before the audio finished loading',
+        });
+
+        expect(restoreSpy).not.toHaveBeenCalled();
+        expect(isAudioBufferHeld('cached-take')).toBe(false);
+    });
+
+    it('refuses and releases its hold when options.isCurrent flips false during restoreUnpinned', async () => {
+        let current = true;
+        let seenDuringRestore: boolean | undefined;
+        storage.restoreUnpinnedImpl = (_ids, isCurrent) => {
+            current = false;
+            seenDuringRestore = isCurrent?.();
+            return Promise.resolve({
+                absent: [],
+                initiallyUncached: [],
+                restored: new Map(),
+                readFailed: false,
+                superseded: false,
+            });
+        };
+        setLiveAudioBufferReferenceReader(() => []);
+
+        await expect(
+            prepareCachedAudioBuffersForReplay(['cached-take'], { isCurrent: () => current })
+        ).resolves.toEqual({
+            status: 'refused',
+            reason: 'the project changed before the audio finished loading',
+        });
+
+        expect(seenDuringRestore).toBe(false);
         expect(isAudioBufferHeld('cached-take')).toBe(false);
     });
 });

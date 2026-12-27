@@ -53,4 +53,34 @@ describe('applyImportedProjectData', () => {
 
         expect(mocks.clearLastProjectDirectoryBinding).not.toHaveBeenCalled();
     });
+
+    it('forwards the caller continuation check to replaceProjectData', async () => {
+        const replacement = Promise.withResolvers<void>();
+        let isStillChosen = true;
+        let checkBeforeWithdrawal: boolean | undefined;
+        let checkAfterWithdrawal: boolean | undefined;
+        mocks.replaceProjectData.mockImplementationOnce(
+            async ({ shouldProceed }: { shouldProceed?: () => boolean }) => {
+                checkBeforeWithdrawal = shouldProceed?.();
+                await replacement.promise;
+                checkAfterWithdrawal = shouldProceed?.();
+                return { status: 'aborted' };
+            }
+        );
+
+        const applied = applyImportedProjectData({
+            data: importedProject,
+            shouldProceed: () => isStillChosen,
+        });
+        isStillChosen = false;
+        replacement.resolve();
+
+        await expect(applied).resolves.toBe(false);
+        expect(checkBeforeWithdrawal).toBe(true);
+        expect(checkAfterWithdrawal).toBe(false);
+        expect(mocks.replaceProjectData).toHaveBeenCalledWith(
+            expect.objectContaining({ shouldProceed: expect.any(Function) })
+        );
+        expect(mocks.clearLastProjectDirectoryBinding).not.toHaveBeenCalled();
+    });
 });

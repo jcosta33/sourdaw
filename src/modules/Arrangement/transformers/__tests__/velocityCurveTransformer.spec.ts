@@ -34,13 +34,30 @@ describe('applyVelocityCurve', () => {
         expect(applyVelocityCurve(0.5, 'compress')).toBeCloseTo(0.5);
     });
 
-    it('expand widens dynamic range', () => {
-        const at_0 = applyVelocityCurve(0, 'expand');
-        const at_50 = applyVelocityCurve(0.5, 'expand');
-        const at_100 = applyVelocityCurve(1, 'expand');
-        expect(at_0).toBeCloseTo(0);
-        expect(at_50).toBeCloseTo(0.7);
-        expect(at_100).toBeCloseTo(1.4);
+    it('expand widens dynamic range continuously and symmetrically around 0.5', () => {
+        expect(applyVelocityCurve(0, 'expand')).toBeCloseTo(0);
+        expect(applyVelocityCurve(0.5, 'expand')).toBeCloseTo(0.5);
+        expect(applyVelocityCurve(1, 'expand')).toBeCloseTo(1);
+
+        const at25 = applyVelocityCurve(0.25, 'expand');
+        const at75 = applyVelocityCurve(0.75, 'expand');
+        expect(at25).toBeLessThan(0.25);
+        expect(at25).toBeCloseTo(0.5 - Math.sqrt(0.5) * 0.5);
+        expect(at75).toBeGreaterThan(0.75);
+        expect(at75).toBeCloseTo(0.5 + Math.sqrt(0.5) * 0.5);
+
+        expect(Math.abs(applyVelocityCurve(0.499, 'expand') - 0.5)).toBeLessThan(0.05);
+        expect(Math.abs(applyVelocityCurve(0.501, 'expand') - 0.5)).toBeLessThan(0.05);
+
+        for (let i = 0; i <= 100; i++) {
+            const value = applyVelocityCurve(i / 100, 'expand');
+            const mirrored = applyVelocityCurve((100 - i) / 100, 'expand');
+            expect(value + mirrored).toBeCloseTo(1);
+        }
+
+        for (let i = 0; i < 100; i++) {
+            expect(applyVelocityCurve(i / 100, 'expand')).toBeLessThan(applyVelocityCurve((i + 1) / 100, 'expand'));
+        }
     });
 
     it('all curves produce output for 0-1 input', () => {
@@ -49,7 +66,7 @@ describe('applyVelocityCurve', () => {
             for (let i = 0; i <= 100; i++) {
                 const result = applyVelocityCurve(i / 100, curve);
                 expect(result).toBeGreaterThanOrEqual(0);
-                expect(result).toBeLessThanOrEqual(2);
+                expect(result).toBeLessThanOrEqual(1);
             }
         }
     });

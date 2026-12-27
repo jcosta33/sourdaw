@@ -84,6 +84,57 @@ describe('Fader', () => {
         expect(zeroDbTick.style.bottom).toBe('70%');
     });
 
+    it('puts a slot mark where the travel reaches its level', () => {
+        const { container } = render(
+            <Fader value={1} onChange={vi.fn()} min={0} max={FADER_MAX_GAIN} valueScale="gain" height={100} />
+        );
+        const mark = container.querySelector('[data-role="fader-scale-mark--12"]') as HTMLElement;
+        const minusTwelveDecibels = 10 ** (-12 / 20);
+
+        expect(Number.parseFloat(mark.style.bottom)).toBeCloseTo(
+            faderValueToPosition(minusTwelveDecibels, 0, FADER_MAX_GAIN, 'gain') * 100,
+            6
+        );
+    });
+
+    it('centres the cap in its box, which is centred on the value', () => {
+        render(<Fader value={0} onChange={vi.fn()} height={100} />);
+        const box = screen.getByRole('slider').querySelector('[data-role="fader-cap"]');
+
+        expect(box).toHaveClass('flex', 'items-center', 'justify-center');
+    });
+
+    it('keeps half a cap of room past each end of the travel, so the cap covers no neighbour', () => {
+        render(<Fader value={0} onChange={vi.fn()} height={100} />);
+        const face = screen.getByRole('slider').querySelector('[data-role="fader-cap"] > div');
+
+        // The cap is 28px high and centred on the value, so it stands 14px past each end.
+        expect(face).toHaveClass('h-7');
+        expect(screen.getByRole('slider')).toHaveClass('my-[14px]');
+    });
+
+    it("draws the cap's line as a fill in forced colours, which drop gradients", () => {
+        render(<Fader value={0} onChange={vi.fn()} height={100} />);
+
+        expect(screen.getByRole('slider').querySelector('[data-role="fader-cap"] > div')).toHaveClass(
+            'relative',
+            'forced-colors:bg-[Canvas]',
+            'forced-colors:after:absolute',
+            'forced-colors:after:inset-x-0',
+            'forced-colors:after:h-px',
+            'forced-colors:after:bg-[CanvasText]'
+        );
+    });
+
+    it('keeps the whole height as travel, the room lying outside it', () => {
+        const { container } = render(<Fader value={0} onChange={vi.fn()} height={100} />);
+        const slider = screen.getByRole('slider');
+
+        expect(slider.style.height).toBe('100px');
+        expect(slider.className).not.toMatch(/(^|\s)p[ytb]?-/u);
+        expect(container.querySelector('[data-role="fader-track"]')).toHaveClass('top-0', 'bottom-0');
+    });
+
     it('drags through mapped travel in normal and Shift fine mode, then settles exactly once', () => {
         const onChange = vi.fn();
         const { container } = render(
@@ -222,6 +273,21 @@ describe('Fader', () => {
         it('should omit aria-valuetext when no unit is supplied', () => {
             render(<Fader value={-10} onChange={vi.fn()} min={-70} max={6} />);
             expect(screen.getByRole('slider')).not.toHaveAttribute('aria-valuetext');
+        });
+
+        // The root is as wide as its caller makes it, which is often nothing, so the ring is the cap's.
+        it('should draw the keyboard focus ring on the cap and only there', () => {
+            const { container } = render(<Fader value={0} onChange={vi.fn()} />);
+            const slider = screen.getByRole('slider');
+            const face = container.querySelector('[data-role="fader-cap"] > div');
+
+            expect(face).toHaveClass(
+                'group-focus-visible:outline-1',
+                'group-focus-visible:outline-offset-1',
+                'group-focus-visible:outline-ring'
+            );
+            expect(slider).toHaveClass('group', 'outline-none');
+            expect(slider.className).not.toContain('ring');
         });
 
         it('should be reachable by keyboard focus', () => {

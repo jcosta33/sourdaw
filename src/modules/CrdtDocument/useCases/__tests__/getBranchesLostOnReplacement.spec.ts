@@ -63,7 +63,12 @@ async function openProjectPage() {
     const { getBranchesLostOnReplacement } = await import('../getBranchesLostOnReplacement');
 
     fillCrdtDocumentRegisteredPorts();
-    branchSwitchTransport.configure({ isIdle: () => true, stop: () => Promise.resolve() });
+    branchSwitchTransport.configure({
+        isIdle: () => true,
+        stop: () => Promise.resolve(),
+        hasActiveRecording: () => false,
+        stopRecording: () => Promise.resolve(),
+    });
     branchStateAuthority.hydrateFromDurableState();
     await branchStateAuthority.settleBoot();
     automergeRepository.createProject('project');

@@ -152,9 +152,6 @@ impl ProofInstance {
     pub fn get_lra(&self) -> f32 {
         self.chain.lra.get_lra()
     }
-    pub fn get_ab_gain_offset(&self) -> f32 {
-        self.chain.ab_gain_offset_db()
-    }
     pub fn get_correlation(&self) -> f32 {
         self.chain.imager.get_correlation()
     }

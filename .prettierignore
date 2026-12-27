@@ -23,11 +23,6 @@ src/modules/AiRuntime/repositories/webLlm/webLlmArtifactManifest.generated.json
 # Pinned release inventories whose sha256 digests must not be reformatted.
 release/*.json
 
-# Generated restatement census ledger. The checker (`pnpm census:ui`) compares
-# its bytes against the canonical serialisation and fails on any difference, so
-# only `--write` may produce it and the formatter must never rewrite it.
-scripts/ui-restatement-census.json
-
 # ESLint bulk suppressions. ESLint writes this file with its own stable
 # serialisation on every `--suppress-*` or `--prune-suppressions` run, so a
 # formatter pass would only churn it between those runs.

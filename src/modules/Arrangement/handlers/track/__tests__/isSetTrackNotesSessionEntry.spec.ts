@@ -95,6 +95,34 @@ describe('isSetTrackNotesSessionEntry', () => {
         ).toBe(false);
     });
 
+    it('counts astral characters as single code points in forward notes', () => {
+        const withinLimit = '🎵'.repeat(1500);
+        const atLimit = '🎵'.repeat(MAX_TRACK_NOTES_LENGTH);
+        const tooLong = '🎵'.repeat(MAX_TRACK_NOTES_LENGTH + 1);
+
+        expect(
+            isSetTrackNotesSessionEntry({
+                action: notes('t1', withinLimit),
+                inverseAction: notes('t1', 'old', withinLimit),
+                redoAction: notes('t1', withinLimit, 'old'),
+            })
+        ).toBe(true);
+        expect(
+            isSetTrackNotesSessionEntry({
+                action: notes('t1', atLimit),
+                inverseAction: notes('t1', 'old', atLimit),
+                redoAction: notes('t1', atLimit, 'old'),
+            })
+        ).toBe(true);
+        expect(
+            isSetTrackNotesSessionEntry({
+                action: notes('t1', tooLong),
+                inverseAction: notes('t1', 'old', tooLong),
+                redoAction: notes('t1', tooLong, 'old'),
+            })
+        ).toBe(false);
+    });
+
     it('refuses an oversize forward that carries expectedNotes', () => {
         const long = 'L'.repeat(MAX_TRACK_NOTES_LENGTH + 1);
 

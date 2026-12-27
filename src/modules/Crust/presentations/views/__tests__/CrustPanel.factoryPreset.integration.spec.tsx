@@ -236,7 +236,15 @@ describe('Crust factory preset history on the mounted panel', () => {
         expect(ceiling).toHaveValue(-0.3);
         expect(trigger).toHaveTextContent('Punchy Bus');
         expect(after.devices[0]!.parameterValues).toEqual(PUNCHY);
-        expect(after.devices[0]!.deviceState).toEqual(before.devices[0]!.deviceState);
+        expect(after.devices[0]!.deviceState).toEqual({
+            version: 1,
+            data: {
+                disclosureTier: 'shape',
+                sentinel: 'keep',
+                presetName: 'Punchy Bus',
+                streamingPreset: 'spotify',
+            },
+        });
         expect(after.devices[1]).toEqual(before.devices[1]);
         expect(trackStore.value?.tracks[0]).toEqual(after);
         expect(section).toHaveValue('Routing');

@@ -42,7 +42,12 @@ vi.mock('#/modules/Transport/useCases', async (importOriginal) => ({
 }));
 
 registerProjectSlotProjections();
-branchSwitchTransport.configure({ isIdle: () => true, stop: () => Promise.resolve() });
+branchSwitchTransport.configure({
+    isIdle: () => true,
+    stop: () => Promise.resolve(),
+    hasActiveRecording: () => false,
+    stopRecording: () => Promise.resolve(),
+});
 
 /**
  * A lock manager that can pause the reset at its two waits around the durable

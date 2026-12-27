@@ -1,3 +1,4 @@
+import { clampSectionStartBeat } from '../../../models/MarkerSectionBeats';
 import { markerStore } from '../../../stores/markerStore';
 
 export function moveSection(sectionId: string, newStartBeat: number): void {
@@ -12,7 +13,7 @@ export function moveSection(sectionId: string, newStartBeat: number): void {
                 return state1;
             }
             const duration = state1.endBeat - state1.startBeat;
-            const startBeat = Math.max(0, newStartBeat);
+            const startBeat = clampSectionStartBeat(newStartBeat);
             return { ...state1, startBeat, endBeat: startBeat + duration };
         }),
     });

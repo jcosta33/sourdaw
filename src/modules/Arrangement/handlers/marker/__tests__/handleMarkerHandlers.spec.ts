@@ -197,3 +197,34 @@ describe('handleAddSection — isNoop', () => {
         ).toBe(true);
     });
 });
+
+describe('handleAddMarker and handleAddSection — expectedAbsent requires non-empty id', () => {
+    it.each([undefined, ''])('handleAddMarker rejects expectedAbsent with markerId %j', (markerId) => {
+        const action = {
+            type: 'addMarker' as const,
+            payload: { beat: 0, name: 'X', markerId, expectedAbsent: true as const },
+        };
+        expect(handleAddMarker.describe(action)).toEqual({ label: 'Add marker "X"', inverseAction: null });
+        expect(action.payload.markerId).toBe(markerId);
+        expect(handleAddMarker.canReapplyAfterDivergence?.(action)).toBe(false);
+        expect(handleAddMarker.validate?.(action, { actions: [action], actionIndex: 0 })).toBe(false);
+        expect(handleAddMarker.execute(action)).toEqual({ status: 'conflict' });
+        expect(mockedAddMarker).not.toHaveBeenCalled();
+    });
+
+    it.each([undefined, ''])('handleAddSection rejects expectedAbsent with sectionId %j', (sectionId) => {
+        const action = {
+            type: 'addSection' as const,
+            payload: { startBeat: 0, endBeat: 4, name: 'X', sectionId, expectedAbsent: true as const },
+        };
+        expect(handleAddSection.describe(action)).toEqual({
+            label: 'Add section "X" from beat 0 to beat 4',
+            inverseAction: null,
+        });
+        expect(action.payload.sectionId).toBe(sectionId);
+        expect(handleAddSection.canReapplyAfterDivergence?.(action)).toBe(false);
+        expect(handleAddSection.validate?.(action, { actions: [action], actionIndex: 0 })).toBe(false);
+        expect(handleAddSection.execute(action)).toEqual({ status: 'conflict' });
+        expect(mockedAddSection).not.toHaveBeenCalled();
+    });
+});

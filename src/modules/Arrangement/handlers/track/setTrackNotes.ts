@@ -1,3 +1,4 @@
+import { countCodePoints } from '#/utils/countCodePoints';
 import { createHandler } from '#/utils/createHandler';
 import { type AppAction, type HandlerValidationContext } from '#/utils/handlerContract';
 import { MAX_TRACK_NOTES_LENGTH } from '#/utils/trackNotesLimits';
@@ -17,7 +18,7 @@ function findRefusal(action: SetTrackNotesAction, context: HandlerValidationCont
         return describeMissingTrack(trackId);
     }
     // Only a history replay is exempt: an undo puts back notes a saved project already held past the limit.
-    if (context.replaysRecordedHistory !== true && notes.length > MAX_TRACK_NOTES_LENGTH) {
+    if (context.replaysRecordedHistory !== true && countCodePoints(notes) > MAX_TRACK_NOTES_LENGTH) {
         return `Track notes are limited to ${MAX_TRACK_NOTES_LENGTH} characters`;
     }
     return expectedNotes === undefined || track.notes === expectedNotes
@@ -30,6 +31,9 @@ function readLiveNotes(trackId: string): string | undefined {
 }
 
 export const handleSetTrackNotes = createHandler<'setTrackNotes'>({
+    // Conflicts when `expectedNotes` no longer matches the live track. Proven by
+    // the `canReportConflict` registry honesty spec; undo step-over (#2881) relies on it.
+    canReportConflict: true,
     // Only a restore guarded by the notes it expects can be replayed after divergence.
     canReapplyAfterDivergence: (action) => action.payload.expectedNotes !== undefined,
     validate: (action, context) => findRefusal(action, context) === null,

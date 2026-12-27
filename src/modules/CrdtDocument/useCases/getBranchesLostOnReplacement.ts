@@ -1,5 +1,5 @@
 import { DEFAULT_CRDT_ROOT_LINEAGE } from '../models/CrdtRootLineage';
-import { drumPreviewBranchNote } from '../models/drumPreviewBranchNote';
+import { drumPreviewBranchNote } from '../models/DrumPreviewBranchNote';
 import { branchStateAuthority } from '../repositories/branchStateAuthority';
 import { branchStore, MAIN_BRANCH_ID } from '../stores/branchStore';
 

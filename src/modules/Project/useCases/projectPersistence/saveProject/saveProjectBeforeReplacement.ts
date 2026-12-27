@@ -3,7 +3,10 @@ import { confirmUser } from '#/utils/Notification/confirmUser';
 
 import { projectLoadFailureStore } from '../../../stores/projectLoadFailureStore';
 import { projectStore } from '../../../stores/projectStore';
+import { isOpenProjectKey } from '../../recentProjects/isOpenProjectKey';
+import { getProjectSnapshotKey } from '../getProjectSnapshotKey';
 import { type OutgoingProjectDisposition } from '../helpers/resetCrdtProjectWithTransportStopped';
+import { unsavedClosedTakes } from '../helpers/unsavedClosedTakes';
 
 import { confirmBranchLoss } from './confirmBranchLoss';
 import { saveProject } from './saveProject';
@@ -13,6 +16,8 @@ type PreReplacementDisposition = OutgoingProjectDisposition | 'stay';
 
 type SaveProjectBeforeReplacementOptions = {
     shouldContinue?: () => boolean;
+    targetRecentKey?: string;
+    targetRecentProjectId?: string;
 };
 
 /**
@@ -83,11 +88,40 @@ async function confirmLeavingUnsavedProject(
  * answers `stay`, and the project stays open. Without a project the user could
  * leave (a load in flight or failed), it answers `stay` without asking.
  */
+function isCollidingDistinctRecent(
+    targetRecentKey: string | undefined,
+    targetRecentProjectId: string | undefined
+): boolean {
+    return (
+        targetRecentKey !== undefined &&
+        projectStore.value !== null &&
+        getProjectSnapshotKey(projectStore.value.createdAt) === targetRecentKey &&
+        !isOpenProjectKey(targetRecentKey, targetRecentProjectId)
+    );
+}
+
+async function settleCollidingRecentProject(
+    shouldContinue: (() => boolean) | undefined
+): Promise<PreReplacementDisposition> {
+    if ((shouldContinue && !shouldContinue()) || !hasLeavableProject()) {
+        return 'stay';
+    }
+    if (projectStore.value?.dirty !== true && !unsavedClosedTakes.hasUnsaved()) {
+        return 'discard';
+    }
+    return confirmLeavingUnsavedProject(shouldContinue);
+}
+
 export async function saveProjectBeforeReplacement({
     shouldContinue,
+    targetRecentKey,
+    targetRecentProjectId,
 }: SaveProjectBeforeReplacementOptions = {}): Promise<PreReplacementDisposition> {
     if ((await confirmBranchLoss({ shouldContinue })) === 'stay') {
         return 'stay';
+    }
+    if (isCollidingDistinctRecent(targetRecentKey, targetRecentProjectId)) {
+        return settleCollidingRecentProject(shouldContinue);
     }
     const saved = await saveProject(shouldContinue ? { outgoingProject: { shouldContinue } } : undefined);
     if (shouldContinue && !shouldContinue()) {

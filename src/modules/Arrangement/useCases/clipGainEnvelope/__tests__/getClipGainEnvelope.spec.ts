@@ -45,4 +45,51 @@ describe('getClipGainEnvelope', () => {
             { id: 'end', beatOffset: 8, gainDb: 0 },
         ]);
     });
+
+    it('reads from the supplied envelopes map instead of the live store when present', () => {
+        setEnvelope('clip-a', {
+            clipId: 'clip-a',
+            enabled: true,
+            points: [{ id: 'store-pt', beatOffset: 1, gainDb: -6 }],
+        });
+
+        const result = getClipGainEnvelope('clip-a', {
+            'clip-a': {
+                clipId: 'clip-a',
+                enabled: false,
+                points: [
+                    { id: 'arg-pt-1', beatOffset: 0, gainDb: 0 },
+                    { id: 'arg-pt-2', beatOffset: 4, gainDb: -3 },
+                ],
+            },
+        });
+
+        expect(result).toEqual({
+            clipId: 'clip-a',
+            enabled: false,
+            points: [
+                { id: 'arg-pt-1', beatOffset: 0, gainDb: 0 },
+                { id: 'arg-pt-2', beatOffset: 4, gainDb: -3 },
+            ],
+        });
+    });
+
+    it('returns the default envelope without mutating the store when absent from supplied envelopes', () => {
+        setEnvelope('clip-a', {
+            clipId: 'clip-a',
+            enabled: false,
+            points: [{ id: 'store-pt', beatOffset: 2, gainDb: -9 }],
+        });
+
+        const result = getClipGainEnvelope('clip-a', {});
+
+        expect(result).toEqual({
+            clipId: 'clip-a',
+            points: [{ id: 'gep-default', beatOffset: 0, gainDb: 0 }],
+            enabled: true,
+        });
+        expect(gainEnvelopeStore.value?.envelopes['clip-a']?.points).toEqual([
+            { id: 'store-pt', beatOffset: 2, gainDb: -9 },
+        ]);
+    });
 });

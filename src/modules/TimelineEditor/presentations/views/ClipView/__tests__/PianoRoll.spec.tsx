@@ -459,6 +459,11 @@ describe('PianoRoll', () => {
         expect(first).toHaveAttribute('aria-selected', 'true');
         expect(second).toHaveAttribute('aria-selected', 'false');
         expect(status).toHaveTextContent('Selected C4, starts at clip beat 0, duration 1 beat');
+        const selectedMarks = ['bg-choice-fill', 'daw-forced-on', 'shadow-[inset_2px_0_0_var(--color-lit)]'];
+        for (const mark of selectedMarks) {
+            expect(first.className).toContain(mark);
+            expect(second.className).not.toContain(mark);
+        }
 
         fireEvent.click(second);
         expect(list).toHaveAttribute('aria-activedescendant', second.id);

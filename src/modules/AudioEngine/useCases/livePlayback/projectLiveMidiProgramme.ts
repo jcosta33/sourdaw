@@ -59,6 +59,8 @@ import {
 } from '#/modules/MIDI/stores';
 import { resolveClipLoopPassGrid } from '#/utils/clipLoopOrigin';
 import { projectClipLoopExpansion } from '#/utils/clipLoopProjection';
+import { CC_RESET_ALL_CONTROLLERS } from '#/utils/midiControllerNumbers';
+import { CC_SOSTENUTO_PEDAL, CC_SUSTAIN_PEDAL, CC_UNA_CORDA_PEDAL } from '#/utils/pianoPedalController';
 import { applyTrackMidiFx } from '#/utils/trackMidiFx/applyTrackMidiFx';
 
 import {
@@ -67,6 +69,7 @@ import {
     type AudioGraphMidiNoteEvent,
     type AudioGraphScheduledMidiEvent,
 } from '../../models/AudioGraphBackend';
+import { resolveStoredControllerHosting } from '../../models/StoredControllerHostingByDeviceType';
 import {
     type OfflineChordPitchProjector,
     type OfflineMidiArticulationResolver,
@@ -103,10 +106,11 @@ export type LiveMidiProgrammeTarget = Readonly<{
     /**
      * The state in force at any engine-clock position, folded from this
      * target's whole stored stream with the strip's compensation delay already
-     * taken off. Present for a hosted target when the caller asked for chases
-     * (`chaseForStrip`): a play start folds it where the engine actually rolls,
-     * which is only known at the roll's final admission. Never part of a
-     * built-in's target.
+     * taken off. Present for a hosted target or a built-in instrument that
+     * takes stored controllers (`resolveStoredControllerHosting`) when the
+     * caller asked for chases (`chaseForStrip`): a play start folds it where
+     * the engine actually rolls, which is only known at the roll's final
+     * admission.
      */
     chaseAt?: (engineSeconds: number, entry: ChaseEntry) => readonly AudioGraphMidiChannelEvent[];
 }>;
@@ -199,7 +203,7 @@ export type LiveMidiProgrammeInput = Readonly<{
     /**
      * Where one strip's chase is folded, in the strip's own note time: the loop
      * start a wrap returns to. `null` asks for none; absent, no strip chases.
-     * A built-in target is never chased.
+     * Built-ins without stored-controller hosting are never chased.
      */
     chaseForStrip?: (stripId: string) => ChasePositions;
 }>;
@@ -577,17 +581,91 @@ type ScheduledTarget = Readonly<{
     storesChannelState: boolean;
 }>;
 
+/** The controller numbers `GrandBouleBody` accepts on its pedal-positions surface. */
+const GRAND_BOULE_SUPPORTED_CONTROLLERS: ReadonlySet<number> = new Set([
+    CC_SUSTAIN_PEDAL,
+    CC_SOSTENUTO_PEDAL,
+    CC_UNA_CORDA_PEDAL,
+    CC_RESET_ALL_CONTROLLERS,
+]);
+
+type TargetChannelStream = Readonly<{
+    stream: AudioGraphMidiChannelEvent[];
+    registeredParameterChase: HostedChannelMessageSource['registeredParameterChase'];
+    controllerDefaults: ReadonlyMap<number, number> | undefined;
+}>;
+
 /**
- * What a target is sent: its notes, and for a hosted plugin the track's
- * stored controllers and bend merged in, admitted against the same strip
- * span as its notes, plus the state chased at the loop start (a wrap's
- * restore, an ordinary stored message) and at the entry (delivered apart).
- * Every built-in — Crumbs too, which has no built-in body here — voices keys
- * alone, so it is sent none.
+ * Resolve the channel-message stream, registered-parameter chase mode, and
+ * controller defaults a target accepts, or `null` when a built-in takes no
+ * stored controllers.
+ */
+function resolveTargetChannelStream(
+    target: Readonly<{ hosted: boolean; deviceType: string; clips: readonly ResolvedClip[] }>,
+    input: LiveMidiProgrammeInput,
+    projectBeatToSeconds: (beat: number) => number
+): TargetChannelStream | null {
+    const { hosted, deviceType, clips } = target;
+    if (hosted) {
+        return {
+            stream: projectHostedChannelStream({
+                clips,
+                source: input.hostedChannelMessages,
+                projectBeatToSeconds,
+                sampleRate: input.sampleRate,
+            }),
+            registeredParameterChase: input.hostedChannelMessages.registeredParameterChase,
+            controllerDefaults: undefined,
+        };
+    }
+
+    const hosting = resolveStoredControllerHosting(deviceType);
+    if (hosting === null) {
+        return null;
+    }
+
+    const rawStream = projectHostedChannelStream({
+        clips,
+        source: {
+            ...input.hostedChannelMessages,
+            projectChannelBend: null,
+            registeredParameterChase: 'none',
+        },
+        projectBeatToSeconds,
+        sampleRate: input.sampleRate,
+    });
+    if (hosting.moves === 'pedal-positions') {
+        return {
+            stream: rawStream.filter(
+                (event) =>
+                    event.message.kind === 'control-change' &&
+                    GRAND_BOULE_SUPPORTED_CONTROLLERS.has(event.message.controller)
+            ),
+            registeredParameterChase: 'none',
+            controllerDefaults: undefined,
+        };
+    }
+
+    return {
+        stream: rawStream,
+        registeredParameterChase: 'none',
+        controllerDefaults: hosting.controllerDefaults,
+    };
+}
+
+/**
+ * What a target is sent: its notes, and — for a hosted plugin or a built-in
+ * that takes stored controllers (`resolveStoredControllerHosting`) — the
+ * track's stored controllers (and pitch bends for hosted plugins) merged in,
+ * admitted against the same strip span as its notes, plus the state chased at
+ * the loop start (a wrap's restore, an ordinary stored message) and at the
+ * entry (delivered apart). Built-ins without stored-controller hosting (including
+ * Fermenter, Toaster and Crumbs) voice keys alone.
  */
 function scheduledTarget(
     target: Readonly<{
         stripId: string;
+        deviceType: string;
         hosted: boolean;
         events: readonly AudioGraphMidiNoteEvent[];
         clips: readonly ResolvedClip[];
@@ -596,27 +674,24 @@ function scheduledTarget(
     input: LiveMidiProgrammeInput,
     projectBeatToSeconds: (beat: number) => number
 ): ScheduledTarget {
-    const { hosted, events, clips, span } = target;
-    if (!hosted) {
-        return { events, storesChannelState: false };
+    const resolved = resolveTargetChannelStream(target, input, projectBeatToSeconds);
+    if (resolved === null) {
+        return { events: target.events, storesChannelState: false };
     }
-    const stream = projectHostedChannelStream({
-        clips,
-        source: input.hostedChannelMessages,
-        projectBeatToSeconds,
-        sampleRate: input.sampleRate,
-    });
+
+    const { stream, registeredParameterChase, controllerDefaults } = resolved;
     const positions = input.chaseForStrip?.(target.stripId);
     if (!positions) {
         return {
             events: mergeChannelMessages(
-                events,
-                channelMessagesInSpan(stream, span, input.sampleRate),
+                target.events,
+                channelMessagesInSpan(stream, target.span, input.sampleRate),
                 input.sampleRate
             ),
             storesChannelState: false,
         };
     }
+
     // The registered family is folded up to the first written frame the pass
     // replays and no further, so each of its bytes reaches the instrument once.
     function chaseInput(
@@ -629,7 +704,8 @@ function scheduledTarget(
             atFrame,
             sampleRate: input.sampleRate,
             registeredBoundaryFrame,
-            registeredParameterChase: registered ? input.hostedChannelMessages.registeredParameterChase : 'none',
+            registeredParameterChase: registered ? registeredParameterChase : 'none',
+            controllerDefaults,
         };
     }
     const loopStartFrame =
@@ -658,8 +734,8 @@ function scheduledTarget(
     }
     return {
         events: mergeChannelMessages(
-            events,
-            [...wrapRegistered, ...channelMessagesInSpan(stream, span, input.sampleRate), ...wrapOthers],
+            target.events,
+            [...wrapRegistered, ...channelMessagesInSpan(stream, target.span, input.sampleRate), ...wrapOthers],
             input.sampleRate
         ),
         chaseAt: (engineSeconds, entry) => chaseAtEntry(secondsToFrames(engineSeconds, input.sampleRate), entry),
@@ -717,19 +793,19 @@ export function projectLiveMidiProgramme(input: LiveMidiProgrammeInput): LiveMid
         // overlap trim and the release both apply.
         const body = nativeBuiltinBody(sink.device.type);
         const stripSpan = input.spanForStrip ? input.spanForStrip(track.id) : span;
-        const events =
-            body && !body.takesClipNoteReleases
-                ? strikesForSpan(notes, stripSpan, sampleRate)
-                : eventsForSpan(
-                      [...groupByKey(notes).values()].flatMap((keyNotes) =>
-                          resolveSameKeyOverlaps(keyNotes, sampleRate)
-                      ),
-                      stripSpan,
-                      sampleRate
-                  );
+        let events: AudioGraphMidiNoteEvent[];
+        if (body && !body.takesClipNoteReleases) {
+            events = strikesForSpan(notes, stripSpan, sampleRate);
+        } else {
+            events = eventsForSpan(
+                [...groupByKey(notes).values()].flatMap((keyNotes) => resolveSameKeyOverlaps(keyNotes, sampleRate)),
+                stripSpan,
+                sampleRate
+            );
+        }
         const hosted = sink.device.externalInstanceId !== undefined;
         const scheduled = scheduledTarget(
-            { stripId: track.id, hosted, events, clips, span: stripSpan },
+            { stripId: track.id, deviceType: sink.device.type, hosted, events, clips, span: stripSpan },
             input,
             projectBeatToSeconds
         );

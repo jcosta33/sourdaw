@@ -40,7 +40,6 @@ type NotePropertyLaneGestureBase = {
 };
 
 type FrozenValueWriter = {
-    storedId: (viewId: string) => string;
     writeValue: (ownerClipId: string, viewId: string, value: number) => void;
     commitFrozenValues: () => void;
     revertGesture: (initialValues: GestureStartValues) => void;
@@ -92,7 +91,7 @@ const createFrozenValueWriter = ({
         pendingFrozenValuesRef.current.clear();
         replayChanges(collectUndoChanges(initialValues, property), 'oldVal', property);
     };
-    return { storedId, writeValue, commitFrozenValues, revertGesture };
+    return { writeValue, commitFrozenValues, revertGesture };
 };
 
 type GestureBaseContext = NotePropertyLaneGestureOptions & {
@@ -132,8 +131,8 @@ const startShiftRamp = ({ context, event, canvas, valueAt }: GestureStart): void
         return;
     }
     const firstNote = anchors.first.note;
-    const initialValues = captureInitialValues(context.sortedSelected, context, context.frozen.storedId);
-    const startVal = initialValues.get(firstNote.id)?.value ?? context.getValue(firstNote);
+    const initialValues = captureInitialValues(context.sortedSelected, context, context.takeProjections);
+    const startVal = context.getValue(firstNote);
 
     const applyRamp = (endVal: number): void => {
         writeValueRamp({
@@ -169,7 +168,7 @@ const startShiftRamp = ({ context, event, canvas, valueAt }: GestureStart): void
 type PaintDragStart = GestureStart & { height: number; pressedEntry: LaneNoteEntry };
 
 const startPaintDrag = ({ context, event, canvas, valueAt, height, pressedEntry }: PaintDragStart): void => {
-    const origValues = captureInitialValues(context.laneNotes, context, context.frozen.storedId);
+    const origValues = captureInitialValues(context.laneNotes, context, context.takeProjections);
 
     const onMove = (position: LanePointerPosition): void => {
         const point = toLanePoint(context, position.clientX, position.clientY);
@@ -264,7 +263,7 @@ const onRampPointerDown = (
     const h = container.getBoundingClientRect().height;
     const startLeftVal = context.getValue(firstNote);
     const startRightVal = context.getValue(lastNote);
-    const initialValues = captureInitialValues(context.sortedSelected, context, context.frozen.storedId);
+    const initialValues = captureInitialValues(context.sortedSelected, context, context.takeProjections);
     const captureTarget = event.currentTarget;
 
     const onMove = (position: LanePointerPosition): void => {

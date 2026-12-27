@@ -5,6 +5,9 @@ import { digest } from '#/utils/canonicalDigest';
 
 import { runTransientOnsetWorker } from '../../repositories/transientOnsetWorkerClient';
 
+import { MAX_SOURCE_SECONDS } from './transientSourceLimits';
+import { transientSourceLimitSeconds } from './transientSourceLimitSeconds';
+
 type SourceIdentity = {
     projectId: string;
     clipId: string;
@@ -29,8 +32,12 @@ type FailureCode =
     | 'analysis-timed-out'
     | 'analysis-failed';
 
+type SourceFailure =
+    | { status: 'failed'; code: Exclude<FailureCode, 'source-too-large'> }
+    | { status: 'failed'; code: 'source-too-large'; sourceSeconds: number; limitSeconds: number };
+
 type SourceRead =
-    | { status: 'failed'; code: FailureCode }
+    | SourceFailure
     | {
           status: 'complete';
           identity: SourceIdentity;
@@ -143,11 +150,12 @@ function prepareSource(input: ReadInput, channelSampleCeiling: number): Prepared
     if (!validGeometry(geometry) || !validReadLimits(input, found)) {
         return { status: 'failed', code: 'invalid-source' };
     }
-    if (
-        geometry.frameCount / geometry.sampleRate > Math.min(input.maxSourceSeconds, 600) ||
-        geometry.frameCount * geometry.channelCount > Math.min(input.maxChannelSamples, channelSampleCeiling)
-    ) {
-        return { status: 'failed', code: 'source-too-large' };
+    const sourceSeconds = geometry.frameCount / geometry.sampleRate;
+    const maxSourceSeconds = Math.min(input.maxSourceSeconds, MAX_SOURCE_SECONDS);
+    const maxChannelSamples = Math.min(input.maxChannelSamples, channelSampleCeiling);
+    if (sourceSeconds > maxSourceSeconds || geometry.frameCount * geometry.channelCount > maxChannelSamples) {
+        const limitSeconds = transientSourceLimitSeconds(geometry, maxSourceSeconds, maxChannelSamples);
+        return { status: 'failed', code: 'source-too-large', sourceSeconds, limitSeconds };
     }
     return {
         status: 'ready',

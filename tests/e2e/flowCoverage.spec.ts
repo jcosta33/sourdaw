@@ -46,7 +46,7 @@ test.describe('Transport recording flow', () => {
 });
 
 // ---------------------------------------------------------------------------
-// Chord track (Pop Song) — follow toggle flips aria-pressed.
+// Chord track (Pop Song) — follow toggle flips aria-checked.
 // ---------------------------------------------------------------------------
 
 test.describe('Chord track with template', () => {
@@ -59,19 +59,110 @@ test.describe('Chord track with template', () => {
         await wait_for_workspace_ready(page);
     });
 
-    test('Harmonic-follow toggle flips aria-pressed', async ({ page }) => {
+    test('Harmonic-follow toggle flips aria-checked', async ({ page }) => {
         const chord_track = page.getByRole('region', { name: 'Chord track' });
         await expect(chord_track).toBeVisible();
 
-        const follow = chord_track.getByRole('button', { name: /harmonic following/i });
-        const before = await follow.getAttribute('aria-pressed');
+        const options = page.getByRole('button', { name: 'Chord track options' });
+        const follow = page.getByRole('menuitemcheckbox', { name: /harmonic following/i });
+        await chord_track.hover();
+        await options.click();
+        const before = await follow.getAttribute('aria-checked');
         await follow.click();
-        await expect(follow).not.toHaveAttribute('aria-pressed', before ?? '');
+        await chord_track.hover();
+        await options.click();
+        await expect(follow).not.toHaveAttribute('aria-checked', before ?? '');
+    });
+
+    test('A click on a section, flag or chord leaves Space and Delete where they were', async ({ page }) => {
+        // Pop Song ships sections but no markers, so the flag under test is added from the ruler.
+        await page.getByLabel('Beat ruler').click({ button: 'right', position: { x: 4 * 12 + 2, y: 15 } });
+        await page.getByRole('button', { name: 'Add Marker at Beat 4' }).click();
+        await expect(page.getByRole('button', { name: /^New Marker, bar 2, beat 1/ })).toBeVisible();
+
+        const items = [
+            page.getByRole('region', { name: 'Arrangement sections' }).getByRole('button').first(),
+            page.getByRole('group', { name: 'Timeline markers' }).getByRole('button').first(),
+            page.locator('[data-chord-event-id]').first(),
+        ];
+        const stop = page.getByTestId('transport-stop');
+        const readProject = () =>
+            page.evaluate(async () => {
+                const {
+                    trackStore,
+                    markerStore,
+                    clipSelectionStore,
+                }: typeof import('../../src/modules/Arrangement/stores') =
+                    await import('/src/modules/Arrangement/stores/index.ts');
+                const { undoStore }: typeof import('../../src/modules/Command/stores') =
+                    await import('/src/modules/Command/stores/index.ts');
+                const { chordTrackStore }: typeof import('../../src/modules/MIDI/stores') =
+                    await import('/src/modules/MIDI/stores/index.ts');
+                const { transportStore }: typeof import('../../src/modules/Transport/stores') =
+                    await import('/src/modules/Transport/stores/index.ts');
+                return {
+                    tracks: trackStore.value?.tracks.length,
+                    selectedClips: clipSelectionStore.value?.selectedClipIds.length,
+                    undoSteps: undoStore.value?.past.length ?? 0,
+                    clips: trackStore.value?.tracks.flatMap((track) => track.clips).length,
+                    sections: markerStore.value?.sections.length,
+                    markers: markerStore.value?.markers.length,
+                    chords: chordTrackStore.value?.events.length,
+                    isPlaying: transportStore.value?.isPlaying,
+                };
+            });
+        // Pop Song ships no clips, so give Delete one to remove: on the Kick row, well past the flag.
+        const kickRow = page
+            .getByRole('grid', { name: /Track list/i })
+            .first()
+            .locator('[data-track-id]')
+            .filter({ has: page.getByText('Kick', { exact: true }) });
+        const timeline = page.getByLabel('Timeline editor surface');
+        const rowBox = await kickRow.boundingBox();
+        const timelineBox = await timeline.boundingBox();
+        if (!rowBox || !timelineBox) {
+            throw new Error('the Kick row and the timeline must both be laid out');
+        }
+        const laneY = rowBox.y - timelineBox.y + rowBox.height / 2;
+        await timeline.click({ button: 'right', position: { x: 25 * 12 + 2, y: laneY } });
+        await page.getByRole('menuitem', { name: 'Add Clip Here' }).click();
+        await expect.poll(async () => (await readProject()).clips).toBeGreaterThan(0);
+        // A click on the empty lane puts the keyboard back on the timeline, with the playhead near the start.
+        await timeline.click({ position: { x: 2 * 12, y: laneY } });
+
+        const before = await readProject();
+        expect(before.clips).toBeGreaterThan(0);
+        expect(before.selectedClips).toBe(0);
+
+        for (const item of items) {
+            await item.click();
+            await expect(item).not.toBeFocused();
+            // With nothing selected, Delete has nothing to take. Space, pressed after it, shows the keys were read.
+            await page.keyboard.press('Delete');
+            await page.keyboard.press('Space');
+            await expect.poll(async () => (await readProject()).isPlaying).toBe(true);
+            expect(await readProject()).toEqual({ ...before, isPlaying: true });
+            await stop.click();
+
+            await page.keyboard.press(`${MOD}+a`);
+            await item.click();
+            await page.keyboard.press('Delete');
+            await expect.poll(readProject).toMatchObject({
+                ...before,
+                clips: 0,
+                undoSteps: before.undoSteps + 1,
+                isPlaying: false,
+            });
+            await page.keyboard.press(`${MOD}+z`);
+            await expect.poll(async () => (await readProject()).clips).toBe(before.clips);
+            await expect.poll(readProject).toEqual(before);
+        }
     });
 });
 
 // ---------------------------------------------------------------------------
-// Arrangement sections — right-click → Add Section grows the section list.
+// Arrangement sections — the first is added from the ruler's menu, which brings
+// the section bar; the bar then carries its own menus and keys.
 // ---------------------------------------------------------------------------
 
 test.describe('Arrangement sections', () => {
@@ -81,33 +172,54 @@ test.describe('Arrangement sections', () => {
         await add_track(page, 'MIDI');
     });
 
-    test('Right-click → Add Section creates a section', async ({ page }) => {
+    test('The ruler menu adds the first section, which brings the section bar', async ({ page }) => {
+        await expect(page.getByRole('region', { name: 'Arrangement sections' })).toHaveCount(0);
+
+        await createSection(page);
+    });
+
+    test('Sections are walked, renamed, moved and deleted from the keyboard', async ({ page }) => {
+        await createSection(page);
         const sections = page.getByRole('region', { name: 'Arrangement sections' });
-        await expect(sections.getByText('Right-click to add arrangement sections')).toBeVisible();
+        // Past the end of the first section, which the ruler's menu placed near the start.
+        await sections.click({ button: 'right', position: { x: 400, y: 10 } });
+        await page.getByRole('menu').getByRole('button', { name: 'Add Section', exact: true }).click();
+        const buttons = sections.getByRole('button');
+        await expect(buttons).toHaveCount(2);
 
-        const box = await sections.boundingBox();
-        if (!box) {
-            throw new Error('sections region missing');
-        }
-        await sections.click({ button: 'right', position: { x: 50, y: box.height * 0.5 } });
+        // The bar follows the track list's resize handle in the tab order.
+        await page.getByRole('separator', { name: 'Resize track list' }).focus();
+        await page.keyboard.press('Tab');
+        await expect(buttons.nth(0)).toBeFocused();
+        await page.keyboard.press('ArrowRight');
+        await expect(buttons.nth(1)).toBeFocused();
 
-        // The context menu is a floating surface (not role=menu); click by text.
-        await page.getByText('Add Section', { exact: true }).click();
-        await page.waitForTimeout(500);
+        await page.keyboard.press('Enter');
+        await page.getByRole('textbox', { name: 'Section name' }).fill('Bridge');
+        await page.keyboard.press('Enter');
+        const bridge = sections.getByRole('button', { name: /^Bridge, bar/ });
+        await expect(bridge).toBeFocused();
+        const placed = await bridge.getAttribute('aria-label');
 
-        // The empty hint is gone; a named section appears.
-        await expect(sections.getByText('Right-click to add arrangement sections')).toHaveCount(0);
-        await expect(sections.getByText(/New Section/i)).toBeVisible();
+        await page.keyboard.press('Alt+ArrowRight');
+        await expect(bridge).not.toHaveAccessibleName(placed ?? '');
+        await page.keyboard.press(`${MOD}+z`);
+        await expect(bridge).toHaveAccessibleName(placed ?? '');
+
+        await page.keyboard.press('Delete');
+        await expect(buttons).toHaveCount(1);
+        await expect(buttons.nth(0)).toBeFocused();
+        await page.keyboard.press(`${MOD}+z`);
+        await expect(buttons).toHaveCount(2);
     });
 
     async function createSection(page: import('@playwright/test').Page): Promise<void> {
         const sections = page.getByRole('region', { name: 'Arrangement sections' });
-        const box = await sections.boundingBox();
-        if (!box) {
-            throw new Error('sections region missing');
-        }
-        await sections.click({ button: 'right', position: { x: 50, y: box.height * 0.5 } });
-        await page.getByRole('menu').getByRole('button', { name: 'Add Section', exact: true }).click();
+        await page.getByLabel('Beat ruler').click({ button: 'right', position: { x: 50, y: 10 } });
+        await page
+            .getByRole('menu')
+            .getByRole('button', { name: /^Add Section at Beat \d+$/ })
+            .click();
         await expect(sections.getByText('New Section', { exact: true })).toBeVisible();
     }
 
@@ -186,11 +298,11 @@ test.describe('Adjustment layer interactions', () => {
     });
 
     test('Creating a volume adjustment layer adds a named row', async ({ page }) => {
+        // The strip appears with the first layer, which the track list's add menu creates.
         const strip = page.getByRole('region', { name: 'Adjustment layers' });
-        await strip.getByRole('button', { name: 'Add adjustment layer' }).click();
-        // The effect-type picker is a floating surface (not role=menu); click by text.
-        await page.getByText('Volume', { exact: true }).click();
-        await page.waitForTimeout(500);
+        await page.getByRole('button', { name: 'Add track' }).click();
+        await page.getByRole('menuitem', { name: 'Add adjustment layer' }).click();
+        await page.getByRole('menuitem', { name: 'Volume', exact: true }).click();
 
         await expect(strip.getByText(/Volume Layer/i)).toBeVisible();
     });

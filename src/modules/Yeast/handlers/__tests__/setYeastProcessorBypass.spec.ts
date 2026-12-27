@@ -161,4 +161,21 @@ describe('handleSetYeastProcessorBypass', () => {
         expect(handleSetYeastProcessorBypass.undoable).toBe(true);
         expect(handleSetYeastProcessorBypass.canReportConflict).toBe(true);
     });
+
+    it('defers live runtime projection during isolated-preview', () => {
+        seedRack(false);
+        const action = {
+            type: 'setYeastProcessorBypass' as const,
+            payload: { processorId: 'filter-1', bypassed: true, expectedBypassed: false },
+        };
+
+        const result = handleSetYeastProcessorBypass.execute(action, {
+            actions: [action],
+            actionIndex: 0,
+            executionMode: 'isolated-preview',
+        });
+
+        expect(result).toEqual({ status: 'written' });
+        expect(mocks.bypassUseCase).toHaveBeenCalledWith('yeast-1', 'filter-1', true, { deferRuntime: true });
+    });
 });

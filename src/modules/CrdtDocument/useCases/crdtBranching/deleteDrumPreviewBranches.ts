@@ -1,6 +1,6 @@
 import { type AppAction } from '#/utils/handlerContract';
 
-import { drumPreviewBranchNote } from '../../models/drumPreviewBranchNote';
+import { drumPreviewBranchNote } from '../../models/DrumPreviewBranchNote';
 import { automergeRepository } from '../../repositories/automergeRepository';
 import { branchStore } from '../../stores/branchStore';
 

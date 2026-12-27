@@ -101,6 +101,7 @@ describe('runtime graph project topology', () => {
         'builtin-drum-kit',
         'drum-kit',
         'builtin-drum-machine-808',
+        'yeast',
     ])('keeps %s in guarded project identity but excludes it only from Web Audio', (type) => {
         const track = TrackDummy.create({
             kind: 'midi',

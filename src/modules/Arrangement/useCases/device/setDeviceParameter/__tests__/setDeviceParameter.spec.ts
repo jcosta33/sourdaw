@@ -248,6 +248,33 @@ describe('setDeviceParameter', () => {
         expect(mocks.recordAutomationValue).not.toHaveBeenCalled();
     });
 
+    it.each(['write', 'touch', 'latch'] as const)('keeps Proof Lookahead manual in %s mode', (automationMode) => {
+        const track = createTrack({ id: 't1', name: 't1', kind: 'audio' });
+        track.devices = [
+            { id: 'proof-1', name: 'Proof', type: 'proof', bypassed: false, parameterValues: { lim_lookahead: 5 } },
+        ];
+        track.automationMode = automationMode;
+        setTrackState([track]);
+        mocks.transportStoreValue = { isPlaying: true };
+        expect(setDeviceParameter('proof-1', 'lim_lookahead', 10)).toBe(true);
+        expect(mocks.updateDeviceParam).toHaveBeenCalledWith('t1', 'proof-1', 'lim_lookahead', 10);
+        expect(mocks.recordAutomationValue).not.toHaveBeenCalled();
+    });
+
+    it.each(['write', 'touch', 'latch'] as const)('still records Proof Output Gain in %s mode', (automationMode) => {
+        const track = createTrack({ id: 't1', name: 't1', kind: 'audio' });
+        track.devices = [
+            { id: 'proof-1', name: 'Proof', type: 'proof', bypassed: false, parameterValues: { output_gain: 0 } },
+        ];
+        track.automationMode = automationMode;
+        setTrackState([track]);
+        mocks.transportStoreValue = { isPlaying: true };
+        mocks.captureGestureBeat.mockReturnValue(12);
+        expect(setDeviceParameter('proof-1', 'output_gain', -6)).toBe(true);
+        expect(mocks.updateDeviceParam).toHaveBeenCalledWith('t1', 'proof-1', 'output_gain', -6);
+        expect(mocks.recordAutomationValue).toHaveBeenCalledWith('t1', 'proof-1:output_gain', -6, 12);
+    });
+
     it.each(['write', 'touch', 'latch'] as const)('keeps Crust True Peak manual in %s mode', (automationMode) => {
         const track = createTrack({ id: 't1', name: 't1', kind: 'audio' });
         track.devices = [
