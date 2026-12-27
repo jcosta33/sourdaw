@@ -331,20 +331,20 @@ export type StderrMonitor = {
 
 function waitBounded(attach: (done: () => void) => () => void, timeoutMs: number): Promise<void> {
     return new Promise((resolve) => {
-        let settled = false;
+        const state = { settled: false };
         let timer: NodeJS.Timeout | undefined;
         let detach: (() => void) | undefined;
         const done = (): void => {
-            if (settled) {
+            if (state.settled) {
                 return;
             }
-            settled = true;
+            state.settled = true;
             clearTimeout(timer);
             detach?.();
             resolve();
         };
         detach = attach(done);
-        if (settled) {
+        if (state.settled) {
             detach();
         } else {
             timer = setTimeout(done, timeoutMs);
@@ -359,7 +359,7 @@ type StderrForwarder = {
 };
 
 function createStderrForwarder(stderr: Readable | null, forward: boolean): StderrForwarder {
-    let forwardingStopped = !forward;
+    const state = { forwardingStopped: !forward };
     let pendingWrites = 0;
     let onWritesIdle: (() => void) | undefined;
     let pausedForBackpressure = false;
@@ -385,13 +385,13 @@ function createStderrForwarder(stderr: Readable | null, forward: boolean): Stder
     };
 
     const maybeDetachParentError = (): void => {
-        if (forward && disposed && (pendingWrites === 0 || forwardingStopped)) {
+        if (forward && disposed && (pendingWrites === 0 || state.forwardingStopped)) {
             process.stderr.off('error', onParentError);
         }
     };
 
     const onParentError = (): void => {
-        forwardingStopped = true;
+        state.forwardingStopped = true;
         pendingWrites = 0;
         process.stderr.off('drain', onDrain);
         resumeChild();
@@ -408,7 +408,7 @@ function createStderrForwarder(stderr: Readable | null, forward: boolean): Stder
             onParentError();
             return;
         }
-        if (forwardingStopped) {
+        if (state.forwardingStopped) {
             return;
         }
         pendingWrites -= 1;
@@ -416,8 +416,10 @@ function createStderrForwarder(stderr: Readable | null, forward: boolean): Stder
         maybeDetachParentError();
     };
 
+    const isForwardingStopped = (): boolean => state.forwardingStopped;
+
     const write = (chunk: string | Uint8Array): void => {
-        if (forwardingStopped || process.stderr.destroyed || !process.stderr.writable) {
+        if (isForwardingStopped() || process.stderr.destroyed || !process.stderr.writable) {
             return;
         }
         pendingWrites += 1;
@@ -428,7 +430,7 @@ function createStderrForwarder(stderr: Readable | null, forward: boolean): Stder
             onParentError();
             return;
         }
-        if (!ok && !forwardingStopped && stderr !== null && !pausedForBackpressure) {
+        if (!ok && !isForwardingStopped() && stderr !== null && !pausedForBackpressure) {
             pausedForBackpressure = true;
             stderr.pause();
             process.stderr.once('drain', onDrain);
@@ -459,8 +461,12 @@ function createStderrForwarder(stderr: Readable | null, forward: boolean): Stder
     return { write, drain, dispose };
 }
 
+function hasUnref(stream: Readable): stream is Readable & { unref: () => void } {
+    return 'unref' in stream && typeof stream.unref === 'function';
+}
+
 function unrefIfSupported(stream: Readable): void {
-    if ('unref' in stream && typeof stream.unref === 'function') {
+    if (hasUnref(stream)) {
         stream.unref();
     }
 }
