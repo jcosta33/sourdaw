@@ -161,6 +161,35 @@ export const handleRegionEdgeKeyDown = (
     }
 };
 
+type FadeKeyTarget = { claim: true; nextFade: number | null } | { claim: false };
+
+const computeFadeKeyTarget = (
+    event: ReactKeyboardEvent<HTMLDivElement>,
+    currentFade: number,
+    maxFade: number
+): FadeKeyTarget => {
+    const step = event.shiftKey ? LARGE_NUDGE_BEATS : NUDGE_BEATS;
+    if (event.key === 'ArrowRight' || event.key === 'ArrowUp') {
+        return {
+            claim: true,
+            nextFade: currentFade >= maxFade ? null : Math.max(0, Math.min(maxFade, currentFade + step)),
+        };
+    }
+    if (event.key === 'ArrowLeft' || event.key === 'ArrowDown') {
+        return { claim: true, nextFade: Math.max(0, Math.min(maxFade, currentFade - step)) };
+    }
+    if (event.shiftKey) {
+        return { claim: false };
+    }
+    if (event.key === 'Home') {
+        return { claim: true, nextFade: 0 };
+    }
+    if (event.key === 'End') {
+        return { claim: true, nextFade: currentFade >= maxFade ? null : maxFade };
+    }
+    return { claim: false };
+};
+
 export const handleRegionFadeKeyDown = (
     event: ReactKeyboardEvent<HTMLDivElement>,
     region: AdjustmentRegion,
@@ -178,37 +207,18 @@ export const handleRegionFadeKeyDown = (
     const currentFade = fade === 'fadeIn' ? region.fadeInBeats : region.fadeOutBeats;
     const otherFade = fade === 'fadeIn' ? region.fadeOutBeats : region.fadeInBeats;
     const maxFade = getMaxFadeBeats(region, otherFade);
-    const step = event.shiftKey ? LARGE_NUDGE_BEATS : NUDGE_BEATS;
-
-    let nextFade: number;
-    if (event.key === 'ArrowRight' || event.key === 'ArrowUp') {
-        claimKey(event);
-        if (currentFade >= maxFade) {
-            return;
-        }
-        nextFade = Math.max(0, Math.min(maxFade, currentFade + step));
-    } else if (event.key === 'ArrowLeft' || event.key === 'ArrowDown') {
-        claimKey(event);
-        nextFade = Math.max(0, Math.min(maxFade, currentFade - step));
-    } else if (event.key === 'Home' && !event.shiftKey) {
-        claimKey(event);
-        nextFade = 0;
-    } else if (event.key === 'End' && !event.shiftKey) {
-        claimKey(event);
-        if (currentFade >= maxFade) {
-            return;
-        }
-        nextFade = maxFade;
-    } else {
+    const target = computeFadeKeyTarget(event, currentFade, maxFade);
+    if (!target.claim) {
         return;
     }
 
-    if (nextFade === currentFade) {
+    claimKey(event);
+    if (target.nextFade === null || target.nextFade === currentFade) {
         return;
     }
     if (fade === 'fadeIn') {
-        setFades(nextFade, otherFade);
+        setFades(target.nextFade, otherFade);
         return;
     }
-    setFades(otherFade, nextFade);
+    setFades(otherFade, target.nextFade);
 };

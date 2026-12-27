@@ -1814,10 +1814,11 @@ describe('AdjustmentLayerStrip', () => {
                 fireEvent.keyDown(getFade('Fade in'), { key: 'ArrowRight', shiftKey: true });
                 fireEvent.keyDown(getFade('Fade out'), { key: 'ArrowRight', shiftKey: true });
 
-                const calls = mocks.executeUserAppAction.mock.calls
-                    .map((call) => call[0] as { type: string; payload: unknown })
-                    .filter((action) => action.type === 'setLayerFades')
-                    .map((action) => action.payload);
+                const actions = mocks.executeUserAppAction.mock.calls.map(
+                    (call) => call[0] as { type: string; payload: unknown }
+                );
+                const fadeActions = actions.filter((action) => action.type === 'setLayerFades');
+                const calls = fadeActions.map((action) => action.payload);
 
                 expect(calls).toEqual([
                     { regionId: 'r1', fadeInBeats: 0, fadeOutBeats: 5.5 },
