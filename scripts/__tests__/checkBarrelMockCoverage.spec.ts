@@ -1004,7 +1004,7 @@ describe('checkBarrelMockCoverage — the real tree', () => {
     // `presentations/views` — the name has to keep meaning what it says.
     //
     // "No violations" is only a coverage claim when something was analysed. For
-    // `stores`, `useCases`, and `presentations/views` that population must be nonzero — an
+    // `stores`, `useCases`, `ports`, and `presentations/views` that population must be nonzero — an
     // empty gate proves nothing. `events` is the deliberate exception: no spec
     // mocks an `events` contract barrel today, so its population is zero and its
     // claim is a pre-commitment, not a measurement. Asserting that zero explicitly
@@ -1027,7 +1027,13 @@ describe('checkBarrelMockCoverage — the real tree', () => {
     // narrowing away `presentations/views` would otherwise delete the claim this
     // whole file exists to make, silently, with nothing forcing a second look.
     it('claims every barrel kind the gate blocks on', () => {
-        expect([...gatedBarrelKinds].toSorted()).toEqual(['events', 'presentations/views', 'stores', 'useCases']);
+        expect([...gatedBarrelKinds].toSorted()).toEqual([
+            'events',
+            'ports',
+            'presentations/views',
+            'stores',
+            'useCases',
+        ]);
     });
 
     it('derived enough to have a verdict — no spec parses, resolves or walks to nothing', () => {
@@ -1049,7 +1055,7 @@ describe('checkBarrelMockCoverage — the real tree', () => {
     });
 
     /**
-     * `--all` and the default gate now cover the same four contract-barrel kinds.
+     * `--all` and the default gate now cover the same five contract-barrel kinds.
      * Keeping both scans equivalent proves the CLI widening flag cannot expose debt
      * that the enforced path misses, while the derivation floors prevent two empty
      * analyses from satisfying the comparison.

@@ -2,6 +2,7 @@ import { inject } from '#/infra/di/inject';
 import { logger } from '#/infra/logger/appLogger';
 
 import { requestMicPermission } from '../../repositories/audioRecorder/requestMicPermission';
+import { enumerateAudioDevices } from '../../repositories/enumerateAudioDevices';
 
 export type AudioDeviceInfo = {
     id: string;
@@ -31,11 +32,11 @@ function toAudioDeviceInfo(device: AudioDeviceEntry): AudioDeviceInfo {
     };
 }
 
-export const getAudioDevices = inject({ logger, requestMicPermission })(
-    ({ logger, requestMicPermission }) =>
+export const getAudioDevices = inject({ logger, requestMicPermission, enumerateAudioDevices })(
+    ({ logger, requestMicPermission, enumerateAudioDevices }) =>
         async function getAudioDevices(): Promise<AudioDeviceInfo[]> {
             try {
-                const enumerated = await navigator.mediaDevices.enumerateDevices();
+                const enumerated = await enumerateAudioDevices();
                 let audioDevices = enumerated.filter(isAudioDevice);
 
                 // Browsers redact every `label` to '' until the page has held a
@@ -55,7 +56,7 @@ export const getAudioDevices = inject({ logger, requestMicPermission })(
                 if (audioDevices.length > 0 && allLabelsRedacted) {
                     const granted = await requestMicPermission();
                     if (granted) {
-                        const relabelled = await navigator.mediaDevices.enumerateDevices();
+                        const relabelled = await enumerateAudioDevices();
                         audioDevices = relabelled.filter(isAudioDevice);
                     }
                 }

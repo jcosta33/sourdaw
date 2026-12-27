@@ -49,7 +49,7 @@ import {
     prepareMidiTimeStateRestore,
 } from '#/modules/MIDI/useCases';
 import { getProjectHandlers } from '#/modules/Project/useCases';
-import { readTempoAtBeat, tempoMapStore } from '#/modules/Transport/stores';
+import { readTempoAtBeat, tempoMapStore, timeSignatureMapStore } from '#/modules/Transport/stores';
 import {
     getTransportHandlers,
     isValidTimelineMapStateRestorePlan,
@@ -70,6 +70,7 @@ import {
 import { TrackDummy } from '../../../__tests__/TrackDummy';
 import { createTake, createTakeLane, type Take, type TakeLane } from '../../../models/TakeLane';
 import { gainEnvelopeStore } from '../../../stores/gainEnvelopeStore';
+import { markerStore } from '../../../stores/markerStore';
 import { takeLaneStore, type TakeLaneStoreState } from '../../../stores/takeLaneStore';
 import { trackStore, type TrackStoreState } from '../../../stores/trackStore';
 import { setWarpState, warpStateStore } from '../../../stores/warpStates';
@@ -546,12 +547,12 @@ describe('Delete Time take ownership through Command and CRDT', () => {
         ['selected', 'shifted', 6, 8, 0.25, 0.25, 0.25, 6, 8],
         ['global', 'signed', 3, 8, -1, -0.5, -0.5, 2, 6],
         ['selected', 'signed', 3, 8, -1, -0.5, -0.5, 4, 8],
-        ['global', 'loop', 3, 11, 0.25, 1.25, 0.75, 2, 9],
-        ['selected', 'loop', 3, 11, 0.25, 1.25, 0.75, 4, 11],
-        ['global', 'implicit loop', 3, 11, 0.25, 1.25, 0.75, 2, 9],
-        ['selected', 'implicit loop', 3, 11, 0.25, 1.25, 0.75, 4, 11],
-        ['global', 'spanning loop', 0, 8, 0.25, 0.25, 2.25, 2, 6],
-        ['selected', 'spanning loop', 0, 8, 0.25, 0.25, 2.25, 4, 8],
+        ['global', 'loop', 3, 11, 0.25, 1.25, 1.25, 2, 9],
+        ['selected', 'loop', 3, 11, 0.25, 1.25, 1.25, 4, 11],
+        ['global', 'implicit loop', 3, 11, 0.25, 1.25, 1.25, 2, 9],
+        ['selected', 'implicit loop', 3, 11, 0.25, 1.25, 1.25, 4, 11],
+        ['global', 'spanning loop', 0, 8, 0.25, 0.25, 4.25, 2, 6],
+        ['selected', 'spanning loop', 0, 8, 0.25, 0.25, 4.25, 4, 8],
         ['global', 'tempo map', 3, 8, 0.25, 1.25, 1.25, 2, 6],
         ['selected', 'tempo map', 3, 8, 0.25, 1.25, 1.25, 4, 8],
     ] as const)(
@@ -1746,5 +1747,596 @@ describe('Delete Time take ownership through Command and CRDT', () => {
         expect(readMapsAroundTimeEdit()).toEqual(deleted);
         await undo();
         expect(readMapsAroundTimeEdit()).toEqual(original);
+    });
+
+    it('preserves disjoint peer tempo and meter edits across Delete Time undo, redo, and reload', async () => {
+        hydrateProductionContracts();
+        trackStore.set({
+            tracks: [
+                TrackDummy.create({
+                    id: 'track-1',
+                    kind: 'midi',
+                    clips: [
+                        ClipDummy.create({
+                            id: 'clip-after',
+                            trackId: 'track-1',
+                            type: 'midi',
+                            startBeat: 12,
+                            endBeat: 16,
+                        }),
+                    ],
+                }),
+            ],
+            selectedTrackId: 'track-1',
+            ghostClips: [],
+        });
+        const initialTempo = [
+            { id: 't0', beat: 0, tempo: 120, curve: 'instant' as const },
+            { id: 't-cut', beat: 5, tempo: 150, curve: 'instant' as const },
+            { id: 't-shift', beat: 12, tempo: 130, curve: 'instant' as const },
+        ];
+        const initialMeters = [
+            { id: 'm0', beat: 0, numerator: 4, denominator: 4 },
+            { id: 'm-cut', beat: 6, numerator: 3, denominator: 4 },
+            { id: 'm-shift', beat: 12, numerator: 5, denominator: 4 },
+        ];
+        tempoMapStore.set({ changes: initialTempo });
+        timeSignatureMapStore.set({ changes: initialMeters });
+        flushAutomergeStorageWrites();
+
+        await executeAppAction({ type: 'deleteTime', payload: { startBeat: 4, endBeat: 8 } });
+        const deletedTempo = structuredClone(tempoMapStore.value?.changes ?? []);
+        const deletedMeters = structuredClone(timeSignatureMapStore.value?.changes ?? []);
+        expect(deletedTempo.find((change) => change.id === 't-shift')?.beat).toBe(8);
+        expect(deletedMeters.find((change) => change.id === 'm-shift')?.beat).toBe(8);
+
+        mutateCrdtDoc<{
+            tempoMap: NonNullable<typeof tempoMapStore.value>;
+            timeSignatureMap: NonNullable<typeof timeSignatureMapStore.value>;
+        }>({
+            id: 'root',
+            changeFn: (project) => {
+                const firstTempo = project.tempoMap.changes[0];
+                if (!firstTempo) {
+                    throw new Error('Expected initial tempo change');
+                }
+                firstTempo.tempo = 100;
+                project.tempoMap.changes.push({ id: 'peer-t64', beat: 64, tempo: 95, curve: 'instant' });
+                project.timeSignatureMap.changes.push({ id: 'peer-m64', beat: 64, numerator: 6, denominator: 8 });
+            },
+        });
+
+        const expectedUndoneTempo = [
+            { id: 't0', beat: 0, tempo: 100, curve: 'instant' as const },
+            { id: 't-cut', beat: 5, tempo: 150, curve: 'instant' as const },
+            { id: 't-shift', beat: 12, tempo: 130, curve: 'instant' as const },
+            { id: 'peer-t64', beat: 64, tempo: 95, curve: 'instant' as const },
+        ];
+        const expectedUndoneMeters = [
+            { id: 'm0', beat: 0, numerator: 4, denominator: 4 },
+            { id: 'm-cut', beat: 6, numerator: 3, denominator: 4 },
+            { id: 'm-shift', beat: 12, numerator: 5, denominator: 4 },
+            { id: 'peer-m64', beat: 64, numerator: 6, denominator: 8 },
+        ];
+        const expectedRedoneTempo = [
+            ...deletedTempo.map((change) => (change.id === 't0' ? { ...change, tempo: 100 } : change)),
+            { id: 'peer-t64', beat: 64, tempo: 95, curve: 'instant' as const },
+        ];
+        const expectedRedoneMeters = [...deletedMeters, { id: 'peer-m64', beat: 64, numerator: 6, denominator: 8 }];
+
+        await expect(undo()).resolves.toEqual({ headConsumed: true });
+        expect(clips()[0]).toMatchObject({ startBeat: 12, endBeat: 16 });
+        expect(tempoMapStore.value?.changes).toEqual(expectedUndoneTempo);
+        expect(timeSignatureMapStore.value?.changes).toEqual(expectedUndoneMeters);
+
+        await redo();
+        expect(clips()[0]).toMatchObject({ startBeat: 8, endBeat: 12 });
+        expect(tempoMapStore.value?.changes).toEqual(expectedRedoneTempo);
+        expect(timeSignatureMapStore.value?.changes).toEqual(expectedRedoneMeters);
+
+        await vi.waitFor(() => expect(countUndoEntriesIn(sessionStorage.getItem('sourdaw-undo-session'))).toBe(1));
+        projectCrdtToStores({ resetProjections: true });
+        hydrateProductionContracts();
+        await expect(undo()).resolves.toEqual({ headConsumed: true });
+        expect(clips()[0]).toMatchObject({ startBeat: 12, endBeat: 16 });
+        expect(tempoMapStore.value?.changes).toEqual(expectedUndoneTempo);
+        expect(timeSignatureMapStore.value?.changes).toEqual(expectedUndoneMeters);
+    });
+
+    it.each([
+        {
+            name: 'peer edits carried tempo',
+            initialTempo: [
+                { id: 't0', beat: 0, tempo: 120, curve: 'instant' as const },
+                { id: 't-cut', beat: 6, tempo: 150, curve: 'instant' as const },
+            ],
+            initialMeters: [{ id: 'm0', beat: 0, numerator: 4, denominator: 4 }],
+            applyConflict: () => {
+                mutateCrdtDoc<{ tempoMap: NonNullable<typeof tempoMapStore.value> }>({
+                    id: 'root',
+                    changeFn: (project) => {
+                        const carried = project.tempoMap.changes.find((change) => change.beat === 4);
+                        if (!carried) {
+                            throw new Error('Expected carried tempo at beat 4');
+                        }
+                        carried.tempo = 160;
+                    },
+                });
+            },
+        },
+        {
+            name: 'peer edits carried meter',
+            initialTempo: [{ id: 't0', beat: 0, tempo: 120, curve: 'instant' as const }],
+            initialMeters: [
+                { id: 'm0', beat: 0, numerator: 4, denominator: 4 },
+                { id: 'm-cut', beat: 6, numerator: 3, denominator: 4 },
+            ],
+            applyConflict: () => {
+                mutateCrdtDoc<{ timeSignatureMap: NonNullable<typeof timeSignatureMapStore.value> }>({
+                    id: 'root',
+                    changeFn: (project) => {
+                        const carried = project.timeSignatureMap.changes.find((change) => change.beat === 5);
+                        if (!carried) {
+                            throw new Error('Expected carried 3/4 meter at beat 5');
+                        }
+                        carried.numerator = 7;
+                    },
+                });
+            },
+        },
+        {
+            name: 'peer edits shifted tempo',
+            initialTempo: [
+                { id: 't0', beat: 0, tempo: 120, curve: 'instant' as const },
+                { id: 't-shift', beat: 12, tempo: 130, curve: 'instant' as const },
+            ],
+            initialMeters: [{ id: 'm0', beat: 0, numerator: 4, denominator: 4 }],
+            applyConflict: () => {
+                mutateCrdtDoc<{ tempoMap: NonNullable<typeof tempoMapStore.value> }>({
+                    id: 'root',
+                    changeFn: (project) => {
+                        const shifted = project.tempoMap.changes.find((change) => change.id === 't-shift');
+                        if (!shifted) {
+                            throw new Error('Expected shifted tempo t-shift');
+                        }
+                        shifted.tempo = 145;
+                    },
+                });
+            },
+        },
+        {
+            name: 'peer edits shifted meter',
+            initialTempo: [{ id: 't0', beat: 0, tempo: 120, curve: 'instant' as const }],
+            initialMeters: [
+                { id: 'm0', beat: 0, numerator: 4, denominator: 4 },
+                { id: 'm-shift', beat: 12, numerator: 3, denominator: 4 },
+            ],
+            applyConflict: () => {
+                mutateCrdtDoc<{ timeSignatureMap: NonNullable<typeof timeSignatureMapStore.value> }>({
+                    id: 'root',
+                    changeFn: (project) => {
+                        const shifted = project.timeSignatureMap.changes.find((change) => change.id === 'm-shift');
+                        if (!shifted) {
+                            throw new Error('Expected shifted meter m-shift');
+                        }
+                        shifted.numerator = 5;
+                    },
+                });
+            },
+        },
+        {
+            name: 'peer edits governing meter predecessor before carried meter',
+            initialTempo: [{ id: 't0', beat: 0, tempo: 120, curve: 'instant' as const }],
+            initialMeters: [
+                { id: 'm0', beat: 0, numerator: 3, denominator: 4 },
+                { id: 'm-shift', beat: 10, numerator: 6, denominator: 8 },
+            ],
+            applyConflict: () => {
+                mutateCrdtDoc<{ timeSignatureMap: NonNullable<typeof timeSignatureMapStore.value> }>({
+                    id: 'root',
+                    changeFn: (project) => {
+                        const governing = project.timeSignatureMap.changes.find((change) => change.id === 'm0');
+                        if (!governing) {
+                            throw new Error('Expected governing meter m0');
+                        }
+                        governing.numerator = 4;
+                    },
+                });
+            },
+        },
+        {
+            name: 'peer inserts intervening meter before carried meter',
+            initialTempo: [{ id: 't0', beat: 0, tempo: 120, curve: 'instant' as const }],
+            initialMeters: [
+                { id: 'm0', beat: 0, numerator: 3, denominator: 4 },
+                { id: 'm-shift', beat: 10, numerator: 6, denominator: 8 },
+            ],
+            applyConflict: () => {
+                mutateCrdtDoc<{ timeSignatureMap: NonNullable<typeof timeSignatureMapStore.value> }>({
+                    id: 'root',
+                    changeFn: (project) => {
+                        project.timeSignatureMap.changes.splice(1, 0, {
+                            id: 'peer-m',
+                            beat: 2,
+                            numerator: 4,
+                            denominator: 4,
+                        });
+                    },
+                });
+            },
+        },
+        {
+            name: 'peer adds a tempo change on a deleted/carried beat',
+            initialTempo: [
+                { id: 't0', beat: 0, tempo: 120, curve: 'instant' as const },
+                { id: 't-cut', beat: 6, tempo: 150, curve: 'instant' as const },
+            ],
+            initialMeters: [{ id: 'm0', beat: 0, numerator: 4, denominator: 4 }],
+            applyConflict: () => {
+                mutateCrdtDoc<{ tempoMap: NonNullable<typeof tempoMapStore.value> }>({
+                    id: 'root',
+                    changeFn: (project) => {
+                        project.tempoMap.changes.push({ id: 'peer-on-cut', beat: 6, tempo: 110, curve: 'instant' });
+                    },
+                });
+            },
+        },
+        {
+            name: 'peer adds a meter change on a shifted beat',
+            initialTempo: [{ id: 't0', beat: 0, tempo: 120, curve: 'instant' as const }],
+            initialMeters: [
+                { id: 'm0', beat: 0, numerator: 4, denominator: 4 },
+                { id: 'm-shift', beat: 12, numerator: 3, denominator: 4 },
+            ],
+            applyConflict: () => {
+                mutateCrdtDoc<{ timeSignatureMap: NonNullable<typeof timeSignatureMapStore.value> }>({
+                    id: 'root',
+                    changeFn: (project) => {
+                        project.timeSignatureMap.changes.push({
+                            id: 'peer-on-shifted',
+                            beat: 8,
+                            numerator: 2,
+                            denominator: 4,
+                        });
+                    },
+                });
+            },
+        },
+        {
+            name: 'peer edits split linear ramp predecessor',
+            initialTempo: [
+                { id: 'ramp-start', beat: 0, tempo: 100, curve: 'linear' as const },
+                { id: 'ramp-end', beat: 12, tempo: 160, curve: 'instant' as const },
+            ],
+            initialMeters: [{ id: 'm0', beat: 0, numerator: 4, denominator: 4 }],
+            applyConflict: () => {
+                mutateCrdtDoc<{ tempoMap: NonNullable<typeof tempoMapStore.value> }>({
+                    id: 'root',
+                    changeFn: (project) => {
+                        const rampStart = project.tempoMap.changes[0];
+                        if (!rampStart) {
+                            throw new Error('Expected ramp-start tempo change');
+                        }
+                        rampStart.tempo = 110;
+                    },
+                });
+            },
+        },
+        {
+            name: 'peer inserts a tempo change inside a cut ramp',
+            initialTempo: [
+                { id: 'ramp-start', beat: 0, tempo: 100, curve: 'linear' as const },
+                { id: 'ramp-end', beat: 12, tempo: 160, curve: 'instant' as const },
+            ],
+            initialMeters: [{ id: 'm0', beat: 0, numerator: 4, denominator: 4 }],
+            applyConflict: () => {
+                mutateCrdtDoc<{ tempoMap: NonNullable<typeof tempoMapStore.value> }>({
+                    id: 'root',
+                    changeFn: (project) => {
+                        project.tempoMap.changes.splice(1, 0, {
+                            id: 'peer-mid-ramp',
+                            beat: 2,
+                            tempo: 112,
+                            curve: 'instant',
+                        });
+                    },
+                });
+            },
+        },
+    ])(
+        'refuses Delete Time undo with clips, maps, and history untouched when $name',
+        async ({ initialTempo, initialMeters, applyConflict }) => {
+            hydrateProductionContracts();
+            trackStore.set({
+                tracks: [
+                    TrackDummy.create({
+                        id: 'track-1',
+                        kind: 'midi',
+                        clips: [
+                            ClipDummy.create({
+                                id: 'clip-after',
+                                trackId: 'track-1',
+                                type: 'midi',
+                                startBeat: 12,
+                                endBeat: 16,
+                            }),
+                        ],
+                    }),
+                ],
+                selectedTrackId: 'track-1',
+                ghostClips: [],
+            });
+            tempoMapStore.set({ changes: initialTempo });
+            timeSignatureMapStore.set({ changes: initialMeters });
+            flushAutomergeStorageWrites();
+
+            await executeAppAction({ type: 'deleteTime', payload: { startBeat: 4, endBeat: 8 } });
+            applyConflict();
+
+            const tempoBeforeUndo = structuredClone(tempoMapStore.value);
+            const metersBeforeUndo = structuredClone(timeSignatureMapStore.value);
+            const clipsBeforeUndo = structuredClone(clips());
+            const historyBeforeUndo = undoStore.value;
+
+            await expect(undo()).resolves.toEqual({ headConsumed: false });
+            expect(clips()).toEqual(clipsBeforeUndo);
+            expect(tempoMapStore.value).toEqual(tempoBeforeUndo);
+            expect(timeSignatureMapStore.value).toEqual(metersBeforeUndo);
+            expect(undoStore.value).toBe(historyBeforeUndo);
+        }
+    );
+
+    it('preserves disjoint markers and sections across Delete Time undo, redo, and binary reopen', async () => {
+        type MarkerDoc = {
+            markers: NonNullable<typeof markerStore.value>;
+            tempoMap: NonNullable<typeof tempoMapStore.value>;
+            timeSignatureMap: NonNullable<typeof timeSignatureMapStore.value>;
+            tracks: TrackStoreState;
+        };
+
+        hydrateProductionContracts();
+        trackStore.set({
+            tracks: [
+                TrackDummy.create({
+                    id: 'track-1',
+                    kind: 'midi',
+                    clips: [
+                        ClipDummy.create({
+                            id: 'clip-after',
+                            trackId: 'track-1',
+                            type: 'midi',
+                            startBeat: 8,
+                            endBeat: 12,
+                        }),
+                    ],
+                }),
+            ],
+            selectedTrackId: 'track-1',
+            ghostClips: [],
+        });
+        markerStore.set({
+            markers: [
+                { id: 'm-1', beat: 1, name: 'Before', color: '#111111' },
+                { id: 'm-4', beat: 4, name: 'Inside', color: '#222222' },
+                { id: 'm-8', beat: 8, name: 'After', color: '#333333' },
+            ],
+            sections: [{ id: 'sec-span', startBeat: 0, endBeat: 10, name: 'Verse', color: '#444444' }],
+        });
+        tempoMapStore.set({
+            changes: [
+                { id: 't-0', beat: 0, tempo: 120, curve: 'linear' },
+                { id: 't-8', beat: 8, tempo: 180, curve: 'instant' },
+            ],
+        });
+        timeSignatureMapStore.set({
+            changes: [
+                { id: 'ts-0', beat: 0, numerator: 4, denominator: 4 },
+                { id: 'ts-8', beat: 8, numerator: 3, denominator: 4 },
+            ],
+        });
+        flushAutomergeStorageWrites();
+
+        const originalMarkers = structuredClone(markerStore.value!);
+        const originalTempo = structuredClone(tempoMapStore.value!);
+        const originalMeters = structuredClone(timeSignatureMapStore.value!);
+
+        await executeAppAction({ type: 'deleteTime', payload: { startBeat: 2, endBeat: 6 } });
+        const deletedMarkers = structuredClone(markerStore.value!);
+        expect(deletedMarkers.markers).toEqual([
+            { id: 'm-1', beat: 1, name: 'Before', color: '#111111' },
+            { id: 'm-8', beat: 4, name: 'After', color: '#333333' },
+        ]);
+        expect(deletedMarkers.sections).toHaveLength(2);
+        expect(deletedMarkers.sections[0]).toEqual({
+            id: 'sec-span',
+            startBeat: 0,
+            endBeat: 2,
+            name: 'Verse (L)',
+            color: '#444444',
+        });
+        expect(deletedMarkers.sections[1]).toMatchObject({
+            startBeat: 2,
+            endBeat: 6,
+            name: 'Verse (R)',
+            color: '#444444',
+        });
+        const deletedTempo = structuredClone(tempoMapStore.value!);
+        const deletedMeters = structuredClone(timeSignatureMapStore.value!);
+
+        await vi.waitFor(() => expect(countUndoEntriesIn(sessionStorage.getItem('sourdaw-undo-session'))).toBe(1));
+        const doc = getCrdtDoc<MarkerDoc>('root')!;
+        replaceCrdtDocInLineage({ id: 'root', doc: Automerge.load<MarkerDoc>(Automerge.save(doc)) });
+        projectCrdtToStores({ resetProjections: true });
+        hydrateProductionContracts();
+
+        await executeAppAction(
+            {
+                type: 'addMarker',
+                payload: { markerId: 'peer-m-05', beat: 0.5, name: 'Peer', color: '#555555' },
+            },
+            { skipUndo: true }
+        );
+        const peerSection = {
+            id: 'peer-sec',
+            startBeat: 12,
+            endBeat: 16,
+            name: 'Outro',
+            color: '#666666',
+        };
+        mutateCrdtDoc<MarkerDoc>({
+            id: 'root',
+            changeFn: (project) => {
+                project.markers.sections.push(peerSection);
+            },
+        });
+        flushAutomergeStorageWrites();
+
+        const expectedUndoneMarkers = {
+            markers: [...originalMarkers.markers, { id: 'peer-m-05', beat: 0.5, name: 'Peer', color: '#555555' }],
+            sections: [...originalMarkers.sections, peerSection],
+        };
+        const expectedRedoneMarkers = {
+            markers: [...deletedMarkers.markers, { id: 'peer-m-05', beat: 0.5, name: 'Peer', color: '#555555' }],
+            sections: [...deletedMarkers.sections, peerSection],
+        };
+
+        await expect(undo()).resolves.toEqual({ headConsumed: true });
+        expect(markerStore.value).toEqual(expectedUndoneMarkers);
+        expect(getCrdtDoc<MarkerDoc>('root')?.markers).toEqual(expectedUndoneMarkers);
+        expect(clips()[0]).toMatchObject({ id: 'clip-after', startBeat: 8, endBeat: 12 });
+        expect(tempoMapStore.value).toEqual(originalTempo);
+        expect(timeSignatureMapStore.value).toEqual(originalMeters);
+
+        await redo();
+        expect(markerStore.value).toEqual(expectedRedoneMarkers);
+        expect(getCrdtDoc<MarkerDoc>('root')?.markers).toEqual(expectedRedoneMarkers);
+        expect(clips()[0]).toMatchObject({ id: 'clip-after', startBeat: 4, endBeat: 8 });
+        expect(tempoMapStore.value).toEqual(deletedTempo);
+        expect(timeSignatureMapStore.value).toEqual(deletedMeters);
+    });
+
+    it.each([
+        {
+            name: 'peer edits a shifted marker',
+            applyConflict: () => {
+                mutateCrdtDoc<{ markers: NonNullable<typeof markerStore.value> }>({
+                    id: 'root',
+                    changeFn: (project) => {
+                        const shifted = project.markers.markers.find((m) => m.id === 'm-8');
+                        if (!shifted) {
+                            throw new Error('Expected shifted marker m-8');
+                        }
+                        shifted.name = 'Renamed';
+                    },
+                });
+            },
+        },
+        {
+            name: 'peer deletes a shifted marker',
+            applyConflict: () => {
+                mutateCrdtDoc<{ markers: NonNullable<typeof markerStore.value> }>({
+                    id: 'root',
+                    changeFn: (project) => {
+                        const index = project.markers.markers.findIndex((m) => m.id === 'm-8');
+                        if (index === -1) {
+                            throw new Error('Expected shifted marker m-8');
+                        }
+                        project.markers.markers.splice(index, 1);
+                    },
+                });
+            },
+        },
+        {
+            name: 'peer edits the left split section',
+            applyConflict: () => {
+                mutateCrdtDoc<{ markers: NonNullable<typeof markerStore.value> }>({
+                    id: 'root',
+                    changeFn: (project) => {
+                        const left = project.markers.sections.find((s) => s.id === 'sec-span');
+                        if (!left) {
+                            throw new Error('Expected left split section sec-span');
+                        }
+                        left.name = 'Edited L';
+                    },
+                });
+            },
+        },
+        {
+            name: 'peer edits the right split section',
+            applyConflict: () => {
+                mutateCrdtDoc<{ markers: NonNullable<typeof markerStore.value> }>({
+                    id: 'root',
+                    changeFn: (project) => {
+                        const right = project.markers.sections.find((s) => s.id !== 'sec-span');
+                        if (!right) {
+                            throw new Error('Expected right split section');
+                        }
+                        right.name = 'Edited R';
+                    },
+                });
+            },
+        },
+        {
+            name: 'peer deletes the right split section',
+            applyConflict: () => {
+                mutateCrdtDoc<{ markers: NonNullable<typeof markerStore.value> }>({
+                    id: 'root',
+                    changeFn: (project) => {
+                        const index = project.markers.sections.findIndex((s) => s.id !== 'sec-span');
+                        if (index === -1) {
+                            throw new Error('Expected right split section');
+                        }
+                        project.markers.sections.splice(index, 1);
+                    },
+                });
+            },
+        },
+    ])('refuses Delete Time undo atomically when $name', async ({ applyConflict }) => {
+        hydrateProductionContracts();
+        trackStore.set({
+            tracks: [
+                TrackDummy.create({
+                    id: 'track-1',
+                    kind: 'midi',
+                    clips: [
+                        ClipDummy.create({
+                            id: 'clip-after',
+                            trackId: 'track-1',
+                            type: 'midi',
+                            startBeat: 8,
+                            endBeat: 12,
+                        }),
+                    ],
+                }),
+            ],
+            selectedTrackId: 'track-1',
+            ghostClips: [],
+        });
+        markerStore.set({
+            markers: [
+                { id: 'm-1', beat: 1, name: 'Before', color: '#111111' },
+                { id: 'm-4', beat: 4, name: 'Inside', color: '#222222' },
+                { id: 'm-8', beat: 8, name: 'After', color: '#333333' },
+            ],
+            sections: [{ id: 'sec-span', startBeat: 0, endBeat: 10, name: 'Verse', color: '#444444' }],
+        });
+        flushAutomergeStorageWrites();
+
+        await executeAppAction({ type: 'deleteTime', payload: { startBeat: 2, endBeat: 6 } });
+        applyConflict();
+        flushAutomergeStorageWrites();
+
+        const markersBeforeUndo = structuredClone(markerStore.value);
+        const clipsBeforeUndo = structuredClone(clips());
+        const historyBeforeUndo = undoStore.value;
+        const docBeforeUndo = structuredClone(
+            getCrdtDoc<{ markers: NonNullable<typeof markerStore.value> }>('root')?.markers
+        );
+
+        await expect(undo()).resolves.toEqual({ headConsumed: false });
+        expect(markerStore.value).toEqual(markersBeforeUndo);
+        expect(getCrdtDoc<{ markers: NonNullable<typeof markerStore.value> }>('root')?.markers).toEqual(docBeforeUndo);
+        expect(clips()).toEqual(clipsBeforeUndo);
+        expect(undoStore.value).toBe(historyBeforeUndo);
     });
 });

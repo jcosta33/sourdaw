@@ -68,14 +68,14 @@ describe('initTimelineScrollClamp', () => {
         trackStore.set({ tracks, selectedTrackId: null });
         setTimelineViewportHeight(100);
         setScrollY(1000);
-        expect(timelineViewStore.value?.scrollY).toBe(126);
+        expect(timelineViewStore.value?.scrollY).toBe(127);
 
         trackStore.set({
             tracks: tracks.map((track) => (track.id === 'folder' ? { ...track, collapsed: true } : track)),
             selectedTrackId: null,
         });
 
-        // Only the 26px folder row remains, which fits the 100px viewport.
+        // Only the 27px folder row remains, which fits the 100px viewport.
         expect(timelineViewStore.value?.scrollY).toBe(0);
     });
 

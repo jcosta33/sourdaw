@@ -2,6 +2,7 @@ import { removeSend as engineRemoveSend, setSend as engineSetSend } from '#/modu
 
 import { getTrackById } from '../../../repositories/track/getTrackById';
 import { updateTrack } from '../../../repositories/track/updateTrack';
+import { applySoloLogic } from '../../toggleTrackState/applySoloLogic';
 
 type RemoveSendOptions = {
     deferRuntimeEffect?: boolean;
@@ -43,15 +44,18 @@ export function removeSend(
             return;
         }
         engineRemoveSend(trackId, busId);
+        applySoloLogic();
         runtimeEffectFinalized = true;
     }
     function reconcileRuntimeEffect(): void {
         const committedSend = getTrackById(trackId)?.sends.find((send) => send.busId === busId);
         if (committedSend) {
             engineSetSend(trackId, busId, committedSend.level, committedSend.preFader);
+            applySoloLogic();
             return;
         }
         engineRemoveSend(trackId, busId);
+        applySoloLogic();
     }
     if (options.deferRuntimeEffect) {
         return {

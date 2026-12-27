@@ -12,6 +12,8 @@ import {
     type ToasterKit,
 } from '../../models/ToasterKit';
 
+import { StepSequencerRuler, getStepGroupMarginClass, isAlternateBeatGroup, isBeatStart } from './StepSequencerRuler';
+
 type StepSequencerProps = {
     pattern: Pattern;
     pads: PadState[];
@@ -84,6 +86,29 @@ function getSoundLockEngines(modalVoicing: ToasterKit['modalVoicing']): readonly
     return modalVoicing === 'named' ? NAMED_SOUND_LOCK_ENGINES : BASE_SOUND_LOCK_ENGINES;
 }
 
+function getStepCellSurfaceClass({
+    isCurrent,
+    beatStart,
+    alternateBeat,
+    stepIndex,
+}: {
+    isCurrent: boolean;
+    beatStart: boolean;
+    alternateBeat: boolean;
+    stepIndex: number;
+}): string {
+    if (isCurrent) {
+        return 'border border-transparent';
+    }
+    if (beatStart && stepIndex > 0) {
+        return 'border border-[var(--color-border-soft)] border-l-2 border-l-[var(--color-border-active)] bg-surface-raised';
+    }
+    if (alternateBeat) {
+        return 'border border-[var(--color-border-hairline)] bg-surface-well';
+    }
+    return 'border border-[var(--color-border-soft)] bg-surface-raised';
+}
+
 export const StepSequencer = ({
     pattern,
     pads,
@@ -147,167 +172,180 @@ export const StepSequencer = ({
     }
 
     return (
-        <div className="select-none" onPointerMove={handlePointerMove} onPointerUp={handlePointerUp}>
-            <div className="mb-1 px-2 text-[8px] uppercase tracking-[0.18em] text-white/35">
-                Click to toggle · Alt-drag a step up/down to set velocity · Right-click or press L to sound-lock engine
-            </div>
-            {pattern.tracks.map((track) => {
-                const pad = pads[track.padIndex];
-                if (!pad) {
-                    return null;
-                }
+        <div className="w-full min-w-fit select-none" onPointerMove={handlePointerMove} onPointerUp={handlePointerUp}>
+            <StepSequencerRuler
+                stepCount={stepCount}
+                stepsPerBar={pattern.stepsPerBar}
+                bars={pattern.bars}
+                currentStep={currentStep}
+                isPlaying={isPlaying}
+            />
+            <div className="px-3 pb-3">
+                {pattern.tracks.map((track) => {
+                    const pad = pads[track.padIndex];
+                    if (!pad) {
+                        return null;
+                    }
 
-                return (
-                    <Row align="end" gap={2} className="mb-1" key={track.padIndex}>
-                        <Row gap={2} shrink={false} className="toaster-step-label h-8 w-[88px] rounded-[14px] px-2">
-                            <div className="size-2 rounded-full" style={{ backgroundColor: pad.color }} />
-                            <span className="truncate text-[9px] font-medium" style={{ color: `${pad.color}dd` }}>
-                                {pad.name}
-                            </span>
-                        </Row>
+                    return (
+                        <Row align="end" gap={2} className="mb-1" key={track.padIndex}>
+                            <Row gap={2} shrink={false} className="toaster-step-label h-8 w-[88px] rounded-[14px] px-2">
+                                <div className="size-2 rounded-full" style={{ backgroundColor: pad.color }} />
+                                <span className="truncate text-[9px] font-medium" style={{ color: `${pad.color}dd` }}>
+                                    {pad.name}
+                                </span>
+                            </Row>
 
-                        <Row align="stretch" grow gap={1}>
-                            {track.steps.slice(0, stepCount).map((step, stepIndex) => {
-                                const isCurrent = isPlaying && stepIndex === currentStep;
-                                const isBarStart = stepIndex % 4 === 0;
-                                const probabilityTint = step.active ? 0.12 + (1 - step.probability) * 0.18 : 0;
+                            <Row align="stretch" grow gap={1}>
+                                {track.steps.slice(0, stepCount).map((step, stepIndex) => {
+                                    const isCurrent = isPlaying && stepIndex === currentStep;
+                                    const beatStart = isBeatStart(stepIndex);
+                                    const alternateBeat = isAlternateBeatGroup(stepIndex);
+                                    const groupMarginClass = getStepGroupMarginClass(stepIndex);
+                                    const surfaceClass = getStepCellSurfaceClass({
+                                        isCurrent,
+                                        beatStart,
+                                        alternateBeat,
+                                        stepIndex,
+                                    });
+                                    const probabilityTint = step.active ? 0.12 + (1 - step.probability) * 0.18 : 0;
 
-                                let background = 'rgba(255,255,255,0.012)';
-                                if (isCurrent) {
-                                    background =
-                                        'linear-gradient(180deg, rgba(255,255,255,0.12), rgba(255,255,255,0.03))';
-                                } else if (stepIndex % 8 < 4) {
-                                    background = 'rgba(255,255,255,0.02)';
-                                }
-
-                                return (
-                                    <div
-                                        key={stepIndex}
-                                        role="checkbox"
-                                        tabIndex={0}
-                                        aria-checked={step.active}
-                                        data-testid={`toaster-step-${track.padIndex}-${stepIndex}`}
-                                        aria-label={`${pad.name} step ${stepIndex + 1}${
-                                            step.active ? `, on, velocity ${Math.round(step.velocity * 100)}%` : ', off'
-                                        }${step.soundLock ? `, sound lock ${step.soundLock}` : ''}${
-                                            step.retriggerCount > 0 ? `, ratchet ${step.retriggerCount + 1}x` : ''
-                                        }${
-                                            step.condition && step.condition !== 'always'
-                                                ? `, condition ${step.condition}`
-                                                : ''
-                                        }${
-                                            step.probability < 1
-                                                ? `, probability ${Math.round(step.probability * 100)}%`
-                                                : ''
-                                        }${
-                                            step.microTiming !== 0
-                                                ? `, nudge ${Math.round(step.microTiming * 100)}%`
-                                                : ''
-                                        }`}
-                                        title="Click to toggle · Alt-drag up/down to set velocity · Right-click or press L to sound-lock"
-                                        className={`relative min-w-[19px] flex-1 cursor-pointer rounded-[10px] transition-all ${isBarStart ? 'ml-1' : ''}`}
-                                        style={{
-                                            height: STEP_HEIGHT,
-                                            background,
-                                            boxShadow: isCurrent
-                                                ? `0 0 16px ${pad.color}33`
-                                                : 'inset 0 1px 0 rgba(255,255,255,0.04)',
-                                        }}
-                                        onPointerDown={(event) =>
-                                            handleStepPointerDown(track.padIndex, stepIndex, event)
-                                        }
-                                        onContextMenu={(event) => {
-                                            event.preventDefault();
-                                            if (hasContextMenu) {
-                                                setMenuState({
-                                                    padIndex: track.padIndex,
-                                                    stepIndex,
-                                                    x: event.clientX,
-                                                    y: event.clientY,
-                                                });
+                                    return (
+                                        <div
+                                            key={stepIndex}
+                                            role="checkbox"
+                                            tabIndex={0}
+                                            aria-checked={step.active}
+                                            data-testid={`toaster-step-${track.padIndex}-${stepIndex}`}
+                                            data-beat-start={beatStart ? 'true' : undefined}
+                                            data-current={isCurrent ? 'true' : undefined}
+                                            aria-label={`${pad.name} step ${stepIndex + 1}${
+                                                step.active
+                                                    ? `, on, velocity ${Math.round(step.velocity * 100)}%`
+                                                    : ', off'
+                                            }${step.soundLock ? `, sound lock ${step.soundLock}` : ''}${
+                                                step.retriggerCount > 0 ? `, ratchet ${step.retriggerCount + 1}x` : ''
+                                            }${
+                                                step.condition && step.condition !== 'always'
+                                                    ? `, condition ${step.condition}`
+                                                    : ''
+                                            }${
+                                                step.probability < 1
+                                                    ? `, probability ${Math.round(step.probability * 100)}%`
+                                                    : ''
+                                            }${
+                                                step.microTiming !== 0
+                                                    ? `, nudge ${Math.round(step.microTiming * 100)}%`
+                                                    : ''
+                                            }`}
+                                            title="Click to toggle · Alt-drag up/down to set velocity · Right-click or press L to sound-lock"
+                                            className={`relative min-w-[19px] flex-1 cursor-pointer rounded-[10px] transition-colors ${groupMarginClass} ${surfaceClass}`}
+                                            style={{
+                                                height: STEP_HEIGHT,
+                                                background: isCurrent
+                                                    ? 'color-mix(in srgb, var(--color-accent-peach) 22%, var(--color-bg-panelInset))'
+                                                    : undefined,
+                                                boxShadow: isCurrent
+                                                    ? '0 0 12px color-mix(in srgb, var(--color-accent-peach) 45%, transparent)'
+                                                    : undefined,
+                                            }}
+                                            onPointerDown={(event) =>
+                                                handleStepPointerDown(track.padIndex, stepIndex, event)
                                             }
-                                        }}
-                                        onKeyDown={(event) => {
-                                            if (event.key === 'Enter' || event.key === ' ') {
-                                                event.preventDefault();
-                                                onToggleStep(track.padIndex, stepIndex);
-                                            } else if (
-                                                event.key === 'l' ||
-                                                event.key === 'L' ||
-                                                event.key === 'ContextMenu'
-                                            ) {
+                                            onContextMenu={(event) => {
                                                 event.preventDefault();
                                                 if (hasContextMenu) {
-                                                    const rect = event.currentTarget.getBoundingClientRect();
                                                     setMenuState({
                                                         padIndex: track.padIndex,
                                                         stepIndex,
-                                                        x: rect.left,
-                                                        y: rect.bottom,
+                                                        x: event.clientX,
+                                                        y: event.clientY,
                                                     });
                                                 }
-                                            }
-                                        }}
-                                    >
-                                        <div className="absolute inset-[1px] rounded-[9px] bg-black/22" />
+                                            }}
+                                            onKeyDown={(event) => {
+                                                if (event.key === 'Enter' || event.key === ' ') {
+                                                    event.preventDefault();
+                                                    onToggleStep(track.padIndex, stepIndex);
+                                                } else if (
+                                                    event.key === 'l' ||
+                                                    event.key === 'L' ||
+                                                    event.key === 'ContextMenu'
+                                                ) {
+                                                    event.preventDefault();
+                                                    if (hasContextMenu) {
+                                                        const rect = event.currentTarget.getBoundingClientRect();
+                                                        setMenuState({
+                                                            padIndex: track.padIndex,
+                                                            stepIndex,
+                                                            x: rect.left,
+                                                            y: rect.bottom,
+                                                        });
+                                                    }
+                                                }
+                                            }}
+                                        >
+                                            {step.active ? (
+                                                <div
+                                                    className="absolute bottom-[2px] left-[2px] right-[2px] rounded-[7px] transition-all"
+                                                    style={{
+                                                        height: `${step.velocity * 100}%`,
+                                                        background: `linear-gradient(180deg, ${pad.color}, ${pad.color}aa)`,
+                                                        opacity: 0.92,
+                                                        boxShadow: isCurrent
+                                                            ? `0 0 10px ${pad.color}88`
+                                                            : `0 0 6px ${pad.color}44`,
+                                                    }}
+                                                />
+                                            ) : null}
 
-                                        {step.active ? (
-                                            <div
-                                                className="absolute bottom-[2px] left-[2px] right-[2px] rounded-[7px] transition-all"
-                                                style={{
-                                                    height: `${step.velocity * 100}%`,
-                                                    background: `linear-gradient(180deg, ${pad.color}, ${pad.color}aa)`,
-                                                    opacity: 0.92,
-                                                    boxShadow: isCurrent
-                                                        ? `0 0 10px ${pad.color}88`
-                                                        : `0 0 6px ${pad.color}44`,
-                                                }}
-                                            />
-                                        ) : null}
+                                            {step.active && step.soundLock ? (
+                                                <span
+                                                    data-testid={`toaster-step-soundlock-${track.padIndex}-${stepIndex}`}
+                                                    className="absolute bottom-0.5 left-0.5 right-0.5 pointer-events-none truncate text-center text-[7px] font-bold uppercase leading-none text-white/90 drop-shadow"
+                                                >
+                                                    {step.soundLock.replace('-808', '').replace('-909', ' 909')}
+                                                </span>
+                                            ) : null}
 
-                                        {step.active && step.soundLock ? (
-                                            <span
-                                                data-testid={`toaster-step-soundlock-${track.padIndex}-${stepIndex}`}
-                                                className="absolute bottom-0.5 left-0.5 right-0.5 pointer-events-none truncate text-center text-[7px] font-bold uppercase leading-none text-white/90 drop-shadow"
-                                            >
-                                                {step.soundLock.replace('-808', '').replace('-909', ' 909')}
-                                            </span>
-                                        ) : null}
+                                            {step.active && step.condition && step.condition !== 'always' ? (
+                                                <span
+                                                    data-testid={`toaster-step-condition-${track.padIndex}-${stepIndex}`}
+                                                    className="absolute top-0.5 right-1 pointer-events-none max-w-[26px] truncate text-[6px] font-bold uppercase leading-none text-white/75 drop-shadow"
+                                                >
+                                                    {step.condition}
+                                                </span>
+                                            ) : null}
 
-                                        {step.active && step.condition && step.condition !== 'always' ? (
-                                            <span
-                                                data-testid={`toaster-step-condition-${track.padIndex}-${stepIndex}`}
-                                                className="absolute top-0.5 right-1 pointer-events-none max-w-[26px] truncate text-[6px] font-bold uppercase leading-none text-white/75 drop-shadow"
-                                            >
-                                                {step.condition}
-                                            </span>
-                                        ) : null}
+                                            {step.active && step.probability < 1 ? (
+                                                <div
+                                                    className="absolute right-1 top-1 size-1.5 rounded-full"
+                                                    style={{
+                                                        backgroundColor: `rgba(255,255,255,${0.18 + probabilityTint})`,
+                                                    }}
+                                                />
+                                            ) : null}
 
-                                        {step.active && step.probability < 1 ? (
-                                            <div
-                                                className="absolute right-1 top-1 size-1.5 rounded-full"
-                                                style={{
-                                                    backgroundColor: `rgba(255,255,255,${0.18 + probabilityTint})`,
-                                                }}
-                                            />
-                                        ) : null}
+                                            {step.active && step.retriggerCount > 0 ? (
+                                                <div className="absolute left-1 top-1 text-[5px] font-bold text-white/45">
+                                                    {step.retriggerCount + 1}×
+                                                </div>
+                                            ) : null}
 
-                                        {step.active && step.retriggerCount > 0 ? (
-                                            <div className="absolute left-1 top-1 text-[5px] font-bold text-white/45">
-                                                {step.retriggerCount + 1}×
-                                            </div>
-                                        ) : null}
-
-                                        {isCurrent ? (
-                                            <div className="absolute inset-0 rounded-[10px] border border-white/18" />
-                                        ) : null}
-                                    </div>
-                                );
-                            })}
+                                            {isCurrent ? (
+                                                <div
+                                                    aria-hidden="true"
+                                                    className="pointer-events-none absolute inset-0 rounded-[10px] border-2 border-[var(--color-accent-peach)]"
+                                                />
+                                            ) : null}
+                                        </div>
+                                    );
+                                })}
+                            </Row>
                         </Row>
-                    </Row>
-                );
-            })}
+                    );
+                })}
+            </div>
 
             {menuState && hasContextMenu ? (
                 <DawContextMenuSurface

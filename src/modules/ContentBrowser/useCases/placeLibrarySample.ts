@@ -184,7 +184,7 @@ async function decodeLibraryFile(
     hold: AudioHold
 ): Promise<PreparedSample | null> {
     try {
-        const result = await decodeAudioFile(file, hold);
+        const result = await decodeAudioFile(file, hold, { shouldContinue: () => authority.isCurrent() });
         return {
             audioBuffer: result.buffer,
             audioBufferId: result.id,

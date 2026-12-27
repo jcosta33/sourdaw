@@ -5,6 +5,7 @@ import { copyMidiArticulationsToNotes } from '../../transformers/copyMidiArticul
 import { midiNotesEqual } from '../../transformers/midiNotesEqual';
 import { copyMidiArticulations } from '../../useCases/midiNoteTransforms/copyMidiArticulations';
 import { getCopyMidiArticulationsStatus } from '../../useCases/midiNoteTransforms/getCopyMidiArticulationsStatus';
+import { projectMidiNotesByClipIdThroughRestores } from '../../useCases/midiNoteTransforms/projectMidiNotesByClipIdThroughRestores';
 
 import { isCopyMidiArticulationsSessionEntry } from './isCopyMidiArticulationsSessionEntry';
 
@@ -50,7 +51,11 @@ function describeCopy(action: Extract<AppAction, { type: 'copyMidiArticulations'
 
 export const handleCopyMidiArticulations = createHandler<'copyMidiArticulations'>({
     execute: (action) => ({ status: copyMidiArticulations(action.payload) }),
-    validate: (action) => getCopyMidiArticulationsStatus(action.payload) !== 'conflict',
+    validate: (action, context) =>
+        getCopyMidiArticulationsStatus(
+            action.payload,
+            projectMidiNotesByClipIdThroughRestores(context.actions.slice(0, context.actionIndex))
+        ) !== 'conflict',
     describe: describeCopy,
     isNoop: (action) => {
         const nextTargetNotes = copyMidiArticulationsToNotes({
@@ -61,5 +66,6 @@ export const handleCopyMidiArticulations = createHandler<'copyMidiArticulations'
         return nextTargetNotes === null || midiNotesEqual(nextTargetNotes, action.payload.expectedTargetNotes);
     },
     validateSessionEntry: isCopyMidiArticulationsSessionEntry,
+    canReportConflict: true,
     undoable: true,
 });

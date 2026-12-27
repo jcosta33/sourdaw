@@ -205,6 +205,37 @@ describe('initStalenessDetection', () => {
         unsub();
     });
 
+    it('marks a track frozen under bakeVersion 3 with a send stale on the first pass without consulting its content hash', async () => {
+        // Version 3 baked outgoing send returns into the frozen buffer while replay
+        // also feeds those sends live. The track's content hash is unchanged, so only
+        // the bake version can mark it stale.
+        const unsub = initStalenessDetection();
+
+        const preLiveSendsTrack = {
+            id: 't1',
+            sends: [{ busId: 'bus-1', level: 0.5, preFader: false }],
+            midiFx: [],
+            freezeState: {
+                status: 'frozen',
+                sourceContentHash: 'mock-hash',
+                renderSettings: { ...CURRENT_RENDER_SETTINGS, bakeVersion: 3 },
+            },
+            clips: [],
+            devices: [],
+        };
+        trackStore.set({ tracks: [preLiveSendsTrack as any], selectedTrackId: null });
+        await vi.waitFor(() => expect(updateTrack).toHaveBeenCalledTimes(1));
+
+        expect(digestFreezePrintInput).not.toHaveBeenCalled();
+        const call = vi.mocked(updateTrack).mock.calls[0];
+        if (!call) {
+            throw new Error('expected the version 3 take to be marked stale');
+        }
+        expect(call[0]).toBe('t1');
+        expect(call[1](preLiveSendsTrack as any).freezeState.status).toBe('stale');
+        unsub();
+    });
+
     it('sets status to stale if frozen track content hash changes', async () => {
         // Initial state with a frozen track
         trackStore.set({

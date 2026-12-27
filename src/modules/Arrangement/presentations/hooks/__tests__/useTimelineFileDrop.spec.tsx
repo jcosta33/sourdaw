@@ -127,6 +127,7 @@ vi.mock('../../../useCases/device/executeAddDeviceAction', () => ({
 }));
 
 vi.mock('#/modules/Command/useCases', () => ({
+    isAppActionConflictError: vi.fn(() => false),
     commitUndoEntry: vi.fn(),
     createUndoEntry: vi.fn(),
     getExecutableAppActionEffect: vi.fn(() => null),
@@ -664,7 +665,8 @@ describe('useTimelineFileDrop', () => {
         });
         expect(mocks.decodeAudioFile).toHaveBeenCalledWith(
             file,
-            expect.objectContaining({ retain: expect.any(Function), release: expect.any(Function) })
+            expect.objectContaining({ retain: expect.any(Function), release: expect.any(Function) }),
+            expect.objectContaining({ shouldContinue: expect.any(Function) })
         );
         expect(batchPayload('addClip')).toEqual(
             expect.objectContaining({
@@ -717,7 +719,8 @@ describe('useTimelineFileDrop', () => {
         });
         expect(mocks.decodeAudioFile).toHaveBeenCalledWith(
             file,
-            expect.objectContaining({ retain: expect.any(Function), release: expect.any(Function) })
+            expect.objectContaining({ retain: expect.any(Function), release: expect.any(Function) }),
+            expect.objectContaining({ shouldContinue: expect.any(Function) })
         );
         expect(batchPayload('addClip')).toEqual(
             expect.objectContaining({
@@ -1479,7 +1482,8 @@ describe('useTimelineFileDrop', () => {
         await waitFor(() => {
             expect(mocks.decodeAudioFile).toHaveBeenCalledWith(
                 mockFile,
-                expect.objectContaining({ retain: expect.any(Function), release: expect.any(Function) })
+                expect.objectContaining({ retain: expect.any(Function), release: expect.any(Function) }),
+                expect.objectContaining({ shouldContinue: expect.any(Function) })
             );
             expect(batchPayload('addClip')).toEqual(expect.objectContaining({ audioBufferId: 'buf-flac' }));
         });
@@ -1808,7 +1812,10 @@ describe('useTimelineFileDrop', () => {
         const collaboration = await vi.importActual<typeof import('#/modules/Collaboration/useCases')>(
             '#/modules/Collaboration/useCases'
         );
-        collaboration.configureCollaborationAssetOwner({
+        const collaborationPorts = await vi.importActual<typeof import('#/modules/Collaboration/ports')>(
+            '#/modules/Collaboration/ports'
+        );
+        collaborationPorts.configureCollaborationAssetOwner({
             captureOwnerId: () => 'aaaaaaaa-aaaa-8aaa-8aaa-aaaaaaaaaaaa',
         });
         const transfer = collaboration.getAssetTransfer();

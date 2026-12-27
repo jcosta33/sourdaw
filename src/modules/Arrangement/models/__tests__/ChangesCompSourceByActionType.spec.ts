@@ -48,6 +48,7 @@ describe('changesCompSourceByActionType', () => {
             'restoreTrack',
             'restoreTrackClipStates',
             'reverseClip',
+            'setClipDenoiseAudio',
             'setClipLoop',
             'setClipLoopLength',
             'setClipStretchMode',

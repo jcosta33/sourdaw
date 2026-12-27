@@ -18,7 +18,10 @@ test.describe('Inspector track pan — keyboard response', () => {
     test('track pan slider responds to ArrowRight', async ({ page }) => {
         // Selecting the first track mounts its inspector pan control.
         const trackList = page.getByRole('grid', { name: /Track list/i }).first();
-        await trackList.getByRole('row').first().click();
+        await trackList
+            .getByRole('row')
+            .first()
+            .click({ position: { x: 8, y: 8 } });
 
         const pan = page.getByTestId('inspector-track-pan').getByRole('slider');
         await expect(pan).toBeVisible({ timeout: 10_000 });

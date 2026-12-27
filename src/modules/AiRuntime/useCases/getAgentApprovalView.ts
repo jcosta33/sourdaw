@@ -10,12 +10,14 @@ import {
 } from '../stores/pendingActionConfirmationStore';
 import { diffProposalCommands } from '../transformers/diffProposalCommands';
 
-import { proposalCommandShape } from './agentReference/proposalCommandShape';
 import { approvedProjectRevision } from './approvedProjectRevision';
 import { evaluateMetricGoalAdmission } from './evaluateMetricGoalAdmission';
 import { getProviderRouteView } from './getProviderRouteView';
 import { metricGoalStateCodec } from './metricGoalStateCodec';
 import { OBJECTIVE_METRIC_LABELS, OBJECTIVE_METRIC_UNITS } from './objectiveMetricProjection';
+import { proposalCommandShape } from './proposalShape/proposalCommandShape';
+import { readConfirmationAdoptedRecipes } from './readConfirmationAdoptedRecipes';
+import { readRetiredRuntimeActionRefusal } from './readRetiredRuntimeActionRefusal';
 import { readVibeBatchSkipAvailability } from './readVibeBatchSkipAvailability';
 import { readVibeBriefReadingAvailability } from './readVibeBriefReadingAvailability';
 import { validateAgentRiskApproval } from './validateAgentRiskApproval';
@@ -173,6 +175,7 @@ type GetAgentApprovalViewInput = {
 };
 
 const NO_SEMANTIC_PREVIEW_REASON = 'No semantic preview is available for this proposal.';
+const UNREADABLE_METRIC_GOAL_STATE_REASON = 'The persisted metric goal verification record is unreadable.';
 const EMPTY_SCOPE: AgentApprovalView['scope'] = {
     targetIds: [],
     targetRanges: [],
@@ -193,6 +196,14 @@ function toApprovalDestructiveChange(change: SemanticDestructiveChange): Approva
     };
 }
 
+function readRetiredApprovalActionRefusal(confirmation: PendingAppActionConfirmation): string | null {
+    return readRetiredRuntimeActionRefusal({
+        actions: confirmation.actions,
+        approvalActions: confirmation.approvalSnapshot.actions,
+        commandBatch: confirmation.approvalSnapshot.commandBatch,
+    });
+}
+
 function getFreshness(confirmation: PendingAppActionConfirmation): ApprovalFreshness {
     const { agentApproval, commandBatch } = confirmation.approvalSnapshot;
     let currentRevision: string;
@@ -211,6 +222,53 @@ function getFreshness(confirmation: PendingAppActionConfirmation): ApprovalFresh
     if (confirmation.status !== 'proposed' || !commandBatch || !agentApproval) {
         return { status: 'settled', currentRevision };
     }
+    const retiredActionRefusal = readRetiredApprovalActionRefusal(confirmation);
+    if (retiredActionRefusal !== null) {
+        return { status: 'mismatched', reason: retiredActionRefusal, currentRevision };
+    }
+    return readValidatedFreshness(confirmation, commandBatch, agentApproval);
+}
+
+function readDecodedMetricGoalState(raw: string | null | undefined) {
+    const decoded = metricGoalStateCodec(raw);
+    const corrupt = typeof raw === 'string' && raw.length > 0 && decoded === null;
+    return { decoded, corrupt };
+}
+
+function evaluateApprovalMetricGoals(
+    raw: string | null | undefined,
+    commandBatch: ApprovalSnapshot['commandBatch'],
+    currentRevision: string | undefined
+): MetricGoalEvaluation {
+    const { decoded, corrupt } = readDecodedMetricGoalState(raw);
+    if (corrupt) {
+        return {
+            status: 'blocked',
+            failure: 'missing',
+            reason: UNREADABLE_METRIC_GOAL_STATE_REASON,
+            criteria: [],
+        };
+    }
+    if (commandBatch === undefined) {
+        return {
+            status: 'blocked',
+            failure: 'missing',
+            reason: 'This proposal has no command batch to verify.',
+            criteria: [],
+        };
+    }
+    return evaluateMetricGoalAdmission({
+        state: decoded,
+        commandBatch,
+        currentRevision,
+    });
+}
+
+function readValidatedFreshness(
+    confirmation: PendingAppActionConfirmation,
+    commandBatch: NonNullable<ApprovalSnapshot['commandBatch']>,
+    agentApproval: NonNullable<ApprovalSnapshot['agentApproval']>
+): ApprovalFreshness {
     try {
         // Confirm validates against the same revision, so the card never disables a Confirm the
         // route would run, nor offers one it would refuse.
@@ -220,11 +278,22 @@ function getFreshness(confirmation: PendingAppActionConfirmation): ApprovalFresh
             commandBatch,
             currentRevision: checkedRevision,
         });
-        const metric = evaluateMetricGoalAdmission({
-            state: metricGoalStateCodec(confirmation.approvalSnapshot.metricGoalState),
-            commandBatch,
-            currentRevision: checkedRevision,
-        });
+        const { decoded, corrupt } = readDecodedMetricGoalState(confirmation.approvalSnapshot.metricGoalState);
+        let metric: MetricGoalEvaluation;
+        if (corrupt) {
+            metric = {
+                status: 'blocked',
+                failure: 'missing',
+                reason: UNREADABLE_METRIC_GOAL_STATE_REASON,
+                criteria: [],
+            };
+        } else {
+            metric = evaluateMetricGoalAdmission({
+                state: decoded,
+                commandBatch,
+                currentRevision: checkedRevision,
+            });
+        }
         if (
             validation.status === 'valid' ||
             (!validation.stale && metric.status === 'blocked' && validation.reason === metric.reason)
@@ -254,16 +323,20 @@ function getRePreviewAvailability(
     if (confirmation.status !== 'proposed' || confirmation.supersededBy !== null) {
         return { available: false, reason: rePreviewRefusalReason(confirmation) };
     }
+    const retiredActionRefusal = readRetiredApprovalActionRefusal(confirmation);
+    if (retiredActionRefusal !== null) {
+        return { available: false, reason: retiredActionRefusal };
+    }
     if (!confirmation.approvalSnapshot.commandBatch) {
         return { available: false, reason: 'The confirmation has no approved command batch to re-preview.' };
     }
     const batch = confirmation.approvalSnapshot.commandBatch;
-    const state = metricGoalStateCodec(confirmation.approvalSnapshot.metricGoalState);
-    if (state === null || state.authorities.length === 0) {
-        return { available: false, reason: 'Submit the request again to establish its whole-request intent.' };
+    const { decoded, corrupt } = readDecodedMetricGoalState(confirmation.approvalSnapshot.metricGoalState);
+    if (corrupt) {
+        return { available: false, reason: UNREADABLE_METRIC_GOAL_STATE_REASON };
     }
     const metric = evaluateMetricGoalAdmission({
-        state,
+        state: decoded,
         commandBatch: batch,
     });
     if (freshness.status !== 'stale' && freshness.status !== 'mismatched' && metric.status !== 'blocked') {
@@ -525,27 +598,15 @@ export function getAgentApprovalView(input: GetAgentApprovalViewInput): AgentApp
     if (!confirmation) {
         return null;
     }
-    const { adoptedRecipes, agentApproval, batchPosition, commandBatch, measuredPreview, semanticDiff } =
-        confirmation.approvalSnapshot;
+    const { agentApproval, batchPosition, commandBatch, measuredPreview, semanticDiff } = confirmation.approvalSnapshot;
     const freshness = getFreshness(confirmation);
     const routeView = getProviderRouteView({ runId: confirmation.runId });
-    const recipes = Array.from(adoptedRecipes ?? []);
-    if (measuredPreview?.revision === confirmation.projectRevision && measuredPreview.recipeSource !== undefined) {
-        recipes.push(measuredPreview.recipeSource);
-    }
-    let metricEvaluation: MetricGoalEvaluation = {
-        status: 'blocked',
-        failure: 'missing',
-        reason: 'This proposal has no command batch to verify.',
-        criteria: [],
-    };
-    if (commandBatch !== undefined) {
-        metricEvaluation = evaluateMetricGoalAdmission({
-            state: metricGoalStateCodec(confirmation.approvalSnapshot.metricGoalState),
-            commandBatch,
-            currentRevision: freshness.currentRevision ?? undefined,
-        });
-    }
+    const recipes = readConfirmationAdoptedRecipes(confirmation);
+    const metricEvaluation = evaluateApprovalMetricGoals(
+        confirmation.approvalSnapshot.metricGoalState,
+        commandBatch,
+        freshness.currentRevision ?? undefined
+    );
     const metricGoals = projectMetricGoals(metricEvaluation);
     return {
         canConfirm: canConfirmApproval(confirmation, freshness, metricGoals, agentApproval),

@@ -50,6 +50,31 @@ export function canonicalizeGrooveConsumerId(consumerId: string): string | null 
     return canonicalId.length > 0 ? canonicalId : null;
 }
 
+export function isGrooveAssignmentUnchanged(
+    current: GrooveTemplateAssignment | undefined,
+    next: GrooveTemplateAssignment
+): boolean {
+    if (
+        current?.consumerType === next.consumerType &&
+        current.consumerId === next.consumerId &&
+        current.templateId === next.templateId &&
+        current.amount === next.amount
+    ) {
+        return true;
+    }
+    if (next.consumerType !== 'clip' || next.templateId !== STRAIGHT_GROOVE_TEMPLATE_ID) {
+        return false;
+    }
+    if (current === undefined) {
+        return true;
+    }
+    return (
+        current.consumerType === next.consumerType &&
+        current.consumerId === next.consumerId &&
+        current.templateId === STRAIGHT_GROOVE_TEMPLATE_ID
+    );
+}
+
 export function isGrooveTemplateAssignment(value: unknown): value is GrooveTemplateAssignment {
     return (
         isRecord(value) &&

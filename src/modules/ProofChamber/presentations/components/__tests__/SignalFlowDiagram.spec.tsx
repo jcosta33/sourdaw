@@ -8,7 +8,7 @@ function labelsFor(algorithm: ProofChamberAlgorithm, shimmer = false, freeze = f
     const { container } = render(
         <SignalFlowDiagram algorithm={algorithm} shimmerEnabled={shimmer} freezeEnabled={freeze} />
     );
-    return [...container.querySelectorAll('svg text')].map((node) => node.textContent ?? '');
+    return Array.from(container.querySelectorAll('svg text'), (node) => node.textContent ?? '');
 }
 
 describe('SignalFlowDiagram', () => {
@@ -107,5 +107,63 @@ describe('SignalFlowDiagram — FDN algorithm distinction', () => {
     it('does not show FDN-8 label when fdn-16 is selected', () => {
         const labels = labelsFor('fdn-16');
         expect(labels).not.toContain('FDN-8');
+    });
+});
+
+describe('SignalFlowDiagram — light-theme legibility and layout', () => {
+    it('scales across the available width instead of staying compressed at 65px height', () => {
+        const { container } = render(
+            <SignalFlowDiagram algorithm="fdn-16" shimmerEnabled={false} freezeEnabled={false} />
+        );
+        const svg = within(container).getByRole('img', { name: 'Signal flow diagram' });
+        const className = svg.getAttribute('class') ?? '';
+        expect(className).not.toContain('h-[65px]');
+        expect(className).toContain('w-full');
+        expect(className).toContain('h-auto');
+
+        const nodeLabels = Array.from(svg.querySelectorAll('text')).filter((node) => {
+            const text = node.textContent ?? '';
+            return ['Input', 'Early Ref', 'FDN-16', 'Hadamard', 'Absorptive', 'E/L Mix', 'Stereo Out'].includes(text);
+        });
+        expect(nodeLabels).toHaveLength(7);
+        for (const label of nodeLabels) {
+            expect(Number(label.getAttribute('font-size'))).toBeGreaterThanOrEqual(10);
+        }
+    });
+
+    it('uses semantic theme tokens instead of faint hardcoded colors', () => {
+        const { container } = render(
+            <SignalFlowDiagram algorithm="plate" shimmerEnabled={true} freezeEnabled={true} />
+        );
+        const frame = container.firstElementChild;
+        expect(frame?.getAttribute('class') ?? '').not.toContain('bg-black/[0.16]');
+
+        const markup = container.querySelector('svg')?.outerHTML ?? '';
+        expect(markup).not.toContain('rgba(255,255,255,0.25)');
+        expect(markup).not.toContain('rgba(127,184,196,0.3)');
+        expect(markup).not.toContain('#7fb8c4');
+        expect(markup).toContain('var(--color-accent-cyan)');
+        expect(markup).toContain('var(--color-surface-raised)');
+    });
+
+    it('renders fdn-16 key labels and resolves marker-end on every arrow', () => {
+        const { container } = render(
+            <SignalFlowDiagram algorithm="fdn-16" shimmerEnabled={false} freezeEnabled={false} />
+        );
+        const svg = within(container).getByRole('img', { name: 'Signal flow diagram' });
+        const labels = Array.from(svg.querySelectorAll('text'), (node) => node.textContent ?? '');
+        for (const expected of ['FDN-16', 'Hadamard', 'Absorptive', 'E/L Mix', 'Stereo Out']) {
+            expect(labels).toContain(expected);
+        }
+
+        const markerIds = new Set(Array.from(svg.querySelectorAll('marker'), (marker) => marker.id));
+        const arrows = [...svg.querySelectorAll('[marker-end]')];
+        expect(arrows.length).toBeGreaterThan(0);
+        for (const arrow of arrows) {
+            const ref = arrow.getAttribute('marker-end') ?? '';
+            const match = /^url\(#(.+)\)$/.exec(ref);
+            expect(match).not.toBeNull();
+            expect(markerIds.has(match?.[1] ?? '')).toBe(true);
+        }
     });
 });

@@ -939,6 +939,47 @@ fn crust_process_does_not_allocate_while_limiting() {
 }
 
 #[test]
+fn crust_scheduled_mix_process_does_not_allocate() {
+    use daw_dsp::crust::CrustInstance;
+    let mut instance = CrustInstance::new(SAMPLE_RATE);
+    instance.set_param("sat_enabled", 1.0);
+    instance.set_param("sat_drive", 12.0);
+    instance.set_param("sat_mix", 50.0);
+    // SAFETY: the input pointers each reference 4096 frames; BLOCK is 128.
+    unsafe {
+        fill_input(
+            instance.get_input_left_ptr(),
+            instance.get_input_right_ptr(),
+            BLOCK,
+            0,
+        );
+    }
+    // SAFETY: the mix pointer references 4096 frames; BLOCK is 128, and
+    // the resulting slice is used before the instance is accessed again.
+    unsafe {
+        std::slice::from_raw_parts_mut(instance.get_sat_mix_automation_ptr(), BLOCK).fill(50.0);
+    }
+    instance.process_with_sat_mix_automation(BLOCK as u32, 0);
+    assert_no_alloc(|| {
+        for _ in 0..GUARDED_BLOCKS {
+            instance.process_with_sat_mix_automation(BLOCK as u32, 0);
+        }
+    });
+    // SAFETY: the returned output has 4096 frames and is not mutated while read.
+    let out = unsafe {
+        read_output(
+            instance.process_with_sat_mix_automation(BLOCK as u32, 0),
+            BLOCK,
+        )
+    };
+    assert_all_finite(&out, "crust scheduled mix");
+    assert!(
+        peak(&out) > 1e-4,
+        "scheduled processing must exercise audio"
+    );
+}
+
+#[test]
 fn fermenter_process_does_not_allocate_with_voices_sounding() {
     use daw_dsp::fermenter::FermenterInstance;
 
@@ -1684,6 +1725,10 @@ fn grinder_process_and_automated_process_do_not_allocate() {
     instance.set_param("treble", 0.7);
     instance.set_param("masterVolume", 0.8);
     instance.set_param("fat", 1.0);
+    instance.set_param("preOverdriveEnabled", 1.0);
+    instance.set_param("preOverdriveDrive", 2.2);
+    instance.set_param("preOverdriveTone", 4.6);
+    instance.set_param("preOverdriveLevel", 5.6);
 
     // SAFETY: both pointers are `GrinderInstance`'s input buffers, which
     // `GrinderInstance::new` allocates at `MAX_GRINDER_BLOCK_SIZE` (2048)
@@ -1705,6 +1750,7 @@ fn grinder_process_and_automated_process_do_not_allocate() {
     assert_all_finite(&warmup, "grinder");
 
     assert_no_alloc(|| {
+        instance.set_param("preOverdriveDrive", 4.1);
         for block in 0..GUARDED_BLOCKS {
             // SAFETY: input buffers are `MAX_GRINDER_BLOCK_SIZE` (2048) samples
             // (`GrinderInstance::new`), never resized, and `BLOCK` (128) is
@@ -2530,6 +2576,91 @@ fn proof_process_does_not_allocate_across_the_full_mastering_chain() {
         peak(&out) > 1e-4,
         "proof fell silent, so the guarded region did not exercise the chain"
     );
+}
+
+#[test]
+fn proof_ab_compare_does_not_allocate() {
+    use daw_dsp::proof::ProofInstance;
+
+    const WARMUP_BLOCKS: usize = 8;
+
+    let mut instance = ProofInstance::new(SAMPLE_RATE);
+    instance.set_param("input_gain", -6.0);
+    instance.set_param("output_gain", -12.0);
+    instance.set_param("lim_ceiling", -1.0);
+
+    let mut warmup_peak = 0.0f32;
+    for block in 0..WARMUP_BLOCKS {
+        // SAFETY: input buffers are 4096 samples (`ProofInstance::new`), never
+        // resized, and `BLOCK` (128) is within them.
+        unsafe {
+            fill_input(
+                instance.get_input_left_ptr(),
+                instance.get_input_right_ptr(),
+                BLOCK,
+                block * BLOCK,
+            );
+        }
+        // SAFETY: `process` returns the 4096-sample output-left buffer; `BLOCK`
+        // (128) is within it and nothing touches the instance until read finishes.
+        let warmup = unsafe { read_output(instance.process(BLOCK as u32), BLOCK) };
+        assert_all_finite(&warmup, "proof ab warmup");
+        warmup_peak = peak(&warmup);
+    }
+    assert!(
+        warmup_peak > 1e-4 && warmup_peak < 0.15,
+        "proof -18 dB wet warmup peaked at {warmup_peak}, expected in (1e-4, 0.15)"
+    );
+
+    assert_no_alloc(|| {
+        instance.set_param("ab_bypass", 1.0);
+        // Move lookahead from default 5 ms to 10 ms to cover `align_dry_line`
+        // resize inside the allocation guard.
+        instance.set_param("lim_lookahead", 10.0);
+        for block in 0..GUARDED_BLOCKS {
+            // SAFETY: input buffers are 4096 samples, never resized, and
+            // `BLOCK` (128) is within them.
+            unsafe {
+                fill_input(
+                    instance.get_input_left_ptr(),
+                    instance.get_input_right_ptr(),
+                    BLOCK,
+                    (WARMUP_BLOCKS + block) * BLOCK,
+                );
+            }
+            instance.process(BLOCK as u32);
+        }
+    });
+
+    let final_offset = (WARMUP_BLOCKS + GUARDED_BLOCKS) * BLOCK;
+    // SAFETY: input buffers are 4096 samples, never resized, and `BLOCK` (128)
+    // is within them.
+    unsafe {
+        fill_input(
+            instance.get_input_left_ptr(),
+            instance.get_input_right_ptr(),
+            BLOCK,
+            final_offset,
+        );
+    }
+    // SAFETY: `process` returns the 4096-sample output-left buffer; `BLOCK`
+    // (128) is within it and nothing touches the instance until read finishes.
+    let out = unsafe { read_output(instance.process(BLOCK as u32), BLOCK) };
+    assert_all_finite(&out, "proof ab compare");
+    assert!(
+        peak(&out) > 0.35,
+        "proof A/B compare peaked at {}, expected unity dry (> 0.35) rather than attenuated wet ({warmup_peak})",
+        peak(&out)
+    );
+    let latency = instance.get_latency_samples() as usize;
+    assert_eq!(latency, 480, "10 ms lookahead at 48 kHz");
+    for (i, &actual) in out.iter().enumerate() {
+        let expected = excitation(final_offset + i - latency).0;
+        assert!(
+            (actual - expected).abs() < 1e-4,
+            "proof A/B compare sample {i} read {actual} against unity delayed raw input {expected}"
+        );
+    }
 }
 
 #[test]

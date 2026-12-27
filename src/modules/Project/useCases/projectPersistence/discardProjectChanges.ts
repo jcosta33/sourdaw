@@ -1,4 +1,8 @@
-import { captureProjectRootIdentity, compactProject } from '#/modules/CrdtDocument/useCases';
+import {
+    captureProjectRootIdentity,
+    compactProject,
+    getBranchesLostOnReplacement,
+} from '#/modules/CrdtDocument/useCases';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
 import { readNamedProjectJson } from '../../repositories/project/readNamedProjectJson';
@@ -10,11 +14,23 @@ import { captureProjectTransitionAuthority } from './captureProjectTransitionAut
 import { getProjectSnapshotKey } from './getProjectSnapshotKey';
 import { runProjectLoadTransaction } from './helpers/runProjectLoadTransaction';
 import { newProject } from './newProject';
+import { confirmBranchLoss } from './saveProject/confirmBranchLoss';
 
 const notifyDiscardFailure = (message: string): false => {
     notifyUser(message, 'error');
     return false;
 };
+
+async function restoreSavedProject(
+    snapshotKey: string,
+    options: Parameters<typeof loadRecentProject>[1]
+): Promise<boolean> {
+    const restored = (await loadRecentProject(snapshotKey, options)) === 'committed';
+    if (restored && projectStore.value?.dirty === false) {
+        return true;
+    }
+    return notifyDiscardFailure('Could not restore the last saved project state. Your changes were not discarded.');
+}
 
 /** Restore the active project's last explicit save, without persisting its current edits. */
 export async function discardProjectChanges(): Promise<boolean> {
@@ -51,6 +67,14 @@ export async function discardProjectChanges(): Promise<boolean> {
     // what detects a newer transition.
     const stillOwnsDiscard = (): boolean =>
         stillOwnsProject() && (!transitionWasCurrent || transitionAuthority.isCurrent());
+    // Checked before asking, so a close with nothing to lose starts its read in
+    // the same turn. Cancel here is the user's answer, not a failure to report.
+    if (
+        getBranchesLostOnReplacement().lost.length > 0 &&
+        (await confirmBranchLoss({ shouldContinue: stillOwnsDiscard, discardsUnsavedWork: true })) === 'stay'
+    ) {
+        return false;
+    }
     let snapshot: string | null;
     try {
         snapshot = await readNamedProjectJson(snapshotKey);
@@ -67,17 +91,12 @@ export async function discardProjectChanges(): Promise<boolean> {
     }
 
     if (snapshot !== null) {
-        const restored =
-            (await loadRecentProject(snapshotKey, {
-                outgoingProject: 'discard',
-                requireDurable: true,
-                shouldProceed: stillOwnsProject,
-                transaction,
-            })) === 'committed';
-        if (restored && projectStore.value?.dirty === false) {
-            return true;
-        }
-        return notifyDiscardFailure('Could not restore the last saved project state. Your changes were not discarded.');
+        return restoreSavedProject(snapshotKey, {
+            outgoingProject: 'discard',
+            requireDurable: true,
+            shouldProceed: stillOwnsProject,
+            transaction,
+        });
     }
 
     if (hasRecentEntry) {

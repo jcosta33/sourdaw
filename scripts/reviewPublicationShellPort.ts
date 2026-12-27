@@ -23,18 +23,13 @@ import {
 import { readGeneralReviewPolicy } from './reviewPolicyMarker.ts';
 import { readRemoteReview, readReviewComments } from './reviewPublicationRemoteInspection.ts';
 
-import type {
-    PullRequestRemoteMutationBoundary,
-    PullRequestReviewPublicationMutationBoundary,
-} from './pullRequestMutationLock.ts';
+import type { PullRequestRemoteMutationBoundary } from './pullRequestMutationLock.ts';
 
 export function shellPort(
     session: GhSession,
     cwd: string = process.cwd(),
     capture: typeof spawnCapture = spawnCapture,
     markRemoteMutationAttempt: PullRequestRemoteMutationBoundary['markRemoteMutationAttempt'] = () => undefined,
-    markDefinitiveNoMutationHttpStatus: PullRequestReviewPublicationMutationBoundary['markDefinitiveNoMutationHttpStatus'] = () =>
-        undefined,
     captureBytes: typeof spawnCaptureBytes = spawnCaptureBytes
 ): PublishReviewPort {
     const primaryRoot = resolvePrimaryRoot(
@@ -62,21 +57,10 @@ export function shellPort(
         postReview: ({ number, commitId, event, body, comments }) => {
             const input = reviewPublicationPayload({ commitId, event, body, comments });
             markRemoteMutationAttempt();
-            let created: string;
-            try {
-                created = gh(
-                    ['api', '--method', 'POST', `repos/${REQUIRED_REPOSITORY}/pulls/${number}/reviews`, '--input', '-'],
-                    input
-                );
-            } catch (error) {
-                // GitHub validates a review creation before persisting it, so its 422 answer
-                // proves the POST created nothing. Journal that proof into the lock owner so
-                // exact-owner recovery can tell this failure apart from an indeterminate one.
-                if (error instanceof Error && /\bHTTP 422\b/u.test(error.message)) {
-                    markDefinitiveNoMutationHttpStatus(422);
-                }
-                throw error;
-            }
+            const created = gh(
+                ['api', '--method', 'POST', `repos/${REQUIRED_REPOSITORY}/pulls/${number}/reviews`, '--input', '-'],
+                input
+            );
             const response = parseJson<{
                 id: number;
                 state?: string;

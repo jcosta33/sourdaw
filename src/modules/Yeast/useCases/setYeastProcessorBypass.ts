@@ -2,7 +2,12 @@ import { commitYeastDeviceRack } from './commitYeastDeviceRack';
 import { readYeastDeviceRack } from './readYeastDeviceRack';
 
 /** Set one processor's bypass flag on `deviceId`'s rack (`null`: the active rack). */
-export function setYeastProcessorBypass(deviceId: string | null, id: string, bypassed: boolean): boolean {
+export function setYeastProcessorBypass(
+    deviceId: string | null,
+    id: string,
+    bypassed: boolean,
+    options?: { readonly deferRuntime?: boolean }
+): boolean {
     const state = readYeastDeviceRack(deviceId);
     if (!state) {
         return false;
@@ -12,8 +17,9 @@ export function setYeastProcessorBypass(deviceId: string | null, id: string, byp
     if (!processor) {
         return false;
     }
-    return commitYeastDeviceRack(
-        deviceId,
-        state.processors.map((entry) => (entry.id === id ? { ...entry, bypassed } : entry))
-    );
+    const nextProcessors = state.processors.map((entry) => (entry.id === id ? { ...entry, bypassed } : entry));
+    if (options) {
+        return commitYeastDeviceRack(deviceId, nextProcessors, options);
+    }
+    return commitYeastDeviceRack(deviceId, nextProcessors);
 }
