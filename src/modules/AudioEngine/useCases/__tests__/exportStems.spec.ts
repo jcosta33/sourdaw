@@ -2217,7 +2217,7 @@ describe('exportStems', () => {
             expect(hatSchedule?.track.clips).toEqual(hatPad.clips);
         });
 
-        it('passes unstripped project tracks as allTracks for a frozen auxiliary Toaster parent while keeping auxAllTracks when unfrozen', async () => {
+        it('passes unstripped project tracks as allTracks for a frozen auxiliary Toaster parent', async () => {
             const frozenParent = {
                 id: 'toaster-parent',
                 name: 'Drums',

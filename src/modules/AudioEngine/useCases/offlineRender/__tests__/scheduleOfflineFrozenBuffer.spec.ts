@@ -135,10 +135,9 @@ function makeTrack(overrides: Partial<Track> = {}): Track {
 
 function makeTally(): OfflineScheduleTally {
     return {
+        scheduledNotes: 0,
         scheduledBuffers: [],
-        scheduledInstrumentTracks: [],
-        scheduledSendTargets: [],
-        notes: [],
+        withheldDeviceTypes: [],
         printedLatencySeconds: 0,
     };
 }

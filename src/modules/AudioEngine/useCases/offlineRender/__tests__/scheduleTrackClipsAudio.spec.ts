@@ -926,6 +926,74 @@ describe('scheduleTrackClips — frozen tracks', () => {
         expect(sources).toHaveLength(1);
         expect(sources[0]!.start).toHaveBeenCalledWith(0, 0, 4 + expectedLatency);
     });
+
+    it('forwards captured.takeLanes and tempoTimeline to scheduleOfflineFrozenBuffer', async () => {
+        const frozenBuffer = makeBuffer(10);
+        const { ctx, sources, gains } = makeRecordingOfflineCtx();
+        const track = TrackDummy.create({
+            id: 'comped-frozen',
+            freezeState: { status: 'frozen', frozenBufferId: 'frozen-buf' },
+            clips: [makeAudioClip({ id: 'c1', trackId: 'comped-frozen', startBeat: 0, endBeat: 8 })],
+        });
+        const captured: NonNullable<Parameters<typeof scheduleTrackClips>[0]['captured']> = {
+            buffers: new Map([['frozen-buf', frozenBuffer]]),
+            latency: { tracks: [track], routes: [], deviceLatencyMs: new Map() },
+            takeLanes: {
+                lanes: [
+                    {
+                        id: 'lane-1',
+                        trackId: track.id,
+                        takes: [],
+                        activeCompRegions: [{ startBeat: 4, endBeat: 8, takeId: 'missing-take' }],
+                    },
+                ],
+            },
+            gainEnvelopes: {},
+            automationLanes: [],
+            scheduleGrainMs: 10,
+            deviceParameterLaw: {
+                isAutomatable: null,
+                clampValue: null,
+                quantiseValue: null,
+                acceptsExternalPluginParameter: null,
+                clampExternalPluginValue: null,
+            },
+        };
+        const trackGainNode = { connect: vi.fn() } as unknown as GainNode;
+
+        await scheduleTrackClips({
+            captured,
+            offlineCtx: ctx,
+            track,
+            midi: emptyMidi,
+            trackInputNode: { connect: vi.fn() } as unknown as GainNode,
+            trackGainNode,
+            trackPanNode: { connect: vi.fn() } as unknown as StereoPannerNode,
+            destination: { connect: vi.fn() } as unknown as AudioNode,
+            durationSeconds: 60,
+            regionEndSeconds: 4,
+            defaultTempo: 60,
+            changes: [],
+            projections: {
+                projectMidiEvents,
+                projectPpqEndpoints,
+                resolveTempoAtBeat,
+                processYeastMidi: null,
+                selectMidiEventProbability: () => true,
+                projectChordPitch: ({ pitch }) => pitch,
+                evaluateAutomationValue: null,
+            },
+            pendingWorkletEvents: [],
+            allTracks: [track],
+            deviceEntriesByTrack: new Map([[track.id, []]]),
+            regionStartBeat: 0,
+        });
+
+        expect(sources).toHaveLength(1);
+        expect(sources[0]!.connect).toHaveBeenCalledWith(trackGainNode);
+        expect(sources[0]!.start).toHaveBeenCalledWith(0, 0, 10);
+        expect(gains).toHaveLength(0);
+    });
 });
 
 // Comping (take-lane) resolution: resolveTrackClipsWithComping expands a track's
