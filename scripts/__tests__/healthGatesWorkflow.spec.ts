@@ -70,6 +70,7 @@ const CONTINUE_ON_ERROR_STEP_ALLOWLIST = new Set<string>([
     'validation.yml:static:List surviving processes',
     'validation.yml:lint:Start checkout observation',
     'validation.yml:lint:Report checkout observation',
+    'validation.yml:pr-secrets:Checkout scan target',
     'nightly.yml:desktop-measure:Capture the Fermenter build receipt',
     'nightly.yml:desktop-measure:Prove Fermenter in the packaged app',
     'nightly.yml:desktop-measure:Upload the Fermenter proof record',
@@ -1569,6 +1570,338 @@ print('fixture passed')
                     })
                 )
             ).toThrow('GIT_CONFIG entry 1');
+        });
+
+        const SECRET_SCAN_CHECKOUT_USES = 'actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1';
+        const SECRET_SCAN_CHECKOUT_ID = 'scan-target-checkout';
+        const SECRET_SCAN_RETRY_STEP_NAME = 'Retry stalled scan target checkout';
+        const SECRET_SCAN_RETRY_CONDITION = `steps.${SECRET_SCAN_CHECKOUT_ID}.outcome == 'failure'`;
+
+        const assertSecretScanCheckoutRetry = (targetWorkflows: WorkflowSnapshot): void => {
+            assertSecretScanCheckoutBounds(targetWorkflows);
+            const job = getJob(targetWorkflows, 'validation.yml', 'pr-secrets');
+            const steps = toArray(job.steps, 'pr-secrets steps').map((step) => toObject(step, 'pr-secrets step'));
+            const checkoutIndex = steps.findIndex((step) => step.name === 'Checkout scan target');
+            const retryIndex = steps.findIndex((step) => step.name === SECRET_SCAN_RETRY_STEP_NAME);
+            const fetchIndex = steps.findIndex((step) => step.name === 'Fetch immutable base SHA');
+            if (checkoutIndex < 0 || fetchIndex < 0) {
+                throw new Error(
+                    'validation.yml pr-secrets must define Checkout scan target and Fetch immutable base SHA'
+                );
+            }
+            if (retryIndex < 0) {
+                throw new Error(`validation.yml pr-secrets must define ${SECRET_SCAN_RETRY_STEP_NAME}`);
+            }
+            if (!(checkoutIndex < retryIndex && retryIndex < fetchIndex)) {
+                throw new Error(
+                    `validation.yml pr-secrets ${SECRET_SCAN_RETRY_STEP_NAME} must follow Checkout scan target and precede Fetch immutable base SHA`
+                );
+            }
+            if (retryIndex !== checkoutIndex + 1) {
+                throw new Error(
+                    `validation.yml pr-secrets ${SECRET_SCAN_RETRY_STEP_NAME} must run immediately after Checkout scan target`
+                );
+            }
+
+            const checkout = steps[checkoutIndex];
+            if (checkout === undefined) {
+                throw new Error('validation.yml pr-secrets must define Checkout scan target');
+            }
+            if (checkout.id !== SECRET_SCAN_CHECKOUT_ID) {
+                throw new Error(`Checkout scan target must set id: ${SECRET_SCAN_CHECKOUT_ID}`);
+            }
+            if (checkout.if !== undefined) {
+                throw new Error('Checkout scan target must be unconditional without an if condition');
+            }
+            if (checkout['continue-on-error'] !== true) {
+                throw new Error('Checkout scan target must set continue-on-error: true for the retry');
+            }
+            if (checkout['timeout-minutes'] !== 4) {
+                throw new Error('Checkout scan target must keep timeout-minutes: 4');
+            }
+            if (checkout.uses !== SECRET_SCAN_CHECKOUT_USES) {
+                throw new Error('Checkout scan target must keep the pinned actions/checkout ref');
+            }
+
+            const retry = steps[retryIndex];
+            if (retry === undefined) {
+                throw new Error(`validation.yml pr-secrets must define ${SECRET_SCAN_RETRY_STEP_NAME}`);
+            }
+            if (retry.if !== SECRET_SCAN_RETRY_CONDITION) {
+                throw new Error(`${SECRET_SCAN_RETRY_STEP_NAME} must run only when ${SECRET_SCAN_RETRY_CONDITION}`);
+            }
+            if (retry['timeout-minutes'] !== 4) {
+                throw new Error(`${SECRET_SCAN_RETRY_STEP_NAME} must keep timeout-minutes: 4`);
+            }
+            if (retry.uses !== checkout.uses) {
+                throw new Error(
+                    `${SECRET_SCAN_RETRY_STEP_NAME} must use the same pinned action as Checkout scan target`
+                );
+            }
+            if (!isDeepStrictEqual(retry.with, checkout.with)) {
+                throw new Error(`${SECRET_SCAN_RETRY_STEP_NAME} with must deep-equal Checkout scan target with`);
+            }
+            if (!isDeepStrictEqual(retry.env, checkout.env)) {
+                throw new Error(`${SECRET_SCAN_RETRY_STEP_NAME} env must deep-equal Checkout scan target env`);
+            }
+            if (retry['continue-on-error'] !== undefined) {
+                throw new Error(`${SECRET_SCAN_RETRY_STEP_NAME} must not set continue-on-error`);
+            }
+
+            const softStepNames = steps
+                .filter((step) => step['continue-on-error'] === true)
+                .map((step) => (typeof step.name === 'string' ? step.name : ''));
+            softStepNames.sort();
+            if (!isDeepStrictEqual(softStepNames, ['Checkout scan target'])) {
+                throw new Error(
+                    'validation.yml pr-secrets may soft-fail only Checkout scan target (allowlisted for the retry)'
+                );
+            }
+
+            for (const step of steps.slice(retryIndex + 1)) {
+                if (step.if !== undefined) {
+                    const label = typeof step.name === 'string' ? step.name : 'unnamed step';
+                    throw new Error(
+                        `validation.yml pr-secrets ${label} must keep the default success() condition after the retry`
+                    );
+                }
+            }
+
+            const fetch = steps[fetchIndex];
+            if (fetch === undefined) {
+                throw new Error('validation.yml pr-secrets must define Fetch immutable base SHA');
+            }
+            if (fetch['timeout-minutes'] !== 4) {
+                throw new Error('Fetch immutable base SHA must keep timeout-minutes: 4');
+            }
+
+            const jobTimeout = job['timeout-minutes'];
+            if (typeof jobTimeout !== 'number' || !Number.isInteger(jobTimeout) || jobTimeout <= 0) {
+                throw new Error('validation.yml pr-secrets job must declare an integer timeout-minutes');
+            }
+            if (jobTimeout !== 14) {
+                throw new Error(
+                    'validation.yml pr-secrets job must keep timeout-minutes: 14 covering both checkout attempts and the base fetch'
+                );
+            }
+            const declaredStepTimeouts = steps.reduce(
+                (total, step) => total + (typeof step['timeout-minutes'] === 'number' ? step['timeout-minutes'] : 0),
+                0
+            );
+            if (declaredStepTimeouts > jobTimeout) {
+                throw new Error(
+                    `validation.yml pr-secrets declared step timeout-minutes sum ${String(declaredStepTimeouts)} exceeds the job timeout ${String(jobTimeout)}`
+                );
+            }
+            if (declaredStepTimeouts !== 12) {
+                throw new Error(
+                    `validation.yml pr-secrets declared step timeout-minutes sum ${String(declaredStepTimeouts)} must be 4 + 4 + 4 = 12`
+                );
+            }
+        };
+
+        const mutateSecretScanSteps = (mutate: (steps: JsonObject[]) => void): WorkflowSnapshot => {
+            const cloned = cloneWorkflows(workflows);
+            const job = getJob(cloned, 'validation.yml', 'pr-secrets');
+            const steps = toArray(job.steps, 'pr-secrets steps').map((step) => toObject(step, 'pr-secrets step'));
+            mutate(steps);
+            job.steps = steps;
+            setJob(cloned, 'validation.yml', 'pr-secrets', job);
+            return cloned;
+        };
+
+        const secretScanStepNamed = (steps: JsonObject[], name: string): JsonObject => {
+            const step = steps.find((candidate) => candidate.name === name);
+            if (step === undefined) {
+                throw new Error(`missing ${name} step`);
+            }
+            return step;
+        };
+
+        const mutateSecretScanRetry = (mutate: (retry: JsonObject) => void): WorkflowSnapshot =>
+            mutateSecretScanSteps((steps) => {
+                mutate(secretScanStepNamed(steps, SECRET_SCAN_RETRY_STEP_NAME));
+            });
+
+        const mutateSecretScanJob = (mutate: (job: JsonObject) => void): WorkflowSnapshot => {
+            const cloned = cloneWorkflows(workflows);
+            const job = getJob(cloned, 'validation.yml', 'pr-secrets');
+            mutate(job);
+            setJob(cloned, 'validation.yml', 'pr-secrets', job);
+            return cloned;
+        };
+
+        it('retries a failed Checkout scan target with the same pinned checkout before the base fetch', () => {
+            expect(() => assertSecretScanCheckoutRetry(workflows)).not.toThrow();
+            expect(() => assertNoContinueOnError(workflows, localActions)).not.toThrow();
+        });
+
+        it('rejects a missing retry or a retry not conditioned on the first attempt failure', () => {
+            const missingRetry = mutateSecretScanSteps((steps) => {
+                const retryIndex = steps.findIndex((step) => step.name === SECRET_SCAN_RETRY_STEP_NAME);
+                if (retryIndex < 0) {
+                    throw new Error('missing retry step');
+                }
+                steps.splice(retryIndex, 1);
+            });
+            expect(() => assertSecretScanCheckoutRetry(missingRetry)).toThrow(SECRET_SCAN_RETRY_STEP_NAME);
+
+            const removedIf = mutateSecretScanRetry((retry) => {
+                delete retry.if;
+            });
+            expect(() => assertSecretScanCheckoutRetry(removedIf)).toThrow(SECRET_SCAN_RETRY_CONDITION);
+
+            const unconditional = mutateSecretScanRetry((retry) => {
+                retry.if = 'always()';
+            });
+            expect(() => assertSecretScanCheckoutRetry(unconditional)).toThrow(SECRET_SCAN_RETRY_CONDITION);
+
+            const successCondition = mutateSecretScanRetry((retry) => {
+                retry.if = "${{ steps.scan-target-checkout.outcome == 'success' }}";
+            });
+            expect(() => assertSecretScanCheckoutRetry(successCondition)).toThrow(SECRET_SCAN_RETRY_CONDITION);
+        });
+
+        it('rejects a missing, widened, or fractional retry timeout', () => {
+            const missingTimeout = mutateSecretScanRetry((retry) => {
+                delete retry['timeout-minutes'];
+            });
+            expect(() => assertSecretScanCheckoutRetry(missingTimeout)).toThrow('timeout-minutes');
+
+            const widenedTimeout = mutateSecretScanRetry((retry) => {
+                retry['timeout-minutes'] = 5;
+            });
+            expect(() => assertSecretScanCheckoutRetry(widenedTimeout)).toThrow('timeout-minutes');
+
+            const fractionalTimeout = mutateSecretScanRetry((retry) => {
+                retry['timeout-minutes'] = 1.5;
+            });
+            expect(() => assertSecretScanCheckoutRetry(fractionalTimeout)).toThrow('timeout-minutes');
+        });
+
+        it('rejects a retry that changes the action, inputs, or environment of the first attempt', () => {
+            const changedUses = mutateSecretScanRetry((retry) => {
+                retry.uses = 'actions/checkout@v4';
+            });
+            expect(() => assertSecretScanCheckoutRetry(changedUses)).toThrow('same pinned action');
+
+            const changedFetchDepth = mutateSecretScanRetry((retry) => {
+                retry.with = { ...toObject(retry.with, 'retry with'), 'fetch-depth': 2 };
+            });
+            expect(() => assertSecretScanCheckoutRetry(changedFetchDepth)).toThrow(
+                'deep-equal Checkout scan target with'
+            );
+
+            const changedEnv = mutateSecretScanRetry((retry) => {
+                retry.env = { ...toObject(retry.env, 'retry env'), GIT_CONFIG_VALUE_1: '30' };
+            });
+            expect(() => assertSecretScanCheckoutRetry(changedEnv)).toThrow('deep-equal Checkout scan target env');
+        });
+
+        it('rejects a first attempt missing its id, soft failure allowance, timeout, pin, or unconditional execution', () => {
+            const missingId = mutateSecretScanSteps((steps) => {
+                delete secretScanStepNamed(steps, 'Checkout scan target').id;
+            });
+            expect(() => assertSecretScanCheckoutRetry(missingId)).toThrow('id: scan-target-checkout');
+
+            const missingSoftFailure = mutateSecretScanSteps((steps) => {
+                delete secretScanStepNamed(steps, 'Checkout scan target')['continue-on-error'];
+            });
+            expect(() => assertSecretScanCheckoutRetry(missingSoftFailure)).toThrow('continue-on-error');
+
+            const shortenedTimeout = mutateSecretScanSteps((steps) => {
+                secretScanStepNamed(steps, 'Checkout scan target')['timeout-minutes'] = 3;
+            });
+            expect(() => assertSecretScanCheckoutRetry(shortenedTimeout)).toThrow('timeout-minutes: 4');
+
+            const widenedTimeout = mutateSecretScanSteps((steps) => {
+                secretScanStepNamed(steps, 'Checkout scan target')['timeout-minutes'] = 5;
+            });
+            expect(() => assertSecretScanCheckoutRetry(widenedTimeout)).toThrow('timeout-minutes');
+
+            const changedUses = mutateSecretScanSteps((steps) => {
+                secretScanStepNamed(steps, 'Checkout scan target').uses = 'actions/checkout@v4';
+            });
+            expect(() => assertSecretScanCheckoutRetry(changedUses)).toThrow('pinned actions/checkout ref');
+
+            const conditionalCheckout = mutateSecretScanSteps((steps) => {
+                secretScanStepNamed(steps, 'Checkout scan target').if = 'failure()';
+            });
+            expect(() => assertSecretScanCheckoutRetry(conditionalCheckout)).toThrow('unconditional');
+        });
+
+        it('rejects a second soft pr-secrets step or a softened retry through assertNoContinueOnError', () => {
+            const secondSoftStep = mutateSecretScanSteps((steps) => {
+                secretScanStepNamed(steps, 'Fetch immutable base SHA')['continue-on-error'] = true;
+            });
+            expect(() => assertNoContinueOnError(secondSoftStep, localActions)).toThrow('continue-on-error');
+            expect(() => assertSecretScanCheckoutRetry(secondSoftStep)).toThrow('soft-fail only');
+
+            const softenedRetry = mutateSecretScanRetry((retry) => {
+                retry['continue-on-error'] = true;
+            });
+            expect(() => assertNoContinueOnError(softenedRetry, localActions)).toThrow('continue-on-error');
+            expect(() => assertSecretScanCheckoutRetry(softenedRetry)).toThrow('must not set continue-on-error');
+        });
+
+        it('rejects downstream pr-secrets steps that could run after a failed retry', () => {
+            for (const condition of ['always()', 'failure()']) {
+                const conditional = mutateSecretScanSteps((steps) => {
+                    secretScanStepNamed(steps, 'Fetch immutable base SHA').if = condition;
+                });
+                expect(() => assertSecretScanCheckoutRetry(conditional), condition).toThrow('Fetch immutable base SHA');
+
+                const inserted = mutateSecretScanSteps((steps) => {
+                    const retryIndex = steps.findIndex((step) => step.name === SECRET_SCAN_RETRY_STEP_NAME);
+                    steps.splice(retryIndex + 1, 0, { name: 'Inserted after retry', if: condition, run: 'true' });
+                });
+                expect(() => assertSecretScanCheckoutRetry(inserted), condition).toThrow('Inserted after retry');
+            }
+        });
+
+        it('rejects a retry moved after the immutable base fetch', () => {
+            const movedRetry = mutateSecretScanSteps((steps) => {
+                const retryIndex = steps.findIndex((step) => step.name === SECRET_SCAN_RETRY_STEP_NAME);
+                if (retryIndex < 0) {
+                    throw new Error('missing retry step');
+                }
+                const retry = steps.splice(retryIndex, 1)[0];
+                if (retry === undefined) {
+                    throw new Error('missing retry step');
+                }
+                const fetchIndex = steps.findIndex((step) => step.name === 'Fetch immutable base SHA');
+                steps.splice(fetchIndex + 1, 0, retry);
+            });
+            expect(() => assertSecretScanCheckoutRetry(movedRetry)).toThrow('precede Fetch immutable base SHA');
+        });
+
+        it('rejects a job budget that cannot cover both checkout attempts and the base fetch', () => {
+            const missingJobTimeout = mutateSecretScanJob((job) => {
+                delete job['timeout-minutes'];
+            });
+            expect(() => assertSecretScanCheckoutRetry(missingJobTimeout)).toThrow('integer timeout-minutes');
+
+            for (const timeout of [10, 12, 15, 1.5]) {
+                const altered = mutateSecretScanJob((job) => {
+                    job['timeout-minutes'] = timeout;
+                });
+                expect(() => assertSecretScanCheckoutRetry(altered), String(timeout)).toThrow('timeout-minutes');
+            }
+
+            const shortenedFetch = mutateSecretScanSteps((steps) => {
+                delete secretScanStepNamed(steps, 'Fetch immutable base SHA')['timeout-minutes'];
+            });
+            expect(() => assertSecretScanCheckoutRetry(shortenedFetch)).toThrow('timeout-minutes: 4');
+
+            const widenedFetch = mutateSecretScanSteps((steps) => {
+                secretScanStepNamed(steps, 'Fetch immutable base SHA')['timeout-minutes'] = 5;
+            });
+            expect(() => assertSecretScanCheckoutRetry(widenedFetch)).toThrow('timeout-minutes: 4');
+
+            const oversizedStep = mutateSecretScanSteps((steps) => {
+                secretScanStepNamed(steps, 'Install trusted Gitleaks')['timeout-minutes'] = 4;
+            });
+            expect(() => assertSecretScanCheckoutRetry(oversizedStep)).toThrow('exceeds the job timeout');
         });
     });
 
