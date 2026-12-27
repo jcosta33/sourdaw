@@ -79,8 +79,8 @@ describe('Proof output_gain offline automation (#9755)', () => {
         let scheduledParameterId = '';
         let scheduled: readonly OfflineAutomationSegment[] = [];
         const lane = makeLane('proof-1:output_gain', [
-            { id: 'start', beat: 0, value: 0, curve: 'step', tension: 0 },
-            { id: 'drop', beat: 2, value: -24, curve: 'step', tension: 0 },
+            { beat: 0, value: 0, curve: 'step', tension: 0 },
+            { beat: 2, value: -24, curve: 'step', tension: 0 },
         ]);
 
         scheduleThroughProof(lane, (parameterId, segments) => {
@@ -114,8 +114,8 @@ describe('Proof output_gain offline automation (#9755)', () => {
             makeLane(
                 'proof-1:output_gain',
                 [
-                    { id: 'start', beat: 0, value: 0, curve: 'linear', tension: 0 },
-                    { id: 'end', beat: 2, value: -24, curve: 'linear', tension: 0 },
+                    { beat: 0, value: 0, curve: 'linear', tension: 0 },
+                    { beat: 2, value: -24, curve: 'linear', tension: 0 },
                 ],
                 false
             ),
@@ -123,8 +123,8 @@ describe('Proof output_gain offline automation (#9755)', () => {
         );
         scheduleThroughProof(
             makeLane('proof-1:input_gain', [
-                { id: 'start', beat: 0, value: 0, curve: 'linear', tension: 0 },
-                { id: 'end', beat: 2, value: 6, curve: 'linear', tension: 0 },
+                { beat: 0, value: 0, curve: 'linear', tension: 0 },
+                { beat: 2, value: 6, curve: 'linear', tension: 0 },
             ]),
             record
         );
