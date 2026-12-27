@@ -100,6 +100,14 @@ within a lane. Use the resource guard (`pnpm guard --profile <focused|broad|exte
 for every compute-heavy run. Never bypass it. Follow its install and recovery rules before
 continuing after a stop. Other lanes may validate concurrently only when admitted.
 
+In a fresh or pruned lane, `node_modules` may be absent: run the guard directly with
+`node scripts/resourceGuard.ts --profile focused -- pnpm install --offline --frozen-lockfile`.
+If the store lacks a package, omit only `--offline`. A timeout, RSS kill or failed memory monitor
+stops guarded work in that lane. A failure receipt blocks further runs until a relevant commit
+lands or `pnpm guard:recover` reruns the recorded command successfully in the lane. If a failed
+install left a receipt and no `node_modules`, use `node scripts/resourceGuard.ts --recover`. The
+guard retains the output tail by default; `--show-output` prints it in full.
+
 ## Checks
 
 Run exact affected tests and format owned changes. Never guess broader scope for shared
