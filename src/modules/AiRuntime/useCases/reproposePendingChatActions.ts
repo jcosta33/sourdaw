@@ -571,11 +571,12 @@ function restorePreviewRecipeSource(
     const source = measuredPreview;
     return {
         ...state,
-        proofs: state.proofs.map((proof) =>
-            proof.preview.batchContentHash === source.batchContentHash
-                ? { ...proof, preview: { ...proof.preview, recipeSource: source.recipeSource } }
-                : proof
-        ),
+        proofs: state.proofs.map((proof) => {
+            if (proof.preview.batchContentHash !== source.batchContentHash) {
+                return proof;
+            }
+            return { ...proof, preview: { ...proof.preview, recipeSource: source.recipeSource } };
+        }),
     };
 }
 
