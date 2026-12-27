@@ -51,6 +51,14 @@ function hasValidReplayTriple(
     );
 }
 
+function actionHasExpectedGuard(payload: DenoiseAudioPayload): boolean {
+    return (
+        payload.expectedAudioBufferId !== undefined ||
+        payload.expectedOriginalAudioBufferId !== undefined ||
+        payload.expectedDenoisedAudioBufferId !== undefined
+    );
+}
+
 /**
  * A saved denoise or A/B switch is replayable only when its undo and redo are paired
  * `setClipDenoiseAudio` actions for the same clip whose `expected*` guards mirror each
@@ -63,7 +71,7 @@ export function isSetClipDenoiseAudioSessionEntry(entry: HandlerSessionActionEnt
     if (entry.inverseAction === null) {
         return entry.redoAction === undefined;
     }
-    if (entry.inverseAction?.type !== 'setClipDenoiseAudio' || entry.redoAction?.type !== 'setClipDenoiseAudio') {
+    if (entry.inverseAction.type !== 'setClipDenoiseAudio' || entry.redoAction?.type !== 'setClipDenoiseAudio') {
         return false;
     }
     const action = entry.action.payload;
@@ -71,7 +79,7 @@ export function isSetClipDenoiseAudioSessionEntry(entry: HandlerSessionActionEnt
     const redo = entry.redoAction.payload;
     return (
         hasValidReplayTriple(action, inverse, redo) &&
-        (action.expectedAudioBufferId === undefined || expectsTarget(action, inverse)) &&
+        (!actionHasExpectedGuard(action) || expectsTarget(action, inverse)) &&
         matchesTarget(redo, action) &&
         expectsTarget(inverse, redo) &&
         expectsTarget(redo, inverse)

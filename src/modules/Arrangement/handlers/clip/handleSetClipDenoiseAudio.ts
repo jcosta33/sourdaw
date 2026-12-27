@@ -154,7 +154,9 @@ export const handleSetClipDenoiseAudio = createHandler<'setClipDenoiseAudio'>({
     batchExecution: 'singleton',
     admitForwardDispatch: admitWriteTargets((action) => ({ clipIds: [action.payload.clipId] })),
     canReapplyAfterDivergence: (action) =>
-        typeof action.payload.expectedAudioBufferId === 'string' && action.payload.expectedAudioBufferId.length > 0,
+        typeof action.payload.expectedAudioBufferId === 'string' &&
+        action.payload.expectedAudioBufferId.length > 0 &&
+        findExpectedGuardRefusal(action.payload) === null,
     validate: (action) => findRefusal(action) === null,
     validationRefusalReason: findRefusal,
     compensationRefusalReason: findRefusal,
@@ -187,7 +189,7 @@ export const handleSetClipDenoiseAudio = createHandler<'setClipDenoiseAudio'>({
         const { payload } = action;
         const clip = findClip(payload.clipId);
         if (!clip || clip.type !== 'audio') {
-            return payload.expectedAudioBufferId !== undefined ? { status: 'conflict' } : { status: 'no-write' };
+            return hasExpectedGuard(payload) ? { status: 'conflict' } : { status: 'no-write' };
         }
         if (!payload.audioBufferId) {
             return { status: 'no-write' };

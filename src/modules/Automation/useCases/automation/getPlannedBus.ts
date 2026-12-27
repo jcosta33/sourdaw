@@ -253,6 +253,7 @@ const plannedBusByActionType: {
     importMidiFile: unchangedBus,
     normalizeClip: unchangedBus,
     relinkClipAudioSources: unchangedBus,
+    setClipDenoiseAudio: unchangedBus,
     reverseClip: unchangedBus,
     restoreReversedClip: unchangedBus,
     glueClips: unchangedBus,

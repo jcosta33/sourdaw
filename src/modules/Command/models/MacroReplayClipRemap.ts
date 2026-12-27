@@ -29,6 +29,7 @@ export function remapClip(
         | 'nudgeClip'
         | 'setClipGain'
         | 'setClipColor'
+        | 'setClipDenoiseAudio'
         | 'lockClip'
         | 'exportMidi'
         | 'setClipLoop'

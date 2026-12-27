@@ -201,6 +201,7 @@ export const deviceChainMutationTrackIdByActionType: {
     importMidiFile: noMutatedTrack,
     normalizeClip: noMutatedTrack,
     relinkClipAudioSources: noMutatedTrack,
+    setClipDenoiseAudio: noMutatedTrack,
     reverseClip: noMutatedTrack,
     restoreReversedClip: noMutatedTrack,
     glueClips: noMutatedTrack,
