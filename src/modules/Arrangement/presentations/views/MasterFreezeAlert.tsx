@@ -2,11 +2,12 @@ import { type ReactElement } from 'react';
 
 import { AlertCircle } from 'lucide-react';
 
+import { useItemFocusRecovery } from '#/utils/UI/useItemFocusRecovery';
+
 import { selectTrack } from '../../useCases/toggleTrackState/selectTrack';
 import { useTracks } from '../hooks/useTracks';
 
 import { TrackListBandKey } from './TrackListBandKey';
-import { useItemFocusRecovery } from './useItemFocusRecovery';
 
 type MasterFreezeAlertProps = {
     /** The alert went while it had the focus. */

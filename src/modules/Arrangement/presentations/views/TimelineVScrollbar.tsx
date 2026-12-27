@@ -10,6 +10,7 @@ import { useStoreSelector } from '#/infra/store/useStoreSelector';
 import { automationStore } from '#/modules/Automation/stores';
 import { preferencesStore } from '#/modules/Preferences/stores';
 import { keepFocusOnPress } from '#/utils/UI/keepFocusOnPress';
+import { useItemFocusRecovery } from '#/utils/UI/useItemFocusRecovery';
 
 import { timelineEditingStore } from '../../stores/timelineEditingStore';
 import { getTimelineTrackHeightScale } from '../../stores/timelineTrackHeightPreference';
@@ -18,7 +19,6 @@ import { trackStore } from '../../stores/trackStore';
 import { handleTimelineWheel } from '../hooks/useTimelineGestures';
 
 import { beginTimelineVScrollbarDrag, handleTimelineVScrollbarKeyDown } from './timelineVScrollbarControls';
-import { useItemFocusRecovery } from './useItemFocusRecovery';
 
 const MINIMUM_THUMB_HEIGHT = 40;
 /** The bar's one item, as the focus recovery names it. */

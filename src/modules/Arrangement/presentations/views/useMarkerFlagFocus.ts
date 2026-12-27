@@ -1,13 +1,13 @@
 import { type RefObject } from 'react';
 
 import { focusWithoutTabStop } from '#/utils/UI/focusWithoutTabStop';
+import { useItemFocusRecovery } from '#/utils/UI/useItemFocusRecovery';
 
 import { type Marker } from '../../models/Marker';
 import { setScrollX } from '../../stores/timelineViewStore';
 
 import { RULER_CLOTH_WIDTH, RULER_POLE_WIDTH, sortMarkersByBeat } from './rulerFlagLayout';
 import { useItemFocus } from './useItemFocus';
-import { useItemFocusRecovery } from './useItemFocusRecovery';
 import { type RulerMarkerFlagsModel } from './useRulerMarkerFlags';
 
 /** Room left beside a flag scrolled into view. */
