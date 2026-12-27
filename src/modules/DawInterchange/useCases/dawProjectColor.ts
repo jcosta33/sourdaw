@@ -25,14 +25,17 @@ function cssColorToHex(color: string): string | null {
         return null;
     }
     const [red, green, blue] = clampRgba(rgba);
+    if (![red, green, blue].every(Number.isFinite)) {
+        return null;
+    }
     return `#${channelToHex(red)}${channelToHex(green)}${channelToHex(blue)}`;
 }
 
-export function serializeDawProjectTrackColor(color: string): string {
+function serializeDawProjectTrackColor(color: string): string {
     return cssColorToHex(color) ?? DEFAULT_EXPORT_COLOR;
 }
 
-export function parseDawProjectTrackColor(
+function parseDawProjectTrackColor(
     rawColor: string | null,
     fallbackColor: string
 ): { color: string; supported: boolean } {
@@ -45,3 +48,8 @@ export function parseDawProjectTrackColor(
     }
     return { color: hex, supported: true };
 }
+
+export const dawProjectTrackColor = {
+    serialize: serializeDawProjectTrackColor,
+    parse: parseDawProjectTrackColor,
+};

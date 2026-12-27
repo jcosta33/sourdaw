@@ -143,6 +143,10 @@ describe('DAWproject track color round-trip (#9678)', () => {
 
         expect(xml).not.toContain('color="oklch(');
         expect(trackColorWarnings).toEqual([]);
+        expect(colorOf(data, 'Master')).toBe('#224a71');
+        expect(colorOf(data, 'Default 1')).toBe('#224a71');
+        expect(colorOf(data, 'Default 2')).toBe('#6a2b2e');
+        expect(colorOf(data, 'Default 3')).toBe('#235430');
         for (const track of project.arrangement.tracks) {
             const returned = colorOf(data, track.name);
             expect(returned).toMatch(/^#[0-9a-f]{6}$/i);
@@ -166,6 +170,27 @@ describe('DAWproject track color round-trip (#9678)', () => {
         expect(colorOf(first.data, 'Hex A')).toBe('#ef4444');
         expect(colorOf(first.data, 'Hex B')).toBe('#3B82F6');
         expect(first.trackColorWarnings).toEqual([]);
+
+        const second = roundTrip(first.data);
+        expect(colorOf(second.data, 'Hex A')).toBe('#ef4444');
+        expect(colorOf(second.data, 'Hex B')).toBe('#3B82F6');
+        expect(second.trackColorWarnings).toEqual([]);
+    });
+
+    it('falls back cleanly on NaN-producing oklch colors on both export and import', () => {
+        const exported = buildProject([buildTrack({ id: 't-nan', name: 'BadSwatch', color: 'oklch(. . .)' })]);
+        const { xml } = roundTrip(exported);
+        expect(xml).toContain('color="#64748b"');
+        expect(xml).not.toContain('NaN');
+
+        const parsed = parseProjectXml(
+            '<Project version="1.0"><Structure><Track id="t0" name="BadImport" color="oklch(. . .)"/></Structure></Project>'
+        );
+        expect(parsed.tracks[0]?.color).toBe('#ef4444');
+        const colorWarnings = parsed.warnings.filter((warning) => warning.details?.includes('track color'));
+        expect(colorWarnings).toHaveLength(1);
+        expect(colorWarnings[0]?.handling).toBe('partial');
+        expect(colorWarnings[0]?.context).toBe('BadImport');
     });
 
     it('imports legacy Sourdaw oklch color attributes faithfully without a track color warning', () => {

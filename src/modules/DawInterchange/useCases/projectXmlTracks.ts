@@ -1,4 +1,4 @@
-import { parseDawProjectTrackColor } from './dawProjectColor';
+import { dawProjectTrackColor } from './dawProjectColor';
 import { DAW_PROJECT_XML_TAGS } from './dawProjectXmlTagNames';
 import { projectXmlWarnings, type ParseContext } from './projectXmlWarnings';
 
@@ -204,7 +204,7 @@ function parseTrack(
 
     const kind = classifyTrackKind(track, context, trackName);
     const trackDetails = readTrackDetails(track);
-    const colorInfo = parseDawProjectTrackColor(track.attr('color'), pickFallbackColor(index));
+    const colorInfo = dawProjectTrackColor.parse(track.attr('color'), pickFallbackColor(index));
     if (!colorInfo.supported) {
         trackDetails.push('track color');
     }
