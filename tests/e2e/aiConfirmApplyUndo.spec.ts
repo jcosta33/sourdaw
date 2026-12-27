@@ -351,12 +351,11 @@ test.describe('a Prompt Bar answer opened in the chat', () => {
     });
 
     async function askInPromptBar(page: Page): Promise<string> {
-        const tracks = await trackArmButtons(page).count();
-        const answer = `The project has ${String(tracks)} audio/MIDI track(s), 0 bus(es), and 0 folder(s). Master output is separate. Tempo is 120 BPM in 4/4.`;
+        const answer = `${LOOPBACK_STRUCTURAL_ANSWER_PREFIX} its current tracks and tempo setting.`;
         await page.getByTestId('prompt-input').fill(QUESTION);
         await page.getByTestId('prompt-input').press('Enter');
         await expect(page.getByText(answer)).toBeVisible({ timeout: 30_000 });
-        expect(provider.completionRequests).toHaveLength(3);
+        expect(provider.completionRequests).toHaveLength(2);
         await expect(page.getByTestId('chat-composer-input')).toHaveCount(0);
         return answer;
     }

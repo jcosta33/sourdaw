@@ -11,6 +11,7 @@ import { Dialog, DialogContent } from '#/components/ui/dialog';
 import { Input } from '#/components/ui/input';
 import { logger } from '#/infra/logger/appLogger';
 import { useStore } from '#/infra/store/useStore';
+import { confirmUser } from '#/utils/Notification/confirmUser';
 
 import { type UnreadableStoredDocument } from '../../models/UnreadableStoredDocument';
 import { branchStore, type BranchRecord, type BranchStoreState, MAIN_BRANCH_ID } from '../../stores/branchStore';
@@ -136,11 +137,22 @@ export const BranchManagerDialog = ({ onClose }: BranchManagerDialogProps): Reac
     };
 
     const handleDelete = async (branchId: string) => {
+        const branchName = findBranchName(branchId);
+        const confirmed = await confirmUser({
+            title: `Delete branch "${branchName}"?`,
+            message: `The changes on "${branchName}" will be lost. Undo cannot bring them back.`,
+            confirmLabel: 'Delete branch',
+            cancelLabel: 'Cancel',
+            variant: 'danger',
+        });
+        if (!confirmed) {
+            return;
+        }
         setOperationError(null);
         try {
             await deleteBranch(branchId);
         } catch (error) {
-            reportFailure('delete', findBranchName(branchId), error);
+            reportFailure('delete', branchName, error);
         }
     };
 
