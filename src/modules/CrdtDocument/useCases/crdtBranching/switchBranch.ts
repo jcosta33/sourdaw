@@ -140,20 +140,24 @@ export async function switchBranch(branchId: string): Promise<void> {
 
     await branchSwitchTransport.read('switchBranch').stop();
 
+    let switched = false;
     await runInBranchTransitionLock(async () => {
         // This tab's load may still be replacing the documents and the list.
         await whenProjectLoadsSettled();
-        await switchAsPlanned(branchId);
+        switched = await switchAsPlanned(branchId);
     });
+    if (switched) {
+        await branchSwitchTransport.read('switchBranch').reconcileAfterBranchSwitch?.();
+    }
 }
 
 /** Plans and applies the switch; nothing is awaited between the idle check and the root replace. */
-async function switchAsPlanned(branchId: string): Promise<void> {
+async function switchAsPlanned(branchId: string): Promise<boolean> {
     // The stop and the waits can let another switch, fork, delete or load move
     // the branch state since the first plan.
     const plan = planBranchSwitch(branchId);
     if (!plan) {
-        return;
+        return false;
     }
     const { state, branch, activeBranch } = plan;
 
@@ -184,6 +188,7 @@ async function switchAsPlanned(branchId: string): Promise<void> {
     if (!branchSwitchTransport.read('switchBranch').isIdle()) {
         throw createBranchError('The transport started while switching branches. Stop it and switch again.');
     }
+    let applyRan = false;
     try {
         await runBranchLineageTransition({
             affectedDocIds: [DOC_PREFIX_ROOT, outgoingDocId],
@@ -192,6 +197,7 @@ async function switchAsPlanned(branchId: string): Promise<void> {
             stopTransportBeforeRollback: stopTransportBeforeSwitchRollback,
             to: branchId,
             apply: () => {
+                applyRan = true;
                 const stateWithOutgoingSnapshot = saveActiveBranchSnapshot({ state, liveRoot: liveDoc });
                 automergeRepository.replaceDoc(DOC_PREFIX_ROOT, cloneDoc(branchDoc));
                 // The root slot now holds a different branch's document, so undo
@@ -206,8 +212,18 @@ async function switchAsPlanned(branchId: string): Promise<void> {
                 };
             },
         });
+        return true;
     } catch (error) {
         restoreUndoHistoryForRecoveredBranch(capturedReference, undoSnapshot);
+        if (applyRan) {
+            void Promise.resolve(branchSwitchTransport.read('switchBranch').reconcileAfterBranchSwitch?.()).catch(
+                (reconcileError) =>
+                    logger.warn(
+                        '[switchBranch] Failed to reconcile live audio strips after branch recovery:',
+                        reconcileError
+                    )
+            );
+        }
         throw error;
     }
 }

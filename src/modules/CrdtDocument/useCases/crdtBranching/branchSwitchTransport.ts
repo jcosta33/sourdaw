@@ -12,6 +12,8 @@ type BranchSwitchTransport = {
     hasActiveRecording: () => boolean;
     /** Stops an active recording and settles its commit without stopping playback. */
     stopRecording: () => Promise<void>;
+    /** Selectively reconciles live Web Audio strips after the branch document is projected. */
+    reconcileAfterBranchSwitch?: () => Promise<void> | void;
 };
 
 let registeredTransport: BranchSwitchTransport | null = null;
@@ -36,7 +38,8 @@ export const branchSwitchTransport = {
             registeredTransport.isIdle !== transport.isIdle ||
             registeredTransport.stop !== transport.stop ||
             registeredTransport.hasActiveRecording !== transport.hasActiveRecording ||
-            registeredTransport.stopRecording !== transport.stopRecording
+            registeredTransport.stopRecording !== transport.stopRecording ||
+            registeredTransport.reconcileAfterBranchSwitch !== transport.reconcileAfterBranchSwitch
         ) {
             throw new Error('branchSwitchTransport.configure: the transport differs from the registered one');
         }
