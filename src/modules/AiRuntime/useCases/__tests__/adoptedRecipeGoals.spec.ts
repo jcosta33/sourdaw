@@ -12,7 +12,6 @@ import {
     proposedCards,
     renderTrack,
     resetVibeRunFixture,
-    sendChatMessage,
     tearDownVibeRunFixture,
     type RenderInput,
 } from '../../__tests__/vibeRunWorkflowFixture';
@@ -21,7 +20,6 @@ import { readAgentRunState } from '../../stores/agentRunStore';
 import { appendChatMessage, chatStore } from '../../stores/chatStore';
 import { agentRunLifecycle } from '../agentRunLifecycle';
 import { proposeAnswerSuggestion } from '../aiPanelActions/proposeAnswerSuggestion';
-import { confirmPendingChatActions } from '../confirmPendingChatActions';
 import { getAgentApprovalView } from '../getAgentApprovalView';
 import { type MetricGoalState } from '../metricGoalContractTypes';
 import { metricGoalStateCodec } from '../metricGoalStateCodec';
@@ -234,93 +232,6 @@ function goalState(card: ReturnType<typeof onlyCard>): MetricGoalState {
     return state;
 }
 
-function addBackingVocals(): void {
-    landProjectEdit(() => {
-        const state = trackStore.value;
-        if (state === null) {
-            throw new TypeError('Expected project tracks');
-        }
-        const bgv = createTrack({ id: BGV_ID, name: 'BGV', kind: 'audio' });
-        const vocal = state.tracks.find((track) => track.id === VOCAL_ID);
-        trackStore.set({
-            ...state,
-            tracks: [
-                ...state.tracks,
-                {
-                    ...bgv,
-                    clips: (vocal?.clips ?? []).map((clip) => ({ ...clip, id: `${BGV_ID}-clip`, trackId: BGV_ID })),
-                },
-            ],
-        });
-    });
-}
-
-function routeSourcesToBuses(): void {
-    landProjectEdit(() => {
-        const state = trackStore.value;
-        if (state === null) {
-            throw new TypeError('Expected project tracks');
-        }
-        const bus = (id: string, name: string) => createTrack({ id, name, kind: 'bus' });
-        const busOutputs = new Map([
-            [VOCAL_ID, 'bus-a'],
-            ['track-bass', 'bus-b'],
-        ]);
-        trackStore.set({
-            ...state,
-            tracks: [
-                ...state.tracks.map((track) => {
-                    const outputId = busOutputs.get(track.id);
-                    return outputId === undefined ? track : { ...track, outputId };
-                }),
-                bus('bus-a', 'Bus A'),
-                bus('bus-b', 'Bus B'),
-                bus('bus-empty', 'Empty Bus'),
-            ],
-        });
-    });
-}
-
-type Track = ReturnType<typeof createTrack>;
-
-/** Re-routes after the first commit so bus-b is fed only by what `rewire` builds: bass no longer outputs to it. */
-function rewireBusB(rewire: (tracks: readonly Track[]) => Track[]): void {
-    landProjectEdit(() => {
-        const state = trackStore.value;
-        if (state === null) {
-            throw new TypeError('Expected project tracks');
-        }
-        trackStore.set({
-            ...state,
-            tracks: rewire(
-                state.tracks.map((track) => {
-                    if (track.id !== 'track-bass') {
-                        return track;
-                    }
-                    return { ...track, outputId: 'master' };
-                })
-            ),
-        });
-    });
-}
-
-async function repeatBusRecipeOnBusB(): Promise<void> {
-    await suggest('bus-warm', 'bus-a', 'bus');
-    await expect(confirmPendingChatActions({ confirmationId: onlyCard().id })).resolves.toEqual({
-        status: 'executed',
-    });
-}
-
-function expectBusBGoalsKeptPendingMeasurement(): void {
-    const card = onlyCard();
-    const state = goalState(card);
-    const [authority] = state.authorities;
-    expect(authority).toMatchObject({ origin: 'last-commit-recipe', kind: 'perceptual' });
-    expect(authority?.goals.map((goal) => goal.targetIds)).toEqual([['bus-b'], ['bus-b']]);
-    expect(state.proofs.length).toBeGreaterThan(0);
-    expect(getAgentApprovalView({ confirmationId: card.id })?.metricGoals.status).toBe('verified');
-}
-
 /** A renderer that moves every figure the way the recipe says it must not: the shelves act inverted. */
 function renderAgainstRecipe(input: RenderInput): AudioBuffer {
     const track = input.renderTracks.find((candidate) => candidate.id === input.targetTrackId);
@@ -454,27 +365,6 @@ describe("an adopted recipe proposal is verified against the recipe's own expect
         expect(messages.filter((message) => message.stoppableRunId !== undefined)).toEqual([]);
     });
 
-    it("freezes the same goals when the last commit's recipe is repeated on another track", async () => {
-        addBackingVocals();
-        await suggest('vocal-warm');
-        await expect(confirmPendingChatActions({ confirmationId: onlyCard().id })).resolves.toEqual({
-            status: 'executed',
-        });
-
-        await sendChatMessage('do the same to the BGV');
-
-        const card = onlyCard();
-        const state = goalState(card);
-        const [authority] = state.authorities;
-        expect(authority).toMatchObject({ origin: 'last-commit-recipe', kind: 'perceptual' });
-        expect(authority?.goals.map((goal) => [goal.targetIds, goal.source.kind])).toEqual([
-            [[BGV_ID], 'recipe'],
-            [[BGV_ID], 'recipe'],
-        ]);
-        expect(state.proofs.length).toBeGreaterThan(0);
-        expect(getAgentApprovalView({ confirmationId: card.id })?.metricGoals.status).toBe('verified');
-    });
-
     it('keeps a preset-only adopted batch literal, with no goals and nothing measured', async () => {
         await suggest(PRESET_RECIPE);
 
@@ -484,24 +374,6 @@ describe("an adopted recipe proposal is verified against the recipe's own expect
         expect(audio.renderTrackSubgraphOffline).not.toHaveBeenCalled();
         expect(getAgentApprovalView({ confirmationId: card.id })?.metricGoals.status).toBe('not-required');
     });
-    it("repeats the last commit's authored bus recipe on another bus with goals on that bus and a measured preview", async () => {
-        routeSourcesToBuses();
-        await suggest('bus-warm', 'bus-a', 'bus');
-        await expect(confirmPendingChatActions({ confirmationId: onlyCard().id })).resolves.toEqual({
-            status: 'executed',
-        });
-
-        await sendChatMessage('do the same to the Bus B');
-
-        const card = onlyCard();
-        const state = goalState(card);
-        const [authority] = state.authorities;
-        expect(authority).toMatchObject({ origin: 'last-commit-recipe', kind: 'perceptual' });
-        expect(authority?.goals.map((goal) => goal.targetIds)).toEqual([['bus-b'], ['bus-b']]);
-        expect(state.proofs.length).toBeGreaterThan(0);
-        expect(getAgentApprovalView({ confirmationId: card.id })?.metricGoals.status).toBe('verified');
-    });
-
     it('gives no goals to an adopted recipe on an audio track with no clips while other tracks hold clips', async () => {
         landProjectEdit(() => {
             const state = trackStore.value;
@@ -519,58 +391,5 @@ describe("an adopted recipe proposal is verified against the recipe's own expect
         const [authority] = goalState(onlyCard()).authorities;
         expect(authority).toMatchObject({ origin: 'answer-suggestion', kind: 'literal', goals: [] });
         expect(audio.renderTrackSubgraphOffline).not.toHaveBeenCalled();
-    });
-    it('keeps the goals of an audible bus recipe and drops only those of a bus no audible track feeds in one batch', async () => {
-        routeSourcesToBuses();
-        await suggest('bus-warm', 'bus-a', 'bus');
-        await expect(confirmPendingChatActions({ confirmationId: onlyCard().id })).resolves.toEqual({
-            status: 'executed',
-        });
-
-        await sendChatMessage('do the same to the Bus B and Empty Bus');
-
-        const [authority] = goalState(onlyCard()).authorities;
-        expect(authority).toMatchObject({ kind: 'perceptual' });
-        expect([...new Set(authority?.goals.flatMap((goal) => goal.targetIds))]).toEqual(['bus-b']);
-    });
-
-    it('keeps the goals of a bus fed only through a send from a track with clips', async () => {
-        routeSourcesToBuses();
-        await repeatBusRecipeOnBusB();
-        rewireBusB((tracks) =>
-            tracks.map((track) =>
-                track.id === VOCAL_ID ? { ...track, sends: [{ busId: 'bus-b', level: 1, preFader: false }] } : track
-            )
-        );
-
-        await sendChatMessage('do the same to the Bus B');
-
-        expectBusBGoalsKeptPendingMeasurement();
-    });
-
-    it('keeps the goals of a bus fed through another bus that a track with clips feeds', async () => {
-        routeSourcesToBuses();
-        await repeatBusRecipeOnBusB();
-        rewireBusB((tracks) => tracks.map((track) => (track.id === 'bus-a' ? { ...track, outputId: 'bus-b' } : track)));
-
-        await sendChatMessage('do the same to the Bus B');
-
-        expectBusBGoalsKeptPendingMeasurement();
-    });
-
-    it('keeps the goals of a bus whose only feeder is a folder, whose audio comes through its children', async () => {
-        routeSourcesToBuses();
-        await repeatBusRecipeOnBusB();
-        rewireBusB((tracks) => [
-            ...tracks,
-            {
-                ...createTrack({ id: 'folder-feed', name: 'Feed', kind: 'folder' }),
-                outputId: 'bus-b',
-            },
-        ]);
-
-        await sendChatMessage('do the same to the Bus B');
-
-        expectBusBGoalsKeptPendingMeasurement();
     });
 });

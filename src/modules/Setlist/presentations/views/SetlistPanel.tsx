@@ -1,17 +1,6 @@
-import { type ReactElement, type DragEvent, useEffect, useRef, useState } from 'react';
+import { type ReactElement, type DragEvent, type KeyboardEvent, useRef, useState } from 'react';
 
-import {
-    Plus,
-    Trash2,
-    ChevronUp,
-    ChevronDown,
-    SkipBack,
-    SkipForward,
-    Play,
-    Timer,
-    Repeat,
-    GripVertical,
-} from 'lucide-react';
+import { Plus, Trash2, ChevronUp, ChevronDown, SkipBack, SkipForward, Play, Repeat, GripVertical } from 'lucide-react';
 
 import { DawCompactInput } from '#/components/daw/DawCompactInput';
 import { DawEmptyState } from '#/components/daw/DawEmptyState';
@@ -25,15 +14,17 @@ import { handleRovingRowKeyDown } from '#/utils/UI/rovingRowKeyboard';
 
 import { setlistStore, type SetlistState } from '../../stores/setlistStore';
 import { addSetlistItem } from '../../useCases/setlist/addSetlistItem';
+import { formatSetlistDuration } from '../../useCases/setlist/formatSetlistDuration';
 import { goToItem } from '../../useCases/setlist/goToItem';
 import { nextItem } from '../../useCases/setlist/nextItem';
+import { parseSetlistDuration } from '../../useCases/setlist/parseSetlistDuration';
 import { previousItem } from '../../useCases/setlist/previousItem';
 import { removeSetlistItem } from '../../useCases/setlist/removeSetlistItem';
 import { renameSetlist } from '../../useCases/setlist/renameSetlist';
 import { reorderSetlistItems } from '../../useCases/setlist/reorderSetlistItems';
-import { setCountIn } from '../../useCases/setlist/setCountIn';
 import { toggleAutoAdvance } from '../../useCases/setlist/toggleAutoAdvance';
 import { updateSetlistItem } from '../../useCases/setlist/updateSetlistItem';
+import { SetlistCountInControl } from '../components/SetlistCountInControl';
 
 const DEFAULT_STATE: SetlistState = {
     name: 'Untitled Setlist',
@@ -43,16 +34,17 @@ const DEFAULT_STATE: SetlistState = {
     countInBars: 1,
 };
 
-const formatDuration = (seconds: number): string => {
-    const whole = Math.max(0, Math.floor(seconds));
-    const minutes = Math.floor(whole / 60);
-    const secs = whole % 60;
-    return `${minutes}:${secs.toString().padStart(2, '0')}`;
-};
-
 type SetlistProgressDisplay = {
     currentLabel: string;
     remainingLabel: string;
+};
+
+type DurationEditSession = {
+    sessionId: number;
+    itemId: string;
+    initialDraft: string;
+    draft: string;
+    invalid: boolean;
 };
 
 // Derives directly from the `state` already subscribed via useStore rather
@@ -69,7 +61,7 @@ const buildProgressDisplay = (state: SetlistState): SetlistProgressDisplay => {
         .reduce((sum, item) => sum + item.estimatedDuration + item.gapSeconds, 0);
     return {
         currentLabel: `${current} of ${total}`,
-        remainingLabel: `${formatDuration(remaining)} remaining`,
+        remainingLabel: `${formatSetlistDuration(remaining)} remaining`,
     };
 };
 
@@ -78,8 +70,10 @@ export const SetlistPanel = (): ReactElement => {
     const [dragOverIndex, setDragOverIndex] = useState<number | null>(null);
     const dragFromIndexRef = useRef<number | null>(null);
     const [editingNameItemId, setEditingNameItemId] = useState<string | null>(null);
+    const nextDurationSessionIdRef = useRef(1);
+    const activeDurationSessionIdRef = useRef<number | null>(null);
+    const [durationEdit, setDurationEdit] = useState<DurationEditSession | null>(null);
     const [editingSetlistName, setEditingSetlistName] = useState(false);
-    const [countInText, setCountInText] = useState<string>(String(state.countInBars));
 
     const hasItems = state.items.length > 0;
     const progress = buildProgressDisplay(state);
@@ -116,6 +110,65 @@ export const SetlistPanel = (): ReactElement => {
         setEditingNameItemId(null);
     };
 
+    const startEditingDuration = (itemId: string, durationSeconds: number): void => {
+        const sessionId = nextDurationSessionIdRef.current++;
+        activeDurationSessionIdRef.current = sessionId;
+        const initialDraft = formatSetlistDuration(durationSeconds);
+        setDurationEdit({ sessionId, itemId, initialDraft, draft: initialDraft, invalid: false });
+    };
+
+    const closeDurationEditor = (sessionId: number): void => {
+        if (activeDurationSessionIdRef.current === sessionId) {
+            activeDurationSessionIdRef.current = null;
+        }
+        setDurationEdit((current) => (current?.sessionId === sessionId ? null : current));
+    };
+
+    const commitDuration = (session: DurationEditSession, rawValue: string, keepOpen: boolean): void => {
+        if (activeDurationSessionIdRef.current !== session.sessionId) {
+            return;
+        }
+        if (rawValue === session.initialDraft) {
+            closeDurationEditor(session.sessionId);
+            return;
+        }
+        const parsed = parseSetlistDuration(rawValue);
+        if (parsed === null && keepOpen) {
+            setDurationEdit((current) =>
+                current?.sessionId === session.sessionId ? { ...current, invalid: true } : current
+            );
+            return;
+        }
+        closeDurationEditor(session.sessionId);
+        if (parsed !== null) {
+            updateSetlistItem(session.itemId, { estimatedDuration: parsed });
+        }
+    };
+
+    const handleDurationChange = (sessionId: number, value: string): void => {
+        setDurationEdit((current) =>
+            current?.sessionId === sessionId ? { ...current, draft: value, invalid: false } : current
+        );
+    };
+
+    const handleDurationBlur = (session: DurationEditSession, rawValue: string): void => {
+        commitDuration(session, rawValue, false);
+    };
+
+    const handleDurationKeyDown = (event: KeyboardEvent<HTMLInputElement>, session: DurationEditSession): void => {
+        event.stopPropagation();
+        if (event.nativeEvent.isComposing) {
+            return;
+        }
+        if (event.key === 'Enter') {
+            event.preventDefault();
+            commitDuration(session, event.currentTarget.value, true);
+        } else if (event.key === 'Escape') {
+            event.preventDefault();
+            closeDurationEditor(session.sessionId);
+        }
+    };
+
     const handleCommitSetlistName = (next: string): void => {
         const trimmed = next.trim();
         if (trimmed.length > 0) {
@@ -132,28 +185,6 @@ export const SetlistPanel = (): ReactElement => {
         void action().catch((error: unknown) => {
             notifyUser(error instanceof Error ? error.message : 'Setlist navigation failed', 'error');
         });
-    };
-
-    useEffect(() => {
-        setCountInText(String(state.countInBars));
-    }, [state.countInBars]);
-
-    const handleCountInChange = (raw: string): void => {
-        // Hold the transient text locally so an out-of-range keystroke stays
-        // visible instead of silently snapping back to the committed value
-        // (the input was previously controlled directly on state.countInBars).
-        setCountInText(raw);
-        const parsed = Number.parseInt(raw, 10);
-        if (Number.isFinite(parsed) && parsed >= 0 && parsed <= 8) {
-            setCountIn(parsed);
-        }
-    };
-
-    const handleCountInBlur = (): void => {
-        const parsed = Number.parseInt(countInText, 10);
-        if (!Number.isFinite(parsed) || parsed < 0 || parsed > 8) {
-            setCountInText(String(state.countInBars));
-        }
     };
 
     return (
@@ -244,23 +275,7 @@ export const SetlistPanel = (): ReactElement => {
                         <TooltipContent>Auto-advance to next item</TooltipContent>
                     </Tooltip>
 
-                    <Row gap={1} className="text-[10px] text-muted-foreground">
-                        <Timer className="size-3" aria-hidden="true" />
-                        <span>Count-in</span>
-                        <DawCompactInput
-                            size="micro"
-                            align="center"
-                            className="w-10"
-                            type="number"
-                            min={0}
-                            max={8}
-                            value={countInText}
-                            onChange={(event) => handleCountInChange(event.target.value)}
-                            onBlur={handleCountInBlur}
-                            aria-label="Count-in bars"
-                        />
-                        <span>bars</span>
-                    </Row>
+                    <SetlistCountInControl countInBars={state.countInBars} />
 
                     <div className="mx-1 h-4 w-px bg-border-hairline" aria-hidden="true" />
 
@@ -385,9 +400,49 @@ export const SetlistPanel = (): ReactElement => {
                                         )}
                                     </Row>
 
-                                    <span className="w-12 shrink-0 text-right font-mono text-[10px] text-muted-foreground">
-                                        {formatDuration(item.estimatedDuration)}
-                                    </span>
+                                    {durationEdit?.itemId === item.id ? (
+                                        <DawCompactInput
+                                            size="micro"
+                                            align="right"
+                                            monospace
+                                            className="w-14 shrink-0"
+                                            autoFocus
+                                            aria-label={`Duration for ${item.name}`}
+                                            aria-invalid={durationEdit.invalid || undefined}
+                                            placeholder="m:ss"
+                                            value={durationEdit.draft}
+                                            onClick={(event) => event.stopPropagation()}
+                                            onDoubleClick={(event) => event.stopPropagation()}
+                                            onFocus={(event) => event.currentTarget.select()}
+                                            onChange={(event) =>
+                                                handleDurationChange(durationEdit.sessionId, event.target.value)
+                                            }
+                                            onBlur={(event) => handleDurationBlur(durationEdit, event.target.value)}
+                                            onKeyDown={(event) => handleDurationKeyDown(event, durationEdit)}
+                                        />
+                                    ) : (
+                                        <Tooltip>
+                                            <TooltipTrigger asChild>
+                                                <Button
+                                                    variant="bare"
+                                                    size="bare"
+                                                    type="button"
+                                                    className="w-14 shrink-0 text-right font-mono text-[10px] text-muted-foreground hover:text-accent-cyan tabular-nums"
+                                                    aria-label={`Duration for ${item.name}: ${formatSetlistDuration(item.estimatedDuration)}`}
+                                                    onClick={(event) => {
+                                                        event.stopPropagation();
+                                                        startEditingDuration(item.id, item.estimatedDuration);
+                                                    }}
+                                                    onDoubleClick={(event) => event.stopPropagation()}
+                                                >
+                                                    {formatSetlistDuration(item.estimatedDuration)}
+                                                </Button>
+                                            </TooltipTrigger>
+                                            <TooltipContent>
+                                                Edit song duration (m:ss or seconds; 0:00 disables auto-end)
+                                            </TooltipContent>
+                                        </Tooltip>
+                                    )}
 
                                     <Tooltip>
                                         <TooltipTrigger asChild>

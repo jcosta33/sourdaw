@@ -173,6 +173,7 @@ export const changesLinkedValuesByActionType: { readonly [Type in AppActionType]
     importMidiFile: true,
     normalizeClip: true,
     relinkClipAudioSources: true,
+    setClipDenoiseAudio: true,
     reverseClip: true,
     restoreReversedClip: true,
     glueClips: true,

@@ -315,7 +315,9 @@ const ScrollEdgeButton = ({ direction, visible, scrollRef }: ScrollEdgeButtonPro
         if (visible || document.activeElement !== buttonRef.current) {
             return;
         }
-        scrollRef.current?.querySelector<HTMLElement>('[role="tab"][tabindex="0"]')?.focus();
+        // The affordance hides when the strip reaches this end; focusing the selected tab must not
+        // scroll it back into view and undo the scroll that reached the end.
+        scrollRef.current?.querySelector<HTMLElement>('[role="tab"][tabindex="0"]')?.focus({ preventScroll: true });
     }, [scrollRef, visible]);
 
     return (
@@ -334,7 +336,7 @@ const ScrollEdgeButton = ({ direction, visible, scrollRef }: ScrollEdgeButtonPro
             aria-label={`Scroll tabs ${direction}`}
             tabIndex={visible ? 0 : -1}
         >
-            <Chevron className="size-3 text-muted-foreground" strokeWidth={2.5} aria-hidden="true" />
+            <Chevron className="size-3 text-muted-foreground" aria-hidden="true" />
         </Button>
     );
 };

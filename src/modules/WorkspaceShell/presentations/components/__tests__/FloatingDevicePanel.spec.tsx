@@ -3,6 +3,7 @@ import { useState, type ReactNode } from 'react';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest';
 
+import { RotaryKnob } from '#/components/daw/RotaryKnob';
 import { BacteriaPanel } from '#/modules/Bacteria/presentations/views';
 import { beginDragGesture, isDragGestureActive } from '#/utils/UI/activeDragGesture';
 
@@ -607,6 +608,30 @@ describe.each(FRAMES)('FloatingDevicePanel $frame', ({ deviceColor, opens }) => 
         act(measure);
         expect(reopened).toHaveStyle({ width: '280px', height: '140px', left: '0px', top: '0px' });
         expect(screen.getByRole('separator', { name: 'Resize Sampler width' })).toHaveAttribute('aria-valuemax', '280');
+    });
+
+    it('keeps the panel open when pressing Escape during an active RotaryKnob drag', () => {
+        render(
+            <Workspace>
+                <RotaryKnob value={50} onChange={vi.fn()} label="Macro 1" />
+            </Workspace>
+        );
+        const panel = openEditor();
+        const knob = screen.getByRole('slider', { name: 'Macro 1' });
+        mockPointerCapture(knob);
+
+        fireEvent.pointerDown(knob, { button: 0, pointerId: 1, clientY: 100 });
+        fireEvent.pointerMove(knob, { pointerId: 1, clientY: 80 });
+        expect(isDragGestureActive()).toBe(true);
+
+        fireEvent.keyDown(knob, { key: 'Escape', code: 'Escape' });
+        expect(panel).toBeInTheDocument();
+
+        fireEvent.pointerUp(knob, { pointerId: 1 });
+        expect(isDragGestureActive()).toBe(false);
+
+        fireEvent.keyDown(knob, { key: 'Escape', code: 'Escape' });
+        expect(panel).not.toBeInTheDocument();
     });
 });
 

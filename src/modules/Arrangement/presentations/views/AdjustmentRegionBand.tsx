@@ -12,7 +12,13 @@ import { cn } from '#/utils/Styles/cn';
 import { FILLED_SHAPE_EDGE_CLASS_NAME } from '#/utils/UI/forcedColourEdge';
 import { HEADER_ITEM_PROPS } from '#/utils/UI/keepFocusOnPress';
 
-import { MIN_REGION_BEATS, type RegionEdge } from './adjustmentLayerKeyboard';
+import {
+    getMaxFadeBeats,
+    handleRegionFadeKeyDown,
+    MIN_REGION_BEATS,
+    type RegionEdge,
+    type RegionFade,
+} from './adjustmentLayerKeyboard';
 
 import type { AdjustmentRegion } from '../../stores/adjustmentLayer';
 
@@ -45,6 +51,7 @@ type AdjustmentRegionBandProps = {
     onFadeDragStart: (e: ReactMouseEvent, kind: 'fadeIn' | 'fadeOut') => void;
     onKeyDown: (e: ReactKeyboardEvent<HTMLButtonElement>) => void;
     onEdgeKeyDown: (e: ReactKeyboardEvent<HTMLDivElement>, edge: RegionEdge) => void;
+    onSetRegionFades: (fadeInBeats: number, fadeOutBeats: number) => void;
 };
 
 export const AdjustmentRegionBand = ({
@@ -63,6 +70,7 @@ export const AdjustmentRegionBand = ({
     onFadeDragStart,
     onKeyDown,
     onEdgeKeyDown,
+    onSetRegionFades,
 }: AdjustmentRegionBandProps): ReactElement => {
     const gripClass = cn(GRIP_REVEAL_CLASS, isDragged && 'opacity-100');
     const rangeLabel = `${liveRegion.startBeat.toFixed(2)} to ${liveRegion.endBeat.toFixed(2)}`;
@@ -108,6 +116,7 @@ export const AdjustmentRegionBand = ({
             />
             <FadeTriangles
                 region={region}
+                liveRegion={liveRegion}
                 pixelsPerBeat={pixelsPerBeat}
                 width={width}
                 fadePreview={fadePreview}
@@ -115,13 +124,14 @@ export const AdjustmentRegionBand = ({
                 onContextMenu={onContextMenu}
                 onDoubleClick={onDoubleClick}
                 onFadeDragStart={onFadeDragStart}
+                onSetRegionFades={onSetRegionFades}
             />
         </div>
     );
 };
 
 const EDGE_CLASS = cn(
-    'absolute top-0 bottom-0 w-1 cursor-ew-resize bg-timeline-edge-grip',
+    'absolute top-0 bottom-0 w-1 cursor-ew-resize bg-timeline-edge-grip forced-colors:bg-[CanvasText]',
     'focus-visible:outline-hidden focus-visible:-outline-offset-2',
     'focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring'
 );
@@ -176,6 +186,7 @@ const RegionEdges = ({
 
 type FadeTrianglesProps = {
     region: AdjustmentRegion;
+    liveRegion: { startBeat: number; endBeat: number };
     pixelsPerBeat: number;
     width: number;
     fadePreview: FadePreview | null;
@@ -183,10 +194,19 @@ type FadeTrianglesProps = {
     onContextMenu: (e: ReactMouseEvent) => void;
     onDoubleClick: (e: ReactMouseEvent) => void;
     onFadeDragStart: (e: ReactMouseEvent, kind: 'fadeIn' | 'fadeOut') => void;
+    onSetRegionFades: (fadeInBeats: number, fadeOutBeats: number) => void;
 };
 
 const FADE_HANDLE_SIZE = 8;
-const FADE_GRIP_CLASS = 'absolute top-0 cursor-col-resize bg-timeline-fade-grip';
+const FADE_KEY_SHORTCUTS = 'ArrowLeft ArrowRight ArrowUp ArrowDown Home End';
+const FADE_GRIP_CLASS = cn(
+    'absolute top-0 cursor-col-resize',
+    'focus-visible:outline-hidden focus-visible:-outline-offset-2',
+    'focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring'
+);
+const FADE_TRIANGLE_CLASS = 'pointer-events-none absolute inset-0 bg-timeline-fade-grip forced-colors:bg-[CanvasText]';
+
+const formatFadeBeats = (beats: number): string => `${beats.toFixed(2)} beats`;
 
 /** The region's fades as drawn, a fade drag preview's while one is live on it. */
 const readLiveFade = (
@@ -199,8 +219,60 @@ const readLiveFade = (
     return { fadeInBeats: region.fadeInBeats, fadeOutBeats: region.fadeOutBeats };
 };
 
+type FadeGripProps = {
+    fade: RegionFade;
+    label: string;
+    value: number;
+    max: number;
+    positionStyle: CSSProperties;
+    clipPath: string;
+    region: AdjustmentRegion;
+    gripClass: string;
+    onContextMenu: (e: ReactMouseEvent) => void;
+    onDoubleClick: (e: ReactMouseEvent) => void;
+    onFadeDragStart: (e: ReactMouseEvent, kind: RegionFade) => void;
+    onSetRegionFades: (fadeInBeats: number, fadeOutBeats: number) => void;
+};
+
+const FadeGrip = ({
+    fade,
+    label,
+    value,
+    max,
+    positionStyle,
+    clipPath,
+    region,
+    gripClass,
+    onContextMenu,
+    onDoubleClick,
+    onFadeDragStart,
+    onSetRegionFades,
+}: FadeGripProps): ReactElement => (
+    <div
+        role="slider"
+        tabIndex={0}
+        aria-orientation="horizontal"
+        aria-label={label}
+        aria-valuenow={value}
+        aria-valuemin={0}
+        aria-valuemax={max}
+        aria-valuetext={formatFadeBeats(value)}
+        aria-keyshortcuts={FADE_KEY_SHORTCUTS}
+        className={cn(FADE_GRIP_CLASS, gripClass)}
+        style={{ ...positionStyle, width: FADE_HANDLE_SIZE, height: FADE_HANDLE_SIZE }}
+        onContextMenu={onContextMenu}
+        onDoubleClick={onDoubleClick}
+        onMouseDown={(e) => onFadeDragStart(e, fade)}
+        onKeyDown={(e) => handleRegionFadeKeyDown(e, region, fade, onSetRegionFades)}
+        {...HEADER_ITEM_PROPS}
+    >
+        <span aria-hidden="true" className={FADE_TRIANGLE_CLASS} style={{ clipPath }} />
+    </div>
+);
+
 const FadeTriangles = ({
     region,
+    liveRegion,
     pixelsPerBeat,
     width,
     fadePreview,
@@ -208,10 +280,13 @@ const FadeTriangles = ({
     onContextMenu,
     onDoubleClick,
     onFadeDragStart,
+    onSetRegionFades,
 }: FadeTrianglesProps): ReactElement => {
     const liveFade = readLiveFade(region, fadePreview);
     const fadeInPx = Math.max(0, Math.min(width, liveFade.fadeInBeats * pixelsPerBeat));
     const fadeOutPx = Math.max(0, Math.min(width, liveFade.fadeOutBeats * pixelsPerBeat));
+    const maxFadeIn = getMaxFadeBeats(liveRegion, liveFade.fadeOutBeats);
+    const maxFadeOut = getMaxFadeBeats(liveRegion, liveFade.fadeInBeats);
 
     return (
         <>
@@ -240,37 +315,33 @@ const FadeTriangles = ({
                     <polygon points={`0,20 ${fadeOutPx},20 0,0`} className="fill-text-primary/20" />
                 </svg>
             ) : null}
-            <div
-                role="slider"
-                aria-label="Fade in"
-                aria-valuenow={liveFade.fadeInBeats}
-                tabIndex={-1}
-                className={cn(FADE_GRIP_CLASS, gripClass)}
-                style={{
-                    left: Math.max(0, fadeInPx - FADE_HANDLE_SIZE / 2),
-                    width: FADE_HANDLE_SIZE,
-                    height: FADE_HANDLE_SIZE,
-                    clipPath: 'polygon(0 0, 100% 0, 100% 100%)',
-                }}
+            <FadeGrip
+                fade="fadeIn"
+                label="Fade in"
+                value={liveFade.fadeInBeats}
+                max={maxFadeIn}
+                positionStyle={{ left: Math.max(0, fadeInPx - FADE_HANDLE_SIZE / 2) }}
+                clipPath="polygon(0 0, 100% 0, 100% 100%)"
+                region={region}
+                gripClass={gripClass}
                 onContextMenu={onContextMenu}
                 onDoubleClick={onDoubleClick}
-                onMouseDown={(e) => onFadeDragStart(e, 'fadeIn')}
+                onFadeDragStart={onFadeDragStart}
+                onSetRegionFades={onSetRegionFades}
             />
-            <div
-                role="slider"
-                aria-label="Fade out"
-                aria-valuenow={liveFade.fadeOutBeats}
-                tabIndex={-1}
-                className={cn(FADE_GRIP_CLASS, gripClass)}
-                style={{
-                    right: Math.max(0, fadeOutPx - FADE_HANDLE_SIZE / 2),
-                    width: FADE_HANDLE_SIZE,
-                    height: FADE_HANDLE_SIZE,
-                    clipPath: 'polygon(0 0, 100% 0, 0 100%)',
-                }}
+            <FadeGrip
+                fade="fadeOut"
+                label="Fade out"
+                value={liveFade.fadeOutBeats}
+                max={maxFadeOut}
+                positionStyle={{ right: Math.max(0, fadeOutPx - FADE_HANDLE_SIZE / 2) }}
+                clipPath="polygon(0 0, 100% 0, 0 100%)"
+                region={region}
+                gripClass={gripClass}
                 onContextMenu={onContextMenu}
                 onDoubleClick={onDoubleClick}
-                onMouseDown={(e) => onFadeDragStart(e, 'fadeOut')}
+                onFadeDragStart={onFadeDragStart}
+                onSetRegionFades={onSetRegionFades}
             />
         </>
     );

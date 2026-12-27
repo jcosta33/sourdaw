@@ -78,7 +78,7 @@ function ArmToggle({ track, actions }: ToggleProps): ReactElement {
                         actions.toggleArm();
                     }}
                 >
-                    <Circle className={cn('size-3', track.armed && 'fill-state-record')} />
+                    <Circle className={cn('size-3', track.armed && 'icon-dot fill-state-record')} />
                 </LatchButton>
             </TooltipTrigger>
             <TooltipContent>{track.armed ? 'Disarm' : 'Arm for recording'}</TooltipContent>

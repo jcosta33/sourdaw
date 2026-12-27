@@ -36,7 +36,6 @@ import { clearAiHistory } from '../../stores/aiActionHistoryStore';
 import { chatStore, stopGenerating } from '../../stores/chatStore';
 import { clearPendingActionConfirmations } from '../../stores/pendingActionConfirmationStore';
 import { agentRunLifecycle } from '../../useCases/agentRunLifecycle';
-import { confirmPendingChatActions } from '../../useCases/confirmPendingChatActions';
 import { sendChatMessage } from '../../useCases/sendChatMessage';
 import { ChatComposer } from '../components/ChatComposer';
 
@@ -158,31 +157,15 @@ describe('chat composer without a model backend', () => {
         Container.clear();
     });
 
-    it('submits a deterministic tempo command through the real planner, command boundary, and undo', async () => {
+    it('submits a deterministic preset command through the real planner, command boundary, and undo', async () => {
         render(<ComposerHarness />);
 
         fireEvent.change(screen.getByRole('textbox', { name: 'Chat message input' }), {
-            target: { value: 'set tempo to 128' },
+            target: { value: 'toggle loop' },
         });
         fireEvent.click(screen.getAllByRole('button').at(-1)!);
         await act(async () => {
             await latestSubmission;
-        });
-
-        const proposedRun = readAgentRunState().runs[0];
-        expect(proposedRun).toMatchObject({
-            phase: 'waiting-for-approval',
-            modelRoute: { selectedRouteId: null },
-            providerUsage: [],
-        });
-        const confirmationId = chatStore.value?.messages.find(
-            (message) => message.pendingActionConfirmationStatus === 'proposed'
-        )?.pendingActionConfirmationId;
-        if (!confirmationId) {
-            throw new Error('Expected the deterministic tempo command to create a real pending confirmation.');
-        }
-        await act(async () => {
-            await expect(confirmPendingChatActions({ confirmationId })).resolves.toEqual({ status: 'executed' });
         });
 
         const run = readAgentRunState().runs[0];
@@ -191,15 +174,12 @@ describe('chat composer without a model backend', () => {
             modelRoute: { selectedRouteId: null },
             providerUsage: [],
         });
-        expect(chatStore.value?.messages).toEqual(
-            expect.arrayContaining([expect.objectContaining({ content: expect.stringContaining('128') })])
-        );
-        expect(transportStore.value?.tempo).toBe(128);
+        expect(transportStore.value?.isLooping).toBe(true);
         expect(run?.workLeases.some((lease) => lease.ownerKind === 'provider')).toBe(false);
         expect(providerPlanning).not.toHaveBeenCalled();
 
         await undo();
-        expect(transportStore.value?.tempo).toBe(120);
+        expect(transportStore.value?.isLooping).toBe(false);
     });
 
     it('renders actionable model availability for an open-ended request without changing the project', async () => {

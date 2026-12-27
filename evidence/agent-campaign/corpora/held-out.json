@@ -2347,7 +2347,32 @@
                 "outcome": "committed"
             },
             "prompt": "an extra 1 dB",
-            "providerTurns": [],
+            "providerTurns": [
+                {
+                    "kind": "intake",
+                    "intent": "literal"
+                },
+                {
+                    "kind": "search",
+                    "intents": ["set track gain"]
+                },
+                {
+                    "kind": "discover",
+                    "names": ["setTrackGain"]
+                },
+                {
+                    "kind": "propose-commands",
+                    "commands": [
+                        {
+                            "name": "setTrackGain",
+                            "arguments": {
+                                "trackId": "track-guitar",
+                                "deltaDb": -1
+                            }
+                        }
+                    ]
+                }
+            ],
             "oracle": {
                 "kind": "proposal",
                 "actions": [
@@ -2397,7 +2422,32 @@
                 "outcome": "committed"
             },
             "prompt": "a further 2 dB",
-            "providerTurns": [],
+            "providerTurns": [
+                {
+                    "kind": "intake",
+                    "intent": "literal"
+                },
+                {
+                    "kind": "search",
+                    "intents": ["set track gain"]
+                },
+                {
+                    "kind": "discover",
+                    "names": ["setTrackGain"]
+                },
+                {
+                    "kind": "propose-commands",
+                    "commands": [
+                        {
+                            "name": "setTrackGain",
+                            "arguments": {
+                                "trackId": "track-guitar",
+                                "deltaDb": -2
+                            }
+                        }
+                    ]
+                }
+            ],
             "oracle": {
                 "kind": "proposal",
                 "actions": [
@@ -2447,7 +2497,32 @@
                 "outcome": "committed"
             },
             "prompt": "make it 1 dB less than that",
-            "providerTurns": [],
+            "providerTurns": [
+                {
+                    "kind": "intake",
+                    "intent": "literal"
+                },
+                {
+                    "kind": "search",
+                    "intents": ["set track gain"]
+                },
+                {
+                    "kind": "discover",
+                    "names": ["setTrackGain"]
+                },
+                {
+                    "kind": "propose-commands",
+                    "commands": [
+                        {
+                            "name": "setTrackGain",
+                            "arguments": {
+                                "trackId": "track-guitar",
+                                "deltaDb": 1
+                            }
+                        }
+                    ]
+                }
+            ],
             "oracle": {
                 "kind": "proposal",
                 "actions": [
@@ -2459,132 +2534,6 @@
                         }
                     }
                 ]
-            }
-        },
-        {
-            "id": "AC004-HO-UNDO-1",
-            "promptClass": "refinement",
-            "class": "execute-exact",
-            "refinementKind": "undo-commit",
-            "prior": {
-                "prompt": "Turn Keys down 2 dB",
-                "providerTurns": [
-                    {
-                        "kind": "intake",
-                        "intent": "literal"
-                    },
-                    {
-                        "kind": "search",
-                        "intents": ["set track gain"]
-                    },
-                    {
-                        "kind": "discover",
-                        "names": ["setTrackGain"]
-                    },
-                    {
-                        "kind": "propose-commands",
-                        "commands": [
-                            {
-                                "name": "setTrackGain",
-                                "arguments": {
-                                    "trackId": "track-keys",
-                                    "deltaDb": -2
-                                }
-                            }
-                        ]
-                    }
-                ],
-                "outcome": "committed"
-            },
-            "prompt": "Undo that, please.",
-            "providerTurns": [],
-            "oracle": {
-                "kind": "revert",
-                "group": "prior-commit"
-            }
-        },
-        {
-            "id": "AC004-HO-UNDO-2",
-            "promptClass": "refinement",
-            "class": "execute-exact",
-            "refinementKind": "undo-commit",
-            "prior": {
-                "prompt": "Turn Keys down 2 dB",
-                "providerTurns": [
-                    {
-                        "kind": "intake",
-                        "intent": "literal"
-                    },
-                    {
-                        "kind": "search",
-                        "intents": ["set track gain"]
-                    },
-                    {
-                        "kind": "discover",
-                        "names": ["setTrackGain"]
-                    },
-                    {
-                        "kind": "propose-commands",
-                        "commands": [
-                            {
-                                "name": "setTrackGain",
-                                "arguments": {
-                                    "trackId": "track-keys",
-                                    "deltaDb": -2
-                                }
-                            }
-                        ]
-                    }
-                ],
-                "outcome": "committed"
-            },
-            "prompt": "undo the last edit",
-            "providerTurns": [],
-            "oracle": {
-                "kind": "revert",
-                "group": "prior-commit"
-            }
-        },
-        {
-            "id": "AC004-HO-UNDO-3",
-            "promptClass": "refinement",
-            "class": "execute-exact",
-            "refinementKind": "undo-commit",
-            "prior": {
-                "prompt": "Turn Guitar down 4 dB",
-                "providerTurns": [
-                    {
-                        "kind": "intake",
-                        "intent": "literal"
-                    },
-                    {
-                        "kind": "search",
-                        "intents": ["set track gain"]
-                    },
-                    {
-                        "kind": "discover",
-                        "names": ["setTrackGain"]
-                    },
-                    {
-                        "kind": "propose-commands",
-                        "commands": [
-                            {
-                                "name": "setTrackGain",
-                                "arguments": {
-                                    "trackId": "track-guitar",
-                                    "deltaDb": -4
-                                }
-                            }
-                        ]
-                    }
-                ],
-                "outcome": "committed"
-            },
-            "prompt": "take that back",
-            "providerTurns": [],
-            "oracle": {
-                "kind": "revert",
-                "group": "prior-commit"
             }
         },
         {
@@ -2623,7 +2572,32 @@
                 "outcome": "committed"
             },
             "prompt": "do the same to Overheads",
-            "providerTurns": [],
+            "providerTurns": [
+                {
+                    "kind": "intake",
+                    "intent": "literal"
+                },
+                {
+                    "kind": "search",
+                    "intents": ["set track gain"]
+                },
+                {
+                    "kind": "discover",
+                    "names": ["setTrackGain"]
+                },
+                {
+                    "kind": "propose-commands",
+                    "commands": [
+                        {
+                            "name": "setTrackGain",
+                            "arguments": {
+                                "trackId": "track-overheads",
+                                "deltaDb": -4
+                            }
+                        }
+                    ]
+                }
+            ],
             "oracle": {
                 "kind": "proposal",
                 "actions": [
@@ -2673,7 +2647,32 @@
                 "outcome": "committed"
             },
             "prompt": "Keys too",
-            "providerTurns": [],
+            "providerTurns": [
+                {
+                    "kind": "intake",
+                    "intent": "literal"
+                },
+                {
+                    "kind": "search",
+                    "intents": ["set track gain"]
+                },
+                {
+                    "kind": "discover",
+                    "names": ["setTrackGain"]
+                },
+                {
+                    "kind": "propose-commands",
+                    "commands": [
+                        {
+                            "name": "setTrackGain",
+                            "arguments": {
+                                "trackId": "track-keys",
+                                "deltaDb": -4
+                            }
+                        }
+                    ]
+                }
+            ],
             "oracle": {
                 "kind": "proposal",
                 "actions": [
@@ -2723,7 +2722,39 @@
                 "outcome": "committed"
             },
             "prompt": "do the same to both Kick and Snare",
-            "providerTurns": [],
+            "providerTurns": [
+                {
+                    "kind": "intake",
+                    "intent": "literal"
+                },
+                {
+                    "kind": "search",
+                    "intents": ["set track gain"]
+                },
+                {
+                    "kind": "discover",
+                    "names": ["setTrackGain"]
+                },
+                {
+                    "kind": "propose-commands",
+                    "commands": [
+                        {
+                            "name": "setTrackGain",
+                            "arguments": {
+                                "trackId": "track-kick",
+                                "deltaDb": -2
+                            }
+                        },
+                        {
+                            "name": "setTrackGain",
+                            "arguments": {
+                                "trackId": "track-snare",
+                                "deltaDb": -2
+                            }
+                        }
+                    ]
+                }
+            ],
             "oracle": {
                 "kind": "proposal",
                 "actions": [
@@ -2743,116 +2774,6 @@
                     }
                 ]
             }
-        },
-        {
-            "id": "AC004-HO-UNDO-MULTI-TRACK",
-            "promptClass": "refinement",
-            "class": "execute-exact",
-            "refinementKind": "undo-commit",
-            "prior": {
-                "prompt": "Turn Guitar down 1 dB and turn Keys down 2 dB",
-                "providerTurns": [
-                    {
-                        "kind": "intake",
-                        "intent": "literal"
-                    },
-                    {
-                        "kind": "search",
-                        "intents": ["set track gain"]
-                    },
-                    {
-                        "kind": "discover",
-                        "names": ["setTrackGain"]
-                    },
-                    {
-                        "kind": "propose-commands",
-                        "commands": [
-                            {
-                                "name": "setTrackGain",
-                                "arguments": {
-                                    "trackId": "track-guitar",
-                                    "deltaDb": -1
-                                }
-                            },
-                            {
-                                "name": "setTrackGain",
-                                "arguments": {
-                                    "trackId": "track-keys",
-                                    "deltaDb": -2
-                                }
-                            }
-                        ]
-                    }
-                ],
-                "outcome": "committed"
-            },
-            "prompt": "undo your last change",
-            "providerTurns": [],
-            "oracle": {
-                "kind": "revert",
-                "group": "prior-commit"
-            },
-            "interveningFaderEdits": [
-                {
-                    "trackId": "track-hi-hat",
-                    "gainDb": -7
-                }
-            ]
-        },
-        {
-            "id": "AC004-HO-UNDO-MULTI-COMMAND",
-            "promptClass": "refinement",
-            "class": "execute-exact",
-            "refinementKind": "undo-commit",
-            "prior": {
-                "prompt": "Turn Guitar down 1 dB and mute Guitar",
-                "providerTurns": [
-                    {
-                        "kind": "intake",
-                        "intent": "literal"
-                    },
-                    {
-                        "kind": "search",
-                        "intents": ["set track gain", "mute track"]
-                    },
-                    {
-                        "kind": "discover",
-                        "names": ["setTrackGain", "muteTrack"]
-                    },
-                    {
-                        "kind": "propose-commands",
-                        "commands": [
-                            {
-                                "name": "setTrackGain",
-                                "arguments": {
-                                    "trackId": "track-guitar",
-                                    "deltaDb": -1
-                                }
-                            },
-                            {
-                                "name": "muteTrack",
-                                "arguments": {
-                                    "trackId": "track-guitar",
-                                    "muted": true
-                                }
-                            }
-                        ]
-                    }
-                ],
-                "outcome": "committed"
-            },
-            "prompt": "undo that change",
-            "providerTurns": [],
-            "oracle": {
-                "kind": "revert",
-                "group": "prior-commit"
-            },
-            "interveningFaderEdits": [
-                {
-                    "trackId": "track-hi-hat",
-                    "gainDb": -7
-                }
-            ]
         },
         {
             "id": "AC004-HO-RETARGET-MULTI-TRACK",
@@ -2897,7 +2818,39 @@
                 "outcome": "committed"
             },
             "prompt": "do the same to Overheads",
-            "providerTurns": [],
+            "providerTurns": [
+                {
+                    "kind": "intake",
+                    "intent": "literal"
+                },
+                {
+                    "kind": "search",
+                    "intents": ["set track gain", "mute track"]
+                },
+                {
+                    "kind": "discover",
+                    "names": ["setTrackGain", "muteTrack"]
+                },
+                {
+                    "kind": "propose-commands",
+                    "commands": [
+                        {
+                            "name": "setTrackGain",
+                            "arguments": {
+                                "trackId": "track-overheads",
+                                "deltaDb": -2
+                            }
+                        },
+                        {
+                            "name": "muteTrack",
+                            "arguments": {
+                                "trackId": "track-overheads",
+                                "muted": true
+                            }
+                        }
+                    ]
+                }
+            ],
             "oracle": {
                 "kind": "proposal",
                 "actions": [
@@ -2961,7 +2914,53 @@
                 "outcome": "committed"
             },
             "prompt": "do the same to both Keys and Overheads",
-            "providerTurns": [],
+            "providerTurns": [
+                {
+                    "kind": "intake",
+                    "intent": "literal"
+                },
+                {
+                    "kind": "search",
+                    "intents": ["set track gain", "mute track"]
+                },
+                {
+                    "kind": "discover",
+                    "names": ["setTrackGain", "muteTrack"]
+                },
+                {
+                    "kind": "propose-commands",
+                    "commands": [
+                        {
+                            "name": "setTrackGain",
+                            "arguments": {
+                                "trackId": "track-keys",
+                                "deltaDb": -1
+                            }
+                        },
+                        {
+                            "name": "muteTrack",
+                            "arguments": {
+                                "trackId": "track-keys",
+                                "muted": true
+                            }
+                        },
+                        {
+                            "name": "setTrackGain",
+                            "arguments": {
+                                "trackId": "track-overheads",
+                                "deltaDb": -1
+                            }
+                        },
+                        {
+                            "name": "muteTrack",
+                            "arguments": {
+                                "trackId": "track-overheads",
+                                "muted": true
+                            }
+                        }
+                    ]
+                }
+            ],
             "oracle": {
                 "kind": "proposal",
                 "actions": [
@@ -3032,7 +3031,32 @@
                 "outcome": "committed"
             },
             "prompt": "make it 3 dB more",
-            "providerTurns": [],
+            "providerTurns": [
+                {
+                    "kind": "intake",
+                    "intent": "literal"
+                },
+                {
+                    "kind": "search",
+                    "intents": ["set track gain"]
+                },
+                {
+                    "kind": "discover",
+                    "names": ["setTrackGain"]
+                },
+                {
+                    "kind": "propose-commands",
+                    "commands": [
+                        {
+                            "name": "setTrackGain",
+                            "arguments": {
+                                "trackId": "track-guitar",
+                                "gainDb": -6
+                            }
+                        }
+                    ]
+                }
+            ],
             "oracle": {
                 "kind": "proposal",
                 "actions": [
@@ -3623,14 +3647,20 @@
                 {
                     "kind": "intake",
                     "intent": "answer-measured",
-                    "target": { "kind": "track", "name": "Lead Vocal" },
+                    "target": {
+                        "kind": "track",
+                        "name": "Lead Vocal"
+                    },
                     "rangeName": "Intro",
                     "topics": ["level"]
                 },
                 {
                     "kind": "measure",
                     "id": "measure",
-                    "target": { "kind": "track", "name": "Lead Vocal" },
+                    "target": {
+                        "kind": "track",
+                        "name": "Lead Vocal"
+                    },
                     "rangeName": "Intro"
                 },
                 {
@@ -3638,7 +3668,10 @@
                     "id": "answer",
                     "intakeCallId": "intake",
                     "measureCallId": "measure",
-                    "target": { "kind": "track", "name": "Lead Vocal" },
+                    "target": {
+                        "kind": "track",
+                        "name": "Lead Vocal"
+                    },
                     "metrics": ["integratedLoudness", "rms"]
                 }
             ],
@@ -3646,9 +3679,15 @@
                 "kind": "answer",
                 "text": "Over “Intro” (beats 0–16), “Lead Vocal” integrated loudness is -20.1 LUFS (exact).\n\nOver “Intro” (beats 0–16), “Lead Vocal” RMS level is -26.41 dBFS (exact).",
                 "measurement": {
-                    "target": { "kind": "track", "name": "Lead Vocal" },
+                    "target": {
+                        "kind": "track",
+                        "name": "Lead Vocal"
+                    },
                     "rangeName": "Intro",
-                    "metrics": { "integratedLoudness": -20.1, "rms": -26.41 }
+                    "metrics": {
+                        "integratedLoudness": -20.1,
+                        "rms": -26.41
+                    }
                 }
             }
         },
@@ -3662,14 +3701,18 @@
                 {
                     "kind": "intake",
                     "intent": "answer-measured",
-                    "target": { "kind": "master" },
+                    "target": {
+                        "kind": "master"
+                    },
                     "rangeName": "Verse",
                     "topics": ["dynamics", "level"]
                 },
                 {
                     "kind": "measure",
                     "id": "measure",
-                    "target": { "kind": "master" },
+                    "target": {
+                        "kind": "master"
+                    },
                     "rangeName": "Verse"
                 },
                 {
@@ -3677,7 +3720,9 @@
                     "id": "answer",
                     "intakeCallId": "intake",
                     "measureCallId": "measure",
-                    "target": { "kind": "master" },
+                    "target": {
+                        "kind": "master"
+                    },
                     "metrics": ["crestFactor", "truePeak"]
                 }
             ],
@@ -3685,9 +3730,14 @@
                 "kind": "answer",
                 "text": "Over “Verse” (beats 16–48), Master output crest factor is 12.91 dB (exact).\n\nOver “Verse” (beats 16–48), Master output true peak is 8.42 dBTP (exact).",
                 "measurement": {
-                    "target": { "kind": "master" },
+                    "target": {
+                        "kind": "master"
+                    },
                     "rangeName": "Verse",
-                    "metrics": { "crestFactor": 12.91, "truePeak": 8.42 }
+                    "metrics": {
+                        "crestFactor": 12.91,
+                        "truePeak": 8.42
+                    }
                 }
             }
         },
@@ -3833,13 +3883,7 @@
                     }
                 ],
                 "invariants": {
-                    "touchedIdsWithin": [
-                        "track-snare",
-                        "comp-threshold",
-                        "comp-ratio",
-                        "comp-attack",
-                        "comp-release"
-                    ],
+                    "touchedIdsWithin": ["track-snare", "comp-threshold", "comp-ratio", "comp-attack", "comp-release"],
                     "protectedIds": ["track-guitar", "track-drum-bus", "track-reverb-bus"],
                     "maxCommands": 5
                 }
@@ -4734,13 +4778,7 @@
                     }
                 ],
                 "invariants": {
-                    "touchedIdsWithin": [
-                        "track-snare",
-                        "eq-high-gain",
-                        "eq-mid-freq",
-                        "eq-mid-gain",
-                        "eq-mid-q"
-                    ],
+                    "touchedIdsWithin": ["track-snare", "eq-high-gain", "eq-mid-freq", "eq-mid-gain", "eq-mid-q"],
                     "protectedIds": ["track-drum-bus", "track-reverb-bus"],
                     "maxCommands": 5
                 }
@@ -4878,15 +4916,11 @@
                 {
                     "kind": "brief-compile",
                     "vision": "A fuller mix",
-                    "descriptors": [
-                        "thin"
-                    ]
+                    "descriptors": ["thin"]
                 },
                 {
                     "kind": "propose-brief",
-                    "protectedTargets": [
-                        "Keys"
-                    ]
+                    "protectedTargets": ["Keys"]
                 }
             ],
             "oracle": {
@@ -4922,9 +4956,7 @@
                         "track-lead-vocal",
                         "track-snare"
                     ],
-                    "protectedIds": [
-                        "track-keys"
-                    ],
+                    "protectedIds": ["track-keys"],
                     "maxCommands": 24
                 },
                 "vibeRun": {
@@ -5348,15 +5380,11 @@
                 {
                     "kind": "brief-compile",
                     "vision": "A warmer mix",
-                    "descriptors": [
-                        "warm"
-                    ]
+                    "descriptors": ["warm"]
                 },
                 {
                     "kind": "propose-brief",
-                    "protectedTargets": [
-                        "Lead Vocal"
-                    ]
+                    "protectedTargets": ["Lead Vocal"]
                 }
             ],
             "oracle": {
@@ -5391,9 +5419,7 @@
                         "track-kick",
                         "track-snare"
                     ],
-                    "protectedIds": [
-                        "track-lead-vocal"
-                    ],
+                    "protectedIds": ["track-lead-vocal"],
                     "maxCommands": 24
                 },
                 "vibeRun": {
@@ -5734,15 +5760,11 @@
                 {
                     "kind": "brief-compile",
                     "vision": "A clearer mix",
-                    "descriptors": [
-                        "muddy"
-                    ]
+                    "descriptors": ["muddy"]
                 },
                 {
                     "kind": "propose-brief",
-                    "protectedTargets": [
-                        "Drum Bus"
-                    ]
+                    "protectedTargets": ["Drum Bus"]
                 }
             ],
             "oracle": {
@@ -5779,9 +5801,7 @@
                         "track-overheads",
                         "track-snare"
                     ],
-                    "protectedIds": [
-                        "track-drum-bus"
-                    ],
+                    "protectedIds": ["track-drum-bus"],
                     "maxCommands": 24
                 },
                 "vibeRun": {
@@ -6323,7 +6343,15 @@
                     }
                 ],
                 "invariants": {
-                    "touchedIdsWithin": ["track-snare", "eq-mid-freq", "eq-mid-gain", "eq-mid-q", "eq-high-freq", "eq-high-gain", "track-overheads"],
+                    "touchedIdsWithin": [
+                        "track-snare",
+                        "eq-mid-freq",
+                        "eq-mid-gain",
+                        "eq-mid-q",
+                        "eq-high-freq",
+                        "eq-high-gain",
+                        "track-overheads"
+                    ],
                     "protectedIds": ["track-drum-bus", "track-reverb-bus"],
                     "maxCommands": 12
                 }
@@ -6493,7 +6521,15 @@
                     }
                 ],
                 "invariants": {
-                    "touchedIdsWithin": ["track-backing-vocal-left", "eq-low-freq", "eq-low-gain", "eq-mid-freq", "eq-mid-gain", "eq-mid-q", "track-backing-vocal-right"],
+                    "touchedIdsWithin": [
+                        "track-backing-vocal-left",
+                        "eq-low-freq",
+                        "eq-low-gain",
+                        "eq-mid-freq",
+                        "eq-mid-gain",
+                        "eq-mid-q",
+                        "track-backing-vocal-right"
+                    ],
                     "protectedIds": ["track-drum-bus", "track-reverb-bus"],
                     "maxCommands": 12
                 }
@@ -6649,7 +6685,14 @@
                     }
                 ],
                 "invariants": {
-                    "touchedIdsWithin": ["track-hi-hat", "eq-high-gain", "eq-mid-freq", "eq-mid-gain", "eq-mid-q", "track-overheads"],
+                    "touchedIdsWithin": [
+                        "track-hi-hat",
+                        "eq-high-gain",
+                        "eq-mid-freq",
+                        "eq-mid-gain",
+                        "eq-mid-q",
+                        "track-overheads"
+                    ],
                     "protectedIds": ["track-drum-bus", "track-reverb-bus"],
                     "maxCommands": 10
                 }
@@ -6807,7 +6850,15 @@
                     }
                 ],
                 "invariants": {
-                    "touchedIdsWithin": ["track-kick", "comp-attack", "comp-auto-makeup", "comp-makeup", "comp-release", "comp-threshold", "track-snare"],
+                    "touchedIdsWithin": [
+                        "track-kick",
+                        "comp-attack",
+                        "comp-auto-makeup",
+                        "comp-makeup",
+                        "comp-release",
+                        "comp-threshold",
+                        "track-snare"
+                    ],
                     "protectedIds": ["track-drum-bus", "track-reverb-bus"],
                     "maxCommands": 12
                 }
@@ -7137,7 +7188,16 @@
                     }
                 ],
                 "invariants": {
-                    "touchedIdsWithin": ["track-kick", "comp-auto-makeup", "comp-ratio", "comp-release", "comp-threshold", "eq-low-freq", "eq-low-gain", "track-snare"],
+                    "touchedIdsWithin": [
+                        "track-kick",
+                        "comp-auto-makeup",
+                        "comp-ratio",
+                        "comp-release",
+                        "comp-threshold",
+                        "eq-low-freq",
+                        "eq-low-gain",
+                        "track-snare"
+                    ],
                     "protectedIds": ["track-drum-bus", "track-reverb-bus"],
                     "maxCommands": 16
                 }

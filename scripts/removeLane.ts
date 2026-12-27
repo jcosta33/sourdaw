@@ -108,7 +108,12 @@ export type LaneRemovalPort = {
     ownership?: FailedRemovalOwnershipPort;
 };
 
-export type ShellCaptureOptions = { preserveStdout?: true; processClock?: 'utc'; unmatchedProcesses?: 'allowed' };
+export type ShellCaptureOptions = {
+    preserveStdout?: true;
+    processClock?: 'utc';
+    unmatchedProcesses?: 'allowed';
+    onInspectorPid?: (pid: number) => void;
+};
 
 export type ShellRunner = {
     capture: (command: string, args: string[], options?: ShellCaptureOptions) => string;
@@ -1028,6 +1033,9 @@ export function capture(command: string, args: string[], options?: ShellCaptureO
     if (options?.processClock !== undefined && command !== 'ps') {
         fail('fixed process clock requires ps inspection');
     }
+    if (options?.onInspectorPid !== undefined && (command !== 'ps' || process.platform !== 'darwin')) {
+        fail('inspector identity requires Darwin ps inspection');
+    }
     if (options?.unmatchedProcesses !== undefined && command !== 'lsof') {
         fail('unmatched process selection requires lsof inspection');
     }
@@ -1058,6 +1066,12 @@ export function capture(command: string, args: string[], options?: ShellCaptureO
     }
     if (inspection && result.stderr.trim() !== '') {
         fail('open-file inspection was incomplete');
+    }
+    if (options?.onInspectorPid !== undefined) {
+        if (!Number.isSafeInteger(result.pid) || result.pid <= 0) {
+            fail('open-file process inspection was incomplete');
+        }
+        options.onInspectorPid(result.pid);
     }
     return options?.preserveStdout === true ? result.stdout : result.stdout.trim();
 }

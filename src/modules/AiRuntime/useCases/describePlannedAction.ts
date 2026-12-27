@@ -329,6 +329,7 @@ const describerByActionType: { readonly [Type in AppActionType]: PlannedActionDe
     importMidiFile: describeFromRegistry,
     normalizeClip: describeNormalizedClip,
     relinkClipAudioSources: describeFromRegistry,
+    setClipDenoiseAudio: describeFromRegistry,
     reverseClip: describeFromRegistry,
     restoreReversedClip: describeFromRegistry,
     glueClips: describeGluedClips,

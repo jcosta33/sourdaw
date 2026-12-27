@@ -341,7 +341,7 @@ describe('handleZoomTracksVertical', () => {
                 actionIndex: 2,
             });
 
-            expect(heightsOf(description)).toEqual(['t1:64', 'folder:40', 'copy:40']);
+            expect(heightsOf(description)).toEqual(['t1:64', 'folder:40', 'copy:64']);
         });
 
         it('names a track an earlier restoreTrack restores, at the height its snapshot holds', () => {

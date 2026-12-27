@@ -180,10 +180,11 @@ for (const theme of ['light', 'dark'] as const) {
         await page.getByRole('button', { name: 'AI', exact: true }).click();
         const generate = page.getByRole('button', { name: /Generate MIDI/ }).first();
         await expect(generate).toBeDisabled();
+        // Unavailable-key label floor is 3:1 (`docs/design-system.md:33`); enabled label text stays at 4.5:1.
         expect(
             await minimumButtonLabelContrast(generate),
             `${theme} disabled Generate MIDI label contrast`
-        ).toBeGreaterThanOrEqual(4.5);
+        ).toBeGreaterThanOrEqual(3);
 
         await page.getByRole('button', { name: 'EDM / House', exact: true }).click();
         await page.getByRole('button', { name: 'Upbeat', exact: true }).click();

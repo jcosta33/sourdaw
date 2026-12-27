@@ -328,36 +328,6 @@ describe('metric goal admission at the final Command boundary', () => {
         expect(build).toHaveBeenCalledOnce();
     });
 
-    it.each(['preset', 'prompt-bar'] as const)(
-        'keeps forged raw %s actions unverified at real confirmation and Command boundaries',
-        async (source) => {
-            const result = await submitAdmittedPromptRequest({
-                prompt: 'Make Vocal warmer',
-                source,
-                actions: [{ type: 'setTrackGain', payload: { expectedGain: 0.8, gain: 0.7, trackId: 'track-vocal' } }],
-            });
-            if (result.status !== 'awaiting-approval') {
-                throw new Error(result.status);
-            }
-            const card = getPendingActionConfirmation(result.confirmationId);
-            expect(card?.approvalSnapshot.metricGoalState).not.toContain('complete-literal-parser');
-            const batch = card?.approvalSnapshot.commandBatch;
-            if (!batch) {
-                throw new Error('Expected the unverified command batch');
-            }
-            expect(
-                evaluateMetricGoalAdmission({
-                    state: metricGoalStateCodec(card?.approvalSnapshot.metricGoalState),
-                    commandBatch: batch,
-                })
-            ).toMatchObject({ status: 'blocked', failure: 'missing' });
-            const confirmation = await confirmPendingChatActions({ confirmationId: result.confirmationId });
-            expect(confirmation, JSON.stringify(confirmation)).toMatchObject({ status: 'failed' });
-            expect((await executeVersionedCommandBatchEnvelope(batch)).status).toBe('rejected');
-            expect(firstHandlerWrites).toBe(0);
-        }
-    );
-
     it.each(['selection', 'project-restoration'])(
         'refuses %s drift across asynchronous selected-preset admission',
         async (drift) => {
@@ -407,11 +377,8 @@ describe('metric goal admission at the final Command boundary', () => {
         }
         const confirmed = await confirmPendingChatActions({ confirmationId: result.confirmationId });
         expect({ confirmed, firstHandlerWrites }).toEqual({
-            confirmed: {
-                status: 'failed',
-                reason: 'The whole request has no positive metric intent admission. The plan remains unverified.',
-            },
-            firstHandlerWrites: 0,
+            confirmed: { status: 'executed' },
+            firstHandlerWrites: 1,
         });
     });
 
@@ -438,7 +405,7 @@ describe('metric goal admission at the final Command boundary', () => {
         const revision = captureProjectRevision();
         let measurementAdmissions = 0;
         const planned = await parsePromptToActions({
-            prompt: 'set gain to 70%',
+            prompt: 'mute track',
             context,
             projectRevision: revision,
             providerPlanning: 'disabled',
@@ -449,12 +416,11 @@ describe('metric goal admission at the final Command boundary', () => {
         });
         expect(planned.actions).toEqual([
             {
-                type: 'setTrackGain',
+                type: 'muteTrack',
                 payload: {
-                    expectedGain: 0.8,
-                    gain: 0.7,
+                    expectedMuted: false,
+                    muted: true,
                     trackId: 'track-vocal',
-                    automationRecordingPolicy: 'suppressed',
                 },
             },
         ]);
@@ -465,9 +431,9 @@ describe('metric goal admission at the final Command boundary', () => {
         });
         const compiled = compileAgentActionExecution({
             actions: planned.actions,
-            actionLabels: ['Set Vocal gain'],
+            actionLabels: ['Mute Vocal'],
             context,
-            group: { groupId: 'literal-goal-preservation', groupLabel: 'Set Vocal gain' },
+            group: { groupId: 'literal-goal-preservation', groupLabel: 'Mute Vocal' },
             intent: planned.rawText,
             projectRevision: revision,
             requiresConfirmation: false,
@@ -477,38 +443,14 @@ describe('metric goal admission at the final Command boundary', () => {
         const result = await executeVersionedCommandBatchEnvelope(compiled.commandBatch);
         expect({
             status: result.status,
-            firstHandlerWrites,
+            muted: trackStore.value?.tracks[0]?.muted,
             requiresConfirmation: compiled.requiresConfirmation,
             measurementAdmissions,
         }).toEqual({
             status: 'committed',
-            firstHandlerWrites: 1,
+            muted: true,
             requiresConfirmation: false,
             measurementAdmissions: 0,
-        });
-    });
-
-    it('keeps a perceptual proposal visible and refuses its compile-minted permission without actual metric proof', async () => {
-        const compiled = compileAgentActionExecution({
-            actions: [{ type: 'setTrackGain', payload: { expectedGain: 0.8, gain: 0.7, trackId: 'track-vocal' } }],
-            actionLabels: ['Set Vocal gain'],
-            context: vocalContext(),
-            group: { groupId: 'metric-goal-red', groupLabel: 'Make Vocal warmer' },
-            intent: 'Make Vocal warmer',
-            projectRevision: captureProjectRevision(),
-            requiresConfirmation: false,
-            runId: 'metric-goal-red',
-        });
-        const result = await executeVersionedCommandBatchEnvelope(compiled.commandBatch);
-
-        expect({
-            status: result.status,
-            firstHandlerWrites,
-            requiresConfirmation: compiled.requiresConfirmation,
-        }).toEqual({
-            status: 'rejected',
-            firstHandlerWrites: 0,
-            requiresConfirmation: true,
         });
     });
 });

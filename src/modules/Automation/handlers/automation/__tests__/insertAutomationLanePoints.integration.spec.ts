@@ -391,19 +391,39 @@ describe('local automation lane insertion', () => {
         ['grinder', 'grinder-1:engineMode'],
         ['crust', 'crust-1:truePeak'],
         ['crust', 'truePeak'],
+        ['proof', 'proof-1:lim_lookahead'],
+        ['bacteria', 'bacteria-1:globalRouting'],
+        ['bacteria', 'globalRouting'],
     ] as const)(
         'refuses new %s %s points and strokes without changing a saved lane, while Gain remains editable',
         async (deviceType, parameterTargetId) => {
             const deviceId = `${deviceType}-1`;
+
+            let safeParameterId = 'gain';
+            if (deviceType === 'bacteria') {
+                safeParameterId = 'outputGain';
+            }
+            if (deviceType === 'proof') {
+                safeParameterId = 'output_gain';
+            }
+
             const oldPoints: AutomationPoint[] = [
                 { id: 'saved-start', beat: 0, value: 0, curve: 'step', tension: 0 },
                 { id: 'saved-end', beat: 8, value: 1, curve: 'step', tension: 0 },
             ];
             const restrictedLane = lane('restricted-lane', parameterTargetId, oldPoints);
+
             let parameterValues: Record<string, number> = { channel: 0, engineMode: 0, gain: 1 };
             if (deviceType === 'crust') {
                 parameterValues = { truePeak: 1, gain: 1 };
             }
+            if (deviceType === 'bacteria') {
+                parameterValues = { globalRouting: 1, outputGain: 0 };
+            }
+            if (deviceType === 'proof') {
+                parameterValues = { lim_lookahead: 5, output_gain: 0 };
+            }
+
             trackStore.set({
                 ...trackStore.value!,
                 tracks: trackStore.value!.tracks.map((track) => ({
@@ -498,7 +518,7 @@ describe('local automation lane insertion', () => {
                     type: 'addAutomationLane',
                     payload: {
                         trackId: TRACK_ID,
-                        parameterId: `${deviceId}:gain`,
+                        parameterId: `${deviceId}:${safeParameterId}`,
                         parameterName: 'Gain',
                         laneId: 'batch-gain',
                     },
@@ -548,13 +568,13 @@ describe('local automation lane insertion', () => {
 
             await executeAppAction({
                 type: 'addAutomationLane',
-                payload: { trackId: TRACK_ID, parameterId: `${deviceId}:gain`, parameterName: 'Gain' },
+                payload: { trackId: TRACK_ID, parameterId: `${deviceId}:${safeParameterId}`, parameterName: 'Gain' },
             });
             const gainLane = automationStore.value?.lanes.find(
-                (candidate) => candidate.parameterId === `${deviceId}:gain`
+                (candidate) => candidate.parameterId === `${deviceId}:${safeParameterId}`
             );
             if (!gainLane) {
-                throw new Error('Expected the safe Grinder Gain lane to be created');
+                throw new Error('Expected the safe Gain lane to be created');
             }
             const gainStartingPoints = structuredClone(gainLane.points);
             await insertAutomationLanePoints(gainLane, {
@@ -565,7 +585,7 @@ describe('local automation lane insertion', () => {
                 ],
             });
             const gainPoints = automationStore.value?.lanes.find(
-                (candidate) => candidate.parameterId === `${deviceId}:gain`
+                (candidate) => candidate.parameterId === `${deviceId}:${safeParameterId}`
             )?.points;
             expect(gainPoints).toHaveLength(gainStartingPoints.length + 2);
             expect(readHistory()?.past.map((entry) => entry.label)).toEqual([
@@ -576,15 +596,21 @@ describe('local automation lane insertion', () => {
 
             await reloadFromIndexedDb();
             expect(
-                automationStore.value?.lanes.find((candidate) => candidate.parameterId === `${deviceId}:gain`)?.points
+                automationStore.value?.lanes.find(
+                    (candidate) => candidate.parameterId === `${deviceId}:${safeParameterId}`
+                )?.points
             ).toStrictEqual(gainPoints);
             expect(await undo({ stepOverConflicts: false })).toEqual({ headConsumed: true });
             expect(
-                automationStore.value?.lanes.find((candidate) => candidate.parameterId === `${deviceId}:gain`)?.points
+                automationStore.value?.lanes.find(
+                    (candidate) => candidate.parameterId === `${deviceId}:${safeParameterId}`
+                )?.points
             ).toStrictEqual(gainStartingPoints);
             await redo({ stepOverConflicts: false });
             expect(
-                automationStore.value?.lanes.find((candidate) => candidate.parameterId === `${deviceId}:gain`)?.points
+                automationStore.value?.lanes.find(
+                    (candidate) => candidate.parameterId === `${deviceId}:${safeParameterId}`
+                )?.points
             ).toStrictEqual(gainPoints);
         }
     );

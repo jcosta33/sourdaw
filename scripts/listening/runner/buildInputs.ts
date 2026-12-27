@@ -12,7 +12,7 @@ export const BUILD_COMMANDS = [
     'pnpm guard --profile focused --show-output -- pnpm exec vite build --sourcemap false',
     'pnpm guard --profile focused --show-output -- pnpm exec tsc -p electron/tsconfig.build.json',
     'pnpm guard --profile focused --show-output -- node scripts/buildElectronPreload.ts',
-    'pnpm guard --profile focused --show-output -- node scripts/buildNativeAddon.ts',
+    'pnpm guard --profile broad --show-output -- node scripts/buildNativeAddon.ts',
 ] as const;
 
 /** The checkout that holds this script: the lane whose build the runner launches. */

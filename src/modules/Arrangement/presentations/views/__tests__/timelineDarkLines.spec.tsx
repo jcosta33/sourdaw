@@ -84,6 +84,7 @@ const renderBand = () =>
             onFadeDragStart={vi.fn()}
             onKeyDown={vi.fn()}
             onEdgeKeyDown={vi.fn()}
+            onSetRegionFades={vi.fn()}
             buttonRef={{ current: null }}
         />
     );
@@ -120,8 +121,8 @@ const EDGE_GRIPS = [
     { name: 'the end edge', find: () => screen.getByRole('separator', { name: 'Region end' }) },
 ];
 const FADE_GRIPS = [
-    { name: 'the fade-in handle', find: () => screen.getByRole('slider', { name: 'Fade in' }) },
-    { name: 'the fade-out handle', find: () => screen.getByRole('slider', { name: 'Fade out' }) },
+    { name: 'the fade-in handle', find: () => screen.getByRole('slider', { name: 'Fade in' }).firstElementChild! },
+    { name: 'the fade-out handle', find: () => screen.getByRole('slider', { name: 'Fade out' }).firstElementChild! },
 ];
 
 describe.each(EDGE_GRIPS)('the grip of $name in the light theme', ({ find }) => {
@@ -149,7 +150,7 @@ describe.each(FADE_GRIPS)('the grip of $name in the light theme', ({ find }) => 
 describe.each([...EDGE_GRIPS, ...FADE_GRIPS])('the grip of $name', ({ find }) => {
     const fadeShare = (): number => {
         const { container, unmount } = renderBand();
-        const share = find().getAttribute('role') === 'slider' ? container.querySelector('polygon') : null;
+        const share = find().getAttribute('aria-hidden') === 'true' ? container.querySelector('polygon') : null;
         let value: number;
         if (share) {
             value = Number(captured(share.getAttribute('class') ?? '', /fill-text-primary\/(\d+)/));
@@ -271,8 +272,6 @@ describe('a timeline surface that takes focus', () => {
             <SectionBarMenu
                 menu={{ kind: 'empty', x: 0, y: 0, beat: 0 }}
                 menuRef={{ current: null }}
-                sectionIndex={0}
-                sectionCount={0}
                 shownColor={undefined}
                 onClose={noop}
                 onRename={noop}

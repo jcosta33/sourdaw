@@ -11,6 +11,20 @@
         @apply border-border;
     }
 
+    :root {
+        --icon-stroke-width: 1.2px;
+    }
+
+    /* Lucide sets its stroke width on the svg as a presentation attribute, which a rule on the shape overrides.
+       The shapes take the stroke width directly, and non-scaling-stroke keeps it at 1.2px on the drawn size.
+       `icon-line` is the opt-in for an app-drawn icon in a 16x16 viewBox. `icon-dot` marks a filled dot, which
+       keeps Lucide's own scaled stroke: that stroke is the dot's outer edge, and 1.2px would enlarge the dot. */
+    svg.lucide:not(.icon-dot) :is(path, line, polyline, polygon, rect, circle, ellipse),
+    svg.icon-line :is(path, line, polyline, polygon, rect, circle, ellipse) {
+        stroke-width: var(--icon-stroke-width);
+        vector-effect: non-scaling-stroke;
+    }
+
     body {
         @apply bg-background text-foreground;
         font-weight: var(--weight-small);
@@ -149,6 +163,15 @@
 
 .transport-bar__action-more {
     display: inline-flex;
+}
+
+/* At the narrow end of the full layout, tighten only the detail gaps so the
+ * transport cluster keeps its three columns without meeting the action-left group. */
+@container (min-width: 1200px) and (max-width: 1319px) {
+    .transport-bar__action-left,
+    .transport-bar__action-detail {
+        gap: 0.125rem;
+    }
 }
 
 @container (max-width: 1199px) {
@@ -1186,6 +1209,25 @@ button.daw-key-quiet:disabled:is([data-variant='default'], [data-variant='ghost'
     /* The drop mark is a border, which would take the colour of the lines between rows. */
     [role='row'][data-drop-target] {
         border-top-color: Highlight;
+    }
+
+    /* The master's key over the track list shows selection and focus as a row does. */
+    [data-master-display][aria-pressed='true'] {
+        outline: 2px solid Highlight;
+        outline-offset: -2px;
+    }
+
+    [data-master-display]:focus-visible::before {
+        content: '';
+        position: absolute;
+        inset: 0;
+        pointer-events: none;
+        outline: 2px dashed CanvasText;
+        outline-offset: -2px;
+    }
+
+    [data-master-display][aria-pressed='true']:focus-visible::before {
+        inset: 2px;
     }
 }
 

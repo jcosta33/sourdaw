@@ -72,7 +72,7 @@ describe('getPlannedTrackState', () => {
         expect(plan([remove, restore, remove], 'gone')).toBeNull();
     });
 
-    it('keeps a duplicate at the default height a new track has, whatever its source held or an edit after the duplicate gives the source', () => {
+    it('keeps a duplicate at the height its source held before a later edit to the source', () => {
         trackStore.set({
             ...defaultTrackState,
             tracks: [{ ...createTrack({ id: 'source', name: 'Source', kind: 'audio', gain: 0.5 }), height: 120 }],
@@ -86,7 +86,7 @@ describe('getPlannedTrackState', () => {
             'copy'
         );
 
-        expect(planned?.height).toBe(40);
+        expect(planned?.height).toBe(120);
     });
 
     it('gives a duplicated hosted plugin a planned instance id of its own and any other device none', () => {
@@ -210,11 +210,11 @@ describe('getPlannedTrackState', () => {
                 ],
                 'copy'
             )?.height
-        ).toBe(40);
+        ).toBe(150);
         expect(plan([{ type: 'duplicateTrack', payload: { trackId: 'source' } }], 'copy')).toBeNull();
     });
 
-    it('plans a duplicate of a hidden, tall source as the shown, default-height copy the duplicate executes', () => {
+    it('plans a duplicate of a hidden, tall source as the shown copy at the source height the duplicate executes', () => {
         trackStore.set({
             ...defaultTrackState,
             tracks: [
@@ -241,7 +241,7 @@ describe('getPlannedTrackState', () => {
             kind: 'audio',
             hidden: false,
             collapsed: false,
-            height: 40,
+            height: 200,
             muted: false,
             gain: 0.5,
             pan: -0.25,

@@ -9,6 +9,7 @@ import {
 } from 'react';
 
 import { cn } from '#/utils/Styles/cn';
+import { beginDragGesture } from '#/utils/UI/activeDragGesture';
 
 import { buildBipolarArc, buildUnipolarArc } from './knobArc';
 import { KNOB_SIZES, type KnobSize } from './knobSizes';
@@ -182,6 +183,7 @@ export const RotaryKnob = ({
     const step = stepProp ?? Math.max(0.001, (max - min) / 200);
     const fineStep = fineStepProp ?? step / 10;
     const draggingRef = useRef(false);
+    const endDragGestureRef = useRef<(() => void) | null>(null);
     const activePointerIdRef = useRef<number | null>(null);
     const startYRef = useRef(0);
     const startValueRef = useRef(value);
@@ -213,6 +215,8 @@ export const RotaryKnob = ({
         draggingRef.current = false;
         activePointerIdRef.current = null;
         gestureOwnerAtStartRef.current = undefined;
+        endDragGestureRef.current?.();
+        endDragGestureRef.current = null;
         rootRef.current?.removeAttribute('data-dragging');
         releasePointerCapture(pointerId);
     };
@@ -384,6 +388,7 @@ export const RotaryKnob = ({
         startValueRef.current = value;
         currentValueRef.current = value;
         rootRef.current?.setAttribute('data-dragging', '');
+        endDragGestureRef.current = beginDragGesture();
     };
 
     const normalized =

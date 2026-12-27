@@ -1,4 +1,4 @@
-import { type ReactElement, useRef, useEffect, useLayoutEffect, lazy, Suspense } from 'react';
+import { type ReactElement, useId, useRef, useState, useEffect, useLayoutEffect, lazy, Suspense } from 'react';
 
 import { Row, Stack } from '#/components/layout';
 import { useThemeRevision } from '#/components/useThemeRevision';
@@ -31,22 +31,42 @@ import { buildTimelineRenderModel } from '../../useCases/buildTimelineRenderMode
 import { getTimelineSurfaceMinimumHeight } from '../../useCases/getTimelineSurfaceMinimumHeight';
 import { resolvePlayheadFollowScroll } from '../../useCases/resolvePlayheadFollowScroll';
 import { useTimelineInteractions } from '../hooks/useTimelineInteractions';
-import { createTimelineRenderer } from '../renderers/createTimelineRenderer';
+import { createTimelineRenderer, type TimelineRendererOptions } from '../renderers/createTimelineRenderer';
 
 import { ClipContextMenu } from './ClipContextMenu';
 import { TimelineEmptyMenu } from './TimelineEmptyMenu';
+import { TimelineVScrollbar } from './TimelineVScrollbar';
 
 const PresenceOverlayLazy = lazy(() =>
-    import('#/modules/Collaboration/presentations/views').then((module) => ({
-        default: module.PresenceOverlay,
-    }))
+    import('#/modules/Collaboration/presentations/views').then((m) => ({ default: m.PresenceOverlay }))
 );
+
+const GPU_LOSS_FALLBACK_WINDOW_MS = 10_000;
+const DIRTY_STORES: readonly { subscribe: (listener: () => void) => () => void }[] = [
+    transportStore,
+    timelineViewStore,
+    trackStore,
+    preferencesStore,
+    clipSelectionStore,
+    markerStore,
+    tempoMapStore,
+    timeSignatureMapStore,
+    takeLaneStore,
+    warpStateStore,
+    timelineEditingStore,
+    soloModeStore,
+];
 
 export const TimelineSurface = (): ReactElement => {
     const canvasRef = useRef<HTMLCanvasElement>(null);
     const containerRef = useRef<HTMLDivElement>(null);
+    const containerId = useId();
     const rendererRef = useRef<TimelineRenderer | null>(null);
     const markDirtyRef = useRef<(() => void) | null>(null);
+    const lastGpuLossAtRef = useRef<number | null>(null);
+    const preferCanvas2dRef = useRef(false);
+    const refocusCanvasRef = useRef(false);
+    const [canvasGeneration, setCanvasGeneration] = useState(0);
     const themeRevision = useThemeRevision();
     const clipSelection = useStore(clipSelectionStore, defaultClipSelectionState);
     const marqueeSelection = clipSelection.marqueeSelection;
@@ -81,26 +101,8 @@ export const TimelineSurface = (): ReactElement => {
         showHiddenTracks
     );
 
-    const {
-        handleMouseDown,
-        handleMouseMove,
-        handleMouseUp,
-        handleMouseLeave,
-        handleDoubleClick,
-        handleContextMenu,
-        handlePointerDown,
-        handlePointerMove,
-        handlePointerUp,
-        handlePointerCancel,
-        handleFileDrop,
-        getCursor,
-        setIsDragOver,
-        isDragOver,
-        isImporting,
-        rubberBand,
-        contextMenu,
-        setContextMenu,
-    } = useTimelineInteractions(canvasRef);
+    const interactions = useTimelineInteractions(canvasRef, canvasGeneration);
+    const { rubberBand, contextMenu, setContextMenu } = interactions;
 
     const closeContextMenu = () => setContextMenu(null);
 
@@ -268,7 +270,15 @@ export const TimelineSurface = (): ReactElement => {
             return undefined;
         }
 
+        if (refocusCanvasRef.current) {
+            refocusCanvasRef.current = false;
+            canvas.focus({ preventScroll: true });
+        }
+
         let disposed = false;
+        let rendererInstance: TimelineRenderer | null = null;
+        let pendingRecovery: 'none' | 'retry' | 'canvas2d' = 'none';
+        let recoveryTriggered = false;
         let dirty = true;
         let lastPlayheadBeat = playheadPositionRef.current;
         let lastFrameWasPlaying = transportStore.value?.isPlaying ?? false;
@@ -279,39 +289,80 @@ export const TimelineSurface = (): ReactElement => {
         };
         markDirtyRef.current = markDirty;
 
-        const unsubTransport = transportStore.subscribe(markDirty);
-        const unsubView = timelineViewStore.subscribe(markDirty);
-        const unsubTracks = trackStore.subscribe(markDirty);
-        const unsubPreferences = preferencesStore.subscribe(markDirty);
-        const unsubWorkspace = clipSelectionStore.subscribe(markDirty);
-        const unsubMarkers = markerStore.subscribe(markDirty);
-        const unsubTempoMap = tempoMapStore.subscribe(markDirty);
-        const unsubTimeSigMap = timeSignatureMapStore.subscribe(markDirty);
-        const unsubTakeLanes = takeLaneStore.subscribe(markDirty);
-        const unsubWarpStates = warpStateStore.subscribe(markDirty);
-        const unsubEditing = timelineEditingStore.subscribe(markDirty);
-        const unsubSoloMode = soloModeStore.subscribe(markDirty);
-        const unsubAutomation = automationStore.subscribe(() => {
-            if (timelineEditingStore.value?.automationVisibility === 'overlay') {
-                markDirty();
+        const unsubs = DIRTY_STORES.map((store) => store.subscribe(markDirty));
+        unsubs.push(
+            automationStore.subscribe(() => {
+                if (timelineEditingStore.value?.automationVisibility === 'overlay') {
+                    markDirty();
+                }
+            })
+        );
+
+        const recoverFromDeviceLoss = (forceCanvas2d = false) => {
+            if (disposed || recoveryTriggered) {
+                return;
             }
-        });
+            recoveryTriggered = true;
+            if (rendererRef.current === rendererInstance) {
+                rendererRef.current = null;
+            }
+            rendererInstance?.dispose();
+            rendererInstance = null;
+            if (document.activeElement === canvas) {
+                refocusCanvasRef.current = true;
+            }
+            if (forceCanvas2d) {
+                preferCanvas2dRef.current = true;
+            } else {
+                const now = performance.now();
+                if (lastGpuLossAtRef.current !== null && now - lastGpuLossAtRef.current < GPU_LOSS_FALLBACK_WINDOW_MS) {
+                    preferCanvas2dRef.current = true;
+                } else {
+                    lastGpuLossAtRef.current = now;
+                }
+            }
+            setCanvasGeneration((generation) => generation + 1);
+        };
+
+        const scheduleRecovery = (mode: 'retry' | 'canvas2d') => {
+            if (disposed) {
+                return;
+            }
+            if (!rendererInstance) {
+                if (mode === 'canvas2d' || pendingRecovery === 'none') {
+                    pendingRecovery = mode;
+                }
+                return;
+            }
+            recoverFromDeviceLoss(mode === 'canvas2d');
+        };
+        const onDeviceLost = () => scheduleRecovery('retry');
+        const onWebGpuContextLocked = () => scheduleRecovery('canvas2d');
 
         const initRenderer = async () => {
-            const renderer = await createTimelineRenderer(canvas);
+            const opts: TimelineRendererOptions = { onDeviceLost, onWebGpuContextLocked };
+            if (preferCanvas2dRef.current) {
+                opts.preferredBackend = 'canvas2d';
+            }
+            const renderer = await createTimelineRenderer(canvas, opts);
 
             if (disposed) {
                 renderer.dispose();
                 return;
             }
 
+            rendererInstance = renderer;
             rendererRef.current = renderer;
+            if (pendingRecovery !== 'none') {
+                recoverFromDeviceLoss(pendingRecovery === 'canvas2d');
+                return;
+            }
 
             const rect = container.getBoundingClientRect();
             renderer.resize(rect.width, rect.height);
 
             const renderLoop = () => {
-                if (disposed) {
+                if (disposed || recoveryTriggered) {
                     return;
                 }
 
@@ -399,21 +450,11 @@ export const TimelineSurface = (): ReactElement => {
             resizeObserver.disconnect();
             rendererRef.current?.dispose();
             rendererRef.current = null;
-            unsubTransport();
-            unsubView();
-            unsubTracks();
-            unsubPreferences();
-            unsubWorkspace();
-            unsubMarkers();
-            unsubTempoMap();
-            unsubTimeSigMap();
-            unsubTakeLanes();
-            unsubWarpStates();
-            unsubEditing();
-            unsubSoloMode();
-            unsubAutomation();
+            for (const unsub of unsubs) {
+                unsub();
+            }
         };
-    }, []);
+    }, [canvasGeneration]);
 
     // A stopped timeline repaints only when marked dirty, and no store changes with the theme.
     useEffect(() => {
@@ -423,21 +464,22 @@ export const TimelineSurface = (): ReactElement => {
     return (
         <div
             ref={containerRef}
+            id={containerId}
             className="relative flex-1 overflow-hidden"
             style={{ minHeight: timelineMinimumHeight }}
             onDragOver={(e) => {
                 e.preventDefault();
                 e.dataTransfer.dropEffect = 'copy';
-                setIsDragOver(true);
+                interactions.setIsDragOver(true);
             }}
             onDragLeave={(e) => {
                 if (e.currentTarget === e.target || !e.currentTarget.contains(e.relatedTarget as Node)) {
-                    setIsDragOver(false);
+                    interactions.setIsDragOver(false);
                 }
             }}
-            onDrop={handleFileDrop}
+            onDrop={interactions.handleFileDrop}
         >
-            {isDragOver ? (
+            {interactions.isDragOver ? (
                 <Stack
                     align="center"
                     justify="center"
@@ -451,7 +493,7 @@ export const TimelineSurface = (): ReactElement => {
                     </Stack>
                 </Stack>
             ) : null}
-            {isImporting ? (
+            {interactions.isImporting ? (
                 <Row
                     justify="center"
                     className="absolute inset-0 z-20 bg-surface-base/60 pointer-events-none"
@@ -467,25 +509,27 @@ export const TimelineSurface = (): ReactElement => {
                 </Row>
             ) : null}
             <canvas
+                key={canvasGeneration}
                 ref={canvasRef}
-                className="absolute inset-0 touch-none"
-                style={{ cursor: getCursor() }}
+                // `peer`: while it is pressed, the vertical scrollbar's thumb takes no pointer.
+                className="peer absolute inset-0 touch-none"
+                style={{ cursor: interactions.getCursor() }}
                 aria-label="Timeline editor surface"
                 aria-description="Arrangement timeline showing tracks, clips, and playhead position. Scroll to pan, Ctrl+scroll to zoom. Click to set playhead. Click clips to select. Double-click clip to edit."
                 tabIndex={0}
                 onMouseDown={(e) => {
                     closeContextMenu();
-                    handleMouseDown(e);
+                    interactions.handleMouseDown(e);
                 }}
-                onMouseMove={handleMouseMove}
-                onMouseUp={handleMouseUp}
-                onMouseLeave={handleMouseLeave}
-                onDoubleClick={handleDoubleClick}
-                onContextMenu={handleContextMenu}
-                onPointerDown={handlePointerDown}
-                onPointerMove={handlePointerMove}
-                onPointerUp={handlePointerUp}
-                onPointerCancel={handlePointerCancel}
+                onMouseMove={interactions.handleMouseMove}
+                onMouseUp={interactions.handleMouseUp}
+                onMouseLeave={interactions.handleMouseLeave}
+                onDoubleClick={interactions.handleDoubleClick}
+                onContextMenu={interactions.handleContextMenu}
+                onPointerDown={interactions.handlePointerDown}
+                onPointerMove={interactions.handlePointerMove}
+                onPointerUp={interactions.handlePointerUp}
+                onPointerCancel={interactions.handlePointerCancel}
             />
 
             <Suspense fallback={null}>
@@ -513,6 +557,8 @@ export const TimelineSurface = (): ReactElement => {
                     }}
                 />
             </Suspense>
+
+            <TimelineVScrollbar controlsId={containerId} canvasRef={canvasRef} />
 
             {rubberBandStyle ? (
                 <div

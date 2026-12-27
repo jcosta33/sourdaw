@@ -316,7 +316,7 @@ export const CrumbsPanel = ({ deviceId }: { deviceId: string }): ReactElement =>
                             <Stack gap={2}>
                                 <Row gap={2}>
                                     <Circle
-                                        className={`size-3 ${recordingPhase === 'recording' ? 'fill-red-500 text-red-500' : 'fill-none text-foreground/40'}`}
+                                        className={`size-3 ${recordingPhase === 'recording' ? 'icon-dot fill-red-500 text-red-500' : 'fill-none text-foreground/40'}`}
                                     />
                                     <span className="text-[10px] text-foreground/70">
                                         {recordingLabels[recordingPhase]}

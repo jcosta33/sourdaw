@@ -355,7 +355,6 @@ describe('required validation plan classification', () => {
                 'scripts/resourceGuardProcessStart.ts',
                 'scripts/resourceGuardProcessTree.ts',
                 'scripts/resourceGuardStorage.ts',
-                'scripts/resourceGuardStorageProcessProof.ts',
                 'scripts/pnpmModulesPreflight.ts',
             ])
         );
@@ -364,7 +363,7 @@ describe('required validation plan classification', () => {
         for (const path of [
             'scripts/resourceGuardProcessStart.ts',
             'scripts/resourceGuardProcessTree.ts',
-            'scripts/resourceGuardStorageProcessProof.ts',
+            'scripts/resourceGuardStorage.ts',
         ]) {
             expect(selectValidationPlan([path])).toMatchObject({ profile: 'broad' });
         }
@@ -667,7 +666,6 @@ describe('required validation plan classification', () => {
         'Cargo.lock',
         'rust-toolchain.toml',
         '.github/workflows/nightly.yml',
-        'evidence/agent-campaign/manifest.json',
         'evidence/agent-campaign/corpora/held-out.json',
         '.dependency-cruiser.cjs',
         '.dependency-cruiser.shared.cjs',

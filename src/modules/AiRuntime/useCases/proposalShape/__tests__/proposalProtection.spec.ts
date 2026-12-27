@@ -6,9 +6,7 @@ import { evaluateAutomationLaneAtBeat } from '#/utils/evaluateAutomationLaneAtBe
 import { type ProjectContext } from '../../../models/ProjectContext';
 import { type ProposalProtectionFacts } from '../../../models/ProposalGroundingBasis';
 import { validateRefinedProposalActions } from '../../../validators/admitProposalRefinement';
-import { bridgeGroundedLlmToolCalls } from '../../agentReference/bridgeGroundedLlmToolCalls';
-import { readExplicitProtections } from '../../agentReference/readExplicitProtections';
-import { readStoredCardRemoval } from '../../agentReference/readStoredCardRemoval';
+import { bridgeLlmCommandBatch } from '../../bridgeLlmCommandBatch';
 import { compileArbitraryCommandList } from '../../compileArbitraryCommandList';
 import { groundCompiledCommandBatch } from '../../groundCompiledCommandBatch';
 import { proposalCommandShape } from '../proposalCommandShape';
@@ -127,39 +125,34 @@ function ground(prompt: string, action: Action, extra: Partial<Parameters<typeof
 }
 
 describe('semantic mixer protection', () => {
-    it('refuses gain automation under an original fader protection without writing the project', () => {
-        const prompt = 'dip Vocals by 6 dB from beat 0 to beat 4 but leave the Vocals fader unchanged';
+    it('refuses gain automation under a structured fader protection without writing the project', () => {
+        const prompt = 'dip Vocals by 6 dB from beat 0 to beat 4';
         const before = structuredClone(CONTEXT);
-        const bridge = bridgeGroundedLlmToolCalls({
+        const faderProtection = facts('setTrackGain');
+        const bridge = bridgeLlmCommandBatch({
             calls: [{ name: gainRange.type, arguments: gainRange.payload }],
             context: CONTEXT,
-            prompt,
+            protectionFacts: faderProtection,
         });
         expect(bridge.actions).toEqual([]);
         expect(bridge.rejections).toContainEqual(
             expect.objectContaining({ reason: expect.stringContaining('Vocals') })
         );
-        expect(ground(prompt, gainRange)).toMatchObject({
+        expect(ground(prompt, gainRange, { refinementProtections: faderProtection })).toMatchObject({
             status: 'rejected',
             rejectionReason: expect.stringContaining('Vocals'),
         });
         expect(
-            ground('automate Vocals pan to 0.2 from beat 0 to beat 4 but leave the Vocals fader unchanged', panRange)
-                .status
+            ground('automate Vocals pan to 0.2 from beat 0 to beat 4', panRange, {
+                refinementProtections: faderProtection,
+            }).status
         ).toBe('grounded');
         expect(CONTEXT).toEqual(before);
     });
 
     it('keeps a captured fader protection through compiled and scheduled gain proposals', () => {
-        const prompt = 'dip Vocals by 6 dB from beat 0 to beat 4 but leave the Vocals fader unchanged';
-        const reading = readExplicitProtections(prompt, CONTEXT);
-        const captured: ProposalProtectionFacts = {
-            protectedUnchanged: [],
-            protectedControls: reading.protectedControls.map((control) => ({
-                trackId: control.trackId,
-                operations: control.actionTypes,
-            })),
-        };
+        const prompt = 'dip Vocals by 6 dB from beat 0 to beat 4';
+        const captured: ProposalProtectionFacts = facts('setTrackGain');
         expect(captured).toEqual(facts('setTrackGain'));
         const revision = 'semantic-mixer-protection';
         const compiled = compileArbitraryCommandList({
@@ -217,6 +210,7 @@ describe('semantic mixer protection', () => {
                 toolCalls: compiled.compilerEvidence.commands,
                 projectRevision: revision,
                 compilerEvidence: compiled.compilerEvidence,
+                refinementProtections: captured,
             })
         ).toMatchObject({ status: 'rejected', rejectionReason: expect.stringContaining('Vocals') });
         const scheduled = ground('dip Vocals by 6 dB from beat 0 to beat 4', gainRange, {
@@ -224,7 +218,7 @@ describe('semantic mixer protection', () => {
             requestProtections: {
                 request: prompt,
                 facts: captured,
-                resolvedTrackClauses: reading.resolvedTrackClauses,
+                resolvedTrackClauses: [],
             },
         });
         expect(scheduled).toMatchObject({ status: 'rejected', rejectionReason: expect.stringContaining('Vocals') });
@@ -320,12 +314,8 @@ describe('semantic mixer protection', () => {
     it('holds stored-card validation to the same semantic fader protection and exemption', () => {
         const validate = (action: Action, complement: boolean) =>
             validateRefinedProposalActions({
-                pendingActions: null,
                 actions: [action],
-                prompt: 'refine the pending card',
                 context: CONTEXT,
-                createdObject: proposalCommandShape.createdObject,
-                readRemoval: readStoredCardRemoval,
                 protection: {
                     facts: facts('setTrackGain', 'track-vocals', complement),
                     readTouchedObjectIds: (type, payload) =>

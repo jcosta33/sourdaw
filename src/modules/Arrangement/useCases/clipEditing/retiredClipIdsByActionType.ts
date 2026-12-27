@@ -189,6 +189,7 @@ const retiredClipIdsByActionType: {
     reverseClip: retiresNoClip,
     restoreReversedClip: retiresNoClip,
     relinkClipAudioSources: retiresNoClip,
+    setClipDenoiseAudio: retiresNoClip,
     glueClips: retiresNoClip,
     restoreClipGlueState: retiresNoClip,
     setCompRegion: retiresNoClip,

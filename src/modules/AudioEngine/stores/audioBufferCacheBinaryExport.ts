@@ -33,6 +33,7 @@ type CaptureAudioBuffersForExportDeps = {
     openDb: () => Promise<IDBDatabase>;
     refreshAccessTime: (id: string) => void;
     preparedAudioBufferLifecycle: ReturnType<typeof createPreparedAudioBufferLifecycle>;
+    captureStoredExportAuthority: (id: string, metadata: BufferMeta | undefined) => (() => boolean) | null;
 };
 
 function createResidentReader(buffer: AudioBuffer, freezeProjectId: number | undefined): ExportableAudioBuffer {
@@ -51,7 +52,11 @@ function createResidentReader(buffer: AudioBuffer, freezeProjectId: number | und
     return entry;
 }
 
-function createStoredReader(data: OrdinaryStoredBuffer, freezeProjectId: number | undefined): ExportableAudioBuffer {
+function createStoredReader(
+    data: OrdinaryStoredBuffer,
+    freezeProjectId: number | undefined,
+    isCurrent: () => boolean
+): ExportableAudioBuffer {
     let length: number;
     if ('channelData' in data) {
         length = data.channelData[0]?.length ?? 0;
@@ -68,6 +73,9 @@ function createStoredReader(data: OrdinaryStoredBuffer, freezeProjectId: number 
             startFrame: number,
             frameCount: number
         ): Float32Array | Promise<Float32Array> {
+            if (!isCurrent()) {
+                throw new Error('Stored PCM export was superseded');
+            }
             if ('channelData' in data) {
                 const channelData = data.channelData[channel];
                 if (!channelData) {
@@ -85,6 +93,9 @@ function createStoredReader(data: OrdinaryStoredBuffer, freezeProjectId: number 
                 .slice(startByte, endByte)
                 .arrayBuffer()
                 .then((buffer) => {
+                    if (!isCurrent()) {
+                        throw new Error('Stored PCM export was superseded');
+                    }
                     if (buffer.byteLength !== endByte - startByte) {
                         throw new Error('Stored PCM range has an unexpected length');
                     }
@@ -141,8 +152,17 @@ async function readEvictedBuffersForExport(input: {
     openDb: () => Promise<IDBDatabase>;
     refreshAccessTime: (id: string) => void;
     preparedAudioBufferLifecycle: ReturnType<typeof createPreparedAudioBufferLifecycle>;
+    captureStoredExportAuthority: CaptureAudioBuffersForExportDeps['captureStoredExportAuthority'];
 }): Promise<void> {
-    const { missingIds, metadataById, result, openDb, refreshAccessTime, preparedAudioBufferLifecycle } = input;
+    const {
+        missingIds,
+        metadataById,
+        result,
+        openDb,
+        refreshAccessTime,
+        preparedAudioBufferLifecycle,
+        captureStoredExportAuthority,
+    } = input;
     try {
         const db = await openDb();
         for (const id of missingIds) {
@@ -158,9 +178,13 @@ async function readEvictedBuffersForExport(input: {
             ) {
                 continue;
             }
+            const isCurrent = captureStoredExportAuthority(id, metadata);
+            if (!isCurrent) {
+                continue;
+            }
             refreshAccessTime(id);
             const freezeProjectId = metadata?.freezeProjectId ?? metadataById.get(id)?.freezeProjectId;
-            result[id] = createStoredReader(data, freezeProjectId);
+            result[id] = createStoredReader(data, freezeProjectId, isCurrent);
         }
     } catch (error) {
         logger.warn('[audioBufferCache] Binary export could not read evicted buffers from IndexedDB', {
@@ -177,6 +201,7 @@ export async function captureAudioBuffersForExport({
     openDb,
     refreshAccessTime,
     preparedAudioBufferLifecycle,
+    captureStoredExportAuthority,
 }: CaptureAudioBuffersForExportDeps): Promise<Record<string, ExportableAudioBuffer>> {
     const result: Record<string, ExportableAudioBuffer> = {};
     const { metadataById, temporaryIds } = await readMetadataForExport(ids, openDb, preparedAudioBufferLifecycle);
@@ -209,6 +234,7 @@ export async function captureAudioBuffersForExport({
         openDb,
         refreshAccessTime,
         preparedAudioBufferLifecycle,
+        captureStoredExportAuthority,
     });
     return result;
 }

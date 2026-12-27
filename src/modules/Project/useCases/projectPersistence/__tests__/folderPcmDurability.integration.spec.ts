@@ -9,6 +9,7 @@ import { fillCrdtDocumentRegisteredPorts } from '#/app/__tests__/fillCrdtDocumen
 import { MockAudioBuffer } from '#/helpers/__tests__/audioContext.mock';
 import { createControlledLockManager } from '#/infra/testing/createControlledLockManager';
 import {
+    captureCachedAudioBuffersForExport,
     clearRuntimeCachedAudioBuffers,
     ensureCachedAudioBuffersDurable,
     exportCachedAudioBuffers,
@@ -34,6 +35,7 @@ const FRAMES = (WINDOW_BYTES / Float32Array.BYTES_PER_ELEMENT) * 2 + 5;
 const CHANNEL_BYTES = FRAMES * Float32Array.BYTES_PER_ELEMENT;
 const SAMPLE_RATE = 48_000;
 const BrowserBlob = globalThis.Blob;
+const testIndexedDB = new IDBFactory();
 
 function observeFullSizePcmAllocations() {
     const allocations = { count: 0, bytes: 0 };
@@ -287,7 +289,7 @@ async function sampleBytesHash(bytes: Uint8Array<ArrayBuffer>): Promise<string> 
 }
 
 function pcmHash(samples: Float32Array<ArrayBuffer>): Promise<string> {
-    return sampleBytesHash(new Uint8Array(samples.buffer, samples.byteOffset, samples.byteLength));
+    return sampleBytesHash(Uint8Array.from(new Uint8Array(samples.buffer, samples.byteOffset, samples.byteLength)));
 }
 
 async function writeCommittedStereoFolder() {
@@ -366,10 +368,123 @@ describe('regular PCM durability on folder reopen', () => {
         vi.unstubAllGlobals();
     });
 
+    it('fences a deferred same-id source through failed persistence and authenticated retry', async () => {
+        fillCommandRegisteredPorts();
+        fillCrdtDocumentRegisteredPorts();
+        vi.stubGlobal('indexedDB', testIndexedDB);
+        vi.stubGlobal('IDBKeyRange', IDBKeyRange);
+        vi.stubGlobal('navigator', { ...navigator, locks: createControlledLockManager().locks });
+        const { root, hashes } = await writeCommittedStereoFolder();
+        vi.stubGlobal('Blob', NodeBlob);
+        const audioContext = getAudioContext();
+        const createBuffer = vi.fn(MockAudioBuffer.create);
+        Object.defineProperty(audioContext, 'createBuffer', { configurable: true, value: createBuffer });
+        const priorBuffer = MockAudioBuffer.create(1, 2, SAMPLE_RATE);
+        priorBuffer.getChannelData(0).set([0.9375, -0.8125]);
+        const prior = await importCachedAudioBuffers({
+            audioContext,
+            buffers: {},
+            decodedBuffers: { [BUFFER_ID]: priorBuffer },
+        });
+        expect(prior?.publish()).toBe(1);
+        await expect(prior?.persist()).resolves.toBe(true);
+        const oldRows = await readStoredPcmState();
+        const reopened = await projectDirectory.readForReopen(root, PROJECT_ID, () => true, {
+            createBuffer,
+            selectDeferred: () => new Set([BUFFER_ID]),
+        });
+        expect(reopened.pcm.decoded.size).toBe(0);
+        expect(createBuffer.mock.calls).toEqual([[2, 1, SAMPLE_RATE]]);
+        const source = reopened.pcm.durabilitySources.get(BUFFER_ID);
+        if (!source) {
+            throw new Error('Expected the authenticated deferred source');
+        }
+        const candidate = await importCachedAudioBuffers({
+            audioContext,
+            buffers: {},
+            decodedDurabilitySources: { [BUFFER_ID]: source },
+            cacheIds: [],
+        });
+        expect(candidate?.publish()).toBe(0);
+        if (!candidate) {
+            throw new Error('Expected the deferred import candidate');
+        }
+        expect(getCachedAudioBuffer({ bufferId: BUFFER_ID })).toBeNull();
+        expect(await exportCachedAudioBuffers({ bufferIds: [BUFFER_ID] })).toEqual({});
+        expect(await captureCachedAudioBuffersForExport({ bufferIds: [BUFFER_ID] })).toEqual({});
+        const rejected = Promise.withResolvers<void>();
+        const release = Promise.withResolvers<void>();
+        const originalPut = FakeObjectStore.prototype.put;
+        let rejectNext = true;
+        vi.spyOn(FakeObjectStore.prototype, 'put').mockImplementation(function (this: IDBObjectStore, value, key) {
+            const request = originalPut.call(this, value, key);
+            if (rejectNext && this.name === 'buffers' && Array.isArray(key) && value instanceof NodeBlob) {
+                rejectNext = false;
+                const transaction = this.transaction;
+                const onAbort = transaction.onabort;
+                transaction.onabort = (event) => {
+                    rejected.resolve();
+                    void release.promise.then(() => onAbort?.call(transaction, event));
+                };
+                request.addEventListener('success', () => transaction.abort(), { once: true });
+            }
+            return request;
+        });
+        const first = candidate.persist();
+        try {
+            await Promise.race([
+                rejected.promise,
+                first.then(() => {
+                    throw new Error('Expected held failed write');
+                }),
+            ]);
+            expect(await readStoredPcmState()).toEqual(oldRows);
+            expect(await exportCachedAudioBuffers({ bufferIds: [BUFFER_ID] })).toEqual({});
+            expect(await captureCachedAudioBuffersForExport({ bufferIds: [BUFFER_ID] })).toEqual({});
+        } finally {
+            release.resolve();
+        }
+        await expect(first).resolves.toBe(false);
+        expect(await readStoredPcmState()).toEqual(oldRows);
+        expect(await exportCachedAudioBuffers({ bufferIds: [BUFFER_ID] })).toEqual({});
+        expect(await captureCachedAudioBuffersForExport({ bufferIds: [BUFFER_ID] })).toEqual({});
+        const retry = await ensureCachedAudioBuffersDurable([BUFFER_ID]);
+        expect(retry.status).toBe('durable');
+        if (retry.status === 'durable') {
+            retry.release();
+        }
+        await expect(candidate.persist()).resolves.toBe(true);
+        expect(createBuffer.mock.calls).toEqual([[2, 1, SAMPLE_RATE]]);
+        const archived = await exportCachedAudioBuffers({ bufferIds: [BUFFER_ID] });
+        const channels = archived[BUFFER_ID]?.channelData;
+        if (!channels) {
+            throw new Error('Expected the authenticated deferred PCM in the archive');
+        }
+        const archiveHashes = await Promise.all(
+            channels.map((channel) => sampleBytesHash(Uint8Array.from(atob(channel), (byte) => byte.charCodeAt(0))))
+        );
+        expect(archiveHashes).toEqual(hashes);
+        const binary = await captureCachedAudioBuffersForExport({ bufferIds: [BUFFER_ID] });
+        const binaryReader = binary[BUFFER_ID];
+        if (!binaryReader) {
+            throw new Error('Expected the authenticated binary PCM reader');
+        }
+        const binaryHashes = await Promise.all(
+            [0, 1].map(async (channel) => {
+                const samples = await binaryReader.readChannelSlice(channel, 0, FRAMES);
+                return sampleBytesHash(
+                    Uint8Array.from(new Uint8Array(samples.buffer, samples.byteOffset, samples.byteLength))
+                );
+            })
+        );
+        expect(binaryHashes).toEqual(hashes);
+        expect(getCachedAudioBuffer({ bufferId: BUFFER_ID })).toBeNull();
+    });
+
     it('keeps located stereo PCM bounded through rejection, authenticated retry, and folder-less recovery', async () => {
         fillCommandRegisteredPorts();
         fillCrdtDocumentRegisteredPorts();
-        vi.stubGlobal('indexedDB', new IDBFactory());
+        vi.stubGlobal('indexedDB', testIndexedDB);
         vi.stubGlobal('IDBKeyRange', IDBKeyRange);
         vi.stubGlobal('navigator', { ...navigator, locks: createControlledLockManager().locks });
         const { root, manifest, hashes } = await writeCommittedStereoFolder();

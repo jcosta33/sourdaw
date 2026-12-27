@@ -199,7 +199,7 @@ describe('the backend tier a vibe run was planned on', () => {
         /** The pre-tier plan as an older build stored it: no tier, sealed by the digest formula it used. */
         async function legacyPlan() {
             const { run, schedule, stored } = await storedPlan();
-            const { valueChoiceTier: _recorded, ...rest } = stored;
+            const { valueChoiceTier: _recorded, unmatchedQualities: _unmatched, ...rest } = stored;
             const legacy = {
                 ...rest,
                 planDigest: digest({

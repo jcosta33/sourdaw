@@ -4,6 +4,7 @@ import { computeResizedSectionSpan } from '../../models/MarkerSectionBeats';
 import { resizeSection } from '../../useCases/marker/sectionOperations/resizeSection';
 
 import { getPlannedMarkerState } from './getPlannedMarkerState';
+import { isResizeSectionSessionEntry } from './isMarkerSectionSessionEntry';
 
 export const handleResizeSection = createHandler<'resizeSection'>({
     canReportConflict: true,
@@ -47,7 +48,11 @@ export const handleResizeSection = createHandler<'resizeSection'>({
         if (!prev) {
             return { label: 'Resize section', inverseAction: null };
         }
-        const written = computeResizedSectionSpan(action.payload.startBeat, action.payload.endBeat);
+        const written = computeResizedSectionSpan(
+            action.payload.startBeat,
+            action.payload.endBeat,
+            prev.endBeat - prev.startBeat
+        );
         return {
             label: `Resize section "${prev.name}" (${prev.id}) from beats ${String(prev.startBeat)}–${String(prev.endBeat)} to beats ${String(action.payload.startBeat)}–${String(action.payload.endBeat)}`,
             inverseAction: {
@@ -83,4 +88,5 @@ export const handleResizeSection = createHandler<'resizeSection'>({
         };
     },
     undoable: true,
+    validateSessionEntry: isResizeSectionSessionEntry,
 });

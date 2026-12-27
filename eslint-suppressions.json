@@ -1,9 +1,4 @@
 {
-  "scripts/__tests__/resourceGuardStorage.spec.ts": {
-    "no-void": {
-      "count": 1
-    }
-  },
   "scripts/__tests__/viteBuildFaustWorkletRegistration.spec.ts": {
     "@eslint-react/naming-convention-context-name": {
       "count": 2
@@ -73,16 +68,6 @@
       "count": 1
     }
   },
-  "src/modules/AiRuntime/useCases/__tests__/bulkSetCommands.spec.ts": {
-    "@eslint-react/naming-convention-context-name": {
-      "count": 2
-    }
-  },
-  "src/modules/AiRuntime/useCases/__tests__/creativeInterpretationCatalog.spec.ts": {
-    "@eslint-react/naming-convention-context-name": {
-      "count": 20
-    }
-  },
   "src/modules/AiRuntime/useCases/__tests__/planPromptActions.spec.ts": {
     "no-void": {
       "count": 1
@@ -90,12 +75,12 @@
   },
   "src/modules/AiRuntime/useCases/__tests__/promptInterpretationRouting.spec.ts": {
     "@eslint-react/naming-convention-context-name": {
-      "count": 13
+      "count": 5
     }
   },
   "src/modules/AiRuntime/useCases/__tests__/stampProcessingOnlyParameterPolicy.spec.ts": {
     "@eslint-react/naming-convention-context-name": {
-      "count": 4
+      "count": 3
     }
   },
   "src/modules/AiRuntime/useCases/executePromptActionGroup.ts": {
@@ -507,14 +492,6 @@
       "count": 1
     }
   },
-  "src/modules/Setlist/presentations/views/SetlistPanel.tsx": {
-    "@eslint-react/set-state-in-effect": {
-      "count": 1
-    },
-    "react-hooks/set-state-in-effect": {
-      "count": 1
-    }
-  },
   "src/modules/TimelineEditor/presentations/hooks/useDeviceParameterGesture.ts": {
     "@eslint-react/exhaustive-deps": {
       "count": 1
@@ -593,11 +570,6 @@
   "src/modules/TimelineEditor/presentations/views/Inspector/layouts/LufsMeterLayout.tsx": {
     "@eslint-react/set-state-in-effect": {
       "count": 1
-    }
-  },
-  "src/modules/TimelineEditor/presentations/views/TempoEditor.tsx": {
-    "react-hooks/refs": {
-      "count": 26
     }
   },
   "src/modules/TimelineEditor/presentations/views/Timeline/ScratchPadView.tsx": {

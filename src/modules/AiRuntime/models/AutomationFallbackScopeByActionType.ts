@@ -185,6 +185,7 @@ export const automationFallbackScopeByActionType: { readonly [Type in AppActionT
     importMidiFile: noFallbackScope,
     normalizeClip: noFallbackScope,
     relinkClipAudioSources: noFallbackScope,
+    setClipDenoiseAudio: noFallbackScope,
     reverseClip: noFallbackScope,
     restoreReversedClip: noFallbackScope,
     glueClips: noFallbackScope,

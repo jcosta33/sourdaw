@@ -573,76 +573,6 @@ describe('orchestratePromptChatRequest', () => {
         expect(releaseProviderCancellation).toHaveBeenCalledOnce();
     });
 
-    it('appends the chord-omission notice to an unmatched empty chat batch while keeping error unchanged', async () => {
-        mocks.planPromptActions.mockResolvedValue({
-            context: { tracks: [], markers: [], sections: [] },
-            result: { actions: [] },
-            projectRevision: 'revision-planned',
-        });
-
-        await orchestratePromptChatRequest({
-            userText: 'Add G7 at bar 2',
-            requestedRoute: 'auto',
-            backend: 'webllm',
-            interactionMode: 'apply',
-            options: undefined,
-        });
-
-        expect(mocks.appendChatMessage).toHaveBeenNthCalledWith(
-            2,
-            expect.objectContaining({
-                role: 'assistant',
-                content:
-                    'No actions were matched or executed for your command. Note: the request mentions a chord-like term, and this batch did not add a chord.',
-                error: 'No actions matched',
-            })
-        );
-    });
-
-    it('forwards unplannedChordNotice to executeImmediatePromptCommand when a chord token is omitted', async () => {
-        mocks.planPromptActions.mockResolvedValue({
-            context: { tracks: [], markers: [], sections: [] },
-            result: {
-                actions: [{ type: 'setTempo', payload: { bpm: 100 } }],
-                executionMode: 'apply',
-            },
-            projectRevision: 'revision-planned',
-        });
-        vi.mocked(describePendingActionConfirmation).mockReturnValueOnce({
-            actionLabels: ['Set tempo to 100 BPM'],
-            affectedIds: [],
-            protectedUnchanged: [],
-            content: 'Set tempo to 100 BPM',
-            risk: { level: 'bounded-reversible', reason: null },
-        });
-        mocks.materializePromptCommandPlan.mockReturnValue({
-            status: 'prepared',
-            commandGroup: 'command-group-fixture',
-            parsedCommandBatch: { commands: [] },
-            compiledActionExecution: {
-                commandEnvelopes: ['command-envelope-fixture'],
-                commandBatch: { commands: [] },
-                requiresConfirmation: false,
-                allowApproval: { kind: 'allow' },
-            },
-        });
-
-        await orchestratePromptChatRequest({
-            userText: 'Add G7 at bar 2 and set tempo to 100',
-            requestedRoute: 'auto',
-            backend: 'webllm',
-            interactionMode: 'apply',
-            options: undefined,
-        });
-
-        expect(mocks.executeImmediatePromptCommand).toHaveBeenCalledWith(
-            expect.objectContaining({
-                unplannedChordNotice:
-                    'Note: the request mentions a chord-like term, and this batch did not add a chord.',
-            })
-        );
-    });
-
     it('admits no-provider planning as local work and reports actionable availability without provider usage', async () => {
         const localPlanningLease = {
             runId: 'agent-run-fixture',
@@ -710,8 +640,7 @@ describe('orchestratePromptChatRequest', () => {
             2,
             expect.objectContaining({
                 role: 'assistant',
-                content:
-                    'No command matched the request. Note: the request mentions a chord-like term, and this batch did not add a chord.',
+                content: 'No command matched the request.',
                 error: 'No command matched the request.',
             })
         );
@@ -720,8 +649,7 @@ describe('orchestratePromptChatRequest', () => {
     it.each([
         {
             userText: 'Add G7 at bar 2',
-            expectedContent:
-                'No command matched the request. Note: the request mentions a chord-like term, and this batch did not add a chord.',
+            expectedContent: 'No command matched the request.',
         },
         {
             userText: 'do nothing useful',
@@ -975,7 +903,6 @@ describe('orchestratePromptChatRequest', () => {
         expect(mocks.persistPromptActionConfirmation).toHaveBeenCalledWith(
             expect.objectContaining({
                 plannedRunLines,
-                keptDirectionActionIndexes: [0],
                 workflowCapabilityId: 'drum-routing',
             })
         );

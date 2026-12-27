@@ -701,6 +701,8 @@ describe('DawTabStrip overflow affordance', () => {
         const metrics = mockScrollMetrics({ scrollWidth: 600, clientWidth: 300, scrollLeft: 0 });
         renderStrip({ activeId: 'b' });
         const scrollRight = screen.getByLabelText('Scroll tabs right');
+        const selectedTab = tab('Beta');
+        const focusSelectedTab = vi.spyOn(selectedTab, 'focus');
         await waitFor(() => expect(scrollRight).toHaveAttribute('tabindex', '0'));
         scrollRight.focus();
         expect(scrollRight).toHaveFocus();
@@ -709,7 +711,8 @@ describe('DawTabStrip overflow affordance', () => {
         fireEvent.scroll(screen.getByRole('tablist'));
 
         await waitFor(() => expect(scrollRight).toHaveAttribute('tabindex', '-1'));
-        await waitFor(() => expect(tab('Beta')).toHaveFocus());
+        await waitFor(() => expect(selectedTab).toHaveFocus());
+        expect(focusSelectedTab).toHaveBeenCalledWith({ preventScroll: true });
     });
 
     it('moves focus to the first tab when the active id is absent and a focused scroll affordance becomes hidden', async () => {
