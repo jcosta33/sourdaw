@@ -19,13 +19,14 @@ vi.mock('../loadPresenceOverlay', () => ({ loadPresenceOverlay }));
 const beatToX = (beat: number): number => beat * 10 - 5;
 const trackIdToCenterY = (trackId: string): number | null => (trackId === 'track-1' ? 37 : null);
 
-let observedProps: PresenceOverlayProps | null = null;
+const readObservedProps = (): PresenceOverlayProps | undefined =>
+    (globalThis as { __presenceHostProps?: PresenceOverlayProps }).__presenceHostProps;
 
-const PresenceOverlay = ({ beatToX: mapBeat, trackIdToCenterY: mapTrack }: PresenceOverlayProps): ReactElement => {
-    observedProps = { beatToX: mapBeat, trackIdToCenterY: mapTrack };
+const PresenceOverlay = (props: PresenceOverlayProps): ReactElement => {
+    (globalThis as { __presenceHostProps?: PresenceOverlayProps }).__presenceHostProps = props;
     return (
         <div data-testid="presence-overlay">
-            {mapBeat(2)}:{mapTrack('track-1')}
+            {props.beatToX(2)}:{props.trackIdToCenterY('track-1')}
         </div>
     );
 };
@@ -50,7 +51,7 @@ const renderHost = () => render(<PresenceOverlayHost beatToX={beatToX} trackIdTo
 describe('PresenceOverlayHost', () => {
     beforeEach(() => {
         loadPresenceOverlay.mockReset();
-        observedProps = null;
+        delete (globalThis as { __presenceHostProps?: PresenceOverlayProps }).__presenceHostProps;
         vi.spyOn(logger, 'warn').mockImplementation(() => undefined);
     });
 
@@ -80,8 +81,8 @@ describe('PresenceOverlayHost', () => {
 
         expect(loadPresenceOverlay).toHaveBeenCalledTimes(2);
         expect(screen.getByTestId('presence-overlay')).toHaveTextContent('15:37');
-        expect(observedProps?.beatToX).toBe(beatToX);
-        expect(observedProps?.trackIdToCenterY).toBe(trackIdToCenterY);
+        expect(readObservedProps()?.beatToX).toBe(beatToX);
+        expect(readObservedProps()?.trackIdToCenterY).toBe(trackIdToCenterY);
     });
 
     it('retries immediately when the browser comes back online and clears the pending backoff', async () => {
