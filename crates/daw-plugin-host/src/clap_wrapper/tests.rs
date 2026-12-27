@@ -1,8 +1,6 @@
 //! The CLAP wrapper's tests, grouped by behavior with shared fixtures in `support`.
 
 use super::error::*;
-#[cfg(feature = "engine-owned-command-fixture")]
-use super::fixture::*;
 use super::host_events::*;
 use super::instance::*;
 use super::layout::*;
@@ -32,10 +30,6 @@ use clap_sys::events::{
 use clap_sys::ext::audio_ports::{
     clap_audio_port_info, clap_plugin_audio_ports, CLAP_AUDIO_PORT_IS_MAIN, CLAP_EXT_AUDIO_PORTS,
 };
-#[cfg(target_os = "windows")]
-use clap_sys::ext::gui::CLAP_WINDOW_API_WIN32;
-#[cfg(target_os = "linux")]
-use clap_sys::ext::gui::CLAP_WINDOW_API_X11;
 use clap_sys::ext::gui::{clap_gui_resize_hints, clap_plugin_gui, clap_window, CLAP_EXT_GUI};
 use clap_sys::ext::latency::{clap_plugin_latency, CLAP_EXT_LATENCY};
 use clap_sys::ext::note_ports::{
@@ -59,8 +53,6 @@ use std::mem;
 use std::ptr;
 use std::sync::atomic::{AtomicU32, AtomicUsize, Ordering};
 use std::sync::Arc;
-#[cfg(feature = "engine-owned-command-fixture")]
-use std::sync::Mutex;
 
 use crate::clap_host::RESIZE_SIGNAL_TEST_LOCK;
 use crate::traits::HostMidiMessage;

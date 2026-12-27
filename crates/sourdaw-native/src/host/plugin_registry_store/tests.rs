@@ -7,6 +7,7 @@ use std::time::{Duration, SystemTime};
 
 mod support;
 
+#[cfg(target_os = "macos")]
 mod bundle_locations;
 mod completed_scan_removals;
 mod hydration_rows;

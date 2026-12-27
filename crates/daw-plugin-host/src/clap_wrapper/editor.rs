@@ -6,6 +6,7 @@ use super::fixture::observe_vendor_call;
 #[cfg(feature = "engine-owned-command-fixture")]
 use super::fixture::record_gui_lifecycle_thread;
 use super::instance::ClapWrapper;
+#[cfg(unix)]
 use crate::clap_host::HostCallbackState;
 #[cfg(unix)]
 use crate::editor_run_loop::register_editor_run_loop;
@@ -26,9 +27,11 @@ use clap_sys::ext::gui::CLAP_WINDOW_API_COCOA;
 use clap_sys::ext::gui::CLAP_WINDOW_API_WIN32;
 #[cfg(target_os = "linux")]
 use clap_sys::ext::gui::CLAP_WINDOW_API_X11;
+#[cfg(unix)]
 use clap_sys::plugin::clap_plugin;
 use std::ffi::c_void;
 use std::ffi::CStr;
+#[cfg(unix)]
 use std::sync::Arc;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
