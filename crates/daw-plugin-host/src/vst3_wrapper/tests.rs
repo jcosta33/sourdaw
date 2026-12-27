@@ -4715,6 +4715,92 @@ fn a_default_active_bus_skipped_by_an_earlier_restart_error_still_requires_deact
     );
 }
 
+/// A `ChangedAudioBusCount` refusal returns before the settled rows can be
+/// described, but every row the settled counts report may already be active.
+/// Seed all of them so a follow-up `kIoChanged` that relabels a still-active
+/// row `kAux` (`flags = 0`) still requires deactivation rather than processing
+/// it with the inactive null-slot table.
+#[test]
+fn a_changed_bus_count_refusal_still_requires_deactivation_of_a_settled_bus() {
+    let state = FakeState::with_buses(
+        vec![FakeBus::main(SpeakerArr::kStereo)],
+        vec![FakeBus::main(SpeakerArr::kStereo)],
+    );
+    let mut wrapper = load(&state, COMBINED_CID);
+    render(&mut wrapper, 1.0, 8);
+
+    // The first `kIoChanged` pass grows outputs 1 -> 2 inside
+    // `setBusArrangements`, so the settled count is refused.
+    *state
+        .buses_after_arrangements
+        .lock()
+        .expect("bus mutation mutex") = Some(FakeBuses {
+        inputs: vec![FakeBus::main(SpeakerArr::kStereo)],
+        outputs: vec![
+            FakeBus::main(SpeakerArr::kStereo),
+            FakeBus::main(SpeakerArr::kStereo),
+        ],
+    });
+    state.request_io_changed();
+    let error = wrapper
+        .apply_component_restart()
+        .expect_err("a changed output bus count must refuse the restart");
+    assert!(
+        matches!(
+            &error,
+            Vst3Error::BusLayout(BusLayoutError::ChangedAudioBusCount {
+                direction: BusDirection::Output,
+                declared: 1,
+                settled: 2,
+                ..
+            })
+        ),
+        "unexpected error: {error}"
+    );
+    assert!(!wrapper.activated);
+
+    // Follow-up `kIoChanged`: both outputs are declared again, and the
+    // still-active output bus 1 is relabeled `kAux` (`flags = 0`) and refuses
+    // deactivation.
+    let mut still_active_aux = FakeBus::aux(SpeakerArr::kStereo);
+    still_active_aux.active = true;
+    {
+        let mut buses = state.buses.lock().expect("bus mutex");
+        buses.inputs = vec![FakeBus::main(SpeakerArr::kStereo)];
+        buses.outputs = vec![FakeBus::main(SpeakerArr::kStereo), still_active_aux];
+    }
+    *state
+        .buses_after_arrangements
+        .lock()
+        .expect("bus mutation mutex") = None;
+    state
+        .activate_bus_result
+        .store(kResultFalse, Ordering::Release);
+    state.request_io_changed();
+
+    let error = wrapper
+        .apply_component_restart()
+        .expect_err("the settled active output bus 1 must still require deactivation");
+    assert!(
+        matches!(
+            &error,
+            Vst3Error::BusLayout(BusLayoutError::UnstoppableSecondaryBus {
+                name,
+                direction: BusDirection::Output,
+                bus_index: 1,
+                channels: 2,
+            }) if name == "Fake Plugin"
+        ),
+        "unexpected error: {error}"
+    );
+    assert!(!wrapper.activated);
+    render(&mut wrapper, 1.0, 8);
+    assert!(
+        !state.active_null_buffer_violation.load(Ordering::Acquire),
+        "an active bus with channels > 0 received a null channelBuffers32 pointer"
+    );
+}
+
 /// Once a secondary bus is explicitly deactivated with `kResultOk`, its bit in
 /// `active_output_buses` must be cleared so a later `kIoChanged` that turns it
 /// into an inactive `kAux` (`flags = 0`) whose `activateBus` returns

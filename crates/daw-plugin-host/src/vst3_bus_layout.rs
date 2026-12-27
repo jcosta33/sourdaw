@@ -324,7 +324,9 @@ struct DeclaredBus {
 ///
 /// Called before any early refusal can abort negotiation or activation so the
 /// conservative bitmask remembers every default-active bus until a subsequent
-/// `activateBus(..., 0)` explicitly returns `kResultOk`.
+/// `activateBus(..., 0)` explicitly returns `kResultOk`. A changed bus count
+/// cannot describe its settled rows, so that refusal seeds every one of them
+/// instead.
 fn seed_default_active_buses(buses: &[BusGeometry], active_mask: &mut u64) {
     for (index, bus) in buses.iter().enumerate() {
         if bus.default_active && index < u64::BITS as usize {
@@ -333,12 +335,28 @@ fn seed_default_active_buses(buses: &[BusGeometry], active_mask: &mut u64) {
     }
 }
 
+/// Record every row in `0..count` as possibly active in `active_mask`.
+///
+/// A changed bus count aborts negotiation before the settled rows can be
+/// described, so any of those rows may already be active in the component.
+/// Recording every one keeps a later restart from treating a row as inactive
+/// until an explicit `activateBus(..., 0)` returns `kResultOk`.
+fn seed_possibly_active_buses(active_mask: &mut u64, count: int32) {
+    let rows = usize::try_from(count).unwrap_or(0).min(u64::BITS as usize);
+    *active_mask |= if rows == u64::BITS as usize {
+        u64::MAX
+    } else {
+        (1u64 << rows) - 1
+    };
+}
+
 /// Read the plugin's audio bus declaration, agree an arrangement the host can
 /// actually feed, and freeze the result.
 ///
 /// Seeds `active_inputs` and `active_outputs` with every `default_active` bus
-/// before `refuse_unfeedable_main_bus` can return an error so later restart
-/// passes never lose track of a default-active bus.
+/// before `refuse_unfeedable_main_bus` can return an error, and every row of
+/// both settled counts before `ChangedAudioBusCount` can, so later restart
+/// passes never lose track of a bus that may still be active.
 ///
 /// # Safety
 /// `component` must be initialised and inactive, and `processor` must be its
@@ -377,20 +395,24 @@ pub(crate) unsafe fn negotiate_bus_layout(
     // The rows and the process tables keep the declared count: a later count
     // change would leave them shorter than the component's own buses, and
     // activation would index rows the component no longer has.
-    if settled_input_count != input_count {
+    let changed = if settled_input_count != input_count {
+        Some((BusDirection::Input, input_count, settled_input_count))
+    } else if settled_output_count != output_count {
+        Some((BusDirection::Output, output_count, settled_output_count))
+    } else {
+        None
+    };
+    if let Some((direction, declared, settled)) = changed {
+        // The settled rows cannot be described after a count change, so mark
+        // every row the component just reported as possibly active; a later
+        // restart can clear one only when `activateBus(..., 0)` confirms it.
+        seed_possibly_active_buses(active_inputs, settled_input_count);
+        seed_possibly_active_buses(active_outputs, settled_output_count);
         return Err(BusLayoutError::ChangedAudioBusCount {
             name: name.to_string(),
-            direction: BusDirection::Input,
-            declared: input_count,
-            settled: settled_input_count,
-        });
-    }
-    if settled_output_count != output_count {
-        return Err(BusLayoutError::ChangedAudioBusCount {
-            name: name.to_string(),
-            direction: BusDirection::Output,
-            declared: output_count,
-            settled: settled_output_count,
+            direction,
+            declared,
+            settled,
         });
     }
 
