@@ -26,6 +26,7 @@ export { inspectCurrentAgentProjectRepairState } from './inspectCurrentAgentProj
 export { createCommandPreviewWorkspace } from './createCommandPreviewWorkspace';
 export { createCommandRecoveryWorkspace } from './createCommandRecoveryWorkspace';
 export { captureActiveBranchReference } from './captureActiveBranchReference';
+export { getBranchesLostOnReplacement } from './getBranchesLostOnReplacement';
 export { getDrumPreviewBranchHandlers } from './getDrumPreviewBranchHandlers';
 export { waitForCrdtDocumentTransition } from './waitForCrdtDocumentTransition';
 export { createCrdtProject } from './createCrdtProject';
