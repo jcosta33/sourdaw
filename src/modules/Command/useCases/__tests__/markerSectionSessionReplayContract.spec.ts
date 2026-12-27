@@ -552,6 +552,75 @@ describe('marker and section session replay contracts and validation', () => {
             }
         });
 
+        it('validates short-section resizeSection entries against prior duration and rejects 4-beat expansion', () => {
+            const handleResizeSection = getArrangementHandlers().resizeSection;
+            markerStore.set({
+                markers: [],
+                sections: [{ id: 's1', name: 'Sting', startBeat: 0, endBeat: 2, color: '#111' }],
+            });
+
+            const clampForward = {
+                type: 'resizeSection' as const,
+                payload: { sectionId: 's1', startBeat: -2, endBeat: 2 },
+            };
+            const clampDescribed = handleResizeSection.describe(clampForward);
+            expect(
+                handleResizeSection.validateSessionEntry?.({
+                    action: clampForward,
+                    inverseAction: clampDescribed.inverseAction ?? null,
+                    redoAction: clampDescribed.redoAction,
+                })
+            ).toBe(true);
+
+            const growForward = {
+                type: 'resizeSection' as const,
+                payload: { sectionId: 's1', startBeat: 0, endBeat: 3 },
+            };
+            const growDescribed = handleResizeSection.describe(growForward);
+            expect(
+                handleResizeSection.validateSessionEntry?.({
+                    action: growForward,
+                    inverseAction: growDescribed.inverseAction ?? null,
+                    redoAction: growDescribed.redoAction,
+                })
+            ).toBe(true);
+
+            const bogusFourBeatEntry = {
+                action: clampForward,
+                inverseAction: {
+                    type: 'restoreSectionBeats' as const,
+                    payload: {
+                        sections: [
+                            {
+                                sectionId: 's1',
+                                startBeat: 0,
+                                endBeat: 2,
+                                index: 0,
+                                expectedStartBeat: 0,
+                                expectedEndBeat: 4,
+                            },
+                        ],
+                    },
+                },
+                redoAction: {
+                    type: 'restoreSectionBeats' as const,
+                    payload: {
+                        sections: [
+                            {
+                                sectionId: 's1',
+                                startBeat: 0,
+                                endBeat: 4,
+                                index: 0,
+                                expectedStartBeat: 0,
+                                expectedEndBeat: 2,
+                            },
+                        ],
+                    },
+                },
+            };
+            expect(validateMalformedEntry(handleResizeSection.validateSessionEntry, bogusFourBeatEntry)).toBe(false);
+        });
+
         it('validates reorderSection real describe outputs (left & right) and rejects forged entries', () => {
             const handleReorderSection = getArrangementHandlers().reorderSection;
             const rightForward = {

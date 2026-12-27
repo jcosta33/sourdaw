@@ -283,7 +283,7 @@ function matchesResizePair(forward: ResizePayload, inv: GuardedSectionBeats, red
     if (inv.sectionId !== forward.sectionId || red.sectionId !== forward.sectionId || inv.index !== red.index) {
         return false;
     }
-    const written = computeResizedSectionSpan(forward.startBeat, forward.endBeat);
+    const written = computeResizedSectionSpan(forward.startBeat, forward.endBeat, inv.endBeat - inv.startBeat);
     const spansMatch =
         matchesSpan(inv.expectedStartBeat, inv.expectedEndBeat, written.startBeat, written.endBeat) &&
         matchesSpan(red.startBeat, red.endBeat, written.startBeat, written.endBeat) &&
