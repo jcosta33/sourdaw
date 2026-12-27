@@ -21,6 +21,7 @@ import { clearHandlerRegistry, registerHandlerMap, undoHistoryStore } from '#/mo
 import {
     clearUndoHistory,
     commandTrackDefaultsPort,
+    executeAppAction,
     parseVersionedCommandBatchEnvelope,
     resetActionReplayAuthority,
     undo,
@@ -50,6 +51,7 @@ import { type ToolCallResult } from '../../transformers/toolCallParser';
 import { persistPromptActionConfirmation } from '../agentRequestOrchestration/persistPromptActionConfirmation';
 import { agentRunLifecycle } from '../agentRunLifecycle';
 import { APPLICATION_OWNED_TOOL_LOOP_LIMITS, runApplicationOwnedToolLoop } from '../applicationOwnedToolLoop';
+import { bindMeasuredPreviewToBatch } from '../bindMeasuredPreviewToBatch';
 import { compileAgentActionExecution } from '../compileAgentActionExecution';
 import { confirmPendingChatActions } from '../confirmPendingChatActions';
 import * as batchDigest from '../digestCommandBatchContent';
@@ -61,6 +63,7 @@ import { getProjectContext } from '../getProjectContext';
 import { generateToolPlanningOutcome } from '../llmOrchestration/inference';
 import { metricGoalStateCodec } from '../metricGoalStateCodec';
 import { parsePromptToActions } from '../parsePromptToActions';
+import { readConfirmationAdoptedRecipes } from '../readConfirmationAdoptedRecipes';
 import { reproposePendingChatActions } from '../reproposePendingChatActions';
 import { resolveMeasuredPreviewAudition } from '../resolveMeasuredPreviewAudition';
 import { startMeasuredPreviewAudition } from '../startMeasuredPreviewAudition';
@@ -1428,6 +1431,62 @@ describe('recipe preview evidence stays with the exact measured batch', () => {
         expect(view?.recipes).toEqual(original?.recipes);
         expect(view?.measuredPreview).toEqual(original?.measuredPreview);
         expect(getPendingActionConfirmation(result.confirmationId)?.approvalSnapshot.adoptedRecipes ?? []).toEqual([]);
+    });
+
+    // Red when a confirm-time rebind drops the single recipe the unchanged batch content measured.
+    it('keeps the single recipe through a confirm-time rebind while its old figures stop binding', async () => {
+        const revision = captureProjectRevision();
+        scriptRecipePreview(revision);
+        const { confirmationId } = await approvalMeasuredPreview(revision);
+        const oldPreview = getPendingActionConfirmation(confirmationId)?.approvalSnapshot.measuredPreview;
+        expect(oldPreview?.recipeSource).toBeDefined();
+        expect(getAgentApprovalView({ confirmationId })?.recipes).toHaveLength(1);
+
+        await executeAppAction({ type: 'renameTrack', payload: { trackId: 'bass', name: 'Bass Lead' } });
+        flushAutomergeStorageWrites();
+        expect(captureProjectRevision()).not.toBe(revision);
+
+        await expect(confirmPendingChatActions({ confirmationId })).resolves.toMatchObject({
+            status: 'reapproval_required',
+        });
+
+        const view = getAgentApprovalView({ confirmationId });
+        expect(view?.recipes).toMatchObject([oldPreview?.recipeSource]);
+        expect(view?.measuredPreview).toBeNull();
+        expect(view?.metricGoals.status).not.toBe('verified');
+        const rebound = getPendingActionConfirmation(confirmationId)?.approvalSnapshot.commandBatch;
+        if (rebound === undefined) {
+            throw new Error('Expected the rebound card to carry its command batch.');
+        }
+        const parsed = parseVersionedCommandBatchEnvelope(rebound.serialized, rebound.authority);
+        if (parsed.status !== 'valid') {
+            throw new Error('Expected the rebound command batch to parse.');
+        }
+        expect(bindMeasuredPreviewToBatch(oldPreview, parsed.envelope)).toBeUndefined();
+    });
+
+    it('grants no single recipe provenance without a readable command batch', async () => {
+        const revision = captureProjectRevision();
+        scriptRecipePreview(revision);
+        const { confirmationId } = await approvalMeasuredPreview(revision);
+        const confirmation = getPendingActionConfirmation(confirmationId);
+        if (confirmation === null) {
+            throw new Error('Expected the confirmation to be retained.');
+        }
+        expect(readConfirmationAdoptedRecipes(confirmation)).toHaveLength(1);
+        const { commandBatch, ...snapshot } = confirmation.approvalSnapshot;
+        expect(readConfirmationAdoptedRecipes({ ...confirmation, approvalSnapshot: snapshot })).toEqual([]);
+        if (commandBatch === undefined) {
+            throw new Error('Expected the confirmation to carry a command batch.');
+        }
+        const unreadable = {
+            ...confirmation,
+            approvalSnapshot: {
+                ...confirmation.approvalSnapshot,
+                commandBatch: { ...commandBatch, serialized: 'not a command batch' },
+            },
+        };
+        expect(readConfirmationAdoptedRecipes(unreadable)).toEqual([]);
     });
 
     it('drops both recipe identity and figures from an augmented terminal batch', async () => {

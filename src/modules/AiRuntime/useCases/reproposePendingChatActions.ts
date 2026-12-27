@@ -555,6 +555,31 @@ function proofRefreshStillCurrent(
 }
 
 /**
+ * Recipe identity is provenance, not a figure: a whole re-preview whose fresh proofs measure the
+ * same batch content names the single recipe its measured preview carried. A subset says nothing,
+ * and a proof of another batch content is never given the recipe.
+ */
+function restorePreviewRecipeSource(
+    state: NonNullable<ReturnType<typeof metricGoalStateCodec>>,
+    confirmation: PendingAppActionConfirmation,
+    selectsSubset: boolean
+): NonNullable<ReturnType<typeof metricGoalStateCodec>> {
+    const measuredPreview = confirmation.approvalSnapshot.measuredPreview;
+    if (selectsSubset || measuredPreview?.recipeSource === undefined) {
+        return state;
+    }
+    const source = measuredPreview;
+    return {
+        ...state,
+        proofs: state.proofs.map((proof) =>
+            proof.preview.batchContentHash === source.batchContentHash
+                ? { ...proof, preview: { ...proof.preview, recipeSource: source.recipeSource } }
+                : proof
+        ),
+    };
+}
+
+/**
  * Replace a stale or partially accepted proposal with a fresh one bound to the current
  * revision. The run stays alive: the superseded proposal is invalidated and its prepared
  * resources discarded, but nothing cancels the run the musician is still steering.
@@ -596,7 +621,7 @@ async function reproposeWithoutReporting(
         if (selectionRefusal !== null) {
             return selectionRefusal;
         }
-        measuredState = measured.proof.state;
+        measuredState = restorePreviewRecipeSource(measured.proof.state, confirmation, selectsSubset);
         approval = compileAgentRiskApproval({
             commandBatch: refreshed.commandBatch,
             requireExplicitApproval: true,
