@@ -4,6 +4,7 @@ import { computeResizedSectionSpan } from '../../models/MarkerSectionBeats';
 import { resizeSection } from '../../useCases/marker/sectionOperations/resizeSection';
 
 import { getPlannedMarkerState } from './getPlannedMarkerState';
+import { isResizeSectionSessionEntry } from './isMarkerSectionSessionEntry';
 
 export const handleResizeSection = createHandler<'resizeSection'>({
     canReportConflict: true,
@@ -87,4 +88,5 @@ export const handleResizeSection = createHandler<'resizeSection'>({
         };
     },
     undoable: true,
+    validateSessionEntry: isResizeSectionSessionEntry,
 });

@@ -1007,11 +1007,6 @@
             "count": 4
         }
     },
-    "src/app/__tests__/agentCampaignBaseline.spec.ts": {
-        "sourdaw-craft/no-external-data-assertion": {
-            "count": 1
-        }
-    },
     "src/app/__tests__/agentSourceExamples.spec.ts": {
         "sourdaw-craft/no-external-data-assertion": {
             "count": 1
@@ -11424,11 +11419,6 @@
             "count": 1
         }
     },
-    "src/modules/ElasticAudio/useCases/elasticAudio/__tests__/markElasticDetectionComplete.spec.ts": {
-        "sourdaw-craft/no-useless-clone-spread": {
-            "count": 1
-        }
-    },
     "src/modules/ElasticAudio/useCases/elasticAudio/__tests__/openElasticEditor.spec.ts": {
         "sourdaw-craft/no-useless-clone-spread": {
             "count": 1
@@ -11472,11 +11462,6 @@
             "count": 4
         },
         "typescript/no-non-null-assertion": {
-            "count": 1
-        }
-    },
-    "src/modules/ElasticAudio/useCases/elasticAudio/setElasticSensitivity.ts": {
-        "eslint/complexity": {
             "count": 1
         }
     },

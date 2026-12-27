@@ -386,7 +386,8 @@ export const ElasticEditorPanel = (): ReactElement => {
     };
 
     const counts = countMarkers(warpState.markers);
-    const quantizeDisabled = !elasticState.detected || warpState.markers.length === 0;
+    const hasDetectedMarkers = storedWarpState.markers.some((marker) => marker.origin === 'transient-auto');
+    const quantizeDisabled = !hasDetectedMarkers || elasticState.redetectingClipId === clipId;
 
     return (
         <Stack

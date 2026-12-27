@@ -812,6 +812,107 @@ describe('ChordTrackLane', () => {
         expect(globalShortcutEffect).not.toHaveBeenCalled();
     });
 
+    it('contains handled chord keys while a chord change is pending and resumes once it settles', async () => {
+        let resolveAction: () => void = () => {};
+        executeAppAction.mockImplementationOnce(
+            () =>
+                new Promise<void>((resolve) => {
+                    resolveAction = resolve;
+                })
+        );
+        const globalShortcutEffect = vi.fn();
+        window.addEventListener('keydown', globalShortcutEffect);
+
+        try {
+            renderChordLane();
+            const block = getChordBlock();
+            block.focus();
+
+            fireEvent.keyDown(block, { key: 'ArrowRight' });
+            expect(executeAppAction).toHaveBeenCalledTimes(1);
+
+            const handledKeys: Array<KeyboardEventInit> = [
+                { key: 'ArrowLeft' },
+                { key: 'ArrowRight' },
+                { key: 'Delete' },
+                { key: 'Backspace' },
+                { key: 'Enter' },
+                { key: ' ' },
+                { key: 'ContextMenu' },
+                { key: 'F10', shiftKey: true },
+            ];
+            for (const keyInit of handledKeys) {
+                globalShortcutEffect.mockClear();
+                const notCancelled = fireEvent.keyDown(block, keyInit);
+                expect(notCancelled).toBe(false);
+                expect(globalShortcutEffect).not.toHaveBeenCalled();
+                expect(executeAppAction).toHaveBeenCalledTimes(1);
+                expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+            }
+
+            const unrelatedKeys: Array<KeyboardEventInit> = [
+                { key: 'Tab' },
+                { key: 'Escape' },
+                { key: 'F10' },
+                { key: 'a' },
+            ];
+            for (const keyInit of unrelatedKeys) {
+                globalShortcutEffect.mockClear();
+                const notCancelled = fireEvent.keyDown(block, keyInit);
+                expect(notCancelled).toBe(true);
+                expect(globalShortcutEffect).toHaveBeenCalledTimes(1);
+            }
+
+            act(() => {
+                resolveAction();
+            });
+            await waitFor(() =>
+                expect(screen.getByRole('region', { name: 'Chord track' })).toHaveAttribute('aria-busy', 'false')
+            );
+
+            fireEvent.keyDown(block, { key: 'Enter' });
+            const menu = screen.getByRole('menu');
+            expect(menu).toBeInTheDocument();
+
+            fireEvent.keyDown(menu, { key: 'Escape' });
+            expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+            expect(block).toHaveFocus();
+
+            fireEvent.keyDown(block, { key: 'Delete' });
+            expectAction({ type: 'removeChordEvent', payload: { eventId: 'c1' } });
+        } finally {
+            window.removeEventListener('keydown', globalShortcutEffect);
+        }
+    });
+
+    it('contains a second Delete and ArrowLeft at beat 0 while a removal is pending', () => {
+        executeAppAction.mockImplementationOnce(() => new Promise<void>(() => {}));
+        const globalShortcutEffect = vi.fn();
+        window.addEventListener('keydown', globalShortcutEffect);
+
+        try {
+            mockChordState = { enabled: false, events: [{ ...oneEvent, beat: 0 }] };
+            configureAutomergeStoragePort(null);
+            chordTrackStore.set({ enabled: false, events: [{ ...oneEvent, beat: 0 }] });
+            render(<ChordTrackLane pixelsPerBeat={16} scrollX={0} viewportWidth={1000} />);
+            const block = screen.getByRole('button', { name: 'C chord at beat 0' });
+            block.focus();
+
+            fireEvent.keyDown(block, { key: 'Delete' });
+            expect(executeAppAction).toHaveBeenCalledTimes(1);
+
+            for (const keyInit of [{ key: 'Delete' }, { key: 'ArrowLeft' }]) {
+                globalShortcutEffect.mockClear();
+                const notCancelled = fireEvent.keyDown(block, keyInit);
+                expect(notCancelled).toBe(false);
+                expect(globalShortcutEffect).not.toHaveBeenCalled();
+                expect(executeAppAction).toHaveBeenCalledTimes(1);
+            }
+        } finally {
+            window.removeEventListener('keydown', globalShortcutEffect);
+        }
+    });
+
     it('takes no focus to a chord right-clicked on its label when Escape closes the menu', () => {
         renderChordLane();
         const block = getChordBlock();
