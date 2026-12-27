@@ -10,10 +10,12 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock('#/modules/MIDI/useCases', () => ({
+    areMidiNoteSnapshotsEqual: vi.fn(() => false),
     getMidiClipNotesSnapshot: vi.fn(() => null),
     isValidMidiNoteSnapshot: vi.fn(() => true),
     matchesArpeggioProjection: vi.fn(() => false),
     projectArpeggio: mocks.projectArpeggio,
+    projectMidiNotesByClipIdThroughRestores: vi.fn(() => ({})),
     readArpeggioSettings: vi.fn(() => null),
     projectSyncopatedArpeggio: vi.fn(() => null),
     restoreMidiClipNotes: mocks.restoreMidiClipNotes,
@@ -389,5 +391,61 @@ describe('handleArpeggiate against the real MIDI store', () => {
 
         expect(restoreMidiClipNotes(inverse.payload)).toBe('written');
         expect(midiStore.value?.notesByClipId[CLIP_ID]).toEqual(sourceNotes);
+    });
+
+    it('reports conflicts, validates guarded payloads, and suppresses inverse on diverged context describe', () => {
+        const {
+            handle,
+            midiStore,
+            addClip,
+            createTrack,
+            defaultTrackState,
+            setTrackStoreState,
+            projectSyncopatedArpeggio,
+        } = real;
+        expect(handle.canReportConflict).toBe(true);
+        const TRACK_ID = 'track-arp-guard';
+        setTrackStoreState({
+            ...defaultTrackState,
+            tracks: [createTrack({ id: TRACK_ID, kind: 'midi', name: 'Chords' })],
+        });
+        addClip({
+            id: 'clip-arp-guard',
+            trackId: TRACK_ID,
+            startBeat: 0,
+            endBeat: 4,
+            name: 'Phrase',
+            type: 'midi',
+        });
+        const sourceNotes = [
+            { id: 'c1', pitch: 60, startBeat: 0, duration: 2, velocity: 100, channel: 0 },
+            { id: 'e1', pitch: 64, startBeat: 0, duration: 2, velocity: 90, channel: 0 },
+        ];
+        const projection = projectSyncopatedArpeggio({ notes: sourceNotes });
+        if (!projection) {
+            throw new Error('Expected projection');
+        }
+        const action = {
+            type: 'arpeggiate' as const,
+            payload: {
+                clipId: 'clip-arp-guard',
+                expectedTrackId: TRACK_ID,
+                trackName: 'Chords',
+                expectedTrackFrozen: false,
+                clipName: 'Phrase',
+                expectedClipLocked: false,
+                expectedNotes: sourceNotes,
+                addedNotes: projection.addedNotes.map((note, index) => ({ id: `arp-${String(index)}`, ...note })),
+            },
+        };
+        midiStore.set({
+            notesByClipId: { 'clip-arp-guard': [{ id: 'peer', pitch: 67, startBeat: 0, duration: 1, velocity: 80 }] },
+            ccByClipId: {},
+            pitchBendByClipId: {},
+        });
+        const context = { actions: [action], actionIndex: 0 };
+        expect(handle.validate?.(action, context)).toBe(false);
+        expect(handle.compensationRefusalReason?.(action, context)).toBe('Clip "clip-arp-guard" notes have changed');
+        expect(handle.describe(action, context).inverseAction).toBeNull();
     });
 });

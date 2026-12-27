@@ -43,6 +43,22 @@ describe('ShortcutCheatSheet — open/close lifecycle', () => {
         expect(screen.queryByRole('dialog')).toBeNull();
     });
 
+    it('does not open on ? or Shift+/ when disabled, but still closes on Escape if already open', () => {
+        const { rerender } = render(<ShortcutCheatSheet disabled />);
+        fireEvent.keyDown(window, { key: '?' });
+        expect(screen.queryByRole('dialog', { name: 'Keyboard shortcuts' })).toBeNull();
+        fireEvent.keyDown(window, { key: '/', shiftKey: true });
+        expect(screen.queryByRole('dialog', { name: 'Keyboard shortcuts' })).toBeNull();
+
+        rerender(<ShortcutCheatSheet disabled={false} />);
+        fireEvent.keyDown(window, { key: '?' });
+        expect(screen.getByRole('dialog', { name: 'Keyboard shortcuts' })).toBeTruthy();
+
+        rerender(<ShortcutCheatSheet disabled />);
+        fireEvent.keyDown(window, { key: 'Escape' });
+        expect(screen.queryByRole('dialog', { name: 'Keyboard shortcuts' })).toBeNull();
+    });
+
     it('closes when the close button is clicked', () => {
         render(<ShortcutCheatSheet />);
         fireEvent.keyDown(window, { key: '?' });

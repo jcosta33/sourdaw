@@ -59,6 +59,8 @@ const paramByIdCalls: Array<{ id: number; value: number }> = [];
 const processCalls: number[] = [];
 const processInputs: Array<{ frames: number; leftFirst: number; rightFirst: number; rightLast: number }> = [];
 let processShouldThrow = false;
+let simulateWet = false;
+const fullProcessInputs: Array<{ left: number[]; right: number[] }> = [];
 // When true the engine's latency is derived from the parameters it has received.
 let latencyFollowsParams = false;
 // When non-null, initSync throws this value (covers String(error) + the
@@ -85,6 +87,11 @@ class ProofChamberInstanceMock {
             rightFirst: right[0] ?? 0,
             rightLast: right[frames - 1] ?? 0,
         });
+        fullProcessInputs.push({ left: Array.from(left), right: Array.from(right) });
+        if (simulateWet) {
+            left.fill(0.125);
+            right.fill(0.375);
+        }
         return OUT_LEFT_PTR;
     }
     get_left_ptr(): number {
@@ -134,6 +141,8 @@ function resetRecording(): void {
     processCalls.length = 0;
     processInputs.length = 0;
     processShouldThrow = false;
+    simulateWet = false;
+    fullProcessInputs.length = 0;
     latencyFollowsParams = false;
     initShouldThrow = null;
 }
@@ -586,13 +595,61 @@ describe('ProofChamberProcessor process paths', () => {
         expect(processCalls).toEqual([]);
     });
 
-    it('returns early when the left input is absent', async () => {
+    it('advances the tail on a disconnected input and resumes fresh stereo', async () => {
         const proc = await loadProcessor();
         send(proc, { type: 'init', wasmModule: MINIMAL_WASM_MODULE });
         resetRecording();
-        // input present but left channel missing
-        const ok = proc.process([[]], [makeChannels(2, FRAMES, () => 0)]);
-        expect(ok).toBe(true);
+        proc.process([[new Float32Array(FRAMES).fill(0.25), new Float32Array(FRAMES).fill(0.75)]], [stereo(FRAMES, 0)]);
+        send(proc, {
+            type: 'paramAutomation',
+            paramId: 0,
+            segments: [{ startFrame: 0, endFrame: 0, startValue: 0, endValue: 0.5 }],
+        });
+        simulateWet = true;
+        const frames = FRAMES / 2;
+        const output = stereo(frames, 0);
+        expect(proc.process([[]], [output])).toBe(true);
+        expect(processCalls).toEqual([FRAMES, frames]);
+        expect(fullProcessInputs[0]).toEqual({ left: Array(FRAMES).fill(0.25), right: Array(FRAMES).fill(0.75) });
+        expect(fullProcessInputs[1]).toEqual({ left: Array(frames).fill(0), right: Array(frames).fill(0) });
+        expect(new RealFloat32Array(memory.buffer, OUT_LEFT_PTR, FRAMES)[frames]).toBe(0.25);
+        expect(new RealFloat32Array(memory.buffer, OUT_RIGHT_PTR, FRAMES)[frames]).toBe(0.75);
+        expect(paramByIdCalls).toContainEqual({ id: 0, value: 0.5 });
+        expect(output).toEqual([new Float32Array(frames).fill(0.125), new Float32Array(frames).fill(0.375)]);
+        simulateWet = false;
+        const resumed = [new Float32Array(frames).fill(0.5), new Float32Array(frames).fill(0.25)];
+        const resumedOutput = stereo(frames, 0);
+        proc.process([resumed], [resumedOutput]);
+        expect(resumedOutput).toEqual(resumed);
+        expect(fullProcessInputs[2]).toEqual({ left: Array(frames).fill(0.5), right: Array(frames).fill(0.25) });
+    });
+
+    it('rejects a disconnected block with a short right output before touching memory or automation', async () => {
+        const proc = await loadProcessor();
+        send(proc, { type: 'init', wasmModule: MINIMAL_WASM_MODULE });
+        resetRecording();
+        const left = new RealFloat32Array(memory.buffer, OUT_LEFT_PTR, FRAMES).fill(0.25);
+        const right = new RealFloat32Array(memory.buffer, OUT_RIGHT_PTR, FRAMES).fill(0.75);
+        send(proc, {
+            type: 'paramAutomation',
+            paramId: 0,
+            segments: [{ startFrame: 0, endFrame: 0, startValue: 0, endValue: 0.5 }],
+        });
+        proc.process([[]], [[new Float32Array(FRAMES), new Float32Array(FRAMES / 2)]]);
+        expect(processCalls).toEqual([]);
+        expect(paramByIdCalls).toEqual([]);
+        expect(Array.from(left)).toEqual(Array(FRAMES).fill(0.25));
+        expect(Array.from(right)).toEqual(Array(FRAMES).fill(0.75));
+        expect(proc.port.postMessage).toHaveBeenCalledWith(expect.objectContaining({ code: 'invalid-span' }));
+    });
+
+    it('ignores a nonempty input with a missing left channel', async () => {
+        const proc = await loadProcessor();
+        send(proc, { type: 'init', wasmModule: MINIMAL_WASM_MODULE });
+        resetRecording();
+        const input: Float32Array[] = [];
+        input[1] = new Float32Array(FRAMES).fill(0.5);
+        proc.process([input], [stereo(FRAMES, 0)]);
         expect(processCalls).toEqual([]);
     });
 

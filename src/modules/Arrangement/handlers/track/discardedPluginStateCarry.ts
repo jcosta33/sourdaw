@@ -2,10 +2,11 @@ import { undoHistoryStore } from '#/modules/Command/stores';
 
 import { type RestoreTrackPayloadSnapshot } from '../../events/arrangementTrackSnapshots';
 import { type DeviceSnapshot } from '../../models/DeviceSnapshot';
-import { type Device } from '../../models/Track';
+import { withSaveWrittenDeviceFieldsFrom } from '../../models/SaveWrittenDeviceFields';
 import { decodeTrackSnapshot, type Track } from '../../stores/trackStore';
 
-type DiscardedPluginStates = ReadonlyMap<string, string | undefined>;
+/** Each hosted device's save-written fields, keyed by device id. */
+type DiscardedPluginStates = ReadonlyMap<string, object>;
 
 // Held in memory only, so a reload between Undo and Redo restores the snapshot's chunk.
 const discardedPluginStatesByUndoEntryId = new Map<string, DiscardedPluginStates>();
@@ -43,10 +44,10 @@ export function recordDiscardedPluginStates(undoEntryId: string, tracks: readonl
  */
 export function recordDiscardedDevicePluginStates(undoEntryId: string, devices: readonly DeviceSnapshot[]): void {
     pruneRecordsOutsideHistory();
-    const states = new Map<string, string | undefined>();
+    const states = new Map<string, object>();
     for (const device of devices) {
         if (device.externalPluginId !== undefined) {
-            states.set(device.id, device.externalStateChunk);
+            states.set(device.id, withSaveWrittenDeviceFieldsFrom({}, device));
         }
     }
     if (states.size === 0) {
@@ -56,13 +57,9 @@ export function recordDiscardedDevicePluginStates(undoEntryId: string, devices: 
     discardedPluginStatesByUndoEntryId.set(undoEntryId, states);
 }
 
-function withRecordedState(device: Device, states: DiscardedPluginStates): Device {
-    if (!states.has(device.id)) {
-        return device;
-    }
-    const { externalStateChunk: _snapshotChunk, ...withoutChunk } = device;
-    const recordedChunk = states.get(device.id);
-    return recordedChunk === undefined ? withoutChunk : { ...withoutChunk, externalStateChunk: recordedChunk };
+function withRecordedState<TDevice extends DeviceSnapshot>(device: TDevice, states: DiscardedPluginStates): TDevice {
+    const recorded = states.get(device.id);
+    return recorded === undefined ? device : withSaveWrittenDeviceFieldsFrom(device, recorded);
 }
 
 /**
@@ -94,18 +91,6 @@ export function forgetDiscardedPluginStates(undoEntryId: string): void {
     discardedPluginStatesByUndoEntryId.delete(undoEntryId);
 }
 
-function withRecordedSnapshotState(device: DeviceSnapshot, states: DiscardedPluginStates): DeviceSnapshot {
-    if (!states.has(device.id)) {
-        return device;
-    }
-    const { externalStateChunk: _snapshotChunk, ...withoutChunk } = device;
-    const recordedChunk = states.get(device.id);
-    if (recordedChunk === undefined) {
-        return withoutChunk;
-    }
-    return { ...withoutChunk, externalStateChunk: recordedChunk };
-}
-
 /**
  * The device snapshots a removal's restore carries, with the recorded plugin states
  * overlaid. Like `overlayDiscardedPluginStates`, it leaves the record for a retry.
@@ -118,7 +103,7 @@ export function overlayDiscardedDevicePluginStates(
     if (states === undefined) {
         return devices;
     }
-    return devices.map((device) => withRecordedSnapshotState(device, states));
+    return devices.map((device) => withRecordedState(device, states));
 }
 
 /** A restore's afterCommit that first drops the record it overlaid, so only a committed restore consumes it. */

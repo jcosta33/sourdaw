@@ -9,6 +9,7 @@ import { setGrandBouleSympatheticSend } from '../setGrandBouleSympatheticSend';
 const dispatched: { type: string; payload: unknown }[] = [];
 
 vi.mock('#/modules/Command/useCases', () => ({
+    isAppActionConflictError: vi.fn(() => false),
     commitUndoEntry: vi.fn(),
     createUndoEntry: vi.fn(),
     commitRedoInverseCapture: vi.fn(),

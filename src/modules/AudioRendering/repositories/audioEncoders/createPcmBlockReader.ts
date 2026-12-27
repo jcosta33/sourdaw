@@ -42,6 +42,24 @@ function measurePeak(source: ExportAudioSource, channelCount: number, sourceGain
     return peak;
 }
 
+function assertPeak(peak: number): number {
+    if (!Number.isFinite(peak) || peak < 0) {
+        throw new Error('Invalid export PCM peak.');
+    }
+    return peak;
+}
+
+/** The peak the over gain answers to: the set's when the source belongs to one, else this file's own. */
+function resolvePeak(source: ExportAudioSource, channelCount: number, sourceGain: number): number {
+    if (source.setPeak !== undefined) {
+        return assertPeak(source.setPeak);
+    }
+    if (source.samplePeak !== undefined) {
+        return assertPeak(source.samplePeak) * sourceGain;
+    }
+    return measurePeak(source, channelCount, sourceGain);
+}
+
 /** The one over rule: scale a hot window down to full scale, unless the caller keeps its overs. */
 function resolveOverGain(peak: number, keepOvers = false): number {
     if (keepOvers) {
@@ -72,15 +90,7 @@ export function createPcmBlockReader(input: {
     if (!Number.isFinite(sourceGain) || sourceGain < 0) {
         throw new Error('Invalid export PCM gain.');
     }
-    let peak: number;
-    if (source.samplePeak !== undefined) {
-        if (!Number.isFinite(source.samplePeak) || source.samplePeak < 0) {
-            throw new Error('Invalid export PCM peak.');
-        }
-        peak = source.samplePeak * sourceGain;
-    } else {
-        peak = measurePeak(source, channelCount, sourceGain);
-    }
+    const peak = resolvePeak(source, channelCount, sourceGain);
     const gain = resolveOverGain(peak, input.keepOvers);
     const dither = input.dither ?? { mode: 'tpdf' };
     const seed = dither.seed ?? Math.floor(Math.random() * 0x100000000);

@@ -192,6 +192,7 @@ describe('restoreDevice', () => {
         expect(mocks.activateExternalPlugin).toHaveBeenCalledExactlyOnceWith({
             pluginId: 'committed-plugin',
             instanceId: 'committed-instance',
+            pluginName: 'Plugin',
             stateChunk: 'committed-state',
             onLatencyMs: expect.any(Function),
         });

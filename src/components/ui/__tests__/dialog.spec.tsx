@@ -23,6 +23,18 @@ describe('Dialog', () => {
         expect(screen.getByText('Actions')).toBeInTheDocument();
     });
 
+    it('carries the closing animation and drops the browser outline on its content', () => {
+        render(
+            <Dialog open>
+                <DialogContent showCloseButton={false} aria-describedby={undefined}>
+                    <DialogTitle>Closing</DialogTitle>
+                </DialogContent>
+            </Dialog>
+        );
+
+        expect(screen.getByRole('dialog')).toHaveClass('data-[state=closed]:animate-out', 'outline-none');
+    });
+
     it('provides a viewport-bounded workspace size for complex settings surfaces', () => {
         render(
             <Dialog open>
@@ -42,6 +54,18 @@ describe('Dialog', () => {
             'overflow-hidden'
         );
         expect(dialog).not.toHaveClass('sm:max-w-lg');
+    });
+
+    it('leaves the card to the caller with frame="none", carrying no surface class', () => {
+        render(
+            <Dialog open>
+                <DialogContent frame="none" showCloseButton={false} aria-describedby={undefined}>
+                    <DialogTitle>Unframed</DialogTitle>
+                </DialogContent>
+            </Dialog>
+        );
+
+        expect(screen.getByRole('dialog')).not.toHaveClass('daw-floating-surface');
     });
 });
 

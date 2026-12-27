@@ -48,9 +48,9 @@ type ReadPrintedTrackInput = {
 
 /**
  * The fields of one strip a keep-live subgraph render (a freeze) reads, by the render's own rules:
- * the target at unity and centre with no VCA master, freeze state or output of its own (it prints),
- * and a mute only where the render honours one. Both the print's signature and its change detection
- * read a track through this, so a write to any other field changes neither.
+ * the target at unity and centre with no VCA master, freeze state, sends or output of its own (it
+ * prints), and a mute only where the render honours one. Both the print's signature and its change
+ * detection read a track through this, so a write to any other field changes neither.
  */
 export function readPrintedTrack({ track, isTarget, honoursMute }: ReadPrintedTrackInput) {
     const strip = projectStripTrack({
@@ -60,13 +60,14 @@ export function readPrintedTrack({ track, isTarget, honoursMute }: ReadPrintedTr
         includeAutomation: true,
         targetMixer: 'keepLive',
     });
-    const { muted, vcaGroupId, frozen, frozenBufferId, outputId, ...read } = pickRenderedFields(strip);
+    const { muted, vcaGroupId, frozen, frozenBufferId, outputId, sends, ...read } = pickRenderedFields(strip);
     const printed = { ...read, muted: honoursMute ? muted : null };
     if (isTarget) {
         return printed;
     }
     return {
         ...printed,
+        sends,
         vcaGroupId,
         outputId,
         frozen,

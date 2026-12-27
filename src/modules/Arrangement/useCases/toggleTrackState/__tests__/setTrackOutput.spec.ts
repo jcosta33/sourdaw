@@ -7,6 +7,7 @@ const mocks = vi.hoisted(() => ({
     getAllTracks: vi.fn(),
     updateTrack: vi.fn(),
     engineSetTrackOutput: vi.fn(),
+    applySoloLogic: vi.fn(),
     applyRuntimeGraphDelta: vi.fn(() => ({ acceptance: 'accepted', application: 'applied' })),
     getRuntimeGraphRevision: vi.fn(() => 4),
     captureProjectRevision: vi.fn(() => 'project-revision-4'),
@@ -20,6 +21,10 @@ vi.mock('#/modules/Routing/useCases', async (importOriginal) => ({
 
 vi.mock('#/modules/Arrangement/repositories/track/updateTrack', () => ({
     updateTrack: mocks.updateTrack,
+}));
+
+vi.mock('../applySoloLogic', () => ({
+    applySoloLogic: mocks.applySoloLogic,
 }));
 
 vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => ({
@@ -84,6 +89,7 @@ describe('setTrackOutput', () => {
             edges: [{ kind: 'output', sourceId: 't1', targetId: 'bus-main' }],
             parameters: [],
         });
+        expect(mocks.applySoloLogic).toHaveBeenCalledTimes(1);
         expect(didWrite).toBe(true);
     });
 
@@ -105,12 +111,14 @@ describe('setTrackOutput', () => {
         runtimeEffect.afterCommit();
         runtimeEffect.afterCommit();
         expect(mocks.applyRuntimeGraphDelta).toHaveBeenCalledOnce();
+        expect(mocks.applySoloLogic).toHaveBeenCalledTimes(1);
 
         mocks.getTrackById.mockReturnValue({ id: 't1', kind: 'audio', outputId: 'master', devices: [] });
         runtimeEffect.afterAmbiguousCommit();
         expect(mocks.applyRuntimeGraphDelta).toHaveBeenLastCalledWith(
             expect.objectContaining({ edges: [{ kind: 'output', sourceId: 't1', targetId: 'master' }] })
         );
+        expect(mocks.applySoloLogic).toHaveBeenCalledTimes(2);
     });
 
     it('rejects a missing source before project or engine work', () => {

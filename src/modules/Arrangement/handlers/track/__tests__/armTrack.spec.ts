@@ -6,7 +6,11 @@ const mocks = vi.hoisted(() => ({
     armTrack: vi.fn(),
     getMidiInputTrack: vi.fn<() => string | null>(),
     getMidiInputTrackOwnerId: vi.fn<() => string | null>(),
-    getTrackStoreState: vi.fn<() => { tracks: { id: string; armed: boolean; kind: 'audio' | 'midi' }[] } | null>(),
+    getTrackStoreState: vi.fn<
+        () => {
+            tracks: { id: string; name?: string; armed: boolean; kind: 'audio' | 'midi' | 'vca'; devices?: never[] }[];
+        } | null
+    >(),
 }));
 
 vi.mock('../../../useCases/recording/armTrack', () => ({
@@ -168,10 +172,20 @@ describe('handleArmTrack', () => {
             payload: {
                 trackId: 't1',
                 armed: false,
+                expectedArmed: true,
                 midiInputTrackId: 't0',
                 expectedMidiInputTrackId: 't1',
                 midiInputOwnerId: 'owner-before',
                 expectedMidiInputOwnerId: 'owner-forward',
+            },
+        });
+        expect(desc.redoAction).toEqual({
+            type: 'armTrack',
+            payload: {
+                trackId: 't1',
+                armed: true,
+                expectedArmed: false,
+                midiInputOwnerId: 'owner-forward',
             },
         });
     });
@@ -198,10 +212,23 @@ describe('handleArmTrack', () => {
             payload: {
                 trackId: 't1',
                 armed: false,
+                expectedArmed: false,
                 midiInputTrackId: 't1',
                 expectedMidiInputTrackId: 't0',
                 midiInputOwnerId: 'owner-forward',
                 expectedMidiInputOwnerId: null,
+            },
+        });
+        expect(desc.redoAction).toEqual({
+            type: 'armTrack',
+            payload: {
+                trackId: 't1',
+                armed: false,
+                expectedArmed: false,
+                midiInputTrackId: 't0',
+                expectedMidiInputTrackId: 't1',
+                midiInputOwnerId: null,
+                expectedMidiInputOwnerId: 'owner-forward',
             },
         });
     });
@@ -219,16 +246,135 @@ describe('handleArmTrack', () => {
             payload: {
                 trackId: 't1',
                 armed: true,
+                expectedArmed: true,
                 midiInputTrackId: null,
                 expectedMidiInputTrackId: 't1',
                 midiInputOwnerId: null,
                 expectedMidiInputOwnerId: 'owner-forward',
             },
         });
+        expect(desc.redoAction).toEqual({
+            type: 'armTrack',
+            payload: {
+                trackId: 't1',
+                armed: true,
+                expectedArmed: true,
+                midiInputOwnerId: 'owner-forward',
+            },
+        });
     });
 
-    it('is undoable without pre-commit abort compensation', () => {
+    it('is undoable, conflict-capable, and without pre-commit abort compensation', () => {
         expect(handleArmTrack.undoable).toBe(true);
+        expect(handleArmTrack.canReportConflict).toBe(true);
         expect(handleArmTrack.requiresAbortCompensation).toBe(false);
+    });
+
+    it('returns conflict without writing or changing MIDI routes when expectedArmed diverges', () => {
+        mocks.getTrackStoreState.mockReturnValue({ tracks: [{ id: 't1', armed: false, kind: 'midi' }] });
+
+        const result = handleArmTrack.execute({
+            type: 'armTrack',
+            payload: {
+                trackId: 't1',
+                armed: false,
+                expectedArmed: true,
+                midiInputTrackId: 't0',
+                expectedMidiInputTrackId: 't1',
+                midiInputOwnerId: 'owner-before',
+                expectedMidiInputOwnerId: 'owner-forward',
+            },
+        });
+
+        expect(result).toEqual({ status: 'conflict' });
+        expect(mocks.armTrack).not.toHaveBeenCalled();
+    });
+
+    it('does not treat a diverged expectedArmed replay as a no-op', () => {
+        mocks.getTrackStoreState.mockReturnValue({ tracks: [{ id: 't1', armed: false, kind: 'midi' }] });
+
+        expect(
+            handleArmTrack.isNoop?.({
+                type: 'armTrack',
+                payload: { trackId: 't1', armed: false, expectedArmed: true },
+            })
+        ).toBe(false);
+        expect(
+            handleArmTrack.isNoop?.({
+                type: 'armTrack',
+                payload: { trackId: 't1', armed: false, expectedArmed: false },
+            })
+        ).toBe(true);
+    });
+
+    it('validates missing tracks, ineligible kinds, and expectedArmed with domain refusal reasons', () => {
+        mocks.getTrackStoreState.mockReturnValue({
+            tracks: [
+                { id: 't1', name: 'Lead', armed: false, kind: 'midi', devices: [] },
+                { id: 'vca-1', name: 'Drums VCA', armed: false, kind: 'vca', devices: [] },
+            ],
+        });
+
+        const missing = { type: 'armTrack' as const, payload: { trackId: 'missing', armed: true } };
+        expect(handleArmTrack.validate?.(missing, { actions: [missing], actionIndex: 0 })).toBe(false);
+        expect(handleArmTrack.validationRefusalReason?.(missing, { actions: [missing], actionIndex: 0 })).toBe(
+            'Track "missing" does not exist'
+        );
+
+        const vcaArm = { type: 'armTrack' as const, payload: { trackId: 'vca-1', armed: true } };
+        expect(handleArmTrack.validate?.(vcaArm, { actions: [vcaArm], actionIndex: 0 })).toBe(false);
+        expect(handleArmTrack.validationRefusalReason?.(vcaArm, { actions: [vcaArm], actionIndex: 0 })).toBe(
+            'Track "Drums VCA" cannot be record-armed'
+        );
+
+        const diverged = {
+            type: 'armTrack' as const,
+            payload: { trackId: 't1', armed: false, expectedArmed: true },
+        };
+        expect(handleArmTrack.validate?.(diverged, { actions: [diverged], actionIndex: 0 })).toBe(false);
+        expect(handleArmTrack.validationRefusalReason?.(diverged, { actions: [diverged], actionIndex: 0 })).toBe(
+            'Track "t1" arm state changed after the edit this restores'
+        );
+
+        const valid = { type: 'armTrack' as const, payload: { trackId: 't1', armed: true } };
+        expect(handleArmTrack.validate?.(valid, { actions: [valid], actionIndex: 0 })).toBe(true);
+        expect(handleArmTrack.validationRefusalReason?.(valid, { actions: [valid], actionIndex: 0 })).toBeNull();
+    });
+
+    it('permits reapplication after divergence only when expectedArmed is present', () => {
+        expect(
+            handleArmTrack.canReapplyAfterDivergence?.({
+                type: 'armTrack',
+                payload: { trackId: 't1', armed: false, expectedArmed: true },
+            })
+        ).toBe(true);
+        expect(
+            handleArmTrack.canReapplyAfterDivergence?.({
+                type: 'armTrack',
+                payload: { trackId: 't1', armed: true },
+            })
+        ).toBe(false);
+    });
+
+    it('describes against the armed state left by earlier actions in a batch', () => {
+        mocks.getTrackStoreState.mockReturnValue({
+            tracks: [{ id: 't1', name: 'Lead', armed: false, kind: 'midi', devices: [] }],
+        });
+        const first = { type: 'armTrack' as const, payload: { trackId: 't1', armed: true } };
+        const second = {
+            type: 'armTrack' as const,
+            payload: { trackId: 't1', armed: false, midiInputOwnerId: 'owner-second' },
+        };
+
+        const desc = handleArmTrack.describe(second, { actions: [first, second], actionIndex: 1 });
+
+        expect(desc.inverseAction).toMatchObject({
+            type: 'armTrack',
+            payload: { trackId: 't1', armed: true, expectedArmed: false },
+        });
+        expect(desc.redoAction).toMatchObject({
+            type: 'armTrack',
+            payload: { trackId: 't1', armed: false, expectedArmed: true, midiInputOwnerId: 'owner-second' },
+        });
     });
 });

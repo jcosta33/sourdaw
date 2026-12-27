@@ -86,10 +86,16 @@ export const LEGACY_FREEZE_MIN_TAIL_BEATS = 4;
  * played live now runs them through the chain. A frozen track's content hash is
  * unchanged by this, so only the version can mark such a take stale.
  *
+ * Version 4 keeps a frozen track's outgoing sends live. Earlier freezes baked
+ * the track's send returns into the frozen buffer while replay also attaches
+ * that buffer at `preFaderTap` and feeds the same sends live, doubling every
+ * send return. A frozen track's content hash does not capture this rule change,
+ * so only the version can mark prior takes stale for re-freeze.
+ *
  * Bounced clips and exported stems carry no version at all and are outside this
  * mechanism entirely. They can only be handled in the release note.
  */
-export const FREEZE_BAKE_VERSION = 3;
+export const FREEZE_BAKE_VERSION = 4;
 
 /**
  * Floor for an unknown baked tail, in seconds.

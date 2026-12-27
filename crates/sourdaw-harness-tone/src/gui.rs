@@ -8,13 +8,13 @@
 //! process.
 
 use crate::plugin::instance_from_plugin;
+use crate::report::report;
 use clap_sys::ext::gui::{
     clap_gui_resize_hints, clap_plugin_gui, clap_window, CLAP_WINDOW_API_X11,
 };
 use clap_sys::plugin::clap_plugin;
 use libloading::Library;
 use std::ffi::{c_char, c_int, c_uint, c_void, CStr};
-use std::io::Write;
 use std::ptr::{self, NonNull};
 
 /// The size the packaged smoke (`scripts/packagedHarnessPlugin.ts`) expects
@@ -410,16 +410,6 @@ unsafe extern "C" fn adjust_size(
 
 unsafe extern "C" fn set_size(_plugin: *const clap_plugin, width: u32, height: u32) -> bool {
     width == u32::from(EDITOR_WIDTH) && height == u32::from(EDITOR_HEIGHT)
-}
-
-/// One line on stderr. A failed write is ignored: `eprintln!` would panic,
-/// and this is called under `extern "C"`.
-///
-/// Written in one piece because stderr is unbuffered and other writers share
-/// the pipe; the leading newline ends any line they left unfinished.
-fn report(line: std::fmt::Arguments<'_>) {
-    let message = format!("\n[harness-tone] {line}\n");
-    let _ = std::io::stderr().write_all(message.as_bytes());
 }
 
 unsafe extern "C" fn set_parent(plugin: *const clap_plugin, window: *const clap_window) -> bool {

@@ -48,8 +48,10 @@ cannot produce sample-accurate accepted audio.
 This decision does not add Windows WASAPI capture or change current runtime
 behavior. On Windows, `open_default_input` returns
 `InputOpenRefusal::CaptureUnsupportedOnPlatform`. Preserve existing monitoring,
-retrospective and browser behavior. Full writer integration and migration remain
-later work. [#4696](https://github.com/jcosta33/sourdaw/issues/4696) AC-001's
+retrospective and browser behavior. The bounded native take path can optionally
+publish one interleaved float WAV after a qualified capture completes, without
+replacing a destination. Per-route project media, streaming writer integration
+and migration remain later work. [#4696](https://github.com/jcosta33/sourdaw/issues/4696) AC-001's
 32 WAVs at 48 kHz / 128 frames with zero XRUNs and AC-002's physical count-in
 within one sample remain unproved and separate. Existing platform device
 evidence under #6247 and #6248 remains deferred.

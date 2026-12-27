@@ -69,7 +69,7 @@ function parsePanEntry(input: string): number | null {
 const VALUE_MENU_SPECS: Record<ValueMenuKind, ValueMenuSpec> = {
     gain: {
         prefix: 'gain',
-        resetValue: 0.8,
+        resetValue: 1,
         getValue: (track) => track.gain,
         initialValue: (value) => `${formatGainDb(value)} dB`,
         parseEntry: parseMasterGainEntry,

@@ -114,7 +114,7 @@ export const MixAnalysisPanel = (): ReactElement | null => {
                         >
                             <Row align="stretch" gap={2}>
                                 <Button
-                                    variant="outline"
+                                    variant="default"
                                     size="xs"
                                     className="flex-1"
                                     onClick={handleRefresh}
@@ -160,7 +160,7 @@ export const MixAnalysisPanel = (): ReactElement | null => {
                             }
                             action={
                                 !state.isAnalyzing ? (
-                                    <Button variant="outline" size="xs" onClick={handleRefresh}>
+                                    <Button variant="default" size="xs" onClick={handleRefresh}>
                                         <RefreshCw className="size-3" />
                                         Analyze Mix
                                     </Button>

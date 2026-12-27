@@ -498,6 +498,18 @@ impl CrustEngine {
     }
 
     pub fn process_block(&mut self, left: &mut [f32], right: &mut [f32]) {
+        self.process_block_with_mix(left, right, None, 0);
+    }
+
+    /// Process the entire block once; scheduled values take effect at the
+    /// corresponding input frame starting at `first_active`.
+    pub(super) fn process_block_with_mix(
+        &mut self,
+        left: &mut [f32],
+        right: &mut [f32],
+        mix: Option<&[f32]>,
+        first_active: usize,
+    ) {
         if self.bypassed {
             return;
         }
@@ -552,6 +564,13 @@ impl CrustEngine {
 
             let driven_left = dry_left * self.input_gain;
             let driven_right = dry_right * self.input_gain;
+            if frame >= first_active {
+                if let Some(value) = mix.and_then(|values| values.get(frame)) {
+                    if value.is_finite() {
+                        self.saturator.set_mix(value.clamp(0.0, 100.0) * 0.01);
+                    }
+                }
+            }
             let (saturated_left, saturated_right) =
                 self.saturator.process_sample(driven_left, driven_right);
 

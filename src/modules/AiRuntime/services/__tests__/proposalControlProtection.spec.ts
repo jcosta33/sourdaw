@@ -60,11 +60,8 @@ function readOperations(actionType: string, payload: Record<string, unknown>, au
 const unknownNames: readonly string[] = JSON.parse('["retiredMixerAction", "constructor", "__proto__"]');
 
 describe('proposalControlProtection canonical control', () => {
-    it('folds a gain range and a VCA gain write into the track gain control', () => {
+    it('folds a gain range into the track gain control', () => {
         expect(readOperations('automateTrackGainRange', {}, false)).toEqual([
-            { trackId: 'track-vocals', operations: ['setTrackGain'] },
-        ]);
-        expect(readOperations('setVcaGain', {}, false)).toEqual([
             { trackId: 'track-vocals', operations: ['setTrackGain'] },
         ]);
     });

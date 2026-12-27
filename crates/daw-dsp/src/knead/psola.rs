@@ -49,6 +49,11 @@ impl Default for PsolaConfig {
 ///
 /// `grain_rate_curve` is parallel to `input` and carries the grain source
 /// read rate at each position — see [`psola_process_span`].
+///
+/// An offline plan leaves `target_f0_curve` at zero wherever it has no voiced
+/// pitch. Those spans are the source audio, not PSOLA grains: they are copied
+/// from `input`, with a short fade inside each neighbouring voiced span so the
+/// two signals meet without a step and silence never inherits a note.
 pub fn psola_process_offline_inplace(
     input: &[f32],
     pitch_marks: &[usize],    // array of epoch indices
@@ -83,6 +88,61 @@ pub fn psola_process_offline_inplace(
         pitch_marks[0] as f32,
         coord_end,
     );
+
+    preserve_unvoiced_spans(input, target_f0_curve, cfg.sample_rate, out);
+}
+
+const UNVOICED_FADE_SECONDS: f32 = 0.005;
+
+/// Copy the source through offline spans that have no target pitch.
+///
+/// The fades sit inside the voiced span. A boundary sample therefore comes
+/// from the source on both sides of a voiced-to-unvoiced transition, so the
+/// source resume cannot step away from the synthesis result; leading and
+/// trailing silence stay exactly silent.
+fn preserve_unvoiced_spans(
+    input: &[f32],
+    target_f0_curve: &[f32],
+    sample_rate: f32,
+    out: &mut [f32],
+) {
+    let len = input.len().min(target_f0_curve.len()).min(out.len());
+    let fade = ((sample_rate * UNVOICED_FADE_SECONDS).round() as usize).max(1);
+    let mut index = 0usize;
+
+    while index < len {
+        if target_f0_curve[index] <= 0.0 {
+            out[index] = input[index];
+            index += 1;
+            continue;
+        }
+
+        let start = index;
+        while index < len && target_f0_curve[index] > 0.0 {
+            index += 1;
+        }
+        let end = index;
+        let fade_len = fade.min((end - start) / 2);
+        if fade_len == 0 {
+            out[start..end].copy_from_slice(&input[start..end]);
+            continue;
+        }
+
+        if start > 0 {
+            for offset in 0..fade_len {
+                let weight = offset as f32 / fade_len as f32;
+                let sample = start + offset;
+                out[sample] = input[sample] * (1.0 - weight) + out[sample] * weight;
+            }
+        }
+        if end < len {
+            for offset in 0..fade_len {
+                let weight = offset as f32 / fade_len as f32;
+                let sample = end - 1 - offset;
+                out[sample] = input[sample] * (1.0 - weight) + out[sample] * weight;
+            }
+        }
+    }
 }
 
 /// Span-aware PSOLA core shared by the offline path and the RT engine.

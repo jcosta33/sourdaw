@@ -1,5 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { type AppAction } from '#/utils/handlerContract';
+
 import { TrackDummy } from '../../../__tests__/TrackDummy';
 import { sanitize_take_lane_store_state } from '../../../stores/takeLaneStore';
 import { sanitizeTrackSnapshot } from '../../../stores/trackStore';
@@ -107,7 +109,12 @@ vi.mock(
 
 vi.mock('#/modules/AudioEngine/useCases', () => ({
     getTrackStrip: mocks.getTrackStrip,
+    hostsPadOutputs: vi.fn(() => false),
     rearmCommittedTrackInputMonitoring: mocks.rearmCommittedTrackInputMonitoring,
+    setTrackGain: vi.fn(),
+    setTrackVcaMultiplier: vi.fn(),
+    setTrackMute: vi.fn(),
+    setTrackSoloGate: vi.fn(),
 }));
 
 vi.mock('../../../useCases/refreshToasterPadBindings', () => ({
@@ -115,11 +122,13 @@ vi.mock('../../../useCases/refreshToasterPadBindings', () => ({
 }));
 
 vi.mock('#/modules/Automation/useCases', () => ({
+    isExactAutomationLaneSnapshots: vi.fn(),
     restoreAutomationLanes: mocks.restoreAutomationLanes,
     restoreTrackModulationReferences: mocks.restoreTrackModulationReferences,
 }));
 
 vi.mock('#/modules/MIDI/useCases', () => ({
+    decodeMidiClipDataSnapshots: vi.fn(),
     replaceFrozenMidiTakeRow: vi.fn(),
     restoreMidiClipData: mocks.restoreMidiClipData,
 }));
@@ -204,7 +213,7 @@ function createRestoreTrackAction(overrides: Partial<RestoreTrackPayload> = {}):
         type: 'restoreTrack',
         payload: {
             trackId: 'track-1',
-            trackSnapshot: TrackDummy.create({ id: 'track-1' }),
+            trackSnapshot: dummyTrack({ id: 'track-1' }),
             trackName: 'Restored',
             trackKind: 'audio',
             trackGain: 0.8,
@@ -224,6 +233,15 @@ function createRestoreTrackAction(overrides: Partial<RestoreTrackPayload> = {}):
             ...overrides,
         },
     };
+}
+
+function dummyTrack(overrides: Partial<Track> = {}): Track {
+    const id = overrides.id ?? 'track-1';
+    return TrackDummy.create({
+        activeAlternativeId: `alt-${id}`,
+        alternatives: [{ id: `alt-${id}`, name: 'Alternative 1', clips: [] }],
+        ...overrides,
+    });
 }
 
 function requireCallOrder(callOrders: readonly number[], label: string): number {
@@ -254,7 +272,7 @@ describe('handleRestoreTrack', () => {
             { id: 'lane-restored', trackId: 'track-1' },
         ] satisfies RestoreTrackPayload['automationLaneSnapshots'];
         const action = createRestoreTrackAction({
-            trackSnapshot: TrackDummy.create({
+            trackSnapshot: dummyTrack({
                 id: 'track-1',
                 clips: ['clip-a', 'clip-b', 'clip-c', 'clip-d'].map((clipId) => clipOf('track-1', clipId)),
             }),
@@ -311,7 +329,9 @@ describe('handleRestoreTrack', () => {
         // Each captured lane goes through the shared insert, which owns the
         // one-lane-per-track merge — never a blind append (#4527).
         expect(mocks.insertTakeLane).toHaveBeenCalledTimes(1);
-        expect(mocks.insertTakeLane).toHaveBeenCalledWith(action.payload.takeLaneSnapshots[0], 0);
+        expect(mocks.insertTakeLane).toHaveBeenCalledWith(action.payload.takeLaneSnapshots[0], 0, {
+            preserveCliplessTakes: true,
+        });
         expect(mocks.restoreTrackModulationReferences).toHaveBeenCalledWith({
             ownedModulators: action.payload.ownedModulatorSnapshots,
             incomingMappings: action.payload.incomingModulationMappingSnapshots,
@@ -356,7 +376,7 @@ describe('handleRestoreTrack', () => {
         const gainEnvelope = { clipId: 'c1', points: [{ id: 'p1', beatOffset: 0, gainDb: -6 }], enabled: true };
         const clipSatellites = [{ clipId: 'c1', gainEnvelope, warpState: null }];
         const action = createRestoreTrackAction({
-            trackSnapshot: TrackDummy.create({ id: 'track-1', clips: [clipOf('track-1', 'c1')] }),
+            trackSnapshot: dummyTrack({ id: 'track-1', clips: [clipOf('track-1', 'c1')] }),
             clipSatellites,
         });
         mocks.getTrackStoreState.mockReturnValue(trackState);
@@ -379,7 +399,7 @@ describe('handleRestoreTrack', () => {
     });
 
     it('rebuilds only a restored track present in durable truth after an ambiguous commit', async () => {
-        const restored = TrackDummy.create({ id: 'track-1', name: 'Committed', kind: 'audio' });
+        const restored = dummyTrack({ id: 'track-1', name: 'Committed', kind: 'audio' });
         const initialState: TrackStoreState = { tracks: [], selectedTrackId: null, ghostClips: [] };
         const action = createRestoreTrackAction({ trackSnapshot: restored });
         mocks.getTrackStoreState.mockReturnValue(initialState);
@@ -401,7 +421,7 @@ describe('handleRestoreTrack', () => {
     });
 
     it('projects a restored bus strip before ensuring its bus facade after an ambiguous commit', async () => {
-        const restoredBus = TrackDummy.create({
+        const restoredBus = dummyTrack({
             id: 'bus-1',
             name: 'Bus 1',
             kind: 'bus',
@@ -438,7 +458,7 @@ describe('handleRestoreTrack', () => {
     });
 
     it('skips ensureBusStrip and setBusGain when restored bus strip projection is declined', async () => {
-        const restoredBus = TrackDummy.create({
+        const restoredBus = dummyTrack({
             id: 'bus-1',
             name: 'Bus 1',
             kind: 'bus',
@@ -492,13 +512,13 @@ describe('handleRestoreTrack', () => {
     it.each(['afterCommit', 'afterAmbiguousCommit'] as const)(
         'delegates current committed admission after strip rebuilding in %s',
         async (hook) => {
-            const restored = TrackDummy.create({
+            const restored = dummyTrack({
                 id: 'track-1',
                 kind: 'midi',
                 inputMonitoring: 'on',
                 inputId: 'mic-a',
             });
-            const survivor = TrackDummy.create({ id: 'survivor', inputMonitoring: 'on', inputId: 'mic-b' });
+            const survivor = dummyTrack({ id: 'survivor', inputMonitoring: 'on', inputId: 'mic-b' });
             mocks.getTrackStoreState.mockReturnValue({ tracks: [survivor], selectedTrackId: null, ghostClips: [] });
             const result = await handleRestoreTrack.execute(
                 createRestoreTrackAction({
@@ -533,9 +553,9 @@ describe('handleRestoreTrack', () => {
     });
 
     it('restores original ordering, selection, and survivor routing snapshots', async () => {
-        const first = TrackDummy.create({ id: 'first', outputId: 'hw_out' });
-        const removed = TrackDummy.create({ id: 'track-1', name: 'Bus', kind: 'bus' });
-        const reconciled = TrackDummy.create({
+        const first = dummyTrack({ id: 'first', outputId: 'hw_out' });
+        const removed = dummyTrack({ id: 'track-1', name: 'Bus', kind: 'bus' });
+        const reconciled = dummyTrack({
             id: 'survivor',
             outputId: 'track-1',
             sends: [{ busId: 'track-1', level: 0.5, preFader: false }],
@@ -595,8 +615,8 @@ describe('handleRestoreTrack', () => {
     });
 
     it('defers sibling routing patches to their snapshots and offsets a still-missing earlier sibling', () => {
-        const survivor = TrackDummy.create({ id: 'survivor' });
-        const restored = TrackDummy.create({ id: 'track-b', outputId: 'master' });
+        const survivor = dummyTrack({ id: 'survivor' });
+        const restored = dummyTrack({ id: 'track-b', outputId: 'master' });
         const state: TrackStoreState = {
             tracks: [survivor],
             selectedTrackId: null,
@@ -629,8 +649,8 @@ describe('handleRestoreTrack', () => {
     });
 
     it('validates routingPatches in preflight against a track restored earlier in the batch without batchRestoreTracks', () => {
-        const trackA = TrackDummy.create({ id: 'track-a', outputId: 'master' });
-        const trackB = TrackDummy.create({ id: 'track-b', outputId: 'master' });
+        const trackA = dummyTrack({ id: 'track-a', outputId: 'master' });
+        const trackB = dummyTrack({ id: 'track-b', outputId: 'master' });
         mocks.getTrackStoreState.mockReturnValue({
             tracks: [],
             selectedTrackId: null,
@@ -672,7 +692,7 @@ describe('handleRestoreTrack', () => {
     });
 
     it('matches routingPatches expected sends by busId regardless of send array order and refuses value mismatches', () => {
-        const survivor = TrackDummy.create({
+        const survivor = dummyTrack({
             id: 'survivor',
             outputId: 'hw_out',
             sends: [
@@ -781,8 +801,8 @@ describe('handleRestoreTrack', () => {
     });
 
     it('refuses in preflight when an earlier restoreTrack in the same batch holds a colliding clip id', () => {
-        const trackA = TrackDummy.create({ id: 'track-a', clips: [clipOf('track-a', 'shared-clip')] });
-        const trackB = TrackDummy.create({ id: 'track-b', clips: [clipOf('track-b', 'shared-clip')] });
+        const trackA = dummyTrack({ id: 'track-a', clips: [clipOf('track-a', 'shared-clip')] });
+        const trackB = dummyTrack({ id: 'track-b', clips: [clipOf('track-b', 'shared-clip')] });
         mocks.getTrackStoreState.mockReturnValue({
             tracks: [],
             selectedTrackId: null,
@@ -805,7 +825,7 @@ describe('handleRestoreTrack', () => {
     });
 
     it('admits removeTrack then restoreTrack for the same trackId in preflight', () => {
-        const liveTrack = TrackDummy.create({ id: 'track-1', clips: [clipOf('track-1', 'clip-1')] });
+        const liveTrack = dummyTrack({ id: 'track-1', clips: [clipOf('track-1', 'clip-1')] });
         mocks.getTrackStoreState.mockReturnValue({
             tracks: [liveTrack],
             selectedTrackId: null,
@@ -827,8 +847,8 @@ describe('handleRestoreTrack', () => {
     });
 
     it('admits removeClip then restoreTrack reusing that clipId in preflight', () => {
-        const liveTrack = TrackDummy.create({ id: 'track-1', clips: [clipOf('track-1', 'clip-1')] });
-        const restoredTrack = TrackDummy.create({ id: 'track-2', clips: [clipOf('track-2', 'clip-1')] });
+        const liveTrack = dummyTrack({ id: 'track-1', clips: [clipOf('track-1', 'clip-1')] });
+        const restoredTrack = dummyTrack({ id: 'track-2', clips: [clipOf('track-2', 'clip-1')] });
         mocks.getTrackStoreState.mockReturnValue({
             tracks: [liveTrack],
             selectedTrackId: null,
@@ -851,7 +871,7 @@ describe('handleRestoreTrack', () => {
     });
 
     it('refuses two restoreTrack actions for the same empty trackId in one batch', () => {
-        const emptyTrack = TrackDummy.create({ id: 'track-1', clips: [] });
+        const emptyTrack = dummyTrack({ id: 'track-1', clips: [] });
         mocks.getTrackStoreState.mockReturnValue({
             tracks: [],
             selectedTrackId: null,
@@ -885,14 +905,14 @@ describe('handleRestoreTrack', () => {
     });
 
     it('refreshes every Toaster sibling after restoring a removed middle child', async () => {
-        const parent = TrackDummy.create({
+        const parent = dummyTrack({
             id: 'toaster-parent',
             kind: 'folder',
             devices: [{ id: 'toaster', name: 'Toaster', type: 'toaster', bypassed: false, parameterValues: {} }],
         });
-        const first = TrackDummy.create({ id: 'child-1', parentId: parent.id });
-        const restored = TrackDummy.create({ id: 'child-2', parentId: parent.id });
-        const third = TrackDummy.create({ id: 'child-3', parentId: parent.id });
+        const first = dummyTrack({ id: 'child-1', parentId: parent.id });
+        const restored = dummyTrack({ id: 'child-2', parentId: parent.id });
+        const third = dummyTrack({ id: 'child-3', parentId: parent.id });
         mocks.getTrackStoreState.mockReturnValue({
             tracks: [parent, first, third],
             selectedTrackId: null,
@@ -916,7 +936,7 @@ describe('handleRestoreTrack', () => {
     });
 
     it('conflicts instead of overwriting a concurrent survivor routing edit', () => {
-        const survivor = TrackDummy.create({ id: 'survivor', outputId: 'another-bus' });
+        const survivor = dummyTrack({ id: 'survivor', outputId: 'another-bus' });
         mocks.getTrackStoreState.mockReturnValue({
             tracks: [survivor],
             selectedTrackId: null,
@@ -937,7 +957,7 @@ describe('handleRestoreTrack', () => {
     });
 
     it('preserves a concurrent selection made after removal', async () => {
-        const selected = TrackDummy.create({ id: 'selected-later' });
+        const selected = dummyTrack({ id: 'selected-later' });
         const state: TrackStoreState = {
             tracks: [selected],
             selectedTrackId: selected.id,
@@ -951,7 +971,7 @@ describe('handleRestoreTrack', () => {
     });
 
     it('reports a conflict instead of duplicating an already-restored track', () => {
-        const existing = TrackDummy.create({ id: 'track-1' });
+        const existing = dummyTrack({ id: 'track-1' });
         mocks.getTrackStoreState.mockReturnValue({
             tracks: [existing],
             selectedTrackId: existing.id,
@@ -984,7 +1004,9 @@ describe('handleRestoreTrack', () => {
         // The handler delegates every snapshot; the absent-store guard lives in
         // `insertTakeLane`, so no write reaches the store.
         expect(mocks.insertTakeLane).toHaveBeenCalledTimes(1);
-        expect(mocks.insertTakeLane).toHaveBeenCalledWith(action.payload.takeLaneSnapshots[0], 0);
+        expect(mocks.insertTakeLane).toHaveBeenCalledWith(action.payload.takeLaneSnapshots[0], 0, {
+            preserveCliplessTakes: true,
+        });
         expect(mocks.setTakeLaneStore).not.toHaveBeenCalled();
     });
 
@@ -1004,14 +1026,18 @@ describe('handleRestoreTrack', () => {
             throw new Error('expected a written result');
         }
         expect(mocks.insertTakeLane).toHaveBeenCalledTimes(2);
-        expect(mocks.insertTakeLane).toHaveBeenNthCalledWith(1, takeLane('lane-a', 'track-1'), 0);
-        expect(mocks.insertTakeLane).toHaveBeenNthCalledWith(2, takeLane('lane-b', 'track-1'), 1);
+        expect(mocks.insertTakeLane).toHaveBeenNthCalledWith(1, takeLane('lane-a', 'track-1'), 0, {
+            preserveCliplessTakes: true,
+        });
+        expect(mocks.insertTakeLane).toHaveBeenNthCalledWith(2, takeLane('lane-b', 'track-1'), 1, {
+            preserveCliplessTakes: true,
+        });
     });
 
     describe('a captured track row', () => {
         const removedTrackId = 'track-1';
         const survivorClipId = 'clip-survivor';
-        const survivor = TrackDummy.create({ id: 'survivor', clips: [clipOf('survivor', survivorClipId)] });
+        const survivor = dummyTrack({ id: 'survivor', clips: [clipOf('survivor', survivorClipId)] });
         const survivorLane = takeLane('survivor-lane', survivor.id);
 
         function requireDefined<T>(value: T | undefined, label: string): T {
@@ -1048,14 +1074,14 @@ describe('handleRestoreTrack', () => {
                 startBeat: -2,
                 endBeat: 2,
             } as const;
-            const raw = TrackDummy.create({
+            const raw = dummyTrack({
                 id: removedTrackId,
                 kind: 'midi',
                 clips: [zeroLength, preRoll],
-                activeAlternativeId: 'alt-1',
+                activeAlternativeId: `alt-${removedTrackId}`,
                 alternatives: [
-                    { id: 'alt-1', name: 'Alternative 1', clips: [zeroLength] },
-                    { id: 'alt-2', name: 'Alternative 2', clips: [preRoll] },
+                    { id: `alt-${removedTrackId}`, name: 'Alternative 1', clips: [zeroLength] },
+                    { id: `alt-${removedTrackId}-2`, name: 'Alternative 2', clips: [] },
                 ],
                 ...overrides,
             });
@@ -1119,8 +1145,9 @@ describe('handleRestoreTrack', () => {
             };
         }
 
-        function expectNothingWritten(action: RestoreTrackAction): void {
-            expect(handleRestoreTrack.validate?.(action, { actions: [action], actionIndex: 0 })).toBe(false);
+        function expectNothingWritten(action: RestoreTrackAction): boolean {
+            const valid = handleRestoreTrack.validate?.(action, { actions: [action], actionIndex: 0 }) === true;
+            expect(valid).toBe(false);
             expect(handleRestoreTrack.execute(action)).toEqual({ status: 'conflict' });
             expect(mocks.setTrackState).not.toHaveBeenCalled();
             expect(mocks.insertTakeLane).not.toHaveBeenCalled();
@@ -1129,6 +1156,7 @@ describe('handleRestoreTrack', () => {
             expect(mocks.writeClipSatelliteEntry).not.toHaveBeenCalled();
             expect(mocks.restoreTrackModulationReferences).not.toHaveBeenCalled();
             expect(mocks.takeLaneStoreState.value).toEqual({ lanes: [survivorLane] });
+            return valid;
         }
 
         function withExtraClip(row: Track, clip: unknown): unknown {
@@ -1187,13 +1215,15 @@ describe('handleRestoreTrack', () => {
             const payload = captureRemoval(storeTrackRow(), storeTakeLane());
             const trackSnapshot: unknown = corrupt(storeTrackRow());
 
-            expectNothingWritten({
-                type: 'restoreTrack',
-                payload: withClipData({
-                    ...payload,
-                    trackSnapshot: trackSnapshot as RestoreTrackPayload['trackSnapshot'],
-                }),
-            });
+            expect(
+                expectNothingWritten({
+                    type: 'restoreTrack',
+                    payload: withClipData({
+                        ...payload,
+                        trackSnapshot: trackSnapshot as RestoreTrackPayload['trackSnapshot'],
+                    }),
+                })
+            ).toBe(false);
         });
 
         it.each([
@@ -1204,13 +1234,15 @@ describe('handleRestoreTrack', () => {
             const payload = captureRemoval(storeTrackRow(), storeTakeLane());
             const corrupted: unknown = corrupt(storeTakeLane());
 
-            expectNothingWritten({
-                type: 'restoreTrack',
-                payload: withClipData({
-                    ...payload,
-                    takeLaneSnapshots: [corrupted as RestoreTrackPayload['takeLaneSnapshots'][number]],
-                }),
-            });
+            expect(
+                expectNothingWritten({
+                    type: 'restoreTrack',
+                    payload: withClipData({
+                        ...payload,
+                        takeLaneSnapshots: [corrupted as RestoreTrackPayload['takeLaneSnapshots'][number]],
+                    }),
+                })
+            ).toBe(false);
         });
 
         // Every member a removal of this row captures: MIDI and a satellite on its
@@ -1363,31 +1395,35 @@ describe('handleRestoreTrack', () => {
                     throw new Error('Expected a foreign mapping');
                 }
 
-                expectNothingWritten({
-                    type: 'restoreTrack',
-                    payload: {
-                        ...payload,
-                        incomingModulationMappingSnapshots: [
-                            ...payload.incomingModulationMappingSnapshots,
-                            { modulatorId: 'mod-survivor', mapping: foreign },
-                        ],
-                    },
-                });
+                expect(
+                    expectNothingWritten({
+                        type: 'restoreTrack',
+                        payload: {
+                            ...payload,
+                            incomingModulationMappingSnapshots: [
+                                ...payload.incomingModulationMappingSnapshots,
+                                { modulatorId: 'mod-survivor', mapping: foreign },
+                            ],
+                        },
+                    })
+                ).toBe(false);
             });
 
             it('refuses before any write an owned modulator that belongs to another track', () => {
                 const payload = captureModulation();
 
-                expectNothingWritten({
-                    type: 'restoreTrack',
-                    payload: {
-                        ...payload,
-                        ownedModulatorSnapshots: [
-                            ...payload.ownedModulatorSnapshots,
-                            modulator('mod-unused', survivor.id, []),
-                        ],
-                    },
-                });
+                expect(
+                    expectNothingWritten({
+                        type: 'restoreTrack',
+                        payload: {
+                            ...payload,
+                            ownedModulatorSnapshots: [
+                                ...payload.ownedModulatorSnapshots,
+                                modulator('mod-unused', survivor.id, []),
+                            ],
+                        },
+                    })
+                ).toBe(false);
             });
         });
 
@@ -1479,10 +1515,87 @@ describe('handleRestoreTrack', () => {
             const payload = captureRemoval(storeTrackRow(), storeTakeLane());
             const trackSnapshot: unknown = corrupt(storeTrackRow());
 
-            expectNothingWritten({
-                type: 'restoreTrack',
-                payload: members({ ...payload, trackSnapshot: trackSnapshot as RestoreTrackPayload['trackSnapshot'] }),
-            });
+            expect(
+                expectNothingWritten({
+                    type: 'restoreTrack',
+                    payload: members({
+                        ...payload,
+                        trackSnapshot: trackSnapshot as RestoreTrackPayload['trackSnapshot'],
+                    }),
+                })
+            ).toBe(false);
+        });
+
+        it('refuses before any write when the row holds a device id a survivor clip uses', () => {
+            const device = {
+                id: survivorClipId,
+                name: 'EQ',
+                type: 'builtin-eq',
+                bypassed: false,
+                parameterValues: {},
+            };
+            const payload = captureRemoval(storeTrackRow({ devices: [device] }), storeTakeLane());
+
+            expect(payload.trackSnapshot).toMatchObject({ devices: [{ id: survivorClipId }] });
+            expect(expectNothingWritten({ type: 'restoreTrack', payload })).toBe(false);
+        });
+
+        it('refuses a restored clip id an earlier batch action introduced', () => {
+            const payload = captureRemoval(storeTrackRow(), storeTakeLane());
+            const action: RestoreTrackAction = { type: 'restoreTrack', payload };
+            const earlier = {
+                type: 'addClip',
+                payload: {
+                    id: 'clip-zero',
+                    trackId: survivor.id,
+                    startBeat: 0,
+                    endBeat: 4,
+                    name: 'Earlier',
+                    type: 'midi',
+                },
+            } satisfies AppAction;
+
+            expect(handleRestoreTrack.validate?.(action, { actions: [earlier, action], actionIndex: 1 })).toBe(false);
+        });
+
+        it('refuses a restored row whose device id repeats its clip id, without writing', () => {
+            const device = {
+                id: 'clip-zero',
+                name: 'EQ',
+                type: 'builtin-eq',
+                bypassed: false,
+                parameterValues: {},
+            };
+            const payload = captureRemoval(storeTrackRow({ devices: [device] }), storeTakeLane());
+
+            expect(expectNothingWritten({ type: 'restoreTrack', payload })).toBe(false);
+        });
+
+        it("refuses a duplicated clip id inside the active alternative's stored snapshot", () => {
+            const base = storeTrackRow();
+            const activeAlternative = base.alternatives.find(
+                (alternative) => alternative.id === base.activeAlternativeId
+            );
+            if (!activeAlternative) {
+                throw new Error('Expected the row active alternative');
+            }
+            const firstStoredClip = activeAlternative.clips[0];
+            if (!firstStoredClip) {
+                throw new Error('Expected the active alternative to store a clip');
+            }
+            const duplicatedStoredClips = [...activeAlternative.clips, firstStoredClip];
+            const row: Track = {
+                ...base,
+                alternatives: base.alternatives.map((alternative) => {
+                    if (alternative.id === base.activeAlternativeId) {
+                        return { ...alternative, clips: duplicatedStoredClips };
+                    }
+                    return alternative;
+                }),
+            };
+            const payload = captureRemoval(row, storeTakeLane());
+
+            expect(expectNothingWritten({ type: 'restoreTrack', payload })).toBe(false);
         });
 
         // The state a cross-track move leaves: the moved clip is live on the
@@ -1503,7 +1616,7 @@ describe('handleRestoreTrack', () => {
             };
         }
 
-        const moveTarget = TrackDummy.create({
+        const moveTarget = dummyTrack({
             id: survivor.id,
             clips: [...survivor.clips, clipOf(survivor.id, movedClipId)],
         });
@@ -1578,7 +1691,9 @@ describe('handleRestoreTrack', () => {
             (_label, members: () => Partial<RestoreTrackPayload>) => {
                 const payload = captureBesideMoveTarget(rowWithStaleMovedClip());
 
-                expectNothingWritten({ type: 'restoreTrack', payload: { ...payload, ...members() } });
+                expect(expectNothingWritten({ type: 'restoreTrack', payload: { ...payload, ...members() } })).toBe(
+                    false
+                );
             }
         );
 
@@ -1586,7 +1701,7 @@ describe('handleRestoreTrack', () => {
             function groupedRow(trackId: string, clipId: string): RestoreTrackPayload {
                 const row = requireDefined(
                     sanitizeTrackSnapshot({
-                        tracks: [TrackDummy.create({ id: trackId, clips: [clipOf(trackId, clipId)] })],
+                        tracks: [dummyTrack({ id: trackId, clips: [clipOf(trackId, clipId)] })],
                         selectedTrackId: null,
                     }).tracks[0],
                     'a projected track row'
@@ -1630,11 +1745,121 @@ describe('handleRestoreTrack', () => {
                     },
                 });
 
-                // The conflict aborts the action's transaction; the second
-                // member itself writes nothing.
+                // The whole action is checked before its first member writes.
                 expect(result).toEqual({ status: 'conflict' });
-                expect(mocks.setTrackState).toHaveBeenCalledOnce();
-                expect(trackIds()).toEqual([survivor.id, 'track-1']);
+                expect(mocks.setTrackState).not.toHaveBeenCalled();
+                expect(trackIds()).toEqual([survivor.id]);
+            });
+
+            it('validates a batch of restores holding distinct ids', () => {
+                trackStoreThroughWrites();
+                const action: Parameters<NonNullable<typeof handleRestoreTracks.validate>>[0] = {
+                    type: 'restoreTracks',
+                    payload: { restores: [groupedRow('track-1', 'clip-a'), groupedRow('track-2', 'clip-b')] },
+                };
+                expect(handleRestoreTracks.validate?.(action, { actions: [action], actionIndex: 0 })).toBe(true);
+            });
+
+            it('validates a batch restoring a track id removed earlier in the same batch', () => {
+                trackStoreThroughWrites();
+                const action: Parameters<NonNullable<typeof handleRestoreTracks.validate>>[0] = {
+                    type: 'restoreTracks',
+                    payload: { restores: [groupedRow(survivor.id, survivorClipId)] },
+                };
+                const remove: Extract<AppAction, { type: 'removeTrack' }> = {
+                    type: 'removeTrack',
+                    payload: { trackId: survivor.id },
+                };
+
+                expect(handleRestoreTracks.validate?.(action, { actions: [remove, action], actionIndex: 1 })).toBe(
+                    true
+                );
+            });
+
+            it.each([
+                ['removeAllTracks', { type: 'removeAllTracks', payload: {} }],
+                ['discardCreatedTrack', { type: 'discardCreatedTrack', payload: { trackId: survivor.id } }],
+                ['discardCreatedTracks', { type: 'discardCreatedTracks', payload: { trackIds: [survivor.id] } }],
+            ] as const)('validates and executes a batch restoring a track freed by an earlier %s', (_label, prefix) => {
+                const trackIds = trackStoreThroughWrites();
+                const action: Parameters<NonNullable<typeof handleRestoreTracks.validate>>[0] = {
+                    type: 'restoreTracks',
+                    payload: { restores: [groupedRow(survivor.id, survivorClipId)] },
+                };
+                const context = { actions: [prefix, action], actionIndex: 1 };
+
+                expect(handleRestoreTracks.validate?.(action, context)).toBe(true);
+                mocks.setTrackState({ tracks: [], selectedTrackId: null, ghostClips: [] });
+                expect(handleRestoreTracks.execute(action, context)).toMatchObject({ status: 'written' });
+                expect(trackIds()).toEqual([survivor.id]);
+            });
+
+            it('rejects a snapshot id an earlier batch action introduced', () => {
+                trackStoreThroughWrites();
+                const action: Parameters<NonNullable<typeof handleRestoreTracks.validate>>[0] = {
+                    type: 'restoreTracks',
+                    payload: { restores: [groupedRow('track-1', 'clip-shared')] },
+                };
+                const earlier: Extract<AppAction, { type: 'addClip' }> = {
+                    type: 'addClip',
+                    payload: {
+                        id: 'clip-shared',
+                        trackId: survivor.id,
+                        startBeat: 0,
+                        endBeat: 4,
+                        name: 'Earlier',
+                        type: 'midi',
+                    },
+                };
+
+                expect(handleRestoreTracks.validate?.(action, { actions: [earlier, action], actionIndex: 1 })).toBe(
+                    false
+                );
+            });
+
+            it('rejects duplicated ids across the restored snapshots', () => {
+                trackStoreThroughWrites();
+                const action: Parameters<NonNullable<typeof handleRestoreTracks.validate>>[0] = {
+                    type: 'restoreTracks',
+                    payload: {
+                        restores: [groupedRow('track-1', 'clip-shared'), groupedRow('track-2', 'clip-shared')],
+                    },
+                };
+
+                expect(handleRestoreTracks.validate?.(action, { actions: [action], actionIndex: 0 })).toBe(false);
+            });
+
+            it("keeps an active alternative's stored clip copy out of the cross-restore check", () => {
+                trackStoreThroughWrites();
+                const staleClip = clipOf('track-2', 'clip-shared');
+                const first = groupedRow('track-1', 'clip-shared');
+                const secondRow = requireDefined(
+                    sanitizeTrackSnapshot({
+                        tracks: [
+                            dummyTrack({
+                                id: 'track-2',
+                                activeAlternativeId: 'alt-track-2',
+                                alternatives: [{ id: 'alt-track-2', name: 'Active', clips: [staleClip] }],
+                                clips: [],
+                            }),
+                        ],
+                        selectedTrackId: null,
+                    }).tracks[0],
+                    'a projected track row'
+                );
+                const second = createRestoreTrackAction({
+                    trackId: 'track-2',
+                    trackSnapshot: secondRow,
+                    trackKind: secondRow.kind,
+                    trackParentId: secondRow.parentId,
+                    trackIndex: 2,
+                }).payload;
+                const action: Parameters<NonNullable<typeof handleRestoreTracks.validate>>[0] = {
+                    type: 'restoreTracks',
+                    payload: { restores: [first, second] },
+                };
+
+                expect(handleRestoreTracks.validate?.(action, { actions: [action], actionIndex: 0 })).toBe(true);
             });
         });
 
@@ -1656,6 +1881,7 @@ describe('handleRestoreTrack', () => {
             const row = storeTrackRow();
             const { trackParentId: _dropped, ...payload } = captureWithMembers(row);
 
+            expect('trackParentId' in payload).toBe(false);
             expectRestored({ type: 'restoreTrack', payload: payload as RestoreTrackPayload }, row);
         });
 

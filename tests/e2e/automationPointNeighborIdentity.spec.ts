@@ -83,7 +83,7 @@ async function prepareNearbyPoints(page: Page) {
         throw new Error('UI-created track has no identity');
     }
     const trackId = armId.slice('track-arm-'.length);
-    await row.click();
+    await row.click({ position: { x: 8, y: 8 } });
     await expect.poll(async () => observer.evaluate((o) => o.snapshot().past)).toBe(1);
     const inspector = page.getByRole('complementary', { name: 'Inspector panel' });
     await inspector.getByRole('button', { name: 'Add automation lane', exact: true }).click();

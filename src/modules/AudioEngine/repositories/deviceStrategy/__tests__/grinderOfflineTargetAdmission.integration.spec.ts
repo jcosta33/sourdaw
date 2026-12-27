@@ -14,8 +14,7 @@ import {
 } from '../../../testing/grinderProcessorTestHarness';
 import { createNativeDspStrategy } from '../NativeDspDeviceStrategy';
 
-vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => ({
-    ...(await importOriginal<typeof import('#/modules/AudioEngine/useCases')>()),
+vi.mock('../../../useCases/deviceControls/updateDeviceParam', () => ({
     updateDeviceParam: vi.fn(),
 }));
 

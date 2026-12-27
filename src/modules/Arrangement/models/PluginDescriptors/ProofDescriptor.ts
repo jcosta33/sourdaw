@@ -43,6 +43,21 @@ const PROOF_DESCRIPTOR_DATA: PluginDescriptor = {
             hasAutomation: false,
         },
         {
+            id: 'lim_lookahead',
+            deviceId: 'proof',
+            name: 'Lookahead',
+            type: 'float',
+            value: 5,
+            defaultValue: 5,
+            minValue: 0.5,
+            maxValue: 10,
+            unit: 'ms',
+            automatable: false,
+            automationUnavailableReason:
+                'Changing Proof Lookahead changes its processing latency, and Sourdaw cannot align this automation yet.',
+            hasAutomation: false,
+        },
+        {
             id: 'lim_ceiling',
             deviceId: 'proof',
             name: 'Ceiling',
@@ -98,6 +113,17 @@ export const PROOF_DESCRIPTOR = applySingleDescriptorGuidance(
                 [
                     'Because this is applied after the limiter and dither, raising it can push output level back above lim_ceiling even though the limiter measured compliance before this stage ran.',
                 ],
+                noExternalModulation
+            ),
+            lim_lookahead: parameterGuidance(
+                'Limiter lookahead',
+                'Sets how far ahead the limiter reads its input.',
+                1,
+                10,
+                [
+                    'Lookahead sets how far the limiter can anticipate peaks against lim_ceiling; a longer window increases processing latency.',
+                ],
+                ['Latency changes cannot be aligned during automation yet.'],
                 noExternalModulation
             ),
             lim_ceiling: parameterGuidance(

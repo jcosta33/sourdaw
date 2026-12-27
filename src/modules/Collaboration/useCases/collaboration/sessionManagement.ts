@@ -208,7 +208,7 @@ const sessionState: {
     openedSharedProject: null,
 };
 
-/** Shown to a joiner once the host has really gone — see the cleanup timer. */
+/** Shown to a joiner once the host has really gone — by peer-leave or the cleanup timer. */
 const HOST_DEPARTED_MESSAGE =
     'The session host disconnected — this session has ended. Your local copy of the project is intact; leave the session to continue working on it.';
 
@@ -1278,7 +1278,9 @@ function handlePeerLeave(
     if (message.peerId !== peerId) {
         return;
     }
-    const hostLeft = collaborationStore.value?.peers.some((param) => param.id === peerId && param.isHost);
+    const state = collaborationStore.value;
+    const hostLeft =
+        state !== null && !state.isHost && state.peers.some((param) => param.id === peerId && param.isHost);
     if (hostLeft) {
         handleHostDeparture(owner, peerId);
         return;

@@ -63,7 +63,7 @@ describe('executableAppActionRegistry', () => {
         expect(descriptor).toMatchObject({
             actionType: 'addClip',
             risk: 'bounded-reversible',
-            targetRules: [{ argument: 'trackId', capability: 'track', promptRole: 'container' }],
+            targetRules: [{ argument: 'trackId', capability: 'track' }],
             parameters: {
                 required: ['trackId', 'startBeat', 'endBeat', 'name'],
                 properties: {
