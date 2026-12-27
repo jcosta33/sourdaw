@@ -1449,6 +1449,92 @@ fn gluten_process_does_not_allocate_with_lookahead_on_every_topology() {
     }
 }
 
+/// Bypassed Gluten still meters the signal it passes through.
+///
+/// The guards above all run the compressor, so the early-return bypass branch
+/// (and its gain-matched variant) was never inside `assert_no_alloc`. Bypass
+/// now reads the block to update its meters, so both branches carry the same
+/// no-allocation claim.
+#[test]
+fn gluten_bypass_does_not_allocate() {
+    use daw_dsp::gluten::GlutenInstance;
+
+    let mut instance = GlutenInstance::new(SAMPLE_RATE);
+    instance.set_param("threshold", -24.0);
+    instance.set_param("ratio", 8.0);
+    instance.set_param("attack", 5.0);
+    instance.set_param("release", 100.0);
+    instance.set_param("gain_match_bypass", 1.0);
+
+    // A compressing block fills the loudness the gain-matched bypass reads, so
+    // the compensation really applies inside the guard.
+    for block in 0..2 {
+        // SAFETY: both pointers are `GlutenInstance`'s input buffers, which
+        // `GlutenInstance::new` allocates at 4096 samples and nothing resizes;
+        // `BLOCK` (128) is within them.
+        unsafe {
+            fill_input(
+                instance.get_input_left_ptr(),
+                instance.get_input_right_ptr(),
+                BLOCK,
+                block * BLOCK,
+            );
+        }
+        let warmup = unsafe { read_output(instance.process(BLOCK as u32), BLOCK) };
+        assert_all_finite(&warmup, "gluten bypass warm-up");
+    }
+    assert!(
+        instance.get_gr_db() < -1.0,
+        "gluten did not compress before bypass, so gain-matched bypass has no loudness to match"
+    );
+
+    instance.set_param("bypass", 1.0);
+    assert_no_alloc(|| {
+        for block in 0..GUARDED_BLOCKS {
+            // SAFETY: input buffers are 4096 samples (`GlutenInstance::new`),
+            // never resized, and `BLOCK` (128) is within them.
+            unsafe {
+                fill_input(
+                    instance.get_input_left_ptr(),
+                    instance.get_input_right_ptr(),
+                    BLOCK,
+                    (block + 2) * BLOCK,
+                );
+            }
+            instance.process(BLOCK as u32);
+        }
+    });
+
+    instance.set_param("gain_match_bypass", 0.0);
+    assert_no_alloc(|| {
+        for block in 0..GUARDED_BLOCKS {
+            // SAFETY: input buffers are 4096 samples (`GlutenInstance::new`),
+            // never resized, and `BLOCK` (128) is within them.
+            unsafe {
+                fill_input(
+                    instance.get_input_left_ptr(),
+                    instance.get_input_right_ptr(),
+                    BLOCK,
+                    (block + 2 + GUARDED_BLOCKS) * BLOCK,
+                );
+            }
+            instance.process(BLOCK as u32);
+        }
+    });
+
+    // SAFETY: `process` returns the 4096-sample output-left buffer
+    // (`GlutenInstance::new`); `BLOCK` (128) is within it and nothing touches
+    // the instance until the read finishes.
+    let out = unsafe { read_output(instance.process(BLOCK as u32), BLOCK) };
+    assert_all_finite(&out, "gluten bypass");
+    assert!(peak(&out) > 1e-4, "gluten bypass fell silent");
+    assert_eq!(instance.get_gr_db(), 0.0, "gluten bypass reduction");
+    assert!(
+        instance.get_input_db() > -100.0,
+        "gluten bypass does not meter the signal passing through"
+    );
+}
+
 /// Driven at **non-default** calibration on purpose.
 ///
 /// `cc_smoothing_ms` defaults to 0, and at 0 `advance_sustain_smoothing`
