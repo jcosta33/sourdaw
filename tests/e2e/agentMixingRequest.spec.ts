@@ -1818,6 +1818,7 @@ test('auditions one genuine retained measured request before Confirm without pro
         const confirm = page.getByRole('button', { name: 'Confirm agent actions' });
         await expect(confirm).toBeVisible();
         await expect(confirm).toBeEnabled();
+        await expect(page.getByRole('button', { name: 'Re-preview agent actions', exact: true })).toBeDisabled();
         expect(await projectTruth(page)).toEqual(beforeRequest);
         const comparison = page.getByRole('region', { name: 'Measured audio comparison' });
         await expect(comparison).toHaveCount(1);
@@ -1831,10 +1832,27 @@ test('auditions one genuine retained measured request before Confirm without pro
             if (current === undefined) {
                 throw new Error('Missing real retained measured confirmation.');
             }
+            const preview = current.approvalSnapshot.measuredPreview;
+            const provenance = preview?.provenance;
+            if (
+                provenance === undefined ||
+                provenance.origin !== 'planner' ||
+                provenance.callId !== 'audition-preview' ||
+                provenance.runId !== current.runId
+            ) {
+                throw new Error('The confirmation does not retain the planner-measured preview proof.');
+            }
             const receipts = stores.agentRunStore.value?.runs.find((run) => run.runId === current.runId)?.plan
                 ?.applicationToolReceipts;
-            if (!receipts?.some((entry) => entry.status === 'success' && entry.toolName === 'analysis.measure')) {
-                throw new Error('No successful analysis.measure receipt for the retained preview.');
+            const receipt = receipts?.find(
+                (entry) =>
+                    entry.status === 'success' &&
+                    entry.toolName === 'analysis.measure' &&
+                    entry.callId === provenance.callId &&
+                    entry.turn === provenance.turn
+            );
+            if (receipt === undefined || receipt.origin !== undefined) {
+                throw new Error('The retained preview proof is not the planner measurement receipt.');
             }
             return { id: current.id };
         });

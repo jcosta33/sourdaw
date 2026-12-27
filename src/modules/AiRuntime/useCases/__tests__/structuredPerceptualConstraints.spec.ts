@@ -409,7 +409,7 @@ describe('tool catalog schemas and proposal validation with structured constrain
         expect(refusal).toBe('Provider command proposal does not match the strict catalog contract.');
     });
 
-    it('keeps structured constraints on a direct command proposal through catalog expansion', () => {
+    it('accepts structured constraints with a direct command proposal during catalog expansion', () => {
         const reading: PerceptualConstraintReading = {
             constraints: [
                 {
