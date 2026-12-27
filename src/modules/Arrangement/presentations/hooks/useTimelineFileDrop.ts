@@ -318,7 +318,9 @@ export const useTimelineFileDrop = ({
                 const assetTransfer = getAssetTransfer();
                 const hold = openCachedAudioBufferHold();
                 try {
-                    const { id: bufferId, buffer } = await decodeAudioFile(file, hold);
+                    const { id: bufferId, buffer } = await decodeAudioFile(file, hold, {
+                        shouldContinue: () => authority.isCurrent(),
+                    });
                     decoded = { id: bufferId, buffer };
                     if (!authority.isCurrent()) {
                         discardDecodedAudioFileIfCurrent(bufferId, buffer);

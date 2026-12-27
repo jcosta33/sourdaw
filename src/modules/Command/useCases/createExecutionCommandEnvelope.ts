@@ -210,6 +210,7 @@ const seedMaterializerByActionType: {
     importMidiFile: leaveSeedUnminted,
     normalizeClip: leaveSeedUnminted,
     relinkClipAudioSources: leaveSeedUnminted,
+    setClipDenoiseAudio: leaveSeedUnminted,
     reverseClip: leaveSeedUnminted,
     restoreReversedClip: leaveSeedUnminted,
     glueClips: leaveSeedUnminted,

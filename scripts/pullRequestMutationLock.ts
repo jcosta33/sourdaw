@@ -452,8 +452,15 @@ export function readPullRequestMutationLockOwner(
     return parseMutationLockOwner(result.stdout, number);
 }
 
+const MUTATION_LOCK_REF_TIMEOUT_MS = 5_000;
+
 function updateMutationLockRef(primaryRoot: string, args: string[]): boolean {
-    const result = mutationLockGit(primaryRoot, ['update-ref', ...args]);
+    const result = mutationLockGit(primaryRoot, [
+        '-c',
+        `core.filesRefLockTimeout=${MUTATION_LOCK_REF_TIMEOUT_MS}`,
+        'update-ref',
+        ...args,
+    ]);
     if (result.error !== undefined) {
         throw result.error;
     }

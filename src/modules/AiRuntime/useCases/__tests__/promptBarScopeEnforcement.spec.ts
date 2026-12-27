@@ -66,7 +66,6 @@ import {
     scriptProviderTurns,
     searchCalls,
 } from './highLevelIntentWorkflowFixture';
-import { literalMetricIntakeTurn } from './metricGoalWorkflowFixture';
 
 registerDeviceEnginePorts();
 
@@ -215,7 +214,6 @@ describe('Prompt Bar planAgentRun scope enforcement', () => {
     it('refuses a Prompt Bar plan whose protectedRanges conflict with the application-owned scope', async () => {
         seedGuitarVerseProject();
         scriptProviderTurns(runtimeMocks.generateWebLlmCompletion, [
-            literalMetricIntakeTurn,
             () => searchCalls(['dip a track level across a section']),
             discoverSearchedCalls(['automateParameterRange']),
             (userMessage) => {
@@ -271,7 +269,6 @@ describe('Prompt Bar planAgentRun scope enforcement', () => {
     it('refuses a Prompt Bar plan that names an unknown capability id', async () => {
         seedGuitarVerseProject();
         scriptProviderTurns(runtimeMocks.generateWebLlmCompletion, [
-            literalMetricIntakeTurn,
             () => searchCalls(['dip a track level across a section']),
             discoverSearchedCalls(['automateParameterRange']),
             proposeDiscoveredCalls(
@@ -339,7 +336,6 @@ describe('Prompt Bar planAgentRun scope enforcement', () => {
             },
         ];
         scriptProviderTurns(runtimeMocks.generateWebLlmCompletion, [
-            literalMetricIntakeTurn,
             () => searchCalls(['dip a track level across a section']),
             discoverSearchedCalls(['automateParameterRange']),
             proposeDiscoveredCalls(
@@ -422,7 +418,6 @@ describe('Prompt Bar planAgentRun scope enforcement', () => {
         });
         flushAutomergeStorageWrites();
         scriptProviderTurns(runtimeMocks.generateWebLlmCompletion, [
-            literalMetricIntakeTurn,
             () => searchCalls(['set track gain']),
             discoverSearchedCalls(['setTrackGain']),
             proposeDiscoveredCalls(
@@ -465,7 +460,6 @@ describe('Prompt Bar planAgentRun scope enforcement', () => {
         trackStore.set({ tracks: [mixTrack('track-drums', 'Drums')], selectedTrackId: null, ghostClips: [] });
         flushAutomergeStorageWrites();
         scriptProviderTurns(runtimeMocks.generateWebLlmCompletion, [
-            literalMetricIntakeTurn,
             () => searchCalls(['create a bus']),
             discoverSearchedCalls(['createBus']),
             proposeDiscoveredCalls(
@@ -501,7 +495,6 @@ describe('Prompt Bar planAgentRun scope enforcement', () => {
         trackStore.set({ tracks: [mixTrack('track-drums', 'Drums')], selectedTrackId: null, ghostClips: [] });
         flushAutomergeStorageWrites();
         scriptProviderTurns(runtimeMocks.generateWebLlmCompletion, [
-            literalMetricIntakeTurn,
             () => searchCalls(['create a bus']),
             discoverSearchedCalls(['createBus']),
             (userMessage) => {
@@ -536,7 +529,6 @@ describe('Prompt Bar planAgentRun scope enforcement', () => {
     it('refuses a Prompt Bar plan that requests a deferred capability', async () => {
         seedGuitarVerseProject();
         scriptProviderTurns(runtimeMocks.generateWebLlmCompletion, [
-            literalMetricIntakeTurn,
             () => searchCalls(['dip a track level across a section']),
             discoverSearchedCalls(['automateParameterRange']),
             proposeDiscoveredCalls(
@@ -694,7 +686,6 @@ describe('Prompt Bar planAgentRun scope enforcement', () => {
     it('leaves no dangling decision when requireManualResume throws on needs-user-decision', async () => {
         seedGuitarVerseProject();
         scriptProviderTurns(runtimeMocks.generateWebLlmCompletion, [
-            literalMetricIntakeTurn,
             () => searchCalls(['dip a track level across a section']),
             discoverSearchedCalls(['automateParameterRange']),
             proposeDiscoveredCalls(

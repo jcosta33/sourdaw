@@ -25,127 +25,22 @@ type LoopbackOpenAiProviderOptions = {
 
 export const LOOPBACK_STRUCTURAL_ANSWER_PREFIX = 'The project has';
 
-export type LoopbackAnswerSelection = {
-    kind?: string;
-    topicIds?: string[];
-    scopeCandidateIds?: string[];
-    rangeCandidateId?: string | null;
-    uncertainty?: string;
-};
-function isRecord(value: unknown): value is Record<string, unknown> {
-    return value !== null && typeof value === 'object' && !Array.isArray(value);
-}
-
-/** Uses the actual advertised joint/default or standalone Explain branch. */
-export function createLoopbackAnswerIntake(
-    request: unknown,
-    selection: LoopbackAnswerSelection = {},
-    id = 'intake'
-): LoopbackToolCall {
-    if (!isRecord(request) || !Array.isArray(request.tools)) {
-        throw new Error('Answer fixture needs advertised tools.');
-    }
-    for (const tool of request.tools) {
-        if (!isRecord(tool) || !isRecord(tool.function)) {
-            continue;
-        }
-        const definition = tool.function;
-        if (
-            !['selectCreativeInterpretation', 'selectAnswerInterpretation'].includes(String(definition.name)) ||
-            !isRecord(definition.parameters) ||
-            !isRecord(definition.parameters.properties)
-        ) {
-            continue;
-        }
-        const catalog = definition.parameters.properties.catalogId;
-        if (!isRecord(catalog) || typeof catalog.const !== 'string') {
-            continue;
-        }
-        const answer = {
-            kind: 'project-facts',
-            topicIds: [],
-            scopeCandidateIds: [],
-            rangeCandidateId: null,
-            uncertainty: 'none',
-            ...selection,
-        };
-        let argumentsValue: Record<string, unknown> = { catalogId: catalog.const, ...answer };
-        if (definition.name === 'selectCreativeInterpretation') {
-            argumentsValue = {
-                catalogId: catalog.const,
-                modeId: 'read-only',
-                targetCandidateIds: [],
-                editDimensionCandidateIds: [],
-                constraintCandidateIds: [],
-                creationSlotIds: [],
-                uncertainty: 'none',
-                answer,
-            };
-        }
-        return { id, name: String(definition.name), arguments: argumentsValue };
-    }
-    throw new Error('Answer fixture did not receive the dynamic intake schema.');
-}
-
-/** Dynamic intake followed by a real query and a closed application-composed answer. */
+/** Direct project query followed by a plain-language answer citing the query receipt. */
 export function createLoopbackAnswerToolCalls(): NonNullable<LoopbackOpenAiProviderOptions['toolCalls']> {
     return [
-        (request) => createLoopbackAnswerIntake(request, {}, 'loopback-intake'),
         { id: 'loopback-query', name: 'project_query', arguments: { type: 'project-summary' } },
         {
             id: 'loopback-answer',
             name: 'answer_respond',
             arguments: {
-                intakeCallId: 'loopback-intake',
-                statements: [
-                    { kind: 'project-fact', fact: 'summary' },
-                    { kind: 'query-page', callId: 'loopback-query' },
-                ],
+                answer: `${LOOPBACK_STRUCTURAL_ANSWER_PREFIX} its current tracks and tempo setting.`,
+                receiptIds: ['loopback-query'],
             },
         },
     ];
 }
 
-function createLoopbackLiteralIntake(request: unknown, id: string): LoopbackToolCall {
-    if (!isRecord(request) || !Array.isArray(request.tools)) {
-        throw new Error('Proposal fixture needs advertised tools.');
-    }
-    for (const tool of request.tools) {
-        if (!isRecord(tool) || !isRecord(tool.function)) {
-            continue;
-        }
-        const definition = tool.function;
-        if (
-            definition.name !== 'selectCreativeInterpretation' ||
-            !isRecord(definition.parameters) ||
-            !isRecord(definition.parameters.properties)
-        ) {
-            continue;
-        }
-        const catalog = definition.parameters.properties.catalogId;
-        if (!isRecord(catalog) || typeof catalog.const !== 'string') {
-            continue;
-        }
-        return {
-            id,
-            name: 'selectCreativeInterpretation',
-            arguments: {
-                catalogId: catalog.const,
-                modeId: 'literal',
-                uncertainty: 'none',
-                targetCandidateIds: [],
-                editDimensionCandidateIds: [],
-                constraintCandidateIds: [],
-                creationSlotIds: [],
-                answer: null,
-                metricIntent: { kind: 'literal', uncertainty: 'none', objectives: [] },
-            },
-        };
-    }
-    throw new Error('Proposal fixture did not receive the dynamic creative intake schema.');
-}
-
-/** Dynamic literal intake, command discovery for `addTrack`, and a confirmation-requiring track batch proposal. */
+/** Direct confirmation-requiring track batch proposal without intake or disclosure ceremony. */
 export function createLoopbackAddTracksProposalToolCalls(
     count = 3,
     prefix = 'loopback-add-tracks'
@@ -155,12 +50,6 @@ export function createLoopbackAddTracksProposalToolCalls(
         arguments: { name: `Audio ${String(index + 1)}`, kind: 'audio' },
     }));
     return [
-        (request) => createLoopbackLiteralIntake(request, `${prefix}-intake`),
-        {
-            id: `${prefix}-discover`,
-            name: 'agent_catalog_discover',
-            arguments: { category: 'command', names: ['addTrack'] },
-        },
         {
             id: `${prefix}-propose`,
             name: 'command_batch_propose',

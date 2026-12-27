@@ -48,7 +48,29 @@ impl ClapInputMidiEvent {
     }
 }
 
-/// Refill the block's MIDI scratch from the host's events.
+/// The input note port the host addresses its events to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct ClapNotePort {
+    /// The port's index among the input note ports, which is what an event's
+    /// `port_index` names.
+    pub(crate) index: u16,
+    /// Whether the port declares a MIDI dialect, so takes `CLAP_EVENT_MIDI`.
+    pub(crate) takes_midi: bool,
+}
+
+impl Default for ClapNotePort {
+    /// What an instance with no port to choose is addressed as.
+    fn default() -> Self {
+        Self {
+            index: 0,
+            takes_midi: true,
+        }
+    }
+}
+
+/// Refill the block's MIDI scratch from the host's events, and answer how many
+/// channel messages `port` does not take and so were left out. The events kept
+/// stay in their order.
 ///
 /// Each event's `frame_offset` becomes the CLAP header's `time`, which is what
 /// makes an instrument act on the sample the event was written on rather than
@@ -60,25 +82,33 @@ impl ClapInputMidiEvent {
 pub(crate) fn fill_midi_scratch(
     scratch: &mut Vec<ClapInputMidiEvent>,
     midi_events: &[HostMidiEvent],
-) {
+    port: ClapNotePort,
+) -> u32 {
     scratch.clear();
+    let mut withheld = 0;
     for event in midi_events.iter().take(MAX_MIDI_EVENTS_PER_BLOCK) {
         let slot = match event.message {
             HostMidiMessage::Note => Some(ClapInputMidiEvent {
-                note: note_event(event),
+                note: note_event(event, port),
             }),
             message => midi_bytes(message, event.channel).map(|data| ClapInputMidiEvent {
                 midi: clap_event_midi {
                     header: header::<clap_event_midi>(CLAP_EVENT_MIDI, event.frame_offset),
-                    port_index: 0,
+                    port_index: port.index,
                     data,
                 },
             }),
         };
-        if let Some(slot) = slot {
-            scratch.push(slot);
+        let Some(slot) = slot else {
+            continue;
+        };
+        if event.message != HostMidiMessage::Note && !port.takes_midi {
+            withheld += 1;
+            continue;
         }
+        scratch.push(slot);
     }
+    withheld
 }
 
 fn header<T>(type_: u16, time: u32) -> clap_event_header {
@@ -91,7 +121,7 @@ fn header<T>(type_: u16, time: u32) -> clap_event_header {
     }
 }
 
-fn note_event(event: &HostMidiEvent) -> clap_event_note {
+fn note_event(event: &HostMidiEvent, port: ClapNotePort) -> clap_event_note {
     let type_ = if event.is_note_on {
         CLAP_EVENT_NOTE_ON
     } else {
@@ -100,7 +130,8 @@ fn note_event(event: &HostMidiEvent) -> clap_event_note {
     clap_event_note {
         header: header::<clap_event_note>(type_, event.frame_offset),
         note_id: -1,
-        port_index: 0,
+        // A chosen index is below the port bound the load enforces.
+        port_index: port.index as i16,
         channel: event.channel,
         key: i16::from(event.note),
         velocity: f64::from(event.velocity) / 127.0,
@@ -192,7 +223,7 @@ mod tests {
         ];
         let mut scratch = Vec::with_capacity(MAX_MIDI_EVENTS_PER_BLOCK);
 
-        fill_midi_scratch(&mut scratch, &events);
+        fill_midi_scratch(&mut scratch, &events, ClapNotePort::default());
 
         assert_eq!(
             scratch.iter().map(read).collect::<Vec<_>>(),
@@ -220,6 +251,7 @@ mod tests {
                 HostMidiMessage::ChannelPressure { value: 1 },
                 0,
             )],
+            ClapNotePort::default(),
         );
         assert!(scratch.is_empty());
     }

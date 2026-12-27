@@ -20,8 +20,13 @@ export function getSectionBox(
     // The box ends with the view, so that the name's ellipsis is in sight; a section
     // that ends in view leaves one pixel free to part it from the next.
     const visibleLeft = Math.max(0, left);
-    const isEndInView = left + width <= viewWidth;
-    const drawnWidth = isEndInView ? Math.max(0, left + width - visibleLeft - 1) : Math.max(0, viewWidth - visibleLeft);
+    const endsInView = left + width <= viewWidth;
+    const drawnWidth = endsInView ? Math.max(0, left + width - visibleLeft - 1) : Math.max(0, viewWidth - visibleLeft);
 
-    return { left: visibleLeft, width: drawnWidth, isStartInView: left >= 0, isEndInView };
+    return {
+        left: visibleLeft,
+        width: drawnWidth,
+        isStartInView: left >= 0 && left <= viewWidth,
+        isEndInView: left + width >= 0 && endsInView,
+    };
 }

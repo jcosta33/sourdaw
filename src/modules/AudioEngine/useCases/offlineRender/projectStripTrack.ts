@@ -2,10 +2,6 @@ import { type Track } from '#/modules/Arrangement/stores';
 
 import { isOfflineInstrumentDevice } from './isOfflineInstrumentDevice';
 
-/** Fader/pan values a bounce uses when the caller asks for the take without mixer moves. */
-const NEUTRAL_GAIN = 0.8;
-const NEUTRAL_PAN = 0;
-
 /** True unity — the identity of the fader, not the default position of one. */
 const UNITY_GAIN = 1;
 const CENTRE_PAN = 0;
@@ -20,11 +16,15 @@ const CENTRE_PAN = 0;
  * > will **not** be applied again afterwards.
  *
  * - `'bake'` — the print is the finished thing (bounce, mixdown). These nodes do
- *   not run again, so their values have to be in the samples or they are lost.
- * - `'keepLive'` — the print is replayed *through these same nodes* (freeze).
- *   Live attaches the frozen buffer to `preFaderTap` and the mixdown attaches it
- *   to the fader node, so both replay paths run the fader and panner again.
- *   Anything baked here is therefore applied twice.
+ *   not run again when automation is included, so their values have to be in the
+ *   samples or they are lost. When `includeAutomation` is false, the destination
+ *   track retains its fader and panner live on replay, so the print is made at
+ *   unity (`1`) and centre (`0`).
+ * - `'keepLive'` — the print is replayed *through these same nodes* (freeze, or
+ *   bounce with an unbaked pre-fader send). Live attaches the frozen buffer to
+ *   `preFaderTap` and the mixdown attaches it to the fader node, so both replay
+ *   paths run the fader and panner again. Anything baked here is therefore
+ *   applied twice.
  *
  * The VCA group master is decided by the same rule and lands the same way — see
  * `resolveContributorVcaMultiplier`, which already excludes the target because
@@ -62,16 +62,13 @@ export function projectStripTrack({
         devices = track.devices.filter((device) => isOfflineInstrumentDevice(device.type));
     }
 
-    if (targetMixer === 'keepLive') {
-        // Unity and centre, not `NEUTRAL_GAIN`. That constant is the default
-        // *track* gain (0.8), so reusing it here would bake a fixed -1.94 dB
-        // into every frozen buffer — a quieter version of the bug it replaces
-        // rather than a fix. The identity of a gain node is 1.
+    if (targetMixer === 'keepLive' || !includeAutomation) {
+        // Both `keepLive` and `!includeAutomation` leave the destination track's
+        // fader and panner live on replay, so the print must be made at unity (1)
+        // and centre (0) rather than the default track gain (0.8), which would
+        // bake a fixed -1.94 dB attenuation into the audio.
         return { ...track, devices, gain: UNITY_GAIN, pan: CENTRE_PAN };
     }
 
-    if (includeAutomation) {
-        return { ...track, devices };
-    }
-    return { ...track, devices, gain: NEUTRAL_GAIN, pan: NEUTRAL_PAN };
+    return { ...track, devices };
 }

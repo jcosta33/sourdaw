@@ -302,6 +302,7 @@ export async function scheduleTrackClips({
     const delayedRegionEndSeconds = regionBoundSeconds + compensationDelay;
 
     const allAutomationLanes = captured?.automationLanes ?? automationStore.value?.lanes ?? [];
+    const takeLanes = captured?.takeLanes;
     const buffers = captured?.buffers ?? audioBufferCache;
     const parameterLaw = captured?.deviceParameterLaw ?? offlineDeviceParameterLawState;
     const automationLanes = includeMixerAutomation
@@ -319,9 +320,14 @@ export async function scheduleTrackClips({
                 frozenBuffer: frozenBuf,
                 destinationNode: trackPreFaderTap ?? trackGainNode,
                 regionStartSec,
+                regionEndSeconds,
                 defaultTempo,
                 changes,
                 projectPpqEndpoints,
+                compensationInput,
+                allTracks,
+                takeLanes,
+                tempoTimeline,
                 warmupDelaySeconds,
                 tally,
                 tallyStartSeconds,
@@ -443,7 +449,7 @@ export async function scheduleTrackClips({
     }
 
     const clipsToProcess: { clip: ResolvedClip; padIndex: number; sourceTrack: Track }[] = [];
-    for (const clip of resolveTrackClipsWithComping(track.id, track.clips, captured?.takeLanes, tempoTimeline)) {
+    for (const clip of resolveTrackClipsWithComping(track.id, track.clips, takeLanes, tempoTimeline)) {
         clipsToProcess.push({ clip, padIndex: -1, sourceTrack: track });
     }
 
@@ -477,12 +483,7 @@ export async function scheduleTrackClips({
             if (!childTrack || (honorMuted && childTrack.muted) || childTrack.disabled) {
                 continue;
             }
-            const childClips = resolveTrackClipsWithComping(
-                childTrack.id,
-                childTrack.clips,
-                captured?.takeLanes,
-                tempoTimeline
-            );
+            const childClips = resolveTrackClipsWithComping(childTrack.id, childTrack.clips, takeLanes, tempoTimeline);
             clipsToProcess.push(...childClips.map((clip) => ({ clip, padIndex: index, sourceTrack: childTrack })));
         }
     }

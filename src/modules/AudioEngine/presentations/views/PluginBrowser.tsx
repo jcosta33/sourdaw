@@ -21,7 +21,6 @@ import { DawPickerRow } from '#/components/daw/DawPickerRow';
 import { Row, Stack } from '#/components/layout';
 import { Button } from '#/components/ui/button';
 import { Input } from '#/components/ui/input';
-import { Tooltip, TooltipContent, TooltipTrigger } from '#/components/ui/tooltip';
 import { useStore } from '#/infra/store/useStore';
 import { executeUserAppAction } from '#/modules/Command/useCases';
 import { pluginScanStore, defaultPluginScanState, type PluginScanState } from '#/modules/PluginHost/stores';
@@ -64,17 +63,12 @@ export const PluginBrowser = ({ selectedTrackId, searchQuery }: PluginBrowserPro
                     <Plug className="size-3 text-muted-foreground" aria-hidden="true" />
                     <DawEyebrowLabel size="sm">External Plugins</DawEyebrowLabel>
                 </Row>
-                <Tooltip>
-                    <TooltipTrigger asChild>
-                        <DawEmptyState
-                            compact
-                            icon={<Monitor className="size-5" aria-hidden="true" />}
-                            title="CLAP and VST®3 plugins"
-                            description="Desktop app required"
-                        />
-                    </TooltipTrigger>
-                    <TooltipContent side="top">{DISABLED_REASONS.nativePlugins}</TooltipContent>
-                </Tooltip>
+                <DawEmptyState
+                    compact
+                    icon={<Monitor className="size-5" aria-hidden="true" />}
+                    title="CLAP and VST®3 plugins"
+                    description={DISABLED_REASONS.nativePlugins}
+                />
             </Stack>
         );
     }

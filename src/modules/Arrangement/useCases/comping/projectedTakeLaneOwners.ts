@@ -299,6 +299,7 @@ const projectTakeLaneOwnersByActionType: {
     importMidiFile: keepOwners,
     normalizeClip: keepOwners,
     reverseClip: keepOwners,
+    setClipDenoiseAudio: keepOwners,
     restoreReversedClip: keepOwners,
     relinkClipAudioSources: keepOwners,
     glueClips: keepOwners,

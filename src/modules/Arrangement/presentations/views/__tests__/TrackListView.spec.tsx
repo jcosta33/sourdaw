@@ -300,12 +300,13 @@ describe('TrackListView', () => {
         expect(screen.getByRole('grid')).toHaveAttribute('aria-label', 'Track list');
     });
 
-    it('reserves scrollbar gutter on the track list scroll container', () => {
+    it('gives the rows the whole width of a list that still scrolls, with no bar or gutter of its own', () => {
         renderWithTooltip(<TrackListView />);
         const grid = screen.getByRole('grid', { name: 'Track list' });
         const scroller = grid.parentElement;
         expect(scroller).toHaveAttribute('role', 'presentation');
-        expect(scroller).toHaveClass('overflow-y-auto', 'overflow-x-hidden', '[scrollbar-gutter:stable]');
+        expect(scroller).toHaveClass('overflow-y-auto', 'overflow-x-hidden', '[scrollbar-width:none]!');
+        expect(scroller).not.toHaveClass('[scrollbar-gutter:stable]');
     });
 
     // No row draws a ring while the scroll area or the grid itself holds focus, and the browser would

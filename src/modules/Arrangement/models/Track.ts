@@ -117,6 +117,10 @@ export type Clip = {
     endBeat: number;
     type: 'audio' | 'midi';
     audioBufferId?: string;
+    /** Original un-denoised audio buffer ID preserved for A/B switching and re-denoising. */
+    originalAudioBufferId?: string;
+    /** Denoised audio buffer ID preserved for A/B switching. */
+    denoisedAudioBufferId?: string;
     /** Path or identifier of the audio file on disk (for pitch commits, external assets, etc.). */
     fileId?: string;
     /** Content-addressed hash of the audio file (SHA-256 via AssetTransfer).

@@ -979,8 +979,9 @@ for (const scale of [100, 125]) {
 type Place = { x: number; y: number; width: number; height: number };
 
 /**
- * A finger tap in the middle of a place, waited for until its click has reached the row. The row is
- * left saying what kind of pointer pressed it.
+ * A finger tap in the middle of a place, waited for until its click has reached the row. Raw touch
+ * dispatch is used rather than a synthesized tap gesture, which on headless Chromium can deliver
+ * the gesture's press without its click. The row is left saying what kind of pointer pressed it.
  */
 async function tapByFinger(session: CDPSession, row: Locator, place: Place): Promise<void> {
     await row.evaluate((element) => {
@@ -1000,11 +1001,11 @@ async function tapByFinger(session: CDPSession, row: Locator, place: Place): Pro
             once: true,
         });
     });
-    await session.send('Input.synthesizeTapGesture', {
-        x: place.x + place.width / 2,
-        y: place.y + place.height / 2,
-        gestureSourceType: 'touch',
-    });
+    const x = place.x + place.width / 2;
+    const y = place.y + place.height / 2;
+    await session.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
+    await expect(row).toHaveAttribute('data-pressed-by', 'touch');
+    await session.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
     await expect(row).toHaveAttribute('data-tapped', 'true');
 }
 

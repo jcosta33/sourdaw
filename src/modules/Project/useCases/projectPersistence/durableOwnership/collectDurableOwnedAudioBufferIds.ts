@@ -22,11 +22,15 @@ function collectTrackBufferIds(track: HydratableProjectTrack, ids: Set<string>):
     collectAudioBufferId(track.frozenBufferId, ids);
     collectAudioBufferId(track.freezeState?.frozenBufferId, ids);
     for (const clip of track.clips) {
-        collectAudioBufferId(clip.bufferId, ids);
+        collectAudioBufferId(clip.bufferId ?? clip.audioBufferId, ids);
+        collectAudioBufferId(clip.originalAudioBufferId, ids);
+        collectAudioBufferId(clip.denoisedAudioBufferId, ids);
     }
     for (const alternative of track.alternatives ?? []) {
         for (const clip of alternative.clips) {
-            collectAudioBufferId(clip.bufferId, ids);
+            collectAudioBufferId(clip.bufferId ?? clip.audioBufferId, ids);
+            collectAudioBufferId(clip.originalAudioBufferId, ids);
+            collectAudioBufferId(clip.denoisedAudioBufferId, ids);
         }
     }
 }
@@ -60,8 +64,10 @@ function collectSnapshotBufferIds(snapshot: HydratableProjectData, ids: Set<stri
 type LiveAudioTrack = {
     frozenBufferId?: string;
     freezeState?: { frozenBufferId?: string };
-    clips: readonly { audioBufferId?: string }[];
-    alternatives?: readonly { clips: readonly { audioBufferId?: string }[] }[];
+    clips: readonly { audioBufferId?: string; originalAudioBufferId?: string; denoisedAudioBufferId?: string }[];
+    alternatives?: readonly {
+        clips: readonly { audioBufferId?: string; originalAudioBufferId?: string; denoisedAudioBufferId?: string }[];
+    }[];
 };
 
 function collectLiveTrackBufferIds(tracks: readonly LiveAudioTrack[], ids: Set<string>): void {
@@ -70,10 +76,14 @@ function collectLiveTrackBufferIds(tracks: readonly LiveAudioTrack[], ids: Set<s
         collectAudioBufferId(track.freezeState?.frozenBufferId, ids);
         for (const clip of track.clips) {
             collectAudioBufferId(clip.audioBufferId, ids);
+            collectAudioBufferId(clip.originalAudioBufferId, ids);
+            collectAudioBufferId(clip.denoisedAudioBufferId, ids);
         }
         for (const alternative of track.alternatives ?? []) {
             for (const clip of alternative.clips) {
                 collectAudioBufferId(clip.audioBufferId, ids);
+                collectAudioBufferId(clip.originalAudioBufferId, ids);
+                collectAudioBufferId(clip.denoisedAudioBufferId, ids);
             }
         }
     }

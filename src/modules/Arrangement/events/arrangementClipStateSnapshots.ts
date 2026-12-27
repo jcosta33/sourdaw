@@ -10,6 +10,8 @@ export type ClipStateSnapshot = {
     readonly endBeat: number;
     readonly type: 'audio' | 'midi';
     readonly audioBufferId?: string;
+    readonly originalAudioBufferId?: string;
+    readonly denoisedAudioBufferId?: string;
     readonly fileId?: string;
     readonly assetHash?: string;
     readonly audioOffsetBeats?: number;

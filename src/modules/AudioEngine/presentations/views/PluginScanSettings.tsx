@@ -20,7 +20,6 @@ import { DawMicroBadge } from '#/components/daw/DawMicroBadge';
 import { DawReadoutRow } from '#/components/daw/DawReadoutRow';
 import { Row, Stack } from '#/components/layout';
 import { Button } from '#/components/ui/button';
-import { Tooltip, TooltipContent, TooltipTrigger } from '#/components/ui/tooltip';
 import { useStore } from '#/infra/store/useStore';
 import { pluginScanStore, defaultPluginScanState } from '#/modules/PluginHost/stores';
 import {
@@ -70,18 +69,13 @@ export const PluginScanSettings = (): ReactElement | null => {
         return (
             <Stack as="section" gap={1.5}>
                 <PluginPathsHeading />
-                <Tooltip>
-                    <TooltipTrigger asChild>
-                        <DawEmptyState
-                            compact
-                            plain
-                            icon={<Monitor className="size-4" aria-hidden="true" />}
-                            title="Plugin scanning unavailable"
-                            description="Desktop app required"
-                        />
-                    </TooltipTrigger>
-                    <TooltipContent side="top">{DISABLED_REASONS.pluginScanning}</TooltipContent>
-                </Tooltip>
+                <DawEmptyState
+                    compact
+                    plain
+                    icon={<Monitor className="size-4" aria-hidden="true" />}
+                    title="Plugin scanning unavailable"
+                    description={DISABLED_REASONS.pluginScanning}
+                />
             </Stack>
         );
     }

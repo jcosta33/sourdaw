@@ -102,3 +102,15 @@ When one batch member snapshots state produced by an earlier member, inspect the
 A main-thread task the product can split, defer or move off-thread keeps an absolute ceiling, such as no task of 50 ms or more. A single third-party operation the product cannot split is bounded against the same operation measured in the same page and run: a robust figure over several standalone samples plus a stated margin for the work that has to share its task. Never gate on a bare wall-clock figure that only a slower runner reaches.
 
 **Why:** a ceiling that an irreducible operation reaches only on a slower runner fails without any product change, and teaches people to retry. A relative bound still fails when the product adds work to that task.
+
+### 13. Emit bounded failure diagnostics before a stalled successor cancels the run
+
+A test reporter or diagnostic harness must write bounded failure details (error message and location) as each case finishes rather than buffering them until end-of-run. Its regression test must hold a later case open, confirm the successor has started and the runner is still alive, and assert the earlier failure is already visible in output.
+
+**Why:** buffering diagnostics until the final report hides the original failure whenever a later case hangs or a job deadline cancels the run.
+
+### 14. Compose whole-case deadlines from sequential child timeouts and reject child errors
+
+When a test spawns sequential child processes with per-child timeouts, enumerate every child call and compute the outer case deadline from the sum of those child timeouts plus fixture and cleanup headroom — never a smaller arbitrary wall-clock constant. Verify the composed deadline also fits inside any outer guard or job timeout. Assert each child returned no spawn or timeout error (`result.error === undefined`) before checking exit status or output; lowering the child timeout to `1` ms must fail that assertion rather than pass or fail only downstream. Raising a parent deadline never excuses swallowing a child error.
+
+**Why:** an outer deadline shorter than the sum of valid child timeouts aborts slow-but-healthy runs without naming the child cause, while checking only exit status or stdout can mask spawn and timeout errors.

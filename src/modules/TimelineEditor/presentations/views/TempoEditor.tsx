@@ -13,11 +13,14 @@ import { cn } from '#/utils/Styles/cn';
 
 import { useTempoEditorState } from '../hooks/useTempoEditorState';
 
+import { TimeSignatureControl } from './TimeSignatureControl';
+
 const TEMPO_FIELD_DESCRIPTION_ID = 'tempo-field-description';
 const TEMPO_FIELD_LABEL = 'Tempo BPM';
 
 export const TempoEditor = (): ReactElement => {
     const time = useTempoEditorState();
+    const { setMapTriggerElement, setMapPanelElement } = time;
 
     // Keep the accessible name stable for voice control. The tooltip,
     // description, read-only state, visible badge, and live status carry the
@@ -108,7 +111,7 @@ export const TempoEditor = (): ReactElement => {
             <Tooltip>
                 <TooltipTrigger asChild>
                     <Button
-                        ref={time.mapTriggerRef}
+                        ref={setMapTriggerElement}
                         variant="ghost"
                         size="icon-xs"
                         onClick={() => time.setMapOpen(!time.mapOpen)}
@@ -147,70 +150,11 @@ export const TempoEditor = (): ReactElement => {
                 </TooltipTrigger>
                 <TooltipContent>{tempoField.editable ? 'Tap to set tempo' : tempoFieldHint}</TooltipContent>
             </Tooltip>
-            {time.editingTimeSig ? (
-                <Row gap={0.5}>
-                    <DawCompactInput
-                        type="number"
-                        value={time.numValue}
-                        onChange={(event) => time.setNumValue(event.target.value)}
-                        onKeyDown={(event) => {
-                            if (event.nativeEvent.isComposing) {
-                                return;
-                            }
-                            if (event.key === 'Enter') {
-                                time.commitTimeSig();
-                            }
-                            if (event.key === 'Escape') {
-                                time.cancelTimeSigEdit();
-                            }
-                        }}
-                        size="micro"
-                        align="center"
-                        monospace
-                        className="w-8"
-                        min={1}
-                        max={32}
-                        autoFocus
-                        aria-label="Time signature numerator"
-                    />
-                    <span className="text-xs text-muted-foreground">/</span>
-                    <DawCompactSelect
-                        value={time.denValue}
-                        onChange={(event) => time.setDenValue(event.target.value)}
-                        onBlur={time.commitTimeSig}
-                        align="center"
-                        className="w-10 font-mono"
-                        aria-label="Time signature denominator"
-                    >
-                        <option value="2">2</option>
-                        <option value="4">4</option>
-                        <option value="8">8</option>
-                        <option value="16">16</option>
-                    </DawCompactSelect>
-                </Row>
-            ) : (
-                <Tooltip>
-                    <TooltipTrigger asChild>
-                        <Button
-                            variant="ghost"
-                            size="sm"
-                            onClick={time.startTimeSigEdit}
-                            aria-label={`Time signature: ${time.transport.timeSignatureNumerator}/${time.transport.timeSignatureDenominator}. Click to edit.`}
-                            data-testid="transport-time-signature"
-                            className="px-2 py-0.5"
-                        >
-                            <span className="text-lg font-mono font-medium text-muted-foreground">
-                                {time.transport.timeSignatureNumerator}/{time.transport.timeSignatureDenominator}
-                            </span>
-                        </Button>
-                    </TooltipTrigger>
-                    <TooltipContent>Click to edit time signature</TooltipContent>
-                </Tooltip>
-            )}
+            <TimeSignatureControl control={time.timeSignatureControl} />
             {time.mapOpen
                 ? createPortal(
                       <div
-                          ref={time.mapPanelRef}
+                          ref={setMapPanelElement}
                           role="dialog"
                           aria-label="Tempo map editor"
                           className="daw-floating-surface fixed z-50 w-[22rem] rounded-lg p-2"
