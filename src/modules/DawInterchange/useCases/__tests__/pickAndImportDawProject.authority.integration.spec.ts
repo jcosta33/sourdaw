@@ -8,6 +8,9 @@ import {
     installNativePreparationWorker,
     settleNativePreparationWorkers,
 } from '#/helpers/__tests__/nativePreparationWorker';
+import { extractSha256Hex, hashBytesSha256 } from '#/infra/archive/contentHash';
+import { createCrc32 } from '#/infra/archive/crc32';
+import { createStreamingStoreZipWriter } from '#/infra/archive/createStreamingStoreZipWriter';
 import { Container } from '#/infra/di/Container';
 import { createEventBus } from '#/infra/events/createEventBus';
 import {
@@ -95,10 +98,12 @@ function mockNextBrowserPickedFile(file: File): ReturnType<typeof vi.spyOn> {
     });
 }
 
-function createSourdawProjectFile(title: string, trackName: string): File {
+async function createSourdawProjectFile(title: string, trackName: string): Promise<File> {
+    const projectId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
     const data = {
-        version: 1,
+        version: 2,
         meta: {
+            projectId,
             name: title,
             createdAt: 1_700_000_000_000,
             updatedAt: 1_700_000_000_000,
@@ -113,7 +118,51 @@ function createSourdawProjectFile(title: string, trackName: string): File {
             ],
         },
     };
-    return new File([JSON.stringify(data)], `${title}.sourdaw`, { type: 'application/json' });
+    const encoder = new TextEncoder();
+    const snapshotBytes = encoder.encode(JSON.stringify(data));
+    const snapshotHash = hashBytesSha256(snapshotBytes);
+    const snapshotPath = `snapshot.${extractSha256Hex(snapshotHash)}.json`;
+    const manifestBytes = encoder.encode(
+        JSON.stringify({
+            format: 'sourdaw-portable-v1',
+            version: 1,
+            projectId,
+            snapshot: { path: snapshotPath, contentHash: snapshotHash, byteLength: snapshotBytes.byteLength },
+            assets: [],
+            missingBufferIds: [],
+            originalMedia: [],
+            unavailableOriginals: [],
+        })
+    );
+    const chunks: Uint8Array<ArrayBuffer>[] = [];
+    const writer = createStreamingStoreZipWriter({
+        sink: (chunk) => {
+            chunks.push(chunk);
+        },
+    });
+    const snapshotCrc = createCrc32();
+    snapshotCrc.update(snapshotBytes);
+    await writer.beginEntry({ path: snapshotPath, byteLength: snapshotBytes.byteLength, crc32: snapshotCrc.digest() });
+    await writer.write(snapshotBytes);
+    await writer.endEntry();
+    const manifestCrc = createCrc32();
+    manifestCrc.update(manifestBytes);
+    await writer.beginEntry({
+        path: 'manifest.json',
+        byteLength: manifestBytes.byteLength,
+        crc32: manifestCrc.digest(),
+    });
+    await writer.write(manifestBytes);
+    await writer.endEntry();
+    await writer.finish();
+    const total = chunks.reduce((sum, chunk) => sum + chunk.byteLength, 0);
+    const archive = new Uint8Array(new ArrayBuffer(total));
+    let offset = 0;
+    for (const chunk of chunks) {
+        archive.set(chunk, offset);
+        offset += chunk.byteLength;
+    }
+    return new File([archive], `${title}.sourdaw`, { type: 'application/octet-stream' });
 }
 
 async function importRuntime() {
@@ -375,7 +424,7 @@ describe('pickAndImportDawProject authority and delayed read intent', () => {
             'stale.dawproject',
             dawProjectBytes('Stale DAWproject', 'Stale Lead', true)
         );
-        const sourdawFile = createSourdawProjectFile('Opened Sourdaw', 'Sourdaw Track');
+        const sourdawFile = await createSourdawProjectFile('Opened Sourdaw', 'Sourdaw Track');
         mocks.pickFiles.mockResolvedValueOnce([dawFile]);
         mockNextBrowserPickedFile(sourdawFile);
         const save = Promise.withResolvers<'save-closed-takes'>();
@@ -409,7 +458,7 @@ describe('pickAndImportDawProject authority and delayed read intent', () => {
         } = createDawProjectFile('stale.dawproject', dawProjectBytes('Stale DAWproject', 'Stale Lead', true), {
             delayed: true,
         });
-        const sourdawFile = createSourdawProjectFile('Opened Sourdaw', 'Sourdaw Track');
+        const sourdawFile = await createSourdawProjectFile('Opened Sourdaw', 'Sourdaw Track');
         mocks.pickFiles.mockResolvedValueOnce([dawFile]);
         mockNextBrowserPickedFile(sourdawFile);
 

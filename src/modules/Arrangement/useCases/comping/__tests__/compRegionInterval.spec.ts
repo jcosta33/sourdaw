@@ -7,7 +7,9 @@ import { TrackDummy } from '../../../__tests__/TrackDummy';
 import { type CompRegion } from '../../../models/TakeLane';
 import { takeLaneStore } from '../../../stores/takeLaneStore';
 import { trackStore } from '../../../stores/trackStore';
+import { preparedClipSplits } from '../../clipEditing/preparedClipSplit';
 import { compRegionInterval } from '../compRegionInterval';
+import { projectTakeLaneStateThroughActionPrefix } from '../projectTakeLaneStateThroughActionPrefix';
 
 const takes = ['a', 'b', 'c', 'd'].map((id) => ({
     id,
@@ -650,6 +652,129 @@ describe('compRegionInterval', () => {
             const actions = [detectTempo, setCompRegion];
 
             expect(compRegionInterval.capturePatchAfterPrefix(input, { actions, actionIndex: 1 })).not.toBeNull();
+        });
+    });
+
+    describe('projectTakeLaneStateThroughActionPrefix for clip split actions', () => {
+        it('projects prepared splitClip re-key transitions and restoreClipSplitState undo/redo legs', () => {
+            const leftClip = ClipDummy.create({
+                id: 'clip-a',
+                trackId: 'track-1',
+                type: 'audio',
+                startBeat: 0,
+                endBeat: 4,
+            });
+            const rightClip = ClipDummy.create({
+                id: 'clip-a-right',
+                trackId: 'track-1',
+                type: 'audio',
+                startBeat: 4,
+                endBeat: 8,
+            });
+            const originalTake = {
+                id: 'take-a',
+                clipId: 'clip-a',
+                name: 'A',
+                startBeat: 0,
+                endBeat: 8,
+                selected: true,
+            };
+            const reKeyedTake = {
+                id: 'take-a',
+                clipId: 'clip-a',
+                name: 'A',
+                startBeat: 0,
+                endBeat: 4,
+                selected: true,
+            };
+            const initialLane = {
+                id: 'lane-1',
+                trackId: 'track-1',
+                takes: [originalTake],
+                activeCompRegions: [],
+            };
+            const transition = {
+                laneId: 'lane-1',
+                trackId: 'track-1',
+                takesBefore: [originalTake],
+                takesAfter: [reKeyedTake],
+                regionsBefore: [],
+                regionsAfter: [],
+            };
+            const emptyMidi = {
+                notes: { present: false, value: [] },
+                controlChanges: { present: false, value: [] },
+                pitchBends: { present: false, value: [] },
+            };
+            const unsplitSnapshot = {
+                trackId: 'track-1',
+                leftClip: { ...leftClip, endBeat: 8 },
+                rightClip: null,
+                rightClipIndex: 1,
+                sourceMidi: emptyMidi,
+                rightMidi: emptyMidi,
+            };
+            const splitSnapshot = {
+                trackId: 'track-1',
+                leftClip,
+                rightClip,
+                rightClipIndex: 1,
+                sourceMidi: emptyMidi,
+                rightMidi: emptyMidi,
+            };
+            const splitAction: Extract<AppAction, { type: 'splitClip' }> = {
+                type: 'splitClip',
+                payload: { clipId: 'clip-a', beat: 4, rightClipId: rightClip.id },
+            };
+            preparedClipSplits.set(splitAction, {
+                adjustedMediaSplit: 4,
+                previous: unsplitSnapshot,
+                next: splitSnapshot,
+                rightClipId: rightClip.id,
+                targetNoteIds: [],
+                takeReKeyTransitions: [transition],
+            });
+
+            const afterSplit = projectTakeLaneStateThroughActionPrefix(
+                { lanes: [initialLane] },
+                { actions: [splitAction], actionIndex: 1 },
+                'capture'
+            );
+            expect(afterSplit?.lanes[0]?.takes).toEqual([reKeyedTake]);
+
+            const undoSplit: AppAction = {
+                type: 'restoreClipSplitState',
+                payload: {
+                    clipId: leftClip.id,
+                    rightClipId: rightClip.id,
+                    expected: splitSnapshot,
+                    replacement: unsplitSnapshot,
+                    reKeyedTakeLanes: [transition],
+                },
+            };
+            const afterUndo = projectTakeLaneStateThroughActionPrefix(
+                { lanes: afterSplit!.lanes },
+                { actions: [undoSplit], actionIndex: 1 },
+                'validate'
+            );
+            expect(afterUndo?.lanes[0]?.takes).toEqual([originalTake]);
+
+            const redoSplit: AppAction = {
+                type: 'restoreClipSplitState',
+                payload: {
+                    clipId: leftClip.id,
+                    rightClipId: rightClip.id,
+                    expected: unsplitSnapshot,
+                    replacement: splitSnapshot,
+                    reKeyedTakeLanes: [transition],
+                },
+            };
+            const afterRedo = projectTakeLaneStateThroughActionPrefix(
+                { lanes: afterUndo!.lanes },
+                { actions: [redoSplit], actionIndex: 1 },
+                'validate'
+            );
+            expect(afterRedo?.lanes[0]?.takes).toEqual([reKeyedTake]);
         });
     });
 });

@@ -208,7 +208,7 @@ export const TrackDevicesSection = ({ track, onSelectDevice }: TrackDevicesSecti
             />
             <DawHeaderBand
                 compact
-                className="mb-2 rounded-sm"
+                placement="inPanel"
                 title="Devices"
                 actions={
                     <Popover open={showDeviceMenu} onOpenChange={setShowDeviceMenu}>
@@ -228,7 +228,7 @@ export const TrackDevicesSection = ({ track, onSelectDevice }: TrackDevicesSecti
                             sideOffset={4}
                             role="menu"
                             aria-label="Add device"
-                            className="daw-floating-surface w-48 p-0 py-1 rounded-md"
+                            className="daw-floating-surface w-48 p-0 py-1"
                         >
                             <DawMenuSectionLabel>Effects</DawMenuSectionLabel>
                             {effectPlugins.map((plugin) => (
@@ -341,7 +341,7 @@ export const TrackDevicesSection = ({ track, onSelectDevice }: TrackDevicesSecti
                                                 : 'Desktop app required'}
                                         </DawMenuDisabledRow>
                                     </TooltipTrigger>
-                                    <TooltipContent side="left" className="max-w-56 text-center">
+                                    <TooltipContent side="left">
                                         {platformCapabilities.hasNativePlugins
                                             ? 'Scan for plugins in Preferences → Plugin Paths'
                                             : DISABLED_REASONS.nativePlugins}
@@ -522,7 +522,7 @@ export const TrackDevicesSection = ({ track, onSelectDevice }: TrackDevicesSecti
                                                         : openPluginGui(device.externalInstanceId!));
                                                 }}
                                             >
-                                                <LayoutGrid className="size-3 text-primary" />
+                                                <LayoutGrid className="size-3 text-text-secondary" />
                                             </Button>
                                         </TooltipTrigger>
                                         <TooltipContent side="top">
@@ -550,7 +550,7 @@ export const TrackDevicesSection = ({ track, onSelectDevice }: TrackDevicesSecti
                                                     stateReplaceInputRef.current?.click();
                                                 }}
                                             >
-                                                <FileUp className="size-3 text-primary" />
+                                                <FileUp className="size-3 text-text-secondary" />
                                             </Button>
                                         </TooltipTrigger>
                                         <TooltipContent side="top">
@@ -577,14 +577,15 @@ export const TrackDevicesSection = ({ track, onSelectDevice }: TrackDevicesSecti
                     ))}
                 </div>
             ) : (
-                <DawBlockedState
-                    compact
-                    className="mx-1"
-                    eyebrow="Device Rack"
-                    title="Nothing in the oven yet"
-                    description="Hit + to add an instrument, effect, utility, or analyzer."
-                    summary="The rack can host built-in effects, analyzers, and desktop plugins when available."
-                />
+                <div className="mx-1">
+                    <DawBlockedState
+                        compact
+                        eyebrow="Device Rack"
+                        title="Nothing in the oven yet"
+                        description="Hit + to add an instrument, effect, utility, or analyzer."
+                        summary="The rack can host built-in effects, analyzers, and desktop plugins when available."
+                    />
+                </div>
             )}
         </div>
     );

@@ -78,7 +78,7 @@ export type {
     AdjustmentRegion,
 } from './adjustmentLayer';
 
-export { vcaGroupStore, defaultVcaGroupState, deriveVcaMultiplier, getVcaGroupsState } from './vcaGroupStore';
+export { vcaGroupStore, defaultVcaGroupState, deriveVcaMultiplier, findActiveVcaTrack } from './vcaGroupStore';
 export type { VcaGroupState } from './vcaGroupStore';
 
 export { grooveStore } from './grooveStore';

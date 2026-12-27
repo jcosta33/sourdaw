@@ -330,6 +330,27 @@ describe('lane undo round-trips (#4795)', () => {
             expect(storedPBs()).toEqual([recorded]);
         });
 
+        it('remove: undo restores an MPE switch point with its noteStartOnly mark', () => {
+            const switchRow = { id: 'pb-switch', value: 0, beat: 2, channel: 0, noteStartOnly: true };
+            midiStore.set({ notesByClipId: {}, ccByClipId: {}, pitchBendByClipId: { 'clip-1': [switchRow] } });
+            renderLane();
+            const point = document.querySelector('[data-pb-point="true"]');
+            expect(point).not.toBeNull();
+
+            fireEvent.doubleClick(point!);
+            expect(storedPBs()).toEqual([]);
+            const entry = lastEntry();
+
+            entry.undo();
+            expect(storedPBs()).toEqual([switchRow]);
+
+            entry.redo();
+            expect(storedPBs()).toEqual([]);
+
+            entry.undo();
+            expect(storedPBs()).toEqual([switchRow]);
+        });
+
         it('remove: undo re-creates the removed point under its own id, and redo still removes it', () => {
             midiStore.set({
                 notesByClipId: {},

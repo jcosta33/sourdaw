@@ -1,13 +1,18 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { automationStore } from '#/modules/Automation/stores';
+import { type AppAction } from '#/utils/handlerContract';
+
+import { defaultTimelineEditingState, timelineEditingStore } from '../../../stores/timelineEditingStore';
 import { handleNudgeClip } from '../handleNudgeClip';
 
 const mocks = vi.hoisted(() => ({
     nudgeClip: vi.fn(),
-    getTrackStoreState:
-        vi.fn<
-            () => { tracks: { id: string; clips: { id: string; startBeat: number; endBeat?: number }[] }[] } | null
-        >(),
+    getTrackStoreState: vi.fn<
+        () => {
+            tracks: { id: string; clips: { id: string; trackId?: string; startBeat: number; endBeat?: number }[] }[];
+        } | null
+    >(),
 }));
 
 vi.mock('../../../useCases/clipEditing/nudgeClip', () => ({
@@ -22,6 +27,13 @@ describe('handleNudgeClip', () => {
     beforeEach(() => {
         vi.clearAllMocks();
         mocks.getTrackStoreState.mockReturnValue(null);
+        automationStore.set({ lanes: [] });
+        timelineEditingStore.set(defaultTimelineEditingState);
+    });
+
+    afterEach(() => {
+        automationStore.set({ lanes: [] });
+        timelineEditingStore.set(defaultTimelineEditingState);
     });
 
     it('executes nudgeClip with the provided payload', () => {
@@ -125,6 +137,335 @@ describe('handleNudgeClip', () => {
             })
         ).toEqual({ status: 'written' });
         expect(mocks.nudgeClip).toHaveBeenCalledWith('c1', 1);
+    });
+
+    it('describes prefix-projected automation lanes for a second nudge in a batch', () => {
+        mocks.getTrackStoreState.mockReturnValue({
+            tracks: [{ id: 't1', clips: [{ id: 'c1', trackId: 't1', startBeat: 1, endBeat: 9 }] }],
+        });
+        automationStore.set({
+            lanes: [
+                {
+                    id: 'lane-1',
+                    trackId: 't1',
+                    clipId: 'c1',
+                    parameterId: 'gain',
+                    parameterName: 'Gain',
+                    points: [
+                        { id: 'p1', beat: 0.5, value: 0.25, curve: 'linear', tension: 0 },
+                        { id: 'p2', beat: 1.25, value: 0.75, curve: 'linear', tension: 0 },
+                    ],
+                    objects: [],
+                    visible: true,
+                    enabled: true,
+                    collapsed: false,
+                    minValue: 0,
+                    maxValue: 1,
+                },
+            ],
+        });
+
+        const actions: AppAction[] = [
+            { type: 'nudgeClip', payload: { clipId: 'c1', beats: -2 } },
+            { type: 'nudgeClip', payload: { clipId: 'c1', beats: 1 } },
+        ];
+        const desc = handleNudgeClip.describe(actions[1] as Extract<AppAction, { type: 'nudgeClip' }>, {
+            actions,
+            actionIndex: 1,
+        });
+
+        expect(desc.inverseAction).toEqual({
+            type: 'nudgeClip',
+            payload: {
+                clipId: 'c1',
+                beats: -1,
+                expectedPlacement: { startBeat: 1, endBeat: 9 },
+                placement: { startBeat: 0, endBeat: 8 },
+                expectedAutomationLanes: [
+                    {
+                        id: 'lane-1',
+                        trackId: 't1',
+                        points: [
+                            { id: 'p1', beat: 1, value: 0.25, curve: 'linear', tension: 0 },
+                            { id: 'p2', beat: 1.25, value: 0.75, curve: 'linear', tension: 0 },
+                        ],
+                    },
+                ],
+                automationLanes: [
+                    {
+                        id: 'lane-1',
+                        trackId: 't1',
+                        points: [
+                            { id: 'p1', beat: 0, value: 0.25, curve: 'linear', tension: 0 },
+                            { id: 'p2', beat: 0.25, value: 0.75, curve: 'linear', tension: 0 },
+                        ],
+                    },
+                ],
+            },
+        });
+    });
+
+    it('validates expectedAutomationLanes against prefix-projected lanes in a recorded multi-action batch', () => {
+        mocks.getTrackStoreState.mockReturnValue({
+            tracks: [{ id: 't1', clips: [{ id: 'c1', trackId: 't1', startBeat: 1, endBeat: 9 }] }],
+        });
+        automationStore.set({
+            lanes: [
+                {
+                    id: 'lane-1',
+                    trackId: 't1',
+                    clipId: 'c1',
+                    parameterId: 'gain',
+                    parameterName: 'Gain',
+                    points: [
+                        { id: 'p1', beat: 0.5, value: 0.25, curve: 'linear', tension: 0 },
+                        { id: 'p2', beat: 1.25, value: 0.75, curve: 'linear', tension: 0 },
+                    ],
+                    objects: [],
+                    visible: true,
+                    enabled: true,
+                    collapsed: false,
+                    minValue: 0,
+                    maxValue: 1,
+                },
+            ],
+        });
+
+        const makeLaneSnapshot = (beats: [number, number]) => [
+            {
+                id: 'lane-1',
+                trackId: 't1',
+                points: [
+                    { id: 'p1', beat: beats[0], value: 0.25, curve: 'linear' as const, tension: 0 },
+                    { id: 'p2', beat: beats[1], value: 0.75, curve: 'linear' as const, tension: 0 },
+                ],
+            },
+        ];
+
+        const makeRecordedNudge = (
+            expectedBeats: [number, number],
+            nextBeats: [number, number]
+        ): Extract<AppAction, { type: 'nudgeClip' }> => ({
+            type: 'nudgeClip',
+            payload: {
+                clipId: 'c1',
+                beats: 1,
+                expectedPlacement: { startBeat: 0, endBeat: 8 },
+                placement: { startBeat: 1, endBeat: 9 },
+                expectedAutomationLanes: makeLaneSnapshot(expectedBeats),
+                automationLanes: makeLaneSnapshot(nextBeats),
+            },
+        });
+
+        const matchingSecondNudge = makeRecordedNudge([0, 0.25], [1, 1.25]);
+        const liveBeatsSecondNudge = makeRecordedNudge([0.5, 1.25], [1, 1.25]);
+        const peerMutatedSecondNudge = makeRecordedNudge([3, 4], [1, 1.25]);
+        const priorNudge: AppAction = { type: 'nudgeClip', payload: { clipId: 'c1', beats: -2 } };
+
+        expect(
+            handleNudgeClip.validate?.(matchingSecondNudge, {
+                actions: [priorNudge, matchingSecondNudge],
+                actionIndex: 1,
+                replaysRecordedHistory: true,
+            })
+        ).toBe(true);
+
+        expect(
+            handleNudgeClip.validate?.(liveBeatsSecondNudge, {
+                actions: [priorNudge, liveBeatsSecondNudge],
+                actionIndex: 1,
+                replaysRecordedHistory: true,
+            })
+        ).toBe(false);
+
+        expect(
+            handleNudgeClip.validate?.(peerMutatedSecondNudge, {
+                actions: [priorNudge, peerMutatedSecondNudge],
+                actionIndex: 1,
+                replaysRecordedHistory: true,
+            })
+        ).toBe(false);
+
+        const priorTrim: AppAction = { type: 'trimClipStart', payload: { clipId: 'c1', newStartBeat: 2 } };
+        const staleAfterTrim: Extract<AppAction, { type: 'nudgeClip' }> = {
+            type: 'nudgeClip',
+            payload: {
+                clipId: 'c1',
+                beats: -2,
+                expectedPlacement: { startBeat: 2, endBeat: 9 },
+                placement: { startBeat: 0, endBeat: 7 },
+                expectedAutomationLanes: makeLaneSnapshot([3, 4]),
+                automationLanes: makeLaneSnapshot([0, 0.25]),
+            },
+        };
+        expect(
+            handleNudgeClip.validate?.(staleAfterTrim, {
+                actions: [priorTrim, staleAfterTrim],
+                actionIndex: 1,
+                replaysRecordedHistory: true,
+            })
+        ).toBe(false);
+    });
+
+    it('omits automation lane snapshots when a prior removeClip relies on implicit rippleEditing', () => {
+        mocks.getTrackStoreState.mockReturnValue({
+            tracks: [{ id: 't1', clips: [{ id: 'c1', trackId: 't1', startBeat: 2, endBeat: 6 }] }],
+        });
+        automationStore.set({
+            lanes: [
+                {
+                    id: 'lane-1',
+                    trackId: 't1',
+                    clipId: 'c1',
+                    parameterId: 'gain',
+                    parameterName: 'Gain',
+                    points: [{ id: 'p1', beat: 3, value: 0.5, curve: 'linear', tension: 0 }],
+                    objects: [],
+                    visible: true,
+                    enabled: true,
+                    collapsed: false,
+                    minValue: 0,
+                    maxValue: 1,
+                },
+            ],
+        });
+        timelineEditingStore.set({ ...defaultTimelineEditingState, rippleEditing: true });
+
+        const actions: AppAction[] = [
+            { type: 'removeClip', payload: { clipId: 'other-clip' } },
+            { type: 'nudgeClip', payload: { clipId: 'c1', beats: 1 } },
+        ];
+        const desc = handleNudgeClip.describe(actions[1] as Extract<AppAction, { type: 'nudgeClip' }>, {
+            actions,
+            actionIndex: 1,
+        });
+
+        expect(desc.inverseAction).toEqual({
+            type: 'nudgeClip',
+            payload: {
+                clipId: 'c1',
+                beats: -1,
+                expectedPlacement: { startBeat: 3, endBeat: 7 },
+                placement: { startBeat: 2, endBeat: 6 },
+            },
+        });
+    });
+
+    it('omits automation lane snapshots when a prior nudge has non-finite beats or automationLanes without placement', () => {
+        mocks.getTrackStoreState.mockReturnValue({
+            tracks: [{ id: 't1', clips: [{ id: 'c1', trackId: 't1', startBeat: 2, endBeat: 6 }] }],
+        });
+        automationStore.set({
+            lanes: [
+                {
+                    id: 'lane-1',
+                    trackId: 't1',
+                    clipId: 'c1',
+                    parameterId: 'gain',
+                    parameterName: 'Gain',
+                    points: [{ id: 'p1', beat: 3, value: 0.5, curve: 'linear', tension: 0 }],
+                    objects: [],
+                    visible: true,
+                    enabled: true,
+                    collapsed: false,
+                    minValue: 0,
+                    maxValue: 1,
+                },
+            ],
+        });
+
+        const nonFinitePrior: AppAction[] = [
+            {
+                type: 'nudgeClip',
+                payload: {
+                    clipId: 'c1',
+                    beats: Number.NaN,
+                    placement: { startBeat: 2, endBeat: 6 },
+                },
+            },
+            { type: 'nudgeClip', payload: { clipId: 'c1', beats: 1 } },
+        ];
+        const nonFiniteDesc = handleNudgeClip.describe(nonFinitePrior[1] as Extract<AppAction, { type: 'nudgeClip' }>, {
+            actions: nonFinitePrior,
+            actionIndex: 1,
+        });
+        expect(nonFiniteDesc.inverseAction).toEqual({
+            type: 'nudgeClip',
+            payload: {
+                clipId: 'c1',
+                beats: -1,
+                expectedPlacement: { startBeat: 3, endBeat: 7 },
+                placement: { startBeat: 2, endBeat: 6 },
+            },
+        });
+
+        const lanesWithoutPlacement: AppAction[] = [
+            {
+                type: 'nudgeClip',
+                payload: {
+                    clipId: 'c1',
+                    beats: 1,
+                    automationLanes: [
+                        {
+                            id: 'lane-1',
+                            trackId: 't1',
+                            points: [{ id: 'p1', beat: 4, value: 0.5, curve: 'linear', tension: 0 }],
+                        },
+                    ],
+                },
+            },
+            { type: 'nudgeClip', payload: { clipId: 'c1', beats: 1 } },
+        ];
+        const missingPlacementDesc = handleNudgeClip.describe(
+            lanesWithoutPlacement[1] as Extract<AppAction, { type: 'nudgeClip' }>,
+            {
+                actions: lanesWithoutPlacement,
+                actionIndex: 1,
+            }
+        );
+        expect(missingPlacementDesc.inverseAction).toEqual({
+            type: 'nudgeClip',
+            payload: {
+                clipId: 'c1',
+                beats: -1,
+                expectedPlacement: { startBeat: 4, endBeat: 8 },
+                placement: { startBeat: 3, endBeat: 7 },
+            },
+        });
+
+        const alphaWithoutPlacement: Extract<AppAction, { type: 'nudgeClip' }> = {
+            type: 'nudgeClip',
+            payload: {
+                clipId: 'c1',
+                beats: 1,
+                automationLanes: [
+                    {
+                        id: 'lane-1',
+                        trackId: 't1',
+                        points: [{ id: 'p1', beat: 4, value: 0.5, curve: 'linear', tension: 0 }],
+                    },
+                ],
+            },
+        };
+        const alphaDesc = handleNudgeClip.describe(alphaWithoutPlacement);
+        expect(alphaDesc.inverseAction).toEqual({
+            type: 'nudgeClip',
+            payload: {
+                clipId: 'c1',
+                beats: -1,
+                expectedPlacement: { startBeat: 3, endBeat: 7 },
+                placement: { startBeat: 2, endBeat: 6 },
+            },
+        });
+        expect(alphaDesc.redoAction).toEqual({
+            type: 'nudgeClip',
+            payload: {
+                clipId: 'c1',
+                beats: 1,
+                expectedPlacement: { startBeat: 2, endBeat: 6 },
+                placement: { startBeat: 3, endBeat: 7 },
+            },
+        });
     });
 
     it('is undoable', () => {

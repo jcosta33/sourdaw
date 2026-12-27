@@ -963,4 +963,52 @@ describe('native Grinder model receipt parser', () => {
         expect(result).toMatchObject({ engineId: receipt.engineId, grinderModels: [receipt], admittedBatch: 3 });
         backend.dispose();
     });
+
+    const MAPS_BATCH: AudioGraphCommandBatch = {
+        schemaVersion: 1,
+        commands: [
+            {
+                kind: 'set-transport-maps',
+                maps: {
+                    tempo: [{ startSeconds: 0, beatsPerMinute: 120 }],
+                    timeSignature: [{ startSeconds: 0, numerator: 4, denominator: 4 }],
+                    loopRegion: { enabled: true, startSeconds: 2, endSeconds: 4 },
+                },
+            },
+        ],
+    };
+
+    it.each([true, false])('copies boolean loopEnabled (%s) from apply_graph_commands', async (wireLoopEnabled) => {
+        const backend = createNativeLiveGraphBackend({
+            transport: stubTransport(async () => ({
+                acceptance: 'accepted',
+                application: 'applied',
+                runtimeRevision: 1,
+                admittedBatch: 4,
+                loopEnabled: wireLoopEnabled,
+                reports: [],
+            })),
+        });
+        const result = await backend.apply(MAPS_BATCH);
+        expect(result).toMatchObject({ acceptance: 'accepted', application: 'applied', admittedBatch: 4 });
+        expect(result).toHaveProperty('loopEnabled', wireLoopEnabled);
+        backend.dispose();
+    });
+
+    it.each([undefined, 'true'])('omits absent or non-boolean loopEnabled (%s)', async (wireLoopEnabled) => {
+        const backend = createNativeLiveGraphBackend({
+            transport: stubTransport(async () => ({
+                acceptance: 'accepted',
+                application: 'applied',
+                runtimeRevision: 1,
+                admittedBatch: 4,
+                loopEnabled: wireLoopEnabled,
+                reports: [],
+            })),
+        });
+        const result = await backend.apply(MAPS_BATCH);
+        expect(result).toMatchObject({ acceptance: 'accepted', application: 'applied', admittedBatch: 4 });
+        expect(result).not.toHaveProperty('loopEnabled');
+        backend.dispose();
+    });
 });

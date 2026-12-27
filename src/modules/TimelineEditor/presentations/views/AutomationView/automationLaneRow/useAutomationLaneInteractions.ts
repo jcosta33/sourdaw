@@ -35,6 +35,7 @@ import {
     onRubberBandStart,
     onTensionMouseDown as startTensionDrag,
 } from '../../../helpers/automationDrag';
+import { refuseLinkedAutomationLaneEdit } from '../../../helpers/refuseLinkedAutomationLaneEdit';
 
 import { type AutomationCoordFns, type LaneGeometry, type RubberBand, type TensionDrag } from './rowGeometry';
 
@@ -215,6 +216,9 @@ const buildAutomationLanePointHandlers = (options: AutomationLaneInteractionOpti
 
     const onPointDoubleClick = (pointBeat: number, event: MouseEvent<SVGCircleElement>): void => {
         event.stopPropagation();
+        if (refuseLinkedAutomationLaneEdit(lane.id)) {
+            return;
+        }
         const point = lane.points.find((param) => param.beat === pointBeat);
         if (!point) {
             return;
@@ -223,9 +227,15 @@ const buildAutomationLanePointHandlers = (options: AutomationLaneInteractionOpti
         pushUndoEntry(
             'Delete automation point',
             () => {
+                if (refuseLinkedAutomationLaneEdit(lane.id)) {
+                    return;
+                }
                 addAutomationPoint(lane.id, point);
             },
             () => {
+                if (refuseLinkedAutomationLaneEdit(lane.id)) {
+                    return;
+                }
                 removeAutomationPoint(lane.id, pointBeat);
             }
         );
@@ -339,6 +349,9 @@ const buildAutomationLaneKeyboard = (
         const isDelete = event.key === 'Delete' || event.key === 'Backspace';
         if (isDelete && state.selectedPoints.length > 0) {
             event.preventDefault();
+            if (refuseLinkedAutomationLaneEdit(lane.id)) {
+                return;
+            }
             deleteSelectedPoints(lane.id, state.selectedPoints);
             state.setSelectedPoints([]);
         }

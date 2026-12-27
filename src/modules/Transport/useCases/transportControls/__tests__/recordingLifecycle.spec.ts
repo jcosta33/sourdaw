@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { recordingStartStore } from '../../../stores';
+import { recordingStartStore } from '../../../stores/recordingStartStore';
 import { recordingLifecycle } from '../recordingLifecycle';
 
 // MIDI owns the overdub landing registry; the spec stands in for it with landings it controls.

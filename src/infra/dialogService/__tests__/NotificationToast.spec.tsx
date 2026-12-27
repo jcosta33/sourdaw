@@ -57,6 +57,63 @@ describe('NotificationToast', () => {
         expect(dismissButton.className).toContain('pointer-events-auto');
     });
 
+    it('tints the edge of an error or warning toast with its state colour, and leaves an info toast untinted', async () => {
+        notifyHandlerRef.current = null;
+        render(<NotificationToast />);
+        await waitFor(() => expect(notifyHandlerRef.current).not.toBeNull());
+
+        act(() => {
+            notifyHandlerRef.current!({ message: 'Routine note', level: 'info' });
+        });
+        expect(screen.getByTestId('notification-toast').className).not.toContain(
+            'outline-[var(--color-state-danger)]/40'
+        );
+        expect(screen.getByTestId('notification-toast').className).not.toContain(
+            'outline-[var(--color-state-warning)]/40'
+        );
+
+        act(() => {
+            fireEvent.click(screen.getByRole('button', { name: 'Dismiss notification' }));
+            notifyHandlerRef.current!({ message: 'Disk nearly full', level: 'warning' });
+        });
+        expect(screen.getByTestId('notification-toast').className).toContain('outline-[var(--color-state-warning)]/40');
+
+        act(() => {
+            fireEvent.click(screen.getByRole('button', { name: 'Dismiss notification' }));
+            notifyHandlerRef.current!({ message: 'Export failed', level: 'error' });
+        });
+        expect(screen.getByTestId('notification-toast').className).toContain('outline-[var(--color-state-danger)]/40');
+    });
+
+    it('renders the matching decorative icon and colour for each notification level', async () => {
+        notifyHandlerRef.current = null;
+        render(<NotificationToast />);
+        await waitFor(() => expect(notifyHandlerRef.current).not.toBeNull());
+
+        const cases: Array<{ level: NotifyPayload['level']; iconClass: string; colorClass: string }> = [
+            { level: 'info', iconClass: 'lucide-info', colorClass: 'text-[var(--color-accent-cyan)]' },
+            { level: 'success', iconClass: 'lucide-circle-check', colorClass: 'text-[var(--color-state-success)]' },
+            { level: 'warning', iconClass: 'lucide-triangle-alert', colorClass: 'text-[var(--color-state-warning)]' },
+            { level: 'error', iconClass: 'lucide-circle-alert', colorClass: 'text-[var(--color-state-danger)]' },
+        ];
+
+        for (const { level, iconClass, colorClass } of cases) {
+            act(() => {
+                notifyHandlerRef.current!({ message: `${level} notice`, level });
+            });
+            const toast = screen.getByTestId('notification-toast');
+            const icon = toast.querySelector('svg');
+            expect(icon).not.toBeNull();
+            expect(icon?.getAttribute('aria-hidden')).toBe('true');
+            expect(icon?.getAttribute('class')).toContain(iconClass);
+            expect(icon?.getAttribute('class')).toContain(colorClass);
+
+            act(() => {
+                fireEvent.click(screen.getByRole('button', { name: 'Dismiss notification' }));
+            });
+        }
+    });
+
     it('keeps separate live regions mounted and announces only the current message at its urgency', async () => {
         notifyHandlerRef.current = null;
         render(<NotificationToast />);
@@ -245,5 +302,14 @@ describe('NotificationToast', () => {
 
         expect(screen.getByRole('listitem', { name: /Second message/ })).toBeInTheDocument();
         expect(screen.queryByRole('listitem', { name: /First message/ })).not.toBeInTheDocument();
+    });
+
+    it('names the severity select as the control of its label', async () => {
+        await showNotice();
+        fireEvent.click(screen.getByRole('button', { name: /Notification history/ }));
+
+        const select = screen.getByRole('combobox', { name: 'Filter notifications by severity' });
+        expect(select.id).not.toBe('');
+        expect(screen.getByText('Severity')).toHaveAttribute('for', select.id);
     });
 });

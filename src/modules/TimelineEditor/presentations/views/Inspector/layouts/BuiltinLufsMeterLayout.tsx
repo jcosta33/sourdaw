@@ -72,28 +72,30 @@ const BuiltinLufsMeterLayout = ({ device, parameters }: DeviceLayoutProps): Reac
 
     return (
         <Stack gap={3}>
-            <SectionHeader title="Loudness" />
-            <SurfaceCard className="rounded-md bg-surface-base p-2">
-                <Stack gap={2}>
-                    {READOUT_WINDOWS.map(({ window, label }) => (
-                        <DawReadoutRow
-                            key={window}
-                            label={label}
-                            value={formatReading(readings[window])}
-                            data-testid={`builtin-lufs-reading-${window}`}
-                            valueClassName="text-[11px] text-foreground"
-                        />
-                    ))}
-                    {targetValue !== undefined && (
-                        <DawReadoutRow
-                            label="Target"
-                            value={`${targetValue.toFixed(1)} LUFS`}
-                            data-testid="builtin-lufs-target"
-                            valueClassName="text-[11px] text-foreground"
-                        />
-                    )}
-                </Stack>
-            </SurfaceCard>
+            <div>
+                <SectionHeader title="Loudness" />
+                <SurfaceCard className="rounded-md bg-surface-base p-2">
+                    <Stack gap={2}>
+                        {READOUT_WINDOWS.map(({ window, label }) => (
+                            <DawReadoutRow
+                                key={window}
+                                label={label}
+                                value={formatReading(readings[window])}
+                                data-testid={`builtin-lufs-reading-${window}`}
+                                valueClassName="text-[11px] text-foreground"
+                            />
+                        ))}
+                        {targetValue !== undefined && (
+                            <DawReadoutRow
+                                label="Target"
+                                value={`${targetValue.toFixed(1)} LUFS`}
+                                data-testid="builtin-lufs-target"
+                                valueClassName="text-[11px] text-foreground"
+                            />
+                        )}
+                    </Stack>
+                </SurfaceCard>
+            </div>
         </Stack>
     );
 };

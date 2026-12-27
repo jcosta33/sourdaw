@@ -14,6 +14,12 @@ function addTrackBufferIds(tracks: readonly HydratableProjectTrack[], ids: Set<s
             if (bufferId) {
                 ids.add(bufferId);
             }
+            if (clip.originalAudioBufferId) {
+                ids.add(clip.originalAudioBufferId);
+            }
+            if (clip.denoisedAudioBufferId) {
+                ids.add(clip.denoisedAudioBufferId);
+            }
         }
     }
 }

@@ -35,7 +35,7 @@ import { sidechainStore } from '#/modules/Routing/stores';
 
 import { TrackDummy } from '../../../__tests__/TrackDummy';
 import { takeLaneStore } from '../../../stores/takeLaneStore';
-import { trackStore } from '../../../stores/trackStore';
+import { trackStore, type Track } from '../../../stores/trackStore';
 import { ArrangementEventBus, setArrangementEventBus } from '../../../useCases/arrangementEventBus';
 import { getArrangementHandlers } from '../../../useCases/getArrangementHandlers';
 
@@ -133,9 +133,18 @@ function modulator(id: string, trackId: string, mappings: ReturnType<typeof mapp
     };
 }
 
+function dummyTrack(overrides: Partial<Track> & { id: string }): Track {
+    const id = overrides.id;
+    return TrackDummy.create({
+        activeAlternativeId: `alt-${id}`,
+        alternatives: [{ id: `alt-${id}`, name: 'Alternative 1', clips: [] }],
+        ...overrides,
+    });
+}
+
 function seedTracks(...trackIds: string[]): void {
     trackStore.set({
-        tracks: trackIds.map((id) => TrackDummy.create({ id, name: id, kind: 'audio' })),
+        tracks: trackIds.map((id) => dummyTrack({ id, name: id, kind: 'audio' })),
         selectedTrackId: null,
         ghostClips: [],
     });
@@ -212,8 +221,8 @@ function seedSendingTrack({ busIds, sentBusIds }: { busIds: string[]; sentBusIds
     const sends = sentBusIds.map((busId, index) => ({ busId, level: (index + 1) / 10, preFader: false }));
     trackStore.set({
         tracks: [
-            ...busIds.map((id) => TrackDummy.create({ id, name: id, kind: 'bus' })),
-            TrackDummy.create({ id: 'a', name: 'a', kind: 'audio', sends }),
+            ...busIds.map((id) => dummyTrack({ id, name: id, kind: 'bus' })),
+            dummyTrack({ id: 'a', name: 'a', kind: 'audio', sends }),
         ],
         selectedTrackId: null,
         ghostClips: [],

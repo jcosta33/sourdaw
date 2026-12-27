@@ -8,9 +8,9 @@ import { type PerceptualConstraintReading } from '../models/PerceptualConstraint
 import { type ProjectContext, type ProjectContextProductionBrief } from '../models/ProjectContext';
 import { type RetainedCommand } from '../models/RetainedCompilation';
 import { type ToolCallResult } from '../transformers/toolCallParser';
+import { readToolPerceptualConstraintReading } from '../validators/readToolPerceptualConstraintReading';
 
 import { agentRunLifecycle } from './agentRunLifecycle';
-import { compilePerceptualConstraints } from './perceptualConstraints/compilePerceptualConstraints';
 import { type CatalogBriefMixAlternative, readBriefMixIntentWithAlternatives } from './readBriefMixAlternatives';
 import { type CatalogBriefMixIntent, readBriefMixIntent } from './readBriefMixIntent';
 import { prepareVibeRunSchedule } from './vibeRun/prepareVibeRunSchedule';
@@ -148,14 +148,22 @@ type BriefCallPreparation =
           mixIntent: CatalogBriefMixIntent;
           alternatives: readonly CatalogBriefMixAlternative[];
           update: BriefUpdate;
+          constraints: PerceptualConstraintReading;
       }
     | { status: 'invalid'; reason: string };
 
 function parseBriefCall(call: ToolCallResult): BriefCallPreparation {
-    const { mixIntent: providedIntent, ...update } = call.arguments;
+    const { mixIntent: providedIntent, constraints: providedConstraints, ...update } = call.arguments;
     const readIntent = readBriefMixIntentWithAlternatives(providedIntent);
     if (readIntent.status === 'invalid') {
         return { status: 'invalid', reason: readIntent.reason };
+    }
+    const constraints = readToolPerceptualConstraintReading(providedConstraints);
+    if (constraints === null) {
+        return {
+            status: 'invalid',
+            reason: 'constraints: provide a valid perceptual constraint reading with constraints and unsupported lists.',
+        };
     }
     const parsed = parseBriefUpdate(update);
     if (parsed.status === 'invalid') {
@@ -166,6 +174,7 @@ function parseBriefCall(call: ToolCallResult): BriefCallPreparation {
         mixIntent: readIntent.mixIntent,
         alternatives: readIntent.alternatives,
         update: parsed.update,
+        constraints,
     };
 }
 
@@ -405,21 +414,11 @@ function refuseBriefCompile(
     };
 }
 
-function readBriefRequestRefusal(input: {
-    isBriefOffered: boolean;
-    isBriefRequested: () => boolean;
-}): Parameters<typeof refuseBriefCompile>[1] | null {
+function readBriefRequestRefusal(input: { isBriefOffered: boolean }): Parameters<typeof refuseBriefCompile>[1] | null {
     if (!input.isBriefOffered) {
         return {
             code: 'brief-not-requested',
             reason: 'brief.compile is offered only to a chat request; this request cannot write the production brief.',
-            retryable: false,
-        };
-    }
-    if (!input.isBriefRequested()) {
-        return {
-            code: 'brief-not-requested',
-            reason: 'brief.compile writes the production brief only for a request whose interpretation selected mode brief.',
             retryable: false,
         };
     }
@@ -429,9 +428,8 @@ function readBriefRequestRefusal(input: {
 /**
  * One `brief.compile` call as the loop sees it. It composes the whole next brief from the live
  * project's brief, the provider's requested additions and the request's own protective clauses, and
- * retains it as one `setProductionBrief` the user confirms alone. It refuses unless the run's
- * interpretation admitted a brief request, and every other refusal names the field a provider can
- * correct.
+ * retains it as one `setProductionBrief` the user confirms alone. It refuses unless the request
+ * offered brief compilation, and every other refusal names the field a provider can correct.
  */
 export function executeBriefCompile(input: {
     call: ToolCallResult;
@@ -446,7 +444,6 @@ export function executeBriefCompile(input: {
      * hand-off, on an all-hosted or all-local chain is.
      */
     isBriefOffered: boolean;
-    isBriefRequested: () => boolean;
 }): BriefCompileResult {
     const { callId, turn, revision } = input;
     const failure = (code: string, reason: string, retryable: boolean) =>
@@ -459,12 +456,11 @@ export function executeBriefCompile(input: {
     if (parsed.status === 'invalid') {
         return failure('invalid-tool-arguments', parsed.reason, true);
     }
-    const { mixIntent, alternatives } = parsed;
+    const { mixIntent, alternatives, constraints: constraintReading } = parsed;
     const before = projectStore.value?.productionBrief;
     if (before === undefined || before.revision !== input.context.productionBrief?.revision) {
         return failure('stale-production-brief', 'The production brief changed while this request was planned.', false);
     }
-    const constraintReading = compilePerceptualConstraints(input.prompt, input.context);
     const composed = composeProductionBriefUpdate({
         brief: before,
         update: { ...parsed.update, hardConstraints: readRequestHardConstraints(constraintReading) },
@@ -498,6 +494,7 @@ export function executeBriefCompile(input: {
         briefChangeLines: changeLines,
         composedBrief: composed.brief,
         mixIntent: retainedIntent,
+        constraintReading,
         receipt: {
             schema: 'sourdaw.application-tool-receipt',
             schemaVersion: 1,

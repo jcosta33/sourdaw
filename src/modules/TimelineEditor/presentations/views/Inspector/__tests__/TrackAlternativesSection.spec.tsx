@@ -94,6 +94,16 @@ describe('TrackAlternativesSection', () => {
         expect(screen.getByText('Alternative 2')).toBeInTheDocument();
     });
 
+    it('marks only the active alternative as current and dims the others', () => {
+        renderWithTooltip(<TrackAlternativesSection track={mockTrack} />);
+        const activeCard = screen.getByText('Alternative 1').closest('[aria-current]');
+        expect(activeCard).toHaveAttribute('aria-current', 'true');
+        expect(activeCard).toHaveClass('text-choice');
+        const idleCard = screen.getByText('Alternative 2').closest('.text-choice-idle');
+        expect(idleCard).not.toBeNull();
+        expect(idleCard).not.toHaveAttribute('aria-current');
+    });
+
     it('should have interactive elements', () => {
         renderWithTooltip(<TrackAlternativesSection track={mockTrack} />);
         const buttons = screen.queryAllByRole('button');

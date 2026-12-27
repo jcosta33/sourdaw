@@ -157,6 +157,15 @@ function seedTracks(tracks: Track[]): void {
     flushAutomergeStorageWrites();
 }
 
+function dummyTrack(overrides: Partial<Track> = {}): Track {
+    const id = overrides.id ?? 'track-1';
+    return TrackDummy.create({
+        activeAlternativeId: `alt-${id}`,
+        alternatives: [{ id: `alt-${id}`, name: 'Alternative 1', clips: [] }],
+        ...overrides,
+    });
+}
+
 function seedMidiNotes(notesByClipId: Record<string, PeerMidiNote[]>): void {
     midiStore.set({
         probabilitySeed: LEGACY_MIDI_PROBABILITY_SEED,
@@ -195,7 +204,7 @@ describe('removeTrack redo snapshot after a collaborator edit', () => {
         setActionHistoryMetadataPort(noActionHistoryMetadataPort);
         macroStore.set({ macros: [], recording: false, currentRecording: [] });
         seedMidiNotes({});
-        seedTracks([TrackDummy.create({ id: 'track-1', name: 'Keys', kind: 'audio' })]);
+        seedTracks([dummyTrack({ id: 'track-1', name: 'Keys', kind: 'audio' })]);
     });
 
     afterEach(() => {
@@ -205,6 +214,34 @@ describe('removeTrack redo snapshot after a collaborator edit', () => {
         trackStore.set({ tracks: [], selectedTrackId: null, ghostClips: [] });
         configureAutomergeStoragePort(null);
         removeCrdtDoc('root');
+    });
+
+    it("restores a track whose clip id a survivor's active alternative stale copy still names", async () => {
+        const movedClip = ClipDummy.create({ id: 'clip-moved', trackId: 'track-b' });
+        seedTracks([
+            dummyTrack({
+                id: 'track-a',
+                name: 'Keys',
+                kind: 'audio',
+                clips: [],
+                activeAlternativeId: 'alt-track-a',
+                alternatives: [
+                    {
+                        id: 'alt-track-a',
+                        name: 'Alternative 1',
+                        clips: [{ ...movedClip, trackId: 'track-a' }],
+                    },
+                ],
+            }),
+            dummyTrack({ id: 'track-b', name: 'Pad', kind: 'audio', clips: [movedClip] }),
+        ]);
+
+        await executeAppAction({ type: 'removeTrack', payload: { trackId: 'track-b' } }, { source: 'manual' });
+        expect(track('track-b')).toBeUndefined();
+
+        await undo();
+
+        expect(track('track-b')?.clips.map((clip) => clip.id)).toEqual(['clip-moved']);
     });
 
     it('restores every display field a collaborator changed between undo and redo', async () => {
@@ -256,7 +293,7 @@ describe('removeTrack redo snapshot after a collaborator edit', () => {
         seedMidiNotes({
             'clip-midi': [{ id: 'note-1', pitch: 60, startBeat: 0, duration: 1, velocity: 100 }],
         });
-        seedTracks([TrackDummy.create({ id: 'track-1', name: 'Keys', kind: 'audio', clips: [audioClip, midiClip] })]);
+        seedTracks([dummyTrack({ id: 'track-1', name: 'Keys', kind: 'audio', clips: [audioClip, midiClip] })]);
 
         await removeTrack();
         await undo();
@@ -311,8 +348,8 @@ describe('removeTrack redo snapshot after a collaborator edit', () => {
 
     it('restores a sibling track routing a collaborator changed between undo and redo', async () => {
         seedTracks([
-            TrackDummy.create({ id: 'track-1', name: 'Bus', kind: 'bus' }),
-            TrackDummy.create({ id: 'track-2', name: 'Keys', kind: 'audio', outputId: 'track-1' }),
+            dummyTrack({ id: 'track-1', name: 'Bus', kind: 'bus' }),
+            dummyTrack({ id: 'track-2', name: 'Keys', kind: 'audio', outputId: 'track-1' }),
         ]);
 
         await removeTrack();
@@ -334,9 +371,9 @@ describe('removeTrack redo snapshot after a collaborator edit', () => {
 
     it('restores a grouped two-track removal in order with its sibling routing after redo and undo', async () => {
         seedTracks([
-            TrackDummy.create({ id: 'track-a', name: 'Bus', kind: 'bus' }),
-            TrackDummy.create({ id: 'track-b', name: 'Keys', kind: 'audio', outputId: 'track-a' }),
-            TrackDummy.create({ id: 'track-c', name: 'Pad', kind: 'audio' }),
+            dummyTrack({ id: 'track-a', name: 'Bus', kind: 'bus' }),
+            dummyTrack({ id: 'track-b', name: 'Keys', kind: 'audio', outputId: 'track-a' }),
+            dummyTrack({ id: 'track-c', name: 'Pad', kind: 'audio' }),
         ]);
 
         const result = await executeAppActionBatch(
@@ -386,9 +423,9 @@ describe('removeTrack redo snapshot after a collaborator edit', () => {
 
     it('refuses a whole grouped redo when a collaborator deleted its second track', async () => {
         seedTracks([
-            TrackDummy.create({ id: 'track-a', name: 'Bass', kind: 'audio' }),
-            TrackDummy.create({ id: 'track-b', name: 'Keys', kind: 'audio' }),
-            TrackDummy.create({ id: 'track-c', name: 'Pad', kind: 'audio' }),
+            dummyTrack({ id: 'track-a', name: 'Bass', kind: 'audio' }),
+            dummyTrack({ id: 'track-b', name: 'Keys', kind: 'audio' }),
+            dummyTrack({ id: 'track-c', name: 'Pad', kind: 'audio' }),
         ]);
         const result = await executeAppActionBatch(
             [

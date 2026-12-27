@@ -363,7 +363,7 @@ describe('pending chat action confirmation', () => {
             reverted: false,
             executionKind: 'project',
         });
-        expect(mocks.notifyAiChange).toHaveBeenCalledWith('Confirmed: delete drums', ['removeTrack']);
+        expect(mocks.notifyAiChange).toHaveBeenCalledWith('Confirmed: delete drums', ['Remove track']);
         expect(mocks.updateChatMessage).toHaveBeenLastCalledWith(
             'assistant-1',
             expect.objectContaining({

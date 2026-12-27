@@ -1,6 +1,6 @@
 import { type CSSProperties, type ReactElement, useState, useRef } from 'react';
 
-import { Columns3, Save, RotateCcw, Sparkles, Pencil } from 'lucide-react';
+import { Columns3, Save, RotateCcw, Sparkles, Pencil, Plus } from 'lucide-react';
 
 import { DawBlockedState } from '#/components/daw/DawBlockedState';
 import { DawCompactInput } from '#/components/daw/DawCompactInput';
@@ -20,7 +20,7 @@ import {
     renameMixerSnapshot,
     restoreMixerChannels,
 } from '#/modules/Arrangement/useCases';
-import { pushUndoEntry } from '#/modules/Command/useCases';
+import { executeUserAppAction, pushUndoEntry } from '#/modules/Command/useCases';
 import { cycleChannelStripWidth } from '#/modules/WorkspaceShell/useCases';
 import { useContextMenuDismiss } from '#/utils/UI/useContextMenuDismiss';
 
@@ -32,6 +32,7 @@ import { getMixerChannelTracks } from './getMixerChannelTracks';
 import { ExpandedChannelStrip } from './Mixer/ExpandedChannelStrip';
 import { MasterChannelStrip } from './Mixer/MasterChannelStrip';
 import { MixHealthDialog } from './Mixer/MixHealthDialog';
+import { VcaChannelStrip } from './Mixer/VcaChannelStrip';
 
 // Consumer-local shape (AGENTS.md §95 — model isolation). Only fields used by this view.
 type MixerSnapshot = { id: string; name: string };
@@ -80,6 +81,7 @@ export const MixerPanel = ({ style }: MixerPanelProps): ReactElement => {
     const [editingSnapshotId, setEditingSnapshotId] = useState<string | null>(null);
     const renameInputRef = useRef<HTMLInputElement>(null);
     const snapshotsRef = useRef<HTMLDivElement>(null);
+    const isSnapshotListOpen = showSnapshots && snapshots.length > 0;
 
     useContextMenuDismiss(snapshotsRef, () => {
         setShowSnapshots(false);
@@ -120,11 +122,26 @@ export const MixerPanel = ({ style }: MixerPanelProps): ReactElement => {
     return (
         <DawPanelSurface tone="dock" style={style} role="region" aria-label="Mixer panel">
             <DawHeaderBand
-                className="rounded-none px-3 py-1.5"
                 title={`Mixer - ${channelTracks.length} channels`}
-                titleClassName="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider"
+                tone="strong"
                 actions={
                     <Row gap={1}>
+                        <Button
+                            variant="ghost"
+                            size="xs"
+                            aria-label="Add VCA track"
+                            data-testid="mixer-add-vca"
+                            title="Add VCA track"
+                            onClick={() => {
+                                void executeUserAppAction({ type: 'addTrack', payload: { kind: 'vca' } });
+                            }}
+                        >
+                            <Plus className="size-3" />
+                            <span>VCA</span>
+                        </Button>
+
+                        <div className="h-4 w-px daw-seam" />
+
                         <Button
                             variant="ghost"
                             size="icon-xs"
@@ -163,7 +180,8 @@ export const MixerPanel = ({ style }: MixerPanelProps): ReactElement => {
 
                         <div className="relative">
                             <Button
-                                variant={showSnapshots ? 'secondary' : 'ghost'}
+                                variant={isSnapshotListOpen ? 'default' : 'ghost'}
+                                aria-expanded={isSnapshotListOpen}
                                 size="icon-xs"
                                 aria-label="Recall mixer snapshot"
                                 data-testid="mixer-recall-snapshot"
@@ -174,7 +192,7 @@ export const MixerPanel = ({ style }: MixerPanelProps): ReactElement => {
                                 <RotateCcw className="size-3" />
                             </Button>
 
-                            {showSnapshots && snapshots.length > 0 ? (
+                            {isSnapshotListOpen ? (
                                 <div
                                     ref={snapshotsRef}
                                     className="daw-floating-surface absolute top-full right-0 z-50 mt-1 min-w-[140px] rounded-lg p-1"
@@ -205,10 +223,10 @@ export const MixerPanel = ({ style }: MixerPanelProps): ReactElement => {
                                                 />
                                             ) : (
                                                 <Button
-                                                    variant="bare"
-                                                    size="bare"
+                                                    variant="row"
+                                                    size="sm"
                                                     type="button"
-                                                    className="flex-1 rounded px-2 py-1 text-left text-[10px] hover:bg-accent"
+                                                    grow
                                                     onClick={() => handleRecallSnapshot(snap.id)}
                                                 >
                                                     {snap.name}
@@ -245,15 +263,25 @@ export const MixerPanel = ({ style }: MixerPanelProps): ReactElement => {
             <MixHealthDialog open={showMixHealth} onOpenChange={setShowMixHealth} />
             <ScrollArea className="flex-1">
                 <Row role="grid" aria-label="Mixer channels" align="stretch" gap={1} className="h-full p-2">
-                    {channelTracks.map((track, index) => (
-                        <ExpandedChannelStrip
-                            key={track.id}
-                            track={track}
-                            isSelected={track.id === selectedTrackId}
-                            isTabStop={index === tabStopIndex}
-                            widthClass={widthClass}
-                        />
-                    ))}
+                    {channelTracks.map((track, index) =>
+                        track.kind === 'vca' ? (
+                            <VcaChannelStrip
+                                key={track.id}
+                                track={track}
+                                isSelected={track.id === selectedTrackId}
+                                isTabStop={index === tabStopIndex}
+                                widthClass={widthClass}
+                            />
+                        ) : (
+                            <ExpandedChannelStrip
+                                key={track.id}
+                                track={track}
+                                isSelected={track.id === selectedTrackId}
+                                isTabStop={index === tabStopIndex}
+                                widthClass={widthClass}
+                            />
+                        )
+                    )}
 
                     <MasterChannelStrip
                         widthClass={widthClass}
@@ -264,14 +292,15 @@ export const MixerPanel = ({ style }: MixerPanelProps): ReactElement => {
 
                     {channelTracks.length === 0 ? (
                         <Row grow justify="center">
-                            <DawBlockedState
-                                compact
-                                eyebrow="Mixer"
-                                className="max-w-64"
-                                title="No tracks in the oven yet"
-                                description="Add a few channels to start shaping the mix."
-                                summary="Channel strips, meters, and send levels appear here once the session has tracks."
-                            />
+                            <div className="max-w-64">
+                                <DawBlockedState
+                                    compact
+                                    eyebrow="Mixer"
+                                    title="No tracks in the oven yet"
+                                    description="Add a few channels to start shaping the mix."
+                                    summary="Channel strips, meters, and send levels appear here once the session has tracks."
+                                />
+                            </div>
                         </Row>
                     ) : null}
                 </Row>

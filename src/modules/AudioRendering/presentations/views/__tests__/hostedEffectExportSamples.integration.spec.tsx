@@ -148,6 +148,7 @@ function makeNativeHarness(fixtureDirectory: string, workDirectory: string) {
         editorWindowExists: () => false,
         setEditorWindowSize: unexpectedEditor,
         setEditorWindowResizable: unexpectedEditor,
+        setEditorWindowAspectRatio: unexpectedEditor,
         showAndFocusEditorWindow: unexpectedEditor,
         destroyEditorWindow: unexpectedEditor,
         hideEditorWindow: unexpectedEditor,

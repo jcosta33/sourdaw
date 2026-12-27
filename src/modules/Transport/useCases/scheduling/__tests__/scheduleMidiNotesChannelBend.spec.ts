@@ -522,6 +522,86 @@ describe('scheduleMidiNotes with a stored channel pitch bend', () => {
             });
             expect(trimmed).toEqual(untrimmed);
         });
+
+        it('keeps a note held across an MPE off-to-on switch at its pre-switch bend while new notes start at the switch value', async () => {
+            stripFor(FERMENTER);
+            setProject({
+                track: midiTrack(FERMENTER, [midiClip()]),
+                notes: { 'clip-1': [noteOn('held', 1, 2, 1, 60), noteOn('after', 2.2, 0.8, 1, 67)] },
+                bends: {
+                    'clip-1': [
+                        recordedBend('ch1-wheel', 0, 4096, 1),
+                        { ...bend('mpe-on', 2, 0, 0), noteStartOnly: true },
+                    ],
+                },
+            });
+
+            await play(0, 4);
+
+            const byPitch = (pitch: number) =>
+                vi
+                    .mocked(applyNoteExpression)
+                    .mock.calls.filter(([input]) => input.note === pitch)
+                    .map(([input]) => ({ sampleFrame: input.sampleFrame, pitchBend: input.expression.pitchBend }));
+            expect(byPitch(60)).toEqual([{ sampleFrame: 1 * FRAMES_PER_BEAT, pitchBend: 4096 }]);
+            expect(byPitch(67)).toEqual([{ sampleFrame: 52_800, pitchBend: 0 }]);
+        });
+
+        it('keeps a note held across an MPE on-to-off switch at its pre-switch bend while new notes start under the channel wheel', async () => {
+            stripFor(FERMENTER);
+            setProject({
+                track: midiTrack(FERMENTER, [midiClip()]),
+                notes: { 'clip-1': [noteOn('held', 1, 2, 2, 60), noteOn('after', 2.2, 0.8, 2, 67)] },
+                bends: {
+                    'clip-1': [
+                        bend('master-wheel', 0, 4096, 0),
+                        { ...bend('mpe-off-master', 2, 0, 0), noteStartOnly: true },
+                        { ...recordedBend('mpe-off-ch2', 2, -1024, 2), noteStartOnly: true },
+                    ],
+                },
+            });
+
+            await play(0, 4);
+
+            const byPitch = (pitch: number) =>
+                vi
+                    .mocked(applyNoteExpression)
+                    .mock.calls.filter(([input]) => input.note === pitch)
+                    .map(([input]) => ({ sampleFrame: input.sampleFrame, pitchBend: input.expression.pitchBend }));
+            expect(byPitch(60)).toEqual([{ sampleFrame: 1 * FRAMES_PER_BEAT, pitchBend: 4096 }]);
+            expect(byPitch(67)).toEqual([{ sampleFrame: 52_800, pitchBend: -1024 }]);
+        });
+
+        it('keeps a held note cut by a trimmed clip head past a noteStartOnly switch at the pre-switch real bend while a new note starts at the switch value', async () => {
+            stripFor(FERMENTER);
+            setProject({
+                track: midiTrack(FERMENTER, [midiClip({ startBeat: 2.5, endBeat: 8, midiOffsetBeats: 2.5 })]),
+                notes: {
+                    'clip-1': [noteOn('held', 1, 3, 0, 60), noteOn('after', 3, 1, 0, 67)],
+                },
+                bends: {
+                    'clip-1': [bend('real', 0, 4096, 0), { ...bend('mpe-on', 2, 0, 0), noteStartOnly: true }],
+                },
+            });
+            vi.mocked(projectClipMidiEvents).mockImplementation((input) =>
+                input.events.map((event) => {
+                    if (event.id === 'held') {
+                        return { ...event, startBeat: 2.5, duration: 1.5, beatsIntoNote: 1.5 };
+                    }
+                    return { ...event, startBeat: input.iterationStartBeat + event.startBeat - input.midiOffsetBeats };
+                })
+            );
+
+            await play(2.5, 4);
+
+            const byPitch = (pitch: number) =>
+                vi
+                    .mocked(applyNoteExpression)
+                    .mock.calls.filter(([input]) => input.note === pitch)
+                    .map(([input]) => ({ sampleFrame: input.sampleFrame, pitchBend: input.expression.pitchBend }));
+            expect(byPitch(60)).toEqual([{ sampleFrame: 0, pitchBend: 4096 }]);
+            expect(byPitch(67)).toEqual([{ sampleFrame: 0.5 * FRAMES_PER_BEAT, pitchBend: 0 }]);
+        });
     });
 
     it('starts a note struck while the bend is out bent, from its first sample', async () => {

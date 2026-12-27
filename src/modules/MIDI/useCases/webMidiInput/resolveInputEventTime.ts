@@ -1,6 +1,7 @@
 import { readAudioEngine } from '#/modules/AudioEngine/useCases';
 
 import { MAX_CREDIBLE_INPUT_WAIT_SECONDS } from '../../models/InputTiming';
+import { type IngestChannelControlChangeOutput } from '../../repositories/webMidi/ingestChannelControlChange';
 
 type ResolveInputEventTimeInput = {
     /**
@@ -13,6 +14,16 @@ type ResolveInputEventTimeInput = {
     timeStamp: number | CapturedInputEventTime | undefined;
 };
 
+export type AdmittedControlChange = Readonly<{
+    controlChange: IngestChannelControlChangeOutput;
+    earlierBendRange?: number;
+    bendRangeSemitones?: number;
+}>;
+
+export type AdmittedPitchBend = Readonly<{
+    bendRangeSemitones: number;
+}>;
+
 /** An audio-clock instant authenticated at message admission, before any worker wait. */
 export type CapturedInputEventTime = Readonly<{
     audioTime: number;
@@ -20,6 +31,8 @@ export type CapturedInputEventTime = Readonly<{
     recordingPassIndex?: number;
     recordingAdmissionId?: string;
     recordingExcluded?: boolean;
+    admittedControlChange?: AdmittedControlChange;
+    admittedPitchBend?: AdmittedPitchBend;
 }>;
 
 /**

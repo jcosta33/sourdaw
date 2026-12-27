@@ -500,4 +500,138 @@ describe('isGeneratedMidiStateCurrent', () => {
         mocks.serializeClipScopedAutomationLanes.mockReturnValue(editedLanesJson);
         expect(isGeneratedMidiStateCurrent({ entityId: generatedTrack.id, entityType: 'track', guard })).toBe(false);
     });
+
+    it.each([
+        ['opened (false/omitted -> true)', generatedClip, { ...generatedClip, isInlineEditing: true }],
+        ['toggled open then closed (omitted -> false)', generatedClip, { ...generatedClip, isInlineEditing: false }],
+        [
+            'captured true, live false',
+            { ...generatedClip, isInlineEditing: true },
+            { ...generatedClip, isInlineEditing: false },
+        ],
+        ['captured true, live omitted', { ...generatedClip, isInlineEditing: true }, generatedClip],
+    ])('accepts a generated clip when only isInlineEditing changed: %s', (_case, capturedClip, liveClip) => {
+        const generatedTrack = {
+            ...createTrack({ id: 'generated-track', name: 'Bass', kind: 'midi' }),
+            clips: [liveClip],
+        };
+        mocks.getTrackStoreState.mockReturnValue({ tracks: [generatedTrack] });
+
+        expect(
+            isGeneratedMidiStateCurrent({
+                entityId: generatedClip.id,
+                entityType: 'clip',
+                guard: {
+                    entityJson: JSON.stringify(capturedClip),
+                    midiByClipIdJson: exactMidiJson,
+                },
+            })
+        ).toBe(true);
+    });
+
+    it.each([
+        ['clip name changed', { ...generatedClip, isInlineEditing: true, name: 'Renamed' }, exactMidiJson],
+        ['clip startBeat changed', { ...generatedClip, isInlineEditing: true, startBeat: 2 }, exactMidiJson],
+        ['MIDI notes changed', { ...generatedClip, isInlineEditing: true }, editedMidiJson],
+    ])('rejects a generated clip when isInlineEditing: true is combined with %s', (_case, liveClip, liveMidiJson) => {
+        const generatedTrack = {
+            ...createTrack({ id: 'generated-track', name: 'Bass', kind: 'midi' }),
+            clips: [liveClip],
+        };
+        mocks.getTrackStoreState.mockReturnValue({ tracks: [generatedTrack] });
+        mocks.serializeMidiStateForClips.mockReturnValue(liveMidiJson);
+
+        expect(
+            isGeneratedMidiStateCurrent({
+                entityId: generatedClip.id,
+                entityType: 'clip',
+                guard: {
+                    entityJson: JSON.stringify(generatedClip),
+                    midiByClipIdJson: exactMidiJson,
+                },
+            })
+        ).toBe(false);
+    });
+
+    it('rejects malformed captured JSON for a generated clip', () => {
+        const generatedTrack = {
+            ...createTrack({ id: 'generated-track', name: 'Bass', kind: 'midi' }),
+            clips: [generatedClip],
+        };
+        mocks.getTrackStoreState.mockReturnValue({ tracks: [generatedTrack] });
+
+        expect(
+            isGeneratedMidiStateCurrent({
+                entityId: generatedClip.id,
+                entityType: 'clip',
+                guard: {
+                    entityJson: '{',
+                    midiByClipIdJson: exactMidiJson,
+                },
+            })
+        ).toBe(false);
+    });
+
+    it.each([
+        ['track.clips set to true', true, false],
+        ['track.clips set to false', false, false],
+        ['track.alternatives[0].clips set to true', true, true],
+        ['track.alternatives[0].clips set to false', false, true],
+    ])('accepts a generated track when isInlineEditing is toggled on %s', (_case, isInlineEditing, inAlternative) => {
+        const baseTrack = createTrack({ id: 'generated-track', name: 'Bass', kind: 'midi' });
+        const capturedTrack = {
+            ...baseTrack,
+            clips: [generatedClip],
+            alternatives: baseTrack.alternatives.map((alternative, index) =>
+                index === 0 ? { ...alternative, clips: [generatedClip] } : alternative
+            ),
+        };
+        const liveClip = { ...generatedClip, isInlineEditing };
+        const liveTrack = {
+            ...capturedTrack,
+            clips: inAlternative ? capturedTrack.clips : [liveClip],
+            alternatives: capturedTrack.alternatives.map((alternative, index) =>
+                inAlternative && index === 0 ? { ...alternative, clips: [liveClip] } : alternative
+            ),
+        };
+        mocks.getTrackStoreState.mockReturnValue({ tracks: [liveTrack] });
+
+        expect(
+            isGeneratedMidiStateCurrent({
+                entityId: liveTrack.id,
+                entityType: 'track',
+                guard: {
+                    entityJson: JSON.stringify(capturedTrack),
+                    midiByClipIdJson: exactMidiJson,
+                },
+            })
+        ).toBe(true);
+    });
+
+    it.each([
+        ['clip startBeat changed', { ...generatedClip, isInlineEditing: true, startBeat: 2 }, exactMidiJson],
+        ['MIDI notes changed', { ...generatedClip, isInlineEditing: true }, editedMidiJson],
+    ])('rejects a generated track when isInlineEditing: true is combined with %s', (_case, liveClip, liveMidiJson) => {
+        const capturedTrack = {
+            ...createTrack({ id: 'generated-track', name: 'Bass', kind: 'midi' }),
+            clips: [generatedClip],
+        };
+        const liveTrack = {
+            ...capturedTrack,
+            clips: [liveClip],
+        };
+        mocks.getTrackStoreState.mockReturnValue({ tracks: [liveTrack] });
+        mocks.serializeMidiStateForClips.mockReturnValue(liveMidiJson);
+
+        expect(
+            isGeneratedMidiStateCurrent({
+                entityId: liveTrack.id,
+                entityType: 'track',
+                guard: {
+                    entityJson: JSON.stringify(capturedTrack),
+                    midiByClipIdJson: exactMidiJson,
+                },
+            })
+        ).toBe(false);
+    });
 });

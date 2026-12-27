@@ -255,8 +255,8 @@ vi.mock('#/modules/Arrangement/stores', async (importOriginal) => {
         clipHasActiveGainEnvelope: actual.clipHasActiveGainEnvelope,
         deriveEffectiveAudibility: actual.deriveEffectiveAudibility,
         deriveVcaMultiplier: actual.deriveVcaMultiplier,
+        findActiveVcaTrack: actual.findActiveVcaTrack,
         getGainEnvelopeSeries: actual.getGainEnvelopeSeries,
-        getVcaGroupsState: actual.getVcaGroupsState,
         shouldCreateLiveTrackStrip: actual.shouldCreateLiveTrackStrip,
         activeRecordingRef: { current: [] },
         readMusicalRangeInputs: vi.fn(() => []),
@@ -370,6 +370,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
     const actual = await importOriginal<typeof import('#/modules/AudioEngine/useCases')>();
     return {
         isNativeProgrammeOutputOwned: () => false,
+        setTrackVcaMultiplier: vi.fn(),
         requestNativeLiveClipMove: vi.fn(),
         clearParkedNativeClapAuxReturn: vi.fn<() => Promise<void>>().mockResolvedValue(undefined),
         resolveStoredControllerHosting: actual.resolveStoredControllerHosting,
@@ -458,6 +459,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         getCompensationDelay: vi.fn(),
         getDefaultBendRangeSemitones: vi.fn(),
         getDeviceChainTailSeconds: vi.fn(),
+        getFrozenTrackPrintedLatency: vi.fn(() => 0),
         getEngineState: vi.fn(),
         getFactoryDrumKitByIndex: vi.fn(),
         getRuntimeGraphRevision: vi.fn(),
@@ -885,6 +887,46 @@ describe('ExportDialog', () => {
         expect(screen.getByText(/The Sourdaw bakery/)).toBeInTheDocument();
     });
 
+    it('presses exactly the chosen export type', () => {
+        render(<ExportDialog open onClose={vi.fn()} />);
+        const pressed = () =>
+            ['Mixdown (Whole loaf)', 'Stems (Slices)', 'Render to clip (Inline)'].map((name) =>
+                screen.getByRole('button', { name }).getAttribute('aria-pressed')
+            );
+        expect(pressed()).toEqual(['true', 'false', 'false']);
+
+        fireEvent.click(screen.getByRole('button', { name: 'Stems (Slices)' }));
+        expect(pressed()).toEqual(['false', 'true', 'false']);
+
+        fireEvent.click(screen.getByRole('button', { name: 'Render to clip (Inline)' }));
+        expect(pressed()).toEqual(['false', 'false', 'true']);
+
+        fireEvent.click(screen.getByRole('button', { name: 'Mixdown (Whole loaf)' }));
+        expect(pressed()).toEqual(['true', 'false', 'false']);
+    });
+
+    it.each([
+        { group: 'Sample Rate', names: ['44.1k', '48.0k', '88.2k', '96.0k'], chosen: '44.1k', next: '96.0k' },
+        { group: 'Bit Depth', names: ['16-bit', '24-bit', '32-bit'], chosen: '24-bit', next: '16-bit' },
+        { group: 'Dither', names: ['Random', 'Repeatable', 'Off'], chosen: 'Random', next: 'Off' },
+        { group: 'MP3 Quality', names: ['96k', '128k', '192k', '320k'], chosen: '128k', next: '320k' },
+        { group: 'Loudness', names: ['As mixed', '-14 LUFS'], chosen: 'As mixed', next: '-14 LUFS' },
+    ])('presses only the chosen $group option and moves the press', ({ names, chosen, next }) => {
+        render(<ExportDialog open onClose={vi.fn()} />);
+        fireEvent.click(screen.getByTestId('export-format-mp3'));
+        const pressed = () =>
+            names.filter((name) => screen.getByRole('button', { name }).getAttribute('aria-pressed') === 'true');
+        const unpressed = () =>
+            names.filter((name) => screen.getByRole('button', { name }).getAttribute('aria-pressed') === 'false');
+        expect(pressed()).toEqual([chosen]);
+        expect(unpressed()).toEqual(names.filter((name) => name !== chosen));
+
+        fireEvent.click(screen.getByRole('button', { name: next }));
+
+        expect(pressed()).toEqual([next]);
+        expect(unpressed()).toEqual(names.filter((name) => name !== next));
+    });
+
     it.each([
         { mode: 'mixdown' as const, suggestedName: /^Sourdaw_Mixdown_\d+\.wav$/ },
         { mode: 'stems' as const, suggestedName: /^Sourdaw_Stems_\d+\.zip$/ },
@@ -935,10 +977,27 @@ describe('ExportDialog', () => {
         expect(screen.getByText(/Opus is always 48 kHz/)).toBeInTheDocument();
         expect(screen.queryByRole('button', { name: /^32-bit$/ })).not.toBeInTheDocument();
         expect(screen.queryByRole('button', { name: /^Repeatable$/ })).not.toBeInTheDocument();
-        expect(screen.getByRole('button', { name: /^As mixed$/ })).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: /^As mixed$/ })).toHaveClass('bg-choice-fill', 'daw-forced-on');
+        expect(screen.getByRole('button', { name: / LUFS$/ })).not.toHaveClass('daw-forced-on');
         fireEvent.click(screen.getByTestId('export-format-wav'));
         expect(screen.getByRole('button', { name: /^32-bit$/ })).toBeInTheDocument();
         expect(vi.mocked(saveExportSettings).mock.calls.at(-1)![0]).toMatchObject({ bitDepth: 32, dither: 'seeded' });
+    });
+    it('draws no empty key group under Bit depth or Dither when only Vorbis and Opus are chosen', () => {
+        vi.mocked(loadExportSettings).mockReturnValueOnce({
+            formats: ['ogg', 'opus'],
+            sampleRate: 44100,
+            bitDepth: 32,
+            mp3BitRate: 128,
+            dither: 'seeded',
+            normalization: 'off',
+        });
+        render(<ExportDialog open onClose={vi.fn()} />);
+
+        const emptySlots = Array.from(document.querySelectorAll('[data-slot="key-slot"]')).filter(
+            (slot) => slot.querySelector('button') === null
+        );
+        expect(emptySlots).toEqual([]);
     });
     it.each(['mixdown', 'stems'] as const)(
         'keeps the selected render rate and prepares browser codecs through the %s caller',
@@ -1654,6 +1713,102 @@ describe('ExportDialog', () => {
         expect(renderToClip).toHaveBeenCalledWith(expect.objectContaining({ tailSeconds: renderedTail }));
     });
 
+    it.each([44_100, 96_000])(
+        'renders Render to clip at the project AudioContext sample rate even when Mixdown is %i Hz',
+        async (mixdownSampleRate) => {
+            vi.mocked(loadExportSettings).mockReturnValueOnce({
+                formats: ['wav'],
+                sampleRate: mixdownSampleRate,
+                bitDepth: 24,
+                mp3BitRate: 128,
+                dither: 'random',
+                normalization: 'off',
+            });
+            const ctx = createMockAudioContext();
+            ctx.sampleRate = 48_000;
+            mocks.audioContext = asBaseAudioContext(ctx);
+            render(<ExportDialog open={true} onClose={vi.fn()} />);
+
+            await startRenderToClip();
+
+            expect(mocks.renderOffline).toHaveBeenCalledWith(expect.objectContaining({ sampleRate: 48_000 }));
+        }
+    );
+
+    it('draws an available unchosen render range bright and an unavailable one quiet', () => {
+        const noLoop = mocks.transportStore.value;
+        mocks.transportStore.value = { loopStart: 0, loopEnd: 8 };
+
+        try {
+            render(<ExportDialog open onClose={vi.fn()} />);
+            const range = screen.getByRole('radiogroup', { name: 'Render range' });
+            const available = within(range).getByRole('radio', { name: /^Loop region \(beat/ });
+            const unavailable = within(range).getByRole('radio', { name: 'Marquee selection (none)' });
+
+            expect(available).not.toBeChecked();
+            expect(available.closest('label')).toHaveClass('text-text-primary', 'hover:bg-choice-fill-hover');
+            expect(available.closest('label')).not.toHaveClass('text-label-unavailable');
+            expect(unavailable.closest('label')).toHaveClass('text-label-unavailable');
+            expect(unavailable.closest('label')).not.toHaveClass('text-text-primary');
+        } finally {
+            mocks.transportStore.value = noLoop;
+        }
+    });
+
+    it('takes every format card out of use, with the quiet look, while an export runs', async () => {
+        let finishRestore: (() => void) | undefined;
+        mocks.restoreCachedAudioBuffersFromIdb.mockImplementation(
+            () =>
+                new Promise<number>((resolve) => {
+                    finishRestore = () => resolve(0);
+                })
+        );
+        render(<ExportDialog open onClose={vi.fn()} />);
+        const cards = () => ['wav', 'mp3', 'flac'].map((format) => screen.getByTestId(`export-format-${format}`));
+        for (const card of cards()) {
+            expect(card).toBeEnabled();
+        }
+
+        fireEvent.click(screen.getByRole('button', { name: /export mixdown/i }));
+        await waitFor(() => expect(mocks.restoreCachedAudioBuffersFromIdb).toHaveBeenCalledTimes(1));
+
+        for (const card of cards()) {
+            expect(card).toBeDisabled();
+            expect(card).toHaveClass('daw-key-quiet', 'disabled:pointer-events-none');
+        }
+        expect(screen.getByTestId('export-format-wav')).toHaveAttribute('aria-checked', 'true');
+        finishRestore?.();
+        await waitFor(() => expect(mocks.renderOffline).toHaveBeenCalledTimes(1));
+    });
+
+    it('quiets the names beside boxes that cannot be used while exporting', async () => {
+        let finishRestore: (() => void) | undefined;
+        mocks.restoreCachedAudioBuffersFromIdb.mockImplementation(
+            () =>
+                new Promise<number>((resolve) => {
+                    finishRestore = () => resolve(0);
+                })
+        );
+        render(<ExportDialog open onClose={vi.fn()} />);
+        const names = () =>
+            ['Auto-detect', 'Spotify stereo master', 'Game Audio PCM', 'WAV loudness reports'].map((name) =>
+                // A preset's name is also an option of the preset menu.
+                screen.getByText(name, { selector: 'span' })
+            );
+        for (const name of names()) {
+            expect(name).not.toHaveClass('text-label-unavailable');
+        }
+
+        fireEvent.click(screen.getByRole('button', { name: /export mixdown/i }));
+        await waitFor(() => expect(mocks.restoreCachedAudioBuffersFromIdb).toHaveBeenCalledTimes(1));
+
+        for (const name of names()) {
+            expect(name).toHaveClass('text-label-unavailable');
+        }
+        finishRestore?.();
+        await waitFor(() => expect(mocks.renderOffline).toHaveBeenCalledTimes(1));
+    });
+
     describe('the Whole project range', () => {
         const exportWithoutTail = async (mode: RegExp, action: string): Promise<void> => {
             render(<ExportDialog open={true} onClose={vi.fn()} />);
@@ -2343,6 +2498,7 @@ describe('ExportDialog', () => {
                 onWarning('plugin missing');
             });
 
+            expect(mocks.loggerWarn).not.toHaveBeenCalledWith('plugin missing');
             await expectCancelledStateHeld();
         });
 
@@ -2364,6 +2520,7 @@ describe('ExportDialog', () => {
                 onWarning('plugin missing');
             });
 
+            expect(mocks.loggerWarn).not.toHaveBeenCalledWith('plugin missing');
             await expectCancelledStateHeld();
         });
 
@@ -2390,6 +2547,7 @@ describe('ExportDialog', () => {
                 onWarning('plugin missing');
             });
 
+            expect(mocks.loggerWarn).not.toHaveBeenCalledWith('plugin missing');
             await expectCancelledStateHeld('Render to clip');
         });
 
@@ -2423,6 +2581,27 @@ describe('ExportDialog', () => {
             });
 
             await expectCancelledStateHeld();
+        });
+
+        it('draws Cancel export as the ordinary key, not as a red one', async () => {
+            await cancelStemExportWhileRendering();
+
+            const cancelExportKey = screen.getByRole('button', { name: 'Cancel export' });
+
+            expect(cancelExportKey).toHaveAttribute('data-variant', 'default');
+            expect(cancelExportKey.className).not.toMatch(/red-\d/u);
+        });
+
+        it('leaves the space between icon and label of the footer keys to the key', async () => {
+            const { unmount } = render(<ExportDialog open onClose={vi.fn()} />);
+            const iconClassOf = (name: RegExp) =>
+                screen.getByRole('button', { name }).querySelector('svg')?.getAttribute('class');
+
+            expect(iconClassOf(/export mixdown/i)).not.toMatch(/(?:^|\s)m[lr]-/u);
+            unmount();
+
+            await cancelStemExportWhileRendering();
+            expect(iconClassOf(/^Cancel export$/)).not.toMatch(/(?:^|\s)m[lr]-/u);
         });
 
         it('keeps "Export cancelled." when Cancel export is pressed again during the unlock delay', async () => {
@@ -2509,6 +2688,33 @@ describe('ExportDialog', () => {
 
         await expectSucceededExportState();
         expect(mocks.notifyUser).toHaveBeenCalledWith('Export warning: plugin missing', 'warning');
+    });
+
+    it('does not animate the fill width as it follows the number, since each update would restart it from 0', async () => {
+        const rendering = createDeferred<AudioBuffer>();
+        mocks.renderOffline.mockReturnValue(rendering.promise);
+        render(<ExportDialog open={true} onClose={vi.fn()} />);
+        fireEvent.click(screen.getByRole('button', { name: /export mixdown/i }));
+        await waitFor(() => {
+            expect(mocks.renderOffline).toHaveBeenCalledTimes(1);
+        });
+        const renderedWith: Partial<RenderCallbacks> | undefined = mocks.renderOffline.mock.calls[0]?.[0];
+
+        act(() => {
+            renderedWith?.onProgress?.(0.5);
+        });
+
+        const fill = screen.getByRole('progressbar').firstElementChild;
+        expect(fill).toHaveStyle({ width: '30%' });
+        expect(fill).toHaveClass('transition-colors');
+        expect(fill).not.toHaveClass('transition-all');
+
+        await act(async () => {
+            rendering.resolve(MockAudioBuffer.create(2, 128, 44100));
+        });
+        await waitFor(() => {
+            expect(screen.getByText(/Export complete/)).toBeInTheDocument();
+        });
     });
 
     describe('a Cancel pressed while the buffers are still being restored', () => {
@@ -2953,6 +3159,56 @@ describe('ExportDialog', () => {
         fireEvent.click(screen.getByRole('button', { name: /export mixdown/i }));
         const bar = await screen.findByRole('progressbar');
         expect(bar.closest('.h-10')).not.toBeNull();
+    });
+
+    it('draws the export progress track as a recess with no glow or gradient', async () => {
+        mocks.writeNativeAudioMixdownFile.mockRejectedValueOnce(new Error('disk full'));
+        render(<ExportDialog open={true} onClose={vi.fn()} />);
+
+        fireEvent.click(screen.getByRole('button', { name: /export mixdown/i }));
+        await waitFor(() => {
+            expect(screen.getByText('disk full')).toBeInTheDocument();
+        });
+
+        fireEvent.click(screen.getByRole('button', { name: /export mixdown/i }));
+        const track = await screen.findByRole('progressbar');
+        expect(track).toHaveClass('daw-recess');
+        expect(track.className).not.toMatch(/shadow|gradient/u);
+    });
+
+    it('paints the export progress fill in forced colours, where its lit background is dropped', async () => {
+        mocks.writeNativeAudioMixdownFile.mockRejectedValueOnce(new Error('disk full'));
+        render(<ExportDialog open={true} onClose={vi.fn()} />);
+
+        fireEvent.click(screen.getByRole('button', { name: /export mixdown/i }));
+        await waitFor(() => {
+            expect(screen.getByText('disk full')).toBeInTheDocument();
+        });
+
+        fireEvent.click(screen.getByRole('button', { name: /export mixdown/i }));
+        const track = await screen.findByRole('progressbar');
+        expect(track.firstElementChild).toHaveClass('forced-colors:bg-[Highlight]');
+    });
+
+    // A caller's shadow replaces the key's own, and in light the pressed gradient equals the resting one.
+    it('leaves the Export key its own shadow, so a press shows', () => {
+        render(<ExportDialog open={true} onClose={vi.fn()} />);
+
+        const key = screen.getByTestId('export-start');
+        const shadows = key.className.split(' ').filter((name) => /(^|:)shadow-/u.test(name));
+
+        expect(key).toBeEnabled();
+        // The pressed rule carries the deeper shadow (controlContrast.spec), and no caller class replaces it.
+        expect(key).toHaveClass('daw-brass', 'active:daw-brass-pressed');
+        expect(shadows).toEqual([]);
+    });
+
+    it("draws the Export key's flame in the label's full colour", () => {
+        render(<ExportDialog open={true} onClose={vi.fn()} />);
+
+        const flame = screen.getByTestId('export-start').querySelector('svg');
+
+        expect(flame?.getAttribute('class')).not.toMatch(/(^|[\s:])opacity-/u);
     });
 
     it('surfaces a native destination error without rendering and allows retry', async () => {

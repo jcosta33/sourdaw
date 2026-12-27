@@ -151,6 +151,9 @@ pub trait EditorWindowHost: Send + Sync {
     /// Whether the user may drag this window's edges.
     fn set_resizable(&self, resizable: bool);
 
+    /// Constrain the window's aspect ratio (`Some(width / height)`) or clear it (`None`).
+    fn set_aspect_ratio(&self, _aspect_ratio: Option<f64>) {}
+
     /// End the window. Only after the editor has left it.
     fn destroy(&self);
 
@@ -518,6 +521,16 @@ pub trait AudioPlugin: Send + Sync {
     /// no editor to resize.
     fn editor_can_resize(&self) -> bool {
         false
+    }
+
+    /// Aspect ratio (`width / height`) the open editor asks the host window to
+    /// preserve while resizing, or `None` for free-form resizing or a fixed-size
+    /// editor. **Control path only.**
+    ///
+    /// Default is `None`: VST3 has no equivalent hint, and a backend with no
+    /// open editor has no constraint to state.
+    fn editor_aspect_ratio(&self) -> Option<f64> {
+        None
     }
 
     /// Resize the editor because the host's window was resized, reporting the
@@ -1109,6 +1122,11 @@ pub trait HostedPluginRuntime: AudioPlugin {
     }
 }
 
+/// Out-of-service reason published when a plugin refuses to start processing.
+/// Both CLAP and VST3 pass the host's input through untouched on this path.
+pub const PROCESSING_START_REFUSED_REASON: &str =
+    "it refused to start processing; its blocks pass through unprocessed";
+
 /// A change in whether the host serves a hosted instance, published once per
 /// change by [`HostedPluginRuntime::take_service_change`].
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -1183,6 +1201,16 @@ pub fn take_pending_service_change_signal() -> bool {
 /// signal.
 #[cfg(test)]
 pub(crate) static PROCESS_REFUSAL_HINT_TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+/// Serialises every test that asserts on the service-change hint, or raises it,
+/// across both backends. Taken after a fixture's own lock and before
+/// [`PROCESS_REFUSAL_HINT_TEST_LOCK`].
+#[cfg(test)]
+pub(crate) fn service_change_hint_test_guard() -> std::sync::MutexGuard<'static, ()> {
+    static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    LOCK.lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
 
 #[cfg(test)]
 mod tests {

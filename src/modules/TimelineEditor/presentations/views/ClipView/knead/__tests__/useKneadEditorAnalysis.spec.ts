@@ -1,4 +1,4 @@
-import { act, renderHook } from '@testing-library/react';
+import { act, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
@@ -15,6 +15,8 @@ type AnalysisRun = {
     onStart: () => void;
     onProgress: (progress: number) => void;
     finish: () => void;
+    finishNoBuffer: () => void;
+    fail: (error: Error) => void;
 };
 
 const engine = vi.hoisted(() => ({ runs: [] as AnalysisRun[] }));
@@ -26,20 +28,32 @@ const contour = {
     algorithm: 'test',
 };
 
+vi.mock('#/utils/Notification/notifyUser', () => ({
+    notifyUser: vi.fn(),
+}));
+
 vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => ({
     ...(await importOriginal<typeof import('#/modules/AudioEngine/useCases')>()),
     analyzePitchForClip: ({ onStart, onProgress }: Pick<AnalysisRun, 'onStart' | 'onProgress'>) =>
-        new Promise((resolve) => {
-            engine.runs.push({ onStart, onProgress, finish: () => resolve({ status: 'analyzed', contour }) });
+        new Promise((resolve, reject) => {
+            engine.runs.push({
+                onStart,
+                onProgress,
+                finish: () => resolve({ status: 'analyzed', contour }),
+                finishNoBuffer: () => resolve({ status: 'no-buffer' }),
+                fail: (error) => reject(error),
+            });
         }),
 }));
 
 const fakeDoc: Record<string, unknown> = {};
 
+let currentRootIdentity = 'test-root';
+
 const clipOperations = {
     updateAudio: () => true,
     updateState: () => true,
-    captureRootIdentity: () => 'test-root',
+    captureRootIdentity: () => currentRootIdentity,
 };
 
 const editedNote: NoteBlob = {
@@ -76,11 +90,11 @@ function seedClip(blobs: NoteBlob[], contours: Record<string, typeof contour>): 
     });
 }
 
-function renderAnalysis(initialSource: string) {
+function renderAnalysis(initialSource: string | undefined) {
     return renderHook(
-        ({ audioBufferId }: { audioBufferId: string }) => {
+        ({ audioBufferId }: { audioBufferId: string | undefined }) => {
             const state = useStore(kneadStore, defaultKneadState);
-            useKneadEditorAnalysis({
+            return useKneadEditorAnalysis({
                 hasKnead: true,
                 kneadState: state.clips['clip-1'],
                 contour: state.contours['clip-1'],
@@ -112,6 +126,7 @@ describe('useKneadEditorAnalysis', () => {
             },
         });
         kneadClipOperations.configure(clipOperations);
+        currentRootIdentity = 'test-root';
         engine.runs.length = 0;
     });
 
@@ -158,5 +173,102 @@ describe('useKneadEditorAnalysis', () => {
         renderAnalysis('buffer-1');
 
         expect(engine.runs).toHaveLength(0);
+    });
+
+    it('reports failed status without looping and retries on demand', async () => {
+        seedClip([], {});
+        const hook = renderAnalysis('buffer-1');
+
+        expect(hook.result.current.analysisStatus).toBe('running');
+
+        act(() => {
+            run(0).fail(new Error('decode failed'));
+        });
+
+        await waitFor(() => {
+            expect(hook.result.current.analysisStatus).toBe('failed');
+        });
+        expect(engine.runs).toHaveLength(1);
+
+        act(() => {
+            hook.result.current.retryAnalysis();
+        });
+
+        expect(engine.runs).toHaveLength(2);
+        expect(hook.result.current.analysisStatus).toBe('running');
+
+        act(() => {
+            run(1).finish();
+        });
+
+        await waitFor(() => {
+            expect(kneadStore.value?.contours['clip-1']).toEqual(contour);
+            expect(hook.result.current.analysisStatus).toBe('idle');
+        });
+    });
+
+    it('reports no-buffer status without looping and allows manual retry', async () => {
+        seedClip([], {});
+        const hook = renderAnalysis(undefined);
+
+        act(() => {
+            run(0).finishNoBuffer();
+        });
+
+        await waitFor(() => {
+            expect(hook.result.current.analysisStatus).toBe('no-buffer');
+        });
+        expect(engine.runs).toHaveLength(1);
+
+        act(() => {
+            hook.result.current.retryAnalysis();
+        });
+
+        expect(engine.runs).toHaveLength(2);
+        expect(hook.result.current.analysisStatus).toBe('running');
+    });
+
+    it('reports failed when an analyzed result is dropped before reaching the store', async () => {
+        currentRootIdentity = 'root-1';
+        seedClip([], {});
+        const hook = renderAnalysis('buffer-1');
+
+        currentRootIdentity = 'root-2';
+        act(() => {
+            run(0).finish();
+        });
+
+        await waitFor(() => {
+            expect(kneadStore.value?.contours['clip-1']).toBeUndefined();
+            expect(hook.result.current.analysisStatus).toBe('failed');
+        });
+    });
+
+    it('automatically retries when audio arrives after an earlier failure', async () => {
+        seedClip([], {});
+        const hook = renderAnalysis(undefined);
+
+        act(() => {
+            run(0).finishNoBuffer();
+        });
+
+        await waitFor(() => {
+            expect(hook.result.current.analysisStatus).toBe('no-buffer');
+        });
+        expect(engine.runs).toHaveLength(1);
+
+        hook.rerender({ audioBufferId: 'buffer-arrived' });
+
+        expect(engine.runs).toHaveLength(2);
+        expect(hook.result.current.analysisStatus).toBe('running');
+
+        act(() => {
+            run(1).finish();
+        });
+
+        await waitFor(() => {
+            expect(kneadStore.value?.contours['clip-1']).toEqual(contour);
+            expect(hook.result.current.analysisStatus).toBe('idle');
+        });
     });
 });

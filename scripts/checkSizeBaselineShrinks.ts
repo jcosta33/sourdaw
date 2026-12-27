@@ -13,6 +13,7 @@ import {
 } from './lintQualityBudget.ts';
 import {
     describeSizeBaselineGrowth,
+    findRecordedSizeCeilingFindings,
     findSizeBaselineGrowth,
     GENERATED_SIZE_EXEMPTIONS,
     parseSizeBaselineFilesText,
@@ -230,6 +231,7 @@ export async function runSizeBaselineCheck(root: string, explicitBase?: string):
         }
         const findings = [
             ...sizeBaselineFindings(root, base),
+            ...findRecordedSizeCeilingFindings(root),
             ...(await qualityBudgetFindings(root, base)),
             ...nativeFindings,
         ];

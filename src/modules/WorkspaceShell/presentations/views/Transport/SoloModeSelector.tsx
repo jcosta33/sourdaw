@@ -67,7 +67,7 @@ export const SoloModeSelector = ({ soloMode, compact = false }: SoloModeSelector
                         {SOLO_MODES.map((message) => (
                             <Button
                                 key={message.value}
-                                variant={soloMode === message.value ? 'secondary' : 'ghost'}
+                                variant={soloMode === message.value ? 'default' : 'ghost'}
                                 size="sm"
                                 role="radio"
                                 aria-checked={soloMode === message.value}
@@ -90,7 +90,7 @@ export const SoloModeSelector = ({ soloMode, compact = false }: SoloModeSelector
                 <Tooltip key={message.value}>
                     <TooltipTrigger asChild>
                         <Button
-                            variant={soloMode === message.value ? 'secondary' : 'ghost'}
+                            variant={soloMode === message.value ? 'default' : 'ghost'}
                             size="xs"
                             role="radio"
                             aria-checked={soloMode === message.value}

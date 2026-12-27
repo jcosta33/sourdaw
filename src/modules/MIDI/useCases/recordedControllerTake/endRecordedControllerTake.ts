@@ -1,8 +1,8 @@
 import { recordedControllerTakeState } from '../../repositories/webMidi/recordedControllerTakeState';
 
 import { declareOverdubRegisteredState } from './declareOverdubRegisteredState';
-import { findLiveClip } from './findLiveClip';
-import { type DetachedOverdubClip, landOverdubPass } from './landOverdubPass';
+import { detachPendingOverdubPass } from './detachPendingOverdubPass';
+import { landOverdubPass } from './landOverdubPass';
 import { readLiveClipIds } from './readLiveClipIds';
 
 /**
@@ -25,24 +25,18 @@ export function endRecordedControllerTake(): Promise<void> {
     const { buffers, openedClipIds, carriedOverClips, heldPedalSeeds, bendRangeSeeds, heldWheelSeeds } =
         recordedControllerTakeState;
     const liveClipIds = readLiveClipIds();
-    const pass: DetachedOverdubClip[] = [];
 
     for (const clipId of [...buffers.keys()]) {
-        if (openedClipIds.has(clipId)) {
-            if (!liveClipIds.has(clipId)) {
-                buffers.delete(clipId);
-            } else if (carriedOverClips.has(clipId)) {
-                declareOverdubRegisteredState(clipId);
-            }
+        if (!openedClipIds.has(clipId)) {
             continue;
         }
-        const clip = findLiveClip(clipId);
-        const buffer = buffers.get(clipId);
-        buffers.delete(clipId);
-        if (clip && buffer) {
-            pass.push({ clip, buffer });
+        if (!liveClipIds.has(clipId)) {
+            buffers.delete(clipId);
+        } else if (carriedOverClips.has(clipId)) {
+            declareOverdubRegisteredState(clipId);
         }
     }
+    const pass = detachPendingOverdubPass();
     for (const seeds of [heldPedalSeeds, bendRangeSeeds, heldWheelSeeds]) {
         for (const clipId of [...seeds.keys()]) {
             if (!liveClipIds.has(clipId)) {

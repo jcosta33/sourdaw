@@ -100,7 +100,7 @@ async function audibleProject(page: Page, rate: number, channels: number, frames
     await (
         await chooser
     ).setFiles({ name: 'codec-phase-tail.wav', mimeType: 'audio/wav', buffer: sourceWav(rate, channels, frames) });
-    await row.click();
+    await row.click({ position: { x: 8, y: 8 } });
     const dock = page.getByTestId('toggle-bottom-dock');
     if ((await dock.getAttribute('aria-pressed')) !== 'true') {
         await dock.click();

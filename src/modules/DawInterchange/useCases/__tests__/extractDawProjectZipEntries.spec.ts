@@ -97,6 +97,44 @@ const malformedReplies: Array<{ label: string; reply: unknown }> = [
     { label: 'string entries', reply: { type: 'success', entries: 'not entries' } },
     { label: 'non-plain entries', reply: { type: 'success', entries: new Map() } },
     { label: 'typed-array leaf', reply: { type: 'success', entries: { 'project.xml': new Uint8Array([1]) } } },
+    { label: 'array carrier with success shape', reply: Object.assign([], { type: 'success', entries: {} }) },
+    {
+        label: 'array carrier with error shape',
+        reply: Object.assign([], { type: 'error', message: 'spoofed error' }),
+    },
+    { label: 'Date carrier with success shape', reply: Object.assign(new Date(), { type: 'success', entries: {} }) },
+    { label: 'Map carrier with success shape', reply: Object.assign(new Map(), { type: 'success', entries: {} }) },
+    { label: 'Set carrier with success shape', reply: Object.assign(new Set(), { type: 'success', entries: {} }) },
+    { label: 'RegExp carrier with success shape', reply: Object.assign(/daw/, { type: 'success', entries: {} }) },
+    {
+        label: 'Error carrier with success shape',
+        reply: Object.assign(new Error('x'), { type: 'success', entries: {} }),
+    },
+    {
+        label: 'Uint8Array carrier with success shape',
+        reply: Object.assign(new Uint8Array([1]), { type: 'success', entries: {} }),
+    },
+    {
+        label: 'entries with __proto__ key',
+        reply: {
+            type: 'success',
+            entries: Object.defineProperty({}, '__proto__', { value: new ArrayBuffer(1), enumerable: true }),
+        },
+    },
+    {
+        label: 'entries with constructor key',
+        reply: {
+            type: 'success',
+            entries: Object.defineProperty({}, 'constructor', { value: new ArrayBuffer(1), enumerable: true }),
+        },
+    },
+    {
+        label: 'entries with prototype key',
+        reply: {
+            type: 'success',
+            entries: Object.defineProperty({}, 'prototype', { value: new ArrayBuffer(1), enumerable: true }),
+        },
+    },
 ];
 
 const malformedReplyCases = (['header', 'audio'] as const).flatMap((phase) =>
@@ -349,6 +387,19 @@ describe('extractDawProjectZipEntries', () => {
         await expect(promise).rejects.toMatchObject({ name: 'AbortError' });
         expectWorkerCleanedUp(worker, remove);
         await expectStaleEventsIgnored(worker, staleMessage, controller, remove);
+    });
+
+    it('accepts a null-prototype reply record and terminates once', async () => {
+        const promise = extractDawProjectZipEntries({
+            bytes: new Uint8Array([1]),
+            phase: 'header',
+            restrictLimits: {},
+        });
+        const worker = ControlledWorker.instances[0];
+        assert(worker);
+        worker.respond(Object.assign(Object.create(null), { type: 'success', entries: {} }));
+        await expect(promise).resolves.toEqual({ entries: {} });
+        expect(worker.terminate).toHaveBeenCalledOnce();
     });
 });
 

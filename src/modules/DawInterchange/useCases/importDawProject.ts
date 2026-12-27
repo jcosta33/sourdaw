@@ -134,7 +134,7 @@ async function decodeAndMapDawProject(input: DecodeAndMapInput): Promise<Prepare
     const { fileName, parsed, shouldContinue, transaction, warnings } = input;
     let completed = false;
     try {
-        const { audioBuffers, bufferIdsByPath, failedPaths } = await decodeDawProjectAssets({
+        const { audioBuffers, bufferIdsByPath, assetHashesByPath, failedPaths } = await decodeDawProjectAssets({
             audioAssets: parsed.audioAssets,
             shouldContinue,
         });
@@ -153,6 +153,7 @@ async function decodeAndMapDawProject(input: DecodeAndMapInput): Promise<Prepare
         const projectData = mapToProjectData({
             parsed,
             bufferIdsByPath,
+            assetHashesByPath,
             fileName,
             warnings,
         });

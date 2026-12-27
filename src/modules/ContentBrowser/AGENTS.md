@@ -19,6 +19,7 @@ Public surface: `presentations/views/index.ts`, `useCases/index.ts`. `placeLibra
 - **UI Presentation Boundary**: Purely presentational and transactional; never generates DSP audio or runs direct disk indexing.
 - **Preset Loading Flow**: Loading presets routes through `executePresetLoad`, dispatching appropriate track creation and plugin state hydration actions.
 - **Safe Preview Teardown**: Audio previews triggered via `usePreviewAudio` must cleanly release audio buffer resources on tab switches or component unmount.
+- **Pending Sample Placement Residency**: `placeLibrarySample` retains a scoped cache residency hold before decoding a library file (`decodeAudioFile(file, hold)`) and holds the candidate buffer id across cached and factory restoration, asset staging, and commit admission so competing cache writes cannot evict unreferenced PCM before clip ownership transfers. Every terminal failure or stale-authority path must release both the residency hold and any staged asset lease, and discard only an unreplaced decoded buffer.
 
 ## Verification
 

@@ -43,6 +43,7 @@ import { setActionHistoryMetadataPort } from '../actionHistoryMetadataPort';
 import { clearUndoHistory } from '../clearUndoHistory';
 import { executeActionGroupUndo } from '../executeActionGroupUndo';
 import { executeAppAction } from '../executeAppAction';
+import { getCommandHandler } from '../getCommandHandler';
 import { pushUndoEntry } from '../pushUndoEntry';
 import { reconcileSessionUndoForProject } from '../reconcileSessionUndoForProject';
 import { redo } from '../redo';
@@ -653,5 +654,144 @@ describe('authentic pre-capture trim history replay (#5696)', () => {
             release();
             waitSpy.mockRestore();
         }
+    });
+
+    describe('mixed undo group legacy trim admission (#6087)', () => {
+        function assertGroupingHandlersAreNotSingleton(): void {
+            expect(
+                getCommandHandler({ type: 'trimClipStart', payload: { clipId: CLIP_ID, newStartBeat: 0 } })
+                    ?.batchExecution
+            ).not.toBe('singleton');
+            expect(
+                getCommandHandler({ type: 'trimClipEnd', payload: { clipId: CLIP_ID, newEndBeat: 6 } })?.batchExecution
+            ).not.toBe('singleton');
+            expect(
+                getCommandHandler({ type: 'renameClip', payload: { clipId: CLIP_ID, name: 'Renamed' } })?.batchExecution
+            ).not.toBe('singleton');
+        }
+
+        function insertInertBetweenEntries(groupId: string): void {
+            const history = undoStore.value;
+            if (!history || history.past.length < 2) {
+                throw new Error('Expected at least two entries before inserting inert member');
+            }
+            const inert: UndoEntry = {
+                kind: 'action',
+                id: 'inert-middle',
+                label: 'Inert step',
+                timestamp: 0,
+                source: 'manual',
+                action: { type: 'renameClip', payload: { clipId: CLIP_ID, name: 'Inert step' } },
+                inverseAction: null,
+                groupId,
+            };
+            const [first, ...rest] = history.past;
+            undoStore.set({
+                ...history,
+                past: [{ ...first!, groupId }, inert, ...rest.map((entry) => ({ ...entry, groupId }))],
+            });
+        }
+
+        it('refuses [legacyTrim, trimClipEnd, callback] without calling callback or mutating state', async () => {
+            await loadFixture('audio');
+            assertGroupingHandlersAreNotSingleton();
+            await executeAppAction({
+                type: 'trimClipEnd',
+                payload: { clipId: CLIP_ID, newEndBeat: readClip().endBeat - 1 },
+            });
+            const cbUndo = vi.fn();
+            pushUndoEntry('Trailing callback', cbUndo, vi.fn());
+            await tagDirectReplayUnit();
+            const before = snapshot();
+
+            await expect(undo()).resolves.toEqual({ headConsumed: false });
+            await settleMirror();
+
+            expect(cbUndo).not.toHaveBeenCalled();
+            expect(snapshot()).toEqual(before);
+            expect(notifyUser).toHaveBeenCalledExactlyOnceWith(
+                'Cannot undo "Trailing callback": project state has changed',
+                'warning'
+            );
+        });
+
+        it('refuses [legacyTrim, inertEntry, trimClipEnd] without partial execution', async () => {
+            await loadFixture('audio');
+            assertGroupingHandlersAreNotSingleton();
+            await executeAppAction({
+                type: 'trimClipEnd',
+                payload: { clipId: CLIP_ID, newEndBeat: readClip().endBeat - 1 },
+            });
+            insertInertBetweenEntries('direct-replay-unit');
+            await settleMirror();
+            const before = snapshot();
+
+            await expect(undo()).resolves.toEqual({ headConsumed: false });
+            await settleMirror();
+
+            expect(snapshot()).toEqual(before);
+            expect(notifyUser).toHaveBeenCalledTimes(1);
+        });
+
+        it('allows metadata-only mixed group [legacyTrim, inertEntry, renameClip] and restores startBeat and name', async () => {
+            await loadFixture('audio');
+            assertGroupingHandlersAreNotSingleton();
+            const originalName = readClip().name;
+            await executeAppAction({
+                type: 'renameClip',
+                payload: { clipId: CLIP_ID, name: `${originalName} renamed` },
+            });
+            insertInertBetweenEntries('direct-replay-unit');
+            await settleMirror();
+
+            await expect(undo()).resolves.toEqual({ headConsumed: true });
+            await settleMirror();
+
+            expect(readClip().startBeat).toBe(0);
+            expect(readClip().name).toBe(originalName);
+            expect(undoStore.value?.past).toHaveLength(0);
+            expect(undoStore.value?.future).toHaveLength(2);
+            expect(notifyUser).not.toHaveBeenCalled();
+        });
+
+        it('allows [callback, legacyTrim, renameClip] when the callback is older than the legacy trim', async () => {
+            await loadFixture('audio');
+            assertGroupingHandlersAreNotSingleton();
+            const originalName = readClip().name;
+            await executeAppAction({
+                type: 'renameClip',
+                payload: { clipId: CLIP_ID, name: `${originalName} renamed` },
+            });
+            const cbUndo = vi.fn();
+            const callback: UndoEntry = {
+                kind: 'callback',
+                id: 'older-callback',
+                label: 'Older callback',
+                timestamp: 0,
+                source: 'manual',
+                undo: cbUndo,
+                redo: vi.fn(),
+                groupId: 'direct-replay-unit',
+            };
+            const history = undoStore.value;
+            if (!history) {
+                throw new Error('Expected hydrated history');
+            }
+            undoStore.set({
+                ...history,
+                past: [callback, ...history.past.map((entry) => ({ ...entry, groupId: 'direct-replay-unit' }))],
+            });
+            await settleMirror();
+
+            await expect(undo()).resolves.toEqual({ headConsumed: true });
+            await settleMirror();
+
+            expect(readClip().startBeat).toBe(0);
+            expect(readClip().name).toBe(originalName);
+            expect(cbUndo).toHaveBeenCalledOnce();
+            expect(undoStore.value?.past).toHaveLength(0);
+            expect(undoStore.value?.future).toHaveLength(3);
+            expect(notifyUser).not.toHaveBeenCalled();
+        });
     });
 });

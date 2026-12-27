@@ -427,11 +427,11 @@ const MasterMuteButton = ({ track }: { track: Track }): ReactElement => {
             <TooltipTrigger asChild>
                 <LatchButton
                     active={track.muted}
-                    variant="amber"
+                    variant="mute"
                     size="icon-sm"
                     aria-label={track.muted ? 'Unmute' : 'Mute'}
                     data-testid={`channel-mute-${track.id}`}
-                    className="font-bold text-[10px]"
+                    className="font-bold"
                     onClick={(event) => {
                         event.stopPropagation();
                         actions.toggleMute();
@@ -459,7 +459,7 @@ const MasterChannelSurface = ({
     onInvalidatePendingValue,
 }: MasterChannelSurfaceProps): ReactElement => (
     <DawChannelStripShell
-        className={cn('ml-2 outline-none focus-visible:ring-1 focus-visible:ring-border-focus/70', widthClass)}
+        className={cn('ml-2 outline-none focus-visible:ring-1 focus-visible:ring-border-focus', widthClass)}
         role="row"
         tabIndex={isTabStop ? 0 : -1}
         aria-selected={isSelected}

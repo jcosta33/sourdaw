@@ -3,11 +3,15 @@ import { type Locator, type Page } from '@playwright/test';
 import { admitLoopbackProvider } from './admitLoopbackProvider';
 import { test, expect } from './e2eTest';
 import { launch_new_project, setupWorkspace } from './e2eUtils';
-import { startLoopbackOpenAiProvider, type LoopbackOpenAiProvider } from './loopbackOpenAiProvider';
+import {
+    createLoopbackAddTracksProposalToolCalls,
+    startLoopbackOpenAiProvider,
+    type LoopbackOpenAiProvider,
+} from './loopbackOpenAiProvider';
 
 const LOOPBACK_REPLY = 'Loopback provider reply for the agent workspace proof.';
 
-/** The multi-action fast path: enough actions to force a confirmation proposal rather than a direct apply. */
+/** Multi-action apply prompt planned through the admitted loopback provider to raise a confirmation proposal. */
 const PROMPT = 'create 3 audio tracks';
 
 /** `AgentApprovalSection.tsx` labels the card's commit control; the chat panel's own Confirm reads plain "Confirm". */
@@ -95,7 +99,10 @@ test.describe('Agent workspace over an admitted loopback provider', () => {
 
     test.beforeEach(async ({ page }) => {
         test.setTimeout(120000);
-        provider = await startLoopbackOpenAiProvider({ reply: LOOPBACK_REPLY });
+        provider = await startLoopbackOpenAiProvider({
+            reply: LOOPBACK_REPLY,
+            toolCalls: createLoopbackAddTracksProposalToolCalls(3),
+        });
         await setupWorkspace(page);
         await launch_new_project(page);
         await admitLoopbackProvider(page, provider);

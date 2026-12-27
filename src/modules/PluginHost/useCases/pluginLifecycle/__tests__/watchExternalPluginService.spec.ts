@@ -1,3 +1,6 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { notifyUser } from '#/utils/Notification/notifyUser';
@@ -67,6 +70,17 @@ describe('watchExternalPluginService', () => {
 
     it('keeps one subscription however many activations ask for it', () => {
         expect(subscribeCalls).toBe(1);
+    });
+
+    it('matches the shared Rust PROCESSING_START_REFUSED_REASON constant used by CLAP and VST3', () => {
+        const traits = readFileSync(resolve(process.cwd(), 'crates/daw-plugin-host/src/traits.rs'), 'utf8');
+        const clap = readFileSync(resolve(process.cwd(), 'crates/daw-plugin-host/src/clap_wrapper.rs'), 'utf8');
+        const vst3 = readFileSync(resolve(process.cwd(), 'crates/daw-plugin-host/src/vst3_wrapper.rs'), 'utf8');
+        const match = /pub const PROCESSING_START_REFUSED_REASON:\s*&str\s*=\s*"([^"]+)";/.exec(traits);
+
+        expect(match?.[1]).toBe(REASON);
+        expect(clap).toContain('PROCESSING_START_REFUSED_REASON');
+        expect(vst3).toContain('PROCESSING_START_REFUSED_REASON');
     });
 
     /// 'active' with a message is the slot's degraded rendering, which keeps the

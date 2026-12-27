@@ -359,6 +359,23 @@ describe('handleRemoveAllTracks', () => {
             expect(desc.redoAction).toBe(action);
         });
 
+        it('conflicts when expectedTrackIds diverges from live removable tracks', () => {
+            mocks.getTrackStoreState.mockReturnValue({
+                tracks: [
+                    { id: 't1', kind: 'audio' },
+                    { id: 't-peer', kind: 'audio' },
+                    { id: 'master', kind: 'master' },
+                ],
+            });
+            const action = { type: 'removeAllTracks' as const, payload: { expectedTrackIds: ['t1'] } };
+
+            expect(handleRemoveAllTracks.canReapplyAfterDivergence?.(action)).toBe(true);
+            expect(handleRemoveAllTracks.validate?.(action, { actions: [action], actionIndex: 0 })).toBe(false);
+            expect(handleRemoveAllTracks.isNoop?.(action)).toBe(false);
+            expect(handleRemoveAllTracks.execute(action)).toEqual({ status: 'conflict' });
+            expect(mocks.removeTrack).not.toHaveBeenCalled();
+        });
+
         it('leaves the master track out of the undo snapshot and treats a master-only project as a no-op', () => {
             mocks.getTrackStoreState.mockReturnValue({
                 tracks: [

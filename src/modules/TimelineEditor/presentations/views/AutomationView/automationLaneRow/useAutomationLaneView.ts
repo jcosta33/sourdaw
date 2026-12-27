@@ -117,7 +117,7 @@ export const useAutomationLaneView = ({
 
 export const automationLaneRowClassName = (isDisabled: boolean): string =>
     cn(
-        'relative border-b border-border/20 outline-none focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-border-focus/70',
+        'relative border-b border-border/20 outline-none focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-border-focus',
         isDisabled ? 'opacity-50' : ''
     );
 
@@ -131,6 +131,7 @@ export const buildAutomationLaneHeaderProps = (lane: AutomationLane, view: Autom
     viewMin: view.geometry.vMin,
     viewMax: view.geometry.vMax,
     parameterUnit: view.parameterUnit,
+    parameterRange: { minValue: lane.minValue, maxValue: lane.maxValue },
 });
 
 export const buildAutomationLaneControlsProps = (

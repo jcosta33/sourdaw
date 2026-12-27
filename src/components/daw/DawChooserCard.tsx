@@ -2,16 +2,57 @@ import { type ButtonHTMLAttributes, type ReactElement, type ReactNode } from 're
 
 import { Row } from '#/components/layout';
 import { cn } from '#/utils/Styles/cn';
+import { FORCED_EDGE_CLASS_NAME } from '#/utils/Styles/forcedEdge';
 
-type DawChooserCardProps = Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'title'> & {
-    title: ReactNode;
-    description?: ReactNode;
-    startSlot?: ReactNode;
-    endSlot?: ReactNode;
-    badge?: ReactNode;
-    active?: boolean;
-    dimmed?: boolean;
-    compact?: boolean;
+import {
+    FOCUS_ROW_CLASS_NAME,
+    hoverRowClassName,
+    ROW_SELECTION_CLASS_NAMES,
+    type RowChoice,
+    type RowSelection,
+} from './rowState';
+
+// The lamp is drawn before the content, so the row lays out as a flex row. The dot's 5px top margin centres it
+// on the 11px title line, which sits 8px down the row's padding.
+const MULTI_SELECT_LAMP_CLASS_NAME = 'daw-lamp flex items-start before:mt-[5px]';
+
+type DawChooserCardProps = Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'title'> &
+    RowChoice & {
+        title: ReactNode;
+        description?: ReactNode;
+        startSlot?: ReactNode;
+        endSlot?: ReactNode;
+        badge?: ReactNode;
+        dimmed?: boolean;
+        compact?: boolean;
+    };
+
+type ChooserCardSurface = {
+    active: boolean;
+    selection: RowSelection;
+    compact: boolean;
+    dimmed: boolean;
+    className: string | undefined;
+};
+
+const chooserCardSurfaceClassName = ({ active, selection, compact, dimmed, className }: ChooserCardSurface): string => {
+    const selectedClassName = cn(ROW_SELECTION_CLASS_NAMES[selection].selected, 'daw-quiet-chosen');
+    const idleClassName = cn(ROW_SELECTION_CLASS_NAMES[selection].idle, hoverRowClassName(selection));
+
+    return cn(
+        'my-px w-full rounded-sm text-left transition-all',
+        // A card that cannot be used now takes the quiet look: every part turns quiet, and a chosen card keeps its
+        // fill and the label colour of a value.
+        'cursor-pointer daw-key-quiet disabled:pointer-events-none',
+        FORCED_EDGE_CLASS_NAME,
+        // No border: its pixel is padding, so the inset shadow reaches the top edge and the size is unchanged.
+        compact ? 'px-[9px] py-[9px]' : 'px-[13px] py-[13px]',
+        selection === 'multi-select' ? MULTI_SELECT_LAMP_CLASS_NAME : '',
+        active ? selectedClassName : idleClassName,
+        FOCUS_ROW_CLASS_NAME,
+        dimmed ? 'text-text-tertiary' : '',
+        className
+    );
 };
 
 export const DawChooserCard = ({
@@ -21,6 +62,7 @@ export const DawChooserCard = ({
     endSlot,
     badge,
     active = false,
+    selection = 'none',
     dimmed = false,
     compact = false,
     className,
@@ -30,41 +72,22 @@ export const DawChooserCard = ({
 }: DawChooserCardProps): ReactElement => (
     <button
         type={type}
-        className={cn(
-            'w-full rounded-lg border text-left transition-all',
-            compact ? 'px-2 py-2' : 'px-3 py-3',
-            active
-                ? 'border-white/18 bg-white/[0.045]'
-                : 'border-transparent hover:border-white/10 hover:bg-white/[0.03]',
-            dimmed ? 'text-foreground/60' : 'text-foreground/90',
-            className
-        )}
+        className={chooserCardSurfaceClassName({ active, selection, compact, dimmed, className })}
+        aria-pressed={selection === 'pick-one' ? active : undefined}
         {...props}
     >
-        <Row align="start" gap={2.5}>
+        <Row align="start" gap={2.5} className="min-w-0 flex-1">
             {startSlot ? <div className="shrink-0">{startSlot}</div> : null}
 
             <div className="min-w-0 flex-1">
                 <Row gap={1.5}>
-                    <span
-                        className={cn(
-                            'leading-tight',
-                            compact ? 'text-[11px] font-medium' : 'text-[12px] font-semibold'
-                        )}
-                    >
+                    <span className={cn('leading-tight', compact ? 'text-caption font-medium' : 'text-xs font-medium')}>
                         {title}
                     </span>
                     {badge}
                 </Row>
                 {description ? (
-                    <div
-                        className={cn(
-                            'mt-0.5 leading-tight text-muted-foreground/70',
-                            compact ? 'text-[9px]' : 'text-[10px]'
-                        )}
-                    >
-                        {description}
-                    </div>
+                    <div className="mt-0.5 leading-tight text-caption text-text-tertiary">{description}</div>
                 ) : null}
             </div>
 

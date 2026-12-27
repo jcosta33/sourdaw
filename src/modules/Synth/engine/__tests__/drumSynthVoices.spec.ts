@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { afterEach, describe, it, expect, vi } from 'vitest';
 
 import { type DrumVoiceType } from '../../models/DrumSynthTypes';
 import { scheduleDrumVoice } from '../drumSynthVoices';
@@ -128,6 +128,10 @@ const ALL_VOICES: DrumVoiceType[] = [
 ];
 
 describe('drumSynthVoices — node teardown on source end', () => {
+    afterEach(() => {
+        vi.unstubAllGlobals();
+    });
+
     it.each(ALL_VOICES)('disconnects every node of the %s voice once its sources end', (voice) => {
         const { ctx, nodes, sources } = makeFakeContext();
         const destination = { connect: () => {}, disconnect: () => {} } as unknown as AudioNode;
@@ -148,6 +152,21 @@ describe('drumSynthVoices — node teardown on source end', () => {
         // Every node created for this voice must be disconnected — none may leak.
         const stillConnected = nodes.filter((node) => node.connected);
         expect(stillConnected).toEqual([]);
+    });
+
+    it.each(ALL_VOICES)('attaches no onended handler for the %s voice on OfflineAudioContext', (voice) => {
+        class FakeOfflineAudioContext {}
+        vi.stubGlobal('OfflineAudioContext', FakeOfflineAudioContext);
+
+        const { ctx, nodes, sources } = makeFakeContext();
+        Object.setPrototypeOf(ctx, OfflineAudioContext.prototype);
+        const destination = { connect: () => {}, disconnect: () => {} } as unknown as AudioNode;
+
+        scheduleDrumVoice(ctx, destination, voice, 0, 100);
+
+        expect(nodes.length).toBeGreaterThan(0);
+        expect(sources.length).toBeGreaterThan(0);
+        expect(sources.every((source) => source.onended === null)).toBe(true);
     });
 });
 

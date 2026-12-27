@@ -5,7 +5,6 @@ import {
     markerStore,
     takeLaneStore,
     trackStore,
-    vcaGroupStore,
     warpStateStore,
     type TrackStoreState,
 } from '#/modules/Arrangement/stores';
@@ -62,6 +61,25 @@ function collectYeastDeviceIds(
     return ids;
 }
 
+function collectClipAudioBufferIds(
+    clip: {
+        audioBufferId?: string;
+        originalAudioBufferId?: string;
+        denoisedAudioBufferId?: string;
+    },
+    ids: Set<string>
+): void {
+    if (clip.audioBufferId) {
+        ids.add(clip.audioBufferId);
+    }
+    if (clip.originalAudioBufferId) {
+        ids.add(clip.originalAudioBufferId);
+    }
+    if (clip.denoisedAudioBufferId) {
+        ids.add(clip.denoisedAudioBufferId);
+    }
+}
+
 /** Collect every audioBufferId (clips + frozen buffers + track alternatives)
  * referenced by a TrackStoreState so the export can embed the raw PCM. */
 function collectBufferIds(trackState: TrackStoreState | null | undefined): Set<string> {
@@ -71,15 +89,11 @@ function collectBufferIds(trackState: TrackStoreState | null | undefined): Set<s
             ids.add(track.freezeState.frozenBufferId);
         }
         for (const clip of track.clips) {
-            if (clip.audioBufferId) {
-                ids.add(clip.audioBufferId);
-            }
+            collectClipAudioBufferIds(clip, ids);
         }
         for (const alt of track.alternatives) {
             for (const clip of alt.clips) {
-                if (clip.audioBufferId) {
-                    ids.add(clip.audioBufferId);
-                }
+                collectClipAudioBufferIds(clip, ids);
             }
         }
     }
@@ -100,9 +114,7 @@ function collectOrdinaryBufferIds(trackState: TrackStoreState | null | undefined
     const ids = new Set<string>();
     for (const track of trackState?.tracks ?? []) {
         for (const clip of [...track.clips, ...track.alternatives.flatMap((alternative) => alternative.clips)]) {
-            if (clip.audioBufferId) {
-                ids.add(clip.audioBufferId);
-            }
+            collectClipAudioBufferIds(clip, ids);
         }
     }
     return ids;
@@ -157,6 +169,10 @@ function snapshotUpdatedAt(preparedRevision: string | undefined, updatedAt: numb
         return Date.now();
     }
     return updatedAt;
+}
+
+function readVcaTracksMigratedFlag(arrState: { vcaTracksMigrated?: boolean }): true | undefined {
+    return arrState.vcaTracksMigrated === true ? true : undefined;
 }
 
 function serializeProjectRouting(): Pick<ProjectData, 'version' | 'sidechainRoutes' | 'clapAuxReturn'> {
@@ -339,12 +355,7 @@ export async function buildProjectData({
             master: { gain: 0.8, pan: 0 },
             buses: [],
         },
-        // A VCA master is a gain the mixer applies but no track carries: tracks
-        // persist only their `vcaGroupId`, so without the group rows themselves
-        // every member comes back at `deriveVcaMultiplier`'s unity fallback and
-        // the submix reopens louder than it was saved — in playback and in the
-        // bounce alike.
-        vcaGroups: structuredClone(vcaGroupStore.value?.groups ?? []),
+        vcaTracksMigrated: readVcaTracksMigratedFlag(arrState),
         gainEnvelopes: Object.values(gainEnvelopeStore.value?.envelopes ?? {}).map((envelope) =>
             structuredClone(envelope)
         ),

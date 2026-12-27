@@ -1,7 +1,5 @@
 import { type Page } from '@playwright/test';
 
-import { createLoopbackAnswerIntake } from '../../scripts/loopbackOpenAiProvider';
-
 import { admitLoopbackProvider } from './admitLoopbackProvider';
 import { expect, test } from './e2eTest';
 import { launch_new_project, setupWorkspace } from './e2eUtils';
@@ -151,52 +149,8 @@ test('source-onset read crosses the real chat planner and Worker with numeric pa
     let firstPage: Record<string, unknown> | undefined;
     let secondPage: Record<string, unknown> | undefined;
     const provider = await startScriptedToolProvider((request, turn) => {
-        expect(turn).toBeLessThan(5);
+        expect(turn).toBeLessThan(4);
         if (turn === 0) {
-            const schema = request.tools.find((tool) => tool.function.name === 'selectCreativeInterpretation');
-            expect(schema).toBeDefined();
-            const catalog = schema?.function.parameters.properties.catalogId as { const: string };
-            expect(catalog.const).toMatch(/^creative-/);
-            const view = JSON.parse(
-                schema?.function.description?.slice(schema.function.description.indexOf('View: {') + 6) ?? 'null'
-            ) as {
-                scopes: Array<[string, string[]]>;
-            };
-            const properties = schema?.function.parameters.properties.answer as {
-                anyOf: Array<{ properties?: { scopeCandidateIds: { items: { enum: string[] } } } }>;
-            };
-            const ids = properties.anyOf.find((branch) => branch.properties !== undefined)!.properties!
-                .scopeCandidateIds.items.enum;
-            const dataText = request.messages
-                .map((message) => message.content)
-                .find((content) => content?.includes('untrusted_project_data:\n'))!;
-            const data = JSON.parse(dataText.split('untrusted_project_data:\n')[1].split('\n')[0]).data as {
-                selectableTargets: Array<{ clips: Array<{ id: string }> }>;
-            };
-            const trackIndex = data.selectableTargets.findIndex((track) =>
-                track.clips.some((clip) => clip.id === imported.clips[0].id)
-            );
-            expect(trackIndex).toBeGreaterThanOrEqual(0);
-            const clipIndex = data.selectableTargets[trackIndex].clips.findIndex(
-                (clip) => clip.id === imported.clips[0].id
-            );
-            const reference = `c${String(trackIndex)}.${String(clipIndex)}`;
-            const index = view.scopes.findIndex((row) => row[0] === 'clips' && row[1].includes(reference));
-            const scopeId = index < 0 ? undefined : ids.at(index);
-            expect(view.scopes[index]?.[1]).toEqual([reference]);
-            if (scopeId === undefined) {
-                throw new Error('Imported source clip was not advertised.');
-            }
-            return [
-                createLoopbackAnswerIntake(request, {
-                    kind: 'source-onsets',
-                    topicIds: [],
-                    scopeCandidateIds: [scopeId],
-                    rangeCandidateId: null,
-                }),
-            ];
-        }
-        if (turn === 1) {
             return [
                 {
                     id: 'onset-catalog',
@@ -205,7 +159,7 @@ test('source-onset read crosses the real chat planner and Worker with numeric pa
                 },
             ];
         }
-        if (turn === 2) {
+        if (turn === 1) {
             const readTool = toolWith(request, ['clipId', 'sensitivity', 'cursor']);
             const catalog = receipt(request, 'onset-catalog');
             expect(catalog.category).toBe('analysis');
@@ -219,7 +173,7 @@ test('source-onset read crosses the real chat planner and Worker with numeric pa
             ]);
             return [{ id: 'onsets-1', name: readTool, arguments: { clipId: imported.clips[0].id } }];
         }
-        if (turn === 3) {
+        if (turn === 2) {
             firstPage = receipt(request, 'onsets-1');
             expect(numericHits(firstPage)).toBe(64);
             expect(firstPage.sampleRate).toBe(imported.sampleRate);
@@ -242,13 +196,10 @@ test('source-onset read crosses the real chat planner and Worker with numeric pa
         return [
             {
                 id: 'onset-answer',
-                name: toolWith(request, ['intakeCallId', 'statements']),
+                name: toolWith(request, ['answer']),
                 arguments: {
-                    intakeCallId: 'intake',
-                    statements: [
-                        { kind: 'source-onsets', callId: 'onsets-1' },
-                        { kind: 'source-onsets', callId: 'onsets-2' },
-                    ],
+                    answer: `Source-buffer onsets for "${imported.clips[0].name}": ${String(secondPage.totalHitCount)} total hits.`,
+                    receiptIds: ['onsets-1', 'onsets-2'],
                 },
             },
         ];
@@ -267,7 +218,7 @@ test('source-onset read crosses the real chat planner and Worker with numeric pa
         await composer.press('Enter');
         await expect
             .poll(() => ({ requests: provider.requests.length, failures: provider.failures }), { timeout: 30_000 })
-            .toEqual({ requests: 5, failures: [] });
+            .toEqual({ requests: 4, failures: [] });
         expect(provider.failures).toEqual([]);
         await expect(page.getByRole('log', { name: 'Chat conversation' })).toContainText('Source-buffer onsets for');
         await expect(composer).toBeEnabled();

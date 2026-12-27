@@ -378,7 +378,9 @@ describe('a vibe batch card shows what admission measured', () => {
 
         expect(blockedFirst.status).toBe('blocked');
         expect(blockedFirst.failure).toBe('out-of-tolerance');
-        expect(blockedFirst.reason).toBe('Actual preview measurements do not satisfy the frozen objective criterion.');
+        expect(blockedFirst.reason).toBe(
+            'This change cannot be applied because RMS level on “Kick” rose from -32.48 dBFS to -31 dBFS instead of falling. Nothing in the project was changed. Ask for a stronger change or a different fix instead.'
+        );
         expect(blockedFirst.criteria.map((criterion) => criterion.outcome)).toEqual(['not-met', 'not-met']);
     });
 

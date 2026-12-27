@@ -22,7 +22,7 @@ type AgentRunListProps = {
 };
 
 const LISTBOX_CLASS_NAME =
-    'flex min-h-0 flex-col gap-0.5 overflow-y-auto p-1 outline-none focus-visible:ring-1 focus-visible:ring-border-focus/70';
+    'flex min-h-0 flex-col gap-0.5 overflow-y-auto p-1 outline-none focus-visible:ring-1 focus-visible:ring-border-focus';
 
 function optionId(runId: string): string {
     return `agent-run-option-${runId}`;
