@@ -1,6 +1,8 @@
-import { render, screen, fireEvent } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
+import { branchStore } from '../../../stores/branchStore';
+import { unreadableStoredDocumentsStore } from '../../../stores/unreadableStoredDocumentsStore';
 import { BranchManagerDialog } from '../BranchManagerDialog';
 
 const mocks = vi.hoisted(() => ({
@@ -46,7 +48,15 @@ const branchState = {
 describe('BranchManagerDialog', () => {
     beforeEach(() => {
         vi.clearAllMocks();
-        mocks.useStore.mockReturnValue(branchState);
+        mocks.useStore.mockImplementation((store: unknown, fallback: unknown) => {
+            if (store === branchStore) {
+                return branchState;
+            }
+            if (store === unreadableStoredDocumentsStore) {
+                return [];
+            }
+            return fallback;
+        });
         mocks.deleteBranch.mockReset();
         mocks.switchBranch.mockReset().mockResolvedValue(undefined);
         mocks.mergeBranch.mockReset().mockResolvedValue(undefined);
@@ -143,6 +153,21 @@ describe('BranchManagerDialog', () => {
             expect((await screen.findByRole('alert')).textContent).toContain('Could not create branch "next"');
         });
 
+        it('ignores Enter while a fork is already in progress', async () => {
+            const held = Promise.withResolvers<void>();
+            mocks.forkProjectBranch.mockReturnValueOnce(held.promise);
+            render(<BranchManagerDialog onClose={vi.fn()} />);
+
+            const input = screen.getByRole('textbox', { name: 'New branch name' });
+            fireEvent.change(input, { target: { value: 'next' } });
+            fireEvent.keyDown(input, { key: 'Enter' });
+            fireEvent.keyDown(input, { key: 'Enter' });
+
+            expect(mocks.forkProjectBranch).toHaveBeenCalledTimes(1);
+            held.resolve();
+            await waitFor(() => expect(input).toHaveValue(''));
+        });
+
         it('re-announces on a repeat failure of the same operation', async () => {
             // `setOperationError(null)` then `setOperationError(message)` batch
             // into one render, so identical text produced zero DOM mutations and
@@ -202,6 +227,56 @@ describe('BranchManagerDialog', () => {
             fireEvent.click(screen.getByRole('button', { name: 'Delete branch Feature X' }));
 
             expect(screen.queryByRole('alert')).toBeNull();
+        });
+    });
+
+    describe('unreadable stored branches', () => {
+        it('marks an unreadable inactive branch, disables Switch and Merge, keeps Delete enabled, and shows status', () => {
+            mocks.useStore.mockImplementation((store: unknown, fallback: unknown) => {
+                if (store === branchStore) {
+                    return branchState;
+                }
+                if (store === unreadableStoredDocumentsStore) {
+                    return [
+                        { docId: 'branch_feat', keys: ['branch_feat'], reason: 'corrupt-document' },
+                        { docId: 'branch_ghost', keys: ['branch_ghost'], reason: 'orphan-incremental' },
+                    ];
+                }
+                return fallback;
+            });
+
+            render(<BranchManagerDialog onClose={vi.fn()} />);
+
+            expect(screen.getByRole('status').textContent).toContain('left untouched in storage until deleted');
+            expect(screen.getByRole('status').textContent).toContain('"Feature X"');
+            expect(screen.getByRole('status').textContent).toContain('1 unlisted');
+            expect(screen.getByText('Unreadable')).toBeTruthy();
+            expect(screen.getByRole('button', { name: 'Switch to branch Feature X (unreadable)' })).toBeDisabled();
+            expect(
+                screen.getByRole('button', { name: 'Merge branch Feature X into current branch (unreadable)' })
+            ).toBeDisabled();
+            const deleteBtn = screen.getByRole('button', { name: 'Delete branch Feature X' });
+            expect(deleteBtn).not.toBeDisabled();
+            fireEvent.click(deleteBtn);
+            expect(mocks.deleteBranch).toHaveBeenCalledWith('feat');
+        });
+
+        it('recognizes unreadable legacy Main backing doc (branch_main) as "Main" instead of unlisted', () => {
+            mocks.useStore.mockImplementation((store: unknown, fallback: unknown) => {
+                if (store === branchStore) {
+                    return branchState;
+                }
+                if (store === unreadableStoredDocumentsStore) {
+                    return [{ docId: 'branch_main', keys: ['branch_main'], reason: 'corrupt-document' }];
+                }
+                return fallback;
+            });
+
+            render(<BranchManagerDialog onClose={vi.fn()} />);
+
+            const statusText = screen.getByRole('status').textContent;
+            expect(statusText).toContain('"Main"');
+            expect(statusText).not.toContain('unlisted');
         });
     });
 });

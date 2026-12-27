@@ -18,6 +18,7 @@ import { createTrack } from '#/modules/Arrangement/useCases';
 import { midiStore } from '#/modules/MIDI/stores';
 
 import { type AudioGraphMidiNoteEvent } from '../../../models/AudioGraphBackend';
+import { registeredParameterChase } from '../../../ports/registeredParameterChase';
 import { offlineMidiEventProjectorState } from '../../../repositories/offlineScheduler/offlineMidiEventProjectorState';
 import { offlinePpqEndpointProjectorState } from '../../../repositories/offlineScheduler/offlinePpqEndpointProjectorState';
 import { getCompensationDelay } from '../../latencyCompensation/compensation/getCompensationDelay';
@@ -85,6 +86,7 @@ beforeEach(() => {
     });
     offlineMidiEventProjectorState.createProjector = () => (input) => input.events;
     offlineMidiEventProjectorState.selectProbability = () => true;
+    registeredParameterChase.fill(() => []);
     vi.mocked(getCompensationDelay).mockClear();
 });
 

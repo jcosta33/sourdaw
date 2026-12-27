@@ -41,6 +41,12 @@ describe('NodeGraphEditor', () => {
             const labels = [...container.querySelectorAll('text')].map((t) => t.textContent);
             expect(labels).toContain('mid-side');
         });
+
+        it('sets the routing-mode label in the app mono font class', () => {
+            const { container } = render(<NodeGraphEditor {...defaultProps({ globalRouting: 'mid-side' })} />);
+            const label = [...container.querySelectorAll('text')].find((t) => t.textContent === 'mid-side');
+            expect(label).toHaveClass('font-mono');
+        });
     });
 
     describe('node topology by band count', () => {

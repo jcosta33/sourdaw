@@ -95,11 +95,13 @@ function readBalancedBlock(source: string, openIndex: number): string {
  * new or removed arm on the Rust side moves this set without an edit here.
  */
 function readKneadEngineArmsFromRust(): readonly string[] {
-    const source = stripComments(readFileSync(resolve(REPO_ROOT, 'crates/daw-engine/src/timeline.rs'), 'utf8'));
+    const source = stripComments(
+        readFileSync(resolve(REPO_ROOT, 'crates/daw-engine/src/timeline/automation.rs'), 'utf8')
+    );
     const signature = /\bfn\s+from_name\s*\(/;
     const signatureMatch = signature.exec(source);
     if (signatureMatch === null) {
-        throw new Error("could not find 'fn from_name' in crates/daw-engine/src/timeline.rs");
+        throw new Error("could not find 'fn from_name' in crates/daw-engine/src/timeline/automation.rs");
     }
     const openIndex = source.indexOf('{', signatureMatch.index + signatureMatch[0].length);
     const body = readBalancedBlock(source, openIndex).replaceAll(/\s+/g, ' ');
@@ -914,8 +916,8 @@ describe('the proof body', () => {
         expect(bodyOf('proof').addressesParameter('bypass')).toBe(false);
     });
 
-    // The panel's A/B compare returns the gain-matched dry signal from the head
-    // of the chain, and the native body runs that arm, so a compare pressed
+    // The panel's A/B compare returns the latency-aligned dry signal from the
+    // head of the chain, and the native body runs that arm, so a compare pressed
     // while the session rolls natively has to reach the carrier that is
     // sounding. Runtime-only in the project is about persistence, not about
     // which carrier hears it.

@@ -377,7 +377,7 @@ export const masterMixRecipes: readonly MixRecipe[] = [
                     { paramId: 'dist-drive', minimum: 8, maximum: 18 },
                     { paramId: 'dist-tone', minimum: 3000, maximum: 4500 },
                     { paramId: 'dist-mix', minimum: 0.2, maximum: 0.35 },
-                    { paramId: 'dist-output', minimum: -6, maximum: -2 },
+                    { paramId: 'dist-output', minimum: -15, maximum: -11 },
                 ],
             },
             {
@@ -390,7 +390,7 @@ export const masterMixRecipes: readonly MixRecipe[] = [
             },
         ],
         prerequisites: [
-            'Level into the drive stage is controlled, because drive responds to input level as much as to its own control.',
+            'Level into the drive stage is controlled (centered near -18 dBFS RMS), because the waveshaper amplifies quiet inputs and compresses loud ones so no single static trim level-matches every input level.',
         ],
         contraindications: [
             'Skip when the release must be a transparent, wide-bandwidth master.',
@@ -400,7 +400,7 @@ export const masterMixRecipes: readonly MixRecipe[] = [
             { metric: 'crestFactor', direction: 'decrease' },
             { metric: 'frequencyBandEnergy', band: 'air', direction: 'decrease' },
         ],
-        source: 'The drive window sits below the mix window used on a single track because harmonics generated on a sum are audible far sooner than the same amount on one source. Pairing it with a gentle top-end roll matches the reduced bandwidth of period delivery formats without removing the presence the mix needs.',
+        source: 'The drive window sits below the mix window used on a single track because harmonics generated on a sum are audible far sooner than the same amount on one source. Pairing it with a gentle top-end roll matches the reduced bandwidth of period delivery formats without removing the presence the mix needs. Because tanh drive boosts quiet signals strongly and compresses hot ones, dist-output is centered for roughly -18 dBFS RMS input and should be trimmed to match quieter or hotter tracks.',
     },
     {
         id: 'master-controlled',

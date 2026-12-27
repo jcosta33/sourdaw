@@ -1,5 +1,9 @@
 import { type DeviceStateChunk } from '#/modules/Arrangement/stores';
-import { captureOfflineGrandBoule, projectGrandBouleCalibrationToNativePatch } from '#/modules/GrandBoule/useCases';
+import {
+    captureOfflineGrandBoule,
+    projectGrandBouleCalibrationToNativePatch,
+    projectGrandBouleMorphToNativePatch,
+} from '#/modules/GrandBoule/useCases';
 import { projectLevainDeviceStateToNativePatch } from '#/modules/Levain/useCases';
 import { projectToasterKitToNativePatch } from '#/modules/Toaster/useCases';
 import { type NativeDspDeviceType, resolveNativeDspDeviceType } from '#/utils/nativeDspDeviceTypes';
@@ -17,6 +21,8 @@ export type ProjectNativeDeviceStateInput = {
      * alone, whatever live per-device state shares its id.
      */
     projectOnly?: boolean;
+    /** Null is an explicitly absent calibration; omission resolves it normally. */
+    calibration?: Readonly<Record<string, number>> | null;
 };
 
 /**
@@ -33,6 +39,7 @@ type ProjectDeviceState = (input: {
     deviceId: string;
     deviceState: DeviceStateChunk | undefined;
     projectOnly: boolean;
+    calibration?: Readonly<Record<string, number>> | null;
 }) => Readonly<Record<string, number>> | null;
 
 /**
@@ -69,10 +76,8 @@ const NATIVE_DEVICE_STATE_PROJECTIONS: Record<NativeDspDeviceType, ProjectDevice
     // Its knobs are a `parameterValues` table (`GrandBouleDspParamNames.ts`).
     // Its own `deviceState` also carries a piano-morph state
     // (`GrandBouleDeviceState.ts`) whose derived overrides
-    // (`projectGrandBouleMorphState`) reach the web offline worklet the same
-    // way Toaster's kit does — a parallel gap this projection does not close.
-    // A native Grand Boule strip with morph enabled renders the unmorphed base
-    // model until that gap has its own lane.
+    // (`projectGrandBouleMorphState`) reach both the web offline worklet and
+    // the rebuilt native body after the parameter table.
     //
     // What this arm does project is the state `parameterValues` cannot carry:
     // the temperament and preset voicing folded from the chunk (#4727) and the
@@ -104,12 +109,26 @@ const NATIVE_DEVICE_STATE_PROJECTIONS: Record<NativeDspDeviceType, ProjectDevice
     // and never the live store, which may belong to the live device it
     // rewrote; its calibration, never project state, is the live store's or a
     // fresh store's.
-    'grand-boule': ({ deviceId, deviceState, projectOnly }) => {
+    'grand-boule': ({ deviceId, deviceState, projectOnly, calibration: capturedCalibration }) => {
         if (deviceState === undefined) {
+            if (capturedCalibration !== undefined) {
+                return captureOfflineGrandBoule({
+                    deviceId,
+                    deviceState,
+                    projectOnly,
+                    calibration: capturedCalibration,
+                }).calibration;
+            }
             return projectGrandBouleCalibrationToNativePatch({ deviceId, projectOnly });
         }
-        const { calibration, voicing } = captureOfflineGrandBoule({ deviceId, deviceState, projectOnly });
+        const { morph, calibration, voicing } = captureOfflineGrandBoule({
+            deviceId,
+            deviceState,
+            projectOnly,
+            calibration: capturedCalibration,
+        });
         const patch: Record<string, number> = {
+            ...projectGrandBouleMorphToNativePatch(morph),
             temperament: voicing.temperament,
             hammer_hardness: voicing.parameters.hammerHardness,
             tone_tilt: voicing.parameters.toneTilt,
@@ -175,5 +194,6 @@ export function projectNativeDeviceState(
         deviceId: input.deviceId,
         deviceState: input.deviceState,
         projectOnly: input.projectOnly === true,
+        calibration: input.calibration,
     });
 }

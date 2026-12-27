@@ -1,6 +1,8 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, it, expect, vi } from 'vitest';
 
+import { expectedLatchKey, latchKeyPaint } from '#/helpers/__tests__/latchKeyPaint';
+
 import { type PadState } from '../../../models/ToasterKit';
 import { PadMixer } from '../PadMixer';
 
@@ -33,6 +35,17 @@ describe('PadMixer', () => {
         const pads = Array.from({ length: 4 }, (_, index) => makePad(index));
         render(<PadMixer pads={pads} onPadParam={vi.fn()} />);
         expect(screen.getByText('P0')).toBeInTheDocument();
+    });
+
+    it.each([true, false])('draws mute and solo as latch keys lit by their meaning (on: %s)', (on) => {
+        render(<PadMixer pads={[{ ...makePad(0), muted: on, soloed: on }]} onPadParam={vi.fn()} />);
+
+        expect(latchKeyPaint(screen.getByRole('button', { name: 'Mute P0', pressed: on }))).toEqual(
+            expectedLatchKey({ light: 'mute', on })
+        );
+        expect(latchKeyPaint(screen.getByRole('button', { name: 'Solo P0', pressed: on }))).toEqual(
+            expectedLatchKey({ light: 'solo', on })
+        );
     });
 
     it('should expose each volume fader as a focusable slider with aria value state', () => {
@@ -157,23 +170,9 @@ describe('PadMixer', () => {
 
         const mute = screen.getByRole('button', { name: 'Mute P0', pressed: false });
         const solo = screen.getByRole('button', { name: 'Solo P0', pressed: false });
-        expect(mute).toHaveClass('size-6', 'text-[length:var(--text-nano)]');
-        expect(solo).toHaveClass('size-6', 'text-[length:var(--text-nano)]');
+        expect(mute).toHaveClass('size-6', 'text-[11px]');
+        expect(solo).toHaveClass('size-6', 'text-[11px]');
         expect(mute.parentElement).toHaveClass('gap-0.5');
         expect(mute.parentElement?.parentElement).toHaveClass('w-[52px]');
-    });
-
-    it('renders pressed mute and solo highlights with a dark foreground', () => {
-        const pad = { ...makePad(0), muted: true, soloed: true };
-        render(<PadMixer pads={[pad]} onPadParam={vi.fn()} />);
-
-        expect(screen.getByRole('button', { name: 'Mute P0', pressed: true })).toHaveClass(
-            'bg-[var(--color-state-danger)]/80',
-            'text-surface-panel'
-        );
-        expect(screen.getByRole('button', { name: 'Solo P0', pressed: true })).toHaveClass(
-            'bg-[var(--color-state-warning)]/80',
-            'text-surface-panel'
-        );
     });
 });

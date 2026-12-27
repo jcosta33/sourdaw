@@ -35,8 +35,9 @@ export type ExecutableAppActionTargetRule = {
     cardinality?: 'many';
     dependsOn?: string;
     distinctFrom?: string;
-    promptRole?: 'source' | 'destination' | 'container' | 'members';
+    promptRole?: 'source' | 'destination' | 'members';
     optional?: boolean;
+    nullable?: boolean;
 };
 
 export type ExecutableAppActionParentTrackTargetCapability =
@@ -78,65 +79,24 @@ export type ExecutableAppActionMutationIdentityRule = {
 export type ExecutableAppActionValueRule =
     | {
           argument: string;
-          kind: 'boolean-intent';
-          truePhrases: readonly string[];
-          falsePhrases: readonly string[];
-      }
-    | { argument: string; kind: 'text-after-connector'; connector: 'to' }
-    | {
-          argument: string;
           kind: 'number-if-present';
-          defaultWhenUnmentioned?: number;
-          requiredInPrompt?: boolean;
-          mayOmitWhenUnmentioned?: boolean;
-          match?: 'exact';
-          connector?: 'from' | 'to' | 'beat';
-          keywords?: readonly string[];
-          scale?: 'unit-interval' | 'percentage-only' | 'automation-lane-range';
-          levelForm?: 'linear' | 'absolute-decibel' | 'relative-decibel';
-          direction?: 'pan';
-          qualitativeDirection?: 'track-gain' | 'track-pan' | 'device-parameter';
-          unit?: 'beat-duration' | 'stretch-ratio';
+          scale?: 'automation-lane-range';
+          levelForm?: 'absolute-decibel' | 'relative-decibel';
           descriptorUnitSource?: {
               deviceIdArgument: string;
               paramIdArgument: string;
           };
       }
-    | { argument: string; kind: 'string-literal' }
-    | { argument: string; kind: 'marker-name' }
-    | { argument: string; kind: 'marker-reference' }
-    | { argument: string; kind: 'marker-beat' }
-    | { argument: string; kind: 'marker-color'; values: readonly string[] }
-    | { argument: string; kind: 'section-start-beat' }
-    | { argument: string; kind: 'section-end-beat' }
-    | { argument: string; kind: 'section-name' }
-    | { argument: string; kind: 'section-reference' }
-    | { argument: string; kind: 'section-new-name' }
-    | {
-          argument: string;
-          kind: 'enum-if-present';
-          values: readonly string[];
-          aliases?: Readonly<Record<string, readonly string[]>>;
-          requiredInPrompt?: boolean;
-          defaultWhenUnmentioned?: string;
-          mayOmitWhenUnmentioned?: boolean;
-      }
-    | {
-          argument: string;
-          kind: 'text-after-keyword-if-present';
-          keywords: readonly string[];
-          requiredInPrompt?: boolean;
-          terminators?: readonly string[];
-      }
-    | { argument: string; denominatorArgument: string; kind: 'time-signature' };
+    | { argument: string; kind: 'string-literal' };
 
-export type ExecutableAppActionDirectionalIntent = {
-    carrierPhrases: readonly string[];
-    truePhrases: readonly string[];
-    falsePhrases: readonly string[];
-};
-
-export type ExecutableAppActionDiscoverability = 'hidden' | 'visible';
+/**
+ * - `visible`: offered to providers.
+ * - `hidden`: not offered, but a provider-authored command list may still name it (retired or
+ *   application-composed commands).
+ * - `withheld`: not offered, and refused from every provider-authored command list and transform emit,
+ *   because the command cannot be grounded. It stays executable for the UI, undo and stored commands.
+ */
+export type ExecutableAppActionDiscoverability = 'hidden' | 'visible' | 'withheld';
 
 export type ExecutableAppActionDescriptor = {
     actionType: AppActionType;
@@ -145,23 +105,7 @@ export type ExecutableAppActionDescriptor = {
     description: string;
     discoverability?: ExecutableAppActionDiscoverability;
     intentPhrases: readonly string[];
-    /**
-     * Phrases that name this action only in a clause stating a decibel figure in a form one of its
-     * level value rules declares. A bare verb such as "put" says nothing about level on its own;
-     * "put the Kick at -6 dB" does.
-     */
-    levelIntentPhrases?: readonly string[];
-    /**
-     * Level phrases that name the project object they act on with the `{reference}` placeholder:
-     * "set {reference} to" names this action in "set Drums to -6 dB", and "{reference} up" in
-     * "Drums up 2 dB". Like {@link levelIntentPhrases} they count only in a clause stating a decibel
-     * figure in a form one of its level value rules declares, and the placeholder stands for exactly
-     * one project reference, so "set Drums Reverb to -6 dB" and "set to -6 dB" name nothing. A phrase
-     * opening with the placeholder names the action only at the start of the clause.
-     */
-    referencedLevelIntentPhrases?: readonly string[];
     selectionPhrases?: readonly string[];
-    directionalIntent?: ExecutableAppActionDirectionalIntent;
     targetRules: readonly ExecutableAppActionTargetRule[];
     valueRules?: readonly ExecutableAppActionValueRule[];
     materializedArgumentsValidation?: 'owner-required';

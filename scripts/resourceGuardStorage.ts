@@ -11,8 +11,6 @@ import {
     realpathSync,
     renameSync,
     rmSync,
-    rmdirSync,
-    unlinkSync,
     writeFileSync,
 } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
@@ -23,10 +21,11 @@ import { guardStorageRootFor } from './resourceGuardDisk.ts';
 export const DEFAULT_DISK_RESERVE_BYTES = 5 * 1024 ** 3;
 export const DISK_RESERVE_ENV = 'SOURDAW_GUARD_DISK_RESERVE_MIB';
 
-// startTicks is the Linux /proc start time, recorded for the supervisor that creates storage so a
-// later recovery can still prove which processes predate that supervisor after it dies.
+const guardStorageTokenPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 export type StorageProcessIdentity = { pid: number; startedAt: string; startTicks?: number };
-type StorageOwner = {
+
+export type StorageOwner = {
     version: 1;
     token: string;
     directoryIdentity: string;
@@ -38,7 +37,7 @@ type StorageOwner = {
 
 export type StorageRecoveryPorts = {
     identityState: (identity: StorageProcessIdentity) => 'alive' | 'dead' | 'unknown';
-    sessionState: (
+    sessionState?: (
         owner: StorageOwner,
         tempDirectory: string,
         currentTempDirectory?: string
@@ -46,60 +45,12 @@ export type StorageRecoveryPorts = {
     localReleaseAllowed?: (owner: StorageOwner, tempDirectory: string, currentTempDirectory?: string) => boolean;
 };
 
-export function storageReferenceState(
-    processOutput: string | undefined,
-    tempDirectory: string
-): 'alive' | 'dead' | 'unknown' {
-    if (processOutput === undefined || processOutput.trim() === '') {
-        return 'unknown';
-    }
-    // Command/environment output can contain continuation lines without a PID header.
-    // A reference vetoes deletion but conveys no process identity or signal authority.
-    return processOutput.includes(tempDirectory) ? 'alive' : 'dead';
-}
-
-export function sameUserProcessIds(
-    output: string,
-    uid: number,
-    supervisorPid: number,
-    ownedPids: number[]
-): number[] | undefined {
-    const users = new Map<number, number>();
-    for (const line of output.trim().split('\n')) {
-        const match = /^\s*(\d+)\s+(\d+)\s*$/.exec(line);
-        if (match === null) {
-            return undefined;
-        }
-        const pid = Number(match[1]);
-        const user = Number(match[2]);
-        if (!Number.isSafeInteger(pid) || pid <= 0 || !Number.isSafeInteger(user) || users.has(pid)) {
-            return undefined;
-        }
-        users.set(pid, user);
-    }
-    if (users.get(supervisorPid) !== uid || ownedPids.some((pid) => users.has(pid) && users.get(pid) !== uid)) {
-        return undefined;
-    }
-    const pids: number[] = [];
-    for (const [pid, user] of users) {
-        if (user === uid) {
-            pids.push(pid);
-        }
-    }
-    return pids;
-}
-
-export function referencesStoragePath(path: string, tempDirectories: string[]): boolean {
-    const original = path.endsWith(' (deleted)') ? path.slice(0, -10) : path;
-    return tempDirectories.some(
-        (tempDirectory) => original === tempDirectory || original.startsWith(`${tempDirectory}/`)
-    );
-}
-
-const uuidPattern = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
-
 function isRecord(value: unknown): value is Record<string, unknown> {
     return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function isOptionalStartTicks(value: unknown): value is number | undefined {
+    return value === undefined || (typeof value === 'number' && Number.isSafeInteger(value) && value >= 0);
 }
 
 function parseIdentity(value: unknown): StorageProcessIdentity | undefined {
@@ -117,12 +68,7 @@ function parseIdentity(value: unknown): StorageProcessIdentity | undefined {
     ) {
         return undefined;
     }
-    // An absent startTicks key and an undefined one serialize alike, as record comparison requires.
     return { pid: value.pid, startedAt: value.startedAt, startTicks: value.startTicks };
-}
-
-function isOptionalStartTicks(value: unknown): value is number | undefined {
-    return value === undefined || (typeof value === 'number' && Number.isSafeInteger(value) && value >= 0);
 }
 
 function parseOwner(value: unknown, token: string): StorageOwner | undefined {
@@ -172,7 +118,6 @@ function directoryIdentity(path: string): string {
 }
 
 function ensureStorageRoot(root: string): void {
-    // Validate every existing component before mkdir; recursive creation must never follow a link.
     let ancestor = resolve(root);
     const missing: string[] = [];
     while (true) {
@@ -245,192 +190,48 @@ function writeStorageOwner(path: string, owner: StorageOwner): void {
     renameSync(candidate, join(path, 'owner.json'));
 }
 
-type StorageClaim = {
-    version: 1;
-    token: string;
-    directoryIdentity: string;
-    reclaimer: StorageProcessIdentity;
-    run: StorageOwner;
-};
-
-function readClaim(path: string, token: string): StorageClaim | undefined {
-    const identity = directoryIdentity(path);
-    const claimMetadata = lstatSync(join(path, 'claim.json'));
-    if (!claimMetadata.isFile() || claimMetadata.isSymbolicLink()) {
-        return undefined;
-    }
-    const fd = openSync(join(path, 'claim.json'), constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
-    try {
-        const metadata = fstatSync(fd);
-        if (!metadata.isFile() || metadata.size > 1024 ** 2) {
-            return undefined;
-        }
-        const value: unknown = JSON.parse(readFileSync(fd, 'utf8'));
-        if (!isRecord(value) || value.version !== 1 || value.token !== token || value.directoryIdentity !== identity) {
-            return undefined;
-        }
-        const reclaimer = parseIdentity(value.reclaimer);
-        let run: StorageOwner | undefined;
-        if (isRecord(value.run) && typeof value.run.token === 'string' && uuidPattern.test(value.run.token)) {
-            run = parseOwner(value.run, value.run.token);
-        }
-        if (
-            reclaimer === undefined ||
-            run === undefined ||
-            readdirSync(path).some((name) => name !== 'claim.json' && name !== run.token)
-        ) {
-            return undefined;
-        }
-        return { version: 1, token, directoryIdentity: identity, reclaimer, run };
-    } finally {
-        closeSync(fd);
-    }
-}
-
-function removeEmptyClaim(path: string, claim: StorageClaim): void {
-    const current = readClaim(path, claim.token);
-    if (JSON.stringify(current) !== JSON.stringify(claim) || readdirSync(path).some((name) => name !== 'claim.json')) {
-        return;
-    }
-    unlinkSync(join(path, 'claim.json'));
-    rmdirSync(path);
-}
-
-// An atomic payload rename serializes competing scavengers. The wrapper publishes its live
-// owner before that rename; after SIGKILL another start can claim its payload under a new owner.
-export function reclaimGuardStorage(input: {
-    root: string;
-    owner: StorageOwner;
-    reclaimer: StorageProcessIdentity;
-    canRemove: (payloadPath: string) => boolean;
-    sourceClaim?: StorageClaim;
-    // Called once the payload sits under its claim, so a caller whose proof then fails knows where it is.
-    onMoved?: (claim: StorageClaim) => void;
-    onRemoved?: () => void;
-}): boolean {
-    const owner = parseOwner(input.owner, input.owner.token);
-    if (!uuidPattern.test(input.owner.token) || owner === undefined || parseIdentity(input.reclaimer) === undefined) {
-        throw new Error('guard storage reclamation requires valid ownership identities');
-    }
-    const claimsRoot = join(input.root, '.claims');
-    ensureStorageRoot(claimsRoot);
-    let source = join(input.root, owner.token);
-    if (input.sourceClaim !== undefined) {
-        source = join(claimsRoot, input.sourceClaim.token, owner.token);
-    }
-    if (!input.canRemove(source)) {
+function ownerProcessesDead(owner: StorageOwner, tempDirectory: string, ports: StorageRecoveryPorts): boolean {
+    if (ports.identityState(owner.owner) !== 'dead') {
         return false;
     }
-    if (input.sourceClaim === undefined) {
-        if (JSON.stringify(readStorageOwner(source, owner.token)) !== JSON.stringify(owner)) {
+    if (owner.child !== undefined && ports.identityState(owner.child) !== 'dead') {
+        return false;
+    }
+    for (const tracked of owner.tracked) {
+        if (ports.identityState(tracked) !== 'dead') {
             return false;
         }
-    } else {
-        try {
-            if (directoryIdentity(source) !== owner.directoryIdentity) {
-                return false;
-            }
-        } catch (error) {
-            if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
-                return true;
-            }
-            throw error;
-        }
     }
-    const token = randomUUID();
-    const path = join(claimsRoot, token);
-    mkdirSync(path, { mode: 0o700 });
-    const claim: StorageClaim = {
-        version: 1,
-        token,
-        directoryIdentity: directoryIdentity(path),
-        reclaimer: input.reclaimer,
-        run: owner,
-    };
-    writeFileSync(join(path, 'claim.json'), `${JSON.stringify(claim)}\n`, { flag: 'wx', mode: 0o600 });
-    const payload = join(path, owner.token);
-    try {
-        renameSync(source, payload);
-    } catch (error) {
-        removeEmptyClaim(path, claim);
-        if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
-            return true;
-        }
-        throw error;
+    if (ports.sessionState !== undefined) {
+        return ports.sessionState(owner, tempDirectory, tempDirectory) === 'dead';
     }
-    input.onMoved?.(claim);
-    if (
-        directoryIdentity(payload) !== owner.directoryIdentity ||
-        JSON.stringify(readClaim(path, token)) !== JSON.stringify(claim) ||
-        !input.canRemove(payload)
-    ) {
-        return false;
-    }
-    // Keep claim.json outside the recursively deleted payload until deletion has completed.
-    rmSync(payload, { recursive: true });
-    input.onRemoved?.();
-    removeEmptyClaim(path, claim);
     return true;
 }
 
 export function recoverGuardStorage(
     root: string,
     ports: StorageRecoveryPorts,
-    reclaimer: StorageProcessIdentity
+    _reclaimer?: StorageProcessIdentity
 ): void {
     ensureStorageRoot(root);
-    const isDead = (owner: StorageOwner, currentTempDirectory = join(root, owner.token, 'tmp')) =>
-        ports.identityState(owner.owner) === 'dead' &&
-        ports.sessionState(owner, join(root, owner.token, 'tmp'), currentTempDirectory) === 'dead';
-    for (const token of readdirSync(root)) {
-        if (!uuidPattern.test(token)) {
-            continue;
-        }
+    const tokens = readdirSync(root).filter((token) => guardStorageTokenPattern.test(token));
+    for (const token of tokens) {
+        const path = join(root, token);
         try {
-            const owner = readStorageOwner(join(root, token), token);
-            if (owner !== undefined && isDead(owner)) {
-                reclaimGuardStorage({
-                    root,
-                    owner,
-                    reclaimer,
-                    canRemove: (payload) => isDead(owner, join(payload, 'tmp')),
-                });
-            }
-        } catch {
-            // Malformed records, unavailable census, raced paths, and symlinks grant no deletion.
-        }
-    }
-    const claimsRoot = join(root, '.claims');
-    ensureStorageRoot(claimsRoot);
-    for (const token of readdirSync(claimsRoot)) {
-        if (!uuidPattern.test(token)) {
-            continue;
-        }
-        try {
-            const path = join(claimsRoot, token);
-            const claim = readClaim(path, token);
-            if (
-                claim === undefined ||
-                ports.identityState(claim.reclaimer) !== 'dead' ||
-                !isDead(claim.run, join(path, claim.run.token, 'tmp'))
-            ) {
+            const owner = readStorageOwner(path, token);
+            if (owner === undefined) {
                 continue;
             }
-            const removed = reclaimGuardStorage({
-                root,
-                owner: claim.run,
-                reclaimer,
-                sourceClaim: claim,
-                canRemove: (payload) =>
-                    JSON.stringify(readClaim(path, token)) === JSON.stringify(claim) &&
-                    ports.identityState(claim.reclaimer) === 'dead' &&
-                    isDead(claim.run, join(payload, 'tmp')),
-            });
-            if (removed) {
-                removeEmptyClaim(path, claim);
+            const tempDirectory = join(path, 'tmp');
+            if (!ownerProcessesDead(owner, tempDirectory, ports)) {
+                continue;
             }
+            if (directoryIdentity(path) !== owner.directoryIdentity) {
+                continue;
+            }
+            rmSync(path, { recursive: true, force: true });
         } catch {
-            // An uncertain claim remains owned evidence for a future conservative recovery.
+            // Malformed records, raced paths, and symlinks grant no deletion.
         }
     }
 }
@@ -445,11 +246,10 @@ export function createGuardStorage(input: {
     markSpawning: () => void;
     recordProcesses: (child: StorageProcessIdentity | undefined, tracked: Map<number, string>) => void;
     release: (treeStopped: boolean) => Promise<boolean>;
-    // Where the payload is now: its own path, or under the claim a partly failed release left it in.
     payloadPath: () => string;
     evidence: () => { owner: StorageOwner; removed: boolean };
 } {
-    if (!uuidPattern.test(input.token) || parseIdentity(input.owner) === undefined) {
+    if (!guardStorageTokenPattern.test(input.token) || parseIdentity(input.owner) === undefined) {
         throw new Error('guard storage requires a valid token and supervisor identity');
     }
     recoverGuardStorage(input.root, input.ports, input.owner);
@@ -468,12 +268,11 @@ export function createGuardStorage(input: {
     };
     writeStorageOwner(path, owner);
     let verifiedOwner: StorageOwner = owner;
-    let claimed: StorageClaim | undefined;
     let observedRemoval = false;
     return {
         evidence: () => ({ owner: verifiedOwner, removed: observedRemoval }),
         tempDirectory,
-        payloadPath: () => (claimed === undefined ? path : join(input.root, '.claims', claimed.token, input.token)),
+        payloadPath: () => path,
         markSpawning: () => {
             owner = { ...owner, phase: 'spawning' };
             writeStorageOwner(path, owner);
@@ -496,32 +295,27 @@ export function createGuardStorage(input: {
             if (!treeStopped) {
                 return Promise.resolve(false);
             }
-            // Callers `.catch()` the release, so a failed reclaim must reject rather than throw.
             return new Promise((resolve) => {
-                const removed = reclaimGuardStorage({
-                    root: input.root,
-                    owner,
-                    reclaimer: input.owner,
-                    // A retry resumes from the claim an earlier attempt moved the payload into.
-                    sourceClaim: claimed,
-                    onRemoved: () => {
-                        observedRemoval = true;
-                    },
-                    onMoved: (claim) => {
-                        claimed = claim;
-                    },
-                    canRemove: (payload) => {
-                        if (input.ports.localReleaseAllowed !== undefined) {
-                            return input.ports.localReleaseAllowed(owner, tempDirectory, join(payload, 'tmp'));
-                        }
-                        return input.ports.sessionState(owner, tempDirectory, join(payload, 'tmp')) === 'dead';
-                    },
-                });
-                resolve(removed);
+                let allowed = true;
+                if (input.ports.localReleaseAllowed !== undefined) {
+                    allowed = input.ports.localReleaseAllowed(owner, tempDirectory, tempDirectory);
+                } else if (input.ports.sessionState !== undefined) {
+                    allowed = input.ports.sessionState(owner, tempDirectory, tempDirectory) === 'dead';
+                }
+                if (!allowed) {
+                    resolve(false);
+                    return;
+                }
+                if (directoryIdentity(path) !== owner.directoryIdentity) {
+                    resolve(false);
+                    return;
+                }
+                rmSync(path, { recursive: true, force: true });
+                observedRemoval = true;
+                resolve(true);
             });
         },
     };
 }
 
 export { availableDiskBytes, diskStorageFailure } from './resourceGuardDisk.ts';
-export { parseLsofCensus } from './resourceGuardLsofCensus.ts';

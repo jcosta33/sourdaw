@@ -78,6 +78,8 @@ vi.mock('#/infra/logger/appLogger', () => ({ logger: { error: vi.fn(), warn: vi.
 vi.mock('#/modules/Arrangement/stores', async (importOriginal) => {
     const actual = await importOriginal<typeof import('#/modules/Arrangement/stores')>();
     return {
+        findActiveVcaTrack: vi.fn(),
+        getHeldClips: actual.getHeldClips,
         sanitizeTrackSnapshot: actual.sanitizeTrackSnapshot,
         isFrozenTrackRefusingRecording: actual.isFrozenTrackRefusingRecording,
         addWarpMarker: actual.addWarpMarker,
@@ -90,7 +92,6 @@ vi.mock('#/modules/Arrangement/stores', async (importOriginal) => {
         deriveEffectiveAudibility: actual.deriveEffectiveAudibility,
         deriveVcaMultiplier: actual.deriveVcaMultiplier,
         getStoredWarpState: actual.getStoredWarpState,
-        getVcaGroupsState: actual.getVcaGroupsState,
         getWarpState: actual.getWarpState,
         setWarpState: actual.setWarpState,
         shouldCreateLiveTrackStrip: actual.shouldCreateLiveTrackStrip,
@@ -185,6 +186,7 @@ vi.mock('#/modules/Arrangement/useCases', () => ({
     observeRecordingPassEntry: vi.fn(),
     prepareRecoveredRecording: vi.fn(),
     discardRecording: vi.fn(),
+    placeRecordingClipStart: vi.fn((_clipId: string, openingBeat: number) => openingBeat),
     startRecording: vi.fn(() => []),
     // Provisional rows are modeled without an Arrangement commit group or MIDI admission owner.
     captureRecordingCommitRetirement: () => () => undefined,
@@ -326,6 +328,7 @@ vi.mock('#/modules/PluginHost/useCases', async (importOriginal) => {
         forgetRetiredPluginInstances: actual.forgetRetiredPluginInstances,
         getFaustModuleLatencyMs: actual.getFaustModuleLatencyMs,
         isFaustModule: actual.isFaustModule,
+        findScannedPluginForDevice: actual.findScannedPluginForDevice,
         markExternalPluginEngineAttached: actual.markExternalPluginEngineAttached,
         readExternalPluginStatesBeforeEngineRetire: actual.readExternalPluginStatesBeforeEngineRetire,
         registerBuiltinFaustDSP: actual.registerBuiltinFaustDSP,
@@ -340,7 +343,9 @@ vi.mock('#/modules/Yeast/useCases', () => ({
     getYeastSchedulingLookahead: () => ({ earlyBeats: 0, lateBeats: 0 }),
 }));
 vi.mock('#/modules/Yeast/stores', () => ({ readYeastRack: () => ({ processors: [] }) }));
-vi.mock('../../ensureTrackStrips', () => ({ ensureTrackStrips: vi.fn() }));
+vi.mock('../../ensureTrackStrips', () => ({
+    ensureTrackStrips: vi.fn(() => ({ status: 'ready', externalPluginActivations: [], hostedEffectActivations: [] })),
+}));
 vi.mock('../../transportControls/stopActiveRecording', () => ({ stopActiveRecording: () => Promise.resolve() }));
 // scheduleMetronome and resetMetronomeBeat run for real: the seam anchor is
 // their window boundary too, and the click dedup they rely on is exactly the
@@ -506,6 +511,8 @@ describe('initial browser playback window', () => {
         sequence = 0;
         projectRoot.current = 'startup-root';
         ctxTime.now = 8;
+        // The loop refill budgets itself on this clock, so a slow machine cannot defer a window.
+        vi.spyOn(performance, 'now').mockImplementation(() => ctxTime.now * 1000);
         playheadClockRef.beat = 1.5;
         playheadClockRef.audioTimeSeconds = 0;
         metronomeSchedulingState.lastBeat = -1;
@@ -542,6 +549,7 @@ describe('initial browser playback window', () => {
     afterEach(() => {
         disposePlayheadScheduler();
         vi.unstubAllGlobals();
+        vi.restoreAllMocks();
     });
 
     it.each([

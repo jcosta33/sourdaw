@@ -172,14 +172,9 @@ fn read_pitch_samples(path: &Path) -> Result<(WavSpec, Vec<f32>), PitchEditError
             first_channel(reader.samples::<f32>(), channels, |sample| sample)?
         }
         hound::SampleFormat::Int => {
-            let max = match spec.bits_per_sample {
-                16 => i16::MAX as f32,
-                24 => 8388607.0,
-                32 => i32::MAX as f32,
-                _ => 1.0,
-            };
+            let full_scale = 2f32.powi(i32::from(spec.bits_per_sample) - 1);
             first_channel(reader.samples::<i32>(), channels, |sample| {
-                sample as f32 / max
+                sample as f32 / full_scale
             })?
         }
     };
@@ -336,7 +331,7 @@ mod tests {
                 let value = ((i % 101) as i16 - 50) * 300;
                 writer.write_sample(value).unwrap();
                 writer.write_sample(-1234i16).unwrap();
-                left.push(value as f32 / i16::MAX as f32);
+                left.push(value as f32 / 32768.0);
             } else {
                 let value = (i % 101) as f32 / 100.0 - 0.5;
                 writer.write_sample(value).unwrap();
@@ -457,6 +452,111 @@ mod tests {
     #[tokio::test]
     async fn valid_stereo_float_keeps_first_channel() {
         valid_stereo(SampleFormat::Float).await;
+    }
+
+    #[test]
+    fn integer_wav_codes_read_as_code_over_two_to_the_bits_minus_one() {
+        let cases: [(u16, [i32; 7], [f32; 7]); 3] = [
+            (
+                16,
+                [0, 1, -1, 16_384, -16_384, 32_767, -32_768],
+                [
+                    0.0,
+                    1.0 / 32_768.0,
+                    -1.0 / 32_768.0,
+                    0.5,
+                    -0.5,
+                    32_767.0 / 32_768.0,
+                    -1.0,
+                ],
+            ),
+            (
+                24,
+                [0, 1, -1, 4_194_304, -4_194_304, 8_388_607, -8_388_608],
+                [
+                    0.0,
+                    1.0 / 8_388_608.0,
+                    -1.0 / 8_388_608.0,
+                    0.5,
+                    -0.5,
+                    8_388_607.0 / 8_388_608.0,
+                    -1.0,
+                ],
+            ),
+            // `f32` has no room for 2^31 - 1, so positive full scale rounds to 1.
+            (
+                32,
+                [0, 1, -1, 1_073_741_824, -1_073_741_824, i32::MAX, i32::MIN],
+                [
+                    0.0,
+                    1.0 / 2_147_483_648.0,
+                    -1.0 / 2_147_483_648.0,
+                    0.5,
+                    -0.5,
+                    1.0,
+                    -1.0,
+                ],
+            ),
+        ];
+        for (bits, codes, expected) in cases {
+            let input = TempWav::new("integer-scale");
+            let spec = WavSpec {
+                channels: 1,
+                sample_rate: 44_100,
+                bits_per_sample: bits,
+                sample_format: SampleFormat::Int,
+            };
+            let mut writer = WavWriter::create(&input.path, spec).unwrap();
+            for code in codes {
+                writer.write_sample(code).unwrap();
+            }
+            writer.finalize().unwrap();
+
+            let (_, samples) = read_pitch_samples(&input.path).unwrap();
+
+            assert_eq!(samples, expected, "{bits}-bit");
+        }
+    }
+
+    /// WAV stores 8-bit audio unsigned with silence at byte 128. The file is
+    /// built by hand so the writer under the reader cannot hide a DC offset.
+    #[test]
+    fn eight_bit_wav_bytes_read_centred_on_128_at_full_scale_128() {
+        let data: [u8; 7] = [128, 129, 127, 192, 64, 255, 0];
+        let mut wav = Vec::new();
+        wav.extend_from_slice(b"RIFF");
+        // The odd-length data chunk carries one pad byte.
+        wav.extend_from_slice(&44u32.to_le_bytes());
+        wav.extend_from_slice(b"WAVEfmt ");
+        wav.extend_from_slice(&16u32.to_le_bytes());
+        wav.extend_from_slice(&1u16.to_le_bytes()); // PCM
+        wav.extend_from_slice(&1u16.to_le_bytes()); // channels
+        wav.extend_from_slice(&44_100u32.to_le_bytes()); // sample rate
+        wav.extend_from_slice(&44_100u32.to_le_bytes()); // byte rate
+        wav.extend_from_slice(&1u16.to_le_bytes()); // block align
+        wav.extend_from_slice(&8u16.to_le_bytes()); // bits per sample
+        wav.extend_from_slice(b"data");
+        wav.extend_from_slice(&7u32.to_le_bytes());
+        wav.extend_from_slice(&data);
+        wav.push(0);
+        let input = TempWav::new("eight-bit-scale");
+        std::fs::write(&input.path, wav).unwrap();
+
+        let (_, samples) = read_pitch_samples(&input.path).unwrap();
+
+        assert_eq!(
+            samples,
+            [
+                0.0,
+                1.0 / 128.0,
+                -1.0 / 128.0,
+                0.5,
+                -0.5,
+                127.0 / 128.0,
+                -1.0
+            ],
+            "8-bit"
+        );
     }
 
     /// List sibling temp files left behind for `output` — the atomic write

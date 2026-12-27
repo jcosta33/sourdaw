@@ -4,6 +4,15 @@ import { getTrackStoreState } from '../../useCases/getTrackStoreState';
 import { muteTrack } from '../../useCases/toggleTrackState/muteTrack';
 import { getPlannedTrackState } from '../getPlannedTrackState';
 
+import { createGuardedTrackPropertySessionEntryValidator } from './isGuardedTrackPropertySessionEntry';
+
+const isMuteTrackSessionEntry = createGuardedTrackPropertySessionEntryValidator({
+    readPayload: (action) => (action?.type === 'muteTrack' ? action.payload : null),
+    readValue: (payload) => payload.muted,
+    readExpected: (payload) => payload.expectedMuted,
+    forbidForwardGuard: false,
+});
+
 export const handleMuteTrack = createHandler<'muteTrack'>({
     canReapplyAfterDivergence: () => true,
     // Conflicts when `expectedMuted` no longer matches the live track. Proven
@@ -14,6 +23,7 @@ export const handleMuteTrack = createHandler<'muteTrack'>({
         const currentMuted = getPlannedTrackState(context, action.payload.trackId)?.muted;
         return currentMuted === action.payload.expectedMuted;
     },
+    validateSessionEntry: isMuteTrackSessionEntry,
     execute: (action) => {
         const currentMuted = getTrackStoreState()?.tracks.find((track) => track.id === action.payload.trackId)?.muted;
         if (currentMuted !== action.payload.expectedMuted) {

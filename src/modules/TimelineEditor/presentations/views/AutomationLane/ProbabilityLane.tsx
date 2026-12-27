@@ -16,10 +16,13 @@ type ProbabilityLaneProps = {
 
 const getProbability = (note: { probability?: number }): number => note.probability ?? DEFAULT_NOTE_PROBABILITY;
 
+const hasProbability = (note: { probability?: number }): boolean => note.probability !== undefined;
+
 export const ProbabilityLane = (props: ProbabilityLaneProps): ReactElement => (
     <NotePropertyLane
         {...props}
         getValue={getProbability}
+        hasValue={hasProbability}
         setValue={setNoteProbability}
         label="Probability"
         undoLabel="Change probability"

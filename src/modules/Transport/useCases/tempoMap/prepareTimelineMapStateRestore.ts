@@ -3,6 +3,7 @@ import { batchStoreUpdates } from '#/infra/store/createStore';
 import { tempoMapStore, type TempoMapStoreState } from '../../stores/tempoMapStore';
 import { timeSignatureMapStore, type TimeSignatureMapStoreState } from '../../stores/timeSignatureMapStore';
 
+import { planTimelineMapRestoreTransition } from './planTimelineMapRestoreTransition';
 import { timelineMapTimeStateCodec } from './timelineMapTimeStateCodec';
 
 type TimelineMapTimeStateSnapshot = NonNullable<ReturnType<typeof timelineMapTimeStateCodec.encodeState>>;
@@ -68,41 +69,39 @@ function prepareRestoreStateUnchecked(plan: unknown): PreparedRestoreState | nul
         return null;
     }
 
-    const validatedPlan = timelineMapTimeStateCodec.decodeRestorePlan(plan);
-    if (
-        !validatedPlan ||
-        !statesMatchReferenceAndValue(capturedTempoState, capturedTimeSignatureState, validatedPlan.plan.expected)
-    ) {
+    const capturedSnapshot = timelineMapTimeStateCodec.encodeState({
+        tempoState: capturedTempoState,
+        timeSignatureState: capturedTimeSignatureState,
+    });
+    if (!capturedSnapshot) {
         return null;
     }
 
-    const tempoHasChanges = !timelineMapTimeStateCodec.tempoSnapshotsEqual(
-        validatedPlan.plan.expected.tempo,
-        validatedPlan.plan.replacement.tempo
-    );
-    const timeSignatureHasChanges = !timelineMapTimeStateCodec.timeSignatureSnapshotsEqual(
-        validatedPlan.plan.expected.timeSignature,
-        validatedPlan.plan.replacement.timeSignature
-    );
-    let replacementTempoState = validatedPlan.replacementState.tempoState;
-    if (!tempoHasChanges) {
-        replacementTempoState = capturedTempoState;
+    const validatedPlan = timelineMapTimeStateCodec.decodeRestorePlan(plan);
+    if (!validatedPlan) {
+        return null;
     }
-    let replacementTimeSignatureState = validatedPlan.replacementState.timeSignatureState;
-    if (!timeSignatureHasChanges) {
-        replacementTimeSignatureState = capturedTimeSignatureState;
+
+    const transition = planTimelineMapRestoreTransition({
+        capturedTempoState,
+        capturedTimeSignatureState,
+        capturedSnapshot,
+        validatedPlan,
+    });
+    if (!transition) {
+        return null;
     }
 
     return {
         capturedTempoState,
         capturedTimeSignatureState,
-        expectedSnapshot: validatedPlan.plan.expected,
-        replacementTempoState,
-        replacementTimeSignatureState,
-        replacementSnapshot: validatedPlan.plan.replacement,
-        tempoHasChanges,
-        timeSignatureHasChanges,
-        hasChanges: tempoHasChanges || timeSignatureHasChanges,
+        expectedSnapshot: capturedSnapshot,
+        replacementTempoState: transition.replacementTempoState,
+        replacementTimeSignatureState: transition.replacementTimeSignatureState,
+        replacementSnapshot: transition.replacementSnapshot,
+        tempoHasChanges: transition.tempoHasChanges,
+        timeSignatureHasChanges: transition.timeSignatureHasChanges,
+        hasChanges: transition.tempoHasChanges || transition.timeSignatureHasChanges,
     };
 }
 

@@ -15,13 +15,14 @@ Public surface: `useCases/index.ts`, `stores/index.ts`, `presentations/views/ind
 
 ## Invariants & Traps
 
+- Offline session capture must include live Stretch and Bite before rendering; supplied-project capture must not inherit those session controls.
 - Threading model: Live playback executes in a dedicated Worker over SharedArrayBuffer ring buffers; offline rendering executes directly inside AudioWorklet where no real-time deadline exists.
 - wasm-bindgen glue is a realm singleton; WASM module caching and lifecycle handshakes are managed via AudioEngine's worklet init infrastructure.
 - Per-note parameter edits and morph coordinates must be sanitized and normalized before dispatching to the engine handle.
 
 ## Verification
 
-PR CI owns broader unit and crate suites. Locally run only the exact changed spec or filtered Rust test.
+Nightly owns the complete unit suite and its coverage; PR CI owns the broader crate suites. Locally run only the exact changed spec or filtered Rust test.
 
 - `pnpm guard --profile focused -- pnpm test:run <changed-spec>`
 - `pnpm guard --profile focused -- pnpm cargo:test --package daw-dsp grand_boule`

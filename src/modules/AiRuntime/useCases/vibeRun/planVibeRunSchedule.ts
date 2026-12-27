@@ -27,15 +27,16 @@ import { readScheduledVibeRunPlan } from '../../validators/readScheduledVibeRunP
 import { type MeasurementUnitProgress } from '../measureProjectUnit';
 import { type MetricGoal } from '../metricGoalContractTypes';
 import { objectiveMetricProjection } from '../objectiveMetricProjection';
-import { compilePerceptualConstraints } from '../perceptualConstraints/compilePerceptualConstraints';
 import { planWholeProjectVibeRun } from '../planWholeProjectVibeRun';
 import { type CatalogBriefMixIntent } from '../readBriefMixIntent';
 
 import { PLAN_NO_LONGER_PLANNED } from './briefReadingRefusals';
 import { collectVibeRunInitialBaselines } from './collectVibeRunInitialBaselines';
+import { describeUnmatchedMixQualities } from './describeUnmatchedMixQualities';
 import { describeVibeRunObjective } from './describeVibeRunObjective';
 import { formatVibeFigure } from './formatVibeFigure';
 import { prepareVibeRunSchedule } from './prepareVibeRunSchedule';
+import { readUnmatchedMixQualities } from './readUnmatchedMixQualities';
 import { readVibeMetricLabel } from './readVibeMetricLabel';
 import { type readVibeRunCandidates } from './readVibeRunCandidates';
 import { readVibeRunInitialGoals } from './readVibeRunInitialGoals';
@@ -90,6 +91,7 @@ function describePlannedRun(input: {
     batches: readonly ScheduledVibeRunBatch[];
     context: ProjectContext;
     total: number;
+    unmatchedNotice: string | null;
 }): string[] {
     const lines = [
         `After the brief, ${String(input.batches.length)} ${input.batches.length === 1 ? 'batch follows' : 'batches follow'}, each measured, previewed and approved on its own:`,
@@ -99,12 +101,19 @@ function describePlannedRun(input: {
         ),
         ...describeLeftOut(input.plan, input.context),
     ];
+    if (input.unmatchedNotice !== null) {
+        lines.push(input.unmatchedNotice);
+    }
     for (const cell of input.batches.flatMap((batch) => batch.silentRanges ?? [])) {
         lines.push(
             `No goal for ${readVibeTrackName(input.context, cell.targetId)} over ${describeRange(input.context, cell.range)}: it is silent there.`
         );
     }
     return lines;
+}
+
+function withUnmatchedNotice(lines: readonly string[], unmatchedNotice: string | null): string[] {
+    return unmatchedNotice === null ? [...lines] : [...lines, unmatchedNotice];
 }
 
 function describeRange(context: ProjectContext, range: VibeRunVerificationRange): string {
@@ -123,6 +132,10 @@ type ScheduleInput = {
     signal: AbortSignal;
     admit: MeasurementAdmitter;
     priorReceipts: readonly ApplicationToolReceipt[];
+    /** Structured perceptual constraints for this request; defaults to an empty reading. */
+    reading?: PerceptualConstraintReading;
+    /** Explicit track IDs protected from planning in addition to ProductionBrief.locks. */
+    protectedTrackIds?: readonly string[];
     /** Called as each initial render begins, naming its target and range group. */
     onProgress?: (progress: MeasurementUnitProgress) => void;
 };
@@ -245,6 +258,7 @@ function buildMeasuredPlan(input: {
     collected: Collected;
     witnesses: readonly VibeRunInitialWitness[];
     silentTargets: readonly VibeRunSilentTarget[];
+    unmatchedQualities: readonly string[];
 }): MeasuredScheduledVibeRunPlan {
     const { source, candidate, witnesses } = input;
     const batches = input.batches.map((batch) => ({
@@ -285,14 +299,21 @@ function buildMeasuredPlan(input: {
         ...silentEvidence,
     };
     const initialDigest = digest(initial);
-    return {
+    const unmatchedQualities = input.unmatchedQualities.length > 0 ? input.unmatchedQualities : undefined;
+    const plan: MeasuredScheduledVibeRunPlan = {
         schemaVersion: 2,
         briefRevision: source.brief.revision,
         batches,
         initial,
         initialDigest,
-        planDigest: digestScheduledVibeRunPlan({ briefRevision: source.brief.revision, batches, initialDigest }),
+        planDigest: digestScheduledVibeRunPlan({
+            briefRevision: source.brief.revision,
+            batches,
+            initialDigest,
+            unmatchedQualities,
+        }),
     };
+    return unmatchedQualities === undefined ? plan : { ...plan, unmatchedQualities };
 }
 
 /** The tier is decided after the plan is built, so the plan digest is taken again with it bound. */
@@ -308,6 +329,7 @@ function withValueChoiceTier(
             batches: plan.batches,
             initialDigest: plan.initialDigest,
             valueChoiceTier,
+            unmatchedQualities: plan.unmatchedQualities,
         }),
     };
 }
@@ -341,6 +363,14 @@ function buildSchedule(plan: MeasuredScheduledVibeRunPlan, reading: PerceptualCo
     };
 }
 
+function unscheduledSchedule(
+    lines: readonly string[],
+    unmatchedNotice: string | null,
+    receipts: ApplicationToolReceipt[]
+): PlannedVibeRunSchedule {
+    return { status: 'unscheduled', lines: withUnmatchedNotice(lines, unmatchedNotice), receipts };
+}
+
 function completeMeasuredSchedule(input: {
     source: ScheduleInput;
     candidate: ReturnType<typeof readVibeRunCandidates>;
@@ -349,30 +379,33 @@ function completeMeasuredSchedule(input: {
     arrangementRange: VibeRunVerificationRange;
     reading: PerceptualConstraintReading;
     collected: Collected;
+    unmatchedQualities: readonly string[];
 }): PlannedVibeRunSchedule {
+    const unmatchedNotice = describeUnmatchedMixQualities(input.unmatchedQualities);
+    const receipts = input.collected.receipts;
     const measuredPlan = planWholeProjectVibeRun({
         ...input.candidate.plannerInput,
         measurements: input.collected.measurements.map((receipt) => receipt.data),
         requiredRanges: input.ranges,
     });
     if (measuredPlan.batches.length === 0) {
-        return {
-            status: 'unscheduled',
-            lines: [
+        return unscheduledSchedule(
+            [
                 'No batches were scheduled after the brief: every planned track is silent in every measured range.',
                 ...describeLeftOut(measuredPlan, input.source.context),
             ],
-            receipts: input.collected.receipts,
-        };
+            unmatchedNotice,
+            receipts
+        );
     }
     const measured = readMeasuredSilences(input.source, input.collected, measuredPlan, input.ranges);
     const goals = readVibeRunInitialGoals(measured.batches, input.catalog, input.arrangementRange);
     if (goals.status === 'refused') {
-        return {
-            status: 'unscheduled',
-            lines: [`No batches were scheduled after the brief: ${goals.reason}.`],
-            receipts: input.collected.receipts,
-        };
+        return unscheduledSchedule(
+            [`No batches were scheduled after the brief: ${goals.reason}.`],
+            unmatchedNotice,
+            receipts
+        );
     }
     const evidence = readInitialWitnesses(input.source, input.collected, goals.goals);
     const refusals = [
@@ -384,11 +417,11 @@ function completeMeasuredSchedule(input: {
         ),
     ];
     if (refusals.length > 0) {
-        return {
-            status: 'unscheduled',
-            lines: [`No batches were scheduled after the brief: ${refusals.join('; ')}.`],
-            receipts: input.collected.receipts,
-        };
+        return unscheduledSchedule(
+            [`No batches were scheduled after the brief: ${refusals.join('; ')}.`],
+            unmatchedNotice,
+            receipts
+        );
     }
     const plan = buildMeasuredPlan({
         ...input,
@@ -397,26 +430,26 @@ function completeMeasuredSchedule(input: {
         silentTargets: measured.silentTargets,
     });
     if (readScheduledVibeRunPlan(JSON.stringify(plan)) === null) {
-        return {
-            status: 'unscheduled',
-            lines: [
+        return unscheduledSchedule(
+            [
                 'No batches were scheduled after the brief: the complete measured plan exceeds its persistence bounds or cannot be read back.',
             ],
-            receipts: input.collected.receipts,
-        };
+            unmatchedNotice,
+            receipts
+        );
     }
     const valueChoice = readVibeRunValueChoiceScheduleFit(input.source, plan, input.catalog);
     if (valueChoice.status === 'refused') {
-        return {
-            status: 'unscheduled',
-            lines: [`No batches were scheduled after the brief: ${valueChoice.reason}.`],
-            receipts: input.collected.receipts,
-        };
+        return unscheduledSchedule(
+            [`No batches were scheduled after the brief: ${valueChoice.reason}.`],
+            unmatchedNotice,
+            receipts
+        );
     }
     const schedule = buildSchedule(withValueChoiceTier(plan, valueChoice.tier), input.reading);
     return {
         status: 'scheduled',
-        receipts: input.collected.receipts,
+        receipts,
         schedule,
         lines: [
             ...describePlannedRun({
@@ -424,10 +457,11 @@ function completeMeasuredSchedule(input: {
                 batches: plan.batches,
                 context: input.source.context,
                 total: schedule.total,
+                unmatchedNotice,
             }),
             ...valueChoice.lines,
             ...evidence.lines,
-            ...input.collected.receipts.flatMap((receipt) => receipt.warnings),
+            ...receipts.flatMap((receipt) => receipt.warnings),
             'Initial figures are historical and do not authorize a batch.',
         ],
     };
@@ -436,10 +470,20 @@ function completeMeasuredSchedule(input: {
 /** Preparation, sequential collection, then complete measured decomposition. */
 async function planSchedule(input: ScheduleInput & { expectedPlanDigest?: string }): Promise<PlannedVibeRunSchedule> {
     const { expectedPlanDigest } = input;
-    const reading = compilePerceptualConstraints(input.prompt, input.context);
+    const reading: PerceptualConstraintReading = input.reading ?? { constraints: [], unsupported: [] };
+    const unmatchedQualities = readUnmatchedMixQualities({
+        prompt: input.prompt,
+        context: input.context,
+        brief: input.brief,
+        perceptualConstraints: reading,
+    });
+    const unmatchedNotice = describeUnmatchedMixQualities(unmatchedQualities);
     const prepared = prepareVibeRunSchedule({ ...input, reading });
     if (prepared.status === 'none' && expectedPlanDigest !== undefined) {
-        return { status: 'unscheduled', lines: [PLAN_NO_LONGER_HOLDS] };
+        return { status: 'unscheduled', lines: withUnmatchedNotice([PLAN_NO_LONGER_HOLDS], unmatchedNotice) };
+    }
+    if (prepared.status === 'unscheduled') {
+        return { status: 'unscheduled', lines: withUnmatchedNotice(prepared.lines, unmatchedNotice) };
     }
     if (prepared.status !== 'prepared') {
         return prepared;
@@ -447,7 +491,7 @@ async function planSchedule(input: ScheduleInput & { expectedPlanDigest?: string
     if (expectedPlanDigest !== undefined && expectedPlanDigest !== prepared.planDigest) {
         return {
             status: 'unscheduled',
-            lines: [PLAN_NO_LONGER_HOLDS],
+            lines: withUnmatchedNotice([PLAN_NO_LONGER_HOLDS], unmatchedNotice),
         };
     }
     const { batches, catalog, candidate, ranges, arrangementRange } = prepared;
@@ -464,7 +508,10 @@ async function planSchedule(input: ScheduleInput & { expectedPlanDigest?: string
     if (collected.status === 'refused') {
         return {
             status: 'unscheduled',
-            lines: [`No batches were scheduled after the brief: ${collected.reason}.`],
+            lines: withUnmatchedNotice(
+                [`No batches were scheduled after the brief: ${collected.reason}.`],
+                unmatchedNotice
+            ),
             receipts: collected.receipts,
         };
     }
@@ -472,7 +519,10 @@ async function planSchedule(input: ScheduleInput & { expectedPlanDigest?: string
     if (remainingRefusals.length > 0) {
         return {
             status: 'unscheduled',
-            lines: [`No batches were scheduled after the brief: ${remainingRefusals.join('; ')}.`],
+            lines: withUnmatchedNotice(
+                [`No batches were scheduled after the brief: ${remainingRefusals.join('; ')}.`],
+                unmatchedNotice
+            ),
             receipts: collected.receipts,
         };
     }
@@ -484,6 +534,7 @@ async function planSchedule(input: ScheduleInput & { expectedPlanDigest?: string
         arrangementRange,
         reading,
         collected,
+        unmatchedQualities,
     });
 }
 

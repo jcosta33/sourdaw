@@ -42,7 +42,15 @@ const mocks = vi.hoisted(() => ({
     saveProject: vi.fn(),
     /** How many take commits have settled, as the Transport counts them. */
     takesSettled: { value: 0 },
+    clearLastProjectDirectoryBinding: vi.fn<(projectId?: string) => Promise<void>>(),
+    notifyUser: vi.fn(),
 }));
+
+vi.mock('../../../../repositories/project/projectDirectoryBinding', () => ({
+    projectDirectoryBinding: { clearLastProjectDirectoryBinding: mocks.clearLastProjectDirectoryBinding },
+}));
+
+vi.mock('#/utils/Notification/notifyUser', () => ({ notifyUser: mocks.notifyUser }));
 
 // ../helpers is mocked so this spec does not load the template catalog / Nebula Drift demo.
 vi.mock('../helpers', () => ({
@@ -219,6 +227,102 @@ describe('createFromTemplate', () => {
         mocks.ensureTrackStrips.mockReturnValue({ status: 'ready', externalPluginActivations: [] });
         mocks.rearmInputMonitoring.mockResolvedValue(undefined);
         mocks.trackStoreValue.value = null;
+        mocks.clearLastProjectDirectoryBinding.mockResolvedValue(undefined);
+    });
+
+    describe('forgetting the folder of the replaced project', () => {
+        const buildTemplate = (): Promise<void> => {
+            mocks.projectState.value = { ...mocks.projectState.value, projectId: 'template-project' };
+            return Promise.resolve();
+        };
+
+        beforeEach(() => {
+            mocks.projectState.value = { ...mocks.projectState.value, projectId: 'outgoing-project' };
+            mocks.executeAppAction.mockImplementation(buildTemplate);
+        });
+
+        it('forgets the previous folder once the template is persisted', async () => {
+            await expect(createFromTemplate('pop-song')).resolves.toBe(true);
+
+            expect(mocks.clearLastProjectDirectoryBinding).toHaveBeenCalledExactlyOnceWith('template-project');
+            expect(mocks.clearLastProjectDirectoryBinding.mock.invocationCallOrder[0]!).toBeGreaterThan(
+                mocks.finalize.mock.invocationCallOrder[0]!
+            );
+        });
+
+        it('forgets the previous folder when the template committed with recovery errors', async () => {
+            const committedFailure = new Error('macro history failed after commit');
+            mocks.executeAppAction.mockImplementation(async () => {
+                await buildTemplate();
+                throw committedFailure;
+            });
+            mocks.isAppActionCommittedError.mockImplementation((error) => error === committedFailure);
+
+            await expect(createFromTemplate('pop-song')).resolves.toBe(true);
+
+            expect(mocks.clearLastProjectDirectoryBinding).toHaveBeenCalledExactlyOnceWith('template-project');
+        });
+
+        // As New Project does: a committed project replaces the previous one
+        // whether or not its first snapshot landed.
+        it('forgets the previous folder when the committed template fails its first snapshot', async () => {
+            mocks.compactProject.mockRejectedValue(new Error('initial compaction failed'));
+            mocks.finalize.mockResolvedValue('authority-mismatch');
+
+            await expect(createFromTemplate('pop-song')).resolves.toBe(false);
+
+            expect(mocks.clearLastProjectDirectoryBinding).toHaveBeenCalledExactlyOnceWith('template-project');
+        });
+
+        it('creates the project and warns when the previous folder cannot be forgotten', async () => {
+            mocks.clearLastProjectDirectoryBinding.mockRejectedValue(new Error('IndexedDB unavailable'));
+
+            await expect(createFromTemplate('pop-song')).resolves.toBe(true);
+
+            expect(mocks.notifyUser).toHaveBeenCalledExactlyOnceWith(
+                'New project opened, but this browser could not update its startup folder.',
+                'warning'
+            );
+        });
+
+        it.each([
+            ['its transition is refused', () => mocks.transactionPrepare.mockResolvedValue(false)],
+            ['superseded while playback stops', () => mocks.transactionIsCurrent.mockReturnValueOnce(false)],
+            [
+                'superseded during native teardown',
+                () => mocks.transactionIsCurrent.mockReturnValueOnce(true).mockReturnValueOnce(false),
+            ],
+            [
+                'refused by the reset',
+                () => mocks.resetCrdtProject.mockResolvedValue({ status: 'refused', reason: 'reset-active' }),
+            ],
+            [
+                'superseded during the template action',
+                () =>
+                    mocks.executeAppAction.mockImplementation(async () => {
+                        await buildTemplate();
+                        mocks.transactionIsCurrent.mockReturnValue(false);
+                    }),
+            ],
+            [
+                'superseded while the template persists',
+                () =>
+                    mocks.compactProject.mockImplementation(() => {
+                        mocks.transactionIsCurrent.mockReturnValue(false);
+                        return Promise.resolve();
+                    }),
+            ],
+            [
+                'failed before the template committed',
+                () => mocks.executeAppAction.mockRejectedValue(new Error('template build failed')),
+            ],
+        ])('keeps the previous folder when the creation is %s', async (_case, arrange) => {
+            arrange();
+
+            await createFromTemplate('pop-song');
+
+            expect(mocks.clearLastProjectDirectoryBinding).not.toHaveBeenCalled();
+        });
     });
 
     it('rejects an unknown template before dispatch', async () => {
@@ -382,6 +486,26 @@ describe('createFromTemplate', () => {
         expect(mocks.transactionActivate).not.toHaveBeenCalled();
         expect(mocks.stopPlayback).not.toHaveBeenCalled();
         expect(mocks.resetCrdtProject).not.toHaveBeenCalled();
+    });
+
+    it('bails before teardown when its caller withdraws it during stopPlayback', async () => {
+        const playbackStop = Promise.withResolvers<void>();
+        let isStillChosen = true;
+        mocks.stopPlayback.mockReturnValueOnce(playbackStop.promise);
+
+        const creation = createFromTemplate('pop-song', { shouldProceed: () => isStillChosen });
+        await vi.waitFor(() => expect(mocks.stopPlayback).toHaveBeenCalledOnce());
+        isStillChosen = false;
+        playbackStop.resolve();
+
+        await expect(creation).resolves.toBe(false);
+        expect(mocks.stopActiveAutoSave).not.toHaveBeenCalled();
+        expect(mocks.resetAudioGraph).not.toHaveBeenCalled();
+        expect(mocks.unloadPluginsBeforeProjectSwitch).not.toHaveBeenCalled();
+        expect(mocks.unloadPlugin).not.toHaveBeenCalled();
+        expect(mocks.resetCrdtProject).not.toHaveBeenCalled();
+        expect(mocks.executeAppAction).not.toHaveBeenCalled();
+        expect(mocks.forgetProjectLatchedPedals).not.toHaveBeenCalled();
     });
 
     it('hands the reset a switch check that reads its caller withdrawal', async () => {

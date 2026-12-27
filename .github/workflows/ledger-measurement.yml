@@ -97,8 +97,11 @@ jobs:
         run: pnpm install --frozen-lockfile
 
       - name: Lint
+        # ESLint auto concurrency starts worker threads that each build their own
+        # full type-aware program. One process keeps one program per tsconfig; the heap
+        # ceiling is set in scripts/runLint.ts (#8927).
         env:
-          SOURDAW_LINT_CONCURRENCY: auto
+          SOURDAW_LINT_CONCURRENCY: 'off'
           SOURDAW_LINT_THREADS: '0'
         run: pnpm lint:full
 

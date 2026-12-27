@@ -9,6 +9,7 @@ import { Button } from '#/components/ui/button';
 import { useStoreSelector } from '#/infra/store/useStoreSelector';
 import { trackStore, type TrackStoreState } from '#/modules/Arrangement/stores';
 import { createCompactFloatBuffer } from '#/utils/createCompactFloatBuffer';
+import { canvasFont } from '#/utils/UI/canvasFont';
 
 import {
     A4_REFERENCE_PARAM_ID,
@@ -176,13 +177,13 @@ export const TunerPanel = ({ deviceId }: { deviceId: string }): ReactElement => 
                     <div role="group" aria-label="Display mode" className="flex items-center gap-1">
                         {MODES.map((entry) => (
                             <Button
-                                variant="outline"
+                                variant="default"
                                 size="sm"
                                 key={entry.id}
                                 type="button"
                                 aria-pressed={mode === entry.id}
                                 aria-label={`${entry.label} display mode`}
-                                className="aria-pressed:border-accent-mint aria-pressed:bg-surface-raised aria-pressed:text-text-primary"
+                                className="aria-pressed:bg-surface-raised aria-pressed:text-text-primary"
                                 onClick={() => setDisplayMode(deviceId, entry.id)}
                             >
                                 {entry.label}
@@ -305,7 +306,7 @@ export const TunerPanel = ({ deviceId }: { deviceId: string }): ReactElement => 
                                     }}
                                 />
                                 <Button
-                                    variant="outline"
+                                    variant="default"
                                     size="sm"
                                     type="button"
                                     className="h-auto min-h-6 whitespace-normal text-left"
@@ -356,7 +357,7 @@ function drawNeedleScale(
     ctx.beginPath();
     ctx.arc(centerX, centerY, radius, angleForCents(-50), angleForCents(50));
     ctx.stroke();
-    ctx.font = '12px sans-serif';
+    ctx.font = canvasFont({ family: 'sans', sizePx: 12 });
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillStyle = 'white';
@@ -559,7 +560,7 @@ const StrobeDisplay = ({ cents, active }: { cents: number; active: boolean }): R
                 ctx.fillRect(0, 0, width, height);
 
                 ctx.fillStyle = 'rgba(255,255,255,0.06)';
-                ctx.font = '12px sans-serif';
+                ctx.font = canvasFont({ family: 'sans', sizePx: 12 });
                 ctx.textAlign = 'center';
                 ctx.fillText('Waiting for signal...', width / 2, height / 2);
                 rafRef.current = requestAnimationFrame(draw);
@@ -812,7 +813,7 @@ const HistoryGraph = ({ cents, active }: { cents: number; active: boolean }): Re
             drawHistoryGrid(ctx, { width, height: logicalHeight }, bounds);
             drawHistoryTrace(ctx, historyLength, readHistory, bounds);
 
-            ctx.font = '14px sans-serif';
+            ctx.font = canvasFont({ family: 'sans', sizePx: 14 });
             ctx.fillStyle = 'rgba(255,255,255,0.85)';
             ctx.textAlign = 'left';
             ctx.fillText('+50¢', 2, top + 5);

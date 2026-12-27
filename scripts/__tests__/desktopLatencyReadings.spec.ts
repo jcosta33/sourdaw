@@ -232,26 +232,42 @@ describe('parseMasterLevelDb', () => {
 });
 
 describe('hasLivePluginOnTrack', () => {
-    const running =
-        'Engine: running · audio track strips: 1 · bus strips: 0 · sends: 0 · sidechains: 0' +
+    // #8234 projects a fresh project's Master strip live before any track is
+    // added, so the harness's one plugin track makes the engine census report
+    // two audio track strips with only the plugin's device instance ready.
+    const freshProjectWithPlugin =
+        'Engine: running · audio track strips: 2 · bus strips: 0 · sends: 0 · sidechains: 0' +
         ' · ready device instances: 1 (clap: 1) · pending device instances: 0';
 
-    it('returns true only when both a ready device instance and an audio track strip are exactly one', () => {
-        expect(hasLivePluginOnTrack(running)).toBe(true);
+    it("returns true when the fresh project's Master strip and plugin track are exactly two strips with one ready device", () => {
+        expect(hasLivePluginOnTrack(freshProjectWithPlugin)).toBe(true);
+    });
+
+    it('returns false for the old one-strip title, because a fresh project now has its Master strip live', () => {
+        expect(
+            hasLivePluginOnTrack(
+                'Engine: running · audio track strips: 1 · bus strips: 0 · sends: 0 · sidechains: 0' +
+                    ' · ready device instances: 1 (clap: 1) · pending device instances: 0'
+            )
+        ).toBe(false);
     });
 
     it('returns false when no device instance is ready', () => {
-        expect(hasLivePluginOnTrack('Engine: running · audio track strips: 1 · ready device instances: 0')).toBe(false);
+        expect(hasLivePluginOnTrack('Engine: running · audio track strips: 2 · ready device instances: 0')).toBe(false);
     });
 
     it('does not read ten ready device instances as a match for one', () => {
-        expect(hasLivePluginOnTrack('Engine: running · audio track strips: 1 · ready device instances: 10')).toBe(
+        expect(hasLivePluginOnTrack('Engine: running · audio track strips: 2 · ready device instances: 10')).toBe(
             false
         );
     });
 
-    it('does not read ten audio track strips as a match for one', () => {
-        expect(hasLivePluginOnTrack('Engine: running · audio track strips: 10 · ready device instances: 1')).toBe(
+    it('does not read three audio track strips as a match for two', () => {
+        expect(hasLivePluginOnTrack('Engine: running · audio track strips: 3 · ready device instances: 1')).toBe(false);
+    });
+
+    it('does not read twenty audio track strips as a match for two', () => {
+        expect(hasLivePluginOnTrack('Engine: running · audio track strips: 20 · ready device instances: 1')).toBe(
             false
         );
     });

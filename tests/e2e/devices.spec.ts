@@ -17,7 +17,7 @@ test.describe('Devices & Routing', () => {
         // row and a take lane, so the centre of the row — where a bare row click
         // lands — is inside the take lane and selects nothing; clicking the
         // track name is what selects the track.
-        await kickTrackRow.getByText('Kick', { exact: true }).click();
+        await kickTrackRow.getByText('Kick', { exact: true }).click({ position: { x: 4, y: 6 } });
 
         // The add below is dispatched against whichever track the inspector is
         // showing, so this proof has to observe that it is the Kick track.

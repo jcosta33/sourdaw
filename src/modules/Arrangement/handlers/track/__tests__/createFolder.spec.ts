@@ -4,15 +4,21 @@ import { handleCreateFolder } from '../createFolder';
 
 const mocks = vi.hoisted(() => ({
     createFolder: vi.fn(),
+    getTrackStoreState: vi.fn<() => { tracks: { id: string }[] } | null>(),
 }));
 
 vi.mock('#/modules/Arrangement/useCases/folder/createFolder', () => ({
     createFolder: mocks.createFolder,
 }));
 
+vi.mock('../../../useCases/getTrackStoreState', () => ({
+    getTrackStoreState: mocks.getTrackStoreState,
+}));
+
 describe('handleCreateFolder', () => {
     beforeEach(() => {
         vi.clearAllMocks();
+        mocks.getTrackStoreState.mockReturnValue(null);
     });
 
     it('executes createFolder with the provided payload and reports the write', () => {
@@ -116,6 +122,18 @@ describe('handleCreateFolder', () => {
         });
 
         expect(desc.inverseAction).toBeNull();
+    });
+
+    it('conflicts without creating when folderTrackId already exists', () => {
+        mocks.getTrackStoreState.mockReturnValue({ tracks: [{ id: 'folder-existing' }] });
+        const action = {
+            type: 'createFolder' as const,
+            payload: { name: 'Dup Folder', folderTrackId: 'folder-existing' },
+        };
+
+        expect(handleCreateFolder.validate?.(action, { actions: [action], actionIndex: 0 })).toBe(false);
+        expect(handleCreateFolder.execute(action)).toEqual({ status: 'conflict' });
+        expect(mocks.createFolder).not.toHaveBeenCalled();
     });
 
     it('is undoable', () => {

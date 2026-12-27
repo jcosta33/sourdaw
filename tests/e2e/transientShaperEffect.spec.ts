@@ -6,7 +6,7 @@ import { type Page } from '@playwright/test';
 import { admitLoopbackProvider } from './admitLoopbackProvider';
 import { expect, test } from './e2eTest';
 import { launch_new_project, setupWorkspace } from './e2eUtils';
-import { literalWholeRequestIntake, startScriptedToolProvider, type ScriptedToolRequest } from './scriptedToolProvider';
+import { startScriptedToolProvider, type ScriptedToolRequest } from './scriptedToolProvider';
 
 function record(value: unknown): value is Record<string, unknown> {
     return value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -134,11 +134,8 @@ for (const recipe of [
         expect(dry.energy).toBeGreaterThan(0);
         expect(dry.warnings).toEqual([]);
         const provider = await startScriptedToolProvider((request, turn) => {
-            expect(turn).toBeLessThan(5);
-            if (turn === 0) {
-                return [literalWholeRequestIntake(request)];
-            }
-            const step = turn - 1;
+            expect(turn).toBeLessThan(4);
+            const step = turn;
             if (step === 0) {
                 return [
                     {

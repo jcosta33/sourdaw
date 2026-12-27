@@ -1169,6 +1169,53 @@ describe('executeGlobalTimeOperation audio clip geometry (delete/duplicate appli
         expect(redoneRight.fadeInBeats).toBe(0);
         expect(redoneRight.fadeOutBeats).toBe(2.5);
     });
+
+    it.each(['audio', 'midi'] as const)(
+        'leaves no fade on a cut %s clip edge and keeps the outer fades on delete and undo/redo',
+        (type) => {
+            const faded = (id: string, startBeat: number, endBeat: number) =>
+                createClip({ id, trackId: id, startBeat, endBeat, type, fadeInBeats: 1.5, fadeOutBeats: 2.5 });
+            const originals = [faded('span', 0, 32), faded('tail', 4, 16), faded('head', 16, 28)];
+            setStates({ tracks: originals.map((clip) => createTrack(clip.id, type, [clip])) });
+            registerDependencies({
+                automation: createHandle('automation', false),
+                transport: createHandle('transport', false),
+                midi: createHandle('midi', false),
+            });
+            const placedFades = () =>
+                (mocks.trackState.value as { tracks: Array<{ clips: Clip[] }> }).tracks.map((track) =>
+                    track.clips.map(({ startBeat, endBeat, fadeInBeats, fadeOutBeats }) => ({
+                        startBeat,
+                        endBeat,
+                        fadeInBeats,
+                        fadeOutBeats,
+                    }))
+                );
+            const cutFades = [
+                [
+                    { startBeat: 0, endBeat: 12, fadeInBeats: 1.5, fadeOutBeats: 0 },
+                    { startBeat: 12, endBeat: 24, fadeInBeats: 0, fadeOutBeats: 2.5 },
+                ],
+                [{ startBeat: 4, endBeat: 12, fadeInBeats: 1.5, fadeOutBeats: 0 }],
+                [{ startBeat: 12, endBeat: 20, fadeInBeats: 0, fadeOutBeats: 2.5 }],
+            ];
+
+            const result = executeGlobalTimeOperation({ operation: { type: 'delete', startBeat: 12, endBeat: 20 } });
+            expect(result.status).toBe('applied');
+            if (result.status !== 'applied') {
+                throw new Error('Expected an applied delete');
+            }
+            expect(placedFades()).toEqual(cutFades);
+
+            const transaction = createUndoableGlobalTimeOperation({ initialResult: result });
+            transaction.undo();
+            const undone = mocks.trackState.value as { tracks: Array<{ clips: Clip[] }> };
+            expect(undone.tracks.map((track) => track.clips)).toEqual(originals.map((clip) => [clip]));
+
+            transaction.redo();
+            expect(placedFades()).toEqual(cutFades);
+        }
+    );
 });
 
 describe('executeGlobalTimeOperation marker section geometry (applied paths)', () => {
@@ -1298,6 +1345,214 @@ describe('executeGlobalTimeOperation marker section geometry (applied paths)', (
                 color: '',
             },
         ]);
+    });
+
+    it('insert shifts and stretches sections around the insertion point', () => {
+        setStates({
+            tracks: [],
+            sections: [
+                { id: 'before', startBeat: 0, endBeat: 3, name: 'Before', color: '' },
+                { id: 'ending', startBeat: 3, endBeat: 4, name: 'Ending', color: '' },
+                { id: 'starting', startBeat: 4, endBeat: 5, name: 'Starting', color: '' },
+                { id: 'spanning', startBeat: 3, endBeat: 6, name: 'Spanning', color: '' },
+                { id: 'after', startBeat: 10, endBeat: 20, name: 'After', color: '' },
+            ],
+        });
+        const originalSections = (mocks.markerState.value as { sections: unknown[] }).sections;
+        registerDependencies();
+        const result = executeGlobalTimeOperation({ operation: { type: 'insert', atBeat: 4, durationBeats: 2 } });
+        expect(result.status).toBe('applied');
+        const appliedSections = (mocks.markerState.value as { sections: unknown[] }).sections;
+        expect(appliedSections).toEqual([
+            { id: 'before', startBeat: 0, endBeat: 3, name: 'Before', color: '' },
+            { id: 'ending', startBeat: 3, endBeat: 4, name: 'Ending', color: '' },
+            { id: 'starting', startBeat: 6, endBeat: 7, name: 'Starting', color: '' },
+            { id: 'spanning', startBeat: 3, endBeat: 8, name: 'Spanning', color: '' },
+            { id: 'after', startBeat: 12, endBeat: 22, name: 'After', color: '' },
+        ]);
+        expect(appliedSections[0]).toBe(originalSections[0]);
+        expect(appliedSections[1]).toBe(originalSections[1]);
+    });
+
+    it('duplicate shifts and stretches sections around the duplicated range end', () => {
+        setStates({
+            tracks: [],
+            sections: [
+                { id: 'before', startBeat: 0, endBeat: 2, name: 'Before', color: '' },
+                { id: 'inside', startBeat: 5, endBeat: 7, name: 'Inside', color: '' },
+                { id: 'ending', startBeat: 7, endBeat: 8, name: 'Ending', color: '' },
+                { id: 'starting', startBeat: 8, endBeat: 9, name: 'Starting', color: '' },
+                { id: 'spanning', startBeat: 6, endBeat: 12, name: 'Spanning', color: '' },
+                { id: 'after', startBeat: 20, endBeat: 30, name: 'After', color: '' },
+            ],
+        });
+        const originalSections = (mocks.markerState.value as { sections: unknown[] }).sections;
+        registerDependencies();
+        const result = executeGlobalTimeOperation({ operation: { type: 'duplicate', startBeat: 4, endBeat: 8 } });
+        expect(result.status).toBe('applied');
+        const appliedSections = (mocks.markerState.value as { sections: unknown[] }).sections;
+        expect(appliedSections).toEqual([
+            { id: 'before', startBeat: 0, endBeat: 2, name: 'Before', color: '' },
+            { id: 'inside', startBeat: 5, endBeat: 7, name: 'Inside', color: '' },
+            { id: 'ending', startBeat: 7, endBeat: 8, name: 'Ending', color: '' },
+            { id: 'starting', startBeat: 12, endBeat: 13, name: 'Starting', color: '' },
+            { id: 'spanning', startBeat: 6, endBeat: 16, name: 'Spanning', color: '' },
+            { id: 'after', startBeat: 24, endBeat: 34, name: 'After', color: '' },
+        ]);
+        expect(appliedSections[0]).toBe(originalSections[0]);
+        expect(appliedSections[1]).toBe(originalSections[1]);
+        expect(appliedSections[2]).toBe(originalSections[2]);
+    });
+
+    it('insert keeps a zero-length section on the insertion point, following the delete-time boundary order', () => {
+        setStates({
+            tracks: [],
+            sections: [{ id: 'point', startBeat: 4, endBeat: 4, name: 'Point', color: '' }],
+        });
+        registerDependencies();
+        const result = executeGlobalTimeOperation({ operation: { type: 'insert', atBeat: 4, durationBeats: 2 } });
+        expect(result.status).toBe('applied');
+        expect((mocks.markerState.value as { sections: unknown[] }).sections).toEqual([
+            { id: 'point', startBeat: 4, endBeat: 4, name: 'Point', color: '' },
+        ]);
+    });
+
+    it('undo and redo restore the original and applied insert section geometry', () => {
+        setStates({
+            tracks: [],
+            markers: [{ id: 'insert-marker', beat: 4, name: 'Insert Marker', color: '' }],
+            sections: [
+                { id: 'before', startBeat: 0, endBeat: 3, name: 'Before', color: '' },
+                { id: 'ending', startBeat: 3, endBeat: 4, name: 'Ending', color: '' },
+                { id: 'starting', startBeat: 4, endBeat: 5, name: 'Starting', color: '' },
+                { id: 'spanning', startBeat: 3, endBeat: 6, name: 'Spanning', color: '' },
+                { id: 'after', startBeat: 10, endBeat: 20, name: 'After', color: '' },
+            ],
+        });
+        const originalSectionsRef = (mocks.markerState.value as { sections: unknown[] }).sections;
+        const originalSections = structuredClone(originalSectionsRef);
+        registerDependencies({
+            automation: createHandle('automation', false),
+            transport: createHandle('transport', false),
+            midi: createHandle('midi', false),
+        });
+        const result = executeGlobalTimeOperation({ operation: { type: 'insert', atBeat: 4, durationBeats: 2 } });
+        expect(result.status).toBe('applied');
+        if (result.status !== 'applied') {
+            throw new Error('Expected an applied insert');
+        }
+        const expectedAppliedSections = [
+            { id: 'before', startBeat: 0, endBeat: 3, name: 'Before', color: '' },
+            { id: 'ending', startBeat: 3, endBeat: 4, name: 'Ending', color: '' },
+            { id: 'starting', startBeat: 6, endBeat: 7, name: 'Starting', color: '' },
+            { id: 'spanning', startBeat: 3, endBeat: 8, name: 'Spanning', color: '' },
+            { id: 'after', startBeat: 12, endBeat: 22, name: 'After', color: '' },
+        ];
+        const appliedSections = (mocks.markerState.value as { sections: unknown[] }).sections;
+        expect(appliedSections).toEqual(expectedAppliedSections);
+        expect(appliedSections[0]).toBe(originalSectionsRef[0]);
+
+        const transaction = createUndoableGlobalTimeOperation({ initialResult: result });
+        transaction.undo();
+        const undoneSections = (mocks.markerState.value as { sections: unknown[] }).sections;
+        expect(undoneSections).toEqual(originalSections);
+        expect(undoneSections[0]).toEqual(originalSections[0]);
+
+        transaction.redo();
+        const redoneSections = (mocks.markerState.value as { sections: unknown[] }).sections;
+        expect(redoneSections).toEqual(expectedAppliedSections);
+    });
+
+    it('undo and redo restore the original and applied duplicate section geometry', () => {
+        setStates({
+            tracks: [],
+            markers: [{ id: 'duplicate-marker', beat: 8, name: 'Duplicate Marker', color: '' }],
+            sections: [
+                { id: 'before', startBeat: 0, endBeat: 2, name: 'Before', color: '' },
+                { id: 'inside', startBeat: 5, endBeat: 7, name: 'Inside', color: '' },
+                { id: 'ending', startBeat: 7, endBeat: 8, name: 'Ending', color: '' },
+                { id: 'starting', startBeat: 8, endBeat: 9, name: 'Starting', color: '' },
+                { id: 'spanning', startBeat: 6, endBeat: 12, name: 'Spanning', color: '' },
+                { id: 'after', startBeat: 20, endBeat: 30, name: 'After', color: '' },
+            ],
+        });
+        const originalSectionsRef = (mocks.markerState.value as { sections: unknown[] }).sections;
+        const originalSections = structuredClone(originalSectionsRef);
+        registerDependencies({
+            automation: createHandle('automation', false),
+            transport: createHandle('transport', false),
+            midi: createHandle('midi', false),
+        });
+        const result = executeGlobalTimeOperation({ operation: { type: 'duplicate', startBeat: 4, endBeat: 8 } });
+        expect(result.status).toBe('applied');
+        if (result.status !== 'applied') {
+            throw new Error('Expected an applied duplicate');
+        }
+        const expectedAppliedSections = [
+            { id: 'before', startBeat: 0, endBeat: 2, name: 'Before', color: '' },
+            { id: 'inside', startBeat: 5, endBeat: 7, name: 'Inside', color: '' },
+            { id: 'ending', startBeat: 7, endBeat: 8, name: 'Ending', color: '' },
+            { id: 'starting', startBeat: 12, endBeat: 13, name: 'Starting', color: '' },
+            { id: 'spanning', startBeat: 6, endBeat: 16, name: 'Spanning', color: '' },
+            { id: 'after', startBeat: 24, endBeat: 34, name: 'After', color: '' },
+        ];
+        const appliedSections = (mocks.markerState.value as { sections: unknown[] }).sections;
+        expect(appliedSections).toEqual(expectedAppliedSections);
+        expect(appliedSections[0]).toBe(originalSectionsRef[0]);
+
+        const transaction = createUndoableGlobalTimeOperation({ initialResult: result });
+        transaction.undo();
+        const undoneSections = (mocks.markerState.value as { sections: unknown[] }).sections;
+        expect(undoneSections).toEqual(originalSections);
+        expect(undoneSections[0]).toEqual(originalSections[0]);
+
+        transaction.redo();
+        const redoneSections = (mocks.markerState.value as { sections: unknown[] }).sections;
+        expect(redoneSections).toEqual(expectedAppliedSections);
+    });
+
+    it('rejects insert when a computed section bound is non-finite', () => {
+        setStates({
+            tracks: [],
+            sections: [{ id: 'overflow', startBeat: 1, endBeat: Number.MAX_VALUE, name: 'Overflow', color: '' }],
+        });
+        const dependencies = registerDependencies();
+        const randomUUID = vi.spyOn(crypto, 'randomUUID');
+        const result = executeGlobalTimeOperation({
+            operation: { type: 'insert', atBeat: 4, durationBeats: Number.MAX_VALUE },
+        });
+        expect(result).toEqual(REJECTED);
+        expect(randomUUID).not.toHaveBeenCalled();
+        expect(mocks.setTrackState).not.toHaveBeenCalled();
+        expect(mocks.setMarkerState).not.toHaveBeenCalled();
+        expect(dependencies.prepareAutomationTimeOperation).not.toHaveBeenCalled();
+        expect(dependencies.prepareTimelineMapTimeOperation).not.toHaveBeenCalled();
+        expect(dependencies.prepareMidiGlobalTimeTransaction).not.toHaveBeenCalled();
+        expect(dependencies.automation.apply).not.toHaveBeenCalled();
+        expect(dependencies.transport.apply).not.toHaveBeenCalled();
+        expect(dependencies.midi.apply).not.toHaveBeenCalled();
+    });
+
+    it('rejects duplicate when a computed section bound is non-finite', () => {
+        setStates({
+            tracks: [],
+            sections: [{ id: 'overflow', startBeat: 1, endBeat: Number.MAX_VALUE, name: 'Overflow', color: '' }],
+        });
+        const dependencies = registerDependencies();
+        const randomUUID = vi.spyOn(crypto, 'randomUUID');
+        const result = executeGlobalTimeOperation({
+            operation: { type: 'duplicate', startBeat: 2, endBeat: Number.MAX_VALUE / 2 },
+        });
+        expect(result).toEqual(REJECTED);
+        expect(randomUUID).not.toHaveBeenCalled();
+        expect(mocks.setTrackState).not.toHaveBeenCalled();
+        expect(mocks.setMarkerState).not.toHaveBeenCalled();
+        expect(dependencies.prepareAutomationTimeOperation).not.toHaveBeenCalled();
+        expect(dependencies.prepareTimelineMapTimeOperation).not.toHaveBeenCalled();
+        expect(dependencies.prepareMidiGlobalTimeTransaction).not.toHaveBeenCalled();
+        expect(dependencies.automation.apply).not.toHaveBeenCalled();
+        expect(dependencies.transport.apply).not.toHaveBeenCalled();
+        expect(dependencies.midi.apply).not.toHaveBeenCalled();
     });
 });
 

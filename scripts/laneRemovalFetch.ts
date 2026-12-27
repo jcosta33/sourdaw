@@ -51,7 +51,7 @@ export function trackingRefsMirrorRemoteHeads(lsRemote: string, forEachRef: stri
 
 export function fetchOrAcceptCompletedFetch(shell: FetchShell): void {
     try {
-        shell.run('git', ['fetch', '--prune', 'origin']);
+        shell.run('git', ['fetch', '--prune', '--no-tags', 'origin']);
     } catch (error) {
         const lsRemote = shell.capture('git', ['ls-remote', '--heads', 'origin']);
         const forEachRef = shell.capture('git', [

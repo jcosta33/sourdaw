@@ -17,7 +17,7 @@ import {
     buildLlmActionUserMessage,
     type LlmActionCapabilityData,
     type LlmActionMessageProfile,
-} from '../transformers/llmActionBridge';
+} from '../transformers/llmActionMessages';
 
 const MAX_CONTEXT_TARGETS = 64;
 /** How many of each brief intent field a request reads, newest kept; the rest are counted. */
@@ -66,8 +66,7 @@ const LOCAL_CAPABILITY_KIND = {
     midiOverlapTransformCapability: 'project',
     sharedVocalFxBusesCapability: 'project',
     syncopatedArpeggioCapability: 'project',
-    creativeInterpretationCatalog: 'creative',
-} as const satisfies Record<keyof LlmActionCapabilityData, 'request' | 'project' | 'creative'>;
+} as const satisfies Record<keyof LlmActionCapabilityData, 'request' | 'project'>;
 
 type LocalCapabilityKey = keyof typeof LOCAL_CAPABILITY_KIND;
 
@@ -88,8 +87,7 @@ const LOCAL_CAPABILITY_WORKFLOW = {
     midiOverlapTransformCapability: 'midi-overlap-shortening',
     sharedVocalFxBusesCapability: 'shared-vocal-fx-buses',
     syncopatedArpeggioCapability: 'syncopated-arpeggio',
-    creativeInterpretationCatalog: null,
-} as const satisfies Record<keyof LlmActionCapabilityData, WorkflowCapabilityId | null>;
+} as const satisfies Record<keyof LlmActionCapabilityData, WorkflowCapabilityId>;
 
 function isLocalCapabilityKey(key: string): key is LocalCapabilityKey {
     return Object.hasOwn(LOCAL_CAPABILITY_KIND, key);
@@ -375,15 +373,6 @@ function buildProjectData(context: ProjectContext) {
         masterGainDb: context.masterGainDb ?? toLevelDb(context.masterGain),
         metronomeVolume: context.metronomeVolume,
         metronomeVolumeDb: toLevelDb(context.metronomeVolume),
-        vcaGroups: (context.vcaGroups ?? []).slice(0, MAX_CONTEXT_TARGETS).map((group) => ({
-            id: group.id,
-            name: { trust: 'untrusted_imported_string' as const, ...boundedString(group.name) },
-            gain: group.gain,
-            gainDb: toLevelDb(group.gain),
-            muted: group.muted,
-            trackIds: group.trackIds.slice(0, MAX_CONTEXT_TARGETS),
-            omittedTrackCount: Math.max(0, group.trackIds.length - MAX_CONTEXT_TARGETS),
-        })),
         selectedTrack,
         selectableTargets,
         automationLanes,
@@ -392,8 +381,6 @@ function buildProjectData(context: ProjectContext) {
         targetCount: context.tracks.length,
         truncated:
             context.tracks.length > selectableTargets.length ||
-            (context.vcaGroups?.length ?? 0) > MAX_CONTEXT_TARGETS ||
-            (context.vcaGroups ?? []).some((group) => group.trackIds.length > MAX_CONTEXT_TARGETS) ||
             (context.sections?.length ?? 0) > sections.length ||
             (context.automationLanes?.length ?? 0) > automationLanes.length ||
             selectableTargets.some((target) => target.omittedClipCount > 0 || target.omittedSendCount > 0) ||
@@ -422,7 +409,6 @@ function snapshotProjectData(projectData: ReturnType<typeof buildProjectData>) {
             masterGain: projectData.masterGain,
             masterGainDb: projectData.masterGainDb,
             metronomeVolume: projectData.metronomeVolume,
-            vcaGroups: projectData.vcaGroups,
             selectedTrack,
             selectableTargets,
             automationLanes,
@@ -472,7 +458,6 @@ function buildRevisionPayload(input: {
         const {
             metronomeVolume: _metronomeVolume,
             metronomeVolumeDb: _metronomeVolumeDb,
-            vcaGroups: _vcaGroups,
             ...fullProjectData
         } = input.projectData;
         return {
@@ -520,7 +505,6 @@ function buildRevisionPayload(input: {
             masterGainDb: input.projectData.masterGainDb,
             metronomeVolume: input.projectData.metronomeVolume,
             metronomeVolumeDb: input.projectData.metronomeVolumeDb,
-            vcaGroups: input.projectData.vcaGroups,
             ...(priorSnapshot.tempo === input.snapshot.tempo ? {} : { tempo: input.projectData.tempo }),
             ...(stableJson(priorSnapshot.timeSignature) === stableJson(input.snapshot.timeSignature)
                 ? {}

@@ -4,7 +4,7 @@ Orchestral multi-sample acoustic instrument engine (strings, brass, woodwinds, p
 
 ## Public Contract Surface
 
-Public surface: `useCases/index.ts`, `stores/index.ts`, `presentations/views/index.ts`.
+Public surface: `useCases/index.ts`, `stores/index.ts`, `presentations/views/index.ts`. `ports/index.ts` carries the registered-port fills, for the composition root only (ADR 0075).
 
 ## Key Subsystems
 
@@ -20,7 +20,7 @@ Public surface: `useCases/index.ts`, `stores/index.ts`, `presentations/views/ind
 
 ## Verification
 
-PR CI owns broader unit and crate suites. Locally run only the exact changed spec or filtered Rust test.
+Nightly owns the complete unit suite and its coverage; PR CI owns the broader crate suites. Locally run only the exact changed spec or filtered Rust test.
 
 - `pnpm guard --profile focused -- pnpm test:run <changed-spec>`
 - `pnpm guard --profile focused -- pnpm cargo:test --package daw-dsp levain`

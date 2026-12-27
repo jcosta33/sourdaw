@@ -5,6 +5,7 @@ import { automergeRepository } from '../../repositories/automergeRepository';
 import { branchStateAuthority } from '../../repositories/branchStateAuthority';
 import { branchStore, MAIN_BRANCH_ID } from '../../stores/branchStore';
 import { compactProject } from '../compactProject';
+import { dropUnreadableStoredDocument } from '../dropUnreadableStoredDocument';
 
 /**
  * Delete a branch. Cannot delete the main branch or the active branch.
@@ -46,9 +47,11 @@ export async function deleteBranch(branchId: string): Promise<void> {
     }
 
     let removedDoc = false;
+    let droppedUnreadable = false;
     if (branch) {
         automergeRepository.removeDoc(branch.rootDocId);
         removedDoc = true;
+        droppedUnreadable = dropUnreadableStoredDocument(branch.rootDocId);
     }
 
     // Drop the branch's bytes from IndexedDB. `removeDoc` only evicts the
@@ -58,7 +61,7 @@ export async function deleteBranch(branchId: string): Promise<void> {
     // live docs, so the deleted branch's key is cleared. Fire-and-forget so the
     // caller is not held for persistence it cannot act on; matches the
     // persistence convention used elsewhere (e.g. AutomergeSync.persistCrdtProject().catch).
-    if (removedDoc) {
+    if (removedDoc || droppedUnreadable) {
         void compactProject().catch((error) => {
             logger.warn('[deleteBranch] Failed to persist after branch delete:', error);
         });
