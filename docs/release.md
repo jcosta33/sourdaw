@@ -129,7 +129,11 @@ layout or architecture is wrong; or source, web, and desktop evidence does not
 bind to the same revision. It also verifies the packaged Electron fuses,
 `libffmpeg.dylib`, and `app.asar` renderer against the exact installed runtime
 and renderer output used by the in-process desktop build. Unreferenced files
-also fail the candidate's closed file census. The aggregate release inventory,
+also fail the candidate's closed file census. The installed macOS arm64 FFmpeg
+bytes are checked against the independently pinned Electron archive member digest;
+the packaged digest is recorded separately. If signing changes those bytes,
+the proof compares the remaining complete file content and requires strict macOS
+code-signature verification of both snapshots. The aggregate release inventory,
 Electron provenance, LGPL provenance, and project-license gate runs for the
 same unchanged revision before the candidate directory is published.
 

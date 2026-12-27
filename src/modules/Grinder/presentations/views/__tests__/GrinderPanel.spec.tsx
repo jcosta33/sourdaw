@@ -5,14 +5,18 @@ import { Container } from '#/infra/di/Container';
 import { injectDependencies } from '#/infra/di/testing/injectDependencies';
 import { spy } from '#/infra/di/testing/spy';
 import { type Track, trackStore } from '#/modules/Arrangement/stores';
-import { createTrack } from '#/modules/Arrangement/useCases';
+import { createTrack, persistBridgedDeviceParameter } from '#/modules/Arrangement/useCases';
 
+import { grinderNeuralProfileParams } from '../../../models/GrinderNeuralProfileParams';
 import { DEFAULT_PATCH } from '../../../models/GrinderPatch';
+import { parseGrinderNamFile } from '../../../services/parseGrinderNamFile';
 import { grinderNeuralLibraryStore } from '../../../stores/grinderNeuralLibraryStore';
 import { getGrinderState, grinderStore } from '../../../stores/grinderStore';
 import { grinderParamBridgeDependencies } from '../../../useCases/grinderParamBridge/grinderParamBridgeDependencies';
 import { loadGrinderPatchWithAudio } from '../../../useCases/grinderParamBridge/loadGrinderPatchWithAudio';
+import { recallGrinderSnapshotWithAudio } from '../../../useCases/grinderParamBridge/recallGrinderSnapshotWithAudio';
 import { setGrinderParamWithAudio } from '../../../useCases/grinderParamBridge/setGrinderParamWithAudio';
+import { GRINDER_PRESETS } from '../../../useCases/grinderPresets';
 import { GrinderPanel } from '../GrinderPanel';
 
 const batch = vi.hoisted(() => vi.fn(async () => ({ status: 'no-op', actions: [] })));
@@ -49,6 +53,7 @@ describe('GrinderPanel', () => {
             loading: false,
             importing: false,
             error: null,
+            restoreError: null,
             entries: [],
         });
         grinderStore.set({
@@ -189,6 +194,7 @@ describe('GrinderPanel', () => {
             loading: false,
             importing: false,
             error: null,
+            restoreError: null,
             entries: [],
         });
         grinderStore.set({
@@ -611,8 +617,13 @@ describe('GrinderPanel', () => {
                         { id: 'drive', name: 'Drive', paramOverrides: { gain: 7 }, bypassStates: { od1: true } },
                     ],
                     activeSnapshot: 1,
+                    gain: 7,
+                    prePedals: [{ id: 'od1', type: 'overdrive', enabled: true, params: {} }],
                 },
-                basePatch: DEFAULT_PATCH,
+                basePatch: {
+                    ...DEFAULT_PATCH,
+                    prePedals: [{ id: 'od1', type: 'overdrive', enabled: false, params: {} }],
+                },
             },
         });
 
@@ -629,12 +640,113 @@ describe('GrinderPanel', () => {
         );
     });
 
+    it('reflects Live Rig recall after real project parameter persistence and hydration', async ({
+        onTestFinished,
+    }) => {
+        onTestFinished(() => Container.clear());
+        const sinks = spy<typeof grinderParamBridgeDependencies>();
+        const dependencies = {
+            ...grinderParamBridgeDependencies,
+            updateDeviceParam: sinks.updateDeviceParam,
+            updateDevicePatch: sinks.updateDevicePatch,
+            persistDeviceParam: persistBridgedDeviceParameter,
+        };
+        injectDependencies(loadGrinderPatchWithAudio, dependencies);
+        injectDependencies(recallGrinderSnapshotWithAudio, dependencies);
+        setProjectTracks([grinderTrack({})]);
+        render(<GrinderPanel deviceId={device_id} />);
+        fireEvent.change(screen.getByLabelText('Search Grinder presets'), { target: { value: 'Live Rig' } });
+        fireEvent.click(screen.getByRole('button', { name: /Live Rig.*Performance/i }));
+        await waitFor(() => expect(getGrinderState(device_id).patch.gain).toBe(6));
+        function evidence() {
+            const state = getGrinderState(device_id);
+            return {
+                stored: trackStore.value?.tracks[0]?.devices[0]?.parameterValues,
+                patch: { gain: state.patch.gain, pre: state.patch.prePedals, post: state.patch.postPedals },
+                base: { gain: state.basePatch.gain, pre: state.basePatch.prePedals, post: state.basePatch.postPedals },
+            };
+        }
+        const before = evidence();
+        expect(before.stored).toMatchObject({ gain: 6, preOverdriveEnabled: 0, postOverdriveEnabled: 0 });
+        expect(before.base.pre.map((pedal) => pedal.id)).toEqual(['comp1', 'od1']);
+        expect(before.base.post).toEqual([]);
+        expect(before.patch.post.some((pedal) => pedal.id === 'od1')).toBe(true);
+        const section = screen.getByText('Snapshots').parentElement;
+        if (!section) {
+            throw new Error('Missing snapshot controls');
+        }
+        const clean = within(section).getByRole('button', { name: /^Clean$/ });
+        const drive = within(section).getByRole('button', { name: /^Drive$/ });
+        expect(clean).toHaveAttribute('aria-pressed', 'false');
+        expect(drive).toHaveAttribute('aria-pressed', 'false');
+        fireEvent.click(drive);
+        await waitFor(() => expect(drive).toHaveAttribute('aria-pressed', 'true'));
+        const after = evidence();
+        expect(after.stored).toMatchObject({ gain: 7, preOverdriveEnabled: 1, postOverdriveEnabled: 0 });
+        expect(after.patch.pre.find((pedal) => pedal.id === 'od1')?.enabled).toBe(true);
+        expect(after.patch.post.find((pedal) => pedal.id === 'od1')?.enabled).toBe(false);
+        expect(after.base).toEqual(before.base);
+        fireEvent.click(clean);
+        await waitFor(() => expect(clean).toHaveAttribute('aria-pressed', 'true'));
+        expect(evidence().stored).toMatchObject({ gain: 3, preOverdriveEnabled: 0, postOverdriveEnabled: 0 });
+        act(() => persistBridgedDeviceParameter(device_id, 'postOverdriveEnabled', 1));
+        await waitFor(() =>
+            expect(getGrinderState(device_id).patch.postPedals.find((pedal) => pedal.id === 'od1')?.enabled).toBe(true)
+        );
+        expect(clean).toHaveAttribute('aria-pressed', 'true');
+        act(() => persistBridgedDeviceParameter(device_id, 'preOverdriveEnabled', 1));
+        await waitFor(() => expect(clean).toHaveAttribute('aria-pressed', 'false'));
+        expect(drive).toHaveAttribute('aria-pressed', 'false');
+    });
+
+    it('shows a snapshot selected only while Live Rig controls match it', async ({ onTestFinished }) => {
+        onTestFinished(() => Container.clear());
+        const liveRig = GRINDER_PRESETS.find((preset) => preset.id === 'gr-live-rig');
+        if (!liveRig) {
+            throw new Error('Missing Live Rig preset');
+        }
+        const outputs = spy<typeof grinderParamBridgeDependencies>();
+        injectDependencies(recallGrinderSnapshotWithAudio, {
+            ...grinderParamBridgeDependencies,
+            updateDeviceParam: outputs.updateDeviceParam,
+            updateDevicePatch: outputs.updateDevicePatch,
+            persistDeviceParam: outputs.persistDeviceParam,
+        });
+        grinderStore.set({ [device_id]: { patch: liveRig.patch, basePatch: liveRig.patch } });
+        setProjectTracks([grinderTrack({ gain: 6, preOverdriveOrder: 1 })]);
+        render(<GrinderPanel deviceId={device_id} />);
+        const snapshotSection = screen.getByText('Snapshots').parentElement;
+        if (!snapshotSection) {
+            throw new Error('Missing snapshot controls');
+        }
+        const clean = within(snapshotSection).getByRole('button', { name: /^Clean$/ });
+        const drive = within(snapshotSection).getByRole('button', { name: /^Drive$/ });
+        expect(clean).toHaveAttribute('aria-pressed', 'false');
+        expect(drive).toHaveAttribute('aria-pressed', 'false');
+        fireEvent.click(drive);
+        expect(getGrinderState(device_id).patch.gain).toBe(7);
+        expect(getGrinderState(device_id).patch.prePedals.find((pedal) => pedal.id === 'od1')?.enabled).toBe(true);
+        expect(drive).toHaveAttribute('aria-pressed', 'true');
+        fireEvent.click(clean);
+        expect(getGrinderState(device_id).patch.gain).toBe(3);
+        expect(getGrinderState(device_id).patch.prePedals.find((pedal) => pedal.id === 'od1')?.enabled).toBe(false);
+        expect(clean).toHaveAttribute('aria-pressed', 'true');
+        act(() => setProjectTracks([grinderTrack({ gain: 7, preOverdriveOrder: 1, preOverdriveEnabled: 1 })]));
+        await waitFor(() => expect(getGrinderState(device_id).patch.gain).toBe(7));
+        expect(drive).toHaveAttribute('aria-pressed', 'true');
+        act(() => setProjectTracks([grinderTrack({ gain: 6, preOverdriveOrder: 1 })]));
+        await waitFor(() => expect(getGrinderState(device_id).patch.gain).toBe(6));
+        expect(clean).toHaveAttribute('aria-pressed', 'false');
+        expect(drive).toHaveAttribute('aria-pressed', 'false');
+    });
+
     it('should disable the Import NAM trigger while the shared store reports an import in flight', () => {
         grinderNeuralLibraryStore.set({
             hydrated: true,
             loading: true,
             importing: true,
             error: null,
+            restoreError: null,
             entries: [],
         });
         grinderStore.set({
@@ -659,6 +771,7 @@ describe('GrinderPanel', () => {
             loading: false,
             importing: false,
             error: null,
+            restoreError: null,
             entries: [],
         });
 
@@ -740,5 +853,52 @@ describe('GrinderPanel', () => {
         fireEvent.click(screen.getByRole('button', { name: 'Presets' }));
         expect(search).toHaveValue('rectifier heavy');
         expect(browser.getByRole('button', { name: /Rectifier Heavy/ })).toBeInTheDocument();
+    });
+
+    it('hydrates imported NAM model identity when the neural library finishes restoring after mount', async () => {
+        const entry = parseGrinderNamFile({
+            file_name: 'Studio Crunch.nam',
+            file_text: JSON.stringify({
+                architecture: 'Linear',
+                version: '0.5.4',
+                sample_rate: 48_000,
+                config: { receptive_field: 2, bias: false },
+                weights: [0.25, -0.5],
+            }),
+        });
+        const importedParams = {
+            neuralEnabled: 1,
+            engineMode: 1,
+            neuralModelMode: 1,
+            ...Object.fromEntries(grinderNeuralProfileParams(entry.profile)),
+        };
+        grinderNeuralLibraryStore.set({
+            hydrated: false,
+            loading: true,
+            importing: false,
+            error: null,
+            restoreError: null,
+            entries: [],
+        });
+        setProjectTracks([grinderTrack(importedParams)]);
+
+        render(<GrinderPanel deviceId={device_id} />);
+        expect(getGrinderState(device_id).patch.neuralModelProfile?.model).toBeNull();
+
+        act(() => {
+            grinderNeuralLibraryStore.set({
+                hydrated: true,
+                loading: false,
+                importing: false,
+                error: null,
+                restoreError: null,
+                entries: [entry],
+            });
+        });
+
+        await waitFor(() => {
+            expect(getGrinderState(device_id).patch.neuralModelName).toBe(entry.name);
+            expect(getGrinderState(device_id).patch.neuralModelProfile?.model).not.toBeNull();
+        });
     });
 });

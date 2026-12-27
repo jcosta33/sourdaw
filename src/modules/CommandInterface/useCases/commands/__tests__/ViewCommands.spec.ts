@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { addMarker, zoomTimelineBy } from '#/modules/Arrangement/useCases';
+import { zoomTimelineBy } from '#/modules/Arrangement/useCases';
 import { executeUserAppAction } from '#/modules/Command/useCases';
 import {
     zoomToFit,
@@ -11,6 +11,7 @@ import {
     toggleAutomationPanel,
 } from '#/modules/WorkspaceShell/useCases';
 
+import { getCommandInapplicabilityReason } from '../../getCommandInapplicabilityReason';
 import { onboardingTourLauncher } from '../../onboardingTourLauncher';
 import { viewCommands } from '../ViewCommands';
 
@@ -22,7 +23,7 @@ const mocks = vi.hoisted(() => ({
 // The tour the composition root hands the palette, doubled to observe the start.
 onboardingTourLauncher.configure({ startTour: mocks.startTour });
 
-vi.mock('#/modules/Arrangement/useCases', () => ({ addMarker: vi.fn(), zoomTimelineBy: vi.fn() }));
+vi.mock('#/modules/Arrangement/useCases', () => ({ zoomTimelineBy: vi.fn() }));
 vi.mock('#/modules/Command/useCases', () => ({ executeUserAppAction: vi.fn().mockResolvedValue(undefined) }));
 vi.mock('#/modules/Transport/stores', () => ({
     transportStore: {
@@ -197,7 +198,10 @@ describe('viewCommands', () => {
     it('add-marker adds a marker at the playhead position when transport state exists', () => {
         runAction('add-marker');
 
-        expect(addMarker).toHaveBeenCalledWith(6, 'Marker 7');
+        expect(executeUserAppAction).toHaveBeenCalledWith({
+            type: 'addMarker',
+            payload: { beat: 6, name: 'Marker 7' },
+        });
     });
 
     it('add-marker falls back to beat 0 when there is no transport state', () => {
@@ -205,6 +209,20 @@ describe('viewCommands', () => {
 
         runAction('add-marker');
 
-        expect(addMarker).toHaveBeenCalledWith(0, 'Marker 1');
+        expect(executeUserAppAction).toHaveBeenCalledWith({
+            type: 'addMarker',
+            payload: { beat: 0, name: 'Marker 1' },
+        });
+    });
+
+    it('marks toggle-node-view unavailable with an alternative routing hint', () => {
+        const command = viewCommands.find((entry) => entry.id === 'toggle-node-view');
+        if (!command) {
+            throw new Error('Expected toggle-node-view command');
+        }
+
+        expect(getCommandInapplicabilityReason(command)).toBe(
+            'Node-based insert routing view is unavailable; use Mixer inserts or Routing and Signal Flow.'
+        );
     });
 });

@@ -209,7 +209,7 @@ describe('createWebAudioOfflineBackend', () => {
         expect([...(backend.getSendAutomationParams('t1') ?? new Map()).keys()]).toEqual(['send:bus']);
     });
 
-    it('clamps a fader write to the ceiling and folds in the VCA multiplier', async () => {
+    it('clamps a fader write to the ceiling and keeps VCA scaling on vcaGainNode', async () => {
         const { backend } = backendUnderTest();
 
         await backend.apply({
@@ -238,9 +238,11 @@ describe('createWebAudioOfflineBackend', () => {
         });
 
         const strip = backend.getTrackStrip('t1');
-        // 1.8 × 0.5 = 0.9, under the ceiling. Clamping before the fold would
-        // have produced 0.5, and skipping the fold entirely 1.
-        expect(strip?.faderNode.gain.value).toBeCloseTo(0.9, 10);
+        // Member fader holds its own clamped value (1.8); VCA multiplier (0.5)
+        // lives on the dedicated post-fader `vcaGainNode` in series, yielding 0.9.
+        expect(strip?.faderNode.gain.value).toBeCloseTo(1.8, 10);
+        expect(strip?.vcaGainNode.gain.value).toBeCloseTo(0.5, 10);
+        expect((strip?.faderNode.gain.value ?? 0) * (strip?.vcaGainNode.gain.value ?? 0)).toBeCloseTo(0.9, 10);
         // −75 is off this app's −50…50 scale; the write clamps where the strip
         // does rather than driving the panner past hard left.
         expect(strip?.panNode.pan.value).toBe(-1);

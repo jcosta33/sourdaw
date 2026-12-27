@@ -1,8 +1,22 @@
-import { collectTracksClipBufferIds } from './collectTracksClipBufferIds';
+import { getHeldClips } from '../../models/TrackAlternativeClips';
+import { type TrackState } from '../../repositories/track/getTrackState';
+
 import { timeOperationStateCodec } from './timeOperationStateCodec';
 
 function isRecord(value: unknown): value is Record<string, unknown> {
     return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function collectHeldClipBufferIds(trackState: TrackState): string[] {
+    const ids = new Set<string>();
+    for (const track of trackState.tracks) {
+        for (const clip of getHeldClips(track)) {
+            if (typeof clip.audioBufferId === 'string') {
+                ids.add(clip.audioBufferId);
+            }
+        }
+    }
+    return [...ids];
 }
 
 /** The audio buffer ids a time-operation restore plan can bring back, taken from
@@ -25,7 +39,7 @@ export function collectTimeOperationPlanBufferIds(plan: unknown): string[] {
         }
         const trackState = timeOperationStateCodec.decodeTrackState(pair.trackState);
         if (trackState) {
-            for (const id of collectTracksClipBufferIds(trackState.tracks)) {
+            for (const id of collectHeldClipBufferIds(trackState)) {
                 ids.add(id);
             }
         }

@@ -32,6 +32,7 @@ import { getProjectContext } from './getProjectContext';
 import { metricGoalStateCodec } from './metricGoalStateCodec';
 import { prepareMetricGoalPreview } from './prepareMetricGoalPreview';
 import { readMidiNoteEditApprovalRefusal } from './readMidiNoteEditApprovalRefusal';
+import { readRetiredRuntimeActionRefusal } from './readRetiredRuntimeActionRefusal';
 import { stopMeasuredPreviewAudition } from './stopMeasuredPreviewAudition';
 
 type ReproposePendingChatActionsInput = {
@@ -116,9 +117,13 @@ function admitReproposal(
     if (holdsPreparedStemResources(confirmation.actions)) {
         return { status: 'rejected', reason: PREPARED_STEM_RESOURCES_REASON };
     }
-    const state = metricGoalStateCodec(confirmation.approvalSnapshot.metricGoalState);
-    if (state === null || state.authorities.length === 0) {
-        return { status: 'rejected', reason: 'Submit the request again to establish its whole-request intent.' };
+    const rawMetricGoalState = confirmation.approvalSnapshot.metricGoalState;
+    if (
+        typeof rawMetricGoalState === 'string' &&
+        rawMetricGoalState.length > 0 &&
+        metricGoalStateCodec(rawMetricGoalState) === null
+    ) {
+        return { status: 'rejected', reason: 'The persisted metric goal verification record is unreadable.' };
     }
     return null;
 }
@@ -336,6 +341,27 @@ function readReproposalMidiRefusal(
     return reason === null ? null : { status: 'rejected', reason };
 }
 
+function parseOriginalReproposalBatch(confirmation: PendingAppActionConfirmation, commandBatch: WorkingBatch) {
+    const retiredActionRefusal = readRetiredRuntimeActionRefusal({
+        actions: confirmation.actions,
+        approvalActions: confirmation.approvalSnapshot.actions,
+    });
+    if (retiredActionRefusal !== null) {
+        return { status: 'rejected' as const, reason: retiredActionRefusal };
+    }
+    const parsedOriginal = parseVersionedCommandBatchEnvelope(commandBatch.serialized, commandBatch.authority);
+    if (parsedOriginal.status === 'invalid') {
+        return { status: 'rejected' as const, reason: parsedOriginal.reason };
+    }
+    const retiredCommandRefusal = readRetiredRuntimeActionRefusal({
+        operationTypes: parsedOriginal.envelope.commands.map((command) => command.operation),
+    });
+    if (retiredCommandRefusal !== null) {
+        return { status: 'rejected' as const, reason: retiredCommandRefusal };
+    }
+    return parsedOriginal;
+}
+
 function prepareReproposal(input: ReproposePendingChatActionsInput) {
     const confirmation = getPendingActionConfirmation(input.confirmationId);
     if (!confirmation) {
@@ -356,9 +382,9 @@ function prepareReproposal(input: ReproposePendingChatActionsInput) {
     if (!agentApproval) {
         return { status: 'rejected' as const, reason: 'The confirmation has no exact risk approval binding.' };
     }
-    const parsedOriginal = parseVersionedCommandBatchEnvelope(commandBatch.serialized, commandBatch.authority);
-    if (parsedOriginal.status === 'invalid') {
-        return { status: 'rejected' as const, reason: parsedOriginal.reason };
+    const parsedOriginal = parseOriginalReproposalBatch(confirmation, commandBatch);
+    if (parsedOriginal.status !== 'valid') {
+        return parsedOriginal;
     }
     const originalCommandIds = parsedOriginal.envelope.commands.map((command) => command.commandId);
     const selectsSubset = selectsPartialBatch(input, originalCommandIds);
@@ -469,8 +495,6 @@ function persistReproposalConfirmation(
         workflowCapabilityId: confirmation.approvalSnapshot.workflowCapabilityId,
         // A re-preview replaces one batch of a schedule with the same batch, so it keeps its place.
         batchPosition: confirmation.approvalSnapshot.batchPosition,
-        // The same batch keeps the grounding a refinement inherits; a subset no longer is that batch.
-        groundingBasis: selectsSubset ? undefined : confirmation.approvalSnapshot.groundingBasis,
         protectionFacts: confirmation.approvalSnapshot.protectionFacts,
         executionMode: confirmation.executionMode,
         group: {

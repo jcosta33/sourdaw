@@ -12,7 +12,13 @@
 
 import { type Page } from 'playwright';
 
-import { waitForLivePluginOnTrack, type Diagnostics } from './desktopLatencyDiagnostics.ts';
+import {
+    describePageErrors,
+    readEngineTitle,
+    waitForLivePluginOnTrack,
+    type Diagnostics,
+    type PluginLiveSample,
+} from './desktopLatencyDiagnostics.ts';
 import {
     dismissAlphaNotice,
     dismissOnboardingTour,
@@ -54,6 +60,38 @@ import {
     UI_LOAD_SPIN_MS,
 } from './desktopLatencyUiLoad.ts';
 import { step, STEP_TIMEOUT_MS, type CdpVersion } from './packagedAppSession.ts';
+
+export async function confirmPluginLive(
+    readTitle: () => Promise<string>,
+    pageErrors: readonly DiagnosticsEntry[]
+): Promise<void> {
+    let lastSample: PluginLiveSample | undefined;
+    let cancelled = false;
+    try {
+        await step('confirm the plugin is live on a track', (startedAt) =>
+            waitForLivePluginOnTrack(
+                readTitle,
+                startedAt,
+                STEP_TIMEOUT_MS,
+                (sample) => {
+                    lastSample = sample;
+                },
+                () => cancelled
+            )
+        );
+    } catch (error) {
+        cancelled = true;
+        const sample =
+            lastSample === undefined
+                ? 'no completed engine title sample'
+                : `engine title ${JSON.stringify(lastSample.title)} at ${String(lastSample.elapsedMs)} ms`;
+        const errors = describePageErrors(pageErrors);
+        throw new Error(
+            `${error instanceof Error ? error.message : String(error)} — ${sample}; page errors: ${errors}`,
+            { cause: error }
+        );
+    }
+}
 
 const SAMPLE_INTERVAL_MS = 1_000;
 
@@ -562,9 +600,7 @@ async function driveToPlayingProject(
         await page.getByText(HARNESS_PLUGIN_NAME, { exact: true }).first().click({ timeout: STEP_TIMEOUT_MS });
     });
 
-    await step('confirm the plugin is live on a track', () =>
-        waitForLivePluginOnTrack(page, pageErrors, STEP_TIMEOUT_MS)
-    );
+    await confirmPluginLive(() => readEngineTitle(page), pageErrors);
 
     await step('wait for the engine to report a running meter', async () => {
         const deadline = Date.now() + STEP_TIMEOUT_MS;

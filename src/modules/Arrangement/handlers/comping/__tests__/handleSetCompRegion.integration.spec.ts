@@ -57,7 +57,7 @@ import {
 import { ClipDummy } from '../../../__tests__/ClipDummy';
 import { TrackDummy } from '../../../__tests__/TrackDummy';
 import { takeLaneStore } from '../../../stores/takeLaneStore';
-import { trackStore } from '../../../stores/trackStore';
+import { trackStore, type Track } from '../../../stores/trackStore';
 import { setArrangementEventBus } from '../../../useCases/arrangementEventBus';
 import { addTake } from '../../../useCases/comping/addTake';
 import { compRegionInterval } from '../../../useCases/comping/compRegionInterval';
@@ -66,6 +66,15 @@ import { getArrangementHandlers } from '../../../useCases/getArrangementHandlers
 
 import type { TrackRemovedPayload } from '../../../events/TrackRemovedEvent';
 import type { TrackSelectionChangedPayload } from '../../../events/TrackSelectionChangedEvent';
+
+function dummyTrack(overrides: Partial<Track> & { id: string }): Track {
+    const id = overrides.id;
+    return TrackDummy.create({
+        activeAlternativeId: `alt-${id}`,
+        alternatives: [{ id: `alt-${id}`, name: 'Alternative 1', clips: [] }],
+        ...overrides,
+    });
+}
 
 beforeEach(() => {
     fillCommandRegisteredPorts();
@@ -181,9 +190,8 @@ function selectedCRegion(startBeat: number, endBeat: number, audioSource: typeof
     return { startBeat, endBeat, takeId: 'take-c', audioSource };
 }
 
-// restoreTrack replays its captured lanes through insertTakeLane, which drops a
-// take whose clip is not in the project: the removed-track fixtures below must
-// carry the clips their takes name, or the restore strips the lane bare (#4527).
+// The comped-track fixtures below carry the clips their takes name so live-clip
+// assertions stay honest alongside restoreTrack preserving clipless takes (#4527).
 const compedTrackClips = () => [
     ClipDummy.create({ id: 'clip-a', startBeat: 0, endBeat: 8, audioOffsetSeconds: 0 }),
     ClipDummy.create({ id: 'clip-b', startBeat: 0, endBeat: 8, audioOffsetSeconds: 0 }),
@@ -271,7 +279,7 @@ describe('setCompRegion command integration', () => {
         transportStore.set({ ...defaultTransportState, tempo: 120 });
         tempoMapStore.set({ changes: [] });
         trackStore.set({
-            tracks: [TrackDummy.create({ id: 'track-1', clips: compedTrackClips() })],
+            tracks: [dummyTrack({ id: 'track-1', clips: compedTrackClips() })],
             selectedTrackId: 'track-1',
             ghostClips: [],
         });
@@ -1295,8 +1303,8 @@ describe('setCompRegion command integration', () => {
                 removedEvents.push(event);
             });
             setArrangementEventBus(arrangementEvents);
-            const track1 = TrackDummy.create({ id: 'track-1', name: 'Comped vocal', clips: compedTrackClips() });
-            const track2 = TrackDummy.create({ id: 'track-2', name: 'Peer track' });
+            const track1 = dummyTrack({ id: 'track-1', name: 'Comped vocal', clips: compedTrackClips() });
+            const track2 = dummyTrack({ id: 'track-2', name: 'Peer track' });
             trackStore.set({ tracks: [track1, track2], selectedTrackId: 'track-1', ghostClips: [] });
             flushAutomergeStorageWrites();
             const expectedCompLane = {
@@ -1339,14 +1347,14 @@ describe('setCompRegion command integration', () => {
 
             expect(await undo({ stepOverConflicts: false })).toEqual({ headConsumed: true });
             expect(trackStore.value?.tracks).toEqual([track1, track2]);
-            expect(takeLaneStore.value?.lanes).toEqual([otherLane, lane]);
+            expect(takeLaneStore.value?.lanes).toEqual([lane, otherLane]);
             expect(getCrdtDoc<{ tracks: { tracks: (typeof track1)[] } }>('root')?.tracks.tracks).toEqual([
                 track1,
                 track2,
             ]);
             expect(getCrdtDoc<{ takeLanes: { lanes: (typeof lane)[] } }>('root')?.takeLanes.lanes).toEqual([
-                otherLane,
                 lane,
+                otherLane,
             ]);
             expect(undoHistoryStore.value?.past).toEqual([]);
             expect(undoHistoryStore.value?.future).toHaveLength(2);
@@ -1410,8 +1418,8 @@ describe('setCompRegion command integration', () => {
             removedEvents.push(event);
         });
         setArrangementEventBus(arrangementEvents);
-        const track1 = TrackDummy.create({ id: 'track-1', name: 'Selected vocal', clips: compedTrackClips() });
-        const track2 = TrackDummy.create({ id: 'track-2', name: 'Peer track' });
+        const track1 = dummyTrack({ id: 'track-1', name: 'Selected vocal', clips: compedTrackClips() });
+        const track2 = dummyTrack({ id: 'track-2', name: 'Peer track' });
         trackStore.set({ tracks: [track1, track2], selectedTrackId: 'track-1', ghostClips: [] });
         flushAutomergeStorageWrites();
         const selectedLane = {
@@ -1445,12 +1453,12 @@ describe('setCompRegion command integration', () => {
 
         await expect(undo({ stepOverConflicts: false })).resolves.toEqual({ headConsumed: true });
         expect(trackStore.value?.tracks).toEqual([track1, track2]);
-        expect(takeLaneStore.value?.lanes).toEqual([otherLane, lane]);
+        expect(takeLaneStore.value?.lanes).toEqual([lane, otherLane]);
         flushAutomergeStorageWrites();
         expect(getCrdtDoc<{ tracks: { tracks: (typeof track1)[] } }>('root')?.tracks.tracks).toEqual([track1, track2]);
         expect(getCrdtDoc<{ takeLanes: { lanes: (typeof lane)[] } }>('root')?.takeLanes.lanes).toEqual([
-            otherLane,
             lane,
+            otherLane,
         ]);
         expect(undoHistoryStore.value?.past).toEqual([]);
         expect(undoHistoryStore.value?.future).toHaveLength(2);

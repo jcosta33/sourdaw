@@ -87,7 +87,10 @@ function haltTransport(
         state.isLooping
     );
 
-    updateTransportState({ isPlaying: false, isRecording: false, playheadPosition });
+    const current = getTransportState();
+    if (current && (current.isPlaying || current.isRecording || current.playheadPosition !== playheadPosition)) {
+        updateTransportState({ isPlaying: false, isRecording: false, playheadPosition });
+    }
     playheadPositionRef.current = playheadPosition;
     // Same law as pause: the resting epoch above ends the counted roll, and a
     // parked capture reads the store, never the count.
@@ -96,7 +99,7 @@ function haltTransport(
 }
 
 /**
- * One Stop gesture is one transport publication. Stopping from a recording
+ * A Stop that changes transport state is one publication. Stopping from a recording
  * clears `isRecording` inside `stopActiveRecording` and `isPlaying` below, so
  * subscribers would otherwise see a rolling, not-recording transport in
  * between — the one state in which an armed Auto track is not heard — and

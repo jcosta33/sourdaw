@@ -41,5 +41,24 @@ test.describe('Crust attack time knob — aria-valuenow changes on keyboard inpu
 
         await attackSlider.press('ArrowUp');
         await expect(attackSlider).toHaveAttribute('aria-valuenow', '0.5');
+
+        const attackControl = attackSlider.locator('..');
+        await attackControl.getByRole('switch', { name: 'Attack auto' }).click();
+        await expect(attackControl.getByText('0.5 ms', { exact: true })).toBeVisible();
+        await attackSlider.press('ArrowUp');
+        await expect(attackControl.getByText('1 ms', { exact: true })).toBeVisible();
+        await attackSlider.press('Home');
+        await expect(attackControl.getByText('0 ms', { exact: true })).toBeVisible();
+        await attackControl.getByRole('switch', { name: 'Attack auto' }).click();
+        await expect(attackControl.getByText('Auto', { exact: true })).toBeVisible();
+
+        const releaseSlider = page.getByRole('slider', { name: 'Release', exact: true });
+        const releaseControl = releaseSlider.locator('..');
+        await releaseControl.getByRole('switch', { name: 'Release auto' }).click();
+        await releaseSlider.press('Home');
+        await releaseSlider.press('ArrowUp');
+        await expect(releaseControl.getByText('5 ms', { exact: true })).toBeVisible();
+        await releaseControl.getByRole('switch', { name: 'Release auto' }).click();
+        await expect(releaseControl.getByText('Auto', { exact: true })).toBeVisible();
     });
 });

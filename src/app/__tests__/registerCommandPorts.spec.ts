@@ -1,27 +1,33 @@
 /**
  * Every app action reads these ports through the dispatch kernel and the
  * document persistence queue, and a page that drives edits without booting the
- * app fills them through this one registrar. Every case loads a fresh module
- * graph because each port keeps its fill in module state.
+ * app fills them through this one registrar. Each port keeps its fill in module
+ * state, so the unfilled and registered checks read separate fresh module
+ * graphs, loaded during collection rather than inside a hook's budget.
  */
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const actionHistoryFills = vi.hoisted(() => [] as unknown[]);
 
+type ActionHistoryMetadataSetter = typeof import('#/modules/Command/useCases').setActionHistoryMetadataPort;
+
+function recordActionHistoryFill(forward: ActionHistoryMetadataSetter): ActionHistoryMetadataSetter {
+    return (port) => {
+        actionHistoryFills.push(port);
+        forward(port);
+    };
+}
+
 vi.mock('#/modules/Command/useCases', async (importOriginal) => {
     const original = await importOriginal<typeof import('#/modules/Command/useCases')>();
     return {
         ...original,
-        setActionHistoryMetadataPort: (port: Parameters<typeof original.setActionHistoryMetadataPort>[0]) => {
-            actionHistoryFills.push(port);
-            original.setActionHistoryMetadataPort(port);
-        },
+        setActionHistoryMetadataPort: recordActionHistoryFill(original.setActionHistoryMetadataPort),
     };
 });
 
-async function loadFreshModules() {
-    vi.resetModules();
+async function loadModules() {
     const [registrar, command, crdtDocument, inspection] = await Promise.all([
         import('../registerCommandPorts'),
         import('#/modules/Command/useCases'),
@@ -31,7 +37,7 @@ async function loadFreshModules() {
     return { registrar, command, crdtDocument, inspection };
 }
 
-type Modules = Awaited<ReturnType<typeof loadFreshModules>>;
+type Modules = Awaited<ReturnType<typeof loadModules>>;
 
 const PORT_READS: readonly { port: string; read: (modules: Modules) => unknown }[] = [
     {
@@ -56,51 +62,63 @@ const PORT_READS: readonly { port: string; read: (modules: Modules) => unknown }
     { port: 'commandTrackDefaultsPort', read: ({ command }) => command.commandTrackDefaultsPort.reserveTrackColor() },
 ];
 
+// The first load transforms whole module barrels, which can outlast the default
+// hook timeout on a loaded runner. Loading both graphs during collection keeps
+// that cost out of any hook budget while giving each state its own fresh modules.
+vi.resetModules();
+const unfilledModules = await loadModules();
+vi.resetModules();
+// resetModules keeps a mock factory's cached module, so re-register it to give
+// the registered graph its own fresh Command ports.
+vi.doMock('#/modules/Command/useCases', async (importOriginal) => {
+    const original = await importOriginal<typeof import('#/modules/Command/useCases')>();
+    return {
+        ...original,
+        setActionHistoryMetadataPort: recordActionHistoryFill(original.setActionHistoryMetadataPort),
+    };
+});
+const filledModules = await loadModules();
+
 describe('registerCommandPorts', () => {
-    let modules: Modules;
-
-    beforeEach(async () => {
-        actionHistoryFills.length = 0;
-        modules = await loadFreshModules();
+    describe('before registration', () => {
+        it.each(PORT_READS)('leaves $port refusing a read until it runs', ({ port, read }) => {
+            expect(() => read(unfilledModules)).toThrow(port);
+        });
     });
 
-    it.each(PORT_READS)('leaves $port refusing a read until it runs', ({ port, read }) => {
-        expect(() => read(modules)).toThrow(port);
-    });
+    describe('after registration', () => {
+        beforeEach(() => {
+            actionHistoryFills.length = 0;
+            filledModules.registrar.registerCommandPorts();
+        });
 
-    it.each(PORT_READS)('fills $port', ({ read }) => {
-        modules.registrar.registerCommandPorts();
+        it.each(PORT_READS)('fills $port', ({ read }) => {
+            expect(() => read(filledModules)).not.toThrow();
+        });
 
-        expect(() => read(modules)).not.toThrow();
-    });
+        it('answers project inspection with the production capture', () => {
+            expect(filledModules.crdtDocument.agentProjectInspectionPort.inspector()).toBe(
+                filledModules.inspection.captureAgentProjectInspectionState
+            );
+        });
 
-    it('answers project inspection with the production capture', () => {
-        modules.registrar.registerCommandPorts();
+        it('records action history into the document history', () => {
+            expect(actionHistoryFills).toEqual([
+                {
+                    record: filledModules.crdtDocument.recordActionHistoryEntry,
+                    recordBatch: filledModules.crdtDocument.recordActionHistoryEntries,
+                    markReverted: filledModules.crdtDocument.markActionHistoryEntryReverted,
+                    clear: filledModules.crdtDocument.clearActionHistory,
+                },
+            ]);
+        });
 
-        expect(modules.crdtDocument.agentProjectInspectionPort.inspector()).toBe(
-            modules.inspection.captureAgentProjectInspectionState
-        );
-    });
+        it('stays filled when it runs twice', () => {
+            filledModules.registrar.registerCommandPorts();
 
-    it('records action history into the document history', () => {
-        modules.registrar.registerCommandPorts();
-
-        expect(actionHistoryFills).toEqual([
-            {
-                record: modules.crdtDocument.recordActionHistoryEntry,
-                recordBatch: modules.crdtDocument.recordActionHistoryEntries,
-                markReverted: modules.crdtDocument.markActionHistoryEntryReverted,
-                clear: modules.crdtDocument.clearActionHistory,
-            },
-        ]);
-    });
-
-    it('stays filled when it runs twice', () => {
-        modules.registrar.registerCommandPorts();
-        modules.registrar.registerCommandPorts();
-
-        for (const { read } of PORT_READS) {
-            expect(() => read(modules)).not.toThrow();
-        }
+            for (const { read } of PORT_READS) {
+                expect(() => read(filledModules)).not.toThrow();
+            }
+        });
     });
 });

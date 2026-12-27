@@ -19,7 +19,6 @@ import { LocalModelDownloadRequiredError } from '../../../errors/LocalModelDownl
 import { isModelProviderFailureError } from '../../../errors/ModelProviderFailureError';
 import { ToolPlanningRejectedError } from '../../../errors/ToolPlanningRejectedError';
 import { DEFAULT_AGENT_RESOURCE_LIMITS } from '../../../models/AgentResourceLimits';
-import { CREATIVE_INTERPRETATION_TOOL_NAME } from '../../../models/CreativeInterpretation';
 import { TOOL_PLAN_MAX_OUTPUT_TOKENS } from '../../../models/HostedToolPlanLimits';
 import { type HostedTurnHistory } from '../../../models/HostedTurnHistory';
 import { LOCAL_PLANNING_TEMPLATE_OVERHEAD_TOKENS } from '../../../models/LocalPlanningBudget';
@@ -42,7 +41,6 @@ import { aiBackendPreferenceStore } from '../../../stores/aiBackendPreferenceSto
 import { answeringStatus } from '../../../stores/answeringStatus';
 import { estimateConservativePromptTokens } from '../../../transformers/estimateConservativePromptTokens';
 import { serializeWebLlmToolPlanningPrompt } from '../../../transformers/serializeWebLlmToolPlanningPrompt';
-import { nonAcousticMetricIntakeTurn } from '../../__tests__/metricGoalWorkflowFixture';
 import { agentRunLifecycle } from '../../agentRunLifecycle';
 import {
     AGENT_DEVICE_MANIFEST_TOOL_NAME,
@@ -58,15 +56,12 @@ import {
 import { ApplicationOwnedToolLoopRequestError, runApplicationOwnedToolLoop } from '../../applicationOwnedToolLoop';
 import { buildAgentContext } from '../../buildAgentContext';
 import { configureAgentResourceLimits } from '../../configureAgentResourceLimits';
-import { createPlanningInterpretationToolSchema } from '../../createPlanningInterpretationToolSchema';
 import { describeNoAiBackendRemedy } from '../../describeNoAiBackendRemedy';
 import { getPlanningProviderToolSchemas } from '../../getPlanningProviderToolSchemas';
 import { getProjectContext } from '../../getProjectContext';
 import { getProviderRouteView } from '../../getProviderRouteView';
 import { parseAnalysisMeasureArguments } from '../../parseAnalysisMeasureArguments';
 import { getPlanningProviderSchemaContract } from '../../planningProviderSchema';
-import { prepareAnswerInterpretationCatalog } from '../../prepareAnswerInterpretationCatalog';
-import { prepareCreativeInterpretationCatalog } from '../../prepareCreativeInterpretationCatalog';
 import { recordAgentProviderUsage } from '../../recordAgentProviderUsage';
 import { generateToolPlanningOutcome, WEBLLM_TOOL_BUDGET, type ProviderAttemptAdmission } from '../inference';
 
@@ -225,18 +220,6 @@ const supportedWebGpuReport = {
     detectedAt: 0,
 };
 
-/** A published catalog in the shape production hands the schema builder. */
-function jointInterpretationSchema(): ToolSchema {
-    const context = getProjectContext();
-    const prompt = 'Describe';
-    const projectRevision = 'revision';
-    return createPlanningInterpretationToolSchema({
-        creative: prepareCreativeInterpretationCatalog({ prompt, context, projectRevision }),
-        answer: prepareAnswerInterpretationCatalog({ prompt, context, projectRevision }),
-        binding: buildAgentContext({ fixedPolicy: 'system', prompt, context, projectRevision }).planningBinding,
-    });
-}
-
 function toolSchema(name: string, description?: string): ToolSchema {
     return {
         type: 'function',
@@ -316,25 +299,8 @@ describe('generateToolPlanningOutcome', () => {
                 setPianoRollSelection(clip.id, [note.id], [clip.id], [{ clipId: clip.id, projection }]);
                 const binding = captureMusicalContentBinding();
                 mocks.generateCloudToolCalls.mockReset();
-                const schemas = [...getPlanningProviderToolSchemas(), jointInterpretationSchema()];
-                const providerContext = buildAgentContext({
-                    fixedPolicy: 'system',
-                    prompt: 'Read the phrase.',
-                    context: getProjectContext(),
-                    projectRevision: 'revision',
-                }).message;
-                const intake = nonAcousticMetricIntakeTurn({
-                    modeId: 'edit',
-                    targetObjectIds: [clip.id],
-                    dimensions: ['midi-content'],
-                })(providerContext, schemas);
+                const schemas = [...getPlanningProviderToolSchemas()];
                 mocks.generateCloudToolCalls
-                    .mockResolvedValueOnce({
-                        providerRequestId: null,
-                        calls: [{ ...intake[0], id: 'interpret' }],
-                        strictToolSchemas: false,
-                        usage: null,
-                    })
                     .mockResolvedValueOnce({
                         providerRequestId: null,
                         calls: [
@@ -358,39 +324,9 @@ describe('generateToolPlanningOutcome', () => {
                         usage: null,
                     });
                 const attempts: ProviderAttemptAdmission[] = [];
-                const authority = {
-                    schemaVersion: 1 as const,
-                    authorityId: 'a',
-                    catalogId: 'catalog',
-                    requestDigest: 'request',
-                    revision: 'revision',
-                    selection: { trackId: track.id, clipId: clip.id, clipIds: [clip.id], activeView: 'clip' as const },
-                    mode: 'edit' as const,
-                    targets: [
-                        {
-                            provenance: 'contextual-selection' as const,
-                            objectType: 'clip' as const,
-                            objectIds: [clip.id],
-                            parentTrackId: track.id,
-                        },
-                    ],
-                    editDimensions: ['midi-content' as const],
-                    prohibitions: [],
-                    creationSlots: [],
-                    uncertainty: 'none' as const,
-                };
-                let admitted = false;
                 const result = await runApplicationOwnedToolLoop({
                     loopId: `hosted-${String(pitch)}`,
                     musicalContentBinding: binding,
-                    readCreativeAuthority: () => (admitted ? authority : undefined),
-                    interpretation: {
-                        toolName: 'selectCreativeInterpretation',
-                        admit: () => {
-                            admitted = true;
-                            return { status: 'admitted', receipt: { data: {}, summary: 'admitted' } };
-                        },
-                    },
                     terminalToolNames: new Set(['command.batch.propose']),
                     requestTurn: ({ receiptContext, directive, history, budgetNote }) =>
                         generateToolPlanningOutcome(
@@ -417,9 +353,9 @@ describe('generateToolPlanningOutcome', () => {
                 expect(result.receipts).toEqual(
                     expect.arrayContaining([expect.objectContaining({ toolName: 'project.query', status: 'success' })])
                 );
-                expect(attempts).toHaveLength(3);
-                expect(attempts[2]!.request.dataCategories).toContain('midi');
-                return attempts[2]!.request.messages
+                expect(attempts).toHaveLength(2);
+                expect(attempts[1]!.request.dataCategories).toContain('midi');
+                return attempts[1]!.request.messages
                     .filter((message) => message.role === 'tool')
                     .map((message) => message.content)
                     .join('\n');
@@ -467,57 +403,19 @@ describe('generateToolPlanningOutcome', () => {
             const binding = captureMusicalContentBinding();
             const beforeRevision = captureProjectRevision();
             const beforeMidi = structuredClone(midiStore.value);
-            const schemas = [...getPlanningProviderToolSchemas(), jointInterpretationSchema()];
+            const schemas = [...getPlanningProviderToolSchemas()];
             const context = buildAgentContext({
                 fixedPolicy: 'system',
                 prompt: 'Read the phrase.',
                 context: getProjectContext(),
                 projectRevision: 'revision',
             }).message;
-            const intake = nonAcousticMetricIntakeTurn({
-                modeId: 'edit',
-                targetObjectIds: [clip.id],
-                dimensions: ['midi-content'],
-            })(context, schemas);
-            const authority = {
-                schemaVersion: 1 as const,
-                authorityId: 'a',
-                catalogId: 'catalog',
-                requestDigest: 'request',
-                revision: 'revision',
-                selection: { trackId: track.id, clipId: clip.id, clipIds: [clip.id], activeView: 'clip' as const },
-                mode: 'edit' as const,
-                targets: [
-                    {
-                        provenance: 'contextual-selection' as const,
-                        objectType: 'clip' as const,
-                        objectIds: [clip.id],
-                        parentTrackId: track.id,
-                    },
-                ],
-                editDimensions: ['midi-content' as const],
-                prohibitions: [],
-                creationSlots: [],
-                uncertainty: 'none' as const,
-            };
             mocks.backendChain.value = ['cloud'];
             mocks.generateCloudToolCalls.mockReset();
-            mocks.generateCloudToolCalls.mockResolvedValueOnce({
-                providerRequestId: null,
-                calls: [{ ...intake[0], id: 'interpret' }],
-                strictToolSchemas: false,
-                usage: null,
-            });
             const fetchRequest = vi.fn(async (_url: RequestInfo | URL, init?: RequestInit) => {
                 if (typeof init?.body !== 'string') {
                     throw new TypeError('Expected a serialized request body');
                 }
-                const body = JSON.parse(init.body);
-                expect(body.tools.map((tool: ToolSchema) => tool.function.name)).toEqual([
-                    'project_query',
-                    'command_batch_decline',
-                ]);
-                expect(body.tool_choice).toBe('required');
                 return new Response(
                     JSON.stringify({
                         id: 'hosted-decline',
@@ -555,13 +453,8 @@ describe('generateToolPlanningOutcome', () => {
                     maxOutputTokens: number,
                     directive: HostedToolChoiceDirective,
                     signal?: AbortSignal
-                ) => {
-                    expect(directive).toEqual({
-                        mode: 'required',
-                        toolNames: ['project.query', 'command.batch.decline'],
-                        parallelToolCalls: false,
-                    });
-                    return generateOpenAiCompatibleToolCalls({
+                ) =>
+                    generateOpenAiCompatibleToolCalls({
                         runtime: compatibleRuntime,
                         systemPrompt,
                         userMessage,
@@ -569,21 +462,11 @@ describe('generateToolPlanningOutcome', () => {
                         maxOutputTokens,
                         directive,
                         signal,
-                    });
-                }
+                    })
             );
-            let admitted = false;
             const result = await runApplicationOwnedToolLoop({
                 loopId: 'hosted-clarify',
                 musicalContentBinding: binding,
-                readCreativeAuthority: () => (admitted ? authority : undefined),
-                interpretation: {
-                    toolName: 'selectCreativeInterpretation',
-                    admit: () => {
-                        admitted = true;
-                        return { status: 'admitted', receipt: { data: {}, summary: 'admitted' } };
-                    },
-                },
                 terminalToolNames: new Set(['command.batch.propose', 'command.batch.decline']),
                 requestTurn: ({ receiptContext, directive, history, budgetNote }) =>
                     generateToolPlanningOutcome(
@@ -2314,36 +2197,6 @@ describe('generateToolPlanningOutcome', () => {
         );
     });
 
-    it('keeps the creative interpretation tool available to WebLLM under budget selection pressure', async () => {
-        mocks.backendChain.value = ['webllm'];
-        mocks.generateWebLlmToolCalls.mockResolvedValue({ status: 'complete', toolCalls: [] });
-        // Production appends the creative interpretation schema last, behind far more action tools
-        // than the browser cap admits, so only application-tool standing keeps it advertised.
-        const competingTools = Array.from({ length: 120 }, (_, index) =>
-            toolSchema(`planAction${String(index)}`, 'plan a command')
-        );
-        const schemas = [
-            toolSchema('project.query'),
-            toolSchema('command.batch.propose'),
-            toolSchema('command.batch.decline'),
-            toolSchema('answer.respond'),
-            toolSchema('agent.command-index.search'),
-            toolSchema('agent.catalog.discover'),
-            ...competingTools,
-            jointInterpretationSchema(),
-        ];
-
-        await expect(generateToolPlanningOutcome('system', 'plan a command', schemas)).resolves.toMatchObject({
-            status: 'complete',
-        });
-
-        const advertisedTools = mocks.generateWebLlmToolCalls.mock.calls[0]?.[2] ?? [];
-        expect(advertisedTools).toHaveLength(8);
-        expect(advertisedTools.map((tool: ToolSchema) => tool.function.name)).toContain(
-            CREATIVE_INTERPRETATION_TOOL_NAME
-        );
-    });
-
     it('advertises the production planning contract to WebLLM within the tool budget', async () => {
         mocks.backendChain.value = ['webllm'];
         mocks.generateWebLlmToolCalls.mockResolvedValue({ status: 'complete', toolCalls: [] });
@@ -2366,8 +2219,7 @@ describe('generateToolPlanningOutcome', () => {
             ])
         );
 
-        // Production appends the creative interpretation schema to that list on every run.
-        const productionSchemas = [...schemas, jointInterpretationSchema()];
+        const productionSchemas = [...schemas];
 
         // A kept workflow capability makes the request workflow-shaped, the offer the budget is the
         // ceiling for.
@@ -2401,7 +2253,7 @@ describe('generateToolPlanningOutcome', () => {
         // The mandatory set (workflow selector, the application tools including the five planning
         // tools #4371 made mandatory, every workflow action tool) leaves one free slot under the
         // WebLLM budget, and it goes to the first non-mandatory catalog tool.
-        expect(advertisedNames).toHaveLength(35);
+        expect(advertisedNames).toHaveLength(34);
         expect(new Set(advertisedNames)).toEqual(
             new Set([
                 'selectWorkflowCapability',
@@ -2437,7 +2289,6 @@ describe('generateToolPlanningOutcome', () => {
                 'addAdjustmentRegion',
                 'automateParameterRange',
                 'renderProjectSections',
-                CREATIVE_INTERPRETATION_TOOL_NAME,
                 'project.discover',
             ])
         );
@@ -2477,7 +2328,7 @@ describe('generateToolPlanningOutcome', () => {
             mocks.generateWebLlmToolCalls.mockResolvedValue({ status: 'complete', toolCalls: [] });
 
             const schemas = getPlanningProviderToolSchemas();
-            const productionSchemas = [...schemas, jointInterpretationSchema()];
+            const productionSchemas = [...schemas];
 
             await expect(generateToolPlanningOutcome('system', prompt, productionSchemas)).resolves.toMatchObject({
                 status: 'complete',
@@ -2489,9 +2340,9 @@ describe('generateToolPlanningOutcome', () => {
             // These tools are mandatory (#4371), so they ride every prompt, and the budget still leaves
             // the one prompt-selected slot, which keeps project.discover for these prompts. No workflow
             // capability grounds these requests, so no workflow action tool is offered and the brief is not
-            // offered: the selector, the nine planning tools, command-index search, catalog discovery and the
-            // interpretation tool, plus the one slot.
-            expect(advertisedNames).toHaveLength(MANDATORY_PLANNING_TOOL_NAMES.length + 5);
+            // offered: the selector, the nine planning tools, command-index search and catalog discovery,
+            // plus the one slot.
+            expect(advertisedNames).toHaveLength(MANDATORY_PLANNING_TOOL_NAMES.length + 4);
             for (const workflowActionToolName of WORKFLOW_ACTION_TOOL_NAMES) {
                 expect(advertisedNames).not.toContain(workflowActionToolName);
             }
@@ -2521,7 +2372,7 @@ describe('generateToolPlanningOutcome', () => {
         });
         try {
             const prompt = 'compare my mix to the reference track I loaded';
-            const productionSchemas = [...getPlanningProviderToolSchemas(), jointInterpretationSchema()];
+            const productionSchemas = [...getPlanningProviderToolSchemas()];
 
             mocks.backendChain.value = ['webllm'];
             mocks.generateWebLlmToolCalls.mockResolvedValue({ status: 'complete', toolCalls: [] });
@@ -2558,7 +2409,7 @@ describe('generateToolPlanningOutcome', () => {
         });
 
         const schemas = getPlanningProviderToolSchemas();
-        const productionSchemas = [...schemas, jointInterpretationSchema()];
+        const productionSchemas = [...schemas];
 
         await expect(
             generateToolPlanningOutcome(

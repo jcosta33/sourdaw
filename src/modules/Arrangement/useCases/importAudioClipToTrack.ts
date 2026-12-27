@@ -105,7 +105,7 @@ export async function importAudioClipToTrack(
         let buffer: AudioBuffer;
 
         try {
-            const result = await decodeAudioFile(file, hold);
+            const result = await decodeAudioFile(file, hold, { shouldContinue });
             bufferId = result.id;
             buffer = result.buffer;
         } catch {

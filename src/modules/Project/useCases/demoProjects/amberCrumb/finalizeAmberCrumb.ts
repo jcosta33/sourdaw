@@ -1,6 +1,5 @@
 import { getTrackStoreState, setDeviceState, setTrackState } from '#/modules/Arrangement/useCases';
 
-import { addMarkers } from '../../projectTemplates/templateHelpers/addMarkers';
 import { addSections } from '../../projectTemplates/templateHelpers/addSections';
 import { createVca } from '../../projectTemplates/templateHelpers/createVca';
 import { finalizeTemplate } from '../../projectTemplates/templateHelpers/finalizeTemplate';
@@ -52,14 +51,6 @@ function addArrangementStructure(): void {
             color: 'oklch(0.62 0.08 85)',
         },
     ]);
-    addMarkers([
-        { beat: SECTION.rainIntro, name: 'Rain on Glass' },
-        { beat: SECTION.pocketA, name: 'Dusty Pocket' },
-        { beat: SECTION.lanternHook, name: 'Amber Hook' },
-        { beat: SECTION.tapeBreak, name: 'Tape Drop' },
-        { beat: SECTION.finalPocket, name: 'Late Night Reprise' },
-        { beat: SECTION.fadeOutro, name: 'Warm Fade' },
-    ]);
 }
 
 function setMusicalTiming(): void {
@@ -78,15 +69,24 @@ function setMusicalTiming(): void {
     });
 }
 
-function seedCelloState(tracks: AmberCrumbTracks): Track[] {
+function seedDeviceStates(tracks: AmberCrumbTracks): Track[] {
     setTrackState({ tracks: tracks.orderedTracks, selectedTrackId: tracks.ampedRhodes.id });
-    const device = tracks.celloWarmth.devices[0];
-    if (device === undefined) {
+    const content = templateDeviceContent.read('createAmberCrumbDemo');
+    const celloDevice = tracks.celloWarmth.devices[0];
+    if (celloDevice === undefined) {
         throw new Error(`The "${tracks.celloWarmth.name}" section has no device to carry its Levain state.`);
     }
-    const content = templateDeviceContent.read('createAmberCrumbDemo');
-    if (!setDeviceState({ deviceId: device.id, state: content.stringSectionState('cello') })) {
+    if (!setDeviceState({ deviceId: celloDevice.id, state: content.stringSectionState('cello') })) {
         throw new Error(`The "${tracks.celloWarmth.name}" section is missing from the committed track state.`);
+    }
+    const toasterDevice = tracks.toasterFolder.devices[0];
+    if (toasterDevice === undefined) {
+        throw new Error(`The "${tracks.toasterFolder.name}" folder has no device to carry its Toaster state.`);
+    }
+    if (toasterDevice.deviceState === undefined) {
+        if (!setDeviceState({ deviceId: toasterDevice.id, state: content.toasterDeviceState() })) {
+            throw new Error(`The "${tracks.toasterFolder.name}" Toaster is missing from the committed track state.`);
+        }
     }
     const committedTracks = getTrackStoreState()?.tracks;
     if (committedTracks === undefined) {
@@ -98,7 +98,7 @@ function seedCelloState(tracks: AmberCrumbTracks): Track[] {
 export async function finalizeAmberCrumb(tracks: AmberCrumbTracks): Promise<void> {
     addArrangementStructure();
     setMusicalTiming();
-    const committedTracks = seedCelloState(tracks);
+    const committedTracks = seedDeviceStates(tracks);
     const vcaGroups = [
         createVca({ name: 'Drums VCA', members: tracks.toasterPads.map((pad) => pad.track) }),
         createVca({

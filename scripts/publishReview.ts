@@ -164,8 +164,7 @@ export type PublishReviewCoordinatorDependencies = {
     reviewPort: (
         session: GhSession,
         primaryRoot: string,
-        markRemoteMutationAttempt: PullRequestRemoteMutationBoundary['markRemoteMutationAttempt'],
-        markDefinitiveNoMutationHttpStatus: PullRequestReviewPublicationMutationBoundary['markDefinitiveNoMutationHttpStatus']
+        markRemoteMutationAttempt: PullRequestRemoteMutationBoundary['markRemoteMutationAttempt']
     ) => PublishReviewPort;
     publish: (
         number: number,
@@ -499,14 +498,8 @@ export function defaultPublishReviewCoordinatorDependencies(): PublishReviewCoor
                 env: session.env,
                 cwd: primaryRoot,
             }),
-        reviewPort: (session, primaryRoot, markRemoteMutationAttempt, markDefinitiveNoMutationHttpStatus) =>
-            shellPort(
-                session,
-                primaryRoot,
-                spawnCapture,
-                markRemoteMutationAttempt,
-                markDefinitiveNoMutationHttpStatus
-            ),
+        reviewPort: (session, primaryRoot, markRemoteMutationAttempt) =>
+            shellPort(session, primaryRoot, spawnCapture, markRemoteMutationAttempt),
         publish: publishPreparedReview,
     };
 }
@@ -525,12 +518,7 @@ async function coordinateReviewPublication(
                 fail(`authenticated actor ${auth.minted.actorNodeId} is not ${actorNodeId}`);
             }
             assertRequiredRepository(dependencies.repositoryName(auth.session, primaryRoot));
-            const preflightPort = dependencies.reviewPort(
-                auth.session,
-                primaryRoot,
-                () => undefined,
-                () => undefined
-            );
+            const preflightPort = dependencies.reviewPort(auth.session, primaryRoot, () => undefined);
             if (afterApprovalId !== undefined) {
                 await coordinateAfterApproval({
                     number,
@@ -561,12 +549,7 @@ async function coordinateReviewPublication(
                             dependencies.publish(
                                 number,
                                 prepared,
-                                dependencies.reviewPort(
-                                    auth.session,
-                                    primaryRoot,
-                                    boundary.markRemoteMutationAttempt,
-                                    boundary.markDefinitiveNoMutationHttpStatus
-                                ),
+                                dependencies.reviewPort(auth.session, primaryRoot, boundary.markRemoteMutationAttempt),
                                 boundary
                             )
                         );

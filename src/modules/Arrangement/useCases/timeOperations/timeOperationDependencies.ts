@@ -12,6 +12,12 @@ type DeleteTimeOperation = {
     endBeat: number;
 };
 
+type DuplicateTimeOperation = {
+    type: 'duplicate';
+    startBeat: number;
+    endBeat: number;
+};
+
 type PreparedTimeOperation = {
     status: 'ready' | 'rejected';
     hasChanges: boolean;
@@ -40,7 +46,7 @@ type MidiOwnerSnapshot = {
     }[];
 };
 
-type MidiSplitOperation = {
+export type MidiSplitOperation = {
     sourceClipId: string;
     newClipId: string;
     splitBeat: number;
@@ -113,7 +119,7 @@ export type TimeOperationDependencies = {
     }) => PreparedMidiTimeOperation;
     prepareMidiTimeStateRestore: (plan: unknown) => PreparedTimeOperation;
     prepareTimelineMapTimeOperation: (input: {
-        operation: InsertTimeOperation | DeleteTimeOperation;
+        operation: InsertTimeOperation | DeleteTimeOperation | DuplicateTimeOperation;
     }) => PreparedTimeOperationWithInversePlan;
     prepareTimelineMapStateRestore: (plan: unknown) => PreparedTimeOperation;
 };

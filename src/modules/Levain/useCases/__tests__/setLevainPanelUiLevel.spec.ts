@@ -31,8 +31,8 @@ import { notifyUser } from '#/utils/Notification/notifyUser';
 
 vi.mock('#/utils/Notification/notifyUser', () => ({ notifyUser: vi.fn() }));
 
+import { configureLevainDeviceStateProjectAccess } from '../../ports/configureLevainDeviceStateProjectAccess';
 import { levainStore } from '../../stores/levainStore';
-import { configureLevainDeviceStateProjectAccess } from '../configureLevainDeviceStateProjectAccess';
 import { hydrateLevainStateFromProject } from '../hydrateLevainStateFromProject';
 import { reconcileLevainDeviceStateFromProject } from '../reconcileLevainDeviceStateFromProject';
 import { setLevainPanelUiLevel } from '../setLevainPanelUiLevel';

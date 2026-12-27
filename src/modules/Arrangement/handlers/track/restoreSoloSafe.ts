@@ -9,7 +9,7 @@ import { toSoloStateExecutionResult } from './toSoloStateExecutionResult';
 export const handleRestoreSoloSafe = createHandler<'restoreSoloSafe'>({
     execute: (action) => {
         const track = getTrackStoreState()?.tracks.find((candidate) => candidate.id === action.payload.trackId);
-        if (!track || track.soloSafe !== action.payload.expected) {
+        if (!track || track.kind === 'vca' || track.soloSafe !== action.payload.expected) {
             return { status: 'conflict' };
         }
         return toSoloStateExecutionResult(

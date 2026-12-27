@@ -480,6 +480,58 @@ describe('selectOfflineRenderEngine — the choice and its reason (#2225)', () =
                 reason: 'track "Env A" plays a clip gain envelope the native render does not apply',
             },
             {
+                name: 'a clip partial fade',
+                project: () => {
+                    const track = createTrack({
+                        id: 'track-a',
+                        name: 'Fade A',
+                        clips: [
+                            createClip({
+                                id: 'clip-partial',
+                                trackId: 'track-a',
+                                audioBufferId: 'mat-a',
+                                fadeOutBeats: 2,
+                                fadeOutStartGain: 0.5,
+                            }),
+                        ],
+                    });
+                    return {
+                        renderableTracks: [track],
+                        scheduledTracks: [track],
+                        frameCount: FITTING_FRAME_COUNT,
+                        sidechainRoutes: [],
+                    };
+                },
+                reason: 'track "Fade A" plays a clip partial fade the native render does not apply',
+            },
+            {
+                name: 'a region render starting inside an uncut clip fade',
+                project: () => {
+                    const track = createTrack({
+                        id: 'track-a',
+                        name: 'Fade A',
+                        clips: [
+                            createClip({
+                                id: 'clip-trimmed-fade',
+                                trackId: 'track-a',
+                                audioBufferId: 'mat-a',
+                                startBeat: 0,
+                                endBeat: 10,
+                                fadeInBeats: 4,
+                            }),
+                        ],
+                    });
+                    return {
+                        renderableTracks: [track],
+                        scheduledTracks: [track],
+                        frameCount: FITTING_FRAME_COUNT,
+                        sidechainRoutes: [],
+                        regionStartBeat: 2,
+                    };
+                },
+                reason: 'track "Fade A" starts a region render inside a clip fade the native render does not interpolate',
+            },
+            {
                 name: 'a bus routed into a track',
                 project: () => {
                     const track = createTrack({ id: 'track-a', name: 'Sum A' });
@@ -746,12 +798,224 @@ describe('selectOfflineRenderEngine — the choice and its reason (#2225)', () =
                 ],
                 reason: 'track "Chained A" carries device "grinder" running an imported neural model, which the native render cannot load',
             },
+            {
+                name: 'a Grinder carrying partial digest words (Digest1..3 without Digest0) with case-folded type',
+                devices: [
+                    device({
+                        id: 'grind-partial',
+                        type: 'Grinder',
+                        parameterValues: { neuralModelMode: 1, neuralCustomModelDigest2: 5678 },
+                    }),
+                ],
+                reason: 'track "Chained A" carries device "Grinder" running an imported neural model, which the native render cannot load',
+            },
+            {
+                name: 'a bypassed Grinder carrying a partial digest word',
+                devices: [
+                    device({
+                        id: 'grind-bypassed',
+                        type: 'grinder',
+                        bypassed: true,
+                        parameterValues: { neuralModelMode: 1, neuralCustomModelDigest3: 9012 },
+                    }),
+                ],
+                reason: 'track "Chained A" carries device "grinder" running an imported neural model, which the native render cannot load',
+            },
+            {
+                name: 'a legacy scalar-only imported Grinder without digest words',
+                devices: [
+                    device({
+                        id: 'grind-legacy',
+                        type: 'grinder',
+                        parameterValues: {
+                            neuralModelMode: 1,
+                            neuralCustomTier: 0,
+                            neuralCustomInputDrive: 1.2,
+                            neuralCustomAsymmetry: 0.1,
+                            neuralCustomOutputTrim: 0.9,
+                            neuralCustomContourMix: 0.3,
+                            neuralCustomLstmBias: 0.05,
+                        },
+                    }),
+                ],
+                reason: 'track "Chained A" carries device "grinder" running an imported neural model, which the native render cannot load',
+            },
+            {
+                name: 'a Grinder carrying a non-numeric digest word alongside imported mode',
+                devices: [
+                    device({
+                        id: 'grind-non-numeric-digest',
+                        type: 'grinder',
+                        parameterValues: {
+                            neuralModelMode: 1,
+                            neuralCustomModelDigest0: '0102' as unknown as number,
+                        },
+                    }),
+                ],
+                reason: 'track "Chained A" carries device "grinder" running an imported neural model, which the native render cannot load',
+            },
         ];
 
-        it('hands a Grinder whose record carries no model digest to the native engine', async () => {
+        it('hands a built-in Grinder (including one with stale additive digest words) and a Grinder with no digest or legacy scalar profile to the native engine', async () => {
             mocks.availability = { available: true, transport: stubTransport };
             const track = chainedTrack('Chained A', [
                 device({ id: 'grind-1', type: 'grinder', parameterValues: { neuralModelMode: 1 } }),
+                device({
+                    id: 'grind-builtin',
+                    type: 'grinder',
+                    parameterValues: { neuralModelMode: 0, neuralModelSlot: 2 },
+                }),
+                device({
+                    id: 'grind-reverted-builtin',
+                    type: 'grinder',
+                    parameterValues: {
+                        neuralModelMode: 0,
+                        neuralModelSlot: 2,
+                        neuralCustomModelDigest0: 0x0102,
+                        neuralCustomModelDigest1: 0x0304,
+                    },
+                }),
+                device({
+                    id: 'grind-incomplete-legacy-scalars',
+                    type: 'grinder',
+                    parameterValues: {
+                        neuralModelMode: 1,
+                        neuralCustomTier: 0,
+                        neuralCustomInputDrive: 1.2,
+                        neuralCustomAsymmetry: 0.1,
+                        neuralCustomOutputTrim: 0.9,
+                        neuralCustomContourMix: 0.3,
+                    },
+                }),
+                device({
+                    id: 'grind-non-finite-legacy-scalars',
+                    type: 'grinder',
+                    parameterValues: {
+                        neuralModelMode: 1,
+                        neuralCustomTier: 0,
+                        neuralCustomInputDrive: 1.2,
+                        neuralCustomAsymmetry: 0.1,
+                        neuralCustomOutputTrim: 0.9,
+                        neuralCustomContourMix: 0.3,
+                        neuralCustomLstmBias: Number.NaN,
+                    },
+                }),
+                device({
+                    id: 'grind-non-numeric-legacy-scalars',
+                    type: 'grinder',
+                    parameterValues: {
+                        neuralModelMode: 1,
+                        neuralCustomTier: 0,
+                        neuralCustomInputDrive: 1.2,
+                        neuralCustomAsymmetry: 0.1,
+                        neuralCustomOutputTrim: 0.9,
+                        neuralCustomContourMix: 0.3,
+                        neuralCustomLstmBias: '0.05' as unknown as number,
+                    },
+                }),
+                device({
+                    id: 'grind-mode-boundary-0-5-digest',
+                    type: 'grinder',
+                    parameterValues: {
+                        neuralModelMode: 0.5,
+                        neuralCustomModelDigest0: 0x0102,
+                        neuralCustomModelDigest1: 0x0304,
+                        neuralCustomModelDigest2: 0x0506,
+                        neuralCustomModelDigest3: 0x0708,
+                    },
+                }),
+                device({
+                    id: 'grind-mode-boundary-0-5-scalars',
+                    type: 'grinder',
+                    parameterValues: {
+                        neuralModelMode: 0.5,
+                        neuralCustomTier: 0,
+                        neuralCustomInputDrive: 1.2,
+                        neuralCustomAsymmetry: 0.1,
+                        neuralCustomOutputTrim: 0.9,
+                        neuralCustomContourMix: 0.3,
+                        neuralCustomLstmBias: 0.05,
+                    },
+                }),
+                device({
+                    id: 'grind-mode-nan-digest',
+                    type: 'grinder',
+                    parameterValues: {
+                        neuralModelMode: Number.NaN,
+                        neuralCustomModelDigest0: 0x0102,
+                        neuralCustomModelDigest1: 0x0304,
+                        neuralCustomModelDigest2: 0x0506,
+                        neuralCustomModelDigest3: 0x0708,
+                    },
+                }),
+                device({
+                    id: 'grind-mode-nan-scalars',
+                    type: 'grinder',
+                    parameterValues: {
+                        neuralModelMode: Number.NaN,
+                        neuralCustomTier: 0,
+                        neuralCustomInputDrive: 1.2,
+                        neuralCustomAsymmetry: 0.1,
+                        neuralCustomOutputTrim: 0.9,
+                        neuralCustomContourMix: 0.3,
+                        neuralCustomLstmBias: 0.05,
+                    },
+                }),
+                device({
+                    id: 'grind-cleared-digest-only',
+                    type: 'grinder',
+                    parameterValues: {
+                        neuralModelMode: 1,
+                        neuralCustomModelDigest0: -1,
+                        neuralCustomModelDigest1: -1,
+                        neuralCustomModelDigest2: -1,
+                        neuralCustomModelDigest3: -1,
+                    },
+                }),
+                device({
+                    id: 'gluten-with-imported-digest',
+                    type: 'gluten',
+                    parameterValues: {
+                        neuralModelMode: 1,
+                        neuralCustomModelDigest0: 0x0102,
+                        neuralCustomModelDigest1: 0x0304,
+                    },
+                }),
+                device({
+                    id: 'gluten-with-imported-legacy-scalars',
+                    type: 'gluten',
+                    parameterValues: {
+                        neuralModelMode: 1,
+                        neuralCustomTier: 0,
+                        neuralCustomInputDrive: 1.2,
+                        neuralCustomAsymmetry: 0.1,
+                        neuralCustomOutputTrim: 0.9,
+                        neuralCustomContourMix: 0.3,
+                        neuralCustomLstmBias: 0.05,
+                    },
+                }),
+                device({
+                    id: 'grind-string-mode-digest',
+                    type: 'grinder',
+                    parameterValues: {
+                        neuralModelMode: '1' as unknown as number,
+                        neuralCustomModelDigest0: 0x0102,
+                        neuralCustomModelDigest1: 0x0304,
+                    },
+                }),
+                device({
+                    id: 'grind-string-mode-scalars',
+                    type: 'grinder',
+                    parameterValues: {
+                        neuralModelMode: '1' as unknown as number,
+                        neuralCustomTier: 0,
+                        neuralCustomInputDrive: 1.2,
+                        neuralCustomAsymmetry: 0.1,
+                        neuralCustomOutputTrim: 0.9,
+                        neuralCustomContourMix: 0.3,
+                        neuralCustomLstmBias: 0.05,
+                    },
+                }),
             ]);
 
             const selection = await selectOfflineRenderEngine({
@@ -967,7 +1231,7 @@ describe('selectOfflineRenderEngine — the choice and its reason (#2225)', () =
             function loadedRuntime(devices: Device[]): NativeOfflineHostedRuntime {
                 return runtime({
                     loadedInstanceIds: new Set(devices.flatMap((device) => device.externalInstanceId ?? [])),
-                    pluginKind: (externalPluginId) => scanKinds[externalPluginId] ?? null,
+                    pluginKind: ({ externalPluginId }) => scanKinds[externalPluginId ?? ''] ?? null,
                 });
             }
 
@@ -1062,10 +1326,13 @@ describe('selectOfflineRenderEngine — the choice and its reason (#2225)', () =
                 scannedPlugins: [scanned('synth', 'instrument'), scanned('verb', 'reverb'), scanned('fx', '')],
             });
 
-            expect(readScannedPluginKind('synth')).toBe('instrument');
-            expect(readScannedPluginKind('verb')).toBe('effect');
-            expect(readScannedPluginKind('fx')).toBe('effect');
-            expect(readScannedPluginKind('never-scanned')).toBeNull();
+            expect(readScannedPluginKind({ externalPluginId: 'synth' })).toBe('instrument');
+            expect(readScannedPluginKind({ externalPluginId: 'verb' })).toBe('effect');
+            expect(readScannedPluginKind({ externalPluginId: 'fx' })).toBe('effect');
+            expect(readScannedPluginKind({ externalPluginId: 'never-scanned' })).toBeNull();
+            expect(
+                readScannedPluginKind({ externalPluginId: 'old-path-id', externalPluginPortableId: 'clap:synth' })
+            ).toBe('instrument');
         });
     });
 
@@ -1088,6 +1355,7 @@ describe('selectOfflineRenderEngine — the choice and its reason (#2225)', () =
                 changes: [],
                 startBeat: 0,
                 durationSeconds: 0.5,
+                regionEndSeconds: 0.5,
                 tailSeconds: 0,
                 projectMidiEvents: ({ events }) => events,
                 selectMidiEventProbability: () => true,

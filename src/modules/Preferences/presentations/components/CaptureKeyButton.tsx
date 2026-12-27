@@ -19,7 +19,7 @@ export const CaptureKeyButton = ({
         type="button"
         className={cn(
             'rounded border bg-surface-overlay font-mono text-foreground transition-colors',
-            listening ? 'border-primary bg-primary/10 text-primary animate-pulse' : 'border-border',
+            listening ? 'border-lit bg-lit/10 text-lit animate-pulse' : 'border-border',
             className
         )}
         {...props}

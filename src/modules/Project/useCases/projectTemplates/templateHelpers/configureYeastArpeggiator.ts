@@ -35,13 +35,13 @@ export async function configureYeastArpeggiator(input: ConfigureYeastArpeggiator
     const rack = templateArpeggiatorAuthoring.read('configureYeastArpeggiator');
     rack.focusRack(device.id);
     try {
-        rack.addProcessor('arpeggiator', input.processorId, 'Arpeggiator');
+        rack.addProcessor(device.id, 'arpeggiator', input.processorId, 'Arpeggiator');
         // Processor param names are the Arpeggiator processor's own
         // `setParam` arms, not device-parameter ids.
-        await rack.setProcessorParam(input.processorId, 'mode', input.mode);
-        await rack.setProcessorParam(input.processorId, 'rate_denom', input.rateDenominator);
-        await rack.setProcessorParam(input.processorId, 'gate', input.gate);
-        await rack.setProcessorParam(input.processorId, 'swing', input.swing);
+        await rack.setProcessorParam(device.id, input.processorId, 'mode', input.mode);
+        await rack.setProcessorParam(device.id, input.processorId, 'rate_denom', input.rateDenominator);
+        await rack.setProcessorParam(device.id, input.processorId, 'gate', input.gate);
+        await rack.setProcessorParam(device.id, input.processorId, 'swing', input.swing);
     } finally {
         rack.focusRack(null);
     }

@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
     installNativePreparationWorker,
@@ -11,7 +11,8 @@ import { createControlledLockManager } from '#/infra/testing/createControlledLoc
 import { clearHandlerRegistry, registerHandlerMap } from '#/modules/Command/stores';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
-import { installMultiDatabaseIndexedDb } from './multiDatabaseIndexedDb';
+import { installMultiDatabaseIndexedDb, releaseHeldIndexedDbWrites } from './multiDatabaseIndexedDb';
+import { awaitBeforeSettlement, createIsolatedCaseRunner } from './saveIntegrationCaseScope';
 
 import type { ProjectData } from '../../../../models/ProjectData';
 
@@ -21,6 +22,7 @@ const PCM = new Float32Array([0, 1, -1, 0]);
 const IMPORTED_SOURCE_PCM = new Float32Array([0.8]);
 const PREVIOUS_PCM = new Float32Array([0.2]);
 const IMPORTED_BUFFER_ID = 'imported-replacement';
+const MODULE_LOAD_TIMEOUT_MS = 180_000;
 
 function makeMonoWave(samples: Float32Array, sampleRate = 48_000): File {
     const bytesPerSample = Int16Array.BYTES_PER_ELEMENT;
@@ -115,7 +117,69 @@ function encodeFloat32(values: Float32Array): string {
     return btoa(binary);
 }
 
+function loadProjectModules() {
+    return Promise.all([
+        import('../../fileIO/buildProjectData'),
+        import('#/modules/WorkspaceShell/useCases'),
+        import('#/modules/AudioEngine/useCases'),
+        import('#/modules/AudioEngine/stores'),
+        import('#/modules/Arrangement/useCases'),
+        Promise.all([
+            import('../../durableOwnership/collectDurableOwnedAudioBufferIds'),
+            import('../../../getDurableProjectOwnerId'),
+            import('../../getProjectSnapshotKey'),
+            import('../../../recentProjects/loadRecentProject'),
+            import('../renameProject'),
+            import('../saveProject'),
+            import('../../projectIdentityTransitionDependencies'),
+        ]).then(
+            ([
+                { collectDurableOwnedAudioBufferIds },
+                { getDurableProjectOwnerId },
+                { getProjectSnapshotKey },
+                { loadRecentProject },
+                { renameProject },
+                { saveProject },
+                { setProjectIdentityTransitionDependencies },
+            ]) => ({
+                collectDurableOwnedAudioBufferIds,
+                getDurableProjectOwnerId,
+                getProjectSnapshotKey,
+                loadRecentProject,
+                renameProject,
+                saveProject,
+                setProjectIdentityTransitionDependencies,
+            })
+        ),
+        import('../../../../stores/projectStore'),
+        import('#/modules/Arrangement/stores'),
+        import('#/modules/CrdtDocument/useCases'),
+        import('../../helpers/resetModuleStoresToDefault'),
+        import('../../../createFreshProjectMetadata'),
+        import('#/modules/Collaboration/ports'),
+        import('#/infra/storage/withProjectAudioStorageLock'),
+        import('#/app/registerProjectLifecycle'),
+        import('#/app/registerDeviceEnginePorts'),
+        import('#/app/registerSupportingServicePorts'),
+        import('#/app/configureProjectOriginalMediaPort'),
+        import('#/app/__tests__/fillCommandRegisteredPorts'),
+        import('#/app/__tests__/fillCrdtDocumentRegisteredPorts'),
+        import('#/app/__tests__/fillTransportRegisteredPorts'),
+    ]);
+}
+
 describe('saveProject audio durability integration', () => {
+    const { runIsolatedCase, settleActiveCase } = createIsolatedCaseRunner();
+    let indexedDb: ReturnType<typeof installMultiDatabaseIndexedDb>;
+
+    // The cold load took 31 s on a loaded Mac, longer than the case may (#9045).
+    beforeAll(async () => {
+        // Some modules read these as they load and keep the result: project storage keeps its database handle.
+        indexedDb = installMultiDatabaseIndexedDb();
+        vi.stubGlobal('navigator', { ...navigator, locks: createControlledLockManager().locks });
+        await loadProjectModules();
+    }, MODULE_LOAD_TIMEOUT_MS);
+
     beforeEach(() => {
         installNativePreparationWorker();
         clearHandlerRegistry();
@@ -125,329 +189,380 @@ describe('saveProject audio durability integration', () => {
     });
 
     afterEach(async () => {
-        await settleNativePreparationWorkers();
-        const { stopActiveAutoSave } = await import('../../helpers/stopActiveAutoSave');
-        stopActiveAutoSave();
-        clearHandlerRegistry();
-        Container.clear();
-        vi.restoreAllMocks();
-        vi.unstubAllGlobals();
-    });
-
-    it('refuses failed PCM writes, retries exact sources, and reopens both save paths', async () => {
-        const indexedDb = installMultiDatabaseIndexedDb();
-        const buildProjectDataModule = await import('../../fileIO/buildProjectData');
-        const realBuildProjectData = buildProjectDataModule.buildProjectData;
-        let queuedSnapshotEdit: (() => void) | undefined;
-        vi.spyOn(buildProjectDataModule, 'buildProjectData').mockImplementation((...args) => {
-            const built = realBuildProjectData(...args);
-            const edit = queuedSnapshotEdit;
-            if (edit) {
-                queuedSnapshotEdit = undefined;
-                queueMicrotask(edit);
-            }
-            return built;
-        });
-        const [
-            {
-                clearRuntimeCachedAudioBuffers,
-                configureDurableAudioBufferOwnership,
-                getCachedAudioBuffer,
-                readAudioEngine,
-                restoreCachedAudioBuffersFromIdb,
-            },
-            { audioBufferCache },
-            { getArrangementHandlers, importAudioFile, renameTrack, setArrangementEventBus },
-            project,
-            { projectStore },
-            { trackStore },
-            { captureProjectRevision, registerCrdtStorageRuntime, resetCrdtProjectAuthority },
-            { resetModuleStoresToDefault },
-            { createFreshProjectMetadata },
-            { configureCollaborationAssetOwner },
-            { withProjectAudioStorageLock },
-            { registerProjectLifecycle },
-            { registerDeviceEnginePorts },
-            { registerSupportingServicePorts },
-            { configureProjectOriginalMediaPort },
-            { fillCommandRegisteredPorts },
-            { fillCrdtDocumentRegisteredPorts },
-            { fillTransportRegisteredPorts },
-        ] = await Promise.all([
-            import('#/modules/AudioEngine/useCases'),
-            import('#/modules/AudioEngine/stores'),
-            import('#/modules/Arrangement/useCases'),
-            import('#/modules/Project/useCases'),
-            import('#/modules/Project/stores'),
-            import('#/modules/Arrangement/stores'),
-            import('#/modules/CrdtDocument/useCases'),
-            import('../../helpers/resetModuleStoresToDefault'),
-            import('../../../createFreshProjectMetadata'),
-            import('#/modules/Collaboration/useCases'),
-            import('#/infra/storage/withProjectAudioStorageLock'),
-            import('#/app/registerProjectLifecycle'),
-            import('#/app/registerDeviceEnginePorts'),
-            import('#/app/registerSupportingServicePorts'),
-            import('#/app/configureProjectOriginalMediaPort'),
-            import('#/app/__tests__/fillCommandRegisteredPorts'),
-            import('#/app/__tests__/fillCrdtDocumentRegisteredPorts'),
-            import('#/app/__tests__/fillTransportRegisteredPorts'),
-        ]);
-        registerDeviceEnginePorts();
-        const context = readAudioEngine().context as AudioContext & {
-            createBuffer: typeof createAudioBuffer;
-            decodeAudioData: (bytes: ArrayBuffer) => Promise<AudioBuffer>;
-        };
-        context.createBuffer = createAudioBuffer;
-        context.decodeAudioData = (bytes) => Promise.resolve(decodeMonoWave(bytes));
-        await restoreCachedAudioBuffersFromIdb({ audioContext: context });
-        setArrangementEventBus({ emit: vi.fn(() => Promise.resolve()) });
-        registerHandlerMap(getArrangementHandlers());
-        const { getWorkspaceHandlers } = await import('#/modules/WorkspaceShell/useCases');
-        registerHandlerMap({ saveProject: getWorkspaceHandlers().saveProject });
-
-        registerCrdtStorageRuntime();
-        configureCollaborationAssetOwner({ captureOwnerId: project.getDurableProjectOwnerId });
-        configureDurableAudioBufferOwnership(project.collectDurableOwnedAudioBufferIds);
-        project.setProjectIdentityTransitionDependencies({ leaveCollaborationSession: () => Promise.resolve() });
-        resetCrdtProjectAuthority('Durability');
-        registerProjectLifecycle();
-        registerSupportingServicePorts();
-        configureProjectOriginalMediaPort();
-        fillCommandRegisteredPorts();
-        fillCrdtDocumentRegisteredPorts();
-        fillTransportRegisteredPorts();
-        resetModuleStoresToDefault();
-        projectStore.set({
-            ...createFreshProjectMetadata({
-                name: 'Durability',
-                loading: false,
-                initialized: true,
-            }),
-            createdAt: CREATED_AT,
-            updatedAt: CREATED_AT,
-            dirty: true,
-        });
-
-        indexedDb.pauseAudioWriteSettlements();
-        await importAudioFile(makeMonoWave(PCM), { shouldContinue: () => true });
-
-        const importedClip = trackStore.value?.tracks.flatMap((track) => track.clips)[0];
-        expect(importedClip).toBeDefined();
-        await vi.waitFor(() => expect(indexedDb.pendingAudioWriteSettlements()).toBe(1));
-        indexedDb.abortAudioWrites();
-        indexedDb.releaseNextAudioWriteSettlement();
-        await vi.waitFor(() => expect(indexedDb.rejectedAudioWriteCount()).toBe(1));
-        indexedDb.resumeAudioWriteSettlements();
-
-        const bufferId = importedClip?.audioBufferId;
-        if (!bufferId) {
-            throw new Error('expected the real import path to publish an audio clip');
+        try {
+            await settleActiveCase(async () => {
+                releaseHeldIndexedDbWrites();
+                await settleNativePreparationWorkers();
+            });
+        } finally {
+            const { stopActiveAutoSave } = await import('../../helpers/stopActiveAutoSave');
+            stopActiveAutoSave();
+            clearHandlerRegistry();
+            Container.clear();
+            vi.restoreAllMocks();
+            vi.unstubAllGlobals();
         }
-        const saved = await project.saveProject();
-        const dirtyAfterSave = projectStore.value?.dirty;
-        const workingSamples = getCachedAudioBuffer({ bufferId })?.getChannelData(0);
+    }, 20_000);
 
-        expect(indexedDb.get('sourdaw-audio', 'buffers', bufferId)).toBeUndefined();
-        expect(saved).toBe(false);
-        expect(dirtyAfterSave).toBe(true);
-        expect(workingSamples).toEqual(PCM);
+    it(
+        'refuses failed PCM writes, retries exact sources, and reopens both save paths',
+        () =>
+            runIsolatedCase(async (scope) => {
+                const [
+                    buildProjectDataModule,
+                    { getWorkspaceHandlers },
+                    {
+                        clearRuntimeCachedAudioBuffers,
+                        configureDurableAudioBufferOwnership,
+                        getCachedAudioBuffer,
+                        readAudioEngine,
+                        restoreCachedAudioBuffersFromIdb,
+                    },
+                    { audioBufferCache },
+                    { getArrangementHandlers, importAudioFile, renameTrack, setArrangementEventBus },
+                    project,
+                    { projectStore },
+                    { trackStore },
+                    { captureProjectRevision, registerCrdtStorageRuntime, resetCrdtProjectAuthority },
+                    { resetModuleStoresToDefault },
+                    { createFreshProjectMetadata },
+                    { configureCollaborationAssetOwner },
+                    { withProjectAudioStorageLock },
+                    { registerProjectLifecycle },
+                    { registerDeviceEnginePorts },
+                    { registerSupportingServicePorts },
+                    { configureProjectOriginalMediaPort },
+                    { fillCommandRegisteredPorts },
+                    { fillCrdtDocumentRegisteredPorts },
+                    { fillTransportRegisteredPorts },
+                ] = await loadProjectModules();
+                scope.throwIfAborted();
+                const realBuildProjectData = buildProjectDataModule.buildProjectData;
+                let queuedSnapshotEdit: (() => void) | undefined;
+                vi.spyOn(buildProjectDataModule, 'buildProjectData').mockImplementation((...args) => {
+                    const built = realBuildProjectData(...args);
+                    const edit = queuedSnapshotEdit;
+                    if (edit) {
+                        queuedSnapshotEdit = undefined;
+                        queueMicrotask(edit);
+                    }
+                    return built;
+                });
+                registerDeviceEnginePorts();
+                const context = readAudioEngine().context as AudioContext & {
+                    createBuffer: typeof createAudioBuffer;
+                    decodeAudioData: (bytes: ArrayBuffer) => Promise<AudioBuffer>;
+                };
+                context.createBuffer = createAudioBuffer;
+                context.decodeAudioData = (bytes) => Promise.resolve(decodeMonoWave(bytes));
+                await restoreCachedAudioBuffersFromIdb({ audioContext: context });
+                scope.throwIfAborted();
+                setArrangementEventBus({ emit: vi.fn(() => Promise.resolve()) });
+                registerHandlerMap(getArrangementHandlers());
+                registerHandlerMap({ saveProject: getWorkspaceHandlers().saveProject });
 
-        indexedDb.allowAudioWrites();
-        const importedTrack = trackStore.value?.tracks.find((track) =>
-            track.clips.some((clip) => clip.id === importedClip?.id)
-        );
-        if (!importedTrack) {
-            throw new Error('expected the imported clip to belong to a live track');
-        }
-        const queuedTrackName = 'Edited after snapshot construction';
-        queuedSnapshotEdit = () => renameTrack(importedTrack.id, queuedTrackName);
-        expect(await project.saveProject()).toBe(false);
-        expect(projectStore.value?.dirty).toBe(true);
-        expect(trackStore.value?.tracks.find((track) => track.id === importedTrack.id)?.name).toBe(queuedTrackName);
-        expect(
-            indexedDb.get('sourdaw-projects', 'projects', project.getProjectSnapshotKey(CREATED_AT))
-        ).toBeUndefined();
+                registerCrdtStorageRuntime();
+                configureCollaborationAssetOwner({ captureOwnerId: project.getDurableProjectOwnerId });
+                configureDurableAudioBufferOwnership(project.collectDurableOwnedAudioBufferIds);
+                project.setProjectIdentityTransitionDependencies({
+                    leaveCollaborationSession: () => Promise.resolve(),
+                });
+                resetCrdtProjectAuthority('Durability');
+                registerProjectLifecycle();
+                registerSupportingServicePorts();
+                configureProjectOriginalMediaPort();
+                fillCommandRegisteredPorts();
+                fillCrdtDocumentRegisteredPorts();
+                fillTransportRegisteredPorts();
+                resetModuleStoresToDefault();
+                projectStore.set({
+                    ...createFreshProjectMetadata({
+                        name: 'Durability',
+                        loading: false,
+                        initialized: true,
+                    }),
+                    createdAt: CREATED_AT,
+                    updatedAt: CREATED_AT,
+                    dirty: true,
+                });
 
-        expect(await project.saveProject()).toBe(true);
-        expect(projectStore.value?.dirty).toBe(false);
-        expect(indexedDb.get('sourdaw-audio', 'buffers', bufferId)).toBeDefined();
+                indexedDb.pauseAudioWriteSettlements();
+                await importAudioFile(makeMonoWave(PCM), { shouldContinue: () => true });
+                scope.throwIfAborted();
 
-        audioBufferCache.remove(bufferId);
-        await withProjectAudioStorageLock(async () => undefined);
-        const protectedDurability = await audioBufferCache.ensureDurable([bufferId]);
-        expect(protectedDurability.status).toBe('durable');
-        if (protectedDurability.status === 'durable') {
-            protectedDurability.release();
-        }
-        expect(await project.saveProject()).toBe(true);
-        expect(indexedDb.get('sourdaw-audio', 'buffers', bufferId)).toBeDefined();
+                const importedClip = trackStore.value?.tracks.flatMap((track) => track.clips)[0];
+                expect(importedClip).toBeDefined();
+                await awaitBeforeSettlement(
+                    indexedDb.audioWriteSettlementPending(),
+                    scope.track(withProjectAudioStorageLock(() => Promise.resolve())),
+                    'audio storage settled without leaving an audio write pending',
+                    scope.signal
+                );
+                expect(indexedDb.pendingAudioWriteSettlements()).toBe(1);
+                indexedDb.abortAudioWrites();
+                indexedDb.releaseNextAudioWriteSettlement();
+                await awaitBeforeSettlement(
+                    indexedDb.audioWriteRejected(),
+                    scope.track(withProjectAudioStorageLock(() => Promise.resolve())),
+                    'audio storage settled without rejecting the audio write',
+                    scope.signal
+                );
+                expect(indexedDb.rejectedAudioWriteCount()).toBe(1);
+                indexedDb.resumeAudioWriteSettlements();
 
-        const pendingFrames = new Map<number, FrameRequestCallback>();
-        let nextFrameId = 1;
-        vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback): number => {
-            const frameId = nextFrameId++;
-            pendingFrames.set(frameId, callback);
-            return frameId;
-        });
-        vi.stubGlobal('cancelAnimationFrame', (frameId: number): void => {
-            pendingFrames.delete(frameId);
-        });
-        indexedDb.pauseNamedProjectWriteSettlements();
-        const savingBeforeRename = project.saveProject();
-        await vi.waitFor(() => expect(indexedDb.pendingNamedProjectWriteSettlements()).toBe(1));
+                const bufferId = importedClip?.audioBufferId;
+                if (!bufferId) {
+                    throw new Error('expected the real import path to publish an audio clip');
+                }
+                const saved = await project.saveProject();
+                scope.throwIfAborted();
+                const dirtyAfterSave = projectStore.value?.dirty;
+                const workingSamples = getCachedAudioBuffer({ bufferId })?.getChannelData(0);
 
-        const revisionBeforeRename = captureProjectRevision();
-        project.renameProject('Renamed during save');
-        expect(projectStore.value?.name).toBe('Renamed during save');
-        expect(captureProjectRevision()).toBe(revisionBeforeRename);
-        expect(pendingFrames.size).toBeGreaterThan(0);
+                expect(indexedDb.get('sourdaw-audio', 'buffers', bufferId)).toBeUndefined();
+                expect(saved).toBe(false);
+                expect(dirtyAfterSave).toBe(true);
+                expect(workingSamples).toEqual(PCM);
 
-        indexedDb.releaseNextNamedProjectWriteSettlement();
-        const saveBeforeRename = await savingBeforeRename;
-        const dirtyAfterRename = projectStore.value?.dirty;
-        const staleJson = indexedDb.get('sourdaw-projects', 'projects', project.getProjectSnapshotKey(CREATED_AT));
-        flushAutomergeStorageWrites();
+                indexedDb.allowAudioWrites();
+                const importedTrack = trackStore.value?.tracks.find((track) =>
+                    track.clips.some((clip) => clip.id === importedClip?.id)
+                );
+                if (!importedTrack) {
+                    throw new Error('expected the imported clip to belong to a live track');
+                }
+                const queuedTrackName = 'Edited after snapshot construction';
+                queuedSnapshotEdit = () => renameTrack(importedTrack.id, queuedTrackName);
+                expect(await project.saveProject()).toBe(false);
+                expect(projectStore.value?.dirty).toBe(true);
+                expect(trackStore.value?.tracks.find((track) => track.id === importedTrack.id)?.name).toBe(
+                    queuedTrackName
+                );
+                expect(
+                    indexedDb.get('sourdaw-projects', 'projects', project.getProjectSnapshotKey(CREATED_AT))
+                ).toBeUndefined();
 
-        expect(saveBeforeRename).toBe(false);
-        expect(dirtyAfterRename).toBe(true);
-        expect(typeof staleJson === 'string' ? (JSON.parse(staleJson) as ProjectData).meta.name : undefined).toBe(
-            'Durability'
-        );
+                expect(await project.saveProject()).toBe(true);
+                expect(projectStore.value?.dirty).toBe(false);
+                expect(indexedDb.get('sourdaw-audio', 'buffers', bufferId)).toBeDefined();
 
-        indexedDb.resumeNamedProjectWriteSettlements();
-        expect(await project.saveProject()).toBe(true);
-        expect(projectStore.value?.dirty).toBe(false);
+                audioBufferCache.remove(bufferId);
+                await withProjectAudioStorageLock(async () => undefined);
+                const protectedDurability = await audioBufferCache.ensureDurable([bufferId]);
+                expect(protectedDurability.status).toBe('durable');
+                if (protectedDurability.status === 'durable') {
+                    protectedDurability.release();
+                }
+                expect(await project.saveProject()).toBe(true);
+                expect(indexedDb.get('sourdaw-audio', 'buffers', bufferId)).toBeDefined();
 
-        await clearRuntimeCachedAudioBuffers();
-        resetCrdtProjectAuthority('Blank project');
-        resetModuleStoresToDefault();
-        projectStore.set({
-            ...createFreshProjectMetadata({
-                name: 'Blank project',
-                loading: false,
-                initialized: true,
-            }),
-            createdAt: CREATED_AT + 1,
-            updatedAt: CREATED_AT + 1,
-            dirty: false,
-        });
-        expect(getCachedAudioBuffer({ bufferId })).toBeNull();
-        expect(trackStore.value?.tracks).toEqual([]);
+                const pendingFrames = new Map<number, FrameRequestCallback>();
+                let nextFrameId = 1;
+                vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback): number => {
+                    const frameId = nextFrameId++;
+                    pendingFrames.set(frameId, callback);
+                    return frameId;
+                });
+                vi.stubGlobal('cancelAnimationFrame', (frameId: number): void => {
+                    pendingFrames.delete(frameId);
+                });
+                scope.throwIfAborted();
+                scope.onCancel(() => {
+                    indexedDb.resumeNamedProjectWriteSettlements();
+                    indexedDb.releaseNextNamedProjectWriteSettlement();
+                });
+                indexedDb.pauseNamedProjectWriteSettlements();
+                const savingBeforeRename = scope.track(project.saveProject());
+                await awaitBeforeSettlement(
+                    indexedDb.namedProjectWriteSettlementPending(),
+                    savingBeforeRename,
+                    'the save settled without leaving a named-project write pending',
+                    scope.signal
+                );
+                expect(indexedDb.pendingNamedProjectWriteSettlements()).toBe(1);
 
-        await expect(project.loadRecentProject(project.getProjectSnapshotKey(CREATED_AT))).resolves.toBe('committed');
-        const reopenedClip = trackStore.value?.tracks.flatMap((track) => track.clips)[0];
-        expect(reopenedClip?.audioBufferId).toBe(bufferId);
-        expect(getCachedAudioBuffer({ bufferId })?.getChannelData(0)).toEqual(PCM);
-        expect(projectStore.value).toMatchObject({
-            createdAt: CREATED_AT,
-            dirty: false,
-            name: 'Renamed during save',
-        });
+                const revisionBeforeRename = captureProjectRevision();
+                project.renameProject('Renamed during save');
+                expect(projectStore.value?.name).toBe('Renamed during save');
+                expect(captureProjectRevision()).toBe(revisionBeforeRename);
+                expect(pendingFrames.size).toBeGreaterThan(0);
 
-        const savedJson = indexedDb.get('sourdaw-projects', 'projects', project.getProjectSnapshotKey(CREATED_AT));
-        if (typeof savedJson !== 'string') {
-            throw new TypeError('expected the first real save to provide a current-format project snapshot');
-        }
-        const importedProject = JSON.parse(savedJson) as ProjectData;
-        const sourceTrack = importedProject.arrangement.tracks[0];
-        const sourceClip = sourceTrack?.clips[0];
-        if (!sourceTrack || !sourceClip) {
-            throw new Error('expected the first saved project to provide a valid audio track fixture');
-        }
-        importedProject.meta = {
-            ...importedProject.meta,
-            name: 'Imported replacement',
-            createdAt: IMPORTED_CREATED_AT,
-            updatedAt: IMPORTED_CREATED_AT,
-        };
-        importedProject.arrangement = {
-            tracks: [
-                {
-                    ...sourceTrack,
-                    clips: [
+                indexedDb.releaseNextNamedProjectWriteSettlement();
+                const saveBeforeRename = await savingBeforeRename;
+                scope.throwIfAborted();
+                const dirtyAfterRename = projectStore.value?.dirty;
+                const staleJson = indexedDb.get(
+                    'sourdaw-projects',
+                    'projects',
+                    project.getProjectSnapshotKey(CREATED_AT)
+                );
+                flushAutomergeStorageWrites();
+
+                expect(saveBeforeRename).toBe(false);
+                expect(dirtyAfterRename).toBe(true);
+                expect(
+                    typeof staleJson === 'string' ? (JSON.parse(staleJson) as ProjectData).meta.name : undefined
+                ).toBe('Durability');
+
+                indexedDb.resumeNamedProjectWriteSettlements();
+                expect(await project.saveProject()).toBe(true);
+                expect(projectStore.value?.dirty).toBe(false);
+
+                await clearRuntimeCachedAudioBuffers();
+                resetCrdtProjectAuthority('Blank project');
+                resetModuleStoresToDefault();
+                projectStore.set({
+                    ...createFreshProjectMetadata({
+                        name: 'Blank project',
+                        loading: false,
+                        initialized: true,
+                    }),
+                    createdAt: CREATED_AT + 1,
+                    updatedAt: CREATED_AT + 1,
+                    dirty: false,
+                });
+                expect(getCachedAudioBuffer({ bufferId })).toBeNull();
+                expect(trackStore.value?.tracks).toEqual([]);
+
+                await expect(project.loadRecentProject(project.getProjectSnapshotKey(CREATED_AT))).resolves.toBe(
+                    'committed'
+                );
+                scope.throwIfAborted();
+                const reopenedClip = trackStore.value?.tracks.flatMap((track) => track.clips)[0];
+                expect(reopenedClip?.audioBufferId).toBe(bufferId);
+                expect(getCachedAudioBuffer({ bufferId })?.getChannelData(0)).toEqual(PCM);
+                expect(projectStore.value).toMatchObject({
+                    createdAt: CREATED_AT,
+                    dirty: false,
+                    name: 'Renamed during save',
+                });
+
+                const savedJson = indexedDb.get(
+                    'sourdaw-projects',
+                    'projects',
+                    project.getProjectSnapshotKey(CREATED_AT)
+                );
+                if (typeof savedJson !== 'string') {
+                    throw new TypeError('expected the first real save to provide a current-format project snapshot');
+                }
+                const importedProject = JSON.parse(savedJson) as ProjectData;
+                const sourceTrack = importedProject.arrangement.tracks[0];
+                const sourceClip = sourceTrack?.clips[0];
+                if (!sourceTrack || !sourceClip) {
+                    throw new Error('expected the first saved project to provide a valid audio track fixture');
+                }
+                importedProject.meta = {
+                    ...importedProject.meta,
+                    name: 'Imported replacement',
+                    createdAt: IMPORTED_CREATED_AT,
+                    updatedAt: IMPORTED_CREATED_AT,
+                };
+                importedProject.arrangement = {
+                    tracks: [
                         {
-                            ...sourceClip,
-                            bufferId: IMPORTED_BUFFER_ID,
+                            ...sourceTrack,
+                            clips: [
+                                {
+                                    ...sourceClip,
+                                    bufferId: IMPORTED_BUFFER_ID,
+                                },
+                            ],
                         },
                     ],
-                },
-            ],
-        };
-        importedProject.arrangements = undefined;
-        importedProject.activeArrangementId = undefined;
-        importedProject.audioBuffers = {
-            [IMPORTED_BUFFER_ID]: {
-                sampleRate: 48_000,
-                numberOfChannels: 1,
-                channelData: [encodeFloat32(IMPORTED_SOURCE_PCM)],
-            },
-        };
-        const importedProjectKey = project.getProjectSnapshotKey(IMPORTED_CREATED_AT);
-        indexedDb.seed('sourdaw-projects', 'projects', importedProjectKey, JSON.stringify(importedProject));
-        indexedDb.seed('sourdaw-audio', 'buffers', IMPORTED_BUFFER_ID, {
-            sampleRate: 48_000,
-            numberOfChannels: 1,
-            channelData: [PREVIOUS_PCM],
-            lastAccessed: 1,
-            sizeInBytes: PREVIOUS_PCM.byteLength,
-        });
-        indexedDb.seed('sourdaw-audio', 'bufferMeta', IMPORTED_BUFFER_ID, {
-            lastAccessed: 1,
-            sizeInBytes: PREVIOUS_PCM.byteLength,
-        });
+                };
+                importedProject.arrangements = undefined;
+                importedProject.activeArrangementId = undefined;
+                importedProject.audioBuffers = {
+                    [IMPORTED_BUFFER_ID]: {
+                        sampleRate: 48_000,
+                        numberOfChannels: 1,
+                        channelData: [encodeFloat32(IMPORTED_SOURCE_PCM)],
+                    },
+                };
+                const importedProjectKey = project.getProjectSnapshotKey(IMPORTED_CREATED_AT);
+                indexedDb.seed('sourdaw-projects', 'projects', importedProjectKey, JSON.stringify(importedProject));
+                indexedDb.seed('sourdaw-audio', 'buffers', IMPORTED_BUFFER_ID, {
+                    sampleRate: 48_000,
+                    numberOfChannels: 1,
+                    channelData: [PREVIOUS_PCM],
+                    lastAccessed: 1,
+                    sizeInBytes: PREVIOUS_PCM.byteLength,
+                });
+                indexedDb.seed('sourdaw-audio', 'bufferMeta', IMPORTED_BUFFER_ID, {
+                    lastAccessed: 1,
+                    sizeInBytes: PREVIOUS_PCM.byteLength,
+                });
 
-        indexedDb.abortAudioWrites();
-        await expect(project.loadRecentProject(importedProjectKey)).resolves.toBe('committed');
-        expect(getCachedAudioBuffer({ bufferId: IMPORTED_BUFFER_ID })?.getChannelData(0)).toEqual(IMPORTED_SOURCE_PCM);
-        expect(readStoredFirstSample(indexedDb.get('sourdaw-audio', 'buffers', IMPORTED_BUFFER_ID))).toBeCloseTo(0.2);
+                indexedDb.abortAudioWrites();
+                await expect(project.loadRecentProject(importedProjectKey)).resolves.toBe('committed');
+                scope.throwIfAborted();
+                expect(getCachedAudioBuffer({ bufferId: IMPORTED_BUFFER_ID })?.getChannelData(0)).toEqual(
+                    IMPORTED_SOURCE_PCM
+                );
+                expect(
+                    readStoredFirstSample(indexedDb.get('sourdaw-audio', 'buffers', IMPORTED_BUFFER_ID))
+                ).toBeCloseTo(0.2);
 
-        expect(await project.saveProject()).toBe(false);
-        expect(projectStore.value?.dirty).toBe(true);
-        expect(readStoredFirstSample(indexedDb.get('sourdaw-audio', 'buffers', IMPORTED_BUFFER_ID))).toBeCloseTo(0.2);
+                expect(await project.saveProject()).toBe(false);
+                expect(projectStore.value?.dirty).toBe(true);
+                expect(
+                    readStoredFirstSample(indexedDb.get('sourdaw-audio', 'buffers', IMPORTED_BUFFER_ID))
+                ).toBeCloseTo(0.2);
 
-        indexedDb.allowAudioWrites();
-        const metadataOnlyProject = structuredClone(importedProject);
-        delete metadataOnlyProject.audioBuffers;
-        metadataOnlyProject.meta = {
-            ...metadataOnlyProject.meta,
-            name: 'Retained metadata-only project',
-            createdAt: IMPORTED_CREATED_AT + 50,
-            updatedAt: IMPORTED_CREATED_AT + 50,
-        };
-        const metadataOnlyKey = project.getProjectSnapshotKey(metadataOnlyProject.meta.createdAt);
-        indexedDb.seed('sourdaw-projects', 'projects', metadataOnlyKey, JSON.stringify(metadataOnlyProject));
+                indexedDb.allowAudioWrites();
+                const metadataOnlyProject = structuredClone(importedProject);
+                delete metadataOnlyProject.audioBuffers;
+                metadataOnlyProject.meta = {
+                    ...metadataOnlyProject.meta,
+                    name: 'Retained metadata-only project',
+                    createdAt: IMPORTED_CREATED_AT + 50,
+                    updatedAt: IMPORTED_CREATED_AT + 50,
+                };
+                const metadataOnlyKey = project.getProjectSnapshotKey(metadataOnlyProject.meta.createdAt);
+                indexedDb.seed('sourdaw-projects', 'projects', metadataOnlyKey, JSON.stringify(metadataOnlyProject));
 
-        await expect(project.loadRecentProject(metadataOnlyKey)).resolves.toBe('committed');
-        expect(getCachedAudioBuffer({ bufferId: IMPORTED_BUFFER_ID })?.getChannelData(0)).toEqual(IMPORTED_SOURCE_PCM);
-        expect(readStoredFirstSample(indexedDb.get('sourdaw-audio', 'buffers', IMPORTED_BUFFER_ID))).toBeCloseTo(0.2);
+                await expect(project.loadRecentProject(metadataOnlyKey)).resolves.toBe('committed');
+                scope.throwIfAborted();
+                expect(getCachedAudioBuffer({ bufferId: IMPORTED_BUFFER_ID })?.getChannelData(0)).toEqual(
+                    IMPORTED_SOURCE_PCM
+                );
+                expect(
+                    readStoredFirstSample(indexedDb.get('sourdaw-audio', 'buffers', IMPORTED_BUFFER_ID))
+                ).toBeCloseTo(0.2);
 
-        expect(await project.saveProject()).toBe(true);
-        expect(projectStore.value?.dirty).toBe(false);
-        expect(readStoredFirstSample(indexedDb.get('sourdaw-audio', 'buffers', IMPORTED_BUFFER_ID))).toBeCloseTo(0.8);
-        const retriedSavedJson = indexedDb.get('sourdaw-projects', 'projects', metadataOnlyKey);
-        if (typeof retriedSavedJson !== 'string') {
-            throw new TypeError('expected the successful retry to persist the metadata-only project snapshot');
-        }
-        expect((JSON.parse(retriedSavedJson) as ProjectData).audioBuffers).toBeUndefined();
+                expect(await project.saveProject()).toBe(true);
+                expect(projectStore.value?.dirty).toBe(false);
+                expect(
+                    readStoredFirstSample(indexedDb.get('sourdaw-audio', 'buffers', IMPORTED_BUFFER_ID))
+                ).toBeCloseTo(0.8);
+                const retriedSavedJson = indexedDb.get('sourdaw-projects', 'projects', metadataOnlyKey);
+                if (typeof retriedSavedJson !== 'string') {
+                    throw new TypeError('expected the successful retry to persist the metadata-only project snapshot');
+                }
+                expect((JSON.parse(retriedSavedJson) as ProjectData).audioBuffers).toBeUndefined();
 
-        await clearRuntimeCachedAudioBuffers();
-        resetCrdtProjectAuthority('Second blank project');
-        resetModuleStoresToDefault();
-        projectStore.set({
-            ...createFreshProjectMetadata({
-                name: 'Second blank project',
-                loading: false,
-                initialized: true,
+                await clearRuntimeCachedAudioBuffers();
+                resetCrdtProjectAuthority('Second blank project');
+                resetModuleStoresToDefault();
+                projectStore.set({
+                    ...createFreshProjectMetadata({
+                        name: 'Second blank project',
+                        loading: false,
+                        initialized: true,
+                    }),
+                    createdAt: IMPORTED_CREATED_AT + 1,
+                    updatedAt: IMPORTED_CREATED_AT + 1,
+                    dirty: false,
+                });
+                expect(getCachedAudioBuffer({ bufferId: IMPORTED_BUFFER_ID })).toBeNull();
+                await expect(project.loadRecentProject(metadataOnlyKey)).resolves.toBe('committed');
+                scope.throwIfAborted();
+                const reopenedImportedClip = trackStore.value?.tracks.flatMap((track) => track.clips)[0];
+                expect(reopenedImportedClip?.audioBufferId).toBe(IMPORTED_BUFFER_ID);
+                expect(getCachedAudioBuffer({ bufferId: IMPORTED_BUFFER_ID })?.getChannelData(0)).toEqual(
+                    IMPORTED_SOURCE_PCM
+                );
             }),
-            createdAt: IMPORTED_CREATED_AT + 1,
-            updatedAt: IMPORTED_CREATED_AT + 1,
-            dirty: false,
-        });
-        expect(getCachedAudioBuffer({ bufferId: IMPORTED_BUFFER_ID })).toBeNull();
-        await expect(project.loadRecentProject(metadataOnlyKey)).resolves.toBe('committed');
-        const reopenedImportedClip = trackStore.value?.tracks.flatMap((track) => track.clips)[0];
-        expect(reopenedImportedClip?.audioBufferId).toBe(IMPORTED_BUFFER_ID);
-        expect(getCachedAudioBuffer({ bufferId: IMPORTED_BUFFER_ID })?.getChannelData(0)).toEqual(IMPORTED_SOURCE_PCM);
-    }, 20_000);
+        20_000
+    );
 });

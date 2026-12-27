@@ -9,10 +9,10 @@ export function requireMatchingHeldAdoption(
     identity: Parameters<typeof loadPlugin>[2],
     instance: PluginInstance
 ): void {
-    if (previous.heldInstance === null || instance.disposition !== 'adopted') {
+    if (previous.heldLoad === null || instance.disposition !== 'adopted') {
         return;
     }
-    const { adoptedFor } = previous;
+    const { adoptedFor, heldLoad } = previous;
     if (
         !adoptedFor ||
         !identity ||
@@ -20,7 +20,8 @@ export function requireMatchingHeldAdoption(
         adoptedFor.deviceId !== identity.deviceId ||
         adoptedFor.stateChunk !== identity.stateChunk ||
         instance.instance_id !== instanceId ||
-        instance.plugin_id !== pluginId
+        adoptedFor.pluginId !== pluginId ||
+        instance.plugin_id !== heldLoad.loadPluginId
     ) {
         throw new Error('The saved plugin identity changed during recovery.');
     }

@@ -4,6 +4,8 @@ import { activeRecordingRef } from '#/modules/Arrangement/stores';
 import { stopRecording, takeOwnsRecordingRoot } from '#/modules/Arrangement/useCases';
 import { stopAudioRecording } from '#/modules/AudioEngine/useCases';
 
+import { defaultTransportState } from '../../../models/TransportState';
+import { getTransportState } from '../../../repositories/transport/getTransportState';
 import { updateTransportState } from '../../../repositories/transport/updateTransportState';
 import { recordingLifecycle } from '../recordingLifecycle';
 import { stopActiveRecording } from '../stopActiveRecording';
@@ -42,6 +44,9 @@ vi.mock('#/modules/AudioEngine/useCases', () => ({
     getAudioContext: vi.fn(() => ({ currentTime: 0.2 })),
     stopAudioRecording: vi.fn(),
 }));
+vi.mock('../../../repositories/transport/getTransportState', () => ({
+    getTransportState: vi.fn(),
+}));
 vi.mock('../../../repositories/transport/updateTransportState', () => ({
     updateTransportState: vi.fn(),
 }));
@@ -50,6 +55,7 @@ describe('stopActiveRecording', () => {
     beforeEach(() => {
         vi.useFakeTimers();
         vi.clearAllMocks();
+        vi.mocked(getTransportState).mockReturnValue({ ...defaultTransportState, isRecording: true });
         // restoreAllMocks wipes the factory default, so the owning-root default
         // is re-armed for every case; the refusal case overrides it.
         vi.mocked(takeOwnsRecordingRoot).mockReturnValue(true);
@@ -84,6 +90,7 @@ describe('stopActiveRecording', () => {
     });
 
     it('should clear a pending count-in timer exactly once when stopping recording', () => {
+        vi.mocked(getTransportState).mockReturnValue({ ...defaultTransportState, isRecording: false });
         const clearTimeoutSpy = vi.spyOn(globalThis, 'clearTimeout');
         const countInCallback = vi.fn();
         const startCountInTimer: (callback: () => void, ms: number) => ReturnType<typeof setTimeout> = setTimeout;
@@ -98,7 +105,7 @@ describe('stopActiveRecording', () => {
         expect(countInCallback).not.toHaveBeenCalled();
         expect(stopAudioRecording).toHaveBeenCalledTimes(2);
         expect(stopRecording).toHaveBeenCalledTimes(2);
-        expect(updateTransportState).toHaveBeenCalledWith({ isRecording: false });
+        expect(updateTransportState).not.toHaveBeenCalled();
     });
 
     it('should stop recording without clearing a timer when no count-in is pending', () => {

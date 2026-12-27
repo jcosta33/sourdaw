@@ -7,14 +7,25 @@ function isStringArray(value: unknown): boolean {
 }
 
 function isClipRowIds(value: unknown): boolean {
-    return (
-        isRecord(value) &&
-        typeof value.clipId === 'string' &&
-        isStringArray(value.ccIds) &&
-        isStringArray(value.pitchBendIds) &&
-        typeof value.ccListExisted === 'boolean' &&
-        typeof value.pitchBendListExisted === 'boolean'
-    );
+    if (
+        !isRecord(value) ||
+        typeof value.clipId !== 'string' ||
+        !isStringArray(value.ccIds) ||
+        !isStringArray(value.pitchBendIds) ||
+        typeof value.ccListExisted !== 'boolean' ||
+        typeof value.pitchBendListExisted !== 'boolean'
+    ) {
+        return false;
+    }
+    const hasNoteIds = value.noteIds !== undefined;
+    const hasNotesListExisted = value.notesListExisted !== undefined;
+    if (hasNoteIds !== hasNotesListExisted) {
+        return false;
+    }
+    if (hasNoteIds && (!isStringArray(value.noteIds) || typeof value.notesListExisted !== 'boolean')) {
+        return false;
+    }
+    return true;
 }
 
 /**

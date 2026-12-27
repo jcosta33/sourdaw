@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createNoopAudioDeviceRuntimeSink } from '#/helpers/__tests__/audioDeviceRuntimeSink.mock';
 
 import { setAudioDeviceRuntimeSink } from '../../engine/audioDeviceRuntimeSink';
+import { createOfflineGrinderSetupError } from '../../errors/OfflineGrinderSetupError';
 import { type Device } from '../../models/TrackViewTypes';
 import { buildDeviceChain } from '../buildDeviceChain';
 
@@ -109,6 +110,12 @@ function makeChainEnds(): { input: AudioNode; output: AudioNode } {
     };
 }
 
+function offlineContext(): BaseAudioContext {
+    return {
+        createGain: () => ({ gain: { value: 0 }, connect: vi.fn(), disconnect: vi.fn() }),
+    } as unknown as BaseAudioContext;
+}
+
 describe('buildDeviceChain offline instrument setup', () => {
     let workletNode: FakeAudioWorkletNode;
 
@@ -152,7 +159,7 @@ describe('buildDeviceChain offline instrument setup', () => {
                 },
             ],
         ]);
-        const building = buildDeviceChain({} as BaseAudioContext, [makeDevice('levain-1', 'levain')], input, output, {
+        const building = buildDeviceChain(offlineContext(), [makeDevice('levain-1', 'levain')], input, output, {
             instruments,
         });
         await entered.promise;
@@ -183,7 +190,7 @@ describe('buildDeviceChain offline instrument setup', () => {
         });
         const { input, output } = makeChainEnds();
 
-        await buildDeviceChain({} as BaseAudioContext, [makeDevice('levain-1', 'levain')], input, output);
+        await buildDeviceChain(offlineContext(), [makeDevice('levain-1', 'levain')], input, output);
 
         expect(received).toHaveLength(1);
         expect(received[0]?.deviceId).toBe('levain-1');
@@ -207,7 +214,7 @@ describe('buildDeviceChain offline instrument setup', () => {
         const { input, output } = makeChainEnds();
 
         await buildDeviceChain(
-            {} as BaseAudioContext,
+            offlineContext(),
             [{ ...makeDevice('toaster-1', 'toaster'), deviceState }],
             input,
             output
@@ -230,7 +237,7 @@ describe('buildDeviceChain offline instrument setup', () => {
         });
         const { input, output } = makeChainEnds();
 
-        await buildDeviceChain({} as BaseAudioContext, [makeDevice('gluten-1', 'gluten')], input, output);
+        await buildDeviceChain(offlineContext(), [makeDevice('gluten-1', 'gluten')], input, output);
 
         expect(received.map((entry) => entry.deviceType)).toEqual(['gluten']);
     });
@@ -241,7 +248,7 @@ describe('buildDeviceChain offline instrument setup', () => {
         const { input, output } = makeChainEnds();
 
         const entries = await buildDeviceChain(
-            {} as BaseAudioContext,
+            offlineContext(),
             [makeDevice('nothing-claims-this', 'no-matcher-claims-this')],
             input,
             output
@@ -270,12 +277,7 @@ describe('buildDeviceChain offline instrument setup', () => {
         });
         const { input, output } = makeChainEnds();
 
-        const entries = await buildDeviceChain(
-            {} as BaseAudioContext,
-            [makeDevice('levain-1', 'levain')],
-            input,
-            output
-        );
+        const entries = await buildDeviceChain(offlineContext(), [makeDevice('levain-1', 'levain')], input, output);
 
         expect(entries.map((entry) => entry.deviceId)).toEqual(['levain-1']);
         // Present and routed: the scheduler sends notes here instead of falling
@@ -300,7 +302,7 @@ describe('buildDeviceChain offline instrument setup', () => {
             });
             const { input, output } = makeChainEnds();
 
-            const pending = buildDeviceChain({} as BaseAudioContext, [makeDevice('levain-1', 'levain')], input, output);
+            const pending = buildDeviceChain(offlineContext(), [makeDevice('levain-1', 'levain')], input, output);
 
             await vi.advanceTimersByTimeAsync(30_000);
             const entries = await pending;
@@ -346,7 +348,7 @@ describe('buildDeviceChain offline instrument setup — cancellation (#4440)', (
         controller.abort();
 
         await expect(
-            buildDeviceChain({} as BaseAudioContext, [makeDevice('levain-1', 'levain')], input, output, {
+            buildDeviceChain(offlineContext(), [makeDevice('levain-1', 'levain')], input, output, {
                 cancellationSignal: controller.signal,
             })
         ).rejects.toThrow('Export cancelled');
@@ -370,7 +372,7 @@ describe('buildDeviceChain offline instrument setup — cancellation (#4440)', (
         const { input, output } = makeChainEnds();
         const controller = new AbortController();
 
-        const pending = buildDeviceChain({} as BaseAudioContext, [makeDevice('levain-1', 'levain')], input, output, {
+        const pending = buildDeviceChain(offlineContext(), [makeDevice('levain-1', 'levain')], input, output, {
             cancellationSignal: controller.signal,
         });
 
@@ -411,7 +413,7 @@ describe('buildDeviceChain offline instrument setup — cancellation (#4440)', (
         const { input, output } = makeChainEnds();
         const controller = new AbortController();
 
-        const pending = buildDeviceChain({} as BaseAudioContext, [makeDevice('levain-1', 'levain')], input, output, {
+        const pending = buildDeviceChain(offlineContext(), [makeDevice('levain-1', 'levain')], input, output, {
             cancellationSignal: controller.signal,
         });
 
@@ -439,13 +441,9 @@ describe('buildDeviceChain offline instrument setup — cancellation (#4440)', (
             const { input, output } = makeChainEnds();
             const controller = new AbortController();
 
-            const pending = buildDeviceChain(
-                {} as BaseAudioContext,
-                [makeDevice('levain-1', 'levain')],
-                input,
-                output,
-                { cancellationSignal: controller.signal }
-            );
+            const pending = buildDeviceChain(offlineContext(), [makeDevice('levain-1', 'levain')], input, output, {
+                cancellationSignal: controller.signal,
+            });
 
             // No cancellation arrives, yet the 30-second backstop still fires:
             // the caller signal must not have replaced the deadline.
@@ -484,7 +482,7 @@ describe('buildDeviceChain offline instrument setup — cancellation (#4440)', (
         const { input, output } = makeChainEnds();
         const controller = new AbortController();
 
-        const pending = buildDeviceChain({} as BaseAudioContext, [makeDevice('levain-1', 'levain')], input, output, {
+        const pending = buildDeviceChain(offlineContext(), [makeDevice('levain-1', 'levain')], input, output, {
             cancellationSignal: controller.signal,
         });
 
@@ -509,16 +507,401 @@ describe('buildDeviceChain offline instrument setup — cancellation (#4440)', (
         });
         const { input, output } = makeChainEnds();
 
-        const entries = await buildDeviceChain(
-            {} as BaseAudioContext,
-            [makeDevice('levain-1', 'levain')],
-            input,
-            output
-        );
+        const entries = await buildDeviceChain(offlineContext(), [makeDevice('levain-1', 'levain')], input, output);
 
         // The freeze path passes no signal: its degrade-to-silent contract is
         // unchanged by the cancellation wiring.
         expect(entries.map((entry) => entry.deviceId)).toEqual(['levain-1']);
         expect(entries[0]?.instrumentControls).toBeTypeOf('object');
+    });
+
+    it('refuses an active contributing Grinder whose offline NAM hydration fails instead of degrading', async () => {
+        const destroy = vi.fn();
+        creators.createGrinderNode.mockResolvedValueOnce({
+            workletNode,
+            ready: Promise.resolve({}),
+            applyOfflineNeuralPatch: vi.fn(),
+            completeOfflineSetup: vi.fn().mockResolvedValue(undefined),
+            destroy,
+        });
+        setAudioDeviceRuntimeSink({
+            ...createNoopAudioDeviceRuntimeSink(),
+            prepareOfflineInstrument: () =>
+                Promise.reject(new Error('Imported Grinder NAM content is unavailable in the neural library')),
+        });
+        const { input, output } = makeChainEnds();
+
+        await expect(
+            buildDeviceChain(
+                {} as BaseAudioContext,
+                [
+                    {
+                        id: 'grinder-1',
+                        name: 'Grinder',
+                        type: 'grinder',
+                        bypassed: false,
+                        parameterValues: { neuralModelMode: 1, neuralCustomModelDigest0: 0x1234 },
+                    },
+                ],
+                input,
+                output
+            )
+        ).rejects.toMatchObject({
+            failureKind: 'offline-grinder-setup',
+            cause: expect.objectContaining({
+                message: 'Imported Grinder NAM content is unavailable in the neural library',
+            }),
+        });
+        expect(destroy).toHaveBeenCalledTimes(1);
+    });
+
+    it('skips offline hydration for a bypassed Grinder device', async () => {
+        const prepareOfflineInstrument = vi.fn(() => Promise.resolve());
+        setAudioDeviceRuntimeSink({ ...createNoopAudioDeviceRuntimeSink(), prepareOfflineInstrument });
+        const { input, output } = makeChainEnds();
+
+        const entries = await buildDeviceChain(
+            {} as BaseAudioContext,
+            [
+                {
+                    id: 'grinder-bypassed',
+                    name: 'Grinder',
+                    type: 'grinder',
+                    bypassed: true,
+                    parameterValues: { neuralModelMode: 1, neuralCustomModelDigest0: 0x1234 },
+                },
+            ],
+            input,
+            output
+        );
+
+        expect(entries).toEqual([]);
+        expect(prepareOfflineInstrument).not.toHaveBeenCalled();
+    });
+
+    it('hydrates an active Grinder with applyPatch before completeOfflineSetup resolves and runs setup once', async () => {
+        const events: string[] = [];
+        const applyOfflineNeuralPatch = vi.fn((patch: Record<string, unknown>) => {
+            events.push(`apply-patch:${String(patch.neuralModelMode)}`);
+        });
+        const completeOfflineSetup = vi.fn(async () => {
+            events.push('complete-offline-setup');
+        });
+        creators.createGrinderNode.mockResolvedValueOnce({
+            workletNode,
+            ready: Promise.resolve({}),
+            applyOfflineNeuralPatch,
+            completeOfflineSetup,
+            destroy: vi.fn(),
+        });
+        const prepareOfflineInstrument = vi.fn(
+            async (input: { applyPatch?: (patch: Record<string, unknown>) => void }) => {
+                events.push('prepare-start');
+                input.applyPatch?.({ neuralModelMode: 'imported', modelJson: '{"architecture":"Linear"}' });
+                events.push('prepare-end');
+            }
+        );
+        setAudioDeviceRuntimeSink({ ...createNoopAudioDeviceRuntimeSink(), prepareOfflineInstrument });
+        const { input, output } = makeChainEnds();
+
+        const entries = await buildDeviceChain(
+            offlineContext(),
+            [
+                {
+                    id: 'grinder-active',
+                    name: 'Grinder',
+                    type: 'grinder',
+                    bypassed: false,
+                    parameterValues: { neuralModelMode: 1, neuralCustomModelDigest0: 0x1234 },
+                },
+            ],
+            input,
+            output
+        );
+
+        expect(entries).toHaveLength(1);
+        expect(prepareOfflineInstrument).toHaveBeenCalledTimes(1);
+        expect(applyOfflineNeuralPatch).toHaveBeenCalledExactlyOnceWith({
+            neuralModelMode: 'imported',
+            modelJson: '{"architecture":"Linear"}',
+        });
+        expect(events).toEqual(['prepare-start', 'apply-patch:imported', 'prepare-end', 'complete-offline-setup']);
+    });
+
+    it('destroys a muted Grinder strategy when fallback offline setup rejects', async () => {
+        const destroy = vi.fn();
+        creators.createGrinderNode.mockResolvedValueOnce({
+            workletNode,
+            ready: Promise.resolve({}),
+            destroy,
+        });
+        setAudioDeviceRuntimeSink({
+            ...createNoopAudioDeviceRuntimeSink(),
+            prepareOfflineInstrument: () => Promise.reject(new Error('NAM model missing')),
+        });
+        const { input, output } = makeChainEnds();
+
+        const entries = await buildDeviceChain(
+            {} as BaseAudioContext,
+            [
+                {
+                    id: 'grinder-muted',
+                    name: 'Grinder',
+                    type: 'grinder',
+                    bypassed: false,
+                    parameterValues: { neuralModelMode: 1, neuralCustomModelDigest0: 0x1234 },
+                },
+            ],
+            input,
+            output,
+            { contributesAudio: false }
+        );
+
+        expect(entries).toEqual([]);
+        expect(destroy).toHaveBeenCalledTimes(1);
+    });
+
+    it('forwards applyPatch to a captured Grinder setup in context.instruments before completeOfflineSetup and propagates failure', async () => {
+        const events: string[] = [];
+        const applyOfflineNeuralPatch = vi.fn((patch: Record<string, unknown>) => {
+            events.push(`apply-patch:${String(patch.neuralModelMode)}`);
+        });
+        const completeOfflineSetup = vi.fn(async () => {
+            events.push('complete-offline-setup');
+        });
+        creators.createGrinderNode.mockResolvedValueOnce({
+            workletNode,
+            ready: Promise.resolve({}),
+            applyOfflineNeuralPatch,
+            completeOfflineSetup,
+            destroy: vi.fn(),
+        });
+        const capturedSetup = vi.fn(async (input: { applyPatch?: (patch: Record<string, unknown>) => void }) => {
+            events.push('captured-start');
+            input.applyPatch?.({ neuralModelMode: 'imported', modelJson: '{"architecture":"Linear"}' });
+            events.push('captured-end');
+        });
+        const { input, output } = makeChainEnds();
+
+        const entries = await buildDeviceChain(
+            offlineContext(),
+            [
+                {
+                    id: 'grinder-captured',
+                    name: 'Grinder',
+                    type: 'grinder',
+                    bypassed: false,
+                    parameterValues: { neuralModelMode: 1, neuralCustomModelDigest0: 0x1234 },
+                },
+            ],
+            input,
+            output,
+            { instruments: new Map([['grinder-captured', capturedSetup]]) }
+        );
+
+        expect(entries).toHaveLength(1);
+        expect(capturedSetup).toHaveBeenCalledTimes(1);
+        expect(applyOfflineNeuralPatch).toHaveBeenCalledExactlyOnceWith({
+            neuralModelMode: 'imported',
+            modelJson: '{"architecture":"Linear"}',
+        });
+        expect(events).toEqual(['captured-start', 'apply-patch:imported', 'captured-end', 'complete-offline-setup']);
+
+        const destroyFailed = vi.fn();
+        creators.createGrinderNode.mockResolvedValueOnce({
+            workletNode,
+            ready: Promise.resolve({}),
+            applyOfflineNeuralPatch: vi.fn(),
+            completeOfflineSetup: vi.fn().mockResolvedValue(undefined),
+            destroy: destroyFailed,
+        });
+        const failingCaptured = vi.fn(async () => {
+            throw new Error('Captured Grinder NAM missing');
+        });
+        const ends2 = makeChainEnds();
+
+        await expect(
+            buildDeviceChain(
+                {} as BaseAudioContext,
+                [
+                    {
+                        id: 'grinder-captured-fail',
+                        name: 'Grinder',
+                        type: 'grinder',
+                        bypassed: false,
+                        parameterValues: { neuralModelMode: 1, neuralCustomModelDigest0: 0x1234 },
+                    },
+                ],
+                ends2.input,
+                ends2.output,
+                { instruments: new Map([['grinder-captured-fail', failingCaptured]]) }
+            )
+        ).rejects.toMatchObject({
+            failureKind: 'offline-grinder-setup',
+            cause: expect.objectContaining({ message: 'Captured Grinder NAM missing' }),
+        });
+        expect(destroyFailed).toHaveBeenCalledTimes(1);
+    });
+
+    it('wraps a contributing Grinder fallback setup failure into OfflineGrinderSetupError and destroys the strategy', async () => {
+        const destroy = vi.fn();
+        creators.createGrinderNode.mockResolvedValueOnce({
+            workletNode,
+            ready: Promise.resolve({}),
+            destroy,
+        });
+        setAudioDeviceRuntimeSink({
+            ...createNoopAudioDeviceRuntimeSink(),
+            prepareOfflineInstrument: () => Promise.reject(new Error('Fallback Grinder NAM missing')),
+        });
+        const { input, output } = makeChainEnds();
+
+        await expect(
+            buildDeviceChain(
+                {} as BaseAudioContext,
+                [
+                    {
+                        id: 'grinder-fallback-fail',
+                        name: 'Grinder',
+                        type: 'grinder',
+                        bypassed: false,
+                        parameterValues: { neuralModelMode: 1, neuralCustomModelDigest0: 0x1234 },
+                    },
+                ],
+                input,
+                output,
+                { contributesAudio: true }
+            )
+        ).rejects.toMatchObject({
+            failureKind: 'offline-grinder-setup',
+            cause: expect.objectContaining({ message: 'Fallback Grinder NAM missing' }),
+        });
+        expect(destroy).toHaveBeenCalledTimes(1);
+    });
+
+    it('rethrows an existing OfflineGrinderSetupError on the fallback Grinder path without double-wrapping', async () => {
+        const destroy = vi.fn();
+        creators.createGrinderNode.mockResolvedValueOnce({
+            workletNode,
+            ready: Promise.resolve({}),
+            destroy,
+        });
+        const originalError = createOfflineGrinderSetupError(new Error('already wrapped fallback Grinder error'));
+        setAudioDeviceRuntimeSink({
+            ...createNoopAudioDeviceRuntimeSink(),
+            prepareOfflineInstrument: () => Promise.reject(originalError),
+        });
+        const { input, output } = makeChainEnds();
+
+        const caught = await buildDeviceChain(
+            {} as BaseAudioContext,
+            [
+                {
+                    id: 'grinder-fallback-existing-error',
+                    name: 'Grinder',
+                    type: 'grinder',
+                    bypassed: false,
+                    parameterValues: { neuralModelMode: 1, neuralCustomModelDigest0: 0x1234 },
+                },
+            ],
+            input,
+            output,
+            { contributesAudio: true }
+        ).catch((error: unknown) => error);
+
+        expect(caught).toBe(originalError);
+        expect(destroy).toHaveBeenCalledTimes(1);
+    });
+
+    it('releases earlier built strategies in the chain when a later Grinder refuses offline setup', async () => {
+        const destroyEarlier = vi.fn();
+        const destroyGrinder = vi.fn();
+        const glutenWorklet = new FakeAudioWorkletNode(1);
+        creators.createGlutenNode.mockResolvedValueOnce({
+            workletNode: glutenWorklet,
+            ready: Promise.resolve({}),
+            destroy: destroyEarlier,
+        });
+        creators.createGrinderNode.mockResolvedValueOnce({
+            workletNode,
+            ready: Promise.resolve({}),
+            applyOfflineNeuralPatch: vi.fn(),
+            completeOfflineSetup: vi.fn().mockResolvedValue(undefined),
+            destroy: destroyGrinder,
+        });
+        setAudioDeviceRuntimeSink({
+            ...createNoopAudioDeviceRuntimeSink(),
+            prepareOfflineInstrument: ({ deviceType }) => {
+                if (deviceType === 'grinder') {
+                    return Promise.reject(
+                        new Error('Imported Grinder NAM content is unavailable in the neural library')
+                    );
+                }
+                return Promise.resolve();
+            },
+        });
+        const { input, output } = makeChainEnds();
+
+        await expect(
+            buildDeviceChain(
+                {} as BaseAudioContext,
+                [
+                    makeDevice('gluten-earlier', 'gluten'),
+                    {
+                        id: 'grinder-later',
+                        name: 'Grinder',
+                        type: 'grinder',
+                        bypassed: false,
+                        parameterValues: { neuralModelMode: 1, neuralCustomModelDigest0: 0x1234 },
+                    },
+                ],
+                input,
+                output,
+                { contributesAudio: true }
+            )
+        ).rejects.toMatchObject({ failureKind: 'offline-grinder-setup' });
+
+        expect(destroyEarlier).toHaveBeenCalledTimes(1);
+        expect(destroyGrinder).toHaveBeenCalledTimes(1);
+    });
+
+    it('forwards device.parameterValues to prepareOfflineInstrument on uncaptured offline renders', async () => {
+        const prepareOfflineInstrument = vi.fn(() => Promise.resolve());
+        const completeOfflineSetup = vi.fn(() => Promise.resolve());
+        const applyOfflineNeuralPatch = vi.fn();
+        creators.createGrinderNode.mockResolvedValueOnce({
+            workletNode,
+            ready: Promise.resolve({}),
+            applyOfflineNeuralPatch,
+            completeOfflineSetup,
+            destroy: vi.fn(),
+        });
+        setAudioDeviceRuntimeSink({ ...createNoopAudioDeviceRuntimeSink(), prepareOfflineInstrument });
+        const { input, output } = makeChainEnds();
+        const parameterValues = { neuralModelMode: 1, neuralCustomModelDigest0: 0x1234 };
+
+        await buildDeviceChain(
+            offlineContext(),
+            [
+                {
+                    id: 'grinder-uncaptured',
+                    name: 'Grinder',
+                    type: 'grinder',
+                    bypassed: false,
+                    parameterValues,
+                },
+            ],
+            input,
+            output
+        );
+
+        expect(prepareOfflineInstrument).toHaveBeenCalledWith(
+            expect.objectContaining({
+                deviceId: 'grinder-uncaptured',
+                deviceType: 'grinder',
+                parameterValues,
+                applyPatch: expect.any(Function),
+            })
+        );
     });
 });

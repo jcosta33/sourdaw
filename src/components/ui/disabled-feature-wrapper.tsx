@@ -43,9 +43,7 @@ export function DisabledFeatureWrapper({
                         <span className="pointer-events-none">{children(true)}</span>
                     </span>
                 </TooltipTrigger>
-                <TooltipContent side="top" className="max-w-64 text-center">
-                    {reason}
-                </TooltipContent>
+                <TooltipContent side="top">{reason}</TooltipContent>
             </Tooltip>
         </TooltipProvider>
     );

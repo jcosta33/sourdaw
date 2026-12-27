@@ -114,7 +114,7 @@ describe('projectNativeOfflineMidiCommands — a hosted instrument’s stored co
         const [command] = projectNativeOfflineMidiCommands({
             track: keys,
             hostedRuntime,
-            durationSeconds: 4,
+            regionEndSeconds: 4,
             compensationDelaySeconds: COMPENSATION_SECONDS,
             source: {
                 notesByClipId: { 'clip-a': [{ id: 'n1', pitch: 60, startBeat: 1, duration: 1, velocity: 100 }] },
@@ -139,6 +139,7 @@ describe('projectNativeOfflineMidiCommands — a hosted instrument’s stored co
                     pitchBendByClipId: { 'clip-a': [{ id: 'bend', value: -8192, beat: 2, channel: 0 }] },
                     projectClipControllers: projectClipControllerEvents,
                     projectChannelBend,
+                    registeredParameterChase: 'none',
                 },
             },
         });
@@ -187,7 +188,7 @@ describe('projectNativeOfflineMidiCommands — a hosted instrument’s stored co
         const [command] = projectNativeOfflineMidiCommands({
             track: keys,
             hostedRuntime,
-            durationSeconds: 4,
+            regionEndSeconds: 4,
             compensationDelaySeconds: 0,
             source: {
                 notesByClipId: {},
@@ -217,6 +218,7 @@ describe('projectNativeOfflineMidiCommands — a hosted instrument’s stored co
                     pitchBendByClipId: {},
                     projectClipControllers: projectClipControllerEvents,
                     projectChannelBend,
+                    registeredParameterChase: 'none',
                 },
             },
         });
@@ -225,5 +227,166 @@ describe('projectNativeOfflineMidiCommands — a hosted instrument’s stored co
             { time: 0.5, channel: 0, message: { kind: 'control-change', controller: 64, value: 127 } },
             { time: 1.5, channel: 0, message: { kind: 'control-change', controller: 64, value: 0 } },
         ]);
+    });
+});
+
+describe('projectNativeOfflineMidiCommands — the region end', () => {
+    // 120 BPM: a beat is 0.5 s. The notes sound 0.5-1 s and 1.5-2 s; the pedal goes down at 1.5 s
+    // and the arrangement lifts it at 1.875 s, a beat before the clip ends.
+    const pedalDown = { id: 'down', controller: 64, value: 127, beat: 3, channel: 0 };
+    const pedalUp = { id: 'up', controller: 64, value: 0, beat: 3.75, channel: 0 };
+    const source = {
+        notesByClipId: {
+            'clip-a': [
+                { id: 'n1', pitch: 60, startBeat: 1, duration: 1, velocity: 100 },
+                { id: 'n2', pitch: 64, startBeat: 3, duration: 1, velocity: 100 },
+            ],
+        },
+        takeLanes: null,
+        tempoTimeline: liveTempoTimeline,
+        probabilitySeed: 1,
+        defaultTempo: 120,
+        sampleRate: SAMPLE_RATE,
+        changes: [],
+        projectPpqEndpoints,
+        projectMidiEvents,
+        selectProbability: shouldPlayMidiEvent,
+        projectChordPitch: null,
+        resolveArticulationId: null,
+        hostedChannelMessages: {
+            ccByClipId: { 'clip-a': [pedalDown, pedalUp] },
+            pitchBendByClipId: {},
+            projectClipControllers: projectClipControllerEvents,
+            projectChannelBend,
+            registeredParameterChase: 'none',
+        },
+    } satisfies Parameters<typeof projectNativeOfflineMidiCommands>[0]['source'];
+
+    function project(regionEndSeconds: number, compensationDelaySeconds = 0, pedalRows = [pedalDown, pedalUp]) {
+        const [command] = projectNativeOfflineMidiCommands({
+            track: keys,
+            hostedRuntime,
+            regionEndSeconds,
+            compensationDelaySeconds,
+            source: {
+                ...source,
+                hostedChannelMessages: {
+                    ...source.hostedChannelMessages,
+                    ccByClipId: { 'clip-a': pedalRows },
+                },
+            },
+        });
+        return command?.notes;
+    }
+
+    function pedalLifts(events: ReturnType<typeof project>) {
+        return (events ?? []).filter(
+            (event) => 'message' in event && event.message.kind === 'control-change' && event.message.value === 0
+        );
+    }
+
+    it('sends no note or controller that starts after the region end', () => {
+        expect(project(1.25)).toEqual([
+            { time: 0.5, note: 60, velocity: 100, channel: 0, isNoteOn: true },
+            { time: 1, note: 60, velocity: 0, channel: 0, isNoteOn: false },
+        ]);
+    });
+
+    it('releases a note held across the region end at the region end', () => {
+        expect(project(0.75)).toEqual([
+            { time: 0.5, note: 60, velocity: 100, channel: 0, isNoteOn: true },
+            { time: 0.75, note: 60, velocity: 0, channel: 0, isNoteOn: false },
+        ]);
+    });
+
+    it('moves the clamped release with the strip’s compensation, like every other event', () => {
+        expect(project(0.75, COMPENSATION_SECONDS)).toEqual([
+            { time: 0.5 + COMPENSATION_SECONDS, note: 60, velocity: 100, channel: 0, isNoteOn: true },
+            { time: 0.75 + COMPENSATION_SECONDS, note: 60, velocity: 0, channel: 0, isNoteOn: false },
+        ]);
+    });
+
+    it('lifts a pedal still down at the region end, at the region end', () => {
+        // The pedal goes down at 1.5 s and the region ends at 1.75 s, so its stored lift at 1.875 s never plays.
+        expect(pedalLifts(project(1.75))).toEqual([
+            { time: 1.75, channel: 0, message: { kind: 'control-change', controller: 64, value: 0 } },
+        ]);
+    });
+
+    it('leaves a pedal down at the region end when the arrangement never lifts it later', () => {
+        // A whole-song range ends with the content: no move follows, so the pedal stays down as on main.
+        expect(pedalLifts(project(1.75, 0, [pedalDown]))).toEqual([]);
+    });
+
+    it('counts a closing-line lift on the clip end as the later move that lifts the pedal', () => {
+        const closingLift = { id: 'close', controller: 64, value: 0, beat: 4, channel: 0 };
+
+        expect(pedalLifts(project(1.75, 0, [pedalDown, closingLift]))).toEqual([
+            { time: 1.75, channel: 0, message: { kind: 'control-change', controller: 64, value: 0 } },
+        ]);
+    });
+
+    it('reads a half-pressed sustain as down, since only zero lifts it', () => {
+        const halfDown = { ...pedalDown, value: 40 };
+
+        expect(pedalLifts(project(1.75, 0, [halfDown, pedalUp]))).toEqual([
+            { time: 1.75, channel: 0, message: { kind: 'control-change', controller: 64, value: 0 } },
+        ]);
+    });
+
+    it('leaves a pedal down when the only later move is another press', () => {
+        const laterPress = { ...pedalDown, id: 'press-again', beat: 3.75 };
+
+        expect(pedalLifts(project(1.75, 0, [pedalDown, laterPress]))).toEqual([]);
+    });
+
+    it('lifts a pedal whose later press is followed by a later release', () => {
+        const laterPress = { ...pedalDown, id: 'press-again', beat: 3.5 };
+        const laterRelease = { ...pedalUp, beat: 3.75 };
+
+        expect(pedalLifts(project(1.75, 0, [pedalDown, laterPress, laterRelease]))).toEqual([
+            { time: 1.75, channel: 0, message: { kind: 'control-change', controller: 64, value: 0 } },
+        ]);
+    });
+
+    it.each([0, COMPENSATION_SECONDS])(
+        'plays one lift at the region end of a whole-song range whose clip lifts the pedal on its end (compensation %s)',
+        (compensation) => {
+            // The region ends exactly on the clip end (2 s). The closing-line lift on that frame is the
+            // only lift, where main played it at that same time: the region end stands in for it.
+            const closingLift = { id: 'close', controller: 64, value: 0, beat: 4, channel: 0 };
+            const events = project(2, compensation, [pedalDown, closingLift]) ?? [];
+
+            expect(pedalLifts(events)).toEqual([
+                { time: 2 + compensation, channel: 0, message: { kind: 'control-change', controller: 64, value: 0 } },
+            ]);
+            // The pedal moves are what main sent for this input: the press, then the lift on the clip end.
+            expect(events.filter((event) => 'message' in event && event.message.kind === 'control-change')).toEqual([
+                {
+                    time: 1.5 + compensation,
+                    channel: 0,
+                    message: { kind: 'control-change', controller: 64, value: 127 },
+                },
+                { time: 2 + compensation, channel: 0, message: { kind: 'control-change', controller: 64, value: 0 } },
+            ]);
+        }
+    );
+
+    it('moves that lift with the strip’s compensation, like every other event', () => {
+        const lifts = pedalLifts(project(1.75, COMPENSATION_SECONDS));
+
+        expect(lifts).toEqual([
+            {
+                time: 1.75 + COMPENSATION_SECONDS,
+                channel: 0,
+                message: { kind: 'control-change', controller: 64, value: 0 },
+            },
+        ]);
+    });
+
+    it('adds no lift when the pedal has not gone down by the region end', () => {
+        const messages = (project(1.25) ?? []).filter((event) => 'message' in event);
+
+        expect(messages).toEqual([]);
     });
 });

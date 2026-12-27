@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
     getAutomationLanes,
     getAutomationValueAtBeat,
+    isValidAutomationTimeStateRestorePlan,
     prepareAutomationTimeOperation,
     prepareAutomationTimeStateRestore,
     restoreAutomationSnapshot,
@@ -60,6 +61,7 @@ vi.mock('../../../stores/markerStore', async (importOriginal) => {
 });
 
 import { TrackDummy } from '../../../__tests__/TrackDummy';
+import { type Clip } from '../../../models/Track';
 import { createWarpMarker, defaultWarpState, type WarpState } from '../../../models/WarpMarker';
 import {
     __resetGainEnvelopesForTest,
@@ -68,8 +70,11 @@ import {
     setEnvelope,
 } from '../../../stores/gainEnvelopeStore';
 import { setWarpState, warpStates } from '../../../stores/warpStates';
+import { collectTimeOperationPlanBufferIds } from '../collectTimeOperationPlanBufferIds';
 import { createUndoableGlobalTimeOperation } from '../createUndoableGlobalTimeOperation';
 import { executeGlobalTimeOperation } from '../executeGlobalTimeOperation';
+import { timeOperationRestorePlan } from '../prepareTimeOperationStateRestore';
+import { reverseRestorePlan } from '../reverseRestorePlan';
 import { setTimeOperationDependencies } from '../timeOperationDependencies';
 
 function createClip(input: { id: string; startBeat: number; endBeat: number }) {
@@ -148,7 +153,7 @@ function createWarpState(): WarpState {
 }
 
 /** Only Automation runs for real; the other owners stay out of the way. */
-function registerRealAutomationDependencies() {
+function registerRealAutomationDependencies(validateAutomationPlan: (value: unknown) => boolean = () => false) {
     const idle = {
         status: 'ready' as const,
         hasChanges: false,
@@ -158,7 +163,11 @@ function registerRealAutomationDependencies() {
         revert: () => true,
     };
     setTimeOperationDependencies({
-        savedRestorePlanValidators: { automation: () => false, midi: () => false, timelineMap: () => false },
+        savedRestorePlanValidators: {
+            automation: validateAutomationPlan,
+            midi: () => false,
+            timelineMap: () => false,
+        },
         prepareAutomationTimeOperation,
         prepareAutomationTimeStateRestore,
         prepareTimelineMapTimeOperation: () => idle,
@@ -281,6 +290,51 @@ describe('global time operations retire per-clip satellite data', () => {
         expect(warpStates.get('straddler')).toEqual(createWarpState());
     });
 
+    it('moves the satellites of a faded clip whose head is deleted and accepts its saved undo and redo plans', () => {
+        const straddler = {
+            ...createClip({ id: 'straddler', startBeat: 4, endBeat: 12 }),
+            fadeInBeats: 1.5,
+            fadeOutBeats: 2.5,
+        };
+        setTracks([straddler]);
+        restoreAutomationSnapshot({ lanes: [createLane({ id: 'lane-clip', clipId: 'straddler', beat: 10 })] });
+        setEnvelope('straddler', createGainEnvelope('straddler'));
+        setWarpState('straddler', createWarpState());
+        registerRealAutomationDependencies(isValidAutomationTimeStateRestorePlan);
+        const liveClips = () => (mocks.trackState.value as { tracks: Array<{ clips: Clip[] }> }).tracks[0]!.clips;
+
+        const range = { startBeat: 0, endBeat: 8 };
+        const initialResult = executeGlobalTimeOperation({ operation: { type: 'delete', ...range } });
+        expect(initialResult.status).toBe('applied');
+        if (initialResult.status !== 'applied') {
+            throw new Error('Expected an applied delete');
+        }
+        const survivor = liveClips()[0]!;
+        expect([survivor.fadeInBeats, survivor.fadeOutBeats]).toEqual([0, 2.5]);
+        expect(survivor.id).not.toBe('straddler');
+        const expectSatellitesOn = (heldBy: string, emptied: string) => {
+            expect(getAutomationLanes()[0]?.clipId).toBe(heldBy);
+            expect(getEnvelope(heldBy)).toEqual({ ...createGainEnvelope('straddler'), clipId: heldBy });
+            expect(getEnvelope(emptied)).toBeUndefined();
+            expect(warpStates.get(heldBy)).toEqual(createWarpState());
+            expect(warpStates.has(emptied)).toBe(false);
+        };
+        expectSatellitesOn(survivor.id, 'straddler');
+
+        // A saved session entry is replayable only when both directions name the survivor the delete produced.
+        expect(timeOperationRestorePlan.isValid(initialResult.inversePlan, range)).toBe(true);
+        expect(timeOperationRestorePlan.isValid(reverseRestorePlan(initialResult.inversePlan), range)).toBe(true);
+
+        const transaction = createUndoableGlobalTimeOperation({ initialResult });
+        transaction.undo();
+        expect(liveClips()).toEqual([straddler]);
+        expectSatellitesOn('straddler', survivor.id);
+
+        transaction.redo();
+        expect(liveClips()).toEqual([survivor]);
+        expectSatellitesOn(survivor.id, 'straddler');
+    });
+
     it('undoes and redoes a delete over a clip carrying a hand-placed warp marker', () => {
         setTracks([
             createClip({ id: 'warped', startBeat: 0, endBeat: 4 }),
@@ -351,6 +405,184 @@ describe('global time operations retire per-clip satellite data', () => {
         expect(laneIds()).toEqual(['lane-track']);
         expect(getEnvelope('automated')).toBeUndefined();
         expect(warpStates.has('automated')).toBe(false);
+    });
+
+    it('retires and restores the satellites of a deleted inactive-alternative clip', () => {
+        const inactiveClip = {
+            ...createClip({ id: 'inactive-automated', startBeat: 0, endBeat: 4 }),
+            audioBufferId: 'inactive-buffer',
+        };
+        mocks.trackState.value = {
+            tracks: [
+                TrackDummy.create({
+                    id: 'track-1',
+                    kind: 'audio',
+                    activeAlternativeId: 'alt-active',
+                    clips: [],
+                    alternatives: [
+                        { id: 'alt-active', name: 'Active', clips: [] },
+                        { id: 'alt-inactive', name: 'Inactive', clips: [inactiveClip] },
+                    ],
+                }),
+            ],
+            selectedTrackId: 'track-1',
+            ghostClips: [],
+        };
+        mocks.markerState.value = { markers: [], sections: [] };
+        restoreAutomationSnapshot({
+            lanes: [createLane({ id: 'lane-inactive', clipId: 'inactive-automated', beat: 2 })],
+        });
+        setEnvelope('inactive-automated', createGainEnvelope('inactive-automated'));
+        setWarpState('inactive-automated', createWarpState());
+        registerRealAutomationDependencies();
+
+        const initialResult = executeGlobalTimeOperation({
+            operation: { type: 'delete', startBeat: 0, endBeat: 4 },
+        });
+        expect(initialResult.status).toBe('applied');
+        if (initialResult.status !== 'applied') {
+            throw new Error('Expected an applied delete');
+        }
+        expect(collectTimeOperationPlanBufferIds(initialResult.inversePlan)).toContain('inactive-buffer');
+        const transaction = createUndoableGlobalTimeOperation({ initialResult });
+
+        expect(laneIds()).toEqual([]);
+        expect(getEnvelope('inactive-automated')).toBeUndefined();
+        expect(warpStates.has('inactive-automated')).toBe(false);
+
+        transaction.undo();
+
+        expect(laneIds()).toEqual(['lane-inactive']);
+        expect(getAutomationLanes()[0]?.clipId).toBe('inactive-automated');
+        expect(getEnvelope('inactive-automated')).toEqual(createGainEnvelope('inactive-automated'));
+        expect(warpStates.get('inactive-automated')).toEqual(createWarpState());
+
+        transaction.redo();
+
+        expect(laneIds()).toEqual([]);
+        expect(getEnvelope('inactive-automated')).toBeUndefined();
+        expect(warpStates.has('inactive-automated')).toBe(false);
+    });
+
+    it('splits an inserted inactive-alternative audio clip with its satellites', () => {
+        mocks.trackState.value = {
+            tracks: [
+                TrackDummy.create({
+                    id: 'track-1',
+                    kind: 'audio',
+                    activeAlternativeId: 'alt-active',
+                    clips: [],
+                    alternatives: [
+                        { id: 'alt-active', name: 'Active', clips: [] },
+                        {
+                            id: 'alt-inactive',
+                            name: 'Inactive',
+                            clips: [createClip({ id: 'inactive-straddler', startBeat: 0, endBeat: 16 })],
+                        },
+                    ],
+                }),
+            ],
+            selectedTrackId: 'track-1',
+            ghostClips: [],
+        };
+        mocks.markerState.value = { markers: [], sections: [] };
+        const initialLane = {
+            ...createLane({ id: 'lane-inactive-clip', clipId: 'inactive-straddler', beat: 2 }),
+            points: [
+                { beat: 2, value: 0.2, curve: 'linear' as const, tension: 0 },
+                { beat: 10, value: 0.8, curve: 'linear' as const, tension: 0 },
+            ],
+        };
+        restoreAutomationSnapshot({ lanes: [initialLane] });
+        const initialEnvelope: ClipGainEnvelope = {
+            clipId: 'inactive-straddler',
+            enabled: true,
+            points: [
+                { id: 'inactive-left', beatOffset: 2, gainDb: -3 },
+                { id: 'inactive-right', beatOffset: 10, gainDb: -9 },
+            ],
+        };
+        setEnvelope('inactive-straddler', initialEnvelope);
+        const initialWarp: WarpState = {
+            ...defaultWarpState,
+            enabled: true,
+            markers: [
+                { id: 'warp-inactive-before', originalBeat: 1, warpedBeat: 1, origin: 'user', locked: false },
+                { id: 'warp-inactive-after', originalBeat: 8, warpedBeat: 8.5, origin: 'user', locked: false },
+            ],
+        };
+        setWarpState('inactive-straddler', initialWarp);
+        registerRealAutomationDependencies();
+        const inactiveClipsNow = () => {
+            const state = mocks.trackState.value as {
+                tracks: Array<{
+                    alternatives: Array<{
+                        id: string;
+                        clips: Array<{ id: string; startBeat: number; endBeat: number }>;
+                    }>;
+                }>;
+            };
+            return state.tracks[0]?.alternatives.find((alternative) => alternative.id === 'alt-inactive')?.clips ?? [];
+        };
+
+        const initialResult = executeGlobalTimeOperation({
+            operation: { type: 'insert', atBeat: 4, durationBeats: 4 },
+        });
+        expect(initialResult.status).toBe('applied');
+        if (initialResult.status !== 'applied') {
+            throw new Error('Expected an applied insert');
+        }
+        const appliedInactiveClips = structuredClone(inactiveClipsNow());
+        const rightClipId = appliedInactiveClips[1]?.id;
+        expect(rightClipId).toBeDefined();
+        if (rightClipId === undefined) {
+            throw new Error('Expected an inactive-alternative right fragment clip id');
+        }
+        expect(appliedInactiveClips.map((clip) => [clip.id, clip.startBeat, clip.endBeat])).toEqual([
+            ['inactive-straddler', 0, 4],
+            [rightClipId, 8, 20],
+        ]);
+
+        const leftEnvelope = getEnvelope('inactive-straddler');
+        expect(leftEnvelope?.points.map((point) => point.beatOffset)).toEqual([2, 4, 10]);
+        expect(leftEnvelope?.points.find((point) => point.beatOffset === 4)?.gainDb).toBe(-4.5);
+        expect(warpStates.get('inactive-straddler')).toEqual({
+            ...initialWarp,
+            markers: [{ id: 'warp-inactive-before', originalBeat: 1, warpedBeat: 1, origin: 'user', locked: false }],
+        });
+        const rightEnvelope = getEnvelope(rightClipId);
+        expect(rightEnvelope?.points.map((point) => point.beatOffset)).toEqual([-2, 0, 6]);
+        expect(rightEnvelope?.points.find((point) => point.beatOffset === 6)?.gainDb).toBe(-9);
+        expect(warpStates.get(rightClipId)).toEqual({
+            ...initialWarp,
+            markers: [{ id: 'warp-inactive-after', originalBeat: 8, warpedBeat: 8.5, origin: 'user', locked: false }],
+        });
+        const rightLane = getAutomationLanes().find((lane) => lane.clipId === rightClipId);
+        expect(rightLane?.points.map((point) => point.beat)).toEqual([8, 14]);
+
+        const transaction = createUndoableGlobalTimeOperation({ initialResult });
+        transaction.undo();
+        expect(inactiveClipsNow().map((clip) => [clip.id, clip.startBeat, clip.endBeat])).toEqual([
+            ['inactive-straddler', 0, 16],
+        ]);
+        expect(getAutomationLanes()).toEqual([initialLane]);
+        expect(getEnvelope('inactive-straddler')).toEqual(initialEnvelope);
+        expect(getEnvelope(rightClipId)).toBeUndefined();
+        expect(warpStates.get('inactive-straddler')).toEqual(initialWarp);
+        expect(warpStates.has(rightClipId)).toBe(false);
+
+        transaction.redo();
+        expect(inactiveClipsNow()).toEqual(appliedInactiveClips);
+        expect(
+            getAutomationLanes()
+                .find((lane) => lane.clipId === rightClipId)
+                ?.points.map((point) => point.beat)
+        ).toEqual([8, 14]);
+        expect(getEnvelope(rightClipId)).toEqual(rightEnvelope);
+        expect(warpStates.get(rightClipId)).toEqual({
+            ...initialWarp,
+            markers: [{ id: 'warp-inactive-after', originalBeat: 8, warpedBeat: 8.5, origin: 'user', locked: false }],
+        });
     });
 
     it('leaves satellites untouched when the operation retires no clip id', () => {

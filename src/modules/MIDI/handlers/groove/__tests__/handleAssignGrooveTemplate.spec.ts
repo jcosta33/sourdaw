@@ -58,6 +58,44 @@ describe('handleAssignGrooveTemplate — isNoop', () => {
         mockedGetAssignment.mockReturnValue(undefined);
         expect(handleAssignGrooveTemplate.isNoop!(action)).toBe(false);
     });
+
+    it('returns true for an unassigned clip assigning groove-straight', () => {
+        const straightAction = {
+            type: 'assignGrooveTemplate' as const,
+            payload: { consumerType: 'clip' as const, consumerId: 'c1', templateId: 'groove-straight', amount: 0.5 },
+        };
+        mockedCanonicalize.mockReturnValue(straightAction.payload);
+        mockedGetAssignment.mockReturnValue(undefined);
+        expect(handleAssignGrooveTemplate.isNoop!(straightAction)).toBe(true);
+    });
+
+    it('returns true for a clip already assigned groove-straight at a different amount', () => {
+        const straightAction = {
+            type: 'assignGrooveTemplate' as const,
+            payload: { consumerType: 'clip' as const, consumerId: 'c1', templateId: 'groove-straight', amount: 0.5 },
+        };
+        mockedCanonicalize.mockReturnValue(straightAction.payload);
+        mockedGetAssignment.mockReturnValue({
+            consumerType: 'clip',
+            consumerId: 'c1',
+            templateId: 'groove-straight',
+            amount: 1,
+        });
+        expect(handleAssignGrooveTemplate.isNoop!(straightAction)).toBe(true);
+    });
+
+    it.each(['yeast-processor', 'toaster-pattern'] as const)(
+        'returns false for unassigned non-clip consumer %s assigning groove-straight',
+        (consumerType) => {
+            const straightAction = {
+                type: 'assignGrooveTemplate' as const,
+                payload: { consumerType, consumerId: 'consumer-1', templateId: 'groove-straight', amount: 0.5 },
+            };
+            mockedCanonicalize.mockReturnValue(straightAction.payload);
+            mockedGetAssignment.mockReturnValue(undefined);
+            expect(handleAssignGrooveTemplate.isNoop!(straightAction)).toBe(false);
+        }
+    );
 });
 
 describe('handleAssignGrooveTemplate — describe', () => {

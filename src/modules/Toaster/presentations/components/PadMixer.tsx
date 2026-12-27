@@ -4,8 +4,8 @@
  */
 import { useEffect, useRef, type ReactElement } from 'react';
 
+import { LatchButton } from '#/components/daw/LatchButton';
 import { Row, Stack } from '#/components/layout';
-import { Button } from '#/components/ui/button';
 
 import { TOASTER_PAD_COUNT, type PadState } from '../../models/ToasterKit';
 
@@ -124,35 +124,37 @@ export const PadMixer = ({ pads, onPadParam }: PadMixerProps): ReactElement => {
 
                     {/* Mute / Solo */}
                     <Row align="stretch" className="mb-0.5 gap-0.5">
-                        <Button
-                            variant="bare"
-                            size="bare"
+                        <LatchButton
+                            active={pad.muted}
+                            variant="mute"
+                            size="icon"
                             type="button"
                             aria-label={`Mute ${pad.name}`}
                             aria-pressed={pad.muted}
                             title={`Mute ${pad.name}`}
-                            className={`flex size-6 items-center justify-center rounded text-[length:var(--text-nano)] font-bold leading-none ${pad.muted ? 'bg-[var(--color-state-danger)]/80 text-surface-panel' : 'bg-surface-inset/50 text-muted-foreground hover:text-foreground'}`}
+                            className="flex size-6 items-center justify-center font-bold leading-none"
                             onClick={() => onPadParam(index, 'muted', pad.muted ? 0 : 1)}
                         >
                             M
-                        </Button>
+                        </LatchButton>
                         {/* Live again: `Pad::set_param` carries a "soloed" arm and
                         `ToasterEngine::note_on` silences every pad that is not
                         soloed while any pad is. It was disabled while that DSP
                         was missing rather than removed, per the standing rule
                         that dead controls get implemented. */}
-                        <Button
-                            variant="bare"
-                            size="bare"
+                        <LatchButton
+                            active={pad.soloed}
+                            variant="solo"
+                            size="icon"
                             type="button"
                             aria-label={`Solo ${pad.name}`}
                             aria-pressed={pad.soloed}
                             title={`Solo ${pad.name}`}
-                            className={`flex size-6 items-center justify-center rounded text-[length:var(--text-nano)] font-bold leading-none ${pad.soloed ? 'bg-[var(--color-state-warning)]/80 text-surface-panel' : 'bg-surface-inset/50 text-muted-foreground hover:text-foreground'}`}
+                            className="flex size-6 items-center justify-center font-bold leading-none"
                             onClick={() => onPadParam(index, 'soloed', pad.soloed ? 0 : 1)}
                         >
                             S
-                        </Button>
+                        </LatchButton>
                     </Row>
 
                     {/* Name */}

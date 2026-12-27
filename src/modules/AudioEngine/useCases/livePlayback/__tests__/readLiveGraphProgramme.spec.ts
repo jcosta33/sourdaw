@@ -12,6 +12,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { type Track } from '#/modules/Arrangement/stores';
+import { tempoMapStore, transportStore } from '#/modules/Transport/stores';
 
 vi.mock('../../latencyCompensation/compensation/getCompensationDelay', () => ({
     getCompensationDelay: vi.fn(() => 0),
@@ -107,6 +108,27 @@ afterEach(() => {
 });
 
 describe('readLiveGraphProgramme', () => {
+    it('witnesses the actual flat projection tempo only when a clock is configured', () => {
+        const transport = transportStore.value;
+        const tempoMap = tempoMapStore.value;
+        if (!transport || !tempoMap) {
+            throw new Error('Expected transport and tempo map');
+        }
+        const input = { stripTracks: [], attachedInstanceIds: new Set<string>(), sampleRate: SAMPLE_RATE };
+        try {
+            transportStore.set({ ...transport, tempo: 130 });
+            tempoMapStore.set({ changes: [] });
+            expect(readLiveGraphProgramme(input).flatTempoBpm).toBeUndefined();
+            configureProjector();
+            expect(readLiveGraphProgramme(input).flatTempoBpm).toBe(130);
+            tempoMapStore.set({ changes: [{ id: 'tempo', beat: 4, tempo: 140, curve: 'instant' }] });
+            expect(readLiveGraphProgramme(input).flatTempoBpm).toBeUndefined();
+        } finally {
+            transportStore.set(transport);
+            tempoMapStore.set(tempoMap);
+        }
+    });
+
     it('names the strips Web Audio is left to voice when there is no clock to place them on', () => {
         const programme = readLiveGraphProgramme({
             stripTracks: [createTrack({ id: 'midi-1', clips: [midiClip()] })],

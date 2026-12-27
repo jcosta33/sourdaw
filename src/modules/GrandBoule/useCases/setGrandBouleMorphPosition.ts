@@ -5,7 +5,7 @@ import { type Store } from '#/infra/store/types';
  *
  * Linearly interpolates every numeric model parameter between model A and
  * model B according to the new morph position, then forwards the blended
- * values through `setParam`.
+ * values through the morph parameter batch.
  */
 
 import { type GrandBouleEngineHandle } from '../repositories/grandBouleEngineHandle';

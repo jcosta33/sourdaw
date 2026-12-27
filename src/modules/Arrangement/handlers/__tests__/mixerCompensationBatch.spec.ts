@@ -242,7 +242,12 @@ describe('agent mixer batches with required compensation', () => {
         expect(reverbSendLevel()).toBe(0.25);
         expect(vocals()?.soloed).toBe(false);
         expect(trackStore.value?.tracks.find((track) => track.id === REVERB_ID)?.soloed).toBe(true);
-        expect(runtimeMocks.engineSetTrackSoloGate).toHaveBeenCalledTimes(soloGateCalls);
+        // Undoing the send re-derives the solo gates for the send fan-out. These
+        // are the send's audit gates, not a second write of the guarded solo inverse.
+        expect(runtimeMocks.engineSetTrackSoloGate.mock.calls.slice(soloGateCalls)).toEqual([
+            [VOCALS_ID, false, { directOutputMuted: true, allowedSendBusIds: expect.any(Set) }],
+            [REVERB_ID, false],
+        ]);
         expect(notifyUserMock).not.toHaveBeenCalled();
     });
 

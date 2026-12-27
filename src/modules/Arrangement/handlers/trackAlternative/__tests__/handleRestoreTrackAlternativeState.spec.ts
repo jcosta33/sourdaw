@@ -90,6 +90,24 @@ describe('handleRestoreTrackAlternativeState', () => {
 
     it('is not undoable — only ever dispatched by the undo engine', () => {
         expect(handleRestoreTrackAlternativeState.undoable).toBe(false);
+        expect(handleRestoreTrackAlternativeState.canReportConflict).toBe(true);
+    });
+
+    it('certifies seeded expected snapshots with valid replacements in canReapplyAfterDivergence', () => {
+        expect(
+            handleRestoreTrackAlternativeState.canReapplyAfterDivergence?.({
+                type: 'restoreTrackAlternativeState',
+                payload: {
+                    trackId: 't1',
+                    expected: { alternatives: [], activeAlternativeId: null, clips: [] },
+                    replacement: {
+                        alternatives: [makeAlternative('alt1', 'Alt 1', [makeClip('c1')])],
+                        activeAlternativeId: 'alt1',
+                        clips: [makeClip('c1')],
+                    },
+                },
+            })
+        ).toBe(true);
     });
 
     it('writes the replacement alternatives, active id, and clips in one store write when the guard passes and the swap is valid', () => {

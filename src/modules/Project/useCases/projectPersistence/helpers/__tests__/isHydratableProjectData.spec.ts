@@ -246,6 +246,29 @@ describe('isHydratableProjectData', () => {
         );
     });
 
+    it('accepts boolean noteStartOnly on pitch bends and rejects non-boolean values', () => {
+        const base = buildValidProjectData();
+        const withBends = (bends: unknown[]) => ({
+            ...base,
+            midi: { notesByClipId: {}, ccByClipId: {}, pitchBendByClipId: { 'clip-1': bends } },
+        });
+
+        expect(
+            isHydratableProjectData(
+                withBends([
+                    { beat: 2, value: 0, channel: 0, noteStartOnly: true },
+                    { beat: 2, value: 4096, channel: 1, channelScoped: true, noteStartOnly: false },
+                ])
+            )
+        ).toBe(true);
+        expect(isHydratableProjectData(withBends([{ beat: 2, value: 0, channel: 0, noteStartOnly: 'yes' }]))).toBe(
+            false
+        );
+        expect(isHydratableProjectData(withBends([{ beat: 2, value: 0, channel: 0, noteStartOnly: null }]))).toBe(
+            false
+        );
+    });
+
     it('accepts a note recorded in a later pass', () => {
         const base = buildValidProjectData();
         const note = { id: 'recorded', pitch: 60, startBeat: 0, duration: 1, velocity: 100, recordingPassIndex: 2 };
@@ -279,6 +302,32 @@ describe('isHydratableProjectData', () => {
     });
     it('accepts the minimal required shape', () => {
         expect(isHydratableProjectData(buildValidProjectData())).toBe(true);
+    });
+
+    it('validates optional renderSettings.printedLatencySeconds', () => {
+        const withPrintedLatency = (printedLatencySeconds?: unknown, omit = false) => {
+            const project = buildValidProjectData();
+            const renderSettings: Record<string, unknown> = {
+                sampleRate: 48000,
+                bitDepth: 32,
+                channelCount: 2,
+                tailLengthSeconds: 1,
+            };
+            if (!omit) {
+                renderSettings.printedLatencySeconds = printedLatencySeconds;
+            }
+            project.arrangement = {
+                tracks: [{ ...validTrack, freezeState: { status: 'frozen', renderSettings } as never }],
+            };
+            return project;
+        };
+
+        expect(isHydratableProjectData(withPrintedLatency(undefined, true))).toBe(true);
+        expect(isHydratableProjectData(withPrintedLatency(0))).toBe(true);
+        expect(isHydratableProjectData(withPrintedLatency(0.006))).toBe(true);
+        expect(isHydratableProjectData(withPrintedLatency(-0.001))).toBe(false);
+        expect(isHydratableProjectData(withPrintedLatency(Number.NaN))).toBe(false);
+        expect(isHydratableProjectData(withPrintedLatency('late'))).toBe(false);
     });
 
     it('accepts a native RFC-variant UUIDv4 project identity', () => {
@@ -896,3 +945,140 @@ describe.each(['top-level', 'saved arrangement'])('project take placement admiss
         expect(isHydratableProjectData(withPlacement(placement))).toBe(false);
     });
 });
+
+describe.each(['top-level', 'active saved arrangement', 'inactive saved arrangement'])(
+    'project take time range admission: %s',
+    (route) => {
+        function withTakeRange(startBeat: unknown, endBeat: unknown): unknown {
+            const takeLanes = {
+                lanes: [
+                    {
+                        id: 'take-lane',
+                        trackId: validTrack.id,
+                        takes: [
+                            {
+                                id: 'selected-take',
+                                clipId: validClip.id,
+                                name: 'Selected',
+                                startBeat,
+                                endBeat,
+                                selected: true,
+                            },
+                        ],
+                        activeCompRegions: [{ startBeat: 0, endBeat: 4, takeId: 'selected-take' }],
+                    },
+                ],
+            };
+            const data = buildValidProjectData();
+            if (route === 'top-level') {
+                return { ...data, takeLanes };
+            }
+            if (route === 'active saved arrangement') {
+                return {
+                    ...data,
+                    arrangements: [{ id: 'saved', name: 'Saved', takeLanes }],
+                    activeArrangementId: 'saved',
+                };
+            }
+            return {
+                ...data,
+                arrangements: [
+                    { id: 'first', name: 'First' },
+                    { id: 'saved', name: 'Saved', takeLanes },
+                ],
+                activeArrangementId: 'first',
+            };
+        }
+
+        it.each([
+            { startBeat: 0, endBeat: 4 },
+            { startBeat: 2, endBeat: 2 },
+            { startBeat: 0, endBeat: 0 },
+        ])('accepts take range from $startBeat to $endBeat', ({ startBeat, endBeat }) => {
+            expect(isHydratableProjectData(withTakeRange(startBeat, endBeat))).toBe(true);
+        });
+
+        it.each([
+            { startBeat: -1, endBeat: 4 },
+            { startBeat: 4, endBeat: 2 },
+            { startBeat: 0, endBeat: -1 },
+            { startBeat: -1, endBeat: -1 },
+            { startBeat: Number.NaN, endBeat: 4 },
+            { startBeat: 0, endBeat: Number.POSITIVE_INFINITY },
+            { startBeat: 0, endBeat: Number.NEGATIVE_INFINITY },
+            { startBeat: '0', endBeat: 4 },
+        ])('rejects malformed take range from $startBeat to $endBeat before hydration', ({ startBeat, endBeat }) => {
+            expect(isHydratableProjectData(withTakeRange(startBeat, endBeat))).toBe(false);
+        });
+    }
+);
+
+describe.each(['top-level', 'active saved arrangement', 'inactive saved arrangement'])(
+    'project comp region time range admission: %s',
+    (route) => {
+        function withCompRegionRange(startBeat: unknown, endBeat: unknown): unknown {
+            const takeLanes = {
+                lanes: [
+                    {
+                        id: 'take-lane',
+                        trackId: validTrack.id,
+                        takes: [
+                            {
+                                id: 'selected-take',
+                                clipId: validClip.id,
+                                name: 'Selected',
+                                startBeat: 0,
+                                endBeat: 4,
+                                selected: true,
+                            },
+                        ],
+                        activeCompRegions: [{ startBeat, endBeat, takeId: 'selected-take' }],
+                    },
+                ],
+            };
+            const data = buildValidProjectData();
+            if (route === 'top-level') {
+                return { ...data, takeLanes };
+            }
+            if (route === 'active saved arrangement') {
+                return {
+                    ...data,
+                    arrangements: [{ id: 'saved', name: 'Saved', takeLanes }],
+                    activeArrangementId: 'saved',
+                };
+            }
+            return {
+                ...data,
+                arrangements: [
+                    { id: 'first', name: 'First' },
+                    { id: 'saved', name: 'Saved', takeLanes },
+                ],
+                activeArrangementId: 'first',
+            };
+        }
+
+        it.each([
+            { startBeat: 0, endBeat: 2 },
+            { startBeat: 2, endBeat: 2 },
+            { startBeat: 0, endBeat: 0 },
+        ])('accepts comp region range from $startBeat to $endBeat', ({ startBeat, endBeat }) => {
+            expect(isHydratableProjectData(withCompRegionRange(startBeat, endBeat))).toBe(true);
+        });
+
+        it.each([
+            { startBeat: -1, endBeat: 2 },
+            { startBeat: 3, endBeat: 2 },
+            { startBeat: 0, endBeat: -1 },
+            { startBeat: -1, endBeat: -1 },
+            { startBeat: Number.NaN, endBeat: 2 },
+            { startBeat: 0, endBeat: Number.POSITIVE_INFINITY },
+            { startBeat: 0, endBeat: Number.NEGATIVE_INFINITY },
+            { startBeat: '0', endBeat: 2 },
+        ])(
+            'rejects malformed comp region range from $startBeat to $endBeat before hydration',
+            ({ startBeat, endBeat }) => {
+                expect(isHydratableProjectData(withCompRegionRange(startBeat, endBeat))).toBe(false);
+            }
+        );
+    }
+);

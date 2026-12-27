@@ -6,6 +6,5 @@ export function openElasticEditor(clipId: string): void {
         ...current,
         openClipId: clipId,
         selectedMarkerIds: [],
-        detected: false,
     });
 }

@@ -4,6 +4,7 @@
 //! Power Amp → Transformer → Cabinet → Speaker → Output
 
 use super::cabinet::{CabinetConvolver, SpeakerModel};
+use super::dc_block::DcBlocker;
 use super::input::{InputConditioner, NoiseGate};
 use super::neural::{CapturePlacement, EngineMode, NeuralCapture};
 use super::params::{
@@ -112,6 +113,7 @@ pub struct GrinderEngine {
     post_pedal_order_values: [f32; 4],
 
     // Output
+    output_dc_block: DcBlocker,
     output_gain: SmoothedParam,
     output_mix: SmoothedParam,
     clean_blend: SmoothedParam,
@@ -168,6 +170,7 @@ impl GrinderEngine {
             pre_pedal_order_values: [0.0, 1.0, 2.0, 3.0],
             post_pedal_order: DEFAULT_SUPPORTED_PEDAL_ORDER,
             post_pedal_order_values: [0.0, 1.0, 2.0, 3.0],
+            output_dc_block: DcBlocker::new(sample_rate),
             output_gain: SmoothedParam::new(1.0, 5.0, sample_rate),
             output_mix: SmoothedParam::new(1.0, 5.0, sample_rate),
             clean_blend: SmoothedParam::new(0.0, 5.0, sample_rate),
@@ -536,6 +539,8 @@ impl GrinderEngine {
             if self.fat_enabled {
                 signal += self.fat_low_state * 0.22;
             }
+
+            signal = self.output_dc_block.process_sample(signal);
 
             // Output processing
             let og = self.output_gain.next_value();

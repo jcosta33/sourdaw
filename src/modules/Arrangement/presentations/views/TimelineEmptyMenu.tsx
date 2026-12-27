@@ -46,7 +46,7 @@ const NearbyMarkerColorMenu = ({ beat, onClose }: NearbyMarkerColorMenuProps): R
                 <div key={marker.id}>
                     <DawMenuSeparator className="border-border/50" />
                     <DawMenuMutedRow>Marker: {marker.name}</DawMenuMutedRow>
-                    <Row align="stretch" gap={1} className="px-3 py-1">
+                    <Row align="stretch" gap={1} className="px-3 pt-1 pb-1.5">
                         {MARKER_COLOR_PRESETS.map((context) => (
                             <DawSwatchButton
                                 key={context}
@@ -272,7 +272,7 @@ export const TimelineEmptyMenu = ({ x, y, trackId, beat, onClose }: TimelineEmpt
             </DawMenuButton>
             <NearbyMarkerColorMenu beat={beat} onClose={onClose} />
             <DawMenuSeparator className="border-border/50" />
-            <DawMenuMutedRow className="flex items-center gap-1 font-medium text-muted-foreground/70">
+            <DawMenuMutedRow tone="strong">
                 <span className="inline-block size-2.5 rounded-full bg-[var(--color-accent-lavender)]/60" />
                 AI Generate
             </DawMenuMutedRow>

@@ -3,7 +3,8 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDispatchRegisteredPorts';
 
 import { createPatchWriteHarness } from '../../../__tests__/patchWriteHarness';
-import { getFermenterState } from '../../../stores/fermenterStore';
+import { DEFAULT_PATCH } from '../../../models/FermenterPatch';
+import { getFermenterState, loadFermenterPatch } from '../../../stores/fermenterStore';
 import { cancelPendingFermenterParam } from '../cancelPendingFermenterParam';
 import { setFermenterParamWithAudio } from '../setFermenterParamWithAudio';
 
@@ -46,5 +47,84 @@ describe('setFermenterParamWithAudio', () => {
         await harness.frame();
         expect(harness.patch().filterCutoff).toBe(20000);
         expect(harness.updateDevicePatch.mock.lastCall?.[2]).toHaveProperty('cutoff', 20000);
+    });
+
+    async function seedActiveLayerState(numLayers: number, activeLayer: number): Promise<void> {
+        setFermenterParamWithAudio('d1', 'numLayers', numLayers);
+        setFermenterParamWithAudio('d1', 'activeLayer', activeLayer);
+        await harness.frame();
+        harness.updateDevicePatch.mockClear();
+    }
+
+    it('retargets activeLayer to 0 when numLayers decreases from 2 to 1 with layer 2 active', async () => {
+        await seedActiveLayerState(2, 1);
+        setFermenterParamWithAudio('d1', 'numLayers', 1);
+        expect(getFermenterState('d1').patch.numLayers).toBe(1);
+        expect(getFermenterState('d1').patch.activeLayer).toBe(0);
+        await harness.frame();
+        expect(harness.patch().numLayers).toBe(1);
+        expect(harness.patch().activeLayer).toBe(0);
+        expect(harness.updateDevicePatch.mock.lastCall?.[2]).toMatchObject({
+            num_layers: 1,
+            active_layer: 0,
+        });
+    });
+
+    it.each([0, 1])('preserves activeLayer %i when decreasing numLayers from 3 to 2', async (activeLayer) => {
+        await seedActiveLayerState(3, activeLayer);
+        setFermenterParamWithAudio('d1', 'numLayers', 2);
+        expect(getFermenterState('d1').patch.numLayers).toBe(2);
+        expect(getFermenterState('d1').patch.activeLayer).toBe(activeLayer);
+        await harness.frame();
+        expect(harness.patch().numLayers).toBe(2);
+        expect(harness.patch().activeLayer).toBe(activeLayer);
+        expect(harness.updateDevicePatch.mock.lastCall?.[2]).toMatchObject({
+            num_layers: 2,
+            active_layer: activeLayer,
+        });
+    });
+
+    it('steps activeLayer down from 3 to 0 as numLayers decreases 4 -> 3 -> 2 -> 1', async () => {
+        await seedActiveLayerState(4, 3);
+        for (const numLayers of [3, 2, 1]) {
+            setFermenterParamWithAudio('d1', 'numLayers', numLayers);
+            expect(getFermenterState('d1').patch.numLayers).toBe(numLayers);
+            expect(getFermenterState('d1').patch.activeLayer).toBe(numLayers - 1);
+            await harness.frame();
+            expect(harness.patch().numLayers).toBe(numLayers);
+            expect(harness.patch().activeLayer).toBe(numLayers - 1);
+        }
+    });
+
+    it('leaves activeLayer at 0 when increasing numLayers back from 1 to 2 after retargeting', async () => {
+        await seedActiveLayerState(2, 1);
+        setFermenterParamWithAudio('d1', 'numLayers', 1);
+        await harness.frame();
+        setFermenterParamWithAudio('d1', 'numLayers', 2);
+        expect(getFermenterState('d1').patch.numLayers).toBe(2);
+        expect(getFermenterState('d1').patch.activeLayer).toBe(0);
+        await harness.frame();
+        expect(harness.patch().numLayers).toBe(2);
+        expect(harness.patch().activeLayer).toBe(0);
+    });
+
+    it.each([0, 1.6])('clamps activeLayer to 0 for out-of-range or fractional numLayers %s', async (rawNumLayers) => {
+        await seedActiveLayerState(2, 1);
+        setFermenterParamWithAudio('d1', 'numLayers', rawNumLayers);
+        expect(getFermenterState('d1').patch.activeLayer).toBe(0);
+        await harness.frame();
+        expect(harness.patch().activeLayer).toBe(0);
+    });
+
+    it('leaves an already-inactive activeLayer unchanged when updating an unrelated parameter', async () => {
+        loadFermenterPatch('d1', { ...DEFAULT_PATCH, numLayers: 1, activeLayer: 1 });
+        setFermenterParamWithAudio('d1', 'filterCutoff', 1234);
+        expect(getFermenterState('d1').patch.numLayers).toBe(1);
+        expect(getFermenterState('d1').patch.activeLayer).toBe(1);
+        expect(getFermenterState('d1').patch.filterCutoff).toBe(1234);
+        await harness.frame();
+        expect(harness.patch().numLayers).toBe(1);
+        expect(harness.patch().activeLayer).toBe(1);
+        expect(harness.patch().filterCutoff).toBe(1234);
     });
 });

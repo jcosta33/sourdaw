@@ -291,10 +291,14 @@ function engineQueueBackend(): { apply: (batch: AudioGraphCommandBatch) => Promi
                     continue;
                 }
                 const { target, write } = command;
-                const key =
-                    target.kind === 'track-send-level'
-                        ? `${target.kind}:${target.trackId}:${target.busId}`
-                        : `${target.kind}:${target.trackId}`;
+                let key: string;
+                if (target.kind === 'track-send-level') {
+                    key = `${target.kind}:${target.trackId}:${target.busId}`;
+                } else if (target.kind === 'vca-fader') {
+                    key = `${target.kind}:${target.vcaId}`;
+                } else {
+                    key = `${target.kind}:${target.trackId}`;
+                }
                 const startFrame = Math.round((write.shape === 'ramp-to' ? write.startTime : write.time) * SAMPLE_RATE);
                 const landFrame = Math.round((write.shape === 'ramp-to' ? write.landTime : write.time) * SAMPLE_RATE);
                 const queued = charged.get(key) ?? [];
@@ -1067,6 +1071,254 @@ describe('the live automation writer', () => {
             await flush();
 
             expect(nativeLiveAutomationWriter.pass?.loopTargets?.[0]?.writes).toEqual([step(2, 0.55), step(2.5, 0.9)]);
+        });
+
+        it('splits a ramp heard from 3.8 s to 4.2 s at the loop end and folds its overhang behind a step at the cut value', async () => {
+            loopCompensatedBy(0.5);
+            mocks.curve = [
+                {
+                    target: FADER,
+                    opensAt: 0.55,
+                    writes: [step(2.5, 0.55), ramp(3.8, 4.2, 0.3)],
+                },
+            ];
+
+            arm(2, 1);
+            await flush();
+
+            const loopWrites = nativeLiveAutomationWriter.pass?.loopTargets?.[0]?.writes ?? [];
+            const entryWrites = nativeLiveAutomationWriter.pass?.targets[0]?.writes ?? [];
+            expect(loopWrites).toEqual([
+                expect.objectContaining({ shape: 'step', time: 2, value: expect.closeTo(0.425, 12) }),
+                ramp(2 + FRAME, 2.2, 0.3),
+                step(2.5, 0.55),
+                expect.objectContaining({
+                    shape: 'ramp-to',
+                    startTime: 3.8,
+                    landTime: 4,
+                    value: expect.closeTo(0.425, 12),
+                }),
+            ]);
+            expect(entryWrites).toEqual([
+                step(2, 0.55),
+                step(2.5, 0.55),
+                expect.objectContaining({
+                    shape: 'ramp-to',
+                    startTime: 3.8,
+                    landTime: 4,
+                    value: expect.closeTo(0.425, 12),
+                }),
+            ]);
+            // Pre-seam landing and post-seam anchor carry the exact same value.
+            const anchor = loopWrites[0];
+            const preSeam = loopWrites[3];
+            expect(anchor?.shape === 'step' ? anchor.value : undefined).toBe(
+                preSeam?.shape === 'ramp-to' ? preSeam.value : undefined
+            );
+
+            await pump(2.45, 0);
+            await pump(3.75, 0);
+            engineEchoSeconds = 2;
+            await pump(2, 1);
+            expect(
+                writeBatches()
+                    .at(-1)
+                    ?.map((command) => command.write)
+            ).toEqual([
+                expect.objectContaining({ shape: 'step', time: 2, value: expect.closeTo(0.425, 12) }),
+                ramp(2 + FRAME, 2.2, 0.3),
+            ]);
+        });
+
+        it('keeps a ramp crossing the loop end dropped when the strip is uncompensated', async () => {
+            loopCompensatedBy(0);
+            mocks.curve = [
+                {
+                    target: FADER,
+                    opensAt: 0.55,
+                    writes: [step(2.5, 0.55), ramp(3.8, 4.2, 0.3)],
+                },
+            ];
+
+            arm(2, 1);
+            await flush();
+
+            expect(nativeLiveAutomationWriter.pass?.targets[0]?.writes).toEqual([step(2, 0.55), step(2.5, 0.55)]);
+            expect(nativeLiveAutomationWriter.pass?.loopTargets?.[0]?.writes).toEqual([step(2, 0.55), step(2.5, 0.55)]);
+        });
+
+        it('keeps a ramp landing on or past the delayed loop end dropped', async () => {
+            loopCompensatedBy(0.5);
+            mocks.curve = [
+                {
+                    target: FADER,
+                    opensAt: 0.55,
+                    writes: [step(2.5, 0.55), ramp(3.8, 4.5, 0.3), ramp(3.8, 4.6, 0.25), ramp(4.1, 4.5, 0.2)],
+                },
+            ];
+
+            arm(2, 1);
+            await flush();
+
+            expect(nativeLiveAutomationWriter.pass?.targets[0]?.writes).toEqual([step(2, 0.55), step(2.5, 0.55)]);
+            expect(nativeLiveAutomationWriter.pass?.loopTargets?.[0]?.writes).toEqual([step(2.5, 0.55)]);
+        });
+
+        it('does not let a dropped ramp poison the starting value of a later split ramp', async () => {
+            loopCompensatedBy(0.5);
+            mocks.curve = [
+                {
+                    target: FADER,
+                    opensAt: 0.55,
+                    writes: [step(2.5, 0.8), ramp(3.0, 4.6, 0.2), ramp(3.8, 4.2, 0.6)],
+                },
+            ];
+
+            arm(2, 1);
+            await flush();
+
+            expect(nativeLiveAutomationWriter.pass?.loopTargets?.[0]?.writes).toEqual([
+                expect.objectContaining({ shape: 'step', time: 2, value: expect.closeTo(0.7, 12) }),
+                ramp(2 + FRAME, 2.2, 0.6),
+                step(2.5, 0.8),
+                expect.objectContaining({
+                    shape: 'ramp-to',
+                    startTime: 3.8,
+                    landTime: 4,
+                    value: expect.closeTo(0.7, 12),
+                }),
+            ]);
+            expect(nativeLiveAutomationWriter.pass?.targets[0]?.writes).toEqual([
+                step(2, 0.55),
+                step(2.5, 0.8),
+                expect.objectContaining({
+                    shape: 'ramp-to',
+                    startTime: 3.8,
+                    landTime: 4,
+                    value: expect.closeTo(0.7, 12),
+                }),
+            ]);
+        });
+
+        it('folds a 1-frame ramp overhang onto a single step at the loop start plus one frame', async () => {
+            loopCompensatedBy(0.5);
+            mocks.curve = [
+                {
+                    target: FADER,
+                    opensAt: 0.55,
+                    writes: [step(2.5, 0.55), ramp(3.8, 4 + FRAME, 0.3)],
+                },
+            ];
+
+            arm(2, 1);
+            await flush();
+
+            const expectedCut =
+                0.55 + ((0.3 - 0.55) * Math.round(0.2 * SAMPLE_RATE)) / (Math.round(0.2 * SAMPLE_RATE) + 1);
+            expect(nativeLiveAutomationWriter.pass?.loopTargets?.[0]?.writes).toEqual([
+                step(2, expectedCut),
+                step(2 + FRAME, 0.3),
+                step(2.5, 0.55),
+                ramp(3.8, 4, expectedCut),
+            ]);
+            expect(nativeLiveAutomationWriter.pass?.targets[0]?.writes).toEqual([
+                step(2, 0.55),
+                step(2.5, 0.55),
+                ramp(3.8, 4, expectedCut),
+            ]);
+        });
+
+        it('keeps two writes sharing loopStart + delay in order without adding an opening value', async () => {
+            loopCompensatedBy(0.5);
+            mocks.curve = [
+                {
+                    target: FADER,
+                    opensAt: 0.55,
+                    writes: [step(2.5, 0.9), step(2.5, 0.7)],
+                },
+            ];
+
+            arm(2, 1);
+            await flush();
+
+            expect(nativeLiveAutomationWriter.pass?.loopTargets?.[0]?.writes).toEqual([step(2.5, 0.9), step(2.5, 0.7)]);
+        });
+
+        it('folds three overhang writes ahead of a write at loopStart + delay in order', async () => {
+            loopCompensatedBy(0.5);
+            mocks.curve = [
+                {
+                    target: FADER,
+                    opensAt: 0.55,
+                    writes: [step(2.5, 0.9), step(4.1, 0.4), step(4.3, 0.2), step(4.45, 0.1)],
+                },
+            ];
+
+            arm(2, 1);
+            await flush();
+
+            expect(nativeLiveAutomationWriter.pass?.loopTargets?.[0]?.writes).toEqual([
+                step(2.1, 0.4),
+                step(2.3, 0.2),
+                step(2.45, 0.1),
+                step(2.5, 0.9),
+            ]);
+        });
+
+        it('folds a ramp completely inside the overhang onto whole frames after the loop start', async () => {
+            loopCompensatedBy(0.5);
+            mocks.curve = [
+                {
+                    target: FADER,
+                    opensAt: 0.55,
+                    writes: [step(2.5, 0.55), ramp(4.1, 4.4, 0.2)],
+                },
+            ];
+
+            arm(2, 1);
+            await flush();
+
+            expect(nativeLiveAutomationWriter.pass?.loopTargets?.[0]?.writes).toEqual([
+                ramp(2.1, 2.4, 0.2),
+                step(2.5, 0.55),
+            ]);
+        });
+
+        it('lands the opening value on the loop start when the delay equals the loop length', async () => {
+            loopCompensatedBy(2);
+            mocks.curve = [
+                {
+                    target: FADER,
+                    opensAt: 0.55,
+                    writes: [step(4, 0.55), step(4.5, 0.9), step(5.5, 0.6), step(5.9, 0.4), step(6, 0.1)],
+                },
+            ];
+
+            arm(2, 1);
+            await flush();
+
+            expect(nativeLiveAutomationWriter.pass?.loopTargets?.[0]?.writes).toEqual([
+                step(2, 0.55),
+                step(2.5, 0.9),
+                step(3.5, 0.6),
+                step(3.9, 0.4),
+            ]);
+        });
+
+        it('folds an overhang write heard exactly on the loop end onto the loop start', async () => {
+            loopCompensatedBy(0.5);
+            mocks.curve = [
+                {
+                    target: FADER,
+                    opensAt: 0.55,
+                    writes: [step(2.5, 0.55), step(4.0, 0.2)],
+                },
+            ];
+
+            arm(2, 1);
+            await flush();
+
+            expect(nativeLiveAutomationWriter.pass?.loopTargets?.[0]?.writes).toEqual([step(2, 0.2), step(2.5, 0.55)]);
         });
     });
 

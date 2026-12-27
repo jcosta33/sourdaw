@@ -73,7 +73,7 @@ const SectionCard = ({
         className="grand-boule-window min-w-0 gap-2 p-2.5"
         title={title}
         detail={detail}
-        titleClassName="text-neutral-400/80"
+        titleClassName="text-xs text-foreground"
     >
         {children}
     </DawPluginSectionCard>
@@ -373,6 +373,7 @@ export const GrandBoulePanel = ({ deviceId }: { deviceId: string }): ReactElemen
                         <DawPluginChip
                             key={preset.id}
                             caps={false}
+                            choice
                             active={matchingPresetId === preset.id}
                             className="min-w-0 whitespace-normal wrap-anywhere text-left"
                             title={preset.description}
@@ -585,7 +586,7 @@ export const GrandBoulePanel = ({ deviceId }: { deviceId: string }): ReactElemen
                 <div className="min-w-0">
                     <div id={`${editorSectionId}-performance`} hidden={editorSection !== 'performance'}>
                         <SectionCard title="Pedals and tuning">
-                            <div className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-3">
+                            <Row wrap gap={3}>
                                 <Knob
                                     value={pedals.sustain}
                                     onChange={(value) => setGrandBouleSustain({ engine, store, position: value })}
@@ -597,8 +598,8 @@ export const GrandBoulePanel = ({ deviceId }: { deviceId: string }): ReactElemen
                                     readout={`${Math.round(pedals.sustain * 100)}%`}
                                 />
                                 <Stack gap={2}>
-                                    <Row justify="between" gap={2}>
-                                        <span className="text-caption uppercase tracking-[0.18em] text-muted-foreground/60">
+                                    <Row gap={2}>
+                                        <span className="text-caption uppercase tracking-[0.18em] text-foreground">
                                             Una corda
                                         </span>
                                         <DawPluginToggle
@@ -614,8 +615,8 @@ export const GrandBoulePanel = ({ deviceId }: { deviceId: string }): ReactElemen
                                             }
                                         />
                                     </Row>
-                                    <Row justify="between" gap={2}>
-                                        <span className="text-caption uppercase tracking-[0.18em] text-muted-foreground/60">
+                                    <Row gap={2}>
+                                        <span className="text-caption uppercase tracking-[0.18em] text-foreground">
                                             Sostenuto
                                         </span>
                                         <DawPluginToggle
@@ -632,15 +633,9 @@ export const GrandBoulePanel = ({ deviceId }: { deviceId: string }): ReactElemen
                                         />
                                     </Row>
                                 </Stack>
-                            </div>
-                            <Row
-                                as="label"
-                                justify="between"
-                                wrap
-                                gap={2}
-                                className="text-caption text-muted-foreground"
-                            >
-                                Temperament
+                            </Row>
+                            <Row as="label" wrap gap={2} className="text-caption text-muted-foreground">
+                                <span>Temperament</span>
                                 <DawCompactSelect
                                     className="max-w-full"
                                     value={temperament}

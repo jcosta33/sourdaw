@@ -874,4 +874,98 @@ describe('handleLoadPreset', () => {
         expect(mocks.applyDeviceChainRuntimeDelta).not.toHaveBeenCalled();
         expect(mocks.updateTrack).toHaveBeenCalledOnce();
     });
+
+    it('declares conflict reporting and structural divergence guards for loadPreset and restorePresetDeviceChain', () => {
+        expect(handleLoadPreset.canReportConflict).toBe(true);
+        expect(handleRestorePresetDeviceChain.canReportConflict).toBe(true);
+        mocks.getTrackStoreState.mockReturnValue({ tracks: [] });
+
+        const validLoad = action();
+        expect(handleLoadPreset.canReapplyAfterDivergence?.(validLoad)).toBe(true);
+        expect(handleLoadPreset.canReapplyAfterDivergence?.(action({ devices: [] }))).toBe(false);
+        expect(handleLoadPreset.canReapplyAfterDivergence?.(action({ presetId: '   ' }))).toBe(false);
+        expect(
+            handleLoadPreset.canReapplyAfterDivergence?.(
+                action({
+                    expectedBefore: {
+                        id: 'track-1',
+                        kind: 'midi',
+                        devices: [{ id: 'old-device', type: 'builtin-synth', parameterIds: [''] }],
+                    },
+                })
+            )
+        ).toBe(false);
+        expect(
+            handleLoadPreset.canReapplyAfterDivergence?.(
+                action({ expectedBefore: { ...validLoad.payload.expectedBefore, id: 'other-track' } })
+            )
+        ).toBe(false);
+        expect(handleLoadPreset.canReapplyAfterDivergence?.(action({ devices: [newDevice, newDevice] }))).toBe(false);
+        expect(
+            handleLoadPreset.canReapplyAfterDivergence?.(
+                action({
+                    expectedBefore: {
+                        id: 'track-1',
+                        kind: 'midi',
+                        devices: [{ id: 'old-device', type: 'builtin-synth', parameterIds: ['dup', 'dup'] }],
+                    },
+                })
+            )
+        ).toBe(false);
+
+        const emptyRestore = {
+            type: 'restorePresetDeviceChain' as const,
+            payload: {
+                trackId: 'toaster-folder',
+                expectedBefore: {
+                    id: 'toaster-folder',
+                    kind: 'folder' as const,
+                    devices: [{ id: 'toaster-device', type: 'toaster', parameterIds: ['masterGain'] }],
+                },
+                expectedFrozen: false,
+                replacementDevices: [],
+            },
+        };
+        expect(handleRestorePresetDeviceChain.canReapplyAfterDivergence?.(emptyRestore)).toBe(true);
+        expect(
+            handleRestorePresetDeviceChain.canReapplyAfterDivergence?.({
+                ...emptyRestore,
+                payload: {
+                    ...emptyRestore.payload,
+                    expectedBefore: { ...emptyRestore.payload.expectedBefore, id: 'wrong' },
+                },
+            })
+        ).toBe(false);
+        expect(
+            handleRestorePresetDeviceChain.canReapplyAfterDivergence?.({
+                ...emptyRestore,
+                payload: {
+                    ...emptyRestore.payload,
+                    replacementDevices: [{ ...newDevice, name: '   ' }],
+                },
+            })
+        ).toBe(false);
+        expect(
+            handleRestorePresetDeviceChain.canReapplyAfterDivergence?.({
+                ...emptyRestore,
+                payload: {
+                    ...emptyRestore.payload,
+                    replacementDevices: [newDevice, newDevice],
+                },
+            })
+        ).toBe(false);
+        expect(
+            handleRestorePresetDeviceChain.canReapplyAfterDivergence?.({
+                ...emptyRestore,
+                payload: {
+                    ...emptyRestore.payload,
+                    expectedBefore: {
+                        id: 'toaster-folder',
+                        kind: 'folder',
+                        devices: [{ id: 'toaster-device', type: 'toaster', parameterIds: ['a', 'a'] }],
+                    },
+                },
+            })
+        ).toBe(false);
+    });
 });

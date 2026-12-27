@@ -57,7 +57,7 @@ export const defaultWorkspaceState: WorkspaceState = {
     automationPanelOpen: false,
     automationPanelWidth: 400,
     trackListOpen: true,
-    trackListWidth: 220,
+    trackListWidth: 246,
     activeTool: 'select',
     commandPaletteOpen: false,
     sidebarWidth: 224,

@@ -109,6 +109,9 @@ describe('registerKernelPorts after registration', () => {
 
         expect(switchTransport.isIdle).toBe(transport.isTransportIdle);
         expect(switchTransport.stop).toBe(transport.stopPlayback);
+        expect(switchTransport.hasActiveRecording).toBe(transport.hasActiveRecording);
+        expect(switchTransport.stopRecording).toBe(transport.stopActiveRecording);
+        expect(typeof switchTransport.reconcileAfterBranchSwitch).toBe('function');
     });
 
     it("waits for recording settlement through Transport's waitUntilRecordingClosed", () => {
@@ -246,6 +249,21 @@ describe('registerKernelPorts after registration', () => {
         expect(() => crdtDocument.branchSwitchTransport.configure({ ...switchTransport, isIdle: () => true })).toThrow(
             /branchSwitchTransport\.configure: .*differs/
         );
+        expect(() =>
+            crdtDocument.branchSwitchTransport.configure({ ...switchTransport, hasActiveRecording: () => true })
+        ).toThrow(/branchSwitchTransport\.configure: .*differs/);
+        expect(() =>
+            crdtDocument.branchSwitchTransport.configure({
+                ...switchTransport,
+                stopRecording: () => Promise.resolve(),
+            })
+        ).toThrow(/branchSwitchTransport\.configure: .*differs/);
+        expect(() =>
+            crdtDocument.branchSwitchTransport.configure({
+                ...switchTransport,
+                reconcileAfterBranchSwitch: () => Promise.resolve(),
+            })
+        ).toThrow(/branchSwitchTransport\.configure: .*differs/);
 
         expect(command.legacyInverseReplayAdmission.read('spec')).toBe(admission);
         expect(command.macroCoreReads.read('spec')).toBe(reads);

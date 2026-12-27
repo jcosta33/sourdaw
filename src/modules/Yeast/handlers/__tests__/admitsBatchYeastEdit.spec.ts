@@ -115,4 +115,38 @@ describe('admitsBatchYeastEdit', () => {
         expect(admitsBatchYeastEdit(edit, { actions: [pattern('a'), edit], actionIndex: 1 })).toBe(false);
         expect(admitsBatchYeastEdit(edit, { actions: [edit, neutral, pattern('a')], actionIndex: 0 })).toBe(false);
     });
+
+    it('admits a parameter edit after an earlier addition of its processor', () => {
+        const edit = param('a', 'gate');
+        expect(admitsBatchYeastEdit(edit, { actions: [add('a'), edit], actionIndex: 1 })).toBe(true);
+    });
+
+    it('still refuses a parameter edit before a later addition of its processor', () => {
+        const edit = param('a', 'gate');
+        expect(admitsBatchYeastEdit(edit, { actions: [edit, add('a')], actionIndex: 0 })).toBe(false);
+    });
+
+    it('admits a parameter edit before a later removal of its processor only during recorded history replay', () => {
+        const edit = param('a', 'gate');
+        expect(
+            admitsBatchYeastEdit(edit, {
+                actions: [edit, remove('a')],
+                actionIndex: 0,
+                replaysRecordedHistory: true,
+            })
+        ).toBe(true);
+        expect(
+            admitsBatchYeastEdit(edit, {
+                actions: [edit, remove('a')],
+                actionIndex: 0,
+            })
+        ).toBe(false);
+        expect(
+            admitsBatchYeastEdit(edit, {
+                actions: [edit, remove('a')],
+                actionIndex: 0,
+                replaysRecordedHistory: false,
+            })
+        ).toBe(false);
+    });
 });

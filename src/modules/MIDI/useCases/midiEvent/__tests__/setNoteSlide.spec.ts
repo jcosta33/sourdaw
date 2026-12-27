@@ -31,6 +31,14 @@ describe('setNoteSlide', () => {
         expect(midiStore.value?.notesByClipId.c1?.find((node) => node.id === 'n1')?.slide).toBe(127);
     });
 
+    it('removes the stored slide from the matching note when given undefined', () => {
+        setNoteSlide('c1', 'n1', 0);
+        setNoteSlide('c1', 'n2', 0);
+        setNoteSlide('c1', 'n1', undefined);
+        expect(midiStore.value?.notesByClipId.c1?.[0]).not.toHaveProperty('slide');
+        expect(midiStore.value?.notesByClipId.c1?.[1]?.slide).toBe(0);
+    });
+
     it('should not mutate when the clip or store is missing', () => {
         setNoteSlide('missing', 'n1', 10);
         midiStore.set(null);

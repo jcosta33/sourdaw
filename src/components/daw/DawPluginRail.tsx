@@ -1,9 +1,9 @@
 import { type HTMLAttributes, type ReactElement } from 'react';
 
+import { type ClosedProps } from '#/components/closedProps';
 import { Stack } from '#/components/layout';
-import { cn } from '#/utils/Styles/cn';
 
-type DawPluginRailProps = HTMLAttributes<HTMLElement> & {
+type DawPluginRailProps = ClosedProps<HTMLAttributes<HTMLElement>> & {
     scrollable?: boolean;
     as?: 'aside' | 'div';
 };
@@ -11,11 +11,10 @@ type DawPluginRailProps = HTMLAttributes<HTMLElement> & {
 export const DawPluginRail = ({
     scrollable = true,
     as = 'aside',
-    className,
     children,
     ...props
 }: DawPluginRailProps): ReactElement => (
-    <Stack as={as} gap={3} className={cn(scrollable ? 'overflow-y-auto pr-1' : '', className)} {...props}>
+    <Stack as={as} gap={3} {...props} className={scrollable ? 'overflow-y-auto pr-1' : ''}>
         {children}
     </Stack>
 );

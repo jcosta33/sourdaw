@@ -76,7 +76,5 @@ Module-boundary, barrel, and use-case layout rules (architecture skills). Plugin
 
 ## References
 
-- [docs/architecture/02-rust-backend.md](../../../docs/architecture/02-rust-backend.md) — crate layout and shell bridge role.
-- [docs/architecture/01-system.md](../../../docs/architecture/01-system.md) — system placement.
-- [crates/sourdaw-native/AGENTS.md](../../../crates/sourdaw-native/AGENTS.md) — shell independence and RT invariants.
+- When changing native crate bodies or RT boundaries, read [crates/sourdaw-native/AGENTS.md](../../../crates/sourdaw-native/AGENTS.md).
 - `scripts/boundaries/dependency-cruiser.shared.cjs` — `desktop-ipc-only-in-repositories`.

@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach, type MockInstance } fr
 
 import { logger } from '#/infra/logger/appLogger';
 
+import { DEFAULT_PATCH } from '../../../models/BacteriaPatch';
 import { encodePatchValue } from '../helpers';
 
 describe('encodePatchValue', () => {
@@ -26,6 +27,11 @@ describe('encodePatchValue', () => {
         expect(encodePatchValue('drive', null)).toBeNull();
         expect(encodePatchValue('drive', undefined)).toBeNull();
         expect(encodePatchValue('drive', { value: 1 })).toBeNull();
+        expect(warnSpy).not.toHaveBeenCalled();
+    });
+
+    it('encodes the default routing as the Serial engine value', () => {
+        expect(encodePatchValue('globalRouting', DEFAULT_PATCH.globalRouting)).toBe(0);
         expect(warnSpy).not.toHaveBeenCalled();
     });
 

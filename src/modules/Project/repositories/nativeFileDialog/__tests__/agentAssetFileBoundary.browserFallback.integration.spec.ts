@@ -76,6 +76,7 @@ describe('native handles after a browser file fallback', () => {
     it('keeps browser cancellation after grant failure distinct from native cancellation', async () => {
         vi.spyOn(HTMLInputElement.prototype, 'click').mockImplementation(function (this: HTMLInputElement) {
             inputs.push(this);
+            window.dispatchEvent(new Event('blur'));
             this.dispatchEvent(new Event('cancel'));
         });
 

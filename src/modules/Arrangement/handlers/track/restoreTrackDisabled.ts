@@ -24,6 +24,9 @@ function findRefusal(action: RestoreTrackDisabledAction, context?: HandlerValida
  * undoable.
  */
 export const handleRestoreTrackDisabled = createHandler<'restoreTrackDisabled'>({
+    // Conflicts when `expected` no longer matches the live track. Proven by
+    // the `canReportConflict` registry honesty spec; undo/redo step-over (#2881/#2878) relies on it.
+    canReportConflict: true,
     // Every restore names the state it expects and reports a conflict instead of overwriting a newer edit,
     // so an atomic batch may compensate with it and a replay may reapply it after divergence.
     canReapplyAfterDivergence: () => true,

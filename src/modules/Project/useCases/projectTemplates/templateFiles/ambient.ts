@@ -1,5 +1,4 @@
 import { addDeviceChain } from '../templateHelpers/addDeviceChain';
-import { addMarkers } from '../templateHelpers/addMarkers';
 import { addSections } from '../templateHelpers/addSections';
 import { addSend } from '../templateHelpers/addSend';
 import { createAudioTrack } from '../templateHelpers/createAudioTrack';
@@ -230,12 +229,6 @@ export async function createAmbientTemplate(): Promise<void> {
         { startBeat: 32, endBeat: 64, name: 'Horizon', color: 'oklch(0.40 0.07 200)' },
         { startBeat: 64, endBeat: 96, name: 'Drift', color: 'oklch(0.38 0.08 300)' },
         { startBeat: 96, endBeat: totalBeats, name: 'Dusk', color: 'oklch(0.38 0.08 270)' },
-    ]);
-    addMarkers([
-        { beat: 0, name: 'Dawn' },
-        { beat: 32, name: 'Horizon' },
-        { beat: 64, name: 'Drift' },
-        { beat: 96, name: 'Dusk' },
     ]);
 
     setMasterChain(masterTrack, 'ambient');

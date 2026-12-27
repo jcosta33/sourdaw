@@ -19,7 +19,7 @@ export const handleSetSoloSafe = createHandler<'setSoloSafe'>({
     describe: (action) => {
         const label = action.payload.soloSafe ? 'Enable solo safe' : 'Disable solo safe';
         const track = getTrackStoreState()?.tracks.find((candidate) => candidate.id === action.payload.trackId);
-        if (!track) {
+        if (!track || track.kind === 'vca') {
             return { label, inverseAction: null, redoAction: action };
         }
         return {
@@ -42,9 +42,10 @@ export const handleSetSoloSafe = createHandler<'setSoloSafe'>({
             },
         };
     },
-    isNoop: (action) =>
-        getTrackStoreState()?.tracks.find((track) => track.id === action.payload.trackId)?.soloSafe ===
-        action.payload.soloSafe,
+    isNoop: (action) => {
+        const track = getTrackStoreState()?.tracks.find((candidate) => candidate.id === action.payload.trackId);
+        return Boolean(track && (track.kind === 'vca' || track.soloSafe === action.payload.soloSafe));
+    },
     undoable: true,
     validateSessionEntry: isSetSoloSafeSessionEntry,
 });

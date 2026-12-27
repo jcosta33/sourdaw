@@ -110,10 +110,12 @@ export type MidiPitchBend = {
     beat: number;
     channel: number;
     channelScoped?: boolean;
+    /** True on rows written by an MPE toggle: they apply to notes struck at or after the switch, not held notes. */
+    noteStartOnly?: boolean;
 };
 
 export const MIDI_PITCH_BEND_REQUIRED_KEYS = ['id', 'value', 'beat', 'channel'] as const;
-export const MIDI_PITCH_BEND_OPTIONAL_KEYS = ['channelScoped'] as const;
+export const MIDI_PITCH_BEND_OPTIONAL_KEYS = ['channelScoped', 'noteStartOnly'] as const;
 
 export function isValidMidiArticulation(value: unknown): value is string {
     if (typeof value !== 'string' || value.length === 0 || value.length > 128 || value !== value.trim()) {
@@ -237,10 +239,18 @@ export function createMidiCC(controller: number, value: number, beat: number, ch
     };
 }
 
-export function createMidiPitchBend(value: number, beat: number, channel = 0, channelScoped = false): MidiPitchBend {
+export function createMidiPitchBend(
+    value: number,
+    beat: number,
+    channel = 0,
+    options: { channelScoped?: boolean; noteStartOnly?: boolean } = {}
+): MidiPitchBend {
     const created: MidiPitchBend = { id: `pb-${crypto.randomUUID()}`, value, beat, channel };
-    if (channelScoped) {
+    if (options.channelScoped) {
         created.channelScoped = true;
+    }
+    if (options.noteStartOnly) {
+        created.noteStartOnly = true;
     }
     return created;
 }

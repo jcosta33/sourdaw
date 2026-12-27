@@ -1,8 +1,10 @@
+import { MAX_GUARDED_ZIP_BYTES } from '#/infra/archive/readRandomAccessZip';
 import { logger } from '#/infra/logger/appLogger';
 import { desktopSaveDialog, isDesktopRuntime } from '#/utils/desktopBridge';
 import { downloadBlob } from '#/utils/downloadFile';
 
-import { PROJECT_FILE_EXTENSION, type ProjectData } from '../../models/ProjectData';
+import { type PortableBundleByteSink } from '../../models/PortableProjectBundle';
+import { PROJECT_FILE_EXTENSION } from '../../models/ProjectData';
 import { saveProjectToFile } from '../nativeProjectFiles/saveProjectToFile';
 
 type WindowWithFilePicker = Window & {
@@ -13,24 +15,131 @@ type WindowWithFilePicker = Window & {
 };
 
 type DownloadProjectFileInput = {
-    data: ProjectData;
+    projectName: string;
     shouldWrite: () => boolean;
+    writeBundle: (sink: PortableBundleByteSink, checkContinue: () => void) => Promise<void>;
 };
 
 export type DownloadProjectFileOutcome = 'written' | 'cancelled' | 'rejected-stale';
 
+class DownloadWriteStaleError extends Error {
+    override readonly name = 'DownloadWriteStaleError';
+}
+
+async function writeToPickerHandle(
+    handle: FileSystemFileHandle,
+    writeBundle: DownloadProjectFileInput['writeBundle'],
+    shouldWrite: () => boolean,
+    checkContinue: () => void
+): Promise<DownloadProjectFileOutcome> {
+    if (!shouldWrite()) {
+        return 'rejected-stale';
+    }
+    const writable = await handle.createWritable();
+    let closed = false;
+    try {
+        checkContinue();
+        await writeBundle(async (chunk) => {
+            checkContinue();
+            await writable.write(chunk);
+            checkContinue();
+        }, checkContinue);
+        checkContinue();
+        await writable.close();
+        closed = true;
+        return 'written';
+    } catch (error) {
+        if (!closed) {
+            try {
+                await writable.abort();
+            } catch (abortError) {
+                logger.warn('[downloadProjectFile] Failed to abort writable save stream', { abortError });
+            }
+        }
+        if (error instanceof DownloadWriteStaleError) {
+            return 'rejected-stale';
+        }
+        throw error;
+    }
+}
+
+async function openSaveFilePickerHandle(
+    filename: string
+): Promise<{ status: 'cancelled' } | { status: 'picked'; handle: FileSystemFileHandle | null }> {
+    if (!('showSaveFilePicker' in window)) {
+        return { status: 'picked', handle: null };
+    }
+    try {
+        const handle = await (window as WindowWithFilePicker).showSaveFilePicker({
+            suggestedName: filename,
+            types: [
+                {
+                    description: 'Sourdaw Project',
+                    accept: { 'application/octet-stream': [PROJECT_FILE_EXTENSION] },
+                },
+            ],
+        });
+        return { status: 'picked', handle };
+    } catch (error) {
+        if (error instanceof Error && error.name === 'AbortError') {
+            return { status: 'cancelled' };
+        }
+        logger.warn('showSaveFilePicker failed, falling back to anchor download:', error);
+        return { status: 'picked', handle: null };
+    }
+}
+
+async function writeToAnchorFallback(input: {
+    filename: string;
+    shouldWrite: () => boolean;
+    checkContinue: () => void;
+    writeBundle: DownloadProjectFileInput['writeBundle'];
+}): Promise<DownloadProjectFileOutcome> {
+    const { filename, shouldWrite, checkContinue, writeBundle } = input;
+    if (!shouldWrite()) {
+        return 'rejected-stale';
+    }
+    const parts: Uint8Array<ArrayBuffer>[] = [];
+    let accumulatedBytes = 0;
+    try {
+        await writeBundle((chunk) => {
+            checkContinue();
+            accumulatedBytes += chunk.byteLength;
+            if (accumulatedBytes > MAX_GUARDED_ZIP_BYTES) {
+                throw new Error(`Project export exceeds maximum archive size (${String(MAX_GUARDED_ZIP_BYTES)} bytes)`);
+            }
+            parts.push(chunk);
+        }, checkContinue);
+    } catch (error) {
+        if (error instanceof DownloadWriteStaleError) {
+            return 'rejected-stale';
+        }
+        throw error;
+    }
+    if (!shouldWrite()) {
+        return 'rejected-stale';
+    }
+    const blob = new Blob(parts, { type: 'application/octet-stream' });
+    downloadBlob(blob, filename);
+    return 'written';
+}
+
 /**
- * Download a project as a .sourdaw file.
- * Uses the native save dialog for desktop, and File System Access API for web (with anchor fallback).
+ * Download a portable `.sourdaw` project bundle.
+ * Streams through the native export transaction on desktop, or directly to disk
+ * via `showSaveFilePicker` on web. When the picker is unavailable or fails to
+ * open, the anchor fallback buffers binary `Blob` parts up to
+ * {@link MAX_GUARDED_ZIP_BYTES}.
  */
 export async function downloadProjectFile({
-    data,
+    projectName,
     shouldWrite,
+    writeBundle,
 }: DownloadProjectFileInput): Promise<DownloadProjectFileOutcome> {
     if (!shouldWrite()) {
         return 'rejected-stale';
     }
-    const safeName = data.meta.name.replaceAll(/[^a-zA-Z0-9_-]/g, '_');
+    const safeName = projectName.replaceAll(/[^a-zA-Z0-9_-]/g, '_');
     const filename = `${safeName}.sourdaw`;
 
     if (isDesktopRuntime()) {
@@ -44,53 +153,21 @@ export async function downloadProjectFile({
         if (!shouldWrite()) {
             return 'rejected-stale';
         }
-        await saveProjectToFile(filePath, data);
-        return 'written';
+        return saveProjectToFile(filePath, writeBundle, shouldWrite);
     }
 
-    const json = JSON.stringify(data, null, 2);
-    const blob = new Blob([json], { type: 'application/json' });
-
-    // Try File System Access API for a proper native Save dialog
-    if ('showSaveFilePicker' in window) {
-        try {
-            const handle = await (window as WindowWithFilePicker).showSaveFilePicker({
-                suggestedName: filename,
-                types: [
-                    {
-                        description: 'Sourdaw Project',
-                        accept: { 'application/json': [PROJECT_FILE_EXTENSION] },
-                    },
-                ],
-            });
-            if (!shouldWrite()) {
-                return 'rejected-stale';
-            }
-            const writable = await handle.createWritable();
-            if (!shouldWrite()) {
-                await writable.abort();
-                return 'rejected-stale';
-            }
-            await writable.write(blob);
-            if (!shouldWrite()) {
-                await writable.abort();
-                return 'rejected-stale';
-            }
-            await writable.close();
-            return 'written';
-        } catch (error) {
-            // User cancelled
-            if (error instanceof Error && error.name === 'AbortError') {
-                return 'cancelled';
-            }
-            logger.warn('showSaveFilePicker failed, falling back to anchor download:', error);
+    function checkContinue(): void {
+        if (!shouldWrite()) {
+            throw new DownloadWriteStaleError('Project export became stale during write');
         }
     }
 
-    // Fallback: anchor download
-    if (!shouldWrite()) {
-        return 'rejected-stale';
+    const picked = await openSaveFilePickerHandle(filename);
+    if (picked.status === 'cancelled') {
+        return 'cancelled';
     }
-    downloadBlob(blob, filename);
-    return 'written';
+    if (picked.handle !== null) {
+        return writeToPickerHandle(picked.handle, writeBundle, shouldWrite, checkContinue);
+    }
+    return writeToAnchorFallback({ filename, shouldWrite, checkContinue, writeBundle });
 }

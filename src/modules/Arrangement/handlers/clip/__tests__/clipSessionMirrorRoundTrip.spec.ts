@@ -164,6 +164,16 @@ beforeEach(() => {
 const UNDO_SESSION_KEY = 'sourdaw-undo-session';
 
 const TRACK_ID = 'track-keys';
+
+function dummyTrack(overrides: Partial<Track> & { id: string }): Track {
+    const id = overrides.id;
+    return TrackDummy.create({
+        activeAlternativeId: `alt-${id}`,
+        alternatives: [{ id: `alt-${id}`, name: 'Alternative 1', clips: [] }],
+        ...overrides,
+    });
+}
+
 type NotificationEvents = {
     'ui.notify': NotifyPayload;
     'ui.confirm': ConfirmPayload;
@@ -404,8 +414,8 @@ async function persistCompedSplit(grouped = false): Promise<void> {
     };
     trackStore.set({
         tracks: [
-            TrackDummy.create({ id: TRACK_ID, kind: 'audio', clips: [source] }),
-            TrackDummy.create({
+            dummyTrack({ id: TRACK_ID, kind: 'audio', clips: [source] }),
+            dummyTrack({
                 id: 'other-track',
                 kind: 'audio',
                 clips: [unrelated],
@@ -803,7 +813,7 @@ async function persistRippleRemoval(grouped: boolean, automated = true, fraction
     const offset = fractional ? 0.125 : 0;
     trackStore.set({
         tracks: [
-            TrackDummy.create({
+            dummyTrack({
                 id: TRACK_ID,
                 kind: 'midi',
                 clips: [
@@ -863,7 +873,7 @@ async function persistRippleRemoval(grouped: boolean, automated = true, fraction
 async function persistSequentialRippleGroup(secondRipples = true): Promise<void> {
     trackStore.set({
         tracks: [
-            TrackDummy.create({
+            dummyTrack({
                 id: TRACK_ID,
                 kind: 'midi',
                 clips: [
@@ -1072,7 +1082,7 @@ describe('slice-three clip actions / session-undo mirror round trips', () => {
                         ...trackStore.value!,
                         tracks: [
                             ...trackStore.value!.tracks,
-                            TrackDummy.create({ id: 'moved-destination', kind: 'midi', clips: [] }),
+                            dummyTrack({ id: 'moved-destination', kind: 'midi', clips: [] }),
                         ],
                     });
                     flushAutomergeStorageWrites();
@@ -1162,7 +1172,7 @@ describe('slice-three clip actions / session-undo mirror round trips', () => {
         clearHandlerRegistry();
         macroStore.set({ macros: [], recording: false, currentRecording: [] });
         takeLaneStore.set({ lanes: [] });
-        const track = TrackDummy.create({
+        const track = dummyTrack({
             id: TRACK_ID,
             name: 'Keys',
             kind: 'midi',
@@ -1197,6 +1207,63 @@ describe('slice-three clip actions / session-undo mirror round trips', () => {
         Container.clear();
     });
 
+    it('keeps a duplicated audio track active snapshot valid after a cross-track move and reload', async () => {
+        const clip = { ...createClipFixture('clip-a', 0, 4), type: 'audio' as const, audioBufferId: 'source-buffer' };
+        trackStore.set({
+            tracks: [dummyTrack({ id: TRACK_ID, kind: 'audio', clips: [clip] })],
+            selectedTrackId: TRACK_ID,
+            ghostClips: [],
+        });
+        flushAutomergeStorageWrites();
+        stopProjectionBridge = setupProjectionBridge();
+        projectCrdtToStores();
+        await executeAppAction(
+            { type: 'duplicateTrack', payload: { trackId: TRACK_ID, targetTrackId: 'track-copy' } },
+            { source: 'manual' }
+        );
+        expect(
+            captureAgentProjectInspectionState({ projectDocument: getCrdtDoc('root')!, targetIds: [] })
+                .projectInvariantsValid
+        ).toBe(true);
+        const copy = trackStore.value!.tracks.find((track) => track.id === 'track-copy')!;
+        const copyClip = copy.clips[0]!;
+        expect(copy.alternatives.find((alt) => alt.id === copy.activeAlternativeId)?.clips[0]?.id).toBe(copyClip.id);
+        await executeAppAction(
+            { type: 'moveClip', payload: { clipId: copyClip.id, trackId: TRACK_ID, startBeat: 12 } },
+            { source: 'manual' }
+        );
+        const raw = getCrdtDoc<PeerProject>('root')!;
+        const source = raw.tracks.tracks.find((track) => track.id === 'track-copy')!;
+        expect(source.clips).toEqual([]);
+        expect(source.alternatives.find((alt) => alt.id === source.activeAlternativeId)?.clips[0]).toMatchObject({
+            id: copyClip.id,
+            trackId: 'track-copy',
+            startBeat: 0,
+            endBeat: 4,
+        });
+        expect(raw.tracks.tracks.find((track) => track.id === TRACK_ID)?.clips).toContainEqual(
+            expect.objectContaining({ id: copyClip.id, trackId: TRACK_ID, startBeat: 12 })
+        );
+        expect(captureAgentProjectInspectionState({ projectDocument: raw, targetIds: [] }).projectInvariantsValid).toBe(
+            true
+        );
+        reloadSavedProject();
+        expect(agentProjectRepairStateStore.value).toBeNull();
+        expect(clipOnTrack(TRACK_ID, copyClip.id)).toMatchObject({ startBeat: 12 });
+        expect(trackStore.value!.tracks.find((track) => track.id === 'track-copy')?.clips).toEqual([]);
+        expect(
+            trackStore
+                .value!.tracks.find((track) => track.id === 'track-copy')
+                ?.alternatives.find((alt) => alt.id === copy.activeAlternativeId)?.clips[0]
+        ).toMatchObject({ id: copyClip.id, trackId: 'track-copy', startBeat: 0 });
+        expect((await undo()).headConsumed).toBe(true);
+        expect(clipOnTrack('track-copy', copyClip.id)).toBeDefined();
+        await redo();
+        reloadSavedProject();
+        expect(agentProjectRepairStateStore.value).toBeNull();
+        expect(clipOnTrack(TRACK_ID, copyClip.id)).toMatchObject({ startBeat: 12 });
+    });
+
     describe('saved audio split source authority', () => {
         afterEach(() => {
             vi.restoreAllMocks();
@@ -1220,9 +1287,7 @@ describe('slice-three clip actions / session-undo mirror round trips', () => {
             }
             const other: Clip = { ...source, id: 'clip-b', startBeat: 4, endBeat: 8 };
             trackStore.set({
-                tracks: [
-                    TrackDummy.create({ id: TRACK_ID, kind: 'audio', clips: grouped ? [source, other] : [source] }),
-                ],
+                tracks: [dummyTrack({ id: TRACK_ID, kind: 'audio', clips: grouped ? [source, other] : [source] })],
                 selectedTrackId: TRACK_ID,
                 ghostClips: [],
             });
@@ -1489,7 +1554,7 @@ describe('slice-three clip actions / session-undo mirror round trips', () => {
                 audioOffsetBeats: 0,
             };
             trackStore.set({
-                tracks: [TrackDummy.create({ id: TRACK_ID, kind: 'audio', clips: [clip] })],
+                tracks: [dummyTrack({ id: TRACK_ID, kind: 'audio', clips: [clip] })],
                 selectedTrackId: null,
                 ghostClips: [],
             });
@@ -1600,7 +1665,7 @@ describe('slice-three clip actions / session-undo mirror round trips', () => {
                 audioOffsetSeconds: 0,
             };
             trackStore.set({
-                tracks: [TrackDummy.create({ id: TRACK_ID, kind: 'audio', clips: [source] })],
+                tracks: [dummyTrack({ id: TRACK_ID, kind: 'audio', clips: [source] })],
                 selectedTrackId: TRACK_ID,
                 ghostClips: [],
             });
@@ -1649,7 +1714,7 @@ describe('slice-three clip actions / session-undo mirror round trips', () => {
                 audioOffsetSeconds: 0,
             };
             trackStore.set({
-                tracks: [TrackDummy.create({ id: TRACK_ID, kind: 'audio', name: 'Vox', clips: [source] })],
+                tracks: [dummyTrack({ id: TRACK_ID, kind: 'audio', name: 'Vox', clips: [source] })],
                 selectedTrackId: TRACK_ID,
                 ghostClips: [],
             });
@@ -1713,7 +1778,7 @@ describe('slice-three clip actions / session-undo mirror round trips', () => {
                 locked,
             };
             trackStore.set({
-                tracks: [TrackDummy.create({ id: TRACK_ID, kind: 'audio', name: 'Vox', clips: [source] })],
+                tracks: [dummyTrack({ id: TRACK_ID, kind: 'audio', name: 'Vox', clips: [source] })],
                 selectedTrackId: TRACK_ID,
                 ghostClips: [],
             });
@@ -2393,11 +2458,16 @@ describe('slice-three clip actions / session-undo mirror round trips', () => {
             });
             flushAutomergeStorageWrites();
 
-            const result = await runAsBatch([
-                { type: 'scaleVelocities', payload: { clipId: 'clip-a', curve: 'compress' } },
-            ]);
+            // Omit requireCompensation so executeAppActionBatch reaches handleScaleVelocities.validate instead of rejecting pre-validation as uncompensable.
+            const result = await executeAppActionBatch(
+                [{ type: 'scaleVelocities', payload: { clipId: 'clip-a', curve: 'compress' } }],
+                { groupId: 'agent-velocity' }
+            );
 
-            expect(result.status).not.toBe('committed');
+            expect(result).toMatchObject({
+                status: 'conflicted',
+                reason: expect.stringContaining('Clip "clip-a" is not a writable MIDI clip'),
+            });
             expect(clipNotes()).toEqual(SEEDED_NOTES);
             expect(undoStore.value?.past ?? []).toEqual([]);
         });
@@ -2484,7 +2554,7 @@ describe('slice-three clip actions / session-undo mirror round trips', () => {
         function seedStructureProject(): void {
             trackStore.set({
                 tracks: [
-                    TrackDummy.create({
+                    dummyTrack({
                         id: MIDI_TRACK,
                         kind: 'midi',
                         clips: [
@@ -2506,7 +2576,7 @@ describe('slice-three clip actions / session-undo mirror round trips', () => {
                             }),
                         ],
                     }),
-                    TrackDummy.create({
+                    dummyTrack({
                         id: AUDIO_TRACK,
                         kind: 'audio',
                         clips: [
@@ -2682,7 +2752,7 @@ describe('slice-three clip actions / session-undo mirror round trips', () => {
             timeSignatureMapStore.set({ changes: [] });
             trackStore.set({
                 tracks: [
-                    TrackDummy.create({
+                    dummyTrack({
                         id: TRACK_ID,
                         kind: 'midi',
                         clips: [{ ...createClipFixture('clip-time', 0, 32), type: 'midi' as const }],
@@ -2768,6 +2838,89 @@ describe('slice-three clip actions / session-undo mirror round trips', () => {
             expect((await undo()).headConsumed).toBe(true);
             expect(meterChanges()).toBe('[]');
         });
+
+        it('replays duplicateTimeRange with tempo and meter events inside [8, 16) and after 16 across binary save/reload, undo and redo', async () => {
+            const initialTempo = [
+                { id: 't-0', beat: 0, tempo: 120, curve: 'instant' as const },
+                { id: 't-8', beat: 8, tempo: 90, curve: 'instant' as const },
+                { id: 't-12', beat: 12, tempo: 140, curve: 'instant' as const },
+                { id: 't-24', beat: 24, tempo: 110, curve: 'instant' as const },
+            ];
+            const initialMeters = [
+                { id: 'm-0', beat: 0, numerator: 4, denominator: 4 },
+                { id: 'm-8', beat: 8, numerator: 3, denominator: 4 },
+                { id: 'm-12', beat: 12, numerator: 6, denominator: 8 },
+                { id: 'm-24', beat: 24, numerator: 4, denominator: 4 },
+            ];
+            tempoMapStore.set({ changes: structuredClone(initialTempo) });
+            timeSignatureMapStore.set({ changes: structuredClone(initialMeters) });
+            trackStore.set({
+                tracks: [
+                    dummyTrack({
+                        id: TRACK_ID,
+                        kind: 'midi',
+                        clips: [
+                            { ...createClipFixture('clip-in', 8, 16), type: 'midi' as const },
+                            { ...createClipFixture('clip-after', 24, 28), type: 'midi' as const },
+                        ],
+                    }),
+                ],
+                selectedTrackId: TRACK_ID,
+                ghostClips: [],
+            });
+            flushAutomergeStorageWrites();
+            const originalSpans = clipSpans();
+
+            expect(
+                await executeAppActionBatch([{ type: 'duplicateTimeRange', payload: { startBeat: 8, endBeat: 16 } }], {
+                    groupId: 'agent-duplicate-maps',
+                    requireCompensation: true,
+                })
+            ).toMatchObject({ status: 'committed' });
+
+            const writtenTempo = structuredClone(tempoMapStore.value?.changes ?? []);
+            const writtenMeters = structuredClone(timeSignatureMapStore.value?.changes ?? []);
+            const writtenSpans = clipSpans();
+            expect(writtenTempo.map(({ beat, tempo, curve }) => [beat, tempo, curve])).toEqual([
+                [0, 120, 'instant'],
+                [8, 90, 'instant'],
+                [12, 140, 'instant'],
+                [16, 90, 'instant'],
+                [20, 140, 'instant'],
+                [32, 110, 'instant'],
+            ]);
+            expect(writtenMeters.map(({ beat, numerator, denominator }) => [beat, numerator, denominator])).toEqual([
+                [0, 4, 4],
+                [8, 3, 4],
+                [12, 6, 8],
+                [16, 3, 4],
+                [20, 6, 8],
+                [32, 4, 4],
+            ]);
+            await vi.waitFor(() =>
+                expect(parsePersistedUndoState(sessionStorage.getItem(UNDO_SESSION_KEY)).past).toHaveLength(1)
+            );
+
+            reloadSavedProject();
+            expect(tempoMapStore.value?.changes).toEqual(writtenTempo);
+            expect(timeSignatureMapStore.value?.changes).toEqual(writtenMeters);
+            expect(clipSpans()).toBe(writtenSpans);
+
+            expect((await undo()).headConsumed).toBe(true);
+            expect(tempoMapStore.value?.changes).toEqual(initialTempo);
+            expect(timeSignatureMapStore.value?.changes).toEqual(initialMeters);
+            expect(clipSpans()).toBe(originalSpans);
+
+            reloadSavedProject();
+            expect(tempoMapStore.value?.changes).toEqual(initialTempo);
+            expect(timeSignatureMapStore.value?.changes).toEqual(initialMeters);
+            expect(clipSpans()).toBe(originalSpans);
+
+            await redo();
+            expect(tempoMapStore.value?.changes).toEqual(writtenTempo);
+            expect(timeSignatureMapStore.value?.changes).toEqual(writtenMeters);
+            expect(clipSpans()).toBe(writtenSpans);
+        });
     });
 
     describe('track display edit replay', () => {
@@ -2789,9 +2942,9 @@ describe('slice-three clip actions / session-undo mirror round trips', () => {
         function seedDisplayTracks(): void {
             trackStore.set({
                 tracks: [
-                    TrackDummy.create({ id: TRACK_ID, kind: 'midi', height: 80 }),
-                    TrackDummy.create({ id: FOLDER_ID, kind: 'folder', height: 290 }),
-                    TrackDummy.create({ id: SHORT_ID, kind: 'audio', height: 31, frozen: true }),
+                    dummyTrack({ id: TRACK_ID, kind: 'midi', height: 80 }),
+                    dummyTrack({ id: FOLDER_ID, kind: 'folder', height: 290 }),
+                    dummyTrack({ id: SHORT_ID, kind: 'audio', height: 31, frozen: true }),
                 ],
                 selectedTrackId: TRACK_ID,
                 ghostClips: [],
@@ -2877,8 +3030,8 @@ describe('slice-three clip actions / session-undo mirror round trips', () => {
             beforeEach(() => {
                 trackStore.set({
                     tracks: [
-                        TrackDummy.create({ id: TRACK_ID, kind: 'audio' }),
-                        TrackDummy.create({
+                        dummyTrack({ id: TRACK_ID, kind: 'audio' }),
+                        dummyTrack({
                             id: FROZEN_ID,
                             kind: 'audio',
                             frozen: true,
@@ -2939,7 +3092,7 @@ describe('slice-three clip actions / session-undo mirror round trips', () => {
 
         it('undoes a height edit to the clamped height a stored out-of-range height was shown with', async () => {
             trackStore.set({
-                tracks: [TrackDummy.create({ id: TRACK_ID, kind: 'midi', height: 500 })],
+                tracks: [dummyTrack({ id: TRACK_ID, kind: 'midi', height: 500 })],
                 selectedTrackId: TRACK_ID,
                 ghostClips: [],
             });
@@ -3537,7 +3690,7 @@ describe('slice-three clip actions / session-undo mirror round trips', () => {
 
             expect(result).toMatchObject({ status: 'committed' });
             const forward = heights();
-            expect(forward['track-created']).toBe(120);
+            expect(forward['track-created']).toBe(80);
 
             expect((await undo()).headConsumed).toBe(true);
             expect(heights()['track-created']).toBeUndefined();
@@ -3554,14 +3707,14 @@ describe('slice-three clip actions / session-undo mirror round trips', () => {
             ]);
 
             expect(result).toMatchObject({ status: 'committed' });
-            expect(heights()['track-created']).toBe(100);
+            expect(heights()['track-created']).toBe(60);
 
             expect((await undo()).headConsumed).toBe(true);
             expect(heights()['track-created']).toBeUndefined();
             expect(undoStore.value?.past ?? []).toEqual([]);
 
             await redo();
-            expect(heights()['track-created']).toBe(100);
+            expect(heights()['track-created']).toBe(60);
             expect(undoStore.value?.future ?? []).toEqual([]);
         });
 
@@ -3691,7 +3844,7 @@ describe('slice-three clip actions / session-undo mirror round trips', () => {
                 expect(await runAsAgent([structuredClone(duplicate)])).toMatchObject({ status: 'committed' });
 
                 const executed = trackNamed('track-copy');
-                expect(executed).toMatchObject({ hidden: false, height: 80, muted: false });
+                expect(executed).toMatchObject({ hidden: false, height: 200, muted: false });
                 expect(withoutMintedIds(planned!)).toEqual(withoutMintedIds(executed));
                 expect(planned!.clips.map((clip) => clip.trackId)).toEqual(['track-copy']);
                 const plannedIds = [
@@ -3867,7 +4020,7 @@ describe('slice-three clip actions / session-undo mirror round trips', () => {
                 audioBufferId: 'peer-buffer',
             };
             trackStore.set({
-                tracks: [TrackDummy.create({ id: TRACK_ID, kind: 'audio', clips: [source, peer] })],
+                tracks: [dummyTrack({ id: TRACK_ID, kind: 'audio', clips: [source, peer] })],
                 selectedTrackId: TRACK_ID,
                 ghostClips: [],
             });
@@ -4653,7 +4806,7 @@ describe('slice-three clip actions / session-undo mirror round trips', () => {
                                 ...state.tracks[0]!,
                                 clips: state.tracks[0]!.clips.filter((clip) => clip.id !== source.id),
                             },
-                            TrackDummy.create({
+                            dummyTrack({
                                 id: 'foreign-owner',
                                 clips: [{ ...source, trackId: 'foreign-owner' }],
                             }),
@@ -4730,7 +4883,7 @@ describe('slice-three clip actions / session-undo mirror round trips', () => {
             timelineViewStore.set({ scrollX: 0, scrollY: 0, pixelsPerBeat: 20, autoScrollEnabled: false });
             trackStore.set({
                 tracks: [
-                    TrackDummy.create({
+                    dummyTrack({
                         id: TRACK_ID,
                         kind: 'midi',
                         clips: [
@@ -4746,7 +4899,7 @@ describe('slice-three clip actions / session-undo mirror round trips', () => {
             flushAutomergeStorageWrites();
             stopProjectionBridge = setupProjectionBridge();
             projectCrdtToStores();
-            expect(hitTestClipEdge(60, 20)?.clipId).toBe('clip-a');
+            expect(hitTestClipEdge(60, 20)?.clipId).toBe('clip-b');
             const originalClips = structuredClone(trackStore.value!.tracks[0]!.clips);
             const groupId = grouped ? 'relative-removal-group' : undefined;
             const historyLength = grouped ? 2 : 1;
@@ -4774,7 +4927,7 @@ describe('slice-three clip actions / session-undo mirror round trips', () => {
             const away = grouped ? ['peer-x', 'clip-a'] : ['peer-x', 'clip-a', 'clip-c'];
             for (let cycle = 0; cycle < 2; cycle += 1) {
                 expect((await undo()).headConsumed).toBe(true);
-                expect(hitTestClipEdge(60, 20)?.clipId).toBe('clip-a');
+                expect(hitTestClipEdge(60, 20)?.clipId).toBe('clip-b');
                 expect(getCrdtDoc<PeerProject>('root')?.tracks.tracks[0]?.clips).toEqual(restored);
                 expect(trackStore.value?.tracks[0]?.clips).toEqual(restored);
                 expect(undoHistoryStore.value?.past).toHaveLength(0);
@@ -4815,7 +4968,7 @@ describe('slice-three clip actions / session-undo mirror round trips', () => {
             createClipFixture('clip-c', 4, 8),
         ];
         trackStore.set({
-            tracks: [TrackDummy.create({ id: TRACK_ID, kind: 'midi', clips: original })],
+            tracks: [dummyTrack({ id: TRACK_ID, kind: 'midi', clips: original })],
             selectedTrackId: TRACK_ID,
             ghostClips: [],
         });
@@ -4846,7 +4999,7 @@ describe('slice-three clip actions / session-undo mirror round trips', () => {
                 restored.map((clip) => clip.id)
             );
             expect((await undo()).headConsumed).toBe(true);
-            expect(hitTestClipEdge(60, 20)?.clipId).toBe('clip-a');
+            expect(hitTestClipEdge(60, 20)?.clipId).toBe('clip-b');
             expect(getCrdtDoc<PeerProject>('root')?.tracks.tracks[0]?.clips).toEqual(restored);
             expect(trackStore.value?.tracks[0]?.clips).toEqual(restored);
             await vi.waitFor(() =>
@@ -4899,7 +5052,7 @@ describe('slice-three clip actions / session-undo mirror round trips', () => {
         timelineEditingStore.set({ ...defaultTimelineEditingState, rippleEditing: false });
         trackStore.set({
             tracks: [
-                TrackDummy.create({
+                dummyTrack({
                     id: TRACK_ID,
                     kind: 'midi',
                     clips: [
@@ -4941,6 +5094,7 @@ describe('slice-three clip actions / session-undo mirror round trips', () => {
             peer: 'none',
             restored: ['clip-a', 'clip-b', 'clip-c'],
             away: ['clip-a', 'clip-c'],
+            restoredHit: 'clip-c',
         },
         {
             name: 'middle with peer append',
@@ -4948,6 +5102,7 @@ describe('slice-three clip actions / session-undo mirror round trips', () => {
             peer: 'append',
             restored: ['clip-a', 'clip-b', 'clip-c', 'peer-tail'],
             away: ['clip-a', 'clip-c', 'peer-tail'],
+            restoredHit: 'clip-c',
         },
         {
             name: 'middle with left neighbor removed',
@@ -4955,6 +5110,7 @@ describe('slice-three clip actions / session-undo mirror round trips', () => {
             peer: 'remove-left',
             restored: ['clip-b', 'clip-c'],
             away: ['clip-c'],
+            restoredHit: 'clip-c',
         },
         {
             name: 'middle with both neighbors removed',
@@ -4962,6 +5118,7 @@ describe('slice-three clip actions / session-undo mirror round trips', () => {
             peer: 'remove-both',
             restored: ['clip-b'],
             away: [],
+            restoredHit: 'clip-b',
         },
         {
             name: 'tail with no peer',
@@ -4969,15 +5126,16 @@ describe('slice-three clip actions / session-undo mirror round trips', () => {
             peer: 'none',
             restored: ['clip-a', 'clip-b', 'clip-c'],
             away: ['clip-a', 'clip-b'],
+            restoredHit: 'clip-c',
         },
     ] as const)(
         'saved cross-track $name restores order and the real overlap hit for two cycles',
-        async ({ movedId, peer, restored, away }) => {
+        async ({ movedId, peer, restored, away, restoredHit }) => {
             timelineEditingStore.set({ ...defaultTimelineEditingState, rippleEditing: false });
             timelineViewStore.set({ scrollX: 0, scrollY: 0, pixelsPerBeat: 20, autoScrollEnabled: false });
             trackStore.set({
                 tracks: [
-                    TrackDummy.create({
+                    dummyTrack({
                         id: TRACK_ID,
                         kind: 'midi',
                         clips: [
@@ -4986,7 +5144,7 @@ describe('slice-three clip actions / session-undo mirror round trips', () => {
                             createClipFixture('clip-c', 4, 8),
                         ],
                     }),
-                    TrackDummy.create({
+                    dummyTrack({
                         id: 'destination',
                         kind: 'midi',
                         clips: [],
@@ -5000,7 +5158,7 @@ describe('slice-three clip actions / session-undo mirror round trips', () => {
             flushAutomergeStorageWrites();
             stopProjectionBridge = setupProjectionBridge();
             projectCrdtToStores();
-            expect(hitTestClipEdge(100, 20)?.clipId).toBe('clip-b');
+            expect(hitTestClipEdge(100, 20)?.clipId).toBe('clip-c');
 
             await executeAppAction(
                 { type: 'moveClip', payload: { clipId: movedId, trackId: 'destination', startBeat: 12 } },
@@ -5032,7 +5190,7 @@ describe('slice-three clip actions / session-undo mirror round trips', () => {
                     restored
                 );
                 expect(trackStore.value?.tracks[0]?.clips.map((clip) => clip.id)).toEqual(restored);
-                expect(hitTestClipEdge(100, 20)?.clipId).toBe('clip-b');
+                expect(hitTestClipEdge(100, 20)?.clipId).toBe(restoredHit);
                 expect(undoHistoryStore.value?.past).toHaveLength(0);
                 expect(undoHistoryStore.value?.future).toHaveLength(1);
                 expectValidProject();
@@ -5064,7 +5222,7 @@ describe('slice-three clip actions / session-undo mirror round trips', () => {
         timelineEditingStore.set({ ...defaultTimelineEditingState, rippleEditing: false });
         trackStore.set({
             tracks: [
-                TrackDummy.create({
+                dummyTrack({
                     id: TRACK_ID,
                     kind: 'midi',
                     clips: [
@@ -5073,7 +5231,7 @@ describe('slice-three clip actions / session-undo mirror round trips', () => {
                         createClipFixture('clip-c', 4, 8),
                     ],
                 }),
-                TrackDummy.create({
+                dummyTrack({
                     id: 'destination',
                     kind: 'midi',
                     clips: [],
@@ -5111,12 +5269,12 @@ describe('slice-three clip actions / session-undo mirror round trips', () => {
         timelineEditingStore.set({ ...defaultTimelineEditingState, rippleEditing: false });
         trackStore.set({
             tracks: [
-                TrackDummy.create({
+                dummyTrack({
                     id: TRACK_ID,
                     kind: 'midi',
                     clips: [createClipFixture('clip-a', 0, 4), createClipFixture('clip-b', 2, 6)],
                 }),
-                TrackDummy.create({
+                dummyTrack({
                     id: 'destination',
                     kind: 'midi',
                     clips: [],
@@ -5796,7 +5954,7 @@ describe('slice-three clip actions / session-undo mirror round trips', () => {
             const middle = { ...createClipFixture('clip-b', 4, 8), gain: 0.75, fadeInBeats: 0.25 };
             const right = createClipFixture('clip-c', 8, 12);
             trackStore.set({
-                tracks: [TrackDummy.create({ id: TRACK_ID, kind: 'midi', clips: [left, middle, right] })],
+                tracks: [dummyTrack({ id: TRACK_ID, kind: 'midi', clips: [left, middle, right] })],
                 selectedTrackId: null,
                 ghostClips: [],
             });
@@ -5844,7 +6002,7 @@ describe('slice-three clip actions / session-undo mirror round trips', () => {
             ...trackStore.value!,
             tracks: [
                 ...trackStore.value!.tracks,
-                TrackDummy.create({
+                dummyTrack({
                     id: 'other-track',
                     kind: 'midi',
                     clips: [{ ...createClipFixture('other-clip', 8, 12), trackId: 'other-track' }],
@@ -5929,13 +6087,13 @@ describe('slice-three clip actions / session-undo mirror round trips', () => {
         timelineEditingStore.set({ ...defaultTimelineEditingState, rippleEditing: false });
         trackStore.set({
             tracks: [
-                TrackDummy.create({
+                dummyTrack({
                     id: 'before-track',
                     kind: 'midi',
                     clips: [{ ...createClipFixture('before-clip', 0, 4), trackId: 'before-track' }],
                 }),
-                TrackDummy.create({ id: TRACK_ID, kind: 'midi', clips: [createClipFixture('clip-a', 4, 8)] }),
-                TrackDummy.create({
+                dummyTrack({ id: TRACK_ID, kind: 'midi', clips: [createClipFixture('clip-a', 4, 8)] }),
+                dummyTrack({
                     id: 'after-track',
                     kind: 'midi',
                     clips: [{ ...createClipFixture('after-clip', 8, 12), trackId: 'after-track' }],
@@ -6029,8 +6187,8 @@ describe('slice-three clip actions / session-undo mirror round trips', () => {
             const peerClip = { ...createClipFixture('peer-clip', 16, 20), trackId: 'peer-track' };
             trackStore.set({
                 tracks: [
-                    TrackDummy.create({ id: TRACK_ID, kind: 'audio', clips: [removed, source] }),
-                    TrackDummy.create({ id: 'peer-track', kind: 'midi', clips: [peerClip] }),
+                    dummyTrack({ id: TRACK_ID, kind: 'audio', clips: [removed, source] }),
+                    dummyTrack({ id: 'peer-track', kind: 'midi', clips: [peerClip] }),
                 ],
                 selectedTrackId: null,
                 ghostClips: [],
@@ -6177,7 +6335,7 @@ describe('slice-three clip actions / session-undo mirror round trips', () => {
                 selectedTrackId: null,
                 tracks: [
                     ...trackStore.value!.tracks,
-                    TrackDummy.create({ id: 'peer-mode-track', clips: [peerClip], kind: 'midi' }),
+                    dummyTrack({ id: 'peer-mode-track', clips: [peerClip], kind: 'midi' }),
                 ],
             });
             const take = { ...createTake('clip-a', 'Removed pass', 0, 4, 0.25), id: 'mode-take', selected: true };
@@ -6652,7 +6810,7 @@ describe('slice-three clip actions / session-undo mirror round trips', () => {
                 ...trackStore.value!,
                 tracks: [
                     ...trackStore.value!.tracks,
-                    TrackDummy.create({
+                    dummyTrack({
                         id: otherClip.trackId,
                         kind: 'audio',
                         clips: [otherClip],
@@ -6801,7 +6959,7 @@ describe('slice-three clip actions / session-undo mirror round trips', () => {
             }
             trackStore.set({
                 tracks: [
-                    TrackDummy.create({
+                    dummyTrack({
                         id: TRACK_ID,
                         kind: 'midi',
                         clips: [createClipFixture('clip-a', 0, 4), source],
@@ -6816,7 +6974,7 @@ describe('slice-three clip actions / session-undo mirror round trips', () => {
             if (anchored) {
                 await executeAppAction(
                     { type: 'setClipLoop', payload: { clipId: 'clip-b', enabled: true } },
-                    { source: 'manual' }
+                    { source: 'manual', skipUndo: true }
                 );
                 expect(clipOnTrack(TRACK_ID, 'clip-b')?.loopOriginBeat).toBe(4);
             } else {
@@ -6984,9 +7142,7 @@ describe('slice-three clip actions / session-undo mirror round trips', () => {
         source.loopLength = 4;
         const tailNote = { id: 'loop-tail', pitch: 60, startBeat: 3.5, duration: 0.25, velocity: 90 };
         trackStore.set({
-            tracks: [
-                TrackDummy.create({ id: TRACK_ID, kind: 'midi', clips: [createClipFixture('clip-a', 0, 4), source] }),
-            ],
+            tracks: [dummyTrack({ id: TRACK_ID, kind: 'midi', clips: [createClipFixture('clip-a', 0, 4), source] })],
             selectedTrackId: null,
             ghostClips: [],
         });
@@ -6996,7 +7152,7 @@ describe('slice-three clip actions / session-undo mirror round trips', () => {
         projectCrdtToStores();
         await executeAppAction(
             { type: 'setClipLoop', payload: { clipId: 'clip-b', enabled: true } },
-            { source: 'manual' }
+            { source: 'manual', skipUndo: true }
         );
         expect(clipOnTrack(TRACK_ID, 'clip-b')?.loopOriginBeat).toBe(4);
         await executeAppAction(
@@ -7116,7 +7272,7 @@ describe('slice-three clip actions / session-undo mirror round trips', () => {
             selectedTrackId: null,
             tracks: [
                 ...trackStore.value!.tracks,
-                TrackDummy.create({ id: 'copy-take-host', alternatives: [], activeAlternativeId: '' }),
+                dummyTrack({ id: 'copy-take-host', alternatives: [], activeAlternativeId: '' }),
             ],
         });
         flushAutomergeStorageWrites();
@@ -7160,7 +7316,7 @@ describe('slice-three clip actions / session-undo mirror round trips', () => {
         timelineEditingStore.set({ ...defaultTimelineEditingState, rippleEditing: false });
         trackStore.set({
             ...trackStore.value!,
-            tracks: [...trackStore.value!.tracks, TrackDummy.create({ id: 'empty-host', clips: [] })],
+            tracks: [...trackStore.value!.tracks, dummyTrack({ id: 'empty-host', clips: [] })],
         });
         const take = createTake('clip-a', 'Recorded source', 0, 4);
         takeLaneStore.set({
@@ -7307,14 +7463,14 @@ describe('slice-three clip actions / session-undo mirror round trips', () => {
         };
         trackStore.set({
             tracks: [
-                TrackDummy.create({
+                dummyTrack({
                     id: TRACK_ID,
                     kind: 'audio',
                     clips: [source],
                     alternatives: [],
                     activeAlternativeId: '',
                 }),
-                TrackDummy.create({
+                dummyTrack({
                     id: 'audio-target',
                     kind: 'audio',
                     clips: [],
@@ -7386,8 +7542,8 @@ describe('slice-three clip actions / session-undo mirror round trips', () => {
         const secondTake = { ...createTake('clip-b', 'Second owner', 4, 8), id: 'second-owner-take' };
         trackStore.set({
             tracks: [
-                TrackDummy.create({ id: TRACK_ID, clips: [createClipFixture('clip-a', 0, 4)] }),
-                TrackDummy.create({
+                dummyTrack({ id: TRACK_ID, clips: [createClipFixture('clip-a', 0, 4)] }),
+                dummyTrack({
                     id: 'other-track',
                     clips: [{ ...createClipFixture('clip-b', 4, 8), trackId: 'other-track' }],
                 }),
@@ -7477,12 +7633,12 @@ describe('slice-three clip actions / session-undo mirror round trips', () => {
                 }
                 trackStore.set({
                     tracks: [
-                        TrackDummy.create({
+                        dummyTrack({
                             id: TRACK_ID,
                             kind: 'audio',
                             clips,
                         }),
-                        TrackDummy.create({
+                        dummyTrack({
                             id: 'other-track',
                             kind: 'audio',
                             clips: [other],
@@ -10178,7 +10334,7 @@ describe('slice-three clip actions / session-undo mirror round trips', () => {
             };
             trackStore.set({
                 tracks: [
-                    TrackDummy.create({ id: TRACK_ID, kind: 'audio', clips: [audio] }),
+                    dummyTrack({ id: TRACK_ID, kind: 'audio', clips: [audio] }),
                     createTrack({ id: 'other-track', name: 'Other track', kind: 'audio' }),
                 ],
                 selectedTrackId: TRACK_ID,
@@ -11140,7 +11296,7 @@ describe('slice-three clip actions / session-undo mirror round trips', () => {
         trackStore.set({
             ...trackStore.value!,
             tracks: [
-                TrackDummy.create({
+                dummyTrack({
                     id: TRACK_ID,
                     kind: 'audio',
                     clips: [{ ...createClipFixture('clip-a', 0, 4), type: 'audio', audioBufferId: 'recorded-buffer' }],
@@ -12040,12 +12196,12 @@ describe('slice-three clip actions / session-undo mirror round trips', () => {
             projectCrdtToStores();
             await executeAppAction(
                 { type: 'setClipLoop', payload: { clipId: 'clip-a', enabled: true } },
-                { source: 'manual' }
+                { source: 'manual', skipUndo: true }
             );
             if (!enabled) {
                 await executeAppAction(
                     { type: 'setClipLoop', payload: { clipId: 'clip-a', enabled: false } },
-                    { source: 'manual' }
+                    { source: 'manual', skipUndo: true }
                 );
             }
             expect(clipOnTrack(TRACK_ID, 'clip-a')?.loopOriginBeat).toBe(0);

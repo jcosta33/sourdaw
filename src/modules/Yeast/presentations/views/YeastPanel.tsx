@@ -23,8 +23,16 @@ import {
     decodeArpPatternParams,
 } from '../../models/ArpPattern';
 import { PROCESSOR_PARAM_DEFAULTS, PROCESSOR_TYPES } from '../../models/ProcessorCatalog';
-import { setActiveYeastDevice, yeastStore, type YeastProcessorInfo, type YeastState } from '../../stores/yeastStore';
+import { namingYeastDevice } from '../../models/YeastDeviceAddress';
+import {
+    getActiveYeastDeviceId,
+    setActiveYeastDevice,
+    yeastStore,
+    type YeastProcessorInfo,
+    type YeastState,
+} from '../../stores/yeastStore';
 import { YEAST_GROOVE_OWNER_ID } from '../../useCases/getYeastGrooveAssignment';
+import { readYeastDeviceRack } from '../../useCases/readYeastDeviceRack';
 import { sendYeastProcessorCommand } from '../../useCases/sendYeastProcessorCommand';
 import { KeyboardSplit } from '../components/KeyboardSplit';
 import { ProcessorParams } from '../components/ProcessorParams';
@@ -308,6 +316,9 @@ const ArpPattern = ({ state }: { state: YeastState }): ReactElement => {
             }
             strokeDispatchCountRef.current += 1;
         }
+        // The edit names the device on screen when the cell is touched, not whichever device is pinned once the
+        // queue reaches it.
+        const deviceId = getActiveYeastDeviceId();
         pendingPatternDispatchRef.current = pendingPatternDispatchRef.current
             .catch(() => undefined)
             .then(() => {
@@ -316,12 +327,15 @@ const ArpPattern = ({ state }: { state: YeastState }): ReactElement => {
                 // The guard equals the pre-write pattern, so a peer's write
                 // that lands first conflicts instead of being overwritten.
                 const live = decodeArpPatternParams(
-                    yeastStore.value?.processors.find((candidate) => candidate.id === arp.id)?.params
+                    readYeastDeviceRack(deviceId)?.processors.find((candidate) => candidate.id === arp.id)?.params
                 );
                 return executeUserAppAction(
                     {
                         type: 'setYeastArpPattern',
-                        payload: { processorId: arp.id, steps: [...buildSteps(live)], expectedSteps: live },
+                        payload: namingYeastDevice(
+                            { processorId: arp.id, steps: [...buildSteps(live)], expectedSteps: live },
+                            deviceId
+                        ),
                     },
                     coalesceWithPrevious ? { coalesceWithPrevious: true } : undefined
                 );
@@ -433,6 +447,7 @@ export const YeastPanel = ({ deviceId = null }: { deviceId?: string | null }): R
                         {RACK_TASKS.map((entry) => (
                             <YeastChip
                                 key={entry}
+                                choice
                                 active={task === entry}
                                 className="min-h-6"
                                 onClick={() => selectTask(entry)}
@@ -464,7 +479,7 @@ export const YeastPanel = ({ deviceId = null }: { deviceId?: string | null }): R
                     ref={viewportRef}
                     aria-label="Rack controls"
                     tabIndex={0}
-                    className="min-w-0 flex-1 overflow-y-auto overscroll-contain focus-visible:outline focus-visible:-outline-offset-1 focus-visible:outline-[var(--color-accent-peach)]"
+                    className="min-w-0 flex-1 overflow-y-auto overscroll-contain focus-visible:outline focus-visible:-outline-offset-1 focus-visible:outline-ring"
                 >
                     <div hidden={task !== 'Phrase'} className="shrink-0">
                         <Grid gap={2} className="grid-cols-1 @[600px]:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
