@@ -227,6 +227,47 @@ describe('handleResizeSection', () => {
             },
         });
     });
+
+    it('uses the short section current duration when computing expected bounds for undo guards', () => {
+        mockedGetMarkerState.mockReturnValue({
+            markers: [],
+            sections: [{ id: 's1', startBeat: 0, endBeat: 2, name: 'Sting', color: '#111' }],
+        });
+        const { inverseAction, redoAction } = handleResizeSection.describe({
+            type: 'resizeSection',
+            payload: { sectionId: 's1', startBeat: -2, endBeat: 2 },
+        });
+        expect(inverseAction).toEqual({
+            type: 'restoreSectionBeats',
+            payload: {
+                sections: [
+                    {
+                        sectionId: 's1',
+                        startBeat: 0,
+                        endBeat: 2,
+                        index: 0,
+                        expectedStartBeat: 0,
+                        expectedEndBeat: 2,
+                    },
+                ],
+            },
+        });
+        expect(redoAction).toEqual({
+            type: 'restoreSectionBeats',
+            payload: {
+                sections: [
+                    {
+                        sectionId: 's1',
+                        startBeat: 0,
+                        endBeat: 2,
+                        index: 0,
+                        expectedStartBeat: 0,
+                        expectedEndBeat: 2,
+                    },
+                ],
+            },
+        });
+    });
 });
 
 describe('handleRestoreSectionBeats', () => {

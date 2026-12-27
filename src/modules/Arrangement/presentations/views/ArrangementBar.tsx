@@ -66,7 +66,8 @@ export const ArrangementBar = ({ pixelsPerBeat, scrollX, focusAfterCollapse }: A
     const barRef = useRef<HTMLDivElement>(null);
     const [barWidth, setBarWidth] = useState(0);
     const menuRef = useRef<HTMLDivElement>(null);
-    const drag = useSectionDrag(pixelsPerBeat, scrollX);
+    const viewWidth = barWidth > 0 ? barWidth : Infinity;
+    const drag = useSectionDrag(pixelsPerBeat, scrollX, viewWidth);
     const longPress = useLongPress();
 
     const rowHeight = focusAfterCollapse ? getArrangementBarHeight(sections.length) : ARRANGEMENT_BAR_HEIGHT;
@@ -102,7 +103,6 @@ export const ArrangementBar = ({ pixelsPerBeat, scrollX, focusAfterCollapse }: A
         setEditing({ sectionId, fromKeyboard });
     };
 
-    const viewWidth = barWidth > 0 ? barWidth : Infinity;
     const keyboard = useSectionKeyboard({
         sections,
         pixelsPerBeat,
