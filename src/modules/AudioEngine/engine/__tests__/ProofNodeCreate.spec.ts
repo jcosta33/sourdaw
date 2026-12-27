@@ -452,8 +452,12 @@ describe('createProofNode', () => {
                 advice: 'Consider targeting -14 LUFS.',
             });
 
-            // The engine's reset publishes the silent defaults for integrated,
-            // true peak and LRA: -100 LUFS / -100 dBTP / 0 LU.
+            // Reset loudness after playback posts the engine reset, whose
+            // next publish is the silent defaults for integrated, true peak
+            // and LRA: -100 LUFS / -100 dBTP / 0 LU.
+            port.postMessage.mockClear();
+            node.resetIntegrated();
+            expect(port.postMessage).toHaveBeenCalledWith({ type: 'reset_integrated' });
             slot.view[PROOF_IDX.integratedLufs] = -100;
             slot.view[PROOF_IDX.truePeakDb] = -100;
             slot.view[PROOF_IDX.lra] = 0;

@@ -213,6 +213,33 @@ export type CreateTelemetryReaderInput<TSnapshot> = {
     project: (view: Float32Array) => TSnapshot;
 };
 
+type ValidatedTelemetrySnapshot<TSnapshot> = {
+    snapshot: TSnapshot;
+    /** The settled (even) generation the snapshot was validated against. */
+    generation: number;
+};
+
+/**
+ * One bounded seqlock read: returns the projected snapshot with the even
+ * generation it validated against, or `null` when the retry budget is spent
+ * without a clean read.
+ */
+function sampleTelemetrySnapshot<TSnapshot>(
+    slot: TelemetrySlot,
+    project: (view: Float32Array) => TSnapshot
+): ValidatedTelemetrySnapshot<TSnapshot> | null {
+    const { view, seqView } = slot;
+    for (let attempt = 0; attempt <= TELEMETRY_SEQ_MAX_RETRIES; attempt++) {
+        const before = Atomics.load(seqView, TELEMETRY_SEQ_IDX);
+        const snapshot = project(view);
+        const after = Atomics.load(seqView, TELEMETRY_SEQ_IDX);
+        if (before === after && (before & 1) === 0) {
+            return { snapshot, generation: before };
+        }
+    }
+    return null;
+}
+
 /**
  * Build the torn-free reader for one device slot (audit RT-2).
  *
@@ -239,43 +266,55 @@ export function createTelemetryReader<TSnapshot>({
     slot,
     project,
 }: CreateTelemetryReaderInput<TSnapshot>): () => TSnapshot {
-    const { view, seqView } = slot;
+    const { view } = slot;
     // Built once, here on the main thread, so no poll ever allocates it. Sized
     // from the slot's own view so a wide layout (Fermenter) zero-projects its
     // whole payload, not just the first FLOATS_PER_SLOT of it.
     let lastConsistent = project(new Float32Array(view.length));
 
     return (): TSnapshot => {
-        for (let attempt = 0; attempt <= TELEMETRY_SEQ_MAX_RETRIES; attempt++) {
-            const before = Atomics.load(seqView, TELEMETRY_SEQ_IDX);
-            const snapshot = project(view);
-            const after = Atomics.load(seqView, TELEMETRY_SEQ_IDX);
-            if (before === after && (before & 1) === 0) {
-                lastConsistent = snapshot;
-                return snapshot;
-            }
+        const sample = sampleTelemetrySnapshot(slot, project);
+        if (sample) {
+            lastConsistent = sample.snapshot;
+            return sample.snapshot;
         }
-        // Budget spent without a clean read. `snapshot` from the last attempt
-        // failed validation, so it may be torn — discard it and hand back the
-        // newest snapshot known to be internally consistent. The next poll
+        // Budget spent without a clean read. The last projection failed
+        // validation, so it may be torn — discard it and hand back the newest
+        // snapshot known to be internally consistent. The next poll
         // (16 ms / one frame) retries from scratch.
         return lastConsistent;
     };
 }
 
 /**
- * Whether the slot has held a settled publish since it was allocated.
+ * Build a telemetry reader for a measurement with no meaningful prior value:
+ * it returns `null` until a read validates a snapshot from a positive, even
+ * generation, then keeps serving the last validated snapshot on retry
+ * exhaustion exactly like {@link createTelemetryReader}.
  *
- * A freshly allocated slot is zero-filled with a generation of 0, which is
- * even — so {@link createTelemetryReader} accepts its projection as a valid
- * snapshot. That projection is not a measurement: every field reads 0. A
- * consumer that presents readings as measurements must therefore wait until a
- * writer has completed at least one publish, which leaves a positive even
- * generation. A writer holding the counter odd is mid-publish and not settled.
+ * A freshly allocated slot is zero-filled with generation 0 — even, so
+ * {@link createTelemetryReader} accepts its projection as a valid snapshot.
+ * For a meter whose zero is a reading (0.0 LUFS, 0.0 dBTP — an overshoot),
+ * that zero cannot be told from a real silent snapshot. This reader makes the
+ * wait for a publish part of the read, so a first read that starts at a
+ * settled generation 2 but loses the race to a writer that opens generation 3
+ * and stays odd through the retry budget still returns `null` (nothing was
+ * ever validated) rather than a zero seed.
  */
-export function hasSettledTelemetryPublish(slot: TelemetrySlot): boolean {
-    const generation = Atomics.load(slot.seqView, TELEMETRY_SEQ_IDX);
-    return generation > 0 && (generation & 1) === 0;
+export function createSettledTelemetryReader<TSnapshot>({
+    slot,
+    project,
+}: CreateTelemetryReaderInput<TSnapshot>): () => TSnapshot | null {
+    let lastValidated: TSnapshot | null = null;
+
+    return (): TSnapshot | null => {
+        const sample = sampleTelemetrySnapshot(slot, project);
+        if (!sample || sample.generation <= 0) {
+            return lastValidated;
+        }
+        lastValidated = sample.snapshot;
+        return sample.snapshot;
+    };
 }
 
 // ── Allocator ────────────────────────────────────────────────────────────────
