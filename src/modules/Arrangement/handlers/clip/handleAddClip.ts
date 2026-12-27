@@ -12,7 +12,6 @@ import { hasProjectEntityIdCollision } from '../projectEntityIdCollision';
 import { toHandlerExecutionResult } from '../toHandlerExecutionResult';
 import { isAddClipSessionEntry } from '../validateCreationSessionEntries';
 
-import { clipIdExists } from './clipIdExists';
 import { prepareCreatedClipRedoGuard } from './prepareCreatedClipRedoGuard';
 import { admitWriteTargets } from './writeProtection';
 
@@ -78,7 +77,7 @@ export const handleAddClip = createHandler<'addClip'>({
     },
     execute: (alpha, context) => {
         const state = getAddClipState(alpha);
-        if (clipIdExists(state.clipId)) {
+        if (hasProjectEntityIdCollision(state.clipId, context)) {
             return { status: 'conflict' };
         }
         const liveTrack = findLiveTrack(alpha.payload.trackId);

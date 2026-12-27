@@ -217,6 +217,38 @@ describe('hasProjectEntityIdCollision', () => {
         expect(hasProjectEntityIdCollision('clip-reused', contextFor(current, [remove]))).toBe(false);
     });
 
+    it('frees a discarded duplicated clip id earlier in the same batch', () => {
+        seed([
+            TrackDummy.create({
+                id: 'track-live',
+                kind: 'audio',
+                clips: [ClipDummy.create({ id: 'clip-reused', trackId: 'track-live' })],
+            }),
+        ]);
+        const discard: Extract<AppAction, { type: 'discardDuplicatedClip' }> = {
+            type: 'discardDuplicatedClip',
+            payload: { clipId: 'clip-reused' },
+        };
+        const current = clipAction('clip-reused');
+        expect(hasProjectEntityIdCollision('clip-reused', contextFor(current, [discard]))).toBe(false);
+    });
+
+    it('frees a discarded drawn clip id earlier in the same batch', () => {
+        seed([
+            TrackDummy.create({
+                id: 'track-live',
+                kind: 'audio',
+                clips: [ClipDummy.create({ id: 'clip-reused', trackId: 'track-live' })],
+            }),
+        ]);
+        const discard: Extract<AppAction, { type: 'discardDrawnClip' }> = {
+            type: 'discardDrawnClip',
+            payload: { clipId: 'clip-reused', trackId: 'track-live', ripplePlan: null },
+        };
+        const current = clipAction('clip-reused');
+        expect(hasProjectEntityIdCollision('clip-reused', contextFor(current, [discard]))).toBe(false);
+    });
+
     it('frees a track id removed earlier in the same batch', () => {
         seed([TrackDummy.create({ id: 'track-reused', kind: 'audio' })]);
         const remove: Extract<AppAction, { type: 'removeTrack' }> = {
