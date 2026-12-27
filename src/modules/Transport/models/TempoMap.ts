@@ -663,6 +663,10 @@ function tryInvertSortedChanges(sortedChanges: readonly TempoChange[], targetSec
     return invertFromZeroTable(table, firstChange.beat === 0 ? firstChange.beat : undefined, targetSeconds);
 }
 
+function hasPositiveTempos(list: readonly TempoChange[], defaultTempo: number): boolean {
+    return list.length === 0 ? isPositiveFinite(defaultTempo) : list.every((change) => isPositiveFinite(change.tempo));
+}
+
 function bisectFromZero(changes: readonly TempoChange[], targetSeconds: number, defaultTempo: number): number {
     for (const change of changes) {
         if (Math.abs(secondsAcrossSortedTempoRange(changes, 0, change.beat, defaultTempo) - targetSeconds) < 1e-12) {
@@ -670,8 +674,8 @@ function bisectFromZero(changes: readonly TempoChange[], targetSeconds: number, 
         }
     }
 
-    // Non-positive or non-finite tempos break monotonicity; report NaN.
-    if (changes.length ? changes.some((change) => !isPositiveFinite(change.tempo)) : !isPositiveFinite(defaultTempo)) {
+    // Non-positive or non-finite tempos (or non-finite default on an empty map) break monotonicity; report NaN.
+    if (!hasPositiveTempos(changes, defaultTempo)) {
         return Number.NaN;
     }
 
