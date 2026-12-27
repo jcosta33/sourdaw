@@ -3475,7 +3475,10 @@ describe('repo-test boundary rules', () => {
                 tsConfig: { fileName: join(root, 'tsconfig.json') },
                 validate: true,
             });
-            const parsed = JSON.parse(String(result.output)) as {
+            if (typeof result.output !== 'string') {
+                throw new TypeError('Expected dependency-cruiser JSON');
+            }
+            const parsed = JSON.parse(result.output) as {
                 summary: { violations: Array<{ from: string; to: string; rule: { name: string } }> };
             };
             const violations = parsed.summary.violations.map((v) => `${v.rule.name}:${v.from}->${v.to}`).sort();

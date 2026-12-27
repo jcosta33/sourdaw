@@ -91,7 +91,7 @@ function scanSource(file: string, text: string): RuntimeModuleImportCensus {
         if (
             ts.isCallExpression(node) &&
             node.expression.kind === ts.SyntaxKind.ImportKeyword &&
-            node.arguments.length >= 1
+            node.arguments.length > 0
         ) {
             const arg = node.arguments[0];
             if (arg && ts.isStringLiteralLike(arg)) {
