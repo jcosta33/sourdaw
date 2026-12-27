@@ -1,7 +1,7 @@
 import { spawnSync } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { delimiter, join } from 'node:path';
 
 import { trustedDeliveryGitEnv } from './deliveryGit.ts';
 import { fail } from './prContract.ts';
@@ -26,6 +26,7 @@ const MAX_BUFFER_BYTES = 64 * 1024 * 1024;
 const OUTPUT_SUMMARY_MAX_CHARS = 1600;
 const REFUSAL_SPEC_LIMIT = 10;
 const TEMP_DIR_PREFIX = 'sourdaw-deliver-stale-base-';
+const POSIX_SYSTEM_PATH_DIRS = ['/usr/bin', '/bin', '/usr/sbin', '/sbin'] as const;
 
 /**
  * Matches POSIX repo-relative paths collected by the root Vitest unit suite (`vite.config.ts`
@@ -141,6 +142,18 @@ export function buildGuardedVitestArgs(guardScript: string, specs: readonly stri
     return [guardScript, '--profile', 'focused', '--', 'pnpm', 'exec', 'vitest', 'run', ...safeSpecs];
 }
 
+export function buildGuardedSpecsEnv(
+    parentEnv: NodeJS.ProcessEnv = process.env,
+    platform: NodeJS.Platform = process.platform
+): NodeJS.ProcessEnv {
+    if (platform === 'win32') {
+        return parentEnv;
+    }
+    const existing = (parentEnv.PATH ?? '').split(delimiter).filter((entry) => entry.length > 0);
+    const pathEntries = [...new Set([...existing, ...POSIX_SYSTEM_PATH_DIRS])];
+    return { ...parentEnv, PATH: pathEntries.join(delimiter) };
+}
+
 export type GuardedSpawnResult = {
     error?: Error;
     status: number | null;
@@ -151,7 +164,7 @@ export type GuardedSpawnResult = {
 export type GuardedSpawnRunner = (
     command: string,
     args: readonly string[],
-    options: { cwd: string; encoding: 'utf8'; shell: false; maxBuffer: number }
+    options: { cwd: string; encoding: 'utf8'; shell: false; maxBuffer: number; env?: NodeJS.ProcessEnv }
 ) => GuardedSpawnResult;
 
 export function runGuardedSpecs(
@@ -183,6 +196,7 @@ export function runGuardedSpecs(
         encoding: 'utf8',
         shell: false,
         maxBuffer: MAX_BUFFER_BYTES,
+        env: buildGuardedSpecsEnv(),
     });
     if (vitestResult.error !== undefined) {
         return { status: 'specs-failed', detail: vitestResult.error.message };

@@ -1,11 +1,12 @@
 import { execFileSync, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { delimiter, dirname, join } from 'node:path';
 
 import { afterEach, describe, expect, it } from 'vitest';
 
 import {
+    buildGuardedSpecsEnv,
     buildGuardedVitestArgs,
     isRunnableVitestUnitSpec,
     planStaleBaseSpecCheck,
@@ -117,6 +118,36 @@ describe('buildGuardedVitestArgs', () => {
         expect(argv.slice(-2)).toEqual(['run', './-edge.spec.ts']);
         const runIndex = argv.indexOf('run');
         expect(argv.slice(runIndex + 1)).not.toContain('--');
+    });
+});
+
+describe('buildGuardedSpecsEnv', () => {
+    it('preserves pinned PATH precedence, deduplicates entries, and appends missing POSIX system dirs', () => {
+        const parentEnv: NodeJS.ProcessEnv = {
+            PATH: ['/opt/homebrew/bin', '/bin', '/opt/homebrew/bin', '', '/usr/local/bin'].join(delimiter),
+            CUSTOM_FLAG: '1',
+        };
+        const env = buildGuardedSpecsEnv(parentEnv, 'darwin');
+
+        expect(env.CUSTOM_FLAG).toBe('1');
+        expect(env.PATH).toBe(
+            ['/opt/homebrew/bin', '/bin', '/usr/local/bin', '/usr/bin', '/usr/sbin', '/sbin'].join(delimiter)
+        );
+        expect(parentEnv.PATH).toBe(
+            ['/opt/homebrew/bin', '/bin', '/opt/homebrew/bin', '', '/usr/local/bin'].join(delimiter)
+        );
+    });
+
+    it('populates POSIX system dirs when PATH is empty or undefined', () => {
+        const expected = ['/usr/bin', '/bin', '/usr/sbin', '/sbin'].join(delimiter);
+
+        expect(buildGuardedSpecsEnv({ PATH: '' }, 'linux').PATH).toBe(expected);
+        expect(buildGuardedSpecsEnv({}, 'darwin').PATH).toBe(expected);
+    });
+
+    it('returns parentEnv unchanged on win32', () => {
+        const parentEnv: NodeJS.ProcessEnv = { PATH: 'C:\\Windows\\System32' };
+        expect(buildGuardedSpecsEnv(parentEnv, 'win32')).toBe(parentEnv);
     });
 });
 
@@ -301,6 +332,37 @@ describe('runGuardedSpecs', () => {
 
         expect(count).toBe(2);
         expect(result).toEqual({ status: 'specs-failed', detail: 'vitest ENOENT' });
+    });
+
+    it('passes POSIX system PATH dirs to the vitest spawn while preserving pinned precedence', () => {
+        const originalPath = process.env.PATH;
+        const pinnedPath = ['/opt/homebrew/bin', '/bin', '/opt/homebrew/bin'].join(delimiter);
+        const capturedEnvs: Array<NodeJS.ProcessEnv | undefined> = [];
+
+        try {
+            process.env.PATH = pinnedPath;
+            const result = runGuardedSpecs(context, (_command, _args, options) => {
+                capturedEnvs.push(options.env);
+                return { status: 0, stdout: '', stderr: '' };
+            });
+
+            expect(result).toEqual({ status: 'passed' });
+            expect(capturedEnvs).toHaveLength(2);
+            expect(capturedEnvs[0]).toBeUndefined();
+            if (process.platform === 'win32') {
+                expect(capturedEnvs[1]?.PATH).toBe(pinnedPath);
+            } else {
+                expect(capturedEnvs[1]?.PATH).toBe(
+                    ['/opt/homebrew/bin', '/bin', '/usr/bin', '/usr/sbin', '/sbin'].join(delimiter)
+                );
+            }
+        } finally {
+            if (originalPath === undefined) {
+                delete process.env.PATH;
+            } else {
+                process.env.PATH = originalPath;
+            }
+        }
     });
 });
 
