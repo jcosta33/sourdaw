@@ -14,7 +14,7 @@ import { GAIN_TRIM_DB } from '#/utils/audioLevelLaw';
 
 import { getLinkedBandValues } from '../../models/LinkedBandValues';
 import { proofDisclosureLevelFromState } from '../../models/ProofDisclosure';
-import { getProofLoudnessAlert } from '../../models/ProofLoudnessAlert';
+import { getProofLoudnessAlert } from '../../stores/proofLoudnessAlert';
 import {
     getProofPatchSnapshot,
     PROOF_PATCH_RANGES,

@@ -1,6 +1,13 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
-import { FLOATS_PER_SLOT, telemetryAllocator, GRINDER_IDX, PROOF_IDX, TELEMETRY_SEQ_IDX } from '../telemetryAllocator';
+import {
+    FLOATS_PER_SLOT,
+    telemetryAllocator,
+    hasSettledTelemetryPublish,
+    GRINDER_IDX,
+    PROOF_IDX,
+    TELEMETRY_SEQ_IDX,
+} from '../telemetryAllocator';
 
 describe('telemetryAllocator', () => {
     const allocatedOffsets: number[] = [];
@@ -197,5 +204,29 @@ describe('telemetryAllocator', () => {
 
             expect(telemetryAllocator.occupiedSlotCount()).toBe(occupied);
         });
+    });
+});
+
+describe('hasSettledTelemetryPublish', () => {
+    it('requires a completed publish, not the zeroed generation of a fresh slot', () => {
+        const slot = telemetryAllocator.allocateSlot();
+        if (!slot) {
+            throw new Error('expected a free slot');
+        }
+        try {
+            // Fresh slot: generation 0 is even but nothing has been published.
+            expect(hasSettledTelemetryPublish(slot)).toBe(false);
+
+            slot.seqView[TELEMETRY_SEQ_IDX] = 1; // writer holds the seqlock open
+            expect(hasSettledTelemetryPublish(slot)).toBe(false);
+
+            slot.seqView[TELEMETRY_SEQ_IDX] = 2; // first completed publish
+            expect(hasSettledTelemetryPublish(slot)).toBe(true);
+
+            slot.seqView[TELEMETRY_SEQ_IDX] = 3; // next publish in progress
+            expect(hasSettledTelemetryPublish(slot)).toBe(false);
+        } finally {
+            telemetryAllocator.releaseSlot(slot.byteOffset);
+        }
     });
 });

@@ -1,1 +1,2 @@
-export { proofStore, updateProofMeters, clearProofMeters } from './proofStore';
+export { proofStore, updateProofMeters, clearProofMeters, getProofState } from './proofStore';
+export { getProofLoudnessAlert } from './proofLoudnessAlert';

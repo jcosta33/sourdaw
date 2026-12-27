@@ -263,6 +263,21 @@ export function createTelemetryReader<TSnapshot>({
     };
 }
 
+/**
+ * Whether the slot has held a settled publish since it was allocated.
+ *
+ * A freshly allocated slot is zero-filled with a generation of 0, which is
+ * even — so {@link createTelemetryReader} accepts its projection as a valid
+ * snapshot. That projection is not a measurement: every field reads 0. A
+ * consumer that presents readings as measurements must therefore wait until a
+ * writer has completed at least one publish, which leaves a positive even
+ * generation. A writer holding the counter odd is mid-publish and not settled.
+ */
+export function hasSettledTelemetryPublish(slot: TelemetrySlot): boolean {
+    const generation = Atomics.load(slot.seqView, TELEMETRY_SEQ_IDX);
+    return generation > 0 && (generation & 1) === 0;
+}
+
 // ── Allocator ────────────────────────────────────────────────────────────────
 
 class TelemetryAllocator {

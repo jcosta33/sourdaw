@@ -19,7 +19,7 @@ import proofProcessorUrl from '../worklets/proofProcessor.ts?worker&url';
 
 import { requireSharedArrayBuffer } from './pluginHostingErrors';
 import { requestLatencyReport } from './requestLatencyReport';
-import { telemetryAllocator, createTelemetryReader, PROOF_IDX } from './telemetryAllocator';
+import { telemetryAllocator, createTelemetryReader, hasSettledTelemetryPublish, PROOF_IDX } from './telemetryAllocator';
 
 const DEFAULT_WASM_URL = '/wasm/daw-dsp/daw_dsp_bg.wasm';
 const MAX_RUNTIME_ID_LENGTH = 128;
@@ -214,14 +214,29 @@ export async function createProofNode(
         }
         // On ready: wire up SAB telemetry polling (§90.2 — see worklet note).
         if (sabSlot) {
-            node.port.postMessage({ type: INIT_SAB_MESSAGE_TYPE, sab: sabSlot.sab, byteOffset: sabSlot.byteOffset });
+            const slot = sabSlot;
+            node.port.postMessage({ type: INIT_SAB_MESSAGE_TYPE, sab: slot.sab, byteOffset: slot.byteOffset });
             // Built once, outside the interval, since it retains the last
             // consistent snapshot to hand back on retry exhaustion (audit RT-2).
-            const readMeter = createTelemetryReader({ slot: sabSlot, project: projectProofMeter });
+            const readMeter = createTelemetryReader({ slot, project: projectProofMeter });
+            // A freshly allocated slot (generation 0, zero-filled) projects to
+            // a valid all-zero snapshot that is not a measurement — and Proof
+            // publishes nothing while the transport is stopped and it sees no
+            // input. Deliver nothing until the first settled publish has been
+            // observed; from then on, keep reading every tick so a writer that
+            // stalls mid-publish still holds the last consistent snapshot.
+            let hasSettledPublish = false;
             pollInterval = setInterval(() => {
-                if (meterCallback) {
-                    meterCallback(readMeter());
+                if (!meterCallback) {
+                    return;
                 }
+                if (!hasSettledPublish) {
+                    if (!hasSettledTelemetryPublish(slot)) {
+                        return;
+                    }
+                    hasSettledPublish = true;
+                }
+                meterCallback(readMeter());
             }, 16);
         }
     };

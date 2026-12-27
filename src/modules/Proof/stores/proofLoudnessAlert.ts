@@ -4,7 +4,7 @@
  * One source for both alert sites (Play desk and Lab bench) so the panel cannot
  * tell a user two different stories about the same master.
  */
-import { TARGET_LABELS, type ProofTarget } from './ProofPatch';
+import { TARGET_LABELS, type ProofTarget } from '../models/ProofPatch';
 
 /**
  * Loudness every mainstream music streaming service normalizes playback to.
