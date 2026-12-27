@@ -32,7 +32,7 @@ test.describe('Pop Song template deep', () => {
         await expect(rows.first()).toBeVisible({ timeout: 15_000 });
 
         // Click first track.
-        await rows.first().click();
+        await rows.first().click({ position: { x: 8, y: 8 } });
         await page.waitForTimeout(300);
 
         // Selection may use a different attribute — verify the click didn't crash.

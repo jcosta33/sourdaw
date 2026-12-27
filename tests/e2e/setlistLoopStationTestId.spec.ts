@@ -37,15 +37,18 @@ test.describe('Setlist & loop station — test-id targeted', () => {
         await openBottomTab(page, 'Loop Station');
         const station = page.getByRole('region', { name: 'Loop station' });
         await expect(station).toBeVisible();
-        await expect(station.getByRole('button', { name: 'Arm loop station' })).toBeVisible();
+        await expect(station.getByRole('button', { name: 'Arm loop station', exact: true })).toHaveAttribute(
+            'aria-pressed',
+            'false'
+        );
     });
 
-    // Owns required loop entry and Arm to Disarm behavior formerly guarded in sessionLoopStationDeepTestId.
+    // Owns required loop entry and the Arm button's pressed state, formerly guarded in sessionLoopStationDeepTestId.
     test('loop station arm button is present when tab is active', async ({ page }) => {
         await openBottomTab(page, 'Loop Station');
-        const arm = page.getByRole('button', { name: 'Arm loop station' });
-        await expect(arm).toBeVisible();
+        const arm = page.getByRole('button', { name: 'Arm loop station', exact: true });
+        await expect(arm).toHaveAttribute('aria-pressed', 'false');
         await arm.click();
-        await expect(page.getByRole('button', { name: 'Disarm loop station' })).toBeVisible();
+        await expect(arm).toHaveAttribute('aria-pressed', 'true');
     });
 });

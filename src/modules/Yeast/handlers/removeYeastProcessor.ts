@@ -1,5 +1,6 @@
 import { markGrooveTemplateProjectWrite } from '#/modules/MIDI/useCases';
 import { createHandler } from '#/utils/createHandler';
+import { type AppAction } from '#/utils/handlerContract';
 
 import { readYeastGrooveAssignments } from '../useCases/readYeastGrooveAssignments';
 import { removeYeastProcessor } from '../useCases/removeYeastProcessor';
@@ -37,7 +38,12 @@ export const handleRemoveYeastProcessor = createHandler<'removeYeastProcessor'>(
         }
         // Also deletes the processor's groove assignments in the MIDI store;
         // the addYeastProcessor restore leg re-binds the ones captured below.
-        const grooveChanged = removeYeastProcessor(rack.deviceId, action.payload.processorId);
+        let grooveChanged: boolean;
+        if (context?.executionMode === 'isolated-preview') {
+            grooveChanged = removeYeastProcessor(rack.deviceId, action.payload.processorId, { deferRuntime: true });
+        } else {
+            grooveChanged = removeYeastProcessor(rack.deviceId, action.payload.processorId);
+        }
         if (!grooveChanged) {
             return { status: 'written' };
         }
@@ -58,27 +64,28 @@ export const handleRemoveYeastProcessor = createHandler<'removeYeastProcessor'>(
         // processor and its groove assignments exactly as the restore leg
         // will re-insert / re-bind them.
         const grooveAssignments = processor ? readYeastGrooveAssignments(action.payload.processorId) : [];
+        let inverseAction: Extract<AppAction, { type: 'addYeastProcessor' }> | null = null;
+        if (processor !== undefined) {
+            inverseAction = {
+                type: 'addYeastProcessor',
+                payload: withRackDevice(
+                    {
+                        processorId: action.payload.processorId,
+                        type: processor.type,
+                        name: processor.name,
+                        restore: {
+                            processor,
+                            atIndex: action.payload.expectedIndex,
+                            grooveAssignments,
+                        },
+                    },
+                    rack
+                ),
+            };
+        }
         return {
             label: 'Remove Yeast processor',
-            inverseAction:
-                processor === undefined
-                    ? null
-                    : {
-                          type: 'addYeastProcessor',
-                          payload: withRackDevice(
-                              {
-                                  processorId: action.payload.processorId,
-                                  type: processor.type,
-                                  name: processor.name,
-                                  restore: {
-                                      processor,
-                                      atIndex: action.payload.expectedIndex,
-                                      grooveAssignments,
-                                  },
-                              },
-                              rack
-                          ),
-                      },
+            inverseAction,
             redoAction: {
                 type: 'removeYeastProcessor',
                 payload: withRackDevice(

@@ -7,7 +7,8 @@ import { hitNoteAtX } from '../../../renderers/notePropertyLane/notePropertyLane
 import {
     type GestureStartValues,
     type LaneNoteEntry,
-    type MidiNote,
+    type NotePropertyReader,
+    type NotePropertyWriter,
     type PianoRollTakeNotes,
     captureInitialValues,
     collectUndoChanges,
@@ -20,7 +21,9 @@ import {
     writeValueRamp,
 } from './notePropertyLaneModel';
 
-export type NotePropertyLaneGestureOptions = {
+export type NotePropertyLaneGestureOptions = NotePropertyLaneGestureBase & NotePropertyReader & NotePropertyWriter;
+
+type NotePropertyLaneGestureBase = {
     clipId: string | null;
     canvasRef: RefObject<HTMLCanvasElement | null>;
     containerRef: RefObject<HTMLDivElement | null>;
@@ -31,16 +34,12 @@ export type NotePropertyLaneGestureOptions = {
     beatWidth: number;
     hasActiveDrag: () => boolean;
     beginDrag: (session: LaneDragSession) => void;
-    getValue: (note: MidiNote) => number;
-    setValue: (clipId: string, noteId: string, value: number) => void;
-    setValues?: (clipId: string, updates: { noteId: string; velocity: number }[]) => void;
     undoLabel: string;
     takeProjections?: ReadonlyMap<string, PianoRollTakeNotes>;
     setFrozenValue?: (viewId: string, value: number) => void;
 };
 
 type FrozenValueWriter = {
-    storedId: (viewId: string) => string;
     writeValue: (ownerClipId: string, viewId: string, value: number) => void;
     commitFrozenValues: () => void;
     revertGesture: (initialValues: GestureStartValues) => void;
@@ -50,16 +49,14 @@ type FrozenValueInput = {
     pendingFrozenValuesRef: RefObject<Map<string, number>>;
     takeProjections: ReadonlyMap<string, PianoRollTakeNotes> | undefined;
     setFrozenValue: ((viewId: string, value: number) => void) | undefined;
-    setValue: (clipId: string, noteId: string, value: number) => void;
-    getValue: (note: MidiNote) => number;
+    property: NotePropertyReader & NotePropertyWriter;
 };
 
 const createFrozenValueWriter = ({
     pendingFrozenValuesRef,
     takeProjections,
     setFrozenValue,
-    setValue,
-    getValue,
+    property,
 }: FrozenValueInput): FrozenValueWriter => {
     const frozenOwner = (viewId: string) => frozenOwnerOf(takeProjections, viewId);
     const storedId = (viewId: string): string => storedIdFor(takeProjections, viewId);
@@ -67,7 +64,7 @@ const createFrozenValueWriter = ({
         if (frozenOwner(viewId)) {
             pendingFrozenValuesRef.current.set(viewId, value);
         } else {
-            setValue(ownerClipId, storedId(viewId), value);
+            property.setValue(ownerClipId, storedId(viewId), value);
         }
     };
     const commitFrozenValues = (): void => {
@@ -92,9 +89,9 @@ const createFrozenValueWriter = ({
      */
     const revertGesture = (initialValues: GestureStartValues): void => {
         pendingFrozenValuesRef.current.clear();
-        replayChanges(collectUndoChanges(initialValues, getValue), 'oldVal', setValue);
+        replayChanges(collectUndoChanges(initialValues, property), 'oldVal', property);
     };
-    return { storedId, writeValue, commitFrozenValues, revertGesture };
+    return { writeValue, commitFrozenValues, revertGesture };
 };
 
 type GestureBaseContext = NotePropertyLaneGestureOptions & {
@@ -108,8 +105,7 @@ const buildGestureContext = (context: GestureBaseContext): GestureContext => ({
         pendingFrozenValuesRef: context.pendingFrozenValuesRef,
         takeProjections: context.takeProjections,
         setFrozenValue: context.setFrozenValue,
-        setValue: context.setValue,
-        getValue: context.getValue,
+        property: context,
     }),
 });
 
@@ -135,8 +131,8 @@ const startShiftRamp = ({ context, event, canvas, valueAt }: GestureStart): void
         return;
     }
     const firstNote = anchors.first.note;
-    const initialValues = captureInitialValues(context.sortedSelected, context.getValue, context.frozen.storedId);
-    const startVal = initialValues.get(firstNote.id)?.value ?? context.getValue(firstNote);
+    const initialValues = captureInitialValues(context.sortedSelected, context, context.takeProjections);
+    const startVal = context.getValue(firstNote);
 
     const applyRamp = (endVal: number): void => {
         writeValueRamp({
@@ -150,11 +146,11 @@ const startShiftRamp = ({ context, event, canvas, valueAt }: GestureStart): void
 
     const onCommit = (): void => {
         context.frozen.commitFrozenValues();
-        const changes = collectUndoChanges(initialValues, context.getValue);
+        const changes = collectUndoChanges(initialValues, context);
         pushGestureUndo({
             changes,
             label: `${context.undoLabel} ramp`,
-            setValue: context.setValue,
+            writer: context,
         });
     };
 
@@ -172,7 +168,7 @@ const startShiftRamp = ({ context, event, canvas, valueAt }: GestureStart): void
 type PaintDragStart = GestureStart & { height: number; pressedEntry: LaneNoteEntry };
 
 const startPaintDrag = ({ context, event, canvas, valueAt, height, pressedEntry }: PaintDragStart): void => {
-    const origValues = captureInitialValues(context.laneNotes, context.getValue, context.frozen.storedId);
+    const origValues = captureInitialValues(context.laneNotes, context, context.takeProjections);
 
     const onMove = (position: LanePointerPosition): void => {
         const point = toLanePoint(context, position.clientX, position.clientY);
@@ -185,8 +181,8 @@ const startPaintDrag = ({ context, event, canvas, valueAt, height, pressedEntry 
 
     const onCommit = (): void => {
         context.frozen.commitFrozenValues();
-        const changes = collectUndoChanges(origValues, context.getValue);
-        pushGestureUndo({ changes, label: context.undoLabel, setValue: context.setValue });
+        const changes = collectUndoChanges(origValues, context);
+        pushGestureUndo({ changes, label: context.undoLabel, writer: context });
     };
 
     context.beginDrag({
@@ -267,7 +263,7 @@ const onRampPointerDown = (
     const h = container.getBoundingClientRect().height;
     const startLeftVal = context.getValue(firstNote);
     const startRightVal = context.getValue(lastNote);
-    const initialValues = captureInitialValues(context.sortedSelected, context.getValue, context.frozen.storedId);
+    const initialValues = captureInitialValues(context.sortedSelected, context, context.takeProjections);
     const captureTarget = event.currentTarget;
 
     const onMove = (position: LanePointerPosition): void => {
@@ -291,11 +287,11 @@ const onRampPointerDown = (
 
     const onCommit = (): void => {
         context.frozen.commitFrozenValues();
-        const changes = collectUndoChanges(initialValues, context.getValue);
+        const changes = collectUndoChanges(initialValues, context);
         pushGestureUndo({
             changes,
             label: `${context.undoLabel} ramp`,
-            setValue: context.setValue,
+            writer: context,
             setValues: context.setValues,
         });
     };

@@ -100,9 +100,10 @@ describe('groove preview and commit parity', () => {
             throw new Error('Expected assignment inverse');
         }
 
-        expect(() => handleRestoreGrooveAssignment.execute(inverseAction)).toThrow(
-            'Cannot restore groove assignment: current value diverged from the action result'
-        );
+        expect(handleRestoreGrooveAssignment.execute(inverseAction)).toEqual({
+            status: 'conflict',
+            reason: 'The groove assignment of clip "shared-clip" changed after the edit this restores',
+        });
         expect(grooveTemplateStore.value?.assignments).toContainEqual({
             consumerType: 'clip',
             consumerId: 'shared-clip',

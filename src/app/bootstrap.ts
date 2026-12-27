@@ -115,6 +115,7 @@ import {
     agentCapabilityDiscoveryPort,
     getDurableProjectOwnerId,
     initGrooveTemplateDirtyTracking,
+    initMissingMediaTracking,
     initPluginStateDirtyTracking,
     initProjectDirtyTracking,
     setProjectIdentityTransitionDependencies,
@@ -487,6 +488,7 @@ function startProjectObservers(): void {
     // main-thread long-task coverage from startup regardless of what is mounted.
     startMainThreadLongTaskObservation();
     initProjectDirtyTracking();
+    initMissingMediaTracking();
     initGrooveTemplateDirtyTracking();
     // Edits made inside a hosted plugin's own editor never pass through this app,
     // so no store changes and neither subscription above sees them.

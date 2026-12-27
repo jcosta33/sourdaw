@@ -536,4 +536,23 @@ describe('sanitizeMidiStoreState', () => {
         });
         expect(result.notesByClipId['clip-1']?.map((n) => n.id)).toEqual(['good']);
     });
+
+    it('preserves boolean noteStartOnly on pitch-bend rows and drops rows with non-boolean values', () => {
+        const result = sanitizeMidiStoreState({
+            probabilitySeed: 1,
+            notesByClipId: {},
+            ccByClipId: {},
+            pitchBendByClipId: {
+                'clip-1': [
+                    { id: 'switch', value: 0, beat: 2, channel: 0, noteStartOnly: true },
+                    { id: 'both', value: 4096, beat: 2, channel: 1, channelScoped: true, noteStartOnly: false },
+                    { id: 'invalid', value: 0, beat: 3, channel: 0, noteStartOnly: 'yes' },
+                ],
+            },
+        });
+        expect(result.pitchBendByClipId['clip-1']).toEqual([
+            { id: 'switch', value: 0, beat: 2, channel: 0, noteStartOnly: true },
+            { id: 'both', value: 4096, beat: 2, channel: 1, channelScoped: true, noteStartOnly: false },
+        ]);
+    });
 });

@@ -5,6 +5,7 @@ import { setPunchIn } from '../../useCases/transportControls/setPunchIn';
 import { getTransportState } from '../../useCases/transportQueries/getTransportState';
 
 import { createPunchRegionRestoreAction } from './createPunchRegionRestoreAction';
+import { isSetPunchInSessionEntry } from './isPunchRegionSessionEntry';
 
 function isPunchInNoop(beat: number): boolean {
     const current = getTransportState();
@@ -53,6 +54,7 @@ function describePunchInChange(beat: number) {
 export const handleSetPunchIn = createHandler<'setPunchIn'>({
     execute: (alpha) => ({ status: setPunchIn(alpha.payload.beat) ? 'written' : 'no-write' }),
     describe: (alpha) => describePunchInChange(alpha.payload.beat),
+    validateSessionEntry: isSetPunchInSessionEntry,
     isNoop: (action) => isPunchInNoop(action.payload.beat),
     undoable: true,
 });

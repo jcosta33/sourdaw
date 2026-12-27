@@ -5,7 +5,13 @@
  */
 import { type ReactElement, useRef, useEffect } from 'react';
 
-import { resolveToken } from '#/utils/UI/resolveToken';
+import { useFontRevision } from '#/components/useFontRevision';
+import { useThemeRevision } from '#/components/useThemeRevision';
+
+import { sizeScreenCanvas } from '../renderers/screenCanvas';
+import { SCREEN_INSET_PX, screenColor, screenLabelFont } from '../renderers/screenPalette';
+
+import { ScreenFrame } from './ScreenFrame';
 
 type Wavetable3DProps = {
     /** Wavetable data: array of waveform frames (each frame is Float32Array of samples) */
@@ -35,10 +41,23 @@ export const Wavetable3D = ({
     frames: inputFrames,
     width = 200,
     height = 150,
-    color = resolveToken('--color-palette-steel', '#4a7090'),
+    color,
 }: Wavetable3DProps): ReactElement => {
     const canvasRef = useRef<HTMLCanvasElement>(null);
     const frames = inputFrames ?? generateDefaultFrames();
+    // Repaints the draw effect on a theme switch, so the bed and traces take the new theme's colours.
+    const themeRevision = useThemeRevision();
+    // Repaints the draw effect when a web font loads, so labels drawn in a fallback are redrawn.
+    const fontRevision = useFontRevision();
+
+    // Sized on box changes only: frames are rebuilt on every render when no prop is given.
+    useEffect(() => {
+        const canvas = canvasRef.current;
+        const ctx = canvas?.getContext('2d');
+        if (canvas && ctx) {
+            sizeScreenCanvas(canvas, ctx, width, height);
+        }
+    }, [width, height]);
 
     useEffect(() => {
         const canvas = canvasRef.current;
@@ -50,10 +69,14 @@ export const Wavetable3D = ({
             return;
         }
 
+        const labelFont = screenLabelFont();
+
+        ctx.globalAlpha = 1;
         ctx.clearRect(0, 0, width, height);
-        ctx.fillStyle = resolveToken('--color-bg-tray', '#0a0a0a');
+        ctx.fillStyle = screenColor.bed();
         ctx.fillRect(0, 0, width, height);
 
+        const traceColor = color ?? screenColor.trace();
         const frameCount = frames.length;
         const depthStep = (height * 0.5) / frameCount;
         const xShift = (width * 0.15) / frameCount;
@@ -75,36 +98,32 @@ export const Wavetable3D = ({
                     ctx.lineTo(x, y);
                 }
             }
-            ctx.strokeStyle = `${color}${Math.round(alpha * 255)
-                .toString(16)
-                .padStart(2, '0')}`;
+            ctx.globalAlpha = alpha;
+            ctx.strokeStyle = traceColor;
             ctx.lineWidth = 1;
             ctx.stroke();
-
-            // Fill below for depth
-            ctx.lineTo(xOffset + waveWidth, yBase + depthStep);
-            ctx.lineTo(xOffset, yBase + depthStep);
-            ctx.closePath();
-            ctx.fillStyle = `${color}${Math.round(alpha * 40)
-                .toString(16)
-                .padStart(2, '0')}`;
-            ctx.fill();
         }
+        ctx.globalAlpha = 1;
 
-        // Labels
-        ctx.fillStyle = resolveToken('--color-text-tertiary', '#666');
-        ctx.font = '8px monospace';
-        ctx.fillText(`${frameCount} frames`, 4, height - 4);
-    }, [frames, width, height, color]);
+        // Labels sit in the bottom-left corner, clear of the traces.
+        ctx.fillStyle = screenColor.label();
+        ctx.font = labelFont;
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'bottom';
+        ctx.fillText(`${frameCount} frames`, SCREEN_INSET_PX, height - SCREEN_INSET_PX);
+    }, [frames, width, height, color, themeRevision, fontRevision]);
 
     return (
-        <canvas
-            ref={canvasRef}
-            width={width}
-            height={height}
-            className="rounded border border-border/30"
-            aria-label="Wavetable 3D display"
-            role="img"
-        />
+        <ScreenFrame>
+            <canvas
+                ref={canvasRef}
+                width={width}
+                height={height}
+                style={{ width: `${width}px`, height: `${height}px` }}
+                className="block"
+                aria-label="Wavetable 3D display"
+                role="img"
+            />
+        </ScreenFrame>
     );
 };

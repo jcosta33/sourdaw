@@ -15,10 +15,20 @@ export type ExternalPluginActivationResult =
     | { status: 'active'; attachment?: 'pending' }
     | { status: 'failed'; stage: 'load' | 'attach' | 'restore'; reason: string };
 
+/** A loaded instance not yet published, with the id it was asked for by, its scanned portable id and how it was found. */
+export type HeldPluginLoad = Readonly<{
+    instance: PluginInstance;
+    loadPluginId: string;
+    portableId?: string;
+    foundElsewhere: boolean;
+}>;
+
 export type HostedAdoptionWitness = {
     projectId: string;
     deviceId: string;
     stateChunk?: string;
+    /** The project's plugin id; the load may have asked for another. */
+    pluginId: string;
 };
 
 export const externalPluginActivationTasks = new Map<string, Promise<ExternalPluginActivationResult>>();
@@ -28,7 +38,7 @@ export const externalPluginActivationTasks = new Map<string, Promise<ExternalPlu
  * plugin accepted, which is the plugin's state now.
  */
 export type OvertakenExternalPluginActivation =
-    | Readonly<{ left: 'unpublished-load'; instance: PluginInstance | null; adoptedFor?: HostedAdoptionWitness }>
+    | Readonly<{ left: 'unpublished-load'; load: HeldPluginLoad | null; adoptedFor?: HostedAdoptionWitness }>
     | Readonly<{ left: 'published' }>
     | Readonly<{
           left: 'accepted-carry';

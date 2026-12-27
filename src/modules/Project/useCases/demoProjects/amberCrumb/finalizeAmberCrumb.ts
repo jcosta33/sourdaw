@@ -1,6 +1,5 @@
 import { getTrackStoreState, setDeviceState, setTrackState } from '#/modules/Arrangement/useCases';
 
-import { addMarkers } from '../../projectTemplates/templateHelpers/addMarkers';
 import { addSections } from '../../projectTemplates/templateHelpers/addSections';
 import { createVca } from '../../projectTemplates/templateHelpers/createVca';
 import { finalizeTemplate } from '../../projectTemplates/templateHelpers/finalizeTemplate';
@@ -51,14 +50,6 @@ function addArrangementStructure(): void {
             name: 'Warm Fade',
             color: 'oklch(0.62 0.08 85)',
         },
-    ]);
-    addMarkers([
-        { beat: SECTION.rainIntro, name: 'Rain on Glass' },
-        { beat: SECTION.pocketA, name: 'Dusty Pocket' },
-        { beat: SECTION.lanternHook, name: 'Amber Hook' },
-        { beat: SECTION.tapeBreak, name: 'Tape Drop' },
-        { beat: SECTION.finalPocket, name: 'Late Night Reprise' },
-        { beat: SECTION.fadeOutro, name: 'Warm Fade' },
     ]);
 }
 

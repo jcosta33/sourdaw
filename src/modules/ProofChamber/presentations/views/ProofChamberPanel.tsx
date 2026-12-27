@@ -1,4 +1,4 @@
-import { type ComponentProps, type ReactElement, type ReactNode, useEffect, useId, useRef, useState } from 'react';
+import { type ComponentProps, type ReactElement, type ReactNode, useEffect, useId, useState } from 'react';
 
 import { DawPluginChip } from '#/components/daw/DawPluginChip';
 import { DawPluginLed } from '#/components/daw/DawPluginLed';
@@ -45,6 +45,7 @@ import { registerChamberInstance } from '../../useCases/proofChamber/registerCha
 import { updateChamberEngine } from '../../useCases/proofChamber/updateChamberEngine';
 import { DECAY_EQ_BAND_LABELS, DecayEqOverlay, MAX_MULT, MIN_MULT } from '../components/DecayEqOverlay';
 import { IrBrowser } from '../components/IrBrowser';
+import { ReverbSpectrogram } from '../components/ReverbSpectrogram';
 import { SignalFlowDiagram } from '../components/SignalFlowDiagram';
 
 const SPACES: ReadonlyArray<{ id: SpaceType; label: string; mood: string }> = [
@@ -175,6 +176,20 @@ const ChamberChip = ({
 const ChamberLed = ({ tone = 'cyan', ...props }: ComponentProps<typeof DawPluginLed>): ReactElement => (
     <DawPluginLed tone={tone} {...props} />
 );
+
+const ShimmerStatusLed = ({ active, gate }: { active: boolean; gate: ChamberControlGate }): ReactElement => {
+    if (!active) {
+        return <ChamberLed>Shimmer off</ChamberLed>;
+    }
+    if (gate.isInert) {
+        return (
+            <ChamberLed tone="neutral" title={gate.explanation ?? undefined}>
+                Shimmer inactive
+            </ChamberLed>
+        );
+    }
+    return <ChamberLed>Shimmer on</ChamberLed>;
+};
 
 /**
  * A chip that refuses its write while the live algorithm cannot hear the
@@ -577,6 +592,7 @@ export const ProofChamberPanel = ({ deviceId }: { deviceId: string }): ReactElem
     const decayEqVisible = section === 'Decay EQ';
     const routingVisible = section === 'Routing';
     const decayEqBandValues = PROOF_CHAMBER_DECAY_EQ_BANDS.map((band) => params[band]);
+    const shimmerGate = gateFor('shimmer', 'Shimmer');
 
     function changeDecayEqBand(band: number, multiplier: number): void {
         if (decayEqGate.isInert) {
@@ -604,7 +620,7 @@ export const ProofChamberPanel = ({ deviceId }: { deviceId: string }): ReactElem
                                     <ChamberChip
                                         key={algorithm.id}
                                         size="xs"
-                                        tone="amber"
+                                        choice
                                         active={params.algorithm === algorithm.id}
                                         onClick={() => selectAlgorithm(algorithm.id)}
                                     >
@@ -622,6 +638,7 @@ export const ProofChamberPanel = ({ deviceId }: { deviceId: string }): ReactElem
                                         size="xs"
                                         title={space.mood}
                                         aria-label={`${space.label} ${space.mood}`}
+                                        choice
                                         active={params.space === space.id}
                                         onClick={() => selectSpace(space.id)}
                                     >
@@ -852,7 +869,7 @@ export const ProofChamberPanel = ({ deviceId }: { deviceId: string }): ReactElem
                                     <SectionCard title="Shimmer">
                                         <Row wrap gap={1}>
                                             <GatedChip
-                                                gate={gateFor('shimmer', 'Shimmer')}
+                                                gate={shimmerGate}
                                                 active={params.shimmer}
                                                 onClick={() => setParam('shimmer', !params.shimmer)}
                                             >
@@ -996,6 +1013,7 @@ export const ProofChamberPanel = ({ deviceId }: { deviceId: string }): ReactElem
                                                 <ChamberChip
                                                     key={mode.id}
                                                     size="xs"
+                                                    choice
                                                     active={params.vintage === mode.id}
                                                     onClick={() => setParam('vintage', mode.id)}
                                                 >
@@ -1017,6 +1035,7 @@ export const ProofChamberPanel = ({ deviceId }: { deviceId: string }): ReactElem
                                                         <GatedChip
                                                             key={curve.id}
                                                             gate={gateFor('saturationType', 'The saturation curve')}
+                                                            choice
                                                             active={params.saturationType === curve.id}
                                                             onClick={() => setParam('saturationType', curve.id)}
                                                         >
@@ -1077,7 +1096,7 @@ export const ProofChamberPanel = ({ deviceId }: { deviceId: string }): ReactElem
                                 </DawPluginReadoutList>
                                 <Row wrap gap={1}>
                                     <ChamberLed>{params.freeze ? 'Freeze on' : 'Freeze off'}</ChamberLed>
-                                    <ChamberLed>{params.shimmer ? 'Shimmer on' : 'Shimmer off'}</ChamberLed>
+                                    <ShimmerStatusLed active={params.shimmer} gate={shimmerGate} />
                                 </Row>
                             </SectionCard>
                         </div>
@@ -1085,96 +1104,5 @@ export const ProofChamberPanel = ({ deviceId }: { deviceId: string }): ReactElem
                 </Stack>
             </Stack>
         </div>
-    );
-};
-
-const ReverbSpectrogram = ({ decay, damping }: { decay: number; damping: number }): ReactElement => {
-    const canvasRef = useRef<HTMLCanvasElement>(null);
-    const stateRef = useRef({
-        raf: 0,
-        transients: [] as { age: number; energy: number }[],
-        ticksSinceLast: 0,
-    });
-    const decayRef = useRef(decay);
-    const dampingRef = useRef(damping);
-    decayRef.current = decay;
-    dampingRef.current = damping;
-
-    useEffect(() => {
-        const canvas = canvasRef.current;
-        if (!canvas) {
-            return undefined;
-        }
-        const ctx = canvas.getContext('2d');
-        if (!ctx) {
-            return undefined;
-        }
-
-        const width = canvas.width;
-        const height = canvas.height;
-        const state = stateRef.current;
-
-        ctx.fillStyle = 'rgb(3,3,5)';
-        ctx.fillRect(0, 0, width, height);
-
-        const draw = (): void => {
-            const currentDecay = decayRef.current;
-            const currentDamping = dampingRef.current;
-
-            const imageData = ctx.getImageData(1, 0, width - 1, height);
-            ctx.putImageData(imageData, 0, 0);
-
-            for (let index = state.transients.length - 1; index >= 0; index -= 1) {
-                const transient = state.transients[index];
-                if (!transient) {
-                    continue;
-                }
-                transient.age += 1;
-                if (transient.age > 200 + currentDecay * 400) {
-                    state.transients.splice(index, 1);
-                }
-            }
-
-            state.ticksSinceLast += 1;
-            if (state.ticksSinceLast > 70 + Math.random() * 80) {
-                state.ticksSinceLast = 0;
-                state.transients.push({ age: 0, energy: 0.6 + Math.random() * 0.4 });
-            }
-
-            for (let y = 0; y < height; y += 1) {
-                const frequencyNorm = 1 - y / height;
-                let total = 0;
-
-                for (const transient of state.transients) {
-                    const frequencyDecay = 1 + currentDamping * frequencyNorm * 4;
-                    const decayRate = 0.006 * (1 - currentDecay * 0.94) * frequencyDecay;
-                    total += transient.energy * Math.exp(-transient.age * decayRate);
-                }
-
-                total += Math.random() * 0.02;
-                total = Math.min(1, total);
-
-                const red = Math.floor(total * 40 + total * total * 80);
-                const green = Math.floor(total * 100 + total * total * 100);
-                const blue = Math.floor(total * 140 + total * total * 80);
-                ctx.fillStyle = `rgb(${red},${green},${blue})`;
-                ctx.fillRect(width - 1, y, 1, 1);
-            }
-
-            state.raf = requestAnimationFrame(draw);
-        };
-
-        state.raf = requestAnimationFrame(draw);
-        return () => cancelAnimationFrame(state.raf);
-    }, []);
-
-    return (
-        <canvas
-            ref={canvasRef}
-            width={720}
-            height={260}
-            className="absolute inset-0 size-full rounded-b-[inherit]"
-            style={{ imageRendering: 'pixelated' }}
-        />
     );
 };

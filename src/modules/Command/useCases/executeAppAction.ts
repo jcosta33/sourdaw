@@ -17,11 +17,11 @@ import {
 
 import {
     AppActionAdmissionRefusedError,
-    AppActionBlockedError,
     AppActionCommittedError,
     AppActionConflictError,
     AppActionNotDispatchedError,
     AppActionProtectionRefusedError,
+    createHandlerConflictError,
 } from '../errors/AppActionExecutionError';
 import { type VersionedCommandEnvelope } from '../models/VersionedCommandEnvelope';
 import { runActionHistoryStaging } from '../stores/actionReplayCapabilities';
@@ -172,7 +172,7 @@ export const executeAppAction: ExecuteAppAction = inject({ logger })(
             }
             type Context = NonNullable<Parameters<typeof materializeCommandHandlerArguments>[2]>;
             let materializationContext: { -readonly [K in keyof Context]: Context[K] } | undefined;
-            if (undoEntryId !== undefined || recordedRedo !== undefined) {
+            if (undoEntryId !== undefined || recordedRedo !== undefined || options?.commandEnvelope !== undefined) {
                 materializationContext = { actions: [action], actionIndex: 0 };
                 if (undoEntryId !== undefined) {
                     materializationContext.undoEntryId = undoEntryId;
@@ -180,6 +180,7 @@ export const executeAppAction: ExecuteAppAction = inject({ logger })(
                 if (recordedRedo !== undefined) {
                     materializationContext.recordedRedo = recordedRedo;
                 }
+                materializationContext.hasCommandEnvelope = options?.commandEnvelope !== undefined;
             }
             const materializeAtExecution =
                 handler.materializeCommandArgumentsAt === 'execution' &&
@@ -251,7 +252,7 @@ export const executeAppAction: ExecuteAppAction = inject({ logger })(
                     return;
                 }
                 if (runtime_result?.status === 'conflict') {
-                    throw new AppActionConflictError(action.type, runtime_result.reason);
+                    throw createHandlerConflictError(action.type, { ...runtime_result, blocked: false });
                 }
 
                 const committed_failures: unknown[] = [];
@@ -434,13 +435,9 @@ export const executeAppAction: ExecuteAppAction = inject({ logger })(
                 return;
             }
             if (execution_result?.status === 'conflict') {
-                const refusal = execution_result.reason;
                 storage_transaction.abort();
                 commitRedoInverseCapture({ phase: 'discard', actions: [action] });
-                if (execution_result.blocked === true) {
-                    throw new AppActionBlockedError(action.type, refusal);
-                }
-                throw new AppActionConflictError(action.type, refusal);
+                throw createHandlerConflictError(action.type, execution_result);
             }
 
             const historyMetadata: ActionHistoryMetadata | null =

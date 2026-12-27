@@ -1,7 +1,7 @@
 import { type Page } from '@playwright/test';
 
 import { expect, test } from './e2eTest';
-import { launch_new_project, setupWorkspace } from './e2eUtils';
+import { hover_track_row, launch_new_project, setupWorkspace } from './e2eUtils';
 
 const MOD = process.platform === 'darwin' ? 'Meta' : 'Control';
 
@@ -33,6 +33,7 @@ test.describe('MIDI overdub arm', () => {
         const overdub = page.getByRole('button', { name: 'Overdub', exact: true });
         await expect(overdub).toHaveCount(0);
 
+        await hover_track_row(page.getByRole('button', { name: /^Arm MIDI/ }));
         await page.getByRole('button', { name: /^Arm MIDI/ }).click();
         await expect(page.getByRole('button', { name: /^Disarm MIDI/ })).toBeVisible();
         await expect(overdub).toBeVisible();

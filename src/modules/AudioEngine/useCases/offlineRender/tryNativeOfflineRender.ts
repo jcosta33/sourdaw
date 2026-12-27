@@ -40,7 +40,8 @@ function resolveNativeSpan(
 ) {
     const { sampleRate } = input;
     const compensationHeadFrameCount = resolveNativeHeadFrames(input, plan);
-    const frameCount = plan.frameCount - plan.compensationHeadFrameCount + compensationHeadFrameCount;
+    const frameCount =
+        plan.frameCount - plan.compensationHeadFrameCount - plan.dynamicsWarmupFrameCount + compensationHeadFrameCount;
     const durationSeconds =
         frameCount === plan.frameCount ? plan.renderContext.durationSeconds : frameCount / sampleRate;
     return { frameCount, durationSeconds, compensationHeadFrameCount };

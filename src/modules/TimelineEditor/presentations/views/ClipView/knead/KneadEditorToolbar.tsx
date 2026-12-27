@@ -138,7 +138,6 @@ const KneadHumanizeControls = ({ clipId, kneadState }: KneadStateControlProps): 
                         formantPreserve: event.target.checked,
                     }))
                 }
-                className="cursor-pointer"
                 id="formant-toggle"
             />
             <label
@@ -190,7 +189,7 @@ const KneadEditorCommitControls = ({
         <Row gap={2} className="ml-auto">
             {canCommitPitchEdit ? (
                 <Button
-                    variant="secondary"
+                    variant="default"
                     size="xs"
                     className="h-7 px-2 text-[11px] font-semibold"
                     onClick={handleCommitPitchEdit}

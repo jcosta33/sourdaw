@@ -58,4 +58,32 @@ describe('BounceOptionsDialog', () => {
         const opts = onConfirm.mock.calls[0]![0] as BounceOptions;
         expect(opts.tailHandling).toBe('manual');
     });
+
+    it('gives the title, description and footer the Export dialog’s classes', () => {
+        renderWithTooltip(<BounceOptionsDialog track={track} open onOpenChange={vi.fn()} onConfirm={vi.fn()} />);
+
+        const title = screen.getByRole('heading', { name: 'Bounce Guitar' });
+        const description = screen.getByText('Render this track to a high-quality audio clip.');
+        const footer = screen.getByRole('button', { name: 'Render' }).parentElement;
+
+        expect(title).toHaveClass('text-base', 'font-semibold');
+        expect(title).not.toHaveClass('tracking-tight');
+        expect(description).toHaveClass('mt-0.5', 'text-xs', 'tracking-wide', 'text-muted-foreground');
+        expect(description).not.toHaveClass('tracking-tight');
+        expect(footer).toHaveClass('px-6');
+    });
+
+    it('announces the chosen destination as pressed, and moves that with a click', () => {
+        renderWithTooltip(<BounceOptionsDialog track={track} open onOpenChange={vi.fn()} onConfirm={vi.fn()} />);
+        const newTrack = screen.getByRole('button', { name: /^New Track/ });
+        const replace = screen.getByRole('button', { name: /^Replace/ });
+
+        expect(newTrack).toHaveAttribute('aria-pressed', 'true');
+        expect(replace).toHaveAttribute('aria-pressed', 'false');
+
+        fireEvent.click(replace);
+
+        expect(newTrack).toHaveAttribute('aria-pressed', 'false');
+        expect(replace).toHaveAttribute('aria-pressed', 'true');
+    });
 });

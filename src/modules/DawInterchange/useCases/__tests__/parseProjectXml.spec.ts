@@ -2380,6 +2380,158 @@ describe('parseProjectXml — inherited arrangement scope', () => {
         expect(parsed.warnings).toHaveLength(1);
     });
 
+    it('keeps a decimal one-pass nested container and its child while omitting a genuinely repeating container', () => {
+        const parsed = parseProjectXml(
+            project(
+                '<Structure><Track id="keys" name="Keys" contentType="notes"/></Structure>' +
+                    '<Arrangement><Lanes timeUnit="beats"><Clips track="keys">' +
+                    '<Clip id="parent" name="Parent" time="1" duration="2.2" playStart="1.1" loopStart="1.1" loopEnd="3.3">' +
+                    '<Clips><Clip name="Child" time="1.1" duration="1"><Notes>' +
+                    '<Note time="0" duration="0.5" key="67"/></Notes></Clip></Clips></Clip>' +
+                    '<Clip id="repeat-parent" name="Repeat parent" time="5" duration="2.2001" playStart="1.1" loopStart="1.1" loopEnd="3.3">' +
+                    '<Clips><Clip time="1.1" duration="1"><Notes>' +
+                    '<Note time="0" duration="0.5" key="69"/></Notes></Clip></Clips></Clip>' +
+                    '<Clip id="int-parent" name="Integer parent" time="9" duration="2" playStart="0" loopStart="0" loopEnd="2">' +
+                    '<Clips><Clip name="Integer child" time="0" duration="1"><Notes>' +
+                    '<Note time="0" duration="0.5" key="71"/></Notes></Clip></Clips></Clip>' +
+                    '<Clip name="Plain" time="13" duration="1"><Notes>' +
+                    '<Note time="0" duration="0.5" key="72"/></Notes></Clip>' +
+                    '</Clips></Lanes></Arrangement>'
+            )
+        );
+
+        expect(parsed.tracks[0]?.clips.map((clip) => [clip.name, clip.notes?.[0]?.pitch])).toEqual([
+            ['Parent', undefined],
+            ['Child', 67],
+            ['Integer parent', undefined],
+            ['Integer child', 71],
+            ['Plain', 72],
+        ]);
+        const parent = parsed.tracks[0]?.clips.find((clip) => clip.name === 'Parent');
+        const child = parsed.tracks[0]?.clips.find((clip) => clip.name === 'Child');
+        expect(parent).toMatchObject({ startBeat: 1, endBeat: 3.2, playStartBeat: 1.1 });
+        expect(child?.startBeat).toBeCloseTo(1, 10);
+        expect(child?.endBeat).toBeCloseTo(2, 10);
+        expect(parsed.warnings).toMatchObject([
+            {
+                kind: 'unsupported-clip',
+                sourceId: 'repeat-parent',
+                name: 'Repeat parent',
+                context: 'Keys',
+                handling: 'dropped',
+            },
+            {
+                kind: 'unsupported-element',
+                sourceType: 'Clip',
+                name: 'Clip',
+                context: 'Repeat parent',
+                handling: 'dropped',
+            },
+        ]);
+        expect(parsed.warnings).toHaveLength(2);
+    });
+
+    it.each([
+        {
+            label: 'explicit duration in beats',
+            timeUnit: 'beats',
+            parentAttrs: 'time="1" duration="2.2" playStart="1.1" loopStart="1.1" loopEnd="3.3"',
+            repeatAttrs: 'time="5" duration="2.2001" playStart="1.1" loopStart="1.1" loopEnd="3.3"',
+            childAttrs: 'time="1.1" duration="1"',
+            repeatChildAttrs: 'time="1.1" duration="1"',
+            plainAttrs: 'time="9" duration="1"',
+        },
+        {
+            label: 'explicit playStop with inferred duration in beats',
+            timeUnit: 'beats',
+            parentAttrs: 'time="1" playStart="1.1" playStop="3.3" loopStart="1.1" loopEnd="3.3"',
+            repeatAttrs: 'time="5" playStart="1.1" playStop="3.3001" loopStart="1.1" loopEnd="3.3"',
+            childAttrs: 'time="1.1" duration="1"',
+            repeatChildAttrs: 'time="1.1" duration="1"',
+            plainAttrs: 'time="9" duration="1"',
+        },
+        {
+            label: 'explicit duration and playStop in beats',
+            timeUnit: 'beats',
+            parentAttrs: 'time="1" duration="2.2" playStart="1.1" playStop="3.3" loopStart="1.1" loopEnd="3.3"',
+            repeatAttrs: 'time="5" duration="2.2001" playStart="1.1" playStop="3.3001" loopStart="1.1" loopEnd="3.3"',
+            childAttrs: 'time="1.1" duration="1"',
+            repeatChildAttrs: 'time="1.1" duration="1"',
+            plainAttrs: 'time="9" duration="1"',
+        },
+        {
+            label: 'constant-tempo seconds at 120 BPM',
+            timeUnit: 'seconds',
+            parentAttrs: 'time="0.5" duration="1.1" playStart="0.55" loopStart="0.55" loopEnd="1.65"',
+            repeatAttrs: 'time="2.5" duration="1.10005" playStart="0.55" loopStart="0.55" loopEnd="1.65"',
+            childAttrs: 'time="0.55" duration="0.5"',
+            repeatChildAttrs: 'time="0.55" duration="0.5"',
+            plainAttrs: 'time="4.5" duration="0.5"',
+        },
+        {
+            label: 'constant-tempo mixed beats and contentTimeUnit seconds at 120 BPM',
+            timeUnit: 'beats',
+            parentAttrs:
+                'time="1" duration="2.2" contentTimeUnit="seconds" playStart="0.55" loopStart="0.55" loopEnd="1.65"',
+            repeatAttrs:
+                'time="5" duration="2.2001" contentTimeUnit="seconds" playStart="0.55" loopStart="0.55" loopEnd="1.65"',
+            childAttrs: 'time="0.55" duration="0.5"',
+            repeatChildAttrs: 'time="0.55" duration="0.5"',
+            plainAttrs: 'time="9" duration="1"',
+        },
+        {
+            label: 'nonzero-start beats',
+            timeUnit: 'beats',
+            parentAttrs: 'time="28.2" duration="2.2" playStart="0.1" loopStart="0.1" loopEnd="2.3"',
+            repeatAttrs: 'time="32.2" duration="2.2001" playStart="0.1" loopStart="0.1" loopEnd="2.3"',
+            childAttrs: 'time="0.1" duration="1"',
+            repeatChildAttrs: 'time="0.1" duration="1"',
+            plainAttrs: 'time="36.2" duration="1"',
+        },
+    ])(
+        'preserves a decimal one-pass nested container for $label',
+        ({ timeUnit, parentAttrs, repeatAttrs, childAttrs, repeatChildAttrs, plainAttrs }) => {
+            const parsed = parseProjectXml(
+                project(
+                    '<Structure><Track id="keys" name="Keys" contentType="notes"/></Structure>' +
+                        `<Arrangement><Lanes timeUnit="${timeUnit}"><Clips track="keys">` +
+                        `<Clip id="parent" name="Parent" ${parentAttrs}>` +
+                        `<Clips><Clip name="Child" ${childAttrs}><Notes>` +
+                        '<Note time="0" duration="0.5" key="67"/></Notes></Clip></Clips></Clip>' +
+                        `<Clip id="repeat-parent" name="Repeat parent" ${repeatAttrs}>` +
+                        `<Clips><Clip ${repeatChildAttrs}><Notes>` +
+                        '<Note time="0" duration="0.5" key="69"/></Notes></Clip></Clips></Clip>' +
+                        `<Clip name="Plain" ${plainAttrs}><Notes>` +
+                        '<Note time="0" duration="0.5" key="72"/></Notes></Clip>' +
+                        '</Clips></Lanes></Arrangement>'
+                )
+            );
+
+            expect(parsed.tracks[0]?.clips.map((clip) => [clip.name, clip.notes?.[0]?.pitch])).toEqual([
+                ['Parent', undefined],
+                ['Child', 67],
+                ['Plain', 72],
+            ]);
+            expect(parsed.warnings).toMatchObject([
+                {
+                    kind: 'unsupported-clip',
+                    sourceId: 'repeat-parent',
+                    name: 'Repeat parent',
+                    context: 'Keys',
+                    handling: 'dropped',
+                },
+                {
+                    kind: 'unsupported-element',
+                    sourceType: 'Clip',
+                    name: 'Clip',
+                    context: 'Repeat parent',
+                    handling: 'dropped',
+                },
+            ]);
+            expect(parsed.warnings).toHaveLength(2);
+        }
+    );
+
     it('still refuses a direct Notes loop whose end does not follow its start', () => {
         const parsed = parseProjectXml(
             project(

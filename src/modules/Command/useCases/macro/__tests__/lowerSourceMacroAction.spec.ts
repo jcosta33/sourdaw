@@ -199,7 +199,16 @@ describe('lowerSourceMacroAction on captured source actions', () => {
         ],
         [
             'slipClipContent',
-            { type: 'slipClipContent', payload: { clipId: 'clip', clipType: 'midi', offset: 1, expectedOffset: 0 } },
+            {
+                type: 'slipClipContent',
+                payload: {
+                    clipId: 'clip',
+                    clipType: 'midi',
+                    offset: 1,
+                    expectedOffset: 0,
+                    expectedLoopOriginBeat: 4,
+                },
+            },
             { type: 'slipClipContent', payload: { clipId: 'clip', clipType: 'midi', offset: 1 } },
         ],
         [
@@ -207,10 +216,61 @@ describe('lowerSourceMacroAction on captured source actions', () => {
             { type: 'renameClip', payload: { clipId: 'clip', name: 'New', expectedName: 'Clip' } },
             { type: 'renameClip', payload: { clipId: 'clip', name: 'New' } },
         ],
+        [
+            'createTrackAlternative',
+            {
+                type: 'createTrackAlternative',
+                payload: {
+                    trackId: 'track',
+                    name: 'Alt 2',
+                    duplicateActive: false,
+                    alternativeId: 'alt-2',
+                    expectedActiveAlternativeId: 'alt-1',
+                },
+            },
+            {
+                type: 'createTrackAlternative',
+                payload: { trackId: 'track', name: 'Alt 2', duplicateActive: false, alternativeId: 'alt-2' },
+            },
+        ],
+        [
+            'switchTrackAlternative',
+            {
+                type: 'switchTrackAlternative',
+                payload: { trackId: 'track', alternativeId: 'alt-2', expectedActiveAlternativeId: 'alt-1' },
+            },
+            { type: 'switchTrackAlternative', payload: { trackId: 'track', alternativeId: 'alt-2' } },
+        ],
+        [
+            'renameTrackAlternative',
+            {
+                type: 'renameTrackAlternative',
+                payload: { trackId: 'track', alternativeId: 'alt-2', name: 'Renamed', expectedName: 'Alt 2' },
+            },
+            { type: 'renameTrackAlternative', payload: { trackId: 'track', alternativeId: 'alt-2', name: 'Renamed' } },
+        ],
+        [
+            'deleteTrackAlternative',
+            {
+                type: 'deleteTrackAlternative',
+                payload: {
+                    trackId: 'track',
+                    alternativeId: 'alt-2',
+                    fallbackAlternativeId: 'alt-1',
+                    expectedActiveAlternativeId: 'alt-2',
+                },
+            },
+            {
+                type: 'deleteTrackAlternative',
+                payload: { trackId: 'track', alternativeId: 'alt-2', fallbackAlternativeId: 'alt-1' },
+            },
+        ],
     ])(
         'drops the recorded undo guard of a %s so a macro replays its intent on the current state',
         (_, guarded, replay) => {
+            const snapshot = structuredClone(guarded);
             expect(lowerSourceMacroAction(guarded, new Map())).toEqual(replay);
+            expect(guarded).toEqual(snapshot);
         }
     );
 });

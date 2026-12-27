@@ -144,7 +144,6 @@ export function selectionBounceSourceProjection(trackIds: ReadonlySet<string>, c
                         isRecord(document.gainEnvelopes) ? document.gainEnvelopes.envelopes : document.gainEnvelopes
                     ),
                     sidechainRoutes: document.sidechainRoutes,
-                    vcaGroups: document.vcaGroups,
                     adjustmentLayers: document.adjustmentLayers,
                     modulation: document.modulation,
                     grooveTemplates: document.grooveTemplates,

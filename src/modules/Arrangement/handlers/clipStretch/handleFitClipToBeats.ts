@@ -6,6 +6,8 @@ import { clampRatio } from '../../useCases/clipStretch/helpers';
 import { getTrackStoreState } from '../../useCases/getTrackStoreState';
 import { toHandlerExecutionResult } from '../toHandlerExecutionResult';
 
+import { isFitClipToBeatsSessionEntry } from './isClipStretchSessionEntry';
+
 type StretchableClip = {
     endBeat: number;
     startBeat: number;
@@ -46,21 +48,82 @@ function statesMatch(left: ClipStretchStateSnapshot, right: ClipStretchStateSnap
     );
 }
 
+const capturedStretchStates = new WeakMap<object, ClipStretchStateSnapshot>();
+
+function isValidTargetBeats(value: unknown): value is number {
+    return typeof value === 'number' && Number.isFinite(value) && value > 0;
+}
+
+function findClip(clipId: string) {
+    const state = getTrackStoreState();
+    if (!state || !Array.isArray(state.tracks)) {
+        return undefined;
+    }
+    for (const track of state.tracks) {
+        if (!Array.isArray(track.clips)) {
+            continue;
+        }
+        const clip = track.clips.find((candidate) => candidate.id === clipId);
+        if (clip) {
+            return clip;
+        }
+    }
+    return undefined;
+}
+
+function findRefusal(action: { payload: { clipId: string; targetBeats: number } }): string | null {
+    if (!isValidTargetBeats(action.payload.targetBeats)) {
+        return 'The target length must be a finite, positive number of beats';
+    }
+    const clip = findClip(action.payload.clipId);
+    if (!clip) {
+        return `Clip "${action.payload.clipId}" does not exist`;
+    }
+    const captured = capturedStretchStates.get(action);
+    if (captured !== undefined && !statesMatch(readStretchState(clip), captured)) {
+        return `Clip "${action.payload.clipId}" stretch state has changed`;
+    }
+    return null;
+}
+
 export const handleFitClipToBeats = createHandler<'fitClipToBeats'>({
-    execute: (action) => {
-        return toHandlerExecutionResult(fitClipToBeats(action.payload.clipId, action.payload.targetBeats));
+    canReportConflict: true,
+    validate: (action) => findRefusal(action) === null,
+    validationRefusalReason: findRefusal,
+    compensationRefusalReason: findRefusal,
+    execute: (action, context) => {
+        const captured = capturedStretchStates.get(action);
+        if (captured !== undefined) {
+            const clip = findClip(action.payload.clipId);
+            if (
+                !clip ||
+                !isValidTargetBeats(action.payload.targetBeats) ||
+                !statesMatch(readStretchState(clip), captured)
+            ) {
+                return { status: 'conflict' };
+            }
+        }
+        const written = fitClipToBeats(action.payload.clipId, action.payload.targetBeats);
+        if (!written && context?.replaysRecordedHistory === true) {
+            return { status: 'conflict' };
+        }
+        return toHandlerExecutionResult(written);
     },
-    describe: (action) => {
-        const clip = getTrackStoreState()
-            ?.tracks.flatMap((track) => track.clips)
-            .find((candidate) => candidate.id === action.payload.clipId);
-        if (!clip) {
+    describe: (action, context) => {
+        const clip = findClip(action.payload.clipId);
+        if (!clip || !isValidTargetBeats(action.payload.targetBeats)) {
+            capturedStretchStates.delete(action);
             return {
                 label: `Fit clip ${action.payload.clipId} to ${action.payload.targetBeats} beats`,
                 inverseAction: null,
             };
         }
         const previousState = readStretchState(clip);
+        if ((context?.actionIndex ?? 0) === 0) {
+            capturedStretchStates.set(action, previousState);
+        } else {
+            capturedStretchStates.delete(action);
+        }
         const nextState = getNextStretchState(clip, action.payload.targetBeats);
         return {
             label: `Fit clip "${clip.name}" (${clip.id}) to ${action.payload.targetBeats} beats`,
@@ -75,14 +138,16 @@ export const handleFitClipToBeats = createHandler<'fitClipToBeats'>({
         };
     },
     isNoop: (action) => {
-        const clip = getTrackStoreState()
-            ?.tracks.flatMap((track) => track.clips)
-            .find((candidate) => candidate.id === action.payload.clipId);
+        if (!isValidTargetBeats(action.payload.targetBeats)) {
+            return false;
+        }
+        const clip = findClip(action.payload.clipId);
         return clip
             ? statesMatch(readStretchState(clip), getNextStretchState(clip, action.payload.targetBeats))
             : false;
     },
     previewExecution: 'isolated-project',
     requiresAbortCompensation: false,
+    validateSessionEntry: isFitClipToBeatsSessionEntry,
     undoable: true,
 });

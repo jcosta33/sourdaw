@@ -200,7 +200,28 @@ function offlineEffectFactory(
 async function createFermenterOfflineNode(ctx: BaseAudioContext): Promise<NativeDspNode> {
     const runtimeFailure = createRuntimeFailureChannel();
     const node = await createFermenterNode(ctx, undefined, runtimeFailure.report);
-    return { ...bindChannelReleaseMelodicNotes(node), runtimeFailure: runtimeFailure.promise };
+    try {
+        await node.ready;
+    } catch (error) {
+        node.destroy();
+        throw error;
+    }
+    let unregister: (() => void) | undefined;
+    if (isOfflineAudioContext(ctx)) {
+        if (!node.admitOfflineNotes) {
+            node.destroy();
+            throw new Error('Fermenter offline note admission is unavailable');
+        }
+        unregister = registerOfflineWorkletPlan(ctx, node.workletNode, node.admitOfflineNotes);
+    }
+    return {
+        ...bindChannelReleaseMelodicNotes(node),
+        runtimeFailure: runtimeFailure.promise,
+        destroy() {
+            unregister?.();
+            node.destroy();
+        },
+    };
 }
 
 async function createToasterOfflineNode(ctx: BaseAudioContext): Promise<NativeDspNode> {

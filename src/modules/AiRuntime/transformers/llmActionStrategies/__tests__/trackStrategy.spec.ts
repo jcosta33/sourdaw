@@ -23,7 +23,7 @@ describe('trackStrategy', () => {
         ).toEqual({
             index: 2,
             name: 'addTrack',
-            reason: 'Expected an optional safe name and one of audio, midi, or folder',
+            reason: 'Expected an optional safe name and one of audio, midi, folder, or vca',
         });
     });
 
@@ -45,7 +45,7 @@ describe('trackStrategy', () => {
             ).toEqual({
                 index: 1,
                 name: 'addTrack',
-                reason: 'Expected an optional safe name and one of audio, midi, or folder',
+                reason: 'Expected an optional safe name and one of audio, midi, folder, or vca',
             });
         }
     });
@@ -105,6 +105,14 @@ describe('trackStrategy', () => {
                 type: 'setTrackNotes',
                 payload: { trackId: 'track-vox', notes: 'x'.repeat(2000) },
             });
+            expect(bridge('setTrackNotes', { trackId: 'track-vox', notes: '🎵'.repeat(1500) })).toEqual({
+                type: 'setTrackNotes',
+                payload: { trackId: 'track-vox', notes: '🎵'.repeat(1500) },
+            });
+            expect(bridge('setTrackNotes', { trackId: 'track-vox', notes: '🎵'.repeat(2000) })).toEqual({
+                type: 'setTrackNotes',
+                payload: { trackId: 'track-vox', notes: '🎵'.repeat(2000) },
+            });
         });
 
         it('rejects disabling the master track', () => {
@@ -129,6 +137,7 @@ describe('trackStrategy', () => {
             ['setTrackNotes', { trackId: 'track-vox', notes: 5 }, NOTES_REASON],
             ['setTrackNotes', { trackId: 'track-vox' }, NOTES_REASON],
             ['setTrackNotes', { trackId: 'track-vox', notes: 'x'.repeat(2001) }, NOTES_REASON],
+            ['setTrackNotes', { trackId: 'track-vox', notes: '🎵'.repeat(2001) }, NOTES_REASON],
             ['setTrackNotes', { trackId: 'track-vox', notes: 'x', expectedNotes: 'y' }, NOTES_REASON],
             ['hideTrack', { trackId: 'ghost', hidden: true }, HIDE_REASON],
             ['hideTrack', { trackId: 'track-vox', hidden: 'yes' }, HIDE_REASON],

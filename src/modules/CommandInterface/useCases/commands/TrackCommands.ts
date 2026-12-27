@@ -9,6 +9,7 @@ import { promptUser } from '#/utils/Notification/promptUser';
 import { executeCommandAction } from '../executeCommandAction';
 import { type CallableCommandEntry } from '../searchCommandRegistry';
 import { getSelectedTrackId } from '../selectionHelpers/getSelectedTrackId';
+import { getSelectedTrackIds } from '../selectionHelpers/getSelectedTrackIds';
 
 /** Track commands — add, duplicate, delete, rename, freeze, mute, solo, group, arm. */
 export const trackCommands: CallableCommandEntry[] = [
@@ -258,14 +259,14 @@ export const trackCommands: CallableCommandEntry[] = [
     {
         id: 'group-tracks',
         label: 'Group Selected Tracks',
-        description: 'Link selected tracks into a group',
+        description: 'Group selected tracks into a folder',
         category: 'Track',
         action: (onCommitted?: () => void) => {
-            const id = getSelectedTrackId();
-            if (id) {
+            const trackIds = getSelectedTrackIds();
+            if (trackIds.length > 0) {
                 void executeCommandAction(onCommitted, {
                     type: 'groupTracks',
-                    payload: { trackIds: [id], name: 'Group' },
+                    payload: { trackIds, name: 'Group' },
                 });
             }
         },
@@ -288,18 +289,30 @@ export const trackCommands: CallableCommandEntry[] = [
     {
         id: 'ungroup-tracks',
         label: 'Ungroup Tracks',
-        description: 'Remove track grouping',
+        description: 'Ungroup tracks from their folder',
         category: 'Track',
         action: (onCommitted?: () => void) => {
-            const id = getSelectedTrackId();
-            if (id) {
-                const track = trackStore.value?.tracks.find((time) => time.id === id);
-                if (track?.groupId) {
-                    void executeCommandAction(onCommitted, {
-                        type: 'ungroupTracks',
-                        payload: { groupId: track.groupId },
-                    });
-                }
+            const id = getSelectedTrackId() ?? getSelectedTrackIds()[0] ?? null;
+            if (!id) {
+                return;
+            }
+            const tracks = trackStore.value?.tracks ?? [];
+            const track = tracks.find((candidate) => candidate.id === id);
+            if (!track) {
+                return;
+            }
+            let parentFolder: (typeof tracks)[number] | undefined;
+            if (track.parentId) {
+                parentFolder = tracks.find(
+                    (candidate) => candidate.id === track.parentId && candidate.kind === 'folder'
+                );
+            }
+            const targetGroupId = track.kind === 'folder' ? track.id : (parentFolder?.id ?? track.groupId);
+            if (targetGroupId) {
+                void executeCommandAction(onCommitted, {
+                    type: 'ungroupTracks',
+                    payload: { groupId: targetGroupId },
+                });
             }
         },
     },

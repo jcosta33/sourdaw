@@ -77,6 +77,7 @@ import {
 import { reviewBundlePath } from '../reviewBundleLocator.ts';
 import { summarizeGateWorkflow } from '../trustedGithubWriteBootstrap.ts';
 
+import type { StaleBaseSpecVerification } from '../deliverStaleBaseSpecs.ts';
 import type { CrossingSinceMeasuredMain, LintLedgerCrossing } from '../lintLedgerCrossing.ts';
 
 const MEASURED_MAIN = 'a'.repeat(40);
@@ -1072,6 +1073,8 @@ type FakeInput = {
     gateProvenanceReads?: Array<GateProvenanceFacts | Error>;
     /** Successive crossing reads; once exhausted, every read finds none. */
     lintLedgerCrossings?: LintLedgerCrossing[];
+    /** Custom stale-base spec guard handler; defaults to `skipped-current-base`. */
+    verifyStaleBaseSpecs?: (headRefOid: string, alreadyVerified?: ReadonlySet<string>) => StaleBaseSpecVerification;
     /**
      * Successive snapshots of every measurement run GitHub holds, advanced by each live-run read;
      * once exhausted, the last one repeats. Each listing serves its own filter of the snapshot.
@@ -1271,6 +1274,13 @@ function fakePort(input: FakeInput = {}) {
         lintLedgerCrossing: (headRefOid) => {
             lintLedgerReads.push(headRefOid);
             return lintLedgerCrossings.shift() ?? { main: MEASURED_MAIN, mergeBase: 'merge-base', paths: [] };
+        },
+        verifyStaleBaseSpecs: (headRefOid, alreadyVerified) => {
+            calls.push(`stale-base:${headRefOid}:${alreadyVerified?.size ?? 0}`);
+            if (input.verifyStaleBaseSpecs !== undefined) {
+                return input.verifyStaleBaseSpecs(headRefOid, alreadyVerified);
+            }
+            return { status: 'skipped-current-base', mainOid: MEASURED_MAIN, mergeBase: MEASURED_MAIN, specs: [] };
         },
         lintLedgerCrossingSince: (measuredMain, main, headRefOid) => {
             calls.push(`crossing-since:${measuredMain}:${main}:${headRefOid}`);
@@ -2205,6 +2215,128 @@ describe('pull-request delivery', () => {
             expect(() => deliverPullRequest(42, port, tracker)).toThrow(
                 'PR #42 ledger measurement listing repeats a run id'
             );
+        });
+    });
+
+    describe('stale-base spec guard', () => {
+        const HEAD = 'b'.repeat(40);
+        const NEWER_MAIN = 'c'.repeat(40);
+        const MERGE_BASE = 'd'.repeat(40);
+
+        it('blocks before posting a receipt or merging when stale-base specs fail', () => {
+            const { port, calls, tracker } = fakePort({
+                primary: [pullRequest({ headRefOid: HEAD }), pullRequest({ headRefOid: HEAD })],
+                verifyStaleBaseSpecs: () => ({
+                    status: 'specs-failed',
+                    mainOid: MEASURED_MAIN,
+                    mergeBase: MERGE_BASE,
+                    specs: ['src/foo.spec.ts'],
+                    detail: 'expected 1 to be 2',
+                }),
+            });
+
+            expect(() => deliverPullRequest(42, port, tracker)).toThrow(
+                /PR #42 stale-base spec guard failed Vitest spec verification/
+            );
+            expect(calls.some((call) => call.startsWith('add-receipt:'))).toBe(false);
+            expect(calls.some((call) => call.startsWith('merge:'))).toBe(false);
+        });
+
+        it('blocks before posting a receipt or merging when merging onto current main conflicts', () => {
+            const { port, calls, tracker } = fakePort({
+                primary: [pullRequest({ headRefOid: HEAD }), pullRequest({ headRefOid: HEAD })],
+                verifyStaleBaseSpecs: () => ({
+                    status: 'merge-conflict',
+                    mainOid: MEASURED_MAIN,
+                    mergeBase: MERGE_BASE,
+                    specs: ['src/foo.spec.ts'],
+                    detail: 'CONFLICT (content): Merge conflict in src/foo.ts',
+                }),
+            });
+
+            expect(() => deliverPullRequest(42, port, tracker)).toThrow(
+                /PR #42 stale-base spec guard conflicted while merging onto current origin\/main/
+            );
+            expect(calls.some((call) => call.startsWith('add-receipt:'))).toBe(false);
+            expect(calls.some((call) => call.startsWith('merge:'))).toBe(false);
+        });
+
+        it('reuses the verified pair across initial and final checks and proceeds to merge', () => {
+            const seenCachedKeys: string[][] = [];
+            let invocation = 0;
+            const { port, calls, tracker } = fakePort({
+                primary: [pullRequest({ headRefOid: HEAD }), pullRequest({ headRefOid: HEAD })],
+                verifyStaleBaseSpecs: (headRefOid, alreadyVerified) => {
+                    invocation += 1;
+                    seenCachedKeys.push(Array.from(alreadyVerified ?? []));
+                    if (alreadyVerified?.has(`${MEASURED_MAIN}:${headRefOid}`)) {
+                        return {
+                            status: 'skipped-already-verified',
+                            mainOid: MEASURED_MAIN,
+                            mergeBase: MERGE_BASE,
+                            specs: ['src/foo.spec.ts'],
+                        };
+                    }
+                    return {
+                        status: 'passed',
+                        mainOid: MEASURED_MAIN,
+                        mergeBase: MERGE_BASE,
+                        specs: ['src/foo.spec.ts'],
+                    };
+                },
+            });
+
+            deliverPullRequest(42, port, tracker);
+
+            expect(invocation).toBe(2);
+            expect(seenCachedKeys).toEqual([[], [`${MEASURED_MAIN}:${HEAD}`]]);
+            expect(calls.some((call) => call.startsWith('merge:'))).toBe(true);
+        });
+
+        it('blocks at the final validation point when origin/main advances and fails the new check', () => {
+            let invocation = 0;
+            const { port, calls, tracker } = fakePort({
+                primary: [pullRequest({ headRefOid: HEAD }), pullRequest({ headRefOid: HEAD })],
+                verifyStaleBaseSpecs: () => {
+                    invocation += 1;
+                    if (invocation === 1) {
+                        return {
+                            status: 'passed',
+                            mainOid: MEASURED_MAIN,
+                            mergeBase: MERGE_BASE,
+                            specs: ['src/foo.spec.ts'],
+                        };
+                    }
+                    return {
+                        status: 'specs-failed',
+                        mainOid: NEWER_MAIN,
+                        mergeBase: MERGE_BASE,
+                        specs: ['src/foo.spec.ts'],
+                        detail: 'contract signature changed on newer main',
+                    };
+                },
+            });
+
+            expect(() => deliverPullRequest(42, port, tracker)).toThrow(new RegExp(`origin/main ${NEWER_MAIN}`));
+            expect(invocation).toBe(2);
+            expect(calls.some((call) => call.startsWith('add-receipt:'))).toBe(true);
+            expect(calls.some((call) => call.startsWith('merge:'))).toBe(false);
+        });
+
+        it('proceeds to merge when stale-base spec guard skips with no runnable specs', () => {
+            const { port, calls, tracker } = fakePort({
+                primary: [pullRequest({ headRefOid: HEAD }), pullRequest({ headRefOid: HEAD })],
+                verifyStaleBaseSpecs: () => ({
+                    status: 'skipped-no-specs',
+                    mainOid: MEASURED_MAIN,
+                    mergeBase: MERGE_BASE,
+                    specs: [],
+                }),
+            });
+
+            deliverPullRequest(42, port, tracker);
+
+            expect(calls.some((call) => call.startsWith('merge:'))).toBe(true);
         });
     });
 
@@ -8883,22 +9015,24 @@ describe('pull-request delivery', () => {
      * the only shape a later skip of a cancelled shard can carry, so it retires the cancellation
      * through the alias, never as a satisfying success.
      */
-    it('merges an UNSTABLE head whose cancelled unit shard was retired by the raw template skip name', () => {
-        expect(gatingCheckNames.has('Validation / Unit suite 8/8')).toBe(true);
-        expect(gatingSkipAliases.get('Validation / Unit suite 8/8')).toBe(
-            'Validation / Unit suite ${{ matrix.shard }}/8'
-        );
+    it('merges an UNSTABLE head whose cancelled unit shard was retired by the raw template skip name', async () => {
+        const requiredNames = await gatingNamesFor(unitMatrixWorkflow);
+        const skipAliases = await gatingSkipAliasesFor(unitMatrixWorkflow);
+        expect(requiredNames.has('Unit suite 4/4')).toBe(true);
+        expect(skipAliases.get('Unit suite 4/4')).toBe('Unit suite ${{ matrix.shard }}/4');
         const { port, calls } = fakePort({
             primary: [pullRequest({ mergeStateStatus: 'UNSTABLE' }), pullRequest({ mergeStateStatus: 'UNSTABLE' })],
-            headCheckRuns: withGatedCoverage([
-                checkRun({ name: 'Validation / Unit suite 8/8', conclusion: 'CANCELLED', startedAt: PUSH_RUN_START }),
+            headCheckRuns: [
+                checkRun({ name: 'Unit suite 4/4', conclusion: 'CANCELLED', startedAt: PUSH_RUN_START }),
                 checkRun({
-                    name: 'Validation / Unit suite ${{ matrix.shard }}/8',
+                    name: 'Unit suite ${{ matrix.shard }}/4',
                     conclusion: 'SKIPPED',
                     startedAt: REVIEW_RUN_START,
                 }),
                 checkRun(),
-            ]),
+            ],
+            gateRequiredCheckNames: requiredNames,
+            gateRequiredSkipAliases: skipAliases,
         });
 
         deliverPullRequestWithRequiredCi(42, port);
@@ -8911,18 +9045,20 @@ describe('pull-request delivery', () => {
      * cancellation proves nothing about the workflow's later decision, so the cancelled shard stays
      * undecided.
      */
-    it('refuses an UNSTABLE head whose raw template skip is not newer than the cancelled shard', () => {
+    it('refuses an UNSTABLE head whose raw template skip is not newer than the cancelled shard', async () => {
         const { port, calls } = fakePort({
             primary: [pullRequest({ mergeStateStatus: 'UNSTABLE' })],
             headCheckRuns: [
-                checkRun({ name: 'Validation / Unit suite 8/8', conclusion: 'CANCELLED', startedAt: REVIEW_RUN_START }),
+                checkRun({ name: 'Unit suite 4/4', conclusion: 'CANCELLED', startedAt: REVIEW_RUN_START }),
                 checkRun({
-                    name: 'Validation / Unit suite ${{ matrix.shard }}/8',
+                    name: 'Unit suite ${{ matrix.shard }}/4',
                     conclusion: 'SKIPPED',
                     startedAt: PUSH_RUN_START,
                 }),
                 checkRun(),
             ],
+            gateRequiredCheckNames: await gatingNamesFor(unitMatrixWorkflow),
+            gateRequiredSkipAliases: await gatingSkipAliasesFor(unitMatrixWorkflow),
         });
 
         let thrown: unknown;
@@ -8933,7 +9069,7 @@ describe('pull-request delivery', () => {
         }
 
         expect(String(thrown)).toBe(
-            'Error: PR #42 merge state is UNSTABLE and check Validation / Unit suite 8/8 was cancelled and never succeeded on head'
+            'Error: PR #42 merge state is UNSTABLE and check Unit suite 4/4 was cancelled and never succeeded on head'
         );
         expect(calls).not.toContain('merge:42:head');
     });
@@ -11050,6 +11186,9 @@ describe('delivery author authentication', () => {
             lintLedgerCrossing: () => {
                 throw new Error('classification never reads lint ledgers');
             },
+            verifyStaleBaseSpecs: () => {
+                throw new Error('classification never verifies stale-base specs');
+            },
             lintLedgerCrossingSince: () => {
                 throw new Error('classification never reads lint ledgers');
             },
@@ -11822,6 +11961,46 @@ describe('delivery shell boundary', () => {
         });
 
         expect(port.lintLedgerCrossing('head-oid').paths).toEqual([' x.ts']);
+    });
+
+    it('plans stale-base spec verification against refs/remotes/origin/main with untrimmed git output and forwards alreadyVerified', () => {
+        const captures: Array<{ command: string; args: string[]; trim: boolean | undefined }> = [];
+        const port = shellPort('jcosta33/sourdaw', {
+            capture: (command, args, options) => {
+                captures.push({ command, args, trim: options?.trim });
+                if (args[0] === 'rev-parse') {
+                    return 'main-oid\n';
+                }
+                if (args[0] === 'merge-base') {
+                    return 'base-oid\n';
+                }
+                if (args[0] === 'diff') {
+                    return options?.trim === false ? 'src/foo.spec.ts\0' : 'wrong';
+                }
+                throw new Error(`unexpected capture: ${command} ${args.join(' ')}`);
+            },
+            run: () => {
+                throw new Error('cached stale-base verification must not run a command');
+            },
+        });
+
+        const result = port.verifyStaleBaseSpecs('head-oid', new Set(['main-oid:head-oid']));
+
+        expect(result).toEqual({
+            status: 'skipped-already-verified',
+            mainOid: 'main-oid',
+            mergeBase: 'base-oid',
+            specs: ['src/foo.spec.ts'],
+        });
+        expect(captures).toEqual([
+            { command: 'git', args: ['rev-parse', '--verify', 'refs/remotes/origin/main^{commit}'], trim: false },
+            { command: 'git', args: ['merge-base', 'main-oid', 'head-oid'], trim: false },
+            {
+                command: 'git',
+                args: ['diff', '--name-only', '-z', '--diff-filter=ACMR', 'base-oid', 'head-oid'],
+                trim: false,
+            },
+        ]);
     });
 
     describe('ledger measurement branch shell port', () => {

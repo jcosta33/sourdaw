@@ -15,12 +15,14 @@ const BRANCH_STATE_ENVELOPE_VERSION = 1;
 /**
  * The collaboration session that currently owns the durable branch list.
  *
- * `backup` is the list as it stood locally when the session began, and the
- * session end puts it back. `baseRevision` and `owner` together identify the
- * exact session record a booting instance observed, so a recovery can prove it
- * is restoring the session it saw rather than a later one that reused the slot.
- * `sequence` counts accepted projections, which is what makes a stale
- * projection distinguishable from the newest one.
+ * `backup` starts as the pre-session local list and incorporates local commits
+ * made by the owning instance during the session while excluding peer-only
+ * projections, so ending or recovering the session restores the owner's branch
+ * list. `baseRevision` and `owner` together identify the exact session record a
+ * booting instance observed, so a recovery can prove it is restoring the session
+ * it saw rather than a later one that reused the slot. `sequence` counts
+ * accepted projections, which is what makes a stale projection distinguishable
+ * from the newest one.
  */
 export type BranchSessionRecord = {
     owner: string;

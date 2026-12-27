@@ -1,114 +1,13 @@
 import { type Page } from '@playwright/test';
 
-import { advertisedAnswerCandidateId } from '../../src/modules/AiRuntime/useCases/__tests__/answerWireFixture';
-
 import { admitLoopbackProvider } from './admitLoopbackProvider';
 import { expect, test } from './e2eTest';
 import { launch_new_project, setupWorkspace } from './e2eUtils';
-import { startScriptedToolProvider, type ScriptedToolRequest } from './scriptedToolProvider';
+import { startScriptedToolProvider } from './scriptedToolProvider';
 
 const PROMPT = 'Match Drums loudness to Bass over Chorus';
 
 type FixtureSubjects = { drumsId: string; bassId: string; deviceId: string; trimId: string; sectionId: string };
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-    return value !== null && typeof value === 'object' && !Array.isArray(value);
-}
-
-function record(value: unknown): Record<string, unknown> {
-    if (!isRecord(value)) {
-        throw new TypeError('Expected a published planning object.');
-    }
-    return value;
-}
-function array(value: unknown): unknown[] {
-    if (!Array.isArray(value)) {
-        throw new TypeError('Expected a published planning array.');
-    }
-    return value;
-}
-function text(value: unknown): string {
-    if (typeof value !== 'string') {
-        throw new TypeError('Expected an actual published candidate ID.');
-    }
-    return value;
-}
-
-/** Select only IDs and semantics in the genuine hosted schema and complete shared view. */
-function comparisonIntake(request: ScriptedToolRequest, drumsId: string, bassId: string) {
-    const tool = request.tools.find((candidate) => candidate.function.name === 'selectCreativeInterpretation');
-    if (tool === undefined) {
-        throw new Error('Missing the actual joint intake tool.');
-    }
-    const properties = tool.function.parameters.properties;
-    const view = record(JSON.parse((tool.function.description ?? '').split('View: ').at(-1) ?? 'null'));
-    const targets = array(view.targets).map(array);
-    const targetIds = array(record(record(properties.targetCandidateIds).items).enum).map(text);
-    const dimensionIds = array(record(record(properties.editDimensionCandidateIds).items).enum).map(text);
-    const dimensions = array(view.dimensions).map(text);
-    const targetIndex = targets.findIndex((row) => row[1] === 'track' && row[4] === 'Drums');
-    const dimensionIndex = dimensions.indexOf('processing');
-    const metric = array(record(properties.metricIntent).anyOf)
-        .map(record)
-        .find((branch) => branch.properties !== undefined);
-    if (targetIndex < 0 || dimensionIndex < 0 || metric === undefined) {
-        throw new Error('The actual catalog did not admit the requested bounded comparison.');
-    }
-    const objectiveProperties = record(record(record(record(metric.properties).objectives).items).properties);
-    const objectiveIds = array(record(objectiveProperties.objectiveId).enum).map(text);
-    const expectations = array(view.metricExpectations).map(array);
-    const policies = array(view.metricPolicies).map(text);
-    const policyIndex = policies.indexOf('integrated-loudness-match-v1');
-    const objectiveIndex = array(view.metricObjectives)
-        .map(array)
-        .findIndex((row) =>
-            array(row[6]).some((reference) => {
-                if (typeof reference !== 'number' || !Number.isSafeInteger(reference)) {
-                    throw new TypeError('Expected a published metric expectation index.');
-                }
-                const expectation = reference < 0 ? undefined : expectations.at(reference);
-                if (expectation === undefined) {
-                    return false;
-                }
-                return (
-                    policyIndex >= 0 &&
-                    expectation[5] === policyIndex &&
-                    expectation[2] === 'match-current' &&
-                    expectation[4] === 0.1
-                );
-            })
-        );
-    const objectiveId = objectiveIndex < 0 ? undefined : objectiveIds.at(objectiveIndex);
-    if (objectiveIndex < 0 || objectiveId === undefined) {
-        throw new Error('Missing the actual published loudness-match policy objective.');
-    }
-    return {
-        id: 'metric-intake',
-        name: tool.function.name,
-        arguments: {
-            catalogId: text(record(properties.catalogId).const),
-            modeId: 'edit',
-            uncertainty: 'none',
-            targetCandidateIds: [text(targetIds[targetIndex])],
-            editDimensionCandidateIds: [text(dimensionIds[dimensionIndex])],
-            constraintCandidateIds: [],
-            creationSlotIds: [],
-            answer: null,
-            metricIntent: {
-                kind: 'comparative',
-                uncertainty: 'none',
-                objectives: [
-                    {
-                        objectiveId,
-                        scopeCandidateId: advertisedAnswerCandidateId(request, drumsId),
-                        referenceScopeCandidateId: advertisedAnswerCandidateId(request, bassId),
-                        rangeCandidateId: advertisedAnswerCandidateId(request, 'Chorus', 'ranges'),
-                    },
-                ],
-            },
-        },
-    };
-}
 
 async function projectTruth(page: Page) {
     return page.evaluate(async () => {
@@ -1801,51 +1700,47 @@ test('auditions one genuine retained measured request before Confirm without pro
             egress.push(`${request.url()} ${contentType}`);
         }
     });
-    const provider = await startScriptedToolProvider((request, turn) => {
+    const provider = await startScriptedToolProvider((_request, turn) => {
         if (turn === 0) {
-            return [comparisonIntake(request, subjects.drumsId, subjects.bassId)];
-        }
-        if (turn === 1) {
             return [
                 {
-                    id: 'audition-discovery',
-                    name: 'agent_catalog_discover',
-                    arguments: { category: 'command', names: ['setDeviceParameter'] },
-                },
-            ];
-        }
-        if (turn === 3) {
-            // The held comparative proposal's measurement step offers the measurement tool alone. A
-            // live master read witnesses the step without proving the unapplied preview.
-            expect(request.tools.map((tool) => tool.function.name)).toEqual(['analysis_measure']);
-            return [
-                {
-                    id: 'audition-step-measurement',
+                    id: 'audition-preview',
                     name: 'analysis_measure',
-                    arguments: { scope: { kind: 'master' }, range: { startBeat: 0, endBeat: 4 } },
+                    arguments: {
+                        subject: 'preview',
+                        scope: { kind: 'tracks', ids: [subjects.drumsId, subjects.bassId] },
+                        range: { sectionId: subjects.sectionId },
+                        proposal: {
+                            schemaVersion: 1,
+                            items: [
+                                {
+                                    id: 'gain-1',
+                                    name: 'setDeviceParameter',
+                                    arguments: {
+                                        deviceId: subjects.deviceId,
+                                        paramId: 'gain-level',
+                                        value: 20 * Math.log10(0.5) + 1,
+                                    },
+                                },
+                                {
+                                    id: 'gain-2',
+                                    name: 'setDeviceParameter',
+                                    arguments: { deviceId: subjects.trimId, paramId: 'gain-level', value: -1 },
+                                },
+                            ],
+                        },
+                    },
                 },
             ];
         }
-        expect(turn).toBe(2);
+        expect(turn).toBe(1);
         return [
             {
                 id: 'audition-proposal',
                 name: 'command_batch_propose',
                 arguments: {
-                    commands: [
-                        {
-                            name: 'setDeviceParameter',
-                            arguments: {
-                                deviceId: subjects.deviceId,
-                                paramId: 'gain-level',
-                                value: 20 * Math.log10(0.5) + 1,
-                            },
-                        },
-                        {
-                            name: 'setDeviceParameter',
-                            arguments: { deviceId: subjects.trimId, paramId: 'gain-level', value: -1 },
-                        },
-                    ],
+                    commands: [],
+                    compiledCallIds: ['audition-preview'],
                     plan: {
                         semantic: { classification: 'complex', uncertainty: [] },
                         objective: PROMPT,

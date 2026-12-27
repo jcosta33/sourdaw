@@ -9,7 +9,6 @@ import { valuesEqual } from '#/utils/structuralEquality';
 import { type Track } from '../../models/Track';
 import { getAlternativeClips } from '../../models/TrackAlternativeClips';
 import { decodeTrackSnapshot } from '../../stores/trackStore';
-import { getVcaGroupsState } from '../../stores/vcaGroupStore';
 import { buildRoutingPatchesForRemoval } from '../../useCases/buildRoutingPatchesForRemoval';
 import { captureTrackRemovalRuntimeAuthority } from '../../useCases/captureTrackRemovalRuntimeAuthority';
 import { captureTrackRemovalSnapshot } from '../../useCases/captureTrackRemovalSnapshot';
@@ -23,6 +22,7 @@ import { getPlannedTrackState } from '../getPlannedTrackState';
 import { collectPlannedRemainingTracks } from '../projectTrackThroughPriorBatchActions';
 
 import { recordDiscardedPluginStates } from './discardedPluginStateCarry';
+import { isRemoveTrackSessionEntry } from './isTrackLifecycleSessionEntry';
 import { readPlannedDisplayTrack } from './readPlannedDisplayTrack';
 import { rememberRedoInverse, stageRedoInverseCapture } from './trackRemovalRedoInverse';
 
@@ -41,8 +41,7 @@ function currentStateMatches(action: RemoveTrackAction, context?: HandlerValidat
         action.payload.expectedMuted !== undefined ||
         action.payload.expectedClipIds !== undefined ||
         action.payload.expectedAlternativeClipIds !== undefined ||
-        action.payload.expectedVcaGroupId !== undefined ||
-        action.payload.expectedVcaMembershipGroupIds !== undefined;
+        action.payload.expectedVcaGroupId !== undefined;
     if (!currentTrack) {
         return !hasStateGuard;
     }
@@ -83,19 +82,6 @@ function currentStateMatches(action: RemoveTrackAction, context?: HandlerValidat
         (currentTrack.vcaGroupId ?? null) !== action.payload.expectedVcaGroupId
     ) {
         return false;
-    }
-    if (action.payload.expectedVcaMembershipGroupIds !== undefined) {
-        const currentVcaMembershipGroupIds = getVcaGroupsState()
-            .filter((group) => group.trackIds.includes(action.payload.trackId))
-            .map((group) => group.id)
-            .sort();
-        const expectedVcaMembershipGroupIds = [...action.payload.expectedVcaMembershipGroupIds].sort();
-        if (
-            currentVcaMembershipGroupIds.length !== expectedVcaMembershipGroupIds.length ||
-            currentVcaMembershipGroupIds.some((groupId, index) => groupId !== expectedVcaMembershipGroupIds[index])
-        ) {
-            return false;
-        }
     }
     return true;
 }
@@ -356,15 +342,22 @@ function finalizePendingInverseCapture(action: RemoveTrackAction, context: Handl
 }
 
 export const handleRemoveTrack = createHandler<'removeTrack'>({
+    canReportConflict: true,
+    validateSessionEntry: isRemoveTrackSessionEntry,
     validate: (action, context) => currentStateMatches(action, context),
     execute: (action, context) => {
         if (!currentStateMatches(action)) {
             pendingInverseCaptures.delete(action);
             return { status: 'conflict' };
         }
+        const removedTrack = getTrackStoreState()?.tracks.find((track) => track.id === action.payload.trackId);
+        // A replay that removed nothing would return the entry to `past` with the first removal's snapshot.
+        if (!removedTrack && context?.replaysRecordedHistory === true) {
+            pendingInverseCaptures.delete(action);
+            return { status: 'conflict' };
+        }
         // A redo runs under the entry's id. If its fresh snapshot is not installed, Undo
         // restores an older one, which a save may have moved the plugin state past.
-        const removedTrack = getTrackStoreState()?.tracks.find((track) => track.id === action.payload.trackId);
         if (removedTrack && context?.undoEntryId !== undefined) {
             recordDiscardedPluginStates(context.undoEntryId, [removedTrack]);
         }

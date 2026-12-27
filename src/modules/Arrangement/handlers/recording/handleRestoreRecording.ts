@@ -43,6 +43,8 @@ function pendingRetiredTakeLanes(action: RestoreRecordingAction): readonly Retir
  * comp edits that landed after the commit survive the round trip.
  */
 export const handleRestoreRecording = createHandler<'restoreRecording'>({
+    canReportConflict: true,
+    canReapplyAfterDivergence: (action) => isRecordingRestoreSessionPayload(action.payload),
     validateSessionActionArguments: isRecordingRestoreSessionPayload,
     validate: recordingRestoreTargetIsClear,
     execute: (action, context) => {

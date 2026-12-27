@@ -1,5 +1,5 @@
 import { createHandler } from '#/utils/createHandler';
-import { type AppAction } from '#/utils/handlerContract';
+import { type AppAction, type HandlerNoopContext, type HandlerValidationContext } from '#/utils/handlerContract';
 
 import { type MidiNote } from '../../models/MidiNote';
 import { quantizeMidiNotes } from '../../transformers/quantizeMidiNotes';
@@ -21,10 +21,35 @@ function transformQuantizeNotes(action: QuantizeNotesAction, notes: readonly Mid
     });
 }
 
-function prepareQuantizeNotes(action: QuantizeNotesAction) {
+function findQuantizeNotesNumericRefusal(action: QuantizeNotesAction): string | null {
+    const { gridSize, strength, swing } = action.payload;
+    if (!Number.isFinite(gridSize) || gridSize <= 0) {
+        return `gridSize must be a positive finite number, got ${String(gridSize)}`;
+    }
+    if (strength !== undefined && !Number.isFinite(strength)) {
+        return `strength must be finite, got ${String(strength)}`;
+    }
+    if (swing !== undefined && !Number.isFinite(swing)) {
+        return `swing must be finite, got ${String(swing)}`;
+    }
+    return null;
+}
+
+function findQuantizeNotesRefusal(action: QuantizeNotesAction, context?: HandlerValidationContext): string | null {
+    const numericRefusal = findQuantizeNotesNumericRefusal(action);
+    if (numericRefusal !== null) {
+        return numericRefusal;
+    }
+    return getWritableMidiClipReplayGuardForBatch(action.payload.clipId, context) === null
+        ? `Clip "${action.payload.clipId}" is not a writable MIDI clip`
+        : null;
+}
+
+function prepareQuantizeNotes(action: QuantizeNotesAction, context?: HandlerValidationContext | HandlerNoopContext) {
     const label =
         action.payload.noteIds && action.payload.noteIds.length > 0 ? 'Quantize selected notes' : 'Quantize notes';
     return prepareMidiNoteTransformUndo({
+        context,
         clipId: action.payload.clipId,
         label,
         transform: (notes) => transformQuantizeNotes(action, notes),
@@ -33,7 +58,10 @@ function prepareQuantizeNotes(action: QuantizeNotesAction) {
 
 export const handleQuantizeNotes = createHandler<'quantizeNotes'>({
     execute: (action) => {
-        if (!getWritableMidiClipReplayGuardForBatch(action.payload.clipId)) {
+        if (
+            findQuantizeNotesNumericRefusal(action) !== null ||
+            !getWritableMidiClipReplayGuardForBatch(action.payload.clipId)
+        ) {
             return { status: 'conflict' };
         }
         const written =
@@ -53,8 +81,10 @@ export const handleQuantizeNotes = createHandler<'quantizeNotes'>({
                   );
         return { status: written ? 'written' : 'no-write' };
     },
-    describe: (action) => prepareQuantizeNotes(action).description,
-    isNoop: (action) => prepareQuantizeNotes(action).isNoop,
+    validate: (action, context) => findQuantizeNotesRefusal(action, context) === null,
+    validationRefusalReason: findQuantizeNotesRefusal,
+    describe: (action, context) => prepareQuantizeNotes(action, context).description,
+    isNoop: (action, context) => prepareQuantizeNotes(action, context).isNoop,
     validateSessionEntry: (entry) => {
         const { action } = entry;
         if (action.type !== 'quantizeNotes') {
@@ -66,5 +96,6 @@ export const handleQuantizeNotes = createHandler<'quantizeNotes'>({
             transform: (notes) => transformQuantizeNotes(action, notes),
         });
     },
+    canReportConflict: true,
     undoable: true,
 });

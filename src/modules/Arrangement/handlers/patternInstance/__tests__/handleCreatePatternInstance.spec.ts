@@ -128,7 +128,16 @@ describe('handleCreatePatternInstance', () => {
     it('returns no-write synchronously when creation is rejected', () => {
         mocks.createPatternInstance.mockReturnValue(null);
 
-        const result = handleCreatePatternInstance.execute(action);
+        const freshAction: typeof action = {
+            type: 'createPatternInstance',
+            payload: {
+                sourceClipId: 'source-clip',
+                targetTrackId: 'midi-track',
+                startBeat: 16,
+                targetClipId: 'instance-clip',
+            },
+        };
+        const result = handleCreatePatternInstance.execute(freshAction);
 
         expect(result).not.toBeInstanceOf(Promise);
         expect(result).toEqual({ status: 'no-write' });

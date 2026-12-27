@@ -199,9 +199,10 @@ describe('serializeArrangementTracks (clip-shape mapping)', () => {
 
         expect(notes).toHaveLength(2);
         expect(notes?.[0]?.pitch).toBe(60);
-        // Optional runtime fields are filled with deterministic defaults.
+        // Probability has a default; expression the note never carried stays absent.
         expect(notes?.[0]?.probability).toBe(100);
-        expect(notes?.[0]?.pressure).toBe(0);
+        expect(notes?.[0]).not.toHaveProperty('pressure');
+        expect(notes?.[0]).not.toHaveProperty('pitchBend');
     });
 
     it('maps clips inside track alternatives, not only the active clip list', () => {

@@ -72,7 +72,7 @@ describe('getPlannedTrackState', () => {
         expect(plan([remove, restore, remove], 'gone')).toBeNull();
     });
 
-    it('keeps a duplicate at the default height a new track has, whatever its source held or an edit after the duplicate gives the source', () => {
+    it('keeps a duplicate at the height its source held before a later edit to the source', () => {
         trackStore.set({
             ...defaultTrackState,
             tracks: [{ ...createTrack({ id: 'source', name: 'Source', kind: 'audio', gain: 0.5 }), height: 120 }],
@@ -86,7 +86,7 @@ describe('getPlannedTrackState', () => {
             'copy'
         );
 
-        expect(planned?.height).toBe(80);
+        expect(planned?.height).toBe(120);
     });
 
     it('gives a duplicated hosted plugin a planned instance id of its own and any other device none', () => {
@@ -210,11 +210,11 @@ describe('getPlannedTrackState', () => {
                 ],
                 'copy'
             )?.height
-        ).toBe(80);
+        ).toBe(150);
         expect(plan([{ type: 'duplicateTrack', payload: { trackId: 'source' } }], 'copy')).toBeNull();
     });
 
-    it('plans a duplicate of a hidden, tall source as the shown, default-height copy the duplicate executes', () => {
+    it('plans a duplicate of a hidden, tall source as the shown copy at the source height the duplicate executes', () => {
         trackStore.set({
             ...defaultTrackState,
             tracks: [
@@ -241,7 +241,7 @@ describe('getPlannedTrackState', () => {
             kind: 'audio',
             hidden: false,
             collapsed: false,
-            height: 80,
+            height: 200,
             muted: false,
             gain: 0.5,
             pan: -0.25,
@@ -264,8 +264,8 @@ describe('getPlannedTrackState', () => {
         const zoom = { type: 'zoomTracksVertical', payload: { delta: 20 } } as const;
         const add = { type: 'addTrack', payload: { id: 'new', kind: 'audio', name: 'New' } } as const;
 
-        expect(plan([zoom, add], 'new')?.height).toBe(80);
-        expect(plan([zoom, add, zoom], 'new')?.height).toBe(100);
+        expect(plan([zoom, add], 'new')?.height).toBe(40);
+        expect(plan([zoom, add, zoom], 'new')?.height).toBe(60);
     });
 
     it('plans a created folder and a restored track only through the actions after their creator', () => {
@@ -283,7 +283,7 @@ describe('getPlannedTrackState', () => {
         expect(
             plan([zoom, { type: 'createFolder', payload: { name: 'F', folderTrackId: 'folder' } }, zoom], 'folder')
                 ?.height
-        ).toBe(100);
+        ).toBe(60);
         expect(plan([zoom, { type: 'restoreTrack', payload: snapshot }, zoom], 'gone')?.height).toBe(140);
     });
 
@@ -291,8 +291,8 @@ describe('getPlannedTrackState', () => {
         const zoom = { type: 'zoomTracksVertical', payload: { delta: 20 } } as const;
         const bus = { type: 'createBus', payload: { busId: 'bus', name: 'Verb' } } as const;
 
-        expect(plan([zoom, bus], 'bus')?.height).toBe(80);
-        expect(plan([zoom, bus, zoom], 'bus')?.height).toBe(100);
+        expect(plan([zoom, bus], 'bus')?.height).toBe(40);
+        expect(plan([zoom, bus, zoom], 'bus')?.height).toBe(60);
     });
 
     it('plans a track an earlier addTrack creates, under its name and gain', () => {

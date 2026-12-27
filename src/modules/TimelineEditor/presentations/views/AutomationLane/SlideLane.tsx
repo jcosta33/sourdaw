@@ -15,6 +15,8 @@ type SlideLaneProps = {
 
 const getSlide = (note: { slide?: number }): number => note.slide ?? 0;
 
+const hasSlide = (note: { slide?: number }): boolean => note.slide !== undefined;
+
 const getSlideCurve = (note: { expression?: { slide?: { offsetBeats: number; value: number }[] } }) =>
     note.expression?.slide;
 
@@ -22,6 +24,7 @@ export const SlideLane = (props: SlideLaneProps): ReactElement => (
     <NotePropertyLane
         {...props}
         getValue={getSlide}
+        hasValue={hasSlide}
         getCurve={getSlideCurve}
         setValue={setNoteSlide}
         label="Slide"

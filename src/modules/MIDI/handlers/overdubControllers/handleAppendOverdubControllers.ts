@@ -5,6 +5,10 @@ import { appendRecordedMidiControllers } from '../../useCases/recordedController
 import { readControllerListPresence } from '../../useCases/recordedControllerTake/readControllerListPresence';
 import { readOverdubRowsToAppend } from '../../useCases/recordedControllerTake/readOverdubRowsToAppend';
 
+import {
+    findLockedOrFrozenOverdubClipConflict,
+    findOverdubAppendRowContentConflict,
+} from './findOverdubControllerConflict';
 import { isOverdubControllerSessionEntry } from './isOverdubControllerSessionEntry';
 
 /**
@@ -17,6 +21,16 @@ export const handleAppendOverdubControllers = createHandler<'appendOverdubContro
     validate: (action) => isOverdubControllerRowsPayload(action.payload),
     validateSessionEntry: isOverdubControllerSessionEntry,
     execute: (action) => {
+        const protectionConflict = findLockedOrFrozenOverdubClipConflict(
+            action.payload.clips.map((clip) => clip.clipId)
+        );
+        if (protectionConflict !== null) {
+            return { status: 'conflict', reason: protectionConflict };
+        }
+        const contentConflict = findOverdubAppendRowContentConflict(action.payload.clips);
+        if (contentConflict !== null) {
+            return { status: 'conflict', reason: contentConflict };
+        }
         const toAppend = readOverdubRowsToAppend(action.payload.clips);
         for (const clip of toAppend) {
             appendRecordedMidiControllers(clip);
@@ -70,4 +84,5 @@ export const handleAppendOverdubControllers = createHandler<'appendOverdubContro
         ),
     previewExecution: 'isolated-project',
     requiresAbortCompensation: false,
+    canReportConflict: true,
 });

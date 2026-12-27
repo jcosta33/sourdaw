@@ -85,19 +85,33 @@ function invokeNative(page: Page, command: string, args: string[]): Promise<unkn
     );
 }
 
+/**
+ * The `NAME=value` entries the harness printed from inside process `pid`, in the
+ * lines `crates/sourdaw-harness-tone/src/report.rs` writes.
+ */
+export function harnessEnvironment(output: string, pid: number): string[] {
+    const prefix = `[harness-tone] process ${String(pid)} has `;
+    return output
+        .split('\n')
+        .filter((line) => line.startsWith(prefix))
+        .map((line) => line.slice(prefix.length));
+}
+
 /** Whether the harness reported that the X server holds its window inside the host's. */
 export function confirmsHarnessEmbedding(output: string): boolean {
     return /^\[harness-tone\] editor embedded in parent 0x[0-9a-f]+$/mu.test(output);
 }
 
 /** Runs `cleanUp` after `work` either way. When both fail, the failure of `work` is the one thrown. */
-export async function runThenCleanUp(work: () => Promise<void>, cleanUp: () => Promise<void>): Promise<void> {
+export async function runThenCleanUp(work: () => Promise<void>, cleanUp: () => void | Promise<void>): Promise<void> {
     try {
         await work();
     } catch (error) {
-        await cleanUp().catch((cleanUpError: unknown) => {
+        try {
+            await cleanUp();
+        } catch (cleanUpError) {
             console.error('Cleaning up after that failure also failed', cleanUpError);
-        });
+        }
         throw error;
     }
     await cleanUp();
@@ -145,5 +159,29 @@ export async function verifyNativePluginEditor(page: Page, pluginId: string, out
                 },
                 () => unloadHarnessPlugin(page)
             )
+    );
+}
+
+/** That the answer to opening an editor was a refusal giving `reason`. */
+export function verifyEditorRefusal(outcome: { reply: unknown } | { error: unknown }, reason: string): void {
+    assert(
+        'error' in outcome,
+        `open_plugin_gui answered ${JSON.stringify('reply' in outcome ? outcome.reply : undefined)} instead of refusing with "${reason}"`
+    );
+    const message = String(outcome.error);
+    assert(message.includes(reason), `open_plugin_gui failed without saying "${reason}": ${message}`);
+}
+
+export async function verifyNativePluginEditorRefused(page: Page, pluginId: string, reason: string): Promise<void> {
+    await invokeNative(page, 'load_plugin', [pluginId, HARNESS_INSTANCE_ID]);
+    await runThenCleanUp(
+        async () => {
+            const outcome = await invokeNative(page, 'open_plugin_gui', [HARNESS_INSTANCE_ID]).then(
+                (reply) => ({ reply }),
+                (error: unknown) => ({ error })
+            );
+            verifyEditorRefusal(outcome, reason);
+        },
+        () => unloadHarnessPlugin(page)
     );
 }

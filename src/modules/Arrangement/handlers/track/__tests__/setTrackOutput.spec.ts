@@ -72,9 +72,14 @@ describe('handleSetTrackOutput', () => {
             payload: { trackId: 't1', outputId: 'bus-1' },
         } as const;
 
-        expect(handleSetTrackOutput.describe(action).inverseAction).toEqual({
+        const described = handleSetTrackOutput.describe(action);
+        expect(described.inverseAction).toEqual({
             type: 'setTrackOutput',
             payload: { trackId: 't1', outputId: 'master', expectedOutputId: 'bus-1' },
+        });
+        expect(described.redoAction).toEqual({
+            type: 'setTrackOutput',
+            payload: { trackId: 't1', outputId: 'bus-1', expectedOutputId: 'master' },
         });
         expect(
             handleSetTrackOutput.isNoop?.({

@@ -17,6 +17,13 @@ type Detection = {
     contextSeconds: number;
 };
 
+/**
+ * Gain steps the click detector misses, measured on a 97 Hz sine of amplitude 0.5 under a 250 ms
+ * ramp from 0 to 1 at 48 kHz: holds of 48 samples or fewer, of 55 to 59, and of 495 (one carrier
+ * period) are missed at one phase or more; 128, 480 and 960 are heard at all 8 phases. The numbers
+ * belong to that signal: a slower ramp shrinks each step and hides more.
+ * `scripts/__tests__/listenAutomationChecks.spec.ts`, 'zipper noise against the click detector'.
+ */
 const CLICK_DETECTION: Detection = { floor: 1e-3, ratio: 8, contextSeconds: 0.01 };
 /** A jump must be at least about -34 dBFS and 12 times the local quadratic-prediction error. */
 const DISCONTINUITY_DETECTION: Detection = { floor: 0.02, ratio: 12, contextSeconds: 0.02 };

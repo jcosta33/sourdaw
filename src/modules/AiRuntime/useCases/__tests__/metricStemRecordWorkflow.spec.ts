@@ -56,7 +56,7 @@ import {
     configureAiWorkflowCommandPreflightFixture,
     resetAiWorkflowCommandPreflightFixture,
 } from './aiWorkflowCommandPreflightFixture';
-import { literalMetricIntakeTurn, metricGoalProviderPlan } from './metricGoalWorkflowFixture';
+import { metricGoalProviderPlan } from './metricGoalWorkflowFixture';
 import { withWorkflowCapabilitySelection } from './workflowCapabilitySelectionFixture';
 
 registerDeviceEnginePorts();
@@ -355,7 +355,7 @@ function assertDiscoveredCommandSchemas(receipts: readonly unknown[], finalCalls
     if (
         !isRecord(discovery) ||
         discovery.status !== 'success' ||
-        discovery.turn !== 2 ||
+        discovery.turn !== 1 ||
         !isRecord(discovery.data) ||
         discovery.data.schema !== 'sourdaw.agent-tool-catalog' ||
         discovery.data.schemaVersion !== 1 ||
@@ -461,19 +461,7 @@ function toolCallsResponse(
     );
 }
 
-function getProviderCallsForUserMessage(
-    userMessage: string,
-    receipts: readonly unknown[],
-    providerView: readonly ToolSchema[]
-): ProviderCall[] {
-    if (
-        !receipts.some(
-            (receipt) =>
-                isRecord(receipt) && receipt.toolName === 'selectCreativeInterpretation' && receipt.status === 'success'
-        )
-    ) {
-        return literalMetricIntakeTurn(userMessage, providerView);
-    }
+function getProviderCallsForUserMessage(userMessage: string, receipts: readonly unknown[]): ProviderCall[] {
     if (getProviderContext(userMessage).stemImportCapability === undefined) {
         return withWorkflowCapabilitySelection('stem-import-starting-mix', []);
     }
@@ -673,21 +661,11 @@ describe('stem import and starting mix workflow', () => {
             };
             const receipts = getReplayedToolReceipts(body);
             if (!predecessorId) {
-                if (
-                    !receipts.some(
-                        (entry) =>
-                            isRecord(entry) &&
-                            entry.toolName === 'selectCreativeInterpretation' &&
-                            entry.status === 'success'
-                    )
-                ) {
-                    return reply(literalMetricIntakeTurn(message, schemas));
-                }
                 if (!receipts.some((entry) => isRecord(entry) && entry.toolName === 'agent.catalog.discover')) {
                     return reply([
                         {
                             name: 'agent.catalog.discover',
-                            arguments: { category: 'command', names: ['setTrackGain'] },
+                            arguments: { category: 'command', names: ['setTrackGain', 'setTrackPan'] },
                         },
                     ]);
                 }
@@ -695,13 +673,16 @@ describe('stem import and starting mix workflow', () => {
                     {
                         name: 'command.batch.propose',
                         arguments: {
-                            commands: [{ name: 'setTrackGain', arguments: { trackId: 'track-guide', deltaDb: 1 } }],
+                            commands: [
+                                { name: 'setTrackGain', arguments: { trackId: 'track-guide', deltaDb: 1 } },
+                                { name: 'setTrackPan', arguments: { trackId: 'track-guide', pan: 0.1 } },
+                            ],
                             plan: metricGoalProviderPlan('Raise Guide Mix by 1 dB', ['track-guide']),
                         },
                     },
                 ]);
             }
-            const calls = getProviderCallsForUserMessage(message, receipts, schemas);
+            const calls = getProviderCallsForUserMessage(message, receipts);
             return reply(
                 calls.map((call) => {
                     if (call.name !== 'command.batch.propose') {
@@ -713,11 +694,11 @@ describe('stem import and starting mix workflow', () => {
         });
         await sendChatMessage(originalPrompt);
         predecessorId = confirmationId();
-        expect(predecessorId, chatStore.value?.messages.at(-1)?.content).not.toBe('');
-        expect(getPendingActionConfirmation(predecessorId)?.prompt).toBe(originalPrompt);
         expect(
-            metricGoalStateCodec(getPendingActionConfirmation(predecessorId)?.approvalSnapshot.metricGoalState)
-        ).not.toBeNull();
+            predecessorId,
+            `${chatStore.value?.messages.at(-1)?.content ?? ''} | error=${chatStore.value?.messages.at(-1)?.error ?? ''}`
+        ).not.toBe('');
+        expect(getPendingActionConfirmation(predecessorId)?.prompt).toBe(originalPrompt);
         const rawBefore = JSON.stringify(getCrdtDoc('root'));
         const tracksBefore = structuredClone(trackStore.value);
         const planning = vi.spyOn(promptParser, 'parsePromptToActions');

@@ -21,6 +21,7 @@ import { type MidiNote } from '../../../../models/MidiNoteViewTypes';
 import { editPianoRollTakeNote } from '../../../helpers/editPianoRollTakeNote';
 import { PITCH_RAIL_WIDTH, RULER_HEIGHT, getPianoRollRowTop } from '../../../helpers/pianoRollConstants';
 import { NotePropertyLane } from '../../AutomationLane/NotePropertyLane';
+import { type NotePropertyWriter } from '../../AutomationLane/notePropertyLane/notePropertyLaneModel';
 import { PianoRollCanvas } from '../PianoRollCanvas';
 import { PianoRollContextMenu } from '../PianoRollContextMenu';
 import { PianoRollNoteNavigator } from '../PianoRollNoteNavigator';
@@ -47,18 +48,24 @@ function PianoRollKeyRail({
 }: PianoRollKeyRailProps): ReactElement {
     return (
         <DawSideRail className="sticky left-0 z-10" style={{ width: PITCH_RAIL_WIDTH, height: contentHeight }}>
-            <DawGridHeaderCell className="absolute inset-x-0 top-0 px-0" style={{ height: RULER_HEIGHT }} />
+            <div className="absolute inset-x-0 top-0" style={{ height: RULER_HEIGHT }}>
+                <DawGridHeaderCell height={RULER_HEIGHT} />
+            </div>
             {visiblePitches.map((pitch, row) => {
                 const noteIndex = pitch % 12;
                 const isBlack = [1, 3, 6, 8, 10].includes(noteIndex);
-                const isInScale = getScalePattern(scaleName)?.includes((noteIndex - scaleRoot + 12) % 12);
+                const scalePattern = getScalePattern(scaleName);
+                const isInScale = scalePattern?.includes((noteIndex - scaleRoot + 12) % 12);
+                // A scale of all twelve pitches, the default, leaves nothing to tell apart.
+                const marksScale = isInScale && scalePattern !== undefined && scalePattern.length < 12;
                 return (
                     <div
                         key={pitch}
                         className={cn(
                             'absolute inset-x-0 flex items-center justify-end overflow-hidden pr-1 text-[10px] leading-none',
                             isBlack ? 'bg-surface-base text-muted-foreground/40' : 'text-muted-foreground/60',
-                            isInScale && 'text-accent-primary/80 font-bold'
+                            isInScale && 'text-inherit',
+                            marksScale && 'shadow-[inset_2px_0_0_var(--color-lit)] forced-colors:underline'
                         )}
                         style={{ top: getPianoRollRowTop(row, rowHeight), height: rowHeight }}
                     >
@@ -135,20 +142,34 @@ function readExpressionCurve(node: MidiNote, lane: PianoRollExpressionLaneName) 
     return undefined;
 }
 
-function writeExpressionValue(cid: string, nid: string, val: number, lane: PianoRollExpressionLaneName): void {
-    if (lane === 'velocity') {
-        setNoteVelocity(cid, nid, val);
+function writePitchBend(cid: string, nid: string, val: number | undefined): void {
+    let pitchBend: number | undefined;
+    if (val !== undefined) {
+        pitchBend = Math.round((val / MAX_MIDI_DATA_7BIT) * HIGH_RESOLUTION_MAX) - PITCH_BEND_CENTER;
     }
+    setNotePitchBend(cid, nid, pitchBend);
+}
+
+function expressionWriter(lane: PianoRollExpressionLaneName): NotePropertyWriter {
+    if (lane === 'velocity') {
+        return { setValue: setNoteVelocity };
+    }
+    const hasValue = (node: MidiNote): boolean => node[lane] !== undefined;
     if (lane === 'pressure') {
-        setNotePressure(cid, nid, val);
+        return { hasValue, setValue: setNotePressure };
     }
     if (lane === 'slide') {
-        setNoteSlide(cid, nid, val);
+        return { hasValue, setValue: setNoteSlide };
     }
-    if (lane === 'pitchBend') {
-        setNotePitchBend(cid, nid, Math.round((val / MAX_MIDI_DATA_7BIT) * HIGH_RESOLUTION_MAX) - PITCH_BEND_CENTER);
-    }
+    return { hasValue, setValue: writePitchBend };
 }
+
+const EXPRESSION_LANE_LABELS: Record<PianoRollExpressionLaneName, string> = {
+    velocity: 'Velocity',
+    pressure: 'Pressure',
+    slide: 'Slide',
+    pitchBend: 'Pitch Bend',
+};
 
 function PianoRollExpressionLane({
     activeExpressionLane,
@@ -164,8 +185,18 @@ function PianoRollExpressionLane({
 }: PianoRollExpressionLaneProps): ReactElement {
     return (
         <Row align="stretch" shrink className="h-28 min-h-[64px] border-t border-border/20 bg-surface-well">
-            <Stack align="center" shrink={false} className="w-10 border-r border-border/10 py-1">
-                <span className="text-[8px] text-muted-foreground uppercase vertical-text">{activeExpressionLane}</span>
+            <Stack
+                align="center"
+                justify="center"
+                shrink={false}
+                className="w-10 border-r border-border/10 py-1 overflow-hidden"
+            >
+                <span
+                    className="block whitespace-nowrap text-[8px] leading-none text-muted-foreground uppercase rotate-180"
+                    style={{ writingMode: 'vertical-rl' }}
+                >
+                    {EXPRESSION_LANE_LABELS[activeExpressionLane]}
+                </span>
             </Stack>
             <div ref={expressionScrollRef} className="flex-1 overflow-x-auto" style={{ scrollbarWidth: 'none' }}>
                 <div style={{ width: contentWidth, height: '100%' }}>
@@ -183,7 +214,7 @@ function PianoRollExpressionLane({
                         scrollRef={expressionScrollRef}
                         getValue={(node) => readExpressionValue(node, activeExpressionLane)}
                         getCurve={(node) => readExpressionCurve(node, activeExpressionLane)}
-                        setValue={(cid, nid, val) => writeExpressionValue(cid, nid, val, activeExpressionLane)}
+                        {...expressionWriter(activeExpressionLane)}
                         label={activeExpressionLane}
                         undoLabel={`Change ${activeExpressionLane}`}
                     />

@@ -244,7 +244,7 @@ async function confirm(card: Confirmation): Promise<void> {
 /** The drums-warm window middles; an insert leaves out a write equal to what the new EQ starts at. */
 const DRUMS_MIDPOINTS: Record<string, number> = {
     'eq-low-freq': 100,
-    'eq-low-gain': 3,
+    'eq-low-gain': 1.5,
     'eq-high-freq': 10000,
     'eq-high-gain': -2,
 };
@@ -367,7 +367,7 @@ describe('hosted value choice for a vibe batch', () => {
                     recipeId: 'drums-warm',
                     parameters: [
                         { step: 0, paramId: 'eq-low-freq', minimum: 80, maximum: 120, catalogueDefault: 100 },
-                        { step: 0, paramId: 'eq-low-gain', minimum: 2, maximum: 4, catalogueDefault: 3 },
+                        { step: 0, paramId: 'eq-low-gain', minimum: 1, maximum: 2, catalogueDefault: 1.5 },
                         { step: 0, paramId: 'eq-high-freq', minimum: 8000, maximum: 12000, catalogueDefault: 10000 },
                         { step: 0, paramId: 'eq-high-gain', minimum: -3, maximum: -1, catalogueDefault: -2 },
                     ],
@@ -443,8 +443,8 @@ describe('hosted value choice for a vibe batch', () => {
                 if (typeof bass !== 'number') {
                     throw new TypeError('Expected a measured bass-band baseline');
                 }
-                // Less measured bass energy earns more low-shelf gain, inside the 2 to 4 dB window.
-                const gain = Math.min(4, Math.max(2, 4 - 2 * bass));
+                // Less measured bass energy earns more low-shelf gain, inside the 1 to 2 dB window.
+                const gain = Math.min(2, Math.max(1, 2 - bass));
                 return {
                     targetId: pair.targetId,
                     recipeId: pair.recipeId,
