@@ -561,6 +561,21 @@ describe('KneadEditor', () => {
                 expect(screen.queryByText('Bounce & Commit')).not.toBeInTheDocument();
             });
 
+            it('says so when no blob has a usable time span to commit', () => {
+                const emit = vi.fn();
+                injectDependencies(notifyUser, { eventBus: { emit } });
+                installAnalyzedStateWithContour(makeClipState([makeBlob({ startTime: Number.NaN })]));
+                render(<KneadEditor {...defaultProps} />);
+
+                fireEvent.click(screen.getByText('Bounce & Commit'));
+
+                expect(executeUserAppAction).not.toHaveBeenCalled();
+                expect(emit).toHaveBeenCalledWith('ui.notify', {
+                    message: "Can't commit the pitch edit: the analysis holds no usable notes.",
+                    level: 'warning',
+                });
+            });
+
             // `originalPitchCenterCents` is optional in the persisted blob shape, and
             // hydration widens it straight into the store — so a blob written before the
             // field existed arrives with it missing. Subtracting it yields NaN,

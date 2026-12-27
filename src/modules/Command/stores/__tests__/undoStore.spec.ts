@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from 'vitest';
 
 import { getMidiNoteTransformHandlers } from '#/modules/MIDI/useCases';
 
@@ -273,6 +273,11 @@ function stubQuotaLimitedSessionStorage() {
 }
 
 describe('undoStore / pushUndo', () => {
+    // The first load of the Arrangement graph can outlast a case limit on a busy machine.
+    beforeAll(async () => {
+        await import('#/modules/Arrangement/useCases');
+    }, 180_000);
+
     beforeEach(() => {
         sessionStorage.removeItem(UNDO_SESSION_KEY);
     });

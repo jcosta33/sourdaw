@@ -1,4 +1,9 @@
-import { collaborationAssetTransfer, updateKneadClipAudio, updateKneadClipState } from '#/modules/Arrangement/useCases';
+import {
+    collaborationAssetTransfer,
+    findClipWriteRefusal,
+    updateKneadClipAudio,
+    updateKneadClipState,
+} from '#/modules/Arrangement/useCases';
 import { midiNoteEditSource } from '#/modules/BrowserAi/useCases';
 import { collaborationStore } from '#/modules/Collaboration/stores';
 import { getAssetTransfer } from '#/modules/Collaboration/useCases';
@@ -74,6 +79,7 @@ export function registerSupportingServicePorts(): void {
     kneadClipOperations.configure({
         updateAudio: updateKneadClipAudio,
         updateState: updateKneadClipState,
+        findWriteRefusal: findClipWriteRefusal,
         captureRootIdentity: captureProjectRootIdentity,
     });
     collaborationAssetTransfer.configure(productionPorts.collaborationAssetTransfer);

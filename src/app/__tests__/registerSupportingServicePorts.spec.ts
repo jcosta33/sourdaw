@@ -147,6 +147,7 @@ describe('registerSupportingServicePorts after registration', () => {
         const operations = knead.kneadClipOperations.read('spec');
         expect(operations.updateAudio).toBe(arrangement.updateKneadClipAudio);
         expect(operations.updateState).toBe(arrangement.updateKneadClipState);
+        expect(operations.findWriteRefusal).toBe(arrangement.findClipWriteRefusal);
         expect(operations.captureRootIdentity).toBe(crdtDocument.captureProjectRootIdentity);
         modules.app.registerSupportingServicePorts();
         expect(knead.kneadClipOperations.read('spec')).toBe(operations);

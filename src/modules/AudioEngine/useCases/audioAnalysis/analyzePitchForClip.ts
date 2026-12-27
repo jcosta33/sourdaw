@@ -145,10 +145,11 @@ export async function analyzePitchForClip({
         });
 
         let contour: PitchContour | null = null;
-        if (unlisten) {
+        // The native analyzer reads a file; audio that was never one is analyzed from its cached buffer.
+        if (unlisten && targetClip.fileId) {
             contour = await analyzeNativePitch({
                 analysisId,
-                audioPath: targetClip.fileId ?? targetClip.audioBufferId,
+                audioPath: targetClip.fileId,
             });
         }
 

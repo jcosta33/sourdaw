@@ -157,6 +157,34 @@ describe('commitPitchEdit', () => {
         expect(result).toEqual({ renderedAudioBufferId: 'audio-pitch:test_pitch.wav' });
     });
 
+    // A native render reads a file, so a clip without one renders from its cached buffer on desktop too.
+    it('renders from the cached buffer without calling the native renderer when there is no input path', async () => {
+        const originalBuffer = new AudioBuffer({ length: 100, numberOfChannels: 1, sampleRate: 44100 });
+        vi.mocked(commitNativePitchEdit).mockResolvedValue(true);
+        vi.mocked(audioBufferCache.get).mockReturnValue(originalBuffer);
+
+        const result = await commitPitchEdit({
+            inputAudioPath: undefined,
+            outputAudioPath: 'test_pitch.wav',
+            outputAudioBufferId: 'audio-pitch:test_pitch.wav',
+            audioBufferId: 'buffer-c1',
+            segments: [],
+            contour: { points: [], sample_rate: 44100, hop_size: 256, algorithm: 'pyin' },
+        });
+
+        expect(commitNativePitchEdit).not.toHaveBeenCalled();
+        expect(readNativeAudioFile).not.toHaveBeenCalled();
+        expect(processPitchEditWasm).toHaveBeenCalledWith(
+            originalBuffer,
+            [],
+            { points: [], sample_rate: 44100, hop_size: 256, algorithm: 'pyin' },
+            'audio-pitch:test_pitch.wav',
+            25,
+            false
+        );
+        expect(result).toEqual({ renderedAudioBufferId: 'audio-pitch:test_pitch.wav' });
+    });
+
     it('should throw when native commit is unavailable and the source buffer is missing', async () => {
         vi.mocked(commitNativePitchEdit).mockResolvedValue(false);
         vi.mocked(audioBufferCache.get).mockReturnValue(undefined);

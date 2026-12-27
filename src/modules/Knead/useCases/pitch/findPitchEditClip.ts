@@ -5,6 +5,7 @@ export type PitchEditClip = {
     type: 'audio';
     fileId?: string;
     audioBufferId?: string;
+    assetHash?: string;
 };
 
 /**
@@ -21,6 +22,7 @@ export function findPitchEditClip(clipId: string): PitchEditClip | null {
                 type: 'audio' | 'midi';
                 fileId?: string;
                 audioBufferId?: string;
+                assetHash?: string;
             } = clip;
             if (candidate.id === clipId && candidate.type === 'audio') {
                 return {
@@ -28,6 +30,7 @@ export function findPitchEditClip(clipId: string): PitchEditClip | null {
                     type: 'audio',
                     fileId: candidate.fileId,
                     audioBufferId: candidate.audioBufferId,
+                    assetHash: candidate.assetHash,
                 };
             }
         }
