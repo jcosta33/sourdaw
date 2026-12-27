@@ -29,6 +29,7 @@
  *    unbounded buffering.
  */
 
+import { type Readable } from 'node:stream';
 import { StringDecoder } from 'node:string_decoder';
 
 export type VitestJsonAssertionResult = {
@@ -315,8 +316,205 @@ export function formatVitestTeardownTimeoutFailure(
         return `vitest teardown timeout: Vitest process teardown was incomplete: ${detail}`;
     }
     const executed = executedAssertionCount(report);
+    if (report.success && executed === 0) {
+        return `vitest teardown timeout: no assertions executed (0 executed), and Vitest process teardown was incomplete: ${detail}`;
+    }
     if (report.success) {
         return `vitest teardown timeout: assertions passed (${executed} executed), but Vitest process teardown was incomplete: ${detail}`;
     }
     return `vitest teardown timeout: assertions reported failure (${executed} executed), and Vitest process teardown was incomplete: ${detail}`;
+}
+
+export type StderrMonitor = {
+    finish(): Promise<readonly string[]>;
+};
+
+function waitBounded(attach: (done: () => void) => () => void, timeoutMs: number): Promise<void> {
+    return new Promise((resolve) => {
+        let settled = false;
+        let timer: NodeJS.Timeout | undefined;
+        let detach: (() => void) | undefined;
+        const done = (): void => {
+            if (settled) {
+                return;
+            }
+            settled = true;
+            clearTimeout(timer);
+            detach?.();
+            resolve();
+        };
+        detach = attach(done);
+        if (!settled) {
+            timer = setTimeout(done, timeoutMs);
+        }
+    });
+}
+
+type StderrForwarder = {
+    write(chunk: string | Uint8Array): void;
+    drain(timeoutMs: number): Promise<void>;
+    dispose(): void;
+};
+
+function createStderrForwarder(stderr: Readable | null, forward: boolean): StderrForwarder {
+    let forwardingStopped = !forward;
+    let pendingWrites = 0;
+    let onWritesIdle: (() => void) | undefined;
+    let pausedForBackpressure = false;
+
+    const resumeChild = (): void => {
+        if (pausedForBackpressure) {
+            pausedForBackpressure = false;
+            stderr?.resume();
+        }
+    };
+
+    const wakeIfIdle = (): void => {
+        if (pendingWrites === 0 && onWritesIdle !== undefined) {
+            const wake = onWritesIdle;
+            onWritesIdle = undefined;
+            wake();
+        }
+    };
+
+    const onDrain = (): void => {
+        resumeChild();
+    };
+
+    const onParentError = (): void => {
+        forwardingStopped = true;
+        pendingWrites = 0;
+        process.stderr.off('drain', onDrain);
+        resumeChild();
+        wakeIfIdle();
+    };
+
+    if (forward) {
+        process.stderr.on('error', onParentError);
+    }
+
+    const onWriteComplete = (error?: Error | null): void => {
+        if (error !== null && error !== undefined) {
+            onParentError();
+            return;
+        }
+        if (forwardingStopped) {
+            return;
+        }
+        pendingWrites -= 1;
+        wakeIfIdle();
+        if (pendingWrites === 0 && onWritesIdle === undefined) {
+            process.stderr.off('error', onParentError);
+        }
+    };
+
+    const write = (chunk: string | Uint8Array): void => {
+        if (forwardingStopped || process.stderr.destroyed || !process.stderr.writable) {
+            return;
+        }
+        pendingWrites += 1;
+        let ok: boolean;
+        try {
+            ok = process.stderr.write(chunk, onWriteComplete);
+        } catch {
+            onParentError();
+            return;
+        }
+        if (!ok && !forwardingStopped && stderr !== null && !pausedForBackpressure) {
+            pausedForBackpressure = true;
+            stderr.pause();
+            process.stderr.once('drain', onDrain);
+        }
+    };
+
+    const drain = async (timeoutMs: number): Promise<void> => {
+        if (pendingWrites === 0 || timeoutMs <= 0) {
+            return;
+        }
+        await waitBounded((done) => {
+            onWritesIdle = done;
+            return () => {
+                if (onWritesIdle === done) {
+                    onWritesIdle = undefined;
+                }
+            };
+        }, timeoutMs);
+    };
+
+    const dispose = (): void => {
+        process.stderr.off('drain', onDrain);
+        pausedForBackpressure = false;
+        if (forward && (pendingWrites === 0 || forwardingStopped)) {
+            process.stderr.off('error', onParentError);
+        }
+    };
+
+    return { write, drain, dispose };
+}
+
+function unrefIfSupported(stream: Readable): void {
+    if ('unref' in stream && typeof stream.unref === 'function') {
+        stream.unref();
+    }
+}
+
+export function attachStderrMonitor(stderr: Readable | null, forward: boolean, drainTimeoutMs: number): StderrMonitor {
+    const tracker = createVitestTeardownTimeoutTracker();
+    const forwarder = createStderrForwarder(stderr, forward);
+    let ended = stderr === null || stderr.readableEnded || stderr.destroyed;
+    let finishPromise: Promise<readonly string[]> | undefined;
+
+    const onData = (chunk: string | Uint8Array): void => {
+        tracker.push(chunk);
+        forwarder.write(chunk);
+    };
+    const onEnd = (): void => {
+        ended = true;
+    };
+    const onError = (): void => {
+        ended = true;
+    };
+
+    if (stderr !== null && !ended) {
+        stderr.on('data', onData);
+        stderr.once('end', onEnd);
+        stderr.once('close', onEnd);
+        stderr.on('error', onError);
+    }
+
+    const drainStream = async (): Promise<void> => {
+        if (stderr === null) {
+            return;
+        }
+        if (!ended && !stderr.readableEnded && !stderr.destroyed) {
+            await waitBounded((done) => {
+                stderr.once('end', done);
+                stderr.once('close', done);
+                return () => {
+                    stderr.off('end', done);
+                    stderr.off('close', done);
+                };
+            }, drainTimeoutMs);
+        }
+        stderr.off('data', onData);
+        stderr.off('end', onEnd);
+        stderr.off('close', onEnd);
+        stderr.off('error', onError);
+        if (!ended && !stderr.readableEnded && !stderr.destroyed) {
+            unrefIfSupported(stderr);
+        }
+    };
+
+    return {
+        finish(): Promise<readonly string[]> {
+            finishPromise ??= (async () => {
+                const deadline = performance.now() + drainTimeoutMs;
+                await drainStream();
+                await forwarder.drain(Math.max(0, deadline - performance.now()));
+                forwarder.dispose();
+                return tracker.finish();
+            })();
+            return finishPromise;
+        },
+    };
 }

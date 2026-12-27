@@ -9,7 +9,6 @@ import { spawn, type ChildProcess, type SpawnOptions } from 'node:child_process'
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
-import { type Readable } from 'node:stream';
 import { fileURLToPath } from 'node:url';
 
 import { createChildStopHost, stopVitestChild, type ChildStopHost } from './vitestChildStop.ts';
@@ -22,7 +21,7 @@ import {
 } from './vitestProgressDiagnostics.ts';
 import { appendUnitShardExclusions } from './vitestUnitShardExclusions.ts';
 import {
-    createVitestTeardownTimeoutTracker,
+    attachStderrMonitor,
     formatSilentZeroCollectionFailure,
     formatVitestTeardownTimeoutFailure,
     formatZeroExecutedAssertionsFailure,
@@ -221,115 +220,6 @@ type RunOptions = {
     stopHost: ChildStopHost;
 };
 
-type StderrMonitor = {
-    finish(): Promise<readonly string[]>;
-};
-
-function waitBounded(attach: (done: () => void) => () => void, timeoutMs: number): Promise<void> {
-    return new Promise((resolve) => {
-        let settled = false;
-        const done = (): void => {
-            if (settled) {
-                return;
-            }
-            settled = true;
-            clearTimeout(timer);
-            detach();
-            resolve();
-        };
-        const detach = attach(done);
-        const timer = setTimeout(done, timeoutMs);
-        timer.unref();
-    });
-}
-
-function attachStderrMonitor(stderr: Readable | null, forward: boolean, drainTimeoutMs: number): StderrMonitor {
-    const tracker = createVitestTeardownTimeoutTracker();
-    let ended = stderr === null || stderr.readableEnded || stderr.destroyed;
-    let pendingWrites = 0;
-    let onWritesIdle: (() => void) | undefined;
-    let finishPromise: Promise<readonly string[]> | undefined;
-
-    const notifyWriteDone = (): void => {
-        pendingWrites -= 1;
-        if (pendingWrites === 0 && onWritesIdle !== undefined) {
-            const wake = onWritesIdle;
-            onWritesIdle = undefined;
-            wake();
-        }
-    };
-
-    const onData = (chunk: string | Uint8Array): void => {
-        tracker.push(chunk);
-        if (!forward || process.stderr.destroyed || !process.stderr.writable) {
-            return;
-        }
-        pendingWrites += 1;
-        try {
-            process.stderr.write(chunk, () => {
-                notifyWriteDone();
-            });
-        } catch (error) {
-            void error;
-            notifyWriteDone();
-        }
-    };
-
-    const onEnd = (): void => {
-        ended = true;
-    };
-
-    if (stderr !== null && !ended) {
-        stderr.on('data', onData);
-        stderr.once('end', onEnd);
-        stderr.once('close', onEnd);
-    }
-
-    const drainStream = async (): Promise<void> => {
-        if (stderr === null) {
-            return;
-        }
-        if (!ended && !stderr.readableEnded && !stderr.destroyed) {
-            await waitBounded((done) => {
-                stderr.once('end', done);
-                stderr.once('close', done);
-                return () => {
-                    stderr.off('end', done);
-                    stderr.off('close', done);
-                };
-            }, drainTimeoutMs);
-        }
-        stderr.off('data', onData);
-        stderr.off('end', onEnd);
-        stderr.off('close', onEnd);
-    };
-
-    const drainWrites = async (): Promise<void> => {
-        if (pendingWrites === 0) {
-            return;
-        }
-        await waitBounded((done) => {
-            onWritesIdle = done;
-            return () => {
-                if (onWritesIdle === done) {
-                    onWritesIdle = undefined;
-                }
-            };
-        }, drainTimeoutMs);
-    };
-
-    return {
-        finish(): Promise<readonly string[]> {
-            finishPromise ??= (async () => {
-                await drainStream();
-                await drainWrites();
-                return tracker.finish();
-            })();
-            return finishPromise;
-        },
-    };
-}
-
 function spawnVitestProcess(command: string, args: readonly string[], options: RunOptions): ChildProcess {
     const {
         graceMs: _graceMs,
@@ -339,6 +229,7 @@ function spawnVitestProcess(command: string, args: readonly string[], options: R
         stdio,
         ...spawnOptions
     } = options;
+    // Keep stdin/stdout inherited (preserving stdout.isTTY) while piping stderr for teardown detection (child.stderr.isTTY becomes false).
     return spawnChild(command, args, {
         ...spawnOptions,
         stdio: stdio === 'pipe' ? 'pipe' : ['inherit', 'inherit', 'pipe'],
@@ -396,12 +287,16 @@ function runVitest(
             }
             resolve(outcome);
         };
+        const noExitYet = (): boolean =>
+            observedExit === undefined && child.exitCode === null && child.signalCode === null;
         const stop = (signal: NodeJS.Signals): void => {
             terminating ??= stopVitestChild(child, signal, graceMs, stopHost).then(async () => {
                 // A child that never reports 'exit' must not hold the run past the stop's bounds.
-                if (child.exitCode === null && child.signalCode === null) {
+                if (noExitYet()) {
                     const teardownTimeouts = await stderrMonitor.finish();
-                    finish(1, { code: null, signal: null, exitObserved: false }, teardownTimeouts);
+                    if (noExitYet()) {
+                        finish(1, { code: null, signal: null, exitObserved: false }, teardownTimeouts);
+                    }
                 }
                 return undefined;
             });
@@ -424,10 +319,15 @@ function runVitest(
             reportStall(stalledWatch, stalled);
             stop('SIGTERM');
         });
-        const finishFromError = (exitCode: number | null, signalCode: NodeJS.Signals | null): void => {
-            void stderrMonitor.finish().then((teardownTimeouts) => {
-                const exitObserved = exitCode !== null || signalCode !== null;
-                finish(1, { code: exitCode, signal: signalCode, exitObserved }, teardownTimeouts);
+        const finishFromError = (): void => {
+            void Promise.all([Promise.resolve(terminating), stderrMonitor.finish()]).then(([, teardownTimeouts]) => {
+                if (observedExit !== undefined) {
+                    const { code, signal } = observedExit;
+                    finish(code ?? 1, { code, signal, exitObserved: true }, teardownTimeouts);
+                    return undefined;
+                }
+                const exitObserved = child.exitCode !== null || child.signalCode !== null;
+                finish(1, { code: child.exitCode, signal: child.signalCode, exitObserved }, teardownTimeouts);
                 return undefined;
             });
         };
@@ -436,7 +336,7 @@ function runVitest(
             if (observedExit !== undefined) {
                 return;
             }
-            finishFromError(child.exitCode, child.signalCode);
+            finishFromError();
         });
         child.once('exit', (code, signal) => {
             observedExit = { code, signal };
@@ -590,6 +490,25 @@ function evaluateVitestOutcome(
     return vitestStatus;
 }
 
+let stderrErrorGuardInstalled = false;
+
+function ensureParentStderrErrorGuard(): void {
+    if (stderrErrorGuardInstalled) {
+        return;
+    }
+    stderrErrorGuardInstalled = true;
+    process.stderr.on('error', (error: unknown) => {
+        if (
+            error instanceof Error &&
+            'code' in error &&
+            (error.code === 'EPIPE' || error.code === 'ERR_STREAM_DESTROYED')
+        ) {
+            return;
+        }
+        throw error;
+    });
+}
+
 export async function runZeroTestGuard(options: ZeroTestGuardOptions): Promise<number> {
     const directory = mkdtempSync(join(tmpdir(), 'sourdaw-vitest-json-'));
     const jsonPath = join(directory, 'report.json');
@@ -605,6 +524,9 @@ export async function runZeroTestGuard(options: ZeroTestGuardOptions): Promise<n
         console.error('vitest watchdog disabled: no progress directory could be created');
     }
     let succeeded = false;
+    if (options.stdio !== 'pipe') {
+        ensureParentStderrErrorGuard();
+    }
     try {
         const watch = progress === undefined ? undefined : createStallWatch(progress, options);
         const result = await runVitest(
@@ -652,5 +574,5 @@ function main(): Promise<number> {
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-    process.exit(await main());
+    process.exitCode = await main();
 }

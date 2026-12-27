@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it, vi } from 'vitest';
 
 import { runZeroTestGuard } from '../runVitestZeroTestGuard.ts';
+import { POST_KILL_WAIT_MS } from '../vitestChildStop.ts';
 import { UNIT_SHARD_EXCLUDED_SPECS, unitShardExcludeGlob } from '../vitestUnitShardExclusions.ts';
 import {
     createVitestTeardownTimeoutTracker,
@@ -887,6 +888,10 @@ describe('runZeroTestGuard', () => {
                 const stderr = errorSpy.mock.calls.map(([value]) => String(value)).join('\n');
                 return { status, progress, stderr, root };
             })
+            .catch((error: unknown) => {
+                rmSync(root, { recursive: true, force: true });
+                throw error;
+            })
             .finally(() => {
                 errorSpy.mockRestore();
             });
@@ -896,29 +901,50 @@ describe('runZeroTestGuard', () => {
         [
             'pool timeout terminating',
             ['[vitest-pool]: Timeout terminating forks worker for test files /tmp/a.spec.ts.\n'],
+            '[vitest-pool]: Timeout terminating forks worker for test files /tmp/a.spec.ts.',
         ],
         [
             'pool failed to terminate with error',
             [
                 '[vitest-pool]: Failed to terminate threads worker for test files /tmp/a.spec.ts. Error: [vitest-pool-runner]: Timeout waiting for worker to respond\n',
             ],
+            '[vitest-pool]: Failed to terminate threads worker for test files /tmp/a.spec.ts. Error: [vitest-pool-runner]: Timeout waiting for worker to respond',
         ],
-        ['close timed out with ANSI and chunk split', ['\u001B[33mclose timed out ', 'after 200ms\u001B[39m\r', '\n']],
-        ['singular Vite server', ['Tests closed successfully but something prevents Vite server from exiting\n']],
-        ['plural Vite servers', ['Tests closed successfully but something prevents 2 Vite servers from exiting\n']],
-        ['main process', ['Tests closed successfully but something prevents the main process from exiting']],
-    ] as const)('exits 1 and retains progress dir on passing run with %s', async (label, chunks) => {
-        const result = await runWithStderrChunks(label.replaceAll(/\s+/g, '-'), passingJson, 0, chunks);
-        try {
-            expect(result.status).toBe(1);
-            expect(existsSync(result.progress)).toBe(true);
-            expect(result.stderr).toContain(
-                'vitest teardown timeout: assertions passed (1 executed), but Vitest process teardown was incomplete:'
-            );
-        } finally {
-            rmSync(result.root, { recursive: true, force: true });
+        [
+            'close timed out with ANSI and chunk split',
+            ['\u001B[33mclose timed out ', 'after 200ms\u001B[39m\r', '\n'],
+            'close timed out after 200ms',
+        ],
+        [
+            'singular Vite server',
+            ['Tests closed successfully but something prevents Vite server from exiting\n'],
+            'Tests closed successfully but something prevents Vite server from exiting',
+        ],
+        [
+            'plural Vite servers',
+            ['Tests closed successfully but something prevents 2 Vite servers from exiting\n'],
+            'Tests closed successfully but something prevents 2 Vite servers from exiting',
+        ],
+        [
+            'main process',
+            ['Tests closed successfully but something prevents the main process from exiting'],
+            'Tests closed successfully but something prevents the main process from exiting',
+        ],
+    ] as const)(
+        'exits 1 and retains progress dir on passing run with %s',
+        async (label, chunks, expectedDiagnostic) => {
+            const result = await runWithStderrChunks(label.replaceAll(/\s+/g, '-'), passingJson, 0, chunks);
+            try {
+                expect(result.status).toBe(1);
+                expect(existsSync(result.progress)).toBe(true);
+                expect(result.stderr).toContain(
+                    `vitest teardown timeout: assertions passed (1 executed), but Vitest process teardown was incomplete: ${expectedDiagnostic}`
+                );
+            } finally {
+                rmSync(result.root, { recursive: true, force: true });
+            }
         }
-    });
+    );
 
     it('exits 0 when matching teardown line appears only on stdout', async () => {
         const result = await runWithStderrChunks('stdout-only', passingJson, 0, ['normal stderr line\n'], {
@@ -1088,6 +1114,352 @@ describe('runZeroTestGuard', () => {
             rmSync(root, { recursive: true, force: true });
         }
     });
+
+    it('handles parent stderr EPIPE without crashing and still exits 1 on teardown timeout', async () => {
+        const root = mkdtempSync(join(tmpdir(), 'sourdaw-teardown-epipe-'));
+        const fakeBin = join(root, 'vitest');
+        const driver = join(root, 'driver.mjs');
+        const readyPath = join(root, 'ready');
+        const uncaughtPath = join(root, 'uncaught');
+        const progressPath = join(root, 'progress');
+        writeFileSync(
+            fakeBin,
+            [
+                '#!/usr/bin/env node',
+                "import { existsSync, writeFileSync } from 'node:fs';",
+                "const output = process.argv.find((argument) => argument.startsWith('--outputFile='));",
+                "writeFileSync(output.slice('--outputFile='.length), process.env.FAKE_JSON);",
+                `writeFileSync(${JSON.stringify(progressPath)}, process.env.SOURDAW_VITEST_PROGRESS ?? '');`,
+                "process.stderr.write('close timed out after 200ms\\n');",
+                `const wait = setInterval(() => { if (!existsSync(${JSON.stringify(readyPath)})) return; clearInterval(wait); process.stderr.write('X'.repeat(131072) + '\\n', () => process.exit(0)); }, 10);`,
+                '',
+            ].join('\n'),
+            { mode: 0o755 }
+        );
+        writeFileSync(
+            driver,
+            [
+                "import { writeFileSync } from 'node:fs';",
+                `import { runZeroTestGuard } from ${JSON.stringify(join(repoRoot, 'scripts/runVitestZeroTestGuard.ts'))};`,
+                `process.on('uncaughtException', (error) => { writeFileSync(${JSON.stringify(uncaughtPath)}, String(error)); });`,
+                'process.exitCode = await runZeroTestGuard({',
+                `    vitestBin: ${JSON.stringify(fakeBin)},`,
+                '    args: [],',
+                `    cwd: ${JSON.stringify(repoRoot)},`,
+                '    stderrDrainTimeoutMs: 200,',
+                `    env: { SOURDAW_VITEST_DIAGNOSTICS_DIR: ${JSON.stringify(root)}, FAKE_JSON: ${JSON.stringify(passingJson)} },`,
+                '});',
+                '',
+            ].join('\n')
+        );
+        try {
+            const child = spawn(process.execPath, [driver], { stdio: 'pipe' });
+            child.stderr.once('data', () => {
+                child.stderr.destroy();
+                writeFileSync(readyPath, 'go');
+            });
+            const exitCode = await new Promise<number | null>((resolve) => child.once('exit', (code) => resolve(code)));
+            expect(exitCode).toBe(1);
+            expect(existsSync(uncaughtPath) ? readFileSync(uncaughtPath, 'utf8') : undefined).toBeUndefined();
+            const retainedProgress = readFileSync(progressPath, 'utf8');
+            expect(retainedProgress.length).toBeGreaterThan(0);
+            expect(existsSync(retainedProgress)).toBe(true);
+        } finally {
+            rmSync(root, { recursive: true, force: true });
+        }
+    }, 30_000);
+
+    it('flushes a full 2 MiB stderr burst and teardown summary through a slow parent stderr pipe', async () => {
+        const root = mkdtempSync(join(tmpdir(), 'sourdaw-teardown-backpressure-'));
+        const fakeBin = join(root, 'vitest');
+        const driver = join(root, 'driver.mjs');
+        const payloadBytes = 2 * 1024 * 1024;
+        writeFileSync(
+            fakeBin,
+            [
+                '#!/usr/bin/env node',
+                "import { writeFileSync } from 'node:fs';",
+                "const output = process.argv.find((argument) => argument.startsWith('--outputFile='));",
+                "writeFileSync(output.slice('--outputFile='.length), process.env.FAKE_JSON);",
+                `const payload = Buffer.alloc(${payloadBytes}, 0x41);`,
+                'process.stderr.write(payload);',
+                "process.stderr.write('\\nclose timed out after 200ms\\nEND_MARKER\\n');",
+                'process.exitCode = 0;',
+                '',
+            ].join('\n'),
+            { mode: 0o755 }
+        );
+        writeFileSync(
+            driver,
+            [
+                `import { runZeroTestGuard } from ${JSON.stringify(join(repoRoot, 'scripts/runVitestZeroTestGuard.ts'))};`,
+                'process.exitCode = await runZeroTestGuard({',
+                `    vitestBin: ${JSON.stringify(fakeBin)},`,
+                '    args: [],',
+                `    cwd: ${JSON.stringify(repoRoot)},`,
+                '    stderrDrainTimeoutMs: 100,',
+                `    env: { SOURDAW_VITEST_DIAGNOSTICS_DIR: ${JSON.stringify(root)}, FAKE_JSON: ${JSON.stringify(passingJson)} },`,
+                '});',
+                '',
+            ].join('\n')
+        );
+        try {
+            const child = spawn(process.execPath, [driver], { stdio: 'pipe' });
+            const chunks: Buffer[] = [];
+            child.stderr.on('data', (chunk: Buffer) => {
+                chunks.push(chunk);
+                child.stderr.pause();
+                setImmediate(() => {
+                    child.stderr.resume();
+                });
+            });
+            const exitCode = await new Promise<number | null>((resolve) =>
+                child.once('close', (code) => resolve(code))
+            );
+            const stderr = Buffer.concat(chunks).toString('utf8');
+            expect(exitCode).toBe(1);
+            expect(stderr.includes('A'.repeat(payloadBytes))).toBe(true);
+            expect(stderr).toContain('END_MARKER');
+            expect(stderr).toContain(
+                'vitest teardown timeout: assertions passed (1 executed), but Vitest process teardown was incomplete: close timed out after 200ms'
+            );
+        } finally {
+            rmSync(root, { recursive: true, force: true });
+        }
+    }, 30_000);
+
+    it('exits promptly with exit code 1 when a descendant holds child stderr open past the drain bound', async () => {
+        const root = mkdtempSync(join(tmpdir(), 'sourdaw-teardown-descendant-'));
+        const fakeBin = join(root, 'vitest');
+        const driver = join(root, 'driver.mjs');
+        const pidPath = join(root, 'descendant.pid');
+        writeFileSync(
+            fakeBin,
+            [
+                '#!/usr/bin/env node',
+                "import { spawn } from 'node:child_process';",
+                "import { writeFileSync } from 'node:fs';",
+                "const output = process.argv.find((argument) => argument.startsWith('--outputFile='));",
+                "writeFileSync(output.slice('--outputFile='.length), process.env.FAKE_JSON);",
+                "const holder = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: ['ignore', 'ignore', 'inherit'], detached: true });",
+                `writeFileSync(${JSON.stringify(pidPath)}, String(holder.pid));`,
+                'holder.unref();',
+                "process.stderr.write('close timed out after 200ms\\n');",
+                'process.exit(0);',
+                '',
+            ].join('\n'),
+            { mode: 0o755 }
+        );
+        writeFileSync(
+            driver,
+            [
+                `import { runZeroTestGuard } from ${JSON.stringify(join(repoRoot, 'scripts/runVitestZeroTestGuard.ts'))};`,
+                'process.exitCode = await runZeroTestGuard({',
+                `    vitestBin: ${JSON.stringify(fakeBin)},`,
+                '    args: [],',
+                `    cwd: ${JSON.stringify(repoRoot)},`,
+                '    stderrDrainTimeoutMs: 150,',
+                `    env: { SOURDAW_VITEST_DIAGNOSTICS_DIR: ${JSON.stringify(root)}, FAKE_JSON: ${JSON.stringify(passingJson)} },`,
+                '});',
+                '',
+            ].join('\n')
+        );
+        try {
+            const child = spawn(process.execPath, [driver], { stdio: 'pipe' });
+            let stderr = '';
+            child.stderr.on('data', (chunk: Buffer) => {
+                stderr += chunk.toString('utf8');
+            });
+            const exitCode = await new Promise<number | null>((resolve) =>
+                child.once('close', (code) => resolve(code))
+            );
+            expect(exitCode).toBe(1);
+            expect(stderr).toContain(
+                'vitest teardown timeout: assertions passed (1 executed), but Vitest process teardown was incomplete: close timed out after 200ms'
+            );
+        } finally {
+            const killHolder = (): void => {
+                if (!existsSync(pidPath)) {
+                    return;
+                }
+                const holderPid = Number(readFileSync(pidPath, 'utf8'));
+                if (!Number.isInteger(holderPid) || holderPid <= 0) {
+                    return;
+                }
+                try {
+                    process.kill(holderPid, 'SIGKILL');
+                } catch (error) {
+                    if (!(error instanceof Error && 'code' in error && error.code === 'ESRCH')) {
+                        throw error;
+                    }
+                }
+            };
+            killHolder();
+            rmSync(root, { recursive: true, force: true });
+        }
+    }, 30_000);
+
+    it('keeps the event loop alive through waitBounded instead of exiting early with code 13', async () => {
+        const root = mkdtempSync(join(tmpdir(), 'sourdaw-teardown-code13-'));
+        const driver = join(root, 'driver.mjs');
+        writeFileSync(
+            driver,
+            [
+                "import { ChildProcess } from 'node:child_process';",
+                "import { writeFileSync } from 'node:fs';",
+                "import { PassThrough } from 'node:stream';",
+                `import { runZeroTestGuard } from ${JSON.stringify(join(repoRoot, 'scripts/runVitestZeroTestGuard.ts'))};`,
+                'process.exitCode = await runZeroTestGuard({',
+                "    vitestBin: 'fake-vitest',",
+                '    args: [],',
+                `    cwd: ${JSON.stringify(repoRoot)},`,
+                "    stdio: 'pipe',",
+                '    stderrDrainTimeoutMs: 100,',
+                `    env: { SOURDAW_VITEST_DIAGNOSTICS_DIR: ${JSON.stringify(root)} },`,
+                '    spawnChild: (_command, args) => {',
+                "        const output = args.find((argument) => argument.startsWith('--outputFile='));",
+                `        writeFileSync(output.slice('--outputFile='.length), ${JSON.stringify(passingJson)}, 'utf8');`,
+                '        const openStderr = new PassThrough();',
+                '        const child = new ChildProcess();',
+                "        Object.defineProperty(child, 'pid', { value: 4500 });",
+                "        Object.defineProperty(child, 'stderr', { value: openStderr });",
+                '        queueMicrotask(() => {',
+                "            openStderr.write('close timed out after 100ms\\n');",
+                "            Object.defineProperty(child, 'exitCode', { value: 0 });",
+                "            child.emit('exit', 0, null);",
+                '        });',
+                '        return child;',
+                '    },',
+                '});',
+                '',
+            ].join('\n')
+        );
+        try {
+            const child = spawn(process.execPath, [driver], { stdio: 'pipe' });
+            let stderr = '';
+            child.stderr.on('data', (chunk: Buffer) => {
+                stderr += chunk.toString('utf8');
+            });
+            const exitCode = await new Promise<number | null>((resolve) =>
+                child.once('close', (code) => resolve(code))
+            );
+            expect(exitCode).toBe(1);
+            expect(stderr).toContain('close timed out after 100ms');
+        } finally {
+            rmSync(root, { recursive: true, force: true });
+        }
+    }, 30_000);
+
+    it('preserves observed exit code 7 and signal none when exit arrives during async stderr drain after error', async () => {
+        const root = mkdtempSync(join(tmpdir(), 'sourdaw-teardown-error-race-'));
+        const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+        const openStderr = new PassThrough();
+        try {
+            let capturedChild: FakeChild | undefined;
+            const running = runZeroTestGuard({
+                vitestBin: 'fake-vitest',
+                args: [],
+                cwd: repoRoot,
+                stdio: 'pipe',
+                stderrDrainTimeoutMs: 5_000,
+                env: { SOURDAW_VITEST_DIAGNOSTICS_DIR: root },
+                spawnChild: () => {
+                    capturedChild = new FakeChild(4501, (self) => {
+                        self.emit('error', Object.assign(new Error('late error'), { code: 'EIO' }));
+                        queueMicrotask(() => {
+                            Object.defineProperty(self, 'exitCode', { value: 7 });
+                            self.emit('exit', 7, null);
+                            openStderr.end();
+                        });
+                    });
+                    Object.defineProperty(capturedChild, 'stderr', { value: openStderr });
+                    return capturedChild;
+                },
+            });
+            expect(await running).toBe(7);
+            const stderr = errorSpy.mock.calls.map(([value]) => String(value)).join('\n');
+            expect(stderr).toContain('code=7 signal=none error=EIO: late error');
+        } finally {
+            openStderr.destroy();
+            errorSpy.mockRestore();
+            rmSync(root, { recursive: true, force: true });
+        }
+    });
+
+    it('preserves observed exit code 7 and signal none when exit arrives during async stderr drain in stop()', async () => {
+        vi.useFakeTimers();
+        const root = mkdtempSync(join(tmpdir(), 'sourdaw-teardown-stop-race-'));
+        const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+        const openStderr = new PassThrough();
+        try {
+            let capturedChild: FakeChild | undefined;
+            const running = runZeroTestGuard({
+                vitestBin: 'fake-vitest',
+                args: [],
+                cwd: repoRoot,
+                stdio: 'pipe',
+                stallTimeoutMs: 50,
+                stallPollMs: 10,
+                killGraceMs: 100,
+                stderrDrainTimeoutMs: 5_000,
+                env: { SOURDAW_VITEST_DIAGNOSTICS_DIR: root },
+                stopHost: { listProcesses: () => undefined, report: () => undefined },
+                spawnChild: () => {
+                    capturedChild = new FakeChild(4502, () => undefined);
+                    Object.defineProperty(capturedChild, 'stderr', { value: openStderr });
+                    return capturedChild;
+                },
+            });
+            await vi.advanceTimersByTimeAsync(50 + 100 + POST_KILL_WAIT_MS);
+            expect(capturedChild).toBeDefined();
+            Object.defineProperty(capturedChild, 'exitCode', { value: 7 });
+            capturedChild!.emit('exit', 7, null);
+            openStderr.end();
+            await vi.advanceTimersByTimeAsync(10);
+            expect(await running).toBe(7);
+            const stderr = errorSpy.mock.calls.map(([value]) => String(value)).join('\n');
+            expect(stderr).toContain('code=7 signal=none');
+        } finally {
+            openStderr.destroy();
+            vi.useRealTimers();
+            errorSpy.mockRestore();
+            rmSync(root, { recursive: true, force: true });
+        }
+    });
+
+    it('handles child stderr error events without crashing', async () => {
+        const root = mkdtempSync(join(tmpdir(), 'sourdaw-teardown-stderr-err-'));
+        const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+        const failingStderr = new PassThrough();
+        try {
+            const status = await runZeroTestGuard({
+                vitestBin: 'fake-vitest',
+                args: [],
+                cwd: repoRoot,
+                stdio: 'pipe',
+                stderrDrainTimeoutMs: 250,
+                env: { SOURDAW_VITEST_DIAGNOSTICS_DIR: root },
+                spawnChild: (_command, args) => {
+                    const outputArg = args.find((argument) => argument.startsWith('--outputFile='));
+                    if (outputArg !== undefined) {
+                        writeFileSync(outputArg.slice('--outputFile='.length), passingJson, 'utf8');
+                    }
+                    const child = new FakeChild(4503, (self) => {
+                        failingStderr.emit('error', new Error('broken child stderr'));
+                        Object.defineProperty(self, 'exitCode', { value: 0 });
+                        self.emit('exit', 0, null);
+                    });
+                    Object.defineProperty(child, 'stderr', { value: failingStderr });
+                    return child;
+                },
+            });
+            expect(status).toBe(0);
+        } finally {
+            failingStderr.destroy();
+            errorSpy.mockRestore();
+            rmSync(root, { recursive: true, force: true });
+        }
+    });
 });
 
 describe('vitest teardown timeout matching', () => {
@@ -1119,6 +1491,11 @@ describe('vitest teardown timeout matching', () => {
                 'Tests closed successfully but something prevents 2 Vite servers from exiting'
             )
         ).toBe('Tests closed successfully but something prevents 2 Vite servers from exiting');
+        expect(
+            matchVitestTeardownTimeoutLine(
+                'Tests closed successfully but something prevents 10 Vite servers from exiting'
+            )
+        ).toBe('Tests closed successfully but something prevents 10 Vite servers from exiting');
         expect(
             matchVitestTeardownTimeoutLine(
                 'Tests closed successfully but something prevents the main process from exiting'
@@ -1185,6 +1562,20 @@ describe('vitest teardown timeout matching', () => {
     });
 
     it('discards oversized lines, deduplicates, caps count, scrubs control chars, and truncates summaries', () => {
+        const prefix = '[vitest-pool]: Timeout terminating forks worker for test files /tmp/';
+        const suffix = '.spec.ts.';
+        const exactMaxLine = `${prefix}${'a'.repeat(16_384 - prefix.length - suffix.length)}${suffix}`;
+        expect(exactMaxLine).toHaveLength(16_384);
+        const exactTracker = createVitestTeardownTimeoutTracker();
+        exactTracker.push(`${exactMaxLine}\n`);
+        expect(exactTracker.finish()).toEqual([exactMaxLine.slice(0, 256)]);
+
+        const overMaxLine = `${prefix}${'a'.repeat(16_385 - prefix.length - suffix.length)}${suffix}`;
+        expect(overMaxLine).toHaveLength(16_385);
+        const overTracker = createVitestTeardownTimeoutTracker();
+        overTracker.push(`${overMaxLine}\n`);
+        expect(overTracker.finish()).toEqual([]);
+
         const tracker = createVitestTeardownTimeoutTracker();
         tracker.push(`${'x'.repeat(20_000)}close timed out after 99ms\n`);
         tracker.push('close timed out after 1ms\n');
@@ -1193,6 +1584,8 @@ describe('vitest teardown timeout matching', () => {
             tracker.push(`close timed out after ${index}ms\n`);
         }
         const results = tracker.finish();
+        tracker.push('close timed out after 999ms\n');
+        expect(tracker.finish()).toEqual(results);
         expect(results).toHaveLength(8);
         expect(results[0]).toBe('close timed out after 1ms');
         expect(results[7]).toBe('close timed out after 8ms');
@@ -1203,13 +1596,13 @@ describe('vitest teardown timeout matching', () => {
         expect(summarized).not.toContain('\u009B');
         expect(summarized).not.toContain('\t');
 
-        const controlLine = `[vitest-pool]: Failed to terminate forks worker for test files /tmp/a.spec.ts. Error:\u009B\tboom`;
+        const controlLine = `[vitest-pool]: Failed to terminate forks worker for test files /tmp/a.spec.ts. Error:\u0007\u007F\u009B\tboom`;
         expect(matchVitestTeardownTimeoutLine(controlLine)).toBe(
             '[vitest-pool]: Failed to terminate forks worker for test files /tmp/a.spec.ts. Error: boom'
         );
     });
 
-    it('formats teardown timeout failures distinctly for missing, passing, and failing reports', () => {
+    it('formats teardown timeout failures distinctly for missing, passing, zero-executed, and failing reports', () => {
         const diagnostics = ['close timed out after 200ms'];
         expect(formatVitestTeardownTimeoutFailure(undefined, diagnostics)).toBe(
             'vitest teardown timeout: Vitest process teardown was incomplete: close timed out after 200ms'
@@ -1225,6 +1618,18 @@ describe('vitest teardown timeout matching', () => {
             )
         ).toBe(
             'vitest teardown timeout: assertions passed (1 executed), but Vitest process teardown was incomplete: close timed out after 200ms'
+        );
+        expect(
+            formatVitestTeardownTimeoutFailure(
+                report({
+                    success: true,
+                    numTotalTests: 0,
+                    testResults: [{ name: 'a.spec.ts', status: 'passed', assertionResults: [] }],
+                }),
+                diagnostics
+            )
+        ).toBe(
+            'vitest teardown timeout: no assertions executed (0 executed), and Vitest process teardown was incomplete: close timed out after 200ms'
         );
         expect(
             formatVitestTeardownTimeoutFailure(
