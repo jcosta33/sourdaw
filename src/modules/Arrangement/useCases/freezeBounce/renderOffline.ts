@@ -33,6 +33,7 @@ export type RenderOfflineOptions = {
      * scheduled — see `detectSilentBake`.
      */
     onScheduled?: (tally: RenderScheduleTally) => void;
+    onRenderedEdge?: (edge: { hasPreEdgeSound: boolean; preEdgeMatchesMicroFadeOut: boolean }) => void;
     abortSignal?: AbortSignal;
     includeInserts?: boolean;
     includeSends?: boolean;
@@ -156,6 +157,7 @@ export async function renderTrackOffline(
         includeSends: options.includeSends ?? true,
         onProgress: options.onProgress,
         onScheduled: options.onScheduled,
+        onRenderedEdge: options.onRenderedEdge,
         onWarning: options.onWarning ?? reportDroppedDeviceToUser,
         abortSignal: options.abortSignal,
         source: options.captured?.source,

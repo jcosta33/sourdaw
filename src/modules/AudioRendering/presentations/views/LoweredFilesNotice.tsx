@@ -8,9 +8,11 @@ import { type LoweredFile } from './useLoweredFilesNotice';
 type LoweredFilesNoticeProps = {
     files: readonly LoweredFile[];
     singleFile: boolean;
+    sharedGain: boolean;
+    writtenCount: number;
 };
 
-const summarize = ({ files, singleFile }: LoweredFilesNoticeProps): string | null => {
+const summarize = ({ files, singleFile, sharedGain, writtenCount }: LoweredFilesNoticeProps): string | null => {
     const [first] = files;
     if (!first) {
         return null;
@@ -21,10 +23,19 @@ const summarize = ({ files, singleFile }: LoweredFilesNoticeProps): string | nul
     if (files.length === 1) {
         return "1 file was turned down so its peaks don't clip.";
     }
-    return `${files.length} files were turned down so their peaks don't clip.`;
+    if (!sharedGain) {
+        return `${files.length} files were turned down so their peaks don't clip.`;
+    }
+    // A float WAV or a loudness-normalised file beside them is not turned down, so "all" is not always true.
+    let counted = `${files.length} files`;
+    if (files.length === writtenCount) {
+        counted = `All ${counted}`;
+    }
+    return `${counted} were turned down by ${formatLoweredAmount(first.gain)} so their peaks don't clip. Their balance is unchanged.`;
 };
 
-export const LoweredFilesNotice = ({ files, singleFile }: LoweredFilesNoticeProps): ReactElement => {
+export const LoweredFilesNotice = (props: LoweredFilesNoticeProps): ReactElement => {
+    const { files, singleFile } = props;
     const noticeRef = useRef<HTMLDivElement>(null);
 
     // The notice sits below the fold of the dialog body; a new list is brought into view once.
@@ -52,7 +63,7 @@ export const LoweredFilesNotice = ({ files, singleFile }: LoweredFilesNoticeProp
                 data-testid="export-lowered-summary"
                 className="font-medium text-[var(--color-state-warning)]"
             >
-                {summarize({ files, singleFile })}
+                {summarize(props)}
             </Stack>
             {files.length > 0 ? (
                 <>

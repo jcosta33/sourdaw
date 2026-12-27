@@ -1,5 +1,4 @@
 import { addDeviceChain } from '../templateHelpers/addDeviceChain';
-import { addMarkers } from '../templateHelpers/addMarkers';
 import { addSections } from '../templateHelpers/addSections';
 import { addSend } from '../templateHelpers/addSend';
 import { attachSidechainCompressor } from '../templateHelpers/attachSidechainCompressor';
@@ -319,13 +318,6 @@ export async function createPopSongTemplate(): Promise<void> {
         { startBeat: 24, endBeat: 40, name: 'Chorus', color: 'oklch(0.38 0.09 20)' },
         { startBeat: 40, endBeat: 52, name: 'Bridge', color: 'oklch(0.38 0.08 300)' },
         { startBeat: 52, endBeat: totalBeats, name: 'Outro', color: 'oklch(0.38 0.08 270)' },
-    ]);
-    addMarkers([
-        { beat: 0, name: 'Intro' },
-        { beat: 8, name: 'Verse' },
-        { beat: 24, name: 'Chorus' },
-        { beat: 40, name: 'Bridge' },
-        { beat: 52, name: 'Outro' },
     ]);
 
     setMasterChain(masterTrack, 'pop');

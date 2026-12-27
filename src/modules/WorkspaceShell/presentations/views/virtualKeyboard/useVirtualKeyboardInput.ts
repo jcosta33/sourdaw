@@ -3,6 +3,7 @@ import { type RefObject, useEffect, useLayoutEffect, useRef } from 'react';
 import { logger } from '#/infra/logger/appLogger';
 import { cancelActiveTimelineGesture } from '#/modules/Arrangement/useCases';
 import { resumeEngine } from '#/modules/AudioEngine/useCases';
+import { projectStore } from '#/modules/Project/stores';
 
 import { setVirtualKeyboardOctave } from '../../../useCases/togglePanel/panelToggles/setVirtualKeyboardOctave';
 
@@ -67,6 +68,9 @@ const handleNoteKey = (event: KeyboardEvent, context: KeyboardInputContext): voi
 };
 
 const handleKeyDown = (event: KeyboardEvent, context: KeyboardInputContext): void => {
+    if (projectStore.value?.loading === true) {
+        return;
+    }
     const rule = classifyKeydown(event, context.panelRef.current);
     if (rule === 'passthrough' || rule === 'control') {
         return;

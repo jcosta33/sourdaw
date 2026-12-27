@@ -54,6 +54,7 @@ function loadNeutralBank(send: Deliver, layered: boolean): void {
             type: 'sampleChunk',
             loadToken: LOAD_TOKEN,
             sampleId,
+            floatOffset: 0,
             data: Float32Array.from(
                 { length: SAMPLE_FRAMES },
                 (_, frame) => Math.cos(frame * (sampleId === 0 ? 0.05 : 0.17)) * 0.5

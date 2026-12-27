@@ -15,9 +15,23 @@ import { recordChannelEvent } from './recordChannelEvent';
 import { recordHeldNoteExpression } from './recordHeldNoteExpression';
 import { resolveBendRangeSemitones } from './resolveBendRangeSemitones';
 import { resolveInputDispatchFrame } from './resolveInputDispatchFrame';
-import { resolveInputEventTime, type CapturedInputEventTime } from './resolveInputEventTime';
+import { resolveInputEventTime, type AdmittedPitchBend, type CapturedInputEventTime } from './resolveInputEventTime';
 
 const CENTS_PER_SEMITONE = 100;
+
+function readAdmittedPitchBend(timeStamp: number | CapturedInputEventTime | undefined): AdmittedPitchBend | undefined {
+    if (typeof timeStamp === 'object') {
+        return timeStamp.admittedPitchBend;
+    }
+    return undefined;
+}
+
+function readPitchBendRange(admitted: AdmittedPitchBend | undefined, channel: number, mpeEnabled: boolean): number {
+    if (admitted) {
+        return admitted.bendRangeSemitones;
+    }
+    return resolveBendRangeSemitones({ channel, mpeEnabled });
+}
 
 export const handleWebMidiPitchBend = inject(midiMessageHandlerDependencies)(
     (deps) =>
@@ -39,12 +53,13 @@ export const handleWebMidiPitchBend = inject(midiMessageHandlerDependencies)(
             // whether or not MPE then routes the bend to a note.
             forwardLiveChannelMessageToHostedSink(deps, { channel, message: { kind: 'pitch-bend', value: rawBend } });
             const mpeEnabled = getMpeEnabled();
+            const admitted = readAdmittedPitchBend(timeStamp);
             // The range used to be two hard-coded constants here (±2 and ±48),
             // restated a third time in cents for the fallback oscillator. It is
             // now resolved once from whatever the controller declared through
             // RPN 0 (audit MD-8), and that one number feeds both the engine
             // expression surface and the oscillator detune.
-            const bendRangeSemitones = resolveBendRangeSemitones({ channel, mpeEnabled });
+            const bendRangeSemitones = readPitchBendRange(admitted, channel, mpeEnabled);
             const bendCents = (bendValue / PITCH_BEND_CENTER) * bendRangeSemitones * CENTS_PER_SEMITONE;
             const targetTrackId = getTargetTrackId();
             const baseDetune = targetTrackId ? deps.getSynthParamsForTrack(targetTrackId).detune : 0;
@@ -100,12 +115,14 @@ export const handleWebMidiPitchBend = inject(midiMessageHandlerDependencies)(
             // channel event of the take. Member-channel bend is per-note data,
             // recorded on the note it bends. Outside MPE the row is scoped to its
             // channel, as the loop below voices it; the zone master's is not.
-            recordChannelEvent(deps, {
-                trackId: targetTrackId,
-                channel,
-                event: { kind: 'pitchBend', value: bendValue, channelScoped: !mpeEnabled },
-                timeStamp,
-            });
+            if (!admitted) {
+                recordChannelEvent(deps, {
+                    trackId: targetTrackId,
+                    channel,
+                    event: { kind: 'pitchBend', value: bendValue, channelScoped: !mpeEnabled },
+                    timeStamp,
+                });
+            }
 
             for (const noteData of activeNotes.values()) {
                 // Outside MPE the bend moves only the notes on its own channel.

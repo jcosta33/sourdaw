@@ -7,6 +7,7 @@
  */
 import { type ReactElement, useRef, useEffect } from 'react';
 
+import { type ClosedProps } from '#/components/closedProps';
 import { resolveToken } from '#/utils/UI/resolveToken';
 
 type OscillatorWaveformProps = {
@@ -45,7 +46,7 @@ export const OscillatorWaveform = ({
     detune = 0,
     width = 200,
     height = 60,
-}: OscillatorWaveformProps): ReactElement => {
+}: ClosedProps<OscillatorWaveformProps>): ReactElement => {
     const canvasRef = useRef<HTMLCanvasElement>(null);
 
     useEffect(() => {

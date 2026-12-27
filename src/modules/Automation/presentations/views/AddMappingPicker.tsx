@@ -155,7 +155,7 @@ export const AddMappingPicker = ({ modulator, tracks, onClose }: AddMappingPicke
                 disabled={pending || automatable.length === 0}
                 onChange={(event) => setParamId(event.target.value)}
             />
-            <Button variant="secondary" size="xs" onClick={handleAdd} disabled={pending || !canAdd}>
+            <Button variant="default" size="xs" onClick={handleAdd} disabled={pending || !canAdd}>
                 Add
             </Button>
             <Button variant="ghost" size="xs" onClick={onClose}>

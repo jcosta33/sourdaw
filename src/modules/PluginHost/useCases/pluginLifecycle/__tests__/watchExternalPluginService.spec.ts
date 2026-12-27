@@ -1,3 +1,6 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { notifyUser } from '#/utils/Notification/notifyUser';
@@ -11,7 +14,11 @@ import {
 } from '../../../stores/externalPluginActivationStore';
 import { clearLoadedExternalPlugins } from '../clearLoadedExternalPlugins';
 import { forgetPluginInstance } from '../forgetPluginInstance';
-import { loadedExternalInstancePluginIds, loadedExternalInstances } from '../loadedExternalInstances';
+import {
+    loadedExternalInstancePluginIds,
+    loadedExternalInstancePluginNames,
+    loadedExternalInstances,
+} from '../loadedExternalInstances';
 import { watchExternalPluginService } from '../watchExternalPluginService';
 
 vi.mock('../../../repositories/pluginBridge/onPluginServiceChanged', () => ({
@@ -38,6 +45,7 @@ function setSlot(instanceId: string, entry: ExternalPluginActivationStatus): voi
 function loadInstance(instanceId: string): void {
     loadedExternalInstances.add(instanceId);
     loadedExternalInstancePluginIds.set(instanceId, 'vendor.reverb');
+    loadedExternalInstancePluginNames.set(instanceId, 'Hall Reverb');
     setSlot(instanceId, { status: 'active' });
 }
 
@@ -64,6 +72,17 @@ describe('watchExternalPluginService', () => {
         expect(subscribeCalls).toBe(1);
     });
 
+    it('matches the shared Rust PROCESSING_START_REFUSED_REASON constant used by CLAP and VST3', () => {
+        const traits = readFileSync(resolve(process.cwd(), 'crates/daw-plugin-host/src/traits.rs'), 'utf8');
+        const clap = readFileSync(resolve(process.cwd(), 'crates/daw-plugin-host/src/clap_wrapper.rs'), 'utf8');
+        const vst3 = readFileSync(resolve(process.cwd(), 'crates/daw-plugin-host/src/vst3_wrapper.rs'), 'utf8');
+        const match = /pub const PROCESSING_START_REFUSED_REASON:\s*&str\s*=\s*"([^"]+)";/.exec(traits);
+
+        expect(match?.[1]).toBe(REASON);
+        expect(clap).toContain('PROCESSING_START_REFUSED_REASON');
+        expect(vst3).toContain('PROCESSING_START_REFUSED_REASON');
+    });
+
     /// 'active' with a message is the slot's degraded rendering, which keeps the
     /// editor openable; 'error' would hide the editor the musician needs to undo
     /// the parameter that caused it.
@@ -73,7 +92,16 @@ describe('watchExternalPluginService', () => {
         push({ instance_id: 'inst-1', out_of_service_reason: REASON });
 
         expect(slot('inst-1')).toEqual({ status: 'active', message: MESSAGE });
-        expect(notifyUser).toHaveBeenCalledWith(`vendor.reverb: ${MESSAGE}`, 'warning');
+        expect(notifyUser).toHaveBeenCalledWith(`Hall Reverb: ${MESSAGE}`, 'warning');
+    });
+
+    it('does not call a plugin with no device name by its id', () => {
+        loadInstance('inst-1');
+        loadedExternalInstancePluginNames.delete('inst-1');
+
+        push({ instance_id: 'inst-1', out_of_service_reason: REASON });
+
+        expect(notifyUser).toHaveBeenCalledWith(`A plugin: ${MESSAGE}`, 'warning');
     });
 
     it('clears the slot when the instance is back in service', () => {

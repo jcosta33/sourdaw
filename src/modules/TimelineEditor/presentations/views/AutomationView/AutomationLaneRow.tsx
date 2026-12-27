@@ -27,6 +27,7 @@ type AutomationLaneRowProps = {
     pixelsPerBeat: number;
     scrollX: number;
     containerWidth: number;
+    onCollapse?: () => void;
 };
 
 export const AutomationLaneRow = ({
@@ -35,6 +36,7 @@ export const AutomationLaneRow = ({
     pixelsPerBeat,
     scrollX,
     containerWidth,
+    onCollapse,
 }: AutomationLaneRowProps): ReactElement => {
     const state = useAutomationLaneState();
     const { view, currentValueRef } = useAutomationLaneView({
@@ -70,7 +72,11 @@ export const AutomationLaneRow = ({
             onContextMenu={interactions.handleContextMenu}
             ref={rowRef}
         >
-            <AutomationLaneHeader {...buildAutomationLaneHeaderProps(lane, view)} currentValueRef={currentValueRef} />
+            <AutomationLaneHeader
+                {...buildAutomationLaneHeaderProps(lane, view)}
+                currentValueRef={currentValueRef}
+                onCollapse={onCollapse}
+            />
             <AutomationLaneControls {...buildAutomationLaneControlsProps(lane, state, interactions)} />
             <AutomationLaneGraph
                 {...buildAutomationLaneGraphProps({ lane, view, state, interactions })}

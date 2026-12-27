@@ -14,6 +14,7 @@ const TRACK_KIND_LABELS = {
     bus: 'Bus',
     folder: 'Folder',
     master: 'Master',
+    vca: 'VCA',
 } as const satisfies Record<TrackKind, string>;
 
 const DEFAULT_TRACK_NAME_PATTERN = new RegExp(`^(${Object.values(TRACK_KIND_LABELS).join('|')})(?: (\\d+))?$`);

@@ -74,7 +74,7 @@
  * one twice.
  */
 
-import { type Track } from '#/modules/Arrangement/stores';
+import { findActiveVcaTrack, type Track } from '#/modules/Arrangement/stores';
 import { automationStore } from '#/modules/Automation/stores';
 import { getAutomationLaneCeiling } from '#/modules/Automation/useCases';
 import { defaultTransportState, type TempoMapStoreState, transportStore } from '#/modules/Transport/stores';
@@ -104,6 +104,7 @@ import { secondsToFrames } from '../livePlayback/secondsToFrames';
 
 import { admitNativeClipExpansion, MAX_NATIVE_TRACK_CLIPS } from './admitNativeClipExpansion';
 import { answerNativeRenderFailure } from './answerNativeRenderFailure';
+import { applyNativeOfflineBatches } from './applyNativeOfflineBatches';
 import { automationWriteCommand } from './automationWriteCommand';
 import { buildNativeOfflineGraphCommands } from './buildNativeOfflineGraphCommands';
 import { type captureOfflineRenderInput } from './captureOfflineRenderInput';
@@ -118,6 +119,7 @@ import { printedStereoBuffer } from './printedStereoBuffer';
 import { projectNativeClipFade } from './projectNativeClipFade';
 import { projectNativeOfflineMidiCommands } from './projectNativeOfflineMidiCommands';
 import { projectOfflineAudioClipPlaybacks } from './projectOfflineAudioClipPlaybacks';
+import { projectOfflineVcaAutomationCommands } from './projectOfflineVcaAutomationCommands';
 import { projectStripAutomationWrites } from './projectStripAutomationWrites';
 import { readNativeOfflineHostedRuntime } from './readNativeOfflineHostedRuntime';
 import { readNativeOfflineMidiSource } from './readNativeOfflineMidiSource';
@@ -255,6 +257,18 @@ function scheduleClipCommand(
     };
 }
 
+function resolveOfflineSlewTickSeconds(input: NativeOfflineRenderInput): number {
+    return automationSlewTickSecondsForGrain(
+        input.captured?.scheduling.scheduleGrainMs ??
+            transportStore.value?.scheduleGrainMs ??
+            defaultTransportState.scheduleGrainMs
+    );
+}
+
+function resolveAllProjectTracks(input: NativeOfflineRenderInput): readonly Track[] {
+    return input.projectTracks ?? input.captured?.renderContext.tracks?.tracks ?? input.renderableTracks;
+}
+
 export async function renderOfflineWithNativeEngine(
     input: NativeOfflineRenderInput
 ): Promise<NativeOfflineRenderResult> {
@@ -301,6 +315,7 @@ export async function renderOfflineWithNativeEngine(
     const regionStartBeat = 0;
     const regionStartSec = projectBeatToSeconds(regionStartBeat);
 
+    const allProjectTracks = resolveAllProjectTracks(input);
     const busIds = new Set(renderableTracks.filter((track) => track.kind === 'bus').map((track) => track.id));
     const engineHostedStripIds = nativeEngineHostedStripIds(renderableTracks);
 
@@ -383,7 +398,8 @@ export async function renderOfflineWithNativeEngine(
         const compensationDelay = input.captured
             ? getCompensationDelay(track.id, undefined, engineHostedStripIds, input.captured.scheduling.latency)
             : getCompensationDelay(track.id, undefined, engineHostedStripIds);
-        const vcaMultiplier = vcaMultiplierByTrackId.get(track.id) ?? 1;
+        const activeVca = findActiveVcaTrack(track.vcaGroupId, allProjectTracks);
+        const vcaMultiplier = activeVca ? 1 : (vcaMultiplierByTrackId.get(track.id) ?? 1);
 
         const deviceEntries = nativeOfflineDeviceEntries(track, hostedRuntime);
         const refusedLane = nativeRefusedDeviceLane({
@@ -516,6 +532,21 @@ export async function renderOfflineWithNativeEngine(
         programmeCommands.push(...programme.commands);
     }
 
+    const vcaAutomation = projectOfflineVcaAutomationCommands({
+        allProjectTracks,
+        lanes: automationLanes,
+        regionStartSeconds: regionStartSec,
+        durationSeconds,
+        changes,
+        projectBeatToSeconds,
+        sampleRate,
+        slewTickSeconds: resolveOfflineSlewTickSeconds(input),
+    });
+    if (vcaAutomation.outcome === 'declined') {
+        return vcaAutomation;
+    }
+    programmeCommands.push(...vcaAutomation.commands);
+
     // ── Apply and render ───────────────────────────────────────────────────
     const backend = createNativeOfflineGraphBackend({
         sampleRate,
@@ -532,16 +563,9 @@ export async function renderOfflineWithNativeEngine(
             { commands: routingCommands, attempt: 'route the outputs and sends' },
             { commands: programmeCommands, attempt: 'schedule the programme' },
         ];
-        for (const { commands, attempt } of batches) {
-            checkCancel(abortSignal);
-            if (commands.length === 0) {
-                continue;
-            }
-            const result = await backend.apply({ schemaVersion: 1, commands });
-            if (result.application !== 'applied') {
-                const reason = result.acceptance === 'rejected' ? result.reason : result.application;
-                return { outcome: 'declined', reason: `the native engine refused to ${attempt}: ${reason}` };
-            }
+        const batchFailure = await applyNativeOfflineBatches(backend, batches, abortSignal);
+        if (batchFailure) {
+            return batchFailure;
         }
         checkCancel(abortSignal);
         onProgress?.(0.5);

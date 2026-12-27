@@ -5,6 +5,12 @@ import { createHandler } from '#/utils/createHandler';
 import { type AppAction } from '#/utils/handlerContract';
 
 import { hasDurableMidiGenerationResult } from './hasDurableMidiGenerationResult';
+import {
+    canRestoreReplayTrack,
+    hasReplayClipIdCollision,
+    isValidReplayClipSpan,
+    isValidReplayTrackSnapshot,
+} from './validateReplayTrack';
 
 type ReplayGeneratedMidiAction = Extract<AppAction, { type: 'replayGeneratedMidi' }>;
 type ReplayOperation = ReplayGeneratedMidiAction['payload']['operation'];
@@ -76,7 +82,7 @@ function hasValidReplayNotes(operation: ReplayOperation): boolean {
 }
 
 function hasClipIdCollision(clipId: string): boolean {
-    return getTrackStoreState()?.tracks.some((track) => track.clips.some((clip) => clip.id === clipId)) ?? true;
+    return hasReplayClipIdCollision(getTrackStoreState(), clipId);
 }
 
 function createClipWithNotes(input: {
@@ -114,6 +120,76 @@ function isReplaySourceCurrent(operation: Extract<ReplayOperation, { kind: 'crea
     });
 }
 
+function canReapplyReplayOperation(operation: ReplayOperation): boolean {
+    if (!hasValidReplayNotes(operation)) {
+        return false;
+    }
+    if (operation.kind === 'replace-notes') {
+        return true;
+    }
+    if (operation.source.clip.trackId !== operation.source.trackId || !isValidReplayClipSpan(operation.clip)) {
+        return false;
+    }
+    if (operation.kind === 'create-clip') {
+        return operation.clip.trackId === operation.targetTrackId;
+    }
+    return (
+        parseReplayTrack(operation) !== null &&
+        isValidReplayTrackSnapshot(operation.trackJson) &&
+        Number.isInteger(operation.trackIndex) &&
+        operation.trackIndex >= 0
+    );
+}
+
+function isCreateReplayBlocked(operation: Extract<ReplayOperation, { kind: 'create-clip' | 'create-track' }>): boolean {
+    return (
+        !isReplaySourceCurrent(operation) ||
+        hasClipIdCollision(operation.clip.id) ||
+        !isValidReplayClipSpan(operation.clip)
+    );
+}
+
+function canValidateCreateReplayOperation(
+    operation: Extract<ReplayOperation, { kind: 'create-clip' | 'create-track' }>
+): boolean {
+    const trackState = getTrackStoreState();
+    if (!trackState || !isReplaySourceCurrent(operation) || hasReplayClipIdCollision(trackState, operation.clip.id)) {
+        return false;
+    }
+    if (!isValidReplayClipSpan(operation.clip)) {
+        return false;
+    }
+    if (operation.kind === 'create-clip') {
+        const targetTrack = trackState.tracks.find((track) => track.id === operation.targetTrackId);
+        return operation.clip.trackId === operation.targetTrackId && targetTrack?.kind === 'midi';
+    }
+    return (
+        parseReplayTrack(operation) !== null &&
+        canRestoreReplayTrack(trackState, operation.trackJson, operation.trackIndex)
+    );
+}
+
+function canValidateReplayOperation(operation: ReplayOperation): boolean {
+    if (!hasValidReplayNotes(operation)) {
+        return false;
+    }
+    if (operation.kind === 'replace-notes') {
+        return (
+            isExactClipResult({
+                trackId: operation.trackId,
+                clip: operation.clip,
+                notes: operation.replacementNotes,
+            }) ||
+            isExactClipResult({
+                trackId: operation.trackId,
+                clip: operation.clip,
+                notes: operation.expectedNotes,
+            })
+        );
+    }
+    return canValidateCreateReplayOperation(operation);
+}
+
 export const handleReplayGeneratedMidi = createHandler<'replayGeneratedMidi'>({
     execute: (action) => {
         const operation = action.payload.operation;
@@ -147,7 +223,7 @@ export const handleReplayGeneratedMidi = createHandler<'replayGeneratedMidi'>({
             return { status: 'written' };
         }
 
-        if (!isReplaySourceCurrent(operation) || hasClipIdCollision(operation.clip.id)) {
+        if (isCreateReplayBlocked(operation)) {
             return { status: 'conflict' };
         }
 
@@ -186,6 +262,9 @@ export const handleReplayGeneratedMidi = createHandler<'replayGeneratedMidi'>({
         return { status: 'written' };
     },
     describe: () => ({ label: 'Replay generated MIDI' }),
+    validate: (action) => canValidateReplayOperation(action.payload.operation),
+    canReapplyAfterDivergence: (action) => canReapplyReplayOperation(action.payload.operation),
+    canReportConflict: true,
     previewExecution: 'isolated-project',
     requiresAbortCompensation: false,
     undoable: false,

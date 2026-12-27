@@ -1,4 +1,3 @@
-import { addMarkers } from '../templateHelpers/addMarkers';
 import { addSections } from '../templateHelpers/addSections';
 import { addSend } from '../templateHelpers/addSend';
 import { attachSidechainCompressor } from '../templateHelpers/attachSidechainCompressor';
@@ -222,13 +221,6 @@ export async function createPodcastTemplate(): Promise<void> {
         { startBeat: 24, endBeat: 40, name: 'Discussion', color: 'oklch(0.40 0.08 150)' },
         { startBeat: 40, endBeat: 48, name: 'Break', color: 'oklch(0.38 0.08 300)' },
         { startBeat: 48, endBeat: totalBeats, name: 'Conclusion', color: 'oklch(0.38 0.08 270)' },
-    ]);
-    addMarkers([
-        { beat: 0, name: 'Intro' },
-        { beat: 8, name: 'Interview' },
-        { beat: 24, name: 'Discussion' },
-        { beat: 40, name: 'Break' },
-        { beat: 48, name: 'Conclusion' },
     ]);
 
     setMasterChain(masterTrack, 'podcast');

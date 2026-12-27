@@ -1,11 +1,34 @@
-import { type WarpAlgorithm } from '#/modules/ElasticAudio/stores';
+import { audioWarpStore, DEFAULT_WARP_SETTINGS, type WarpAlgorithm } from '#/modules/ElasticAudio/stores';
 import { setWarpAlgorithm } from '#/modules/ElasticAudio/useCases';
-import { createHandler } from '#/utils/createHandler';
+import { createExpectedValueHandler } from '#/utils/createExpectedValueHandler';
 
-export const handleSetWarpAlgorithm = createHandler<'setWarpAlgorithm'>({
-    execute: (alpha) => {
-        setWarpAlgorithm(alpha.payload.clipId, alpha.payload.algorithm as WarpAlgorithm);
+export const handleSetWarpAlgorithm = createExpectedValueHandler<'setWarpAlgorithm', string>({
+    canReportConflict: true,
+    label: () => 'Set Warp Algorithm',
+    requested: (action) => action.payload.algorithm,
+    expected: (action) => action.payload.expectedAlgorithm,
+    read: (action, context) => {
+        const state = audioWarpStore.value;
+        if (!state) {
+            return undefined;
+        }
+        let algorithm: string = (state.clipSettings.get(action.payload.clipId) ?? DEFAULT_WARP_SETTINGS).algorithm;
+        for (const earlier of context?.actions.slice(0, context.actionIndex) ?? []) {
+            if (earlier.type === 'setWarpAlgorithm' && earlier.payload.clipId === action.payload.clipId) {
+                algorithm = earlier.payload.algorithm;
+            }
+        }
+        return algorithm;
     },
-    describe: () => ({ label: 'Set Warp Algorithm' }),
-    undoable: true,
+    withExpected: (action, algorithm, expectedAlgorithm) => ({
+        type: 'setWarpAlgorithm',
+        payload: { clipId: action.payload.clipId, algorithm, expectedAlgorithm },
+    }),
+    write: (action) => {
+        if (!audioWarpStore.value) {
+            return { status: 'no-write' };
+        }
+        setWarpAlgorithm(action.payload.clipId, action.payload.algorithm as WarpAlgorithm);
+        return { status: 'written' };
+    },
 });

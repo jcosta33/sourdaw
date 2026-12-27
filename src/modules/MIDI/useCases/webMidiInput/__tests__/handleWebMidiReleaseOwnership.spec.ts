@@ -89,6 +89,8 @@ const noteOnModule = await import('../handleWebMidiNoteOn');
 const noteOffModule = await import('../handleWebMidiNoteOff');
 const { handleWebMidiNoteOn } = noteOnModule;
 const { handleWebMidiNoteOff } = noteOffModule;
+const { velocityCalibration } = await import('../velocityCalibration');
+velocityCalibration.configure({ calibratedVelocity: () => null });
 const { activeNotes, channelToNote } = await import('../../../repositories/webMidi/state');
 const { resetMidiState } = await import('../../../repositories/webMidi/lifecycle/resetMidiState');
 
@@ -127,8 +129,8 @@ describe('live Yeast release ownership across input reset', () => {
             const nextOff = vi.fn();
             const firstOn = vi.fn();
             const nextOn = vi.fn();
-            const firstControls = { noteOn: firstOn, noteOff: firstOff };
-            const nextControls = { noteOn: nextOn, noteOff: nextOff };
+            const firstControls = { ready: true, noteOn: firstOn, noteOff: firstOff };
+            const nextControls = { ready: true, noteOn: nextOn, noteOff: nextOff };
             const firstNode = {
                 deviceId: 'first',
                 type: deviceType,

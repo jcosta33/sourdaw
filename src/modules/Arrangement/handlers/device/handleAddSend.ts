@@ -44,13 +44,15 @@ function assessRequest(action: AddSendAction, context: HandlerValidationContext)
 }
 
 export const handleAddSend = createHandler<'addSend'>({
+    // Proven by the canReportConflict registry honesty spec; enables undo/redo step-over (#2881/#2878).
+    canReportConflict: true,
     canReapplyAfterDivergence: (action) => action.payload.expectedAbsent === true,
     validate: (action, context) => assessRequest(action, context).admitted,
     validationRefusalReason: (action, context) => {
         const assessment = assessRequest(action, context);
         return assessment.admitted ? null : assessment.reason;
     },
-    execute: (alpha) => {
+    execute: (alpha, context) => {
         const state = getTrackStoreState();
         const track = state?.tracks.find((candidate) => candidate.id === alpha.payload.trackId);
         const target = state?.tracks.find((candidate) => candidate.id === alpha.payload.busId);
@@ -58,7 +60,7 @@ export const handleAddSend = createHandler<'addSend'>({
             (track && !getTrackEligibility(track.kind).acceptsSend) ||
             (target && !getTrackEligibility(target.kind).acceptsRoutingEndpoint)
         ) {
-            if (alpha.payload.expectedAbsent) {
+            if (alpha.payload.expectedAbsent || context?.replaysRecordedHistory === true) {
                 return { status: 'conflict' };
             }
             return { status: 'no-write' };
@@ -97,21 +99,33 @@ export const handleAddSend = createHandler<'addSend'>({
         // The inverse expects the level this action is about to write, stated
         // linearly whatever form the forward action used.
         const requested = requestedLevel(alpha);
-        return {
-            label,
-            inverseAction:
-                existing || !requested.ok
-                    ? null
-                    : {
-                          type: 'removeSend',
-                          payload: {
-                              trackId: alpha.payload.trackId,
-                              busId: alpha.payload.busId,
-                              expectedLevel: requested.linear,
-                              expectedPreFader: alpha.payload.preFader ?? false,
-                          },
+        const preFader = alpha.payload.preFader ?? false;
+        const redoAction: Extract<AppAction, { type: 'addSend' }> | undefined =
+            existing || !requested.ok
+                ? undefined
+                : {
+                      type: 'addSend',
+                      payload: {
+                          trackId: alpha.payload.trackId,
+                          busId: alpha.payload.busId,
+                          level: requested.linear,
+                          preFader,
+                          expectedAbsent: true,
                       },
-        };
+                  };
+        let inverseAction: Extract<AppAction, { type: 'removeSend' }> | null = null;
+        if (!existing && requested.ok) {
+            inverseAction = {
+                type: 'removeSend',
+                payload: {
+                    trackId: alpha.payload.trackId,
+                    busId: alpha.payload.busId,
+                    expectedLevel: requested.linear,
+                    expectedPreFader: preFader,
+                },
+            };
+        }
+        return { label, inverseAction, redoAction };
     },
     previewExecution: 'isolated-project',
     requiresAbortCompensation: false,

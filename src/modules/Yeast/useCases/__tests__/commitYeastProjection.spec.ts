@@ -116,4 +116,18 @@ describe('commitYeastProjection', () => {
 
         expect(mocks.restoreGrooveAssignment).toHaveBeenCalledOnce();
     });
+
+    it('pushes the runtime projection when deferRuntime is omitted', () => {
+        commitYeastProjection(mocks.yeastState.processors);
+
+        expect(mocks.setYeastRuntimeProjection).toHaveBeenCalledOnce();
+    });
+
+    it('commits the store and reconciles groove assignments without updating the runtime when deferRuntime is true', () => {
+        expect(commitYeastProjection([mocks.yeastState.processors[0]!], { deferRuntime: true })).toBe(true);
+
+        expect(mocks.yeastState.processors.map((processor) => processor.id)).toEqual(['groove-live']);
+        expect(mocks.restoreGrooveAssignment).toHaveBeenCalledOnce();
+        expect(mocks.setYeastRuntimeProjection).not.toHaveBeenCalled();
+    });
 });

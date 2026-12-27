@@ -124,3 +124,69 @@ describe('handleRestoreTrackSoloStates — describe', () => {
         expect(result.inverseAction).toBeNull();
     });
 });
+
+describe('handleRestoreTrackSoloStates — conflict and batch compensation', () => {
+    it('declares canReportConflict true', () => {
+        expect(handleRestoreTrackSoloStates.canReportConflict).toBe(true);
+    });
+
+    it('certifies reapplication after divergence only for non-empty matching unique track ids', () => {
+        expect(
+            handleRestoreTrackSoloStates.canReapplyAfterDivergence?.({
+                type: 'restoreTrackSoloStates',
+                payload: {
+                    expected: [{ trackId: 't1', soloed: false }],
+                    replacement: [{ trackId: 't1', soloed: true }],
+                },
+            })
+        ).toBe(true);
+        expect(
+            handleRestoreTrackSoloStates.canReapplyAfterDivergence?.({
+                type: 'restoreTrackSoloStates',
+                payload: { expected: [], replacement: [] },
+            })
+        ).toBe(false);
+        expect(
+            handleRestoreTrackSoloStates.canReapplyAfterDivergence?.({
+                type: 'restoreTrackSoloStates',
+                payload: {
+                    expected: [{ trackId: 't1', soloed: false }],
+                    replacement: [{ trackId: 't2', soloed: true }],
+                },
+            })
+        ).toBe(false);
+        expect(
+            handleRestoreTrackSoloStates.canReapplyAfterDivergence?.({
+                type: 'restoreTrackSoloStates',
+                payload: {
+                    expected: [{ trackId: '', soloed: false }],
+                    replacement: [{ trackId: '', soloed: true }],
+                },
+            })
+        ).toBe(false);
+    });
+
+    it('validates against planned solo state after earlier batch actions', () => {
+        setTracks([
+            { id: 't1', soloed: true, devices: [] } as never,
+            { id: 't2', soloed: false, devices: [] } as never,
+        ]);
+        const clear = { type: 'clearSolos' as const };
+        const restore = {
+            type: 'restoreTrackSoloStates' as const,
+            payload: {
+                expected: [{ trackId: 't1', soloed: false }],
+                replacement: [{ trackId: 't1', soloed: true }],
+            },
+        };
+        const afterClear = { actions: [clear, restore], actionIndex: 1 };
+        const withoutClear = { actions: [restore], actionIndex: 0 };
+
+        expect(handleRestoreTrackSoloStates.validate?.(restore, afterClear)).toBe(true);
+        expect(handleRestoreTrackSoloStates.validationRefusalReason?.(restore, afterClear)).toBeNull();
+        expect(handleRestoreTrackSoloStates.validate?.(restore, withoutClear)).toBe(false);
+        expect(handleRestoreTrackSoloStates.validationRefusalReason?.(restore, withoutClear)).toBe(
+            'Track solo states changed after the edit this restores'
+        );
+    });
+});

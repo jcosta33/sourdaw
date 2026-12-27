@@ -506,6 +506,34 @@ describe('TrackDevicesSection', () => {
         expect(screen.getByLabelText('Open editor for Persisted CLAP')).toBeInTheDocument();
     });
 
+    it('keeps a slot available when its plugin moved and only its portable id finds it', () => {
+        mockGetPlatformCapabilities.mockReturnValue({ hasNativePlugins: true });
+        mockScanState.mockReturnValue({
+            scannedPlugins: [{ id: 'new-path', descriptor_id: 'com.vendor.moved', name: 'Moved', format: 'clap' }],
+        });
+        mockActivationState.mockReturnValue({ byInstanceId: { 'moved-instance': { status: 'active' } } });
+        const trackWithMovedPlugin: Track = {
+            ...mockTrack,
+            devices: [
+                {
+                    id: 'moved-slot',
+                    name: 'Moved CLAP',
+                    type: 'external-plugin',
+                    bypassed: false,
+                    parameterValues: {},
+                    externalPluginId: 'old-path',
+                    externalPluginPortableId: 'clap:com.vendor.moved',
+                    externalInstanceId: 'moved-instance',
+                },
+            ],
+        };
+
+        render(<TrackDevicesSection track={trackWithMovedPlugin} onSelectDevice={mockOnSelectDevice} />);
+
+        expect(screen.queryByText('Unavailable')).not.toBeInTheDocument();
+        expect(screen.getByLabelText('Bypass Moved CLAP')).toBeEnabled();
+    });
+
     it('surfaces activation failure and retries without changing project state', () => {
         mockGetPlatformCapabilities.mockReturnValue({ hasNativePlugins: true });
         mockScanState.mockReturnValue({
@@ -532,12 +560,94 @@ describe('TrackDevicesSection', () => {
         render(<TrackDevicesSection track={trackWithFailedClap} onSelectDevice={mockOnSelectDevice} />);
 
         expect(screen.getByText('Unavailable')).toBeInTheDocument();
+        expect(screen.getByText('Native activation failed')).toBeVisible();
+        expect(screen.getByTestId('choice-card')).toHaveAttribute('title', 'Native activation failed');
+        expect(screen.getByLabelText('Retry Broken CLAP')).toHaveAccessibleDescription('Native activation failed');
         fireEvent.click(screen.getByLabelText('Retry Broken CLAP'));
         expect(mockProjectTrackToLiveStrip).toHaveBeenCalledWith({
             trackId: 'track-1',
             activateDormantExternalPlugins: true,
         });
         expect(mockExecuteUserAppAction).not.toHaveBeenCalled();
+    });
+
+    it('shows why a plugin that is not among the scanned ones did not load, in full', () => {
+        const message =
+            'Big Reverb (CLAP) is not among the scanned plugins. Its settings are kept in the project. ' +
+            'Install it and scan plugin folders. Plugin com.vendor.reverb is not in the plugin registry.';
+        mockGetPlatformCapabilities.mockReturnValue({ hasNativePlugins: true });
+        mockActivationState.mockReturnValue({
+            byInstanceId: { 'missing-instance': { status: 'error', message } },
+        });
+
+        render(
+            <TrackDevicesSection
+                track={externalPluginTrack('path-hash', 'missing-instance', 'Big Reverb')}
+                onSelectDevice={mockOnSelectDevice}
+            />
+        );
+
+        expect(screen.getByText('Unavailable')).toBeInTheDocument();
+        expect(screen.getByText(message)).toBeVisible();
+        expect(screen.getByTestId('choice-card')).toHaveAttribute('title', message);
+        expect(screen.getByLabelText('Retry Big Reverb')).toHaveAccessibleDescription(message);
+    });
+
+    it('dims the parts of a failed slot around its reason, not the reason', () => {
+        const message = 'Big Reverb stopped responding';
+        mockGetPlatformCapabilities.mockReturnValue({ hasNativePlugins: true });
+        mockActivationState.mockReturnValue({
+            byInstanceId: { 'missing-instance': { status: 'error', message } },
+        });
+
+        render(
+            <TrackDevicesSection
+                track={externalPluginTrack('path-hash', 'missing-instance', 'Big Reverb')}
+                onSelectDevice={mockOnSelectDevice}
+            />
+        );
+
+        expect(screen.getByText(message).closest('.opacity-50')).toBeNull();
+        expect(screen.getByText('Big Reverb').closest('.opacity-50')).not.toBeNull();
+        expect(screen.getByText('Unavailable').closest('.opacity-50')).not.toBeNull();
+        expect(screen.getByLabelText('Retry Big Reverb').closest('.opacity-50')).not.toBeNull();
+    });
+
+    it('shows only that a failed slot is unavailable when the failure recorded no reason', () => {
+        mockGetPlatformCapabilities.mockReturnValue({ hasNativePlugins: true });
+        mockActivationState.mockReturnValue({ byInstanceId: { 'silent-instance': { status: 'error' } } });
+
+        render(
+            <TrackDevicesSection
+                track={externalPluginTrack('path-hash', 'silent-instance', 'Silent CLAP')}
+                onSelectDevice={mockOnSelectDevice}
+            />
+        );
+
+        expect(screen.getByText('Unavailable')).toBeInTheDocument();
+        expect(screen.queryByTestId('device-activation-message-external-slot')).not.toBeInTheDocument();
+        expect(screen.getByTestId('choice-card')).not.toHaveAttribute('title');
+        expect(screen.getByLabelText('Retry Silent CLAP')).not.toHaveAttribute('aria-describedby');
+    });
+
+    it('keeps an editor failure in the title of a failed slot, with the load reason still visible', () => {
+        mockGetPlatformCapabilities.mockReturnValue({ hasNativePlugins: true });
+        mockGuiState.mockReturnValue({
+            byInstanceId: { 'both-instance': { isOpen: false, error: 'Plugin GUI is already open' } },
+        });
+        mockActivationState.mockReturnValue({
+            byInstanceId: { 'both-instance': { status: 'error', message: 'Native activation failed' } },
+        });
+
+        render(
+            <TrackDevicesSection
+                track={externalPluginTrack('path-hash', 'both-instance', 'Both CLAP')}
+                onSelectDevice={mockOnSelectDevice}
+            />
+        );
+
+        expect(screen.getByTestId('choice-card')).toHaveAttribute('title', 'Plugin GUI is already open');
+        expect(screen.getByText('Native activation failed')).toBeVisible();
     });
 
     it('surfaces a degraded plugin that activated without a running native engine and keeps its editor control', () => {
@@ -603,15 +713,17 @@ describe('TrackDevicesSection', () => {
             />
         );
 
-        expect(screen.getByTestId('device-degraded-external-slot')).toHaveTextContent(reason);
-        expect(screen.getByTestId('device-degraded-external-slot')).toHaveClass('text-[length:var(--text-nano)]');
+        expect(screen.getByTestId('device-activation-message-external-slot')).toHaveTextContent(reason);
+        expect(screen.getByTestId('device-activation-message-external-slot')).toHaveClass(
+            'text-[length:var(--text-nano)]'
+        );
         // The editor failure keeps the hover title; the reason is not hidden by it.
         expect(screen.getByTestId('choice-card')).toHaveAttribute('title', 'Plugin GUI is already open');
         expect(screen.queryByText('Unavailable')).not.toBeInTheDocument();
         expect(screen.getByLabelText('Open editor for Out CLAP')).toBeEnabled();
     });
 
-    it('shows no degraded line on a healthy or failed slot', () => {
+    it('shows no activation message on a healthy slot', () => {
         mockGetPlatformCapabilities.mockReturnValue({ hasNativePlugins: true });
         mockScanState.mockReturnValue({
             scannedPlugins: [{ id: 'path-hash', name: 'Plain CLAP', format: 'clap' }],
@@ -627,7 +739,7 @@ describe('TrackDevicesSection', () => {
             />
         );
 
-        expect(screen.queryByTestId('device-degraded-external-slot')).not.toBeInTheDocument();
+        expect(screen.queryByTestId('device-activation-message-external-slot')).not.toBeInTheDocument();
     });
 
     it('leaves a healthy device without a degradation tooltip', () => {

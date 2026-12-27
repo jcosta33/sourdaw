@@ -7,7 +7,6 @@ import {
     createAutomergeStoragePreview,
     flushAutomergeStorageWrites,
 } from '#/infra/store/storage/createAutomergeStorage';
-import { clearHandlerRegistry, registerHandlerMap } from '#/modules/Command/stores';
 import { type ActionHandler, type AppAction } from '#/utils/handlerContract';
 
 import {
@@ -18,6 +17,7 @@ import {
     fillUndoReplayPreparationPort,
 } from '../../__tests__/fillRegisteredPorts';
 import { commandBatchIdempotencyStore } from '../../stores/commandBatchIdempotencyStore';
+import { clearHandlerRegistry, registerHandlerMap } from '../../stores/handlerRegistry';
 import { type ActionHistoryMetadata } from '../actionHistoryMetadataPort';
 import { commandBatchExecutionAuthorityPort } from '../commandBatchExecutionAuthorityPort';
 import { commandBatchIdempotencyPort } from '../commandBatchIdempotencyPort';

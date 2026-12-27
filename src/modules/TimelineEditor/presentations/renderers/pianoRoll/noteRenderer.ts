@@ -1,4 +1,5 @@
 import { clampMidiData7 } from '#/utils/midiData';
+import { canvasFont } from '#/utils/UI/canvasFont';
 
 import { type MidiNote } from '../../../models/MidiNoteViewTypes';
 import {
@@ -275,7 +276,7 @@ function drawActiveNote(input: ActiveNoteInput): void {
 
     if (w > 20 && rowHeight >= 12) {
         ctx.fillStyle = 'rgba(255,255,255,0.8)';
-        ctx.font = '9px system-ui';
+        ctx.font = canvasFont({ family: 'sans', sizePx: 9 });
         const noteName = NOTE_NAMES[display.pitch % 12] ?? '';
         ctx.fillText(`${noteName}${Math.floor(display.pitch / 12) - 1}`, x + 6, y + 11);
     }

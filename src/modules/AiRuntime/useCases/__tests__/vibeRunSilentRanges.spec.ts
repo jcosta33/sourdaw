@@ -43,7 +43,6 @@ import { generateToolPlanningOutcome } from '../llmOrchestration/inference';
 import { metricGoalStateCodec } from '../metricGoalStateCodec';
 import { sendChatMessage as sendChatMessageWithoutDocumentFlush } from '../sendChatMessage';
 
-import { readCreativeInterpretationCatalog, selectCreativeInterpretationCall } from './highLevelIntentWorkflowFixture';
 import { landProjectEdit } from './landProjectEdit';
 import { configureMetricGoalProject, metricGoalAudioBuffer, resetMetricGoalProject } from './metricGoalWorkflowFixture';
 
@@ -165,22 +164,6 @@ type ProviderRequest = { userMessage: string; schemas: readonly ToolSchema[] };
 type ScriptedPlanningTurn = (request: ProviderRequest) => ToolCallResult[];
 type Confirmation = NonNullable<typeof pendingActionConfirmationStore.value>['confirmations'][number];
 
-const briefIntake: ScriptedPlanningTurn = ({ userMessage, schemas }) => {
-    const catalog = readCreativeInterpretationCatalog(userMessage, schemas);
-    const base = selectCreativeInterpretationCall({ catalog, modeId: 'brief' });
-    return [
-        {
-            ...base,
-            id: 'brief-intake',
-            arguments: {
-                ...base.arguments,
-                answer: null,
-                metricIntent: { kind: 'non-acoustic', uncertainty: 'none', objectives: [] },
-            },
-        },
-    ];
-};
-
 function compileBrief(descriptor: string): ScriptedPlanningTurn {
     return () => [
         {
@@ -217,7 +200,7 @@ const proposeBrief: ScriptedPlanningTurn = () => [
 ];
 
 function scriptBriefRoute(descriptor = 'warm'): void {
-    const turns = [briefIntake, compileBrief(descriptor), proposeBrief];
+    const turns = [compileBrief(descriptor), proposeBrief];
     let calls = 0;
     vi.mocked(generateToolPlanningOutcome).mockImplementation(async (_system, userMessage, schemas) => {
         const turn = turns[calls];
@@ -347,7 +330,9 @@ function requireSchedule(card: Confirmation) {
 
 /** Re-seal a tampered plan's digests so only the tampered field can make the reader refuse it. */
 function resealed(
-    plan: Pick<MeasuredScheduledVibeRunPlan, 'briefRevision' | 'initial' | 'valueChoiceTier'> & { batches: unknown }
+    plan: Pick<MeasuredScheduledVibeRunPlan, 'briefRevision' | 'initial' | 'valueChoiceTier' | 'unmatchedQualities'> & {
+        batches: unknown;
+    }
 ): string {
     const initialDigest = digest(plan.initial);
     return JSON.stringify({
@@ -358,6 +343,7 @@ function resealed(
             batches: plan.batches,
             initialDigest,
             valueChoiceTier: plan.valueChoiceTier,
+            unmatchedQualities: plan.unmatchedQualities,
         }),
     });
 }

@@ -385,4 +385,128 @@ describe('loop-seam automation alignment at 44.1 kHz (#7610)', () => {
         const wrappedOverhang = rows.filter((row) => row.frame >= expectedStartFrame && row.frame < expectedCutFrame);
         expect(wrappedOverhang).toEqual(expectedOverhang);
     });
+
+    it('splits a compensated linear track-fader ramp crossing loopEnd at 44.1 kHz and pumps the overhang on wrap', async () => {
+        const expectedEndFrame = 132_300;
+        const loopLengthFrames = 88_200;
+        // Beat 2 (1.0s) holds 0.4; ramp 0.4 -> 0.8 runs beat 5.3..5.7 (2.65s..2.85s).
+        // Delayed by 11,025 frames (0.25s), it sounds from 127,890 (2.90s) to 136,710 (3.10s),
+        // crossing endFrame 132,300 (3.00s) exactly halfway at 0.6.
+        const faderLane = makeLane({
+            id: 'lane-gain-ramp',
+            parameterId: 'gain',
+            points: [
+                { beat: 2, value: 0.4, curve: 'step', tension: 0 },
+                { beat: 5.3, value: 0.4, curve: 'linear', tension: 0 },
+                { beat: 5.7, value: 0.8, curve: 'step', tension: 0 },
+            ],
+        });
+        automationStore.set({ lanes: [faderLane] });
+
+        nativeLiveGraphSession.compensationDelaysByStripId = new Map();
+        const uncompensated = readLiveAutomationWrites({
+            stripTracks: [TRACK],
+            sampleRate: SAMPLE_RATE,
+            regionStartSeconds: 1,
+            regionEndSeconds: 3,
+        });
+        nativeLiveGraphSession.compensationDelaysByStripId = new Map([[TRACK.id, compensationDelay]]);
+
+        const uncompRamp = uncompensated.entries
+            .find((entry) => entry.target.kind === 'track-fader')
+            ?.writes.find((write) => write.shape === 'ramp-to');
+        expect(uncompRamp).toBeDefined();
+        const uncompStartFrame = frameOf(uncompRamp!.startTime);
+        const uncompLandFrame = frameOf(uncompRamp!.landTime);
+        const expectedStartRampFrame = uncompStartFrame + expectedDelayFrames;
+        const expectedFoldedLandFrame = uncompLandFrame + expectedDelayFrames - loopLengthFrames;
+        const expectedCutValue =
+            0.4 +
+            ((0.8 - 0.4) * (expectedEndFrame - expectedStartRampFrame)) /
+                (uncompLandFrame + expectedDelayFrames - expectedStartRampFrame);
+
+        armNativeLiveAutomationWriter({
+            stripTracks: [TRACK],
+            sampleRate: SAMPLE_RATE,
+            programmeEndSeconds: 6,
+            positionSeconds: 1,
+            provenAfterBatch: 1,
+        });
+        await vi.waitFor(() => {
+            expect(applySpy).toHaveBeenCalled();
+            expect(nativeLiveAutomationWriter.inFlightEpoch).toBeNull();
+        });
+
+        const loopWrites =
+            nativeLiveAutomationWriter.pass?.loopTargets?.find((t) => t.target.kind === 'track-fader')?.writes ?? [];
+        expect(loopWrites).toEqual([
+            expect.objectContaining({ shape: 'step', time: expectedStartFrame / SAMPLE_RATE }),
+            expect.objectContaining({
+                shape: 'ramp-to',
+                startTime: (expectedStartFrame + 1) / SAMPLE_RATE,
+                landTime: expectedFoldedLandFrame / SAMPLE_RATE,
+                value: 0.8,
+            }),
+            expect.objectContaining({ shape: 'step', time: expectedCutFrame / SAMPLE_RATE, value: 0.4 }),
+            expect.objectContaining({
+                shape: 'step',
+                time: (expectedStartRampFrame - 1) / SAMPLE_RATE,
+                value: 0.4,
+            }),
+            expect.objectContaining({
+                shape: 'ramp-to',
+                startTime: expectedStartRampFrame / SAMPLE_RATE,
+                landTime: expectedEndFrame / SAMPLE_RATE,
+            }),
+        ]);
+        const anchor = loopWrites[0];
+        const preSeam = loopWrites[4];
+        expect(anchor?.shape === 'step' ? anchor.value : undefined).toBeCloseTo(expectedCutValue, 12);
+        expect(preSeam?.shape === 'ramp-to' ? preSeam.value : undefined).toBe(
+            anchor?.shape === 'step' ? anchor.value : undefined
+        );
+
+        await pumpNativeLiveAutomationWriter({
+            positionSeconds: 2.95,
+            loopWraps: 0,
+            batchesApplied: 1,
+            writerEpoch: nativeLiveAutomationWriter.epoch,
+        });
+        await vi.waitFor(() => {
+            expect(nativeLiveAutomationWriter.inFlightEpoch).toBeNull();
+        });
+        await pumpNativeLiveAutomationWriter({
+            positionSeconds: 1.0,
+            loopWraps: 1,
+            batchesApplied: 1,
+            writerEpoch: nativeLiveAutomationWriter.epoch,
+        });
+        await vi.waitFor(() => {
+            expect(nativeLiveAutomationWriter.inFlightEpoch).toBeNull();
+        });
+
+        const pumpedFader = applySpy.mock.calls.flatMap(([batch]) =>
+            batch.commands.filter(
+                (command): command is AudioGraphWriteParameterCommand =>
+                    command.kind === 'write-parameter' && command.target.kind === 'track-fader'
+            )
+        );
+        expect(
+            pumpedFader.some(
+                (cmd) =>
+                    cmd.write.shape === 'step' &&
+                    writeStartFrame(cmd.write) === expectedStartFrame &&
+                    Math.abs(cmd.write.value - expectedCutValue) < 1e-12
+            )
+        ).toBe(true);
+        expect(
+            pumpedFader.some(
+                (cmd) =>
+                    cmd.write.shape === 'ramp-to' &&
+                    writeStartFrame(cmd.write) === expectedStartFrame + 1 &&
+                    frameOf(cmd.write.landTime) === expectedFoldedLandFrame &&
+                    cmd.write.value === 0.8
+            )
+        ).toBe(true);
+    });
 });

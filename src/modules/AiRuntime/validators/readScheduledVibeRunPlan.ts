@@ -552,14 +552,15 @@ export function readScheduledVibeRunPlan(serialized: string): ScheduledVibeRunPl
     return lastRead.plan;
 }
 
-/** The measured plan's evidence, tier and digests, each checked as the planner sealed them. */
+/** The measured plan's evidence, tier, unmatched qualities and digests, each checked as the planner sealed them. */
 function readMeasuredPlan(
     value: Record<string, unknown>,
     briefRevision: number,
     batches: readonly ScheduledVibeRunBatch[]
 ): MeasuredScheduledVibeRunPlan | null {
     const tier = readValueChoiceTier(value.valueChoiceTier);
-    if (tier === 'invalid') {
+    const unmatchedQualities = value.unmatchedQualities === undefined ? undefined : readTexts(value.unmatchedQualities);
+    if (tier === 'invalid' || unmatchedQualities === null || unmatchedQualities?.length === 0) {
         return null;
     }
     if (
@@ -571,6 +572,7 @@ function readMeasuredPlan(
                 batches,
                 initialDigest: value.initialDigest,
                 valueChoiceTier: tier,
+                unmatchedQualities,
             })
     ) {
         return null;
@@ -583,10 +585,8 @@ function readMeasuredPlan(
         initialDigest: value.initialDigest,
         planDigest: value.planDigest,
     };
-    if (tier === undefined) {
-        return plan;
-    }
-    return { ...plan, valueChoiceTier: tier };
+    const withTier = tier === undefined ? plan : { ...plan, valueChoiceTier: tier };
+    return unmatchedQualities === undefined ? withTier : { ...withTier, unmatchedQualities };
 }
 
 /** An absent tier is a plan stored before it was recorded; any other unrecognised value is invalid. */

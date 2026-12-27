@@ -1,9 +1,17 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 
+import { defaultTrackState } from '#/modules/Arrangement/stores';
+import {
+    createTrack,
+    getAutomationParameterRange,
+    getAutomationParameterUnavailableReason,
+    setTrackStoreState,
+} from '#/modules/Arrangement/useCases';
 import { type AppAction, type HandlerDescribeResult } from '#/utils/handlerContract';
 
 import { createAutomationLane, type AutomationPoint } from '../../../models/Automation';
 import { automationStore } from '../../../stores/automationStore';
+import { setAutomationParameterRangeResolver } from '../../../useCases/automation/automationParameterRangeDependencies';
 import { handleAddAutomationLane } from '../handleAddAutomationLane';
 import { handleInvertAutomation } from '../handleInvertAutomation';
 import { handleQuantizeAutomation } from '../handleQuantizeAutomation';
@@ -57,6 +65,11 @@ function applyInverse(inverse: AppAction | null | undefined): boolean {
 describe('automation transform handlers — execute → undo restores pre-state', () => {
     beforeEach(() => {
         automationStore.set({ lanes: [] });
+        setAutomationParameterRangeResolver(getAutomationParameterRange, getAutomationParameterUnavailableReason);
+        setTrackStoreState({
+            ...defaultTrackState,
+            tracks: [createTrack({ id: 't9', name: 'Track 9', kind: 'audio', withoutDefaultDevice: true })],
+        });
     });
 
     const cases: Array<{

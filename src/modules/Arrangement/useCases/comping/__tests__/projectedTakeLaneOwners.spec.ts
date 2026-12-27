@@ -195,7 +195,7 @@ describe('projectedTakeLaneOwners split Undo prefix', () => {
             expect(projectedTakeLaneOwners([action], []).map((lane) => lane.id)).toEqual(['gone-lane']);
         });
 
-        it('projects take lanes restored by restoreTrack against live and restored clips', () => {
+        it('projects take lanes restored by restoreTrack preserving captured clipless takes alongside live takes', () => {
             const restoredClip = ClipDummy.create({ id: 'restored-clip', trackId: 'restored-track' });
             const restoredTake = { ...createTake(restoredClip.id, 'Restored take', 0, 4), id: 'restored-take' };
             const staleTake = { ...createTake('missing-clip', 'Missing take', 0, 4), id: 'stale-take' };
@@ -230,7 +230,12 @@ describe('projectedTakeLaneOwners split Undo prefix', () => {
             } satisfies AppAction;
 
             expect(projectedTakeLaneOwners([action], [])).toEqual([
-                { id: 'restored-lane', trackId: 'restored-track', takes: [restoredTake], activeCompRegions: [] },
+                {
+                    id: 'restored-lane',
+                    trackId: 'restored-track',
+                    takes: [restoredTake, staleTake],
+                    activeCompRegions: [],
+                },
             ]);
         });
 

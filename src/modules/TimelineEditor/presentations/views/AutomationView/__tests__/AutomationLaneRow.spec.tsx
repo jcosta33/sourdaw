@@ -64,9 +64,14 @@ vi.mock('#/utils/Styles/cn', () => ({
 }));
 
 vi.mock('../AutomationLaneHeader', () => ({
-    AutomationLaneHeader: (props: { currentValue: number | null }) => (
+    AutomationLaneHeader: (props: { currentValue: number | null; onCollapse?: () => void }) => (
         <div data-testid="lane-header" data-current-value={String(props.currentValue)}>
             Header
+            {props.onCollapse ? (
+                <button type="button" onClick={props.onCollapse}>
+                    collapse-lane
+                </button>
+            ) : null}
         </div>
     ),
 }));
@@ -216,6 +221,15 @@ describe('AutomationLaneRow', () => {
     it('should render lane header', () => {
         render(<AutomationLaneRow {...defaultProps} />);
         expect(screen.getByTestId('lane-header')).toBeInTheDocument();
+        expect(screen.queryByRole('button', { name: 'collapse-lane' })).not.toBeInTheDocument();
+    });
+
+    it('should forward onCollapse to the lane header when provided', () => {
+        const onCollapse = vi.fn();
+        render(<AutomationLaneRow {...defaultProps} onCollapse={onCollapse} />);
+
+        fireEvent.click(screen.getByRole('button', { name: 'collapse-lane' }));
+        expect(onCollapse).toHaveBeenCalledTimes(1);
     });
 
     it('should render lane controls', () => {

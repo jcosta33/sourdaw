@@ -58,7 +58,8 @@ export function defaultNativeStatusForTemplate(templatePath: string): 'Todo' | '
     return fail(`no native status default for issue template: ${stem}`);
 }
 
-const USAGE = 'pnpm issue:file <template> --title <title> --fields <json> [--create] [--milestone <value>]';
+const USAGE =
+    'pnpm issue:file <template> --title <title> --fields <json> [--label <name>]... [--create] [--milestone <value>]';
 
 export function resolveTemplatePath(templatesDir: string, name: string): string {
     const canonicalName = name.toLowerCase();
@@ -139,16 +140,45 @@ export function titleSubject(title: string): string {
     return title.trim();
 }
 
+const NON_DESCRIPTIVE_LABELS = new Set(['', 'tracking', 'needs-evidence']);
+const FORBIDDEN_FILING_PREFIXES = ['status:', 'project:', 'ci:'];
+
+export function isDescriptiveLabel(label: string): boolean {
+    const normalized = label.trim().toLowerCase();
+    if (NON_DESCRIPTIVE_LABELS.has(normalized) || normalized.startsWith('priority:')) {
+        return false;
+    }
+    return !isForbiddenFilingLabel(normalized);
+}
+
+function isForbiddenFilingLabel(label: string): boolean {
+    const normalized = label.trim().toLowerCase();
+    return FORBIDDEN_FILING_PREFIXES.some((prefix) => normalized.startsWith(prefix));
+}
+
+function appendUniqueLabel(labels: string[], seen: Set<string>, label: string): void {
+    const key = label.toLowerCase();
+    if (seen.has(key)) {
+        return;
+    }
+    seen.add(key);
+    labels.push(label);
+}
+
 export function renderIssueSubmission(
     form: IssueForm,
-    input: { title: string; fields: Record<string, string> }
+    input: { title: string; fields: Record<string, string>; labels?: readonly string[] }
 ): IssueSubmission {
     if (titleSubject(input.title) === '') {
         fail('title is empty');
     }
     assertKnownFields(form, input.fields);
     const sections: string[] = [];
-    const labels = [...form.labels];
+    const labels: string[] = [];
+    const seenLabels = new Set<string>();
+    for (const label of form.labels) {
+        appendUniqueLabel(labels, seenLabels, label);
+    }
     let scope: string | undefined;
     let callerScope: string | undefined;
     for (const field of form.fields) {
@@ -167,9 +197,24 @@ export function renderIssueSubmission(
             callerScope = raw.trim();
         }
         if (field.id === 'priority' && /^P[0-3]$/.test(value)) {
-            labels.push(`priority:${value}`);
+            appendUniqueLabel(labels, seenLabels, `priority:${value}`);
         }
         sections.push(`### ${field.label}\n\n${value}`);
+    }
+    for (const rawLabel of input.labels ?? []) {
+        const trimmed = rawLabel.trim();
+        if (trimmed === '') {
+            fail('--label is empty');
+        }
+        if (isForbiddenFilingLabel(trimmed)) {
+            fail(`label is not allowed when filing issues: ${trimmed}`);
+        }
+        appendUniqueLabel(labels, seenLabels, trimmed);
+    }
+    if (!labels.some(isDescriptiveLabel)) {
+        fail(
+            'issue requires at least one descriptive label (pass --label <name>; priority:*, tracking, and needs-evidence do not classify the issue)'
+        );
     }
     return {
         title: composeIssueTitle(form.titlePrefix, input.title, scope, callerScope),
@@ -193,9 +238,10 @@ export function parseCliArgs(args: string[]): {
     title?: string;
     fieldsPath?: string;
     milestone?: string;
+    labels: string[];
 } {
     if (args[0] === '--help') {
-        return { help: true, create: false };
+        return { help: true, create: false, labels: [] };
     }
     const template = args[0];
     if (template === undefined || template.startsWith('--')) {
@@ -204,6 +250,7 @@ export function parseCliArgs(args: string[]): {
     let title: string | undefined;
     let fieldsPath: string | undefined;
     let milestone: string | undefined;
+    const labels: string[] = [];
     let create = false;
     for (let index = 1; index < args.length; index += 1) {
         const flag = args[index];
@@ -222,6 +269,11 @@ export function parseCliArgs(args: string[]): {
             index += 1;
             continue;
         }
+        if (flag === '--label') {
+            labels.push(optionValue(flag, value));
+            index += 1;
+            continue;
+        }
         if (flag === '--milestone') {
             if (milestone !== undefined) {
                 fail('duplicate option: --milestone');
@@ -232,7 +284,7 @@ export function parseCliArgs(args: string[]): {
         }
         fail(`unknown option: ${flag}`);
     }
-    return { help: false, create, template, title, fieldsPath, milestone };
+    return { help: false, create, template, title, fieldsPath, milestone, labels };
 }
 
 function optionValue(flag: string, value: string | undefined): string {
@@ -525,6 +577,8 @@ export function runCli(argv: string[], runGh: GhRunner = spawnGh): number {
             console.log(`Usage: ${USAGE}`);
             console.log('');
             console.log('Renders a tracker issue from .github/ISSUE_TEMPLATE using field ids as JSON.');
+            console.log('--label <name> is repeatable; generic forms without a default descriptive label require');
+            console.log('at least one descriptive --label (priority:*, tracking, and needs-evidence do not count).');
             console.log('--create files it with gh.');
             console.log('--milestone matches an open milestone by title, case-insensitively; a milestone');
             console.log('number does not resolve and nothing is filed. --create also sets the native issue');
@@ -540,6 +594,7 @@ export function runCli(argv: string[], runGh: GhRunner = spawnGh): number {
         const submission = renderIssueSubmission(form, {
             title: parsed.title,
             fields: readFields(parsed.fieldsPath),
+            labels: parsed.labels,
         });
         if (!parsed.create) {
             process.stdout.write(`${JSON.stringify(submission, null, 2)}\n`);

@@ -3,12 +3,15 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { trackStore } from '#/modules/Arrangement/stores';
 import { preferencesStore } from '#/modules/Preferences/stores';
 import { defaultPreferences } from '#/modules/Preferences/useCases';
+import { tempoMapStore, type TempoMapStoreState } from '#/modules/Transport/stores';
 
 import { elasticAudioStore, defaultElasticAudioState } from '../../../stores/elasticAudio';
 import { cancelTransientDetection } from '../cancelTransientDetection';
 import { detectTransientsForClip } from '../detectTransientsForClip';
 import { setElasticRootIdentityProvider } from '../setElasticRootIdentityProvider';
 import { transientDetectionLifecycle } from '../transientDetectionLifecycle';
+
+type TempoChange = TempoMapStoreState['changes'][number];
 
 const mocks = vi.hoisted(() => ({ read: vi.fn(), root: 'root-1', tempo: 120 }));
 vi.mock('../readProductTransientOnsets', () => ({ readProductTransientOnsets: mocks.read }));
@@ -68,6 +71,8 @@ describe('product transient Worker source lifetime', () => {
     afterEach(() => {
         cancelTransientDetection('clip-1');
         setElasticRootIdentityProvider(null);
+        tempoMapStore.trySet({ changes: [] });
+        trackStore.trySet({ tracks: [], selectedTrackId: null, ghostClips: [] });
         vi.restoreAllMocks();
         vi.useRealTimers();
     });
@@ -172,6 +177,115 @@ describe('product transient Worker source lifetime', () => {
         expect(await detectTransientsForClip('clip-1', 0.5)).toEqual({ status: 'failed', code: 'analysis-failed' });
         expect((await detectTransientsForClip('clip-1', 0.5)).status).toBe('complete');
     });
+
+    function placeClipAtBeat(startBeat: number, changes: TempoChange[]): void {
+        trackStore.trySet({
+            tracks: [
+                {
+                    id: 'track-1',
+                    name: 'Audio',
+                    type: 'audio',
+                    clips: [
+                        {
+                            id: 'clip-1',
+                            trackId: 'track-1',
+                            type: 'audio',
+                            audioBufferId: 'buf-1',
+                            startBeat,
+                            endBeat: startBeat + 8,
+                            name: 'Clip',
+                            notes: [],
+                            color: '#888',
+                            muted: false,
+                            loopEnabled: false,
+                            loopLength: 8,
+                        },
+                    ],
+                    muted: false,
+                    solo: false,
+                    armed: false,
+                    volume: 1,
+                    pan: 0,
+                    color: '#888',
+                    height: 60,
+                    collapsed: false,
+                    effects: [],
+                    sends: [],
+                    inputMonitor: false,
+                } as unknown as NonNullable<typeof trackStore.value>['tracks'][number],
+            ],
+            selectedTrackId: 'track-1',
+            ghostClips: [],
+        });
+        tempoMapStore.trySet({ changes });
+    }
+
+    it('captures clip-start tempo from tempoMapStore on a stepped tempo change', async () => {
+        mocks.tempo = 120;
+        placeClipAtBeat(4, [
+            { id: 'base', beat: 0, tempo: 120, curve: 'instant' },
+            { id: 'half', beat: 4, tempo: 60, curve: 'instant' },
+        ]);
+
+        const result = await detectTransientsForClip('clip-1', 0.5);
+        expect(result.status).toBe('complete');
+        if (result.status !== 'complete') {
+            throw new Error('Expected completed analysis');
+        }
+        expect(result.tempo).toBe(60);
+        expect(result.isCurrent()).toBe(true);
+    });
+
+    it('captures clip-start tempo from tempoMapStore on a linear tempo ramp', async () => {
+        mocks.tempo = 120;
+        placeClipAtBeat(2, [
+            { id: 'start', beat: 0, tempo: 60, curve: 'linear' },
+            { id: 'end', beat: 4, tempo: 120, curve: 'instant' },
+        ]);
+
+        const result = await detectTransientsForClip('clip-1', 0.5);
+        expect(result.status).toBe('complete');
+        if (result.status !== 'complete') {
+            throw new Error('Expected completed analysis');
+        }
+        expect(result.tempo).toBe(90);
+        expect(result.isCurrent()).toBe(true);
+    });
+
+    it('revokes isCurrent and aborts in-flight detection when tempoMapStore changes the clip-start tempo', async () => {
+        mocks.tempo = 120;
+        placeClipAtBeat(4, [
+            { id: 'base', beat: 0, tempo: 120, curve: 'instant' },
+            { id: 'half', beat: 4, tempo: 60, curve: 'instant' },
+        ]);
+        const entered = Promise.withResolvers<void>();
+        const release = Promise.withResolvers<void>();
+        let observedSignal: AbortSignal | undefined;
+        mocks.read.mockImplementationOnce(async (input: { signal?: AbortSignal }) => {
+            observedSignal = input.signal;
+            entered.resolve();
+            await release.promise;
+            return { status: 'complete', hits: [], identity: { clipId: 'clip-1' }, isCurrent: () => true };
+        });
+
+        const request = detectTransientsForClip('clip-1', 0.5);
+        await entered.promise;
+        expect(observedSignal?.aborted).toBe(false);
+
+        tempoMapStore.trySet({
+            changes: [
+                { id: 'base', beat: 0, tempo: 120, curve: 'instant' },
+                { id: 'changed', beat: 4, tempo: 90, curve: 'instant' },
+            ],
+        });
+        expect(observedSignal?.aborted).toBe(true);
+
+        release.resolve();
+        const result = await request;
+        expect(result.status === 'complete' ? result.isCurrent() : result.code === 'cancelled').toBe(
+            result.status !== 'complete'
+        );
+    });
 });
 
 describe('scoped product preparation consumer', () => {
@@ -191,6 +305,8 @@ describe('scoped product preparation consumer', () => {
     afterEach(() => {
         cancelTransientDetection('clip-1');
         setElasticRootIdentityProvider(null);
+        tempoMapStore.trySet({ changes: [] });
+        trackStore.trySet({ tracks: [], selectedTrackId: null, ghostClips: [] });
         vi.restoreAllMocks();
         vi.useRealTimers();
     });
@@ -320,11 +436,14 @@ describe('scoped product preparation consumer', () => {
                 await vi.advanceTimersByTimeAsync(30_001);
             }
             deliverQueuedTask?.call(task.channel.port1, new MessageEvent('message'));
+            let expected: { status: 'failed'; code: 'analysis-timed-out' } | { status: 'consumed'; value: boolean } = {
+                status: 'consumed',
+                value: false,
+            };
             if (kind === 'deadline') {
-                expect(await request).toEqual({ status: 'failed', code: 'analysis-timed-out' });
-            } else {
-                expect(await request).toEqual({ status: 'consumed', value: false });
+                expected = { status: 'failed', code: 'analysis-timed-out' };
             }
+            expect(await request).toEqual(expected);
             expect(task.closeReceiver).toHaveBeenCalledOnce();
             expect(task.closeSender).toHaveBeenCalledOnce();
             expect(vi.getTimerCount()).toBe(0);
@@ -391,13 +510,16 @@ describe('scoped product preparation consumer', () => {
                 }
                 return ready.isCurrent();
             });
-            if (outcome === 'consumer-error') {
-                await expect(request).rejects.toThrow('consumer stopped');
-            } else if (outcome === 'refusal') {
-                expect(await request).toEqual({ status: 'failed', code: 'stale-source' });
-            } else {
-                expect(await request).toEqual({ status: 'consumed', value: true });
-            }
+            const settled = request.then(
+                (value) => ({ ok: true as const, value }),
+                (error: Error) => ({ ok: false as const, message: error.message })
+            );
+            const expectedByOutcome = {
+                'consumer-error': { ok: false, message: 'consumer stopped' },
+                refusal: { ok: true, value: { status: 'failed', code: 'stale-source' } },
+                success: { ok: true, value: { status: 'consumed', value: true } },
+            };
+            expect(await settled).toEqual(expectedByOutcome[outcome]);
             expect(subscribe).toHaveBeenCalledOnce();
             expect(unsubscribe).toHaveBeenCalledOnce();
         }

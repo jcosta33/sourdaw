@@ -9,6 +9,7 @@ import { setlistStore, type SetlistItem, type SetlistState } from '../../../stor
 import { advanceSetlistItemEnd } from '../advanceSetlistItemEnd';
 import { goToItem } from '../goToItem';
 import { removeSetlistItem } from '../removeSetlistItem';
+import { updateSetlistItem } from '../updateSetlistItem';
 
 type EventBusShape = {
     emit: ReturnType<typeof vi.fn>;
@@ -551,5 +552,99 @@ describe('advanceSetlistItemEnd', () => {
 
         expect(setlistStore.value?.currentIndex).toBe(0);
         expect(stopPlayback).not.toHaveBeenCalled();
+    });
+
+    it('advances through consecutive items using each item duration at 120 BPM', () => {
+        seed({
+            autoAdvance: true,
+            currentIndex: 0,
+            items: [
+                makeItem({ id: 'a', autoStop: false, gapSeconds: 1, estimatedDuration: 5 }),
+                makeItem({ id: 'b', autoStop: false, gapSeconds: 0, estimatedDuration: 8 }),
+            ],
+        });
+        armAtBeat(0);
+
+        // At 120 BPM, 5s = 10 beats.
+        playheadPositionRef.current = 10;
+        advanceSetlistItemEnd();
+        expect(setlistStore.value?.currentIndex).toBe(0);
+        vi.advanceTimersByTime(999);
+        expect(setlistStore.value?.currentIndex).toBe(0);
+        vi.advanceTimersByTime(1);
+        expect(setlistStore.value?.currentIndex).toBe(1);
+
+        // Re-arm for item b at beat 10; 5s (10 beats) should not end item b.
+        playheadPositionRef.current = 10;
+        advanceSetlistItemEnd();
+        playheadPositionRef.current = 20;
+        advanceSetlistItemEnd();
+        vi.runOnlyPendingTimers();
+        expect(stopPlayback).not.toHaveBeenCalled();
+
+        // At 8s (16 beats from beat 10 = beat 26), last item stops playback.
+        playheadPositionRef.current = 26;
+        advanceSetlistItemEnd();
+        vi.runOnlyPendingTimers();
+        expect(stopPlayback).toHaveBeenCalledTimes(1);
+        expect(setlistStore.value?.currentIndex).toBe(1);
+    });
+
+    it('applies estimatedDuration edits made while playing on the next observer check', () => {
+        seed({
+            autoAdvance: true,
+            currentIndex: 0,
+            items: [
+                makeItem({ id: 'a', autoStop: false, gapSeconds: 0, estimatedDuration: 180 }),
+                makeItem({ id: 'b', autoStop: false, gapSeconds: 0, estimatedDuration: 180 }),
+            ],
+        });
+        armAtBeat(0);
+
+        // Shorten item a from 180s to 5s (10 beats at 120 BPM).
+        updateSetlistItem('a', { estimatedDuration: 5 });
+        playheadPositionRef.current = 10;
+        advanceSetlistItemEnd();
+        vi.runOnlyPendingTimers();
+        expect(setlistStore.value?.currentIndex).toBe(1);
+
+        // Setting item b to 0 disables auto-end on the next check.
+        playheadPositionRef.current = 10;
+        advanceSetlistItemEnd();
+        updateSetlistItem('b', { estimatedDuration: 0 });
+        playheadPositionRef.current = 1000;
+        advanceSetlistItemEnd();
+        vi.runOnlyPendingTimers();
+        expect(stopPlayback).not.toHaveBeenCalled();
+    });
+
+    it('delays end when estimatedDuration is extended while playing and keeps a pending gap advance', () => {
+        seed({
+            autoAdvance: true,
+            currentIndex: 0,
+            items: [
+                makeItem({ id: 'a', autoStop: false, gapSeconds: 2, estimatedDuration: 5 }),
+                makeItem({ id: 'b', autoStop: false, gapSeconds: 0, estimatedDuration: 8 }),
+            ],
+        });
+        armAtBeat(0);
+
+        // Extend item a from 5s (10 beats) to 20s (40 beats) at 120 BPM.
+        updateSetlistItem('a', { estimatedDuration: 20 });
+        playheadPositionRef.current = 10;
+        advanceSetlistItemEnd();
+        vi.runOnlyPendingTimers();
+        expect(setlistStore.value?.currentIndex).toBe(0);
+
+        playheadPositionRef.current = 40;
+        advanceSetlistItemEnd();
+        expect(setlistStore.value?.currentIndex).toBe(0);
+
+        // Editing estimatedDuration during the pending gap does not cancel the scheduled advance.
+        updateSetlistItem('a', { estimatedDuration: 60 });
+        vi.advanceTimersByTime(1999);
+        expect(setlistStore.value?.currentIndex).toBe(0);
+        vi.advanceTimersByTime(1);
+        expect(setlistStore.value?.currentIndex).toBe(1);
     });
 });

@@ -63,30 +63,36 @@ const DistortionLayout = ({ device, trackId, parameters }: DeviceLayoutProps): R
 
     return (
         <Stack gap={3}>
-            <SectionHeader title="Waveshaper" />
-            <Row align="stretch" justify="center">
-                {driveParameter ? (
-                    <InteractiveDistortionCurve
-                        {...curveValues}
-                        param={driveParameter}
-                        device={device}
-                        trackId={trackId}
-                    />
-                ) : (
-                    <DistortionCurve {...curveValues} width={160} height={130} />
-                )}
-            </Row>
-            <SectionHeader title="Controls" />
-            <ParamCardGrid>
-                {filterParams(parameters, ['dist-drive', 'dist-tone']).map((param) => (
-                    <Param key={param.id} param={param} device={device} trackId={trackId} />
-                ))}
-            </ParamCardGrid>
-            <ParamCardGrid>
-                {filterParams(parameters, ['dist-output', 'dist-mix']).map((param) => (
-                    <Param key={param.id} param={param} device={device} trackId={trackId} />
-                ))}
-            </ParamCardGrid>
+            <div>
+                <SectionHeader title="Waveshaper" />
+                <Row align="stretch" justify="center">
+                    {driveParameter ? (
+                        <InteractiveDistortionCurve
+                            {...curveValues}
+                            param={driveParameter}
+                            device={device}
+                            trackId={trackId}
+                        />
+                    ) : (
+                        <DistortionCurve {...curveValues} width={160} height={130} />
+                    )}
+                </Row>
+            </div>
+            <div>
+                <SectionHeader title="Controls" />
+                <Stack gap={3}>
+                    <ParamCardGrid>
+                        {filterParams(parameters, ['dist-drive', 'dist-tone']).map((param) => (
+                            <Param key={param.id} param={param} device={device} trackId={trackId} />
+                        ))}
+                    </ParamCardGrid>
+                    <ParamCardGrid>
+                        {filterParams(parameters, ['dist-output', 'dist-mix']).map((param) => (
+                            <Param key={param.id} param={param} device={device} trackId={trackId} />
+                        ))}
+                    </ParamCardGrid>
+                </Stack>
+            </div>
         </Stack>
     );
 };

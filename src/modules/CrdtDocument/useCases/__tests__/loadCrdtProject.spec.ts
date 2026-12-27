@@ -24,6 +24,8 @@ const mocks = vi.hoisted(() => ({
         >(),
     loadPersistenceSnapshotFromIdb: vi.fn<() => Promise<TestPersistenceSnapshot | null>>(),
     adoptSnapshot: vi.fn<(snapshot: TestPersistenceSnapshot) => void>(),
+    adoptInstalledSnapshot:
+        vi.fn<(input: { snapshot: TestPersistenceSnapshot; durableHeadsByDoc?: Map<string, string[]> }) => void>(),
     getDoc: vi.fn<(docId: string) => unknown>(),
     replaceDoc: vi.fn<(docId: string, doc: unknown) => void>(),
 }));
@@ -44,9 +46,16 @@ vi.mock('../runCrdtPersistenceLoad', () => ({
         async (
             operation: (input: {
                 shouldCommit: () => boolean;
+                adoptInstalledSnapshot: (input: {
+                    snapshot: TestPersistenceSnapshot;
+                    durableHeadsByDoc?: Map<string, string[]>;
+                }) => void;
             }) => Promise<{ loaded: boolean; snapshot: TestPersistenceSnapshot | null }>
         ) => {
-            const result = await operation({ shouldCommit: () => true });
+            const result = await operation({
+                shouldCommit: () => true,
+                adoptInstalledSnapshot: mocks.adoptInstalledSnapshot,
+            });
             if (result.snapshot) {
                 mocks.adoptSnapshot(result.snapshot);
             }
@@ -70,14 +79,19 @@ describe('loadCrdtProject', () => {
 
     it('should load from IDB and update the repository', async () => {
         const mockBundle = new Map<string, Uint8Array>();
+        const headsByDoc = new Map<string, string[]>([['root', ['head-1']]]);
         mocks.loadPersistenceSnapshotFromIdb.mockResolvedValue({
             authority: { epoch: 'test-project', revision: 1, rootLineage: 'main' },
             bundle: mockBundle,
         });
         let replayResetBeforeInstall: number | undefined;
+        let adoptCalledBeforeReset: number | undefined;
         mocks.loadAll.mockImplementationOnce(async ({ onInstalled }) => {
             replayResetBeforeInstall = vi.mocked(resetActionReplayAuthority).mock.calls.length;
-            onInstalled?.(new Map());
+            vi.mocked(resetActionReplayAuthority).mockImplementationOnce(() => {
+                adoptCalledBeforeReset = mocks.adoptInstalledSnapshot.mock.calls.length;
+            });
+            onInstalled?.(headsByDoc);
             return true;
         });
 
@@ -89,6 +103,14 @@ describe('loadCrdtProject', () => {
         expect(loadInput?.shouldCommit).toEqual(expect.any(Function));
         expect(loadInput?.onInstalled).toEqual(expect.any(Function));
         expect(replayResetBeforeInstall).toBe(0);
+        expect(adoptCalledBeforeReset).toBe(1);
+        expect(mocks.adoptInstalledSnapshot).toHaveBeenCalledWith({
+            snapshot: {
+                authority: { epoch: 'test-project', revision: 1, rootLineage: 'main' },
+                bundle: mockBundle,
+            },
+            durableHeadsByDoc: headsByDoc,
+        });
         expect(resetActionReplayAuthority).toHaveBeenCalledTimes(1);
         expect(mocks.adoptSnapshot).toHaveBeenCalledWith({
             authority: { epoch: 'test-project', revision: 1, rootLineage: 'main' },
@@ -102,6 +124,7 @@ describe('loadCrdtProject', () => {
         await expect(loadCrdtProject()).resolves.toBe(false);
 
         expect(mocks.loadAll).not.toHaveBeenCalled();
+        expect(mocks.adoptInstalledSnapshot).not.toHaveBeenCalled();
         expect(mocks.adoptSnapshot).not.toHaveBeenCalled();
         expect(resetActionReplayAuthority).not.toHaveBeenCalled();
     });
@@ -110,6 +133,7 @@ describe('loadCrdtProject', () => {
         await expect(loadCrdtProject()).resolves.toBe(false);
 
         expect(mocks.loadAll).not.toHaveBeenCalled();
+        expect(mocks.adoptInstalledSnapshot).not.toHaveBeenCalled();
         expect(resetActionReplayAuthority).not.toHaveBeenCalled();
     });
 
@@ -119,6 +143,7 @@ describe('loadCrdtProject', () => {
         await expect(loadCrdtProject({ shouldCommit })).resolves.toBe(false);
 
         expect(mocks.loadAll).not.toHaveBeenCalled();
+        expect(mocks.adoptInstalledSnapshot).not.toHaveBeenCalled();
         expect(mocks.adoptSnapshot).not.toHaveBeenCalled();
         expect(resetActionReplayAuthority).not.toHaveBeenCalled();
     });
@@ -136,6 +161,7 @@ describe('loadCrdtProject', () => {
         const loadInput = mocks.loadAll.mock.calls[0]?.[0];
         expect(loadInput?.bundle).toBeInstanceOf(Map);
         expect(loadInput?.shouldCommit?.()).toBe(true);
+        expect(mocks.adoptInstalledSnapshot).not.toHaveBeenCalled();
         expect(mocks.adoptSnapshot).not.toHaveBeenCalled();
         expect(resetActionReplayAuthority).not.toHaveBeenCalled();
     });
