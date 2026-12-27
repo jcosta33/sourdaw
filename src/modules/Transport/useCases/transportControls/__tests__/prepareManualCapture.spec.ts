@@ -71,24 +71,29 @@ function createAudioContextMock() {
     };
 }
 
+const nativeGeometry = {
+    isLooping: true,
+    loopStart: 8,
+    loopEnd: 16,
+    secondsAtBeat: (beat: number) => beat * 0.5,
+    beatAtSeconds: (seconds: number) => seconds * 2,
+};
+
 function nativeSnapshot(contextSeconds: number, songSeconds: number, loopWraps: number): NativeCaptureSnapshot {
     return {
         clockIdentity: 'clock-1',
-        admission: { serial: 1 },
+        admission: { geometry: nativeGeometry, admittedBatch: 1, serial: 1, located: false },
         contextSeconds,
         audibleContextSeconds: contextSeconds,
         songSeconds,
         loopWraps,
         forwardAuthorized: true,
-        quality: 'verified',
-        geometry: {
-            isLooping: true,
-            loopStart: 8,
-            loopEnd: 16,
-            secondsAtBeat: (beat: number) => beat * 0.5,
-            beatAtSeconds: (seconds: number) => seconds * 2,
-        },
-    } as NativeCaptureSnapshot;
+        uncertaintySeconds: 0,
+        calibrationAgeSeconds: 0,
+        localUncertaintySeconds: null,
+        quality: 'estimated',
+        geometry: nativeGeometry,
+    };
 }
 
 function browserClock(discontinuityAtContextSeconds: number[] = []) {
@@ -223,7 +228,12 @@ describe('prepareManualCapture', () => {
 
 describe('NativeRecordingCaptureHistory.hasWrappedBefore', () => {
     it('returns false before any wrap boundary or loop-wrap increment reaches sample zero', () => {
-        const history = createNativeRecordingCaptureHistory('track-1', { serial: 1 }, 0.02, () => undefined);
+        const history = createNativeRecordingCaptureHistory(
+            'track-1',
+            { clockIdentity: 'clock-1', serial: 1, loopWraps: 0 },
+            0.02,
+            () => undefined
+        );
         history.observe(nativeSnapshot(0, 2, 0));
         history.observe(nativeSnapshot(6, 4, 1));
 
@@ -232,7 +242,12 @@ describe('NativeRecordingCaptureHistory.hasWrappedBefore', () => {
     });
 
     it('returns true when a witnessed wrap boundary occurred at or before sample zero minus latency', () => {
-        const history = createNativeRecordingCaptureHistory('track-1', { serial: 1 }, 0.02, () => undefined);
+        const history = createNativeRecordingCaptureHistory(
+            'track-1',
+            { clockIdentity: 'clock-1', serial: 1, loopWraps: 0 },
+            0.02,
+            () => undefined
+        );
         const outgoing = nativeSnapshot(6, 8, 0);
         const incoming = nativeSnapshot(6, 4, 1);
         history.observe(outgoing);
@@ -254,7 +269,12 @@ describe('NativeRecordingCaptureHistory.hasWrappedBefore', () => {
     });
 
     it('returns true when loopWraps advanced on an observation at or before sample zero minus latency', () => {
-        const history = createNativeRecordingCaptureHistory('track-1', { serial: 1 }, 0.02, () => undefined);
+        const history = createNativeRecordingCaptureHistory(
+            'track-1',
+            { clockIdentity: 'clock-1', serial: 1, loopWraps: 0 },
+            0.02,
+            () => undefined
+        );
         history.observe(nativeSnapshot(0, 2, 0));
         history.observe(nativeSnapshot(6, 4, 1));
 
@@ -263,7 +283,12 @@ describe('NativeRecordingCaptureHistory.hasWrappedBefore', () => {
     });
 
     it('scopes loopWraps comparisons to matching clockIdentity values', () => {
-        const history = createNativeRecordingCaptureHistory('track-1', { serial: 1 }, 0.02, () => undefined);
+        const history = createNativeRecordingCaptureHistory(
+            'track-1',
+            { clockIdentity: 'clock-1', serial: 1, loopWraps: 0 },
+            0.02,
+            () => undefined
+        );
         history.observe(nativeSnapshot(0, 2, 0));
         history.observe({ ...nativeSnapshot(6, 4, 2), clockIdentity: 'clock-2' });
 
@@ -271,7 +296,12 @@ describe('NativeRecordingCaptureHistory.hasWrappedBefore', () => {
     });
 
     it('returns true when two snapshots share contextSeconds with loopWraps 1 then 0', () => {
-        const history = createNativeRecordingCaptureHistory('track-1', { serial: 1 }, 0.02, () => undefined);
+        const history = createNativeRecordingCaptureHistory(
+            'track-1',
+            { clockIdentity: 'clock-1', serial: 1, loopWraps: 0 },
+            0.02,
+            () => undefined
+        );
         history.observe(nativeSnapshot(6, 4, 1));
         history.observe(nativeSnapshot(6, 4, 0));
 
