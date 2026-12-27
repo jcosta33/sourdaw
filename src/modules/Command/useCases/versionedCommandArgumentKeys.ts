@@ -5284,11 +5284,12 @@ const schemaDefinitions = [
     {
         type: 'object',
         properties: {
+            assetHash: 139,
             audioBufferId: 139,
             blobs: 652,
             clipId: 1,
             contour: 183,
-            fileId: 1,
+            fileId: 139,
         },
         required: ['clipId', 'fileId'],
         additionalProperties: false,
