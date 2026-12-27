@@ -1171,7 +1171,7 @@ print('fixture passed')
                 const key = env[`GIT_CONFIG_KEY_${index}`];
                 const value = env[`GIT_CONFIG_VALUE_${index}`];
                 if (typeof key !== 'string' || typeof value !== 'string') {
-                    throw new Error(`Checkout scan target GIT_CONFIG entry ${index} must be strings`);
+                    throw new TypeError(`Checkout scan target GIT_CONFIG entry ${index} must be strings`);
                 }
                 gitConfig.set(key, value);
             }
