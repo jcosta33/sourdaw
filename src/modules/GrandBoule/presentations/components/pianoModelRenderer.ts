@@ -64,14 +64,18 @@ function compileShader(gl: WebGL2RenderingContext, type: number, src: string): W
     return s;
 }
 
+function isMissing(value: unknown): value is null {
+    return value === null;
+}
+
 function buildProgram(gl: WebGL2RenderingContext): WebGLProgram | null {
     const vs = compileShader(gl, gl.VERTEX_SHADER, VERT_SRC);
     const fs = compileShader(gl, gl.FRAGMENT_SHADER, FRAG_SRC);
     if (vs === null || fs === null) {
         return null;
     }
-    const prog: WebGLProgram | null = gl.createProgram();
-    if (prog === null) {
+    const prog = gl.createProgram();
+    if (isMissing(prog)) {
         return null;
     }
     gl.attachShader(prog, vs);
